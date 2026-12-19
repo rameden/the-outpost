@@ -808,7 +808,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           </>}
           /* How full the conversation's context is and your plan's limit, if you've turned it on (Settings → Appearance). */
           meter={<ComposerMeter S={S} conversation={followed} />}
-          /* Dictation: the mic beside Send, and the line that says the box is listening (Dictate.tsx). */
+          /* Dictation: the mic beside Send, and beside the mic, across the foot's gap, the waveform while the box listens (Dictate.tsx). */
           talk={dictate.talk} listening={dictate.listening}
           running={!!live} onStop={() => void stopLive()} stopping={!!live && stopping === live} steer={steer} words={packWords}
           onSteer={(now) => { setSteer(now); if (typed) void submit(null, now); focus(); }}

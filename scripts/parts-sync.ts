@@ -727,18 +727,18 @@ tsx = swap(tsx, 'value={text} onChange={e => set(e.target.value)}\n            o
 // three things are added here, built from what it has. Drop each as the catalog gains it:
 //   - the mic icon (APP_ICONS, above);
 //   - TalkButton, the microphone in the box's foot (a quiet icon Button that stays pressed, with a solid 2px
-//     accent edge, while it listens), and LevelMeter, how loud it hears you (a row of square ticks);
-//   - two places in Composer: `talk`, a TalkButton just before Send, and `listening`, a line between the
-//     text and the foot that says the box is listening (a LevelMeter and a few words).
+//     accent edge, while it listens), and Waveform, how loud it has heard you (a row of dashes that stand up with your voice);
+//   - two places in Composer's foot: `talk`, a TalkButton just before Send, and `listening`, which says the
+//     box is listening (a Waveform that fills the gap between the tools and the mic, and the time).
 tsx = swap(tsx, "  enterSends?: boolean;\n}", `  enterSends?: boolean;
   /** App patch (parts-sync.ts): a TalkButton, just before Send: dictation. */
   talk?: React.ReactNode;
-  /** App patch (parts-sync.ts): a line between the text and the foot while the box listens: a LevelMeter and a few words. */
+  /** App patch (parts-sync.ts): what says the box is listening, in the foot's gap up against the TalkButton: a Waveform, which takes the room there is, and after it the time or a Spinner. Words for a screen reader go in a pc-sr span. */
   listening?: React.ReactNode;
 }`, "Composer's props, for dictation");
 tsx = swap(tsx, "canSend, sending, dropping, enterSends }: ComposerProps) {", "canSend, sending, dropping, enterSends, talk, listening }: ComposerProps) {", "Composer's signature, for dictation");
-tsx = swap(tsx, "{ e.preventDefault(); send(); } }} />)}\n      <div className=\"pc-composer__foot\">",
-  "{ e.preventDefault(); send(); } }} />)}\n      {listening && <div className=\"pc-composer__listening\">{listening}</div>}\n      <div className=\"pc-composer__foot\">", "Composer's foot");
+tsx = swap(tsx, "        {meter && <span className=\"pc-composer__meter\">{meter}</span>}\n",
+  "        {listening && <span className=\"pc-composer__listening\">{listening}</span>}\n        {meter && <span className=\"pc-composer__meter\">{meter}</span>}\n", "Composer's meter, for the listening line");
 tsx = swap(tsx, "        {running && <Button small onClick={send} disabled={empty || sending} title=", "        {talk}\n        {running && <Button small onClick={send} disabled={empty || sending} title=", "Composer's Queue or Steer, for the Talk button");
 tsx = swap(tsx, `${rule}// PC-14 Status\n`, `${rule}// App patch (parts-sync.ts): Talk button and Level meter. Dictation in the message box; not in the catalog yet.
 ${rule}
@@ -763,21 +763,21 @@ export const TalkButton = React.forwardRef<HTMLButtonElement, TalkButtonProps>(f
   );
 });
 
-export interface LevelMeterProps {
-  /** How loud, from 0 (silence) to 1. */
-  level: number;
+export interface WaveformProps {
+  /** How loud it has been, oldest first, each from 0 (silence) to 1: a dash for each. The last is now. */
+  levels: number[];
+  /** It has stopped listening: the dashes stand as they were, in the quiet colour. */
+  still?: boolean;
   /** Its name for screen readers. Default "Microphone level". */
   label?: string;
 }
 
-const LEVEL_TICKS = 12;
-
-/** App patch (parts-sync.ts). How loud the microphone hears you: a row of square ticks that stand up in accent from the left as the sound rises. It moves many times a second, so keep it out of a live region. */
-export function LevelMeter({ level, label = "Microphone level" }: LevelMeterProps) {
-  const on = Math.round(Math.max(0, Math.min(1, level || 0)) * LEVEL_TICKS);
+/** App patch (parts-sync.ts). How loud the microphone has heard you: a row of dashes, the newest at the right, each standing up in accent as far as the sound was loud. It fills the room it's given, and the oldest fade as they run off its left end. It moves many times a second, so keep it out of a live region. */
+export function Waveform({ levels, still, label = "Microphone level" }: WaveformProps) {
+  const at = (v: number) => Math.round(Math.max(0, Math.min(1, v || 0)) * 100);
   return (
-    <span className="pc-level" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={LEVEL_TICKS} aria-valuenow={on}>
-      {Array.from({ length: LEVEL_TICKS }, (_, i) => <i key={i} data-on={i < on || undefined} />)}
+    <span className="pc-wave" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={at(levels[levels.length - 1])} data-still={still || undefined}>
+      {levels.map((v, i) => <i key={i} data-on={at(v) > 6 || undefined} style={{ "--v": at(v) / 100 } as React.CSSProperties} />)}
     </span>
   );
 }
@@ -949,16 +949,19 @@ if (!css.includes(".pc-composer__tools")) css = swap(css, ".pc-composer__chips {
 a.pc-chip__name { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .pc-composer__foot > .pc-btn--icon .pc-icon { transition: none; } }
 .pc-composer__chips {`, "the composer's chips");
-// Dictation (TalkButton, LevelMeter and the Composer's listening line: see their patch above). The pressed
+// Dictation (TalkButton, Waveform and the Composer's listening line: see their patch above). The pressed
 // button's edge is a solid 2px ring all round, drawn inside it so nothing moves.
 if (!css.includes(".pc-talk")) css = swap(css, ".pc-composer__chips {", `.pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"], .pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"]:hover { color: var(--accent-deep); background: var(--accent-soft); box-shadow: inset 0 0 0 var(--stroke-mark) var(--accent); } /* App patch (parts-sync.ts) */
 .pc-btn--quiet.pc-btn--icon.pc-talk[aria-disabled="true"], .pc-btn--quiet.pc-btn--icon.pc-talk[aria-disabled="true"]:hover { opacity: var(--pc-disabled); cursor: default; color: var(--muted); background: none; }
 .pc-btn--quiet.pc-btn--icon.pc-talk[aria-busy="true"] { cursor: progress; }
-.pc-composer__listening { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; padding: 2px 14px 6px; font: 13px/1.5 var(--font-sans); color: var(--muted); }
-.pc-composer__listening b { font-weight: 600; color: var(--text); }
-.pc-level { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 14px; }
-.pc-level > i { width: 3px; height: 4px; background: var(--border-strong); }
-.pc-level > i[data-on] { height: 100%; background: var(--accent); }
+.pc-composer__listening { display: contents; font: 12px/1.5 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--muted); }
+.pc-composer__listening > * { flex: none; }
+.pc-composer__listening > .pc-wave { flex: 1 1 0; width: 0; margin: 0 6px 0 10px; }
+.pc-composer__listening + .pc-composer__meter { margin-left: 0; }
+.pc-wave { min-width: 0; height: 22px; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent, #000 28px); mask-image: linear-gradient(to right, transparent, #000 28px); }
+.pc-wave > i { flex: none; width: 8px; height: calc(2px + var(--v, 0) * var(--v, 0) * (100% - 2px)); border-radius: 4px; background: var(--border-strong); }
+.pc-wave > i[data-on] { background: var(--accent); }
+.pc-wave[data-still] > i[data-on] { background: var(--muted); }
 .pc-composer__chips {`, "the composer's chips, for dictation");
 // AskCard's folds (see its patch above): the plan as it was written, inside the card, and an answered command as one line.
 if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask--held {", `.pc-ask .pc-disc { border-top: 0; }
