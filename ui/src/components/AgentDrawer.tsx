@@ -172,7 +172,7 @@ function Run({ a, q }: { a: AgentDetail; q: AgentDetail["runs"][number] }) {
     <li className="agent-run">
       <div className="agent-run__top">
         <Pill tone={ok ? "done" : "bad"}>{spaced(q.status)}</Pill>
-        {q.kind === "job" ? `Job: ${q.job ?? "scheduled"}` : q.kind === "expedition" ? w("Expedition") : w("Quest")}
+        {q.kind === "job" ? `Job: ${q.job ?? "scheduled"}` : q.kind === "velocity" ? "Velocity" : q.kind === "expedition" ? w("Expedition") : w("Quest")}
         <time>{when(q.time)}</time>
       </div>
       <div className="agent-run__meta">

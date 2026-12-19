@@ -22,7 +22,7 @@ import { TRACKERS, trackerNamed } from "../integrations/trackers.service.js";
 import { alreadyKept, proposeKeeps } from "../memory/keeping.service.js";
 import { PROJECTS_DIR } from "../projects/projects.service.js";
 import { conversationOf, prStates, pulls as knownPulls, type Pull } from "../projects/pulls.service.js";
-import { questCost, recentQuests, type QuestEntry } from "../../stores/questlog.store.js";
+import { isWork, questCost, recentQuests, type QuestEntry } from "../../stores/questlog.store.js";
 import { ROSTER } from "../../config/roster.js";
 import { drive } from "../outposts/settings.service.js";
 import { allSignals, sendsFindingsBack, signalsBegan } from "../../stores/signals.store.js";
@@ -357,7 +357,8 @@ export function scoreboard(o: { project?: string; weeks?: number; now?: Date; pu
     for (const t of typed) kinds[kindOf(t.task)]++;
     const perTicket = new Map<string, number>();
     for (const t of typed) { const key = ticket.get(t.thread); if (key) perTicket.set(key, (perTicket.get(key) ?? 0) + 1); }
-    const ran = quests.filter((q) => inWeek(q.time));
+    const logged = quests.filter((q) => inWeek(q.time));
+    const ran = logged.filter(isWork); // (a Velocity turn counts for what it cost, and is nobody's run)
     const crew = new Map<string, { runs: number; seconds: number }>();
     for (const q of ran) { const who = currentName(q.character), c = crew.get(who) ?? { runs: 0, seconds: 0 }; c.runs++; c.seconds += q.seconds; crew.set(who, c); }
     const merged = prs.filter((p) => inWeek(p.merged));
@@ -371,7 +372,7 @@ export function scoreboard(o: { project?: string; weeks?: number; now?: Date; pu
       crew: [...crew].map(([who, c]) => ({ who, ...c })).sort((a, b) => b.runs - a.runs),
       // The Quartermaster's own run spans its quests': only expeditions and direct chats are wall-clock time.
       seconds: ran.filter((q) => q.kind !== "quest" || !q.expedition).reduce((n, q) => n + q.seconds, 0),
-      cost: Math.round(ran.reduce((n, q) => n + questCost(q), 0) * 100) / 100,
+      cost: Math.round(logged.reduce((n, q) => n + questCost(q), 0) * 100) / 100,
       finished: ran.length ? Math.round((100 * ran.filter((q) => q.status === "done").length) / ran.length) : null,
       prs: {
         opened: prs.filter((p) => inWeek(p.created)).length, merged: merged.length,

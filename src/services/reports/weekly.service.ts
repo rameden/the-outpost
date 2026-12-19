@@ -30,7 +30,7 @@ import { currentName } from "../crew/crew.service.js";
 import { allFeedback, type Feedback } from "../memory/feedback.service.js";
 import { flat } from "../../utils/helpers.js";
 import { plural as count } from "../../utils/text.js";
-import { allQuests, questCost, QUEST_LOG_PATH, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isWork, questCost, QUEST_LOG_PATH, type QuestEntry } from "../../stores/questlog.store.js";
 import { ERRORS_PATH } from "../../stores/errlog.store.js";
 import { CAPTURED_DIR } from "./promote.service.js"; // one folder per captured case, each with a case.json
 import { SIGNALS_PATH } from "../../stores/signals.store.js";
@@ -162,7 +162,7 @@ function runOf(lines: QuestEntry[], rated: Map<string, Feedback>): Run {
 function allRuns(rated: Map<string, Feedback>): Run[] {
   const groups = new Map<string, QuestEntry[]>();
   allQuests().forEach((q, i) => {
-    if (!q || typeof q !== "object" || typeof q.time !== "string") return;
+    if (!q || typeof q !== "object" || typeof q.time !== "string" || !isWork(q)) return; // (a Velocity turn is no run to review)
     const key = q.expedition || `line ${i}`;
     const lines = groups.get(key);
     if (lines) lines.push(q); else groups.set(key, [q]);

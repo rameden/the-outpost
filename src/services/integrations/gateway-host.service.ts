@@ -8,7 +8,7 @@ import { checkpointDiff } from "../run/checkpoints.service.js";
 import { getProject, markConversationVia, projectOf } from "../projects/conversations.service.js";
 import { giveFeedback } from "../memory/feedback.service.js";
 import { describeJobs } from "../jobs/jobs.service.js";
-import { formatQuests, recentQuests } from "../../stores/questlog.store.js";
+import { formatQuests, isWork, recentQuests } from "../../stores/questlog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { say, w } from "../crew/words.service.js";
 import { helpText } from "../../shared/commands.js";
@@ -45,7 +45,7 @@ export function gatewayHandlers(label: string): GatewayHandlers {
     // was learned in a confidential one. No weekly review either: it quotes the week's requests, your
     // notes and its errors from every project. Those stay on the page and in the terminal.
     // The log, leaving out runs filed under a confidential project.
-    log: () => block(formatQuests(recentQuests(40).filter((q) => !confidentialProject(q.project)).slice(-15))),
+    log: () => block(formatQuests(recentQuests(40).filter((q) => isWork(q) && !confidentialProject(q.project)).slice(-15))),
     jobs: () => describeJobs(),
     reply: async (arg, ctx) => {
       const to = ctx.conversation ?? lastConversation();

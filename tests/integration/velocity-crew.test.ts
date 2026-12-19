@@ -106,10 +106,11 @@ test("on, they are still never someone work is sent to", () => {
   assert.match(mine, /^You are the Outrider 🐎 of the Adventurer's Guild camp\.$/m);
   assert.match(mine, /^- 🐎 Outrider \(you\): Works the camp's own interface/m);
   assert.match(mine, /^- 🏹 Scout: Research/m);
-  // Their kit is their own: a persona that acts first, answers in one line and reads back, and no quest tools.
+  // Their kit is their own: a persona that acts first, answers in one line and reads back, and only
+  // the tools that work the app (tools/velocity.tool.ts), none of a quest's.
   assert.equal(specOf(OUTRIDER), OUTRIDER_SPEC);
-  assert.deepEqual([OUTRIDER_SPEC.id, OUTRIDER_SPEC.name, OUTRIDER_SPEC.emoji, OUTRIDER_SPEC.model], ["outrider", "Outrider", "🐎", SMALL_MODEL]);
-  assert.deepEqual(OUTRIDER_SPEC.tools, []);
+  assert.deepEqual([OUTRIDER_SPEC.id, OUTRIDER_SPEC.name, OUTRIDER_SPEC.emoji, OUTRIDER_SPEC.model, OUTRIDER_SPEC.maxTurns], ["outrider", "Outrider", "🐎", SMALL_MODEL, 1]);
+  assert.deepEqual(OUTRIDER_SPEC.tools.map((t) => ("name" in t.def ? t.def.name : "")), ["app_command", "app_go", "app_ask_crew", "app_answer", "app_say"]);
   assert.match(OUTRIDER_SPEC.persona, /Act first\.[\s\S]*one short line[\s\S]*read it back in one line/);
   assert.doesNotMatch(OUTRIDER_SPEC.persona, /Quest rules|\{crew\}/);
 });
