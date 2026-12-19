@@ -1,19 +1,30 @@
 // Dictation (listen.service.ts): whether the outpost can hear, and a clip of speech turned into its words.
 
-import { CLIP_MAX, chooseListener, hear, listenState, tooLong } from "../services/integrations/listen.service.js";
+import { CLIP_MAX, chooseListener, fetchListenModel, hear, listenState, removeListenModel, tooLong } from "../services/integrations/listen.service.js";
 import { fixableOr, readBytes, refuse, send } from "../utils/http.js";
 import { sent } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
 export const listenRoutes: Route[] = [
-  // { ready, engine, provider, providerName, reason?, where, providers: [{ id, name, ready, reason?, where }] }:
-  // the chosen provider, then all three (Gemini, ElevenLabs, OpenAI). reason, one line, when one
-  // can't (no key); where, one line on where your voice goes with it.
+  // { ready, engine, provider, providerName, reason?, where, providers: [{ id, name, ready, reason?, where }], machine }:
+  // who hears (engine "provider" or "machine"; with the machine, provider is "machine"), then all
+  // three providers (Gemini, ElevenLabs, OpenAI). reason, one line, when it can't (no key, no model);
+  // where, one line on where your voice goes with it. machine: { ready, reason?, state, model,
+  // models: [{ id, name, about, bytes, fetched, words }], fetch?: { model, got, bytes, failed? },
+  // language, languages, where }.
   get("/api/listen/state", ({ res }) => send(res, 200, listenState())),
 
-  // Choose which provider hears ({ provider }), from wherever the page is open: it's a choice, not a
-  // key. Answers { ok, listen: <the state> }; a provider there's no such one of is a 400.
-  post("/api/listen/set", { provider: sent }, ({ res, body }) => send(res, 200, { ok: true, listen: chooseListener(body.provider) }), { fails: fixableOr(500) }),
+  // Choose who hears ({ provider } or { engine }, and { model } for the machine), from wherever the
+  // page is open: it's a choice, not a key. Answers { ok, listen: <the state> }; a provider, engine
+  // or model there's no such one of is a 400.
+  post("/api/listen/set", { provider: sent, engine: sent, model: sent }, ({ res, body }) => send(res, 200, { ok: true, listen: chooseListener(body.provider, { engine: body.engine, model: body.model }) }), { fails: fixableOr(500) }),
+
+  // Fetch an on-machine model ({ model }, the chosen one when none is named), only when the person
+  // asks. Answers at once, { ok, listen }; the state says how far it's got. One at a time.
+  post("/api/listen/fetch", { model: sent }, ({ res, body }) => send(res, 200, { ok: true, listen: fetchListenModel(body.model) }), { fails: fixableOr(500) }),
+
+  // Remove an on-machine model's files ({ model }), a fetch partway through too. Answers { ok, listen }.
+  post("/api/listen/remove", { model: sent }, async ({ res, body }) => send(res, 200, { ok: true, listen: await removeListenModel(body.model) }), { fails: fixableOr(500) }),
 
   // The body is the clip as it is (audio/wav: 16 kHz mono 16-bit PCM). Answers { text }, "" for a
   // clip with nothing said in it. Held in memory for the call and let go: never written anywhere.

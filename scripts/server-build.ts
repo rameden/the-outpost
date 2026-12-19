@@ -31,6 +31,8 @@ await build({
 // The embedding model's thread runs from a file of its own, found beside the code that starts it
 // (src/services/memory/embedder.service.ts): beside the bundle, a copy from the same checkout.
 copyFileSync(join(ROOT, "src", "services", "memory", "embedder.worker.mjs"), join(ROOT, "dist", "embedder.worker.mjs"));
+// So does dictation's on-machine model's process (src/services/integrations/listenmachine.service.ts).
+copyFileSync(join(ROOT, "src", "services", "integrations", "listenmachine.helper.mjs"), join(ROOT, "dist", "listenmachine.helper.mjs"));
 // The tree-sitter tags queries are read from a folder beside the code that loads them
 // (src/services/code/treesitter.service.ts): beside the bundle, dist/queries. The grammars' WASMs
 // aren't copied: like every package, they load from node_modules, found from the bundle as from src/.

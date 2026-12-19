@@ -7,9 +7,10 @@
 // is written to disk and nothing of it is logged. (What the provider keeps is its own terms: each
 // one's `where` says, in a line the page shows.)
 //
-// Three providers, and the outpost chooses which one hears (camp/listen.json, { provider }; Gemini
-// when nothing is chosen). A chosen one with no key isn't ready, and says so: the ear never moves
-// to another by itself.
+// Three providers, or a model on this machine (listenmachine.service.ts), and the outpost chooses
+// which one hears (camp/listen.json, { provider, engine, model }; Gemini when nothing is chosen).
+// A chosen one with no key, or the machine with no model fetched, isn't ready, and says so: the
+// ear never moves to another by itself.
 // - Gemini: Gemini Transcribe 1, through Google's own generateContent (the OpenAI-style address the
 //   outpost chats with has no transcription). The key it chats with: camp/providers.json or GEMINI_API_KEY.
 // - ElevenLabs: Scribe v3. The key that reads aloud (voice.service.ts), which needs the Speech to
@@ -22,6 +23,7 @@ import { ProviderError, providerKey } from "../../providers/providers.provider.j
 import { campFile } from "../../config/paths.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { elevenLabsKey } from "./voice.service.js";
+import { DEFAULT_MACHINE_MODEL, MACHINE_WHERE, fetchModel, hearOnMachine, isMachineModel, machineState, removeModel, type MachineModelId } from "./listenmachine.service.js";
 
 // The most one clip may be: 10 MB, about five and a half minutes at 16 kHz mono 16-bit.
 export const CLIP_MAX = 10 * 1024 * 1024;
@@ -29,7 +31,8 @@ const CALL_TIMEOUT_MS = 60_000;
 let callTimeoutMs = CALL_TIMEOUT_MS;
 export function setListenTimeoutForTests(ms: number | null) { callTimeoutMs = ms ?? CALL_TIMEOUT_MS; }
 
-// Which provider hears: { provider }.
+// Who hears: { provider, engine, model }. engine: "machine" for the model on this machine (model:
+// which), else the provider.
 export const LISTEN_PATH = campFile("listen.json");
 
 // What it listens for. English only in the first build; the providers take many more.
@@ -208,12 +211,15 @@ const openai: Speech = {
 };
 
 const SPEECH: Record<SpeechId, Speech> = { gemini, elevenlabs, openai };
-// The provider that hears: the one chosen, or Gemini.
-function chosen(): Speech {
-  const kept = readJsonFile<{ provider?: unknown }>(LISTEN_PATH, {}) as { provider?: unknown } | null;
-  const id = kept && typeof kept === "object" ? kept.provider : undefined;
-  return isSpeechId(id) ? SPEECH[id] : SPEECH.gemini;
+// What's kept of the choice, each part as it should be.
+type Kept = { provider: SpeechId; engine: "provider" | "machine"; model: MachineModelId };
+function kept(): Kept {
+  const k = readJsonFile<Record<string, unknown>>(LISTEN_PATH, {}) as Record<string, unknown> | null;
+  const o = k && typeof k === "object" ? k : {};
+  return { provider: isSpeechId(o.provider) ? o.provider : "gemini", engine: o.engine === "machine" ? "machine" : "provider", model: isMachineModel(o.model) ? o.model : DEFAULT_MACHINE_MODEL };
 }
+// The provider that hears, when it's a provider: the one chosen, or Gemini.
+const chosen = (): Speech => SPEECH[kept().provider];
 
 // ---------- The ear ----------
 // What the page may know: whether it can dictate, through what, where your voice goes, and why
@@ -222,31 +228,67 @@ function readiness(s: Speech) {
   const ready = !!s.key();
   return { id: s.id, name: s.name, ready, ...(ready ? {} : { reason: s.noKey }), where: s.where };
 }
+// With the machine chosen, the top-level fields are the machine's: provider "machine", named "this
+// machine", so a page from before there was a machine still says who hears you. machine: the
+// models, their sizes, which are fetched, and a fetch's progress, whichever engine is chosen.
 export function listenState() {
-  const s = chosen();
+  const k = kept();
+  const machine = machineState(k.model);
+  const providers = SPEECH_IDS.map((id) => readiness(SPEECH[id]));
+  if (k.engine === "machine") {
+    return { ready: machine.ready, engine: "machine" as "provider" | "machine", provider: "machine" as SpeechId | "machine", providerName: "this machine", ...(machine.reason ? { reason: machine.reason } : {}), where: MACHINE_WHERE, providers, machine };
+  }
+  const s = SPEECH[k.provider];
   const { ready, reason } = readiness(s);
-  return { ready, engine: "provider" as const, provider: s.id, providerName: s.name, ...(reason ? { reason } : {}), where: s.where, providers: SPEECH_IDS.map((id) => readiness(SPEECH[id])) };
+  return { ready, engine: "provider" as "provider" | "machine", provider: s.id as SpeechId | "machine", providerName: s.name, ...(reason ? { reason } : {}), where: s.where, providers, machine };
 }
-// Choose which provider hears. One without a key may be chosen: it says it isn't ready.
-export function chooseListener(provider: unknown): ListenState {
-  if (!isSpeechId(provider)) throw new ProviderError(`There's no speech provider called "${String(provider ?? "").slice(0, 40)}". Choose Gemini, ElevenLabs or OpenAI.`);
-  writeJsonAtomic(LISTEN_PATH, { provider });
+// Choose who hears: a provider (provider; "machine" for the model on this machine, as a page that
+// only knows providers would send it), the engine ("provider" goes back to the provider chosen
+// before), and which model the machine uses. One without a key, or a model not fetched, may be
+// chosen: it says it isn't ready.
+export function chooseListener(provider: unknown, more: { engine?: unknown; model?: unknown } = {}): ListenState {
+  const k = kept();
+  const { engine, model } = more;
+  if (provider == null && engine == null && model == null) throw new ProviderError("Say who should hear you: a provider, or this machine.");
+  if (provider != null && provider !== "machine" && !isSpeechId(provider)) throw new ProviderError(`There's no speech provider called "${String(provider).slice(0, 40)}". Choose Gemini, ElevenLabs, OpenAI or this machine.`);
+  if (engine != null && engine !== "provider" && engine !== "machine") throw new ProviderError(`Dictation hears through a provider or on this machine, not "${String(engine).slice(0, 40)}".`);
+  if (model != null && !isMachineModel(model)) throw new ProviderError(`There's no on-machine model called "${String(model).slice(0, 40)}".`);
+  const next: Kept = { ...k };
+  if (isSpeechId(provider)) Object.assign(next, { provider, engine: "provider" });
+  if (provider === "machine") next.engine = "machine";
+  if (engine === "provider" || engine === "machine") next.engine = engine;
+  if (isMachineModel(model)) next.model = model;
+  writeJsonAtomic(LISTEN_PATH, next);
   return listenState();
 }
 export type ListenState = ReturnType<typeof listenState>;
 
+// Fetch an on-machine model (the one chosen, unless another is named), only when the person asks.
+// It comes in behind this: the state says how far it's got.
+export function fetchListenModel(model: unknown): ListenState {
+  if (model != null && !isMachineModel(model)) throw new ProviderError(`There's no on-machine model called "${String(model).slice(0, 40)}".`);
+  fetchModel(isMachineModel(model) ? model : kept().model);
+  return listenState();
+}
+// Remove an on-machine model's files from this machine (a fetch partway through too).
+export async function removeListenModel(model: unknown): Promise<ListenState> {
+  if (!isMachineModel(model)) throw new ProviderError(`Say which on-machine model to remove${model == null ? "" : `: there's none called "${String(model).slice(0, 40)}"`}.`);
+  await removeModel(model);
+  return listenState();
+}
+
 // The sound in a WAV clip: where its samples are, and their format when it's plain PCM.
 // Nothing at all (no sound recorded) is null; something that isn't a WAV file throws.
-function samplesOf(clip: Buffer): { pcm16: boolean; data: Buffer } | null {
+function samplesOf(clip: Buffer): { pcm16: boolean; rate: number; channels: number; data: Buffer } | null {
   if (!clip.length) return null;
   if (clip.length < 12 || clip.toString("latin1", 0, 4) !== "RIFF" || clip.toString("latin1", 8, 12) !== "WAVE") throw new ProviderError("That isn't a WAV clip.");
-  let pcm16 = false;
+  let pcm16 = false, rate = 0, channels = 0;
   for (let at = 12; at + 8 <= clip.length;) {
     const id = clip.toString("latin1", at, at + 4);
     // A recorder that writes as it goes may leave the length unknown (0xFFFFFFFF): the rest of the file, then.
     const size = Math.min(clip.readUInt32LE(at + 4), clip.length - at - 8);
-    if (id === "fmt " && size >= 16) pcm16 = clip.readUInt16LE(at + 8) === 1 && clip.readUInt16LE(at + 22) === 16;
-    if (id === "data") return { pcm16, data: clip.subarray(at + 8, at + 8 + size) };
+    if (id === "fmt " && size >= 16) { pcm16 = clip.readUInt16LE(at + 8) === 1 && clip.readUInt16LE(at + 22) === 16; channels = clip.readUInt16LE(at + 10); rate = clip.readUInt32LE(at + 12); }
+    if (id === "data") return { pcm16, rate, channels, data: clip.subarray(at + 8, at + 8 + size) };
     at += 8 + size + (size % 2);
   }
   return null;
@@ -265,6 +307,13 @@ export async function hear(clip: Buffer): Promise<{ text: string }> {
   if (clip.length > CLIP_MAX) throw Object.assign(new ProviderError(tooLong()), { tooBig: true });
   const samples = samplesOf(clip);
   if (!samples || nothingSaid(samples)) return { text: "" };
+  const k = kept();
+  if (k.engine === "machine") {
+    // The model reads plain 16-bit sound, as the page records it, at any rate (it resamples).
+    if (!samples.pcm16 || !samples.channels || samples.rate < 8000) throw new ProviderError("The on-machine model hears plain 16-bit WAV sound, and this clip isn't that.");
+    const text = await hearOnMachine({ rate: samples.rate, channels: samples.channels, data: samples.data }, { model: k.model, words: OUR_WORDS });
+    return { text: text.replace(/\s+/g, " ").trim() };
+  }
   const s = chosen();
   const key = s.key();
   if (!key) throw new ProviderError(s.noKey);
