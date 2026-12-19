@@ -1,4 +1,4 @@
-// Settings → Voice: reading aloud with ElevenLabs.
+// Settings → Voice: reading aloud with ElevenLabs, and under it dictation (DictationSettings.tsx).
 //
 // Connect by pasting your ElevenLabs API key: the camp checks it with ElevenLabs, keeps it on your
 // machine beside the other keys (camp/providers.json, readable only by you, off limits to the
@@ -9,6 +9,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { ask } from "../components/Confirm.tsx";
 import { Banner, Button, Field, Input, Plate, PlateBody, Select, Stamp, SettingsActions, SettingsNote, SettingsSub } from "../parts/parts.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
+import { DictationSettings } from "./DictationSettings.tsx";
 import type { CampState } from "../types/camp.ts";
 
 import { w, many } from "../utils/words.ts";
@@ -86,6 +87,7 @@ export function VoicePage({ S, refresh }: { S: CampState; refresh: () => void })
           </SettingsActions>
         </>
       )}
+      <DictationSettings />
     </div>
   );
 }

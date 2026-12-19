@@ -3,7 +3,7 @@
 // any other tab of the camp.
 
 import { useSyncExternalStore } from "react";
-import { storeGet, storeSet } from "../services/api.service.ts";
+import { storeGet, storeRemove, storeSet } from "../services/api.service.ts";
 import { PACE, VISIT_PACES } from "../visitors/visit.ts";
 import { garlandFor, type GarlandId } from "../utils/garlands.ts";
 
@@ -81,3 +81,21 @@ function choice<T extends string>(key: string, options: readonly T[], fallback: 
 
 // How the files view (components/FilesView.tsx) lays out a diff: old beside new, or one column.
 export const diffLayout = choice("camp-diff-layout", ["split", "unified"] as const, "split");
+
+// Dictation (components/Dictate.tsx): hold the key while you talk, or tap it once to start and
+// again to stop. The mic button is a tap either way.
+export const dictateMode = choice("camp-dictate-mode", ["hold", "tap"] as const, "hold");
+
+// A line of your own, nothing (null) until you set one; set(null) forgets it.
+function line(key: string) {
+  const get = () => storeGet(key);
+  return {
+    get,
+    set(v: string | null) { if (v === null) storeRemove(key); else storeSet(key, v); window.dispatchEvent(new Event(CHANGED)); },
+    use: () => useSyncExternalStore(subscribe, get),
+  };
+}
+
+// The dictation key, when you've changed it: as config/shortcuts.ts writes a key down. That file
+// reads it too (dictateKey), and says what a key may be; nothing else should read this one.
+export const dictateKeyKept = line("camp-dictate-key");

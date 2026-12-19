@@ -1,8 +1,9 @@
 // Dictation's page half: the sound as a 16 kHz WAV file whatever the microphone runs at, and a
 // listen from the press to the words, against a stand-in microphone and a stand-in ear.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MAX_SECONDS, RATE, agree, cancel, dictation, dismiss, fit, forgetDictation, level, levelOf, resample, start, stop, wav } from "./dictation.service.ts";
-import { NO_KEY, fakeEar, fakeMic, type FakeMic } from "./dictation.fixtures.ts";
+import { MAX_SECONDS, RATE, agree, cancel, chooseProvider, chosenOf, dictation, dismiss, fit, forgetDictation, keyPlace, level, levelOf, listenState, providersOf, refusedLine, resample, secretField, start, stop, switchTo, wav, whereOf } from "./dictation.service.ts";
+import { NO_KEY, READY, WHERE, fakeEar, fakeMic, three, type FakeMic } from "./dictation.fixtures.ts";
+import { setDictateKey } from "../config/shortcuts.ts";
 import { player } from "./readaloud.service.ts";
 
 const tone = (hz: number, rate: number, seconds: number, loud = 0.5) => Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => loud * Math.sin((2 * Math.PI * hz * i) / rate));
@@ -178,7 +179,7 @@ test("let go while the browser is still asking: the microphone it then gives is 
 test("the first time, it says who will hear you before the browser is asked for the microphone", async () => {
   localStorage.clear();
   await start("key", into);
-  expect(dictation()).toEqual({ state: "idle", tell: "Gemini" });
+  expect(dictation()).toEqual({ state: "idle", tell: "Gemini", where: "Your voice goes to Gemini to be turned into text." });
   expect(mic.getUserMedia).not.toHaveBeenCalled();
   void agree(into);
   await heard();
@@ -194,7 +195,7 @@ test("the first time, it says who will hear you before the browser is asked for 
 test("another provider than the one you were told of is said again before it hears anything", async () => {
   ear.state = { ...ear.state, provider: "elevenlabs", providerName: "ElevenLabs" };
   await start("button", into);
-  expect(dictation()).toEqual({ state: "idle", tell: "ElevenLabs" });
+  expect(dictation()).toEqual({ state: "idle", tell: "ElevenLabs", where: "Your voice goes to ElevenLabs to be turned into text." });
   await settle();
   expect(mic.live()).toBe(false);
 });
@@ -207,32 +208,130 @@ test("not now puts the line away, and nothing was opened", async () => {
   expect(mic.opened()).toBe(0);
 });
 
-test("an outpost with no speech key says the camp's reason, and no microphone stays open", async () => {
+test("an outpost with no key for its provider gets the setup, with the camp's reason, and no microphone stays open", async () => {
   ear.state = NO_KEY;
   await start("button", into);
-  expect(dictation()).toEqual({ state: "idle", trouble: { what: "no-key", line: "This outpost has no Gemini key." } });
+  expect(dictation()).toEqual({ state: "idle", setup: { chosen: expect.objectContaining({ id: "gemini", name: "Gemini", ready: false, reason: "This outpost has no Gemini key." }), others: [] } });
   await settle();
   expect(mic.live()).toBe(false);
   // The first time, the microphone isn't asked for at all.
   localStorage.clear();
   forgetDictation();
   await start("button", into);
-  expect(dictation().trouble?.what).toBe("no-key");
+  expect(dictation().setup?.chosen.id).toBe("gemini");
   expect(mic.opened()).toBe(1);
+  dismiss();
+  expect(dictation()).toEqual({ state: "idle" });
 });
 
-test("a refused microphone, none found, and a page that isn't secure each say so in one line", async () => {
+test("the setup offers the providers the outpost already holds a key for, and using one goes on to listen with it", async () => {
+  localStorage.clear();
+  ear.state = three("gemini", ["elevenlabs", "openai"]);
+  await start("key", into);
+  expect(dictation().setup?.chosen.reason).toBe("Connect a Gemini key in Settings → Models to dictate.");
+  expect(dictation().setup?.others.map((p) => p.id)).toEqual(["elevenlabs", "openai"]);
+  expect(mic.getUserMedia).not.toHaveBeenCalled();
+  await switchTo("openai", into);
+  expect(ear.chosen).toEqual(["openai"]);
+  // A provider you haven't used here: the box says where your voice goes before the microphone opens.
+  expect(dictation()).toEqual({ state: "idle", tell: "OpenAI", where: WHERE.openai });
+  void agree(into);
+  await heard();
+  expect(dictation()).toEqual({ state: "listening", by: "button" });
+});
+
+test("a choice the camp turns down in the setup says why, and the setup stays", async () => {
+  ear.state = three("gemini", ["openai"]);
+  await start("button", into);
+  ear.refuse = "OpenAI turned that key down.";
+  await switchTo("openai", into);
+  expect(dictation().setup).toMatchObject({ error: "OpenAI turned that key down.", chosen: { id: "gemini" } });
+  expect(mic.live()).toBe(false);
+});
+
+// ---------- Who hears you ----------
+
+test("the camp's three providers, each with whether it can hear, why not and where your voice goes", async () => {
+  ear.state = three("elevenlabs", ["gemini", "elevenlabs"]);
+  const state = await listenState();
+  expect(providersOf(state).map((p) => [p.id, p.name, p.ready])).toEqual([["gemini", "Gemini", true], ["elevenlabs", "ElevenLabs", true], ["openai", "OpenAI", false]]);
+  expect(providersOf(state)[2].reason).toBe("Connect an OpenAI key in Settings → Models to dictate.");
+  expect(chosenOf(state)).toMatchObject({ id: "elevenlabs", name: "ElevenLabs", ready: true });
+  expect(whereOf(chosenOf(state))).toBe(WHERE.elevenlabs);
+});
+
+test("a camp from before the choice is taken as having the one provider it names", () => {
+  expect(providersOf(READY)).toEqual([expect.objectContaining({ id: "gemini", name: "Gemini", ready: true })]);
+  expect(providersOf(NO_KEY)).toEqual([expect.objectContaining({ id: "gemini", ready: false, reason: "This outpost has no Gemini key." })]);
+  expect(whereOf(chosenOf(READY))).toBe("Your voice goes to Gemini to be turned into text.");
+  expect(providersOf({ ready: true })).toEqual([expect.objectContaining({ id: "gemini", name: "Gemini", ready: true })]); // and one that names nobody
+});
+
+test("choosing a provider tells the camp, and the answer is its ear as it is now", async () => {
+  ear.state = three();
+  const state = await chooseProvider("openai");
+  expect(ear.chosen).toEqual(["openai"]);
+  expect(state.provider).toBe("openai");
+  expect(state.where).toBe(WHERE.openai);
+  const sent = vi.mocked(fetch).mock.calls.find(([url]) => url === "/api/listen/set")!;
+  expect(sent[1]).toMatchObject({ method: "POST", body: JSON.stringify({ provider: "openai" }) });
+  ear.refuse = "That provider has no key.";
+  await expect(chooseProvider("gemini")).rejects.toThrow("That provider has no key.");
+});
+
+test("a camp from before the choice can't be told to change: it says its server is older", async () => {
+  await expect(chooseProvider("openai")).rejects.toThrow(/can't change who hears you yet: its server is older/);
+});
+
+test("each provider's key has its place: ElevenLabs' with reading aloud, the others' with the models'", () => {
+  expect(keyPlace("gemini")).toEqual({ section: "models", label: "Settings → Models" });
+  expect(keyPlace("openai").section).toBe("models");
+  expect(keyPlace("elevenlabs")).toEqual({ section: "voice", label: "Settings → Voice" });
+});
+
+// ---------- What it won't do, and what to do next ----------
+
+test("a refused microphone, none found, and a page that isn't secure each say what to do next", async () => {
   mic.refuse("NotAllowedError");
   await start("button", into);
-  expect(dictation().trouble).toEqual({ what: "refused", line: expect.stringMatching(/^The microphone was refused\./) });
+  expect(dictation().trouble).toEqual({ what: "refused", line: expect.stringMatching(/^The microphone was refused\. Allow it for this page from the icon at the left of the address bar.*then press the mic again\.$/) });
   mic.refuse("NotFoundError");
   await start("button", into);
-  expect(dictation().trouble).toEqual({ what: "no-mic", line: "No microphone found. Plug one in, then try again." });
+  expect(dictation().trouble).toEqual({ what: "no-mic", line: expect.stringMatching(/^No microphone found\. Plug one in or turn one on.*then press the mic again\.$/) });
+  mic.refuse("NotReadableError");
+  await start("button", into);
+  expect(dictation().trouble?.line).toMatch(/another app may be holding it\. Close what's using it/);
   mic.insecure();
   ear.asked = 0;
   await start("button", into);
-  expect(dictation().trouble).toEqual({ what: "insecure", line: expect.stringMatching(/secure page.*plain HTTP/) });
+  expect(dictation().trouble).toEqual({ what: "insecure", line: expect.stringMatching(/secure pages only.*plain HTTP \(LAN mode\)\. Open this outpost on its own machine/) });
   expect(ear.asked).toBe(0); // nothing is asked of the camp either
+});
+
+test("how to allow the microphone again is said for where the page is", () => {
+  expect(refusedLine(true, true)).toMatch(/Turn Outpost on in System Settings → Privacy & Security → Microphone.*reopen the app/);
+  expect(refusedLine(false, true)).toMatch(/your system's sound settings/);
+  expect(refusedLine(true, false)).toMatch(/address bar, and check your browser is on in System Settings → Privacy & Security → Microphone/);
+  expect(refusedLine(false, false)).not.toMatch(/System Settings/);
+});
+
+test("a key, token or password field is never dictated into", async () => {
+  const field = (attrs: Record<string, string>, tag = "input") => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
+  expect(secretField(field({ type: "password" }))).toBe(true);
+  expect(secretField(field({ type: "text", "aria-label": "ElevenLabs API key" }))).toBe(true);
+  expect(secretField(field({ type: "text", name: "apiKey" }))).toBe(true);
+  expect(secretField(field({ type: "text", placeholder: "Paste your access token" }))).toBe(true);
+  expect(secretField(field({ autocomplete: "one-time-code" }))).toBe(true);
+  expect(secretField(field({ name: "secret" }, "textarea"))).toBe(true);
+  expect(secretField(field({ type: "text", "aria-label": "Search by keyword" }))).toBe(false);
+  expect(secretField(field({ "aria-label": "Message", contenteditable: "plaintext-only" }, "div"))).toBe(false);
+  expect(secretField(null)).toBe(false);
+  // Asked to write into one, it hears nothing: no microphone, and the camp isn't asked.
+  ear.asked = 0;
+  await start("button", into, field({ type: "password" }));
+  expect(dictation()).toEqual({ state: "idle", trouble: { what: "secret", line: expect.stringMatching(/stays out of key and password fields/) } });
+  expect(mic.opened()).toBe(0);
+  expect(ear.asked).toBe(0);
 });
 
 test("silence comes back as no words: it says so for a moment and puts nothing in", async () => {
@@ -257,6 +356,27 @@ test("a tap of the key is too short to hold a word: nothing is sent, and it says
   await stop();
   expect(ear.clips).toEqual([]);
   expect(dictation().trouble?.line).toBe("Hold Ctrl+Shift+Space while you speak, and let go when you're done.");
+  // The line names the key as it is now.
+  setDictateKey({ code: "KeyD", ctrl: true, alt: true });
+  void start("key", into);
+  await heard();
+  mic.speak(0.05);
+  await stop();
+  expect(dictation().trouble?.line).toMatch(/^Hold Ctrl\+(Alt|Option)\+D while you speak/);
+});
+
+test("a tap is on until the next press, and too short a one just heard nothing", async () => {
+  void start("tap", into);
+  await heard();
+  expect(dictation()).toEqual({ state: "listening", by: "tap" });
+  mic.speak(0.05);
+  await stop();
+  expect(dictation().trouble?.line).toBe("Nothing was heard.");
+  void start("tap", into);
+  await heard();
+  mic.speak(1);
+  await stop();
+  expect(into).toHaveBeenCalledWith("hello there");
 });
 
 test("a clip the camp won't take, or can't turn into words, says why in the camp's words", async () => {

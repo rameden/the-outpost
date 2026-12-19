@@ -1,15 +1,18 @@
 // Dictation in the message box (services/dictation.service.ts does the listening): the key you
-// hold, the mic button, the waveform and the time beside it in the box's foot while it listens, and
-// the one line under the box when it can't, or before the first time.
+// hold or tap, the mic button, the waveform and the time beside it in the box's foot while it
+// listens, and what's under the box when it can't: who hears you, before the first time; the short
+// setup, when the outpost has no key for the provider it would use; or one line on what went wrong
+// and what to do next.
 //
 // The words go in at the cursor through the box's own insert, so they're one step to undo and the
 // markdown styling carries on. They're never sent: that stays your Enter.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { LinkButton, Spinner, TalkButton, Waveform } from "../parts/parts.tsx";
-import { DICTATE_KEY, dictateOver, matches } from "../config/shortcuts.ts";
+import { Button, LinkButton, Spinner, TalkButton, Waveform } from "../parts/parts.tsx";
+import { dictateOver, matches, useDictateKey } from "../config/shortcuts.ts";
+import { dictateMode } from "../stores/prefs.store.ts";
 import { say } from "../services/bus.service.ts";
-import { agree, cancel, dictation, dismiss, fit, level, onDictation, onLevel, start, stop, support } from "../services/dictation.service.ts";
+import { agree, cancel, dictation, dismiss, fit, keyPlace, level, onDictation, onLevel, start, stop, support, switchTo, type Setup } from "../services/dictation.service.ts";
 import type { MessageInputHandle } from "./MessageInput.tsx";
 
 // The waveform across the foot's gap, and the time beside it: how loud each tenth of a second was,
@@ -43,11 +46,37 @@ function Wave({ still }: { still: boolean }) {
   );
 }
 
+// The setup, in place of listening: the provider the outpost would use has no key. Connect one
+// (said where: it's done on the outpost's own machine), or use another the outpost already holds.
+function SetupNote({ setup, onUse }: { setup: Setup; onUse: (id: string) => Promise<void> }) {
+  const [switching, setSwitching] = useState("");
+  const { chosen, others } = setup, place = keyPlace(chosen.id);
+  const why = chosen.reason || `This outpost has no ${chosen.name} key.`; // (the camp's line may already say where a key goes)
+  const use = (id: string) => { setSwitching(id); void onUse(id).finally(() => setSwitching("")); };
+  return (
+    <div className="composer-setup" role="group" aria-label="Set up dictation">
+      <b>Set up dictation</b>
+      <p>
+        {why} {why.includes(place.label) ? "Keys are connected" : `A key is connected in ${place.label},`} on the outpost's own machine.
+        {chosen.id === "gemini" && " Gemini has a free tier, so a key need not cost money."}
+      </p>
+      {others.length > 0 && <p>Or use a provider this outpost already holds a key for.</p>}
+      {setup.error && <p className="composer-setup__error" role="alert">{setup.error}</p>}
+      <div className="composer-setup__actions">
+        <Button small variant={others.length ? "outline" : "primary"} disabled={!!switching} onClick={() => say({ do: "command", name: "settings", arg: place.section })}>Open {place.label}</Button>
+        {others.map((p) => <Button key={p.id} small disabled={!!switching} onClick={() => use(p.id)}>{switching === p.id ? `Switching to ${p.name}…` : `Use ${p.name}`}</Button>)}
+        <Button small variant="quiet" disabled={!!switching} onClick={dismiss}>Not now</Button>
+      </div>
+    </div>
+  );
+}
+
 // box: the message box the words go into.
 // What comes back is for Composer.tsx to place: keyDown (true: the key was dictation's), the mic
-// button for the box's foot, the waveform for the foot's gap beside it, and the line for under the box.
+// button for the box's foot, the waveform for the foot's gap beside it, and what goes under the box.
 export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown: (ev: KeyboardEvent<HTMLElement>) => boolean; talk: ReactNode; listening: ReactNode; note: ReactNode } {
   const d = useSyncExternalStore(onDictation, dictation);
+  const key = useDictateKey(); // the key as it is now, and whether it's held or tapped
   const at = useRef<[number, number] | null>(null); // where the cursor was when the listen began
 
   // The words, at the cursor. If you've left the box meanwhile, they go where the cursor was.
@@ -62,41 +91,50 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
     const text = el.value;
     el.insert(fit(text.slice(0, el.selectionStart), said, text.slice(el.selectionEnd)));
   };
-  const begin = (by: "key" | "button") => {
+  const begin = (by: "key" | "tap" | "button") => {
     const el = box.current;
     at.current = el ? [el.selectionStart, el.selectionEnd] : null;
-    void start(by, into);
+    void start(by, into, el?.el);
   };
 
-  // Letting go of the key ends a listen it started, wherever the keyboard is by then; so does the
-  // window losing the keyboard, since the key coming up would never be heard. Esc throws a listen
-  // away, and is nothing else's while there is one (it doesn't also close a menu or a pane).
+  // Letting go of the key ends a listen it started held, wherever the keyboard is by then; so does
+  // the window losing the keyboard, since the key coming up would never be heard. While there's a
+  // listen the key is dictation's wherever it's pressed: held, its repeats type nothing; in tap
+  // mode the next press ends a listen that a tap or the button started. Esc throws a listen away,
+  // and is nothing else's while there is one (it doesn't also close a menu or a pane).
   useEffect(() => {
     const held = () => dictation().state !== "idle" && dictation().by === "key";
     const up = (ev: globalThis.KeyboardEvent) => { if (held() && dictateOver(ev)) void stop(); };
     const away = () => { if (held()) void stop(); };
-    const esc = (ev: globalThis.KeyboardEvent) => {
-      if (ev.key !== "Escape" || dictation().state === "idle") return;
+    const down = (ev: globalThis.KeyboardEvent) => {
+      const now = dictation();
+      if (ev.key === "Escape" && now.state !== "idle") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return cancel();
+      }
+      if (now.state === "idle" || !matches("dictate", ev)) return;
       ev.preventDefault();
       ev.stopPropagation();
-      cancel();
+      if (ev.repeat || now.by === "key" || dictateMode.get() !== "tap") return;
+      if (now.state === "listening") void stop();
+      else if (now.state === "asking") cancel();
     };
     window.addEventListener("keyup", up, true);
     window.addEventListener("blur", away);
-    document.addEventListener("keydown", esc, true);
+    document.addEventListener("keydown", down, true);
     return () => {
       window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", away);
-      document.removeEventListener("keydown", esc, true);
+      document.removeEventListener("keydown", down, true);
     };
   }, []);
 
-  // The key, pressed in the box. Held, it repeats: each repeat is still dictation's (no space is
-  // typed), and starts nothing.
+  // The key, pressed in the box with nothing on: it starts a listen, held or tapped as Settings has it.
   const keyDown = (ev: KeyboardEvent<HTMLElement>) => {
     if (!matches("dictate", ev)) return false;
     ev.preventDefault();
-    if (!ev.repeat) begin("key");
+    if (!ev.repeat) begin(dictateMode.get() === "tap" ? "tap" : "key");
     return true;
   };
 
@@ -108,9 +146,10 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
     else if (now === "asking") cancel();
   };
   const cant = support();
-  const how = `${d.by === "key" ? "Let go" : "Press the mic again"} to put your words in the box. Esc throws them away.`;
+  // How this listen ends: the key held is let go; the key tapped or the button is pressed again.
+  const how = `${d.by === "key" ? "Let go" : d.by === "tap" ? `Press ${key.label} again` : "Press the mic again"} to put your words in the box. Esc throws them away.`;
   const talk = (
-    <TalkButton title={d.state === "listening" ? how : undefined} listening={d.state === "listening" || d.state === "asking"} busy={d.state === "sending"} off={cant?.line} keys={DICTATE_KEY.label}
+    <TalkButton title={d.state === "listening" ? how : undefined} listening={d.state === "listening" || d.state === "asking"} busy={d.state === "sending"} off={cant?.line} keys={key.label} tap={key.tap}
       onMouseDown={(ev) => ev.preventDefault() /* the keyboard stays in the box */} onClick={press} />
   );
 
@@ -122,14 +161,15 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
 
   const note = d.tell ? (
     <div className="composer-note" role="status">
-      Your voice goes to {d.tell} to be turned into text. Outpost keeps none of the sound.{" "}
-      <LinkButton inherit icon={false} onClick={() => void agree(into)}>Use the microphone</LinkButton>{" "}
+      {d.where ?? `Your voice goes to ${d.tell} to be turned into text.`} Outpost keeps none of the sound.{" "}
+      <LinkButton inherit icon={false} onClick={() => void agree(into, box.current?.el)}>Use the microphone</LinkButton>{" "}
       <LinkButton inherit icon={false} onClick={dismiss}>Not now</LinkButton>
     </div>
+  ) : d.setup ? (
+    <SetupNote setup={d.setup} onUse={(id) => switchTo(id, into, box.current?.el)} />
   ) : d.trouble ? (
     <div className="composer-note" role="status">
       {d.trouble.line}{" "}
-      {d.trouble.what === "no-key" && <><LinkButton inherit icon={false} onClick={() => say({ do: "command", name: "settings", arg: "models" })}>Connect a key in Settings → Models</LinkButton>{" "}</>}
       {d.trouble.what !== "nothing" && <LinkButton inherit icon={false} onClick={dismiss}>Dismiss</LinkButton>}
     </div>
   ) : null;
