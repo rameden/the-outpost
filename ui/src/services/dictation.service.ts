@@ -307,7 +307,7 @@ export type Trouble = { what: "refused" | "insecure" | "no-mic" | "unsupported" 
 // that has one, as its state tells of it.
 export type Setup = { chosen: ListenProvider; others: ListenProvider[]; machine?: ListenMachine; error?: string };
 // asking: the press is in, and the microphone (or the camp) hasn't answered yet. sending: you've let
-// go, and the clip is with the camp. by: what started it: the key held (ended by letting go), the
+// go, and the clip is with the camp (or a live listen's final text is on its way). by: what started it: the key held (ended by letting go), the
 // key tapped or the button (ended by the next press).
 // tell: the provider to name before the first listen ("Gemini"), until you've said yes; where: the
 // line on where your voice goes with it.
