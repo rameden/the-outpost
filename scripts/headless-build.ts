@@ -6,8 +6,9 @@
 // bundled into the one file but what a bench run never loads or can't be bundled:
 //   - the Agent SDK (the subscription runtime; a bench run uses the API runtime);
 //   - node-pty and @xterm/headless (the page's terminal), onnxruntime-node and the tokenizers
-//     (the embedder: a bench run turns it off). Each is loaded only when needed, and its absence
-//     is handled where it's loaded;
+//     (the embedder: a bench run turns it off), sherpa-onnx-node (dictation on the machine: no
+//     bench run dictates, and its helper process isn't in the bundle, so it says it isn't there).
+//     Each is loaded only when needed, and its absence is handled where it's loaded;
 //   - web-tree-sitter and its grammars, which load .wasm files by their own paths: they're copied
 //     into the bundle's node_modules/, only the files they read.
 //
@@ -31,7 +32,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "dist");
 const STAGE = join(DIST, "bench", "outpost");
 const TARBALL = join(DIST, "outpost-headless.tar.gz");
-const EXTERNAL = ["@anthropic-ai/claude-agent-sdk", "node-pty", "@xterm/headless", "onnxruntime-node", "@huggingface/tokenizers", "web-tree-sitter"];
+const EXTERNAL = ["@anthropic-ai/claude-agent-sdk", "node-pty", "@xterm/headless", "onnxruntime-node", "@huggingface/tokenizers", "sherpa-onnx-node", "web-tree-sitter"];
 
 console.log("🔨 Building headless for a benchmark's container (src/ → dist/headless.mjs)…");
 await build({

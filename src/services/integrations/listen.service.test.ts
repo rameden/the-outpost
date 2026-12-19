@@ -113,12 +113,19 @@ function files(dir = camp): Map<string, string> {
   return out;
 }
 
+// The state without the on-machine engine's part (listenmachine.service.test.ts has that): here, in a
+// test run with no stand-in, the machine is never there to be had.
+const providersPart = (s: ReturnType<typeof listenState>) => {
+  const { machine, ...rest } = s;
+  assert.equal(machine.state, "unavailable");
+  return rest;
+};
 const row = (id: Who, name: string, ready: boolean) => ({ id, name, ready, ...(ready ? {} : { reason: NO_KEY[id] }), where: WHERE[id] });
 
 test("no Gemini key: not ready, with one line saying why, and a clip says the same", async () => {
   useKey(null);
   const state = listenState();
-  assert.deepEqual(state, {
+  assert.deepEqual(providersPart(state), {
     ready: false, engine: "provider", provider: "gemini", providerName: "Gemini", reason: NO_KEY.gemini, where: WHERE.gemini,
     providers: [row("gemini", "Gemini", false), row("elevenlabs", "ElevenLabs", false), row("openai", "OpenAI", false)],
   });
@@ -145,7 +152,7 @@ test("the state lists all three, in order, each ready only with its key", async 
 
 test("a clip gives its words, sent to Gemini Transcribe in English with the outpost's key", async () => {
   useKey(GOOD.gemini);
-  const { providers: _, ...state } = listenState();
+  const { providers: _, ...state } = providersPart(listenState());
   assert.deepEqual(state, { ready: true, engine: "provider", provider: "gemini", providerName: "Gemini", where: WHERE.gemini });
   const clip = wav(1.5);
   const res = await post(clip);
@@ -169,7 +176,7 @@ const fileIn = async (form: FormData, name = "file") => Buffer.from(await (form.
 test("chosen, ElevenLabs hears a clip with Scribe v3, in English, with Outpost's words as key terms", async () => {
   useKeys(ALL);
   chooseListener("elevenlabs");
-  const { providers: _, ...state } = listenState();
+  const { providers: _, ...state } = providersPart(listenState());
   assert.deepEqual(state, { ready: true, engine: "provider", provider: "elevenlabs", providerName: "ElevenLabs", where: WHERE.elevenlabs });
   answer = scribed("  Ask the Warden to check the worktree. ");
   const clip = wav(1.2);
@@ -217,7 +224,7 @@ test("the choice is kept in camp/listen.json, across a restart", async () => {
   assert.equal(sent.ok, true);
   assert.deepEqual(sent.listen, { ...listenState(), live: false });
   assert.equal(sent.listen.provider, "openai");
-  assert.deepEqual(JSON.parse(readFileSync(LISTEN_PATH, "utf8")), { provider: "openai" });
+  assert.deepEqual(JSON.parse(readFileSync(LISTEN_PATH, "utf8")), { provider: "openai", engine: "provider", model: "moonshine-base" });
   // A fresh copy of the ear, as the outpost starting again would have, hears through the one kept.
   const again = await import(`./listen.service.ts?restart=${Date.now()}`);
   assert.equal(again.listenState().provider, "openai");
@@ -233,11 +240,14 @@ test("the choice is kept in camp/listen.json, across a restart", async () => {
 
 test("an unknown provider is refused, and the choice stays as it was", async () => {
   chooseListener("elevenlabs");
-  for (const body of [{ provider: "whisper" }, { provider: "" }, {}, { provider: 3 }]) {
+  for (const body of [{ provider: "whisper" }, { provider: "" }, { provider: 3 }]) {
     const res = await set(body);
     assert.equal(res.status, 400);
-    assert.match((await res.json()).error, /no speech provider called .*Choose Gemini, ElevenLabs or OpenAI/);
+    assert.match((await res.json()).error, /no speech provider called .*Choose Gemini, ElevenLabs, OpenAI or this machine/);
   }
+  const none = await set({});
+  assert.equal(none.status, 400);
+  assert.match((await none.json()).error, /Say who should hear you/);
   assert.equal(listenState().provider, "elevenlabs");
   assert.throws(() => chooseListener("groq"), /no speech provider called "groq"/);
 });

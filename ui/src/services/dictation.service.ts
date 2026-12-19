@@ -20,6 +20,7 @@ import { ApiError, TOKEN, errorText, signOut, storeGet, storeSet } from "./api.s
 import { player } from "./readaloud.service.ts";
 import { inDesktopApp } from "./desktop.service.ts";
 import { dictateLabel, onMac } from "../config/shortcuts.ts";
+import type { ListenMachine } from "./listenmachine.service.ts";
 
 export const RATE = 16_000;       // what the camp is sent, always
 export const MAX_SECONDS = 300;   // a listen ends by itself here: about 9.6 MB, the most the page sends
@@ -115,7 +116,9 @@ export type ListenProvider = { id: string; name: string; ready: boolean; reason?
 // What the camp says of its ear: whether the chosen provider can hear, who that is (providerName:
 // "Gemini"), and every provider it could be. A camp from before there was a choice sends neither
 // `where` nor `providers`: it's taken as having the one provider it names (providersOf).
-export type ListenState = { ready: boolean; engine?: string; provider?: string; providerName?: string; reason?: string; where?: string; providers?: ListenProvider[] };
+// machine: the model on this machine, from a camp that has one (with it chosen, engine is "machine"
+// and provider "machine", named "this machine").
+export type ListenState = { ready: boolean; engine?: string; provider?: string; providerName?: string; reason?: string; where?: string; providers?: ListenProvider[]; machine?: ListenMachine };
 
 // The chosen provider, as one of them.
 export function chosenOf(s: ListenState): ListenProvider {

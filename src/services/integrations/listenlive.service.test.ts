@@ -203,6 +203,27 @@ test("the state says whether live words are on offer: Gemini with its key, and n
   assert.equal(back.json.listen.live, true);
 });
 
+test("the model on this machine has no live words: live is false with it chosen, whatever keys are held, and a start says so", async () => {
+  const state = async () => (await (await fetch(`${base}/api/listen/state`, { headers: { "x-camp-token": TOKEN } })).json()) as any;
+  // Gemini is kept as the provider and its key is held: it's the engine that says no.
+  assert.equal((await state()).live, true);
+  const set = await call("/api/listen/set", { engine: "machine" });
+  assert.deepEqual([set.status, set.json.listen.engine, set.json.listen.provider, set.json.listen.live], [200, "machine", "machine", false]);
+  assert.deepEqual([(await state()).engine, (await state()).live], ["machine", false]);
+  // Ready or not (here its model isn't fetched), and whichever provider is kept beside it.
+  for (const provider of ["gemini", "machine"] as const) for (const ready of [true, false]) assert.equal(liveOffered({ engine: "machine", provider, ready }), false);
+
+  const got = await call("/api/listen/live/start");
+  assert.deepEqual([got.status, got.json.error], [400, "The model on this machine has no live words in Outpost yet. Dictation with it sends a clip when you let go."]);
+  assert.throws(() => startListening(), /model on this machine has no live words/);
+  assert.equal(sockets.length, 0, "nothing was reached");
+
+  // Back to the provider, and they're on offer again.
+  const back = await call("/api/listen/set", { engine: "provider" });
+  assert.deepEqual([back.json.listen.engine, back.json.listen.provider, back.json.listen.live], ["provider", "gemini", true]);
+  assert.ok((await start()).id);
+});
+
 test("no live words to start: no key says the provider's own line, and one with no live service says so", async () => {
   useKeys({});
   let got = await call("/api/listen/live/start");

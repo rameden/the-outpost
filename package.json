@@ -98,6 +98,7 @@
   },
   "optionalDependencies": {
     "@huggingface/tokenizers": "^0.2.0",
-    "onnxruntime-node": "^1.30.0"
+    "onnxruntime-node": "^1.30.0",
+    "sherpa-onnx-node": "^2.0.4"
   }
 }

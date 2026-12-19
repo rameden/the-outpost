@@ -17,7 +17,8 @@
 //
 // Only Gemini has a live service here so far: gemini-transcribe-live-1 over Google's Live API, a
 // WebSocket reached with Node's own (no package). With ElevenLabs or OpenAI chosen there are no
-// live words, /api/listen/state says so (live: false) and the page sends a clip instead.
+// live words, and none with the model on this machine: /api/listen/state says so (live: false)
+// and the page sends a clip instead.
 
 import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
@@ -221,14 +222,23 @@ const geminiLive: LiveSpeech = {
 
 // The providers that have a live service here.
 const LIVE: Partial<Record<SpeechId, LiveSpeech>> = { gemini: geminiLive };
+// Who would hear a live listen, as the ear's state has it: a provider with a live service, and
+// its id. Nobody when the model on this machine hears (listenmachine.service.ts): it takes a
+// clip whole and has no words to give as you speak, whichever provider is kept beside it.
+type Hearer = Pick<ListenState, "engine" | "provider">;
+function liveFor(state: Hearer): { id: SpeechId; speech: LiveSpeech } | undefined {
+  if (state.engine !== "provider" || state.provider === "machine") return undefined;
+  const speech = LIVE[state.provider];
+  return speech && { id: state.provider, speech };
+}
 
-// Whether live words are on offer now: the chosen provider has a live service and the outpost
+// Whether live words are on offer now: a provider hears, it has a live service and the outpost
 // holds its key. When not, the page records a clip (listen.service.ts).
-export function liveOffered(state: Pick<ListenState, "engine" | "provider" | "ready"> = listenState()): boolean {
-  return state.engine === "provider" && state.ready && !!LIVE[state.provider]?.key();
+export function liveOffered(state: Hearer & Pick<ListenState, "ready"> = listenState()): boolean {
+  return state.ready && !!liveFor(state)?.speech.key();
 }
 // The ear's state with that said in it, for the page.
-export const withLive = <S extends Pick<ListenState, "engine" | "provider" | "ready">>(state: S): S & { live: boolean } => ({ ...state, live: liveOffered(state) });
+export const withLive = <S extends Hearer & Pick<ListenState, "ready">>(state: S): S & { live: boolean } => ({ ...state, live: liveOffered(state) });
 
 // ---------- The reports ----------
 export type ListenReport =
@@ -410,8 +420,9 @@ function stop(l: Listen, pieces: number | null): Promise<{ text: string }> {
 // words to be had (no live service, no key) or too many are listening.
 export function startListening() {
   const state = listenState();
-  const speech = state.engine === "provider" ? LIVE[state.provider] : undefined;
-  if (!speech) throw new ProviderError(`${state.providerName} has no live words in Outpost yet. Dictation with it sends a clip when you let go.`);
+  const hearer = liveFor(state);
+  if (!hearer) throw new ProviderError(`${state.engine === "machine" ? "The model on this machine" : state.providerName} has no live words in Outpost yet. Dictation with it sends a clip when you let go.`);
+  const { speech } = hearer;
   const key = speech.key();
   if (!key) throw new ProviderError(state.reason ?? `Connect a ${speech.name} key to dictate with ${speech.name}.`);
   if ([...listens.values()].filter((x) => !x.over).length >= AT_ONCE) throw refused("busy", `${AT_ONCE} are listening at once already, which is the most. Stop one and try again.`);
@@ -421,7 +432,7 @@ export function startListening() {
   // Nobody may be waiting for it (a listen that's cancelled before any stop).
   answer.catch(() => {});
   const l: Listen = {
-    id: randomBytes(12).toString("hex"), provider: state.provider, speech, line: { sound() {}, end() {}, close() {} },
+    id: randomBytes(12).toString("hex"), provider: hearer.id, speech, line: { sound() {}, end() {}, close() {} },
     words: "", next: 0, waiting: new Map(), heard: 0, loud: false,
     stopping: false, stopAt: performance.now(), pieces: null, soundEnded: false,
     answer, settle: { ok, no }, streams: 0,
