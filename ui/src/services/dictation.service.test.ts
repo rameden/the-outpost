@@ -502,6 +502,30 @@ test("live: the sound goes as it's spoken, the words so far come back, and letti
   expect(mic.closed()).toBe(true);
 });
 
+test("a listen for Velocity says so to the camp, clip and live; dictation's own doesn't", async () => {
+  // A clip: ?velocity=1 on Velocity's, nothing on dictation's.
+  void start("key", into, null, { velocity: true });
+  await heard();
+  mic.speak(1);
+  await stop();
+  void start("key", into);
+  await heard();
+  mic.speak(1);
+  await stop();
+  expect(ear.clips.map((c) => c.url)).toEqual(["/api/listen/clip?velocity=1", "/api/listen/clip"]);
+  // Live: { velocity: true } in the start's body on Velocity's, an empty body on dictation's.
+  ear.state = LIVE;
+  void start("key", into, null, { velocity: true });
+  await heard();
+  await vi.waitFor(() => expect(ear.live.starts).toBe(1));
+  await stop();
+  void start("key", into);
+  await heard();
+  await vi.waitFor(() => expect(ear.live.starts).toBe(2));
+  await stop();
+  expect(ear.live.started).toEqual([{ velocity: true }, {}]);
+});
+
 test("live: the pieces are the same sound a clip would have carried", async () => {
   ear.state = LIVE;
   void start("button", into);

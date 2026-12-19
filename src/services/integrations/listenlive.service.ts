@@ -23,7 +23,7 @@
 import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { ProviderError, providerKey } from "../../providers/providers.provider.js";
-import { OUR_WORDS, listenState, type ListenState, type SpeechId } from "./listen.service.js";
+import { listenState, wordsFor, type ListenState, type SpeechId } from "./listen.service.js";
 
 // ---------- What a listen may be ----------
 // The sound: 16 kHz, mono, 16-bit, so 32,000 bytes a second.
@@ -417,8 +417,9 @@ function stop(l: Listen, pieces: number | null): Promise<{ text: string }> {
 }
 
 // Start a listen with the chosen provider. Throws a line a person can read when there are no live
-// words to be had (no live service, no key) or too many are listening.
-export function startListening() {
+// words to be had (no live service, no key) or too many are listening. velocity: a listen of
+// Velocity's, sent its words as well as dictation's (wordsFor in listen.service.ts).
+export function startListening(o: { velocity?: boolean } = {}) {
   const state = listenState();
   const hearer = liveFor(state);
   if (!hearer) throw new ProviderError(`${state.engine === "machine" ? "The model on this machine" : state.providerName} has no live words in Outpost yet. Dictation with it sends a clip when you let go.`);
@@ -438,7 +439,7 @@ export function startListening() {
     answer, settle: { ok, no }, streams: 0,
   };
   listens.set(l.id, l);
-  l.line = speech.open({ key, words: OUR_WORDS }, {
+  l.line = speech.open({ key, words: wordsFor(o) }, {
     words(text) {
       const t = tidy(text);
       if (l.over || t === l.words) return;

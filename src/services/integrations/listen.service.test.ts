@@ -52,7 +52,8 @@ process.env.ELEVENLABS_BASE_URL = standIn;
 process.env.PROVIDER_BASE_URL_OPENAI = `${standIn}/v1`;
 for (const k of ["GEMINI_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY"]) delete process.env[k];
 
-const { hear, listenState, chooseListener, setListenTimeoutForTests, CLIP_MAX, OUR_WORDS, LISTEN_PATH } = await import("./listen.service.ts");
+const { hear, listenState, chooseListener, setListenTimeoutForTests, wordsFor, CLIP_MAX, OUR_WORDS, VELOCITY_WORDS, LISTEN_PATH } = await import("./listen.service.ts");
+const crew = await import("../crew/crew.service.ts");
 const { PROVIDERS_PATH } = await import("../../providers/providers.provider.ts");
 const { writeJsonAtomic } = await import("../../utils/atomic.ts");
 const { listener } = await import("../../routes/router.ts");
@@ -98,8 +99,8 @@ const NO_KEY = {
   openai: "Connect an OpenAI key in Settings → Models to dictate with OpenAI.",
 };
 const set = (body: unknown) => fetch(`${base}/api/listen/set`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
-const post = (body: Buffer, headers: Record<string, string> = {}) =>
-  fetch(`${base}/api/listen/clip`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "audio/wav", ...headers }, body: new Uint8Array(body) });
+const post = (body: Buffer, headers: Record<string, string> = {}, query = "") =>
+  fetch(`${base}/api/listen/clip${query}`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "audio/wav", ...headers }, body: new Uint8Array(body) });
 
 // Every file under the camp's folder, with what it holds.
 function files(dir = camp): Map<string, string> {
@@ -214,6 +215,63 @@ test("chosen, OpenAI hears a clip with gpt-transcribe, in English, with Outpost'
   assert.deepEqual(form.getAll("keywords[]"), OUR_WORDS);
   assert.equal(form.get("response_format"), "json");
   assert.ok((await fileIn(form)).equals(clip));
+});
+
+// ---------- Velocity's words ----------
+// No word twice, whatever its capitals.
+const once = (list: string[]) => assert.equal(new Set(list.map((w) => w.toLowerCase())).size, list.length, `a word twice in ${list.join(", ")}`);
+// What each provider was sent as its word list.
+const sentWords = (x: (typeof seen)[number]) => (x.who === "gemini" ? x.body.generationConfig.audioTranscriptionConfig.customVocabulary : x.form!.getAll(x.who === "elevenlabs" ? "keyterms" : "keywords[]"));
+
+test("dictation's own listens send its words alone; Velocity's add its own and the crew as the Guild names them", () => {
+  assert.equal(wordsFor(), OUR_WORDS);
+  assert.equal(wordsFor({ velocity: false }), OUR_WORDS);
+  const v = wordsFor({ velocity: true });
+  // The Guild's six are dictation's words already: only the Outrider is new.
+  assert.deepEqual(v, [...OUR_WORDS, ...VELOCITY_WORDS, "Outrider"]);
+  assert.deepEqual(VELOCITY_WORDS, ["Velocity", "Constellation", "Whiteout", "standup", "Today"]);
+  once(v);
+});
+
+test("Velocity's words follow the pack in use, its name for the Outrider too, and take in a crew member you added", () => {
+  crew.setPack("spring");
+  const m = crew.addMember({ name: "Librarian", role: "Finds and summarizes documents.", abilities: { web: true } });
+  try {
+    const v = wordsFor({ velocity: true });
+    for (const name of ["Head Gardener", "Bumblebee", "Songbird", "Potter", "Weeder", "Kite Flyer", "Hare", "Librarian"]) assert.ok(v.includes(name), `${name} is in`);
+    for (const w of [...OUR_WORDS, ...VELOCITY_WORDS]) assert.ok(v.includes(w), `${w} is in`);
+    once(v);
+    assert.deepEqual(wordsFor(), OUR_WORDS, "dictation's own are as they were");
+    // Read as it is at that moment: another pack, another set of names.
+    crew.setPack("pirate");
+    const p = wordsFor({ velocity: true });
+    assert.ok(p.includes("Helmsman") && !p.includes("Hare") && !p.includes("Head Gardener"));
+    once(p);
+  } finally {
+    crew.removeMember(m.id);
+    crew.setPack("guild");
+  }
+});
+
+test("a clip for Velocity (?velocity=1) sends its wider list to each provider; a plain clip sends what it did before", async () => {
+  useKeys(ALL);
+  crew.setPack("spring");
+  try {
+    const v = wordsFor({ velocity: true });
+    assert.ok(v.includes("Hare"));
+    for (const [id, heard] of [["gemini", words("Ask the Hare.")], ["elevenlabs", scribed("Ask the Hare.")], ["openai", transcribed("Ask the Hare.")]] as const) {
+      chooseListener(id);
+      answer = heard;
+      assert.deepEqual(await (await post(wav(1), {}, "?velocity=1")).json(), { text: "Ask the Hare." });
+      assert.equal(seen.at(-1)!.who, id);
+      assert.deepEqual(sentWords(seen.at(-1)!), v, `${id}, Velocity's`);
+      assert.deepEqual(await (await post(wav(1))).json(), { text: "Ask the Hare." });
+      assert.deepEqual(sentWords(seen.at(-1)!), OUR_WORDS, `${id}, dictation's`);
+      // Only "1" asks for Velocity's.
+      await post(wav(1), {}, "?velocity=yes");
+      assert.deepEqual(sentWords(seen.at(-1)!), OUR_WORDS, `${id}, not quite asked`);
+    }
+  } finally { crew.setPack("guild"); }
 });
 
 test("the choice is kept in camp/listen.json, across a restart", async () => {
