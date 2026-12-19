@@ -35,6 +35,7 @@ import { isOutpostKey } from "../stores/tickets.store.ts";
 import { StatusStack, queueBehind } from "./StatusStack.tsx";
 import { NO_RECALL, pastRequests, recallStep, type Recall } from "../utils/recall.ts";
 import { whichOf } from "../config/shortcuts.ts";
+import { useDictate } from "./Dictate.tsx";
 
 const MAX_FOLDER_FILES = 200;
 
@@ -211,6 +212,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   pendingNow.current = pending;
 
   const focus = () => input.current?.focus();
+  const dictate = useDictate(input);
 
   // Once new text is in the box, put the cursor where whoever changed it asked. (The box grows
   // with the message by itself, up to a point: see .mi in the stylesheet.)
@@ -494,6 +496,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   useEffect(() => () => clearTimeout(mentionTimer.current), []);
 
   function onKeyDown(ev: KeyboardEvent<HTMLElement>) {
+    if (dictate.keyDown(ev)) return; // the dictation key, held: Dictate.tsx
     if (mention?.items.length) {
       if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
         ev.preventDefault();
@@ -805,6 +808,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           </>}
           /* How full the conversation's context is and your plan's limit, if you've turned it on (Settings → Appearance). */
           meter={<ComposerMeter S={S} conversation={followed} />}
+          /* Dictation: the mic beside Send, and the line that says the box is listening (Dictate.tsx). */
+          talk={dictate.talk} listening={dictate.listening}
           running={!!live} onStop={() => void stopLive()} stopping={!!live && stopping === live} steer={steer} words={packWords}
           onSteer={(now) => { setSteer(now); if (typed) void submit(null, now); focus(); }}
           onSend={(said) => void submit(null, !!live && steer && !/^@\w+/.test(said.trim()))} />
@@ -815,6 +820,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           <LinkButton inherit icon={false} onClick={() => keepPasteInline(pastedNow)}>Undo</LinkButton>
         </div>
       )}
+      {dictate.note}
       {error && <Banner tone="bad" title={error} />}
       <Input type="file" multiple hidden ref={pickFiles} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
       <Input type="file" multiple hidden ref={pickFolder} {...{ webkitdirectory: "" }} onChange={(ev) => { if (ev.target.files) void addFolder(ev.target.files); ev.target.value = ""; }} />
