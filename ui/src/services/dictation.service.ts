@@ -26,7 +26,7 @@ import tapUrl from "./dictation.worklet.js?url";
 import { ApiError, TOKEN, errorText, signOut, storeGet, storeSet } from "./api.service.ts";
 import { player } from "./readaloud.service.ts";
 import { inDesktopApp } from "./desktop.service.ts";
-import { dictateLabel, onMac } from "../config/shortcuts.ts";
+import { dictateLabel, onMac, velocityLabel } from "../config/shortcuts.ts";
 import { dictateLive } from "../stores/prefs.store.ts";
 import { fetchMachineModel, type ListenMachine } from "./listenmachine.service.ts";
 
@@ -312,7 +312,9 @@ export type Setup = { chosen: ListenProvider; others: ListenProvider[]; machine?
 // key tapped or the button (ended by the next press).
 // tell: the provider to name before the first listen ("Gemini"), until you've said yes; where: the
 // line on where your voice goes with it.
-export type Dictation = { state: "idle" | "asking" | "listening" | "sending"; by?: "key" | "tap" | "button"; tell?: string; where?: string; setup?: Setup; trouble?: Trouble };
+// velocity: it's Velocity's (ui/src/velocity/), not the message box's: the box draws none of it,
+// and the Velocity bar draws all of it, what to say first and what went wrong included.
+export type Dictation = { state: "idle" | "asking" | "listening" | "sending"; by?: "key" | "tap" | "button"; tell?: string; where?: string; setup?: Setup; trouble?: Trouble; velocity?: boolean };
 
 // What went wrong is said for this long, then put away by itself (the box's snackbar: Dictate.tsx).
 export const TROUBLE_MS = 10_000;
@@ -328,6 +330,8 @@ const set = (d: Dictation) => {
   for (const f of watching) f();
 };
 export const dictation = () => now;
+// Whose it is, carried on every state of a listen and what it ends with.
+const mine = (o: { velocity?: boolean }): { velocity?: true } => (o.velocity ? { velocity: true } : {});
 export const onDictation = (f: () => void) => { watching.add(f); return () => { watching.delete(f); }; };
 
 // The meter's level (0 to 1), apart from the rest: it moves many times a second, and only the meter draws it.
@@ -451,7 +455,7 @@ function end(l: Listen, rest: Pick<Dictation, "tell" | "where" | "setup" | "trou
   current = null;
   setLevel(0);
   setHeard("");
-  set({ state: "idle", ...rest });
+  set({ state: "idle", ...rest, ...mine(l) });
 }
 
 // Open the microphone and start taking its sound. A stream that arrives after the listen is over
@@ -493,12 +497,12 @@ function open(l: Listen): Promise<void> {
 // which the camp hears with Velocity's words (its views and the crew's names) as well as dictation's.
 export async function start(by: "key" | "tap" | "button", into: (text: string) => void, field?: Element | null, o: { velocity?: boolean } = {}): Promise<void> {
   if (current) return;
-  if (secretField(field)) return set({ state: "idle", trouble: SECRET });
+  if (secretField(field)) return set({ state: "idle", trouble: SECRET, ...mine(o) });
   const cant = support();
-  if (cant) return set({ state: "idle", trouble: cant });
+  if (cant) return set({ state: "idle", trouble: cant, ...mine(o) });
   const l: Listen = { by, into, over: false, rate: 0, heard: [], frames: 0, ...(o.velocity ? { velocity: true } : {}) };
   current = l;
-  set({ state: "asking", by });
+  set({ state: "asking", by, ...mine(l) });
   try {
     // Told before who hears you: the microphone opens while the camp is asked whether it can hear,
     // so no word is lost to the wait. The first time, the camp is asked first, and the microphone
@@ -516,7 +520,7 @@ export async function start(by: "key" | "tap" | "button", into: (text: string) =
     l.cleared = true;
     await mic;
     if (current !== l || l.over) return;
-    set({ state: "listening", by });
+    set({ state: "listening", by, ...mine(l) });
     l.limit = setTimeout(() => { if (current === l) void stop(); }, MAX_SECONDS * 1000);
     if (state.live === true && dictateLive.get()) goLive(l);
   } catch (e) {
@@ -637,15 +641,15 @@ async function finish(l: Listen, v: Live): Promise<void> {
 // that brought the setup up goes ahead with it (as the button's: the box says where your voice
 // goes with it first, as for any provider you haven't used here).
 export async function switchTo(id: string, into: (text: string) => void, field?: Element | null): Promise<void> {
-  const setup = now.setup;
+  const setup = now.setup, o = mine(now);
   if (!setup || current) return;
   try {
     await chooseProvider(id);
     if (now.setup !== setup) return; // put away meanwhile
     set({ state: "idle" });
-    return start("button", into, field);
+    return start("button", into, field, o);
   } catch (e) {
-    if (now.setup === setup) set({ state: "idle", setup: { ...setup, error: e instanceof ApiError ? e.message : errorText(e) } });
+    if (now.setup === setup) set({ state: "idle", setup: { ...setup, error: e instanceof ApiError ? e.message : errorText(e) }, ...o });
   }
 }
 
@@ -655,7 +659,7 @@ export async function switchTo(id: string, into: (text: string) => void, field?:
 // switchTo's does; "settings" when it can't yet, the setup is put away and the caller sends you to
 // Settings → Voice; "" when nothing came of it (the setup says why, or was put away meanwhile).
 export async function switchToMachine(into: (text: string) => void, field?: Element | null): Promise<"heard" | "settings" | ""> {
-  const setup = now.setup, machine = setup?.machine;
+  const setup = now.setup, machine = setup?.machine, o = mine(now);
   if (!setup || !machine || current) return "";
   try {
     let state = await chooseProvider("machine");
@@ -664,10 +668,10 @@ export async function switchToMachine(into: (text: string) => void, field?: Elem
     if (now.setup !== setup) return ""; // put away meanwhile
     set({ state: "idle" });
     if (!state.ready) return "settings";
-    void start("button", into, field);
+    void start("button", into, field, o);
     return "heard";
   } catch (e) {
-    if (now.setup === setup) set({ state: "idle", setup: { ...setup, error: e instanceof ApiError ? e.message : errorText(e) } });
+    if (now.setup === setup) set({ state: "idle", setup: { ...setup, error: e instanceof ApiError ? e.message : errorText(e) }, ...o });
     return "";
   }
 }
@@ -675,12 +679,12 @@ export async function switchToMachine(into: (text: string) => void, field?: Elem
 // Yes to "Your voice goes to …": remembered, and the listen it was holding up starts (as the button's:
 // it's on until pressed again).
 export function agree(into: (text: string) => void, field?: Element | null): Promise<void> {
-  const name = now.tell;
+  const name = now.tell, o = mine(now);
   if (!name || current) return Promise.resolve();
   toldHere = name;
   storeSet(TOLD_KEY, name);
   set({ state: "idle" });
-  return start("button", into, field);
+  return start("button", into, field, o);
 }
 
 // Put away what the box is saying: who hears you or the setup (under it), or what went wrong (the snackbar over it).
@@ -703,7 +707,7 @@ export async function stop(): Promise<void> {
   }
   if (now.state !== "listening") return;
   clearTimeout(l.limit);
-  set({ state: "sending", by: l.by });
+  set({ state: "sending", by: l.by, ...mine(l) });
   letGo(l);
   // The last few milliseconds are still with the tap: ask for them, and don't wait long.
   await new Promise<void>((done) => {
@@ -715,7 +719,7 @@ export async function stop(): Promise<void> {
   close(l);
   setLevel(0);
   if (l.frames < MIN_SECONDS * l.rate) {
-    return end(l, { trouble: { what: "nothing", line: l.by === "key" ? `Hold ${dictateLabel()} while you speak, and let go when you're done.` : "Nothing was heard." } });
+    return end(l, { trouble: { what: "nothing", line: l.by === "key" ? `Hold ${l.velocity ? velocityLabel() : dictateLabel()} while you speak, and let go when you're done.` : "Nothing was heard." } });
   }
   return l.live ? finish(l, l.live) : sendClip(l);
 }

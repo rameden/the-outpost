@@ -1,7 +1,7 @@
 // Dictation's page half: the sound as a 16 kHz WAV file whatever the microphone runs at, and a
 // listen from the press to the words, against a stand-in microphone and a stand-in ear.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MAX_SECONDS, PIECE, RATE, TROUBLE_MS, agree, cancel, chooseProvider, chosenOf, dictation, dismiss, fit, forgetDictation, heard as wordsSoFar, keyPlace, level, levelOf, listenState, pcm, pieces, providersOf, refusedLine, resample, secretField, start, stop, switchTo, switchToMachine, wav, whereOf } from "./dictation.service.ts";
+import { MAX_SECONDS, PIECE, RATE, TROUBLE_MS, agree, cancel, onDictation, chooseProvider, chosenOf, dictation, dismiss, fit, forgetDictation, heard as wordsSoFar, keyPlace, level, levelOf, listenState, pcm, pieces, providersOf, refusedLine, resample, secretField, start, stop, switchTo, switchToMachine, wav, whereOf } from "./dictation.service.ts";
 import { LIVE, NO_KEY, READY, WHERE, fakeEar, fakeMic, machine, three, withMachine, type FakeMic } from "./dictation.fixtures.ts";
 import { setDictateKey } from "../config/shortcuts.ts";
 import { dictateLive } from "../stores/prefs.store.ts";
@@ -524,6 +524,28 @@ test("a listen for Velocity says so to the camp, clip and live; dictation's own 
   await vi.waitFor(() => expect(ear.live.starts).toBe(2));
   await stop();
   expect(ear.live.started).toEqual([{ velocity: true }, {}]);
+});
+
+test("a listen of Velocity's is marked as Velocity's in every state, so the message box draws none of it", async () => {
+  const seen: unknown[] = [];
+  const off = onDictation(() => seen.push({ ...dictation() }));
+  void start("key", into, null, { velocity: true });
+  expect(dictation()).toEqual({ state: "asking", by: "key", velocity: true });
+  await heard();
+  mic.speak(1);
+  await stop();
+  off();
+  expect(seen.length).toBeGreaterThanOrEqual(4); // asking, listening, sending, idle
+  expect(seen.every((d) => (d as { velocity?: boolean }).velocity === true)).toBe(true);
+  // What goes wrong is Velocity's too, for its bar to say.
+  void start("key", into, null, { velocity: true });
+  await heard();
+  await stop(); // nothing said
+  expect(dictation()).toMatchObject({ state: "idle", velocity: true, trouble: { what: "nothing" } });
+  expect(dictation().trouble?.line).toContain("Ctrl");
+  // Dictation's own listen carries no mark.
+  void start("key", into);
+  expect(dictation()).toEqual({ state: "asking", by: "key" });
 });
 
 test("live: the pieces are the same sound a clip would have carried", async () => {

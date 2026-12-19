@@ -112,6 +112,21 @@ test("letting go of Ctrl or Shift first ends the hold just the same", async () =
   expect(ear.clips.length).toBe(1);
 });
 
+test("after a hold that ended on Ctrl, the still-held Space types nothing until it comes up", async () => {
+  const { box, hold, letGo, listening, written } = setup();
+  hold();
+  await listening();
+  act(() => mic.speak(1));
+  letGo({ key: "Control", code: "ControlLeft", shiftKey: true });
+  await written("hello there");
+  // Space repeating, then repeating as a plain Space once Shift is up: none of it reaches the box.
+  expect(fireEvent.keyDown(box, { key: " ", code: "Space", shiftKey: true, repeat: true })).toBe(false);
+  letGo({ key: "Shift", code: "ShiftLeft" });
+  expect(fireEvent.keyDown(box, { key: " ", code: "Space", repeat: true })).toBe(false);
+  letGo({ key: " ", code: "Space" });
+  expect(fireEvent.keyDown(box, { key: " ", code: "Space" })).toBe(true); // a new press types as usual
+});
+
 test("what was dictated is one step to undo", async () => {
   const { box, hold, letGo, listening, written } = setup("Ship it");
   hold();

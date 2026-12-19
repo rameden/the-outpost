@@ -13,7 +13,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button, LinkButton, Spinner, TalkButton, Toast, Waveform } from "../parts/parts.tsx";
-import { dictateOver, matches, useDictateKey } from "../config/shortcuts.ts";
+import { dictateKey, dictateOver, holdEnded, matches, useDictateKey } from "../config/shortcuts.ts";
 import { dictateMode } from "../stores/prefs.store.ts";
 import { say } from "../services/bus.service.ts";
 import { TROUBLE_MS, agree, cancel, dictation, dismiss, fit, heard, keyPlace, level, onDictation, onHeard, onLevel, start, stop, support, switchTo, switchToMachine, type Setup } from "../services/dictation.service.ts";
@@ -25,6 +25,7 @@ import type { MessageInputHandle } from "./MessageInput.tsx";
 // Drawn apart from the box: the level changes many times a second.
 // still: the listen is over and its clip is with the camp. The dashes stand, and a spinner takes the time's place.
 const DASHES = 160, EVERY = 100;
+const IDLE: ReturnType<typeof dictation> = { state: "idle" };
 function Wave({ still }: { still: boolean }) {
   const now = useSyncExternalStore(onLevel, level);
   const [past, setPast] = useState<number[]>(() => new Array<number>(DASHES - 1).fill(0));
@@ -109,7 +110,9 @@ function SetupNote({ setup, onUse, onMachine }: { setup: Setup; onUse: (id: stri
 // button for the box's foot, the waveform for the foot's gap beside it, what goes under the box
 // and the snackbar for over it.
 export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown: (ev: KeyboardEvent<HTMLElement>) => boolean; talk: ReactNode; listening: ReactNode; note: ReactNode; problem: ReactNode } {
-  const d = useSyncExternalStore(onDictation, dictation);
+  // A listen of Velocity's is the Velocity bar's to draw (velocity/), not the box's: here it's as if there were none.
+  const all = useSyncExternalStore(onDictation, dictation);
+  const d = all.velocity ? IDLE : all;
   const key = useDictateKey(); // the key as it is now, and whether it's held or tapped
   const at = useRef<[number, number] | null>(null); // where the cursor was when the listen began
 
@@ -136,7 +139,7 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
   // they're the box's to draw, not the message's to hold.
   useEffect(() => {
     const show = () => {
-      const el = box.current, words = heard();
+      const el = box.current, words = dictation().velocity ? "" : heard();
       if (!el) return;
       const away = document.activeElement !== el.el;
       if (!away) at.current = [el.selectionStart, el.selectionEnd];
@@ -152,11 +155,13 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
   // mode the next press ends a listen that a tap or the button started. Esc throws a listen away,
   // and is nothing else's while there is one (it doesn't also close a menu or a pane).
   useEffect(() => {
-    const held = () => dictation().state !== "idle" && dictation().by === "key";
-    const up = (ev: globalThis.KeyboardEvent) => { if (held() && dictateOver(ev)) void stop(); };
+    const held = () => dictation().state !== "idle" && dictation().by === "key" && !dictation().velocity;
+    // (The key itself may still be down, repeating: it types nothing until it comes up.)
+    const up = (ev: globalThis.KeyboardEvent) => { if (held() && dictateOver(ev)) { holdEnded(ev, dictateKey()); void stop(); } };
     const away = () => { if (held()) void stop(); };
     const down = (ev: globalThis.KeyboardEvent) => {
       const now = dictation();
+      if (now.velocity) return; // Velocity's: its own listener has the keys
       if (ev.key === "Escape" && now.state !== "idle") {
         ev.preventDefault();
         ev.stopPropagation();
@@ -189,6 +194,7 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
 
   // The button: press to start, press again to stop (while the microphone is still opening, to call it off).
   const press = () => {
+    if (dictation().velocity && dictation().state !== "idle") return; // Velocity is listening: not the box's to end
     const now = dictation().state;
     if (now === "idle") begin("button");
     else if (now === "listening") void stop();

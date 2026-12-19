@@ -1,0 +1,16 @@
+/* Velocity's bar, placed (velocity/Velocity.tsx). The bar itself is the catalog's (VelocityBar, an
+   app patch in parts.css); this is only where it sits.
+   Docked: the last thing in the conversation's Dock, just above the message box and never over
+   it (the Dock stacks what waits above the box and measures itself, so the thread scrolls clear
+   of both). As wide as the message box.
+   Floating: at the foot of the window over what takes the whole page (Orbit, the trail map,
+   Standup, the constellation, Settings, a crew member's page): over those, under a dialog
+   (.modal-layer, 55) and a question (60), and under the ring (90). */
+.velocity-host { box-sizing: border-box; pointer-events: auto; }
+.velocity-host > .pc-vbar { width: 100%; }
+.velocity-docked { width: 100%; max-width: calc(1100px + 2 * clamp(16px, 3vw, 32px)); margin-inline: auto; padding: 0 clamp(16px, 3vw, 32px) 4px; }
+.velocity-float { position: fixed; left: 50%; bottom: 16px; z-index: 52; width: min(720px, calc(100vw - 24px)); transform: translateX(-50%); }
+@media (max-width: 640px) {
+  .velocity-docked { padding-inline: 8px; }
+  .velocity-float { bottom: 8px; width: calc(100vw - 16px); }
+}

@@ -977,12 +977,14 @@ export interface ReadBackProps {
   say?: false | { send?: string; change?: string; cancel?: string };
   /** Why the last try didn't go. */
   error?: React.ReactNode;
+  /** The words can't be changed (an approve or a deny): no Change button. */
+  fixed?: boolean;
 }
 
 /** App patch (parts-sync.ts). The words about to go and where they're going, read back before a send or an answer: Send, Change (the words become a box you edit in place; Enter sends, Esc goes back) and Cancel, with what to say for each. It doesn't take the keyboard as it appears, so a spoken yes and a click both answer it. On its own it's drawn as an ask card is; inside a VelocityBar it's the bar's lower half. */
-export function ReadBack({ kind = "send", to, words, lead, action, onSend, onCancel, editing, onEditing, busy, say, error }: ReadBackProps) {
+export function ReadBack({ kind = "send", to, words, lead, action, onSend, onCancel, editing, onEditing, busy, say, error, fixed }: ReadBackProps) {
   const [own, setOwn] = React.useState(false);
-  const changing = editing ?? own;
+  const changing = !fixed && (editing ?? own);
   const [draft, setDraft] = React.useState(words);
   const root = React.useRef<HTMLDivElement>(null);
   const id = React.useId();
@@ -1013,10 +1015,10 @@ export function ReadBack({ kind = "send", to, words, lead, action, onSend, onCan
         <Button variant="primary" small onClick={go} disabled={busy || !(changing ? draft : words).trim()} aria-busy={busy || undefined}>{busy ? <><Spinner label="" />{does}</> : does}</Button>
         {changing
           ? <Button small onClick={back} disabled={busy}>Back</Button>
-          : <Button small className="pc-readback__change" onClick={() => change(true)} disabled={busy}>Change</Button>}
+          : !fixed && <Button small className="pc-readback__change" onClick={() => change(true)} disabled={busy}>Change</Button>}
         <Button variant="quiet" small onClick={onCancel} disabled={busy}>Cancel</Button>
         {changing ? <span className="pc-readback__say">Enter sends. Esc goes back.</span>
-          : s && <span className="pc-readback__say">Or say <b>{s.send}</b>, <b>{s.change}</b> or <b>{s.cancel}</b>.</span>}
+          : s && <span className="pc-readback__say">Or say <b>{s.send}</b>{fixed ? " or " : <>, <b>{s.change}</b> or </>}<b>{s.cancel}</b>.</span>}
       </div>
     </div>
   );

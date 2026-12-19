@@ -36,6 +36,7 @@ import { StatusStack, queueBehind } from "./StatusStack.tsx";
 import { NO_RECALL, pastRequests, recallStep, type Recall } from "../utils/recall.ts";
 import { whichOf } from "../config/shortcuts.ts";
 import { useDictate } from "./Dictate.tsx";
+import { hook } from "../velocity/controls.ts";
 
 const MAX_FOLDER_FILES = 200;
 
@@ -713,7 +714,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const packWords = { crew: w("crew"), expedition: w("expedition"), quest: w("quest"), camp: w("camp") };
   const openFolders = (at: HTMLElement) => { setMention(null); setWorkAlone(true); setWorkAt(at); setMenu(menu === "work" ? null : "work"); };
   return (
-    <div className="composer" ref={box} hidden={hidden} onDragOver={onDragOver} onDrop={onDrop}
+    <div className="composer" {...hook("composer")} ref={box} hidden={hidden} onDragOver={onDragOver} onDrop={onDrop}
       onDragLeave={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setDragging(false); }}>
       {/* What dictation couldn't do, floating over the box (Dictate.tsx). */}
       {dictate.problem}

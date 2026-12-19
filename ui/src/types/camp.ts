@@ -90,6 +90,9 @@ export type PendingAttachment = Attached & { key: number; status: "uploading" | 
 import type { chroniclePage } from "../../../src/services/reports/reports.service.ts";
 export type ChroniclePage = NonNullable<ReturnType<typeof chroniclePage>>;
 export type { PackPreview, SkillDetail, SkillFile } from "../../../src/services/skills/skillpacks.service.ts";
+// Velocity: what an ask answers with, the read-back that may wait in it, and the actions the page carries out.
+export type { VelocityReply } from "../../../src/services/run/velocity.service.ts";
+export type { PageAction as VelocityAction, ReadBack as VelocityReadBack } from "../../../src/tools/velocity.tool.ts";
 export type { Payoff } from "../../../src/services/reports/reports.service.ts";
 export type { Brief, BriefLine } from "../../../src/services/reports/brief.service.ts";
 export type { Kind, WeekScore, Offer } from "../../../src/services/reports/reports.service.ts";
