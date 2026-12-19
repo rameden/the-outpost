@@ -10,6 +10,7 @@ import { AutomaticPage } from "./DrivePage.tsx";
 import type { ActivityTab } from "../feed/conversation.ts";
 import { OwnerModels } from "./PlanPilot.tsx";
 import { VoicePage } from "./VoicePage.tsx";
+import { VelocityPage } from "./VelocityPage.tsx";
 import type { CampState, Link } from "../types/camp.ts";
 import { SettingsFrame } from "../parts/parts.tsx";
 import { SkillImport } from "./SkillImport.tsx";
@@ -52,6 +53,7 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "terminal" ? <TerminalActions S={S} refresh={refresh} />
             : section === "models" ? <OwnerModels S={S} refresh={refresh} />
             : section === "voice" ? <VoicePage S={S} refresh={refresh} />
+            : section === "velocity" ? <VelocityPage S={S} refresh={refresh} />
             : section === "phone" ? <Phone key={`${S.settings.phone.topicSet}:${S.settings.phone.server}:${S.settings.phone.on}`} S={S} refresh={refresh} />
             : section === "automatic" ? <AutomaticPage S={S} refresh={refresh} onOpenSection={(s) => onOpenActivity?.(s === "jobs" ? "jobs" : "inbox")} />
             : section === "memory" ? <MemoryPage S={S} refresh={refresh} />
