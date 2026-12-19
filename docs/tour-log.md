@@ -4,6 +4,20 @@ When the Tour (`docs/index.html`) and the Promo page (`docs/landing.html`) were 
 
 Each entry: the date (month first), the PR that made the update, the commit on `main` it covers up to (`Covered through`), the PRs it took in, and the ones it looked at and left out.
 
+## 12/19/2026 — #824
+
+- Covered through: `7069609e147fa70291e547fc7e1032b9768ad511` (the merge of #823)
+- Took in:
+  - Dictation (#811, #812, #813, #814, #816, #818, #820, #821, #822, #823). Tour: a Dictation card in mission control (the key or the mic, hold or tap, Esc, your own Enter, words as you speak with Gemini and their switch, who hears you, the microphone only while you hold it, no audio kept, what it doesn't do yet); the Ask stop says a request can be said; the FAQ's data answer names the speech provider, a new FAQ entry gives where your voice goes for each choice, in the words the code shows, and the Linux answer says dictation hasn't been tried there or on an Intel Mac. The Read aloud card keeps its words under a tag of its own. Promo: the kit's lede. Reference: `docs/how-it-works.md` (Dictation, under the page), `docs/configuration.md` (`camp/listen.json`, the Gemini speech addresses), `docs/safety.md`.
+  - A small change goes straight to one crew member with no plan (#611). Tour: the Approve the plan stop and the plan stat; Promo: the plan number.
+  - The next step as a button that sends it to the crew member (#719). Tour: the Reports come home stop; Reference: the page.
+  - The browser opens from the ··· menu, not an icon in the header (#566). Tour: the browser card.
+  - Skills as /commands, added by pasting a SKILL.md, proposed by a plain chat (#794, #795, #796). Tour: the Skills card; Reference: memory and skills, `docs/commands.md`.
+  - Reference only: Log and Status in place of Condensed and Detailed (#805), conversations marked done (#710), the file viewer's editor and videos (#713, #678), retrying a failed plan step from its row (#731), the memory limit on a crew command and `CAMP_CMD_MEMORY` (#697).
+- Already on the pages: #550, #551, #555, #557 (the browser, in the last entry), #594, #652, #665, #666, #667, #668, #686, #702, #721, #729, #806.
+- Left out: too small to say, a change to how something already described looks, or behind a flag that's off by default (the ChatGPT plan, #696) (#543, #547, #548, #549, #552, #553, #554, #556, #558, #559, #560, #561, #562, #563, #564, #565, #567, #568, #580, #586, #588, #590, #606, #607, #645, #653, #656, #657, #659, #661, #662, #663, #664, #669, #670, #671, #672, #673, #674, #675, #676, #677, #679, #680, #681, #682, #683, #684, #685, #692, #693, #694, #695, #696, #698, #700, #714, #718, #723, #724, #725, #726, #727, #740, #752, #779, #780, #793, #803, #804, #807, #808, #809, #810, #815); internal, tests, hardening of the run loop and unattended work, or fixes to what the pages already claim (#546, #569, #570, #571, #572, #573, #574, #575, #576, #577, #578, #579, #581, #582, #583, #584, #585, #587, #589, #591, #592, #593, #595, #596, #597, #598, #599, #600, #601, #602, #603, #604, #605, #608, #609, #610, #612, #613, #614, #615, #616, #617, #618, #619, #620, #621, #622, #623, #624, #625, #626, #627, #628, #629, #630, #631, #632, #633, #634, #635, #636, #637, #638, #639, #640, #641, #642, #643, #644, #646, #647, #648, #649, #650, #651, #654, #655, #658, #660, #687, #688, #689, #690, #691, #701, #703, #704, #705, #706, #707, #708, #709, #711, #712, #715, #716, #717, #720, #722, #728, #732, #733, #734, #735, #736, #737, #738, #739, #741, #742, #743, #744, #745, #746, #747, #748, #749, #750, #751, #753, #754, #756, #757, #758, #759, #760, #761, #762, #763, #768, #817, #819).
+- Still to do: the crew's cards and the theme pack list on the Tour draw each crew member as an emoji, where the app now draws line marks for each theme pack (#564).
+
 ## 12/10/2026 — #557
 
 - Covered through: `f96332c4d4d9029677e2e8ed607904523374cb6c` (unchanged: this one took in the browser's move only, and the rest merged since is still to be looked at)

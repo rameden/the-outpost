@@ -37,6 +37,7 @@ In `npm run cli`, type a request for the Quartermaster, or:
 - Getting about: `/today`, `/find [name]`, `/settings [section]` (`/settings models` opens that section), `/tickets`, `/ticket`, `/orbit [demo]`, `/trail`, `/constellation`.
 - The panes: `/files`, `/terminal`, `/history` (the workspace), `/notes`, `/note [text]`, `/browser` (opens or closes [the in-app browser](how-it-works.md#the-browser), or brings its window forward; View → Browser in the desktop app does the same), `/focus` (close them all but the browser; again brings them back), `/layout`.
 - The work: `/new`, `/next` (the next decision waiting on you), `/goal [rounds] <goal> | clear | resume`, `/pause [why]` · `/resume`, `/good [note]` · `/bad [note]`, `/memory [name]`, `/week [last]`, `/btw <question>` (ask about this conversation on the side, without touching the work).
+- Skills: every skill is a command by its folder's name (`/pr-review the retry PR`), or `/<owner>:<name>` when that clashes, in the page, the palette and the terminal.
 - `/shortcuts` and `/help` (the palette, on every command).
 
 [How Outpost works](how-it-works.md#the-page) says what each view shows.

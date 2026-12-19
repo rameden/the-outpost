@@ -803,7 +803,7 @@ footer .outpost-sub { font-size: 10px; }
     <div class="stats">
       <div class="stat"><b>6</b><span>specialists, each in its own trade</span></div>
       <div class="stat"><b>4</b><span><span data-word="quests">quests</span> out at once, each from a clean brief</span></div>
-      <div class="stat"><b>1</b><span>plan to approve before anyone sets out</span></div>
+      <div class="stat"><b>1</b><span>plan to approve for more than a small change</span></div>
       <div class="stat"><b>0</b><span>pushes the <span data-word="crew">crew</span> makes on its own</span></div>
     </div>
   </div>
@@ -818,10 +818,10 @@ footer .outpost-sub { font-size: 10px; }
       <h2>You approve the plan. The <span data-word="crew">crew</span> does the legwork.</h2>
     </div>
     <div class="route">
-      <div class="stop"><div class="pin"><b>1</b></div><h3>Ask</h3><p>Type a request in <span data-word="hq">mission control</span> or the terminal. If it could mean two things, the <span data-crew="0">Quartermaster</span> asks you one short question first.</p></div>
-      <div class="stop"><div class="pin"><b>2</b></div><h3>Approve the plan</h3><p>The plan fills in step by step. Approve it, ask for changes, or approve it now and start it later. A plan of one step, with nothing to wait on, goes ahead at once and says so.</p></div>
+      <div class="stop"><div class="pin"><b>1</b></div><h3>Ask</h3><p>Type a request, or say it, in <span data-word="hq">mission control</span> or the terminal. If it could mean two things, the <span data-crew="0">Quartermaster</span> asks you one short question first.</p></div>
+      <div class="stop"><div class="pin"><b>2</b></div><h3>Approve the plan</h3><p>The plan fills in step by step. Approve it, ask for changes, or approve it now and start it later. A small change one <span data-word="crew">crew</span> member can make alone skips the plan and goes straight to them, and the conversation says so.</p></div>
       <div class="stop"><div class="pin"><b>3</b></div><h3><span data-word="Quests">Quests</span> set out</h3><p>Up to four run at once, and a step that needs an earlier one waits for it. Each <span data-word="crew">crew</span> member starts clean from a written brief, so nobody drags the whole conversation along.</p></div>
-      <div class="stop"><div class="pin"><b>4</b></div><h3>Reports come home</h3><p>The <span data-crew="0">Quartermaster</span> reviews each report, sends a failed check back to whoever wrote the change, can have the <span data-crew="4">Warden</span> look the change over, and hands you one next step.</p></div>
+      <div class="stop"><div class="pin"><b>4</b></div><h3>Reports come home</h3><p>The <span data-crew="0">Quartermaster</span> reviews each report, sends a failed check back to whoever wrote the change, can have the <span data-crew="4">Warden</span> look the change over, and hands you one next step. When that step is more work for the <span data-word="crew">crew</span>, one button under the reply sends it.</p></div>
     </div>
     <!-- shot-plan:start -->
     <figure class="shot">
@@ -962,9 +962,15 @@ footer .outpost-sub { font-size: 10px; }
         <p>Launch an outpost from the star chart and it opens in a window of its own, in the desktop app or a browser tab. Conversations are filed under projects, beside a live feed, a file pane, a terminal along the bottom, and a layout you arrange yourself.</p>
         <ul><li>Steer or stop a run mid-<span data-word="quest">quest</span>, queue your next message behind it, and resume it later</li><li>⌘K opens one palette for every /command, page, conversation, <span data-word="crew">crew</span> member and setting</li><li>Edit an earlier message and the conversation forks there, with the original left as it was</li><li>Changes you can review and undo, and worktrees for work you want kept apart</li></ul>
       </div>
+      <div class="item full">
+        <span class="tag">Dictation</span>
+        <h3>Say it instead of typing it</h3>
+        <p>In the message box, hold Ctrl+Shift+Space, or press the mic beside Send, and talk. Let go and your words land at the cursor, where they wait for your own Enter: dictation never sends. Esc throws the take away and leaves the box as it was. With Gemini, the default, the words show dimmed as you speak and firm up when you let go.</p>
+        <ul><li>Who hears you is yours to choose under Settings → Voice: Gemini, ElevenLabs or OpenAI with a key the outpost holds, or a speech model on this machine, downloaded when you ask, so nothing you say leaves it. Each choice says where your voice goes</li><li>The microphone is open only while you hold the key, or from one press to the next in tap mode or on the mic. Outpost keeps no audio: each take is dropped once its words are back</li><li>Settings → Voice changes the key, sets tap instead of hold, and turns words as you speak off, for a clip that's heard when you let go</li><li>For now it's English only and the message box only, and ElevenLabs and OpenAI give the words when you let go, not as you speak. A page opened from another machine over plain HTTP gets no microphone: a browser gives it to secure pages only</li></ul>
+      </div>
       <div class="item solo">
-        <span class="tag">Voice</span>
-        <h3>Read aloud</h3>
+        <span class="tag">Read aloud</span>
+        <h3>Answers in a voice you choose</h3>
         <p>Connect an ElevenLabs key under Settings → Voice and Outpost reads to you in the voice you choose: an answer, a job's report, a ticket's debrief, or text you select.</p>
       </div>
       <div class="item wide">
@@ -984,7 +990,7 @@ footer .outpost-sub { font-size: 10px; }
       <div class="item full">
         <span class="tag">The browser</span>
         <h3>Your preview, there when you call for it</h3>
-        <p>Open the browser from the header or with <code>/browser</code> and a real page takes the right side of the window, wide enough to be laid out as on a desk: the outpost's own Chrome, with the dev servers you or the <span data-word="crew">crew</span> started a click away, Console and Network in a drawer under the page, and a phone's size or a desktop's. Esc closes it, or move it to a window of its own.</p>
+        <p>Open the browser from the ··· menu in the top bar or with <code>/browser</code> and a real page takes the right side of the window, wide enough to be laid out as on a desk: the outpost's own Chrome, with the dev servers you or the <span data-word="crew">crew</span> started a click away, Console and Network in a drawer under the page, and a phone's size or a desktop's. Esc closes it, or move it to a window of its own.</p>
         <ul><li>The <span data-crew="3">Artificer</span> and the <span data-crew="5">Test Pilot</span> browse in tabs of their own. Nothing opens by itself: their step in the conversation shows a small live picture of the page, with Open the browser and Take over beside it</li><li>Looking is free anywhere. Clicking and typing are free on local pages, and elsewhere wait for your OK the way a shell command does</li></ul>
       </div>
       <div class="item wide">
@@ -1032,7 +1038,7 @@ footer .outpost-sub { font-size: 10px; }
       <div class="item solo">
         <span class="tag">Skills</span>
         <h3>How-tos the <span data-word="crew">crew</span> picks up</h3>
-        <p>After a good <span data-word="expedition">expedition</span> the <span data-crew="0">Quartermaster</span> can propose a skill: the steps, the format, the pitfall that cost a retry. It goes live only when you approve it, and each run is told which skills fit its task. You can import a skill pack too.</p>
+        <p>After a good <span data-word="expedition">expedition</span> the <span data-crew="0">Quartermaster</span> can propose a skill: the steps, the format, the pitfall that cost a retry. It goes live only when you approve it, and each run is told which skills fit its task. Call any skill by name as a /command, and add one of your own by pasting its SKILL.md under Settings → Skills.</p>
       </div>
       <div class="item full">
         <span class="tag">Auto, the router</span>
@@ -1337,9 +1343,10 @@ footer .outpost-sub { font-size: 10px; }
       <h2>Questions people ask first.</h2>
     </div>
     <div class="faq">
-      <details><summary>Is my data sent anywhere?</summary><p>Only to the model you run it on: Anthropic, through Claude Code or your API key, or another provider if you connect one. There's no telemetry or analytics. Your outpost is a folder on your machine, and <span data-word="hq">mission control</span> opens at localhost, which only this machine can reach unless you open it to your home network or put a proxy of your own in front of it. If you turn on phone approvals, the approval's text goes to your ntfy server, and a connector you link, such as Jira, Google Calendar or Slack, is sent what it needs to do its part.</p></details>
+      <details><summary>Is my data sent anywhere?</summary><p>Only to the model you run it on: Anthropic, through Claude Code or your API key, or another provider if you connect one. There's no telemetry or analytics. Your outpost is a folder on your machine, and <span data-word="hq">mission control</span> opens at localhost, which only this machine can reach unless you open it to your home network or put a proxy of your own in front of it. If you turn on phone approvals, the approval's text goes to your ntfy server, and a connector you link, such as Jira, Google Calendar or Slack, is sent what it needs to do its part. When you dictate, your voice goes to the speech provider you chose, or nowhere at all with the model on this machine.</p></details>
+      <details><summary>Where does my voice go when I dictate?</summary><p>Only to the one that hears you, which you pick under Settings → Voice, and nothing is recorded unless you hold the key or turn the mic on. Outpost keeps no audio: a take is held for the one call and dropped, and a silent one isn't sent anywhere. With Gemini, your voice goes to Google: on a billed Google Cloud project Google doesn't use it to improve its products; on the free tier it does, and people at Google may review it. ElevenLabs keeps the audio and its text by default and may use them to improve its models, unless you turn that off under Data use in your ElevenLabs account. OpenAI says it doesn't train its models on what's sent through its API unless you opt in. With the model on this machine (Moonshine base unless you pick Moonshine tiny or Parakeet), your voice stays here: the model runs on this machine and nothing is sent anywhere, once its one download is done.</p></details>
       <details><summary>Does it use my Claude Code settings?</summary><p>No. It signs in with your Claude Code account, but your settings, hooks, CLAUDE.md, skills and MCP servers aren't loaded for the <span data-word="crew">crew</span>, and runs aren't saved as Claude Code sessions. A linked repository's Claude Code hooks can run as the outpost's own once you trust them, and MCP servers are listed in the outpost's own <code>camp/mcp.json</code>. Claude Code's own file and shell tools are off: the <span data-word="crew">crew</span> uses the outpost's tools, so its approvals apply.</p></details>
-      <details><summary>Does it run on Windows or Linux?</summary><p>It's built on macOS first. Windows isn't supported. On Linux it has run on Ubuntu as an always-on host: the sandbox needs bubblewrap, and the terminal pane needs node-pty built (<code>npm run pty:build</code>). Everything but the terminal pane works without it. The app for your Applications folder is macOS only; elsewhere <code>npm run app</code> opens the same windows from a terminal.</p></details>
+      <details><summary>Does it run on Windows or Linux?</summary><p>It's built on macOS first. Windows isn't supported. On Linux it has run on Ubuntu as an always-on host: the sandbox needs bubblewrap, and the terminal pane needs node-pty built (<code>npm run pty:build</code>). Everything but the terminal pane works without it. Dictation hasn't been tried on Linux or on an Intel Mac yet. The app for your Applications folder is macOS only; elsewhere <code>npm run app</code> opens the same windows from a terminal.</p></details>
       <details><summary>Is there a desktop app?</summary><p>Yes, on a Mac. After the setup above, <code>npm run app:install</code> puts Outpost in your Applications folder: the star chart in one window, each outpost in a window of its own, no terminal. It's a launcher for the folder you cloned and not a separate download, so it still needs Node and that folder left where it is. The browser stays a way in: <code>npm start</code> opens the same star chart in a tab.</p></details>
       <details><summary>How do I keep it up to date?</summary><p>Press Updates on the star chart. It lists what's been merged since your copy, and Update moves your copy forward and installs packages if they changed. Nothing you've committed or edited is overwritten. It needs a copy made with git clone, since a .zip download has nowhere to fetch from.</p></details>
       <details><summary>How is this different from using Claude Code on its own?</summary><p>Claude Code is one agent you talk to. Outpost puts a planner in front: you approve a plan, then specialists work on it several at once, each with its own memory, workspace and limits, and a reviewer checks what changed. It can also run jobs on a schedule while you're away. On a subscription, Claude Code is what runs each of them.</p></details>
