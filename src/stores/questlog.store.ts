@@ -20,7 +20,9 @@ export const QUEST_LOG_PATH = campFile("quest-log.jsonl");
 
 export type QuestEntry = {
   time: string;                          // ISO time the quest started
-  kind: "expedition" | "quest" | "job";  // Quartermaster run, adventurer dispatch, scheduled run
+  // Quartermaster run, adventurer dispatch, scheduled run; or one turn of Velocity's crew member
+  // (velocity.service.ts), which is on the log for what it cost and is no run of the crew's work.
+  kind: "expedition" | "quest" | "job" | "velocity";
   character: string;
   job?: string;
   expedition?: string;                   // the expedition a dispatched quest belonged to
@@ -49,6 +51,10 @@ export type QuestEntry = {
   skillUse?: RunSkills; // which skills it had in full, was pointed to, and opened
   trace?: string;    // everything it was sent and sent back, turn by turn (camp/traces/…)
 };
+
+// A line that is the crew's work: every one but a Velocity turn, which works the app and is counted
+// only for what it cost. What counts runs (the weekly review, the reports, the log read out) asks this.
+export const isWork = (q: Pick<QuestEntry, "kind">): boolean => q.kind !== "velocity";
 
 // What a quest cost: Claude Code's own figure when it ran on the subscription (an estimate at API
 // prices, not a bill), otherwise computed from tokens and the model's price.

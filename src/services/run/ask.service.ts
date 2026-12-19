@@ -39,6 +39,33 @@ export function refusedFromAway(q: Pick<Question, "kind" | "standing">, answer: 
   return null;
 }
 
+// What a voice may answer (Velocity, velocity.service.ts): the other rule for an answer that doesn't
+// come as a click on the card, kept beside the one for answers from away so there is one place
+// that says it. A spoken yes is one misheard word from a yes you didn't mean, so it only ever
+// reaches the two kinds of card where a wrong yes starts nothing that can't be stopped:
+//  - a plan (approve it, or not) and a question (a choice, or your own words);
+//  - and of those, only the kinds the setting lets it (Settings → Velocity: allowed).
+// Everything else stays a click, whatever the setting and whatever is asked for: a shell command, a
+// connector's write (tool), a post or a description under your name, a job, the browser, anything
+// standing, and any answer that keeps a pattern or says "always". That holds for a no as well as a
+// yes: a card a voice may not answer, it may not answer either way.
+// Said as what's refused (what) and what to do instead (still), as refusedFromAway says it.
+export const VOICE_KINDS = ["plan", "question"] as const satisfies readonly AskKind[];
+export type VoiceKind = (typeof VOICE_KINDS)[number];
+const KIND_WORDS: Record<AskKind, string> = {
+  plan: "A plan", shell: "A shell command", job: "A new job", tool: "A connector's write", browser: "Working a site in the browser",
+  question: "A question", post: "A post under your name", describe: "A description under your name",
+};
+export function refusedByVoice(q: Pick<Question, "kind" | "standing">, answer: string, allowed: readonly string[]): { what: string; still: string } | null {
+  const said = answer.trim().toLowerCase();
+  const click = "Answer it with a click on its card.";
+  if (said.startsWith(LIKE) || said === "a" || said === "always") return { what: "An \"always allow\" is never given by voice", still: click };
+  if (q.standing) return { what: `${q.standing}, which is never answered by voice`, still: click };
+  if (!(VOICE_KINDS as readonly string[]).includes(q.kind)) return { what: `${KIND_WORDS[q.kind] ?? "That card"} is never answered by voice`, still: click };
+  if (!allowed.includes(q.kind)) return { what: `${KIND_WORDS[q.kind]} isn't answered by voice here (Settings → Velocity)`, still: click };
+  return null;
+}
+
 type Asker = (q: Question & { id: string }) => Promise<string>;
 
 const CLI_PROMPTS: Record<AskKind, string> = {
@@ -159,6 +186,8 @@ function lapseDue() {
 // The questions still waiting for an answer, for the page's cards.
 export const openAsks = () => [...pendingAsks.entries()].map(([id, { q }]) => ({ id, ...q }));
 export const isWaiting = (id: string) => pendingAsks.has(id);
+// The run a waiting question belongs to, if it was asked from one.
+export const askRun = (id: string): string | undefined => pendingAsks.get(id)?.expeditionId;
 // How the questions that closed lately closed, so a late answer can be told which (a few hundred
 // are kept: an answer comes within minutes of its card closing, or not at all).
 const closed = new Map<string, AskEnd>();

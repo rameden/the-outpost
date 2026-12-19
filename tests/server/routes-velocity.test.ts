@@ -43,10 +43,10 @@ test("turning it on puts its crew member in the crew the page is sent, and turni
   assert.deepEqual(state.characters.map((c: { id: string }) => c.id), [...SIX, "outrider"]);
   const shown = state.characters.at(-1);
   assert.deepEqual([shown.name, shown.emoji, shown.custom, shown.velocity, shown.model], ["Outrider", "🐎", false, true, state.velocity.modelNow]);
-  // Their page opens, as anyone's in the crew does, and lists no tools of a quest.
+  // Their page opens, as anyone's in the crew does, and lists the tools that work the app, and none of a quest.
   const page = await s.get("/api/agent?id=outrider");
   assert.equal(page.status, 200);
-  assert.deepEqual([page.json.name, page.json.tools], ["Outrider", []]);
+  assert.deepEqual([page.json.name, page.json.tools], ["Outrider", ["app_command", "app_go", "app_ask_crew", "app_answer", "app_say"]]);
 
   const off = await s.post("/api/velocity/set", { on: false });
   assert.equal(off.json.velocity.on, false);
@@ -103,5 +103,28 @@ test("only from the outpost's own machine, and only with the key", async () => {
   assert.equal((await s.get("/api/velocity/state")).json.on, false, "and nothing changed");
   assert.deepEqual((await s.get("/api/velocity/state", null)).json, GATE);
   assert.deepEqual((await s.post("/api/velocity/set", { on: true }, null)).json, GATE);
+  for (const [path, body] of [["/api/velocity/ask", { text: "open the dashboard" }], ["/api/velocity/confirm", { action: "yes" }], ["/api/velocity/cancel", {}]] as const) {
+    assert.equal((await s.send("POST", path, { body: JSON.stringify(body), headers: relay })).status, 403, path);
+    assert.deepEqual((await s.post(path, body, null)).json, GATE, path);
+  }
   assert.deepEqual(await crewNow(), SIX);
+});
+
+test("while it's off, its turn's routes refuse: nothing is asked, confirmed or cancelled", async () => {
+  assert.equal((await s.get("/api/velocity/state")).json.on, false);
+  for (const [path, body] of [["/api/velocity/ask", { text: "Go back to the conversation about the launch plan" }], ["/api/velocity/confirm", { action: "yes" }], ["/api/velocity/cancel", {}]] as const) {
+    const r = await s.post(path, body);
+    assert.equal(r.status, 409, path);
+    assert.match(r.json.error, /Velocity is off/, path);
+  }
+});
+
+test("turned on, an ask with nothing to say is a 400, a confirm with nothing waiting a 409, and a cancel says there was nothing", async () => {
+  await s.post("/api/velocity/set", { on: true });
+  assert.equal((await s.post("/api/velocity/ask", { text: "   " })).status, 400);
+  const c = await s.post("/api/velocity/confirm", { action: "yes" });
+  assert.equal(c.status, 409);
+  assert.match(c.json.error, /lapsed, so nothing was sent/);
+  assert.deepEqual((await s.post("/api/velocity/cancel", {})).json, { ok: true, cancelled: false, dropped: false });
+  await s.post("/api/velocity/set", { on: false });
 });

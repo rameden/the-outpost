@@ -21,14 +21,18 @@ import { advanceTicket, getTicket, OUTPOST_KEY } from "../projects/tickets.servi
 import { loadLinks } from "../projects/links.service.js";
 import { fileConversation, projectOf, GENERAL } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
-import { noteFollowup, recordSignal, sendsFindingsBack } from "../../stores/signals.store.js";
+import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "../../stores/signals.store.js";
+import { steer } from "./context.service.js";
+import { answerAsk, isWaiting, openAsks, refusedFromAway, wasWithdrawn } from "./ask.service.js";
+import { onlyHere } from "../outposts/here.service.js";
+import { refuse } from "../../utils/http.js";
 import { oneTicket } from "../integrations/trackers.service.js";
 import { writeBackTo } from "../integrations/writeback.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
-import { endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, threadBusy } from "./queue.service.js";
+import { aboutWork, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy } from "./queue.service.js";
 
 export interface Answer { status: number; body: unknown }
 const answer = (status: number, body: unknown): Answer => ({ status, body });
@@ -265,4 +269,49 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   // Started from an Outpost ticket: it's in progress now (unless it was already further along).
   if (isNew && ticket && advanceTicket(ticket, "doing")) emit({ type: "changed", what: "tickets" });
   return answer(200, { ok: true, id: w.id, position, attached: attached.length, thread: conversation, ...(after ? { after } : {}) });
+}
+
+// ---------- Steering, stopping and answering ----------
+// What POST /api/steer, /api/stop and /api/answer do (run.routes.ts), here so that Velocity's crew
+// member does the same thing through the same code when you ask by voice (velocity.tool.ts). Each
+// refuses with the line the page shows.
+
+// Say something to a running expedition. The agents working in it see it on their next step.
+export function steerRun(id: string, text: string): { id: string } {
+  const w = runningWork().get(id);
+  const said = text.trim();
+  if (!w) throw refuse(409, `That ${word("expedition")} isn't running any more. Use Reply to follow up.`);
+  if (!said) throw refuse(400, "Nothing to send");
+  steer(w.steering, said.slice(0, 8000));
+  recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.store.ts)
+  if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
+  emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
+  return { id: w.id };
+}
+
+// Stop one run, or with no id everything that's running. Answers what was stopped, by label.
+export function stopRuns(id?: string): string[] {
+  // On record (signals.store.ts): each run you stopped while it was going, and how far in it was.
+  // (One taken off the queue before it started isn't a run that was stopped.)
+  const going = [...runningWork().values()].filter((w) => (!id || w.id === id) && w.controller && !w.controller.signal.aborted);
+  const stopped = stopWork(id);
+  for (const w of going) {
+    const began = Date.parse(turnOf(w.id)?.time ?? "");
+    recordSignal("stopped", { label: w.label, ...(Number.isFinite(began) ? { secondsIn: Math.max(0, Math.round((Date.now() - began) / 1000)) } : {}), ...(id ? {} : { all: true }) }, aboutWork(w));
+  }
+  if (!stopped.length) throw refuse(409, "Nothing is running");
+  return stopped;
+}
+
+// Answer a card that waits. here: the answer comes from the outpost's own machine; from another,
+// what may be answered is the rule a phone's button goes through as well (refusedFromAway,
+// ask.service.ts): no pattern, no "always", no yes that keeps commands to run by itself.
+export function answerCard(id: string, said: string, here: boolean): void {
+  // Withdrawn: its run was stopped or ended, or what asked it is gone, so nothing waits on the answer.
+  if (!isWaiting(id)) throw refuse(404, wasWithdrawn(id) ? "That question was withdrawn: the run that asked it was stopped or has ended, so nothing was done" : "That question was already answered");
+  const asked = openAsks().find((q) => q.id === id);
+  const no = !here && asked ? refusedFromAway(asked, said) : null;
+  if (no) throw refuse(403, onlyHere(no.what, no.still));
+  noteAsked();
+  answerAsk(id, said);
 }

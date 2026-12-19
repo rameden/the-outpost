@@ -8,7 +8,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("ask");
 
-const { ask, askOnThePage, openAsks, isWaiting, answerAsk, declineAsksOf, wasWithdrawn, refusedFromAway } = await import("./ask.service.ts");
+const { ask, askOnThePage, openAsks, isWaiting, answerAsk, declineAsksOf, wasWithdrawn, refusedFromAway, refusedByVoice, askRun, VOICE_KINDS } = await import("./ask.service.ts");
 const { onEvent } = await import("./events.service.ts");
 const { withExpedition, askingFor } = await import("./context.service.ts");
 const { rl } = await import("./terminal.service.ts");
@@ -306,4 +306,40 @@ test("a standing question, of any kind, takes only a no from away; the refusal s
   assert.equal(refusedFromAway({ kind: "shell" }, "y"), null);
   assert.equal(refusedFromAway({ kind: "job" }, "y"), null);
   assert.match(refusedFromAway({ kind: "shell" }, "always")!.what, /allow-list/);
+});
+
+// ---------- What a voice may answer (Velocity) ----------
+
+test("a voice answers plan and question cards only, and of those only the kinds the setting allows", () => {
+  const both = ["plan", "question"];
+  assert.deepEqual([...VOICE_KINDS], both);
+  for (const kind of ["plan", "question"] as const) {
+    for (const answer of ["y", "n", "Yes", "the second one"]) assert.equal(refusedByVoice({ kind }, answer, both), null, `${kind} ${answer}`);
+    assert.match(refusedByVoice({ kind }, "y", [])!.what, /isn't answered by voice here/);
+    assert.match(refusedByVoice({ kind }, "y", both.filter((k) => k !== kind))!.what, /isn't answered by voice here/);
+  }
+});
+
+test("a shell command, a connector's write, a post and the rest are never answered by voice, whatever the setting, yes or no", () => {
+  const settings = [[], ["plan"], ["question"], ["plan", "question"], ["plan", "question", "shell", "tool", "post"]];
+  for (const kind of ["shell", "tool", "post", "describe", "job", "browser"] as const) {
+    for (const allowed of settings) for (const answer of ["y", "yes", "n", "a", "always"]) {
+      const no = refusedByVoice({ kind }, answer, allowed);
+      assert.ok(no, `${kind} ${answer} ${allowed}`);
+      assert.match(no!.still, /click/);
+    }
+  }
+  assert.match(refusedByVoice({ kind: "shell" }, "y", ["shell"])!.what, /A shell command is never answered by voice/);
+  // An "always", a pattern and anything standing are refused even on a card a voice may answer.
+  for (const answer of ["always", " A ", "like:ls *"]) assert.match(refusedByVoice({ kind: "plan" }, answer, ["plan", "question"])!.what, /always allow/);
+  assert.ok(refusedByVoice({ kind: "question", standing: "A job with a script is approved" }, "n", ["plan", "question"]));
+});
+
+test("a waiting card knows the run that asked it", async () => {
+  const card = withExpedition({ id: "run-voice" }, () => ask({ kind: "plan", title: "Plan", body: "1. Do it" }));
+  const id = openAsks().at(-1)!.id;
+  assert.equal(askRun(id), "run-voice");
+  answerAsk(id, "n");
+  assert.equal(await card, "n");
+  assert.equal(askRun(id), undefined);
 });
