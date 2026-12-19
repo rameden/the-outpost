@@ -4,9 +4,9 @@
 // reading aloud works (voice.service.ts).
 //
 // It keeps no audio. A clip is held in memory for the one call and let go with the answer: nothing
-// is written to disk, nothing of it is logged, and the provider is asked not to keep it either.
+// is written to disk and nothing of it is logged. (What Google keeps is its terms: on the free tier it may use what it hears.)
 //
-// One provider today, Gemini (Gemini Transcribe 1, through Google's own Interactions API: the
+// One provider today, Gemini (Gemini Transcribe 1, through Google's own generateContent: the
 // OpenAI-style address the outpost chats with has no transcription). Its key is the one the
 // outpost already keeps for chat: camp/providers.json, or GEMINI_API_KEY where the camp starts
 // (providers.provider.ts). Connecting one is Settings → Models' job, not this file's. Another
@@ -23,6 +23,9 @@ export function setListenTimeoutForTests(ms: number | null) { callTimeoutMs = ms
 // What it listens for. English only in the first build; the providers take many more.
 export type Language = "en";
 const LANGUAGE: Language = "en";
+// Outpost's own words, which a speech model would otherwise hear as others ("work tree",
+// "quarter master"). Crew, pack and project names come later.
+export const OUR_WORDS = ["Outpost", "Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Wizard", "worktree", "Barnstorm", "Orbit"];
 
 export type SpeechId = "gemini";
 // A speech provider: who it is, whether the outpost holds its key, and how it hears a clip.
@@ -34,7 +37,8 @@ export interface Speech {
   // Why it can't hear, when there's no key: one line for the page.
   noKey: string;
   // A WAV clip's words, "" for none. Throws a ProviderError a person can read.
-  hear(clip: Buffer, o: { key: string; language: Language; signal: AbortSignal }): Promise<string>;
+  // words: names it should expect to hear.
+  hear(clip: Buffer, o: { key: string; language: Language; words: string[]; signal: AbortSignal }): Promise<string>;
 }
 
 // ---------- Gemini ----------
@@ -55,18 +59,15 @@ const gemini: Speech = {
   name: "Gemini",
   key: () => providerKey("gemini"),
   noKey: "Connect a Gemini key in Settings → Models to dictate.",
-  async hear(clip, { key, language, signal }) {
+  async hear(clip, { key, language, words, signal }) {
     let res: Response;
     try {
-      res = await fetch(`${geminiBase()}/v1beta/interactions`, {
+      res = await fetch(`${geminiBase()}/v1beta/models/gemini-transcribe-1:generateContent`, {
         method: "POST",
         headers: { "x-goog-api-key": key, "content-type": "application/json" },
-        // store: false, so Google keeps no record of the clip or its words.
         body: JSON.stringify({
-          model: "gemini-transcribe-1",
-          store: false,
-          input: [{ type: "audio", data: clip.toString("base64"), mime_type: "audio/wav" }],
-          generation_config: { transcription_config: { language_codes: [GEMINI_LANGUAGES[language]] } },
+          contents: [{ parts: [{ inline_data: { mime_type: "audio/wav", data: clip.toString("base64") } }] }],
+          generationConfig: { audioTranscriptionConfig: { languageCodes: [GEMINI_LANGUAGES[language]], customVocabulary: words } },
         }),
         signal,
       });
@@ -83,14 +84,9 @@ const gemini: Speech = {
     }
     const j: any = await res.json().catch(() => null);
     if (!j || typeof j !== "object") throw new ProviderError("Gemini sent back something that isn't an answer. Try again.", { passing: true });
-    // The words are the text of its output steps. A clip with nothing said in it has no steps.
-    const steps: any[] = Array.isArray(j.steps) ? j.steps : [];
-    return steps
-      .filter((s) => s?.type === "model_output")
-      .flatMap((s) => (Array.isArray(s.content) ? s.content : []))
-      .filter((c: any) => c?.type === "text" && typeof c.text === "string")
-      .map((c: any) => c.text)
-      .join(" ");
+    // The words are the text of its first candidate's parts. A clip with nothing said in it has none.
+    const parts: any[] = Array.isArray(j.candidates?.[0]?.content?.parts) ? j.candidates[0].content.parts : [];
+    return parts.filter((p) => typeof p?.text === "string").map((p) => p.text).join(" ");
   },
 };
 
@@ -140,7 +136,7 @@ export async function hear(clip: Buffer): Promise<{ text: string }> {
   const s = chosen();
   const key = s.key();
   if (!key) throw new ProviderError(s.noKey);
-  const text = await s.hear(clip, { key, language: LANGUAGE, signal: AbortSignal.timeout(callTimeoutMs) });
+  const text = await s.hear(clip, { key, language: LANGUAGE, words: OUR_WORDS, signal: AbortSignal.timeout(callTimeoutMs) });
   return { text: text.replace(/\s+/g, " ").trim() };
 }
 export const tooLong = () => `That clip is too long to send (${CLIP_MAX / 1024 / 1024} MB at most, about five minutes). Dictate in shorter goes.`;

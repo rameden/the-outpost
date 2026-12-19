@@ -36,7 +36,7 @@ const google = http.createServer((req, res) => {
 process.env.GEMINI_SPEECH_BASE_URL = await listenLocally(google);
 delete process.env.GEMINI_API_KEY;
 
-const { hear, listenState, setListenTimeoutForTests, CLIP_MAX } = await import("./listen.service.ts");
+const { hear, listenState, setListenTimeoutForTests, CLIP_MAX, OUR_WORDS } = await import("./listen.service.ts");
 const { PROVIDERS_PATH } = await import("../../providers/providers.provider.ts");
 const { writeJsonAtomic } = await import("../../utils/atomic.ts");
 const { listener } = await import("../../routes/router.ts");
@@ -49,7 +49,7 @@ await new Promise<void>((ok) => server.listen(held.server, ok));
 const base = `http://127.0.0.1:${held.port}`;
 after(() => { google.closeAllConnections(); google.close(); server.close(); });
 
-const words = (...texts: string[]) => ({ status: 200, body: { status: "completed", steps: [{ type: "model_output", content: texts.map((text) => ({ type: "text", text })) }] } });
+const words = (...texts: string[]) => ({ status: 200, body: { candidates: [{ content: { role: "model", parts: texts.map((text) => ({ text, audioTranscription: { text } })) }, finishReason: "STOP", index: 0 }] } });
 beforeEach(() => { seen.length = 0; answer = words("The Quartermaster sent the Scout."); setListenTimeoutForTests(null); });
 
 // A WAV clip, 16 kHz mono 16-bit, of the given length: a tone (something said) or silence.
@@ -97,12 +97,11 @@ test("a clip gives its words, sent to Gemini Transcribe in English with the outp
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { text: "The Quartermaster sent the Scout." });
   const asked = seen.at(-1)!;
-  assert.equal(asked.path, "/v1beta/interactions");
+  assert.equal(asked.path, "/v1beta/models/gemini-transcribe-1:generateContent");
   assert.equal(asked.key, GOOD);
-  assert.equal(asked.body.model, "gemini-transcribe-1");
-  assert.equal(asked.body.store, false);
-  assert.deepEqual(asked.body.input, [{ type: "audio", data: clip.toString("base64"), mime_type: "audio/wav" }]);
-  assert.deepEqual(asked.body.generation_config, { transcription_config: { language_codes: ["en-US"] } });
+  assert.deepEqual(asked.body.contents, [{ parts: [{ inline_data: { mime_type: "audio/wav", data: clip.toString("base64") } }] }]);
+  assert.deepEqual(asked.body.generationConfig, { audioTranscriptionConfig: { languageCodes: ["en-US"], customVocabulary: OUR_WORDS } });
+  assert.ok(OUR_WORDS.includes("Quartermaster") && OUR_WORDS.includes("worktree"));
 
   // Words over several parts are one line.
   answer = words("Read the ", " worktree.  ");
@@ -126,8 +125,8 @@ test("an empty or silent clip is no words, not an error, and isn't sent", async 
     assert.deepEqual(await res.json(), { text: "" });
   }
   assert.equal(seen.length, 0);
-  // Gemini's answer to a clip it hears nothing in has no steps: no words either.
-  answer = { status: 200, body: { status: "completed" } };
+  // Gemini's answer to a clip it hears nothing in has a candidate with no parts: no words either.
+  answer = { status: 200, body: { candidates: [{ finishReason: "STOP", index: 0 }] } };
   assert.deepEqual(await hear(wav(1)), { text: "" });
 });
 
