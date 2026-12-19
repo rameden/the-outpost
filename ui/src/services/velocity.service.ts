@@ -16,7 +16,7 @@
 
 import { api } from "./api.service.ts";
 import { noteVelocityKey, type Binding } from "../config/shortcuts.ts";
-import type { CampState } from "../types/camp.ts";
+import type { CampState, VelocityReply } from "../types/camp.ts";
 
 export type VelocityState = CampState["velocity"];
 export type SpokenKind = VelocityState["spokenYes"][number];
@@ -43,3 +43,27 @@ export async function setVelocity(change: VelocityChange): Promise<VelocityState
 export function noteVelocity(s: Pick<VelocityState, "talkKey"> | null | undefined): void {
   noteVelocityKey(s?.talkKey);
 }
+
+// ---------- A turn: the ask, the read-back's answer, and Esc ----------
+
+// What the page says of itself with an ask: the view showing (and what's open in it), the panes
+// open, and Settings' sections with the pack's words. The Outrider reads it as what's on screen.
+export type VelocityPage = {
+  view: { name: string; conversation?: string; project?: string; section?: string };
+  panes: Partial<Record<"files" | "terminal" | "history" | "notes" | "browser" | "focus", boolean>>;
+  sections: { id: string; label: string }[];
+};
+
+// Ask the Outrider. id: the page's own for this turn, so Esc can cancel it before the answer
+// comes. heard: it was spoken (left out, typed). While a read-back waits, a spoken yes, no or
+// "change it to…" is the answer to it, with no model in the way.
+export const askVelocity = (text: string, id: string, heard: boolean, page: VelocityPage): Promise<VelocityReply> =>
+  api<VelocityReply>("/api/velocity/ask", { text, id, heard, ...page }, { timeoutMs: 30_000 });
+
+// The read-back's answer by a click: yes, change (with the new words) or cancel.
+export const confirmVelocity = (id: string, action: "yes" | "change" | "cancel", words?: string): Promise<VelocityReply> =>
+  api<VelocityReply>("/api/velocity/confirm", { id, action, ...(words !== undefined ? { words } : {}) });
+
+// Esc, or your own click: the turn in flight ends where it is, and a read-back that waits is dropped.
+export const cancelVelocity = (id?: string): Promise<{ ok: boolean; cancelled: boolean; dropped: boolean }> =>
+  api("/api/velocity/cancel", id ? { id } : {});

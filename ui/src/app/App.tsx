@@ -74,6 +74,9 @@ import { lazyView } from "../services/build.service.ts";
 import { useKonami } from "../egg/konami.ts";
 import { Lines, Skeleton } from "../components/Skeleton.tsx";
 import { matches } from "../config/shortcuts.ts";
+import { Velocity, useVelocityContext } from "../velocity/Velocity.tsx";
+import { useVelocityHands } from "../velocity/useVelocityHands.ts";
+import { settingsGroups } from "../settings/sections.ts";
 
 // The big pieces that not every visit opens load when they're first opened, each its own script:
 // the terminal (xterm.js is a quarter of the page's code), the browser, Orbit, Settings, the Tickets page and
@@ -277,6 +280,13 @@ export function App({ store }: { store: FeedStore }) {
   // What each of the page's commands does (useCommands.ts).
   const command = useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn: !!S?.settings.adhdReplies, velocityOn: !!S?.velocity?.on, here: !!S?.here, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard });
   // The newest of each, for the listeners and the handlers below that are set up once.
+  // Velocity (velocity/): the bar, the talk key and the Outrider's hands on the page. Its bar sits in
+  // the Dock's place for it, or floats over anything that takes the whole page.
+  const velocityCtx = useVelocityContext(S);
+  const velocitySections = useMemo(() => settingsGroups().flatMap((g) => g.items.map(([id, label]) => ({ id, label }))), [S?.pack]); // eslint-disable-line react-hooks/exhaustive-deps
+  const velocityHands = useVelocityHands({ S, command, nav, panels, asks, ctx: velocityCtx, openPath, sections: velocitySections });
+  const [velocitySlot, setVelocitySlot] = useState<HTMLElement | null>(null);
+  const velocityOver = !!(orbit || trail || standup || mapFull || settings || agentId);
   const act = useRef({ command, openPath, toggleFocus, goToNeed, noteIt });
   act.current = { command, openPath, toggleFocus, goToNeed, noteIt };
   useEffect(() => hear((ask) => {
@@ -478,6 +488,8 @@ export function App({ store }: { store: FeedStore }) {
                     {view.kind === "conversation" && thread && !page && <GoalBar goal={S?.goals?.find((g) => g.thread === thread)} paused={!!S?.paused} refresh={refresh} />}
                     {/* A conversation's review findings you haven't dealt with yet, kept in sight over the message box. */}
                     {view.kind === "conversation" && !page && !missing && <ZoneBoundary name="Findings"><FindingsDock store={store} view={view} past={past} /></ZoneBoundary>}
+                    {/* Velocity's bar, when it's on: just above the message box (velocity/Velocity.tsx draws into it). */}
+                    <div className="velocity-slot" ref={setVelocitySlot} />
                   </Dock>
                   {/* Questions asked on the side of this conversation, beside it (feed/Side.tsx). */}
                   {sideHere && <ZoneBoundary name="Side"><SidePanel open={sideHere} live={convRunning ? liveRun : undefined} /></ZoneBoundary>}
@@ -602,6 +614,7 @@ export function App({ store }: { store: FeedStore }) {
       )}
       {/* Text selected in the thread: a small bar beside it, to keep it in a note or have it read aloud. */}
       {!page && <PickToNote active={hasNotes && notesOpen} onAdd={onPickToNote} />}
+      <ZoneBoundary name="Velocity"><Velocity S={S} hands={velocityHands} slot={velocitySlot} over={velocityOver} /></ZoneBoundary>
       {/* "Are you sure?", asked from anywhere on the page (ask() in Confirm.tsx). */}
       <ConfirmHost />
       <Decorations store={store} finished={S?.finishedLately} />

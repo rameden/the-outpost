@@ -34,6 +34,7 @@ type Unrated = { count: number; latest?: { expedition: string; thread?: string }
 export const PROMO = "https://outpostmae.app/";
 import { complain } from "./StatusLine.tsx";
 import { switchRuntime } from "../services/runtime.service.ts";
+import { hook, type Hook } from "../velocity/controls.ts";
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -86,7 +87,7 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, chart, ru
     <>
       {/* Status takes no ref: the click says which button the menu hangs from. */}
       {/* As the TopBar card: in camp (a quiet dot), out (green) while something runs, and busy (tinted) once more waits than can run. */}
-      <Status state={running === 0 ? "camp" : queued ? "busy" : "out"} aria-expanded={open} onClick={(ev) => { btn.current = ev.currentTarget; setOpen((o) => !o); }}
+      <Status {...hook("status")} state={running === 0 ? "camp" : queued ? "busy" : "out"} aria-expanded={open} onClick={(ev) => { btn.current = ev.currentTarget; setOpen((o) => !o); }}
         title={`How busy the ${w("camp")} is. Click for what runs the ${w("crew")}, this outpost's GitHub account and today's spend.`}>
         {says}
       </Status>
@@ -135,8 +136,9 @@ function StatusMenu({ S, refresh, onOpenActivity, onRate, unrated, gh, chart, ru
 // A row with an href is a link to another page (newTab: in its own tab) rather than a switch.
 // A row with checked is a switch, on or off: it keeps its icon, and a tick at the row's end says it's on.
 type ToolItem = { label: string; icon: IconName; title: string; onClick?: () => void; href?: string; newTab?: boolean; checked?: boolean; wide?: boolean; says?: string; quiet?: boolean };
-function ToolMenu({ name, title, icon, groups, waiting, foot }: {
+function ToolMenu({ name, title, icon, groups, waiting, foot, velocity }: {
   name: string; title: string; icon: IconName; groups: (ToolItem | false | undefined)[][];
+  velocity: Hook; // where Velocity rings what it did from this menu (velocity/controls.ts)
   waiting?: boolean; // something in here is paused, and there to come back to
   foot?: ReactNode; // a line under the items, to read rather than click (More: Beta)
 }) {
@@ -148,7 +150,7 @@ function ToolMenu({ name, title, icon, groups, waiting, foot }: {
   const lit = all.some((i) => i.checked && !i.quiet); // something in here is on
   return (
     <>
-      <Button ref={btn} variant="quiet" icon={icon} className={cx(lit && "on", !lit && waiting && "egg-paused")} aria-haspopup="menu" aria-expanded={open}
+      <Button ref={btn} {...hook(velocity)} variant="quiet" icon={icon} className={cx(lit && "on", !lit && waiting && "egg-paused")} aria-haspopup="menu" aria-expanded={open}
         aria-label={name} title={title} onClick={() => setOpen((o) => !o)} />
       <Popover open={open} onClose={() => setOpen(false)} anchor={btn} placement="bottom-end">
         <Menu label={name} className="top-menu">
@@ -281,14 +283,14 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
       // The logo, as the logo kit draws it: the mark and the name. It's also the way home: to Today, the page the camp opens on.
       brand={<>
         <h1 className="brand">{onHome
-          ? <Button variant="quiet" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} machine={machine} /></Button>
+          ? <Button {...hook("today")} variant="quiet" className="brand-home" title="Today: your brief, and where things stand" onClick={onHome}><OutpostLogo name={name} machine={machine} /></Button>
           : <OutpostLogo name={name} machine={machine} />}</h1>
         {machine && <span className="brand-machine" title={`This outpost runs on ${machine}, not on the machine you're looking from`}>{machine}</span>}
       </>}
       status={<StatusMenu S={S} refresh={refresh} onOpenActivity={onOpenActivity} onRate={onRate} unrated={unrated?.count ?? 0} gh={gh} chart={chart} running={running} questsOut={questsOut} queued={queued} />}
       tools={<>
         {/* The full-screen views are in Views; the page's occasional switches, and the game, are behind ···. */}
-        <ToolMenu name="Views" icon="views"
+        <ToolMenu name="Views" icon="views" velocity="views"
           title="Views: Orbit, the trail map, the constellation and Standup, each full screen"
           groups={[
             [
@@ -302,7 +304,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
                 title: "Standup: run the daily standup from Jira, one person at a time, full screen" },
             ],
           ]} />
-        <ToolMenu name="More" icon="more" waiting={barnstorm === "paused" || whiteout === "paused"}
+        <ToolMenu name="More" icon="more" velocity="more" waiting={barnstorm === "paused" || whiteout === "paused"}
           title={barnstorm === "paused" ? "More: Barnstorm is paused, and here to come back to"
             : whiteout === "paused" ? "More: Whiteout is paused, and here to come back to"
             : "More: the browser, focus, layout, light or dark, notifications, About, Promo, Barnstorm and Whiteout"}
@@ -341,7 +343,7 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
                 : "Whiteout: a haze of snow comes down over the page, and you ski down it dodging trees and rocks" },
           ],
         ]} />
-        {onOpenSettings && <Button variant="quiet" icon="gear" title="Settings" aria-label="Settings" onClick={() => onOpenSettings()} />}
+        {onOpenSettings && <Button {...hook("settings")} variant="quiet" icon="gear" title="Settings" aria-label="Settings" onClick={() => onOpenSettings()} />}
       </>}>
       {chips}
       {/* Winter's drift along the bottom: Clear and Melt, only while there is one. */}

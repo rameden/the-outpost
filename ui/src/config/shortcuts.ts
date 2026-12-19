@@ -173,6 +173,32 @@ export function dictateOver(ev: Pick<KeyboardEvent, "key" | "code">, b: Binding 
   return ev.code === b.code || (!!b.ctrl && ev.key === "Control") || (!!b.shift && ev.key === "Shift") || (!!b.alt && ev.key === "Alt") || (!!b.meta && (ev.key === "Meta" || ev.key === "OS"));
 }
 
+// A hold that ended on Ctrl, Alt or Shift coming up leaves its key still held, repeating as a key
+// of its own: Option+Space types non-breaking spaces on a Mac, Shift+Space types spaces, and Alt+Space
+// is GNOME's window menu. So after a hold ends, that key's presses are swallowed until it comes up
+// itself (or the window loses the keyboard). Both held keys use it: dictation's and Velocity's.
+// ended: the key coming up that ended the hold. Nothing is swallowed when it was the key itself.
+let swallowing: string | null = null;
+const swallow = (ev: KeyboardEvent) => { if (swallowing && ev.code === swallowing) { ev.preventDefault(); ev.stopPropagation(); } };
+const swallowed = (ev: KeyboardEvent) => { if (ev.code === swallowing) unswallow(); };
+function unswallow() {
+  swallowing = null;
+  document.removeEventListener("keydown", swallow, true);
+  window.removeEventListener("keyup", swallowed, true);
+  window.removeEventListener("blur", unswallow);
+}
+export function holdEnded(ended: Pick<KeyboardEvent, "code"> | null, b: Binding): void {
+  if (typeof document === "undefined" || (ended && ended.code === b.code)) return;
+  if (!swallowing) {
+    document.addEventListener("keydown", swallow, true);
+    window.addEventListener("keyup", swallowed, true);
+    window.addEventListener("blur", unswallow);
+  }
+  swallowing = b.code;
+}
+// (For tests: whether a key is being swallowed now.)
+export const swallowingNow = () => swallowing;
+
 // While Settings waits for a new key, no key is a shortcut: what's pressed is the key being set.
 let capturing = false;
 export const captureKeys = (on: boolean) => { capturing = on; };

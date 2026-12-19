@@ -32,6 +32,7 @@ import { MoveOutpost } from "./MoveOutpost.tsx";
 
 import { w } from "../utils/words.ts";
 import { doneLast, doneSays } from "../utils/projects.ts";
+import { hook } from "../velocity/controls.ts";
 const GENERAL = "general";
 const CHAT_DRAG = "application/x-outpost-conversation"; // a conversation being dragged, kept apart from a project's "text/plain"
 const SHOWN = 5; // conversations listed under a project before "View all"
@@ -279,7 +280,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       </li>
     );
     return (
-      <NavItem key={c.id} thread={a?.running ? "live" : "idle"} current={selected === c.id ? "page" : undefined} title={`${c.title}\n${when(c.updated)}`}
+      <NavItem key={c.id} {...hook("conversation", c.id)} thread={a?.running ? "live" : "idle"} current={selected === c.id ? "page" : undefined} title={`${c.title}\n${when(c.updated)}`}
         onClick={() => setView({ kind: "conversation", id: c.id })}
         row={{ className: li, draggable: true,
           onDragStart: (ev) => { ev.stopPropagation(); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData(CHAT_DRAG, c.id); setCarrying(c); },
@@ -443,7 +444,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         <NavSection className="hist-project-head" draggable title="Drag to reorder"
           onDragStart={(ev) => { ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", p.id); setDragging(p.id); }}
           onDragEnd={() => { setDragging(null); setDropAt(null); }}
-          label={<LinkButton icon={false} className="hist-project-name" aria-current={onPage ? "page" : undefined} onClick={() => setView({ kind: "project", id: p.id })}
+          label={<LinkButton {...hook("project", p.id)} icon={false} className="hist-project-name" aria-current={onPage ? "page" : undefined} onClick={() => setView({ kind: "project", id: p.id })}
             title={`Open ${p.name}${p.links?.length ? ` (${p.links.map((l) => `links/${l}/`).join(", ")})` : ""}`}>
             {p.pinned && <PartIcon name="pin" />}<span>{p.name}</span>
           </LinkButton>}
@@ -493,7 +494,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           {query && <Button variant="quiet" small icon="x" aria-label="Clear the search" title="Clear the search (Esc)" onClick={() => setQuery("")} />}
         </div>
         {/* As the NavList card has it: a bordered button over the list, not one of its rows. */}
-        <Button icon="plus" className="hist-new" aria-current={here(view.kind === "new" && (!view.project || view.project === S?.history.defaultProject))} onClick={() => setView({ kind: "new", project: S?.history.defaultProject })}>
+        <Button {...hook("new")} icon="plus" className="hist-new" aria-current={here(view.kind === "new" && (!view.project || view.project === S?.history.defaultProject))} onClick={() => setView({ kind: "new", project: S?.history.defaultProject })}>
           New conversation
         </Button>
         <NavList label="Places">
@@ -504,7 +505,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             after={<Button variant="quiet" small icon="plus" aria-label="Create project" title="Create project" onClick={onNewProject} />}>
             Projects
           </NavItem>
-          <NavItem icon="checklist" current={here(view.kind === "tickets")} onClick={() => setView({ kind: "tickets" })}
+          <NavItem {...hook("tickets")} icon="checklist" current={here(view.kind === "tickets")} onClick={() => setView({ kind: "tickets" })}
             title={S?.jira?.connected || S?.linear?.connected ? `Your own tickets, and ${[S.jira?.connected && "Jira", S.linear?.connected && "Linear"].filter(Boolean).join(" and ")}'s` : "Your own tickets: work to do, being done, and done"}>
             Tickets
           </NavItem>
@@ -514,7 +515,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             onClick={() => setView(inbox.total ? { kind: "activity", tab: "inbox" } : { kind: "activity" })}>
             Activity
           </NavItem>
-          <NavItem icon="layers" current={here(view.kind === "memory")} title={`What the ${w("crew")} remembers, and the ${w("camp")}'s wiki`} onClick={() => setView({ kind: "memory" })}>
+          <NavItem {...hook("memory")} icon="layers" current={here(view.kind === "memory")} title={`What the ${w("crew")} remembers, and the ${w("camp")}'s wiki`} onClick={() => setView({ kind: "memory" })}>
             Memory
           </NavItem>
           <NavItem icon="list" current={here(view.kind === "all")} title="Every run in one feed as it happens, scheduled jobs included" onClick={() => setView({ kind: "all" })}
