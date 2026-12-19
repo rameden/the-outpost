@@ -132,7 +132,8 @@ test("no Gemini key: not ready, with one line saying why, and a clip says the sa
   await assert.rejects(hear(wav(1)), /Connect a Gemini key/);
   assert.equal(seen.length, 0);
   const res = await fetch(`${base}/api/listen/state`, { headers: { "x-camp-token": TOKEN } });
-  assert.deepEqual(await res.json(), state);
+  // (live: whether words come as you speak, which the route adds: listenlive.service.test.ts.)
+  assert.deepEqual(await res.json(), { ...state, live: false });
 });
 
 test("the state lists all three, in order, each ready only with its key", async () => {
@@ -221,7 +222,7 @@ test("the choice is kept in camp/listen.json, across a restart", async () => {
   assert.equal(res.status, 200);
   const sent = await res.json();
   assert.equal(sent.ok, true);
-  assert.deepEqual(sent.listen, listenState());
+  assert.deepEqual(sent.listen, { ...listenState(), live: false });
   assert.equal(sent.listen.provider, "openai");
   assert.deepEqual(JSON.parse(readFileSync(LISTEN_PATH, "utf8")), { provider: "openai", engine: "provider", model: "moonshine-base" });
   // A fresh copy of the ear, as the outpost starting again would have, hears through the one kept.
