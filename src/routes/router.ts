@@ -133,7 +133,7 @@ export function listener(routes: Route[]): http.RequestListener {
       catch { return send(res, 400, { error: "Bad request" }); }
       route = find(req.method, url.pathname);
       // The key in the address (?t=) is for what a browser fetches by itself and can't put a header on:
-      // the two event streams and three kinds of image. Nothing else takes it there, so a key in a
+      // the event streams and three kinds of image. Nothing else takes it there, so a key in a
       // link never changes anything.
       let authed = isKey(req.headers["x-camp-token"]) || (!!route?.keyInAddress && isKey(url.searchParams.get("t")));
       const ctx: Ctx<unknown> = { req, res, url, body: undefined };
