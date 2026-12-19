@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { COMMAND_REGISTRY, commandsOn } from "./commands.ts";
 import { PACKS, PACK_CREW, isBuiltInPack, packById } from "./packs.ts";
 import { KEPT_FROM_VOICE, VOICE_COMMANDS, matchVelocity, velocityCrew, type VelocityContext, type VelocityMatch } from "./velocity.ts";
-import { VELOCITY_GUILD_CREW, VELOCITY_NEVER, VELOCITY_PHRASES, VELOCITY_SECTIONS, type VelocityExpect } from "./velocity.fixtures.ts";
+import { VELOCITY_GUILD_CREW, VELOCITY_HEARD_NAMES, VELOCITY_NEVER, VELOCITY_PHRASES, VELOCITY_SECTIONS, type VelocityExpect } from "./velocity.fixtures.ts";
 
 const guild: VelocityContext = { crew: VELOCITY_GUILD_CREW, sections: VELOCITY_SECTIONS };
 const outcome = (m: VelocityMatch | null): VelocityExpect => (m ? { command: m.command, arg: m.arg, ...(m.want ? { want: m.want } : {}) } : null);
@@ -31,6 +31,36 @@ test("each phrase said another way comes out the same", () => {
   }
 });
 
+test("each phrase as Gemini heard it, in three voices and live, comes out as the table says", () => {
+  for (const p of VELOCITY_PHRASES) {
+    assert.equal(p.gemini.length, 4, `${p.n}`);
+    for (const g of p.gemini) assert.deepEqual(outcome(matchVelocity(g, guild)), p.expect, `${p.n}. "${g}"`);
+  }
+  // A note drops the full stop Gemini puts at its end, and keeps the rest as heard.
+  assert.equal(matchVelocity("Note: call the plumber on Monday.", guild)?.arg, "call the plumber on Monday");
+  // Last week's, with a straight apostrophe or a curly one.
+  for (const g of ["Show last week's review.", "Show last week\u2019s review."]) assert.equal(matchVelocity(g, guild)?.arg, "last");
+});
+
+test("names as Gemini heard them on their own", () => {
+  const seventh = (name: string): VelocityContext => ({ crew: [...VELOCITY_GUILD_CREW, { id: "outrider", name }], sections: VELOCITY_SECTIONS });
+  const crewIds: Record<string, string> = Object.fromEntries(VELOCITY_GUILD_CREW.map((c) => [c.name, c.id]));
+  const views: Record<string, string | null> = { Orbit: "orbit", Constellation: "constellation", Velocity: null, Whiteout: null };
+  for (const { said, gemini } of VELOCITY_HEARD_NAMES) {
+    for (const g of gemini) {
+      if (said in views) assert.equal(matchVelocity(`open ${g}`, guild)?.command ?? null, views[said], `"open ${g}"`);
+      else if (said in crewIds) assert.equal(matchVelocity(`Open memory for the ${g}.`, guild)?.arg, crewIds[said], `"${g}"`);
+      // The seventh crew member's name in each pack, with them in the crew under it.
+      else assert.equal(matchVelocity(`Open memory for the ${g}.`, seventh(said))?.arg, "outrider", `${said}: "${g}"`);
+    }
+  }
+  // "hair" and "huntsman" are a name only where someone is called Hare or Helmsman, and never anything on their own.
+  for (const s of ["hair", "huntsman", "wipeout", "open hair", "open wipeout", "show the huntsman"]) assert.equal(matchVelocity(s, seventh("Hare")), null, s);
+  assert.equal(matchVelocity("open memory for the hair", guild), null);
+  assert.equal(matchVelocity("open memory for the huntsman", seventh("Hare")), null);
+  assert.equal(matchVelocity("open the hair's memory", seventh("Hare"))?.arg, "outrider");
+});
+
 test("what it filled in is given back with the words it came from", () => {
   assert.deepEqual(matchVelocity("Open settings on models", guild)?.fill, { kind: "section", value: "models", heard: "models" });
   assert.deepEqual(matchVelocity("Open memory for the Scout", guild)?.fill, { kind: "member", value: "scout", heard: "scout" });
@@ -39,7 +69,7 @@ test("what it filled in is given back with the words it came from", () => {
   assert.deepEqual(matchVelocity("Show last week's review", guild)?.fill, { kind: "week", value: "last", heard: "last week" });
   assert.equal(matchVelocity("Open Orbit", guild)?.fill, undefined);
   assert.deepEqual(outcome(matchVelocity("open orbit demo", guild)), { command: "orbit", arg: "demo" });
-  assert.equal(matchVelocity("Show the plan as a trial", guild)?.heard, "show plan as trail");
+  assert.equal(matchVelocity("Run the stand up.", guild)?.heard, "run standup");
 });
 
 test("a pane asked to show or hide says which, and a toggle says neither", () => {
