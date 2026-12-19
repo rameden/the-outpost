@@ -22,6 +22,7 @@ process.env.OUTPOST_MODELS_DIR = MODELS;
 
 const m = await import("./listenmachine.service.ts");
 const { hear, listenState, chooseListener, LISTEN_PATH, OUR_WORDS } = await import("./listen.service.ts");
+const crew = await import("../crew/crew.service.ts");
 const { listener } = await import("../../routes/router.ts");
 const { listenRoutes } = await import("../../routes/listen.routes.ts");
 const { TOKEN } = await import("../outposts/key.service.ts");
@@ -48,7 +49,7 @@ function standIn(id: "moonshine-base" | "parakeet", files: Record<string, string
 }
 const MOONSHINE_FILES = { "preprocess.onnx": "pre", "encode.int8.onnx": "enc", "uncached_decode.int8.onnx": "unc", "cached_decode.int8.onnx": "cac", "tokens.txt": "▁the 0\nthe 1\n" };
 // Parakeet's pieces spell some of the list's words ("▁work" "t" "ree"…) and not others.
-const PARAKEET_FILES = { "encoder.int8.onnx": "enc", "decoder.int8.onnx": "dec", "joiner.int8.onnx": "joi", "tokens.txt": ["▁work", "t", "ree", "▁sc", "out", "▁w", "iz", "ard", "▁or", "b", "it"].map((p, i) => `${p} ${i}`).join("\n") };
+const PARAKEET_FILES = { "encoder.int8.onnx": "enc", "decoder.int8.onnx": "dec", "joiner.int8.onnx": "joi", "tokens.txt": ["▁work", "t", "ree", "▁sc", "out", "▁w", "iz", "ard", "▁or", "b", "it", "▁el", "f"].map((p, i) => `${p} ${i}`).join("\n") };
 
 let asked: string[] = [];
 let models = [standIn("moonshine-base", MOONSHINE_FILES), standIn("parakeet", PARAKEET_FILES)];
@@ -156,6 +157,17 @@ test("Parakeet takes the list as hot words, in its own pieces, leaving out what 
   // The same, as hotwordsFor makes it.
   assert.equal(m.hotwordsFor(new Set(["▁star", "▁ch", "art"]), ["star chart", "Barnstorm"]), "▁star ▁ch art :1.5");
   assert.ok(OUR_WORDS.includes("worktree"));
+});
+
+test("a clip of Velocity's gives Parakeet Velocity's words as well: the Winter pack's Elf among them", async () => {
+  chooseListener("machine", { model: "parakeet" });
+  await fetched("parakeet");
+  const hotOf = (text: string) => Buffer.from(/\(hot: ([0-9a-f]+)\)/.exec(text)![1], "hex").toString().split("/");
+  crew.setPack("winter");
+  try {
+    assert.deepEqual(hotOf((await hear(wav(1), { velocity: true })).text), ["▁sc out :1.5", "▁w iz ard :1.5", "▁work t ree :1.5", "▁or b it :1.5", "▁el f :1.5"]);
+    assert.deepEqual(hotOf((await hear(wav(1))).text), ["▁sc out :1.5", "▁w iz ard :1.5", "▁work t ree :1.5", "▁or b it :1.5"]);
+  } finally { crew.setPack("guild"); }
 });
 
 test("a download whose file isn't the pinned one is thrown away, and says so", async () => {

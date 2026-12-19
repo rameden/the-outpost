@@ -146,6 +146,7 @@ function fakeLive() {
     id: "",                            // the listen there is (or was last)
     over: null as null | { text: string } | { error: string; status: number }, // how it ended, once it has
     starts: 0,
+    started: [] as Record<string, unknown>[], // each start's body, in order
     streams: [] as { url: string; token: string | null; open: boolean }[],
     sound: [] as { id: string; seq: number; bytes: ArrayBuffer }[],
     stops: [] as { id: string; pieces: number }[],
@@ -173,6 +174,7 @@ function fakeLive() {
       const known = (id: string | null | undefined) => !!id && id === live.id;
       if (route === "start") {
         live.starts++;
+        live.started.push(JSON.parse(String(init?.body ?? "{}")));
         if (live.refuse) return json({ error: live.refuse.error }, live.refuse.status);
         live.id = `L${++made}`; live.over = null; stream = null; early = [];
         return json({ id: live.id, provider: "gemini", providerName: "Gemini", maxSeconds: 300 });
@@ -224,7 +226,7 @@ function fakeLive() {
 // A camp from before the choice (its state has no `providers`) has no /api/listen/set: a 404; one
 // whose state has no `live` has no live routes either, and one with no `machine` nothing to fetch.
 export function fakeEar({ state = READY, text = "hello there", status = 200, error }: { state?: ListenState; text?: string; status?: number; error?: string } = {}) {
-  const clips: { type: string; bytes: ArrayBuffer }[] = [];
+  const clips: { type: string; bytes: ArrayBuffer; url: string }[] = [];
   const chosen: string[] = [];
   const fetched: string[] = [];
   const live = fakeLive();
@@ -257,8 +259,8 @@ export function fakeEar({ state = READY, text = "hello there", status = 200, err
         return Promise.resolve(new Response(JSON.stringify({ ok: true, listen: ear.state })));
       }
       if (url.startsWith("/api/listen/live/")) return ear.state.live === undefined ? Promise.resolve(new Response("Not found", { status: 404 })) : live.answer(url, init);
-      if (url !== "/api/listen/clip") return undefined;
-      clips.push({ type: new Headers(init?.headers).get("content-type") ?? "", bytes: init?.body as ArrayBuffer });
+      if (new URL(url, "http://camp.test").pathname !== "/api/listen/clip") return undefined;
+      clips.push({ type: new Headers(init?.headers).get("content-type") ?? "", bytes: init?.body as ArrayBuffer, url });
       if (ear.status !== 200) return Promise.resolve(new Response(JSON.stringify({ error: ear.error }), { status: ear.status }));
       if (hold) {
         return new Promise<Response>((answer, fail) => {

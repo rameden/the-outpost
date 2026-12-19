@@ -4,7 +4,7 @@
 
 import { SOUND_MAX, liveCancel, liveSound, liveStop, startListening, streamListening } from "../services/integrations/listenlive.service.js";
 import { fixableOr, readBytes, refuse, send } from "../utils/http.js";
-import { sent } from "../utils/body.js";
+import { isTrue, sent } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
 // What the service throws: no such listen (404), one that's over (409), too many at once (429),
@@ -17,9 +17,10 @@ const tooBig = () => refuse(413, `That piece of sound is too big (${SOUND_MAX / 
 
 export const listenLiveRoutes: Route[] = [
   // Start a listen with the chosen provider: { id, provider, providerName, maxSeconds }. A 400 with
-  // one line when it has no live words or no key (the page then sends a clip instead).
-  post("/api/listen/live/start", ({ res }) => {
-    const { id, provider, providerName, maxSeconds } = startListening();
+  // one line when it has no live words or no key (the page then sends a clip instead). { velocity:
+  // true }: a listen of Velocity's, heard with its words (the crew's names now) as well as dictation's.
+  post("/api/listen/live/start", { velocity: isTrue }, ({ res, body }) => {
+    const { id, provider, providerName, maxSeconds } = startListening({ velocity: body.velocity });
     return send(res, 200, { id, provider, providerName, maxSeconds });
   }, { fails }),
 

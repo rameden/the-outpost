@@ -230,9 +230,10 @@ async function answer<T>(r: Response, missing: string): Promise<T> {
 // sent and how an answer or a refusal is read are in one place. With a clip: POST /api/listen/clip
 // (a WAV file; the answer is { text }, empty for silence). With a provider: POST /api/listen/set
 // (the answer is { ok, listen }, the state as it is now). With neither: GET /api/listen/state.
-async function ear<T>(send?: ArrayBuffer | { provider: string }, signal?: AbortSignal): Promise<T> {
+// velocity: a clip of Velocity's (?velocity=1), which the camp hears with Velocity's words as well.
+async function ear<T>(send?: ArrayBuffer | { provider: string }, signal?: AbortSignal, velocity?: boolean): Promise<T> {
   const choice = send && "provider" in send ? send : undefined, clip = send && !choice ? (send as ArrayBuffer) : undefined;
-  const r = await fetch(clip ? "/api/listen/clip" : choice ? "/api/listen/set" : "/api/listen/state", clip
+  const r = await fetch(clip ? `/api/listen/clip${velocity ? "?velocity=1" : ""}` : choice ? "/api/listen/set" : "/api/listen/state", clip
     ? { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "audio/wav" }, body: clip, signal }
     : choice ? { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(choice), signal }
     : { headers: { "x-camp-token": TOKEN }, signal });
@@ -396,6 +397,7 @@ const told = () => toldHere ?? storeGet(TOLD_KEY);
 
 type Listen = {
   by: "key" | "tap" | "button";
+  velocity?: boolean;               // Velocity's: the camp hears it with Velocity's words as well as dictation's
   into: (text: string) => void;
   over: boolean;                    // let go, ended or thrown away: nothing more is taken from the microphone
   cleared?: boolean;                // the camp has said it can hear, and you know who will
@@ -487,13 +489,14 @@ function open(l: Listen): Promise<void> {
 // (stop() on the next press). into: where the words go once they're back. field: the element
 // they'd be written into, when the caller has one: a key or password field is refused before
 // anything is heard. A press while a listen is on, or its clip is being sent, does nothing, so a
-// key that repeats while held can't start another.
-export async function start(by: "key" | "tap" | "button", into: (text: string) => void, field?: Element | null): Promise<void> {
+// key that repeats while held can't start another. o.velocity: a listen of Velocity's, clip or live,
+// which the camp hears with Velocity's words (its views and the crew's names) as well as dictation's.
+export async function start(by: "key" | "tap" | "button", into: (text: string) => void, field?: Element | null, o: { velocity?: boolean } = {}): Promise<void> {
   if (current) return;
   if (secretField(field)) return set({ state: "idle", trouble: SECRET });
   const cant = support();
   if (cant) return set({ state: "idle", trouble: cant });
-  const l: Listen = { by, into, over: false, rate: 0, heard: [], frames: 0 };
+  const l: Listen = { by, into, over: false, rate: 0, heard: [], frames: 0, ...(o.velocity ? { velocity: true } : {}) };
   current = l;
   set({ state: "asking", by });
   try {
@@ -530,7 +533,7 @@ function goLive(l: Listen) {
   const calls = new AbortController();
   const v: Live = l.live = { cut: pieces(l.rate), waiting: [], sent: 0, words: "", calls, started: Promise.resolve() };
   for (const part of l.heard) feed(v, part); // what the microphone gave before now
-  v.started = live.call<{ id?: string }>("start", {}, calls.signal).then(({ id }) => {
+  v.started = live.call<{ id?: string }>("start", l.velocity ? { velocity: true } : {}, calls.signal).then(({ id }) => {
     if (!id) throw new ApiError(NO_LISTEN, 0);
     if (v.over) return void live.call("cancel", { id }).catch(() => {}); // thrown away meanwhile: the camp drops it too
     v.id = id;
@@ -727,7 +730,7 @@ async function sendClip(l: Listen): Promise<void> {
   const sending = l.sending = new AbortController();
   const late = setTimeout(() => sending.abort(), SEND_TIMEOUT_MS);
   try {
-    const { text } = await ear<{ text?: string }>(clip, sending.signal);
+    const { text } = await ear<{ text?: string }>(clip, sending.signal, l.velocity);
     if (current !== l) return;
     const said = String(text ?? "").trim();
     end(l, said ? {} : { trouble: { what: "nothing", line: "Nothing was heard." } });
