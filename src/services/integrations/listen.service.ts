@@ -4,21 +4,33 @@
 // reading aloud works (voice.service.ts).
 //
 // It keeps no audio. A clip is held in memory for the one call and let go with the answer: nothing
-// is written to disk and nothing of it is logged. (What Google keeps is its terms: on the free tier it may use what it hears.)
+// is written to disk and nothing of it is logged. (What the provider keeps is its own terms: each
+// one's `where` says, in a line the page shows.)
 //
-// One provider today, Gemini (Gemini Transcribe 1, through Google's own generateContent: the
-// OpenAI-style address the outpost chats with has no transcription). Its key is the one the
-// outpost already keeps for chat: camp/providers.json, or GEMINI_API_KEY where the camp starts
-// (providers.provider.ts). Connecting one is Settings → Models' job, not this file's. Another
-// provider is one more Speech below.
+// Three providers, and the outpost chooses which one hears (camp/listen.json, { provider }; Gemini
+// when nothing is chosen). A chosen one with no key isn't ready, and says so: the ear never moves
+// to another by itself.
+// - Gemini: Gemini Transcribe 1, through Google's own generateContent (the OpenAI-style address the
+//   outpost chats with has no transcription). The key it chats with: camp/providers.json or GEMINI_API_KEY.
+// - ElevenLabs: Scribe v3. The key that reads aloud (voice.service.ts), which needs the Speech to
+//   Text permission as well.
+// - OpenAI: gpt-transcribe (the older speech models shut down on 02/26/2027). The key it chats with:
+//   camp/providers.json or OPENAI_API_KEY.
+// Connecting a key is Settings → Models' and Settings → Voice's job, not this file's.
 
 import { ProviderError, providerKey } from "../../providers/providers.provider.js";
+import { campFile } from "../../config/paths.js";
+import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { elevenLabsKey } from "./voice.service.js";
 
 // The most one clip may be: 10 MB, about five and a half minutes at 16 kHz mono 16-bit.
 export const CLIP_MAX = 10 * 1024 * 1024;
 const CALL_TIMEOUT_MS = 60_000;
 let callTimeoutMs = CALL_TIMEOUT_MS;
 export function setListenTimeoutForTests(ms: number | null) { callTimeoutMs = ms ?? CALL_TIMEOUT_MS; }
+
+// Which provider hears: { provider }.
+export const LISTEN_PATH = campFile("listen.json");
 
 // What it listens for. English only in the first build; the providers take many more.
 export type Language = "en";
@@ -27,7 +39,11 @@ const LANGUAGE: Language = "en";
 // "quarter master"). Crew, pack and project names come later.
 export const OUR_WORDS = ["Outpost", "Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Wizard", "worktree", "Barnstorm", "Orbit"];
 
-export type SpeechId = "gemini";
+// In the order the page lists them.
+export const SPEECH_IDS = ["gemini", "elevenlabs", "openai"] as const;
+export type SpeechId = (typeof SPEECH_IDS)[number];
+const isSpeechId = (v: unknown): v is SpeechId => typeof v === "string" && (SPEECH_IDS as readonly string[]).includes(v);
+
 // A speech provider: who it is, whether the outpost holds its key, and how it hears a clip.
 export interface Speech {
   id: SpeechId;
@@ -36,51 +52,74 @@ export interface Speech {
   key(): string | undefined;
   // Why it can't hear, when there's no key: one line for the page.
   noKey: string;
+  // Where your voice goes with it, in one plain line from the provider's own data terms.
+  where: string;
   // A WAV clip's words, "" for none. Throws a ProviderError a person can read.
   // words: names it should expect to hear.
   hear(clip: Buffer, o: { key: string; language: Language; words: string[]; signal: AbortSignal }): Promise<string>;
 }
+
+// ---------- Asking a provider ----------
+// The call, with a timeout or a dropped connection said plainly.
+async function ask(name: string, url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal });
+  } catch {
+    if (signal.aborted) throw new ProviderError(`${name} didn't answer within ${Math.round(callTimeoutMs / 1000)} seconds. Try again.`, { passing: true });
+    throw new ProviderError(`Couldn't reach ${name}. Check the connection and try again.`, { passing: true });
+  }
+}
+// What a provider said went wrong, in its words when it gave any: Google's and OpenAI's
+// { error: { message, code | status } } (Google's sometimes in an array), ElevenLabs'
+// { detail: { type, code, status, message } } or { detail: "…" }. codes: its machine words, when it
+// gave any (ElevenLabs gives code "unauthorized" and status "missing_permissions" side by side).
+async function said(res: Response): Promise<{ message: string; codes: string[] }> {
+  try {
+    const j: any = await res.json();
+    const e = (Array.isArray(j) ? j[0] : j) ?? {};
+    const d = typeof e.detail === "string" ? { message: e.detail } : Array.isArray(e.detail) ? { message: e.detail.map((x: any) => x?.msg).filter(Boolean).join("; ") } : e.detail;
+    const at = e.error ?? d ?? {};
+    const reason = Array.isArray(at.details) ? at.details.map((x: any) => x?.reason).find(Boolean) : undefined;
+    return { message: String(at.message ?? "").slice(0, 300), codes: [at.code, reason, at.status, at.type].filter((c) => typeof c === "string" && c) };
+  } catch { return { message: "", codes: [] }; }
+}
+// A message as the tail of a sentence: "" when there's none.
+const tail = (why: string) => (why ? `: ${why.replace(/\.?$/, ".")}` : ".");
+// A clip as a file in a form.
+const asFile = (clip: Buffer) => new Blob([new Uint8Array(clip)], { type: "audio/wav" });
+// What's left: the provider's own failure, passing when it's on their side.
+const couldnt = (name: string, res: Response, why: string) =>
+  new ProviderError(`${name} couldn't hear that clip${why ? tail(why) : ` (it answered ${res.status}).`}`, { status: res.status, passing: res.status >= 500 });
 
 // ---------- Gemini ----------
 // Tests point this at a stand-in (GEMINI_SPEECH_BASE_URL=http://127.0.0.1:…).
 const geminiBase = () => (process.env.GEMINI_SPEECH_BASE_URL ?? "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
 const GEMINI_LANGUAGES: Record<Language, string> = { en: "en-US" };
 
-// What Google said went wrong, in its words when it gave any: { error: { message } }, sometimes in an array.
-async function said(res: Response): Promise<string> {
-  try {
-    const j: any = await res.json();
-    return String((Array.isArray(j) ? j[0] : j)?.error?.message ?? "").slice(0, 300);
-  } catch { return ""; }
-}
-
 const gemini: Speech = {
   id: "gemini",
   name: "Gemini",
   key: () => providerKey("gemini"),
-  noKey: "Connect a Gemini key in Settings → Models to dictate.",
+  noKey: "Connect a Gemini key in Settings → Models to dictate with Gemini.",
+  // Google's Gemini API terms and pricing page, 12/19/2026: paid services aren't used to improve its
+  // products; unpaid ones are, and human reviewers may read them.
+  where: "Your voice goes to Google. On a billed Google Cloud project Google doesn't use it to improve its products; on the free tier it does, and people at Google may review it.",
   async hear(clip, { key, language, words, signal }) {
-    let res: Response;
-    try {
-      res = await fetch(`${geminiBase()}/v1beta/models/gemini-transcribe-1:generateContent`, {
-        method: "POST",
-        headers: { "x-goog-api-key": key, "content-type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ inline_data: { mime_type: "audio/wav", data: clip.toString("base64") } }] }],
-          generationConfig: { audioTranscriptionConfig: { languageCodes: [GEMINI_LANGUAGES[language]], customVocabulary: words } },
-        }),
-        signal,
-      });
-    } catch (e) {
-      if (signal.aborted) throw new ProviderError(`Gemini didn't answer within ${Math.round(callTimeoutMs / 1000)} seconds. Try again.`, { passing: true });
-      throw new ProviderError("Couldn't reach Gemini. Check the connection and try again.", { passing: true });
-    }
+    const res = await ask("Gemini", `${geminiBase()}/v1beta/models/gemini-transcribe-1:generateContent`, {
+      method: "POST",
+      headers: { "x-goog-api-key": key, "content-type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ inline_data: { mime_type: "audio/wav", data: clip.toString("base64") } }] }],
+        generationConfig: { audioTranscriptionConfig: { languageCodes: [GEMINI_LANGUAGES[language]], customVocabulary: words } },
+      }),
+    }, signal);
     if (!res.ok) {
       const why = await said(res);
-      // Google answers a bad key with 400 ("API key not valid"), not 401.
-      if (res.status === 401 || res.status === 403 || (res.status === 400 && /api key/i.test(why))) throw new ProviderError("Gemini didn't accept the outpost's key. Connect it again in Settings → Models.", { status: res.status });
-      if (res.status === 429) throw new ProviderError(`Gemini says you've hit its rate limit${why ? `: ${why}` : "."} Wait a moment and try again.`, { status: 429, passing: true });
-      throw new ProviderError(`Gemini couldn't hear that clip${why ? `: ${why}` : ` (it answered ${res.status}).`}`, { status: res.status, passing: res.status >= 500 });
+      // Google answers a bad key with 400 ("API key not valid", reason API_KEY_INVALID), not 401.
+      if (res.status === 401 || res.status === 403 || (res.status === 400 && (why.codes.includes("API_KEY_INVALID") || /api key/i.test(why.message)))) throw new ProviderError("Gemini didn't accept the outpost's key. Connect it again in Settings → Models.", { status: res.status });
+      // Per Google Cloud project, not per key: the free tier's 30 a minute and 300 a day, reset at midnight Pacific.
+      if (res.status === 429) throw new ProviderError("Gemini says you've hit its rate limit. Its free tier allows 300 clips a day and 30 a minute, which may be why: wait a minute, or until midnight Pacific time, or use a billed Google Cloud project.", { status: 429, passing: true });
+      throw couldnt("Gemini", res, why.message);
     }
     const j: any = await res.json().catch(() => null);
     if (!j || typeof j !== "object") throw new ProviderError("Gemini sent back something that isn't an answer. Try again.", { passing: true });
@@ -90,16 +129,109 @@ const gemini: Speech = {
   },
 };
 
-const SPEECH: Record<SpeechId, Speech> = { gemini };
-// The provider that hears. Only Gemini for now; which one becomes a setting when there are more.
-const chosen = (): Speech => SPEECH.gemini;
+// ---------- ElevenLabs ----------
+// Scribe v3 on POST /v1/speech-to-text, a multipart form. Tests point it at a stand-in
+// (ELEVENLABS_BASE_URL, the one reading aloud uses).
+const elevenBase = () => (process.env.ELEVENLABS_BASE_URL ?? "https://api.elevenlabs.io").replace(/\/+$/, "");
+
+const elevenlabs: Speech = {
+  id: "elevenlabs",
+  name: "ElevenLabs",
+  key: elevenLabsKey,
+  noKey: "Connect an ElevenLabs key in Settings → Voice to dictate with ElevenLabs.",
+  // ElevenLabs' zero retention page ("By default, ElevenLabs retains data"; speech to text's
+  // default retention: enabled) and its help page on training ("uses certain data you provide to us
+  // to improve the quality of our audio models", "Anyone can opt out"), 12/19/2026.
+  where: "Your voice goes to ElevenLabs, which keeps the audio and its text by default and may use them to improve its models unless you turn that off under Data use in your ElevenLabs account.",
+  async hear(clip, { key, language, words, signal }) {
+    const form = new FormData();
+    form.append("model_id", "scribe_v3");
+    form.append("file", asFile(clip), "clip.wav");
+    form.append("language_code", language);
+    // Dictation wants words, not "(laughter)".
+    form.append("tag_audio_events", "false");
+    // Its word list: up to 1,000 terms of up to 50 characters (it adds a fifth to the price).
+    for (const w of words) form.append("keyterms", w);
+    const res = await ask("ElevenLabs", `${elevenBase()}/v1/speech-to-text`, { method: "POST", headers: { "xi-api-key": key }, body: form }, signal);
+    if (!res.ok) {
+      const why = await said(res);
+      // A key made for reading aloud only: "The API key you used is missing the permission speech_to_text…".
+      if ((res.status === 401 || res.status === 403) && (why.codes.includes("missing_permissions") || /permission/i.test(why.message))) throw new ProviderError("This ElevenLabs key can read aloud but not listen: give it the Speech to Text permission at elevenlabs.io → Developers → API Keys.", { status: res.status });
+      if (res.status !== 422 && (why.codes.includes("quota_exceeded") || /quota|credits/i.test(why.message))) throw new ProviderError("Your ElevenLabs account is out of credits. Add more at elevenlabs.io, or choose another provider for dictation.", { status: res.status });
+      if (res.status === 401 || res.status === 403) throw new ProviderError("ElevenLabs didn't accept the outpost's key. Connect it again in Settings → Voice.", { status: res.status });
+      if (res.status === 429) throw new ProviderError("ElevenLabs says you've hit its rate limit, or sent too many clips at once. Wait a moment and try again.", { status: 429, passing: true });
+      throw couldnt("ElevenLabs", res, why.message);
+    }
+    const j: any = await res.json().catch(() => null);
+    if (!j || typeof j !== "object") throw new ProviderError("ElevenLabs sent back something that isn't an answer. Try again.", { passing: true });
+    return typeof j.text === "string" ? j.text : "";
+  },
+};
+
+// ---------- OpenAI ----------
+// gpt-transcribe on POST /v1/audio/transcriptions, a multipart form. Tests point it at a stand-in
+// (PROVIDER_BASE_URL_OPENAI, the one chat and pictures use).
+const openaiBase = () => (process.env.PROVIDER_BASE_URL_OPENAI ?? "https://api.openai.com/v1").replace(/\/+$/, "");
+// OpenAI's 429s that a wait won't clear: a limit someone set, or no credit left.
+const SPEND_LIMITS = ["project_spend_limit_exceeded", "organization_spend_limit_exceeded", "api_key_spend_limit_exceeded", "organization_usage_limit_exceeded"];
+
+const openai: Speech = {
+  id: "openai",
+  name: "OpenAI",
+  key: () => providerKey("openai"),
+  noKey: "Connect an OpenAI key in Settings → Models to dictate with OpenAI.",
+  // OpenAI's "Your data" page, 12/19/2026: "data sent to the OpenAI API is not used to train or
+  // improve OpenAI models (unless you explicitly opt in…)"; /v1/audio/transcriptions: not used for training.
+  where: "Your voice goes to OpenAI, which says it doesn't train its models on what's sent through its API unless you opt in.",
+  async hear(clip, { key, language, words, signal }) {
+    const form = new FormData();
+    form.append("model", "gpt-transcribe");
+    form.append("file", asFile(clip), "clip.wav");
+    // gpt-transcribe takes languages and keywords as lists (not language, which is for the older models).
+    form.append("languages[]", language);
+    for (const w of words) form.append("keywords[]", w);
+    form.append("response_format", "json");
+    const res = await ask("OpenAI", `${openaiBase()}/audio/transcriptions`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: form }, signal);
+    if (!res.ok) {
+      const why = await said(res);
+      if (res.status === 401 || res.status === 403) throw new ProviderError("OpenAI didn't accept the outpost's key. Connect it again in Settings → Models.", { status: res.status });
+      if (res.status === 429 && why.codes.includes("project_spend_limit_exceeded")) throw new ProviderError("Your OpenAI project is at its spend limit. Raise it at platform.openai.com → Settings → Project → Limits, or choose another provider for dictation.", { status: 429 });
+      if (res.status === 429 && why.codes.some((c) => SPEND_LIMITS.includes(c))) throw new ProviderError("Your OpenAI account is at a spend limit. Raise it at platform.openai.com → Settings → Limits, or choose another provider for dictation.", { status: 429 });
+      if (res.status === 429 && (why.codes.includes("credit_balance_exhausted") || why.codes.includes("insufficient_quota"))) throw new ProviderError("Your OpenAI account is out of credit. Add some at platform.openai.com → Settings → Billing, or choose another provider for dictation.", { status: 429 });
+      if (res.status === 429) throw new ProviderError("OpenAI says you've hit its rate limit. Wait a moment and try again.", { status: 429, passing: true });
+      throw couldnt("OpenAI", res, why.message);
+    }
+    const j: any = await res.json().catch(() => null);
+    if (!j || typeof j !== "object") throw new ProviderError("OpenAI sent back something that isn't an answer. Try again.", { passing: true });
+    return typeof j.text === "string" ? j.text : "";
+  },
+};
+
+const SPEECH: Record<SpeechId, Speech> = { gemini, elevenlabs, openai };
+// The provider that hears: the one chosen, or Gemini.
+function chosen(): Speech {
+  const kept = readJsonFile<{ provider?: unknown }>(LISTEN_PATH, {}) as { provider?: unknown } | null;
+  const id = kept && typeof kept === "object" ? kept.provider : undefined;
+  return isSpeechId(id) ? SPEECH[id] : SPEECH.gemini;
+}
 
 // ---------- The ear ----------
-// What the page may know: whether it can dictate, through what, and why not. Never the key.
+// What the page may know: whether it can dictate, through what, where your voice goes, and why
+// not; and the same of every provider, for the page to offer the others. Never a key.
+function readiness(s: Speech) {
+  const ready = !!s.key();
+  return { id: s.id, name: s.name, ready, ...(ready ? {} : { reason: s.noKey }), where: s.where };
+}
 export function listenState() {
   const s = chosen();
-  const ready = !!s.key();
-  return { ready, engine: "provider" as const, provider: s.id, providerName: s.name, ...(ready ? {} : { reason: s.noKey }) };
+  const { ready, reason } = readiness(s);
+  return { ready, engine: "provider" as const, provider: s.id, providerName: s.name, ...(reason ? { reason } : {}), where: s.where, providers: SPEECH_IDS.map((id) => readiness(SPEECH[id])) };
+}
+// Choose which provider hears. One without a key may be chosen: it says it isn't ready.
+export function chooseListener(provider: unknown): ListenState {
+  if (!isSpeechId(provider)) throw new ProviderError(`There's no speech provider called "${String(provider ?? "").slice(0, 40)}". Choose Gemini, ElevenLabs or OpenAI.`);
+  writeJsonAtomic(LISTEN_PATH, { provider });
+  return listenState();
 }
 export type ListenState = ReturnType<typeof listenState>;
 

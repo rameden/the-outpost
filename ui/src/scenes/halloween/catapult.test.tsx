@@ -90,6 +90,28 @@ test("five spooks build it, fling three pumpkins into the heap, cheer, and it en
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test("each spook's feet are on the highest of the heap under where it's drawn, at every step of the march in and the build, on a rough heap too", () => {
+  // (Where it's drawn is a whole px; between steps a spook is at a part of one. Its feet were worked out
+  // from that once, so for half a px of its walk they could be on the column before the one it was drawn
+  // over: the scene test below saw the ghost 3 px under the edge of the levelled stretch, about one run
+  // in 300. A heap that's a different depth every column shows it at once, with nothing left to chance.)
+  const View = CATAPULT.View, stage = stageOf((c) => 4 + ((c * 7) % 5));
+  const { container } = render(<View stage={stage} doing={doingOf()} rand={() => 0.4} />);
+  const { lead } = place(stage, () => 0.4)!;
+  let seen = 0;
+  for (let t = 0; t < lead + THROWS; t += 80) { // (the scenes' clock steps every 80 ms)
+    pass(80);
+    for (const spook of container.querySelectorAll<HTMLElement>(".scene-visitor")) {
+      const x = parseFloat(spook.style.getPropertyValue("--at-x")), y = -parseFloat(spook.style.getPropertyValue("--at-y"));
+      if (x < 6 || x >= stage.width - 6) continue; // (off the window, coming or going)
+      const under = Math.max(...[-6, 0, 6].map((dx) => stage.surface(x + dx)));
+      expect(y).toBe(under + (spook.classList.contains("cat-ghost") ? 3 : 0)); // (a ghost floats a little over it)
+      seen++;
+    }
+  }
+  expect(seen).toBeGreaterThan(500);
+});
+
 test("it shows nothing if the room's gone by the time it starts", () => {
   const View = CATAPULT.View;
   const { container } = render(<View stage={stageOf(flat(0))} doing={doingOf()} rand={Math.random} />);

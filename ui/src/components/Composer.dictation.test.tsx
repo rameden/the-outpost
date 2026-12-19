@@ -74,6 +74,10 @@ test("hold the key and talk, let go, and the words are in the box at the cursor,
   expect(hold()).toBe(false); // the key is dictation's: no space is typed
   await listening();
   expect(container.querySelector(".pc-composer__listening")!.textContent).toContain("Let go to put your words in the box. Esc throws them away.");
+  // Those words are for a screen reader: to the eye it's the waveform across the foot, and the time.
+  expect(container.querySelector(".pc-composer__foot .pc-composer__listening [role=status]")!.className).toBe("pc-sr");
+  expect(container.querySelector(".pc-composer__listening")!.textContent).toContain("0:00");
+  expect(talk().title).toBe("Let go to put your words in the box. Esc throws them away.");
   expect(screen.getByRole("meter", { name: "Microphone level" })).toBeTruthy();
   expect(talk().getAttribute("aria-pressed")).toBe("true");
   // Held, the key repeats: nothing starts again, and still no space.
@@ -83,6 +87,7 @@ test("hold the key and talk, let go, and the words are in the box at the cursor,
   expect(box.textContent).toBe("Ship it");
   act(() => mic.speak(1));
   expect(Number(screen.getByRole("meter").getAttribute("aria-valuenow"))).toBeGreaterThan(0);
+  await waitFor(() => expect(container.querySelectorAll(".pc-wave > i[data-on]").length).toBeGreaterThan(1)); // and what it heard stays on the waveform, running left
   letGo();
   await written("Ship it hello there");
   expect(ear.clips.length).toBe(1);

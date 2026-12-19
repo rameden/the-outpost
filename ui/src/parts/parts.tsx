@@ -684,7 +684,7 @@ export interface ComposerProps {
   enterSends?: boolean;
   /** App patch (parts-sync.ts): a TalkButton, just before Send: dictation. */
   talk?: React.ReactNode;
-  /** App patch (parts-sync.ts): a line between the text and the foot while the box listens: a LevelMeter and a few words. */
+  /** App patch (parts-sync.ts): what says the box is listening, in the foot's gap up against the TalkButton: a Waveform, which takes the room there is, and after it the time or a Spinner. Words for a screen reader go in a pc-sr span. */
   listening?: React.ReactNode;
 }
 
@@ -731,11 +731,11 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
             defaultValue={defaultText} autoFocus={autoFocus} onChange={v => set(v.text)} onSubmit={send} />
         : <textarea ref={box} rows={1} aria-label={label} placeholder={placeholder} value={text} onChange={e => set(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && (enterSends ? !e.shiftKey : e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />)}
-      {listening && <div className="pc-composer__listening">{listening}</div>}
       <div className="pc-composer__foot">
         {onAttach && <Button variant="quiet" small icon="plus" aria-label="Attach" {...attachProps} ref={attachRef} onClick={onAttach} />}
         {tools && <span className="pc-composer__tools">{tools}</span>}
         {meta && <span className="pc-meta">{meta}</span>}
+        {listening && <span className="pc-composer__listening">{listening}</span>}
         {meter && <span className="pc-composer__meter">{meter}</span>}
         {talk}
         {running && <Button small onClick={send} disabled={empty || sending} title={(steer ? `Say it to the ${pw.crew} now` : `Send once the ${pw.expedition} has finished`) + " (⌘↵ / Ctrl↵)"}>{steer ? "Steer" : "Queue"}</Button>}
@@ -748,7 +748,7 @@ export function Composer({ placeholder, value, onChange, onSend, onAttach, attac
 }
 
 // ---------------------------------------------------------------------------
-// App patch (parts-sync.ts): Talk button, Level meter and Key capture. Dictation in the message box and its key in Settings; not in the catalog yet.
+// App patch (parts-sync.ts): Talk button, Waveform and Key capture. Dictation in the message box and its key in Settings; not in the catalog yet.
 // ---------------------------------------------------------------------------
 
 export interface TalkButtonProps extends Omit<ButtonProps, "variant" | "small" | "icon" | "kbd" | "children"> {
@@ -774,21 +774,21 @@ export const TalkButton = React.forwardRef<HTMLButtonElement, TalkButtonProps>(f
   );
 });
 
-export interface LevelMeterProps {
-  /** How loud, from 0 (silence) to 1. */
-  level: number;
+export interface WaveformProps {
+  /** How loud it has been, oldest first, each from 0 (silence) to 1: a dash for each. The last is now. */
+  levels: number[];
+  /** It has stopped listening: the dashes stand as they were, in the quiet colour. */
+  still?: boolean;
   /** Its name for screen readers. Default "Microphone level". */
   label?: string;
 }
 
-const LEVEL_TICKS = 12;
-
-/** App patch (parts-sync.ts). How loud the microphone hears you: a row of square ticks that stand up in accent from the left as the sound rises. It moves many times a second, so keep it out of a live region. */
-export function LevelMeter({ level, label = "Microphone level" }: LevelMeterProps) {
-  const on = Math.round(Math.max(0, Math.min(1, level || 0)) * LEVEL_TICKS);
+/** App patch (parts-sync.ts). How loud the microphone has heard you: a row of dashes, the newest at the right, each standing up in accent as far as the sound was loud. It fills the room it's given, and the oldest fade as they run off its left end. It moves many times a second, so keep it out of a live region. */
+export function Waveform({ levels, still, label = "Microphone level" }: WaveformProps) {
+  const at = (v: number) => Math.round(Math.max(0, Math.min(1, v || 0)) * 100);
   return (
-    <span className="pc-level" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={LEVEL_TICKS} aria-valuenow={on}>
-      {Array.from({ length: LEVEL_TICKS }, (_, i) => <i key={i} data-on={i < on || undefined} />)}
+    <span className="pc-wave" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={at(levels[levels.length - 1])} data-still={still || undefined}>
+      {levels.map((v, i) => <i key={i} data-on={at(v) > 6 || undefined} style={{ "--v": at(v) / 100 } as React.CSSProperties} />)}
     </span>
   );
 }
