@@ -1,6 +1,8 @@
 // Dictation in the message box: hold the key and let go (or tap it, when that's how it's set), the
 // mic button, Esc, the words going in at the cursor as one step to undo, the key as you've changed
-// it, the setup when the outpost has no key, and the line that says what to do when it can't listen.
+// it, the setup when the outpost has no key (with the model on this machine offered), the line that
+// says what to do when it can't listen, and live words: dimmed in the box as you speak, never part
+// of the message, in for good when you let go.
 // The microphone and the camp's ear are stand-ins (services/dictation.fixtures.ts).
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -10,9 +12,9 @@ import type { CampState } from "../types/camp.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import { TROUBLE_MS, forgetDictation } from "../services/dictation.service.ts";
-import { NO_KEY, WHERE, fakeEar, fakeMic, three, type FakeMic } from "../services/dictation.fixtures.ts";
+import { LIVE, NO_KEY, WHERE, fakeEar, fakeMic, machine, three, withMachine, type FakeMic } from "../services/dictation.fixtures.ts";
 import { SHORTCUTS, setDictateKey } from "../config/shortcuts.ts";
-import { dictateMode } from "../stores/prefs.store.ts";
+import { dictateLive, dictateMode } from "../stores/prefs.store.ts";
 import * as bus from "../services/bus.service.ts";
 
 let mic: FakeMic;
@@ -370,4 +372,235 @@ test("hold mode: the key pressed during a listen the mic button started types no
   expect(hold()).toBe(false);
   expect(mic.live()).toBe(true);
   expect(ear.clips).toEqual([]);
+});
+
+// ---------- Live words ----------
+
+// What the box shows dimmed (the stylesheet draws it from the marker's attribute), or null.
+const dimmed = (box: HTMLElement) => box.querySelector<HTMLElement>(".mi-heard")?.dataset.heard ?? null;
+const says = (words: string) => act(async () => { ear.live.words(words); await new Promise((r) => setTimeout(r, 10)); });
+const type = (box: HTMLElement, text: string) => act(() => { for (const ch of text) box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: ch, bubbles: true, cancelable: true })); });
+const draft = () => localStorage.getItem("camp-draft:new:");
+
+test("live: the words so far show dimmed where they'll land, and letting go puts the final text in as one step to undo", async () => {
+  ear.state = LIVE;
+  const { box, cursor, hold, letGo, listening, written } = setup("Ship today");
+  cursor(4);
+  hold();
+  await listening();
+  act(() => mic.speak(1));
+  expect(dimmed(box)).toBeNull(); // nothing heard yet
+  await says("it");
+  expect(dimmed(box)).toBe(" it");
+  await says("it out"); // all of it each time: it takes the place of what was shown
+  expect(dimmed(box)).toBe(" it out");
+  expect(box.querySelectorAll(".mi-heard").length).toBe(1);
+  // Dimmed isn't written: the message, and the draft kept of it, are what you typed.
+  expect(box.textContent).toBe("Ship today");
+  expect(draft()).toBe("Ship today");
+  ear.live.text = "it out";
+  letGo();
+  await written("Ship it out today");
+  expect(dimmed(box)).toBeNull();
+  expect(ear.clips).toEqual([]); // the camp heard it as it was spoken: no clip as well
+  expect(ear.live.stops.length).toBe(1);
+  expect(sends).toEqual([]);     // and it waits for your Enter
+  await waitFor(() => expect(draft()).toBe("Ship it out today"));
+  fireEvent.keyDown(box, { key: "z", code: "KeyZ", ctrlKey: true });
+  expect(box.textContent).toBe("Ship today");
+  fireEvent.keyDown(box, { key: "z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+  expect(box.textContent).toBe("Ship it out today");
+});
+
+test("live: the dimmed words are never in what's sent, and typing beside them goes on as ever", async () => {
+  ear.state = LIVE;
+  const { box, talk, listening, written } = setup("Ship it");
+  fireEvent.click(talk());
+  await listening();
+  act(() => mic.speak(1));
+  await says("and tell the Scout");
+  expect(dimmed(box)).toBe(" and tell the Scout");
+  type(box, "!");
+  expect(box.textContent).toBe("Ship it!");
+  expect(dimmed(box)).toBe(" and tell the Scout"); // still there, after the box was drawn again
+  expect(draft()).toBe("Ship it!");
+  // Enter while it's still listening: the message goes as it was typed.
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(sends.length).toBe(1));
+  expect(sends[0]).toMatchObject({ text: "Ship it!" });
+  expect(JSON.stringify(sends[0])).not.toContain("Scout");
+  await waitFor(() => expect(box.textContent).toBe(""));
+  expect(draft()).toBeNull();
+  // The listen is still on, and its words land in the box that's now empty.
+  ear.live.text = "And tell the Scout.";
+  fireEvent.click(talk());
+  await written("And tell the Scout.");
+  expect(sends.length).toBe(1);
+});
+
+test("live: Esc cancels the listen, clears the dimmed words and leaves the box as it was", async () => {
+  ear.state = LIVE;
+  const { box, hold, letGo, listening } = setup("Ship it");
+  hold();
+  await listening();
+  act(() => mic.speak(1));
+  await says("today");
+  expect(dimmed(box)).toBe(" today");
+  fireEvent.keyDown(box, { key: "Escape" });
+  expect(dimmed(box)).toBeNull();
+  expect(box.querySelector(".mi-heard")).toBeNull();
+  expect(box.textContent).toBe("Ship it");
+  await waitFor(() => expect(ear.live.cancels).toEqual(["L1"]));
+  letGo();
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(box.textContent).toBe("Ship it");
+  expect(draft()).toBe("Ship it");
+  expect(ear.live.stops).toEqual([]);
+  expect(ear.clips).toEqual([]);
+  fireEvent.keyDown(box, { key: "z", code: "KeyZ", ctrlKey: true });
+  expect(box.textContent).toBe(""); // nothing of the listen is a step to undo: this takes back "Ship it"
+});
+
+test("live: tap mode: one press starts it, the words show as you speak, and the next press puts them in", async () => {
+  ear.state = LIVE;
+  act(() => dictateMode.set("tap"));
+  const { box, hold, letGo, listening, written } = setup();
+  hold();
+  letGo(); // the key coming up ends nothing
+  await listening();
+  act(() => mic.speak(1));
+  await says("tapped out");
+  expect(dimmed(box)).toBe("tapped out");
+  expect(box.textContent).toBe("");
+  expect(draft()).toBeNull();
+  ear.live.text = "Tapped out.";
+  hold();
+  await written("Tapped out.");
+  expect(ear.live.stops.length).toBe(1);
+  expect(ear.clips).toEqual([]);
+});
+
+test("live: a failure after words have shown says so in the snackbar, and the box is left as it was", async () => {
+  ear.state = LIVE;
+  const { box, hold, listening } = setup("Ship it");
+  hold();
+  await listening();
+  act(() => mic.speak(1));
+  await says("today");
+  await act(async () => { ear.live.failed("Gemini closed the connection before it had finished. Try again."); await new Promise((r) => setTimeout(r, 10)); });
+  const snack = await screen.findByRole("alert");
+  expect(snack.textContent).toContain("Gemini closed the connection before it had finished.");
+  expect(snack.textContent).toContain("The words heard so far weren't kept.");
+  expect(dimmed(box)).toBeNull();
+  expect(box.textContent).toBe("Ship it");
+});
+
+test("live: with words as you speak turned off, nothing shows dimmed and a clip goes as before", async () => {
+  ear.state = LIVE;
+  act(() => dictateLive.set(false));
+  const { box, hold, letGo, listening, written } = setup("Ship it");
+  hold();
+  await listening();
+  act(() => mic.speak(1));
+  letGo();
+  await written("Ship it hello there");
+  expect(ear.clips.length).toBe(1);
+  expect(ear.live.starts).toBe(0);
+  expect(box.querySelector(".mi-heard")).toBeNull();
+});
+
+// ---------- The setup, with a model on this machine ----------
+
+const setupNote = () => screen.findByRole("group", { name: "Set up dictation" });
+
+test("the setup offers this machine beside a key and another provider: nothing leaves it, and the model with its size", async () => {
+  ear.state = withMachine(three("gemini", ["openai"]), machine());
+  const say = vi.spyOn(bus, "say");
+  const { talk } = setup();
+  fireEvent.click(talk());
+  const note = await setupNote();
+  expect(note.textContent).toContain("Connect a Gemini key in Settings → Models to dictate.");
+  expect(note.textContent).toContain("Or use a provider this outpost already holds a key for.");
+  expect(note.textContent).toContain("Or dictate on this machine, with no key: nothing you say leaves it. Moonshine base is a 287 MB download, fetched once. English only for now.");
+  expect(screen.getByRole("button", { name: "Use OpenAI" })).toBeTruthy();
+  // The download starts from the note: the outpost is told to use the machine and to fetch its
+  // model, and Settings → Voice opens on how far it's got.
+  fireEvent.click(screen.getByRole("button", { name: "Download Moonshine base (287 MB)" }));
+  await waitFor(() => expect(say).toHaveBeenCalledWith({ do: "command", name: "settings", arg: "voice" }));
+  expect(ear.chosen).toEqual(["machine"]);
+  expect(ear.fetched).toEqual(["moonshine-base"]);
+  expect(screen.queryByRole("group", { name: "Set up dictation" })).toBeNull();
+  expect(mic.live()).toBe(false);
+  say.mockRestore();
+});
+
+test("the setup: a model that's already on this machine is used at once, and one on its way points at Settings", async () => {
+  const here = machine({ ready: true, reason: undefined, state: "idle" });
+  here.models[0].fetched = true;
+  ear.state = withMachine(three("gemini", []), here);
+  const first = setup();
+  fireEvent.click(first.talk());
+  expect((await setupNote()).textContent).toContain("Moonshine base is already here.");
+  fireEvent.click(screen.getByRole("button", { name: "Use this machine" }));
+  // As with any provider you haven't used here, the box says where your voice goes first.
+  expect(await screen.findByText(/Your voice stays on this machine: the model runs here, and nothing is sent anywhere\./)).toBeTruthy();
+  expect(ear.fetched).toEqual([]);
+  cleanup();
+  forgetDictation();
+
+  const say = vi.spyOn(bus, "say");
+  ear.state = withMachine(three("gemini", []), machine({ state: "missing", fetch: { model: "moonshine-base", got: 1e8, bytes: 286_929_760 } }));
+  const second = setup();
+  fireEvent.click(second.talk());
+  expect((await setupNote()).textContent).toContain("Moonshine base is on its way.");
+  fireEvent.click(screen.getByRole("button", { name: "Open Settings → Voice" }));
+  expect(say).toHaveBeenCalledWith({ do: "command", name: "settings", arg: "voice" });
+  expect(ear.fetched).toEqual([]); // nothing is fetched twice
+  say.mockRestore();
+});
+
+test("the setup with this machine chosen and no model says only that: its download, and nothing about keys", async () => {
+  ear.state = withMachine(three("gemini", ["gemini"]), machine(), true);
+  const say = vi.spyOn(bus, "say");
+  const { talk } = setup();
+  fireEvent.click(talk());
+  const note = await setupNote();
+  expect(note.querySelector("p")!.textContent).toBe("Download Moonshine base in Settings → Voice to dictate on this machine. It's a 287 MB download, fetched once, and nothing you say leaves this machine.");
+  expect(note.textContent).not.toMatch(/key is connected|Keys are connected|free tier|Or dictate on this machine/);
+  expect(note.textContent).toContain("Or use a provider this outpost already holds a key for."); // Gemini's key is held
+  expect(screen.getByRole("button", { name: "Use Gemini" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Open Settings → Models/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Download Moonshine base (287 MB)" }));
+  await waitFor(() => expect(say).toHaveBeenCalledWith({ do: "command", name: "settings", arg: "voice" }));
+  expect(ear.fetched).toEqual(["moonshine-base"]);
+  say.mockRestore();
+});
+
+test("the setup with this machine chosen and its model coming in says where to watch it", async () => {
+  ear.state = withMachine(three("gemini", []), machine({ state: "fetching", reason: "Moonshine base is still coming in. It can listen once it's here.", fetch: { model: "moonshine-base", got: 1e8, bytes: 286_929_760 } }), true);
+  const { talk } = setup();
+  fireEvent.click(talk());
+  const note = await setupNote();
+  expect(note.querySelector("p")!.textContent).toBe("Moonshine base is still coming in. It can listen once it's here. Settings → Voice shows how far it's got.");
+  expect(screen.getByRole("button", { name: "Open Settings → Voice" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Download/ })).toBeNull();
+});
+
+test("the setup leaves this machine out where the outpost can't run a model, and where it says nothing of one", async () => {
+  ear.state = withMachine(NO_KEY, machine({ state: "unavailable", reason: "The on-machine speech engine (sherpa-onnx) isn't installed here." }));
+  const first = setup();
+  fireEvent.click(first.talk());
+  const note = await setupNote();
+  expect(note.textContent).toContain("This outpost has no Gemini key.");
+  expect(note.textContent).not.toMatch(/on this machine|Moonshine/);
+  expect(screen.queryByRole("button", { name: /Download|Use this machine/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Open Settings → Models" })).toBeTruthy();
+  cleanup();
+  forgetDictation();
+  // Chosen all the same (it was set before the engine went): its reason, and the way to Settings.
+  ear.state = withMachine(three("gemini", []), machine({ state: "unavailable", reason: "The on-machine speech engine (sherpa-onnx) isn't installed here." }), true);
+  const second = setup();
+  fireEvent.click(second.talk());
+  expect((await setupNote()).querySelector("p")!.textContent).toBe("The on-machine speech engine (sherpa-onnx) isn't installed here.");
+  expect(screen.getByRole("button", { name: "Open Settings → Voice" })).toBeTruthy();
 });

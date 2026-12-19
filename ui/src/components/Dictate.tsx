@@ -6,13 +6,18 @@
 //
 // The words go in at the cursor through the box's own insert, so they're one step to undo and the
 // markdown styling carries on. They're never sent: that stays your Enter.
+//
+// Where the outpost's provider has live words, the words so far show dimmed in the box while you
+// talk, where they'll land (the box's own hear: they're drawn there, never written into the
+// message), and go in for good, by that same insert, when you let go.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button, LinkButton, Spinner, TalkButton, Toast, Waveform } from "../parts/parts.tsx";
 import { dictateOver, matches, useDictateKey } from "../config/shortcuts.ts";
 import { dictateMode } from "../stores/prefs.store.ts";
 import { say } from "../services/bus.service.ts";
-import { TROUBLE_MS, agree, cancel, dictation, dismiss, fit, keyPlace, level, onDictation, onLevel, start, stop, support, switchTo, type Setup } from "../services/dictation.service.ts";
+import { TROUBLE_MS, agree, cancel, dictation, dismiss, fit, heard, keyPlace, level, onDictation, onHeard, onLevel, start, stop, support, switchTo, switchToMachine, type Setup } from "../services/dictation.service.ts";
+import { sizeText } from "../services/listenmachine.service.ts";
 import type { MessageInputHandle } from "./MessageInput.tsx";
 
 // The waveform across the foot's gap, and the time beside it: how loud each tenth of a second was,
@@ -46,25 +51,53 @@ function Wave({ still }: { still: boolean }) {
   );
 }
 
-// The setup, in place of listening: the provider the outpost would use has no key. Connect one
-// (said where: it's done on the outpost's own machine), or use another the outpost already holds.
-function SetupNote({ setup, onUse }: { setup: Setup; onUse: (id: string) => Promise<void> }) {
+// The setup, in place of listening: what the outpost would hear you with can't. For a provider with
+// no key: connect one (said where: it's done on the outpost's own machine), use another the outpost
+// already holds a key for, or dictate on this machine with the model the outpost would fetch, named
+// with its size (not offered where the outpost can't run one, or says nothing of one). With the
+// machine chosen and its model not here: only that, and how to get it.
+// onMachine answers "settings" when the model is on its way and Settings → Voice is where to watch it.
+function SetupNote({ setup, onUse, onMachine }: { setup: Setup; onUse: (id: string) => Promise<void>; onMachine: () => Promise<"heard" | "settings" | ""> }) {
   const [switching, setSwitching] = useState("");
-  const { chosen, others } = setup, place = keyPlace(chosen.id);
-  const why = chosen.reason || `This outpost has no ${chosen.name} key.`; // (the camp's line may already say where a key goes)
+  const { chosen, others, machine } = setup, place = keyPlace(chosen.id);
+  const here = chosen.id === "machine";
+  const why = chosen.reason || (here ? "The model on this machine isn't ready." : `This outpost has no ${chosen.name} key.`); // (the camp's line may already say where a key goes)
   const use = (id: string) => { setSwitching(id); void onUse(id).finally(() => setSwitching("")); };
+  const voice = () => say({ do: "command", name: "settings", arg: "voice" });
+  const local = () => { setSwitching("machine"); void onMachine().then((went) => { if (went === "settings") voice(); }).finally(() => setSwitching("")); };
+  // The model the machine would use, and where it stands: here, on its way, or still to fetch.
+  const model = machine && machine.state !== "unavailable" ? machine.models.find((m) => m.id === machine.model) ?? machine.models[0] : undefined;
+  const coming = !!model && !!machine?.fetch && !machine.fetch.failed && machine.fetch.model === model.id;
+  const fetchIt = model && !model.fetched && !coming;
+  const machineButton = model && (
+    <Button small variant={here ? "primary" : undefined} disabled={!!switching} onClick={fetchIt || model.fetched ? local : voice}>
+      {switching === "machine" ? (fetchIt ? "Starting the download…" : "Switching to this machine…") : fetchIt ? `Download ${model.name} (${sizeText(model.bytes)})` : model.fetched && !here ? "Use this machine" : "Open Settings → Voice"}
+    </Button>
+  );
   return (
     <div className="composer-setup" role="group" aria-label="Set up dictation">
       <b>Set up dictation</b>
-      <p>
-        {why} {why.includes(place.label) ? "Keys are connected" : `A key is connected in ${place.label},`} on the outpost's own machine.
-        {chosen.id === "gemini" && " Gemini has a free tier, so a key need not cost money."}
-      </p>
+      {here ? (
+        <p>{why}{coming ? " Settings → Voice shows how far it's got." : fetchIt ? ` It's a ${sizeText(model.bytes)} download, fetched once, and nothing you say leaves this machine.` : ""}</p>
+      ) : (
+        <p>
+          {why} {why.includes(place.label) ? "Keys are connected" : `A key is connected in ${place.label},`} on the outpost's own machine.
+          {chosen.id === "gemini" && " Gemini has a free tier, so a key need not cost money."}
+        </p>
+      )}
       {others.length > 0 && <p>Or use a provider this outpost already holds a key for.</p>}
+      {!here && model && (
+        <p>
+          Or dictate on this machine, with no key: nothing you say leaves it.{" "}
+          {model.fetched ? `${model.name} is already here.` : coming ? `${model.name} is on its way.` : `${model.name} is a ${sizeText(model.bytes)} download, fetched once.`} {machine!.languages}
+        </p>
+      )}
       {setup.error && <p className="composer-setup__error" role="alert">{setup.error}</p>}
       <div className="composer-setup__actions">
-        <Button small variant={others.length ? "outline" : "primary"} disabled={!!switching} onClick={() => say({ do: "command", name: "settings", arg: place.section })}>Open {place.label}</Button>
+        {here ? machineButton ?? <Button small variant="primary" disabled={!!switching} onClick={voice}>Open Settings → Voice</Button>
+          : <Button small variant={others.length ? "outline" : "primary"} disabled={!!switching} onClick={() => say({ do: "command", name: "settings", arg: place.section })}>Open {place.label}</Button>}
         {others.map((p) => <Button key={p.id} small disabled={!!switching} onClick={() => use(p.id)}>{switching === p.id ? `Switching to ${p.name}…` : `Use ${p.name}`}</Button>)}
+        {!here && machineButton}
         <Button small variant="quiet" disabled={!!switching} onClick={dismiss}>Not now</Button>
       </div>
     </div>
@@ -97,6 +130,21 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
     at.current = el ? [el.selectionStart, el.selectionEnd] : null;
     void start(by, into, el?.el);
   };
+
+  // A live listen's words so far, dimmed in the box where they'll land: at the cursor, or where
+  // it was if you've left the box. Not through React: they change several times a second, and
+  // they're the box's to draw, not the message's to hold.
+  useEffect(() => {
+    const show = () => {
+      const el = box.current, words = heard();
+      if (!el) return;
+      const away = document.activeElement !== el.el;
+      if (!away) at.current = [el.selectionStart, el.selectionEnd];
+      el.hear(words ? (before, after) => fit(before, words, after) : null, away ? at.current ?? undefined : undefined);
+    };
+    const off = onHeard(show);
+    return () => { off(); box.current?.hear(null); };
+  }, [box]);
 
   // Letting go of the key ends a listen it started held, wherever the keyboard is by then; so does
   // the window losing the keyboard, since the key coming up would never be heard. While there's a
@@ -154,7 +202,8 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
       onMouseDown={(ev) => ev.preventDefault() /* the keyboard stays in the box */} onClick={press} />
   );
 
-  // No words to see: the waveform says it's listening, and the mic's tooltip how to end it. A screen reader is told.
+  // The waveform says it's listening, and the mic's tooltip how to end it. A screen reader is told
+  // (and not read the dimmed words of a live listen as they change: it hears them once they're in).
   const listening = d.state === "listening" || d.state === "sending"
     ? <><span className="pc-sr" role="status">{d.state === "listening" ? `Listening. ${how}` : "Writing down what you said…"}</span><Wave still={d.state === "sending"} /></>
     : d.state === "asking" ? <span className="pc-sr" role="status">Opening the microphone…</span>
@@ -167,7 +216,7 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
       <LinkButton inherit icon={false} onClick={dismiss}>Not now</LinkButton>
     </div>
   ) : d.setup ? (
-    <SetupNote setup={d.setup} onUse={(id) => switchTo(id, into, box.current?.el)} />
+    <SetupNote setup={d.setup} onUse={(id) => switchTo(id, into, box.current?.el)} onMachine={() => switchToMachine(into, box.current?.el)} />
   ) : null;
 
   // What went wrong, floating over the box: its first sentence, then the rest. It goes when it's

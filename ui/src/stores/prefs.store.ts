@@ -85,6 +85,9 @@ export const diffLayout = choice("camp-diff-layout", ["split", "unified"] as con
 // Dictation (components/Dictate.tsx): hold the key while you talk, or tap it once to start and
 // again to stop. The mic button is a tap either way.
 export const dictateMode = choice("camp-dictate-mode", ["hold", "tap"] as const, "hold");
+// Words as you speak: where the outpost's speech provider has a live service, the words show dimmed
+// in the box while you talk. Off, a clip goes when you let go, as with any other provider.
+export const dictateLive = flag("camp-dictate-live");
 
 // A line of your own, nothing (null) until you set one; set(null) forgets it.
 function line(key: string) {
