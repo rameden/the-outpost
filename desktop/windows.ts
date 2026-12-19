@@ -95,10 +95,16 @@ export function signInHash(raw: string): string | null {
 // A permission a page asks for: only local pages get any, and only these. Notifications, as the
 // page asks for them; the clipboard, for its Copy buttons and pasting a picture into the composer
 // (Electron 45 asks for "clipboard-read" even for navigator.clipboard.writeText, so without it
-// every Copy button fails); full screen (Orbit).
+// every Copy button fails); full screen (Orbit); and the microphone, sound only, for dictation in
+// the message box. "media" comes with the kinds asked for (a request's `mediaTypes`, a check's one
+// `mediaType`): it's granted only when every kind is "audio", so the camera ("video") and a request
+// that names no kind stay refused. Screen capture is another handler (setDisplayMediaRequestHandler)
+// the app doesn't set, so getDisplayMedia is refused.
 const GRANTED = new Set(["notifications", "clipboard-read", "clipboard-sanitized-write", "fullscreen"]);
-export function permitted(permission: string, requestingUrl: string): boolean {
-  return GRANTED.has(permission) && localPort(requestingUrl) !== null;
+export function permitted(permission: string, requestingUrl: string, media: readonly string[] = []): boolean {
+  if (localPort(requestingUrl) === null) return false;
+  if (permission === "media") return media.length > 0 && media.every((kind) => kind === "audio");
+  return GRANTED.has(permission);
 }
 
 // The chart's address, in a line it prints as it starts (scripts/launch.ts):

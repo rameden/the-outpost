@@ -3,11 +3,12 @@
 // scripts/desktop-app.ts (Outpost.app, the app you open from Finder).
 //
 // A copy is a clone (APFS shares the files, so it takes next to no room until one is changed)
-// with the names in its Info.plist and its icon changed, and then whatever the script that asked
+// with the names and the lines in PLIST in its Info.plist and its icon changed, and then whatever the script that asked
 // for it changes besides. It's made beside where it's going and moved into place whole, so a
 // copy that's there is always a finished one.
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -22,6 +23,20 @@ export const DIST = join(ROOT, "desktop", "dist");
 export const NOINDEX = join(DIST, "mac.noindex");
 
 const ICON_SIZES = [16, 32, 128, 256, 512]; // each at 1x and 2x: what an .icns holds
+
+// Lines in the copy's Info.plist besides its names. macOS shows a usage description in the box
+// where it asks whether the app may use something; Electron's own bundle has a generic one for the
+// microphone, which this replaces. The microphone is for dictation in the message box: the page
+// asks for sound only (desktop/windows.ts, permitted), and macOS asks once whether Outpost may.
+// No entitlement goes with it: the copies are signed without the hardened runtime, and only an app
+// with that (or in the App Sandbox) needs com.apple.security.device.audio-input.
+export const PLIST: Record<string, string> = {
+  NSMicrophoneUsageDescription:
+    "Outpost uses the microphone for dictation in the message box. What you say is sent to the speech provider chosen in Settings to be written out, and isn't kept.",
+};
+
+// What a copy says it was made with, so one made before PLIST changed is made again.
+export const plistMark = () => createHash("sha256").update(JSON.stringify(PLIST)).digest("hex").slice(0, 12);
 
 export const run = (cmd: string, args: string[]) => { execFileSync(cmd, args, { stdio: ["ignore", "ignore", "pipe"] }); };
 
@@ -50,6 +65,7 @@ export function cloneBundle(to: string, making: string, change: (making: string)
   run("cp", ["-cR", electronBundle().bundle, making]);
   const plist = join(making, "Contents", "Info.plist");
   for (const key of ["CFBundleName", "CFBundleDisplayName"]) run("plutil", ["-replace", key, "-string", NAME, plist]);
+  for (const [key, value] of Object.entries(PLIST)) run("plutil", ["-replace", key, "-string", value, plist]);
 
   const set = `${making}.iconset`;
   rmSync(set, { recursive: true, force: true });
