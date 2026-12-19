@@ -219,8 +219,10 @@ export function CatapultScene({ stage, doing, at: go, rand }: { stage: Stage; do
   const endAt = lead + CARRY + 4 * TAKE + 400 + exit + 300;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
   // Where a spook's feet go: on the highest of the heap under them (so none sinks into a lump), and a
-  // ghost a little over it, as ghosts float.
-  const feet = (u: number, e: number) => Math.max(...[-6, 0, 6].map((dx) => stage.surface(xOf(u) + dx))) + (SPOOKS.looks[e].floats ? 3 : 0);
+  // ghost a little over it, as ghosts float. Under where it's drawn, which is on a whole px (placed,
+  // bits.tsx): worked out from the part of a pixel it's at between steps, the heap under it could be
+  // the column before the one it's drawn over, and at the edge of the levelled stretch that's lower.
+  const feet = (u: number, e: number) => Math.max(...[-6, 0, 6].map((dx) => stage.surface(Math.round(xOf(u)) + dx))) + (SPOOKS.looks[e].floats ? 3 : 0);
   // The stretch it stands on is levelled as they get there; each pumpkin heaps the sweets up a little where it lands.
   useCues(t, [
     [lead, () => doing.dig(go.mid, go.reach, go.level)],
