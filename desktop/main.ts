@@ -964,8 +964,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on("web-contents-created", (_e, contents) => { rightClicks(contents); recovers(contents); tracksLoads(contents); });
 
   void app.whenReady().then(async () => {
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) => answer(permitted(permission, details.requestingUrl)));
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permitted(permission, origin));
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) =>
+      answer(permitted(permission, details.requestingUrl, "mediaTypes" in details ? details.mediaTypes ?? [] : [])));
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, origin, details) =>
+      permitted(permission, origin, details.mediaType ? [details.mediaType] : []));
     log = openLog(app.getPath("userData"));
     log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
     loadPlaces();

@@ -7,7 +7,7 @@
 // desktop/dist/main.cjs from the checkout, the file `npm run app` runs. So after a `git pull`,
 // building that file again is all the app needs (this command does that first; so does
 // `npm run app`), and the bundle is only made again when what it was made from changes:
-// Electron's version, the icon, the loader, the checkout's place or its version.
+// Electron's version, the icon, the plist's lines, the loader, the checkout's place or its version.
 //
 // Made by hand and not with @electron/packager: the bundle differs from Electron's own by a
 // handful of plist keys, an icon and two small files, which the tools macOS ships (plutil, sips,
@@ -22,8 +22,9 @@
 // With an id of its own the app also answers to macOS for the files it reads, where `npm run app`
 // goes by the terminal's permissions. So for a checkout under Documents, Desktop or Downloads,
 // macOS asks once whether Outpost may read that folder, and the app waits on the answer; "Don't
-// Allow" gets the loader's box saying so. The permission is kept against the bundle as signed, so
-// macOS may ask again after the bundle has been made again.
+// Allow" gets the loader's box saying so. The same goes for the microphone, asked for the first
+// time a page dictates. Each permission is kept against the bundle as signed, so macOS asks again
+// after the bundle has been made again (tried with the microphone: it did).
 //
 // It's left in desktop/dist. `npm run app:install` runs this and then puts a copy of it in
 // /Applications (scripts/desktop-install.ts); nothing puts it in the Dock.
@@ -36,7 +37,7 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { NOTE, noteFor } from "../desktop/checkout.ts";
 import { BUNDLE_ID, INSTALLING, MADE_FROM, askedNote, runningFrom } from "../desktop/install.ts";
-import { DIST, NAME, NOINDEX, ROOT, cloneBundle, electronBundle, iconMark, run } from "./desktop-bundle.ts";
+import { DIST, NAME, NOINDEX, ROOT, cloneBundle, electronBundle, iconMark, plistMark, run } from "./desktop-bundle.ts";
 
 const APP = join(DIST, `${NAME}.app`);
 const RESOURCES = join("Contents", "Resources");
@@ -67,6 +68,7 @@ const version = String(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8
 const madeFrom = `${JSON.stringify({
   electron: electronBundle().version,
   icon: iconMark(),
+  plist: plistMark(),
   loader: createHash("sha256").update(loader).digest("hex"),
   checkout: ROOT,
   version,
@@ -84,7 +86,7 @@ if (existsSync(join(APP, MADE_FROM)) && readFileSync(join(APP, MADE_FROM), "utf8
 // Making it again takes the old one away, which an app that's open wouldn't survive.
 const open = runningFrom(execFileSync("ps", ["-axo", "command="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }), APP);
 if (open) {
-  console.error(`${where} is open, and it has to be made again (Electron, the icon, the loader or the checkout's version changed). Quit Outpost, then run ${command} again.`);
+  console.error(`${where} is open, and it has to be made again (Electron, the icon, the plist, the loader or the checkout's version changed). Quit Outpost, then run ${command} again.`);
   process.exit(1);
 }
 

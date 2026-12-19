@@ -103,7 +103,22 @@ test("permitted: notifications, the clipboard and full screen, for local pages o
   assert.equal(permitted("notifications", "https://example.com/"), false);
   assert.equal(permitted("notifications", "http://localhost.evil.com/"), false);
   assert.equal(permitted("notifications", ""), false);
-  for (const p of ["media", "geolocation", "background-sync", "openExternal", "pointerLock", "unknown"]) assert.equal(permitted(p, "http://localhost:4747/"), false, p);
+  for (const p of ["geolocation", "background-sync", "openExternal", "pointerLock", "unknown"]) assert.equal(permitted(p, "http://localhost:4747/"), false, p);
+});
+
+test("permitted: the microphone, sound only, for local pages only", () => {
+  assert.equal(permitted("media", "http://localhost:4747/", ["audio"]), true);
+  assert.equal(permitted("media", "http://127.0.0.1:4700/", ["audio"]), true);
+  assert.equal(permitted("media", "http://localhost:4747/", ["video"]), false);
+  assert.equal(permitted("media", "http://localhost:4747/", ["audio", "video"]), false);
+  assert.equal(permitted("media", "http://localhost:4747/", ["unknown"]), false); // a check that names no kind
+  assert.equal(permitted("media", "http://localhost:4747/", []), false);
+  assert.equal(permitted("media", "http://localhost:4747/"), false);
+  assert.equal(permitted("media", "https://example.com/", ["audio"]), false);
+  assert.equal(permitted("media", "http://localhost.evil.com:4747/", ["audio"]), false);
+  assert.equal(permitted("media", "", ["audio"]), false);
+  // Kinds only ever go with "media": they don't open up any other permission.
+  for (const p of ["display-capture", "geolocation", "unknown"]) assert.equal(permitted(p, "http://localhost:4747/", ["audio"]), false, p);
 });
 
 test("chartAddressIn: the address in the line the chart prints when it's up", () => {
