@@ -4,7 +4,8 @@
 // removes it: from the star chart it launches the outpost, sends a task, gets a plan, approves it,
 // has the crew write and edit a file and run a shell command, stops the run, resumes it, restarts
 // the outpost mid-run and sees the run picked up, restarts it again before the picked-up run has
-// sent the cut-off step again, and lets it finish. After each step it checks
+// sent the cut-off step again, and lets it finish. Then it turns Velocity on and works it through
+// its routes: a known command, asks of the Outrider, read-backs, a refused card and a stop. After each step it checks
 // what the server says and what is on disk, and a failure names its step and the check.
 //
 //   npm run smoke                the crew's model is a stand-in (model.ts): no key, no network, the same every time
