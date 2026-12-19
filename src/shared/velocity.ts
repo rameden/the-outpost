@@ -102,8 +102,9 @@ function trim(t: string[]): string[] {
 }
 const ARTICLES = new Set(["the", "a", "an", "my", "our", "your"]);
 
-// Outpost's own words, as speech-to-text writes them. (Piece S's spike of the 30 phrases through
-// Gemini adds what it heard here.)
+// Outpost's own words, as speech-to-text writes them. Gemini gave "stand up" for "standup" in every
+// voice (notes/velocity-spike.md, the 30 phrases through Gemini in three voices and live); it got the
+// rest word for word. The others here are what any engine might write and mean nothing else.
 const NEAR: [RegExp, string][] = [
   [/\bor bits?\b/g, "orbit"], [/\borbits\b/g, "orbit"],
   [/\bquarter masters\b/g, "quartermasters"], [/\bquarter master\b/g, "quartermaster"],
@@ -113,10 +114,17 @@ const NEAR: [RegExp, string][] = [
   [/\bkey board\b/g, "keyboard"], [/\bwork space\b/g, "workspace"], [/\bto day\b/g, "today"], [/\bun pause\b/g, "unpause"],
   [/\bset tings\b/g, "settings"], [/\bsetting\b/g, "settings"],
   [/\b(?:wikki|wicki|wicky|wikis|wikkie)\b/g, "wiki"],
-  [/\btrial\b/g, "trail"],
   [/\bside ?(?:pains?|panes?|panels?)\b/g, "side panes"],
   [/\bconstellations\b/g, "constellation"],
 ];
+
+// Crew names Gemini heard as other words when said with nothing around them. Taken only as that
+// name, where a crew member is named, and only when someone in the crew is called it: "hair" on its
+// own, or with no Hare in the crew, is nothing.
+const SOUNDS_LIKE: Readonly<Record<string, readonly string[]>> = {
+  hare: ["hair"],
+  helmsman: ["huntsman"],
+};
 
 // The nouns a near spelling may be taken for (one letter out, two in a long word).
 const NOUNS = [
@@ -224,7 +232,10 @@ const RULE_WORDS = new Set([...RULES.flatMap((r) => r.re.source.match(/[a-z]+/g)
 function prepare(ctx: VelocityContext): Ready {
   let r = ready.get(ctx);
   if (r) return r;
-  const crew = ctx.crew.flatMap((c) => formsOf(c.id, [c.name, ...(c.aliases ?? [])]));
+  const crew = ctx.crew.flatMap((c) => {
+    const names = [c.name, ...(c.aliases ?? [])];
+    return formsOf(c.id, [...names, ...names.flatMap((n) => SOUNDS_LIKE[n.toLowerCase()] ?? [])]);
+  });
   const ids = ctx.crew.flatMap((c) => formsOf(c.id, [c.id]));
   const sections = ctx.sections.flatMap((s) => formsOf(s.id, [s.id, ...(s.label ? [s.label] : [])]));
   const known = new Set(RULE_WORDS);
