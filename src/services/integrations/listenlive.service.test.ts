@@ -604,6 +604,18 @@ test("Gemini can't be reached, or drops the line mid-sentence or after the stop:
   assert.deepEqual(await stop(l.id, 1), { status: 502, json: { error: "Gemini closed the connection before it had finished. Try again." } });
 });
 
+test("Gemini opens the line and never says it's ready: the sound that waited is let go and the listen fails", async () => {
+  setLiveTimingsForTests({ readyWaitMs: 60 });
+  play.neverReady = true;
+  const l = await start();
+  const ev = events(l.id);
+  await send(l.id, 0, piece());
+  assert.deepEqual(await ev.until("failed"), { error: "Couldn't reach Gemini. Check the connection and try again." });
+  assert.equal(socket().pieces.length, 0);
+  assert.equal(socket().closedWith, 1000);
+  assert.equal((await stop(l.id)).status, 502);
+});
+
 // ---------- For the rest of the server ----------
 test("a listen with no page: the server starts one, gives it sound and gets the text, and anyone may hear its reports", async () => {
   const heard: ListenReport[] = [];

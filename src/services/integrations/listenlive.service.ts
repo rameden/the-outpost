@@ -34,6 +34,9 @@ export const SOUND_MAX = 1024 * 1024;
 // How many may listen at once: a few windows, not a queue of forgotten ones.
 const AT_ONCE = 3;
 const T = {
+  // How long the provider has to open the line and say it's ready (it took 0.2 s, 12/19/2026).
+  // Sound waits in memory meanwhile, so this is also the most that ever waits.
+  readyWaitMs: 10_000,
   // No sound for this long and the page has gone: the listen is cancelled.
   quietMs: 5_000,
   // A piece that hasn't arrived by now isn't coming: the ones after it go on without it.
@@ -135,6 +138,7 @@ const geminiLive: LiveSpeech = {
     const finals: string[] = [];
     let interim = "";
     let late: NodeJS.Timeout | undefined;
+    let notReady: NodeJS.Timeout | undefined;
     let ws: LiveSocket | undefined;
 
     const text = () => tidy([...finals, interim].join(" "));
@@ -144,6 +148,7 @@ const geminiLive: LiveSpeech = {
       over = true;
       held = [];
       clearTimeout(late);
+      clearTimeout(notReady);
       try { ws?.close(1000); } catch { /* already closed */ }
       then();
     };
@@ -169,6 +174,8 @@ const geminiLive: LiveSpeech = {
       queueMicrotask(() => finish(() => heard.failed(geminiClosed(undefined, "", false))));
       return { sound() {}, end() {}, close() { over = true; } };
     }
+    notReady = setTimeout(() => finish(() => heard.failed(geminiClosed(undefined, "", false))), T.readyWaitMs);
+    notReady.unref();
     // Its frames are JSON sent as binary.
     ws.binaryType = "arraybuffer";
     ws.addEventListener("open", () => {
@@ -187,6 +194,7 @@ const geminiLive: LiveSpeech = {
       if (!j || typeof j !== "object") return;
       if (j.setupComplete) {
         ready = true;
+        clearTimeout(notReady);
         send({ realtimeInput: { activityStart: {} } });
         for (const b of held) push(b);
         held = [];
