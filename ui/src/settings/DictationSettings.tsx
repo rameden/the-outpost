@@ -9,7 +9,7 @@
 
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { Banner, Button, Choices, Kbd, KeyCapture, LinkButton, Progress, Segmented, SettingRow, SettingsNote, SettingsSub, Spinner, Toggle } from "../parts/parts.tsx";
-import { bindingOf, captureKeys, keyTrouble, onMac, setDictateKey, useDictateKey } from "../config/shortcuts.ts";
+import { DICTATE_DEFAULT, bindingOf, captureKeys, keyTrouble, onMac, setDictateKey, useDictateKey } from "../config/shortcuts.ts";
 import { errorText } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { chooseProvider, chosenOf, listenState, providersOf, whereOf, type ListenState } from "../services/dictation.service.ts";
@@ -108,7 +108,7 @@ export function DictationSettings() {
       </SettingRow>
       <SettingRow label="Dictation key" help={`Press Change, then the key you want, with ${onMac() ? "Ctrl, Option or ⌘" : "Ctrl or Alt"} held. Kept in this browser.`}>
         <KeyCapture label="Dictation key" keys={key.label} onKey={press} onWaiting={(on) => { captureKeys(on); setRefused(""); }}
-          onReset={key.changed ? () => { setRefused(""); setDictateKey(null); } : undefined}
+          onReset={key.changed ? () => { const { refuse } = keyTrouble(DICTATE_DEFAULT); setRefused(refuse ?? ""); if (!refuse) setDictateKey(null); } : undefined}
           note={refused || caution} tone={refused ? "bad" : "wait"} />
       </SettingRow>
     </>

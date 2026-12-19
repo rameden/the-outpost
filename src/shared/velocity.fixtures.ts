@@ -163,7 +163,7 @@ export const VELOCITY_NEVER: readonly string[] = [
 export const VELOCITY_SECTIONS: readonly { id: string; label: string }[] = [
   { id: "general", label: "General" }, { id: "models", label: "Models" }, { id: "crew", label: "Crew" }, { id: "automatic", label: "Automatic work" },
   { id: "connectors", label: "Connectors" }, { id: "folders", label: "Folders" }, { id: "appearance", label: "Appearance" },
-  { id: "notifications", label: "Notifications" }, { id: "voice", label: "Voice" }, { id: "approvals", label: "Approvals" },
+  { id: "notifications", label: "Notifications" }, { id: "voice", label: "Voice" }, { id: "velocity", label: "Velocity" }, { id: "approvals", label: "Approvals" },
   { id: "limits", label: "Limits & budget" }, { id: "devices", label: "Devices & uploads" }, { id: "phone", label: "Phone" },
   { id: "terminal", label: "Terminal" }, { id: "memory", label: "Memory" }, { id: "skills", label: "Skills" },
 ];

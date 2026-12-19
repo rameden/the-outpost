@@ -39,6 +39,7 @@ import { wearPack } from "../stores/themes.store.ts";
 import { setWords, w } from "../utils/words.ts";
 import { Home } from "../components/Home.tsx";
 import { api, errorText } from "../services/api.service.ts";
+import { noteVelocity } from "../services/velocity.service.ts";
 import type { History as HistoryData, Project, SendResult } from "../types/camp.ts";
 import { suggestedDefault, latestLiveRun, usePast, type ActivityTab, type View } from "../feed/conversation.ts";
 import { useFeed } from "../feed/store.ts";
@@ -137,6 +138,8 @@ export function App({ store }: { store: FeedStore }) {
   const { S, refresh, patch, stale } = useCampState(!!settings || !!palette || view.kind === "memory" || view.kind === "activity");
   // The skills on disk are / commands too (/pr-review …): the / menu and the palette list them, and the message box sends them (Composer.tsx).
   useEffect(() => { if (S?.installedSkills) joinCommands("skills", skillCommands(S.installedSkills)); }, [S?.installedSkills]);
+  // Velocity's talk key, as the outpost has it, for the key rules and the shortcut sheet.
+  useEffect(() => noteVelocity(S?.velocity), [S?.velocity]);
   const conn = useCampEvents(store, refresh);
 
   const [agentId, setAgentId] = useState<string | null>(null);
