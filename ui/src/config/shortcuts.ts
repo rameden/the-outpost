@@ -1,13 +1,17 @@
 // Every keyboard shortcut, in one list: the shortcut sheet (? or "Keyboard shortcuts" in the
 // palette) is drawn from it, and the key handlers ask it whether a key is theirs (matches()), so
 // the sheet can't say one thing while the keys do another.
+//
+// One of them is yours to change: the dictation key (Settings → Voice). The rest are fixed.
+
+import { dictateKeyKept, dictateMode } from "../stores/prefs.store.ts";
 
 export type KeyLike = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"> & { target?: EventTarget | null };
 export type ShortcutGroup = "Anywhere" | "In the message box";
 export type Shortcut = {
   id: string;
   group: ShortcutGroup;
-  does: string;
+  does: string;                                   // (the dictation key's is read each time: it follows hold or tap)
   keys: (mac: boolean) => string[];               // each way to press it, as it's written on the sheet
   match?: (ev: KeyLike, mac: boolean) => boolean; // for the ones a handler here listens for
 };
@@ -21,12 +25,126 @@ const ctrlShift = (ev: KeyLike, code: string) => ev.ctrlKey && ev.shiftKey && !e
 // Plain mod+letter (no Shift, no Alt), by the letter typed.
 const modLetter = (letter: string, shift = false) => (ev: KeyLike, mac: boolean) => modKey(ev, mac) && !ev.altKey && ev.shiftKey === shift && ev.key.toLowerCase() === letter;
 
-// The dictation key (services/dictation.service.ts): Ctrl+Shift+Space on a Mac and on Linux alike,
-// held while you talk. It's said once, here: the sheet's row, the press and the letting go all read
-// it, so making it yours to change (or a tap instead of a hold) means changing this and nothing else.
-export const DICTATE_KEY = { code: "Space", label: "Ctrl+Shift+Space" };
-// The hold is over when any part of the chord comes up, whichever finger lets go first.
-export const dictateOver = (ev: Pick<KeyboardEvent, "key" | "code">) => ev.code === DICTATE_KEY.code || ev.key === "Control" || ev.key === "Shift";
+// ---------- The dictation key, the one shortcut you can change ----------
+
+// A key with what's held beside it. Ctrl is Ctrl and ⌘ is ⌘ here, on a Mac and on Linux alike
+// (the fixed shortcuts' "mod" is ⌘ on one and Ctrl on the other; this one is said outright).
+export type Binding = { code: string; ctrl?: boolean; alt?: boolean; shift?: boolean; meta?: boolean };
+// Ctrl+Shift+Space: nothing in the app, its desktop menu, macOS or a browser is known to take it.
+export const DICTATE_DEFAULT: Binding = { code: "Space", ctrl: true, shift: true };
+
+const HELD = ["ctrl", "alt", "shift", "meta"] as const;
+const MODIFIER = /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$|^(AltGraph|CapsLock|Fn|FnLock|NumLock|ScrollLock)$/;
+const tidy = (b: Binding): Binding => ({ code: b.code, ...(b.ctrl && { ctrl: true }), ...(b.alt && { alt: true }), ...(b.shift && { shift: true }), ...(b.meta && { meta: true }) });
+export const sameBinding = (a: Binding, b: Binding) => a.code === b.code && HELD.every((h) => !!a[h] === !!b[h]);
+// As it's kept (prefs.store.ts) and looked up below: ctrl+shift+Space.
+export const writeBinding = (b: Binding) => [...HELD.filter((h) => b[h]), b.code].join("+");
+export function readBinding(kept: string | null | undefined): Binding | null {
+  const parts = String(kept ?? "").split("+"), code = parts.pop() ?? "";
+  if (!/^[A-Za-z][A-Za-z0-9]*$/.test(code) || MODIFIER.test(code)) return null;
+  if (parts.some((h, i) => !(HELD as readonly string[]).includes(h) || parts.indexOf(h) !== i)) return null;
+  return tidy({ code, ...Object.fromEntries(parts.map((h) => [h, true])) });
+}
+
+// The key that came down, as a binding. Null while only Ctrl, Shift, Alt or ⌘ is down, and for a
+// key the keyboard gives no place for (one an input method is composing with).
+export function bindingOf(ev: KeyLike): Binding | null {
+  if (!ev.code || ev.code === "Unidentified" || MODIFIER.test(ev.code) || MODIFIER.test(ev.key)) return null;
+  return tidy({ code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey, meta: ev.metaKey });
+}
+// Whether this key press is that binding: its key, with exactly what it holds.
+export const bindingIs = (b: Binding, ev: KeyLike) => ev.code === b.code && ev.ctrlKey === !!b.ctrl && ev.altKey === !!b.alt && ev.shiftKey === !!b.shift && ev.metaKey === !!b.meta;
+
+// A key's place on the keyboard, as it's written: KeyV is V, Backquote is `.
+const NAMES: Record<string, string> = {
+  Space: "Space", Enter: "Enter", NumpadEnter: "Numpad Enter", Tab: "Tab", Escape: "Esc", Backspace: "Backspace", Delete: "Delete",
+  ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", PageUp: "Page Up", PageDown: "Page Down",
+  Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
+};
+const keyName = (code: string) => NAMES[code] ?? code.replace(/^Key(?=[A-Z]$)/, "").replace(/^Digit(?=\d$)/, "").replace(/^Numpad(?=.)/, "Numpad ");
+// As it's written on the sheet, the mic button and in Settings: Ctrl+Shift+Space, ⌘D on a Mac.
+export function bindingLabel(b: Binding, mac = onMac()): string {
+  const held = [b.ctrl && "Ctrl", b.alt && (mac ? "Option" : "Alt"), b.shift && "Shift", b.meta && !mac && "Super"].filter(Boolean);
+  return [...held, (b.meta && mac ? "⌘" : "") + keyName(b.code)].join("+");
+}
+
+// The binding as a key press, to ask the fixed shortcuts whether it's one of theirs. typed: the
+// character the key gave when it was pressed (they go by the letter, wherever the layout puts it).
+function pressOf(b: Binding, typed?: string): KeyLike {
+  const name = keyName(b.code);
+  const key = typed ?? (b.code === "Space" ? " " : /^[A-Z]$/.test(name) && !b.shift ? name.toLowerCase() : name);
+  return { key, code: b.code, ctrlKey: !!b.ctrl, altKey: !!b.alt, shiftKey: !!b.shift, metaKey: !!b.meta, target: null };
+}
+
+// What the system or the browser is known to do with a key, by how it's kept (writeBinding). A key
+// here can still be set: the page may never hear it, or it stops doing this in the message box.
+const SAME: Record<string, string> = { KeyV: "paste", KeyC: "copy", KeyX: "cut", KeyA: "select all", KeyW: "close the tab or window", KeyT: "a new tab", KeyN: "a new window", KeyR: "reload",
+  KeyQ: "quit", KeyL: "the address bar", KeyF: "find", KeyG: "find next", KeyS: "save", KeyM: "minimize", Digit0: "reset the zoom", Minus: "zoom out", Equal: "zoom in" };
+const WITH_SHIFT: Record<string, string> = { KeyV: "paste without formatting", KeyT: "reopen a closed tab", KeyN: "a private window", KeyR: "reload from scratch", KeyG: "find the one before", KeyW: "close the window" };
+const taken = (mod: "ctrl" | "meta") => Object.fromEntries([
+  ...Object.entries(SAME).map(([k, v]) => [`${mod}+${k}`, v]),
+  ...Object.entries(WITH_SHIFT).map(([k, v]) => [`${mod === "ctrl" ? "ctrl+shift" : "shift+meta"}+${k}`, v]),
+]);
+const TAKEN_LINUX: Record<string, string> = {
+  ...taken("ctrl"), "ctrl+shift+KeyI": "the developer tools", "ctrl+shift+KeyC": "copy in a terminal, and inspect in a browser", "ctrl+Tab": "the next tab", "ctrl+shift+Tab": "the tab before",
+  "alt+Tab": "switch windows", "alt+shift+Tab": "switch windows", "alt+F4": "close the window", "alt+Space": "the window's menu", "alt+ArrowLeft": "back", "alt+ArrowRight": "forward",
+  "ctrl+alt+KeyT": "open a terminal", "ctrl+alt+KeyL": "lock the screen", "ctrl+alt+Delete": "log out", "F1": "help", "F5": "reload", "F11": "full screen", "F12": "the developer tools",
+};
+const TAKEN_MAC: Record<string, string> = {
+  ...taken("meta"), "meta+KeyH": "hide the app", "meta+Space": "Spotlight", "meta+Tab": "switch apps", "meta+Backquote": "the app's next window", "meta+Comma": "the app's settings",
+  "alt+meta+KeyI": "the developer tools", "alt+meta+KeyH": "hide the other apps", "alt+meta+Escape": "force an app to quit", "shift+meta+Digit3": "a screenshot", "shift+meta+Digit4": "a screenshot", "shift+meta+Digit5": "a screenshot",
+  "ctrl+Space": "switch keyboards, when macOS has more than one", "ctrl+meta+Space": "the emoji picker", "ctrl+meta+KeyF": "full screen", "ctrl+meta+KeyQ": "lock the screen",
+  "ctrl+ArrowLeft": "the desktop to the left", "ctrl+ArrowRight": "the desktop to the right", "ctrl+ArrowUp": "the overview of every window", "ctrl+ArrowDown": "the app's windows", "F11": "show the desktop",
+};
+
+// What stands in the way of a key being the dictation key. refuse: it can't be (a key you type
+// with, or one this app already uses). warn: it can, and here is what else is known to take it.
+export function keyTrouble(b: Binding, mac = onMac(), typed?: string): { refuse?: string; warn?: string } {
+  const label = bindingLabel(b, mac);
+  if (b.code === "Escape") return { refuse: "Esc throws a listen away, so it can't be what starts one." };
+  if (b.code === "Enter" || b.code === "NumpadEnter") return { refuse: "Enter sends your message, so it can't be the dictation key." };
+  if (!b.ctrl && !b.alt && !b.meta && !/^F\d{1,2}$/.test(b.code)) return { refuse: `${label} by itself is a key you type with. Hold ${mac ? "Ctrl, Option or ⌘" : "Ctrl or Alt"} with it.` };
+  const press = pressOf(b, typed);
+  const used = SHORTCUTS.find((s) => s.id !== "dictate" && s.match?.(press, mac));
+  if (used) return { refuse: `${label} is already a shortcut here: ${used.does.replace(/ \(.*$/, "")}.` };
+  const what = (mac ? TAKEN_MAC : TAKEN_LINUX)[writeBinding(b)];
+  if (what) return { warn: `${label} is ${mac ? "macOS's or the browser's" : "Linux's or the browser's"} key for ${what}. Set here, it may never reach Outpost, or it stops doing that in the message box.` };
+  if (b.meta && !mac) return { warn: "The Super key is usually the desktop's own on Linux, so this may never reach Outpost." };
+  if (mac && b.alt && !b.ctrl && !b.meta && keyName(b.code).length === 1) return { warn: `On a Mac, Option with a key types a character. Set here, ${label} won't in the message box.` };
+  return {};
+}
+
+// The dictation key as it is now: yours if you've set one, else the default. (A kept key the app
+// has since taken for itself is passed over.)
+let read: { kept: string | null; mac: boolean; key: Binding } | null = null;
+export function dictateKey(mac = onMac()): Binding {
+  const kept = dictateKeyKept.get();
+  if (!read || read.kept !== kept || read.mac !== mac) {
+    const yours = readBinding(kept);
+    read = { kept, mac, key: yours && !keyTrouble(yours, mac).refuse ? yours : DICTATE_DEFAULT };
+  }
+  return read.key;
+}
+export const dictateLabel = (mac = onMac()) => bindingLabel(dictateKey(mac), mac);
+// Set it (the caller has asked keyTrouble first), or with nothing, put the default back.
+export function setDictateKey(b?: Binding | null): void {
+  dictateKeyKept.set(b && !sameBinding(b, DICTATE_DEFAULT) ? writeBinding(b) : null);
+}
+// For a component that shows the key or what it does: drawn again when either changes.
+export function useDictateKey(): { key: Binding; label: string; tap: boolean; changed: boolean } {
+  dictateKeyKept.use();
+  const tap = dictateMode.use() === "tap", key = dictateKey();
+  return { key, label: bindingLabel(key), tap, changed: !sameBinding(key, DICTATE_DEFAULT) };
+}
+// A hold is over when any part of the key comes up, whichever finger lets go first. (With ⌘ held,
+// macOS never says the other key came up: ⌘ coming up is what ends it.)
+export function dictateOver(ev: Pick<KeyboardEvent, "key" | "code">, b: Binding = dictateKey()): boolean {
+  return ev.code === b.code || (!!b.ctrl && ev.key === "Control") || (!!b.shift && ev.key === "Shift") || (!!b.alt && ev.key === "Alt") || (!!b.meta && (ev.key === "Meta" || ev.key === "OS"));
+}
+
+// While Settings waits for a new key, no key is a shortcut: what's pressed is the key being set.
+let capturing = false;
+export const captureKeys = (on: boolean) => { capturing = on; };
 
 // A box you type in that isn't a field: the message box. (Its contenteditable is "plaintext-only"
 // where the browser has that, "true" elsewhere.)
@@ -81,8 +199,9 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "redo", group: "In the message box", does: "Redo", keys: (m) => (m ? [modShift(m, "Z")] : [modShift(m, "Z"), "Ctrl+Y"]),
     match: (ev, m) => modLetter("z", true)(ev, m) || (!m && modLetter("y")(ev, m)) },
   { id: "indent", group: "In the message box", does: "Indent, inside a code block", keys: () => ["Tab"] },
-  { id: "dictate", group: "In the message box", does: "Dictate: hold it and talk, let go and your words go in at the cursor (Esc throws them away)", keys: () => [DICTATE_KEY.label],
-    match: (ev) => ctrlShift(ev, DICTATE_KEY.code) },
+  { id: "dictate", group: "In the message box",
+    get does() { return dictateMode.get() === "tap" ? "Dictate: press it and talk, press it again and your words go in at the cursor (Esc throws them away)" : "Dictate: hold it and talk, let go and your words go in at the cursor (Esc throws them away)"; },
+    keys: (m) => [dictateLabel(m)], match: (ev, m) => bindingIs(dictateKey(m), ev) },
 ];
 
 const byId = new Map(SHORTCUTS.map((s) => [s.id, s]));
@@ -91,7 +210,7 @@ const byId = new Map(SHORTCUTS.map((s) => [s.id, s]));
 export const inBrowser = (target: EventTarget | null | undefined) => target instanceof Element && !!target.closest(".browser-view:not(.locked)");
 // Whether this key is that shortcut.
 export function matches(id: string, ev: KeyLike, mac = onMac()): boolean {
-  return !inBrowser(ev.target) && !!byId.get(id)?.match?.(ev, mac);
+  return !capturing && !inBrowser(ev.target) && !!byId.get(id)?.match?.(ev, mac);
 }
 // The first of these shortcuts the key is, if any.
 export function whichOf(ids: readonly string[], ev: KeyLike, mac = onMac()): string | undefined {

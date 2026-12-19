@@ -9,3 +9,6 @@ const desktop = (): Desktop | undefined => (globalThis as { outpostDesktop?: Des
 export function pathOf(file: File): string {
   try { return desktop()?.pathForFile?.(file) || ""; } catch { return ""; }
 }
+
+// Whether this page is in the desktop app's window (its user agent says Electron), not a browser's.
+export const inDesktopApp = () => typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent);

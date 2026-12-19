@@ -1,6 +1,7 @@
-// Dictation in the message box: hold the key and let go, the mic button, Esc, the words going in at
-// the cursor as one step to undo, and the one line it shows when it can't listen. The microphone and
-// the camp's ear are stand-ins (services/dictation.fixtures.ts).
+// Dictation in the message box: hold the key and let go (or tap it, when that's how it's set), the
+// mic button, Esc, the words going in at the cursor as one step to undo, the key as you've changed
+// it, the setup when the outpost has no key, and the line that says what to do when it can't listen.
+// The microphone and the camp's ear are stand-ins (services/dictation.fixtures.ts).
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -9,8 +10,9 @@ import type { CampState } from "../types/camp.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import { forgetDictation } from "../services/dictation.service.ts";
-import { NO_KEY, fakeEar, fakeMic, type FakeMic } from "../services/dictation.fixtures.ts";
-import { SHORTCUTS } from "../config/shortcuts.ts";
+import { NO_KEY, WHERE, fakeEar, fakeMic, three, type FakeMic } from "../services/dictation.fixtures.ts";
+import { SHORTCUTS, setDictateKey } from "../config/shortcuts.ts";
+import { dictateMode } from "../stores/prefs.store.ts";
 import * as bus from "../services/bus.service.ts";
 
 let mic: FakeMic;
@@ -177,42 +179,169 @@ test("the first time, the box says who will hear you before the browser asks for
   expect(screen.queryByText(/Your voice goes to/)).toBeNull();
 });
 
-test("an outpost with no speech key says why in one line, with the way to connect one", async () => {
+test("an outpost with no key for its provider shows the setup: where to connect one, and that Gemini's needn't cost money", async () => {
   ear.state = NO_KEY;
   const say = vi.spyOn(bus, "say");
   const { talk, container } = setup();
   fireEvent.click(talk());
-  expect(await screen.findByText(/This outpost has no Gemini key\./)).toBeTruthy();
-  expect(container.querySelectorAll(".composer-note").length).toBe(1);
-  fireEvent.click(screen.getByRole("button", { name: "Connect a key in Settings → Models" }));
+  const box = await screen.findByRole("group", { name: "Set up dictation" });
+  expect(box.textContent).toContain("This outpost has no Gemini key. A key is connected in Settings → Models, on the outpost's own machine. Gemini has a free tier, so a key need not cost money.");
+  expect(container.querySelector(".composer-note")).toBeNull(); // in place of the one line
+  expect(screen.queryByRole("button", { name: /^Use / })).toBeNull(); // no other provider to offer
+  fireEvent.click(screen.getByRole("button", { name: "Open Settings → Models" }));
   expect(say).toHaveBeenCalledWith({ do: "command", name: "settings", arg: "models" });
   await waitFor(() => expect(mic.live()).toBe(false));
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-  expect(container.querySelector(".composer-note")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  expect(screen.queryByRole("group", { name: "Set up dictation" })).toBeNull();
   say.mockRestore();
 });
 
-test("a refused microphone and no microphone each say so in one line", async () => {
+test("the key brings the setup up too, and a provider the outpost already holds a key for can be used from it", async () => {
+  ear.state = three("gemini", ["elevenlabs", "openai"]);
+  const { hold, letGo, listening, written } = setup();
+  hold();
+  letGo();
+  const box = await screen.findByRole("group", { name: "Set up dictation" });
+  expect(box.textContent).toContain("Connect a Gemini key in Settings → Models to dictate. Keys are connected on the outpost's own machine. Gemini has a free tier, so a key need not cost money.");
+  expect(box.textContent).toContain("Or use a provider this outpost already holds a key for.");
+  expect(screen.getByRole("button", { name: "Use OpenAI" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Use ElevenLabs" }));
+  // The outpost is told, and the box says where your voice goes with it before the microphone opens.
+  expect(await screen.findByText(new RegExp(WHERE.elevenlabs.replace(/[.]/g, "\\.")))).toBeTruthy();
+  expect(ear.chosen).toEqual(["elevenlabs"]);
+  expect(screen.queryByRole("group", { name: "Set up dictation" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Use the microphone" }));
+  await listening();
+  act(() => mic.speak(1));
+  fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+  await written("hello there");
+});
+
+test("a provider whose key is the one reading aloud uses points at Settings → Voice", async () => {
+  ear.state = three("elevenlabs", ["gemini"]);
+  const say = vi.spyOn(bus, "say");
+  const { talk } = setup();
+  fireEvent.click(talk());
+  const box = await screen.findByRole("group", { name: "Set up dictation" });
+  expect(box.textContent).toContain("The ElevenLabs key has no Speech to Text permission. A key is connected in Settings → Voice, on the outpost's own machine.");
+  expect(box.textContent).not.toContain("free tier");
+  fireEvent.click(screen.getByRole("button", { name: "Open Settings → Voice" }));
+  expect(say).toHaveBeenCalledWith({ do: "command", name: "settings", arg: "voice" });
+  expect(screen.getByRole("button", { name: "Use Gemini" })).toBeTruthy();
+  say.mockRestore();
+});
+
+test("a refused microphone and no microphone each say what to do next", async () => {
   const { talk, container } = setup();
   mic.refuse("NotAllowedError");
   fireEvent.click(talk());
-  expect(await screen.findByText(/The microphone was refused\./)).toBeTruthy();
+  expect(await screen.findByText(/The microphone was refused\. Allow it for this page from the icon at the left of the address bar.*then press the mic again\./)).toBeTruthy();
   expect(talk().getAttribute("aria-pressed")).toBe("false");
   mic.refuse("NotFoundError");
   fireEvent.click(talk());
-  expect(await screen.findByText(/No microphone found\./)).toBeTruthy();
+  expect(await screen.findByText(/No microphone found\. Plug one in or turn one on.*then press the mic again\./)).toBeTruthy();
   expect(container.querySelectorAll(".composer-note").length).toBe(1);
   expect(screen.queryByText(/The microphone was refused/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(container.querySelector(".composer-note")).toBeNull();
 });
 
-test("on a page that isn't secure (LAN mode) the button shows as off and says why", async () => {
+test("on a page that isn't secure (LAN mode) the button shows as off and one line says why and where it does work", async () => {
   mic.insecure();
   const { talk, hold } = setup();
   expect(talk().getAttribute("aria-disabled")).toBe("true");
   expect(talk().hasAttribute("aria-pressed")).toBe(false);
-  expect(talk().title).toMatch(/needs a secure page.*plain HTTP \(LAN mode\)/);
+  expect(talk().title).toMatch(/Dictation is off here.*secure pages only.*plain HTTP \(LAN mode\)/);
   fireEvent.click(talk());
-  expect(await screen.findByText(/Dictation needs a secure page/)).toBeTruthy();
+  expect(await screen.findByText(/Dictation is off here.*Open this outpost on its own machine, or through the desktop app's remote mode\./)).toBeTruthy();
   hold();
   expect(ear.asked).toBe(0);
+});
+
+// ---------- The key as you've changed it ----------
+
+test("the mic button's hint names the key as it is now", () => {
+  const { talk } = setup();
+  expect(talk().title).toBe("Dictate (or hold Ctrl+Shift+Space and talk)");
+  act(() => setDictateKey({ code: "KeyD", ctrl: true, alt: true }));
+  expect(talk().title).toMatch(/^Dictate \(or hold Ctrl\+(Alt|Option)\+D and talk\)$/);
+  act(() => dictateMode.set("tap"));
+  expect(talk().title).toMatch(/^Dictate \(or press Ctrl\+(Alt|Option)\+D, talk, and press it again\)$/);
+});
+
+test("a key you've set starts and ends the listen, and the old one is a space again", async () => {
+  act(() => setDictateKey({ code: "KeyD", ctrl: true, alt: true }));
+  const { box, hold, listening, written } = setup("Ship it");
+  expect(hold()).toBe(true); // Ctrl+Shift+Space is nobody's now: the box is left to do what it does with it
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(mic.opened()).toBe(0);
+  expect(fireEvent.keyDown(box, { key: "d", code: "KeyD", ctrlKey: true, altKey: true })).toBe(false);
+  await listening();
+  act(() => mic.speak(1));
+  fireEvent.keyUp(box, { key: " ", code: "Space" }); // not part of the key any more
+  expect(mic.live()).toBe(true);
+  fireEvent.keyUp(box, { key: "Alt", code: "AltLeft", ctrlKey: true });
+  await written("Ship it hello there");
+});
+
+// ---------- Tap in place of hold ----------
+
+test("tap mode: press the key once to start and again to stop, and the words still wait for your Enter", async () => {
+  act(() => dictateMode.set("tap"));
+  const { box, hold, letGo, listening, written, container } = setup("Ship it");
+  expect(hold()).toBe(false);
+  letGo(); // the key coming up ends nothing
+  await listening();
+  expect(container.querySelector(".pc-composer__listening")!.textContent).toContain("Press Ctrl+Shift+Space again to put your words in the box. Esc throws them away.");
+  act(() => mic.speak(1));
+  letGo({ key: "Shift", code: "ShiftLeft" });
+  expect(mic.live()).toBe(true);
+  expect(hold({ repeat: true })).toBe(false); // held a moment too long: its repeats neither type nor stop
+  expect(mic.live()).toBe(true);
+  expect(hold()).toBe(false);
+  await written("Ship it hello there");
+  expect(ear.clips.length).toBe(1);
+  expect(mic.live()).toBe(false);
+  expect(sends).toEqual([]);
+  expect(document.activeElement).toBe(box);
+});
+
+test("tap mode: the second press ends it wherever the keyboard has gone, and the words go where the cursor was", async () => {
+  act(() => dictateMode.set("tap"));
+  const { hold, listening, written } = setup("Ship it");
+  hold();
+  await listening();
+  act(() => mic.speak(1));
+  const elsewhere = document.body.appendChild(document.createElement("button"));
+  elsewhere.focus();
+  fireEvent.keyDown(elsewhere, { key: " ", code: "Space", ctrlKey: true, shiftKey: true });
+  await written("Ship it hello there");
+  elsewhere.remove();
+});
+
+test("tap mode: the key also ends a listen the mic button started, and Esc still throws one away", async () => {
+  act(() => dictateMode.set("tap"));
+  const { box, hold, talk, listening, written, container } = setup();
+  fireEvent.click(talk());
+  await listening();
+  act(() => mic.speak(1));
+  hold();
+  await written("hello there");
+  hold();
+  await listening();
+  act(() => mic.speak(1));
+  fireEvent.keyDown(box, { key: "Escape" });
+  expect(container.querySelector(".pc-composer__listening")).toBeNull();
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(ear.clips.length).toBe(1);
+  expect(box.textContent).toBe("hello there");
+});
+
+test("hold mode: the key pressed during a listen the mic button started types nothing and ends nothing", async () => {
+  const { hold, talk, listening } = setup();
+  fireEvent.click(talk());
+  await listening();
+  expect(hold()).toBe(false);
+  expect(mic.live()).toBe(true);
+  expect(ear.clips).toEqual([]);
 });

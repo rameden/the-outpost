@@ -10,11 +10,16 @@
 //
 // One listen at a time. What the message box shows of it is dictation() below; the words go to
 // whoever started the listen (start's `into`), who puts them at the cursor (components/Dictate.tsx).
+//
+// Who hears you is the camp's choice of speech provider (Gemini, ElevenLabs, OpenAI), made in
+// Settings → Voice (settings/DictationSettings.tsx) or in the setup the box shows when the chosen
+// one has no key. The camp says which it holds a key for; the page never sees a key.
 
 import tapUrl from "./dictation.worklet.js?url";
 import { ApiError, TOKEN, errorText, signOut, storeGet, storeSet } from "./api.service.ts";
 import { player } from "./readaloud.service.ts";
-import { DICTATE_KEY } from "../config/shortcuts.ts";
+import { inDesktopApp } from "./desktop.service.ts";
+import { dictateLabel, onMac } from "../config/shortcuts.ts";
 
 export const RATE = 16_000;       // what the camp is sent, always
 export const MAX_SECONDS = 300;   // a listen ends by itself here: about 9.6 MB, the most the page sends
@@ -104,42 +109,83 @@ export function fit(before: string, said: string, after: string): string {
 
 // ---------- The camp's ear ----------
 
-// What the camp says of its ear: whether it can hear, and who would (providerName: "Gemini").
-export type ListenState = { ready: boolean; engine?: string; provider?: string; providerName?: string; reason?: string };
+// A speech provider as the camp tells of it: whether it can hear (it holds a key that works), why
+// not in one line, and where your voice goes with it in one line.
+export type ListenProvider = { id: string; name: string; ready: boolean; reason?: string; where?: string };
+// What the camp says of its ear: whether the chosen provider can hear, who that is (providerName:
+// "Gemini"), and every provider it could be. A camp from before there was a choice sends neither
+// `where` nor `providers`: it's taken as having the one provider it names (providersOf).
+export type ListenState = { ready: boolean; engine?: string; provider?: string; providerName?: string; reason?: string; where?: string; providers?: ListenProvider[] };
+
+// The chosen provider, as one of them.
+export function chosenOf(s: ListenState): ListenProvider {
+  const listed = (Array.isArray(s.providers) ? s.providers : []).find((p) => p?.id && p.id === s.provider);
+  return { ...listed, id: s.provider || listed?.id || "gemini", name: s.providerName || listed?.name || "Gemini", ready: !!s.ready, reason: s.reason ?? listed?.reason, where: s.where ?? listed?.where };
+}
+// Every provider there is to choose from, the chosen one among them.
+export function providersOf(s: ListenState): ListenProvider[] {
+  const chosen = chosenOf(s);
+  const listed = (Array.isArray(s.providers) ? s.providers : []).filter((p) => p && typeof p.id === "string" && p.id).map((p) => ({ ...p, name: p.name || p.id, ready: !!p.ready }));
+  return listed.length ? listed.map((p) => (p.id === chosen.id ? chosen : p)) : [chosen];
+}
+// Where your voice goes with a provider, in one line: the camp's own, or the plain one.
+export const whereOf = (p: Pick<ListenProvider, "name" | "where">) => p.where || `Your voice goes to ${p.name} to be turned into text.`;
+// Where a provider's key is connected: ElevenLabs' is the one reading aloud uses (Settings → Voice),
+// the others' are with the models' keys. Either is done on the outpost's own machine.
+export const keyPlace = (id: string): { section: "voice" | "models"; label: string } => (id === "elevenlabs" ? { section: "voice", label: "Settings → Voice" } : { section: "models", label: "Settings → Models" });
 
 const TOO_LONG = "That was too long to send in one go. Try a shorter stretch.";
 const NO_EAR = "This outpost can't take dictation yet: its server is older than this page. Update it, then try again.";
+const LATE = "The outpost didn't answer in time. Try again.";
+const NO_CHOICE = "This outpost can't change who hears you yet: its server is older than this page. Update it, then try again.";
 
-// Every call to the camp's ear goes through here, so the two routes, what's sent and how an answer
-// or a refusal is read are in one place. With a clip: POST /api/listen/clip (a WAV file; the answer
-// is { text }, empty for silence). Without: GET /api/listen/state.
-async function ear<T>(clip?: ArrayBuffer, signal?: AbortSignal): Promise<T> {
-  const r = await fetch(clip ? "/api/listen/clip" : "/api/listen/state", clip
+// Every call to the camp's ear goes through here, so the three routes, what's sent and how an
+// answer or a refusal is read are in one place. With a clip: POST /api/listen/clip (a WAV file; the
+// answer is { text }, empty for silence). With a provider: POST /api/listen/set (the answer is
+// { ok, listen }, the state as it is now). With neither: GET /api/listen/state.
+async function ear<T>(send?: ArrayBuffer | { provider: string }, signal?: AbortSignal): Promise<T> {
+  const choice = send && "provider" in send ? send : undefined, clip = send && !choice ? (send as ArrayBuffer) : undefined;
+  const r = await fetch(clip ? "/api/listen/clip" : choice ? "/api/listen/set" : "/api/listen/state", clip
     ? { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "audio/wav" }, body: clip, signal }
+    : choice ? { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(choice), signal }
     : { headers: { "x-camp-token": TOKEN }, signal });
   const text = await r.text();
   let j: { error?: string } = {};
   try { if (text) j = JSON.parse(text); } catch { /* not JSON: its status says what there is to say */ }
   if (r.status === 401 && TOKEN) signOut();
-  if (!r.ok) throw new ApiError(r.status === 413 ? TOO_LONG : r.status === 404 ? NO_EAR : j.error || r.statusText || "The outpost didn't answer.", r.status);
+  if (!r.ok) throw new ApiError(r.status === 413 ? TOO_LONG : r.status === 404 ? (choice ? NO_CHOICE : NO_EAR) : j.error || r.statusText || "The outpost didn't answer.", r.status);
   return j as T;
 }
-export async function listenState(): Promise<ListenState> {
+async function soon<T>(send?: { provider: string }): Promise<T> {
   const asking = new AbortController();
   const late = setTimeout(() => asking.abort(), STATE_TIMEOUT_MS);
-  try { return await ear<ListenState>(undefined, asking.signal); } finally { clearTimeout(late); }
+  try { return await ear<T>(send, asking.signal); }
+  catch (e) { throw (e as { name?: string })?.name === "AbortError" ? new ApiError(LATE, 0) : e; }
+  finally { clearTimeout(late); }
+}
+export const listenState = (): Promise<ListenState> => soon<ListenState>();
+// Choose who hears you. The answer is the camp's ear as it is with that choice.
+export async function chooseProvider(id: string): Promise<ListenState> {
+  const r = await soon<{ listen?: ListenState }>({ provider: id });
+  return r.listen ?? listenState();
 }
 
 // ---------- What the message box shows ----------
 
-// Why there's no listening: the outpost has no speech key, the microphone was refused, the page
-// isn't a secure one (LAN mode over plain HTTP), there's no microphone, this browser can't record,
-// nothing was said, or something else went wrong. Each is one line.
-export type Trouble = { what: "no-key" | "refused" | "insecure" | "no-mic" | "unsupported" | "nothing" | "failed"; line: string };
+// Why there's no listening: the microphone was refused, the page isn't a secure one (LAN mode over
+// plain HTTP), there's no microphone, this browser can't record, the words would go into a key or
+// password field, nothing was said, or something else went wrong. Each is a line that says what
+// to do next.
+export type Trouble = { what: "refused" | "insecure" | "no-mic" | "unsupported" | "secret" | "nothing" | "failed"; line: string };
+// The chosen provider has no key: what the box offers in place of listening. chosen: who it is, and
+// the camp's line on why not. others: the providers the outpost already holds a key for.
+export type Setup = { chosen: ListenProvider; others: ListenProvider[]; error?: string };
 // asking: the press is in, and the microphone (or the camp) hasn't answered yet. sending: you've let
-// go, and the clip is with the camp. by: what started it, since a key held is ended by letting go.
-// tell: the provider to name before the first listen ("Gemini"), until you've said yes.
-export type Dictation = { state: "idle" | "asking" | "listening" | "sending"; by?: "key" | "button"; tell?: string; trouble?: Trouble };
+// go, and the clip is with the camp. by: what started it: the key held (ended by letting go), the
+// key tapped or the button (ended by the next press).
+// tell: the provider to name before the first listen ("Gemini"), until you've said yes; where: the
+// line on where your voice goes with it.
+export type Dictation = { state: "idle" | "asking" | "listening" | "sending"; by?: "key" | "tap" | "button"; tell?: string; where?: string; setup?: Setup; trouble?: Trouble };
 
 let now: Dictation = { state: "idle" };
 const watching = new Set<() => void>();
@@ -154,8 +200,9 @@ const setLevel = (v: number) => { if (v === loud) return; loud = v; for (const f
 export const level = () => loud;
 export const onLevel = (f: () => void) => { metering.add(f); return () => { metering.delete(f); }; };
 
-const INSECURE: Trouble = { what: "insecure", line: "Dictation needs a secure page, and this one is plain HTTP (LAN mode). Use it on the outpost's own machine." };
-const UNSUPPORTED: Trouble = { what: "unsupported", line: "This browser can't record sound for dictation." };
+const INSECURE: Trouble = { what: "insecure", line: "Dictation is off here: a browser gives the microphone to secure pages only, and this one is plain HTTP (LAN mode). Open this outpost on its own machine, or through the desktop app's remote mode." };
+const UNSUPPORTED: Trouble = { what: "unsupported", line: "This browser can't record sound for dictation. Use a current Chrome, Safari or Firefox, or the desktop app." };
+const SECRET: Trouble = { what: "secret", line: "Dictation stays out of key and password fields. Type or paste this one." };
 
 // Whether this page can listen at all (null: it can). A browser gives the microphone to secure pages only.
 export function support(): Trouble | null {
@@ -166,12 +213,32 @@ export function support(): Trouble | null {
   return null;
 }
 
+// A field that holds a key, a token or a password: dictation never writes into one (the words
+// would be sent to a speech provider on their way, and a spoken secret is a wrong one anyway).
+export function secretField(el: Element | null | undefined): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLInputElement && el.type === "password") return true;
+  if (/\b(current-password|new-password|one-time-code|cc-number|cc-csc)\b/.test(el.getAttribute("autocomplete") ?? "")) return true;
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
+  return /\b(api[ _-]?key|key|token|secret|password|passphrase)\b/i.test([el.name, el.id, el.getAttribute("aria-label"), el.placeholder].join(" ").replace(/([a-z])([A-Z])/g, "$1 $2"));
+}
+
+// The microphone was refused: how to allow it again, for where this page is (the desktop app or a
+// browser, on a Mac or on Linux).
+export function refusedLine(mac = onMac(), app = inDesktopApp()): string {
+  const again = "then press the mic again";
+  if (app) return mac
+    ? `The microphone was refused. Turn Outpost on in System Settings → Privacy & Security → Microphone (your terminal there instead, if you started Outpost from one), reopen the app, ${again}.`
+    : `The microphone was refused. Check that your system's sound settings let apps use it, ${again}.`;
+  return `The microphone was refused. Allow it for this page from the icon at the left of the address bar${mac ? ", and check your browser is on in System Settings → Privacy & Security → Microphone" : ""}, ${again}.`;
+}
+
 function troubleOf(e: unknown): Trouble {
   const name = e instanceof Error || (typeof DOMException === "function" && e instanceof DOMException) ? (e as { name: string }).name : "";
-  if (name === "NotAllowedError" || name === "SecurityError") return { what: "refused", line: "The microphone was refused. Allow it for this page or app in your privacy settings, then try again." };
-  if (name === "NotFoundError" || name === "OverconstrainedError") return { what: "no-mic", line: "No microphone found. Plug one in, then try again." };
-  if (name === "AbortError") return { what: "failed", line: "The outpost didn't answer in time. Try again." }; // only a wait that ran out gets here: Esc ends the listen first
-  if (name === "NotReadableError") return { what: "failed", line: "The microphone couldn't be read: something else may be using it." };
+  if (name === "NotAllowedError" || name === "SecurityError") return { what: "refused", line: refusedLine() };
+  if (name === "NotFoundError" || name === "OverconstrainedError") return { what: "no-mic", line: `No microphone found. Plug one in or turn one on${onMac() ? " (System Settings → Sound → Input lists what the Mac can hear)" : " (your system's sound settings list what it can hear)"}, then press the mic again.` };
+  if (name === "AbortError") return { what: "failed", line: LATE }; // only a wait that ran out gets here: Esc ends the listen first
+  if (name === "NotReadableError") return { what: "failed", line: "The microphone couldn't be read: another app may be holding it. Close what's using it, then press the mic again." };
   return { what: "failed", line: e instanceof ApiError ? e.message : `Dictation didn't work: ${errorText(e)}` };
 }
 
@@ -183,7 +250,7 @@ let toldHere: string | null = null;
 const told = () => toldHere ?? storeGet(TOLD_KEY);
 
 type Listen = {
-  by: "key" | "button";
+  by: "key" | "tap" | "button";
   into: (text: string) => void;
   over: boolean;                    // let go, ended or thrown away: nothing more is taken from the microphone
   cleared?: boolean;                // the camp has said it can hear, and you know who will
@@ -211,7 +278,7 @@ function close(l: Listen) {
   if (l.ctx) { void l.ctx.close().catch(() => {}); l.ctx = undefined; }
 }
 // The listen is over, however it went: the microphone let go, the sound dropped, the box told.
-function end(l: Listen, rest: Pick<Dictation, "tell" | "trouble"> = {}) {
+function end(l: Listen, rest: Pick<Dictation, "tell" | "where" | "setup" | "trouble"> = {}) {
   l.over = true;
   clearTimeout(l.limit);
   close(l);
@@ -257,12 +324,15 @@ function open(l: Listen): Promise<void> {
   });
 }
 
-// Start listening: by the key (held: stop() when it's let go) or the button (stop() on the next press).
-// into: where the words go once they're back. A press while a listen is on, or its clip is being
-// sent, does nothing, so a key that repeats while held can't start another.
-export async function start(by: "key" | "button", into: (text: string) => void): Promise<void> {
+// Start listening: by the key held (stop() when it's let go), or by the key tapped or the button
+// (stop() on the next press). into: where the words go once they're back. field: the element
+// they'd be written into, when the caller has one: a key or password field is refused before
+// anything is heard. A press while a listen is on, or its clip is being sent, does nothing, so a
+// key that repeats while held can't start another.
+export async function start(by: "key" | "tap" | "button", into: (text: string) => void, field?: Element | null): Promise<void> {
   if (current) return;
   clearTimeout(fade);
+  if (secretField(field)) return set({ state: "idle", trouble: SECRET });
   const cant = support();
   if (cant) return set({ state: "idle", trouble: cant });
   const l: Listen = { by, into, over: false, rate: 0, heard: [], frames: 0 };
@@ -277,10 +347,10 @@ export async function start(by: "key" | "button", into: (text: string) => void):
     mic?.catch(() => {}); // read below, if it gets that far
     const state = await listenState();
     if (current !== l) return; // thrown away meanwhile
-    // (A key let go already still gets its answer here: why the outpost can't hear, or who would.)
-    if (!state.ready) return end(l, { trouble: { what: "no-key", line: state.reason || "This outpost has no speech key." } });
-    const name = state.providerName || "a speech provider";
-    if (before !== name) return end(l, { tell: name });
+    // (A key let go already still gets its answer here: what the outpost needs to hear, or who would.)
+    const chosen = chosenOf(state);
+    if (!state.ready) return end(l, { setup: { chosen, others: providersOf(state).filter((p) => p.ready && p.id !== chosen.id) } });
+    if (before !== chosen.name) return end(l, { tell: chosen.name, where: whereOf(chosen) });
     if (l.over) return end(l); // let go before the microphone had opened
     l.cleared = true;
     await mic;
@@ -292,20 +362,36 @@ export async function start(by: "key" | "button", into: (text: string) => void):
   }
 }
 
+// In the setup: use a provider the outpost already holds a key for. The camp is told, and the press
+// that brought the setup up goes ahead with it (as the button's: the box says where your voice
+// goes with it first, as for any provider you haven't used here).
+export async function switchTo(id: string, into: (text: string) => void, field?: Element | null): Promise<void> {
+  const setup = now.setup;
+  if (!setup || current) return;
+  try {
+    await chooseProvider(id);
+    if (now.setup !== setup) return; // put away meanwhile
+    set({ state: "idle" });
+    return start("button", into, field);
+  } catch (e) {
+    if (now.setup === setup) set({ state: "idle", setup: { ...setup, error: e instanceof ApiError ? e.message : errorText(e) } });
+  }
+}
+
 // Yes to "Your voice goes to …": remembered, and the listen it was holding up starts (as the button's:
 // it's on until pressed again).
-export function agree(into: (text: string) => void): Promise<void> {
+export function agree(into: (text: string) => void, field?: Element | null): Promise<void> {
   const name = now.tell;
   if (!name || current) return Promise.resolve();
   toldHere = name;
   storeSet(TOLD_KEY, name);
   set({ state: "idle" });
-  return start("button", into);
+  return start("button", into, field);
 }
 
-// Put away what's said under the box (who hears you, or what went wrong).
+// Put away what's said under the box (who hears you, the setup, or what went wrong).
 export function dismiss(): void {
-  if (!current && (now.tell || now.trouble)) set({ state: "idle" });
+  if (!current && (now.tell || now.setup || now.trouble)) set({ state: "idle" });
 }
 
 // Listening ends: the microphone is let go, and what was heard goes to the camp. The words it
@@ -334,7 +420,7 @@ export async function stop(): Promise<void> {
   close(l);
   setLevel(0);
   if (l.frames < MIN_SECONDS * l.rate) {
-    return end(l, { trouble: { what: "nothing", line: l.by === "key" ? `Hold ${DICTATE_KEY.label} while you speak, and let go when you're done.` : "Nothing was heard." } });
+    return end(l, { trouble: { what: "nothing", line: l.by === "key" ? `Hold ${dictateLabel()} while you speak, and let go when you're done.` : "Nothing was heard." } });
   }
   const sound = new Float32Array(l.frames);
   let at = 0;

@@ -729,7 +729,9 @@ tsx = swap(tsx, 'value={text} onChange={e => set(e.target.value)}\n            o
 //   - TalkButton, the microphone in the box's foot (a quiet icon Button that stays pressed, with a solid 2px
 //     accent edge, while it listens), and LevelMeter, how loud it hears you (a row of square ticks);
 //   - two places in Composer: `talk`, a TalkButton just before Send, and `listening`, a line between the
-//     text and the foot that says the box is listening (a LevelMeter and a few words).
+//     text and the foot that says the box is listening (a LevelMeter and a few words);
+//   - KeyCapture, the control in Settings that sets the dictation key by pressing it (a Kbd, a Button that
+//     waits for the key with a solid 2px accent edge, a way back to the default and a line under them).
 tsx = swap(tsx, "  enterSends?: boolean;\n}", `  enterSends?: boolean;
   /** App patch (parts-sync.ts): a TalkButton, just before Send: dictation. */
   talk?: React.ReactNode;
@@ -740,7 +742,7 @@ tsx = swap(tsx, "canSend, sending, dropping, enterSends }: ComposerProps) {", "c
 tsx = swap(tsx, "{ e.preventDefault(); send(); } }} />)}\n      <div className=\"pc-composer__foot\">",
   "{ e.preventDefault(); send(); } }} />)}\n      {listening && <div className=\"pc-composer__listening\">{listening}</div>}\n      <div className=\"pc-composer__foot\">", "Composer's foot");
 tsx = swap(tsx, "        {running && <Button small onClick={send} disabled={empty || sending} title=", "        {talk}\n        {running && <Button small onClick={send} disabled={empty || sending} title=", "Composer's Queue or Steer, for the Talk button");
-tsx = swap(tsx, `${rule}// PC-14 Status\n`, `${rule}// App patch (parts-sync.ts): Talk button and Level meter. Dictation in the message box; not in the catalog yet.
+tsx = swap(tsx, `${rule}// PC-14 Status\n`, `${rule}// App patch (parts-sync.ts): Talk button, Level meter and Key capture. Dictation in the message box and its key in Settings; not in the catalog yet.
 ${rule}
 export interface TalkButtonProps extends Omit<ButtonProps, "variant" | "small" | "icon" | "kbd" | "children"> {
   /** The microphone is open: the button stays pressed, and the next press ends it. */
@@ -751,14 +753,16 @@ export interface TalkButtonProps extends Omit<ButtonProps, "variant" | "small" |
   off?: string;
   /** The key that does the same, for its tooltip: Ctrl+Shift+Space. */
   keys?: string;
+  /** The key is pressed once to start and again to stop, not held: the tooltip says so. */
+  tap?: boolean;
 }
 
 /** App patch (parts-sync.ts). The microphone in the message box's foot: press to talk, press again to stop. A quiet icon Button that stays pressed, with a solid 2px accent edge, while it listens. */
 export const TalkButton = React.forwardRef<HTMLButtonElement, TalkButtonProps>(function TalkButton(
-  { listening, busy, off, keys, className, title, ...rest }, ref) {
+  { listening, busy, off, keys, tap, className, title, ...rest }, ref) {
   return (
     <Button variant="quiet" small icon="mic" aria-label="Dictate" aria-pressed={off ? undefined : !!listening} aria-disabled={off ? true : undefined} aria-busy={busy || undefined}
-      title={title ?? off ?? (listening ? "Stop listening, and put your words in the box" : \`Dictate\${keys ? \` (or hold \${keys} and talk)\` : ""}\`)}
+      title={title ?? off ?? (listening ? "Stop listening, and put your words in the box" : \`Dictate\${keys ? (tap ? \` (or press \${keys}, talk, and press it again)\` : \` (or hold \${keys} and talk)\`) : ""}\`)}
       {...rest} ref={ref} className={cx("pc-talk", className)} />
   );
 });
@@ -779,6 +783,56 @@ export function LevelMeter({ level, label = "Microphone level" }: LevelMeterProp
     <span className="pc-level" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={LEVEL_TICKS} aria-valuenow={on}>
       {Array.from({ length: LEVEL_TICKS }, (_, i) => <i key={i} data-on={i < on || undefined} />)}
     </span>
+  );
+}
+
+export interface KeyCaptureProps {
+  /** What the key does, for screen readers and the button: Dictation key. */
+  label: string;
+  /** The key as it's set now, as it's written: Ctrl+Shift+Space. */
+  keys: string;
+  /** A key came down while it waited (Ctrl, Shift, Alt or ⌘ alone included). Answer true to take it, and it stops waiting; false and it waits on, say for the rest of a chord or after a key you refused. */
+  onKey: (ev: React.KeyboardEvent<HTMLButtonElement>) => boolean;
+  /** It began or stopped waiting, so the page can hold its own shortcuts off meanwhile. */
+  onWaiting?: (waiting: boolean) => void;
+  /** Puts the default back. Shown when given: give it only while the key isn't the default. */
+  onReset?: () => void;
+  /** The line under it: why the last key was refused, or what else is known to take the one that's set. */
+  note?: React.ReactNode;
+  /** bad (default): refused. wait: set, with a caution. */
+  tone?: "bad" | "wait";
+}
+
+/** App patch (parts-sync.ts). A keyboard shortcut you set by pressing it: the key as it is in a Kbd, and a Button that waits for the new one with a solid 2px accent edge. Esc, Tab or a click elsewhere stops the wait and keeps the key. */
+export function KeyCapture({ label, keys, onKey, onWaiting, onReset, note, tone = "bad" }: KeyCaptureProps) {
+  const [waiting, setWaiting] = React.useState(false);
+  const down = React.useRef(false); // a key went down while it waited: its coming up isn't a press of the button
+  const noteId = React.useId();
+  const wait = (on: boolean) => { if (on !== waiting) { setWaiting(on); onWaiting?.(on); } };
+  const still = React.useRef(waiting);
+  still.current = waiting;
+  React.useEffect(() => () => { if (still.current) onWaiting?.(false); }, []); // taken away while it waited // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="pc-keycap">
+      <div className="pc-keycap__row">
+        <Kbd>{keys}</Kbd>
+        <Button small className="pc-keycap__set" aria-pressed={waiting} aria-label={waiting ? \`Press the new \${label.toLowerCase()}. Esc keeps \${keys}.\` : \`Change the \${label.toLowerCase()}, now \${keys}\`} aria-describedby={note ? noteId : undefined}
+          onClick={() => wait(!waiting)} onBlur={() => wait(false)}
+          onKeyDown={e => {
+            if (!waiting) return;
+            if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) return; // the keyboard's way out
+            e.preventDefault(); e.stopPropagation();
+            down.current = true;
+            if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) return wait(false);
+            if (onKey(e)) wait(false);
+          }}
+          onKeyUp={e => { if (!down.current) return; e.preventDefault(); if (!["Control", "Shift", "Alt", "Meta"].includes(e.key)) down.current = false; }}>
+          {waiting ? "Press the new key…" : "Change"}
+        </Button>
+        {waiting ? <span className="pc-keycap__hint">Esc keeps {keys}</span> : onReset && <LinkButton icon={false} onClick={onReset}>Back to the default</LinkButton>}
+      </div>
+      {note && <p className="pc-keycap__note" id={noteId} data-tone={tone} role={tone === "bad" ? "alert" : "status"}>{note}</p>}
+    </div>
   );
 }
 
@@ -959,6 +1013,13 @@ if (!css.includes(".pc-talk")) css = swap(css, ".pc-composer__chips {", `.pc-btn
 .pc-level { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 14px; }
 .pc-level > i { width: 3px; height: 4px; background: var(--border-strong); }
 .pc-level > i[data-on] { height: 100%; background: var(--accent); }
+.pc-keycap { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pc-keycap__row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pc-keycap__row > .pc-kbd { font-size: 13px; line-height: 22px; padding: 0 8px; color: var(--text); }
+.pc-btn.pc-keycap__set[aria-pressed="true"], .pc-btn.pc-keycap__set[aria-pressed="true"]:hover { color: var(--accent-deep); background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 var(--stroke-hair) var(--accent); }
+.pc-keycap__hint { font: 12px/1.5 var(--font-sans); color: var(--muted); }
+.pc-keycap__note { margin: 0; font: 13px/1.45 var(--font-sans); color: var(--bad); }
+.pc-keycap__note[data-tone="wait"] { color: var(--muted); }
 .pc-composer__chips {`, "the composer's chips, for dictation");
 // AskCard's folds (see its patch above): the plan as it was written, inside the card, and an answered command as one line.
 if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask--held {", `.pc-ask .pc-disc { border-top: 0; }

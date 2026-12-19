@@ -1,5 +1,6 @@
-// A stand-in microphone and a stand-in ear, for the dictation tests (the service's and the message
-// box's): the browser's getUserMedia, AudioContext and AudioWorkletNode, and the camp's two routes.
+// A stand-in microphone and a stand-in ear, for the dictation tests (the service's, the message
+// box's and Settings'): the browser's getUserMedia, AudioContext and AudioWorkletNode, and the camp's
+// three routes.
 // No sound is made or heard: a test "speaks" by handing samples to the tap, as the worklet would.
 import { vi } from "vitest";
 import type { ListenState } from "./dictation.service.ts";
@@ -79,20 +80,51 @@ export function fakeMic({ rate = 48_000 }: { rate?: number } = {}) {
   };
 }
 
+// A camp from before there was a choice of provider: it names the one it has, and nothing more.
 export const READY: ListenState = { ready: true, engine: "provider", provider: "gemini", providerName: "Gemini" };
 export const NO_KEY: ListenState = { ready: false, engine: "provider", provider: "gemini", providerName: "Gemini", reason: "This outpost has no Gemini key." };
 
-// The camp's ear: answers the two listen routes (undefined for any other address, so a test's own
-// fetch can go on to its other routes), and keeps each clip it was sent.
+// A camp with the choice: Gemini, ElevenLabs and OpenAI, each with whether it can hear, why not,
+// and where your voice goes with it. ready: the ids the outpost holds a working key for.
+export const WHERE: Record<string, string> = {
+  gemini: "Your voice goes to Google to be turned into text by Gemini.",
+  elevenlabs: "Your voice goes to ElevenLabs, which keeps audio unless your account says otherwise.",
+  openai: "Your voice goes to OpenAI to be turned into text.",
+};
+const NAMES: Record<string, string> = { gemini: "Gemini", elevenlabs: "ElevenLabs", openai: "OpenAI" };
+const WHY: Record<string, string> = {
+  gemini: "Connect a Gemini key in Settings → Models to dictate.",
+  elevenlabs: "The ElevenLabs key has no Speech to Text permission.",
+  openai: "Connect an OpenAI key in Settings → Models to dictate.",
+};
+export function three(chosen = "gemini", ready: string[] = ["gemini", "elevenlabs", "openai"]): ListenState {
+  const providers = Object.keys(NAMES).map((id) => ({ id, name: NAMES[id], ready: ready.includes(id), where: WHERE[id], ...(!ready.includes(id) && { reason: WHY[id] }) }));
+  const now = providers.find((p) => p.id === chosen)!;
+  return { ready: now.ready, engine: "provider", provider: now.id, providerName: now.name, where: now.where, ...(now.reason && { reason: now.reason }), providers };
+}
+
+// The camp's ear: answers the three listen routes (undefined for any other address, so a test's own
+// fetch can go on to its other routes), and keeps each clip it was sent and each provider chosen.
+// A camp from before the choice (its state has no `providers`) has no /api/listen/set: a 404.
 export function fakeEar({ state = READY, text = "hello there", status = 200, error }: { state?: ListenState; text?: string; status?: number; error?: string } = {}) {
   const clips: { type: string; bytes: ArrayBuffer }[] = [];
+  const chosen: string[] = [];
   let hold: ((r: Response) => void)[] | null = null; // set: a clip's answer waits until land()
   const ear = {
-    state, text, status, error, clips, asked: 0,
+    state, text, status, error, clips, chosen, asked: 0,
+    refuse: "" as string, // set: the next choice is turned down with this
     wait() { hold = []; },
     land() { const all = hold ?? []; hold = null; for (const answer of all) answer(new Response(JSON.stringify({ text: ear.text }))); },
     answer(url: string, init?: RequestInit): Promise<Response> | undefined {
       if (url === "/api/listen/state") { ear.asked++; return Promise.resolve(new Response(JSON.stringify(ear.state))); }
+      if (url === "/api/listen/set") {
+        if (!ear.state.providers) return Promise.resolve(new Response("Not found", { status: 404 }));
+        if (ear.refuse) return Promise.resolve(new Response(JSON.stringify({ error: ear.refuse }), { status: 400 }));
+        const { provider } = JSON.parse(String(init?.body)) as { provider: string };
+        chosen.push(provider);
+        ear.state = three(provider, ear.state.providers.filter((p) => p.ready).map((p) => p.id));
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, listen: ear.state })));
+      }
       if (url !== "/api/listen/clip") return undefined;
       clips.push({ type: new Headers(init?.headers).get("content-type") ?? "", bytes: init?.body as ArrayBuffer });
       if (ear.status !== 200) return Promise.resolve(new Response(JSON.stringify({ error: ear.error }), { status: ear.status }));

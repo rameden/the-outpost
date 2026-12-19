@@ -1,11 +1,25 @@
 // The shortcut sheet: every shortcut in the one list (shortcuts.ts), with the keys for your
 // computer, and the list's keys are the ones the handlers answer to.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ShortcutSheet } from "./ShortcutSheet.tsx";
-import { SHORTCUTS, matches, typingIn } from "../config/shortcuts.ts";
+import { SHORTCUTS, matches, setDictateKey, typingIn } from "../config/shortcuts.ts";
+import { dictateMode } from "../stores/prefs.store.ts";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
+
+test("the dictation key is shown as it is now, and what it does as it's set: held or tapped", () => {
+  render(<ShortcutSheet onClose={() => {}} mac={false} />);
+  const box = screen.getByRole("region", { name: "In the message box" });
+  expect(within(box).getByText(/^Dictate: hold it and talk/).nextElementSibling?.textContent).toBe("Ctrl+Shift+Space");
+  // Changed while the sheet is up (in another tab, say): it follows.
+  act(() => setDictateKey({ code: "KeyD", ctrl: true, alt: true }));
+  expect(within(box).getByText(/^Dictate: hold it and talk/).nextElementSibling?.textContent).toBe("Ctrl+Alt+D");
+  act(() => dictateMode.set("tap"));
+  expect(within(box).getByText(/^Dictate: press it and talk, press it again/).nextElementSibling?.textContent).toBe("Ctrl+Alt+D");
+  act(() => setDictateKey(null));
+  expect(within(box).getByText(/^Dictate: press it and talk/).nextElementSibling?.textContent).toBe("Ctrl+Shift+Space");
+});
 
 test("it lists every shortcut, in its group, with the keys for a Mac", () => {
   render(<ShortcutSheet onClose={() => {}} mac />);
