@@ -715,6 +715,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   return (
     <div className="composer" ref={box} hidden={hidden} onDragOver={onDragOver} onDrop={onDrop}
       onDragLeave={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setDragging(false); }}>
+      {/* What dictation couldn't do, floating over the box (Dictate.tsx). */}
+      {dictate.problem}
       <StatusStack S={S} store={store} anchor={context?.live ?? context?.replyTo} live={context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null}
         draftKey={draftKey} refresh={refresh} />
       {reply && (

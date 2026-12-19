@@ -53,8 +53,10 @@
 .pc-composer__foot > .pc-btn--icon { flex: none; }
 .pc-composer__foot > .pc-composer__meter:not(:empty) { min-width: 32px; }
 .paste-note, .composer-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
-/* Dictation's one line under the box (components/Dictate.tsx): who hears you, or why it can't listen. */
+/* Dictation's one line under the box (components/Dictate.tsx): who hears you. */
 .composer-note > .pc-link + .pc-link { margin-left: 6px; }
+/* Why it couldn't listen: the catalog's Toast, floating over the box's middle and over whatever stands above it. */
+.composer-snack { position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 6; width: min(420px, 100%); transform: translateX(-50%); }
 /* Dictation's setup under the box, when the outpost has no key for the provider it would use: a few lines and their buttons. */
 .composer-setup { margin-top: 8px; padding: 10px 12px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: 13px; line-height: 1.45; color: var(--muted); }
 .composer-setup > b { display: block; font-size: 14px; font-weight: 600; color: var(--text); }

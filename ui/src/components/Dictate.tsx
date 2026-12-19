@@ -1,18 +1,18 @@
 // Dictation in the message box (services/dictation.service.ts does the listening): the key you
 // hold or tap, the mic button, the waveform and the time beside it in the box's foot while it
-// listens, and what's under the box when it can't: who hears you, before the first time; the short
-// setup, when the outpost has no key for the provider it would use; or one line on what went wrong
-// and what to do next.
+// listens, what's under the box before it can: who hears you, before the first time, or the short
+// setup, when the outpost has no key for the provider it would use; and the snackbar over the box
+// on what went wrong and what to do next.
 //
 // The words go in at the cursor through the box's own insert, so they're one step to undo and the
 // markdown styling carries on. They're never sent: that stays your Enter.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { Button, LinkButton, Spinner, TalkButton, Waveform } from "../parts/parts.tsx";
+import { Button, LinkButton, Spinner, TalkButton, Toast, Waveform } from "../parts/parts.tsx";
 import { dictateOver, matches, useDictateKey } from "../config/shortcuts.ts";
 import { dictateMode } from "../stores/prefs.store.ts";
 import { say } from "../services/bus.service.ts";
-import { agree, cancel, dictation, dismiss, fit, keyPlace, level, onDictation, onLevel, start, stop, support, switchTo, type Setup } from "../services/dictation.service.ts";
+import { TROUBLE_MS, agree, cancel, dictation, dismiss, fit, keyPlace, level, onDictation, onLevel, start, stop, support, switchTo, type Setup } from "../services/dictation.service.ts";
 import type { MessageInputHandle } from "./MessageInput.tsx";
 
 // The waveform across the foot's gap, and the time beside it: how loud each tenth of a second was,
@@ -73,8 +73,9 @@ function SetupNote({ setup, onUse }: { setup: Setup; onUse: (id: string) => Prom
 
 // box: the message box the words go into.
 // What comes back is for Composer.tsx to place: keyDown (true: the key was dictation's), the mic
-// button for the box's foot, the waveform for the foot's gap beside it, and what goes under the box.
-export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown: (ev: KeyboardEvent<HTMLElement>) => boolean; talk: ReactNode; listening: ReactNode; note: ReactNode } {
+// button for the box's foot, the waveform for the foot's gap beside it, what goes under the box
+// and the snackbar for over it.
+export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown: (ev: KeyboardEvent<HTMLElement>) => boolean; talk: ReactNode; listening: ReactNode; note: ReactNode; problem: ReactNode } {
   const d = useSyncExternalStore(onDictation, dictation);
   const key = useDictateKey(); // the key as it is now, and whether it's held or tapped
   const at = useRef<[number, number] | null>(null); // where the cursor was when the listen began
@@ -167,12 +168,18 @@ export function useDictate(box: RefObject<MessageInputHandle | null>): { keyDown
     </div>
   ) : d.setup ? (
     <SetupNote setup={d.setup} onUse={(id) => switchTo(id, into, box.current?.el)} />
-  ) : d.trouble ? (
-    <div className="composer-note" role="status">
-      {d.trouble.line}{" "}
-      {d.trouble.what !== "nothing" && <LinkButton inherit icon={false} onClick={dismiss}>Dismiss</LinkButton>}
+  ) : null;
+
+  // What went wrong, floating over the box: its first sentence, then the rest. It goes when it's
+  // closed, after ten seconds, or when the mic is tried again (all three are the service's).
+  // Nothing heard is no failure, so it's said plainly.
+  const line = d.trouble?.line ?? "", cut = line.search(/[.!?]\s/) + 1;
+  const what = cut ? line.slice(0, cut) : line, more = cut ? line.slice(cut).trim() : "";
+  const problem = d.trouble ? (
+    <div className="composer-snack">
+      <Toast tone={d.trouble.what === "nothing" ? "info" : "bad"} title={what} life={TROUBLE_MS} onClose={dismiss}>{more}</Toast>
     </div>
   ) : null;
 
-  return { keyDown, talk, listening, note };
+  return { keyDown, talk, listening, note, problem };
 }

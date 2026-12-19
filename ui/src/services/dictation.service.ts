@@ -190,9 +190,19 @@ export type Setup = { chosen: ListenProvider; others: ListenProvider[]; error?: 
 // line on where your voice goes with it.
 export type Dictation = { state: "idle" | "asking" | "listening" | "sending"; by?: "key" | "tap" | "button"; tell?: string; where?: string; setup?: Setup; trouble?: Trouble };
 
+// What went wrong is said for this long, then put away by itself (the box's snackbar: Dictate.tsx).
+export const TROUBLE_MS = 10_000;
+
 let now: Dictation = { state: "idle" };
+let fade: ReturnType<typeof setTimeout> | undefined;
 const watching = new Set<() => void>();
-const set = (d: Dictation) => { now = d; for (const f of watching) f(); };
+const set = (d: Dictation) => {
+  now = d;
+  clearTimeout(fade);
+  const said = d.trouble;
+  if (said) fade = setTimeout(() => { if (now.trouble === said) set({ state: "idle" }); }, TROUBLE_MS);
+  for (const f of watching) f();
+};
 export const dictation = () => now;
 export const onDictation = (f: () => void) => { watching.add(f); return () => { watching.delete(f); }; };
 
@@ -268,7 +278,6 @@ type Listen = {
   sending?: AbortController;
 };
 let current: Listen | null = null;
-let fade: ReturnType<typeof setTimeout> | undefined;
 
 // The microphone itself: let go (its light goes out) without waiting for anything else.
 function letGo(l: Listen) {
@@ -291,10 +300,6 @@ function end(l: Listen, rest: Pick<Dictation, "tell" | "where" | "setup" | "trou
   current = null;
   setLevel(0);
   set({ state: "idle", ...rest });
-  // "Nothing was heard" has said all it has to say after a few seconds.
-  clearTimeout(fade);
-  const said = rest.trouble;
-  if (said?.what === "nothing") fade = setTimeout(() => { if (now.trouble === said) set({ state: "idle" }); }, 5000);
 }
 
 // Open the microphone and start taking its sound. A stream that arrives after the listen is over
@@ -334,7 +339,6 @@ function open(l: Listen): Promise<void> {
 // key that repeats while held can't start another.
 export async function start(by: "key" | "tap" | "button", into: (text: string) => void, field?: Element | null): Promise<void> {
   if (current) return;
-  clearTimeout(fade);
   if (secretField(field)) return set({ state: "idle", trouble: SECRET });
   const cant = support();
   if (cant) return set({ state: "idle", trouble: cant });
@@ -392,7 +396,7 @@ export function agree(into: (text: string) => void, field?: Element | null): Pro
   return start("button", into, field);
 }
 
-// Put away what's said under the box (who hears you, the setup, or what went wrong).
+// Put away what the box is saying: who hears you or the setup (under it), or what went wrong (the snackbar over it).
 export function dismiss(): void {
   if (!current && (now.tell || now.setup || now.trouble)) set({ state: "idle" });
 }
@@ -455,7 +459,6 @@ export function cancel(): void {
 // For tests: as the page is when it's first opened (nothing on, nobody told who hears them).
 export function forgetDictation(): void {
   cancel();
-  clearTimeout(fade);
   toldHere = null;
   set({ state: "idle" });
 }
