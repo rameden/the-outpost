@@ -314,6 +314,18 @@ test("what's off limits: this outpost's port, the star chart's, every outpost's,
     letIn();
     assert.equal(offLimits({}).ports.has(49222), false);
     assert.equal(crewRefusal("http://127.0.0.1:49222/json/list"), null);
+    // Two that keep the same port, by the same words: the first to let go doesn't let the other's in.
+    // (The crew's proxy on 127.0.0.1 and a door on ::1 can be given the same number.)
+    const proxy = keepOut(49223, "the port your browser's own requests go out through");
+    const door = keepOut(49223, "a door of the outpost's");
+    const again = keepOut(49223, "the port your browser's own requests go out through");
+    door();
+    door();
+    assert.equal(offLimits({}).ports.get(49223), "the port your browser's own requests go out through");
+    again();
+    assert.ok(crewRefusal("http://127.0.0.1:49223/"), "still kept while one holds it");
+    proxy();
+    assert.equal(offLimits({}).ports.has(49223), false);
     // This machine's own name and addresses count as here.
     assert.ok(off.here.has(hostname().toLowerCase().replace(/\.local$/, "")));
   } finally { if (was === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = was; }

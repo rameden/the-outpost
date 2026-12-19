@@ -13,7 +13,7 @@ const closers: (() => void)[] = [];
 after(() => { for (const c of closers) c(); });
 
 // A server on a loopback port that says what it was asked.
-async function serve(host = "127.0.0.1"): Promise<{ port: number; asked: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[]; server: Server }> {
+async function serve(host = "127.0.0.1", at = 0): Promise<{ port: number; asked: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[]; server: Server }> {
   const asked: { method: string; url: string; headers: IncomingHttpHeaders; body: string }[] = [];
   const server = createServer((req, res) => {
     let body = "";
@@ -33,7 +33,7 @@ async function serve(host = "127.0.0.1"): Promise<{ port: number; asked: { metho
       res.end(`${req.method} ${req.url} ${body}`);
     });
   });
-  await new Promise<void>((ok, no) => { server.once("error", no); server.listen(0, host, ok); });
+  await new Promise<void>((ok, no) => { server.once("error", no); server.listen(at, host, ok); });
   closers.push(() => { server.closeAllConnections(); server.close(); });
   return { port: (server.address() as { port: number }).port, asked, server };
 }
@@ -157,7 +157,8 @@ test("nothing is connected to where the crew is kept out: a door by its address,
     }
     // A door that listens on this machine's other addresses is the same door: its IPv6 one, and the one it has on the network.
     const lan = Object.values(networkInterfaces()).flat().find((a) => a && !a.internal && a.family === "IPv4")?.address;
-    const six = await serve("::1").catch(() => null);
+    // (On the proxy's own number, where it can be: the two holds on that port mustn't undo each other.)
+    const six = await serve("::1", p.port).catch(() => serve("::1")).catch(() => null);
     const letIn6 = six ? keepOut(six.port, "a door of the outpost's") : () => {};
     try {
       for (const to of [...(six ? [`[::1]:${six.port}`, `localhost:${six.port}`, `[0:0:0:0:0:0:0:1]:${six.port}`] : []), ...(lan ? [`${lan}:${door.port}`] : [])]) {

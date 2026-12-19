@@ -92,12 +92,22 @@ export function isLocalPage(url: string): boolean {
 export type OffLimits = { ports: Map<number, string>; here: Set<string>; doors?: Map<string, string> };
 
 // Ports that are known only while something runs (the crew's proxy), kept out for as long as it does.
-const more = new Map<number, string>();
+// Each call is a hold of its own: two that keep the same port (a proxy on 127.0.0.1 and something
+// else on ::1 can be given the same number) don't let it in until both have let go, whatever
+// they're called. The newest hold names it.
+const more = new Map<number, { what: string }[]>();
 let moreChanged = 0;
 export function keepOut(port: number, what: string): () => void {
-  more.set(port, what);
+  const hold = { what };
+  more.set(port, [...(more.get(port) ?? []), hold]);
   moreChanged++;
-  return () => { if (more.get(port) === what) { more.delete(port); moreChanged++; } };
+  return () => {
+    const holds = more.get(port);
+    if (!holds?.includes(hold)) return;
+    const left = holds.filter((h) => h !== hold);
+    if (left.length) more.set(port, left); else more.delete(port);
+    moreChanged++;
+  };
 }
 
 let scanned: { at: number; home: string; doors: string; ports: [number, string][]; here: string[] } | null = null;
@@ -151,7 +161,7 @@ export function offLimits(env: NodeJS.ProcessEnv = process.env): OffLimits {
   if (Number.isInteger(hub) && hub > 0 && hub < 65536) ports.set(hub, chart);
   const told = chartAddress(env.CAMP_CHART);
   if (told) ports.set(Number(new URL(told).port), chart);
-  for (const [port, what] of more) ports.set(port, what);
+  for (const [port, holds] of more) ports.set(port, holds[holds.length - 1].what);
   // (Last, so it's named as what it is to this crew: CAMP_PORT wins, as it does for the server.)
   const own = Number(env.CAMP_PORT ?? OUTPOST.port);
   if (Number.isInteger(own) && own > 0 && own < 65536) ports.set(own, OWN);
