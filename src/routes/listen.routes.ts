@@ -1,12 +1,19 @@
 // Dictation (listen.service.ts): whether the outpost can hear, and a clip of speech turned into its words.
 
-import { CLIP_MAX, hear, listenState, tooLong } from "../services/integrations/listen.service.js";
+import { CLIP_MAX, chooseListener, hear, listenState, tooLong } from "../services/integrations/listen.service.js";
 import { fixableOr, readBytes, refuse, send } from "../utils/http.js";
+import { sent } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
 export const listenRoutes: Route[] = [
-  // { ready, engine, provider, providerName, reason? }: reason, one line, when it can't (no key).
+  // { ready, engine, provider, providerName, reason?, where, providers: [{ id, name, ready, reason?, where }] }:
+  // the chosen provider, then all three (Gemini, ElevenLabs, OpenAI). reason, one line, when one
+  // can't (no key); where, one line on where your voice goes with it.
   get("/api/listen/state", ({ res }) => send(res, 200, listenState())),
+
+  // Choose which provider hears ({ provider }), from wherever the page is open: it's a choice, not a
+  // key. Answers { ok, listen: <the state> }; a provider there's no such one of is a 400.
+  post("/api/listen/set", { provider: sent }, ({ res, body }) => send(res, 200, { ok: true, listen: chooseListener(body.provider) }), { fails: fixableOr(500) }),
 
   // The body is the clip as it is (audio/wav: 16 kHz mono 16-bit PCM). Answers { text }, "" for a
   // clip with nothing said in it. Held in memory for the call and let go: never written anywhere.

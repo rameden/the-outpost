@@ -57,7 +57,7 @@ export async function startRouteServer(camp: string, env: Record<string, string>
     CAMP_GH: join(REPO, "tests", "fixtures", "fake-gh.sh"), FAKE_GH_STATE: join(camp, "elsewhere", "gh-state"), FAKE_GH_LOG: join(camp, "elsewhere", "gh.log"), FAKE_GH_ACCOUNTS: "tester",
     GH_TOKEN: "", GITHUB_TOKEN: "",
     CLAUDE_CODE_EXECUTABLE: join(camp, "elsewhere", "no-claude-here"),
-    GCAL_TEST_BASE: NOWHERE, ELEVENLABS_BASE_URL: NOWHERE, ELEVENLABS_API_KEY: "",
+    GCAL_TEST_BASE: NOWHERE, ELEVENLABS_BASE_URL: NOWHERE, ELEVENLABS_API_KEY: "", GEMINI_SPEECH_BASE_URL: NOWHERE,
     // Every other provider (src/providers/providers.provider.ts PRESETS) at the same nowhere, with no key from your shell.
     ...Object.fromEntries(["DEEPSEEK", "GEMINI", "GROQ", "OPENAI", "OPENROUTER"].flatMap((p) => [[`PROVIDER_BASE_URL_${p}`, NOWHERE], [`${p}_API_KEY`, ""]])),
     // Jira linked from the environment would be used before the camp's own link: never in a test.

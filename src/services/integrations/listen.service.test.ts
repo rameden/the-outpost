@@ -1,10 +1,12 @@
-// The ear (listen.service.ts), and its two routes: a clip gives its words, no key is not ready,
-// what Gemini says went wrong is passed on plainly, a clip too big is refused, and nothing of a
-// clip is left anywhere on disk. A stand-in plays Gemini; the routes are mounted in a server here.
+// The ear (listen.service.ts), and its routes: a clip gives its words through whichever of
+// Gemini, ElevenLabs and OpenAI is chosen, the choice is kept, one with no key is not ready (and
+// the ear doesn't move to another), what each provider says went wrong is passed on plainly, a
+// clip too big is refused, and nothing of a clip is left anywhere on disk. One stand-in plays all
+// three providers; the routes are mounted in a server here.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { listenLocally } from "../../../tests/helpers/stand-in.ts";
@@ -15,28 +17,42 @@ const camp = enterSandbox("listen");
 const held = await holdPort();
 process.env.CAMP_PORT = String(held.port);
 
-const GOOD = "AIza-good-key-1234567890";
-// What the stand-in is to answer next: words, Google's error, or nothing at all (to time out).
+const GOOD = { gemini: "AIza-good-key-1234567890", elevenlabs: "sk_good_eleven_key_1234567890", openai: "sk-good-openai-key-1234567890" };
+type Who = keyof typeof GOOD;
+// What the stand-in is to answer next: words, the provider's error, or nothing at all (to time out).
 let answer: { status: number; body: unknown } | "hang" = { status: 200, body: {} };
-const seen: { path: string; key: string; body: any }[] = [];
-const google = http.createServer((req, res) => {
-  let raw = "";
-  req.on("data", (c) => (raw += c));
-  req.on("end", () => {
-    seen.push({ path: req.url ?? "", key: String(req.headers["x-goog-api-key"] ?? ""), body: raw ? JSON.parse(raw) : undefined });
+// What each call brought: which provider, the key, and the body (JSON, or a form's fields).
+const seen: { who: Who; path: string; key: string; body: any; form?: FormData }[] = [];
+// Each provider's answer to a key it doesn't know, as each gives it.
+const BAD_KEY: Record<Who, { status: number; body: unknown }> = {
+  gemini: { status: 400, body: [{ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } }] },
+  elevenlabs: { status: 401, body: { detail: { type: "authentication_error", code: "invalid_api_key", message: "Invalid API key", status: "invalid_api_key" } } },
+  openai: { status: 401, body: { error: { message: "Incorrect API key provided: sk-wro***.", type: "invalid_request_error", code: "invalid_api_key" } } },
+};
+const provider = http.createServer((req, res) => {
+  const chunks: Buffer[] = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", async () => {
+    const raw = Buffer.concat(chunks);
+    const path = req.url ?? "";
+    const who: Who = path.startsWith("/v1beta/") ? "gemini" : path === "/v1/speech-to-text" ? "elevenlabs" : "openai";
+    const key = String(who === "gemini" ? req.headers["x-goog-api-key"] : who === "elevenlabs" ? req.headers["xi-api-key"] : String(req.headers.authorization ?? "").replace(/^Bearer /, ""));
+    const type = String(req.headers["content-type"] ?? "");
+    const form = type.startsWith("multipart/") ? await new Request("http://x/", { method: "POST", headers: { "content-type": type }, body: raw }).formData() : undefined;
+    seen.push({ who, path, key, body: form ? undefined : raw.length ? JSON.parse(raw.toString()) : undefined, form });
     if (answer === "hang") return;
-    if (seen.at(-1)!.key !== GOOD) {
-      res.writeHead(400, { "content-type": "application/json" });
-      return res.end(JSON.stringify([{ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }]));
-    }
-    res.writeHead(answer.status, { "content-type": "application/json" });
-    res.end(JSON.stringify(answer.body));
+    const a = key !== GOOD[who] ? BAD_KEY[who] : answer;
+    res.writeHead(a.status, { "content-type": "application/json" });
+    res.end(JSON.stringify(a.body));
   });
 });
-process.env.GEMINI_SPEECH_BASE_URL = await listenLocally(google);
-delete process.env.GEMINI_API_KEY;
+const standIn = await listenLocally(provider);
+process.env.GEMINI_SPEECH_BASE_URL = standIn;
+process.env.ELEVENLABS_BASE_URL = standIn;
+process.env.PROVIDER_BASE_URL_OPENAI = `${standIn}/v1`;
+for (const k of ["GEMINI_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY"]) delete process.env[k];
 
-const { hear, listenState, setListenTimeoutForTests, CLIP_MAX, OUR_WORDS } = await import("./listen.service.ts");
+const { hear, listenState, chooseListener, setListenTimeoutForTests, CLIP_MAX, OUR_WORDS, LISTEN_PATH } = await import("./listen.service.ts");
 const { PROVIDERS_PATH } = await import("../../providers/providers.provider.ts");
 const { writeJsonAtomic } = await import("../../utils/atomic.ts");
 const { listener } = await import("../../routes/router.ts");
@@ -47,10 +63,13 @@ const server = http.createServer(listener(listenRoutes));
 server.keepAliveTimeout = 0;
 await new Promise<void>((ok) => server.listen(held.server, ok));
 const base = `http://127.0.0.1:${held.port}`;
-after(() => { google.closeAllConnections(); google.close(); server.close(); });
+after(() => { provider.closeAllConnections(); provider.close(); server.close(); });
 
+// Words as Gemini gives them, and as ElevenLabs and OpenAI do.
 const words = (...texts: string[]) => ({ status: 200, body: { candidates: [{ content: { role: "model", parts: texts.map((text) => ({ text, audioTranscription: { text } })) }, finishReason: "STOP", index: 0 }] } });
-beforeEach(() => { seen.length = 0; answer = words("The Quartermaster sent the Scout."); setListenTimeoutForTests(null); });
+const scribed = (text: string) => ({ status: 200, body: { language_code: "en", language_probability: 0.99, text, words: [] } });
+const transcribed = (text: string) => ({ status: 200, body: { text, languages: [{ code: "en" }], usage: { type: "duration", seconds: 2 } } });
+beforeEach(() => { seen.length = 0; answer = words("The Quartermaster sent the Scout."); setListenTimeoutForTests(null); rmSync(LISTEN_PATH, { force: true }); });
 
 // A WAV clip, 16 kHz mono 16-bit, of the given length: a tone (something said) or silence.
 function wav(seconds: number, loud = true): Buffer {
@@ -63,7 +82,22 @@ function wav(seconds: number, loud = true): Buffer {
   if (loud) for (let i = 0; i < n / 2; i++) b.writeInt16LE(Math.round(8000 * Math.sin(i / 8)), 44 + i * 2);
   return b;
 }
-const useKey = (key: string | null) => writeJsonAtomic(PROVIDERS_PATH, key ? { gemini: { key, connected: new Date().toISOString() } } : {}, { mode: 0o600 });
+// The keys the outpost holds, in camp/providers.json: Gemini's and OpenAI's for chat, ElevenLabs' for reading aloud.
+const useKeys = (keys: Partial<Record<Who, string>>) =>
+  writeJsonAtomic(PROVIDERS_PATH, Object.fromEntries(Object.entries(keys).map(([id, key]) => [id, { key, connected: new Date().toISOString() }])), { mode: 0o600 });
+const useKey = (key: string | null) => useKeys(key ? { gemini: key } : {});
+const ALL = { gemini: GOOD.gemini, elevenlabs: GOOD.elevenlabs, openai: GOOD.openai };
+const WHERE = {
+  gemini: "Your voice goes to Google. On a billed Google Cloud project Google doesn't use it to improve its products; on the free tier it does, and people at Google may review it.",
+  elevenlabs: "Your voice goes to ElevenLabs, which keeps the audio and its text by default and may use them to improve its models unless you turn that off under Data use in your ElevenLabs account.",
+  openai: "Your voice goes to OpenAI, which says it doesn't train its models on what's sent through its API unless you opt in.",
+};
+const NO_KEY = {
+  gemini: "Connect a Gemini key in Settings → Models to dictate with Gemini.",
+  elevenlabs: "Connect an ElevenLabs key in Settings → Voice to dictate with ElevenLabs.",
+  openai: "Connect an OpenAI key in Settings → Models to dictate with OpenAI.",
+};
+const set = (body: unknown) => fetch(`${base}/api/listen/set`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
 const post = (body: Buffer, headers: Record<string, string> = {}) =>
   fetch(`${base}/api/listen/clip`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "audio/wav", ...headers }, body: new Uint8Array(body) });
 
@@ -79,26 +113,46 @@ function files(dir = camp): Map<string, string> {
   return out;
 }
 
+const row = (id: Who, name: string, ready: boolean) => ({ id, name, ready, ...(ready ? {} : { reason: NO_KEY[id] }), where: WHERE[id] });
+
 test("no Gemini key: not ready, with one line saying why, and a clip says the same", async () => {
   useKey(null);
   const state = listenState();
-  assert.deepEqual(state, { ready: false, engine: "provider", provider: "gemini", providerName: "Gemini", reason: "Connect a Gemini key in Settings → Models to dictate." });
+  assert.deepEqual(state, {
+    ready: false, engine: "provider", provider: "gemini", providerName: "Gemini", reason: NO_KEY.gemini, where: WHERE.gemini,
+    providers: [row("gemini", "Gemini", false), row("elevenlabs", "ElevenLabs", false), row("openai", "OpenAI", false)],
+  });
   await assert.rejects(hear(wav(1)), /Connect a Gemini key/);
   assert.equal(seen.length, 0);
   const res = await fetch(`${base}/api/listen/state`, { headers: { "x-camp-token": TOKEN } });
   assert.deepEqual(await res.json(), state);
 });
 
+test("the state lists all three, in order, each ready only with its key", async () => {
+  useKeys({ elevenlabs: GOOD.elevenlabs });
+  assert.deepEqual(listenState().providers, [row("gemini", "Gemini", false), row("elevenlabs", "ElevenLabs", true), row("openai", "OpenAI", false)]);
+  useKeys({ gemini: GOOD.gemini, openai: GOOD.openai });
+  assert.deepEqual(listenState().providers, [row("gemini", "Gemini", true), row("elevenlabs", "ElevenLabs", false), row("openai", "OpenAI", true)]);
+  // The ElevenLabs key set where the camp starts counts, as it does for reading aloud.
+  process.env.ELEVENLABS_API_KEY = GOOD.elevenlabs;
+  try { assert.equal(listenState().providers[1].ready, true); } finally { delete process.env.ELEVENLABS_API_KEY; }
+  // No key is ever in it.
+  useKeys(ALL);
+  const said = JSON.stringify(listenState());
+  for (const key of Object.values(GOOD)) assert.ok(!said.includes(key));
+});
+
 test("a clip gives its words, sent to Gemini Transcribe in English with the outpost's key", async () => {
-  useKey(GOOD);
-  assert.deepEqual(listenState(), { ready: true, engine: "provider", provider: "gemini", providerName: "Gemini" });
+  useKey(GOOD.gemini);
+  const { providers: _, ...state } = listenState();
+  assert.deepEqual(state, { ready: true, engine: "provider", provider: "gemini", providerName: "Gemini", where: WHERE.gemini });
   const clip = wav(1.5);
   const res = await post(clip);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { text: "The Quartermaster sent the Scout." });
   const asked = seen.at(-1)!;
   assert.equal(asked.path, "/v1beta/models/gemini-transcribe-1:generateContent");
-  assert.equal(asked.key, GOOD);
+  assert.equal(asked.key, GOOD.gemini);
   assert.deepEqual(asked.body.contents, [{ parts: [{ inline_data: { mime_type: "audio/wav", data: clip.toString("base64") } }] }]);
   assert.deepEqual(asked.body.generationConfig, { audioTranscriptionConfig: { languageCodes: ["en-US"], customVocabulary: OUR_WORDS } });
   assert.ok(OUR_WORDS.includes("Quartermaster") && OUR_WORDS.includes("worktree"));
@@ -108,17 +162,118 @@ test("a clip gives its words, sent to Gemini Transcribe in English with the outp
   assert.deepEqual(await hear(wav(1)), { text: "Read the worktree." });
 });
 
+// The clip a form carried, as bytes.
+const fileIn = async (form: FormData, name = "file") => Buffer.from(await (form.get(name) as File).arrayBuffer());
+
+test("chosen, ElevenLabs hears a clip with Scribe v3, in English, with Outpost's words as key terms", async () => {
+  useKeys(ALL);
+  chooseListener("elevenlabs");
+  const { providers: _, ...state } = listenState();
+  assert.deepEqual(state, { ready: true, engine: "provider", provider: "elevenlabs", providerName: "ElevenLabs", where: WHERE.elevenlabs });
+  answer = scribed("  Ask the Warden to check the worktree. ");
+  const clip = wav(1.2);
+  const res = await post(clip);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { text: "Ask the Warden to check the worktree." });
+  const asked = seen.at(-1)!;
+  assert.equal(asked.who, "elevenlabs");
+  assert.equal(asked.key, GOOD.elevenlabs);
+  const form = asked.form!;
+  assert.equal(form.get("model_id"), "scribe_v3");
+  assert.equal(form.get("language_code"), "en");
+  assert.equal(form.get("tag_audio_events"), "false");
+  assert.deepEqual(form.getAll("keyterms"), OUR_WORDS);
+  assert.ok((await fileIn(form)).equals(clip));
+  assert.equal(seen.filter((x) => x.who !== "elevenlabs").length, 0);
+});
+
+test("chosen, OpenAI hears a clip with gpt-transcribe, in English, with Outpost's words as keywords", async () => {
+  useKeys(ALL);
+  chooseListener("openai");
+  assert.equal(listenState().provider, "openai");
+  answer = transcribed("Have the Scribe write the release notes.");
+  const clip = wav(1.2);
+  const res = await post(clip);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { text: "Have the Scribe write the release notes." });
+  const asked = seen.at(-1)!;
+  assert.equal(asked.who, "openai");
+  assert.equal(asked.path, "/v1/audio/transcriptions");
+  assert.equal(asked.key, GOOD.openai);
+  const form = asked.form!;
+  assert.equal(form.get("model"), "gpt-transcribe");
+  assert.deepEqual(form.getAll("languages[]"), ["en"]);
+  assert.deepEqual(form.getAll("keywords[]"), OUR_WORDS);
+  assert.equal(form.get("response_format"), "json");
+  assert.ok((await fileIn(form)).equals(clip));
+});
+
+test("the choice is kept in camp/listen.json, across a restart", async () => {
+  useKeys(ALL);
+  const res = await set({ provider: "openai" });
+  assert.equal(res.status, 200);
+  const sent = await res.json();
+  assert.equal(sent.ok, true);
+  assert.deepEqual(sent.listen, listenState());
+  assert.equal(sent.listen.provider, "openai");
+  assert.deepEqual(JSON.parse(readFileSync(LISTEN_PATH, "utf8")), { provider: "openai" });
+  // A fresh copy of the ear, as the outpost starting again would have, hears through the one kept.
+  const again = await import(`./listen.service.ts?restart=${Date.now()}`);
+  assert.equal(again.listenState().provider, "openai");
+  answer = transcribed("Kept.");
+  assert.deepEqual(await again.hear(wav(1)), { text: "Kept." });
+  assert.equal(seen.at(-1)!.who, "openai");
+  // Nothing chosen, or a file that names nothing it knows: Gemini.
+  rmSync(LISTEN_PATH);
+  assert.equal(listenState().provider, "gemini");
+  writeJsonAtomic(LISTEN_PATH, { provider: "whisper" });
+  assert.equal(listenState().provider, "gemini");
+});
+
+test("an unknown provider is refused, and the choice stays as it was", async () => {
+  chooseListener("elevenlabs");
+  for (const body of [{ provider: "whisper" }, { provider: "" }, {}, { provider: 3 }]) {
+    const res = await set(body);
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /no speech provider called .*Choose Gemini, ElevenLabs or OpenAI/);
+  }
+  assert.equal(listenState().provider, "elevenlabs");
+  assert.throws(() => chooseListener("groq"), /no speech provider called "groq"/);
+});
+
+test("a chosen provider with no key isn't ready, and the ear doesn't move to another", async () => {
+  useKeys({ gemini: GOOD.gemini, elevenlabs: GOOD.elevenlabs });
+  const state = chooseListener("openai");
+  assert.equal(state.provider, "openai");
+  assert.equal(state.ready, false);
+  assert.equal(state.reason, NO_KEY.openai);
+  assert.equal(state.where, WHERE.openai);
+  const res = await post(wav(1));
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, NO_KEY.openai);
+  assert.equal(seen.length, 0);
+
+  useKeys({ gemini: GOOD.gemini });
+  chooseListener("elevenlabs");
+  await assert.rejects(hear(wav(1)), (e: Error) => e.message === NO_KEY.elevenlabs);
+  assert.equal(seen.length, 0);
+});
+
 test("a key set where the camp starts is used too", async () => {
   useKey(null);
-  process.env.GEMINI_API_KEY = GOOD;
+  process.env.GEMINI_API_KEY = GOOD.gemini;
+  process.env.OPENAI_API_KEY = GOOD.openai;
   try {
     assert.equal(listenState().ready, true);
     assert.equal((await hear(wav(1))).text, "The Quartermaster sent the Scout.");
-  } finally { delete process.env.GEMINI_API_KEY; }
+    chooseListener("openai");
+    answer = transcribed("From the shell.");
+    assert.equal((await hear(wav(1))).text, "From the shell.");
+  } finally { delete process.env.GEMINI_API_KEY; delete process.env.OPENAI_API_KEY; }
 });
 
 test("an empty or silent clip is no words, not an error, and isn't sent", async () => {
-  useKey(GOOD);
+  useKey(GOOD.gemini);
   for (const clip of [Buffer.alloc(0), wav(0), wav(0.05), wav(2, false)]) {
     const res = await post(clip);
     assert.equal(res.status, 200);
@@ -131,7 +286,7 @@ test("an empty or silent clip is no words, not an error, and isn't sent", async 
 });
 
 test("a clip too big is refused before it's read or sent", async () => {
-  useKey(GOOD);
+  useKey(GOOD.gemini);
   const res = await post(Buffer.concat([wav(1), Buffer.alloc(CLIP_MAX)]));
   assert.equal(res.status, 413);
   assert.match((await res.json()).error, /too long to send/);
@@ -140,63 +295,143 @@ test("a clip too big is refused before it's read or sent", async () => {
 });
 
 test("what isn't a WAV clip is turned down plainly", async () => {
-  useKey(GOOD);
+  useKey(GOOD.gemini);
   const res = await post(Buffer.from("this is not sound at all"));
   assert.equal(res.status, 400);
   assert.deepEqual(await res.json(), { error: "That isn't a WAV clip." });
   assert.equal(seen.length, 0);
 });
 
+// A clip through the chosen provider, and the one line it was answered with.
+async function failed(): Promise<{ status: number; error: string }> {
+  const res = await post(wav(1));
+  return { status: res.status, error: (await res.json()).error };
+}
+
 test("what Gemini says went wrong is passed on in words a person can read", async () => {
   useKey("AIza-wrong-key-1234567890");
-  let res = await post(wav(1));
-  assert.equal(res.status, 400); // never Google's own status: a 401 would read as the outpost's key refused
-  assert.match((await res.json()).error, /didn't accept the outpost's key\. Connect it again in Settings → Models/);
+  let got = await failed();
+  assert.equal(got.status, 400); // never the provider's own status: a 401 would read as the outpost's key refused
+  assert.match(got.error, /didn't accept the outpost's key\. Connect it again in Settings → Models/);
 
-  useKey(GOOD);
+  useKey(GOOD.gemini);
   answer = { status: 429, body: { error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" } } };
-  res = await post(wav(1));
-  assert.equal(res.status, 502);
-  assert.match((await res.json()).error, /rate limit: Resource has been exhausted/);
+  got = await failed();
+  assert.equal(got.status, 502);
+  assert.match(got.error, /^Gemini says you've hit its rate limit\. Its free tier allows 300 clips a day and 30 a minute, which may be why/);
 
   answer = { status: 400, body: { error: { code: 400, message: "Unsupported audio format.", status: "INVALID_ARGUMENT" } } };
-  res = await post(wav(1));
-  assert.equal(res.status, 400);
-  assert.equal((await res.json()).error, "Gemini couldn't hear that clip: Unsupported audio format.");
+  got = await failed();
+  assert.equal(got.status, 400);
+  assert.equal(got.error, "Gemini couldn't hear that clip: Unsupported audio format.");
 
   answer = { status: 503, body: "overloaded" };
-  res = await post(wav(1));
-  assert.equal(res.status, 502);
-  assert.equal((await res.json()).error, "Gemini couldn't hear that clip (it answered 503).");
+  got = await failed();
+  assert.equal(got.status, 502);
+  assert.equal(got.error, "Gemini couldn't hear that clip (it answered 503).");
 });
 
-test("a Gemini that doesn't answer is given up on, and says so", async () => {
-  useKey(GOOD);
+test("what ElevenLabs says went wrong is passed on in words a person can read", async () => {
+  useKeys({ elevenlabs: "sk_wrong_eleven_key_0000000000" });
+  chooseListener("elevenlabs");
+  let got = await failed();
+  assert.equal(got.status, 400);
+  assert.equal(got.error, "ElevenLabs didn't accept the outpost's key. Connect it again in Settings → Voice.");
+
+  // The key that reads aloud, made without the Speech to Text permission: the spike's own case, as ElevenLabs answered it on 12/19/2026.
+  useKeys({ elevenlabs: GOOD.elevenlabs });
+  answer = { status: 401, body: { detail: { type: "authentication_error", code: "unauthorized", message: "The API key you used is missing the permission speech_to_text to execute this operation.", status: "missing_permissions" } } };
+  got = await failed();
+  assert.equal(got.status, 400);
+  assert.equal(got.error, "This ElevenLabs key can read aloud but not listen: give it the Speech to Text permission at elevenlabs.io → Developers → API Keys.");
+
+  answer = { status: 401, body: { detail: { status: "quota_exceeded", message: "This request exceeds your quota of 10000. You have 3 credits remaining." } } };
+  got = await failed();
+  assert.equal(got.status, 400);
+  assert.match(got.error, /^Your ElevenLabs account is out of credits\./);
+
+  for (const status of ["too_many_concurrent_requests", "system_busy"]) {
+    answer = { status: 429, body: { detail: { status, message: "Too many requests." } } };
+    got = await failed();
+    assert.equal(got.status, 502);
+    assert.equal(got.error, "ElevenLabs says you've hit its rate limit, or sent too many clips at once. Wait a moment and try again.");
+  }
+
+  answer = { status: 422, body: { detail: [{ loc: ["body", "file"], msg: "Audio file is too short", type: "value_error" }] } };
+  got = await failed();
+  assert.equal(got.status, 400);
+  assert.equal(got.error, "ElevenLabs couldn't hear that clip: Audio file is too short.");
+});
+
+test("what OpenAI says went wrong is passed on in words a person can read", async () => {
+  useKeys({ openai: "sk-wrong-openai-key-0000000000" });
+  chooseListener("openai");
+  let got = await failed();
+  assert.equal(got.status, 400);
+  assert.equal(got.error, "OpenAI didn't accept the outpost's key. Connect it again in Settings → Models.");
+
+  useKeys({ openai: GOOD.openai });
+  const limit = (code: string, type = "insufficient_quota") => ({ status: 429, body: { error: { message: "You exceeded something.", type, code } } });
+  // The project at its spend limit: the spike's own case, as OpenAI answered it on 12/19/2026. A wait won't clear it, so it isn't passing.
+  answer = limit("project_spend_limit_exceeded");
+  got = await failed();
+  assert.equal(got.status, 400);
+  assert.equal(got.error, "Your OpenAI project is at its spend limit. Raise it at platform.openai.com → Settings → Project → Limits, or choose another provider for dictation.");
+
+  answer = limit("organization_spend_limit_exceeded");
+  assert.match((await failed()).error, /^Your OpenAI account is at a spend limit\./);
+  answer = limit("credit_balance_exhausted");
+  assert.match((await failed()).error, /^Your OpenAI account is out of credit\./);
+  answer = limit("insufficient_quota");
+  assert.match((await failed()).error, /^Your OpenAI account is out of credit\./);
+
+  answer = limit("rate_limit_exceeded", "requests");
+  got = await failed();
+  assert.equal(got.status, 502);
+  assert.equal(got.error, "OpenAI says you've hit its rate limit. Wait a moment and try again.");
+
+  answer = { status: 400, body: { error: { message: "Audio file might be corrupted or unsupported", type: "invalid_request_error", param: "file", code: "invalid_value" } } };
+  got = await failed();
+  assert.equal(got.status, 400);
+  assert.equal(got.error, "OpenAI couldn't hear that clip: Audio file might be corrupted or unsupported.");
+});
+
+test("a provider that doesn't answer is given up on, and says so", async () => {
+  useKeys(ALL);
   setListenTimeoutForTests(200);
   answer = "hang";
-  const res = await post(wav(1));
-  assert.equal(res.status, 502);
-  assert.match((await res.json()).error, /didn't answer within/);
+  for (const [id, name] of [["gemini", "Gemini"], ["elevenlabs", "ElevenLabs"], ["openai", "OpenAI"]]) {
+    chooseListener(id);
+    const got = await failed();
+    assert.equal(got.status, 502);
+    assert.match(got.error, new RegExp(`^${name} didn't answer within`));
+  }
 });
 
 test("the routes are behind the outpost's key", async () => {
   assert.equal((await fetch(`${base}/api/listen/state`)).status, 401);
   assert.equal((await fetch(`${base}/api/listen/clip`, { method: "POST", body: new Uint8Array(wav(1)) })).status, 401);
+  assert.equal((await fetch(`${base}/api/listen/set`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider: "openai" }) })).status, 401);
 });
 
-test("nothing of a clip is left on disk, kept or failed", async () => {
-  useKey(GOOD);
-  const before = files();
+test("nothing of a clip is left on disk, kept or failed, whoever hears it", async () => {
+  useKeys(ALL);
   const clip = wav(1);
-  await post(clip);
-  answer = { status: 500, body: { error: { message: "Internal error." } } };
-  await post(clip);
-  answer = "hang";
-  setListenTimeoutForTests(100);
-  await post(clip);
-  const after = files();
-  assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
   const sound = clip.subarray(44, 1044).toString("latin1");
   const b64 = clip.toString("base64").slice(100, 400);
-  for (const [at, held] of after) assert.ok(!held.includes(sound) && !held.includes(b64), `${at} holds part of a clip`);
+  for (const [id, heard] of [["gemini", words("Fine.")], ["elevenlabs", scribed("Fine.")], ["openai", transcribed("Fine.")]] as const) {
+    chooseListener(id);
+    const before = files();
+    answer = heard;
+    await post(clip);
+    answer = { status: 500, body: { error: { message: "Internal error." } } };
+    await post(clip);
+    answer = "hang";
+    setListenTimeoutForTests(100);
+    await post(clip);
+    setListenTimeoutForTests(null);
+    const after = files();
+    assert.deepEqual([...after.keys()].sort(), [...before.keys()].sort());
+    for (const [at, held] of after) assert.ok(!held.includes(sound) && !held.includes(b64), `${at} holds part of a clip (${id})`);
+  }
 });
