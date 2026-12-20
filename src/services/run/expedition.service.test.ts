@@ -33,6 +33,7 @@ function everyField(thread: string, id: string): Required<Expedition> {
       [2, { who: "artificer", name: ROSTER.artificer!.name, carried: {} }]]), // step 2's transcript was never kept (no file)
     widened: true, named: { id: "wizard", name: ROSTER.wizard!.name }, unlinkedTold: new Set(["owner/repo"]),
     carrying: false, next: { id: "next-1", who: "warden", brief: "Post the review.", label: "Post" },
+    choices: { id: "choices-1", kind: "choice", choices: [] },
     sentBack: { who: "scout", name: ROSTER.scout!.name, emoji: "🔭", status: "done", text: "Read it" },
     reentry: { enter: (fn) => fn(), sent: new Map([[1, { who: "scout", task: "Read the code" }]]), again: new Set([1]) } };
 }
@@ -84,6 +85,7 @@ const NOT_CARRIED: Record<string, string> = {
   widened: "advice, once per run: the run that picks a plan up may send one long chain back to be made wider once more",
   unlinkedTold: "a hold for a pull request that can't be read is told once per run: the run that picks it up is told again",
   next: "a next step offered is kept on the run's turn when it ends, and sent from there (nextstep.service.ts); a run cut off before it ended offers none",
+  choices: "choices offered are kept on the run's turn when it ends, and shown from there (choices.service.ts); a run cut off before it ended offers none",
   sentBack: "what one dispatch brought back, for the run that sent it",
   carrying: "only while an offered step is being sent",
   reentry: "the way back into a run while its Quartermaster is at work: a run that takes it up makes its own",

@@ -108,7 +108,8 @@ export const BUDGETS: Record<CrewId, Record<PartName, number>> = {
   // Each is that plus 5%, rounded up to the next hundred.
   // The crew's fixed parts, set again the same day for "Saying where you are" (465 characters, agent.service.ts):
   // measured 6,644 · 7,051 · 7,886 · 10,640 · 8,994, plus 5%.
-  quartermaster: { fixed: 19_200, steady: 400, moving: 5_400, tools: 29_200 },
+  // The Quartermaster's tools, raised by 1,000 on 12/20/2026 for offer_choices (choices to pick from with a button, choices.service.ts).
+  quartermaster: { fixed: 19_200, steady: 400, moving: 5_400, tools: 30_200 },
   scout:         { fixed:  7_000, steady: 400, moving: 1_500, tools: 16_300 },
   scribe:        { fixed:  7_500, steady: 400, moving: 1_500, tools: 17_600 },
   artificer:     { fixed:  8_300, steady: 400, moving: 1_500, tools: 28_300 },

@@ -32,6 +32,7 @@ import { useEditAsk } from "./hooks/useEditAsk.tsx";
 import { useFeedback } from "./hooks/useFeedback.tsx";
 import { useEvalForm } from "./hooks/useEvalForm.tsx";
 import type { ExpNode, FeedNode, NextStepOffer, QuestNode, QuestTree } from "./reducer.ts";
+import { ChoicesCard } from "./ChoicesCard.tsx";
 import { Log } from "./log/Log.tsx";
 import { crewOf, said } from "./said.tsx";
 import { LogRow } from "./log/LogRow.tsx";
@@ -216,6 +217,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
         {exp.procs && <ProcChips procs={exp.procs} />}
         {end && showChanges && <Changes expId={exp.expId} />}
         {end && end.workspaces.length > 0 && <WorkspaceBox workspaces={end.workspaces} task={exp.task} expId={exp.expId} />}
+        {ok && end.choices && <ChoicesCard key={end.choices.id} expId={exp.expId} offer={end.choices} then={end.then} />}
         {end && (
           <footer className="exp-foot">
             {rated && feedback.thumbs}

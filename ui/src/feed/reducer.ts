@@ -7,6 +7,7 @@
 // It never changes the state it's given, so React can skip every card an event didn't touch.
 
 import type { AskKind, Attached, CampEvent, EventOf, Workspaces } from "../types/camp.ts";
+import { choicesThen, type ChoicesOffer, type ChoicesThen } from "../../../src/shared/choices.ts";
 import { askOutcome, heldAnswer } from "./asks.ts";
 import { askEnd, type AskEnd } from "../../../src/shared/askend.ts";
 
@@ -76,7 +77,7 @@ export type ExpNode = {
   kind: "exp"; id: string; expId: string; task: string; source: "user" | "direct" | "job"; job?: string; followUp: boolean;
   thread?: string; // the conversation it belongs to (jobs have none)
   attachments: Attached[]; time: string; nodes: FeedNode[];
-  end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean; provisional?: boolean; next?: NextStepOffer } | null; // null: still running. repo: it had a linked git repository with a remote to work in; provisional: closed synthetically by closeRuns and may be superseded by an authoritative end; next: the next step it offered, sent with a button, until the conversation moves on
+  end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean; provisional?: boolean; next?: NextStepOffer; choices?: ChoicesOffer; then?: ChoicesThen } | null; // null: still running. repo: it had a linked git repository with a remote to work in; provisional: closed synthetically by closeRuns and may be superseded by an authoritative end; next: the next step it offered, sent with a button, until the conversation moves on
   feedback?: { rating: "up" | "down"; note?: string; kept?: string }; // what you said about it once it finished
   adhd?: boolean; // written with ADHD-style replies on: its answer is badged ADHD'ed
   procs?: ProcChip[]; // background processes started at the top of the run, not by a quest
@@ -248,8 +249,10 @@ function startExpedition(s: FeedState, e: EventOf<"expedition_start">) {
     kind: "exp", id: `x${e.seq}`, expId: e.id, task: e.task, source: e.source, job: e.job, followUp: !!e.replyTo, thread: e.thread,
     attachments: e.attachments ?? [], time: e.time, nodes: [], end: null, ...(e.adhd ? { adhd: true } : {}),
   };
-  // The conversation moves on: a next step an earlier run offered can't be sent from its button any more.
-  if (e.thread) s.items = s.items.map((n) => (n.kind === "exp" && n.thread === e.thread && n.end?.next ? { ...n, end: { ...n.end, next: undefined } } : n));
+  // The conversation moves on: a next step an earlier run offered can't be sent from its button any
+  // more, and choices it offered can't be picked (the card stays, saying what became of them).
+  if (e.thread) s.items = s.items.map((n) => (n.kind === "exp" && n.thread === e.thread && (n.end?.next || (n.end?.choices && !n.end.then))
+    ? { ...n, end: { ...n.end, next: undefined, ...(n.end.choices && !n.end.then ? { then: choicesThen(e.task) } : {}) } } : n));
   s.items = [...s.items, node];
   // A plain chat has nobody from the crew in it: the Quartermaster isn't planning anything.
   const crewless = e.source === "direct" || !!e.chat;
@@ -288,7 +291,7 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">, provisional =
   s.items = replaceNode(s.items, exp.node, (n) => n.kind !== "exp" ? n : {
     ...n,
     nodes: failed ? [...n.nodes, notice(`n${e.seq}`, keptEnd(e.text))] : n.nodes,
-    end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}), ...(provisional ? { provisional: true } : {}), ...(e.next ? { next: e.next } : {}) },
+    end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}), ...(provisional ? { provisional: true } : {}), ...(e.next ? { next: e.next } : {}), ...(e.choices ? { choices: e.choices } : {}) },
   });
   if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));
   // Nothing it started outlives it (procs.service.ts stops them all), though their own "exited" may not have come.
