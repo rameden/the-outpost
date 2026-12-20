@@ -243,8 +243,6 @@ test("the logo is the kit's mark and the words, with no orb beside it", () => {
   expect(mark.querySelector("circle.logo-dot")).toBeTruthy(); // the amber centre, coloured by the stylesheet
   expect(name.textContent).toBe("OutpostMae");
   expect(screen.queryByText("Mission control")).toBeNull();
-  // The header has the static logo only: the orb is the sign-in page's.
-  expect(document.querySelector(".outpost-orb")).toBeNull();
   expect(logo.hasAttribute("style")).toBe(false); // the page allows no inline styles
 });
 

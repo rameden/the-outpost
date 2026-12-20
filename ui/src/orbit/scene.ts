@@ -21,6 +21,10 @@ export const orbitOf = (i: number) => FIRST + APART * i;
 // A line for each of the crew (four at least, as the small one has), and how far out the drawing goes.
 export const linesFor = (planets: number) => Math.max(planets, 4);
 export const reachOf = (lines: number) => orbitOf(lines - 1) + 40;
+// The instrument behind it: a bearing every thirty degrees.
+export const SPOKES = Array.from({ length: 12 }, (_, i) => (i * Math.PI) / 6);
+// Seconds for a line with nobody on it to drift once round (one way, then the other). The sign-in page's lines drift as these do.
+export const DRIFT = [150, -190, 230, -270];
 // A lap, in seconds. Past the orbits the small drawing has a pace for, each is slower again by as much.
 export const lapOf = (i: number) => LAPS[i] ?? LAPS[LAPS.length - 1] * 1.35 ** (i - LAPS.length + 1);
 // How far round a planet is (in degrees, clockwise from due right of the sun) after so many seconds.

@@ -1,0 +1,63 @@
+/* ---------- The sign-in page (components/SignIn.tsx) ----------
+   Orbit's night sky with nobody in it: the stars (Orbit's own three sheets of them), the instrument,
+   the contour lines and the sun, and what to do in a panel beside them as Orbit's panel sits beside
+   its system. It is dark whatever the theme (.con-night gives the page's colours that sky's), and
+   nothing in it is rounded. The page scrolls when the words don't fit; the sky stays put behind them.
+   Everything here that moves turns about the sun, which is the drawing's origin. */
+.sign-in {
+  --o-sun: #e6a53a; --o-dim: #98a0b2; --o-faint: #626b7d; --o-line: #262e3e; --o-line-2: #3d485e; --o-panel: #0a0d15;
+  position: fixed; inset: 0; z-index: 0; isolation: isolate; overflow-y: auto; box-sizing: border-box;
+  display: grid; grid-template: "title title" auto "system panel" minmax(0, 1fr) / minmax(0, 1fr) 380px; gap: 12px 26px; padding: 20px 26px 26px 30px;
+  background: radial-gradient(120% 95% at 50% 42%, #101627 0%, #090c15 48%, var(--bg) 100%);
+  font: 14px/1.5 var(--sans);
+}
+.sign-in-sky { position: fixed; inset: 0; z-index: -1; overflow: clip; pointer-events: none; }
+/* A bracket in each corner of the screen, as Orbit has. */
+.sign-in-frame { position: absolute; width: 18px; height: 18px; border: 0 solid var(--o-line-2); }
+.sign-in-frame:nth-of-type(1) { top: 10px; left: 10px; border-width: 2px 0 0 2px; } .sign-in-frame:nth-of-type(2) { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+.sign-in-frame:nth-of-type(3) { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; } .sign-in-frame:nth-of-type(4) { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
+/* What this is, along the top, as Orbit names itself. */
+.sign-in-title { grid-area: title; display: flex; align-items: baseline; gap: 12px; min-width: 0; margin: 0; }
+.sign-in-title .outpost-title { font: 700 13px/1 var(--sans); letter-spacing: .32em; text-transform: uppercase; color: var(--o-sun); }
+.sign-in-title .outpost-sub { font: 600 12px/1 var(--sans); letter-spacing: .14em; color: var(--o-faint); }
+
+/* The drawing: Orbit's instrument and lines, and its sun (orbit.css's .orb-sun-*). */
+.sign-in-system { grid-area: system; display: block; width: 100%; height: 100%; min-height: 0; overflow: visible; }
+.sign-in-grid { fill: none; stroke: var(--o-line); stroke-width: 1; opacity: .5; vector-effect: non-scaling-stroke; }
+.sign-in-rim { fill: none; stroke: var(--o-line-2); stroke-width: 1; opacity: .6; vector-effect: non-scaling-stroke; }
+.sign-in-ticks { fill: none; stroke: var(--o-faint); stroke-width: 4; opacity: .7; } .sign-in-ticks.long { stroke: var(--o-dim); stroke-width: 9; }
+.sign-in-system .con-line { stroke: var(--o-line-2); }
+.sign-in-far { opacity: .4; }
+.sign-in-lit { fill: none; stroke: var(--o-sun); stroke-width: 1.7; vector-effect: non-scaling-stroke; stroke-linejoin: round; opacity: 0; }
+.sign-in-ping { fill: none; stroke: var(--o-sun); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: 0; }
+
+/* What to do: Orbit's panel, with a ruled head and foot and the sun's amber along the top. */
+.sign-in-panel { grid-area: panel; align-self: center; display: flex; flex-direction: column; background: var(--o-panel); border: 1px solid var(--o-line-2); border-top: 2px solid var(--o-sun); user-select: text; }
+.sign-in-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--o-line); font-size: 15px; }
+.sign-in-panel p { margin: 0; }
+.sign-in-body { display: grid; gap: 10px; padding: 14px 16px; }
+.sign-in-ways { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.sign-in-ways b { color: var(--text); }
+.sign-in-body { color: var(--muted); }
+.sign-in code { font: 12px var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.sign-in-foot { padding: 10px 16px; border-top: 1px solid var(--o-line); font-size: 12px; color: var(--o-dim); }
+
+/* A narrow screen: the drawing above, smaller, and the panel under it. */
+@media (max-width: 899px) {
+  .sign-in { grid-template: "title" auto "system" 40vh "panel" auto / minmax(0, 1fr); padding: 18px 16px 24px; }
+  .sign-in-title { padding-left: 14px; }
+  .sign-in-panel { align-self: start; }
+}
+
+/* The lines drift round, one way and then the other; the sun's dials turn; and now and then the sun sends a
+   ring out that lights each line as it reaches it (SignIn.tsx gives each line when: --at, and the ring how far: --to).
+   The ring takes 3.2 seconds of the 9 to reach the rim (RING_S and PING_S there). */
+@media (prefers-reduced-motion: no-preference) {
+  .sign-in-drift { animation: orb-turn var(--lap, 200s) linear infinite; }
+  .sign-in-drift.back { animation-name: orb-turn-back; }
+  .sign-in-dial { animation: orb-turn 60s linear infinite; } .sign-in-dial.back { animation: orb-turn-back 40s linear infinite; }
+  .sign-in-ping { animation: sign-in-ping 9s linear 1.2s infinite; }
+  .sign-in-lit { animation: sign-in-lit 9s ease-out calc(1.2s + var(--at, 0s)) infinite; }
+}
+@keyframes sign-in-ping { 0% { opacity: .9; transform: scale(1); } 24% { opacity: .55; } 35.5%, 100% { opacity: 0; transform: scale(var(--to, 16)); } }
+@keyframes sign-in-lit { 0% { opacity: .9; } 12%, 100% { opacity: 0; } }
