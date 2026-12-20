@@ -76,14 +76,14 @@ describe("the star chart page", () => {
     expect(screen.getByText(/newer commits on this branch/)).toBeTruthy();
     const launchOn = screen.getByRole("button", { name: "Launch on claude/voice-key-card" }) as HTMLButtonElement;
     expect(launchOn.disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText(BRANCH_OK));
+    fireEvent.click(screen.getByLabelText(BRANCH_OK), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
     expect(launchOn.disabled).toBe(false);
     // Another branch picked: the box is ticked again, for it.
     fireEvent.change(runOn, { target: { value: "claude/other" } });
     expect((screen.getByLabelText(BRANCH_OK) as HTMLInputElement).checked).toBe(false);
     expect(screen.getByText(/its newest, pulled as it starts/)).toBeTruthy();
     fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
-    fireEvent.click(screen.getByLabelText(BRANCH_OK));
+    fireEvent.click(screen.getByLabelText(BRANCH_OK), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
     fireEvent.click(screen.getByRole("button", { name: "Launch on claude/voice-key-card" }), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
     await waitFor(() => expect(go).toHaveBeenCalled());
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work", branch: "claude/voice-key-card", confirmed: true, commit: "cccc3333dddd4444" });
@@ -101,7 +101,7 @@ describe("the star chart page", () => {
     await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(2));
     fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
     expect(calls.some((c) => c.path === "/api/branches/pull")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Pull newest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pull newest" }), { clientX: 300, clientY: 300 }); // away from the planet
     await waitFor(() => expect(screen.getByText("aaaa111")).toBeTruthy());
     expect(calls.find((c) => c.path === "/api/branches/pull")?.body).toEqual({ branch: "claude/voice-key-card" });
     expect(screen.queryByRole("button", { name: "Pull newest" })).toBeNull(); // nothing newer now
@@ -134,7 +134,7 @@ describe("the star chart page", () => {
     const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
     await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(2));
     fireEvent.change(runOn, { target: { value: "claude/x" } });
-    fireEvent.click(screen.getByLabelText(BRANCH_OK));
+    fireEvent.click(screen.getByLabelText(BRANCH_OK), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
     expect((screen.getByRole("button", { name: "Restart on claude/x" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
