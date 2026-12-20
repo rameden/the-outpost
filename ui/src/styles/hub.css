@@ -58,6 +58,9 @@
 /* The branch to run an outpost on (scripts/branches.ts), and the button that looks for branches again, on one line. */
 .hub-run-on { display: flex; align-items: flex-end; gap: 6px; }
 .hub-run-on > :first-child { flex: 1; min-width: 0; }
+/* The code it runs on (main) with Use a feature branch beside it, and Back to main under the picker. */
+.hub-code { display: flex; align-items: center; gap: 8px; }
+.hub-code > p { flex: 1; min-width: 0; margin: 0; }
 .hub code { font: 12px var(--mono); color: var(--text); }
 .hub-new { display: grid; gap: 12px; }
 /* The notice a page that isn't signed in shows, with a field to paste a sign-in link into. */
