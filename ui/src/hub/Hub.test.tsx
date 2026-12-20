@@ -56,6 +56,54 @@ describe("the star chart page", () => {
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work" });
   });
 
+  it("launches an outpost on a branch picked in its panel, and says it runs against the outpost's real data", async () => {
+    const calls = serve([outpost({ id: "work", name: "Work", port: 4748, here: false })], {
+      "/api/branches": () => ({ json: { branches: [{ name: "claude/voice-key-card", when: Date.now(), subject: "Voice settings" }, { name: "claude/other", when: 0, subject: "Other" }] } }),
+      "/api/launch": () => ({ json: { url: "http://127.0.0.1:4748/#k=abc" } }),
+    });
+    const go = vi.fn();
+    render(<Hub go={go} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
+    const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
+    expect(runOn.value).toBe("");
+    await waitFor(() => expect(within(runOn).getAllByRole("option").map((o) => o.textContent)).toEqual(["This checkout's code", "claude/voice-key-card", "claude/other"]));
+    fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
+    expect(screen.getByText(/real data: what it writes stays when it goes back to main/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Launch on claude/voice-key-card" }), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
+    await waitFor(() => expect(go).toHaveBeenCalled());
+    expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work", branch: "claude/voice-key-card" });
+  });
+
+  it("shows the branch an outpost runs, and starts it again on this checkout's code when that's picked", async () => {
+    const calls = serve([outpost({ id: "work", name: "Work", port: 4748, here: false, running: true, ours: true, branch: { name: "claude/voice-key-card", commit: "cdc80198abcd", subject: "Voice settings" } })], {
+      "/api/branches": () => ({ json: { branches: [] } }),
+      "/api/launch": () => ({ json: { url: "http://127.0.0.1:4748/#k=abc" } }),
+    });
+    const go = vi.fn();
+    render(<Hub go={go} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, running" }));
+    expect(screen.getByText("claude/voice-key-card · cdc8019")).toBeTruthy();
+    const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
+    expect(runOn.value).toBe("claude/voice-key-card"); // what it runs now, though it's not on the list
+    expect(screen.getByRole("button", { name: "Enter" })).toBeTruthy();
+    fireEvent.change(runOn, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Restart on this checkout" }), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
+    await waitFor(() => expect(go).toHaveBeenCalled());
+    expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work", branch: null });
+  });
+
+  it("won't put one started outside the chart on a branch", async () => {
+    serve([outpost({ id: "work", name: "Work", port: 4748, here: false, running: true, ours: false })], {
+      "/api/branches": () => ({ json: { branches: [{ name: "claude/x", when: 0, subject: "X" }] } }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, running" }));
+    const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
+    await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(2));
+    fireEvent.change(runOn, { target: { value: "claude/x" } });
+    expect((screen.getByRole("button", { name: "Restart on claude/x" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("folds the chart away before the star loop comes up, and back out when the launch fails", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
     let fail: () => void = () => {};

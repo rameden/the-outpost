@@ -6,6 +6,11 @@
 //   npm run outpost -- start Work        run it, serving the last build of the page (like ui:serve)
 //   npm run outpost -- start Work --dev  run it with the page reloading as you edit (like npm run ui)
 //   npm run outpost -- start Work --prod run the last production build (dist/server.js, from npm run build)
+//   npm run outpost -- start Work --branch claude/voice-key-card
+//                                        run it on a branch's code instead of this checkout's, against
+//                                        its own (real) data: a worktree kept up to date for it (scripts/branches.ts)
+//   npm run outpost -- branches          the branches' worktrees on this machine
+//   npm run outpost -- drop <branch>     take a branch's worktree away
 //   npm run outpost -- link Work         a one-time sign-in link for a running outpost (ten minutes),
 //                                        for one that was started where its own link isn't printed
 //                                        (a job kept by scripts/keep/keep.sh: src/services/outposts/signin-print.service.ts)
@@ -29,6 +34,7 @@ import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, o
 import { campFile, campOf } from "../src/config/paths.ts";
 import { AskError, askWithKey } from "../src/utils/keyedask.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
+import { branchWorktrees, dropBranch, prepareBranch, type Code } from "./branches.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -59,15 +65,16 @@ export const listening = (port: number) => new Promise<boolean>((done) => {
   s.once("timeout", () => { s.destroy(); done(false); });
 });
 
-// The crew's built-in skills (the ones this checkout tracks), copied over the outpost's own copies.
-// Without git, the first copy is the whole folder, and nothing is overwritten after.
-function syncSkills(dir: string) {
-  if (dir === ROOT) return;
-  const tracked = spawnSync("git", ["-C", ROOT, "ls-files", "skills"], { encoding: "utf8", env: gitSafe(process.env) });
-  if (tracked.status !== 0) return void cpSync(join(ROOT, "skills"), join(dir, "skills"), { recursive: true, force: false });
+// The crew's built-in skills (the ones the code it runs tracks: this checkout's, or a branch's
+// worktree's), copied over the outpost's own copies. Without git, the first copy is the whole
+// folder, and nothing is overwritten after.
+function syncSkills(dir: string, code = ROOT) {
+  if (dir === code || dir === ROOT) return; // this checkout's outpost has them already, and a branch's never go over this checkout's own
+  const tracked = spawnSync("git", ["-C", code, "ls-files", "skills"], { encoding: "utf8", env: gitSafe(process.env) });
+  if (tracked.status !== 0) return void cpSync(join(code, "skills"), join(dir, "skills"), { recursive: true, force: false });
   for (const rel of tracked.stdout.split("\n").filter(Boolean)) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
-    copyFileSync(join(ROOT, rel), join(dir, rel));
+    copyFileSync(join(code, rel), join(dir, rel));
   }
 }
 
@@ -111,14 +118,15 @@ export const SERVER_BUILD = join(ROOT, "dist", "server.js");
 
 // The outpost's own server, running in its own folder.
 // `more`: anything else to tell it (the star chart says where it is, so the outpost can link back).
-export function spawnOutpost(o: Place, mode: RunMode, stdio: StdioOptions = "inherit", more: Record<string, string> = {}): ChildProcess {
-  syncSkills(o.dir);
-  const env = pathToFileURL(join(ROOT, "scripts", "env.mjs")).href; // loads the outpost's own .env
+// `code`: where the code it runs is, this checkout unless it's run on a branch (scripts/branches.ts).
+export function spawnOutpost(o: Place, mode: RunMode, stdio: StdioOptions = "inherit", more: Record<string, string> = {}, code = ROOT): ChildProcess {
+  syncSkills(o.dir, code);
+  const env = pathToFileURL(join(code, "scripts", "env.mjs")).href; // loads the outpost's own .env
   const dev = mode === "dev";
   // Each outpost's dev page gets its own port too, so two can be open at once.
   const vars = { ...process.env, ...more, CAMP_PORT: String(o.port), ...(dev && !process.env.CAMP_UI_PORT ? { CAMP_UI_PORT: String(5173 + o.port - 4747) } : {}), ...(mode === "prod" ? { NODE_ENV: "production" } : {}) };
-  if (mode === "prod") return spawn(process.execPath, ["--import", env, SERVER_BUILD], { cwd: o.dir, env: vars, stdio });
-  const entry = dev ? join(ROOT, "scripts", "ui-dev.ts") : join(ROOT, "src", "server.ts");
+  if (mode === "prod") return spawn(process.execPath, ["--import", env, join(code, "dist", "server.js")], { cwd: o.dir, env: vars, stdio });
+  const entry = dev ? join(code, "scripts", "ui-dev.ts") : join(code, "src", "server.ts");
   return spawn(process.execPath, ["--import", env, "--import", import.meta.resolve("tsx"), entry], { cwd: o.dir, env: vars, stdio });
 }
 
@@ -127,11 +135,23 @@ export function needServerBuild() {
   if (!existsSync(SERVER_BUILD)) throw new Error("There's no production build yet (dist/server.js): run npm run prod, or npm run build first.");
 }
 
-async function start(o: Place, mode: RunMode) {
-  if (await listening(o.port)) throw new Error(`Something is already on port ${o.port}: is Outpost ${o.name} running?`);
-  if (mode === "prod") needServerBuild();
-  if (mode === "src") { const built = buildPage(); if (built !== 0) process.exit(built); }
-  const child = spawnOutpost(o, mode);
+// A branch's worktree made ready for this way of running: the page built (from src/), the server
+// and the page (prod), or neither (dev, where Vite serves the page).
+export const prepareFor = (branch: string, mode: RunMode, say?: (s: string) => void): Promise<Code> =>
+  prepareBranch(ROOT, branch, { build: mode === "prod" ? "server" : mode === "dev" ? "none" : "page", say });
+
+async function start(o: Place, mode: RunMode, branch?: string) {
+  if (await listening(o.port)) throw new Error(`Something is already on port ${o.port}: is Outpost ${o.name} running? Stop it first${branch ? " to run it on another branch" : ""}.`);
+  let code = ROOT;
+  if (branch) {
+    const c = await prepareFor(branch, mode, (s) => console.log(s));
+    code = c.dir;
+    console.log(`Outpost ${o.name} on ${c.branch} (${c.commit}: ${c.subject}), from ${c.dir}.\n   It's the outpost's real data: what this branch writes there stays when it goes back to main.`);
+  } else {
+    if (mode === "prod") needServerBuild();
+    if (mode === "src") { const built = buildPage(); if (built !== 0) process.exit(built); }
+  }
+  const child = spawnOutpost(o, mode, "inherit", {}, code);
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => child.kill(sig));
   child.on("exit", (code) => process.exit(code ?? 0));
 }
@@ -170,8 +190,21 @@ async function list() {
 async function main(args: string[]) {
   const [cmd = "list", ...rest] = args;
   const flag = (f: string) => rest.indexOf(f);
-  const words = rest.filter((a, i) => !a.startsWith("--") && rest[i - 1] !== "--port" && rest[i - 1] !== "--about");
+  const words = rest.filter((a, i) => !a.startsWith("--") && rest[i - 1] !== "--port" && rest[i - 1] !== "--about" && rest[i - 1] !== "--branch");
   if (cmd === "list") return list();
+  if (cmd === "branches") {
+    const all = branchWorktrees(ROOT);
+    if (!all.length) return console.log("No branch has a worktree here yet. Run an outpost on one with: npm run outpost -- start <name> --branch <branch>");
+    console.log("Branches' worktrees:\n");
+    for (const w of all) console.log(`  ${w.branch}  ${w.commit}  ${w.dir}`);
+    console.log(`\nTake one away with: npm run outpost -- drop <branch>`);
+    return;
+  }
+  if (cmd === "drop") {
+    const branch = words.join(" ");
+    if (!branch) throw new Error("Say which branch: npm run outpost -- drop <branch>");
+    return console.log(`Took away ${dropBranch(ROOT, branch)}.`);
+  }
   if (cmd === "new") {
     const at = flag("--port");
     const about = flag("--about");
@@ -197,9 +230,11 @@ async function main(args: string[]) {
     const name = words.join(" ") || DEFAULT_NAME;
     const o = find(name);
     if (!o) throw new Error(`No outpost called ${name}. These are: ${outposts().map((x) => x.name).join(", ")}.`);
-    return start(o, rest.includes("--dev") ? "dev" : rest.includes("--prod") ? "prod" : "src");
+    const at = flag("--branch");
+    if (at >= 0 && (!rest[at + 1] || rest[at + 1].startsWith("--"))) throw new Error("--branch takes a branch's name: --branch claude/voice-key-card");
+    return start(o, rest.includes("--dev") ? "dev" : rest.includes("--prod") ? "prod" : "src", at >= 0 ? rest[at + 1] : undefined);
   }
-  throw new Error(`Unknown: ${cmd}. Try list, new <name>, start <name> [--dev|--prod], link <name> or where <name>.`);
+  throw new Error(`Unknown: ${cmd}. Try list, new <name>, start <name> [--dev|--prod] [--branch <branch>], link <name>, where <name>, branches or drop <branch>.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
