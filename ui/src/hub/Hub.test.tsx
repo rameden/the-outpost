@@ -64,10 +64,16 @@ describe("the star chart page", () => {
     const go = vi.fn();
     render(<Hub go={go} />);
     fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
-    const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
+    // It opens on main, with no picker and no box, and asks for no branches until a feature branch is wanted.
+    expect(screen.getByText("Runs on")).toBeTruthy();
+    expect(screen.queryByLabelText("Feature branch")).toBeNull();
+    expect(screen.queryByLabelText(BRANCH_OK)).toBeNull();
+    expect(screen.getByRole("button", { name: "Launch" })).toBeTruthy();
+    expect(calls.some((c) => c.path === "/api/branches")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Use a feature branch" }), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
+    const runOn = screen.getByLabelText("Feature branch") as HTMLSelectElement;
     expect(runOn.value).toBe("");
-    expect(screen.queryByLabelText(BRANCH_OK)).toBeNull(); // this checkout's code: no box
-    await waitFor(() => expect(within(runOn).getAllByRole("option").map((o) => o.textContent)).toEqual(["This checkout's code", "claude/voice-key-card", "claude/other"]));
+    await waitFor(() => expect(within(runOn).getAllByRole("option").map((o) => o.textContent)).toEqual(["Pick a branch", "claude/voice-key-card", "claude/other"]));
     fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
     expect(screen.getByText(/real data: what it writes stays when it goes back to main/)).toBeTruthy();
     expect(screen.getByText(/once the outpost stops, it starts on this checkout's code again/)).toBeTruthy();
@@ -97,7 +103,8 @@ describe("the star chart page", () => {
     });
     render(<Hub />);
     fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
-    const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
+    fireEvent.click(screen.getByRole("button", { name: "Use a feature branch" }), { clientX: 300, clientY: 300 }); // away from the planet
+    const runOn = screen.getByLabelText("Feature branch") as HTMLSelectElement;
     await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(2));
     fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
     expect(calls.some((c) => c.path === "/api/branches/pull")).toBe(false);
@@ -107,7 +114,7 @@ describe("the star chart page", () => {
     expect(screen.queryByRole("button", { name: "Pull newest" })).toBeNull(); // nothing newer now
   });
 
-  it("shows the branch an outpost runs, and starts it again on this checkout's code when that's picked", async () => {
+  it("shows the branch an outpost runs, and Back to main starts it again on main, here on the chart", async () => {
     const calls = serve([outpost({ id: "work", name: "Work", port: 4748, here: false, running: true, ours: true, branch: { name: "claude/voice-key-card", commit: "cdc80198abcd", subject: "Voice settings" } })], {
       "/api/branches": () => ({ json: { branches: [] } }),
       "/api/launch": () => ({ json: { url: "http://127.0.0.1:4748/#k=abc" } }),
@@ -116,13 +123,32 @@ describe("the star chart page", () => {
     render(<Hub go={go} />);
     fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, running" }));
     expect(screen.getByText("claude/voice-key-card · cdc8019")).toBeTruthy();
-    const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
+    const runOn = screen.getByLabelText("Feature branch") as HTMLSelectElement; // open already: it's on one
     expect(runOn.value).toBe("claude/voice-key-card"); // what it runs now, though it's not on the list
     expect(screen.getByRole("button", { name: "Enter" })).toBeTruthy();
-    fireEvent.change(runOn, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Restart on this checkout" }), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
-    await waitFor(() => expect(go).toHaveBeenCalled());
-    expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work", branch: null });
+    fireEvent.click(screen.getByRole("button", { name: "Back to main" }), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work", branch: null }));
+    expect(screen.queryByLabelText("Feature branch")).toBeNull(); // the panel as it opens
+    expect(screen.getByRole("button", { name: "Use a feature branch" })).toBeTruthy();
+    expect(go).not.toHaveBeenCalled(); // it stays on the chart
+  });
+
+  it("Back to main on one that runs on main puts the panel back as it opens, and starts nothing", async () => {
+    const calls = serve([outpost({ id: "work", name: "Work", port: 4748, here: false })], {
+      "/api/branches": () => ({ json: { branches: [{ name: "claude/x", when: 0, subject: "X" }] } }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use a feature branch" }), { clientX: 300, clientY: 300 }); // away from the planet
+    const runOn = screen.getByLabelText("Feature branch") as HTMLSelectElement;
+    await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(2));
+    fireEvent.change(runOn, { target: { value: "claude/x" } });
+    fireEvent.click(screen.getByLabelText(BRANCH_OK), { clientX: 300, clientY: 300 });
+    fireEvent.click(screen.getByRole("button", { name: "Back to main" }), { clientX: 300, clientY: 300 });
+    expect(screen.queryByLabelText("Feature branch")).toBeNull();
+    expect(screen.queryByLabelText(BRANCH_OK)).toBeNull();
+    expect(screen.getByRole("button", { name: "Launch" })).toBeTruthy();
+    expect(calls.some((c) => c.path === "/api/launch")).toBe(false);
   });
 
   it("won't put one started outside the chart on a branch", async () => {
@@ -131,7 +157,8 @@ describe("the star chart page", () => {
     });
     render(<Hub />);
     fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, running" }));
-    const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
+    fireEvent.click(screen.getByRole("button", { name: "Use a feature branch" }), { clientX: 300, clientY: 300 }); // away from the planet
+    const runOn = screen.getByLabelText("Feature branch") as HTMLSelectElement;
     await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(2));
     fireEvent.change(runOn, { target: { value: "claude/x" } });
     fireEvent.click(screen.getByLabelText(BRANCH_OK), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click

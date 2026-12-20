@@ -140,7 +140,7 @@ function Planet({ id, name }: { id: string; name: string }) {
 export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url: string) => void }) {
   const [outposts, setOutposts] = useState<HubOutpost[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"launch" | "stop" | "new" | null>(null);
+  const [busy, setBusy] = useState<"launch" | "stop" | "new" | "main" | null>(null);
   const [launching, setLaunching] = useState<HubOutpost | null>(null); // the outpost being started: the star loop covers the wait
   const [started, setStarted] = useState<string | null>(null); // its address, once it's up: the page goes there as the loop's mark bursts
   const [error, setError] = useState("");
@@ -159,7 +159,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const [updating, setUpdating] = useState(false); // the Updates panel is open
   const [branches, setBranches] = useState<HubBranch[]>([]); // the branches to launch an outpost on
   const [lookingAgain, setLookingAgain] = useState(false);
-  const [runOn, setRunOn] = useState(""); // the branch picked in the outpost's panel; "": this checkout's code
+  const [feature, setFeature] = useState(false); // the panel offers a feature branch to run it on; off: it runs on main
+  const [runOn, setRunOn] = useState(""); // the branch picked in the outpost's panel; "": this checkout's code (main)
   const [understood, setUnderstood] = useState(false); // the box a launch on that branch waits for
   const [pulling, setPulling] = useState(false);
   const lookForBranches = useCallback(async (fresh = false) => {
@@ -198,9 +199,11 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const ids = (outposts ?? []).map((o) => o.id).join("\n");
   const map = useMemo(() => chart(ids ? ids.split("\n") : []), [ids]);
   const sel = outposts?.find((o) => o.id === picked) ?? null;
-  // The code an outpost's panel offers to run it on: what it runs now, at first.
+  // The code an outpost's panel offers to run it on: what it runs now, at first. It opens on main,
+  // with the branches behind Use a feature branch, unless it's running on one already.
   const selCode = sel?.branch?.name ?? "";
-  useEffect(() => { if (picked) { setRunOn(selCode); void lookForBranches(); } }, [picked, selCode, lookForBranches]);
+  useEffect(() => { if (picked) { setFeature(!!selCode); setRunOn(selCode); } }, [picked, selCode]);
+  useEffect(() => { if (picked && feature) void lookForBranches(); }, [picked, feature, lookForBranches]);
   // A launch on a branch: ticked through each time, for the branch it's for.
   useEffect(() => { setUnderstood(false); }, [picked, runOn]);
   const onBranch = !!runOn && runOn !== selCode; // the launch picked starts it on a branch's code
@@ -313,6 +316,16 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
     try { setBranches((await ask<{ branches: HubBranch[] }>("/api/branches/pull", { branch })).branches ?? []); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     setPulling(false);
+  }
+  // Back to main: the panel as it opens, on main, and an outpost running on a branch started again
+  // on main, here on the chart rather than gone into.
+  async function backToMain(o: HubOutpost) {
+    setFeature(false); setRunOn(""); setError("");
+    if (!(o.running && o.ours && o.branch)) return;
+    setBusy("main");
+    try { await ask<{ url: string }>("/api/launch", { id: o.id, branch: null }); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    setBusy(null); void load();
   }
   async function stop(o: HubOutpost) {
     setBusy("stop"); setError("");
@@ -487,16 +500,27 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               : "Its team, memory, settings and keys are its own. No other outpost can read them."}</p>
             <Facts items={factsOf(sel)} />
             {sel.running && !sel.ours && <p className="hub-quiet">Started outside the chart, so it's stopped where it was started.</p>}
-            <div className="hub-run-on">
-              <Field label="Run on">
-                <Select id="hub-run-on" value={runOn} disabled={busy !== null} onChange={(ev) => setRunOn(ev.target.value)}>
-                  <option value="">This checkout's code</option>
-                  {runOn && !branches.some((b) => b.name === runOn) && <option value={runOn}>{runOn}</option>}
-                  {branches.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
-                </Select>
-              </Field>
-              <IconButton icon="refresh" label="Look for branches again" title="Look on GitHub for branches again" disabled={lookingAgain} onClick={() => void lookForBranches(true)} />
-            </div>
+            {feature ? (<>
+              <div className="hub-run-on">
+                <Field label="Feature branch">
+                  <Select id="hub-run-on" value={runOn} disabled={busy !== null} onChange={(ev) => setRunOn(ev.target.value)}>
+                    {!runOn && <option value="" disabled>Pick a branch</option>}
+                    {runOn && !branches.some((b) => b.name === runOn) && <option value={runOn}>{runOn}</option>}
+                    {branches.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
+                  </Select>
+                </Field>
+                <IconButton icon="refresh" label="Look for branches again" title="Look on GitHub for branches again" disabled={lookingAgain} onClick={() => void lookForBranches(true)} />
+              </div>
+              <div className="hub-code">
+                <Button small disabled={busy !== null} onClick={() => void backToMain(sel)}>{busy === "main" ? "Going back to main…" : "Back to main"}</Button>
+                {selCode && <p className="hub-quiet">Starts it again on main.</p>}
+              </div>
+            </>) : (
+              <div className="hub-code">
+                <p className="hub-text">Runs on <span className="hub-mono">main</span></p>
+                <Button small disabled={busy !== null} onClick={() => setFeature(true)}>Use a feature branch</Button>
+              </div>
+            )}
             {runOn && <p className="hub-quiet">A branch's code against this outpost's real data: what it writes stays when it goes back to main.</p>}
             {onBranch && (
               <div className="hub-branch-test">
@@ -516,7 +540,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
           <footer>
             <Button variant="primary" disabled={busy !== null || pulling || (runOn !== selCode && sel.running && !sel.ours) || (onBranch && !understood)} onClick={() => void launch(sel, runOn !== selCode ? runOn : undefined, onBranch ? runs?.commit : undefined)}>
               {busy === "launch" ? (sel.running && runOn === selCode ? "Entering…" : "Launching…")
-                : runOn !== selCode ? (sel.running ? `Restart on ${runOn || "this checkout"}` : `Launch on ${runOn || "this checkout"}`)
+                : runOn !== selCode ? (sel.running ? `Restart on ${runOn || "main"}` : `Launch on ${runOn || "main"}`)
                 : sel.running ? "Enter" : "Launch"}
             </Button>
             {sel.ours && sel.running && <Button disabled={busy !== null} onClick={() => void stop(sel)}>{busy === "stop" ? "Stopping…" : "Stop"}</Button>}
