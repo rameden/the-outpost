@@ -63,6 +63,7 @@ import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange, wo
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
 import { makeOfferNextStep, type NextStep } from "./nextstep.service.js";
+import { makeOfferChoices } from "./choices.service.js";
 import { zeroUsage } from "../../utils/usage.js";
 import { warmLinked } from "../code/repomap.service.js";
 import { stopLspServersFor } from "../code/lsp.service.js";
@@ -276,7 +277,7 @@ function makeDispatch(exp: Expedition): Tool {
       let spec = ROSTER[adventurer];
       if (!spec) return `No ${w("member")} named ${adventurer}.`;
       if (exp.parked) return "Blocked: the user approved the plan to start later, not now. Don't start any work; end your turn.";
-      if (!exp.carrying) exp.next = undefined; // (a next step offered before this went out is out of date)
+      if (!exp.carrying) { exp.next = undefined; exp.choices = undefined; } // (a next step or choices offered before this went out are out of date)
       // A small change one {member} makes alone goes straight out with no plan drawn up: it stands as a
       // plan of one step (plans.service.ts, straight). Worked out before anything is awaited, so of two sent in one turn only the first does.
       const fix = follows == null ? undefined : Number(follows);
@@ -856,6 +857,7 @@ function buildQuartermaster(exp: Expedition, cost: Pick<AgentSpec, "model" | "ef
       makeSubmitPlan(exp),
       makeDispatch(exp),
       makeOfferNextStep(exp),
+      makeOfferChoices(exp),
       makeStartProject(exp),
       askUser,
       webSearch,
@@ -1004,9 +1006,10 @@ export async function runExpedition(
     closeRun(turn.thread, id, leftBy(result.status, opts.signal));
     // A next step offered stands only on a run that finished, and one that's on record to be sent from.
     const next = kept && result.status === "done" ? exp.next : undefined;
-    if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}), ...(next ? { next } : {}) });
+    const choices = result.status === "done" ? exp.choices : undefined; // (shown on a finished run only, as a next step is)
+    if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}), ...(next ? { next } : {}), ...(choices ? { choices } : {}) });
     await endOfRun(id);
-    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, ...(next ? { next: { id: next.id, label: next.label, who: next.who } } : {}), workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
+    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, ...(next ? { next: { id: next.id, label: next.label, who: next.who } } : {}), ...(choices ? { choices } : {}), workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);

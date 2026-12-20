@@ -2,6 +2,7 @@
 // the terminal prints it (attachConsole) and mission control streams it to the browser.
 
 import type { AskEnd } from "../../shared/askend.js";
+import type { ChoicesOffer } from "../../shared/choices.js";
 import { EventEmitter } from "node:events";
 import { currentExpeditionId, inSideRun } from "./context.service.js";
 import { dateTime } from "../../shared/dates.js";
@@ -24,6 +25,7 @@ export type CampEventBody =
   // next: the next step it offered, which the page shows as a button under the reply (nextstep.service.ts).
   | { type: "expedition_end"; id: string; status: string; text: string; changed?: number; repo?: boolean;
       next?: { id: string; label: string; who: string };
+      choices?: ChoicesOffer; // choices offered for the user to pick from with a button (choices.service.ts), shown as rows under the reply
       workspaces?: { link: string; path: string; branch: string; base?: string; created?: boolean; changed: number; commits: number }[] }
   | { type: "steer"; id: string; text: string } // you said something to a running expedition
   // Your rating of a finished run, and where its note was kept as a standing note (if you asked for that).

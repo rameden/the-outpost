@@ -7,6 +7,7 @@ import { readSession } from "../memory/memory.service.js";
 import type { AgentResult, Carried } from "./agent.service.js";
 import type { Steering } from "./context.service.js";
 import type { NextStep } from "./nextstep.service.js";
+import type { ChoicesOffer } from "../../shared/choices.js";
 import type { PlanStepLine } from "./plans.service.js";
 import { boardFrom, boardToKeep, type PlanBoard } from "./planboard.service.js";
 import { forgetBoard, saveBoard, type KeptReview, type KeptSession, type SavedBoard } from "../../stores/planboard.store.js";
@@ -37,6 +38,7 @@ export type Expedition = { planApproved: boolean; job?: string; parked?: { text:
   named?: { id: string; name: string }; // the {member} the user asked for by name in their message (@testpilot), if any
   unlinkedTold?: Set<string>;
   next?: NextStep; // the next step offered for the user to send with a button (nextstep.service.ts), if one was
+  choices?: ChoicesOffer; // choices offered for the user to pick from with a button (choices.service.ts), if any were
   // What the last {quest} dispatch sent came back with: a run that carries out an offered step answers with it.
   sentBack?: { who: string; name: string; emoji: string; status: AgentResult["status"]; text: string };
   // The way back into this run from outside the Quartermaster's turn, for a plan step the user sends

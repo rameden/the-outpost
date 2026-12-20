@@ -6,6 +6,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync, type Stats } from "node:fs";
 import { resolve } from "node:path";
 import type { Workspace } from "../services/run/context.service.js";
+import type { ChoicesOffer } from "../shared/choices.js";
 import { expeditionDigest } from "./feed.store.js";
 import { changedFiles } from "../services/run/checkpoints.service.js";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
@@ -54,7 +55,9 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // next: the one next step the Quartermaster offered at the end of this run, for the user to send
   // with a button (nextstep.service.ts). carriedOut: the offered step this run was, sent that way.
   next?: { id: string; who: string; brief: string; label: string; size?: "small" | "full" };
-  carriedOut?: string };
+  carriedOut?: string;
+  // choices: what was offered at the end of this run for the user to pick from with a button (choices.service.ts).
+  choices?: ChoicesOffer };
 
 // ---------- Side questions (services/run/side.service.ts) ----------
 // A question asked on the side of a conversation, and its answer. They're kept with the

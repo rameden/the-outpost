@@ -568,7 +568,7 @@ export function conversationEvents(thread: string, feedbackOf?: (expedition: str
     out.push({ ...base, type: "expedition_start", id: t.expedition, task: t.direct ? `@${t.agent} ${t.task}` : t.task, source: t.direct ? "direct" : "user", thread });
     if (t.status === "running") continue;
     if (t.reply) out.push({ ...base, type: "text", who: who.name, emoji: who.emoji, depth: 0, text: t.reply });
-    out.push({ ...base, type: "expedition_end", id: t.expedition, status: t.status, text: "" });
+    out.push({ ...base, type: "expedition_end", id: t.expedition, status: t.status, text: "", ...(t.choices ? { choices: t.choices } : {}) });
     const rated = feedbackOf?.(t.expedition); // the rating you gave it, which the feed would otherwise have carried
     if (rated) out.push({ ...base, type: "feedback", id: t.expedition, rating: rated.rating, note: rated.note, kept: rated.kept });
   }
