@@ -218,7 +218,13 @@ function apply(reply: VelocityReply, f: Flight | null) {
     if (f) record(f.clock, { ...t!, rung: "read-back" });
     return;
   }
-  if (reply.status === "cancelled") return set({ phase: "done", line: reply.line, readBack: undefined, id: undefined, sending: false });
+  if (reply.status === "cancelled") {
+    set({ phase: "done", line: reply.line, readBack: undefined, id: undefined, sending: false });
+    // A spoken no to a read-back is a turn like any other: it ends in a ring (the bar, as a turn
+    // that changed nothing does) and is timed. A click on Cancel isn't a turn, so it isn't.
+    if (f) ringing = ringWhenThere([], f.clock, t, undefined, true);
+    return;
+  }
   if (reply.status === "failed") return set({ phase: "error", line: reply.line, readBack: undefined, id: undefined, sending: false });
   const went = carryOut(h, reply.actions ?? []);
   const controls = reply.did ? [...didControls(reply.did.what, reply.did.card), ...went] : went;

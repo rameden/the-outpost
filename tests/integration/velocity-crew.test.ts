@@ -113,6 +113,9 @@ test("on, they are still never someone work is sent to", () => {
   assert.deepEqual(OUTRIDER_SPEC.tools.map((t) => ("name" in t.def ? t.def.name : "")), ["app_command", "app_go", "app_ask_crew", "app_answer", "app_say"]);
   assert.match(OUTRIDER_SPEC.persona, /Act first\.[\s\S]*one short line[\s\S]*read it back in one line/);
   assert.doesNotMatch(OUTRIDER_SPEC.persona, /Quest rules|\{crew\}/);
+  // Work asked of them by their own name isn't handed to whoever's role fits it (the drive in every
+  // pack sent "Ask the Elf to look up the release notes" to the Reindeer): it's the Quartermaster's.
+  assert.match(OUTRIDER_SPEC.persona, /only when they named that one\. Work asked of you yourself, by your\s+name or not, goes to the Quartermaster/);
 });
 
 test("their name is taken, on or off: nobody you add can have it or their handle", async () => {
