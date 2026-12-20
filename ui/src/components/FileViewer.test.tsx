@@ -240,3 +240,46 @@ test("in a browser that isn't on the camp's own machine, a file is read and not 
   expect(screen.queryByRole("textbox", { name: /^Edit / })).toBeNull();
   expect(fly.textContent).toContain("Files are edited on the camp's own machine.");
 });
+
+test("an HTML file opens as its page, in a sandboxed frame let in by a name and not the key; its source a tab away", async () => {
+  const posts: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/preview")) { posts.push([url, JSON.parse(String(init?.body))]); return new Response(JSON.stringify({ page: "/api/preview/abc123/docs/index.html" })); }
+    const path = new URL(url, "http://camp").searchParams.get("path");
+    return new Response(JSON.stringify({ path, abs: `/camp/${path}`, size: 20, text: "<h1>Hi</h1>\n", version: "v1" }));
+  }));
+  render(<FileViewer root={{ link: "site" }} rel="docs/index.html" onClose={() => {}} onMention={() => {}} />);
+  const frame = await screen.findByTitle("index.html, as a page");
+  expect(frame.tagName).toBe("IFRAME");
+  expect(frame.getAttribute("src")).toBe("/api/preview/abc123/docs/index.html");
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(posts).toEqual([["/api/preview?link=site&path=docs%2Findex.html", { text: "<h1>Hi</h1>\n" }]]);
+  expect(screen.getByRole("tab", { name: "Preview" }).getAttribute("aria-selected")).toBe("true");
+  fireEvent.click(screen.getByRole("tab", { name: "Source" }));
+  await waitFor(() => expect(screen.queryByTitle("index.html, as a page")).toBeNull());
+});
+
+test("an SVG opens as its picture, drawn from its text", async () => {
+  text = `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>`;
+  render(<FileViewer root={{ link: "site" }} rel="art/mark.svg" onClose={() => {}} onMention={() => {}} />);
+  const img = await screen.findByRole("img", { name: "mark.svg" });
+  expect(img.getAttribute("src")).toBe(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`);
+  expect(screen.getByRole("tab", { name: "Preview" }).getAttribute("aria-selected")).toBe("true");
+});
+
+test("sent to a line of an HTML file, it opens at the source", async () => {
+  text = "<p>one</p>\n<p>two</p>\n";
+  render(<FileViewer root={{ link: "site" }} rel="index.html" line={2} onClose={() => {}} onMention={() => {}} />);
+  await waitFor(() => expect(screen.getByRole("tab", { name: "Source" }).getAttribute("aria-selected")).toBe("true"));
+});
+
+test("a PDF opens in the browser's own viewer", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path = new URL(url, "http://camp").searchParams.get("path");
+    return new Response(JSON.stringify({ path, abs: `/camp/${path}`, size: 900, pdf: true }));
+  }));
+  render(<FileViewer root={{ link: "site" }} rel="papers/spec.pdf" onClose={() => {}} onMention={() => {}} />);
+  const frame = await screen.findByTitle("spec.pdf");
+  expect(frame.getAttribute("src")).toMatch(/^\/api\/tree\/pdf\?link=site&path=papers%2Fspec\.pdf&t=/);
+  expect(screen.queryByRole("tab")).toBeNull();
+});
