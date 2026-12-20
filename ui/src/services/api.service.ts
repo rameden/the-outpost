@@ -119,6 +119,7 @@ export const treeQuery = (link: string, root: string | undefined, path: string) 
   `link=${encodeURIComponent(link)}${root ? `&root=${encodeURIComponent(root)}` : ""}&path=${encodeURIComponent(path)}`;
 // A video, for the viewer to play (the camp sends it by the part the player asks for).
 export const treeVideoUrl = (link: string, root: string | undefined, path: string) => withToken(`/api/tree/video?${treeQuery(link, root, path)}`);
+export const treePdfUrl = (link: string, root: string | undefined, path: string) => withToken(`/api/tree/pdf?${treeQuery(link, root, path)}`);
 export const treeImageUrl = (link: string, root: string | undefined, path: string) => withToken(`/api/tree/raw?${treeQuery(link, root, path)}`);
 // One of a ticket's images, from its own tracker's camp route (/api/jira or /api/linear).
 export const ticketImageUrl = (api: string, key: string, id: string) => withToken(`${api}/image?key=${encodeURIComponent(key)}&id=${encodeURIComponent(id)}`);

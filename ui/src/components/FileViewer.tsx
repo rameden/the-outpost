@@ -1,6 +1,7 @@
 // One file, in a wide flyout from the right edge of the page: a Markdown file laid out to read
-// (headings, lists, tables, checklists), with its source a tab away; any other text with line
-// numbers and its code coloured by language; or the image, or the video to play. "Changes" shows what's different since
+// (headings, lists, tables, checklists), with its source a tab away; an HTML file as the page it
+// makes, or an SVG as its picture, likewise (PagePreview.tsx); any other text with line numbers
+// and its code coloured by language; or the image, the video to play, or the PDF. "Changes" shows what's different since
 // the last commit, old beside new.
 //
 // A text file in a linked folder is edited where it's shown (FileEditor.tsx), in a browser on the
@@ -12,7 +13,7 @@
 // the camp keeps itself, such as a crew member's output or a wiki page.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, errorText, treeImageUrl, treeQuery, treeVideoUrl } from "../services/api.service.ts";
+import { api, ApiError, errorText, treeImageUrl, treePdfUrl, treeQuery, treeVideoUrl } from "../services/api.service.ts";
 import { languageOf, useHighlighter } from "../utils/code.ts";
 import { sideBySide } from "../utils/diff.ts";
 import { DiffTable } from "./DiffTable.tsx";
@@ -22,6 +23,7 @@ import { Markdown } from "./Markdown.tsx";
 import { CAMP_FILES, refOf, sizeText, type FileRoot } from "./Files.tsx";
 import { Layer } from "./Dialog.tsx";
 import { FileEditor } from "./FileEditor.tsx";
+import { drawn, PagePreview, PdfPreview } from "./PagePreview.tsx";
 
 import { w } from "../utils/words.ts";
 export const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
@@ -44,10 +46,12 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
   const [file, setFile] = useState<FilePreview | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  // A Markdown file opens laid out to read, unless you were sent to a particular line of it.
+  // A Markdown file opens laid out to read, and an HTML or SVG file drawn, unless you were sent to
+  // a particular line of it.
   const markdown = isMarkdown(rel);
+  const picture = drawn(rel);
   const tracked = root.link !== CAMP_FILES; // the camp's own files aren't in a repository you'd compare against
-  const [mode, setMode] = useState<Mode>(atChanges && tracked ? "changes" : markdown && !line ? "read" : "file");
+  const [mode, setMode] = useState<Mode>(atChanges && tracked ? "changes" : (markdown || picture) && !line ? "read" : "file");
   // Only text has changes to lay out: an image, or a file that isn't text, is shown as itself.
   const changes = mode === "changes" && (!file || "text" in file);
   const [diff, setDiff] = useState<{ diff: string; untracked: boolean } | null>(null);
@@ -155,7 +159,8 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
   const close = () => ask(onClose);
   const tabs = lines ? [
     ...(markdown ? [{ id: "read", label: <span title="The page, laid out to read">Read</span> }] : []),
-    { id: "file", label: <span title={markdown ? "The file as it's written, with line numbers" : undefined}>{markdown ? "Source" : "File"}</span> },
+    ...(picture ? [{ id: "read", label: <span title="What it draws">Preview</span> }] : []),
+    { id: "file", label: <span title={markdown || picture ? "The file as it's written, with line numbers" : undefined}>{markdown || picture ? "Source" : "File"}</span> },
     ...(tracked ? [{ id: "changes", label: <span title="What's different since the last commit">Changes</span> }] : []),
   ] : null;
   const shownAs = changes ? "changes" : mode === "changes" ? "" : mode;
@@ -209,6 +214,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
                 {page.body.trim() ? <Markdown text={page.body} /> : <p className="ft-note">This page is empty.</p>}
               </article>
             )
+            : mode === "read" && picture && current !== null ? <PagePreview rel={rel} text={current} where={where} />
             : current !== null ? <FileEditor rel={rel} text={current} onChange={editable ? setDraft : undefined} highlighter={highlighter} marked={marked} />
             : "image" in file || "video" in file ? (
               // A picture or a film in the catalog's viewer: zoom and fit for a picture, its name at the foot.
@@ -216,6 +222,7 @@ export function FileViewer({ root, rel, line, changes: atChanges = false, away =
                 ? { src: treeImageUrl(root.link, root.path, rel), alt: rel, caption: rel.split("/").pop(), meta: imageSize || undefined }
                 : { src: treeVideoUrl(root.link, root.path, rel), alt: rel, kind: "video", caption: rel.split("/").pop() }]} />
             )
+            : "pdf" in file ? <PdfPreview rel={rel} src={treePdfUrl(root.link, root.path, rel)} />
             : <p className="ft-note">{"tooLarge" in file ? `This file is ${sizeText(file.size)}, too large to show here.` : "This isn't a text file, so there's nothing to show."} The {w("crew")} can still read it.</p>}
         </div>
       </Sheet>

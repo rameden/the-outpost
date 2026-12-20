@@ -38,6 +38,7 @@ test("the file search, and the tree of a folder that isn't linked or isn't open 
     ["GET", "/api/tree/diff?link=nope&path=a", null, 400, ["error"]],
     ["GET", "/api/tree/raw?link=nope&path=a.png", null, 400, ["error"]],
     ["GET", "/api/tree/video?link=nope&path=a.mp4", null, 400, ["error"]],
+    ["GET", "/api/tree/pdf?link=nope&path=a.pdf", null, 400, ["error"]],
     // A path under /api/tree it doesn't know still asks for the link first.
     ["GET", "/api/tree/x?link=nope", null, 400, ["error"]],
     ["GET", "/api/tree?link=@camp&path=x", null, 400, ["error"]],
@@ -78,6 +79,12 @@ test("a folder linked, its tree, and the link taken away", async () => {
   const past = await clip("bytes=10-");
   assert.deepEqual([past.status, past.headers.get("content-range")], [416, "bytes */10"]);
   assert.equal((await s.get(`/api/tree/video?link=${link.json.name}&path=notes.md`)).status, 400, "only a video");
+  // A PDF: told apart from other files, and sent for the browser's viewer the same way.
+  writeFileSync(join(folder, "paper.pdf"), "%PDF-1.4\0rest");
+  assert.deepEqual(shape(await s.get(`/api/tree/file?link=${link.json.name}&path=paper.pdf`)), { status: 200, keys: ["abs", "path", "pdf", "size"] });
+  const pdf = await fetch(`${s.at}/api/tree/pdf?link=${link.json.name}&path=paper.pdf`, { headers: { "x-camp-token": s.token, range: "bytes=0-3" } });
+  assert.deepEqual([pdf.status, pdf.headers.get("content-type"), await pdf.text()], [206, "application/pdf", "%PDF"]);
+  assert.equal((await s.get(`/api/tree/pdf?link=${link.json.name}&path=notes.md`)).status, 400, "only a PDF");
   const saved = (await s.get("/api/state")).json.links.find((l: { name: string }) => l.name === link.json.name);
   assert.deepEqual([saved.verify, saved.setup, saved.hooks], [["npm test"], ["npm ci"], [{ event: "PostEdit", command: "npx prettier --write \"$OUTPOST_FILES\"" }]]);
   // The hooks its repository declares: trusted as the file is (by its sha256), not as it was.
@@ -167,4 +174,38 @@ test("a path attached where it is: what it is, or why not", async () => {
   // Only from the outpost's own machine: a path means nothing from anywhere else.
   const away = await s.send("POST", "/api/upload/path", { body: JSON.stringify({ path: folder }), headers: { "x-forwarded-for": "203.0.113.9" } });
   assert.equal(away.status, 403);
+});
+
+test("an HTML page held for the viewer's frame: let in by its name, sandboxed, with the files beside it", async () => {
+  const link = (await s.post("/api/links", { path: folder })).json.name as string;
+  mkdirSync(join(folder, "site", "assets"), { recursive: true });
+  writeFileSync(join(folder, "site", "index.html"), "<p>on disk</p>");
+  writeFileSync(join(folder, "site", "assets", "site.css"), "p { color: red }");
+  writeFileSync(join(folder, ".env"), "KEY=1");
+  await pins(s, [
+    ["POST", `/api/preview?link=${link}&path=site/index.html`, { text: "<p>Hi</p>" }, 200, ["page"]],
+    ["POST", `/api/preview?link=${link}&path=nope.html`, { text: "x" }, 400, ["error"]],
+  ]);
+  const { page } = (await s.post(`/api/preview?link=${link}&path=site/index.html`, { text: "<h1>Hello</h1><script>1</script>" })).json;
+  assert.match(page, /^\/api\/preview\/[A-Za-z0-9_-]+\/site\/index\.html$/);
+  // No key: a key in the frame's address would be the page's own scripts' to read. The text is
+  // what was sent (changes not saved yet), not what's on disk.
+  const shown = await fetch(`${s.at}${page}`);
+  assert.equal(shown.status, 200);
+  assert.equal(await shown.text(), "<h1>Hello</h1><script>1</script>");
+  assert.match(shown.headers.get("content-type") ?? "", /^text\/html/);
+  const csp = shown.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /^sandbox allow-scripts;/);
+  assert.ok(!csp.includes("allow-same-origin"), "never the camp's own origin");
+  // What it links to beside it, by a relative path: sandboxed too.
+  const css = await fetch(new URL("assets/site.css", `${s.at}${page}`));
+  assert.deepEqual([css.status, css.headers.get("content-type"), await css.text()], [200, "text/css; charset=utf-8", "p { color: red }"]);
+  assert.match(css.headers.get("content-security-policy") ?? "", /^sandbox allow-scripts;/);
+  // Never a secret, never out of the folder, never under a name that isn't held.
+  assert.equal((await fetch(new URL("../.env", `${s.at}${page}`))).status, 404);
+  assert.equal((await fetch(`${s.at}${page.replace(/site\/index\.html$/, "..%2F..%2Fetc%2Fhosts")}`)).status, 404);
+  assert.equal((await fetch(`${s.at}/api/preview/nope/site/index.html`)).status, 404);
+  // Holding one takes the key, like any other POST.
+  assert.equal((await fetch(`${s.at}/api/preview?link=${link}&path=site/index.html`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 401);
+  await s.post("/api/links/remove", { name: link });
 });

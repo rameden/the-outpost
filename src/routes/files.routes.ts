@@ -3,13 +3,28 @@
 import { CAMP_ROOT } from "../tools/tools.tool.js";
 import { w as word } from "../services/crew/words.service.js";
 import { searchFiles } from "../services/run/attachments.service.js";
-import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff, videoFile, saveFile } from "../services/projects/explorer.service.js";
+import { CAMP_FILES, campFile, explorerRoot, listFolder, previewFile, imageFile, changedFiles, findFiles, fileDiff, videoFile, pdfFile, pageAsset, saveFile } from "../services/projects/explorer.service.js";
 import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { byteRange, refuse, send } from "../utils/http.js";
 import { get, post, type Route } from "./router.js";
 import { fromHere } from "../services/outposts/here.service.js";
 import { isTrue, text } from "../utils/body.js";
+import { askedFor, askerOf, heldPage, holdPage, pageAddress, PREVIEW_CSP } from "../services/projects/pagepreview.service.js";
+import type http from "node:http";
+
+// A file sent a piece at a time, and by the part asked for (a Range header): what lets a video
+// player seek (and what Safari needs to play one at all), and how the PDF viewer pages through.
+async function sendRanged(req: http.IncomingMessage, res: http.ServerResponse, { media, abs, size }: { media: string; abs: string; size: number }, more: Record<string, string> = {}) {
+  const range = byteRange(req.headers.range, size);
+  const head = { "content-type": media, "cache-control": "no-store", "x-content-type-options": "nosniff", "accept-ranges": "bytes", ...more };
+  if (range === "unsatisfiable") { res.writeHead(416, { ...head, "content-range": `bytes */${size}` }); return res.end(); }
+  const { start, end } = range ?? { start: 0, end: size - 1 };
+  res.writeHead(range ? 206 : 200, { ...head, "content-length": end - start + 1, ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}) });
+  if (!size) return res.end();
+  // The reader drops the connection whenever it seeks: that's no failure.
+  await pipeline(createReadStream(abs, { start, end }), res).catch(() => {});
+}
 
 // The Files flyout: one folder's contents inside a linked folder (or one of its worktrees), a
 // file to preview, or an image's bytes. link: the linked folder; root: a worktree of it; path:
@@ -46,20 +61,29 @@ export const filesRoutes: Route[] = [
     res.writeHead(200, { "content-type": media, "cache-control": "no-store", "x-content-type-options": "nosniff" });
     return res.end(bytes);
   }, { keyInAddress: true, fails: 400 }),
-  // A video, for the viewer's <video>: sent a piece at a time, and by the part asked for (a Range
-  // header), which is what lets the player seek and what Safari needs to play it at all.
-  get("/api/tree/video", async ({ req, res, url }) => {
+  // A video, for the viewer's <video>, and a PDF, for the browser's own viewer in a frame.
+  get("/api/tree/video", async ({ req, res, url }) => { const { root, path } = await place(url, true); await sendRanged(req, res, videoFile(root, path)); }, { keyInAddress: true, fails: 400 }),
+  get("/api/tree/pdf", async ({ req, res, url }) => { const { root, path } = await place(url, true); await sendRanged(req, res, pdfFile(root, path)); }, { keyInAddress: true, fails: 400 }),
+  // An HTML file shown as a page (pagepreview.service.ts): its text held under a name, then the
+  // viewer's frame loading it, and what it links to beside it, by that name: sandboxed, with no key.
+  post("/api/preview", { text }, async ({ req, res, url, body }) => {
     const { root, path } = await place(url, true);
-    const { media, abs, size } = videoFile(root, path);
-    const range = byteRange(req.headers.range, size);
-    const head = { "content-type": media, "cache-control": "no-store", "x-content-type-options": "nosniff", "accept-ranges": "bytes" };
-    if (range === "unsatisfiable") { res.writeHead(416, { ...head, "content-range": `bytes */${size}` }); return res.end(); }
-    const { start, end } = range ?? { start: 0, end: size - 1 };
-    res.writeHead(range ? 206 : 200, { ...head, "content-length": end - start + 1, ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}) });
-    if (!size) return res.end();
-    // The player drops the connection whenever it seeks: that's no failure.
-    await pipeline(createReadStream(abs, { start, end }), res).catch(() => {});
-  }, { keyInAddress: true, fails: 400 }),
+    const { path: rel } = pageAsset(root, path);
+    return send(res, 200, { page: pageAddress(holdPage({ text: body.text, root, path: rel }, askerOf(req.socket.remoteAddress)), rel) });
+  }, { fails: 400 }),
+  get("/api/preview/", async ({ req, res, url }) => {
+    const asked = askedFor(url.pathname);
+    const page = asked && heldPage(asked.id, askerOf(req.socket.remoteAddress));
+    if (!asked || !page) throw refuse(404, "That preview has gone: open the file again.");
+    const head = { "content-security-policy": PREVIEW_CSP, "referrer-policy": "no-referrer" };
+    if (asked.path === page.path) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...head });
+      return res.end(page.text);
+    }
+    let file;
+    try { file = pageAsset(page.root, asked.path); } catch { throw refuse(404, "Not found"); }
+    await sendRanged(req, res, file, head);
+  }, { public: true, match: "prefix" }),
 
   // Project files for @ autocomplete.
   get("/api/files", ({ res, url }) => {

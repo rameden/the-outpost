@@ -78,6 +78,8 @@ test("the page's policy allows only the camp's own scripts and styles", () => {
   assert.match(UI_CSP, /media-src 'self' blob:/);
   // The page's typeface (ui/src/styles/fonts.css) is a built asset, so font-src must allow the camp itself.
   assert.match(UI_CSP, /font-src 'self'/);
+  // The file viewer shows a PDF, and an HTML file as a page, in a frame of the camp's own.
+  assert.match(UI_CSP, /frame-src 'self'/);
 });
 
 test("the terminal's style rules get a per-launch nonce, and nothing else is loosened", () => {

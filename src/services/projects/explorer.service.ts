@@ -27,7 +27,7 @@ export type TreeEntry = { name: string; dir: boolean; size?: number; secret?: tr
 // "A" added, "D" deleted, "U" untracked). A path ending in / is a whole untracked folder.
 export type Listing = { root: string; entries: TreeEntry[]; more?: number; changed?: Record<string, string> };
 // version: what the text was when it was read, which a save sends back (saveFile).
-export type FilePreview = { path: string; abs: string; size: number } & ({ text: string; version: string } | { image: true } | { video: true } | { binary: true } | { tooLarge: true });
+export type FilePreview = { path: string; abs: string; size: number } & ({ text: string; version: string } | { image: true } | { video: true } | { pdf: true } | { binary: true } | { tooLarge: true });
 
 const MAX_ENTRIES = 1500;           // per folder; the rest is counted, not listed
 const MAX_PREVIEW = 512 * 1024;     // text shown in the page
@@ -147,6 +147,7 @@ export function previewFile(root: string, rel: string): FilePreview {
   const about = { path, abs, size };
   if (imageType(abs)) return { ...about, image: true };
   if (videoType(abs)) return { ...about, video: true };
+  if (isPdf(abs)) return { ...about, pdf: true };
   if (size > MAX_PREVIEW) return { ...about, tooLarge: true };
   const buf = readFileSync(abs);
   return buf.includes(0) ? { ...about, binary: true } : { ...about, text: buf.toString("utf8"), version: versionOf(buf) };
@@ -159,7 +160,7 @@ export function previewFile(root: string, rel: string): FilePreview {
 // typed; over: write over whatever is there.
 export function saveFile(root: string, rel: string, text: string, was: string, over = false): { saved: FilePreview } | { conflict: FilePreview } {
   const { abs, real, mode } = checkedFile(root, rel);
-  if (imageType(abs) || videoType(abs)) throw new Error("Only text files are edited here.");
+  if (imageType(abs) || videoType(abs) || isPdf(abs)) throw new Error("Only text files are edited here.");
   const next = Buffer.from(text, "utf8");
   if (next.length > MAX_PREVIEW) throw new Error("That's more text than is edited here.");
   if (next.includes(0)) throw new Error("Only text files are edited here.");
@@ -189,6 +190,31 @@ export function videoFile(root: string, rel: string): { media: string; abs: stri
   const media = videoType(abs);
   if (!media) throw new Error("That isn't a video.");
   return { media, abs, size };
+}
+
+// A PDF, for the browser's own PDF viewer in the preview's frame: where it is and how long, sent
+// a piece at a time like a video (the viewer asks by Range as you page through).
+const isPdf = (name: string) => /\.pdf$/i.test(name);
+export function pdfFile(root: string, rel: string): { media: string; abs: string; size: number } {
+  const { abs, size } = checkedFile(root, rel);
+  if (!isPdf(abs)) throw new Error("That isn't a PDF.");
+  return { media: "application/pdf", abs, size };
+}
+
+// A file beside an HTML page shown in the viewer's frame (its styles, scripts, pictures, fonts,
+// or another page it links to), for the frame to load: by the kind its name says, since the
+// frame is sent everything with nosniff. Checked as any file the viewer opens is: never a secret,
+// never out of the folder.
+const PAGE_ASSET: Record<string, string> = {
+  html: "text/html; charset=utf-8", htm: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8",
+  json: "application/json", map: "application/json", txt: "text/plain; charset=utf-8", xml: "application/xml", svg: "image/svg+xml",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", ico: "image/x-icon",
+  woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf",
+  mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg",
+};
+export function pageAsset(root: string, rel: string): { media: string; abs: string; size: number; path: string } {
+  const { abs, size, path } = checkedFile(root, rel);
+  return { media: PAGE_ASSET[abs.slice(abs.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream", abs, size, path };
 }
 
 // Git here runs as you, outside the sandbox, in a folder whose git config a sandboxed command may
