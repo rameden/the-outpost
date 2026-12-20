@@ -48,6 +48,7 @@ import { calendarStatus } from "../integrations/gcal.service.js";
 import { DEFAULT_MODEL, resolveModel } from "../../providers/models.provider.js";
 import { claudeLogin } from "../../providers/claude-code.provider.js";
 import { anthropicKeyState, providersState } from "../../providers/providers.provider.js";
+import { runnerHidden } from "../../providers/acp.provider.js";
 import { expeditionsFinished, recentQuests, questCost } from "../../stores/questlog.store.js";
 import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
 import { pauseState } from "../../stores/pause.store.js";
@@ -338,6 +339,6 @@ function reviewersNow(): ReviewerOption[] {
   const approved = new Set(reviewProviders());
   const out: ReviewerOption[] = [];
   for (const p of providersState()) if (p.connected) out.push({ id: p.id, name: p.name, approved: approved.has(p.id), usable: true });
-  for (const [id, name] of Object.entries(RUNNER_NAMES)) if (runnerSettings(id).on) out.push({ id, name, approved: true, usable: true });
+  for (const [id, name] of Object.entries(RUNNER_NAMES)) if (runnerSettings(id).on && !runnerHidden(id)) out.push({ id, name, approved: true, usable: true });
   return out;
 }

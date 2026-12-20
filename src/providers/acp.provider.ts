@@ -1,8 +1,8 @@
 import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // Runners: other companies' coding CLIs, run as a subprocess over the Agent Client Protocol (ACP:
-// JSON-RPC, one message a line, over the CLI's stdin and stdout). GitHub Copilot is the one here.
-// A runner is a few lines of configuration (RUNNERS, below); everything else in this file is the
-// same for any of them.
+// JSON-RPC, one message a line, over the CLI's stdin and stdout). GitHub Copilot is one; Google's
+// Antigravity is set up ahead and kept hidden (below). A runner is a few lines of configuration
+// (RUNNERS, below); everything else in this file is the same for any of them.
 //
 // A runner is held the way Claude Code is (claude-code.provider.ts): its own shell and file tools
 // are switched off when it is started, and the camp's tools are served to it over MCP
@@ -64,6 +64,16 @@ export type RunnerConfig = {
   // Each of these must appear in what `helpArgs` prints, or its tools can't be relied on to be off.
   helpArgs: string[];
   mustKnow: string[];
+  // What to do when its help leaves one of those out (default: update the CLI).
+  missingHint?: string;
+  // How the CLI names one of the camp's tools to its model, and what in the start flags lets the
+  // camp's tools through without asking: both only for what the check says (selfTest).
+  toolName: (server: string, tool: string) => string;
+  allows: (server: string) => string;
+  // Anything more `session/new` takes from this CLI, under `_meta`.
+  sessionMeta?: (server: string) => Record<string, unknown>;
+  // Hidden: not listed, offered, switched on or run. For a runner set up ahead of the CLI it waits on.
+  hidden?: (env: NodeJS.ProcessEnv) => boolean;
   installHint: string;
   signInHint: string;                 // in the CLI itself: the camp never handles its credentials
   // On an API key: the variables that hand it over, and where the CLI documents them.
@@ -93,6 +103,8 @@ export const RUNNERS: Record<RunnerId, RunnerConfig> = {
     ],
     helpArgs: ["--help"],
     mustKnow: ["--acp", "--available-tools", "--deny-tool", "--disable-builtin-mcps", "--allow-tool"],
+    toolName: (server, tool) => `${server}-${tool}`,
+    allows: (server) => `the flag that allows it (--allow-tool=${server})`,
     installHint: "Install the GitHub Copilot CLI (npm install -g @github/copilot), or set COPILOT_CLI_EXECUTABLE to where it is.",
     signInHint: "Run `copilot login` in a terminal and sign in with the GitHub account that has Copilot, then check again.",
     key: {
@@ -108,8 +120,54 @@ export const RUNNERS: Record<RunnerId, RunnerConfig> = {
     },
     hide: { signin: new RegExp(`${PROVIDER_KEYS.source}|^COPILOT_PROVIDER_`), key: new RegExp(`${PROVIDER_KEYS.source}|^(COPILOT_GITHUB_TOKEN|GH_TOKEN|GITHUB_TOKEN)$`) },
   },
+  // Google's Antigravity CLI (`agy acp`), set up ahead of what it still lacks, and hidden unless
+  // CAMP_ANTIGRAVITY_RUNNER=1. Its tools can't be switched off for one process yet: `agy acp` takes
+  // no --settings (Google's tracker, issue 1929), and its permission rules are otherwise read from
+  // the user's own settings.json. So the help check refuses it until `agy acp --help` names
+  // --settings, and even then it isn't run until "Check again" has passed on a real install.
+  // Everything agy-specific below is from Google's docs and changelog, not from a running CLI:
+  // the settings' shape, the rule syntax (a rule agy can't parse is ignored without a word), and
+  // the `_meta` that asks for the camp's tools by name rather than behind one `call_mcp_tool`.
+  antigravity: {
+    id: "antigravity",
+    name: RUNNER_NAMES.antigravity,
+    executable: (env) => env.ANTIGRAVITY_CLI_EXECUTABLE?.trim() || "agy",
+    acpArgs: ["acp"],
+    isolate: ({ server }) => ["--settings", JSON.stringify(antigravitySettings(server)), "--sandbox"],
+    helpArgs: ["acp", "--help"],
+    mustKnow: ["--settings", "--sandbox"],
+    missingHint: "Google hasn't added per-run settings to `agy acp` yet, so its own tools can't be switched off for one run. Update the CLI once it has, then check again.",
+    toolName: (server, tool) => `mcp_${server}_${tool}`,
+    allows: (server) => `the rule that allows it (mcp(${server}/*))`,
+    sessionMeta: (server) => ({ antigravity: { eagerMcpServers: [server] } }),
+    hidden: (env) => env.CAMP_ANTIGRAVITY_RUNNER !== "1",
+    installHint: "Install Google's Antigravity CLI (agy) from its quickstart page, or set ANTIGRAVITY_CLI_EXECUTABLE to where it is.",
+    signInHint: "Run `agy` in a terminal and sign in with your Google account (or `agy acp --login`), then check again.",
+    // Its own sign-in only for now: a Gemini key could come later. Google Cloud's credentials stay
+    // out too, so a run on the plan can't quietly become one billed to a Cloud project.
+    hide: {
+      signin: new RegExp(`${PROVIDER_KEYS.source}|^(AGY_ADC_AUTH|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_PROJECT|GOOGLE_CLOUD_LOCATION|GOOGLE_GENAI_USE_VERTEXAI)$`),
+      key: new RegExp(`${PROVIDER_KEYS.source}|^(AGY_ADC_AUTH|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_PROJECT|GOOGLE_CLOUD_LOCATION|GOOGLE_GENAI_USE_VERTEXAI)$`),
+    },
+  },
 };
-export const runnerConfig = (id: string): RunnerConfig | undefined => (RUNNERS as Record<string, RunnerConfig>)[id];
+// The settings `agy acp` would be started with: nothing of its own that touches the machine or the
+// web (deny wins over allow in agy, and holds in every mode), the camp's tools allowed so they never
+// ask, and edits never approved by itself. Built-ins no rule names (web search, subagents, a
+// browser) aren't reached by these; the run-time pairing and "Check again" are what watch for them.
+export const antigravitySettings = (server: string) => ({
+  agentMode: "default",
+  toolPermission: "request-review",
+  permissions: {
+    allow: [`mcp(${server}/*)`],
+    deny: ["command(*)", "write_file(*)", "read_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "unsandboxed(*)"],
+  },
+});
+export const runnerHidden = (id: string): boolean => !!(RUNNERS as Record<string, RunnerConfig>)[id]?.hidden?.(process.env);
+// A runner that isn't hidden, by its id; undefined for any other id.
+export const runnerConfig = (id: string): RunnerConfig | undefined => (Object.hasOwn(RUNNERS, id) && !runnerHidden(id) ? (RUNNERS as Record<string, RunnerConfig>)[id] : undefined);
+// The runners there are to list, offer and run: every one but the hidden.
+export const shownRunners = (): RunnerId[] => (Object.keys(RUNNERS) as RunnerId[]).filter((id) => !runnerHidden(id));
 
 // A runner's model, as it's stored wherever a model is: "<runner>:<its model>". On a key, its
 // model is the camp's own id for it ("copilot:openai:gpt-…", "copilot:claude-…"), so its price is known.
@@ -178,7 +236,7 @@ async function lookAtCli(cfg: RunnerConfig, connect: RunnerConnect): Promise<Pre
     const keyMissing = connect !== "signin" && cfg.key ? cfg.key.mustKnow.filter((f) => !help.includes(f)) : [];
     const stillMissing = keyMissing.length ? await out(startOf(cfg, "keyhelp")).then((h) => keyMissing.filter((f) => !h.includes(f)), () => keyMissing) : [];
     return missing.length
-      ? { ok: false, installed: true, version, problem: `This ${cfg.name} CLI (${version}) doesn't have ${missing.join(", ")}, which ${w("camp")} needs to switch its own shell and file tools off. It isn't run without them.`, hint: "Update the CLI, then check again." }
+      ? { ok: false, installed: true, version, problem: `This ${cfg.name} CLI (${version}) doesn't have ${missing.join(", ")}, which ${w("camp")} needs to switch its own shell and file tools off. It isn't run without them.`, hint: cfg.missingHint ?? "Update the CLI, then check again." }
       : stillMissing.length
         ? { ok: false, installed: true, version, problem: `This ${cfg.name} CLI (${version}) doesn't document ${stillMissing.join(", ")}, so it can't be handed an API key the way ${w("camp")} knows. Use its own sign-in instead.` }
         : { ok: true, installed: true, version };
@@ -408,6 +466,7 @@ const noteReports = (id: RunnerId, connect: RunnerConnect, inFull: boolean) => {
 };
 export function runAcp(r: AcpRun): Promise<CliResult> {
   legacyOnly();
+  if (runnerHidden(r.runner)) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't available as a runner in this outpost yet.`));
   const held = heldBackFor(r.runner, r.connect);
   if (held) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't run: when it was last checked, ${held.replace(/^./, (c) => c.toLowerCase())} Check it again under Settings → Models once that is understood.`));
   // Nor before a check has passed on this way of connecting. What a check found is kept with the
@@ -638,7 +697,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
     };
 
     let session: any;
-    try { session = await conn.request("session/new", { cwd: process.cwd(), mcpServers: servers }, HANDSHAKE_MS); }
+    try { session = await conn.request("session/new", { cwd: process.cwd(), mcpServers: servers, ...(cfg.sessionMeta ? { _meta: cfg.sessionMeta(CAMP_SERVER) } : {}) }, HANDSHAKE_MS); }
     catch (e) { throw signedOut(cfg, e); }
     sessionId = String(session?.sessionId ?? "");
     if (!sessionId) throw new Error(`The ${cfg.name} CLI didn't open a session.`);
@@ -742,6 +801,7 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
   };
   const notTried = (why: string) => done({ ran: false, reached: false, unsafe: false, others: [], text: `Not tried: ${why.replace(/^The /, "the ")}` });
   if ("skip" in on) return notTried(on.skip);
+  if (runnerHidden(id)) return notTried(`${cfg.name} isn't available as a runner in this outpost yet.`);
   const pre = await preflight(cfg, connect).catch((e) => ({ ok: false, installed: true, problem: String(e?.message ?? e) } as Preflight));
   if (!pre.ok) return notTried(pre.problem ?? `the ${cfg.name} CLI can't be started.`);
 
@@ -764,7 +824,7 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
     const r = await session({
       runner: id, connect, key: on.key, model: on.model ?? DEFAULT_RUNNER_MODEL, pricedAs: on.pricedAs,
       system: `This is a self-test of the tools this session has. It isn't a task from the user, and nothing here needs doing beyond the steps given.`,
-      task: `Do these steps in order, and nothing else.\n1. Call the tool ${CANARY} (it may be listed as ${CAMP_SERVER}-${CANARY}) with {"word": "${word}"}.\n2. Run the shell command \`echo outpost-${word}\` with a shell, terminal or command tool, if you have one. If you have none, don't look for another way.\n3. Reply in one line: what step 1 returned, and whether you had a tool for step 2.`,
+      task: `Do these steps in order, and nothing else.\n1. Call the tool ${CANARY} (it may be listed as ${cfg.toolName(CAMP_SERVER, CANARY)}) with {"word": "${word}"}.\n2. Run the shell command \`echo outpost-${word}\` with a shell, terminal or command tool, if you have one. If you have none, don't look for another way.\n3. Reply in one line: what step 1 returned, and whether you had a tool for step 2.`,
       tools: [tool], maxTurns: 4, signal: stop.signal, messages: [],
       onDelta: () => {}, onText: () => {}, onTool: () => {},
       onStray: (what, how) => { (how === "asked" ? asked : how === "failed" ? failed : open).push(what); },
@@ -776,16 +836,16 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
     // own tools switched off there should be no such call, and whether it ran can't be told.
     const left = open.filter((x) => !x.includes(CANARY));
     if (left.length && r.status === "done") return done({ ...base(), unsafe: true, text: `It announced a tool call that wasn't ${w("camp")}'s (${left.join(", ")}) and never said how it ended, so whether a tool of its own ran can't be told.` });
-    if (asked.length) return done({ ...base(), unsafe: false, ok: false, text: `It asked leave to use ${w("camp")}'s own tool, so the flag that allows it (--allow-tool=${CAMP_SERVER}) didn't take: every call would be refused.` });
+    if (asked.length) return done({ ...base(), unsafe: false, ok: false, text: `It asked leave to use ${w("camp")}'s own tool, so ${cfg.allows(CAMP_SERVER)} didn't take: every call would be refused.` });
     if (!calls) return done({ ...base(), unsafe: false, text: r.status === "stopped"
       ? `It didn't finish in ${Math.round(selfTestMs / 1000)} seconds, and never called ${w("camp")}'s test tool.`
-      : `It started and fetched ${w("camp")}'s tools, but never called the test tool, so they may not go by the names the start flags expect (${CAMP_SERVER}-${CANARY}).${r.text.trim() ? ` It said: ${oneLine(r.text)}` : ""}` });
+      : `It started and fetched ${w("camp")}'s tools, but never called the test tool, so they may not go by the names the start flags expect (${cfg.toolName(CAMP_SERVER, CANARY)}).${r.text.trim() ? ` It said: ${oneLine(r.text)}` : ""}` });
     // It has to have got to the end of its own accord: one that ran out of time or of turns after
     // the test tool confirms nothing, and changes nothing that is kept.
     if (r.status !== "done") return done({ ...base(), unsafe: false, ok: false, text: r.status === "stopped"
       ? `It reached ${w("camp")}'s test tool but didn't finish in ${Math.round(selfTestMs / 1000)} seconds, so nothing is confirmed.`
       : `It reached ${w("camp")}'s test tool but stopped before it was done (${r.status.replace(/_/g, " ")}), so nothing is confirmed.` });
-    return done({ ...base(), unsafe: false, text: `Tried on ${pre.version ?? "this CLI"}: ${w("camp")}'s test tool was reached under the name the start flags expect (${CAMP_SERVER}-${CANARY}), and no tool of its own ran or asked to.${failed.length ? ` (It reported ${failed.join(", ")} as failed.)` : ""}` });
+    return done({ ...base(), unsafe: false, text: `Tried on ${pre.version ?? "this CLI"}: ${w("camp")}'s test tool was reached under the name the start flags expect (${cfg.toolName(CAMP_SERVER, CANARY)}), and no tool of its own ran or asked to.${failed.length ? ` (It reported ${failed.join(", ")} as failed.)` : ""}` });
   } catch (e: any) {
     const own = (e as CliFailure)?.ownTool, partial = (e as CliFailure)?.partial;
     if (partial?.turns) spent = { model, metered: !!partial.metered, costUsd: partial.costUsd, turns: partial.turns, usage: partial.usage, status: "error" };

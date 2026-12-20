@@ -4,7 +4,7 @@
 // know whether a runner can be picked right now, and says why when it can't.
 import { priceLabel, rateOf } from "../services/run/costs.service.js";
 import { runnerSettings } from "../services/outposts/settings.service.js";
-import { DEFAULT_RUNNER_MODEL, RUNNERS, heldBackFor, reportsInFull, lastSelfTest, probeRunner, runnerModel, selfTest, type RunnerConnect, type RunnerId, type RunnerProbe } from "./acp.provider.js";
+import { DEFAULT_RUNNER_MODEL, RUNNERS, heldBackFor, runnerHidden, shownRunners, reportsInFull, lastSelfTest, probeRunner, runnerModel, selfTest, type RunnerConnect, type RunnerId, type RunnerProbe } from "./acp.provider.js";
 import { anthropicKey, providerKey, providerModels } from "./providers.provider.js";
 import { logQuest } from "../stores/questlog.store.js";
 import type { ModelInfo } from "./models.provider.js";
@@ -81,7 +81,7 @@ function trialOn(connect: RunnerConnect, models: ModelInfo[]): { key?: string; m
   if (!rest) return { skip: `none of your ${KEY_NAMES[connect]} key's models has a listed price to try it on.` };
   return { key: keyFor(connect), model: connect === "openai" ? rest.slice("openai:".length) : rest, pricedAs: rest };
 }
-export const runnersState = (force = false): Promise<RunnerState[]> => Promise.all((Object.keys(RUNNERS) as RunnerId[]).map((id) => runnerState(id, force)));
+export const runnersState = (force = false): Promise<RunnerState[]> => Promise.all(shownRunners().map((id) => runnerState(id, force)));
 
 // ---------- Its models ----------
 // On its own sign-in: what its session offers, or the CLI's own default when it names none. On a
@@ -106,7 +106,7 @@ let forAuto: RunnerForAuto[] = [];
 export async function runnerModels(claude: ModelInfo[]): Promise<ModelInfo[]> {
   claudeList = claude;
   const out: ModelInfo[] = [], auto: RunnerForAuto[] = [];
-  for (const id of Object.keys(RUNNERS) as RunnerId[]) {
+  for (const id of shownRunners()) {
     const set = runnerSettings(id);
     if (!set.on) continue;
     const s = await runnerState(id);
@@ -124,6 +124,7 @@ export function runnerUse(model: string): RunnerUse {
   const m = runnerModel(model);
   if (!m) throw new Error(`${model} isn't a runner's model.`);
   const cfg = RUNNERS[m.runner], connect = runnerConnect(m.runner);
+  if (runnerHidden(m.runner)) throw new Error(`${model} runs through the ${cfg.name} CLI, which isn't available as a runner in this outpost yet. Pick another model.`);
   if (!runnerSettings(m.runner).on) throw new Error(`${model} runs through the ${cfg.name} CLI, which is switched off. Switch it on under Settings → Models, or pick another model.`);
   if (connect === "signin") {
     if (/^(openai:|claude-)/.test(m.rest) && rateOf(m.rest)) throw new Error(`${model} was picked while ${cfg.name} ran on an API key, and it's on its own sign-in now. Pick one of its models again.`);
