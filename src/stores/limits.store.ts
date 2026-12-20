@@ -158,6 +158,10 @@ export function planLimits(now = Date.now()): PlanLimit[] {
 // until Claude Code reports the limit again.
 export function pausedUntil(now = Date.now()): number | null {
   if (campRuntime() !== "claude-code") return null;
+  return planUsedUpUntil(now);
+}
+// The same for something on the plan whatever the crew runs on (Velocity's Outrider, with no key).
+export function planUsedUpUntil(now = Date.now()): number | null {
   const s = load();
   let until = 0;
   for (const l of Object.values(s.limits)) {
