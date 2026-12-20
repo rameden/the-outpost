@@ -123,6 +123,22 @@ export function Velocity({ S, hands, slot, over }: Props) {
     return () => clearTimeout(tm);
   }, [t.phase, t.line]);
 
+  // A typed ask that's read back: the field it was typed in gives way to the words, so the
+  // keyboard goes to the read-back's own button (Enter is the yes, Tab reaches Change and Cancel,
+  // Esc cancels), and back to the field once it's answered. Only when it would otherwise be lost
+  // (on the page itself, or in the bar): a keyboard you've taken somewhere else stays there.
+  const host = useRef<HTMLDivElement>(null);
+  const was = useRef(t.phase);
+  useEffect(() => {
+    const before = was.current;
+    was.current = t.phase;
+    if (t.by !== "typed") return;
+    const a = document.activeElement;
+    if (a && a !== document.body && !host.current?.contains(a)) return;
+    if (t.phase === "confirm" && before !== "confirm") host.current?.querySelector<HTMLButtonElement>(".pc-readback button")?.focus();
+    else if (before === "confirm" && t.phase !== "confirm") host.current?.querySelector<HTMLInputElement>("input.pc-vbar__box")?.focus();
+  }, [t.phase, t.by]);
+
   const [text, setText] = useState("");
   if (!on) return null;
 
@@ -142,7 +158,7 @@ export function Velocity({ S, hands, slot, over }: Props) {
     : undefined;
 
   const bar = (
-    <div className={over || !slot ? "velocity-host velocity-float" : "velocity-host velocity-docked"}>
+    <div ref={host} className={over || !slot ? "velocity-host velocity-float" : "velocity-host velocity-docked"}>
       <VelocityBar state={state} name={name} heard={listening ? live : t.heard} reply={t.line} levels={levels} keys={keys} noMic={noMic}
         onTalk={talk} onAsk={(said) => { setText(""); typed(said); }} text={text} onText={setText} onStop={() => void escape()} hint={hint} actions={actions}>
         {state === "confirm" && rb && (

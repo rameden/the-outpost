@@ -124,6 +124,58 @@ test("a turn that changes nothing rings the bar on the next frame, with no secon
   expect(timings()[0].ms).toBeLessThan(500);
 });
 
+test("a control in a hidden zone (a Workspace row with the side panes closed) rings the bar at once, not after a second", async () => {
+  const bar = control({ class: "pc-vbar" }, "div");
+  const host = document.createElement("div");
+  host.className = "velocity-host";
+  host.appendChild(bar);
+  document.body.appendChild(host);
+  const tickets = document.createElement("button");
+  tickets.setAttribute("data-velocity", "tickets"); // on the page, drawn with no size
+  document.body.appendChild(tickets);
+  typed("Open tickets");
+  await frames(12);
+  expect(rung).toEqual([bar]);
+  expect(timings()[0]).toMatchObject({ kind: "known", rung: "bar" });
+  expect(timings()[0].ms).toBeLessThan(600);
+});
+
+test("with the Workspace folded to its rail, a Workspace row's command rings the rail", async () => {
+  const zone = document.createElement("div");
+  zone.className = "zone collapsed";
+  zone.setAttribute("data-part", "history");
+  document.body.appendChild(zone);
+  const rail = control({ class: "pc-rail" });
+  zone.appendChild(rail);
+  typed("Open tickets");
+  await frames(2);
+  expect(rung).toEqual([rail]);
+  expect(timings()[0]).toMatchObject({ kind: "known", rung: '.zone[data-part="history"] > .pc-rail' });
+  expect(timings()[0].ms).toBeLessThan(500);
+});
+
+test("the weekly review rings the bar at once, and its viewer when the review lands", async () => {
+  const bar = control({ class: "pc-vbar" }, "div");
+  const host = document.createElement("div");
+  host.className = "velocity-host";
+  host.appendChild(bar);
+  document.body.appendChild(host);
+  const open = control({ class: "pc-viewer" }, "div"); // a file already open isn't the review
+  typed("Show last week's review");
+  await frames(2);
+  expect(hands.command).toHaveBeenCalledWith("week", "last");
+  expect(rung).toEqual([bar]);
+  expect(timings()[0]).toMatchObject({ kind: "known", rung: "bar" });
+  expect(timings()[0].ms).toBeLessThan(500);
+  await new Promise((r) => setTimeout(r, 250));
+  expect(rung).toEqual([bar]);
+  open.remove();
+  const review = control({ class: "pc-viewer" }, "div");
+  await new Promise((r) => setTimeout(r, 250));
+  expect(rung).toEqual([bar, review]);
+  expect(timings()).toHaveLength(1); // the viewer's ring isn't timed again
+});
+
 test("when the page says something back as the command runs, that's the line", async () => {
   const { say } = await import("../services/bus.service.ts");
   hands.command.mockImplementation((name: string) => { if (name === "next") say({ do: "tell", text: "Nothing is waiting on you." }); });

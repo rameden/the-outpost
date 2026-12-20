@@ -10,7 +10,7 @@ import { ringControl } from "../parts/parts.tsx";
 import { hear } from "../services/bus.service.ts";
 import type { VelocityMatch } from "../../../src/shared/velocity.ts";
 import type { VelocityAction } from "../types/camp.ts";
-import { commandControls, findControl, goControls } from "./controls.ts";
+import { commandControls, findControl, goControls, hiddenOnly, laterControls } from "./controls.ts";
 import { record, type Clock, type Timing } from "./timings.ts";
 
 export type Pane = "files" | "terminal" | "history" | "notes" | "browser" | "focus";
@@ -51,9 +51,12 @@ export function toldLater(ms: number, f: (t: Told) => void): () => void {
 // One command, with what was asked of a pane: it's run unless the pane is already that way.
 // Answers the line for the bar and the controls to ring. When the page said something back as it
 // ran (there was nothing to rate, nothing waits), that's the line, and told says whether it was trouble.
-export function runCommand(hands: PageHands, name: string, arg = "", want?: "show" | "hide", fill?: VelocityMatch["fill"]): { line: string; controls: string[]; told?: Told; still?: boolean } {
+// later: what the command brings up a while after (the weekly review's viewer), to ring when it comes.
+export function runCommand(hands: PageHands, name: string, arg = "", want?: "show" | "hide", fill?: VelocityMatch["fill"]): { line: string; controls: string[]; told?: Told; still?: boolean; later?: string[] } {
   const out = runOnly(hands, name, arg, want, fill);
-  return out.told ? { ...out, line: out.told.text, still: true } : out;
+  if (out.told) return { ...out, line: out.told.text, still: true };
+  const later = laterControls(name);
+  return later.length ? { ...out, later } : out;
 }
 function runOnly(hands: PageHands, name: string, arg: string, want: "show" | "hide" | undefined, fill: VelocityMatch["fill"] | undefined): { line: string; controls: string[]; told?: Told; still?: boolean } {
   const controls = commandControls(name);
@@ -119,8 +122,11 @@ export function carryOut(hands: PageHands, actions: readonly VelocityAction[]): 
 // conversation that's still being drawn), brought into sight if it's off screen. Nothing found in
 // a second: the bar itself is rung, so a turn always ends in a ring. A turn that changed nothing
 // (still: the pane was already that way, the page said why not, a reply with nothing to do) has
-// nothing to wait for, so it rings what's there or the bar on the next frame. The time is taken as it's drawn.
+// nothing to wait for, so it rings what's there or the bar on the next frame; so does one with no
+// control to ring, and one whose control is in a zone that's hidden (a Workspace row with the side
+// panes closed), after a moment for the page to settle. The time is taken as it's drawn.
 const WAIT_MS = 1000;
+const HIDDEN_MS = 120;
 const BAR = ".velocity-host .pc-vbar";
 export function ringWhenThere(controls: readonly string[], clock: Clock | null, t: Omit<Timing, "ms" | "at" | "words" | "rung"> | null, onRung?: (done: Timing | null) => void, still = false): () => void {
   let frame = 0, gone = false;
@@ -128,7 +134,8 @@ export function ringWhenThere(controls: readonly string[], clock: Clock | null, 
   const look = () => {
     if (gone) return;
     const el = findControl(controls);
-    const out = !el && (still || Date.now() - began > WAIT_MS) ? findControl([BAR]) : null;
+    const waited = Date.now() - began;
+    const out = !el && (still || !controls.length || waited > WAIT_MS || (waited > HIDDEN_MS && hiddenOnly(controls))) ? findControl([BAR]) : null;
     if (!el && !out) { frame = requestAnimationFrame(look); return; }
     const target = (el ?? out)!;
     const r = target.getBoundingClientRect();
@@ -141,3 +148,20 @@ export function ringWhenThere(controls: readonly string[], clock: Clock | null, 
   return () => { gone = true; cancelAnimationFrame(frame); };
 }
 const hookOf = (el: Element, controls: readonly string[]) => el.getAttribute("data-velocity") ?? controls.find((s) => { try { return el.matches(s); } catch { return false; } }) ?? el.tagName.toLowerCase();
+
+// A ring for what a command brings up later: the first of these drawn that wasn't on the page when
+// it ran, within ms. Not timed (the bar was rung for that). Answers a function that stops looking.
+export function ringOnArrival(controls: readonly string[], ms: number): () => void {
+  const had = new Set(controls.flatMap((s) => { try { return [...document.querySelectorAll(s)]; } catch { return []; } }));
+  const began = Date.now();
+  const look = setInterval(() => {
+    for (const s of controls) {
+      let els: Element[];
+      try { els = [...document.querySelectorAll(s)]; } catch { continue; }
+      const el = els.find((e) => !had.has(e) && (e.getBoundingClientRect().width || e.getBoundingClientRect().height));
+      if (el) { clearInterval(look); ringControl(el); return; }
+    }
+    if (Date.now() - began > ms) clearInterval(look);
+  }, 100);
+  return () => clearInterval(look);
+}
