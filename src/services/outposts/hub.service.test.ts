@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { atAddress, chartAddress, chartId, chartKey, hubHostOk, hubLanEnv, hubPage, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn } from "./hub.service.ts";
-import { askChart, openInBrowser, startHub } from "../../../scripts/launch.ts";
+import { askChart, branchLaunchRefusal, openInBrowser, startHub } from "../../../scripts/launch.ts";
 import { signInLink } from "../../../scripts/outpost.ts";
 import { proofChecker, seal } from "../../utils/keyedask.ts";
 
@@ -355,6 +355,36 @@ test("back from a restart, the chart starts again the outposts it had going, onc
   }
 });
 
+test("a launch on a branch wants this machine and the box ticked", () => {
+  assert.equal(branchLaunchRefusal({ via: "here" }, { confirmed: true }), null);
+  assert.equal(branchLaunchRefusal({ via: "here" }, { confirmed: "yes" })?.status, 400); // only true counts
+  assert.equal(branchLaunchRefusal({ via: "here" }, {})?.confirm, true);
+  assert.equal(branchLaunchRefusal({ via: "lan" }, { confirmed: true })?.status, 403);
+});
+
+test("back from a restart, an outpost that was on a branch starts on this checkout's code, and the note never says which branch", async () => {
+  const home = mkdtempSync(join(tmpdir(), "outpost-hub-again-"));
+  const away = await fakeOutpost(randomBytes(24).toString("hex"), () => "unused"); // already up, started elsewhere: a branch launch of it would be refused
+  mkdirSync(join(home, "away", "camp"), { recursive: true });
+  writeFileSync(join(home, "away", "camp", "outpost.json"), JSON.stringify({ name: "Away", port: away.port }));
+  const againFile = join(home, ".chart-again.json");
+  writeFileSync(againFile, JSON.stringify({ ids: ["away"], branches: { away: "claude/feature" } })); // a note from before
+  const before = process.env.OUTPOSTS_DIR;
+  process.env.OUTPOSTS_DIR = home;
+  const said: string[] = [];
+  const hub = startHub({ port: 0, log: (s) => said.push(s), againFile, remember: true, keyFile: tempKey() });
+  try {
+    await hub.listen();
+    assert.deepEqual(await hub.bringBack(), ["Away"]);
+    assert.ok(said.some((s) => /was running claude\/feature's code: it starts again on this checkout's code/.test(s)));
+    assert.deepEqual(JSON.parse(readFileSync(againFile, "utf8")), { ids: ["away"] });
+  } finally {
+    await hub.close();
+    await away.close();
+    if (before === undefined) delete process.env.OUTPOSTS_DIR; else process.env.OUTPOSTS_DIR = before;
+  }
+});
+
 test("kept as a job, the chart keeps its note of the outposts going, so they come back every time it starts", async () => {
   const home = mkdtempSync(join(tmpdir(), "outpost-hub-again-"));
   const away = await fakeOutpost(randomBytes(24).toString("hex"), () => "unused");
@@ -460,6 +490,27 @@ test("in LAN mode, the chart wants the same key from another machine, and Enter 
     // From this machine, with the same key: the outpost at localhost.
     const enterHere = await call(url, "/api/launch", { headers: { "x-hub-token": chartsKey }, body: { id: "work" } });
     assert.equal(enterHere.json.url, `http://localhost:${work.port}/#k=0123abcd`);
+
+    // A branch's code is run only when it's asked for here, ticked through: from the network it's
+    // turned away, box ticked or not, and so is a pull, before anything of the branch is fetched.
+    for (const body of [{ id: "work", branch: "claude/x" }, { id: "work", branch: "claude/x", confirmed: true, commit: "abcdef1" }]) {
+      const r = await call(url, "/api/launch", { ...withKey, body });
+      assert.equal(r.status, 403);
+      assert.match(r.json.error, /launched only from here/);
+    }
+    const pulled = await call(url, "/api/branches/pull", { ...withKey, body: { branch: "claude/x" } });
+    assert.equal(pulled.status, 403);
+    // Here, without the box: said what to tick.
+    const unticked = await call(url, "/api/launch", { headers: { "x-hub-token": chartsKey }, body: { id: "work", branch: "claude/x" } });
+    assert.equal(unticked.status, 400);
+    assert.equal(unticked.json.confirm, true);
+    assert.match(unticked.json.error, /untested and could break this outpost or change its data/);
+    // Here and ticked, it goes on (and this one, started elsewhere, can't be put on a branch).
+    const ticked = await call(url, "/api/launch", { headers: { "x-hub-token": chartsKey }, body: { id: "work", branch: "claude/x", confirmed: true } });
+    assert.match(ticked.json.error, /started outside the chart/);
+    // Back to this checkout's code needs no box, from anywhere.
+    assert.equal((await call(url, "/api/launch", { headers: { "x-hub-token": chartsKey }, body: { id: "work", branch: null } })).status, 200);
+    assert.equal((await call(url, "/api/branches/pull", { headers: { "x-hub-token": chartsKey }, body: { branch: "-x" } })).status, 400);
   } finally {
     await hub.close();
     await work.close();

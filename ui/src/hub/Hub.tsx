@@ -22,7 +22,7 @@
 // header, brings this checkout up to date and restarts it (Updates.tsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { Banner, Button, Dot, EmptyState, Facts, Field, IconButton, Input, Select, TextArea } from "../parts/parts.tsx";
+import { Banner, Button, Dot, EmptyState, Facts, Field, IconButton, Input, Select, TextArea, Toggle } from "../parts/parts.tsx";
 import { contour } from "../components/OutpostSystem.tsx";
 import { cx, date, plural } from "../utils/format.ts";
 import { PLANET_R, STARS, SUN_R } from "../orbit/scene.ts";
@@ -49,8 +49,12 @@ export type HubOutpost = {
   branch?: { name: string; commit: string; subject: string } | null; // the branch the chart started it on (scripts/branches.ts); none: this checkout's code
 };
 
-// A branch an outpost can be launched on, newest first (GET /api/branches).
-export type HubBranch = { name: string; when: number; subject: string };
+// A branch an outpost can be launched on, newest first (GET /api/branches): its newest commit, and
+// (pulled) the commit its worktree on the chart's machine is at, which is what a launch runs.
+export type HubBranch = { name: string; when: number; commit?: string; subject: string; pulled?: { commit: string; subject: string } | null };
+
+// The box a launch on a branch waits for: what running a branch's code can do.
+export const BRANCH_OK = "I understand this branch's code is untested and could break this outpost or change its data.";
 
 // The Tour (docs/index.html). A running outpost serves it at /splash, in its own names and words;
 // with none running it's the public page.
@@ -156,6 +160,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const [branches, setBranches] = useState<HubBranch[]>([]); // the branches to launch an outpost on
   const [lookingAgain, setLookingAgain] = useState(false);
   const [runOn, setRunOn] = useState(""); // the branch picked in the outpost's panel; "": this checkout's code
+  const [understood, setUnderstood] = useState(false); // the box a launch on that branch waits for
+  const [pulling, setPulling] = useState(false);
   const lookForBranches = useCallback(async (fresh = false) => {
     if (fresh) setLookingAgain(true);
     try { setBranches((await ask<{ branches: HubBranch[] }>(`/api/branches${fresh ? "?fresh=1" : ""}`)).branches ?? []); }
@@ -195,6 +201,13 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   // The code an outpost's panel offers to run it on: what it runs now, at first.
   const selCode = sel?.branch?.name ?? "";
   useEffect(() => { if (picked) { setRunOn(selCode); void lookForBranches(); } }, [picked, selCode, lookForBranches]);
+  // A launch on a branch: ticked through each time, for the branch it's for.
+  useEffect(() => { setUnderstood(false); }, [picked, runOn]);
+  const onBranch = !!runOn && runOn !== selCode; // the launch picked starts it on a branch's code
+  const picking = branches.find((b) => b.name === runOn) ?? null;
+  // What a launch on it runs: the commit last pulled, or (none yet) the newest, fetched as it starts.
+  const runs = picking ? picking.pulled ?? (picking.commit ? { commit: picking.commit, subject: picking.subject } : null) : null;
+  const newer = !!(picking?.pulled && picking.commit && picking.pulled.commit !== picking.commit);
   const up = outposts?.filter((o) => o.running).length ?? 0;
 
   // What to do next: the outpost you were in last (or the only one), running first.
@@ -284,14 +297,22 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   // that goes there. In the desktop app one that's running is gone into at once: it has a window of
   // its own, which is just brought forward.
   // branch: the code to run it on, when it's not what it runs now (its panel's picker); else as it is.
-  async function launch(o: HubOutpost, branch?: string) {
+  // On a branch it says the box was ticked, and which commit the panel showed (commit).
+  async function launch(o: HubOutpost, branch?: string, commit?: string) {
     const switching = branch !== undefined && o.running;
     const through = !o.running || !inDesktopApp() || switching;
     setBusy("launch"); setError(""); setLaunching(through ? o : null); setStarted(null);
     try {
-      const { url } = await ask<{ url: string }>("/api/launch", { id: o.id, ...(branch !== undefined ? { branch: branch || null } : {}) });
+      const { url } = await ask<{ url: string }>("/api/launch", { id: o.id, ...(branch !== undefined ? { branch: branch || null } : {}), ...(branch ? { confirmed: true, ...(commit ? { commit } : {}) } : {}) });
       if (through) setStarted(url); else go(url);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(null); void load(); }
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(null); void load(); if (branch) void lookForBranches(); }
+  }
+  // Pull newest: the branch's worktree brought to its newest commit, for the next launch on it.
+  async function pull(branch: string) {
+    setPulling(true); setError("");
+    try { setBranches((await ask<{ branches: HubBranch[] }>("/api/branches/pull", { branch })).branches ?? []); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    setPulling(false);
   }
   async function stop(o: HubOutpost) {
     setBusy("stop"); setError("");
@@ -477,10 +498,23 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               <IconButton icon="refresh" label="Look for branches again" title="Look on GitHub for branches again" disabled={lookingAgain} onClick={() => void lookForBranches(true)} />
             </div>
             {runOn && <p className="hub-quiet">A branch's code against this outpost's real data: what it writes stays when it goes back to main.</p>}
+            {onBranch && (
+              <div className="hub-branch-test">
+                {runs && <p className="hub-quiet">Runs <span className="hub-mono">{runs.commit.slice(0, 7)}</span> · {runs.subject}{picking?.pulled ? "" : " (its newest, pulled as it starts)"}</p>}
+                {newer && (
+                  <div className="hub-branch-newer">
+                    <p className="hub-quiet">There are newer commits on this branch. It runs what was last pulled until you pull it again.</p>
+                    <Button small disabled={busy !== null || pulling} onClick={() => void pull(runOn)}>{pulling ? "Pulling…" : "Pull newest"}</Button>
+                  </div>
+                )}
+                <p className="hub-quiet">It's a test: once the outpost stops, it starts on this checkout's code again, and so it does after the chart restarts.</p>
+                <Toggle label={BRANCH_OK} checked={understood} disabled={busy !== null} onChange={(ev) => setUnderstood(ev.target.checked)} />
+              </div>
+            )}
             {error && <Banner tone="bad" title={error} />}
           </div>
           <footer>
-            <Button variant="primary" disabled={busy !== null || (runOn !== selCode && sel.running && !sel.ours)} onClick={() => void launch(sel, runOn !== selCode ? runOn : undefined)}>
+            <Button variant="primary" disabled={busy !== null || pulling || (runOn !== selCode && sel.running && !sel.ours) || (onBranch && !understood)} onClick={() => void launch(sel, runOn !== selCode ? runOn : undefined, onBranch ? runs?.commit : undefined)}>
               {busy === "launch" ? (sel.running && runOn === selCode ? "Entering…" : "Launching…")
                 : runOn !== selCode ? (sel.running ? `Restart on ${runOn || "this checkout"}` : `Launch on ${runOn || "this checkout"}`)
                 : sel.running ? "Enter" : "Launch"}
