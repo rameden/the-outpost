@@ -67,6 +67,38 @@ function fakeSession(calls: { name: string; args: any }[], finalText: string) {
   };
 }
 
+test("a Claude Code session's own variables stay behind; how you log in goes through", async () => {
+  const { passedOn } = await import("./claude-code.provider.ts");
+  const session = {
+    PATH: "/usr/bin", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "claude-desktop", CLAUDE_CODE_SESSION_ID: "s1",
+    CLAUDE_CODE_MESSAGING_TOKEN: "t", CLAUDE_CODE_USER_EMAIL: "a@b.c", CLAUDE_AGENT_SDK_VERSION: "9", CLAUDE_AGENT_SDK_MCP_NO_PREFIX: "1",
+    CLAUDE_EFFORT: "low", CLAUDE_PID: "42", CLAUDE_CODE_OAUTH_TOKEN: "oauth", CLAUDE_CONFIG_DIR: "/c", CLAUDE_CODE_USE_BEDROCK: "1",
+    ANTHROPIC_BASE_URL: "http://localhost:1",
+  };
+  assert.deepEqual(passedOn(session), { PATH: "/usr/bin", CLAUDE_CODE_OAUTH_TOKEN: "oauth", CLAUDE_CONFIG_DIR: "/c", CLAUDE_CODE_USE_BEDROCK: "1" });
+  // Not started from a session (a headless box, say): every CLAUDE* variable is yours.
+  const own = { PATH: "/usr/bin", CLAUDE_CODE_OAUTH_TOKEN: "oauth", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "8000", CLAUDE_EFFORT: "high", ANTHROPIC_API_KEY: "sk" };
+  assert.deepEqual(passedOn(own), { PATH: "/usr/bin", CLAUDE_CODE_OAUTH_TOKEN: "oauth", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "8000", CLAUDE_EFFORT: "high" });
+});
+
+test("a run started from inside a Claude Code session doesn't carry that session to the CLI", async () => {
+  const was = { ...process.env };
+  Object.assign(process.env, { CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "claude-desktop", CLAUDE_CODE_SESSION_ID: "s1", CLAUDE_CODE_OAUTH_TOKEN: "oauth" });
+  try {
+    useQueryForTests(fakeSession([], "I'm the Scout.") as any);
+    await runDirect("scout", "Who are you?");
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in was)) delete process.env[k];
+    Object.assign(process.env, was);
+  }
+  const env = seen.options.env;
+  assert.equal(env.CLAUDECODE, undefined);
+  assert.equal(env.CLAUDE_CODE_ENTRYPOINT, undefined, "the SDK puts in its own");
+  assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
+  assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, "oauth", "a token login still works");
+  assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+});
+
 test("runs on the subscription: no API key, camp prompt, only camp tools", async () => {
   useQueryForTests(fakeSession([], "I'm the Scout.") as any);
   const r = await runDirect("scout", "Who are you?");
