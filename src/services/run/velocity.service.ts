@@ -32,7 +32,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import Anthropic from "@anthropic-ai/sdk";
 import { emit } from "./events.service.js";
 import { SPOKEN_YES, TALK_KEY, keepVelocity, velocityOn, velocitySettings, type VelocityChange } from "../../stores/velocity.store.js";
-import { CREW, outriderNow, seatOutrider, takesQuests } from "../crew/crew.service.js";
+import { CREW, calledNow, outriderNow, seatOutrider, takesQuests, type Identity } from "../crew/crew.service.js";
 import { listModels } from "../../providers/models.provider.js";
 import { SMALL_MODEL } from "../../providers/small.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
@@ -71,7 +71,7 @@ import { onListening } from "../integrations/listenlive.service.js";
 export function velocityState() {
   const s = velocitySettings();
   const who = outriderNow();
-  return { ...s, modelNow: s.model ?? SMALL_MODEL, defaultModel: SMALL_MODEL, defaultTalkKey: TALK_KEY, kinds: [...SPOKEN_YES], crew: { id: who.id, name: who.name, emoji: who.emoji } };
+  return { ...s, modelNow: s.model ?? SMALL_MODEL, defaultModel: SMALL_MODEL, defaultTalkKey: TALK_KEY, kinds: [...SPOKEN_YES], crew: { id: who.id, name: who.name, called: calledNow(who.id), emoji: who.emoji } };
 }
 export type VelocityState = ReturnType<typeof velocityState>;
 
@@ -129,6 +129,9 @@ function cardsNow(): AppCard[] {
   });
 }
 
+// Someone in the crew as a turn knows them: their name, how a sentence says it, and the others they answer to.
+const member = (c: Identity) => ({ id: c.id, name: c.name, called: calledNow(c.id), aliases: c.aliases });
+
 export function appState(page: PageNow, sections?: unknown): AppState {
   const h = history();
   const told = h.conversations.slice(0, CONVERSATIONS_TOLD);
@@ -138,7 +141,8 @@ export function appState(page: PageNow, sections?: unknown): AppState {
   return {
     page,
     paused: isPaused(),
-    crew: Object.values(CREW).filter((c) => takesQuests(c.id)).map((c) => ({ id: c.id, name: c.name })),
+    crew: Object.values(CREW).filter((c) => takesQuests(c.id)).map(member),
+    outrider: member(outriderNow()),
     running: [...runningWork().values()].filter((r) => !r.controller?.signal.aborted).map((r) => ({
       id: r.id, ...(r.thread ? { conversation: r.thread } : {}), title: clip((r.thread && titles.get(r.thread)) || r.task || r.label, 100), task: clip(r.task, 160),
     })),
@@ -165,7 +169,7 @@ export function velocityPrompt(state: AppState, heard = true): { steady: string;
 // Who they are and how a turn goes: the same from ask to ask (it changes only with the pack's words).
 function steadyPrompt(): string {
   const me = outriderNow();
-  return `You are the ${me.name}, the ${w("crew")} member who works Outpost's own interface for Velocity, its voice mode.
+  return `You are ${calledNow(me.id)}, the ${w("crew")} member who works Outpost's own interface for Velocity, its voice mode.
 
 ${OUTRIDER_SPEC.persona}
 
@@ -367,7 +371,7 @@ async function runTurn(o: { id: string; text: string; heard: boolean; page: Page
   const started = new Date();
   const set = velocitySettings();
   const state = appState(o.page, o.sections);
-  const turn: VelocityTurn = { id: o.id, state, hands, readBack: set.readBack, spokenYes: set.spokenYes, signal: o.signal };
+  const turn: VelocityTurn = { id: o.id, said: o.text, state, hands, readBack: set.readBack, spokenYes: set.spokenYes, signal: o.signal };
   const sys = velocityPrompt(state, o.heard);
   const about = { model: o.model, runtime: o.runtime };
   const took = () => ({ ms: Date.now() - started.getTime() });

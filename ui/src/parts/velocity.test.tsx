@@ -8,7 +8,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); document.
 
 const KEY = "Ctrl+Alt+Space";
 const bar = () => screen.getByRole("region", { name: "Velocity: Outrider" });
-const field = () => screen.queryByRole("textbox", { name: "Type what you want Outrider to do" }) as HTMLInputElement | null;
+const field = () => screen.queryByRole("textbox", { name: "Type what you want the Outrider to do" }) as HTMLInputElement | null;
 const heard = () => screen.queryByRole("group", { name: "What was heard" });
 
 test("idle: the field, the key in a Kbd, the Talk button, and the crew member's ring", () => {
@@ -20,7 +20,7 @@ test("idle: the field, the key in a Kbd, the Talk button, and the crew member's 
   expect(bar().querySelector(".pc-kbd")?.textContent).toBe(KEY);
   expect(bar().querySelector(".pc-vbar__hint")?.textContent).toBe(`Hold ${KEY} and say what you want, or type it.`);
   expect(screen.getByRole("img", { name: "Outrider" }).getAttribute("data-crew")).toBe("outrider");
-  const talk = screen.getByRole("button", { name: "Talk to Outrider" });
+  const talk = screen.getByRole("button", { name: "Talk to the Outrider" });
   expect(talk.className).toContain("pc-talk"); // dictation's Talk button, not a second one
   expect(talk.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(talk);
@@ -57,7 +57,7 @@ test("the caller may keep what's typed", () => {
 test("a refused microphone: the Talk button is off and says why, and the bar says to type", () => {
   const onTalk = vi.fn();
   render(<VelocityBar state="idle" keys={KEY} noMic="The microphone was refused." onTalk={onTalk} onAsk={() => {}} />);
-  const talk = screen.getByRole("button", { name: "Talk to Outrider" });
+  const talk = screen.getByRole("button", { name: "Talk to the Outrider" });
   expect(talk.getAttribute("aria-disabled")).toBe("true");
   expect(talk.getAttribute("title")).toBe("The microphone was refused.");
   expect(bar().querySelector(".pc-vbar__hint")?.textContent).toBe("The microphone was refused. Type what you want instead.");
@@ -74,7 +74,7 @@ test("listening: the words so far in the field's place, the level, and how it en
   expect(level.getAttribute("aria-valuenow")).toBe("100");
   expect(screen.getByRole("status").contains(level)).toBe(false); // it moves many times a second
   expect(screen.getByRole("status").contains(heard())).toBe(false);
-  expect(screen.getByRole("button", { name: "Talk to Outrider" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Talk to the Outrider" }).getAttribute("aria-pressed")).toBe("true");
   expect(bar().querySelector(".pc-vbar__hint")?.textContent).toBe(`Let go of ${KEY} when you're done.`);
   // Words arrive as you speak: the same box takes them.
   const box = heard();
@@ -100,7 +100,7 @@ test("working: said from the moment of letting go, with what was heard and a Sto
   expect(heard()!.textContent).toBe("review the open pull request");
   expect(field()).toBeNull();
   expect(screen.getByRole("img", { name: "Outrider, working" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Talk to Outrider" }).getAttribute("aria-busy")).toBe("true");
+  expect(screen.getByRole("button", { name: "Talk to the Outrider" }).getAttribute("aria-busy")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: /Stop/ }));
   expect(onStop).toHaveBeenCalledTimes(1);
 });
@@ -139,7 +139,7 @@ test("off: it says so, and nothing can be asked", () => {
   render(<VelocityBar state="off" keys={KEY} onTalk={() => {}} onAsk={() => {}} />);
   expect(screen.getByRole("status").textContent).toBe("OffVelocity is off.");
   expect(field()!.disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "Talk to Outrider" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Talk to the Outrider" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("img", { name: "Outrider, off" })).toBeTruthy();
   expect(bar().querySelector(".pc-vbar__hint")).toBeNull();
 });
@@ -148,8 +148,15 @@ test("the pack's name and picture for the crew member", () => {
   render(<VelocityBar state="idle" name="Pathfinder" mark={<span data-testid="mine" />} onTalk={() => {}} onAsk={() => {}} />);
   expect(screen.getByRole("region", { name: "Velocity: Pathfinder" })).toBeTruthy();
   expect(screen.getByTestId("mine")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Talk to Pathfinder" })).toBeTruthy();
-  expect(screen.getByPlaceholderText("Ask Pathfinder…")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Talk to the Pathfinder" })).toBeTruthy();
+  expect(screen.getByPlaceholderText("Ask the Pathfinder…")).toBeTruthy();
+});
+
+test("a name that takes no \"the\" is said without one: the placeholder, the field and the Talk button", () => {
+  render(<VelocityBar state="idle" name="Turbo" called="Turbo" onTalk={() => {}} onAsk={() => {}} />);
+  expect(screen.getByRole("button", { name: "Talk to Turbo" })).toBeTruthy();
+  expect(screen.getByPlaceholderText("Ask Turbo…")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Type what you want Turbo to do" })).toBeTruthy();
 });
 
 const STATES: VelocityState[] = ["idle", "listening", "working", "confirm", "done", "error", "off"];

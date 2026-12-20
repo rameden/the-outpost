@@ -143,6 +143,7 @@ export function Velocity({ S, hands, slot, over }: Props) {
   if (!on) return null;
 
   const name = S?.velocity?.crew?.name ?? "Outrider";
+  const called = S?.velocity?.crew?.called ?? `the ${name}`; // as a sentence says it: "the Outrider", "Turbo"
   const state: VelocityState = t.phase;
   const noMic = t.noMic ?? cant?.line;
   const talk = () => { if (turnNow().phase === "listening") letGo(); else hold("button"); };
@@ -159,7 +160,7 @@ export function Velocity({ S, hands, slot, over }: Props) {
 
   const bar = (
     <div ref={host} className={over || !slot ? "velocity-host velocity-float" : "velocity-host velocity-docked"}>
-      <VelocityBar state={state} name={name} heard={listening ? live : t.heard} reply={t.line} levels={levels} keys={keys} noMic={noMic}
+      <VelocityBar state={state} name={name} called={called} heard={listening ? live : t.heard} reply={t.line} levels={levels} keys={keys} noMic={noMic}
         onTalk={talk} onAsk={(said) => { setText(""); typed(said); }} text={text} onText={setText} onStop={() => void escape()} hint={hint} actions={actions}>
         {state === "confirm" && rb && (
           <ReadBack kind={rb.kind === "answer" ? "answer" : "send"} to={rb.to?.name ?? rb.card?.title ?? ""} lead={`${rb.title}:`} words={rb.words}

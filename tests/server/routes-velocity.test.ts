@@ -22,7 +22,7 @@ test("the state as an outpost starts: off, with its defaults, and nothing writte
   assert.deepEqual(r.json, {
     on: false, model: null, talkKey: { code: "Space", ctrl: true, alt: true }, readBack: true, spokenYes: ["plan", "question"], spokenReplies: false,
     modelNow: r.json.defaultModel, defaultModel: r.json.defaultModel, defaultTalkKey: { code: "Space", ctrl: true, alt: true }, kinds: ["plan", "question"],
-    crew: { id: "outrider", name: "Outrider", emoji: "🐎" },
+    crew: { id: "outrider", name: "Outrider", called: "the Outrider", emoji: "🐎" },
   });
   assert.match(r.json.defaultModel, /^claude-haiku/);
   assert.ok(!existsSync(join(camp, "camp", "velocity.json")));

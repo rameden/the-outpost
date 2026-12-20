@@ -43,7 +43,8 @@ export type AppCard = { id: string; kind: Question["kind"]; title: string; body:
 export type AppState = {
   page: PageNow;
   paused: boolean;
-  crew: { id: string; name: string }[];                                              // who can be sent work
+  crew: Member[];                                                                    // who can be sent work
+  outrider?: Member;                                                                 // Velocity's own crew member, who never is
   running: { id: string; conversation?: string; title: string; task: string }[];     // runs going now
   cards: AppCard[];                                                                  // cards that wait on you, oldest first
   conversations: { id: string; title: string; project: string; with: string; updated: string; lastRun?: string }[]; // newest first
@@ -51,6 +52,11 @@ export type AppState = {
   tickets: { key: string; title: string; status: string }[];
   sections: { id: string; label: string }[];                                         // Settings' sections
 };
+
+// Someone in the crew as the turn knows them: called is their name as a sentence says it ("the
+// Scout", "Santa"), and aliases every other name they answer to (other packs', lower case).
+export type Member = { id: string; name: string; called?: string; aliases?: readonly string[] };
+const calledOf = (m: Pick<Member, "name" | "called">) => m.called ?? `the ${m.name}`;
 
 // What the tools do things with: the page's own routes' code, given by the turn.
 export type Hands = {
@@ -77,7 +83,7 @@ export type ReadBack = {
   title: string;        // "Send this to the Quartermaster", "Say this to the work that's going", "Answer the plan"
   words: string;        // what goes on a yes: the message, or "Approve", "Deny", or your answer to a question
   canChange: boolean;   // whether the words may be replaced: a message, or a question's answer; never an approve or a deny
-  to?: { id: string; name: string };                                     // send: who it goes to
+  to?: { id: string; name: string; called?: string };                    // send: who it goes to
   run?: string;                                                          // steer: the run it's said to
   conversation?: string;                                                 // send: the conversation it carries on (none: a new one)
   card?: { id: string; kind: Question["kind"]; title: string };          // answer: the card
@@ -99,6 +105,7 @@ export type Outcome = {
 // One turn, as its tools see it. A turn takes one tool call: the first.
 export type VelocityTurn = {
   id: string;
+  said: string;                 // what the user said (or typed): who it names is checked against it
   state: AppState;
   hands: Hands;
   readBack: boolean;            // the setting, read once as the turn starts
@@ -125,20 +132,20 @@ const said = (line: string, tool: string): Outcome => ({ status: "said", line, t
 // What's passed on, without the words that only said where to pass it: "ask the crew to review it"
 // sends "review it". A model told to leave them out still keeps them now and then.
 const LEAD_IN = /^(?:(?:please|ok|okay|and|so|now)[,\s]+)*(?:(?:can|could|would) you\s+)?(?:(?:ask|tell|get|have|let)\s+(?:the\s+)?(?:crew|team|quartermaster|them|him|her|everyone|everybody|[a-z]+(?:\s[a-z]+)?)\s+(?:to\s+|that\s+)?|send\s+(?:this|that|it)?\s*to\s+(?:the\s+)?[a-z]+(?:\s[a-z]+)?\s*[:,]\s*)/i;
-export function passOn(words: string, crew: readonly { id: string; name: string }[]): string {
+export function passOn(words: string, crew: readonly Member[]): string {
   const m = LEAD_IN.exec(words);
   if (!m) return words;
   // A lead-in names who it's for: the crew, them, or someone in it. Anything else stays as said ("ask Jira to…" is the request).
   const who = m[0].replace(/^(?:(?:please|ok|okay|and|so|now)[,\s]+)*(?:(?:can|could|would) you\s+)?(?:ask|tell|get|have|let|send\s+(?:this|that|it)?\s*to)\s+(?:the\s+)?/i, "").replace(/\s*(?:to|that|[:,])\s*$/i, "").trim().toLowerCase();
   const generic = ["crew", "team", "quartermaster", "them", "him", "her", "everyone", "everybody"];
-  if (!generic.includes(who) && !crew.some((c) => c.name.toLowerCase() === who || c.id === who)) return words;
+  if (!generic.includes(who) && !crew.some((c) => c.name.toLowerCase() === who || c.id === who || !!c.aliases?.includes(who))) return words;
   const rest = words.slice(m[0].length).trim();
   return rest ? rest[0].toLowerCase() + rest.slice(1) : words;
 }
 
 // Finding something by what it was called: the share of the words asked for that its name has
-// ("the launch plan" finds "Launch plan for January"). Half of them at least; the first of equals
-// (lists come newest first).
+// ("the launch plan" finds "Launch plan for January"). More than half of them, so one word of two
+// isn't enough ("lab assistant" isn't the Lab Lead); the first of equals (lists come newest first).
 const SMALL_WORDS = new Set(["the", "a", "an", "my", "our", "your", "about", "on", "of", "for", "to", "in", "with", "and", "that", "this", "conversation", "chat", "one"]);
 const terms = (s: string) => s.normalize("NFKC").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
 const alike = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
@@ -153,7 +160,17 @@ export function nearest<T>(name: string, items: readonly T[], called: (item: T) 
     const score = Math.max(0, ...has.map((words) => ask.filter((t) => words.some((x) => alike(t, x))).length / ask.length));
     if (score > most) { most = score; best = item; }
   }
-  return most >= 0.5 ? best : undefined;
+  return most > 0.5 ? best : undefined;
+}
+
+// Whether what was said names someone: their id, their name or another they answer to, as whole
+// words, or with an s on the end ("the scouts", "Scout's" once the apostrophe has gone).
+export function namedIn(said: string, m: Member): boolean {
+  const heard = ` ${terms(said).join(" ")} `;
+  return [m.id, m.name, ...(m.aliases ?? [])].some((n) => {
+    const t = terms(n).join(" ");
+    return !!t && (heard.includes(` ${t} `) || heard.includes(` ${t}s `));
+  });
 }
 
 // ---------- app_command ----------
@@ -261,7 +278,7 @@ async function sendNow(hands: Hands, p: Pick<Pending, "words" | "to" | "replyTo"
   const r = await hands.send({ text: `@${to.id} ${p.words}`, ...(p.replyTo ? { replyTo: p.replyTo } : {}), ...(p.project ? { project: p.project } : {}) });
   if (!r.ok) return said(oneLine(`Not sent: ${r.why}`), tool);
   return {
-    status: "done", tool, line: `Sent to the ${to.name}.`, did: { what: "sent", run: r.run, conversation: r.thread },
+    status: "done", tool, line: `Sent to ${calledOf(to)}.`, did: { what: "sent", run: r.run, conversation: r.thread },
     // (A new conversation isn't on screen yet: the page goes to it, as it does when you send one yourself.)
     actions: r.isNew ? [{ do: "go", to: "conversation", id: r.thread, title: oneLine(p.words, 80) }] : [],
   };
@@ -281,11 +298,28 @@ function runMeant(turn: VelocityTurn, id: unknown): AppState["running"][number] 
     ?? (going.length === 1 ? going[0] : undefined);
 }
 
+// Who a send goes to. The model's `to` is taken only when what was said names that one: a model
+// picks someone by what the work is now and then ("look up" to the Scout), and with read-back off
+// that would go without your seeing it. Anyone else, the Outrider's own name and nobody at all go
+// to the Quartermaster. A name that was said and is nobody's is said back, so nothing goes astray.
+function sendTo(turn: VelocityTurn, given: string): Member | { nobody: string } {
+  const s = turn.state;
+  const lead = s.crew.find((c) => c.id === "quartermaster") ?? { id: "quartermaster", name: "Quartermaster" };
+  const who = given.trim().toLowerCase();
+  if (!who || who === lead.id) return lead;
+  const me = s.outrider;
+  if (me && (who === me.id || who === me.name.toLowerCase() || me.aliases?.includes(who))) return lead;
+  const named = (m: Member) => namedIn(turn.said, m);
+  const member = s.crew.find((c) => c.id === who || c.name.toLowerCase() === who || !!c.aliases?.includes(who)) ?? nearest(who, s.crew, (c) => [c.name, c.id]);
+  if (member) return named(member) ? member : lead;
+  return namedIn(turn.said, { id: who, name: given.trim() }) ? { nobody: given.trim() } : lead;
+}
+
 async function appAskCrew(turn: VelocityTurn, input: any): Promise<Outcome> {
   const tool = "app_ask_crew";
   const action = String(input?.action ?? "").trim().toLowerCase();
   const s = turn.state;
-  const words = passOn(wordsOf(input?.words), s.crew);
+  const words = passOn(wordsOf(input?.words), [...s.crew, ...(s.outrider ? [s.outrider] : [])]);
   if (action === "stop") {
     // At once, read-back or not: stopping is the thing you say when something is going wrong.
     const all = input?.all === true;
@@ -306,17 +340,16 @@ async function appAskCrew(turn: VelocityTurn, input: any): Promise<Outcome> {
   }
   if (action === "send") {
     if (!words) return said("Say what to ask them.", tool);
-    const who = String(input?.to ?? "").trim().toLowerCase() || "quartermaster";
-    const to = s.crew.find((c) => c.id === who) ?? nearest(who, s.crew, (c) => [c.name, c.id]);
-    if (!to) return said(`There's nobody called "${oneLine(who, 40)}" to ask.`, tool);
+    const to = sendTo(turn, String(input?.to ?? ""));
+    if ("nobody" in to) return said(`There's nobody called "${oneLine(to.nobody, 40)}" to ask.`, tool);
     // Like typing in the message box: it carries on the conversation showing, unless a new one was asked for.
     const here = input?.new === true ? undefined : s.conversations.find((c) => c.id === s.page.conversation);
     const p: Pending = {
-      id: turn.id, kind: "send", title: `Send this to the ${to.name}`, words, canChange: true, to: { id: to.id, name: to.name },
+      id: turn.id, kind: "send", title: `Send this to ${calledOf(to)}`, words, canChange: true, to: { id: to.id, name: to.name, ...(to.called ? { called: to.called } : {}) },
       ...(here?.lastRun ? { conversation: here.id, replyTo: here.lastRun } : {}), ...(s.page.project ? { project: s.page.project } : {}),
     };
     if (!turn.readBack) return sendNow(turn.hands, p);
-    return { status: "confirm", tool, line: oneLine(`Send this to the ${to.name}: ${asking(words)}`), actions: [], readBack: p };
+    return { status: "confirm", tool, line: oneLine(`Send this to ${calledOf(to)}: ${asking(words)}`), actions: [], readBack: p };
   }
   return said(`That isn't something to ask of the ${w("crew")}.`, tool);
 }

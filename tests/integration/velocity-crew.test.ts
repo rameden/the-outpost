@@ -20,7 +20,7 @@ const { state } = await import("../../src/services/outposts/campstate.service.ts
 const { outpostFacts } = await import("../../src/services/outposts/hub.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { SMALL_MODEL } = await import("../../src/providers/small.provider.ts");
-const { PACKS, PACK_CREW, PACK_NAMED, packFrom, packName } = await import("../../src/shared/packs.ts");
+const { PACKS, PACK_CREW, PACK_NAMED, packFrom, packName, theName } = await import("../../src/shared/packs.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
 after(() => rl.close());
 
@@ -63,7 +63,7 @@ test("turning it on seats them after everyone else, tells the page, and changes 
   off();
   assert.deepEqual(told, ["velocity"]);
   assert.equal(now.on, true);
-  assert.deepEqual(now.crew, { id: "outrider", name: "Outrider", emoji: "🐎" });
+  assert.deepEqual(now.crew, { id: "outrider", name: "Outrider", called: "the Outrider", emoji: "🐎" });
   assert.equal(JSON.parse(readFileSync(VELOCITY_PATH, "utf8")).on, true);
   assert.deepEqual(crew.CREW_IDS, [...SIX, "cook", "outrider"], "listed, and last");
   const me = crew.CREW[OUTRIDER];
@@ -185,7 +185,7 @@ test("no name of theirs is anyone else's, in any pack, and each pack's name is w
     crew.setPack(p.id);
     assert.deepEqual([crew.CREW[OUTRIDER].name, crew.CREW[OUTRIDER].emoji], NAMES[p.id], p.id);
     assert.deepEqual([OUTRIDER_SPEC.name, OUTRIDER_SPEC.emoji], NAMES[p.id], `${p.id}: their kit is called the same`);
-    assert.deepEqual(velocityState().crew, { id: "outrider", name: NAMES[p.id][0], emoji: NAMES[p.id][1] });
+    assert.deepEqual(velocityState().crew, { id: "outrider", name: NAMES[p.id][0], called: p.id === "arcade" ? "Turbo" : `the ${NAMES[p.id][0]}`, emoji: NAMES[p.id][1] });
     assert.match(crew.identityBlock(OUTRIDER), new RegExp(`^You are the ${NAMES[p.id][0]} `, "m"));
     assert.equal(crew.currentName("Outrider"), NAMES[p.id][0], `${p.id}: history under the Guild's name reads under this pack's`);
     for (const id of BUILT_IN) assert.doesNotMatch(crew.identityBlock(id), new RegExp(`\\b${NAMES[p.id][0]}\\b|Outrider`), `${p.id}: ${id} isn't told of them`);
@@ -276,4 +276,19 @@ test("the star chart counts the six every outpost starts with, and whoever you a
   assert.equal(outpostFacts(dir).crew, 7, "six and the one you added");
   rmSync(dir, { recursive: true, force: true });
   assert.equal(BUILT_IN.length, 6);
+});
+
+test("a name as a sentence says it: \"the\" before most, none before a name the pack marks bare", async () => {
+  await setVelocity({ on: true });
+  const called = (pack: string) => { crew.setPack(pack); return [crew.calledNow("quartermaster"), crew.calledNow("scout"), crew.calledNow("wizard"), crew.calledNow(OUTRIDER)]; };
+  assert.deepEqual(called("guild"), ["the Quartermaster", "the Scout", "the Wizard", "the Outrider"]);
+  assert.deepEqual(called("winter"), ["Santa", "the Reindeer", "the Sleigh Pilot", "the Elf"]);
+  assert.deepEqual(called("arcade"), ["the Game Master", "the Speedrunner", "Player Two", "Turbo"]);
+  // A pack of your own may mark a name bare too, and a name it doesn't mark keeps its "the".
+  const mine = packFrom({ name: "Mine", crew: { ...PACKS[0].crew, scout: { name: "Robin", emoji: "🐦", bare: true } }, outrider: { name: "Courier", emoji: "🏃" }, words: PACKS[0].words }, { packs: PACKS });
+  assert.deepEqual([mine.crew.scout.bare, mine.outrider.bare], [true, undefined]);
+  assert.equal(theName(mine.crew.scout), "Robin");
+  assert.equal(theName(mine.outrider), "the Courier");
+  crew.setPack("guild");
+  await setVelocity({ on: false });
 });

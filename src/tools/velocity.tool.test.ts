@@ -34,10 +34,10 @@ const state = (): State => ({
 });
 
 type Did = { sent: { text: string; replyTo?: string }[]; steered: [string, string][]; stopped: (string | undefined)[]; answered: [string, string][] };
-function turnWith(o: { readBack?: boolean; spokenYes?: string[]; s?: State } = {}): { turn: Turn; did: Did } {
+function turnWith(o: { readBack?: boolean; spokenYes?: string[]; s?: State; said?: string } = {}): { turn: Turn; did: Did } {
   const did: Did = { sent: [], steered: [], stopped: [], answered: [] };
   const turn: Turn = {
-    id: `t-${Math.random().toString(36).slice(2)}`, state: o.s ?? state(), readBack: o.readBack ?? true, spokenYes: o.spokenYes ?? ["plan", "question"],
+    id: `t-${Math.random().toString(36).slice(2)}`, said: o.said ?? "", state: o.s ?? state(), readBack: o.readBack ?? true, spokenYes: o.spokenYes ?? ["plan", "question"],
     hands: {
       send: async (m) => { did.sent.push(m); return { ok: true, run: "r-new", thread: m.replyTo ? "c-review" : "r-new", isNew: !m.replyTo }; },
       steer: (run, text) => { did.steered.push([run, text]); },
@@ -245,4 +245,71 @@ test("what's passed on leaves out the words that only said who it's for", async 
   ]) assert.equal(passOn(said, crew), sent, said);
   const { turn } = turnWith();
   assert.equal((await carryOut(turn, "app_ask_crew", { action: "send", words: "Ask the crew to review the open pull request" })).readBack!.words, "review the open pull request");
+});
+
+// ---------- Who a send goes to ----------
+
+// The Guild's crew with the names they answer to under other packs, and the Outrider, who's never sent work.
+const crewOf = (pack: "guild" | "winter" | "lab"): State => ({
+  ...state(),
+  crew: pack === "winter"
+    ? [{ id: "quartermaster", name: "Santa", called: "Santa", aliases: ["quartermaster", "commander"] }, { id: "scout", name: "Reindeer", called: "the Reindeer", aliases: ["scout", "navigator"] }]
+    : pack === "lab"
+      ? [{ id: "quartermaster", name: "Lab Lead", called: "the Lab Lead", aliases: ["quartermaster"] }, { id: "scout", name: "Field Researcher", called: "the Field Researcher", aliases: ["scout"] }]
+      : [{ id: "quartermaster", name: "Quartermaster", called: "the Quartermaster", aliases: ["commander", "santa"] }, { id: "scout", name: "Scout", called: "the Scout", aliases: ["navigator", "reindeer"] }],
+  outrider: pack === "winter" ? { id: "outrider", name: "Elf", called: "the Elf", aliases: ["outrider", "turbo", "sheepdog"] }
+    : pack === "lab" ? { id: "outrider", name: "Lab Assistant", called: "the Lab Assistant", aliases: ["outrider", "elf"] }
+    : { id: "outrider", name: "Outrider", called: "the Outrider", aliases: ["elf", "turbo", "sheepdog", "lab assistant"] },
+});
+const sendTo = async (pack: "guild" | "winter" | "lab", said: string, to: string | undefined, words = "look up the release notes") => {
+  const { turn } = turnWith({ s: crewOf(pack), said });
+  const o = await carryOut(turn, "app_ask_crew", { action: "send", words, ...(to !== undefined ? { to } : {}) });
+  return { o, who: o.readBack?.to?.id, line: o.line };
+};
+
+test("a send goes to the crew member the model names only when what was said names them; anyone else's goes to the lead", async () => {
+  assert.equal((await sendTo("guild", "Ask the Scout to look up the release notes", "scout")).who, "scout");
+  assert.equal((await sendTo("guild", "ask the scouts to look up the release notes", "scout")).who, "scout", "heard with an s");
+  assert.equal((await sendTo("guild", "Ask the navigator to look up the release notes", "scout")).who, "scout", "another pack's name for them");
+  assert.equal((await sendTo("guild", "Look up the release notes", "scout")).who, "quartermaster", "nobody was named: the model picked by the work");
+  assert.equal((await sendTo("guild", "Look up the release notes", undefined)).who, "quartermaster");
+  // The Outrider asked by their own name (in every pack the drive tried, the model passed it on to someone else).
+  for (const to of ["outrider", "Outrider", "scout", "quartermaster"]) {
+    const r = await sendTo("guild", "Ask the Outrider to look up the release notes", to, "Ask the Outrider to look up the release notes");
+    assert.equal(r.who, "quartermaster", to);
+    assert.equal(r.line, "Send this to the Quartermaster: look up the release notes?", to);
+  }
+  const elf = await sendTo("winter", "Ask the elf to look up the release notes", "elf");
+  assert.equal(elf.who, "quartermaster");
+  assert.equal(elf.line, "Send this to Santa: look up the release notes?", "Santa takes no \"the\"");
+  assert.equal((await sendTo("winter", "Ask the elf to look up the release notes", "scout")).who, "quartermaster", "not the Reindeer");
+  // Someone named who isn't in the crew is said back, and nothing goes.
+  assert.equal((await sendTo("guild", "Ask Bob to review it", "bob", "review it")).line, `There's nobody called "bob" to ask.`);
+});
+
+test("one shared word in two names nobody: the Lab Assistant isn't the Lab Lead", async () => {
+  const lab = crewOf("lab").crew;
+  assert.equal(nearest("lab assistant", lab, (c) => [c.name, c.id]), undefined);
+  assert.equal(nearest("lab lead", lab, (c) => [c.name, c.id])?.id, "quartermaster");
+  assert.equal(nearest("field researcher", lab, (c) => [c.name, c.id])?.id, "scout");
+  assert.equal(nearest("the researcher", lab, (c) => [c.name, c.id])?.id, "scout", "one word asked, and it's theirs");
+  const r = await sendTo("lab", "Ask the Lab Assistant to look up the release notes", "lab assistant");
+  assert.equal(r.who, "quartermaster");
+  assert.equal(r.line, "Send this to the Lab Lead: look up the release notes?");
+});
+
+test("what's passed on never keeps an \"ask the …\" that names someone in the outpost, the Outrider included", () => {
+  const winter = crewOf("winter");
+  const everyone = [...winter.crew, winter.outrider!];
+  for (const [said, sent] of [
+    ["Ask the Sheepdog to look up the release notes", "look up the release notes"], ["Ask the elf to look up the release notes", "look up the release notes"],
+    ["Ask Santa to wrap the presents", "wrap the presents"], ["ask the navigator to read the RFC", "read the RFC"], ["Ask Jira to close the ticket", "Ask Jira to close the ticket"],
+  ]) assert.equal(passOn(said, everyone), sent, said);
+});
+
+test("read back off, a send to someone who takes no \"the\" says so as it goes", async () => {
+  const { turn, did } = turnWith({ s: crewOf("winter"), said: "Ask Santa to wrap the presents", readBack: false });
+  const o = await carryOut(turn, "app_ask_crew", { action: "send", words: "wrap the presents", to: "quartermaster" });
+  assert.equal(o.line, "Sent to Santa.");
+  assert.equal(did.sent[0].text, "@quartermaster wrap the presents");
 });

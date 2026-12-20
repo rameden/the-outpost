@@ -863,6 +863,8 @@ export interface VelocityBarProps {
   state: VelocityState;
   /** The crew member's name in the pack in use. Default "Outrider". */
   name?: string;
+  /** The name as a sentence says it, with "the" when it takes one: "the Outrider", "Turbo". Default "the" and the name. */
+  called?: string;
   /** Their ring, in place of the CrewMark the bar draws: the pack's picture of them. */
   mark?: React.ReactNode;
   /** Your words as heard: so far while it listens, and in full after. For a typed ask, what you typed. */
@@ -901,7 +903,7 @@ const VELOCITY_SAYS: Record<Exclude<VelocityState, "idle">, [NonNullable<StampPr
 };
 
 /** App patch (parts-sync.ts). Velocity in one bar: the crew member's ring, a box that is the field you type an ask in and, while one is under way, your words as they were heard, the Talk button, and under them one line that says where it stands (listening with the level, working, needs your yes, done, didn't work, off) and what came back. It takes the keyboard only when you click into it. The box is one line and one height in every state: words arriving as you speak run off its left end. */
-export function VelocityBar({ state, name = "Outrider", mark, heard, reply, levels, keys, tap, noMic, onTalk, onAsk, text, onText, onStop, hint, actions, children, className }: VelocityBarProps) {
+export function VelocityBar({ state, name = "Outrider", called = \`the \${name}\`, mark, heard, reply, levels, keys, tap, noMic, onTalk, onAsk, text, onText, onStop, hint, actions, children, className }: VelocityBarProps) {
   const [own, setOwn] = React.useState("");
   const typed = text ?? own;
   const type = (next: string) => { if (text === undefined) setOwn(next); onText?.(next); };
@@ -929,13 +931,13 @@ export function VelocityBar({ state, name = "Outrider", mark, heard, reply, leve
         {mark ?? <CrewMark crew="outrider" label={name} size={24} state={state === "working" ? "working" : state === "confirm" ? "held" : state === "off" ? "off" : undefined} />}
         {under || !onAsk
           ? <div ref={box} className="pc-vbar__heard" role="group" aria-label="What was heard">{heard || <span className="pc-vbar__none">{state === "listening" ? "Say what you want…" : state === "off" ? "" : " "}</span>}</div>
-          : <Input className="pc-vbar__box" aria-label={\`Type what you want \${name} to do\`} placeholder={\`Ask \${name}…\`} enterKeyHint="send" autoComplete="off" value={typed} disabled={state === "off"}
+          : <Input className="pc-vbar__box" aria-label={\`Type what you want \${called} to do\`} placeholder={\`Ask \${called}…\`} enterKeyHint="send" autoComplete="off" value={typed} disabled={state === "off"}
               onChange={e => type(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }} />}
         {!under && onAsk && <Button small onClick={ask} disabled={state === "off" || !typed.trim()}>Ask</Button>}
         {onStop && (state === "listening" || state === "working") && <Button variant="quiet" small kbd="Esc" onMouseDown={e => e.preventDefault()} onClick={onStop}>{state === "listening" ? "Cancel" : "Stop"}</Button>}
-        {onTalk && <TalkButton aria-label={\`Talk to \${name}\`} listening={state === "listening"} busy={state === "working"} off={noMic} keys={keys} tap={tap} disabled={state === "off"}
-          title={noMic ?? (state === "listening" ? "Stop listening" : \`Talk to \${name}\${keys ? (tap ? \` (or press \${keys}, talk, and press it again)\` : \` (or hold \${keys} and talk)\`) : ""}\`)}
+        {onTalk && <TalkButton aria-label={\`Talk to \${called}\`} listening={state === "listening"} busy={state === "working"} off={noMic} keys={keys} tap={tap} disabled={state === "off"}
+          title={noMic ?? (state === "listening" ? "Stop listening" : \`Talk to \${called}\${keys ? (tap ? \` (or press \${keys}, talk, and press it again)\` : \` (or hold \${keys} and talk)\`) : ""}\`)}
           onMouseDown={e => e.preventDefault() /* the keyboard stays where it was */} onClick={onTalk} />}
       </div>
       <div className="pc-vbar__line">

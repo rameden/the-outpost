@@ -100,7 +100,7 @@ test("25 with read-back on: nothing is sent before the yes; on the yes it goes t
   try {
     const r = await asked(said(25));
     assert.equal(r.status, "confirm");
-    assert.deepEqual([r.readBack!.kind, r.readBack!.words, r.readBack!.to], ["send", "review the open pull request", { id: "quartermaster", name: "Quartermaster" }]);
+    assert.deepEqual([r.readBack!.kind, r.readBack!.words, r.readBack!.to], ["send", "review the open pull request", { id: "quartermaster", name: "Quartermaster", called: "the Quartermaster" }]);
     assert.equal(r.line, "Send this to the Quartermaster: review the open pull request?");
     assert.equal(queuedWork().length, 0, "nothing was sent");
     const yes = await v.confirmVelocity({ id: r.id, action: "yes" });

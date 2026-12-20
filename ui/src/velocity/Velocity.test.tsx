@@ -39,7 +39,7 @@ const S = (on: boolean) => ({
 let hands: Hands & { command: ReturnType<typeof vi.fn> };
 const reply = (r: Partial<VelocityReply>): VelocityReply => ({ ok: true, id: "x", status: "done", line: "", actions: [], ...r });
 const TALK = { code: "Space", key: " ", ctrlKey: true, altKey: true };
-const field = () => screen.getByRole("textbox", { name: "Type what you want Outrider to do" });
+const field = () => screen.getByRole("textbox", { name: "Type what you want the Outrider to do" });
 const ask = (text: string) => { fireEvent.change(field(), { target: { value: text } }); fireEvent.keyDown(field(), { key: "Enter" }); };
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 
@@ -68,6 +68,14 @@ test("on: the bar sits in the Dock's place, or floats over a full-screen view", 
   rerender(<Velocity S={S(true)} hands={hands} slot={slot} over />);
   expect(slot.querySelector(".pc-vbar")).toBeNull();
   expect(document.body.querySelector(":scope > .velocity-float .pc-vbar")).toBeTruthy();
+});
+
+test("the bar says the seventh's name the way the server's lines do: \"Turbo\", not \"the Turbo\"", () => {
+  const turbo = S(true);
+  turbo.velocity = { ...turbo.velocity!, crew: { id: "outrider", name: "Turbo", called: "Turbo", emoji: "" } };
+  render(<Velocity S={turbo} hands={hands} slot={slot} over={false} />);
+  expect(screen.getByPlaceholderText("Ask Turbo…")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Talk to Turbo" })).toBeTruthy();
 });
 
 test("the typed path runs a known command the same way speech does", () => {
