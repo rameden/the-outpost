@@ -54,7 +54,11 @@ export const phrasesFor = (w: { crew: string; quest: string; camp: string }): Pa
 
 // What a pack calls someone. short: other one-word names they answer to (after @). was: what the
 // Guild pack called them before it called them this (the Wizard was the Test Pilot for a while).
-export type PackName = { name: string; emoji: string; short?: string[]; was?: string[] };
+// bare: a name said without "the" before it, as a person's is: "Santa", not "the Santa".
+export type PackName = { name: string; emoji: string; short?: string[]; was?: string[]; bare?: boolean };
+
+// A name as a sentence says it: "the Scout", "Santa".
+export const theName = (n: { name: string; bare?: boolean }): string => (n.bare ? n.name : `the ${n.name}`);
 
 export type Pack = {
   id: string;
@@ -206,7 +210,7 @@ export const PACKS: Pack[] = [
     name: "Winter",
     about: "Santa's workshop at the North Pole.",
     crew: {
-      quartermaster: { name: "Santa", emoji: "🎅" },
+      quartermaster: { name: "Santa", emoji: "🎅", bare: true },
       scout: { name: "Reindeer", emoji: "🦌" },
       scribe: { name: "List Keeper", emoji: "📜", short: ["keeper"] },
       artificer: { name: "Toymaker", emoji: "🧸" },
@@ -318,9 +322,9 @@ export const PACKS: Pack[] = [
       scribe: { name: "Scorekeeper", emoji: "🏆" },
       artificer: { name: "Cabinet Tech", emoji: "🔧", short: ["tech"] },
       warden: { name: "Referee", emoji: "🏁", short: ["ref"] },
-      wizard: { name: "Player Two", emoji: "👾", short: ["p2"] },
+      wizard: { name: "Player Two", emoji: "👾", short: ["p2"], bare: true },
     },
-    outrider: { name: "Turbo", emoji: "🏎️" },
+    outrider: { name: "Turbo", emoji: "🏎️", bare: true },
     words: {
       crew: "players", quest: "level", quests: "levels", camp: "arcade", expedition: "playthrough",
       member: "player", log: "high score table", ready: "Player one, ready", close: "close the arcade", closing: "Closing the arcade", back: "returns to the arcade", depart: "presses start", hq: "the control panel",
@@ -397,7 +401,7 @@ function nameFrom(raw: unknown, label: string, emoji: string): PackName {
   if (!/^[a-z]/i.test(name) || letters(name).length < 2) throw new Error(`${Label} can't be called "${name}": a name starts with a letter (a to z) and has at least two, so it can be typed after @.`);
   const short = [...new Set((Array.isArray(r.short) ? r.short : String(r.short ?? "").split(/[,\s]+/)).map((x) => oneWord(String(x)).slice(0, 20)))]
     .filter((x) => HANDLE.test(x) && x !== oneWord(name)).slice(0, 4);
-  return { name, emoji: [...String(r.emoji ?? "").trim()].slice(0, 4).join("") || emoji, ...(short.length ? { short } : {}) };
+  return { name, emoji: [...String(r.emoji ?? "").trim()].slice(0, 4).join("") || emoji, ...(short.length ? { short } : {}), ...(r.bare === true ? { bare: true } : {}) };
 }
 
 // Check a pack of your own and turn it into one the camp can wear. Throws with a message for the

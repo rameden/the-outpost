@@ -19,7 +19,7 @@ import { useBrowserShots } from "../browser/popout.ts";
 import { FilesPanel, FilesRail } from "../components/Files.tsx";
 import { NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
-import { appendToNote, newNote, noteFile, notesNow, openNote, titleOf } from "../stores/notes.store.ts";
+import { appendToNote, newNote, noteFile, notesNow, keptLine, openNote } from "../stores/notes.store.ts";
 import { LayoutFrame, railSide } from "../components/Zones.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { hear, MENU_BROWSER } from "../services/bus.service.ts";
@@ -246,7 +246,7 @@ export function App({ store }: { store: FeedStore }) {
     if (target) appendToNote(target.id, text);
     else newNote({ text, from: conversation ? { conversation: conversation.id, title: conversation.title } : undefined });
     if (hasNotes) showNotes(true);
-    tell(store, `${target ? `Added to the note “${titleOf(target)}”` : "Kept in a new note"}${hasNotes ? "" : ". Notes has no zone in your layout: give it one with /layout to see it."}`);
+    tell(store, keptLine(target, hasNotes));
   };
 
   // ---------- Getting about from the keyboard ----------

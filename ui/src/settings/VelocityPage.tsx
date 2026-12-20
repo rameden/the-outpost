@@ -24,6 +24,9 @@ const KIND_LABEL: Record<SpokenKind, string> = { plan: "Plan cards", question: "
 const KIND_HELP: Record<SpokenKind, string> = { plan: "Approve or turn down a plan.", question: "Answer a question one of them asks." };
 const open = (section: string) => say({ do: "command", name: "settings", arg: section });
 
+// The seventh's name as a sentence says it: "the Outrider", "Turbo".
+const calledOf = (v: VelocityState) => v.crew.called ?? `the ${v.crew.name}`;
+
 export function VelocityPage({ S, refresh }: { S: CampState; refresh: () => void }) {
   // (A camp server from before Velocity doesn't send it.)
   const kept = S.velocity as VelocityState | undefined;
@@ -34,7 +37,7 @@ export function VelocityPage({ S, refresh }: { S: CampState; refresh: () => void
   useEffect(() => { setV(S.velocity as VelocityState | undefined); }, [S.velocity]);
 
   if (!v) return <><SettingsSub>Velocity</SettingsSub><SettingsNote>This {w("camp")}'s server is older than this page and has no Velocity. Update it, then look again.</SettingsNote></>;
-  const name = v.crew.name;
+  const called = calledOf(v);
   if (!S.here) {
     return (
       <>
@@ -52,9 +55,9 @@ export function VelocityPage({ S, refresh }: { S: CampState; refresh: () => void
   return (
     <>
       <SettingsSub>Velocity</SettingsSub>
-      <SettingsNote>Hold the talk key, say what you want, and let go: the {name} works the app for you while you watch.</SettingsNote>
+      <SettingsNote>Hold the talk key, say what you want, and let go: {called} works the app for you while you watch.</SettingsNote>
       {error && <Banner tone="bad" title={error} />}
-      <SettingRow label="Velocity" help={`While it's on, the ${name} is with the ${w("crew")}.`}>
+      <SettingRow label="Velocity" help={`While it's on, ${called} is with the ${w("crew")}.`}>
         <Toggle kind="switch" label={v.on ? "On" : "Off"} checked={v.on} disabled={busy} onChange={(ev) => void change({ on: ev.target.checked })} />
       </SettingRow>
       <TalkKey v={v} change={change} />
@@ -66,7 +69,7 @@ export function VelocityPage({ S, refresh }: { S: CampState; refresh: () => void
         ))}
         <SettingsNote>{v.kinds.map((k) => KIND_HELP[k]).filter(Boolean).join(" ")} Shell commands, connector writes, posts under your name and “always allow” always need a click.</SettingsNote>
       </SettingRow>
-      <SettingRow label="Read back first" help={`Before a send or an answer, the ${name} says it back and waits for your yes.`}>
+      <SettingRow label="Read back first" help={`Before a send or an answer, ${called} says it back and waits for your yes.`}>
         <Toggle kind="switch" label={v.readBack ? "On" : "Off"} checked={v.readBack} disabled={busy} onChange={(ev) => void change({ readBack: ev.target.checked })} />
         {!v.readBack && <SettingsNote>Off: sends and answers go the moment you let go, and Stop is what's left.</SettingsNote>}
       </SettingRow>
@@ -114,7 +117,7 @@ function Model({ v, S, change, busy }: { v: VelocityState; S: CampState; change:
   const claude = !v.modelNow.includes(":"); // another provider's model is named provider:model
   const noKey = !S.anthropic?.connected;
   return (
-    <SettingRow label="Model" help={`What the ${v.crew.name} thinks on, for asks that aren't a plain command.`}>
+    <SettingRow label="Model" help={`What ${calledOf(v)} thinks on, for asks that aren't a plain command.`}>
       <ModelSelect label="Velocity's model" value={v.model ?? ""} models={list?.models} disabled={busy}
         extras={[{ value: "", label: `${friendlyModel(v.defaultModel, undefined, all)} (the default)` }]}
         onChange={(m) => void change({ model: m || null })} />

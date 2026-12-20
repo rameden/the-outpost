@@ -5,7 +5,7 @@
 // No tool imports here, so anything can read the crew without import cycles.
 
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
-import { DEFAULT_PACK, PACKS, RETIRED, customPacks, isPack, packAliases, packById, packFrom, packName, retiredAliases, setCustomPacks, setRetired, type Pack, type PackInput, type Taken } from "../../shared/packs.js";
+import { DEFAULT_PACK, PACKS, RETIRED, customPacks, isPack, packAliases, packById, packFrom, packName, retiredAliases, setCustomPacks, setRetired, theName, type Pack, type PackInput, type Taken } from "../../shared/packs.js";
 import { packId, setPackId } from "../outposts/settings.service.js";
 import { fill } from "./wordfill.service.js";
 import { oneLine as line, oneWord } from "../../utils/text.js";
@@ -142,6 +142,15 @@ const mine = (id: string): Identity => (id === OUTRIDER ? outrider : CREW[id]);
 const everyone = (): Identity[] => (CREW[OUTRIDER] ? Object.values(CREW) : [...Object.values(CREW), outrider]);
 // Velocity's crew member as the pack that's on calls them, whether or not Velocity is on.
 export const outriderNow = (): Identity => outrider;
+// Someone in the crew as a sentence says them: "the Scout", or "Santa" for a name the pack in use
+// marks as taking no "the" (packs.ts, bare). Someone you added, or one of the camp's own who kept
+// their Guild name, is "the" and their name.
+export function calledNow(id: string): string {
+  const c = OWN_IDS.includes(id) ? mine(id) : CREW[id];
+  if (!c) return `the ${id}`;
+  const p = OWN_IDS.includes(id) ? packName(id, pack) : undefined;
+  return theName({ name: c.name, bare: !!p?.bare && p.name === c.name });
+}
 // Whether a crew member is ever sent work: everyone but Velocity's.
 export const takesQuests = (id: string): boolean => id !== OUTRIDER;
 

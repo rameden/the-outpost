@@ -1,6 +1,6 @@
 // The page's notes: what you type shows at once and is saved a moment later; an empty note is never sent.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { appendToNote, editNote, flushNotes, loadNotes, newNote, noteFile, notesNow, openNote, removeNote, resetNotes, titleOf } from "./notes.store.ts";
+import { appendToNote, editNote, flushNotes, loadNotes, newNote, noteFile, notesNow, keptLine, openNote, removeNote, resetNotes, titleOf } from "./notes.store.ts";
 
 type Sent = { action: string; id: string; title?: string; text?: string; from?: unknown };
 let sent: Sent[] = [];
@@ -75,4 +75,12 @@ test("a note is called by its title, or its first line; as a file it's Markdown 
   expect(noteFile({ title: "", text: "Rebase before the PR." }).name).toBe("Rebase before the PR.md");
   expect(await f.text()).toBe("# Plan: v2/beta?\n\nship it\n");
   expect(await noteFile({ title: "", text: "# Own heading\n\nbody" }).text()).toBe("# Own heading\n\nbody\n");
+});
+
+test("the line for something kept ends in one full stop, with or without the sentence on Notes' zone", () => {
+  expect(keptLine(undefined, true)).toBe("Kept in a new note.");
+  expect(keptLine({ title: "Plumber", text: "" }, true)).toBe("Added to the note “Plumber”.");
+  expect(keptLine(undefined, false)).toBe("Kept in a new note. Notes has no zone in your layout: give it one with /layout to see it.");
+  expect(keptLine({ title: "", text: "call the plumber" }, false)).toBe("Added to the note “call the plumber”. Notes has no zone in your layout: give it one with /layout to see it.");
+  for (const line of [keptLine(undefined, false), keptLine(undefined, true)]) expect(line).not.toMatch(/\.\./);
 });

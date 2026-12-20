@@ -348,6 +348,24 @@ test("while a read-back waits, a new hold goes to the ask route as usual (the se
   expect(turnNow()).toMatchObject({ phase: "done", line: "Sent." });
 });
 
+test("a spoken no to a read-back is a turn: its line, the bar rung and the time taken", async () => {
+  const bar = control({ class: "pc-vbar" }, "div");
+  const host = document.createElement("div");
+  host.className = "velocity-host";
+  host.appendChild(bar);
+  document.body.appendChild(host);
+  await waiting();
+  server.ask.mockResolvedValueOnce(reply({ id: "rb1", status: "cancelled", line: "Not sent." }));
+  hold("key");
+  letGo();
+  mic.into!("No.");
+  await frames(2);
+  expect(turnNow()).toMatchObject({ phase: "done", line: "Not sent." });
+  expect(turnNow().readBack).toBeUndefined();
+  expect(rung).toEqual([bar]);
+  expect(timings().at(-1)).toMatchObject({ kind: "agent", said: "No.", rung: "bar" });
+});
+
 test("a known command over a waiting read-back runs at once, and the read-back lapses", async () => {
   await waiting();
   typed("open orbit");
