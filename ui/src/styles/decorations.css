@@ -37,8 +37,6 @@
 :root[data-season="spring"][data-theme="dark"] { --decor-ochre: #b9eb8f; --decor-line: #a6d9b0; --decor-glint: #f4fff0; }
 :root[data-season="autumn"][data-theme="dark"] { --decor-ochre: #f5a052; --decor-line: #e0b48a; --decor-glint: #fff2e3; }
 :root[data-season="arcade"][data-theme="dark"] { --decor-ochre: #ff6fcf; --decor-line: #7ef0ff; --decor-glint: #fff0fb; }
-/* (Said twice over so it outranks a pack's orb in light and in dark.) */
-:root[data-season]:not([data-season=""]) .outpost-orb { --orb-navy: var(--decor-navy); --orb-ochre: var(--decor-ochre); --orb-line: var(--decor-line); --orb-glint: var(--decor-glint); }
 /* What falls: one canvas over the window, under every menu and dialog, that takes no clicks. */
 .decor-fall { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 15; color: var(--decor-ink, var(--muted)); }
 /* The lights: hung from the top bar's bottom edge, out of the flow, so the bar keeps its height.

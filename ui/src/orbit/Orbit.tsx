@@ -79,7 +79,7 @@ import { Timeline, type Time } from "./Timeline.tsx";
 // What only Orbit draws, out of the page's first stylesheet (styles/index.css says why).
 import "../styles/orbit-view.css";
 import {
-  PLANET_R, STARS, SUN_R, angleAt, clampZoom, closeZoom, ease, fitZoom, hit, linesFor, orbitOf, placeAt, reachOf, toScreen, withinReach, wrap, zoomAbout,
+  DRIFT, PLANET_R, SPOKES, STARS, SUN_R, angleAt, clampZoom, closeZoom, ease, fitZoom, hit, linesFor, orbitOf, placeAt, reachOf, toScreen, withinReach, wrap, zoomAbout,
   type Camera, type Point, type Spot,
 } from "./scene.ts";
 
@@ -102,7 +102,6 @@ const moonOut = (j: number) => PLANET_R + 7 + j * 4.2; // how far out from its p
 const MOON_FINGER = 7; // how near a press must be to a moon to be on it (screen pixels): any further, and it's the planet's
 // A quest, as the panel and the moons both name it.
 const questKey = (q: { expId: string; id: string }) => `${q.expId}|${q.id}`;
-const DRIFT = [150, -190, 230, -270]; // seconds for a line with nobody on it to drift once round (one way, then the other)
 // HD: where the camera stands. Over the whole system it looks down from a little above (and drifts round slowly);
 // with a planet, from low and to one side of the line to the sun, so the planet is half lit with the sun in the sky behind it.
 const HD_KEY = "camp-orbit-hd", WORLDS_KEY = "camp-orbit-worlds", CUSTOM_KEY = "camp-orbit-custom", SUN_KEY = "camp-orbit-sun", SPIRAL_KEY = "camp-orbit-spiral";
@@ -117,7 +116,6 @@ const NO_COLOUR: Vec3 = [0.49, 0.72, 0.77];
 const EASE_S = 0.26;           // how quickly the camera settles on what it's looking at
 const FAR = 0.7;               // below this many screen pixels to one of the drawing's units, the names lose their second line
 const WIDE = 900, PANEL = 380; // from this width the panel sits beside the system, and is this wide
-const SPOKES = Array.from({ length: 12 }, (_, i) => (i * Math.PI) / 6);
 const WAY_PX = 7; // as big as a waypoint is drawn, in pixels
 const BEAT_MS = 15_000;        // how often the picture looks again at how long things have been out, or quiet
 // On the flat view the satellites of the one you're with go round it this far out (in the drawing's units), a lap in this many seconds.
