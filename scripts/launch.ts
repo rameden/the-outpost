@@ -75,7 +75,8 @@ import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { headNow, updater } from "../src/services/outposts/update.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
-import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
+import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, prepareFor, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
+import { checkBranch, listBranches, type BranchInfo, type Code } from "./branches.ts";
 
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
 const RELEASES_FILE = join(ROOT, campFile("releases.json"));
@@ -110,7 +111,12 @@ type Kid = {
   base: string;                              // where its page is, once it has said
   waiting: ((link: string | null) => void)[]; // launches waiting on its next sign-in link
   tail: string[];                            // the last things it printed, for when it fails to start
+  code: Code | null;                         // the branch it runs, or null: this checkout's code
 };
+
+// What a launch asks to run: a branch, null for this checkout's code, or undefined for either
+// (what's running is gone into as it is, and one that isn't starts on this checkout's code).
+type Want = string | null | undefined;
 
 export function startHub({
   port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s), root = ROOT, restart = null as (() => void) | null,
@@ -143,10 +149,23 @@ export function startHub({
   const starting = new Map<string, Promise<string>>();
   // remember (a job): the outposts it has going, noted in againFile as they change.
   const going = new Set<string>();
+  // Which branch each outpost it started runs (none for this checkout's code), noted with the ids.
+  const noted = (ids: Iterable<string>) => {
+    const branches = Object.fromEntries([...ids].flatMap((id) => { const b = kids.get(id)?.code?.branch ?? wanted.get(id); return b ? [[id, b]] : []; }));
+    return JSON.stringify({ ids: [...ids], ...(Object.keys(branches).length ? { branches } : {}) }) + "\n";
+  };
+  const wanted = new Map<string, string>(); // the branch each one starting was asked for
   const note = () => {
     if (!remember) return;
-    try { writeFileSync(againFile, JSON.stringify({ ids: [...going] }) + "\n"); }
+    try { writeFileSync(againFile, noted(going)); }
     catch (e) { log(`Couldn't note the outposts going: ${e instanceof Error ? e.message : String(e)}`); }
+  };
+  // The branches to pick from (scripts/branches.ts), asked of GitHub afresh at most every few minutes.
+  let fetchedAt = 0;
+  const branchList = async (fresh: boolean): Promise<BranchInfo[]> => {
+    const fetch = fresh || Date.now() - fetchedAt > 5 * 60_000;
+    if (fetch) fetchedAt = Date.now();
+    return listBranches(ROOT, { fetch });
   };
 
   const nextLink = (kid: Kid, ms: number) => new Promise<string | null>((done) => {
@@ -155,10 +174,10 @@ export function startHub({
     kid.waiting.push(got);
   });
 
-  function run(o: Place): Kid {
+  function run(o: Place, code: Code | null): Kid {
     const id = idOf(o);
-    const child = spawnOutpost(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1", ...lanFor }); // so it prints its sign-in link to us (signin-print.ts)
-    const kid: Kid = { child, base: "", waiting: [], tail: [] };
+    const child = spawnOutpost(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1", ...lanFor }, code?.dir ?? ROOT); // so it prints its sign-in link to us (signin-print.ts)
+    const kid: Kid = { child, base: "", waiting: [], tail: [], code };
     kids.set(id, kid);
     const read = (stream: NodeJS.ReadableStream | null) => {
       let pending = "";
@@ -195,10 +214,19 @@ export function startHub({
   // when it's one we started, else asked of it with its key (a window with no address bar and no
   // past visits, like the desktop app's, has no other way in). If that asking fails, its plain
   // address: a browser that has been there before opens it by itself.
-  async function launch(o: Place): Promise<string> {
+  // want: the code to run it on (Want). One the chart started on other code is stopped and started
+  // again on it; one started elsewhere can't be, so it's said.
+  async function launch(o: Place, want: Want = undefined): Promise<string> {
     const id = idOf(o);
     const plain = `http://localhost:${o.port}/`;
-    const ours = kids.get(id);
+    if (want) want = checkBranch(ROOT, want);
+    if (starting.has(id)) { await starting.get(id); return launch(o, want); }
+    let ours = kids.get(id);
+    if (ours && want !== undefined && (ours.code?.branch ?? null) !== want) {
+      log(`[${o.name}] stopping, to start again on ${want ?? "this checkout's code"}.`);
+      await stop(id);
+      ours = undefined;
+    }
     if (ours && ours.base) {
       // Enter in an outpost's terminal prints a new link: press it for them.
       const wait = nextLink(ours, 4000);
@@ -206,26 +234,35 @@ export function startHub({
       try { if (ours.child.stdin?.writable) ours.child.stdin.write("\n"); } catch { /* it has gone */ }
       return (await wait) ?? ours.base;
     }
-    if (starting.has(id)) { await starting.get(id); return launch(o); }
     if (await listening(o.port)) {
+      if (want && !kids.has(id)) throw new Error(`Outpost ${o.name} is running, started outside the chart: stop it where it was started, then launch it here on ${want}.`);
       // Never longer than a few seconds: an outpost that's stuck still gets its plain address.
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<string>((done) => { timer = setTimeout(() => done(plain), 4000); });
       try { return await Promise.race([signInLink(o).catch(() => plain), late]); } finally { clearTimeout(timer); }
     }
-    const kid = run(o);
-    const up = nextLink(kid, 120_000).then((link) => {
+    const up = (async () => {
+      // A branch's worktree, brought up to date and built first (scripts/branches.ts): that can take a while.
+      let code: Code | null = null;
+      if (want) {
+        log(`[${o.name}] getting ${want} ready…`);
+        code = await prepareFor(want, mode, (s) => log(`[${o.name}] ${s}`));
+        log(`[${o.name}] on ${code.branch} (${code.commit}: ${code.subject}), against its own data.`);
+      }
+      const kid = run(o, code);
+      const link = await nextLink(kid, 120_000);
       if (link) return link;
       const said = kid.tail.slice(-6).join("\n");
       if (kid.child.exitCode === null) kid.child.kill("SIGTERM");
-      throw new Error(`Outpost ${o.name} didn't start.${said ? `\n${said}` : ""}`);
-    });
+      throw new Error(`Outpost ${o.name} didn't start${code ? ` on ${code.branch}` : ""}.${said ? `\n${said}` : ""}`);
+    })();
     starting.set(id, up);
+    if (want) wanted.set(id, want);
     try {
       const link = await up;
       going.add(id); note();
       return link;
-    } finally { starting.delete(id); }
+    } finally { starting.delete(id); wanted.delete(id); }
   }
 
   const stop = (id: string) => new Promise<void>((done) => {
@@ -244,7 +281,13 @@ export function startHub({
       home: outpostsHome(),
       outposts: all.map((o, i) => {
         const id = idOf(o);
-        return { id, name: o.name, description: o.description ?? "", port: o.port, dir: o.dir, here: o.dir === ROOT, running: up[i], starting: starting.has(id), ours: kids.has(id), ...outpostFacts(o.dir), ...(route.via === "lan" ? { address: outpostAddress(route, o) } : {}) };
+        const code = kids.get(id)?.code;
+        return {
+          id, name: o.name, description: o.description ?? "", port: o.port, dir: o.dir, here: o.dir === ROOT, running: up[i], starting: starting.has(id), ours: kids.has(id),
+          // The branch it runs, when the chart started it on one (or is starting it on one); null: this checkout's code.
+          branch: code ? { name: code.branch, commit: code.commit, subject: code.subject } : wanted.has(id) ? { name: wanted.get(id)!, commit: "", subject: "" } : null,
+          ...outpostFacts(o.dir), ...(route.via === "lan" ? { address: outpostAddress(route, o) } : {}),
+        };
       }),
     };
   }
@@ -299,6 +342,8 @@ export function startHub({
       if (sealKey) sealing.set(res, sealKey);
       else if (!sameSecret(req.headers["x-hub-token"], key())) return send(res, 401, { error: `Sign in to the star chart with a link made on its machine: ${linkHow}`, signIn: true });
       if (req.method === "GET" && path === "/api/outposts") return send(res, 200, await chart(route));
+      // The branches an outpost can be launched on (scripts/branches.ts), newest first; ?fresh=1 asks GitHub now.
+      if (req.method === "GET" && path === "/api/branches") return send(res, 200, { branches: await branchList(new URL(req.url ?? "/", "http://x").searchParams.has("fresh")) });
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
       if (req.method === "GET" && path === "/api/releases") return send(res, 200, readReleases());
@@ -324,7 +369,7 @@ export function startHub({
       if (path === "/api/restart") {
         if (!restart) return send(res, 409, { error: "The star chart was started in a terminal: stop it there (Ctrl-C) and run npm start again." });
         const again = [...new Set([...kids.keys(), ...starting.keys()])];
-        try { writeFileSync(againFile, JSON.stringify({ ids: again }) + "\n"); }
+        try { writeFileSync(againFile, noted(again)); }
         catch (e) { log(`Couldn't note the outposts to start again: ${e instanceof Error ? e.message : String(e)}`); }
         log(`Starting again: stopping the outposts started here${again.length ? ", to start them again once it's back" : ""}.`);
         send(res, 200, { restarting: true, boot });
@@ -337,8 +382,10 @@ export function startHub({
         // The way in is the outpost's address for that browser: from elsewhere, not this machine's;
         // from here, localhost, whatever name the outpost's own link gives it.
         const at = outpostAddress(route, o);
+        // branch: a name to run it on that branch, null for this checkout's code; left out, as it is.
+        const want: Want = !("branch" in body) ? undefined : body.branch === null || body.branch === "" ? null : String(body.branch);
         let url: string;
-        try { url = await launch(o); }
+        try { url = await launch(o, want); }
         catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
         // Across the network, the outpost has to be listening there too: one the chart started is
         // (it's given LAN mode), one started elsewhere without it isn't.
@@ -388,13 +435,14 @@ export function startHub({
   // each on its own, so one that fails doesn't hold up the rest. What it started, by name. A job
   // keeps the note, now of what came back; otherwise it's used once.
   const bringBack = async () => {
-    const was = readJsonFile(againFile, null) as { ids?: unknown } | null;
+    const was = readJsonFile(againFile, null) as { ids?: unknown; branches?: unknown } | null;
     if (!was) return [];
     if (!remember) rmSync(againFile, { force: true });
     const ids = Array.isArray(was.ids) ? was.ids.filter((x): x is string => typeof x === "string") : [];
     const all = outposts();
     const back = ids.map((id) => all.find((o) => idOf(o) === id)).filter((o): o is Place => !!o);
-    const done = await Promise.all(back.map((o) => launch(o).then(() => { going.add(idOf(o)); return o.name; }, (e) => { log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}`); return null; })));
+    const branches = was.branches && typeof was.branches === "object" ? was.branches as Record<string, unknown> : {};
+    const done = await Promise.all(back.map((o) => launch(o, typeof branches[idOf(o)] === "string" ? branches[idOf(o)] as string : null).then(() => { going.add(idOf(o)); return o.name; }, (e) => { log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}`); return null; })));
     note();
     const names = done.filter((n): n is string => !!n);
     if (names.length) log(`Started again: ${names.join(", ")}.`);
