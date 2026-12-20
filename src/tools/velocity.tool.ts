@@ -119,6 +119,8 @@ export const oneLine = (s: unknown, max = 220): string => {
 };
 const MAX_WORDS = 4000; // a message by voice is a sentence or two
 const wordsOf = (s: unknown) => String(s ?? "").replace(/[ \t]+/g, " ").trim().slice(0, MAX_WORDS);
+// Words read back as a question: "review it." asks "review it?", not "review it.?".
+const asking = (words: string) => `${words.replace(/[\s.!?…]+$/, "")}?`;
 const said = (line: string, tool: string): Outcome => ({ status: "said", line, tool, actions: [] });
 // What's passed on, without the words that only said where to pass it: "ask the crew to review it"
 // sends "review it". A model told to leave them out still keeps them now and then.
@@ -300,7 +302,7 @@ async function appAskCrew(turn: VelocityTurn, input: any): Promise<Outcome> {
     if (!run) return said(s.running.length ? "More than one thing is running. Open the one you mean and say it again." : `Nothing is running to steer. Ask the ${w("crew")} instead.`, tool);
     const p: Pending = { id: turn.id, kind: "steer", title: "Say this to the work that's going", words, canChange: true, run: run.id };
     if (!turn.readBack) return steerNow(turn.hands, p);
-    return { status: "confirm", tool, line: oneLine(`Say this to the work that's going: ${words}?`), actions: [], readBack: p };
+    return { status: "confirm", tool, line: oneLine(`Say this to the work that's going: ${asking(words)}`), actions: [], readBack: p };
   }
   if (action === "send") {
     if (!words) return said("Say what to ask them.", tool);
@@ -314,7 +316,7 @@ async function appAskCrew(turn: VelocityTurn, input: any): Promise<Outcome> {
       ...(here?.lastRun ? { conversation: here.id, replyTo: here.lastRun } : {}), ...(s.page.project ? { project: s.page.project } : {}),
     };
     if (!turn.readBack) return sendNow(turn.hands, p);
-    return { status: "confirm", tool, line: oneLine(`Send this to the ${to.name}: ${words}?`), actions: [], readBack: p };
+    return { status: "confirm", tool, line: oneLine(`Send this to the ${to.name}: ${asking(words)}`), actions: [], readBack: p };
   }
   return said(`That isn't something to ask of the ${w("crew")}.`, tool);
 }
@@ -364,7 +366,7 @@ function appAnswer(turn: VelocityTurn, input: any): Outcome {
     canChange: card.kind === "question", card: { id: card.id, kind: card.kind, title: oneLine(card.title, 80) }, answer: answer as Pending["answer"],
   };
   if (!turn.readBack) return answerNow(turn.hands, s.cards, turn.spokenYes, p, a.said);
-  const line = card.kind === "plan" ? (answer === "deny" ? "Turn the plan down?" : "Approve the plan?") : `Answer the question with: ${a.words}?`;
+  const line = card.kind === "plan" ? (answer === "deny" ? "Turn the plan down?" : "Approve the plan?") : `Answer the question with: ${asking(a.words)}`;
   return { status: "confirm", tool, line: oneLine(line), actions: [cardAction(card)], readBack: p };
 }
 
@@ -388,7 +390,7 @@ export function changeReadBack(p: Pending, words: string): Pending | null {
   return { ...p, words: next, ...(p.kind === "answer" ? { answer: "say" as const } : {}) };
 }
 export const readBackLine = (p: ReadBack): string =>
-  oneLine(p.kind === "answer" && !p.canChange ? (p.answer === "deny" ? "Turn the plan down?" : "Approve the plan?") : `${p.kind === "answer" ? "Answer the question with" : p.title}: ${p.words}?`);
+  oneLine(p.kind === "answer" && !p.canChange ? (p.answer === "deny" ? "Turn the plan down?" : "Approve the plan?") : `${p.kind === "answer" ? "Answer the question with" : p.title}: ${asking(p.words)}`);
 
 // ---------- The tools ----------
 

@@ -25,7 +25,7 @@ import { errorText } from "../services/api.service.ts";
 import { agree, cancel as cancelListen, dictation, onDictation, start as listen, stop as stopListen } from "../services/dictation.service.ts";
 import { askVelocity, cancelVelocity, confirmVelocity, type VelocityPage } from "../services/velocity.service.ts";
 import type { VelocityReadBack, VelocityReply } from "../types/camp.ts";
-import { carryOut, ringWhenThere, runCommand, toldLater, type PageHands } from "./actions.ts";
+import { carryOut, ringOnArrival, ringWhenThere, runCommand, toldLater, type PageHands } from "./actions.ts";
 import { didControls } from "./controls.ts";
 import { markWords, record, startClock, type Clock } from "./timings.ts";
 
@@ -67,6 +67,7 @@ let flight: Flight | null = null;
 let ringing: (() => void) | null = null;
 let later: (() => void) | null = null;   // listening for what a known command's call says once it answers
 const LATE_MS = 4000;
+const ARRIVES_MS = 120_000;          // the weekly review, written by a model: its viewer is rung when it opens
 let clock: Clock | null = null;     // started as the key came up, for the words to finish
 let listenNo = 0;                    // this page's listens, so a late word from one before is known
 let wordsFor = 0;                    // the listen whose words have come
@@ -177,7 +178,9 @@ async function ask(said: string, heard: boolean, c: Clock): Promise<void> {
     const who = m.fill?.kind === "member" ? h.ctx().crew.find((c) => c.id === m.fill!.value)?.name : undefined;
     const r = runCommand(h, m.command, m.arg, m.want, who ? { ...m.fill!, heard: who } : m.fill);
     set({ phase: r.told?.error ? "error" : "done", line: r.line, readBack: undefined, id: undefined, problem: undefined });
-    ringing = ringWhenThere(r.controls, c, { kind: "known", said, heard }, undefined, r.still);
+    const now = ringWhenThere(r.controls, c, { kind: "known", said, heard }, undefined, r.still);
+    const arrives = r.later ? ringOnArrival(r.later, ARRIVES_MS) : null;
+    ringing = arrives ? () => { now(); arrives(); } : now;
     // A call the command made that fails a moment later (the pause, a rating) is said here too.
     const line = r.line;
     later?.();

@@ -134,6 +134,28 @@ test("the read-back: Send by click", async () => {
   expect(screen.getByText("Sent to the Quartermaster.")).toBeTruthy();
 });
 
+test("a typed ask's read-back has the keyboard on Send, so Enter is the yes, and the field has it back after", async () => {
+  await readBack();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Send" }));
+  server.confirm.mockResolvedValue(reply({ status: "done", line: "Sent to the Quartermaster.", did: { what: "sent" } }));
+  fireEvent.click(document.activeElement!); // Enter on a focused button is its click
+  await flush();
+  expect(server.confirm).toHaveBeenCalledWith("rb1", "yes");
+  expect(document.activeElement).toBe(field());
+});
+
+test("the read-back leaves a keyboard you've taken elsewhere where it is", async () => {
+  server.ask.mockReturnValueOnce(new Promise((ok) => setTimeout(() => ok(reply({ id: "rb1", status: "confirm", line: "Send it?", readBack: RB })), 5)));
+  render(<Velocity S={S(true)} hands={hands} slot={slot} over={false} />);
+  ask("Ask the crew to review the open pull request");
+  const box = document.createElement("textarea");
+  document.body.appendChild(box);
+  box.focus();
+  await flush();
+  expect(document.querySelector(".pc-vbar")?.getAttribute("data-state")).toBe("confirm");
+  expect(document.activeElement).toBe(box);
+});
+
 test("the read-back: Change, edit, Enter sends the new words", async () => {
   await readBack();
   server.confirm.mockResolvedValueOnce(reply({ id: "rb1", status: "confirm", line: "", readBack: { ...RB, words: "review it today" } }))

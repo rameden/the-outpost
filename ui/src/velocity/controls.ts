@@ -26,13 +26,16 @@ export type Hook = keyof typeof HOOKS;
 export const hook = (name: Hook, id?: string): { "data-velocity": string } => ({ "data-velocity": id ? `${name}:${id}` : name });
 const at = (name: Hook, id?: string) => `[data-velocity="${id ? `${name}:${id}` : name}"]`;
 const zone = (part: string) => `.zone[data-part="${part}"]`;
+// The Workspace folded away to its rail: the rail's button is where its rows are, so it's what's
+// rung for one of them (New conversation, Tickets, Memory, a conversation, a project).
+const WORKSPACE_RAIL = `${zone("history")} > .pc-rail`;
 // The section Settings is open on, in its list (on a narrow window, its picker).
 const SECTION = `.pc-settings__item[aria-current="page"], .pc-settings select`;
 
 // The controls each known command uses, best first: the first one on the page is rung.
 const COMMANDS: Record<string, string[]> = {
   today: [at("today")],
-  new: [at("new")],
+  new: [at("new"), WORKSPACE_RAIL],
   orbit: [at("views")], trail: [at("views")], constellation: [at("views")], standup: [at("views")],
   terminal: [zone("terminal")], files: [zone("files")], history: [zone("history")], notes: [zone("notes")],
   note: [zone("notes"), ".pc-toaster"],
@@ -41,10 +44,10 @@ const COMMANDS: Record<string, string[]> = {
   next: [".pc-ask:not(.pc-ask--resolved)"],
   find: [".pc-palette__search", ".pc-palette"], help: [".pc-palette__search", ".pc-palette"],
   shortcuts: [".pc-dialog"],
-  tickets: [at("tickets")], ticket: [".pc-dialog", at("tickets")],
-  memory: [at("memory")], wiki: [at("memory")],
+  tickets: [at("tickets"), WORKSPACE_RAIL], ticket: [".pc-dialog", at("tickets"), WORKSPACE_RAIL],
+  memory: [at("memory"), WORKSPACE_RAIL], wiki: [at("memory"), WORKSPACE_RAIL],
   settings: [SECTION, at("settings")], connectors: [SECTION, at("settings")], folders: [SECTION, at("settings")],
-  week: [".pc-viewer"],
+  week: [], // the review takes a model a while to write: the bar now, and its viewer when it lands (laterControls)
   good: [at("composer")], bad: [at("composer")],
   btw: [at("composer")],
 };
@@ -54,12 +57,19 @@ export function commandControls(name: string): string[] {
   return COMMANDS[name] ?? [];
 }
 
+// What a known command brings up some time after it ran, rung when it comes: the weekly review's
+// viewer opens once the review is written.
+const LATER: Record<string, string[]> = { week: [".pc-viewer"] };
+export function laterControls(name: string): string[] {
+  return LATER[name] ?? [];
+}
+
 // The control a page action used: a command's, or where a go went.
 export function goControls(to: string, id: string): string[] {
   switch (to) {
-    case "conversation": return [at("conversation", id)];
-    case "project": return [at("project", id)];
-    case "ticket": return [".pc-dialog", at("tickets")];
+    case "conversation": return [at("conversation", id), WORKSPACE_RAIL];
+    case "project": return [at("project", id), WORKSPACE_RAIL];
+    case "ticket": return [".pc-dialog", at("tickets"), WORKSPACE_RAIL];
     case "setting": return [SECTION, at("settings")];
     case "file": return [".pc-viewer"];
     case "card": return [`#ask-${cssId(id)}`, ".pc-ask:not(.pc-ask--resolved)"];
@@ -80,6 +90,21 @@ export function didControls(what: string, card?: string): string[] {
 }
 
 const cssId = (id: string) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id.replace(/[^\w-]/g, "\\$&"));
+
+// Whether the controls are on the page but can't be seen, so waiting won't bring them: hooks whose
+// zone is hidden (the Workspace's, with the side panes closed). Anything else that matches (a view
+// still being drawn, a pane on its way) is worth the wait.
+export function hiddenOnly(selectors: readonly string[]): boolean {
+  let hidden = false;
+  for (const s of selectors) {
+    let els: NodeListOf<Element>;
+    try { els = document.querySelectorAll(s); } catch { continue; }
+    if (!els.length) continue;
+    if (!s.startsWith("[data-velocity=")) return false;
+    hidden = true;
+  }
+  return hidden;
+}
 
 // The first of these on the page, drawn with a size.
 export function findControl(selectors: readonly string[]): Element | null {

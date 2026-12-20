@@ -86,6 +86,9 @@ test("25: Ask the crew to review the open pull request: read back, then sent to 
   const yes = await carryOutReadBack(o.readBack!, turn.hands, { cards: turn.state.cards, spokenYes: turn.spokenYes });
   assert.deepEqual([yes.status, yes.line, yes.did], ["done", "Sent to the Quartermaster.", { what: "sent", run: "r-new", conversation: "c-review" }]);
   assert.deepEqual(did.sent, [{ text: "@quartermaster review the open pull request", replyTo: "r-review" }]);
+  // Heard with a full stop (as speech-to-text writes it), the line still asks once.
+  const heard = await carryOut(turnWith().turn, "app_ask_crew", { action: "send", words: "review the open pull request." });
+  assert.equal(heard.line, "Send this to the Quartermaster: review the open pull request?");
 });
 
 test("26: Tell them to skip the tests for now: read back, then said to the run in the conversation showing", async () => {
