@@ -97,13 +97,13 @@ export function makeOfferChoices(exp: ChoiceOffers): Tool {
       description: say(
         "When your turn ends with two to four ways forward for the user to pick from, offer them here, then end your turn. The page shows them " +
         "as rows under your reply with a button on each, and a box to answer another way; the pick comes back as a message naming it. " +
-        "Say in your reply what you're asking, but don't number the choices for a number to be typed back. Mark your recommendation as pick. " +
+        "Don't also number them in your reply for a number to be typed back. Mark your recommendation as pick. " +
         "For design options a {member} drew (the design-options skill): their options.json as manifest, and who drew them. " +
-        "Not for one yes (offer_next_step) or a question you need answered before you can plan (ask_user)."),
+        "Not for one yes (offer_next_step) or a question you must have answered to plan (ask_user)."),
       input_schema: {
         type: "object",
         properties: {
-          title: { type: "string", description: "What they're for, in a few words." },
+          title: { type: "string", description: "What they're for." },
           choices: {
             type: "array", maxItems: MOST_CHOICES,
             items: {

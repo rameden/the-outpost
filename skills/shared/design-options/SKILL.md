@@ -1,7 +1,7 @@
 ---
 name: design-options
-description: "Use when the user wants a few designs to pick from before anything is built: \"give me 3 layouts\", \"show me some options\", \"a couple of directions for this screen\", mockups to choose between. Says how to make two or three options that really differ, as HTML mockups in the app's own look with a screenshot each, and how they get to the user as a card to pick from or tweak."
-triggers: design options, options to pick, pick from, layouts, mockups, mock up, directions, variations, before we build, wow factor
+description: "Use when the user wants designs to pick from before anything is built (\"give me 3 layouts\"): how to draw two or three HTML mockups, one screenshot each, to offer as choices."
+triggers: design options, layouts to pick, mockups, directions, before we build
 ---
 
 # Design options to pick from
