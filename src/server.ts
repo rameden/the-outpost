@@ -57,6 +57,7 @@ import { TOKEN } from "./services/outposts/key.service.js";
 import { freshenUsage } from "./services/outposts/usage-refresh.service.js";
 import { finishReplaced } from "./services/memory/keeping.service.js";
 import { closeIndex, flushIndex } from "./services/memory/searchindex.service.js";
+import { coolVelocity, warmVelocity } from "./services/run/velocity.service.js";
 
 // The code goes in what this prints only for a terminal or the star chart (signin-print.service.ts): in a
 // log file it would sit in plain text. The mark is this process's alone, not its children's.
@@ -138,6 +139,7 @@ process.on("exit", () => {
   void closeConnectors();
   stopBrowser();
   closeIndex();
+  coolVelocity();
 });
 let closing = false;
 function shutDown(signal: string) {
@@ -146,6 +148,7 @@ function shutDown(signal: string) {
   const { stopped, waiting } = closeQueue();
   if (stopped.length || waiting) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${waiting} waiting. ${waiting ? "What's waiting goes back in the queue when you start again. " : ""}${stopped.length ? (pickUpMode() === "on" ? "What was running is picked up when you start again." : 'Reply "resume" in a conversation to pick its work back up.') : ""}`);
   stopSlackGateway();
+  coolVelocity();
   endStreams();
   endBrowser();
   flushIndex();
@@ -182,6 +185,8 @@ server.listen(PORT, ACCESS.listen, () => {
   startCodeCacheSweeps((s) => console.log(`${sign()}  Code cache: let go of ${s.rows} row${s.rows === 1 ? "" : "s"} of removed folders and ${s.files} unused file${s.files === 1 ? "" : "s"}${s.bytes ? ` (${(s.bytes / 1e6).toFixed(1)} MB)` : ""}${s.vacuumed ? `; ${s.vacuumed} vacuumed` : ""}.`));
   // The linked folders' code maps, built in the background now so the first run doesn't wait for one (repomap.service.ts).
   warmAtStart();
+  // Velocity left on, its turns on the Claude plan: a Claude Code ready for the first ask (velocity.service.ts).
+  warmVelocity();
   // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a
   // second start that finds the port taken never runs it beside the first.
   try { restoreQueue(); } catch (e: any) { console.error(`💥 bringing back the queue: ${e?.message ?? e}`); }
