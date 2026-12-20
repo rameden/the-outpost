@@ -2,6 +2,7 @@
 // tests (src/providers/acp.provider.test.ts, acp-retries.test.ts and acp-reports.test.ts). What
 // it does is set by FAKE_ACP (JSON):
 //   help: false | string[]   flags its --help leaves out
+//   flags: string[]          the flags its --help names, in place of Copilot's (another runner's CLI)
 //   version: n               the protocol version it answers with
 //   http: false              it only takes MCP servers as commands (the stdio bridge is used)
 //   auth: true               session/new says sign-in is needed
@@ -54,14 +55,14 @@ import { createInterface } from "node:readline";
 const cfg = JSON.parse(process.env.FAKE_ACP || "{}");
 const argv = process.argv.slice(2);
 const log = (rec) => { if (process.env.FAKE_ACP_LOG) appendFileSync(process.env.FAKE_ACP_LOG, JSON.stringify(rec) + "\n"); };
-const FLAGS = ["--acp", "--available-tools", "--deny-tool", "--disable-builtin-mcps", "--allow-tool"];
+const FLAGS = cfg.flags ?? ["--acp", "--available-tools", "--deny-tool", "--disable-builtin-mcps", "--allow-tool"];
 const VARS = ["COPILOT_PROVIDER_TYPE", "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_API_KEY", "COPILOT_MODEL"];
 
 if (argv.includes("--version")) { console.log("fake-cli 9.9.9"); process.exit(0); }
 if (argv[0] === "help" && argv[1] === "providers") { console.log(cfg.keyHelp === false ? "none" : VARS.join("\n")); process.exit(0); }
 if (argv.includes("--help")) { console.log(FLAGS.filter((f) => !(cfg.help ?? []).includes(f)).join("\n")); process.exit(0); }
 
-log({ start: argv, pid: process.pid, env: Object.fromEntries(["COPILOT_PROVIDER_TYPE", "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_API_KEY", "COPILOT_MODEL", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"].map((k) => [k, process.env[k] ?? null])) });
+log({ start: argv, pid: process.pid, env: Object.fromEntries(["COPILOT_PROVIDER_TYPE", "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_API_KEY", "COPILOT_MODEL", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS"].map((k) => [k, process.env[k] ?? null])) });
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
 const update = (u) => send({ method: "session/update", params: { sessionId: "s1", update: u } });
 let nextId = 1000;

@@ -1,5 +1,5 @@
 // Settings → Models → a runner's panel: another company's coding CLI the outpost can run as crew
-// (GitHub Copilot), opened from its tile among the plans. Off until you switch it on. It shows
+// (GitHub Copilot; Antigravity too where CAMP_ANTIGRAVITY_RUNNER=1), opened from its tile among the plans. Off until you switch it on. It shows
 // whether its CLI is installed and signed in, how it's connected (its own sign-in, or a key
 // connected on this page), which of its models Auto may pick, and how it's kept to this outpost's
 // approvals. Signing in happens in the CLI itself.
