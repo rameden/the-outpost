@@ -177,3 +177,7 @@
 @keyframes hub-take { 40% { transform: scale(1.32); } to { transform: scale(1); } }
 @keyframes hub-take-glow { 40% { opacity: 1; transform: scale(1.6); } to { opacity: .72; transform: scale(1); } }
 @keyframes hub-ripple { from { opacity: .85; transform: scale(1); } to { opacity: 0; transform: scale(5); } }
+/* A launch on a branch: what it runs, Pull newest when there's more, and the box it waits for. */
+.hub-branch-test { display: flex; flex-direction: column; gap: 8px; }
+.hub-branch-newer { display: flex; align-items: center; gap: 8px; }
+.hub-branch-newer > p { flex: 1; min-width: 0; }

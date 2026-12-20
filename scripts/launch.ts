@@ -54,6 +54,16 @@
 //
 //   npm start -- --restart  ask the running chart to start again, as its page's Restart does
 //   npm start -- --launch <id>  have the running chart start an outpost (keep.sh start asks this)
+//
+// Running an outpost on a feature branch's code (scripts/branches.ts) is a test, and the chart
+// treats it as one. It's asked for only from this machine (a browser here, the desktop app, a tool
+// here with a proof of the key), never from across the network, since the branch's code runs here
+// as you, outside the crew's sandbox. The ask says it was ticked through (confirmed: the page's box
+// that says the code is untested and could break the outpost or change its data) and which commit
+// the page showed (commit), and the worktree is never moved on by itself: it runs what was last
+// pulled, and Pull newest (POST /api/branches/pull) is the only way it moves. It lasts until the
+// outpost stops: a launch after that, a restart of the chart and a start of the machine all start
+// it on this checkout's code. Nothing notes which branch it was on.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -76,7 +86,7 @@ import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { headNow, updater } from "../src/services/outposts/update.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
 import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, prepareFor, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
-import { checkBranch, listBranches, type BranchInfo, type Code } from "./branches.ts";
+import { checkBranch, listBranches, pullBranch, type BranchInfo, type Code } from "./branches.ts";
 
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
 const RELEASES_FILE = join(ROOT, campFile("releases.json"));
@@ -118,6 +128,14 @@ type Kid = {
 // (what's running is gone into as it is, and one that isn't starts on this checkout's code).
 type Want = string | null | undefined;
 
+// Why a launch on a branch is turned away before anything of it is fetched or run: asked across
+// the network, or without the page's box ticked. null: it may go on.
+export function branchLaunchRefusal(route: { via: string }, body: Record<string, unknown>): { status: number; error: string; confirm?: true } | null {
+  if (route.via !== "here") return { status: 403, error: "A branch's code runs on this machine as you, so it's launched only from here: open the star chart on this machine, or in the desktop app, to try it." };
+  if (body.confirmed !== true) return { status: 400, error: "Tick the box that says you understand this branch's code is untested and could break this outpost or change its data, then launch it.", confirm: true };
+  return null;
+}
+
 export function startHub({
   port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s), root = ROOT, restart = null as (() => void) | null,
   keyFile = KEY_FILE(root), againFile = AGAIN_FILE(root),
@@ -149,11 +167,9 @@ export function startHub({
   const starting = new Map<string, Promise<string>>();
   // remember (a job): the outposts it has going, noted in againFile as they change.
   const going = new Set<string>();
-  // Which branch each outpost it started runs (none for this checkout's code), noted with the ids.
-  const noted = (ids: Iterable<string>) => {
-    const branches = Object.fromEntries([...ids].flatMap((id) => { const b = kids.get(id)?.code?.branch ?? wanted.get(id); return b ? [[id, b]] : []; }));
-    return JSON.stringify({ ids: [...ids], ...(Object.keys(branches).length ? { branches } : {}) }) + "\n";
-  };
+  // The outposts to start again, by id. Not which branch any ran: a run on a branch is a test, and
+  // one started again is on this checkout's code.
+  const noted = (ids: Iterable<string>) => JSON.stringify({ ids: [...ids] }) + "\n";
   const wanted = new Map<string, string>(); // the branch each one starting was asked for
   const note = () => {
     if (!remember) return;
@@ -216,11 +232,13 @@ export function startHub({
   // address: a browser that has been there before opens it by itself.
   // want: the code to run it on (Want). One the chart started on other code is stopped and started
   // again on it; one started elsewhere can't be, so it's said.
-  async function launch(o: Place, want: Want = undefined): Promise<string> {
+  // expect: on a branch, the commit the page showed (scripts/branches.ts: when the worktree is at
+  // another, nothing of it is run).
+  async function launch(o: Place, want: Want = undefined, expect?: string): Promise<string> {
     const id = idOf(o);
     const plain = `http://localhost:${o.port}/`;
     if (want) want = checkBranch(ROOT, want);
-    if (starting.has(id)) { await starting.get(id); return launch(o, want); }
+    if (starting.has(id)) { await starting.get(id); return launch(o, want, expect); }
     let ours = kids.get(id);
     if (ours && want !== undefined && (ours.code?.branch ?? null) !== want) {
       log(`[${o.name}] stopping, to start again on ${want ?? "this checkout's code"}.`);
@@ -246,7 +264,7 @@ export function startHub({
       let code: Code | null = null;
       if (want) {
         log(`[${o.name}] getting ${want} ready…`);
-        code = await prepareFor(want, mode, (s) => log(`[${o.name}] ${s}`));
+        code = await prepareFor(want, mode, (s) => log(`[${o.name}] ${s}`), { expect });
         log(`[${o.name}] on ${code.branch} (${code.commit}: ${code.subject}), against its own data.`);
       }
       const kid = run(o, code);
@@ -344,6 +362,21 @@ export function startHub({
       if (req.method === "GET" && path === "/api/outposts") return send(res, 200, await chart(route));
       // The branches an outpost can be launched on (scripts/branches.ts), newest first; ?fresh=1 asks GitHub now.
       if (req.method === "GET" && path === "/api/branches") return send(res, 200, { branches: await branchList(new URL(req.url ?? "/", "http://x").searchParams.has("fresh")) });
+      // { branch } → { pulled, branches }: a branch's worktree brought to its newest commit, for the
+      // next launch on it. From this machine only, and not while an outpost runs on it.
+      if (req.method === "POST" && path === "/api/branches/pull") {
+        if (route.via !== "here") return send(res, 403, { error: "A branch is pulled only from this machine: open the star chart there, or in the desktop app." });
+        let branch: string;
+        try { branch = checkBranch(ROOT, String(body.branch ?? "")); }
+        catch (e) { return send(res, 400, { error: e instanceof Error ? e.message : String(e) }); }
+        const on = outposts().find((o) => kids.get(idOf(o))?.code?.branch === branch || wanted.get(idOf(o)) === branch);
+        if (on) return send(res, 409, { error: `Outpost ${on.name} is running ${branch}'s code: stop it first, then pull.` });
+        try {
+          const pulled = await pullBranch(ROOT, branch);
+          log(`Pulled ${branch}: ${pulled.commit.slice(0, 12)} (${pulled.subject}).`);
+          return send(res, 200, { pulled, branches: await branchList(false) });
+        } catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
+      }
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
       if (req.method === "GET" && path === "/api/releases") return send(res, 200, readReleases());
@@ -384,8 +417,14 @@ export function startHub({
         const at = outpostAddress(route, o);
         // branch: a name to run it on that branch, null for this checkout's code; left out, as it is.
         const want: Want = !("branch" in body) ? undefined : body.branch === null || body.branch === "" ? null : String(body.branch);
+        // A branch: from this machine, ticked through, at the commit the page showed (commit).
+        if (want) {
+          const no = branchLaunchRefusal(route, body);
+          if (no) return send(res, no.status, { error: no.error, ...(no.confirm ? { confirm: true } : {}) });
+        }
+        const expect = want && typeof body.commit === "string" && body.commit ? String(body.commit) : undefined;
         let url: string;
-        try { url = await launch(o, want); }
+        try { url = await launch(o, want, expect); }
         catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
         // Across the network, the outpost has to be listening there too: one the chart started is
         // (it's given LAN mode), one started elsewhere without it isn't.
@@ -433,7 +472,9 @@ export function startHub({
   };
   // After a restart (or, kept as a job, whenever it starts): start the outposts it had going again,
   // each on its own, so one that fails doesn't hold up the rest. What it started, by name. A job
-  // keeps the note, now of what came back; otherwise it's used once.
+  // keeps the note, now of what came back; otherwise it's used once. Each on this checkout's code:
+  // a run on a branch was a test, and ends with the outpost (a note from before that says which
+  // branch one was on is read only to say so).
   const bringBack = async () => {
     const was = readJsonFile(againFile, null) as { ids?: unknown; branches?: unknown } | null;
     if (!was) return [];
@@ -442,7 +483,11 @@ export function startHub({
     const all = outposts();
     const back = ids.map((id) => all.find((o) => idOf(o) === id)).filter((o): o is Place => !!o);
     const branches = was.branches && typeof was.branches === "object" ? was.branches as Record<string, unknown> : {};
-    const done = await Promise.all(back.map((o) => launch(o, typeof branches[idOf(o)] === "string" ? branches[idOf(o)] as string : null).then(() => { going.add(idOf(o)); return o.name; }, (e) => { log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}`); return null; })));
+    for (const o of back) {
+      const on = branches[idOf(o)];
+      if (typeof on === "string" && on) log(`[${o.name}] was running ${on}'s code: it starts again on this checkout's code (a branch is a test, and ends when the outpost stops).`);
+    }
+    const done = await Promise.all(back.map((o) => launch(o, null).then(() => { going.add(idOf(o)); return o.name; }, (e) => { log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}`); return null; })));
     note();
     const names = done.filter((n): n is string => !!n);
     if (names.length) log(`Started again: ${names.join(", ")}.`);

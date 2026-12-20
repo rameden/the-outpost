@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { Hub, TOUR, tourOf, type HubOutpost } from "./Hub.tsx";
+import { BRANCH_OK, Hub, TOUR, tourOf, type HubOutpost } from "./Hub.tsx";
 import { ago } from "./ago.ts";
 
 const outpost = (over: Partial<HubOutpost>): HubOutpost => ({
@@ -56,9 +56,9 @@ describe("the star chart page", () => {
     expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work" });
   });
 
-  it("launches an outpost on a branch picked in its panel, and says it runs against the outpost's real data", async () => {
+  it("launches an outpost on a branch picked in its panel only once its box is ticked, at the commit it shows", async () => {
     const calls = serve([outpost({ id: "work", name: "Work", port: 4748, here: false })], {
-      "/api/branches": () => ({ json: { branches: [{ name: "claude/voice-key-card", when: Date.now(), subject: "Voice settings" }, { name: "claude/other", when: 0, subject: "Other" }] } }),
+      "/api/branches": () => ({ json: { branches: [{ name: "claude/voice-key-card", when: Date.now(), commit: "aaaa1111bbbb2222", subject: "Voice settings", pulled: { commit: "cccc3333dddd4444", subject: "Older voice settings" } }, { name: "claude/other", when: 0, commit: "eeee5555", subject: "Other", pulled: null }] } }),
       "/api/launch": () => ({ json: { url: "http://127.0.0.1:4748/#k=abc" } }),
     });
     const go = vi.fn();
@@ -66,12 +66,45 @@ describe("the star chart page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
     const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
     expect(runOn.value).toBe("");
+    expect(screen.queryByLabelText(BRANCH_OK)).toBeNull(); // this checkout's code: no box
     await waitFor(() => expect(within(runOn).getAllByRole("option").map((o) => o.textContent)).toEqual(["This checkout's code", "claude/voice-key-card", "claude/other"]));
     fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
     expect(screen.getByText(/real data: what it writes stays when it goes back to main/)).toBeTruthy();
+    expect(screen.getByText(/once the outpost stops, it starts on this checkout's code again/)).toBeTruthy();
+    // It runs what was last pulled, not the branch's newest, and says there's more.
+    expect(screen.getByText("cccc333")).toBeTruthy();
+    expect(screen.getByText(/newer commits on this branch/)).toBeTruthy();
+    const launchOn = screen.getByRole("button", { name: "Launch on claude/voice-key-card" }) as HTMLButtonElement;
+    expect(launchOn.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText(BRANCH_OK));
+    expect(launchOn.disabled).toBe(false);
+    // Another branch picked: the box is ticked again, for it.
+    fireEvent.change(runOn, { target: { value: "claude/other" } });
+    expect((screen.getByLabelText(BRANCH_OK) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/its newest, pulled as it starts/)).toBeTruthy();
+    fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
+    fireEvent.click(screen.getByLabelText(BRANCH_OK));
     fireEvent.click(screen.getByRole("button", { name: "Launch on claude/voice-key-card" }), { clientX: 300, clientY: 300 }); // away from the planet: not the second click of a double-click
     await waitFor(() => expect(go).toHaveBeenCalled());
-    expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work", branch: "claude/voice-key-card" });
+    expect(calls.find((c) => c.path === "/api/launch")?.body).toEqual({ id: "work", branch: "claude/voice-key-card", confirmed: true, commit: "cccc3333dddd4444" });
+  });
+
+  it("pulls a branch's newest commits only when Pull newest is pressed", async () => {
+    const fresh = { name: "claude/voice-key-card", when: Date.now(), commit: "aaaa1111bbbb2222", subject: "Voice settings" };
+    const calls = serve([outpost({ id: "work", name: "Work", port: 4748, here: false })], {
+      "/api/branches": () => ({ json: { branches: [{ ...fresh, pulled: { commit: "cccc3333dddd4444", subject: "Older voice settings" } }] } }),
+      "/api/branches/pull": () => ({ json: { pulled: { commit: fresh.commit, subject: fresh.subject }, branches: [{ ...fresh, pulled: { commit: fresh.commit, subject: fresh.subject } }] } }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
+    const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
+    await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(2));
+    fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
+    expect(calls.some((c) => c.path === "/api/branches/pull")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Pull newest" }));
+    await waitFor(() => expect(screen.getByText("aaaa111")).toBeTruthy());
+    expect(calls.find((c) => c.path === "/api/branches/pull")?.body).toEqual({ branch: "claude/voice-key-card" });
+    expect(screen.queryByRole("button", { name: "Pull newest" })).toBeNull(); // nothing newer now
   });
 
   it("shows the branch an outpost runs, and starts it again on this checkout's code when that's picked", async () => {
@@ -101,6 +134,7 @@ describe("the star chart page", () => {
     const runOn = screen.getByLabelText("Run on") as HTMLSelectElement;
     await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(2));
     fireEvent.change(runOn, { target: { value: "claude/x" } });
+    fireEvent.click(screen.getByLabelText(BRANCH_OK));
     expect((screen.getByRole("button", { name: "Restart on claude/x" }) as HTMLButtonElement).disabled).toBe(true);
   });
 

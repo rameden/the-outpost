@@ -8,7 +8,10 @@
 //   npm run outpost -- start Work --prod run the last production build (dist/server.js, from npm run build)
 //   npm run outpost -- start Work --branch claude/voice-key-card
 //                                        run it on a branch's code instead of this checkout's, against
-//                                        its own (real) data: a worktree kept up to date for it (scripts/branches.ts)
+//                                        its own (real) data, as a test: a worktree for it at the
+//                                        commit last pulled (scripts/branches.ts). It asks first
+//                                        (--yes to say it's understood); --pull brings in the branch's
+//                                        newest commits first. The next start without --branch is main.
 //   npm run outpost -- branches          the branches' worktrees on this machine
 //   npm run outpost -- drop <branch>     take a branch's worktree away
 //   npm run outpost -- link Work         a one-time sign-in link for a running outpost (ten minutes),
@@ -137,16 +140,35 @@ export function needServerBuild() {
 
 // A branch's worktree made ready for this way of running: the page built (from src/), the server
 // and the page (prod), or neither (dev, where Vite serves the page).
-export const prepareFor = (branch: string, mode: RunMode, say?: (s: string) => void): Promise<Code> =>
-  prepareBranch(ROOT, branch, { build: mode === "prod" ? "server" : mode === "dev" ? "none" : "page", say });
+// pull: bring in its newest commits first (else it runs what was last pulled); expect: the commit
+// it's to be at (scripts/branches.ts).
+export const prepareFor = (branch: string, mode: RunMode, say?: (s: string) => void, { pull = false, expect = undefined as string | undefined } = {}): Promise<Code> =>
+  prepareBranch(ROOT, branch, { build: mode === "prod" ? "server" : mode === "dev" ? "none" : "page", say, pull, expect });
 
-async function start(o: Place, mode: RunMode, branch?: string) {
+// What running on a branch means, said before anything of it is fetched, installed or run.
+export const BRANCH_WARNING = "This branch's code is untested: it could break this outpost or change its data (its crew, memory, conversations and keys are the real ones), and it runs on this machine as you.";
+
+// The OK to run a branch's code: --yes, or a y typed here. With no terminal to ask in, none.
+async function branchOk(branch: string, yes: boolean): Promise<boolean> {
+  if (yes) return true;
+  if (!process.stdin.isTTY) {
+    console.error(`${BRANCH_WARNING}\nRun it again with --yes to say you understand.`);
+    return false;
+  }
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try { return /^y(es)?$/i.test((await rl.question(`${BRANCH_WARNING}\nRun ${branch}'s code? [y/N] `)).trim()); }
+  finally { rl.close(); }
+}
+
+async function start(o: Place, mode: RunMode, branch?: string, { pull = false, yes = false } = {}) {
   if (await listening(o.port)) throw new Error(`Something is already on port ${o.port}: is Outpost ${o.name} running? Stop it first${branch ? " to run it on another branch" : ""}.`);
   let code = ROOT;
   if (branch) {
-    const c = await prepareFor(branch, mode, (s) => console.log(s));
+    if (!(await branchOk(branch, yes))) throw new Error(`Not run on ${branch}.`);
+    const c = await prepareFor(branch, mode, (s) => console.log(s), { pull });
     code = c.dir;
-    console.log(`Outpost ${o.name} on ${c.branch} (${c.commit}: ${c.subject}), from ${c.dir}.\n   It's the outpost's real data: what this branch writes there stays when it goes back to main.`);
+    console.log(`Outpost ${o.name} on ${c.branch} (${c.commit}: ${c.subject}), from ${c.dir}.\n   It's the outpost's real data: what this branch writes there stays when it goes back to main.\n   ${pull ? "That's its newest commit." : "That's the commit last pulled: --pull brings in newer ones."} The next start without --branch is on this checkout's code.`);
   } else {
     if (mode === "prod") needServerBuild();
     if (mode === "src") { const built = buildPage(); if (built !== 0) process.exit(built); }
@@ -232,9 +254,10 @@ async function main(args: string[]) {
     if (!o) throw new Error(`No outpost called ${name}. These are: ${outposts().map((x) => x.name).join(", ")}.`);
     const at = flag("--branch");
     if (at >= 0 && (!rest[at + 1] || rest[at + 1].startsWith("--"))) throw new Error("--branch takes a branch's name: --branch claude/voice-key-card");
-    return start(o, rest.includes("--dev") ? "dev" : rest.includes("--prod") ? "prod" : "src", at >= 0 ? rest[at + 1] : undefined);
+    if (at < 0 && (rest.includes("--pull") || rest.includes("--yes"))) throw new Error("--pull and --yes go with --branch <branch>.");
+    return start(o, rest.includes("--dev") ? "dev" : rest.includes("--prod") ? "prod" : "src", at >= 0 ? rest[at + 1] : undefined, { pull: rest.includes("--pull"), yes: rest.includes("--yes") });
   }
-  throw new Error(`Unknown: ${cmd}. Try list, new <name>, start <name> [--dev|--prod] [--branch <branch>], link <name>, where <name>, branches or drop <branch>.`);
+  throw new Error(`Unknown: ${cmd}. Try list, new <name>, start <name> [--dev|--prod] [--branch <branch> [--pull] [--yes]], link <name>, where <name>, branches or drop <branch>.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

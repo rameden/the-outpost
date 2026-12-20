@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { branchSlug, branchWorktrees, bringPackages, checkBranch, dropBranch, listBranches, prepareBranch } from "../../scripts/branches.ts";
+import { branchSlug, branchWorktrees, bringPackages, checkBranch, dropBranch, listBranches, prepareBranch, pullBranch } from "../../scripts/branches.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -43,15 +43,20 @@ test("a branch's name is checked, and its folder named from it", () => {
   assert.equal(branchSlug("claude/Voice key-card"), "claude-voice-key-card");
 });
 
-test("the branches to pick from: GitHub's and this machine's, newest first, each once, without main", async () => {
-  const { root } = repo();
+test("the branches to pick from: GitHub's and this machine's, newest first, each once, without main, with what a launch would run", async () => {
+  const { root, home } = repo();
   git(root, "fetch", "--quiet", "origin");
-  const names = (await listBranches(root)).map((b) => b.name);
+  const names = (await listBranches(root, { home })).map((b) => b.name);
   assert.deepEqual([...names].sort(), ["claude/feature", "local-only"]);
-  assert.equal((await listBranches(root)).find((b) => b.name === "claude/feature")?.subject, "The feature");
+  const feature = (await listBranches(root, { home })).find((b) => b.name === "claude/feature")!;
+  assert.equal(feature.subject, "The feature");
+  assert.equal(feature.commit, git(root, "rev-parse", "origin/claude/feature"));
+  assert.equal(feature.pulled, null); // no worktree yet: a launch pulls its newest
+  await prepareBranch(root, "claude/feature", { home, ...noBuild });
+  assert.deepEqual((await listBranches(root, { home })).find((b) => b.name === "claude/feature")!.pulled, { commit: feature.commit, subject: "The feature" });
 });
 
-test("a branch's worktree is made at its newest commit on GitHub, moved on when it's pushed again, and taken away", async () => {
+test("a branch's worktree is made at its newest commit on GitHub, moved on only when it's pulled, and taken away", async () => {
   const { tmp, root, home } = repo();
   const said: string[] = [];
   const builds: string[] = [];
@@ -66,23 +71,27 @@ test("a branch's worktree is made at its newest commit on GitHub, moved on when 
   assert.equal(git(code.dir, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD");
   git(root, "switch", "--quiet", "claude/feature");
 
-  // Someone pushes to it from elsewhere: the next start runs the new commit.
+  // Someone pushes to it from elsewhere: the next start still runs what was pulled; a pull brings it in.
   const other = join(tmp, "other");
   execFileSync("git", ["clone", "--quiet", "-b", "claude/feature", join(tmp, "origin.git"), other]);
   writeFileSync(join(other, "a.txt"), "feature, again\n");
   git(other, "commit", "--quiet", "-am", "More of the feature");
   git(other, "push", "--quiet", "origin", "claude/feature");
+  const same = await prepareBranch(root, "claude/feature", { home, ...noBuild });
+  assert.equal(same.subject, "The feature");
+  assert.equal(readFileSync(join(same.dir, "a.txt"), "utf8"), "feature\n");
+  assert.equal((await pullBranch(root, "claude/feature", { home })).subject, "More of the feature");
   const again = await prepareBranch(root, "claude/feature", { home, ...noBuild });
   assert.equal(again.subject, "More of the feature");
   assert.equal(readFileSync(join(again.dir, "a.txt"), "utf8"), "feature, again\n");
 
-  // A commit here that isn't pushed yet is run too; once GitHub's has moved past it, GitHub's is.
+  // A commit here that isn't pushed yet is pulled too; once GitHub's has moved past it, GitHub's is.
   git(root, "merge", "--quiet", "--ff-only", "origin/claude/feature");
   writeFileSync(join(root, "a.txt"), "not pushed yet\n");
   git(root, "commit", "--quiet", "-am", "Not pushed yet");
-  assert.equal((await prepareBranch(root, "claude/feature", { home, ...noBuild })).subject, "Not pushed yet");
+  assert.equal((await prepareBranch(root, "claude/feature", { home, pull: true, ...noBuild })).subject, "Not pushed yet");
   git(root, "reset", "--quiet", "--hard", "HEAD~2");
-  assert.equal((await prepareBranch(root, "claude/feature", { home, ...noBuild })).subject, "More of the feature");
+  assert.equal((await prepareBranch(root, "claude/feature", { home, pull: true, ...noBuild })).subject, "More of the feature");
 
   assert.deepEqual(branchWorktrees(root, home).map((w) => w.dir), [again.dir]);
   dropBranch(root, "claude/feature", home);
@@ -138,4 +147,24 @@ test("two asks for the same branch at once share the one getting it ready", asyn
   const [a, b] = await Promise.all([prepareBranch(root, "claude/feature", opts), prepareBranch(root, "claude/feature", opts)]);
   assert.equal(a.dir, b.dir);
   assert.equal(packed, 1);
+});
+
+test("a launch that names a commit runs nothing of the branch when the worktree is at another", async () => {
+  const { tmp, root, home } = repo();
+  const first = await prepareBranch(root, "claude/feature", { home, ...noBuild });
+  const at = git(first.dir, "rev-parse", "HEAD");
+  // The commit the page showed: the launch goes on.
+  assert.equal((await prepareBranch(root, "claude/feature", { home, expect: at.slice(0, 7), ...noBuild })).commit, at.slice(0, 12));
+  // Pushed to and pulled since the page looked: said, and nothing installed or built.
+  const other = join(tmp, "other");
+  execFileSync("git", ["clone", "--quiet", "-b", "claude/feature", join(tmp, "origin.git"), other]);
+  writeFileSync(join(other, "a.txt"), "changed under you\n");
+  git(other, "commit", "--quiet", "-am", "Changed under you");
+  git(other, "push", "--quiet", "origin", "claude/feature");
+  await pullBranch(root, "claude/feature", { home });
+  let ran = 0;
+  const counting = { packages: async () => { ran++; }, script: async () => { ran++; } };
+  await assert.rejects(prepareBranch(root, "claude/feature", { home, expect: at, ...counting }), /look at it again before you launch it\. Nothing of it was run/);
+  await assert.rejects(prepareBranch(root, "claude/feature", { home, expect: "not-a-commit", ...counting }), /Nothing of it was run/);
+  assert.equal(ran, 0);
 });
