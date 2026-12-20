@@ -70,7 +70,11 @@ const withStderr = (err: unknown, stderr: { tail: string }): unknown => {
   return err;
 };
 
-// The environment for the CLI: everything but API credentials (so it uses your login).
+// The environment for the CLI: everything but API credentials (so it uses your login), and
+// without your own Claude Code memory: the CLI puts the MEMORY.md of the folder it runs in
+// (~/.claude/projects/<folder>/memory/) into every run's first message otherwise. The crew's
+// memory is the camp's own, in its prompt; settingSources: [] already keeps your settings,
+// CLAUDE.md files, hooks and plugins out, but not that.
 function cliEnv(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -78,7 +82,7 @@ function cliEnv(): Record<string, string> {
     if (/^ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|PROFILE)$/.test(k)) continue;
     out[k] = v;
   }
-  return { ...out, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" };
+  return { ...out, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
 }
 
 // ---------- Login check (cached for 5 minutes) ----------

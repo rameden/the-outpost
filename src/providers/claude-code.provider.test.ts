@@ -83,6 +83,19 @@ test("runs on the subscription: no API key, camp prompt, only camp tools", async
   assert.ok(!seen.tools.includes("web_search"), "server tools become Claude Code built-ins, not camp tools");
 });
 
+test("your own Claude Code memory stays out of a crew run", async () => {
+  useQueryForTests(fakeSession([], "ok") as any);
+  process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "0";
+  try {
+    const r = await runDirect("scout", "Who are you?");
+    assert.equal(r?.status, "done");
+  } finally { delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY; }
+  const env = seen.options.env;
+  assert.equal(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1", "the CLI's auto-memory is off, whatever the outpost was started with");
+  assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+  assert.equal(env.DISABLE_AUTOUPDATER, "1");
+});
+
 test("camp tools run inside the camp, with its boundaries", async () => {
   useQueryForTests(fakeSession([
     { name: "remember", args: { entry: "Prefers primary sources." } },
