@@ -7,9 +7,21 @@
 // runs in one, the camp records the whole working tree as a git snapshot (a commit on a private
 // ref, refs/outpost/checkpoints/…, that's never pushed or checked out), and again when the
 // expedition ends. What changed between the two is the shell's share of the diff, and Undo puts
-// those files back too, but only the ones nobody has changed since the expedition ended. Files git
-// ignores (node_modules, build output) and secret files are left out of snapshots. A crew member's
-// own outputs folder is covered the same way, through a private repository the camp keeps for it.
+// those files back too. Files git ignores (node_modules, build output) and secret files are left
+// out of snapshots. A crew member's own outputs folder is covered the same way, through a private
+// repository the camp keeps for it.
+//
+// Undo only ever puts back a file that is still as the run left it. For a file the file tools
+// changed that is a hash of its bytes, kept in the checkpoint's manifest (`left`): written each
+// time a tool writes the file, and again when the run ends. For what commands changed it is the
+// snapshot taken when the run ended (`after`). A file that differs from that now has been changed
+// by someone since, and is left alone and named in what Undo gives back. So is everything there is
+// no such record for: a checkpoint written before `left` was kept, or a snapshot that was never
+// sealed. That is what a run the outpost went down under leaves: nothing recorded how it left the
+// folder, and nothing can afterwards. The folder as the next start finds it holds whatever you did
+// there while the outpost was down as well, and no file's times say who put it there (a folder
+// moved in keeps the times its files had). So what that run's commands changed is never put back.
+// What its file tools changed still is: each write left its own record.
 //
 // It also keeps quests from overwriting each other: if another quest changed a file after this
 // one last read it, the write is refused until the file has been read again.
@@ -34,7 +46,9 @@ const KEEP = 60; // expeditions with checkpoints kept on disk
 
 // gone: the file was in a quest's own worktree, which has been taken down (its changes are in the
 // folder itself now, or on the quest's branch): no longer part of what the run changed.
-type Entry = { path: string; abs: string; existed: boolean; blob?: string; tooBig?: boolean; gone?: boolean };
+// left: the file as the run left it (stateOf: a hash of its bytes, or ABSENT). None on a checkpoint
+// from before this was kept, or when the outpost went down between a tool's write and its record.
+type Entry = { path: string; abs: string; existed: boolean; blob?: string; tooBig?: boolean; gone?: boolean; left?: string };
 // A git repository the expedition ran shell commands in: its working tree before the first
 // command (before), and when the expedition ended (after). Both are commits on private refs.
 // shown: how the crew sees the repository's top (links/web).
@@ -244,8 +258,10 @@ export function snapshotFolderBeforeShell(folder: string, shown: string): Promis
   })();
 }
 
-// When an expedition ends: record where each repository it ran commands in was left.
+// When an expedition ends: record how it left each file its tools changed, and each repository it
+// ran commands in. That is what Undo compares with later, to leave alone what's changed since.
 export async function sealSnapshots(id: string): Promise<void> {
+  noteLeft(id);
   const first = load(id);
   if (!first?.snapshots?.some((x) => !x.after && !x.gone)) return;
   const after = new Map<string, string>();
@@ -381,6 +397,33 @@ export function afterWrite(abs: string) {
   const order = ++tick;
   lastWrite.set(abs, { by: currentRunKey(), at: Date.now(), order });
   lastSeen.set(`${currentRunKey()}|${abs}`, order);
+  const id = currentExpeditionId();
+  if (id && SAFE_ID.test(id)) noteLeft(id, abs);
+}
+
+// ---------- How a run left a file ----------
+// A file as it is now: a hash of its bytes, or ABSENT. Nothing when it can't be read (a folder
+// stands there now): that is never taken for a match.
+const ABSENT = "absent";
+function stateOf(abs: string): string | undefined {
+  if (!existsSync(abs)) return ABSENT;
+  try { return createHash("sha256").update(readFileSync(abs)).digest("hex"); } catch { return undefined; }
+}
+// Record the files the run's tools changed as they are now (`only`: just that one). After each
+// write, so a run that's cut off has it; and at the run's end, since a command of the run (a
+// formatter, a codemod) may have changed the file after the tool did.
+function noteLeft(id: string, only?: string) {
+  const m = load(id);
+  if (!m) return;
+  let changed = false;
+  const files = m.files.map((f) => {
+    if (f.gone || f.tooBig || (only && f.abs !== only)) return f; // (too large: there's no copy to put back anyway)
+    const left = stateOf(f.abs);
+    if (left === undefined || left === f.left) return f;
+    changed = true;
+    return { ...f, left };
+  });
+  if (changed) save({ ...m, files });
 }
 
 // ---------- What an expedition changed ----------
@@ -443,7 +486,15 @@ export function checkpointDiff(id: string): { files: ChangedFile[]; diff: string
   return { files: changedFiles(id), diff: parts.join("\n").slice(0, 400_000), undone: !!m.undone };
 }
 
-// Put every file back the way it was before the expedition touched it.
+// Why Undo left a file alone, as the page and the terminal show it after the file's name.
+const CHANGED_SINCE = "changed again since";
+const NO_RECORD = "no record of how the run left it";
+
+// Put the files the expedition changed back the way they were before it touched them: each one
+// that is still as the expedition left it. A file that has been changed since (edited, deleted,
+// made again) is someone else's work now and is left as it is, and so is one there's no record
+// of how the expedition left. skipped names each file left, with why (for a repository whose
+// snapshot was never sealed, one line for all that commands changed there).
 export function undoCheckpoint(id: string): { restored: string[]; skipped: string[] } {
   const m = load(id);
   const restored: string[] = [], skipped: string[] = [];
@@ -451,7 +502,9 @@ export function undoCheckpoint(id: string): { restored: string[]; skipped: strin
   const dir = dirFor(id);
   for (const f of m.files) {
     if (!changeOf(dir, f)) continue;
-    if (f.tooBig) { skipped.push(f.path); continue; }
+    if (f.tooBig) { skipped.push(`${f.path} (too large to keep a copy)`); continue; }
+    if (f.left === undefined) { skipped.push(`${f.path} (${NO_RECORD})`); continue; }
+    if (stateOf(f.abs) !== f.left) { skipped.push(`${f.path} (${CHANGED_SINCE})`); continue; }
     if (!f.existed) rmSync(f.abs, { force: true });
     else {
       mkdirSync(dirname(f.abs), { recursive: true });
@@ -466,16 +519,17 @@ export function undoCheckpoint(id: string): { restored: string[]; skipped: strin
     if (snap.gone) continue;
     const mine = shellChanges({ ...m, snapshots: [snap] });
     if (!mine.length) continue;
-    let since = new Set<string>();
+    // Never sealed (the outpost went down under the run): what differs from before its first
+    // command can't be told apart from what you've done there since, so none of it is touched.
+    if (!snap.after) { skipped.push(`what commands changed in ${snap.shown} (${NO_RECORD})`); continue; }
+    let since: Set<string>;
     const env = envOf(snap);
     try {
-      if (snap.after) {
-        const now = gitIn(snap.root, ["commit-tree", treeNow(snap.root, env), "-m", "now"], { ...env, ...idEnv() });
-        since = new Set(gitIn(snap.root, ["diff", "--name-only", "--no-renames", "-z", snap.after, now], env).split("\0").filter(Boolean));
-      }
+      const now = gitIn(snap.root, ["commit-tree", treeNow(snap.root, env), "-m", "now"], { ...env, ...idEnv() });
+      since = new Set(gitIn(snap.root, ["diff", "--name-only", "--no-renames", "-z", snap.after, now], env).split("\0").filter(Boolean));
     } catch { since = new Set(mine.map((c) => c.rel)); }
     for (const c of mine) {
-      if (since.has(c.rel)) { skipped.push(`${shownOf(c)} (changed again since)`); continue; }
+      if (since.has(c.rel)) { skipped.push(`${shownOf(c)} (${CHANGED_SINCE})`); continue; }
       try {
         if (c.change === "created") rmSync(c.abs, { force: true });
         else gitIn(snap.root, ["restore", `--source=${snap.before}`, "--worktree", "--", c.rel], env);
@@ -483,7 +537,9 @@ export function undoCheckpoint(id: string): { restored: string[]; skipped: strin
       } catch { skipped.push(shownOf(c)); }
     }
   }
-  save({ ...m, undone: new Date().toISOString() });
+  // Undone, unless every file was left alone: then the run's changes all still stand, they go on
+  // being shown as its changes, and Undo can be asked for again (once a file is back as the run left it, say).
+  if (restored.length || !skipped.length) save({ ...m, undone: new Date().toISOString() });
   return { restored, skipped };
 }
 
