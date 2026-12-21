@@ -51,6 +51,7 @@ import { backInSlot, leaveSlot } from "../run/questslots.service.js";
 import { replyIn } from "../run/replyin.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { canon as real } from "../../utils/platform.js";
+import { UnreadableFile } from "../../utils/atomic.js";
 import { gitRunner, type GitRan } from "../../utils/gitrun.js";
 import { ignoredFiles } from "../../utils/ignoredfiles.js";
 import { savedFor } from "../run/oplog.service.js";
@@ -262,7 +263,9 @@ export async function takeUpTree(left: Pick<LeftTree, "id" | "link" | "branch" |
     if (!end?.final || end.state !== "kept") return null;
     final = end.final;
     if (end.left) stays = { left: end.left, ...(end.leftFiles ? { leftFiles: end.leftFiles } : {}) };
-    if (thread) { const rec = treesLeft(thread).find((t) => t.id === left.id && t.link === left.link); if (rec) noteTree(thread, { ...rec, final }); }
+    // (A record that can't be read just now is no reason to leave the work behind: it's committed, and in hand.)
+    try { const rec = thread && treesLeft(thread).find((t) => t.id === left.id && t.link === left.link); if (thread && rec) noteTree(thread, { ...rec, final }); }
+    catch (e) { if (!(e instanceof UnreadableFile)) throw e; }
   }
   for (const commit of [final, left.base]) if (!(await git(root, ["cat-file", "-e", `${commit}^{commit}`])).ok) return null;
   return { base: left.base, final, branch: left.branch, ...stays };

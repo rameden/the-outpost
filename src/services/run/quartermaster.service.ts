@@ -59,6 +59,7 @@ import { carryOn, followed } from "../../stores/runchain.store.js";
 import { LEFT_BY_FAILURE, closeRun, leftBy, replyingTo } from "./kept.service.js";
 import { sha256 } from "../../utils/hash.js";
 import { nameFiles } from "../../utils/ignoredfiles.js";
+import { UnreadableFile } from "../../utils/atomic.js";
 import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping } from "./questslots.service.js";
 import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange, workChanged } from "./changereview.service.js";
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
@@ -487,8 +488,6 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
   const folders = foldersToLock(spec).map((f) => ({ ...f, key: keyOf(f.root) }));
   const thread = currentThread();
   const want = wantFolders(folders.map((f) => f.key));
-  // The worktrees a quest sent for this work before left unfinished, by linked folder.
-  const left = treesLeftFor({ thread, agent: spec.id, work, run: currentExpeditionId(), carries: currentCarries() });
   const takeUp = new Map<string, { left: LeftTree; from: TakenUp }>(); // by folder key: the ones that are there to start from
   // The folders it holds (by key), and how to let them go. Nothing waits for a folder while holding
   // one (folderlock.service.ts): it lets them all go before it lands what it did in its worktrees.
@@ -498,6 +497,11 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
   let slot: { out: number; holding: boolean } | undefined;
   let questId = "";
   try {
+    // The worktrees a quest sent for this work before left unfinished, by linked folder. When the
+    // record of them can't be read it goes without: they stay as they are, and it's told, as you are.
+    let left = new Map<string, LeftTree>(), unread = "";
+    try { left = treesLeftFor({ thread, agent: spec.id, work, run: currentExpeditionId(), carries: currentCarries() }); }
+    catch (e) { if (!(e instanceof UnreadableFile)) throw e; unread = e.message; }
     const mine = new Map<string, "tree" | "place">();
     const git = new Set<string>(); // the folders a worktree can be cut from
     if (folders.length) {
@@ -599,6 +603,10 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       link: tree.link, branch: tree.branch, base: tree.base, path: tree.path, at: Date.now() });
     const backIn: string[] = [];  // the linked folders where it has its worktree back as it was left
     const notBack: string[] = []; // and what to tell it where that couldn't be done
+    if (unread && folders.length) {
+      emit({ type: "notice", ...me, depth, text: `If ${spec.name} left work unfinished in a worktree before, it doesn't start from it: ${unread} Any such worktree and its branch are left as they are.` });
+      notBack.push(leftUnknownBrief(folders.map((f) => f.name)));
+    }
     const commitHere = async (): Promise<string> => {
       const notes: string[] = [];
       for (const f of folders.filter((f) => held.has(f.key))) {
@@ -809,6 +817,11 @@ const busyBrief = (link: string, holder: string, why: string) =>
 const leftBehindBrief = (link: string, from: TakenUp) =>
   `## What you changed in links/${link} before isn't here\nThis work broke off part-way before, in a worktree of your own, and that worktree couldn't be put back. You're working in the folder itself, which has none of those changes: ` +
   `they are on the branch ${from.branch} of that repository (\`git diff ${from.base.slice(0, 12)} ${from.final.slice(0, 12)}\` there shows them). Look at each file before you rely on an earlier change to it, and make again what is missing. ` +
+  "A call you repeat exactly as you made it before may be answered from the record without running: if the file doesn't show it, change the call.";
+// And when the record of its worktrees can't be read, so nobody knows whether it left one.
+const leftUnknownBrief = (links: string[]) =>
+  `## Changes you made before may not be here\nIf this work broke off part-way before, what you had changed in ${links.map((l) => `links/${l}`).join(" and ")} may be on a branch of that repository (outpost/quest-…) and not in the folder: the record of it can't be read. ` +
+  "Look at each file before you rely on an earlier change to it, and make again what is missing. Leave those branches and their worktrees as they are. " +
   "A call you repeat exactly as you made it before may be answered from the record without running: if the file doesn't show it, change the call.";
 // What a {member} is told when it's sent back to its worktree to make its changes fit other work.
 const mergeBrief = (link: string, files: string[]) =>
