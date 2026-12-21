@@ -19,7 +19,7 @@ import { createPortal } from "react-dom";
 import { Avatar, Button, ReadBack, VelocityBar, type VelocityState } from "../parts/parts.tsx";
 import { partCrew, ringOf } from "../components/CrewPicture.tsx";
 import { velocityCrew, type VelocityContext } from "../../../src/shared/velocity.ts";
-import { velocityGlyphs, velocityKey, velocityLabel, onVelocityKey } from "../config/shortcuts.ts";
+import { velocityGlyphs, velocityKey, onVelocityKey } from "../config/shortcuts.ts";
 import { dictation, heard as heardSoFar, level, onHeard, onLevel, support } from "../services/dictation.service.ts";
 import { settingsGroups } from "../settings/sections.ts";
 import type { CampState } from "../types/camp.ts";
@@ -61,11 +61,8 @@ function useLevels(on: boolean): number[] {
   return [...past, now];
 }
 
-// The key's label, as the outpost has it now: in words for the bar, and as a Mac marks its keys
-// (⌃⌥Space) for the button, where room is short.
-function useKeyLabel(): string {
-  return useSyncExternalStore(onVelocityKey, velocityLabel);
-}
+// The key's label, as the outpost has it now: as a Mac marks its keys (⌃⌥Space) on a Mac, in words
+// elsewhere; the same on the button and in the bar.
 function useKeyGlyphs(): string {
   return useSyncExternalStore(onVelocityKey, velocityGlyphs);
 }
@@ -93,7 +90,6 @@ export function Velocity({ S, hands }: Props) {
   const on = velocityHere(S);
   lendHands(on ? hands : null);
   const t = useTurn();
-  const keys = useKeyLabel();
   const glyphs = useKeyGlyphs();
   const listening = t.phase === "listening";
   const levels = useLevels(listening);
@@ -277,7 +273,7 @@ export function Velocity({ S, hands }: Props) {
 
   const bar = open && (
     <div ref={host} id="velocity-bar" className="velocity-host" style={hang ? { top: hang.top, left: hang.left, right: "auto", width: hang.width } : undefined}>
-      <VelocityBar state={state} name={name} called={called} mark={mark} heard={listening ? live : t.heard} reply={t.line} levels={levels} keys={keys} noMic={noMic}
+      <VelocityBar state={state} name={name} called={called} mark={mark} heard={listening ? live : t.heard} reply={t.line} levels={levels} keys={glyphs} noMic={noMic}
         onTalk={talk} onAsk={(said) => { setText(""); typed(said); }} text={text} onText={setText} onStop={() => void escape()} hint={hint} actions={actions}>
         {state === "confirm" && rb && (
           <ReadBack kind={rb.kind === "answer" ? "answer" : "send"} to={rb.to?.name ?? rb.card?.title ?? ""} lead={`${rb.title}:`} words={rb.words}

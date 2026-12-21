@@ -4,7 +4,11 @@
 // by click, and the bar kept open while it waits.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { PACKS } from "../../../src/shared/packs.ts";
+import { PACK_MARKS } from "../config/marks.tsx";
+import { wearPack } from "../stores/themes.store.ts";
 import type { CampState, VelocityReply } from "../types/camp.ts";
 
 const mic = vi.hoisted(() => ({ now: { state: "idle" } as { state: string; velocity?: boolean; by?: string }, into: null as null | ((s: string) => void), watchers: new Set<() => void>() }));
@@ -180,6 +184,31 @@ test("the bar's ring is the Outrider's picture, drawn as every crew member's is"
   const ring = bar()!.querySelector(".pc-avatar")!;
   expect(ring.getAttribute("data-crew")).toBe("outrider");
   expect(ring.getAttribute("aria-label")).toBe("Outrider");
+});
+
+test("the ring is the pack's own Outrider: each pack the camp comes with draws theirs, and a pack of your own shows their emoji", () => {
+  const drawn = (m: ReactNode) => renderToStaticMarkup(<svg>{m}</svg>).replace(/^<svg>|<\/svg>$/g, "");
+  for (const id of ["guild", "starship", "pirate"]) {
+    const p = PACKS.find((k) => k.id === id)!;
+    wearPack(id, PACKS);
+    const s = S(true);
+    s.velocity!.crew = { id: "outrider", name: p.outrider.name, called: `the ${p.outrider.name}`, emoji: p.outrider.emoji };
+    const { unmount } = show(s);
+    fireEvent.click(button());
+    const ring = bar()!.querySelector(".pc-avatar")!;
+    expect(ring.querySelector(".pc-avatar__mark")?.innerHTML, id).toBe(drawn(PACK_MARKS[id]!.outrider));
+    expect(ring.querySelector(".pc-avatar__emoji"), id).toBeNull();
+    unmount();
+  }
+  wearPack("mine", [{ id: "mine" }]);
+  const mine = S(true);
+  mine.velocity!.crew = { id: "outrider", name: "Outrider", called: "the Outrider", emoji: "🦄" };
+  show(mine);
+  fireEvent.click(button());
+  const ring = bar()!.querySelector(".pc-avatar")!;
+  expect(ring.querySelector(".pc-avatar__mark")).toBeNull(); // (not the Guild's horse)
+  expect(ring.querySelector(".pc-avatar__emoji")!.textContent).toBe("🦄");
+  wearPack(undefined);
 });
 
 test("the bar says the seventh's name the way the server's lines do: \"Turbo\", not \"the Turbo\"", () => {
