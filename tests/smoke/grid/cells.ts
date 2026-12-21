@@ -30,6 +30,12 @@
 //              them both, and a plain reply carries it on: a run that failed isn't one you stopped.
 //              Only where there is a CLI to die and a quest out (inGrid): Claude Code and the
 //              runner, mid tool call.
+//   goback     "kill", in a conversation that had an answer before the run; then, the work done, you
+//              change a file and add one where the crew's commands are recorded, and Go back to that
+//              first answer. What the runs' file tools wrote is put back, and what you did since is
+//              left as it is: the run the outpost was killed under never recorded how it left things,
+//              so the next start does, before it's picked up (checkpoints.service.ts, sealCutOff).
+//              Only on the API loop, mid tool call (inGrid).
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -39,13 +45,14 @@ import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
 import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "../throwaway.ts";
 
 export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between";
-export type Action = "stop" | "restart" | "kill" | "reconnect" | "crash";
+export type Action = "stop" | "restart" | "kill" | "reconnect" | "crash" | "goback";
 export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between"];
-export const ACTIONS: Action[] = ["stop", "restart", "kill", "reconnect", "crash"];
+export const ACTIONS: Action[] = ["stop", "restart", "kill", "reconnect", "crash", "goback"];
 export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members" };
-export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on" };
-// The cells there are: every point and thing done on every path, but a CLI dying only where one runs.
-export const inGrid = (path: PathId, point: Point, action: Action) => action !== "crash" || (path !== "api" && point === "tool");
+export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on", goback: "killed outright, picked up, then Go back past it" };
+// The cells there are: every point and thing done on every path, but a CLI dying only where one
+// runs, and Go back once (what it checks is the checkpoint's, the same on every path).
+export const inGrid = (path: PathId, point: Point, action: Action) => (action === "goback" ? path === "api" && point === "tool" : action !== "crash" || (path !== "api" && point === "tool"));
 
 export type Cell = { path: PathId; point: Point; action: Action; id: string };
 export const cellId = (path: PathId, point: Point, action: Action) => `${path === "claude-code" ? "cc" : path}-${point}-${action}`;
@@ -67,9 +74,12 @@ const running = (marker: string): number[] => {
 
 export type Walk = { t: Throwaway; model: GridModel; path: PathSetup; say?: (line: string) => void };
 
-export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
+export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
   const { t, model, path } = w;
-  const out: CellOutcome = { cell, ok: true, ms: 0, checks: 0, known: [], notes: [] };
+  // Go back is the "kill" cell with an answer before it and the going back after it: walked as that.
+  const goBack = asked.action === "goback";
+  const cell: Cell = goBack ? { ...asked, action: "kill" } : asked;
+  const out: CellOutcome = { cell: asked, ok: true, ms: 0, checks: 0, known: [], notes: [] };
   const began = Date.now();
   const j = job(cell.id);
   const variant: Variant = cell.point === "tool" ? "slow" : cell.point === "bg" ? "bg" : "plain";
@@ -113,6 +123,9 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
   };
   const touch = (rel: string) => { const file = join(t.outpost.dir, rel); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, ""); };
   const lines = (rel: string) => (t.outpost.read(rel) ?? "").split("\n").filter(Boolean);
+  // Go back: your own files, in the folder every command of the Artificer's is recorded for (its outputs).
+  const YOURS = "camp/agents/artificer/outputs";
+  const yours = { old: `${YOURS}/yours-${asked.id}.txt`, added: `${YOURS}/added-${asked.id}.txt` };
   const goneSoon = async (what: string, left: () => unknown[], ms = 8_000) => {
     await t.until(what, () => left().length === 0, ms).catch(() => check(what, false, left()));
     out.checks++;
@@ -129,7 +142,19 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       : cell.point === "bg" ? model.hold((a) => inCell(a) && reports(a))
       : null;
     const at0 = mark();
-    const sent = await t.outpost.post("/api/send", { text: task(cell.id, variant) });
+    // Go back needs an answer to go back to (the stand-in gives one in a word), and a file of
+    // yours that was there before the job began, where the Artificer's commands are recorded.
+    let opener: string | null = null;
+    if (goBack) {
+      mkdirSync(join(t.outpost.dir, YOURS), { recursive: true });
+      writeFileSync(join(t.outpost.dir, yours.old), "as it was before the run\n");
+      const o = await t.outpost.post("/api/send", { text: "@quartermaster Say ok, and nothing more." });
+      check("the opening message is taken", o.status === 200 && typeof o.body?.id === "string", o);
+      opener = o.body.id as string;
+      const end = await t.event("the opening run's end", (e) => e.type === "expedition_end" && e.id === opener, at0);
+      check("the opening run ended as done", end.status === "done", { status: end.status, text: end.text });
+    }
+    const sent = await t.outpost.post("/api/send", { text: task(cell.id, variant), ...(opener ? { replyTo: opener } : {}) });
     check("the task is taken", sent.status === 200 && typeof sent.body?.id === "string", sent);
     const first: string = sent.body.id;
     const start = await t.event("the run's start on the event stream", (e) => e.type === "expedition_start" && e.id === first, at0);
@@ -391,6 +416,24 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     const unsaved = shown.filter((e) => !onDisk.has(key(e)));
     if (cell.action === "restart" || cell.action === "kill") { if (unsaved.length) note(`${unsaved.length} event${unsaved.length === 1 ? "" : "s"} the page was sent before the outpost went down ${unsaved.length === 1 ? "isn't" : "aren't"} in the feed on disk (${[...new Set(unsaved.map((e) => e.type))].join(", ")})`); }
     else check("everything the page was sent is in the feed on disk", unsaved.length === 0, unsaved.map((e) => `${e.seq} ${e.type}`));
+
+    // ---------- Go back past the run the outpost was killed under ----------
+    if (goBack && opener) {
+      // The killed run never got to its end, where a run records how it left what its commands
+      // could change. The start that picked it up did that for it, before anything else ran.
+      const record = JSON.parse(t.outpost.read(`camp/checkpoints/${first}/manifest.json`) ?? "{}");
+      check("the killed run has a snapshot of where its commands are recorded", (record.snapshots ?? []).length > 0, record);
+      // The work is done. You carry on in that folder, then go back to the first answer.
+      writeFileSync(join(t.outpost.dir, yours.old), "your work after the runs\n");
+      writeFileSync(join(t.outpost.dir, yours.added), "a file you added after the runs\n");
+      const back = await t.outpost.post("/api/fork", { id: opener, rewind: true });
+      check("Go back is taken", back.status === 200 && typeof back.body?.thread === "string", back);
+      check("the note the killed run wrote is put back", (back.body.restored ?? []).some((p: string) => p.endsWith(j.note)) && t.outpost.read(j.note) === null, { restored: back.body.restored, note: t.outpost.read(j.note) });
+      check("a file of yours that the runs never touched is as you left it", t.outpost.read(yours.old) === "your work after the runs\n", t.outpost.read(yours.old));
+      check("a file you added since is still there", t.outpost.read(yours.added) === "a file you added after the runs\n", t.outpost.read(yours.added));
+      check("the next start had sealed the killed run's snapshot", (record.snapshots ?? []).every((x: any) => typeof x.after === "string"), record.snapshots);
+      check("so nothing is left alone for want of a record of how a run left it", (back.body.skipped ?? []).length === 0, back.body.skipped);
+    }
   } catch (e) {
     out.ok = false;
     out.failed = e instanceof SmokeFailure ? e.message : e instanceof Error ? e.stack ?? e.message : String(e);

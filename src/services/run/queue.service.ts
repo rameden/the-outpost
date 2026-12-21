@@ -16,6 +16,7 @@ import { chainNote, chainReady, unchain } from "./chains.service.js";
 import { buildRequest, type Attachment, type RequestContent } from "./attachments.service.js";
 import { titleConversation } from "./titles.service.js";
 import { recentEvents } from "./livefeed.service.js";
+import { sealCutOff } from "./checkpoints.service.js";
 import { findCrew } from "../crew/crew.service.js";
 import { parallelLimit, pickUpMode } from "../outposts/settings.service.js";
 import { projectOf } from "../projects/conversations.service.js";
@@ -252,6 +253,13 @@ export function restoreQueue() {
   const saved = loadQueue();
   queueKept = true;
   if (!saved.queued.length && !saved.running.length) return keepQueue();
+  // A run the camp went down under never got to record how it left the repositories its commands
+  // ran in. That is recorded first, before any of them is picked up and before anything else
+  // changes those folders, so Undo can tell what the run did from what has changed since
+  // (checkpoints.service.ts, sealCutOff).
+  for (const r of saved.running) {
+    try { sealCutOff(r.id, lastHeardFrom(r.id)); } catch (e: any) { failed(r.label, e); }
+  }
   const all = allTurns();
   const turns = new Map(all.map((t) => [t.expedition, t.status]));
   const began = (id: string) => turns.has(id) || recentEvents().some((e) => e.type === "expedition_start" && e.id === id);
@@ -307,6 +315,20 @@ export function restoreQueue() {
   const auto = mode === "on" ? plan.pickUp.filter((c) => !c.again && !c.lapsed).length : 0;
   if (auto) console.log(`   ${auto} run${auto === 1 ? "" : "s"} the restart cut off ${auto === 1 ? "is" : "are"} being picked up.`);
   drain();
+}
+// When a run the camp went down under was last heard from: the time of its newest event in the
+// feed, leaving out the ones this start wrote to close it (feed.store.ts, loadFeed). Nothing when
+// the feed kept in memory no longer reaches back to it.
+function lastHeardFrom(id: string): number | undefined {
+  let at: number | undefined;
+  for (const e of recentEvents()) {
+    const x = e as { type: string; id?: unknown; status?: unknown; why?: unknown; expeditionId?: string; time: string };
+    if (x.expeditionId !== id && !((x.type === "expedition_start" || x.type === "expedition_end") && x.id === id)) continue;
+    if (((x.type === "expedition_end" || x.type === "return") && x.status === "interrupted") || (x.type === "answered" && x.why === "closed")) continue;
+    const t = Date.parse(x.time);
+    if (!Number.isNaN(t) && (at === undefined || t > at)) at = t;
+  }
+  return at;
 }
 // Set by the triggers' side (trigger-work.service.ts): a trigger's run kept on disk, made into work again.
 // null: it can't be (the queue says so and drops it).
