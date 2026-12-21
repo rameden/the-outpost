@@ -37,7 +37,7 @@ import { findLink } from "./links.service.js";
 import { ghFetcher, repoOf, type Fetcher } from "./pulls.service.js";
 import { tryGit } from "./repos.service.js";
 import { projectNotes } from "./projects.service.js";
-import { alike } from "../memory/memfit.service.js";
+import { alike, clipEntry } from "../memory/memfit.service.js";
 import { proposeKeeps, type Proposal } from "../memory/keeping.service.js";
 import { norm, type KeptSource } from "../../stores/memlog.store.js";
 import { emit } from "../run/events.service.js";
@@ -385,7 +385,8 @@ async function studyOnce(projectId: string, deps: StudyDeps): Promise<StudyResul
   const proposedBefore = since ? was?.proposed ?? [] : [];
   const where = `project:${projectId}`;
   const known = projectNotes(projectId).split("\n").map((l) => l.replace(/^\s*-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").trim()).filter(Boolean);
-  const digest = digestOf(all, [...known, ...proposedBefore].slice(-80), earlier);
+  // The last 80, each at most one note's length: a line written by hand can be any length.
+  const digest = digestOf(all, [...known, ...proposedBefore].slice(-80).map(clipEntry), earlier);
   const pulls = all.slice(0, digest.included);
   // In a crowded second (see readSince) what isn't shown is passed over, and said so; otherwise
   // it's left for the next study.

@@ -26,7 +26,9 @@
 
 import { rmSync } from "node:fs";
 import { mustHaveRead, readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
+import { emit } from "../services/run/events.service.js";
 import { RUNS_DIR } from "./runstore.store.js";
+import { setCarriedOn } from "./threads.store.js";
 
 // stopped: you stopped it, and what it left is kept for Resume.
 // then: the runs that came after a run you stopped without being a message of yours and without
@@ -70,12 +72,19 @@ export function pickUpFrom(thread: string, replyTo: string): string[] {
 // what it carries, for the run that replies to it if it breaks off too. Never a reason for the run
 // to fail: without the file it picks up from `replyTo` alone.
 // clean: it picks nothing up (it follows a run you stopped, and isn't its Resume): it carries none.
+// This file forgets a run once one that carried it ends well, so that each was carried on is also
+// written on the run's own turn, which stays: Resume is refused on it from then on (send.service.ts),
+// and its card is told, so it stops offering it.
 export function carryOn(thread: string, run: string, replyTo: string, clean = false): string[] {
   const carries = clean ? [] : pickUpFrom(thread, replyTo);
   try {
     write(thread, { ...after(read(thread), run, replyTo, carries), [run]: { carries, at: Date.now() } });
     live.add(run);
   } catch { /* picked up from the run it replies to, as before */ }
+  for (const id of carries) {
+    try { if (setCarriedOn(id, run)) emit({ type: "carried_on", id, by: run, expeditionId: id }); }
+    catch { /* it can be resumed again, as before this was kept */ }
+  }
   return carries;
 }
 
