@@ -72,6 +72,12 @@ export function bindingLabel(b: Binding, mac = onMac()): string {
   const held = [b.ctrl && "Ctrl", b.alt && (mac ? "Option" : "Alt"), b.shift && "Shift", b.meta && !mac && "Super"].filter(Boolean);
   return [...held, (b.meta && mac ? "⌘" : "") + keyName(b.code)].join("+");
 }
+// As it's written where there's little room (Velocity's button in the top bar): ⌃⌥Space on a Mac,
+// as the keys are marked there, and as above elsewhere (Ctrl+Alt+Space).
+export function bindingGlyphs(b: Binding, mac = onMac()): string {
+  if (!mac) return bindingLabel(b, mac);
+  return [b.ctrl && "⌃", b.alt && "⌥", b.shift && "⇧", b.meta && "⌘"].filter(Boolean).join("") + keyName(b.code);
+}
 
 // The binding as a key press, to ask the fixed shortcuts whether it's one of theirs. typed: the
 // character the key gave when it was pressed (they go by the letter, wherever the layout puts it).
@@ -157,6 +163,7 @@ let velocityNow: Binding = VELOCITY_DEFAULT;
 const velocityWatch = new Set<() => void>();
 export const velocityKey = (): Binding => velocityNow;
 export const velocityLabel = (mac = onMac()) => bindingLabel(velocityNow, mac);
+export const velocityGlyphs = (mac = onMac()) => bindingGlyphs(velocityNow, mac);
 export function noteVelocityKey(b: Binding | null | undefined): void {
   const next = b && typeof b.code === "string" ? tidy(b) : VELOCITY_DEFAULT;
   if (sameBinding(next, velocityNow)) return;

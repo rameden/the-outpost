@@ -1,16 +1,16 @@
-/* Velocity's bar, placed (velocity/Velocity.tsx). The bar itself is the catalog's (VelocityBar, an
-   app patch in parts.css); this is only where it sits.
-   Docked: the last thing in the conversation's Dock, just above the message box and never over
-   it (the Dock stacks what waits above the box and measures itself, so the thread scrolls clear
-   of both). As wide as the message box.
-   Floating: at the foot of the window over what takes the whole page (Orbit, the trail map,
-   Standup, the constellation, Settings, a crew member's page): over those, under a dialog
+/* Velocity's button and bar, placed (velocity/Velocity.tsx). The parts are the catalog's
+   (VelocityButton and VelocityBar, app patches in parts.css); this is only where they sit.
+   The button: in the top bar's spot, just before the status, or in the top strip of a view over the
+   page (velocity/spot.tsx). A spot draws only the button, so it's one of the strip's own items,
+   and a spot without it draws nothing. The mark is drawn in the wordmark's colour, its half-dots
+   amber (.logo-dot, layout.css), as the Outpost mark beside it.
+   The bar: hung from the button, its right edge under the button's (Velocity.tsx measures it and
+   sets top, left and width: 560px, or the window less 8px a side). Over the page and the views
+   (Orbit and the full-screen views are 44, a crew member's page 46, Settings 50), under a dialog
    (.modal-layer, 55) and a question (60), and under the ring (90). */
-.velocity-host { box-sizing: border-box; pointer-events: auto; }
+.velocity-button[data-compact] .pc-vbtn__word { display: none; } /* a full-screen view's strip: the mark and the key */
+.velocity-button .velocity-mark { color: var(--wordmark); }
+/* A phone's width: the top bar has room for Velocity's button only if the logo is its mark alone. */
+@media (max-width: 420px) { .pc-top:has(.velocity-button) .outpost-words { display: none; } }
+.velocity-host { position: fixed; z-index: 52; top: 52px; right: 8px; width: min(560px, calc(100vw - 16px)); box-sizing: border-box; pointer-events: auto; } /* until it's measured */
 .velocity-host > .pc-vbar { width: 100%; }
-.velocity-docked { width: 100%; max-width: calc(1100px + 2 * clamp(16px, 3vw, 32px)); margin-inline: auto; padding: 0 clamp(16px, 3vw, 32px) 4px; }
-.velocity-float { position: fixed; left: 50%; bottom: 16px; z-index: 52; width: min(720px, calc(100vw - 24px)); transform: translateX(-50%); }
-@media (max-width: 640px) {
-  .velocity-docked { padding-inline: 8px; }
-  .velocity-float { bottom: 8px; width: calc(100vw - 16px); }
-}

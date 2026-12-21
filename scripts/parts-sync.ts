@@ -296,6 +296,13 @@ tsx = swap(tsx, "  useRestoreFocus();\n  return (\n    <aside className=\"pc-dra
   "  const box = React.useRef<HTMLElement>(null);\n  const id = React.useId();\n  useModal(box, onClose); // App patch (parts-sync.ts): on the page's modal stack\n  return (\n    <aside ref={box} className={cx(\"pc-drawer\", className)} data-crew={crew} role=\"dialog\" aria-modal=\"true\" aria-labelledby={id} tabIndex={-1}>", "Drawer's box");
 tsx = swap(tsx, "<Avatar crew={crew} size={56} mark={mark} picture={picture} emoji={emoji} initial={typeof name === \"string\" ? name : undefined} />\n        <div>\n          <h2 className=\"pc-drawer__name\">{name}</h2>",
   "<Avatar crew={crew} size={56} mark={mark} picture={picture} emoji={emoji} initial={typeof name === \"string\" ? name : undefined} className={className} />\n        <div>\n          <h2 className=\"pc-drawer__name\" id={id}>{name}</h2>", "Drawer's head");
+// Drawer and SettingsFrame: something in the head, before the close button. The page puts Velocity's button
+// there while one of them is on top (velocity/spot.tsx), so the bar hangs from it as it does from the top bar.
+tsx = swap(tsx, "  /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */\n  className?: string;\n",
+  "  /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */\n  className?: string;\n  /** App patch (parts-sync.ts). In the head, before the close button. */\n  tools?: React.ReactNode;\n", "Drawer's tools prop");
+tsx = swap(tsx, "words, className, children }: DrawerProps) {", "words, className, tools, children }: DrawerProps) {", "Drawer's signature, for its tools");
+tsx = swap(tsx, "        <Button variant=\"quiet\" icon=\"x\" aria-label=\"Close\" onClick={onClose} />\n      </header>\n      {tabs}\n      <div className=\"pc-drawer__body\">",
+  "        {tools ? <div className=\"pc-drawer__tools\">{tools}<Button variant=\"quiet\" icon=\"x\" aria-label=\"Close\" onClick={onClose} /></div> /* App patch (parts-sync.ts) */\n          : <Button variant=\"quiet\" icon=\"x\" aria-label=\"Close\" onClick={onClose} />}\n      </header>\n      {tabs}\n      <div className=\"pc-drawer__body\">", "Drawer's close button, for its tools");
 // Tabs: the browser's developer tools name each tab and its panel by id (aria-controls, aria-labelledby).
 tsx = swap(tsx, "  onChange: (id: string) => void;\n  label?: string;\n}\n\n/** Words on the page's colour",
   "  onChange: (id: string) => void;\n  label?: string;\n  /** App patch (parts-sync.ts). Gives each tab the id `${ids}-${tab}`, controlling the panel `${ids}-${tab}-pane`. */\n  ids?: string;\n}\n\n/** Words on the page's colour", "Tabs' props");
@@ -314,6 +321,11 @@ tsx = swap(tsx, "      {(onSave || onReset || onCancel) && (\n        <div class
 // (else on its first field, which here would be a box on the open section): Close, as Settings always has.
 tsx = swap(tsx, '<button type="button" className="pc-settings__close" aria-label="Close settings" onClick={onClose}>',
   '<button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}>', "SettingsFrame's close button");
+tsx = swap(tsx, "  /** The section's rows. */\n  children?: React.ReactNode;\n}\n\n/** The Settings modal",
+  "  /** The section's rows. */\n  children?: React.ReactNode;\n  /** App patch (parts-sync.ts). In the head, before the close button. */\n  tools?: React.ReactNode;\n}\n\n/** The Settings modal", "SettingsFrame's tools prop");
+tsx = swap(tsx, "defaultOpen = \"current\", children }: SettingsFrameProps) {", "defaultOpen = \"current\", children, tools }: SettingsFrameProps) {", "SettingsFrame's signature, for its tools");
+tsx = swap(tsx, "            <div className=\"pc-settings__crumbs\">Settings <span>›</span> <b>{crumb}</b></div>\n",
+  "            <div className=\"pc-settings__crumbs\">Settings <span>›</span> <b>{crumb}</b></div>\n            {tools && <div className=\"pc-settings__tools\">{tools}</div> /* App patch (parts-sync.ts) */}\n", "SettingsFrame's head, for its tools");
 // Composer: the page's message box (components/Composer.tsx) keeps its own box, MessageInput, which styles
 // markdown as you type and owns Enter, the @ and / lists and ↑ for an earlier message; so the part takes it in
 // place of its textarea (`input`), with the text kept by the caller. After the + button come the quiet
@@ -863,12 +875,14 @@ ${rule}// PC-14 Status\n`, "the Status section, for the Talk button before it");
 // dictation's TalkButton and Waveform above). Drop each as the catalog gains it:
 //   - VelocityBar, the one bar: the crew member's ring, a box that is the typed ask's field and, while an ask
 //     is under way, your words as heard, the Talk button, and a line that says where it stands;
+//   - VelocityButton, the top bar's way into Velocity and what the bar hangs from: the mark, the word and the
+//     talk key, pressed while a turn is on;
 //   - ReadBack, the words about to go and where, with Send, Change (edited in place) and Cancel, and what
 //     to say for each: on its own, or as the bar's lower half;
 //   - ringControl, the action ring: a solid 2px ring round the control that was just used, drawn over the
 //     page so nothing moves, gone after a moment.
 // Nothing here talks to the server: the page (ui/src/velocity/) drives them.
-tsx = swap(tsx, `${rule}// PC-14 Status\n`, `${rule}// App patch (parts-sync.ts): Velocity bar, Read-back and Action ring. Velocity's own parts (you say what you want, and a crew member works the page); not in the catalog yet.
+tsx = swap(tsx, `${rule}// PC-14 Status\n`, `${rule}// App patch (parts-sync.ts): Velocity bar, Velocity button, Read-back and Action ring. Velocity's own parts (you say what you want, and a crew member works the page); not in the catalog yet.
 ${rule}export type VelocityState = "idle" | "listening" | "working" | "confirm" | "done" | "error" | "off";
 
 export interface VelocityBarProps {
@@ -968,6 +982,29 @@ export function VelocityBar({ state, name = "Outrider", called = \`the \${name}\
     </section>
   );
 }
+
+export interface VelocityButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Velocity's mark, drawn by the page in its wordmark's colour. */
+  mark?: React.ReactNode;
+  /** The talk key as it's written: Ctrl+Alt+Space. */
+  keys?: string;
+  /** A turn is on (listening, working, a line back, a read-back): pressed, with a solid 2px accent edge. */
+  pressed?: boolean;
+  /** The bar hangs open from it. */
+  open?: boolean;
+  /** The word. Default "Velocity". */
+  children?: React.ReactNode;
+}
+
+/** App patch (parts-sync.ts). The top bar's way into Velocity, and what its bar hangs from: the mark, the word and the talk key, quiet as the bar's own controls. Pressed while a turn is on, with a solid 2px accent edge. On a narrow window the word goes, and the mark and the key stay; on a phone's, the key goes too (there's no key to hold), and it's a 30px square like the bar's other icons. */
+export const VelocityButton = React.forwardRef<HTMLButtonElement, VelocityButtonProps>(function VelocityButton(
+  { mark, keys, pressed, open, className, children = "Velocity", type = "button", ...rest }, ref) {
+  return (
+    <button aria-label={typeof children === "string" ? children : undefined} {...rest} ref={ref} type={type} className={cx("pc-vbtn", className)} aria-pressed={!!pressed} aria-expanded={!!open}>
+      {mark}<span className="pc-vbtn__word">{children}</span>{keys && <Kbd>{keys}</Kbd>}
+    </button>
+  );
+});
 
 export interface ReadBackProps {
   /** send (default): a request on its way to the crew. answer: an answer to a card that waits. */
@@ -1280,7 +1317,7 @@ if (!css.includes(".pc-talk")) css = swap(css, ".pc-composer__chips {", `.pc-btn
 .pc-keycap__note { margin: 0; font: 13px/1.45 var(--font-sans); color: var(--bad); }
 .pc-keycap__note[data-tone="wait"] { color: var(--muted); }
 .pc-composer__chips {`, "the composer's chips, for dictation");
-// Velocity's parts (VelocityBar, ReadBack and the action ring: see their patch above). A bar that listens or
+// Velocity's parts (VelocityBar, VelocityButton, ReadBack and the action ring: see their patch above). A bar that listens or
 // waits for your yes has a solid 2px accent edge all round, the second pixel drawn inside it so nothing moves.
 if (!css.includes(".pc-vbar")) css = swap(css, ".pc-composer__chips {", `.pc-vbar { display: flex; flex-direction: column; gap: 6px; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: var(--stroke-hair) solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font: var(--text-row); box-shadow: var(--shadow-lg); } /* App patch (parts-sync.ts) */
 .pc-vbar[data-state="listening"], .pc-vbar[data-state="confirm"] { border-color: var(--accent); box-shadow: inset 0 0 0 var(--stroke-hair) var(--accent), var(--shadow-lg); }
@@ -1317,6 +1354,16 @@ if (!css.includes(".pc-vbar")) css = swap(css, ".pc-composer__chips {", `.pc-vba
 .pc-readback__row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .pc-readback__say { margin-left: auto; font: var(--text-secondary); color: var(--muted); }
 .pc-readback__say b { font-weight: 600; color: var(--text); }
+.pc-vbtn { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 30px; box-sizing: border-box; padding: 0 8px 0 5px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-xs); background: none; color: var(--muted); font: 400 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.pc-vbtn:hover { background: var(--surface-2); color: var(--text); }
+.pc-vbtn[aria-expanded="true"] { color: var(--text); }
+.pc-vbtn[aria-pressed="true"] { padding: 0 7px 0 4px; border: var(--stroke-mark) solid var(--accent); color: var(--text); }
+.pc-vbtn:focus-visible { outline: var(--stroke-mark) solid var(--accent); outline-offset: 2px; }
+.pc-vbtn > svg { display: block; flex: none; width: 18px; height: 18px; }
+.pc-drawer__tools, .pc-settings__tools { display: flex; align-items: center; gap: 8px; }
+.pc-settings__tools { margin-left: auto; }
+@media (max-width: 760px) { .pc-vbtn__word { display: none; } }
+@media (max-width: 480px) { .pc-vbtn, .pc-vbtn[aria-pressed="true"] { width: 30px; padding: 0; justify-content: center; } .pc-vbtn > .pc-kbd { display: none; } }
 .pc-ring { position: fixed; z-index: 90; box-sizing: border-box; pointer-events: none; border: var(--stroke-mark) solid var(--c, var(--c-outrider)); animation: pc-ring-in var(--duration-enter) var(--ease-out), pc-ring-out var(--duration-leave) ease-in 740ms forwards; }
 .pc-ring[data-still] { animation: none; }
 @keyframes pc-ring-in { from { opacity: 0; transform: scale(1.12); } }

@@ -39,3 +39,20 @@ export function OutpostMark({ className, title, signal }: { className?: string; 
     </svg>
   );
 }
+
+// Velocity's mark (docs/brand/velocity-mark-small-on-light.svg and -on-dark.svg): Outpost's half rings
+// with two speed lines off them, in the colour of the text around it, and the kit's amber half-dots as
+// .logo-dot. Its button in the top bar draws it at 18px (velocity/Velocity.tsx).
+export function VelocityMark({ className, title }: { className?: string; title?: string }) {
+  return (
+    <svg className={className ? `velocity-mark ${className}` : "velocity-mark"} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true} focusable="false">
+      {title && <title>{title}</title>}
+      <path fill="currentColor" d="M100 10 A90 90 0 0 0 100 190 L100 157 A57 57 0 0 1 100 43 Z M100 53 A47 47 0 0 0 100 147 L100 130 A30 30 0 0 1 100 70 Z" />
+      <g fill="none" stroke="currentColor" strokeWidth="14" strokeLinecap="round">
+        <path d="M123 38 V162" />
+        <path d="M148 74 V126" />
+      </g>
+      <path className="logo-dot" d="M100 80 A20 20 0 0 0 100 120 Z M166 80 A20 20 0 0 1 166 120 Z" />
+    </svg>
+  );
+}

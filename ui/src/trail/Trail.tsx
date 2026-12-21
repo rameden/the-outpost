@@ -56,6 +56,7 @@ import { DISC, MOON, moonsOf, ringsOf } from "./rings.ts";
 import { w } from "../utils/words.ts";
 // The full-screen map's own rules, out of the page's first stylesheet (styles/index.css says why).
 import "../styles/trail-view.css";
+import { VelocitySpot } from "../velocity/spot.tsx";
 export { plansOf, type Trailhead } from "./Ground.tsx";
 
 const brief = (task: string) => task.replace(/\s+/g, " ").slice(0, 60);
@@ -488,6 +489,7 @@ export function Trail({ S, store, onClose, onOpenQuest, pick }: {
             : told ? <span className="trail-note" role="status">{told}</span>
             : <span>The {leadName()}'s plan, as the {w("crew")} walks it</span>}</div>
         <div className="trail-tools">
+          <VelocitySpot compact />{/* Velocity's button, while it's on and this is over the top bar (velocity/spot.tsx) */}
           {whole && (
             <span className="trail-zoom" role="group" aria-label="How big the map is drawn">
               <Button small aria-label="Draw the map smaller" title={draw === "rings" ? "Further (-, or scroll)" : "Smaller (-)"} disabled={draw === "tree" && zoom === ZOOMS.at(-1)} onClick={() => zoomBy(-1)}>−</Button>

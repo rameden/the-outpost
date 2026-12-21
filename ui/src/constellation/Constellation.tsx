@@ -34,6 +34,7 @@ import { RunsPanel } from "./RunsPanel.tsx";
 import { Synapse, type End } from "./Synapse.tsx";
 
 import { w } from "../utils/words.ts";
+import { VelocitySpot } from "../velocity/spot.tsx";
 const BUILT_IN = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "outrider"]; // the camp's own, who each have a colour: the six, and Velocity's crew member
 // The class that colours a place's stars. A crew member's is theirs, found by their id (never by
 // the name they're shown under); a project's notes and the note about you have their own.
@@ -351,6 +352,7 @@ export function Constellation({ full, onFull, onOpenConversation, onOpenMemory }
             : `${count} ${plural(count, "line")} in ${placeCount} ${plural(placeCount, "place")}`}</p>}
         </div>
         <div className="con-tools">
+          {full && <VelocitySpot compact />}{/* Velocity's button, while it's on and the map is over the top bar (velocity/spot.tsx) */}
           {graph && count > 0 && <Button small icon="list" kbd="R" aria-label="Runs" title="The runs that used memory (R)" aria-pressed={listing} onClick={() => setRunsOpen(!listing)}>Runs</Button>}
           <IconButton icon="plus" label="Zoom in" title="Closer (+)" onClick={() => zoom(1.4)} />
           <Button small title="Further (-)" aria-label="Zoom out" onClick={() => zoom(1 / 1.4)}>−</Button>

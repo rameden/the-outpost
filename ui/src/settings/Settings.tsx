@@ -13,6 +13,7 @@ import { VoicePage } from "./VoicePage.tsx";
 import { VelocityPage } from "./VelocityPage.tsx";
 import type { CampState, Link } from "../types/camp.ts";
 import { SettingsFrame } from "../parts/parts.tsx";
+import { VelocitySpot } from "../velocity/spot.tsx";
 import { SkillImport } from "./SkillImport.tsx";
 import { ArchivedSkills, LearningSettings } from "../components/SkillCare.tsx";
 import { TerminalActions } from "./TerminalActions.tsx";
@@ -41,7 +42,8 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
   // closes a menu, a dialog or a question on top first, Tab stays inside, and focus goes back on close.
   const sections = groups().map((g) => ({ title: g.title, items: g.items.map(([id, label, icon]) => ({ id, label, icon })) }));
   return (
-    <SettingsFrame groups={sections} section={section} onSection={(id) => setSection(id as SettingsSection)} onClose={onClose}>
+    <SettingsFrame groups={sections} section={section} onSection={(id) => setSection(id as SettingsSection)} onClose={onClose}
+      tools={<VelocitySpot />/* Velocity's button, while it's on (velocity/spot.tsx) */}>
           {!S ? <div className="meta">Loading…</div>
             : section === "general" ? <General S={S} refresh={refresh} />
             : section === "appearance" ? <Appearance S={S} refresh={refresh} />

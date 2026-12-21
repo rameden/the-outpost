@@ -1,7 +1,7 @@
 // The dictation key, the one shortcut you can change: how a key is read, written and named, which
 // keys are refused or cautioned against, and the list's own entry following what's kept.
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { DICTATE_DEFAULT, SHORTCUTS, VELOCITY_DEFAULT, bindingIs, bindingLabel, bindingOf, captureKeys, dictateKey, dictateLabel, dictateOver, keyTrouble, matches, noteVelocityKey, readBinding, setDictateKey, velocityKey, writeBinding, type KeyLike } from "./shortcuts.ts";
+import { DICTATE_DEFAULT, SHORTCUTS, VELOCITY_DEFAULT, bindingGlyphs, bindingIs, bindingLabel, bindingOf, captureKeys, dictateKey, dictateLabel, dictateOver, keyTrouble, matches, noteVelocityKey, readBinding, setDictateKey, velocityKey, writeBinding, type KeyLike } from "./shortcuts.ts";
 import { dictateMode } from "../stores/prefs.store.ts";
 
 const k = (key: string, code: string, held: Partial<KeyLike> = {}): KeyLike => ({ key, code, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, target: document.body, ...held });
@@ -207,4 +207,10 @@ test("on a Mac, Ctrl+Option+Space is warned of (macOS's input menu), and it can 
   expect(keyTrouble({ code: "Escape", ctrl: true }, false, undefined, "velocity").refuse).toBe("Esc cancels what Velocity is doing, so it can't be what starts it.");
   expect(keyTrouble({ code: "Enter", ctrl: true }, false, undefined, "velocity").refuse).toBe("Enter sends your message, so it can't be Velocity's talk key.");
   noteVelocityKey(null);
+});
+
+test("Velocity's key as a Mac marks it, on its button and in its bar; in words elsewhere", () => {
+  expect(bindingGlyphs({ code: "Space", ctrl: true, alt: true }, true)).toBe("⌃⌥Space");
+  expect(bindingGlyphs({ code: "KeyD", alt: true, shift: true, meta: true }, true)).toBe("⌥⇧⌘D");
+  expect(bindingGlyphs({ code: "Space", ctrl: true, alt: true }, false)).toBe("Ctrl+Alt+Space");
 });
