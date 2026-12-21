@@ -26,7 +26,11 @@
 // The things done:
 //   stop       Stop, then Resume: the run you stopped keeps its transcripts, its journal and its
 //              plan, as one a restart cut off does, and Resume carries on from them
+//   twice      Stop, then Resume pressed twice: the second is refused while the first is going and
+//              after it, so one run carries the work on. One cell: the refusal is the server's, whatever
+//              runs the crew.
 //   restart    the outpost stopped from the chart and launched again, and the run picked up by itself
+//              (and a Resume on the old card refused, since something has it already)
 //   kill       the outpost's process killed outright (as a crash, or a machine that lost power, would
 //              end it), launched again from the chart, and the run picked up by itself
 //   reconnect  the page's event stream dropped, the run moving on meanwhile, and the stream brought back
@@ -43,15 +47,16 @@ import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
 import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "../throwaway.ts";
 
 export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between" | "folder";
-export type Action = "stop" | "restart" | "kill" | "reconnect" | "crash";
+export type Action = "stop" | "twice" | "restart" | "kill" | "reconnect" | "crash";
 export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between", "folder"];
-export const ACTIONS: Action[] = ["stop", "restart", "kill", "reconnect", "crash"];
+export const ACTIONS: Action[] = ["stop", "twice", "restart", "kill", "reconnect", "crash"];
 export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members", folder: "another run at its folder" };
-export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on" };
-// The cells there are: every point and thing done on every path, but a CLI dying only where one runs.
+export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", twice: "Resume pressed twice", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on" };
+// The cells there are: every point and thing done on every path, but a CLI dying only where one
+// runs, Resume twice only once, and two runs at one folder only once.
 export const inGrid = (path: PathId, point: Point, action: Action) =>
-  point === "folder" ? path === "api" && action === "stop" // two runs on one folder: one cell
-  : action !== "crash" || (path !== "api" && point === "tool");
+  point === "folder" ? path === "api" && action === "stop"
+  : action === "crash" ? path !== "api" && point === "tool" : action === "twice" ? path === "api" && point === "between" : true;
 
 export type Cell = { path: PathId; point: Point; action: Action; id: string };
 export const cellId = (path: PathId, point: Point, action: Action) => `${path === "claude-code" ? "cc" : path}-${point}-${action}`;
@@ -125,6 +130,12 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     out.checks++;
   };
 
+  // A second Resume of a run something is carrying on already (or has).
+  const refused = async (when: string, run: string) => {
+    const r = await t.outpost.post("/api/send", { resume: run });
+    check(`a Resume of the same run is refused ${when}, saying why`, r.status === 409 && /already (been )?picked up/.test(String(r.body?.error)), r);
+  };
+
   let hold: Hold | null = null;
   try {
     // ---------- To the point ----------
@@ -196,7 +207,7 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       // The command was under way when the run was cut off: its journal says started, with no outcome.
       if (cell.point === "tool") check("the cut-off command is held back until the crew has been told it may have taken effect", heldBack.length > 0, since(at, (e) => e.type === "notice").map((e) => e.text));
     };
-    if (cell.action === "stop") {
+    if (cell.action === "stop" || cell.action === "twice") {
       const a = await t.outpost.post("/api/stop", { id: first });
       check("the stop is taken, for that one run", a.status === 200 && a.body?.stopped?.length === 1, a);
       const end = await t.event("the run's end on the event stream", (e) => e.type === "expedition_end" && e.id === first, at);
@@ -218,13 +229,27 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       check("the stopped run is marked as stopped by you", kept.some((f) => f.endsWith("_carried-on.json") && /"stopped":\s*true/.test(t.outpost.read(`camp/runs/${f}`) ?? "")), kept);
 
       at = mark();
+      // Pressed twice: the resumed run is held on its way, so the second press finds it going.
+      if (cell.action === "twice") hold = model.hold((a) => inCell(a) && a.who === "Quartermaster" && a.reply.tools?.[0]?.name === "dispatch" && (a.reply.tools[0].input as any).step === 2);
       const r = await t.outpost.post("/api/send", { resume: first });
       check("Resume is taken, as a run of its own", r.status === 200 && typeof r.body?.id === "string" && r.body.id !== first, r);
       last = r.body.id;
       runs.push(last);
       const again = await t.event("the resumed run's start", (e) => e.type === "expedition_start" && e.id === last, at);
       check("in the same conversation", String(again.thread) === thread, again.thread);
+      if (cell.action === "twice") {
+        await drive(last, "the resumed run held on its way", () => hold!.hit());
+        await t.event("the stopped run's card told that it was carried on", (e) => e.type === "carried_on" && e.id === first && e.by === last, at);
+        await refused("while the first is going", first);
+        const now = await t.outpost.state();
+        check("one run is going, and none is waiting", now.running.length === 1 && now.queued.length === 0, { running: now.running, queued: now.queued });
+        hold!.release();
+      }
       await finish(last);
+      if (cell.action === "twice") {
+        await refused("once the first has finished", first);
+        check("one run was started, not two", since(at, (e) => e.type === "expedition_start").length === 1, since(at, (e) => e.type === "expedition_start"));
+      }
       // The plan you approved before the Stop stands: Resume doesn't put it to you again. (Stopped
       // while the plan was being written, there was none yet, so the resumed run's is its first.)
       const plans = since(at, (e) => e.type === "ask" && e.kind === "plan");
@@ -322,6 +347,7 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
       const state = await t.outpost.state();
       check("picked up once", state.running.length === 1, state.running);
       check("with no card asking whether to", (state.cutOff ?? []).length === 0, state.cutOff);
+      await refused("once the restart has had it picked up", first);
       await t.event("a note on the run that it was picked up after the restart", (e) => e.type === "notice" && e.expeditionId === last && /^Picked up after the restart/.test(String(e.text)), at);
       const how = (await t.event("the cut-off run's end, as the outpost recorded it", (e) => e.type === "expedition_end" && e.id === first, at)).status;
       check("the run it went down under is on record as ended, not left running", how === "interrupted" || how === "stopped", how);
@@ -370,7 +396,7 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     // The record on disk: the conversation, the saved transcripts, the queue, the journals, the feed.
     await t.until("the conversation on disk to have the last run as done", () => turnOf(t, last)?.status === "done", 5_000);
     const statuses = runs.map((r) => turnOf(t, r)?.status);
-    const want = cell.action === "stop" ? ["stopped", "done"] : cell.action === "crash" ? ["error", "done"] : cell.action === "reconnect" ? ["done"] : ["interrupted|stopped", "done"];
+    const want = cell.action === "stop" || cell.action === "twice" ? ["stopped", "done"] : cell.action === "crash" ? ["error", "done"] : cell.action === "reconnect" ? ["done"] : ["interrupted|stopped", "done"];
     check("the conversation on disk holds each run as it ended", statuses.length === want.length && statuses.every((s, i) => want[i]!.split("|").includes(String(s))), statuses);
     if (cell.action === "restart" || cell.action === "kill") {
       // A run left "running" on record couldn't be rated, forked or gone back past (F1).

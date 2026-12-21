@@ -10,6 +10,7 @@
 //   four things done to it there    Stop then Resume; the outpost restarted from the chart and the run
 //                                   picked up; the outpost killed outright and the run picked up; the
 //                                   page's connection dropped and brought back      (grid/cells.ts)
+//   and one more at one point       Stop, then Resume pressed twice: one run carries it on, on the API loop
 //   and one more where a CLI runs   the Quartermaster's CLI killed mid tool call, with a quest out, and
 //                                   a plain reply carrying the failed run on
 //   and one with two runs at once   on the API loop: a quest that holds a linked folder and waits for
@@ -19,7 +20,7 @@
 // One outpost per path, its cells one after another. No key, no network, nothing spent: on the
 // Claude Code path the CLI is the real one the Agent SDK ships, pointed at the stand-in.
 //
-//   npm run smoke:grid                             all 75 cells
+//   npm run smoke:grid                             all 76 cells
 //   npm run smoke:grid -- --path api,acp           only those paths (api, claude-code, acp)
 //   npm run smoke:grid -- --point tool --action restart    only those points and things done
 //   npm run smoke:grid -- --cell cc-stream-stop    only those cells, by id

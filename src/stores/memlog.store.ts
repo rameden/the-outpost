@@ -234,8 +234,10 @@ export const aboutRoom = (campRules: number) => Math.max(ABOUT_FLOOR, ABOUT_MAX 
 export function readAbout(): string {
   try { return readFileSync(ABOUT_PATH, "utf8").trim(); } catch { return ""; }
 }
+// All of it, however long: forgetting or editing one note writes the whole file again, so a cut here
+// would drop the newest. aboutBlock fits it to its room when it's read.
 export function writeAbout(text: string) {
-  const body = redact(stripInvisible(String(text).trim())).slice(0, 20_000);
+  const body = redact(stripInvisible(String(text).trim()));
   writeAtomic(ABOUT_PATH, body + (body ? "\n" : ""));
   noteWritten();
 }

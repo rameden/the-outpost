@@ -224,7 +224,8 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
             {rated && evalForm.button}
             {!ok && <Pill tone="bad">{spaced(end.status)}</Pill>}
             {ok && end.next && <NextStepButton key={end.next.id} next={end.next} />}
-            {!ok && exp.source !== "job" && (
+            {/* Once: a run a later one has taken up has nothing left to resume (its own Resume is the later one's). */}
+            {!ok && exp.source !== "job" && !exp.carriedOnBy && (
               <Button small variant="primary" title={`Start again from what this ${w("expedition")} had done, without redoing finished work`} disabled={resuming} onClick={resume}>Resume</Button>
             )}
             <span className="foot-actions">

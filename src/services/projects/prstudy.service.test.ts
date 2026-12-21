@@ -137,6 +137,17 @@ test("a study proposes rules for the project's notes with their sources, skips w
   assert.deepEqual(line.origin?.source?.prs, [12, 15]);
 });
 
+test("the notes a study is shown are the last 80, each no longer than one note, however long the file or a line is", async () => {
+  const project = c.addProject({ name: "Widgets noted", links: [addLink(repoDir).name] });
+  setProjectNotes(project.id, [...Array.from({ length: 100 }, (_, i) => `- 2026-11-01 Lesson ${i + 1}.`), `- 2026-11-02 Written by hand: ${"word ".repeat(10_000)}`].join("\n"));
+  let prompt = "";
+  await s.studyPullRequests(project.id, { fetch: async () => answer(FIRST), ask: async (_sys: string, p: string) => { prompt = p; return "[]"; } });
+  assert.match(prompt, /Written by hand/);
+  assert.match(prompt, /Lesson 22\./);
+  assert.doesNotMatch(prompt, /Lesson 21\./);
+  assert.ok(prompt.length < 5_000, `${prompt.length} characters`);
+});
+
 test("a rule an earlier study offered (and you dismissed) isn't offered again when new pull requests say it again", async () => {
   const project = c.addProject({ name: "Widgets again", links: [addLink(repoDir).name] });
   const rule = { rule: "Keep each React component in its own PascalCase file", comments: ["c1", "c2"] };
