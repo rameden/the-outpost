@@ -9,8 +9,8 @@ import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import { JiraPicker } from "./JiraPicker.tsx";
 import { WorkOptions } from "./WorkOptions.tsx";
 import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
-import { Avatar, Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type Crew as PartCrew, type IconName } from "../parts/parts.tsx";
-import { isSix, ringOf } from "./CrewPicture.tsx";
+import { Avatar, Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type IconName } from "../parts/parts.tsx";
+import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { w, a as an } from "../utils/words.ts";
 import { cClass, cx, handleOf, takesQuests } from "../utils/format.ts";
 export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes" | "resources";
@@ -171,7 +171,7 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
             <div className="fly-pad">
               <Combobox defaultOpen icon="search" label={`Find ${an("crew")} member`} placeholder={`Enter ${an("crew")} member's name`} value={null} empty={`No one in the ${w("crew")} by that name.`}
                 options={crew.map((c) => ({ value: c.id, label: c.name, meta: c.id === crew[0]?.id ? undefined : `@${handleOf(c)}`,
-                  mark: <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} /> }))}
+                  mark: <Avatar crew={partCrew(c.id)} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} /> }))}
                 onChange={(id) => { const c = crew.find((x) => x.id === id); if (c) talkTo(c); }} />
             </div>
             <div className="fly-foot" aria-hidden="true"><span><Kbd>↑↓</Kbd> Navigate</span><span><Kbd>↵</Kbd> Select</span><span><Kbd>esc</Kbd> Dismiss</span></div>

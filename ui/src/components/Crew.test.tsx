@@ -1,7 +1,9 @@
 // The crew bar: a slim strip by default, which opens up into the full cards and remembers which
 // you chose. Either way a crew member opens their page, and shows what they're doing.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { PACK_MARKS } from "../config/marks.tsx";
 import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { Crew } from "./Crew.tsx";
@@ -271,15 +273,15 @@ test("toggling between slim and cards slides crew members and the rail, and resp
   }
 });
 
-// Velocity's crew member has no drawing yet: their emoji stands in, in a colour of their own.
-test("while Velocity is on its crew member is in the row, shown by their emoji in their own colour", () => {
+// Velocity's crew member is drawn as the six are: the pack's mark, in a colour of their own.
+test("while Velocity is on its crew member is in the row, shown by the pack's drawing of them in their own colour", () => {
   const outrider = { id: "outrider", name: "Outrider", emoji: "🐎", role: "Works the app for you", model: "claude-haiku-5-5", effort: "", maxTurns: 4, defaultMaxTurns: 4, velocity: true };
   const on = { ...S, characters: [...S.characters, outrider] } as unknown as CampState;
   const r = render(<Crew S={on} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
   const member = screen.getByRole("button", { name: "Open Outrider's page" }).closest(".pc-crewbar__member")!;
   const picture = member.querySelector(".pc-avatar")!;
-  expect(picture.textContent).toBe("🐎");
-  expect(picture.querySelector(".pc-avatar__mark")).toBeNull();
+  expect(picture.textContent).not.toContain("🐎");
+  expect(picture.querySelector(".pc-avatar__mark")?.innerHTML).toBe(renderToStaticMarkup(<svg>{PACK_MARKS.guild!.outrider}</svg>).replace(/^<svg>|<\/svg>$/g, ""));
   expect(member.closest("[data-crew]")?.getAttribute("data-crew") ?? member.querySelector("[data-crew]")?.getAttribute("data-crew")).toBe("outrider");
   // Off, the server leaves them out of the crew and the row has nobody of that name.
   r.rerender(<Crew S={S} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);

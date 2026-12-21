@@ -7,6 +7,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Opener, expectTabWraps } from "../components/modal.fixtures.tsx";
 import { createFeedStore } from "../feed/store.ts";
 import { setCrewColors } from "../utils/format.ts";
+import { PACK_MARKS } from "../config/marks.tsx";
+import { wearPack } from "../stores/themes.store.ts";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { FLIGHT_MS, Orbit, PING_MS, RING_MS } from "./Orbit.tsx";
 import { SUN_R, orbitOf } from "./scene.ts";
@@ -75,6 +78,16 @@ test("the Quartermaster is the sun and everyone else has a planet on their own l
   // The drawing is decoration: who is doing what is said in words, in the cells along the bottom.
   expect(container.querySelector("svg.orb-sky")!.getAttribute("aria-hidden")).toBe("true");
   expect(screen.getByRole("navigation", { name: "The crew" }).querySelectorAll("button").length).toBe(4);
+});
+
+test("while Velocity is on its crew member has a planet, marked with the pack's drawing of them rather than their emoji", () => {
+  wearPack("pirate", [{ id: "pirate" }]);
+  try {
+    const helmsman = { id: "outrider", name: "Helmsman", emoji: "☸️", role: "Works the app for you", model: "claude-haiku-5-5", effort: "", velocity: true };
+    const { planet } = show(createFeedStore(), { ...S, characters: [...characters, helmsman] } as unknown as CampState);
+    expect(planet("outrider").querySelector(".orb-emoji")).toBeNull();
+    expect(planet("outrider").querySelector(".orb-mark")?.innerHTML).toBe(renderToStaticMarkup(<svg>{PACK_MARKS.pirate!.outrider}</svg>).replace(/^<svg>|<\/svg>$/g, ""));
+  } finally { wearPack(undefined); }
 });
 
 test("nothing is acted out: with the camp quiet, everyone is at camp and no planet is lit", () => {
