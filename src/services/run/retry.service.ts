@@ -32,3 +32,12 @@ export const pause = (ms: number, signal?: AbortSignal) => new Promise<boolean>(
   const timer = setTimeout(done, ms);
   signal?.addEventListener("abort", done, { once: true });
 });
+
+// Another failure that asking again gets past, but only asked differently: a thinking block in the
+// conversation counts only with what stood before it when it was written, and that has changed since
+// (preserved thinking). The API names the way on itself: leave such blocks out of what the model reads.
+// It is told apart by its words, as Anthropic's docs say to: the error has no code of its own.
+export const BINDING_BETA = "thinking-binding-controls-2026-08-01";
+export const DROP_BOUND_THINKING = { type: "adaptive" as const, block_binding: { prefix_mismatch_behavior: "drop_block" as const } }; // adaptive is what these models do anyway
+export const thinkingBoundElsewhere = (err: unknown): boolean =>
+  err instanceof Anthropic.APIError && err.status === 400 && /block is bound to a different conversation/i.test(err.message);

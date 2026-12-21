@@ -2,7 +2,7 @@
 // meter divides a conversation's last request by it to say how full the next one will be.
 //
 // From Anthropic's model table (platform.claude.com/docs/en/about-claude/models/overview), read
-// 12/09/2026: every current Claude model has a 1M window but Haiku 4.5, at 200K. A model that
+// 12/21/2026: every current Claude model has a 1M window but Haiku 4.5, at 200K. A model that
 // isn't here (another provider's, a runner's own, one released since) has no window known, and
 // the meter shows its token count alone.
 //
@@ -14,9 +14,9 @@ const WINDOWS: Record<string, number> = {
   "claude-fable-5-2": M, "claude-mythos-5-2": M,
   "claude-fable-5-1": M, "claude-mythos-5-1": M,
   "claude-fable-5": M, "claude-mythos-5": M,
-  "claude-opus-5-5": M, "claude-opus-5": M,
+  "claude-opus-5-6": M, "claude-opus-5-5": M, "claude-opus-5": M,
   "claude-opus-4-8": M, "claude-opus-4-7": M, "claude-opus-4-6": M,
-  "claude-sonnet-5-5": M, "claude-sonnet-5": M, "claude-sonnet-4-6": M,
+  "claude-sonnet-5-6": M, "claude-sonnet-5-5": M, "claude-sonnet-5": M, "claude-sonnet-4-6": M,
   "claude-haiku-5-5": M,
   "claude-haiku-4-5": K200,
 };

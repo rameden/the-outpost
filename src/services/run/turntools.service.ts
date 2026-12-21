@@ -21,6 +21,14 @@ export type TurnTools = {
   notice: (text: string) => void;
 };
 
+// Claude can call one of the API's own tools (web search, web fetch) beside the crew's in one reply.
+// The API then leaves its own call waiting, with no result in the reply, until it has the crew's
+// results, and refuses a message that holds anything besides those (Opus 5.6 does this more often).
+export function apiToolWaiting(content: any[]): boolean {
+  const answered = new Set(content.flatMap((b) => (typeof b?.type === "string" && b.type.endsWith("_tool_result") ? [b.tool_use_id] : [])));
+  return content.some((b) => b?.type === "server_tool_use" && !answered.has(b.id));
+}
+
 // This turn's tool calls, with all the results returned together, in order, in one message.
 // Calls that only read, and dispatches (two dispatches = two quests side by side), run at the
 // same time. Anything that writes, runs a command, or asks you goes one at a time, in the

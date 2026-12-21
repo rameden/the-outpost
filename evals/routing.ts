@@ -17,7 +17,7 @@ import { POLICY, profileTask, routeId, selectRoute, type CandidateSnapshot, type
 import { ROUTING_CASES, SIZE_TOKENS, type RoutingCase, type RoutingKind, type Stakes } from "./routing-cases.ts";
 
 // The models a camp on Claude alone offers, newest of each tier.
-const MODELS: [string, Tier][] = [["claude-fable-5-2", "frontier"], ["claude-opus-5-5", "opus"], ["claude-sonnet-5-5", "sonnet"], ["claude-haiku-5-5", "haiku"]];
+const MODELS: [string, Tier][] = [["claude-fable-5-2", "frontier"], ["claude-opus-5-6", "opus"], ["claude-sonnet-5-5", "sonnet"], ["claude-haiku-5-5", "haiku"]];
 export const BIGGEST = routeId("claude-fable-5-2", "high");
 const RANK: Partial<Record<Tier, number>> = { haiku: 0, sonnet: 1, opus: 2, frontier: 3 };
 

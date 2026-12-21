@@ -11,7 +11,7 @@ test("a request's input size is its fresh input plus what it read from and wrote
 });
 
 test("current Claude models have a 1M window, Haiku 4.5 has 200K", () => {
-  for (const id of ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-8", "claude-sonnet-4-6"])
+  for (const id of ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-8", "claude-sonnet-4-6"])
     assert.equal(contextWindow(id), 1_000_000, id);
   assert.equal(contextWindow("claude-haiku-4-5"), 200_000);
 });

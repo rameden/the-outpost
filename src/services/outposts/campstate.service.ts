@@ -45,7 +45,7 @@ import { linearStatus, linearWriteSettings } from "../integrations/linear.servic
 import { figmaStatus } from "../integrations/figma.service.js";
 import { slackStatus } from "../integrations/slack.service.js";
 import { calendarStatus } from "../integrations/gcal.service.js";
-import { DEFAULT_MODEL, resolveModel } from "../../providers/models.provider.js";
+import { DEFAULT_MODEL, offeredDefault, resolveModel } from "../../providers/models.provider.js";
 import { claudeLogin } from "../../providers/claude-code.provider.js";
 import { anthropicKeyState, providersState } from "../../providers/providers.provider.js";
 import { runnerHidden } from "../../providers/acp.provider.js";
@@ -143,7 +143,7 @@ export async function agentDetail(id: CrewId) {
   });
   return {
     id, name: c.name, emoji: c.emoji, role: c.role, personality: c.personality, handles: c.handles, notFor: c.notFor, aliases: c.aliases,
-    model, effort: effort ?? "default", defaultModel: spec.model ?? DEFAULT_MODEL, defaultEffort: spec.effort ?? "default",
+    model, effort: effort ?? "default", defaultModel: offeredDefault(spec.model ?? DEFAULT_MODEL), defaultEffort: spec.effort ?? "default",
     overridden: !!(agentSettings(id).model || agentSettings(id).effort),
     xp: done * 10,
     stats: {
@@ -205,7 +205,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
           ownName: (ownOf(id) ?? c).name, ownEmoji: (ownOf(id) ?? c).emoji, matchTheme: !!ownOf(id)?.matchTheme, themed: ownOf(id)?.themed ?? {} } : {}),
         model, effort: effort ?? "default",
         maxTurns: resolveTurns({ id, maxTurns: base?.maxTurns }), defaultMaxTurns: base?.maxTurns ?? DEFAULT_TURNS,
-        defaultModel: base?.model ?? DEFAULT_MODEL, defaultEffort: base?.effort ?? "default",
+        defaultModel: offeredDefault(base?.model ?? DEFAULT_MODEL), defaultEffort: base?.effort ?? "default",
         overridden: !!(override.model || override.effort || override.maxTurns),
         helpers: id !== "quartermaster" && override.helpers === true, // may send helpers of its own while it works
       };

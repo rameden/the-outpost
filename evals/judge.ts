@@ -7,7 +7,7 @@ import { costOf } from "../src/services/run/costs.service.ts";
 import { campRuntime } from "../src/services/outposts/settings.service.ts";
 import { askClaudeCode } from "../src/providers/claude-code.provider.ts";
 
-const JUDGE_MODEL = process.env.EVAL_JUDGE_MODEL ?? "claude-opus-5-5";
+const JUDGE_MODEL = process.env.EVAL_JUDGE_MODEL ?? "claude-opus-5-6";
 const SYSTEM = "You grade an AI assistant's work against a rubric. Be strict and literal. Reply with exactly one line: PASS or FAIL, then a colon and a short reason.";
 
 export async function judge(rubric: string, evidence: string): Promise<{ pass: boolean; reason: string; cost: number }> {

@@ -286,7 +286,7 @@ export type Policy = {
 // difficulty 0 (cap) and how fast it falls as tasks get harder (slope). Observed outcomes
 // (camp/routing-evidence.json) are blended in as they accumulate. Change the numbers, change the version.
 export const POLICY: Policy = {
-  version: "auto-2026-12-07.1",
+  version: "auto-2026-12-21.1",
   modes: {
     economy: { costWeight: 4, timeWeight: 0.0001, switchMargin: 0.03 },
     balanced: { costWeight: 0.6, timeWeight: 0.0004, switchMargin: 0.04 },
@@ -410,6 +410,29 @@ export function exclusionOf(r: Route, p: TaskProfile, s: CandidateSnapshot): str
   const cool = coolingUntil(r, s);
   if (cool) return `cooling down for ${Math.ceil((cool - s.now) / 1000)}s`;
   return null;
+}
+
+// ---------- A newer version of the same model ----------
+// Two versions of one Claude model (Opus 5.5 and 5.6) sit in the same tier at the same price, so
+// their estimates tie, and the older one's record would keep it ahead of a newer one that has none
+// yet. So the older version isn't a choice while a newer one that costs no more can take the same
+// request at the same effort. It is one again as soon as the newer can't: not offered to this
+// account, excluded by your policy, or cooling down.
+const VERSIONED = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/i;
+function versionOf(model: string): { family: string; version: number } | null {
+  const m = model.match(VERSIONED);
+  return m && { family: m[1].toLowerCase(), version: Number(m[2]) * 100 + Number(m[3] ?? 0) };
+}
+const cacheReadOf = (r: Rate) => r.cacheRead ?? r.input * 0.1;
+export function newerThan(r: Route, among: Route[]): Route | undefined {
+  const mine = r.provider === "anthropic" ? versionOf(r.model) : null;
+  if (!mine || !r.price) return undefined;
+  const price = r.price;
+  return among.find((x) => {
+    const other = x.provider === "anthropic" && x.effort === r.effort ? versionOf(x.model) : null;
+    return !!other && !!x.price && other.family === mine.family && other.version > mine.version &&
+      x.price.input <= price.input && x.price.output <= price.output && cacheReadOf(x.price) <= cacheReadOf(price);
+  });
 }
 
 // ---------- Estimates ----------
@@ -578,11 +601,19 @@ function unavailableReason(p: TaskProfile, s: CandidateSnapshot, exclusions: Exc
 
 export function selectRoute(profile: TaskProfile, session: SessionState, snapshot: CandidateSnapshot, policy: Policy = POLICY, mode: AutoPreference = "balanced"): Decision {
   const exclusions: Exclusion[] = [];
-  const eligible: Route[] = [];
+  const able: Route[] = [];
   for (const r of [...snapshot.routes].sort((a, b) => a.id.localeCompare(b.id))) {
     const why = exclusionOf(r, profile, snapshot);
-    if (why) exclusions.push({ routeId: r.id, reason: why }); else eligible.push(r);
+    if (why) exclusions.push({ routeId: r.id, reason: why }); else able.push(r);
   }
+  // A run that is already on the older version stays a candidate: changing it would mean reading the
+  // whole conversation again for a model of the same strength and price.
+  const using = session.trigger === "new_task" ? undefined : session.incumbent;
+  const eligible = able.filter((r) => {
+    const newer = r.id === using ? undefined : newerThan(r, able);
+    if (newer) exclusions.push({ routeId: r.id, reason: `${newer.model} is newer and costs no more` });
+    return !newer;
+  });
   const base = { trigger: session.trigger, policyVersion: policy.version, exclusions };
   if (!eligible.length) return { kind: "unavailable", ...unavailableReason(profile, snapshot, exclusions), ...base };
 

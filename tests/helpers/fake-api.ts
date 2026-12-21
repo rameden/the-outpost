@@ -15,6 +15,7 @@ export type Reply = {
   model?: string;   // the model named as having written the reply (a fallback model)
   iterations?: any[]; // usage.iterations: one entry per attempt
   status?: number;     // answer with this HTTP error instead (529 overloaded, 429 rate limited…)
+  message?: string;    // the error's words, with a status (a stand-in's by default)
   retryAfter?: number; // seconds, sent as retry-after with an error
   whole?: boolean;     // answer as one JSON message, not a stream (for a caller that didn't ask for one: the camp's small jobs)
 };
@@ -50,9 +51,9 @@ export async function startFakeApi(respond: (body: any) => Reply | Promise<Reply
       if (r.delayMs) await new Promise((ok) => setTimeout(ok, r.delayMs));
       if (res.destroyed) return; // the client gave up (Stop)
       if (r.status) {
-        const type = r.status === 529 ? "overloaded_error" : r.status === 429 ? "rate_limit_error" : "api_error";
+        const type = r.status === 529 ? "overloaded_error" : r.status === 429 ? "rate_limit_error" : r.status === 400 ? "invalid_request_error" : "api_error";
         res.writeHead(r.status, { "content-type": "application/json", ...(r.retryAfter != null ? { "retry-after": String(r.retryAfter) } : {}) });
-        return res.end(JSON.stringify({ type: "error", error: { type, message: `fake ${type}` } }));
+        return res.end(JSON.stringify({ type: "error", error: { type, message: r.message ?? `fake ${type}` } }));
       }
       if (r.whole) {
         res.writeHead(200, { "content-type": "application/json" });
