@@ -27,9 +27,9 @@ import { emit } from "./events.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { bringIntoScope, hold, inScope, steer, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, stopsWithCall, withExpedition, withQuest, withWorkspaces, type Steering, type Work, type Workspace } from "./context.service.js";
+import { bringIntoScope, hold, inScope, steer, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, currentClaims, currentWorkspaces, stopsWithCall, withExpedition, withQuest, withQuestFolders, type FolderClaims, type Steering, type Work, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
-import { foldersToLock, lockFolders } from "../projects/folderlock.service.js";
+import { folderHolder, foldersToLock, lockFolders, tryLockFolder } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
 import { restoreWorkspaces, tryGit, workspaceStatus } from "../projects/repos.service.js";
 import { adhdRepliesOn, agentSettings, budgetUsd, questLimit, reviewOtherProviderOn, reviewProviders } from "../outposts/settings.service.js";
@@ -451,8 +451,11 @@ function makeStartProject(exp: Expedition): Tool {
 
 // One quest, from waiting its turn to its report. Every quest waits for a free slot. A quest that
 // can change files in a linked folder first settles how it works there:
-// - alone in the folder, it works in the folder itself and holds it until it is back, its checks
-//   and any fix included (one writer at a time there: see folderlock.service.ts);
+// - alone in the folder, it works in the folder itself, and takes it when it first changes something
+//   there: from then on it holds it until it is back, its checks and any fix included (one writer at
+//   a time there: see folderlock.service.ts). A folder it never changes it never holds. One someone
+//   else holds when it comes to change it, it doesn't wait for: it moves into a worktree of its own
+//   of it then, and works there from then on (claims, below);
 // - with other writing quests wanting the same git folder at once, each works in its own worktree
 //   of it (questtrees.service.ts), and its changes are merged back into the folder when it is back.
 // sender: the quest that sends this one as its helper (a leaf: see leafOf); the folders are then
@@ -474,22 +477,31 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
   // the quest sent for the same work, not to the next quest this crew member gets (context.service.ts, Work).
   const work: Work = { key: sender ? `${currentWork()?.key ?? "quest"}>helper` : step !== undefined ? `step:${step}` : "quest", brief: sha256(brief, 16) };
   // A sender holds its folder while its helpers work in it, so they share it under a hold of their own.
+  // So before helpers that can change folders go, the sender takes every folder they could change
+  // (as it would at its own first change there: one someone else holds, it moves into a worktree of),
+  // and they work where it does. (In the sender's call that sends them: its claims, and its folders.)
+  const senderNote = sender ? await currentClaims()?.claim(foldersToLock(spec).map((f) => f.name)) ?? "" : "";
   const keyOf = (root: string) => (sender ? `${root}#${sender.questId}` : root);
   const folders = foldersToLock(spec).map((f) => ({ ...f, key: keyOf(f.root) }));
   const thread = currentThread();
-  const want = wantFolders(folders.map((f) => f.key), thread);
+  const want = wantFolders(folders.map((f) => f.key));
   // The worktrees a quest sent for this work before left unfinished, by linked folder.
   const left = treesLeftFor({ thread, agent: spec.id, work, run: currentExpeditionId(), carries: currentCarries() });
   const takeUp = new Map<string, { left: LeftTree; from: TakenUp }>(); // by folder key: the ones that are there to start from
-  let free: (() => void) | null = null;
+  // The folders it holds (by key), and how to let them go. Nothing waits for a folder while holding
+  // one (folderlock.service.ts): it lets them all go before it lands what it did in its worktrees.
+  const held = new Set<string>();
+  const frees: (() => void)[] = [];
+  const letGo = () => { for (const free of frees.splice(0)) free(); held.clear(); };
   let slot: { out: number; holding: boolean } | undefined;
   let questId = "";
   try {
-    const mine = new Map<string, "tree" | "beside" | "place">();
+    const mine = new Map<string, "tree" | "place">();
+    const git = new Set<string>(); // the folders a worktree can be cut from
     if (folders.length) {
       // Everyone sent in this turn has said which folders they want by the time anyone decides.
       const [tops] = await Promise.all([Promise.all(folders.map((f) => isGitTop(f.root))), settle()]);
-      const git = new Set(folders.filter((_, i) => tops[i]).map((f) => f.key));
+      for (const f of folders.filter((_, i) => tops[i])) git.add(f.key);
       for (const f of folders) {
         const was = git.has(f.key) ? left.get(f.name) : undefined;
         const from = was && (await takeUpTree(was, f.root, spec.name, thread).catch(() => null));
@@ -497,16 +509,26 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       }
       for (const [k, mode] of want.decide((k) => git.has(k), (k) => takeUp.has(k))) mine.set(k, mode);
     }
-    const apart = folders.filter((f) => mine.get(f.key) === "tree" || mine.get(f.key) === "beside");
+    const apart = folders.filter((f) => mine.get(f.key) === "tree");
     const inPlace = folders.filter((f) => !apart.includes(f));
     // A project the outpost started keeps its history: what lands there is committed (never in
     // anyone else's repository, and not by a helper, whose sender is still working there).
     const ours = (link: string) => !sender && !!findLink(link)?.campMade;
-    const here = [...inPlace];                 // the folders it works in directly
-    const before = new Map<string, string>();  // those of them that are the outpost's own, as they were when it started
-    free = await lockFolders(inPlace.map((f) => f.key), spec.name, signal, (holder, key) =>
-      emit({ type: "notice", ...lead, text: `${spec.name}'s {quest} is waiting for ${holder}'s to finish in links/${folders.find((f) => f.key === key)?.name}: one {quest} at a time changes files in a folder.` }));
-    if (!free) return null;
+    const before = new Map<string, string>();  // the folders it holds that are the outpost's own, as they were when it took them
+    // A helper takes its folders before it starts, all at once, holding none while it waits: they're
+    // its sender's, which it shares with the sender's other helpers only. Any other quest takes each
+    // as it first changes something there (claims, below), and nothing before it starts.
+    const takeAtOnce = async (more: typeof folders = []): Promise<boolean> => {
+      const keys = [...held, ...more.map((f) => f.key)];
+      letGo();
+      const free = await lockFolders(keys, spec.name, signal, (holder, key) =>
+        emit({ type: "notice", ...lead, text: `${spec.name}'s {quest} is waiting for ${holder}'s to finish in links/${folders.find((f) => f.key === key)?.name}: one {quest} at a time changes files in a folder.` }));
+      if (!free) return false;
+      for (const k of keys) held.add(k);
+      frees.push(free);
+      return true;
+    };
+    if (sender && !(await takeAtOnce(inPlace))) return null;
     if (questsRunning >= questLimit()) {
       emit({ type: "notice", ...lead, text: `${spec.name}'s {quest} is waiting for a free slot (${questLimit()} {quests} run at once).` });
     }
@@ -525,13 +547,19 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     // with the tree to bring back instead, or why the changes stay on their branch after all.
     // brokeOff: it didn't finish (stopped, failed), so what's kept is on record for the quest sent for
     // this work again to take up; else the record of its worktree goes with the worktree.
+    // Before anything lands it lets go of the folders it holds, its changes there committed first
+    // where that's done (commitHere, unless keep): landing waits for a folder, and nothing waits
+    // for one while holding one. (Sent back to make a merge fit, it may take one again, or move into
+    // a worktree it then lands too: so again before each landing.)
     const bringBack = async (keep?: string, meet?: (tree: QuestTree, end: TreeEnd) => Promise<{ tree?: QuestTree; keep?: string }>, brokeOff = false): Promise<string> => {
-      const notes: string[] = [];
+      const notes: string[] = [], committed: string[] = [];
+      const release = async () => { if (!keep && held.size) committed.push(await commitHere()); letGo(); };
+      await release();
       // What it left running in its worktrees goes first: it would hold files open there, and keep writing.
       // And its background processes, unless one was kept for the rest of the run (procs.service.ts).
       await stopProcs({ quest: questId }).catch(() => 0);
       if (trees.length) await stopLeftBehind({ quest: questId, under: trees.map((t) => t.path) }).catch(() => 0);
-      for (const tree of trees.splice(0)) {
+      while (trees.length) for (const tree of trees.splice(0)) {
         // Its language servers first, and waited for: they'd hold files open in a worktree about to
         // be removed, and take a place in the pool till they idled out.
         // And once it's removed, what the camp keeps about its code goes too (codecache.service.ts).
@@ -545,6 +573,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         let end = await close(tree, keep, !!meet && !keep);
         if (end.open) {
           const met = await meet!(tree, end).catch((e: Error): { tree?: QuestTree; keep?: string } => ({ keep: `${end.reason}; making it fit failed (${e.message})` }));
+          await release();
           end = await close(met.tree ?? tree, met.tree && !met.keep ? undefined : met.keep || end.reason, false);
         }
         if (end.state === "kept") kept ||= end.reason ?? "kept on its branch";
@@ -557,7 +586,8 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (end.state === "kept") emit({ type: "notice", ...me, depth, text: `${spec.name}'s changes to links/${tree.link} weren't merged back: ${end.reason}. They're on the branch ${tree.branch}${end.left ? `, and its worktree is left at ${end.left}` : ""}.` });
         notes.push(treeReport(spec.name, end));
       }
-      return notes.join("\n");
+      await release();
+      return [...notes, ...committed].filter(Boolean).join("\n");
     };
     // What it changed in a folder of the outpost's own that it worked in directly, committed there
     // (it still holds the folder). Only when it changed something: a review that wrote nothing
@@ -568,7 +598,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     const notBack: string[] = []; // and what to tell it where that couldn't be done
     const commitHere = async (): Promise<string> => {
       const notes: string[] = [];
-      for (const f of here) {
+      for (const f of folders.filter((f) => held.has(f.key))) {
         const was = before.get(f.key);
         if (!was || (await workingTree(f.root).catch(() => was)) === was) continue;
         const commit = await commitFolder(f.root, spec.name, briefLine(brief)).catch(() => null);
@@ -581,17 +611,19 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         let tree: QuestTree | null;
         const again = takeUp.get(f.key);
         try {
-          tree = await cutQuestTree({ id: questId, link: f.name, root: f.root, lockKey: f.key, who: spec.name, ...(again ? { from: again.from } : {}), ...(mine.get(f.key) === "beside" ? { beside: true } : {}) }, signal);
+          tree = await cutQuestTree({ id: questId, link: f.name, root: f.root, lockKey: f.key, who: spec.name, ...(again ? { from: again.from } : {}) }, signal);
         } catch (e: any) {
-          // No worktree could be made (git said no): it works in the folder after all, in its turn.
-          emit({ type: "notice", ...me, depth, text: `${spec.name} couldn't get a worktree of links/${f.name} (${e.message}), so it waits its turn in the folder.` });
+          // No worktree could be made (git said no): it works in the folder after all, taking it as
+          // it first changes something there (a helper, at once, with the rest of its own).
+          emit({ type: "notice", ...me, depth, text: `${spec.name} couldn't get a worktree of links/${f.name} (${e.message}), so it works in the folder itself, when it's free.` });
           // What it did before stays on its branch, and it is told the folder doesn't have it.
           if (again) {
             emit({ type: "notice", ...me, depth, text: `What ${spec.name} changed in links/${f.name} before this work broke off isn't in the folder: it's still on the branch ${again.from.branch}.` });
             notBack.push(leftBehindBrief(f.name, again.from));
           }
-          const held = await lockFolders([f.key], spec.name, signal);
-          if (!held) { tree = null; } else { const first = free; free = () => { first?.(); held(); }; here.push(f); continue; }
+          if (!sender) continue;
+          if (await takeAtOnce([f])) continue;
+          tree = null;
         }
         if (!tree) {
           // Stopped while it waited for this folder: the worktrees it had already cut come back
@@ -612,15 +644,74 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         }
         emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
       }
-      for (const f of here) if (ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
+      for (const f of folders) if (held.has(f.key) && ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
+      // Where it works in the linked folders: the run's own places, and its worktrees. One object for
+      // the whole quest, so a folder it moves into a worktree of part-way is where every call after works.
+      const view: Record<string, Workspace> = { ...currentWorkspaces(), ...own };
+      const put = (link: string, ws: Workspace) => { own[link] = ws; view[link] = ws; };
+      // How it takes a folder at its first change there (folderclaims.service.ts), one call at a time.
+      // Free: it holds it from then on. Held by someone else: it never waits for them (it may hold
+      // another folder, and they may be waiting for that one), so it moves into a worktree of its
+      // own of it, cut from the folder as it is, and the call and every one after it work there. A
+      // folder no worktree can be cut from (not a git repository, or git says no) can't be worked in
+      // beside them either: the call is refused, and says why, so the {member} gets on with the rest
+      // and comes back to it, or says what's left. (Waiting there instead, even holding nothing,
+      // would hold this quest's slot while it waited, and a quest that holds the folder may be
+      // waiting for a slot: questslots.service.ts.) A helper takes nothing as it goes: its folders
+      // were taken before it started.
+      let claiming: Promise<unknown> = Promise.resolve();
+      const claims: FolderClaims | undefined = sender || !folders.length ? undefined : {
+        claim: (names) => {
+          const next = claiming.then(() => takeFolders(names));
+          claiming = next.catch(() => {});
+          return next;
+        },
+      };
+      const takeFolders = async (names: string[]): Promise<string> => {
+        const notes: string[] = [];
+        for (const name of new Set(names)) {
+          const f = folders.find((x) => x.name === name);
+          if (!f || own[f.name] || held.has(f.key)) continue; // not one it changes, its worktree, or held already
+          if (signal?.aborted) throw new Error(`The run was stopped, so ${name} wasn't touched.`);
+          const free = tryLockFolder(f.key, spec.name);
+          if (free) {
+            held.add(f.key);
+            frees.push(free);
+            if (ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
+            continue;
+          }
+          const holder = folderHolder(f.key) ?? "someone else";
+          let why = "it isn't a git repository, so no worktree can be cut from it";
+          if (git.has(f.key)) {
+            try {
+              const tree = await cutQuestTree({ id: questId, link: f.name, root: f.root, lockKey: f.key, who: spec.name, beside: true }, signal);
+              if (!tree) throw new Error(`The run was stopped, so links/${f.name} wasn't touched.`);
+              trees.push(tree);
+              put(f.name, { link: f.name, path: tree.path, branch: tree.branch, base: tree.base, created: true });
+              if (thread) noteTree(thread, onRecord(tree)); // on record while it's worked in, as one cut at the start is
+              emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
+              emit({ type: "notice", ...me, depth, text: `${holder}'s {quest} is changing links/${f.name}, so ${spec.name} carries on in a worktree of its own of it rather than wait.` });
+              const setup = await setUpWorkspaces({ [f.name]: own[f.name] }, me);
+              notes.push([movedBrief(f.name, tree.branch, holder), setup].filter(Boolean).join("\n\n"));
+              continue;
+            } catch (e: any) {
+              if (signal?.aborted) throw e;
+              why = `no worktree of it could be made (${e.message})`;
+            }
+          }
+          emit({ type: "notice", ...me, depth, text: `${spec.name} can't change links/${f.name} now: ${holder}'s {quest} is changing it, and ${why}.` });
+          throw new Error(busyBrief(f.name, holder, why));
+        }
+        return notes.join("\n\n");
+      };
       let extraSystem: string | undefined;
       const review = await reviewerSpec(exp, spec, { ...me, depth });
       let runSpec = review.spec;
       // One run of this work and its checks, in its own folders. Each starts from what the last left (carried).
-      const go = (first: string) => withQuest(questId, () => withWorkspaces(own, () => questWithChecks(spec, questId,
+      const go = (first: string) => withQuest(questId, () => withQuestFolders(view, claims, () => questWithChecks(spec, questId,
         (task) => runAgent(runSpec, task ?? first, { depth, source: "brief", extraSystem, leaf: !!sender, carried }),
         (r, task, from) => logQuest("quest", spec.name, task ?? first, from, r, exp.job))), false, depth, work);
-      await withQuest(questId, () => withWorkspaces(own, async () => {
+      await withQuest(questId, () => withQuestFolders(view, claims, async () => {
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
         extraSystem = [trees.length ? treeBrief(trees, backIn) : "", ...notBack, setup].filter(Boolean).join("\n\n") || undefined;
       }), false, depth);
@@ -653,19 +744,20 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (signal?.aborted) return undo("the run was stopped before that was sorted out");
         recordSignal("sent_back", { why: "conflict", link: tree.link }, { agent: spec.id }); // on record (signals.store.ts)
         emit({ type: "notice", ...me, depth, text: `${spec.name}'s changes to links/${tree.link} meet other work in the same lines (${met.conflicts.slice(0, 5).join(", ")}): sending ${spec.name} back to make them fit.` });
-        own[tree.link] = { ...own[tree.link], base: met.tree.base };
+        put(tree.link, { ...own[tree.link], base: met.tree.base });
         const again = await go(mergeBrief(tree.link, met.conflicts));
         back.text += `\n\n(When ${spec.name}'s changes were merged back they met other work in the same lines, so ${spec.name} was sent back to make the two fit, and reported:)\n${again.text}`;
         if (again.checks) back.checks = again.checks;
         for (const u of again.unchecked) if (!back.unchecked.some((b) => b.link === u.link)) back.unchecked.push(u);
-        if (again.result.status !== "done") { own[tree.link] = { ...own[tree.link], base: tree.base }; return undo(`${spec.name} was sent back to make them fit and didn't finish (${again.result.status.replace(/_/g, " ")})`); }
+        if (again.result.status !== "done") { put(tree.link, { ...own[tree.link], base: tree.base }); return undo(`${spec.name} was sent back to make them fit and didn't finish (${again.result.status.replace(/_/g, " ")})`); }
         const marked = markersLeft(met.tree, met.conflicts);
-        if (marked.length) { own[tree.link] = { ...own[tree.link], base: tree.base }; return undo(`${spec.name} was sent back to make them fit, and conflict markers are still in ${marked.slice(0, 5).join(", ")}`); }
+        if (marked.length) { put(tree.link, { ...own[tree.link], base: tree.base }); return undo(`${spec.name} was sent back to make them fit, and conflict markers are still in ${marked.slice(0, 5).join(", ")}`); }
         if (checksFailed(again.checks)) return { tree: met.tree, keep: "its checks failed once it was merged with the other work" };
         return { tree: met.tree };
       };
-      const landed = [await bringBack(keep, keep ? undefined : meet, status === "stopped" || status === "error"), keep ? "" : await commitHere()].filter(Boolean).join("\n");
+      const landed = await bringBack(keep, keep ? undefined : meet, status === "stopped" || status === "error");
       if (landed) back.text += `\n\n${landed}`;
+      if (senderNote) back.text = `${senderNote}\n\n${back.text}`;
       emit({ type: "return", ...me, status });
       for (const u of back.unchecked) (exp.unchecked ??= new Map()).set(u.link, u.found);
       // A review counts when there was a change to review: the Warden, back with its report, after files changed.
@@ -680,7 +772,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
   } finally {
     if (questId) await stopProcs({ quest: questId }).catch(() => 0); // (one started after its worktrees came back, or with none)
     if (slot) { slotHolders.delete(questId); if (slot.holding) releaseQuestSlot(); }
-    free?.();
+    letGo();
     want.leave();
   }
 }
@@ -693,6 +785,19 @@ const treeBrief = (trees: QuestTree[], backIn: string[] = []) =>
   "- You won't see the others' changes, and they won't see yours. Stay within what your brief gives you: files someone else is also changing can't be merged.\n" +
   `- Don't commit, switch branches or push. When you finish, the ${w("camp")} runs the checks in your worktree and merges your changes back into the folder.` +
   (backIn.length ? `\n- This work broke off part-way before, and ${backIn.map((l) => `links/${l}`).join(" and ")} ${backIn.length > 1 ? "are" : "is"} as you left it: every change you had made there is in it (the ${w("camp")} committed them to your branch, which is fine). Carry on from that; don't make those changes again.` : "");
+// What a call says first when the {member} moved into a worktree of its own of a folder part-way,
+// since someone else was changing the folder itself (sendQuest's claims).
+const movedBrief = (link: string, branch: string, holder: string) =>
+  `## links/${link} is a worktree of your own from now on\n${holder}'s ${w("quest")} is changing links/${link} itself right now, so instead of waiting for it you work in a worktree of your own of it, on the branch ${branch}, ` +
+  `cut from the folder as it was a moment ago (it may hold part of their change). This call ran there, and every one after it in links/${link} does: same paths, same tools.\n` +
+  "- You won't see what they change from now on, and they won't see yours. Stay within what your brief gives you: files they are also changing can't be merged.\n" +
+  `- Don't commit, switch branches or push there. When you finish, the ${w("camp")} runs the checks there and merges what you changed back into the folder.`;
+// Why a call was refused: the folder it would change is someone else's right now, and no worktree
+// of it can be cut to work in beside them.
+const busyBrief = (link: string, holder: string, why: string) =>
+  `Not run: this would change links/${link}, which ${holder}'s ${w("quest")} is changing right now, and ${why}. ` +
+  `A ${w("quest")} that has started never waits for a folder, so get on with the rest of your brief and try this again later, once you've done that; ` +
+  `if it's still refused then, finish without it and say in your report exactly what is left to do in links/${link}.`;
 // What it is told when the worktree it left couldn't be given back, and it works in the folder itself.
 const leftBehindBrief = (link: string, from: TakenUp) =>
   `## What you changed in links/${link} before isn't here\nThis work broke off part-way before, in a worktree of your own, and that worktree couldn't be put back. You're working in the folder itself, which has none of those changes: ` +
@@ -1275,6 +1380,10 @@ export async function runDirect(
     const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {
       // One writer at a time in a linked folder, here too: another conversation may be working in it.
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
+      // Talking to a crew member yourself takes every folder it could change before it starts, all
+      // at once, holding none while it waits, and never waits for one again: it has no worktree of
+      // its own to move into part-way, as a quest does (sendQuest's claims). A quest that comes to
+      // change one of these folders meanwhile moves into a worktree of its own instead of waiting.
       const folders = foldersToLock(spec);
       const free = await lockFolders(folders.map((f) => f.root), spec.name, currentSignal(), (holder, root) =>
         emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 1, questId, text: `Waiting for ${holder}'s {quest} to finish in links/${folders.find((f) => f.root === root)?.name}: one {quest} at a time changes files in a folder.` }));
