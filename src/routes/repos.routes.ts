@@ -110,7 +110,7 @@ export const reposRoutes: Route[] = [
   // this outpost's settings: gh's own active account, and every other outpost, stay as they are.
   post("/api/github/switch", { login: optionalText }, async ({ res, body }) => send(res, 200, await switchGithub(body.login || undefined)), { fails: 400 }),
 
-  // Put back every file an expedition's file tools changed ({ id }).
+  // Put back what an expedition changed ({ id }): each file that is still as it left it. The rest are named in `skipped`.
   post("/api/checkpoint/undo", { id: text }, ({ res, body }) => {
     const id = body.id;
     if (runningWork().has(id)) throw refuse(409, `That ${word("expedition")} is still running. Stop it first.`);

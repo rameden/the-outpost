@@ -63,7 +63,7 @@ export function Changes({ expId }: { expId: string }) {
     try {
       const r = await api<UndoResult>("/api/checkpoint/undo", { id: expId });
       setDiff(null);
-      setMessage(`↩ Put back ${r.restored.length} ${plural(r.restored.length, "file")}.${r.skipped.length ? ` Couldn't restore: ${r.skipped.join(", ")}.` : ""}`);
+      setMessage(`↩ Put back ${r.restored.length} ${plural(r.restored.length, "file")}.${r.skipped.length ? ` Left alone: ${r.skipped.join(", ")}.` : ""}`);
     } catch (e) { setUndoing(false); complain(errorText(e)); }
   }
 
@@ -99,7 +99,7 @@ export function Changes({ expId }: { expId: string }) {
       </div>
       <div className="card-actions" style={{ marginTop: 10 }}>
         <Button small variant="danger" disabled={undoing} onClick={undo}>Undo these changes</Button>
-        <span className="meta">Covers write_file and edit_file. Changes made by shell commands aren't tracked.</span>
+        <span className="meta">{`Covers the file tools, and commands run in a linked git repository. A file changed since this ${w("expedition")} ended is left alone.`}</span>
       </div>
     </div>
   );
