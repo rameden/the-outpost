@@ -4,7 +4,9 @@
 // change code in the same repository run one after the other. So when two or more writing quests
 // want the same git folder at once, each gets its own worktree of it, on its own branch
 // (outpost/quest-<id>), and they work side by side. A quest alone in a folder works in it as it
-// always did, and a folder that isn't a git repository keeps the lock.
+// always did, and a folder that isn't a git repository keeps the lock. One that arrives while a quest
+// of another conversation is working in the folder itself doesn't wait for it either: it gets a
+// worktree cut at once (see "Beside another conversation").
 //
 // Cut: the worktree starts from the folder as it is at that moment (HEAD plus what isn't
 // committed yet, as a commit of the camp's own on top of HEAD), so work an earlier step left
@@ -72,26 +74,45 @@ export async function isGitTop(root: string): Promise<boolean> {
 // Every writing quest says which folders it wants before it decides how to work in them, and
 // quests sent in one turn all say so before any of them decides (see settle()). A folder wanted by
 // more than one is worked in from worktrees; a quest alone in a folder, or one that arrives while
-// another is working in the folder itself, works in the folder under its lock.
+// another of its own conversation is working in the folder itself, works in the folder under its lock.
 // takesUp: the folders it has a worktree to take up in (see "Sent again"): there it works in a
 // worktree whoever else is about, since that is where its work so far is. (Nothing of the folder is
 // read to cut it, and its changes wait for the folder to land, so one working in the folder itself
 // is not in its way.)
-type Mode = "undecided" | "tree" | "place";
-const wanting = new Map<string, Map<symbol, Mode>>();
-export type Want = { decide: (canTree: (key: string) => boolean, takesUp?: (key: string) => boolean) => Map<string, "tree" | "place">; leave: () => void };
-export function wantFolders(keys: string[]): Want {
+//
+// Beside another conversation: a quest that arrives while a quest of another conversation is
+// working in the folder itself gets a worktree ("beside"), cut at once instead of in its turn
+// (cutQuestTree's beside). Conversations are separate pieces of work, and a project's quests lock
+// every repository of it they could change, so without this a quest that only pushes from its own
+// worktree of one repository waited for another conversation's quest to finish in a repository it
+// never touched. Its worktree is cut from the folder as it is (HEAD and what isn't committed yet),
+// which may hold part of what that other quest is changing; only what this quest changes lands
+// (the merge is against what it was cut from), and that waits for the folder, as any landing does.
+// One with nothing to land never waits. Within one conversation, the next quest still waits its turn
+// in the folder: it carries on from what the one before it is doing there.
+// thread: the conversation the quest is a turn of (undefined for work outside one: all such work
+// counts as one conversation, as before).
+type Mode = "undecided" | "tree" | "beside" | "place";
+const wanting = new Map<string, Map<symbol, { mode: Mode; thread?: string }>>();
+export type Want = { decide: (canTree: (key: string) => boolean, takesUp?: (key: string) => boolean) => Map<string, "tree" | "beside" | "place">; leave: () => void };
+export function wantFolders(keys: string[], thread?: string): Want {
   const me = Symbol("quest");
   const mine = [...new Set(keys)];
-  for (const k of mine) (wanting.get(k) ?? wanting.set(k, new Map()).get(k)!).set(me, "undecided");
+  for (const k of mine) (wanting.get(k) ?? wanting.set(k, new Map()).get(k)!).set(me, { mode: "undecided", thread });
   return {
     // One step, nothing awaited: two quests deciding one after the other see each other's choice.
     decide: (canTree, takesUp) => {
-      const out = new Map<string, "tree" | "place">();
+      const out = new Map<string, "tree" | "beside" | "place">();
       for (const k of mine) {
-        const others = [...(wanting.get(k) ?? [])].filter(([who]) => who !== me).map(([, mode]) => mode);
-        const mode = canTree(k) && (takesUp?.(k) || (others.length > 0 && !others.includes("place"))) ? "tree" : "place";
-        wanting.get(k)?.set(me, mode);
+        const others = [...(wanting.get(k) ?? [])].filter(([who]) => who !== me).map(([, w]) => w);
+        const inFolder = others.filter((w) => w.mode === "place");
+        const mode = !canTree(k) ? "place"
+          : takesUp?.(k) ? "tree"
+          : !others.length ? "place"
+          : !inFolder.length ? "tree"
+          : inFolder.some((w) => w.thread === thread) ? "place"
+          : "beside";
+        wanting.get(k)?.set(me, { mode, thread });
         out.set(k, mode);
       }
       return out;
@@ -115,7 +136,7 @@ export async function settle(): Promise<void> {
   await new Promise<void>((ok) => setTimeout(ok, Number(process.env.OUTPOST_QUEST_SETTLE_MS ?? 120)));
 }
 export const questTreesForTests = {
-  wanting: () => [...wanting].map(([key, at]) => ({ key, modes: [...at.values()] })),
+  wanting: () => [...wanting].map(([key, at]) => ({ key, modes: [...at.values()].map((w) => w.mode) })),
   killed: (path: string) => open.delete(real(path)), // the process that cut this worktree is gone, and never closed it
 };
 
@@ -150,10 +171,12 @@ export const questTreeOpen = (path: string) => open.has(real(path));
 
 // A worktree of `root` for one quest, cut from the folder as it is now. The folder is held while
 // it's cut, so what it starts from is never half of someone's change. null: stopped while waiting.
+// beside: it's cut at once, without waiting for the folder, since a quest of another conversation
+// is working there (see "Beside another conversation").
 // from: what a quest sent for this work before left (takeUpTree). The worktree is cut from that
 // commit instead, on the base that one was cut from, so it is as that quest left it and what lands
 // is measured from where the work began. The folder isn't read, so it isn't waited for.
-export async function cutQuestTree(want: { id: string; link: string; root: string; lockKey: string; who: string; from?: TakenUp }, signal?: AbortSignal): Promise<QuestTree | null> {
+export async function cutQuestTree(want: { id: string; link: string; root: string; lockKey: string; who: string; from?: TakenUp; beside?: boolean }, signal?: AbortSignal): Promise<QuestTree | null> {
   if (want.from) {
     const { from } = want;
     const path = await treePath(want.root, want.id), branch = questBranch(want.id);
@@ -165,8 +188,9 @@ export async function cutQuestTree(want: { id: string; link: string; root: strin
     if (from.branch !== branch && (await git(want.root, ["rev-parse", "-q", "--verify", `refs/heads/${from.branch}`])).out === from.final) await git(want.root, ["branch", "-D", from.branch]);
     return { id: want.id, link: want.link, root: want.root, lockKey: want.lockKey, path: real(path), branch, base: from.base };
   }
-  const free = await lockFolders([want.lockKey], want.who, signal);
+  const free = want.beside ? () => {} : await lockFolders([want.lockKey], want.who, signal);
   if (!free) return null;
+  if (signal?.aborted) return null;
   try {
     const head = await must(want.root, ["rev-parse", "HEAD"]);
     const base = await commitOfFolder(want.root, head, "the folder as a worktree was cut from it");
