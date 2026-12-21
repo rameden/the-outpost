@@ -197,6 +197,8 @@ test("costs: from token usage and model prices", () => {
   const u = { input: 1_000_000, output: 100_000, cacheRead: 0, cacheWrite: 0 };
   assert.equal(costOf("claude-sonnet-5-5", u), 2 + 1);
   assert.equal(costOf("claude-opus-5-5", u), 4 + 2);
+  assert.equal(costOf("claude-opus-5-6", u), 4 + 2);
+  assert.equal(costOf("claude-opus-5-6[1m]", u), 4 + 2, "Claude Code's 1M mark is the same price");
   assert.equal(costOf("claude-haiku-4-5-20251001", u), 1 + 0.5, "dated ids use their family's price");
   assert.equal(costOf("claude-unknown-9", u), 0);
 });

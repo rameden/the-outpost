@@ -210,7 +210,7 @@ test("the Wizard is one of the crew: every pack names them, and an old added Wiz
   crew.setPack("guild");
   assert.deepEqual([crew.CREW.wizard.name, crew.CREW.wizard.emoji, crew.CREW.wizard.custom], ["Wizard", "🪄", undefined]);
   assert.match(ROSTER.wizard.persona, /hardest (quests|\{quests\})/);
-  assert.equal(ROSTER.wizard.model, "claude-opus-5-5");
+  assert.equal(ROSTER.wizard.model, "claude-opus-5-6");
   crew.setPack("starship");
   assert.match(crew.identityBlock("wizard"), /^You are the Test Pilot 🛸 of the starship Mae\.$/m);
   assert.match(crew.identityBlock("scout"), /^- 🛸 Test Pilot: Takes the hardest missions/m, "the rest of the crew know them");

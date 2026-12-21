@@ -55,11 +55,11 @@ import { currentProjectId } from "./context.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
-import { isPassingFailure, pause, retryWaits } from "./retry.service.js";
+import { BINDING_BETA, DROP_BOUND_THINKING, isPassingFailure, pause, retryWaits, thinkingBoundElsewhere } from "./retry.service.js";
 import { afterFallback, FALLBACK_BETA, fallsBack } from "./fallback.service.js";
 import { allSkillDirs, alwaysBlock, alwaysOn, fitsBlock, skillIndex, skillNames } from "./skillindex.service.js";
 import { announcingFiles } from "./filecards.service.js";
-import { runTurnTools } from "./turntools.service.js";
+import { apiToolWaiting, runTurnTools } from "./turntools.service.js";
 import { RouteTranscript } from "./transcript.service.js";
 import { crewBegan, crewDone, crewPage } from "../browser/browser.service.js";
 
@@ -736,7 +736,25 @@ export async function runAgent(
   // the moment. The run's own turns go through here, and so does a learning review (learning.service.ts),
   // which is how the two are sure to send the same thing ahead of the conversation.
   type Reply = { content: any[]; stop_reason: string | null; model?: string; usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; iterations?: unknown } };
+  // The models that refused this conversation because of what stands before their thinking: from Fable
+  // 5.1 and Opus 5.5 on, a thinking block counts only with the system prompt, tools and messages it was
+  // written after, and Opus 5.6 always refuses a request where those changed. A compacted
+  // transcript, a run picked up or sent back with a new prompt, and a switch of model all change
+  // them. From then on the API is asked to leave such blocks out, on every request to that model:
+  // the refusal would come back otherwise. (Only once it's needed: the model works its reasoning out again.)
+  const dropsThinking = new Set<string>();
   const send = async (outgoing: Anthropic.MessageParam[], onDelta?: (delta: string) => void): Promise<Reply> => {
+    const asked = model;
+    try {
+      return await request(outgoing, onDelta);
+    } catch (err) {
+      if (signal?.aborted || dropsThinking.has(asked) || !thinkingBoundElsewhere(err)) throw err;
+      dropsThinking.add(asked);
+      trace.note("thinking_dropped", { model: asked, why: String((err as Error).message).slice(0, 400) });
+      return request(outgoing, onDelta);
+    }
+  };
+  const request = async (outgoing: Anthropic.MessageParam[], onDelta?: (delta: string) => void): Promise<Reply> => {
     if (other) {
       return providerChat({ provider: other.provider, model: other.model, system: systemFor(model), messages: outgoing as any, tools: defs, maxTokens: MAX_TOKENS, signal,
         ...(effort ? { effort } : {}), ...(onDelta ? { onDelta } : {}) });
@@ -745,10 +763,11 @@ export async function runAgent(
     const stream = anthropicClient().beta.messages.stream({
       model,
       max_tokens: MAX_TOKENS,
-      betas: ["context-management-2025-06-27", ...(fallsBack(model) ? [FALLBACK_BETA] : [])],
+      betas: ["context-management-2025-06-27", ...(fallsBack(model) ? [FALLBACK_BETA] : []), ...(dropsThinking.has(model) ? [BINDING_BETA] : [])],
       context_management: CONTEXT_MANAGEMENT,
       ...(fallsBack(model) ? { fallbacks: "default" as const } : {}),
       ...(effort ? { output_config: { effort } } : {}),
+      ...(dropsThinking.has(model) ? { thinking: DROP_BOUND_THINKING } : {}),
       // Four cache layers, the API's limit (the automatic one takes a slot too): a breakpoint
       // after the fixed part of the prompt (with the tools ahead of it), one after the steady
       // part, one after the moving part, and automatic caching for the conversation, which
@@ -972,12 +991,14 @@ export async function runAgent(
     // allowed grows by maxTurns each time the run carries on past its limit: the messages stay as
     // they are, so it goes on with everything it has read, told so in the last message it was sent.
     let allowed = maxTurns;
+    let resultsOnly = false; // the last message answers a reply with an API tool still waiting: nothing may be added to it
     const carryOnHere = () => {
       allowed += maxTurns;
       const text = carryOn();
       const last = messages[messages.length - 1];
       // (After a paused turn the last message is the model's own, sent back as it is to resume it.)
-      if (last?.role !== "user") return;
+      // (Nor after a turn whose results have to go back on their own.)
+      if (last?.role !== "user" || resultsOnly) return;
       last.content = typeof last.content === "string" ? [{ type: "text", text: last.content }, { type: "text", text }] : [...last.content, { type: "text", text }];
       sizer.setMessages(messages);
       trace.note("carry_on", { text }); // added to a message the trace already has
@@ -1069,6 +1090,7 @@ export async function runAgent(
       transcript.author(reply, model);
       add(reply);
       asking = false;
+      resultsOnly = false;
       const turnUsage = {
         input: resp.usage.input_tokens,
         output: resp.usage.output_tokens,
@@ -1182,7 +1204,10 @@ export async function runAgent(
       });
       // Riding along with the results: anything the user said meanwhile, and a heads-up near the turn
       // limit. Only in the last allowance: with another to come, it would wrap up where it could carry on.
-      const notes = [takeSteer(), maxTurns >= 6 && carried >= extensions ? wrapUpNote(allowed - turn) : null].filter((n): n is string => !!n);
+      // Held back while a tool of the API's own waits on these results: it takes results alone
+      // (what the user said is still there to take on the next turn).
+      resultsOnly = apiToolWaiting(live);
+      const notes = resultsOnly ? [] : [takeSteer(), maxTurns >= 6 && carried >= extensions ? wrapUpNote(allowed - turn) : null].filter((n): n is string => !!n);
       const toolMsg: Anthropic.MessageParam = { role: "user", content: [...results, ...notes.map((text) => ({ type: "text" as const, text }))] };
       add(toolMsg);
       reviewer?.note(uses.length);

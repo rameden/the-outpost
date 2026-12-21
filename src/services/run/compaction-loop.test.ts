@@ -168,7 +168,7 @@ test("Auto reroute to a smaller-context fallback resets compactedAt and runs kee
   const FALLBACK = { attemptSuccess: 0.9, attemptUsd: 0.04, attemptSeconds: 30 };
   const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
   const allRoutes = [
-    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-6@medium", "claude-opus-5-6@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
     "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
     "openrouter:small-fallback:free@default",
   ];
@@ -224,7 +224,7 @@ test("compactedAt resets on route switch so a smaller route does not skip soft c
   const FALLBACK = { attemptSuccess: 0.9, attemptUsd: 0.04, attemptSeconds: 30 };
   const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
   const allRoutes = [
-    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-6@medium", "claude-opus-5-6@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
     "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
     "openrouter:small-fallback:free@default",
   ];
@@ -273,7 +273,7 @@ test("when a smaller route cannot fit an unshrinkable request under hard limit, 
   const BIG = { attemptSuccess: 0.95, attemptUsd: 0.05, attemptSeconds: 30 };
   const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
   const allRoutes = [
-    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-6@medium", "claude-opus-5-6@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
     "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
     "openrouter:small-fallback:free@default",
   ];

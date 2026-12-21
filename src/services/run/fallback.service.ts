@@ -12,7 +12,7 @@ import { refusalFallbackOn } from "../outposts/settings.service.js";
 // camp/settings.json. (Only on the API. On your subscription Claude Code decides for itself, and
 // the feed passes on what it reports.)
 export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
-const HAS_FALLBACK = /^claude-(fable-5(-[12])?|mythos-5(-[12])?|opus-5(-5)?|sonnet-5-5)$/; // not Haiku: it has none
+const HAS_FALLBACK = /^claude-(fable-5(-[12])?|mythos-5(-[12])?|opus-5(-[56])?|sonnet-5-[56])$/; // not Haiku: it has none
 export const fallsBack = (model: string) => HAS_FALLBACK.test(model) && refusalFallbackOn();
 
 // A reply that fell back holds a "fallback" block where the switch happened. What the first

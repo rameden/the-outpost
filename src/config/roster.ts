@@ -196,7 +196,7 @@ export const ROSTER: Record<string, AgentSpec> = {
   wizard: adventurer("wizard", PILOT_PERSONA, {
     tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Wizard"), ...procToolsFor("wizard"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
     skillDirs: ["skills/shared", "skills/wizard"],
-    model: "claude-opus-5-5", // the hardest work: the strongest model by default (Auto, or the card, can change it)
+    model: "claude-opus-5-6", // the hardest work: the strongest model by default (Auto, or the card, can change it; Opus 5.5 where 5.6 isn't offered: models.provider.ts)
     maxTurns: 80,
     effort: "high",
     codeMap: true,

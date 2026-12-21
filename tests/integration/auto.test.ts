@@ -51,7 +51,7 @@ beforeEach(() => { events.length = 0; api.seen.length = 0; script = () => ({ tex
 
 // ---------- Deterministic estimates ----------
 // The fake API has no model list, so the camp offers its built-in one; these are its routes.
-const ROUTES = ["claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+const ROUTES = ["claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-6@medium", "claude-opus-5-6@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
   "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default"];
 const WEAK = { attemptSuccess: 0.3, attemptUsd: 0.05, attemptSeconds: 100, fallbackProbability: 0.7, recoverySuccess: 0.3, recoveryUsd: 0.1 };
 const STRONG = { attemptSuccess: 0.97, attemptUsd: 0.2, attemptSeconds: 90 };
@@ -62,7 +62,7 @@ const CODING: Est = {
   "claude-sonnet-5-5@medium": (p: any) => (p.signals.some((s: string) => s.startsWith("progress:"))
     ? { attemptSuccess: 0.1, attemptUsd: 0.05, attemptSeconds: 200 }
     : { attemptSuccess: 0.9, attemptUsd: 0.05, attemptSeconds: 60 }),
-  "claude-opus-5-5@high": STRONG,
+  "claude-opus-5-6@high": STRONG,
 };
 const toolResults = (body: any): any[] => body.messages.flatMap((m: any) => (Array.isArray(m.content) ? m.content.filter((c: any) => c.type === "tool_result") : []));
 const routeEvents = () => events.filter((e) => e.type === "route");
@@ -104,7 +104,7 @@ test("end to end: the general route inspects, two distinct patches reproduce the
         { tools: [check] },
       ][n] ?? { text: "Still stuck." };
     }
-    if (body.model === "claude-opus-5-5") {
+    if (body.model === "claude-opus-5-6") {
       return n === 6 ? { text: "The write and the retry race: key the notification.", tools: [{ name: "write_file", input: { path: "app/api.cjs", content: FIXED } }] }
         : n === 7 ? { tools: [check] }
         : { text: "Fixed: notifications are keyed by order, so the worker's retry can't send a second one." };
@@ -113,11 +113,11 @@ test("end to end: the general route inspects, two distinct patches reproduce the
   };
   const r = await runDirect("artificer", "Customers sometimes get the same order notification twice. Find and fix it.", ...chat("dup1"));
   assert.equal(r?.status, "done");
-  assert.equal(r!.model, "claude-opus-5-5");
+  assert.equal(r!.model, "claude-opus-5-6");
 
   // Routine reads, edits and checks stayed on the general route; the switch came only with the repeated failure.
   const byModel = api.seen.map((s) => s.body.model);
-  assert.deepEqual(byModel, [...Array(6).fill("claude-sonnet-5-5"), ...Array(3).fill("claude-opus-5-5")]);
+  assert.deepEqual(byModel, [...Array(6).fill("claude-sonnet-5-5"), ...Array(3).fill("claude-opus-5-6")]);
   assert.ok(api.seen.slice(0, 6).every((s) => s.body.output_config?.effort === "medium"));
   assert.ok(api.seen.slice(6).every((s) => s.body.output_config?.effort === "high"));
 
@@ -134,23 +134,23 @@ test("end to end: the general route inspects, two distinct patches reproduce the
 
   // The run's history says what happened and why.
   const steps = r!.route!.steps;
-  assert.deepEqual(steps.map((s) => [s.route, s.trigger]), [["claude-sonnet-5-5@medium", "new_task"], ["claude-opus-5-5@high", "repeated_failure"]]);
+  assert.deepEqual(steps.map((s) => [s.route, s.trigger]), [["claude-sonnet-5-5@medium", "new_task"], ["claude-opus-5-6@high", "repeated_failure"]]);
   assert.equal(steps[1].reason, "Switched: after two distinct patches reproduced the same failure (“FAIL: duplicate notification: worker retry sent 2 notifications for order 42”).");
   const shown = routeEvents().map((e) => [e.model, e.switched, e.trigger]);
-  assert.deepEqual(shown, [["claude-sonnet-5-5", false, "new_task"], ["claude-sonnet-5-5", false, "scope_change"], ["claude-opus-5-5", true, "repeated_failure"]]);
+  assert.deepEqual(shown, [["claude-sonnet-5-5", false, "new_task"], ["claude-sonnet-5-5", false, "scope_change"], ["claude-opus-5-6", true, "repeated_failure"]]);
   assert.match(routeEvents()[1].reason, /^Stayed on the current model: the work turned out to involve a concurrency or correctness risk, but/);
 
   // Both routes are in the task's accounting, and they add up to its cost.
   const use = Object.fromEntries(r!.route!.use.map((u) => [u.route, u]));
-  assert.deepEqual([use["claude-sonnet-5-5@medium"].turns, use["claude-opus-5-5@high"].turns], [6, 3]);
-  assert.ok(Math.abs(use["claude-sonnet-5-5@medium"].usd + use["claude-opus-5-5@high"].usd - r!.costUsd!) < 1e-12);
+  assert.deepEqual([use["claude-sonnet-5-5@medium"].turns, use["claude-opus-5-6@high"].turns], [6, 3]);
+  assert.ok(Math.abs(use["claude-sonnet-5-5@medium"].usd + use["claude-opus-5-6@high"].usd - r!.costUsd!) < 1e-12);
   const q = recentQuests(5).find((x) => x.route);
   assert.equal(q?.route?.steps.length, 2);
 
   // The routing log: decisions and the outcome, with the policy version and estimates; never the prompt.
   const log = auto.routingLog().filter((x) => x.run.includes("dup1"));
   const decisions = log.filter((x): x is any => x.kind === "decision");
-  assert.deepEqual(decisions.map((d) => [d.trigger, d.selected, !!d.kept]), [["new_task", "claude-sonnet-5-5@medium", false], ["scope_change", "claude-sonnet-5-5@medium", true], ["repeated_failure", "claude-opus-5-5@high", false]]);
+  assert.deepEqual(decisions.map((d) => [d.trigger, d.selected, !!d.kept]), [["new_task", "claude-sonnet-5-5@medium", false], ["scope_change", "claude-sonnet-5-5@medium", true], ["repeated_failure", "claude-opus-5-6@high", false]]);
   assert.ok(decisions.every((d) => d.policyVersion === POLICY.version && d.candidates.length === ROUTES.length && d.estimates.length));
   // The risk was found by the failing check (its own failure line), not by reading the file that mentions retries.
   assert.ok(!decisions[0].profile.signals.some((s: string) => s.startsWith("consequence:")));
@@ -160,7 +160,7 @@ test("end to end: the general route inspects, two distinct patches reproduce the
   // What's learned: the route whose fix passed its check gets a success; the one left after two failed fixes, a failure.
   assert.equal(outcome.grade, "verified");
   const learned = auto.loadEvidence();
-  assert.deepEqual([learned["claude-opus-5-5@high"][outcome.family].n, learned["claude-opus-5-5@high"][outcome.family].ok], [1, 1]);
+  assert.deepEqual([learned["claude-opus-5-6@high"][outcome.family].n, learned["claude-opus-5-6@high"][outcome.family].ok], [1, 1]);
   assert.deepEqual([learned["claude-sonnet-5-5@medium"][outcome.family].n, learned["claude-sonnet-5-5@medium"][outcome.family].ok], [1, 0]);
   assert.ok(!readFileSync(auto.ROUTING_LOG, "utf8").includes("Customers sometimes"), "no prompt in the routing log");
   const switched = decisions[2];
@@ -172,8 +172,8 @@ test("a cooling provider: Auto waits briefly, then falls back within the deadlin
   script = (body) => (body.model === "claude-sonnet-5-5" ? { status: 529 } : { text: `answered by ${body.model}` });
   const r = await runDirect("scribe", "Summarise the release notes", ...chat("cool1"));
   assert.equal(r?.status, "done");
-  assert.equal(r!.model, "claude-opus-5-5");
-  assert.deepEqual(api.seen.map((s) => s.body.model), ["claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5-5"], "two retries on the route, then the next one (the SDK doesn't retry on its own under Auto)");
+  assert.equal(r!.model, "claude-opus-5-6");
+  assert.deepEqual(api.seen.map((s) => s.body.model), ["claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5-6"], "two retries on the route, then the next one (the SDK doesn't retry on its own under Auto)");
   const sw = routeEvents().find((e) => e.switched)!;
   assert.equal(sw.trigger, "provider_unavailable");
   assert.match(sw.reason, /^Switched: claude-sonnet-5-5 was unavailable after 3 tries\.$/);
@@ -185,7 +185,7 @@ test("a cooling provider: Auto waits briefly, then falls back within the deadlin
   script = (body) => (body.model === "claude-sonnet-5-5" ? { status: 429, retryAfter: 120 } : { text: "ok" });
   const r2 = await runDirect("scribe", "Summarise the changelog", ...chat("cool2"));
   assert.equal(r2?.status, "done");
-  assert.deepEqual(api.seen.map((s) => s.body.model), ["claude-sonnet-5-5", "claude-opus-5-5"]);
+  assert.deepEqual(api.seen.map((s) => s.body.model), ["claude-sonnet-5-5", "claude-opus-5-6"]);
   assert.match(routeEvents().find((e) => e.switched)!.reason, /asked to wait 120s/);
 
   // A conversation pinned to Sonnet stays on Sonnet through the same failure, and says Auto could carry on.
@@ -204,7 +204,7 @@ test("every route cooling down: a short wait is waited out (cancellably); otherw
   assert.equal(r?.status, "done");
   auto.setRoutingForTests({ estimates: estimates(CODING), deadlineMs: 1_000 });
   for (const r of ROUTES) auto.coolDown(r, 60_000, "test");
-  await assert.rejects(runDirect("scribe", "Summarise it again", ...chat("wait2")), /Auto couldn't pick a model: All 5 models that support tool calls are cooling down\. Try again in 60s, or pick a model\./);
+  await assert.rejects(runDirect("scribe", "Summarise it again", ...chat("wait2")), /Auto couldn't pick a model: All 6 models that support tool calls are cooling down\. Try again in 60s, or pick a model\./);
 });
 
 test("Stop during a backoff: no further provider or tool call starts", async () => {
@@ -318,7 +318,7 @@ test("an old session keeps its model; concurrent tasks route independently", asy
 
   // Two tasks at once in one conversation: a screenshot fix and a quick question. Each has its own route.
   auto.setRoutingForTests({ estimates: estimates({
-    "claude-opus-5-5@high": (p: any) => (p.needs.images ? STRONG : WEAK),
+    "claude-opus-5-6@high": (p: any) => (p.needs.images ? STRONG : WEAK),
     "claude-haiku-5-5@default": (p: any) => (p.needs.images ? WEAK : { attemptSuccess: 0.95, attemptUsd: 0.001, attemptSeconds: 3 }),
   }) });
   script = (body) => ({ text: `from ${body.model}`, delayMs: 30 });
@@ -328,7 +328,7 @@ test("an old session keeps its model; concurrent tasks route independently", asy
     withExpedition({ id: "c1", thread: "conc", model: "auto:quality" }, () => runAgent(spec as any, [{ type: "text", text: "Fix the layout bug in this screenshot" }, png] as any, { plain: true })),
     withExpedition({ id: "c2", thread: "conc", model: "auto:balanced" }, () => runAgent(spec as any, "Hi, quick hello", { plain: true })),
   ]);
-  assert.deepEqual([a.model, b.model], ["claude-opus-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual([a.model, b.model], ["claude-opus-5-6", "claude-haiku-5-5"]);
   assert.deepEqual([a.route!.choice, b.route!.choice], ["auto:quality", "auto:balanced"]);
   assert.deepEqual([a.route!.steps.length, b.route!.steps.length], [1, 1]);
 });
@@ -346,7 +346,7 @@ test("a reply cut off part-way through a tool call is never run", async () => {
 // ---------- One task's router, on its own ----------
 const MODELS = [
   { id: "claude-sonnet-5-5", name: "Sonnet", efforts: ["low", "medium", "high"] as any },
-  { id: "claude-opus-5-5", name: "Opus", efforts: ["low", "medium", "high"] as any },
+  { id: "claude-opus-5-6", name: "Opus", efforts: ["low", "medium", "high"] as any },
 ];
 const routerFor = (run: string) => new auto.TaskRouter({ mode: "balanced", task: `unit:${run}`, run, agent: "artificer", models: MODELS, confidential: false,
   budgetLeft: () => undefined, profile: { text: "Rename the helper in utils", role: "artificer", tools: true }, requestTokens: 5_000 });

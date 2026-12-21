@@ -535,3 +535,56 @@ test("a refusal ends the run as refused, and the turn's tool calls aren't run", 
   assert.match(r.text, /declined this request/);
   assert.deepEqual(ran, []);
 });
+
+// ---------- What Opus 5.6 refuses that the models before it let by ----------
+const BOUND = 'messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to "drop_block".';
+const echo = { def: { name: "bash", description: "run", input_schema: { type: "object" as const, properties: { command: { type: "string" } } } }, run: async ({ command }: any) => `ran ${command}` };
+const onOpus = (more: object = {}) => ({ id: "scribe" as const, name: "Scribe", emoji: "📜", role: "test", persona: "test", tools: [echo], skillDirs: [], forRun: { model: "claude-opus-5-6" }, ...more }) as any;
+const binding = (b: any) => b.thinking?.block_binding?.prefix_mismatch_behavior;
+
+test("a conversation whose earlier thinking the API no longer accepts is asked for again without that thinking, once, and stays that way", async () => {
+  let n = 0;
+  script = (b) => {
+    n++;
+    if (n === 1) return { tools: [{ name: "bash", input: { command: "echo 1" } }] };
+    if (binding(b) !== "drop_block") return { status: 400, message: BOUND };
+    return n === 3 ? { tools: [{ name: "bash", input: { command: "echo 2" } }] } : { text: "done" };
+  };
+  const r = await withExpedition({ id: "t-bound", thread: "t-bound" }, () => runAgent(onOpus(), "Do the thing", { plain: true }));
+  assert.equal(r.status, "done");
+  assert.equal(r.turns, 3, "the refused request isn't a turn");
+  assert.deepEqual(api.seen.map((s) => binding(s.body)), [undefined, undefined, "drop_block", "drop_block"], "only once it's needed, then on every request");
+  assert.deepEqual(api.seen.map((s) => /thinking-binding-controls-2026-08-01/.test(String(s.headers["anthropic-beta"]))), [false, false, true, true]);
+  assert.equal(api.seen[2].body.thinking.type, "adaptive");
+  assert.deepEqual(api.seen[2].body.messages, api.seen[1].body.messages, "the transcript goes back as it was");
+});
+
+test("a refusal that the setting doesn't clear, and any other bad request, still ends the run", async () => {
+  script = () => ({ status: 400, message: BOUND });
+  await assert.rejects(withExpedition({ id: "t-bound2", thread: "t-bound2" }, () => runAgent(onOpus(), "Do the thing", { plain: true })), /bound to a different conversation/);
+  assert.equal(api.seen.length, 2, "asked again once, not over and over");
+  api.seen.length = 0;
+  script = () => ({ status: 400, message: "max_tokens: too large" });
+  await assert.rejects(withExpedition({ id: "t-bad", thread: "t-bad" }, () => runAgent(onOpus(), "Do the thing", { plain: true })), /max_tokens/);
+  assert.equal(api.seen.length, 1);
+});
+
+test("while a web search waits on the crew's own tools, their results go back alone, and what you said meanwhile comes on the next turn", async () => {
+  const { newSteering, steer } = await import("./context.service.ts");
+  const steering = newSteering();
+  const search = { type: "server_tool_use", id: "srvtoolu_1", name: "web_search", input: { query: "x" } };
+  const found = { type: "web_search_tool_result", tool_use_id: "srvtoolu_1", content: [] };
+  let n = 0;
+  script = () => {
+    n++;
+    if (n === 1) { steer(steering, "Keep it short"); return { blocks: [search], tools: [{ name: "bash", input: { command: "echo 1" } }] }; }
+    if (n === 2) return { blocks: [found], tools: [{ name: "bash", input: { command: "echo 2" } }] };
+    return { text: "done" };
+  };
+  const r = await withExpedition({ id: "t-mixed", thread: "t-mixed", steering }, () => runAgent(onOpus(), "Look it up", { plain: true }));
+  assert.equal(r.status, "done");
+  const last = (i: number) => api.seen[i].body.messages.at(-1).content;
+  assert.deepEqual(last(1).map((c: any) => c.type), ["tool_result"], "nothing beside the result");
+  assert.deepEqual(last(2).map((c: any) => c.type), ["tool_result", "text"]);
+  assert.match(last(2)[1].text, /Keep it short/);
+});

@@ -494,6 +494,51 @@ test("a build gets a strong lead when one is allowed, and its estimate is the si
   assert.notEqual(d.primary.tier, "sonnet");
 });
 
+// ---------- Opus 5.6 beside 5.5 ----------
+const OPUS_56 = (["medium", "high"] as const).map((e) => priced("claude-opus-5-6", "opus", e, 4, 20, 0.2));
+const MODES = ["economy", "balanced", "quality"] as const;
+const picked = (routes: Route[], mode: (typeof MODES)[number], o: Partial<CandidateSnapshot> = {}, sess: SessionState = fresh) => {
+  const d = selectRoute(profileTask({ text: BUILD_ASK, role: "quartermaster", requestTokens: 20_000 }), sess, snap(routes, o), POLICY, mode);
+  assert.equal(d.kind, "selected");
+  return d as Extract<typeof d, { kind: "selected" }>;
+};
+
+test("with Opus 5.5 and 5.6 both there, every preference picks 5.6; with 5.5 alone, 5.5", () => {
+  for (const mode of MODES) {
+    const both = picked([...LINEUP, ...OPUS_56], mode);
+    assert.equal(both.primary.id, "claude-opus-5-6@high", mode);
+    assert.ok(![both.primary, ...both.fallbacks].some((r) => r.model === "claude-opus-5-5"), `${mode}: 5.5 isn't next in line either`);
+    assert.equal(both.exclusions.find((x) => x.routeId === "claude-opus-5-5@high")?.reason, "claude-opus-5-6 is newer and costs no more");
+    assert.equal(picked(LINEUP, mode).primary.id, "claude-opus-5-5@high", `${mode}: an account without 5.6`);
+  }
+});
+
+test("a good record on 5.5 doesn't hold Auto on it, and the same goes for any Claude model with a newer version at its price", () => {
+  const evidence = { "claude-opus-5-5@high": { build: { n: 40, ok: 40, expected: 30 } } };
+  for (const mode of MODES) assert.equal(picked([...LINEUP, ...OPUS_56], mode, { evidence }).primary.id, "claude-opus-5-6@high", mode);
+  const sonnets = ["claude-sonnet-5-5", "claude-sonnet-5-6"].map((m) => priced(m, "sonnet", "medium", 2, 10, 0.1));
+  for (const mode of MODES) {
+    const d = selectRoute(task("Rename the helper in utils"), fresh, snap(sonnets), POLICY, mode);
+    assert.equal(d.kind === "selected" && d.primary.id, "claude-sonnet-5-6@medium", mode);
+  }
+  // Claude Code's 1M mark is part of the name, not of the version.
+  assert.equal(picked([...LINEUP, priced("claude-opus-5-6[1m]", "opus", "high", 4, 20, 0.2)], "quality").primary.id, "claude-opus-5-6[1m]@high");
+});
+
+test("5.5 is a choice again when 5.6 can't take the request, costs more, or 5.5 is what the run is already on", () => {
+  const all = [...LINEUP, ...OPUS_56];
+  const cooling = Object.fromEntries(OPUS_56.map((r) => [r.id, { cooldownUntil: 1_060_000 }]));
+  for (const mode of MODES) {
+    assert.equal(picked(all, mode, { health: cooling }).primary.id, "claude-opus-5-5@high", `${mode}: 5.6 cooling down`);
+    assert.equal(picked(all, mode, { workspace: { confidential: false, approvedProviders: [], exclude: ["claude-opus-5-6"] } }).primary.id, "claude-opus-5-5@high", `${mode}: 5.6 excluded`);
+    const on55 = picked(all, mode, {}, { ...fresh, trigger: "resume", incumbent: "claude-opus-5-5@high", historyTokens: 50_000 });
+    assert.deepEqual([on55.primary.id, on55.kept], ["claude-opus-5-5@high", true], `${mode}: a run picked up stays where it was`);
+  }
+  const dearer = picked([...LINEUP, priced("claude-opus-5-6", "opus", "high", 5, 25, 0.5)], "economy");
+  assert.equal(dearer.primary.id, "claude-opus-5-5@high");
+  assert.ok(!dearer.exclusions.some((x) => /is newer/.test(x.reason)));
+});
+
 test("in a long request one stray word doesn't decide the family or the stakes, but the ask and repeated words still do", () => {
   const doc = BUILD_PLAN.replace(/Phase|M\d|^[A-G]\. /gm, "Part").replace(/monorepo|Scaffold/gi, "repo");
   // Asking about the document is what was asked, whatever the document says.

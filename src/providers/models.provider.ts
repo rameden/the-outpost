@@ -27,6 +27,7 @@ export type ModelInfo = { id: string; name: string; efforts: Effort[]; price?: s
 const FALLBACK_MODELS: ModelInfo[] = [
   { id: "claude-fable-5-2", name: "Claude Fable 5.2", efforts: EFFORTS },
   { id: "claude-fable-5-1", name: "Claude Fable 5.1", efforts: EFFORTS },
+  { id: "claude-opus-5-6", name: "Claude Opus 5.6", efforts: EFFORTS },
   { id: "claude-opus-5-5", name: "Claude Opus 5.5", efforts: EFFORTS },
   { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", efforts: EFFORTS },
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", efforts: EFFORTS },
@@ -100,6 +101,18 @@ export function modelsBlock(model: string, models: ModelInfo[] = modelCache?.mod
     ` These are real models the user can pick for a conversation or a ${w("crew")} member, whether or not you've heard of them. When the user names one, take it as that model. Don't describe what a model you don't know can do: say you don't know it beyond its name.`;
 }
 
+// A crew member's default from the code can be newer than what this sign-in is offered: Claude Code
+// before 2.1.354 doesn't list Opus 5.6, and an Enterprise plan has it off until an admin turns it
+// on. Then the version before it stands in. Only when the live list says so, and never for a model
+// you picked yourself.
+const STANDS_IN: Record<string, string> = { "claude-opus-5-6": "claude-opus-5-5" };
+export function offeredDefault(model: string): string {
+  const older = STANDS_IN[model];
+  if (!older || !modelCache?.live) return model;
+  const listed = (id: string) => modelCache!.models.some((m) => m.id.replace(/\[1m\]$/i, "") === id);
+  return !listed(model) && listed(older) ? older : model;
+}
+
 // What this agent actually runs on: what this one run was given (a scheduled job's own settings),
 // else your override from mission control, else the code default.
 // An effort level the model doesn't support is dropped rather than sent (it would be a 400).
@@ -107,7 +120,7 @@ export function resolveModel(spec: Pick<AgentSpec, "id" | "model" | "effort" | "
   const s = agentSettings(spec.id);
   // A project can put a crew member on a different model for its own conversations.
   const here = getProject(currentProjectId())?.settings?.agents?.[spec.id];
-  const model = spec.forRun?.model ?? here?.model ?? s.model ?? spec.model ?? DEFAULT_MODEL;
+  const model = spec.forRun?.model ?? here?.model ?? s.model ?? offeredDefault(spec.model ?? DEFAULT_MODEL);
   let effort = spec.forRun?.effort ?? (here?.model ? (here.effort as Effort | undefined) : undefined) ?? s.effort ?? spec.effort;
   if (isAutoChoice(model)) return { model }; // Auto chooses the effort along with the model, task by task
   if (runnerModel(model)) return { model };  // a runner's CLI has no effort level the camp can set

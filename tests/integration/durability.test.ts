@@ -168,6 +168,7 @@ test("a declined request is carried on by another model: asked for where it exis
   settings.setAgentSettings("scribe", { model: null });
   // Your switch.
   assert.equal(fallsBack("claude-opus-5-5"), true);
+  for (const model of ["claude-opus-5-6", "claude-sonnet-5-6"]) assert.equal(fallsBack(model), true, model);
   const s = JSON.parse(read("camp/settings.json", "utf8"));
   write("camp/settings.json", JSON.stringify({ ...s, refusalFallback: false }));
   assert.equal(fallsBack("claude-opus-5-5"), false);
