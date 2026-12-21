@@ -70,18 +70,33 @@ const withStderr = (err: unknown, stderr: { tail: string }): unknown => {
   return err;
 };
 
-// The environment for the CLI: everything but API credentials (so it uses your login), and
-// without your own Claude Code memory: the CLI puts the MEMORY.md of the folder it runs in
-// (~/.claude/projects/<folder>/memory/) into every run's first message otherwise. The crew's
-// memory is the camp's own, in its prompt; settingSources: [] already keeps your settings,
-// CLAUDE.md files, hooks and plugins out, but not that.
-function cliEnv(): Record<string, string> {
+// What of the outpost's own environment the CLI gets. An outpost started from inside a Claude
+// Code session (`npm run ui` from one, say) has that session's CLAUDE* variables: its session id,
+// messaging socket and token, entrypoint, account and email, effort. The SDK only fills in
+// CLAUDE_CODE_ENTRYPOINT and CLAUDE_AGENT_SDK_VERSION when they're missing, so those would win
+// too. There, they all stay behind but the few that say how you log in and where the API is (an
+// OAuth token can be how a headless box logs in, CLAUDE_CONFIG_DIR where your login lives).
+// Started any other way, every CLAUDE* variable is yours and goes through as it is.
+const loginVars = /^CLAUDE_(CONFIG_DIR|CODE_(OAUTH_TOKEN|USE_(BEDROCK|VERTEX|FOUNDRY)|SKIP_(BEDROCK|VERTEX|FOUNDRY)_AUTH|CLIENT_(CERT|KEY|KEY_PASSPHRASE)|EXECUTABLE))$/;
+export function passedOn(env: NodeJS.ProcessEnv): Record<string, string> {
+  const inSession = !!env.CLAUDECODE;
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
+  for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
     if (/^ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL|PROFILE)$/.test(k)) continue;
+    if (inSession && k.startsWith("CLAUDE") && !loginVars.test(k)) continue;
     out[k] = v;
   }
+  return out;
+}
+
+// The environment for the CLI: everything but API credentials (so it uses your login) and a
+// Claude Code session's own variables, and without your own Claude Code memory: the CLI puts the
+// MEMORY.md of the folder it runs in (~/.claude/projects/<folder>/memory/) into every run's first
+// message otherwise. The crew's memory is the camp's own, in its prompt; settingSources: [] already
+// keeps your settings, CLAUDE.md files, hooks and plugins out, but not that.
+function cliEnv(): Record<string, string> {
+  const out = passedOn(process.env);
   return { ...out, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
 }
 
