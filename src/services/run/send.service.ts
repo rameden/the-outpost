@@ -11,10 +11,10 @@ import { findCrew, mentionedCrew } from "../crew/crew.service.js";
 import { w as word } from "../crew/words.service.js";
 import { setGoal } from "./goals.service.js";
 import { noteAsked } from "../jobs/nightshift.service.js";
-import { allTurns, latestDirect, threadFor, turnOf } from "../../stores/threads.store.js";
+import { allTurns, carriedOnBy, latestDirect, threadFor, turnOf } from "../../stores/threads.store.js";
 import { type SentRequest } from "../../stores/queuefile.store.js";
 import { keptMessages } from "../../stores/runstore.store.js";
-import { pickUpFrom } from "../../stores/runchain.store.js";
+import { pickUpFrom, stoppedByYou } from "../../stores/runchain.store.js";
 import { ASIDE_BRIEFS, isAsideBrief } from "../../config/review.js";
 import { buildRequest, type Attachment } from "./attachments.service.js";
 import { advanceTicket, getTicket, OUTPOST_KEY } from "../projects/tickets.service.js";
@@ -32,7 +32,7 @@ import { campHooksFor } from "./hooks.service.js";
 import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
-import { aboutWork, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy } from "./queue.service.js";
+import { aboutWork, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy, type Work } from "./queue.service.js";
 
 export interface Answer { status: number; body: unknown }
 const answer = (status: number, body: unknown): Answer => ({ status, body });
@@ -72,15 +72,37 @@ export async function sendMessage(body: Sent): Promise<Answer> {
 export const startedUnattended = (by: string | undefined): by is string => !!by && /^(trigger|job):/.test(by);
 export const PICK_UP ="Pick up where this left off and finish the job. Check what's already done before redoing anything.";
 const NOTHING_SAID = fields(SENT)({});
+// A run is carried on once: a second run from the same place would do the same work again beside
+// the first, or over what it did. Says why this one can't be resumed, if something already has it.
+const resuming = new Set<string>(); // being resumed at this moment, and not in the queue yet
+function alreadyCarriedOn(id: string): string | undefined {
+  // Its Resume, or a reply to it: that carries on a run that broke off as Resume does (kept.service.ts),
+  // though not one you stopped. (One held after a restart is waiting for this very Resume.)
+  const thread = turnOf(id)?.thread;
+  const onlyByResume = !!thread && stoppedByYou(thread, id);
+  const takesUp = ({ request: r, held }: Work) => !!r && r.replyTo === id && !r.aside && (!!r.resume || (!held && !onlyByResume));
+  if (resuming.has(id) || [...runningWork().values()].some(takesUp)) return "That run has already been picked up, and the run carrying it on is going now.";
+  if (queuedWork().some(takesUp)) return "That run has already been picked up. The run carrying it on is waiting its turn in the queue.";
+  const by = carriedOnBy(id);
+  if (!by) return undefined;
+  if (runningWork().has(by)) return "That run has already been picked up, and the run carrying it on is going now.";
+  return turnOf(by)?.status === "done" ? "That run was already picked up and finished by a later one. Reply in the conversation to go on from there."
+    : "That run was already picked up by a later one, which didn't finish either. Resume the later one instead.";
+}
 export async function resumeCutOff(id: string, o: { said?: Sent; auto?: number } = {}): Promise<Answer> {
   // A run that's still going (or waiting its turn) has nothing to pick up: a second run beside it would only get in its way.
   if (runningWork().has(id) || queuedWork().some((q) => q.id === id)) return answer(409, { error: "That run is still going, so there's nothing to resume. Reload the page if it isn't showing as running." });
+  const already = alreadyCarriedOn(id);
+  if (already) return answer(409, { error: already });
   // (Without its turn on record there's no conversation to carry on: it would start a new one.)
   if (o.auto && !turnOf(id)) return answer(404, { error: "That run's conversation isn't on record." });
   const said = o.said ?? NOTHING_SAID;
-  return send({ ...said, resume: id, text: said.text.trim() || PICK_UP }, o.auto);
+  resuming.add(id);
+  try { return await send({ ...said, resume: id, text: said.text.trim() || PICK_UP }, o.auto); }
+  finally { resuming.delete(id); }
 }
 onPickUp(async (id, times) => {
+  if (alreadyCarriedOn(id)) return undefined; // something has it (a Resume of yours that was waiting, say): nothing to do, and nothing to put to you
   const a = await resumeCutOff(id, { auto: times });
   return a.status === 200 ? undefined : String((a.body as { error?: unknown }).error ?? a.status);
 });

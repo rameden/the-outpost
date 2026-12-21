@@ -562,6 +562,7 @@ export function conversationEvents(thread: string, feedbackOf?: (expedition: str
       out.push(...recorded);
       // The feed has no end for it (the camp went down mid-run) but the record says it's over: close it from the record.
       if (t.status !== "running" && !recorded.some((e) => e.type === "expedition_end")) out.push({ ...base, type: "expedition_end", id: t.expedition, status: t.status, text: "" });
+      if (t.carriedOnBy && !recorded.some((e) => e.type === "carried_on")) out.push({ ...base, type: "carried_on", id: t.expedition, by: t.carriedOnBy });
       continue;
     }
     const who = CREW[t.agent as CrewId] ?? CREW.quartermaster;
@@ -569,6 +570,7 @@ export function conversationEvents(thread: string, feedbackOf?: (expedition: str
     if (t.status === "running") continue;
     if (t.reply) out.push({ ...base, type: "text", who: who.name, emoji: who.emoji, depth: 0, text: t.reply });
     out.push({ ...base, type: "expedition_end", id: t.expedition, status: t.status, text: "", ...(t.choices ? { choices: t.choices } : {}) });
+    if (t.carriedOnBy) out.push({ ...base, type: "carried_on", id: t.expedition, by: t.carriedOnBy });
     const rated = feedbackOf?.(t.expedition); // the rating you gave it, which the feed would otherwise have carried
     if (rated) out.push({ ...base, type: "feedback", id: t.expedition, rating: rated.rating, note: rated.note, kept: rated.kept });
   }
@@ -599,7 +601,9 @@ export function forkConversation(expedition: string, opts: { rewind?: boolean; r
   }
   const thread = randomBytes(8).toString("hex");
   const tag = randomBytes(4).toString("hex");
-  const copies = upTo.map((t) => ({ ...t, thread, expedition: `${t.expedition.slice(0, 60)}-f${tag}` }));
+  const copyId = (id: string) => `${id.slice(0, 60)}-f${tag}`;
+  // (A run taken up by one that isn't copied is there to resume in the copy.)
+  const copies = upTo.map(({ carriedOnBy: by, ...t }) => ({ ...t, thread, expedition: copyId(t.expedition), ...(by && upTo.some((u) => u.expedition === by) ? { carriedOnBy: copyId(by) } : {}) }));
   copyTurns(copies);
   const s = load();
   const meta = s.meta[hit.thread] ?? {};

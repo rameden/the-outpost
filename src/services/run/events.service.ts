@@ -65,6 +65,7 @@ export type CampEventBody =
   | { type: "answered"; id: string; answer: string; why?: AskEnd; lapsed?: boolean }
   | { type: "plan_started"; ask: string; run: string } // a plan held for later was started (from its card), as that run
   | { type: "plan_aside"; ask: string; by?: string } // a plan held for later was set aside unstarted: by the newer plan that took its place, or removed
+  | { type: "carried_on"; id: string; by: string } // a run that hadn't finished was taken up by a later one (runchain.store.ts): there's nothing left of it to resume
   // A crew member's background process (procs.service.ts): started, found serving on a port (ready), or
   // ended. port: the one it serves on, or the PORT it was handed. end: how it ended, in a few words.
   | { type: "process"; id: string; state: "started" | "ready" | "exited"; command: string; who: string; questId?: string; port?: number; exitCode?: number | null; end?: string }

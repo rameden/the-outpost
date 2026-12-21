@@ -78,6 +78,7 @@ export type ExpNode = {
   thread?: string; // the conversation it belongs to (jobs have none)
   attachments: Attached[]; time: string; nodes: FeedNode[];
   end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean; provisional?: boolean; next?: NextStepOffer; choices?: ChoicesOffer; then?: ChoicesThen } | null; // null: still running. repo: it had a linked git repository with a remote to work in; provisional: closed synthetically by closeRuns and may be superseded by an authoritative end; next: the next step it offered, sent with a button, until the conversation moves on
+  carriedOnBy?: string; // the later run that took it up where it ended: there's nothing left of it to resume
   feedback?: { rating: "up" | "down"; note?: string; kept?: string }; // what you said about it once it finished
   adhd?: boolean; // written with ADHD-style replies on: its answer is badged ADHD'ed
   procs?: ProcChip[]; // background processes started at the top of the run, not by a quest
@@ -512,6 +513,11 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
       // On a finished run, so it's found by its expedition id rather than among the open ones.
       const at = s.items.findLastIndex((n) => n.kind === "exp" && n.expId === e.id);
       if (at >= 0) s.items = s.items.with(at, { ...(s.items[at] as ExpNode), feedback: { rating: e.rating, note: e.note, kept: e.kept } });
+      break;
+    }
+    case "carried_on": {
+      const at = s.items.findLastIndex((n) => n.kind === "exp" && n.expId === e.id);
+      if (at >= 0) s.items = s.items.with(at, { ...(s.items[at] as ExpNode), carriedOnBy: e.by });
       break;
     }
     case "job": s.items = [...s.items, { kind: "sys", id: `j${e.seq}`, text: JOB_LINES[e.outcome](e) }]; break;
