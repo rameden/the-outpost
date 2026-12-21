@@ -844,7 +844,7 @@ export function KeyCapture({ label, keys, onKey, onWaiting, onReset, note, tone 
 }
 
 // ---------------------------------------------------------------------------
-// App patch (parts-sync.ts): Velocity bar, Read-back and Action ring. Velocity's own parts (you say what you want, and a crew member works the page); not in the catalog yet.
+// App patch (parts-sync.ts): Velocity bar, Velocity button, Read-back and Action ring. Velocity's own parts (you say what you want, and a crew member works the page); not in the catalog yet.
 // ---------------------------------------------------------------------------
 export type VelocityState = "idle" | "listening" | "working" | "confirm" | "done" | "error" | "off";
 
@@ -945,6 +945,29 @@ export function VelocityBar({ state, name = "Outrider", called = `the ${name}`, 
     </section>
   );
 }
+
+export interface VelocityButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Velocity's mark, drawn by the page in its wordmark's colour. */
+  mark?: React.ReactNode;
+  /** The talk key as it's written: Ctrl+Alt+Space. */
+  keys?: string;
+  /** A turn is on (listening, working, a line back, a read-back): pressed, with a solid 2px accent edge. */
+  pressed?: boolean;
+  /** The bar hangs open from it. */
+  open?: boolean;
+  /** The word. Default "Velocity". */
+  children?: React.ReactNode;
+}
+
+/** App patch (parts-sync.ts). The top bar's way into Velocity, and what its bar hangs from: the mark, the word and the talk key, quiet as the bar's own controls. Pressed while a turn is on, with a solid 2px accent edge. On a narrow window the word goes, and the mark and the key stay; on a phone's, the key goes too (there's no key to hold), and it's a 30px square like the bar's other icons. */
+export const VelocityButton = React.forwardRef<HTMLButtonElement, VelocityButtonProps>(function VelocityButton(
+  { mark, keys, pressed, open, className, children = "Velocity", type = "button", ...rest }, ref) {
+  return (
+    <button aria-label={typeof children === "string" ? children : undefined} {...rest} ref={ref} type={type} className={cx("pc-vbtn", className)} aria-pressed={!!pressed} aria-expanded={!!open}>
+      {mark}<span className="pc-vbtn__word">{children}</span>{keys && <Kbd>{keys}</Kbd>}
+    </button>
+  );
+});
 
 export interface ReadBackProps {
   /** send (default): a request on its way to the crew. answer: an answer to a card that waits. */
@@ -1381,11 +1404,13 @@ export interface DrawerProps {
   words?: PackWords;
   /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */
   className?: string;
+  /** App patch (parts-sync.ts). In the head, before the close button. */
+  tools?: React.ReactNode;
   children?: React.ReactNode;
 }
 
 /** A crew member's page, in from the right with a hairline edge and a soft side shadow. */
-export function Drawer({ crew, name, role, status, statusLine, model, onModel, modelCustom, level, runs, done, cost, meta, onClose, tabs, foot, mark, picture, emoji, words, className, children }: DrawerProps) {
+export function Drawer({ crew, name, role, status, statusLine, model, onModel, modelCustom, level, runs, done, cost, meta, onClose, tabs, foot, mark, picture, emoji, words, className, tools, children }: DrawerProps) {
   const pw = packWords(words);
   const said = statusLine ?? (status === "active" ? "Working…" : status === "waiting" ? "Waiting for your OK" : pw.camp === "camp" ? `At ${pw.camp}` : `At the ${pw.camp}`);
   const runWords = runs !== undefined
@@ -1411,7 +1436,8 @@ export function Drawer({ crew, name, role, status, statusLine, model, onModel, m
           {role && <p className="pc-drawer__role">{role}</p>}
           {parts.length > 0 && <div className="pc-drawer__meta">{parts.map((p, i) => <React.Fragment key={i}>{p}</React.Fragment>)}</div>}
         </div>
-        <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />
+        {tools ? <div className="pc-drawer__tools">{tools}<Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} /></div> /* App patch (parts-sync.ts) */
+          : <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />}
       </header>
       {tabs}
       <div className="pc-drawer__body">{children}</div>
@@ -4821,10 +4847,12 @@ export interface SettingsFrameProps {
   defaultOpen?: "current" | "all";
   /** The section's rows. */
   children?: React.ReactNode;
+  /** App patch (parts-sync.ts). In the head, before the close button. */
+  tools?: React.ReactNode;
 }
 
 /** The Settings modal: a dimmed backdrop, a 14px panel with the sections down the left, a crumb head and the open section's rows. */
-export function SettingsFrame({ groups = SETTINGS_GROUPS, section, onSection, onClose, title, inline, defaultOpen = "current", children }: SettingsFrameProps) {
+export function SettingsFrame({ groups = SETTINGS_GROUPS, section, onSection, onClose, title, inline, defaultOpen = "current", children, tools }: SettingsFrameProps) {
   const pressedOutside = React.useRef(false);
   const groupOf = (id: string) => groups.find(g => g.items.some(i => i.id === id))?.title;
   const [open, setOpen] = React.useState<Set<string>>(() => new Set(defaultOpen === "all" ? groups.map(g => g.title) : [groupOf(section) ?? ""]));
@@ -4867,6 +4895,7 @@ export function SettingsFrame({ groups = SETTINGS_GROUPS, section, onSection, on
         <div className="pc-settings__main">
           <header className="pc-settings__head">
             <div className="pc-settings__crumbs">Settings <span>›</span> <b>{crumb}</b></div>
+            {tools && <div className="pc-settings__tools">{tools}</div> /* App patch (parts-sync.ts) */}
             <button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}><Icon name="x" /></button>
           </header>
           <div className="pc-settings__body">{children}</div>

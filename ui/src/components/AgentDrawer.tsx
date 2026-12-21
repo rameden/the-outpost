@@ -17,6 +17,7 @@ import type { OpenPicker } from "./Crew.tsx";
 import { Clamp, Empty } from "./bits.tsx";
 import { isSix, partCrew, ringOf } from "./CrewPicture.tsx";
 import { Bubble, Button, Composer, Drawer, LinkButton, NavItem, NavList, Pill, Tabs, TextArea, ToolLine, type Crew as PartCrew } from "../parts/parts.tsx";
+import { VelocitySpot } from "../velocity/spot.tsx";
 import { About } from "./About.tsx";
 
 import { w, a as an, atCamp } from "../utils/words.ts";
@@ -357,6 +358,7 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
     <div className="agent-drawer">
       <div className="drawer-backdrop" onClick={onClose} />
       <Drawer className={cClass(name) || undefined} crew={partCrew(id)} name={name} role={a?.role ?? character?.role} onClose={onClose}
+        tools={<VelocitySpot />/* Velocity's button, while it's on (velocity/spot.tsx) */}
         {...ringOf(id, emoji)}
         {...(a ? {
           status: st.status, statusLine: status,

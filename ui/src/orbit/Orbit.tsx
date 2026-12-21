@@ -78,6 +78,7 @@ import { reelOf, type Reel } from "./replay.ts";
 import { Timeline, type Time } from "./Timeline.tsx";
 // What only Orbit draws, out of the page's first stylesheet (styles/index.css says why).
 import "../styles/orbit-view.css";
+import { VelocitySpot } from "../velocity/spot.tsx";
 import {
   PLANET_R, STARS, SUN_R, angleAt, clampZoom, closeZoom, ease, fitZoom, hit, linesFor, orbitOf, placeAt, reachOf, toScreen, withinReach, wrap, zoomAbout,
   type Camera, type Point, type Spot,
@@ -903,11 +904,13 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
         {need > 0 && !ambient && <Button small variant="primary" className="orb-alert" title="Go to whoever is asking, and answer it there" onClick={() => lookAt(asker)}>{need === 1 ? "1 decision needs you" : `${need} decisions need you`}</Button>}
         {ambient ? (
           <div className="orb-tools" role="group" aria-label="The view">
+            <VelocitySpot compact />{/* Velocity's button, while it's on (velocity/spot.tsx) */}
             <Button small aria-pressed="true" title="Take the controls back (A, or Esc)" onClick={() => setAmbient(false)}>Ambient</Button>
             <Button small icon="x" aria-label="Leave Orbit" title="Back to the page" onClick={onClose} />
           </div>
         ) : (
         <div className="orb-tools" role="group" aria-label="The view">
+          <VelocitySpot compact />
           <Button small aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoomBy(1 / 1.4)}>−</Button>
           <Button small aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoomBy(1.4)}>+</Button>
           <Button small icon="focus" aria-label="Show the whole system" title="Show the whole system (0)" onClick={() => lookAt(null)} />

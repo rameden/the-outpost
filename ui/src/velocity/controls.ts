@@ -13,6 +13,7 @@ export const HOOKS = {
   more: "the ··· menu's button: the browser, focus, the layout (Header.tsx)",
   settings: "the gear (Header.tsx)",
   status: "the status menu's button, beside the pause (Header.tsx)",
+  velocity: "Velocity's own button, just before the status, or in the top strip of a view over the page (velocity/Velocity.tsx)",
   new: "New conversation (History.tsx)",
   tickets: "Tickets in the Workspace (History.tsx)",
   memory: "Memory in the Workspace (History.tsx)",

@@ -18,6 +18,7 @@
   /* The Parts Catalog's controls in here wear the sky, whatever palette the page is in, and keep its square corners. */
   --bg: var(--o-bg); --surface: var(--o-panel); --surface-2: #0e131d; --border: var(--o-line); --border-strong: var(--o-line-2); --field: var(--o-line-2);
   --text: var(--o-ink); --muted: var(--o-dim); --faint: var(--o-faint); --accent: var(--o-warn); --accent-deep: var(--o-warn); --accent-soft: rgba(240, 178, 74, .07); --accent-ink: var(--o-bg);
+  --wordmark: var(--o-ink); /* a mark drawn in the wordmark's colour (Velocity's button) */
   --bad: var(--o-bad); --bad-soft: rgba(229, 96, 77, .12); --shadow: none; --shadow-lg: none; --radius-xs: 0px; --radius-sm: 0px; --radius-md: 0px; --radius-pill: 0px;
   position: fixed; inset: 0; z-index: 44; overflow: clip; outline: none; user-select: none; color: var(--o-ink); font: 12px/1.45 var(--sans); color-scheme: dark;
   background: radial-gradient(120% 95% at 50% 42%, #101627 0%, #090c15 48%, var(--o-bg) 100%);

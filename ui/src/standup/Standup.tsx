@@ -68,6 +68,7 @@ import { Waypoints } from "./Waypoints.tsx";
 
 // Full-screen Standup stylesheet, loaded with the lazy view rather than the main page.
 import "../styles/standup-view.css";
+import { VelocitySpot } from "../velocity/spot.tsx";
 
 export interface StandupProps {
   S: CampState | null;
@@ -896,6 +897,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
             </span>
           )}
           <span className="su-top-tools">
+            <VelocitySpot compact />{/* Velocity's button, while it's on (velocity/spot.tsx) */}
             {load.kind === "ready" && (
               <>
                 <Input

@@ -35,6 +35,7 @@ export const PROMO = "https://outpostmae.app/";
 import { complain } from "./StatusLine.tsx";
 import { switchRuntime } from "../services/runtime.service.ts";
 import { hook, type Hook } from "../velocity/controls.ts";
+import { VelocitySpot } from "../velocity/spot.tsx";
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -350,6 +351,8 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
       <GroundControls />
       {/* Whatever is being read aloud, wherever it was started: its controls sit here, just before the status, while it reads. */}
       <ReadingPlayer />
+      {/* Velocity's button, while Velocity is on, just before the status: its bar hangs from it (velocity/Velocity.tsx). */}
+      <VelocitySpot />
     </TopBar>
   );
 });
