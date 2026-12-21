@@ -16,11 +16,13 @@
 //   and one with two runs at once   on the API loop: a quest that holds a linked folder and waits for
 //                                   its helper, another run's quest waiting to land in that folder,
 //                                   and Stop then Resume done to the first
+//   and one on the API loop         killed outright mid tool call and picked up, then Go back past it:
+//                                   what you did in the folder since is left as it is
 //
 // One outpost per path, its cells one after another. No key, no network, nothing spent: on the
 // Claude Code path the CLI is the real one the Agent SDK ships, pointed at the stand-in.
 //
-//   npm run smoke:grid                             all 76 cells
+//   npm run smoke:grid                             all 77 cells
 //   npm run smoke:grid -- --path api,acp           only those paths (api, claude-code, acp)
 //   npm run smoke:grid -- --point tool --action restart    only those points and things done
 //   npm run smoke:grid -- --cell cc-stream-stop    only those cells, by id

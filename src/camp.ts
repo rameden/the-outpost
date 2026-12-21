@@ -274,7 +274,8 @@ const CLI: Handlers<"cli"> = {
   undo: () => {
     if (!lastId) return console.log("Nothing has run in this session yet.");
     const r = undoCheckpoint(lastId);
-    console.log(r.restored.length ? `↩️  Put back: ${r.restored.join(", ")}${r.skipped.length ? `\n   Couldn't restore (too large to keep a copy): ${r.skipped.join(", ")}` : ""}` : "Nothing to undo.");
+    const left = r.skipped.length ? `Left alone: ${r.skipped.join(", ")}` : "";
+    console.log(r.restored.length ? `↩️  Put back: ${r.restored.join(", ")}${left ? `\n   ${left}` : ""}` : left ? `Nothing was put back. ${left}` : "Nothing to undo.");
   },
   // /reply <message>: continue the last conversation, with whoever it was with.
   reply: (arg) => {

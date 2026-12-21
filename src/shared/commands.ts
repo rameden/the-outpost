@@ -42,7 +42,7 @@ export const COMMAND_REGISTRY = [
   { name: "good", args: "[note]", brief: "Rate the last answer good", description: "Rate the last answer good. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
   { name: "bad", args: "[note]", brief: "Rate the last answer bad", description: "Rate the last answer bad. A note is kept as a standing note, so the next runs start with it", category: "Requests", surfaces: ["cli", "ui", "gateway"], busy: "dispatch" },
   { name: "diff", description: "What the last {expedition}'s file tools changed", category: "Requests", surfaces: ["cli", "gateway"], busy: "dispatch" },
-  { name: "undo", description: "Put back the files the last {expedition}'s file tools changed", category: "Requests", surfaces: ["cli"], busy: "reject" },
+  { name: "undo", description: "Put back what the last {expedition} changed (a file changed since is left alone)", category: "Requests", surfaces: ["cli"], busy: "reject" },
   { name: "new", brief: "New conversation", description: "Start a new conversation", category: "Requests", surfaces: ["ui"], busy: "dispatch" },
   { name: "next", brief: "Next decision waiting", description: "Go to the next decision waiting on you", category: "Requests", surfaces: ["ui"], busy: "dispatch" },
   { name: "review", description: "Approve or reject skills the Quartermaster proposed", category: "Requests", surfaces: ["cli"], busy: "reject" },
