@@ -17,13 +17,16 @@
 // snapshot taken when the run ended (`after`). A file that differs from that now has been changed
 // by someone since, and is left alone and named in what Undo gives back. So is everything there is
 // no such record for: a checkpoint written before `left` was kept, or a snapshot that was never
-// sealed. A run the outpost went down under is sealed at the next start, before it's picked up
-// (sealCutOff).
+// sealed. That is what a run the outpost went down under leaves: nothing recorded how it left the
+// folder, and nothing can afterwards. The folder as the next start finds it holds whatever you did
+// there while the outpost was down as well, and no file's times say who put it there (a folder
+// moved in keeps the times its files had). So what that run's commands changed is never put back.
+// What its file tools changed still is: each write left its own record.
 //
 // It also keeps quests from overwriting each other: if another quest changed a file after this
 // one last read it, the write is refused until the file has been read again.
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync, utimesSync } from "node:fs";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
@@ -51,10 +54,7 @@ type Entry = { path: string; abs: string; existed: boolean; blob?: string; tooBi
 // shown: how the crew sees the repository's top (links/web).
 // gitDir: a folder that isn't a repository of its own (a crew member's outputs folder) is
 // recorded in a private repository of the camp's (camp/shell-snapshots/), kept apart from it.
-// yours: on a snapshot sealed at the start after the outpost went down under its run (sealCutOff),
-// the files changed between the run going quiet and that start. Not the run's, as far as anyone
-// can tell, so never put back.
-type Snapshot = { root: string; shown: string; before: string; after?: string; gone?: boolean; gitDir?: string; yours?: string[] };
+type Snapshot = { root: string; shown: string; before: string; after?: string; gone?: boolean; gitDir?: string };
 type Manifest = { id: string; started: string; undone?: string; files: Entry[]; snapshots?: Snapshot[] };
 export type ChangedFile = { path: string; change: "created" | "modified" | "deleted" };
 
@@ -178,11 +178,6 @@ function treeNow(root: string, base: GitEnv = {}): string {
     rmSync(tmp, { force: true });
   }
 }
-function commitOf(root: string, tree: string, ref: string, base: GitEnv = {}): string {
-  const commit = gitIn(root, ["commit-tree", tree, "-m", `${OUTPOST.name} checkpoint (not a branch; safe to delete)`], { ...base, ...idEnv() });
-  gitIn(root, ["update-ref", ref, commit], base);
-  return commit;
-}
 const refFor = (id: string, n: number, when: "before" | "after") => `refs/outpost/checkpoints/${id}/${n}-${when}`;
 // (refs/mae/… and refs/satchel/…: where snapshots were kept under the app's old names. Those are dropped here too.)
 function dropRefs(snap: Snapshot, id: string) {
@@ -277,36 +272,6 @@ export async function sealSnapshots(id: string): Promise<void> {
   const m = load(id) ?? first;
   save({ ...m, snapshots: (m.snapshots ?? []).map((x) => (after.has(x.root) ? { ...x, after: after.get(x.root) } : x)) });
 }
-
-// At the next start, for a run the outpost went down under (killed, or closed before the run had
-// wound down): it never got to record how it left the repositories its commands ran in, so that
-// is recorded now, before the run is picked up and before anything else changes them. What its
-// file tools changed needs nothing here: each write left its own record (afterWrite).
-// quietSince: when the run was last heard from. The outpost may have been down a minute or a
-// weekend, and whatever was changed in that time is in the folder as it is now: a file touched
-// after the run went quiet is kept as yours, and Undo leaves it alone. (So is what a command of
-// the run wrote in its last moments, which errs the safe way.) With no such time, nothing is
-// sealed, and Undo leaves the whole of it alone. Says how many repositories it sealed.
-export function sealCutOff(id: string, quietSince: number | undefined): number {
-  const m = load(id);
-  if (quietSince === undefined || !m?.snapshots?.some((x) => !x.after && !x.gone)) return 0;
-  let sealed = 0;
-  const snapshots = m.snapshots.map((x, n) => {
-    if (x.after || x.gone) return x;
-    try {
-      const env = envOf(x);
-      const after = commitOf(x.root, treeNow(x.root, env), refFor(id, n, "after"), env);
-      const changed = gitIn(x.root, ["diff", "--name-only", "--no-renames", "-z", x.before, after], env).split("\0").filter(Boolean);
-      const yours = changed.filter((rel) => touchedAfter(join(x.root, rel), quietSince));
-      sealed++;
-      return { ...x, after, ...(yours.length ? { yours } : {}) };
-    } catch { return x; } // left open: Undo leaves it alone
-  });
-  if (sealed) save({ ...m, snapshots });
-  return sealed;
-}
-// (To the millisecond, as an event's time is kept: a file's own time is finer than that.)
-const touchedAfter = (abs: string, when: number) => { try { const st = lstatSync(abs); return Math.floor(Math.max(st.mtimeMs, st.ctimeMs)) > when; } catch { return false; } };
 
 // How an expedition left a repository it ran commands in: the commit recorded when it ended
 // (nothing, if it ran none there or its checkpoint has since been cleared out). root: the
@@ -528,7 +493,8 @@ const NO_RECORD = "no record of how the run left it";
 // Put the files the expedition changed back the way they were before it touched them: each one
 // that is still as the expedition left it. A file that has been changed since (edited, deleted,
 // made again) is someone else's work now and is left as it is, and so is one there's no record
-// of how the expedition left. skipped names each file left, with why.
+// of how the expedition left. skipped names each file left, with why (for a repository whose
+// snapshot was never sealed, one line for all that commands changed there).
 export function undoCheckpoint(id: string): { restored: string[]; skipped: string[] } {
   const m = load(id);
   const restored: string[] = [], skipped: string[] = [];
@@ -553,14 +519,14 @@ export function undoCheckpoint(id: string): { restored: string[]; skipped: strin
     if (snap.gone) continue;
     const mine = shellChanges({ ...m, snapshots: [snap] });
     if (!mine.length) continue;
-    // Never sealed (the outpost went down under the run, and nothing sealed it since): what differs
-    // from before its first command can't be told apart from what you've done there, so none of it is touched.
+    // Never sealed (the outpost went down under the run): what differs from before its first
+    // command can't be told apart from what you've done there since, so none of it is touched.
     if (!snap.after) { skipped.push(`what commands changed in ${snap.shown} (${NO_RECORD})`); continue; }
     let since: Set<string>;
     const env = envOf(snap);
     try {
       const now = gitIn(snap.root, ["commit-tree", treeNow(snap.root, env), "-m", "now"], { ...env, ...idEnv() });
-      since = new Set([...gitIn(snap.root, ["diff", "--name-only", "--no-renames", "-z", snap.after, now], env).split("\0").filter(Boolean), ...(snap.yours ?? [])]);
+      since = new Set(gitIn(snap.root, ["diff", "--name-only", "--no-renames", "-z", snap.after, now], env).split("\0").filter(Boolean));
     } catch { since = new Set(mine.map((c) => c.rel)); }
     for (const c of mine) {
       if (since.has(c.rel)) { skipped.push(`${shownOf(c)} (${CHANGED_SINCE})`); continue; }
@@ -571,7 +537,9 @@ export function undoCheckpoint(id: string): { restored: string[]; skipped: strin
       } catch { skipped.push(shownOf(c)); }
     }
   }
-  save({ ...m, undone: new Date().toISOString() });
+  // Undone, unless every file was left alone: then the run's changes all still stand, they go on
+  // being shown as its changes, and Undo can be asked for again (once a file is back as the run left it, say).
+  if (restored.length || !skipped.length) save({ ...m, undone: new Date().toISOString() });
   return { restored, skipped };
 }
 

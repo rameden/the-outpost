@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -22,7 +22,6 @@ rl.close();
 
 const L = "links/web";
 const CHANGED = "(changed again since)", NO_RECORD = "(no record of how the run left it)";
-const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
 // A throwaway repository, as a linked folder would be, with these files committed.
 let made = 0;
@@ -30,7 +29,7 @@ function repoWith(files: Record<string, string>) {
   const repo = join(base, `r${++made}`, "web");
   mkdirSync(repo, { recursive: true });
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
-  const put = (rel: string, text: string) => writeFileSync(join(repo, rel), text);
+  const put = (rel: string, text: string) => { mkdirSync(dirname(join(repo, rel)), { recursive: true }); writeFileSync(join(repo, rel), text); };
   git("init", "-q", "-b", "main");
   for (const [rel, text] of Object.entries(files)) put(rel, text);
   git("add", "-A");
@@ -125,46 +124,48 @@ test("commands: what you changed or added after the run ended is left alone", as
   assert.equal(r.at("new-of-yours.txt"), "a new file of yours\n");
 });
 
-test("commands: a run that was cut off and never sealed is left alone whole, and Undo says so", async () => {
-  const r = repoWith({ "app.txt": "original\n", "yours.txt": "original\n" });
+// The outpost went down under the run (killed, or closed before the run had wound down), so nothing
+// recorded how it left the folder. Whatever is done there afterwards, with the outpost down or up
+// again, can't be told from what the run's commands did: none of it is put back.
+test("commands: a run the outpost went down under is left alone whole, and Undo says so", async () => {
+  const r = repoWith({ "app.txt": "original\n", "yours.txt": "original\n", "unwanted.txt": "original\n", "src/old/a.txt": "original\n" });
+  const elsewhere = join(dirname(r.repo), "assets");
+  mkdirSync(elsewhere);
+  writeFileSync(join(elsewhere, "logo.txt"), "a file from somewhere else\n");
   await run("sh-2", async () => { await r.beforeCommand(); r.put("app.txt", "by the run's command\n"); });
-  // (No end of run, and nothing sealed it at a start: nobody knows when it was last heard from.)
-  assert.equal(C.sealCutOff("sh-2", undefined), 0);
+  // (No end of run.) With the outpost down, you carry on in the folder:
   r.put("yours.txt", "only you ever touched this\n");
   r.put("new-of-yours.txt", "a new file of yours\n");
+  renameSync(elsewhere, join(r.repo, "assets"));                    // a folder dragged in: its files keep the times they had
+  renameSync(join(r.repo, "src/old"), join(r.repo, "src/new"));    // a folder renamed
+  r.drop("unwanted.txt");                                          // a file deleted
 
   assert.deepEqual(C.undoCheckpoint("sh-2"), { restored: [], skipped: [`what commands changed in ${L} ${NO_RECORD}`] });
   assert.equal(r.at("yours.txt"), "only you ever touched this\n", "a file the run never touched isn't put back");
-  assert.equal(r.at("new-of-yours.txt"), "a new file of yours\n", "and a file you added isn't deleted");
+  assert.equal(r.at("new-of-yours.txt"), "a new file of yours\n", "a file you added isn't deleted");
+  assert.equal(r.at("assets/logo.txt"), "a file from somewhere else\n", "nor one that came in with a folder you moved there");
+  assert.equal(r.at("src/new/a.txt"), "original\n", "a folder you renamed stays renamed");
+  assert.equal(r.at("src/old/a.txt"), null);
+  assert.equal(r.at("unwanted.txt"), null, "and a file you deleted isn't brought back");
   assert.equal(r.at("app.txt"), "by the run's command\n");
+  assert.equal(C.leftAt("sh-2", r.repo), undefined, "nothing ever claims to know how that run left the folder");
 });
 
-test("commands: a cut-off run is sealed at the next start, and Undo then tells its work from yours", async () => {
-  const r = repoWith({ "app.txt": "original\n", "down.txt": "original\n", "later.txt": "original\n" });
-  await run("sh-3", async () => {
-    await r.beforeCommand();
-    r.put("app.txt", "by the run's command\n");
-    r.put("made.txt", "made by the run's command\n");
-  });
-  const lastHeard = Date.now();
-  await wait(40); // (a file's time can lag the clock by a few milliseconds)
-  // The outpost is down: nothing of it is running, and you work on in the folder.
-  r.put("down.txt", "your work while the outpost was down\n");
-  r.put("while-down.txt", "a file you added while it was down\n");
-  // The next start, before the run is picked up.
-  assert.equal(C.sealCutOff("sh-3", lastHeard), 1);
-  assert.equal(C.sealCutOff("sh-3", lastHeard), 0, "sealed once");
-  assert.ok(C.leftAt("sh-3", r.repo));
-  r.put("later.txt", "your work after the start\n");
-  r.put("later-new.txt", "a file you added after the start\n");
+test("Undo that put nothing back doesn't mark the run undone, and can be asked for again", async () => {
+  const r = repoWith({ "app.txt": "original\n" });
+  await run("un-1", () => r.tool("app.txt", "by the run\n"));
+  await C.sealSnapshots("un-1");
+  r.put("app.txt", "by the run\nand your work after it\n");
 
-  assert.deepEqual(sorted(C.undoCheckpoint("sh-3")), { restored: [`${L}/app.txt`, `${L}/made.txt`], skipped: [`${L}/down.txt ${CHANGED}`, `${L}/while-down.txt ${CHANGED}`] });
-  assert.equal(r.at("app.txt"), "original\n", "what the cut-off run's command changed is put back");
-  assert.equal(r.at("made.txt"), null);
-  assert.equal(r.at("down.txt"), "your work while the outpost was down\n");
-  assert.equal(r.at("while-down.txt"), "a file you added while it was down\n");
-  assert.equal(r.at("later.txt"), "your work after the start\n");
-  assert.equal(r.at("later-new.txt"), "a file you added after the start\n");
+  assert.deepEqual(C.undoCheckpoint("un-1"), { restored: [], skipped: [`${L}/app.txt ${CHANGED}`] });
+  assert.equal(C.checkpointDiff("un-1").undone, false, "every file was left alone: the run's changes still stand");
+  assert.deepEqual(C.changedFiles("un-1"), [{ path: `${L}/app.txt`, change: "modified" }], "and are still shown as its changes");
+  // You take your own work out again: the file is as the run left it, and Undo does what it says.
+  r.put("app.txt", "by the run\n");
+  assert.deepEqual(C.undoCheckpoint("un-1"), { restored: [`${L}/app.txt`], skipped: [] });
+  assert.equal(r.at("app.txt"), "original\n");
+  assert.equal(C.checkpointDiff("un-1").undone, true);
+  assert.deepEqual(C.changedFiles("un-1"), []);
 });
 
 // "Go back to here…", as the page asks for it: every later run in the conversation is undone.
@@ -187,34 +188,19 @@ test("Go back: your edits to a file a later run's tools changed are kept", async
 test("Go back past a run the outpost went down under: the folder isn't put back, and your files stay", async () => {
   const r = repoWith({ "app.txt": "original\n", "yours.txt": "original\n" });
   turn("gb-b", "gb-b1", "done");
-  await run("gb-b2", async () => { await r.beforeCommand(); r.put("app.txt", "by the run's command\n"); });
+  await run("gb-b2", async () => { r.tool("note.txt", "written by the run\n"); await r.beforeCommand(); r.put("app.txt", "by the run's command\n"); });
   turn("gb-b", "gb-b2", "interrupted"); // what the next start writes for a run the outpost was killed under
-  const lastHeard = Date.now();
-  await wait(40);
-  C.sealCutOff("gb-b2", lastHeard); // that start
-  // The run is picked up, as a run of its own, and finishes; then you work on.
+  // It is picked up, as a run of its own, which finishes; then you work on.
   await run("gb-b3", async () => { await r.beforeCommand(); r.put("more.txt", "made by the run that picked it up\n"); });
   await C.sealSnapshots("gb-b3");
   turn("gb-b", "gb-b3", "done");
   r.put("yours.txt", "only you ever touched this\n");
   r.put("new.txt", "a new file of yours\n");
 
-  assert.deepEqual(went(forkConversation("gb-b1", { rewind: true })), { restored: [`${L}/app.txt`, `${L}/more.txt`], skipped: [] });
-  assert.equal(r.at("app.txt"), "original\n", "both runs' own changes are put back");
-  assert.equal(r.at("more.txt"), null);
-  assert.equal(r.at("yours.txt"), "only you ever touched this\n");
-  assert.equal(r.at("new.txt"), "a new file of yours\n");
-});
-
-test("Go back past a cut-off run nothing sealed: left alone, and said", async () => {
-  const r = repoWith({ "app.txt": "original\n", "yours.txt": "original\n" });
-  turn("gb-c", "gb-c1", "done");
-  await run("gb-c2", async () => { await r.beforeCommand(); r.put("app.txt", "by the run's command\n"); });
-  turn("gb-c", "gb-c2", "interrupted");
-  r.put("yours.txt", "only you ever touched this\n");
-  r.put("new.txt", "a new file of yours\n");
-
-  assert.deepEqual(went(forkConversation("gb-c1", { rewind: true })), { restored: [], skipped: [`what commands changed in ${L} ${NO_RECORD}`] });
+  assert.deepEqual(went(forkConversation("gb-b1", { rewind: true })), { restored: [`${L}/more.txt`, `${L}/note.txt`], skipped: [`what commands changed in ${L} ${NO_RECORD}`] });
+  assert.equal(r.at("more.txt"), null, "what the run that finished changed is put back");
+  assert.equal(r.at("note.txt"), null, "and what the cut-off run's file tools wrote, which each write left a record of");
+  assert.equal(r.at("app.txt"), "by the run's command\n", "what its commands changed is left: nothing recorded how it left the folder");
   assert.equal(r.at("yours.txt"), "only you ever touched this\n");
   assert.equal(r.at("new.txt"), "a new file of yours\n");
 });

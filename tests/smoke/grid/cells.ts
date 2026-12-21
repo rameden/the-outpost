@@ -41,8 +41,8 @@
 //   goback     "kill", in a conversation that had an answer before the run; then, the work done, you
 //              change a file and add one where the crew's commands are recorded, and Go back to that
 //              first answer. What the runs' file tools wrote is put back, and what you did since is
-//              left as it is: the run the outpost was killed under never recorded how it left things,
-//              so the next start does, before it's picked up (checkpoints.service.ts, sealCutOff).
+//              left as it is: the run the outpost was killed under never recorded how it left that
+//              folder, so nothing there is put back, and Go back says so (checkpoints.service.ts).
 //              Only on the API loop, mid tool call (inGrid).
 
 import { execFileSync } from "node:child_process";
@@ -453,9 +453,10 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
     // ---------- Go back past the run the outpost was killed under ----------
     if (goBack && opener) {
       // The killed run never got to its end, where a run records how it left what its commands
-      // could change. The start that picked it up did that for it, before anything else ran.
+      // could change, and nothing can say so for it afterwards.
       const record = JSON.parse(t.outpost.read(`camp/checkpoints/${first}/manifest.json`) ?? "{}");
       check("the killed run has a snapshot of where its commands are recorded", (record.snapshots ?? []).length > 0, record);
+      check("which nothing sealed after the fact", (record.snapshots ?? []).every((x: any) => x.after === undefined), record.snapshots);
       // The work is done. You carry on in that folder, then go back to the first answer.
       writeFileSync(join(t.outpost.dir, yours.old), "your work after the runs\n");
       writeFileSync(join(t.outpost.dir, yours.added), "a file you added after the runs\n");
@@ -464,8 +465,8 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
       check("the note the killed run wrote is put back", (back.body.restored ?? []).some((p: string) => p.endsWith(j.note)) && t.outpost.read(j.note) === null, { restored: back.body.restored, note: t.outpost.read(j.note) });
       check("a file of yours that the runs never touched is as you left it", t.outpost.read(yours.old) === "your work after the runs\n", t.outpost.read(yours.old));
       check("a file you added since is still there", t.outpost.read(yours.added) === "a file you added after the runs\n", t.outpost.read(yours.added));
-      check("the next start had sealed the killed run's snapshot", (record.snapshots ?? []).every((x: any) => typeof x.after === "string"), record.snapshots);
-      check("so nothing is left alone for want of a record of how a run left it", (back.body.skipped ?? []).length === 0, back.body.skipped);
+      const leftAlone: string[] = back.body.skipped ?? [];
+      check("and Go back says that folder was left alone, for want of a record of how the killed run left it", leftAlone.length === 1 && leftAlone[0]!.includes(YOURS) && /no record of how the run left it/.test(leftAlone[0]!), leftAlone);
     }
   } catch (e) {
     out.ok = false;
