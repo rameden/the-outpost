@@ -35,6 +35,7 @@ import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decisi
 import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
 import { leftBy } from "./kept.service.js";
+import { claiming } from "../projects/folderclaims.service.js";
 import { hooked, preCompactHooks, stopBrief, stopHooksFor } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
 import { compact, spillToolResults, tokensOf } from "./compaction.service.js";
@@ -451,6 +452,7 @@ export async function runAgent(
     .map((t) => announcingFiles(t, spec.id, me))
     .map((t) => noticingSkills(t, skillsRead))
     .map((t) => hooked(t, me, spec.id)) // a linked folder's hooks: inside the journal, so a reused result doesn't run them again
+    .map((t) => claiming(t, spec.id)) // a quest takes a folder at its first change there, before that folder's hooks see the call (folderclaims.service.ts)
     .map((t) => (journal ? journaled(t, journal, notice) : t));
   const defsFor = (m: string) => toolsFor(m, tools.map((t) => t.def));
   let defs = defsFor(model);

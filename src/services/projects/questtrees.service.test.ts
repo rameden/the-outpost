@@ -1,7 +1,8 @@
 // A worktree per writing quest (src/services/projects/questtrees.service.ts), and crew members that send helpers.
 // - Two quests that change the same git folder at once each work in their own worktree, and
 //   their changes are merged back into the folder; nothing a quest did is ever lost.
-// - A folder that isn't a git repository keeps the folder lock: one writer at a time.
+// - A folder that isn't a git repository keeps the folder lock: one writer at a time, and the
+//   second is refused while the first holds it rather than kept waiting.
 // - A crew member with helpers on can send helpers, which are leaves; the limit on quests at
 //   once holds at every depth.
 
@@ -279,23 +280,16 @@ test("who gets a worktree: quests that want the same git folder at once; a quest
   assert.equal(await isGitTop(scratch), false);
 });
 
-test("who gets a worktree: one beside another conversation's quest in the folder itself gets one at once; its own conversation's next waits", () => {
-  const yes = () => true;
-  const first = wantFolders(["/r", "/plain"], "conv-a");
+test("who gets a worktree: one that arrives while a quest works in the folder itself works there too, and moves into a worktree only once it changes something there", () => {
+  const first = wantFolders(["/r", "/plain"]);
   assert.deepEqual([...first.decide((k) => k === "/r")], [["/r", "place"], ["/plain", "place"]], "alone: it works in the folder itself");
-  const other = wantFolders(["/r", "/plain"], "conv-b");
-  assert.deepEqual([...other.decide((k) => k === "/r")], [["/r", "beside"], ["/plain", "place"]], "another conversation's quest is in the folder: a worktree at once, but never where one can't be");
-  const same = wantFolders(["/r"], "conv-a");
-  assert.deepEqual([...same.decide(yes)], [["/r", "place"]], "its own conversation's quest is in the folder: it waits its turn there");
-  const third = wantFolders(["/r"], "conv-c");
-  assert.deepEqual([...third.decide(yes)], [["/r", "beside"]], "a third conversation is beside it too");
-  const none = wantFolders(["/r"]);
-  assert.deepEqual([...none.decide(yes)], [["/r", "beside"]], "work outside a conversation is another conversation's");
-  first.leave(); other.leave(); same.leave(); third.leave(); none.leave();
+  const next = wantFolders(["/r", "/plain"]);
+  assert.deepEqual([...next.decide((k) => k === "/r")], [["/r", "place"], ["/plain", "place"]], "someone is in the folder itself: no worktree yet (it may never change it)");
+  first.leave(); next.leave();
   assert.deepEqual(questTreesForTests.wanting(), []);
 });
 
-test("a worktree cut beside another conversation's quest doesn't wait for the folder, and lands nothing when nothing changed", async () => {
+test("a worktree cut beside a quest in the folder doesn't wait for the folder, and lands nothing when nothing changed", async () => {
   const repo = newRepo("beside", { "a.txt": "one\n" });
   writeFileSync(join(repo.dir, "half.txt"), "the other quest's work so far\n");
   const held = (await lockFolders([repo.dir], "Artificer"))!;
@@ -306,6 +300,24 @@ test("a worktree cut beside another conversation's quest doesn't wait for the fo
     assert.equal((await closeQuestTree(tree, "Artificer")).state, "unchanged", "nothing to land: it doesn't wait for the folder either");
   } finally { held(); }
   assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
+});
+
+test("a worktree is never waited for: cut from a free folder, it holds the folder while it's cut; from a held one, it's cut as the folder is", async () => {
+  const repo = newRepo("nowait", { "a.txt": "one\n" });
+  const free = await cutQuestTree({ id: "nowait01-1", link: "x", root: repo.dir, lockKey: repo.dir, who: "Artificer" });
+  assert.ok(free);
+  assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 }, "the folder is let go once it's cut");
+  writeFileSync(join(repo.dir, "half.txt"), "someone's work so far\n");
+  const held = (await lockFolders([repo.dir], "Scribe"))!;
+  try {
+    const busy = await Promise.race([cutQuestTree({ id: "nowait02-1", link: "x", root: repo.dir, lockKey: repo.dir, who: "Artificer" }), new Promise<"waited">((ok) => setTimeout(() => ok("waited"), 2000))]);
+    assert.notEqual(busy, "waited", "it didn't wait for the Scribe");
+    assert.ok(busy && busy !== "waited");
+    assert.equal(readFileSync(join(busy.path, "half.txt"), "utf8"), "someone's work so far\n", "cut from the folder as it is");
+    assert.deepEqual(folderLocksForTests.now(), { held: { [repo.dir]: "Scribe" }, waiting: 0 }, "the Scribe still holds it");
+    assert.equal((await closeQuestTree(busy, "Artificer")).state, "unchanged");
+  } finally { held(); }
+  assert.equal((await closeQuestTree(free, "Artificer")).state, "unchanged");
 });
 
 // ---------- 2. Two writers sent at once ----------
@@ -428,16 +440,41 @@ test("a quest alone in a project the outpost started: its changes are committed 
   assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
 });
 
-test("in a folder that isn't a git repository, two writers still take turns", async () => {
+test("in a folder that isn't a git repository, one writer at a time: the second is refused while the first holds it, never kept waiting, and gets in once it's free", async () => {
   const watch = watchTwoWriters();
-  script = twoWriters(P, watch);
-  const r = await runExpedition("Two changes in a plain folder", { links: [plainLink.name] }).finally(watch.done);
+  const back = new Set<string>();
+  const off = onEvent((e: any) => { if (e.type === "return" && e.questId) back.add(e.who); });
+  script = async (b) => {
+    const who = whoAsks(b), res = lastToolResults(b);
+    if (who === "Scribe" || who === "Artificer") {
+      const write = { tools: [{ name: "write_file", input: { path: `${P}/${who}.txt`, content: `${who} was here\n` } }] };
+      if (isFirstTurn(b)) { await watch.asked(who); return write; }
+      if (/Not run: this would change links\/plain/.test(res)) {
+        // Refused: it gets on with the rest (here, nothing), and tries again once the other is back.
+        const other = who === "Scribe" ? "Artificer" : "Scribe";
+        for (let i = 0; i < 500 && !back.has(other); i++) await new Promise((ok) => setTimeout(ok, 10));
+        return write;
+      }
+      return { text: `${who} wrote its file.` };
+    }
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "both at once" } }] };
+    if (res.includes("approved the plan")) return { tools: [
+      { name: "dispatch", input: { adventurer: "scribe", brief: "write your file" } },
+      { name: "dispatch", input: { adventurer: "artificer", brief: "write your file" } },
+    ] };
+    return { text: "Both back." };
+  };
+  const r = await runExpedition("Two changes in a plain folder", { links: [plainLink.name] }).finally(() => { watch.done(); if (typeof off === "function") off(); });
   assert.equal(r.status, "done");
-  assert.ok(!watch.overlapped(), "both were in the folder at the same time");
-  assert.equal(events.filter((e) => e.type === "quest_tree").length, 0);
-  assert.ok(events.some((e) => e.type === "notice" && /is waiting for .* to finish in links\/plain/.test(e.text)));
+  assert.ok(watch.overlapped(), "both were working at the same time");
+  assert.equal(events.filter((e) => e.type === "quest_tree").length, 0, "no worktree of a folder that isn't a repository");
+  assert.ok(!events.some((e) => e.type === "notice" && /is waiting for .* to finish in links\//.test(e.text)), "nobody waited for the folder");
+  const refused = events.filter((e) => e.type === "notice" && /can't change links\/plain now: (Scribe|Artificer)'s \{quest\} is changing it, and it isn't a git repository/.test(e.text));
+  assert.equal(refused.length, 1, "one of them was refused, once, and the page heard why");
+  const told = api.seen.filter((s) => s.who === refused[0].who).map((s) => lastToolResults(s.body)).join("\n");
+  assert.match(told, /never waits for a folder, so get on with the rest of your brief and try this again later/);
   assert.equal(readFileSync(join(plain, "Scribe.txt"), "utf8"), "Scribe was here\n");
-  assert.equal(readFileSync(join(plain, "Artificer.txt"), "utf8"), "Artificer was here\n");
+  assert.equal(readFileSync(join(plain, "Artificer.txt"), "utf8"), "Artificer was here\n", "it got in once the other was back");
   assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
 });
 

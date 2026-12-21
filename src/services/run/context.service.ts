@@ -30,7 +30,13 @@ type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; sig
   beside?: boolean;     // it wasn't a message of yours that started this run (a job, a trigger, a goal's round, someone stepping in for a turn): what its crew does is beside what earlier runs left to be carried on, not after it (oplog.service.ts, openRuns)
   outside?: string[];   // files and folders outside the outpost that you attached to this run by their own path: it may read exactly those (tools.tool.ts)
   depth?: number;       // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
-  work?: Work };        // what this quest is for, in words that still hold after a restart (see Work)
+  claims?: FolderClaims; // how this quest takes a linked folder at its first change there (folderclaims.service.ts)
+  work?: Work };
+
+// A writing quest's way of taking the linked folders it changes, as it comes to change them
+// (folderclaims.service.ts): claim(names) before a call that changes those folders. It gives back
+// what the call should say first (the quest moved into a worktree of its own), or throws to refuse it.
+export type FolderClaims = { claim: (links: string[]) => Promise<string> };        // what this quest is for, in words that still hold after a restart (see Work)
 
 // What a quest is for, said so that it still holds after a restart, when every run and quest has a
 // new id: the plan step it carries out ("step:2"), a quest sent without one ("quest"), or a helper
@@ -85,6 +91,7 @@ export const currentDepth = () => store.getStore()?.depth ?? 0;
 export const currentWork = () => store.getStore()?.work;
 
 export const currentWorkspaces = () => store.getStore()?.workspaces ?? {};
+export const currentClaims = () => store.getStore()?.claims;
 export const currentSteering = () => store.getStore()?.steering;
 export const currentProjectId = () => store.getStore()?.project;
 export const inScope = (link: string) => { const s = store.getStore()?.scope; return !s || s.includes(link); };
@@ -164,4 +171,11 @@ export function withWorkspaces<T>(extra: Record<string, Workspace>, fn: () => Pr
   const parent = store.getStore();
   if (!Object.keys(extra).length) return fn();
   return store.run({ ...parent, ledger: parent?.ledger ?? { spent: 0 }, workspaces: { ...parent?.workspaces, ...extra } }, fn);
+}
+// A quest at work: where it works in the linked folders is `view` itself, not a copy, so a folder
+// it moves into a worktree of part-way (a key it sets there) is where every call after works, and
+// claims is how it takes the folders it changes (none: it takes nothing as it goes).
+export function withQuestFolders<T>(view: Record<string, Workspace>, claims: FolderClaims | undefined, fn: () => Promise<T>): Promise<T> {
+  const parent = store.getStore();
+  return store.run({ ...parent, ledger: parent?.ledger ?? { spent: 0 }, workspaces: view, claims }, fn);
 }
