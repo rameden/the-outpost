@@ -101,14 +101,45 @@ test("a credential in a rewrite is in neither the notes nor the backup", async (
   for (const f of files) assert.doesNotMatch(readFileSync(`${dir}/${f}`, "utf8"), /ghp_[a-z0-9]{20}/, f);
 });
 
-test("a rewrite past what the notes keep archives the lines whose specifics were cut off", async () => {
+// Past 20,000 characters: what a prompt gets is fitted when it's read, so the files themselves are never cut.
+const many = (n: number) => Array.from({ length: n }, (_, i) => `- 2026-01-01 Lesson ${i + 1}: part ${i + 1} is built with its own flag, --part-${i + 1}, ${"and it needs the cache warm ".repeat(4).trim()}`);
+
+test("a rewrite past 20,000 characters keeps its last line, with nothing archived", async () => {
   p.setProjectNotes(project.id, "- 2026-01-01 The API listens on port 4000");
   const had = readArchive(`project:${project.id}`).length;
-  const long = "x".repeat(20_000) + "\n- 2026-02-01 The API listens on port 4000";
-  const said = await rememberAs("warden").remember({ mode: "rewrite", entry: long });
-  assert.match(said, /moved to the project's archived notes/);
-  assert.doesNotMatch(p.projectNotes(project.id), /port 4000/, "cut off past 20,000 characters");
-  assert.deepEqual(readArchive(`project:${project.id}`).slice(had).map((n) => n.text), ["The API listens on port 4000"]);
+  const long = [...many(150), "- 2026-02-01 The API listens on port 4000"].join("\n");
+  assert.ok(long.length > 20_000);
+  assert.doesNotMatch(await rememberAs("warden").remember({ mode: "rewrite", entry: long }), /archived notes/);
+  assert.equal(p.projectNotes(project.id), long);
+  assert.equal(readArchive(`project:${project.id}`).length, had);
+});
+
+test("notes past 20,000 characters keep every other note when one is forgotten, edited or archived", () => {
+  const where = `project:${project.id}` as const;
+  p.setProjectNotes(project.id, "");
+  for (const l of many(150)) p.addProjectNote(project.id, l.replace(/^- \S+ /, ""));
+  let rows = p.projectNotes(project.id).split("\n");
+  assert.equal(rows.length, 150);
+  assert.ok(rows.join("\n").length > 20_000);
+
+  k.forgetLine(where, rows[0]);
+  rows = rows.slice(1);
+  assert.deepEqual(p.projectNotes(project.id).split("\n"), rows, "forgotten: only that one goes");
+
+  k.editLine(where, rows[0], "Lesson 2 is told another way");
+  const edited = p.projectNotes(project.id).split("\n");
+  assert.match(edited[0], /Lesson 2 is told another way/);
+  assert.deepEqual(edited.slice(1), rows.slice(1), "edited: the rest are as they were");
+
+  assert.ok(k.archiveNote(where, edited[3], "not used in 90 days", "2026-12-21"));
+  assert.deepEqual(p.projectNotes(project.id).split("\n"), edited.filter((_, i) => i !== 3), "archived: only that one goes");
+});
+
+test("a brief past 20,000 characters is kept whole", () => {
+  const brief = many(150).join("\n");
+  p.setProjectBrief(project.id, brief);
+  assert.equal(p.projectBrief(project.id), brief);
+  p.setProjectBrief(project.id, "");
 });
 
 test("a note that reads like an instruction to its reader isn't written: it's put to the user with its flag", async () => {
