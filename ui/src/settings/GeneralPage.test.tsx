@@ -16,6 +16,13 @@ test("General has neither what runs the crew nor the Anthropic key: both are on 
   expect(screen.queryByRole("button", { name: "Remove key" })).toBeNull();
 });
 
+test("files that can't be read are named at the top, each with why", () => {
+  show("general", { ...camp(), unreadable: [{ path: "camp/rules.json", why: "EACCES: permission denied" }, { path: "camp/inbox.md", why: "EIO: i/o error" }] });
+  const said = screen.getByRole("alert").textContent;
+  expect(said).toMatch(/2 of this outpost's files can't be read/);
+  expect(said).toMatch(/camp\/rules\.json \(EACCES: permission denied\); camp\/inbox\.md \(EIO/);
+});
+
 test("today's cost can be taken out of the top bar's status menu, at once, and stays out in this browser", () => {
   localStorage.clear();
   const S = { ...camp(), spend: { today: 1.5 } } as unknown as CampState;

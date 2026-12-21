@@ -127,13 +127,15 @@ let nighting = false;
 export function startUnasked() {
   setInterval(unaskedTick, 60_000).unref();
 }
-function unaskedTick() {
+export function unaskedTick() { // (exported for its test)
   try {
     // Level-2 memory changes whose 24 hours are up, unless you said no (keeping.service.ts). No model, a few file reads.
     try { applyDue(Date.now(), { installSkill }); } catch (e) { failed("memory changes due", e); }
     if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), memory: memoryNow(), announce: true }).catch((e) => failed("morning brief", e));
     if (!retroing && !pausedUntil() && !isPaused()) {
-      const due = retrosDue();
+      // (Each of these looks at files of its own: one that can't be read is told of, and the rest still go.)
+      let due: ReturnType<typeof retrosDue> = [];
+      try { due = retrosDue(); } catch (e) { failed("retro", e); }
       if (due.length) {
         retroing = true;
         void (async () => { for (const r of due) await runRetro(r.id, r.week).catch((e) => failed("retro", e)); })().finally(() => { retroing = false; });
@@ -143,7 +145,8 @@ function unaskedTick() {
     try { for (const week of rulesReportsDue()) writeRulesReport(week); } catch (e) { failed("rules report", e); }
     if (!debriefing && !pausedUntil() && !isPaused()) {
       const id = (d: { key: string; tracker?: string }) => `${d.tracker ?? ""}:${d.key}`;
-      const due = debriefsDue().filter((d) => Date.now() - (debriefFailed.get(id(d)) ?? 0) > 3_600_000);
+      let due: ReturnType<typeof debriefsDue> = [];
+      try { due = debriefsDue().filter((d) => Date.now() - (debriefFailed.get(id(d)) ?? 0) > 3_600_000); } catch (e) { failed("debriefs", e); }
       if (due.length) {
         debriefing = true;
         void (async () => {

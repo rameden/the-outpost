@@ -1,7 +1,7 @@
 // Rules: kept in camp/rules.json, every place in one file, each rule under an id that lasts.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("rules");
@@ -182,4 +182,26 @@ test("rules refuse hidden characters, allow user-worded phrase rules, strip stra
   // removeRule strips invisible chars and redacts credentials in its reason.
   const retired = removeRule(r2.id, `Replaced${ZWSP} after ${secret}`);
   assert.equal(retired.reason, "Replaced after [redacted:anthropic-key]");
+});
+
+test("a rules file that can't be opened: the rules as last read stay in force, and nothing is saved over it", () => {
+  const kept = addRule({ place: "camp", text: "Never force-push" });
+  assert.match(rulesBlock({}).text, /Never force-push/);
+  chmodSync(RULES_PATH, 0o000);
+  try {
+    assert.match(rulesBlock({}).text, /Never force-push/);
+    assert.throws(() => addRule({ place: "camp", text: "Use pnpm" }), /rules\.json/);
+  } finally { chmodSync(RULES_PATH, 0o600); }
+  assert.deepEqual(rulesFor("camp").map((r) => r.id), [kept.id]);
+  // Your own hand in the file is read again as soon as it can be: what was remembered doesn't outlast it.
+  rmSync(RULES_PATH);
+  assert.deepEqual(rulesFor("camp"), []);
+});
+
+test("a rules file that can't be opened, with none read before, is an error that names it: never a run without your rules", async () => {
+  writeFileSync(RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] }));
+  const fresh: typeof S = await import(`${"./rules.store.ts"}?fresh`);
+  chmodSync(RULES_PATH, 0o000);
+  try { assert.throws(() => fresh.rulesBlock({}), /camp\/rules\.json couldn't be read .*Check its permissions/); }
+  finally { chmodSync(RULES_PATH, 0o600); }
 });

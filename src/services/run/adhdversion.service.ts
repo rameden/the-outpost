@@ -17,7 +17,7 @@ import { legacyOnly } from "../chatgpt/scope.service.js";
 import { createHash } from "node:crypto";
 import { ADHD_RULES } from "../../config/replystyle.js";
 import { askSmall } from "../../providers/small.provider.js";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { campFile } from "../../config/paths.js";
 
 export const ADHD_VERSIONS_PATH = campFile("adhd-versions.json");
@@ -60,7 +60,8 @@ const keyOf = (text: string, to: Style) => `${to === "regular" ? "regular:" : ""
 const prose = (text: string) => text.replace(/```[\s\S]*?(```|$)/g, " ").replace(/[*_`#>|~-]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 export const unchanged = (rewrite: string, reply: string) => prose(rewrite) === prose(reply);
 const AGAIN = "\n\nYour last rewrite handed the reply back with its prose unchanged. Rewrite the prose this time; code blocks stay as they are.";
-const load = (): Kept => { const k = readJsonFile(ADHD_VERSIONS_PATH, {}); return k && typeof k === "object" && !Array.isArray(k) ? k as Kept : {}; };
+// Only a cache: one that can't be read or saved means a rewrite is made again, never that it fails.
+const load = (): Kept => { const k = readJsonOr(ADHD_VERSIONS_PATH, {}); return k && typeof k === "object" && !Array.isArray(k) ? k as Kept : {}; };
 
 // The ADHD version of a reply (or with to: "regular", the regular version of one written
 // ADHD-style): the one kept, or a new one written and kept.
@@ -82,6 +83,7 @@ export async function adhdVersion(reply: string, o: { project?: string; to?: Sty
   const all = load();
   all[key] = { text: out, at: new Date().toISOString() };
   const newest = Object.entries(all).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, KEEP);
-  writeJsonAtomic(ADHD_VERSIONS_PATH, Object.fromEntries(newest));
+  try { writeJsonAtomic(ADHD_VERSIONS_PATH, Object.fromEntries(newest)); }
+  catch (err) { console.error(`⚠️  A reply's other version couldn't be kept: ${(err as Error).message}`); }
   return { text: out, kept: false };
 }

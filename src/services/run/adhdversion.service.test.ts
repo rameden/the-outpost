@@ -2,7 +2,7 @@
 // reply's text, and the reply sent as data.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("adhdversion");
@@ -69,4 +69,15 @@ test("a rewrite that hands the prose back unchanged is asked again, then refused
   const v = await adhdVersion(reply, { to: "regular" });
   assert.match(v.text, /^The ticket OP-3 caps the size/);
   assert.equal((await adhdVersion(reply, { to: "regular" })).kept, true);
+});
+
+test("a file of kept versions that can't be opened costs a rewrite, not the answer, and is left as it is", async () => {
+  answer = "1. Merge it.";
+  setAdhdModel(async () => answer);
+  await adhdVersion("So the thing to do now is to merge it.");
+  const was = readFileSync(ADHD_VERSIONS_PATH, "utf8");
+  chmodSync(ADHD_VERSIONS_PATH, 0o000);
+  try { assert.deepEqual(await adhdVersion("So the thing to do now is to merge it."), { text: answer, kept: false }); }
+  finally { chmodSync(ADHD_VERSIONS_PATH, 0o600); }
+  assert.equal(readFileSync(ADHD_VERSIONS_PATH, "utf8"), was);
 });

@@ -396,6 +396,18 @@ test("a settings file that can't be used: the bar says so for as long as it last
   expect(open).toHaveBeenCalledWith("approvals");
 });
 
+test("files that can't be read: the bar says how many and which, and leads to General", () => {
+  const open = vi.fn();
+  const bar = (unreadable: CampState["unreadable"]) => <Header S={camp({ unreadable } as Partial<CampState>)} store={createFeedStore()} conn="live" refresh={() => {}} onOpenSettings={open} />;
+  const { rerender } = render(bar([]));
+  expect(screen.queryByRole("button", { name: /can't be read/ })).toBeNull();
+  rerender(bar([{ path: "camp/rules.json", why: "EACCES" }]));
+  expect(screen.getByRole("button", { name: /A file can't be read/ }).title).toMatch(/camp\/rules\.json/);
+  rerender(bar([{ path: "camp/rules.json", why: "EACCES" }, { path: "camp/inbox.md", why: "EACCES" }]));
+  fireEvent.click(screen.getByRole("button", { name: /2 files can't be read/ }));
+  expect(open).toHaveBeenCalledWith("general");
+});
+
 test("everything paused: the bar says so, and the chip resumes", async () => {
   const refresh = vi.fn();
   const { rerender } = render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={refresh} />);
