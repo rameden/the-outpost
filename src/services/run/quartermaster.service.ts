@@ -476,16 +476,16 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
   // A sender holds its folder while its helpers work in it, so they share it under a hold of their own.
   const keyOf = (root: string) => (sender ? `${root}#${sender.questId}` : root);
   const folders = foldersToLock(spec).map((f) => ({ ...f, key: keyOf(f.root) }));
-  const want = wantFolders(folders.map((f) => f.key));
-  // The worktrees a quest sent for this work before left unfinished, by linked folder.
   const thread = currentThread();
+  const want = wantFolders(folders.map((f) => f.key), thread);
+  // The worktrees a quest sent for this work before left unfinished, by linked folder.
   const left = treesLeftFor({ thread, agent: spec.id, work, run: currentExpeditionId(), carries: currentCarries() });
   const takeUp = new Map<string, { left: LeftTree; from: TakenUp }>(); // by folder key: the ones that are there to start from
   let free: (() => void) | null = null;
   let slot: { out: number; holding: boolean } | undefined;
   let questId = "";
   try {
-    const mine = new Map<string, "tree" | "place">();
+    const mine = new Map<string, "tree" | "beside" | "place">();
     if (folders.length) {
       // Everyone sent in this turn has said which folders they want by the time anyone decides.
       const [tops] = await Promise.all([Promise.all(folders.map((f) => isGitTop(f.root))), settle()]);
@@ -497,8 +497,8 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       }
       for (const [k, mode] of want.decide((k) => git.has(k), (k) => takeUp.has(k))) mine.set(k, mode);
     }
-    const apart = folders.filter((f) => mine.get(f.key) === "tree");
-    const inPlace = folders.filter((f) => mine.get(f.key) !== "tree");
+    const apart = folders.filter((f) => mine.get(f.key) === "tree" || mine.get(f.key) === "beside");
+    const inPlace = folders.filter((f) => !apart.includes(f));
     // A project the outpost started keeps its history: what lands there is committed (never in
     // anyone else's repository, and not by a helper, whose sender is still working there).
     const ours = (link: string) => !sender && !!findLink(link)?.campMade;
@@ -581,7 +581,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         let tree: QuestTree | null;
         const again = takeUp.get(f.key);
         try {
-          tree = await cutQuestTree({ id: questId, link: f.name, root: f.root, lockKey: f.key, who: spec.name, ...(again ? { from: again.from } : {}) }, signal);
+          tree = await cutQuestTree({ id: questId, link: f.name, root: f.root, lockKey: f.key, who: spec.name, ...(again ? { from: again.from } : {}), ...(mine.get(f.key) === "beside" ? { beside: true } : {}) }, signal);
         } catch (e: any) {
           // No worktree could be made (git said no): it works in the folder after all, in its turn.
           emit({ type: "notice", ...me, depth, text: `${spec.name} couldn't get a worktree of links/${f.name} (${e.message}), so it waits its turn in the folder.` });

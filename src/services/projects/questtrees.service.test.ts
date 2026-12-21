@@ -39,7 +39,7 @@ const { meetFolder, leaveMeeting, markersLeft, asItWas } = await import("./quest
 const { failureLines, sameFailure } = await import("./verify.service.ts");
 const { cutQuestTree, closeQuestTree, commitFolder, pruneQuestBranches, isGitTop, wantFolders, questBranch, questRef, questTreesForTests } = await import("./questtrees.service.ts");
 const { OUTPOST } = await import("../../config/outpost.ts");
-const { folderLocksForTests } = await import("./folderlock.service.ts");
+const { folderLocksForTests, lockFolders } = await import("./folderlock.service.ts");
 const { changedFiles } = await import("../run/checkpoints.service.ts");
 const { addLink, setLinkVerify, markCampMade } = await import("./links.service.ts");
 const { setAgentSettings, setQuestLimit } = await import("../outposts/settings.service.ts");
@@ -277,6 +277,35 @@ test("who gets a worktree: quests that want the same git folder at once; a quest
   assert.equal(await isGitTop(repo.dir), true);
   assert.equal(await isGitTop(join(repo.dir, "sub")), false, "a folder inside a repository isn't one a worktree can stand in for");
   assert.equal(await isGitTop(scratch), false);
+});
+
+test("who gets a worktree: one beside another conversation's quest in the folder itself gets one at once; its own conversation's next waits", () => {
+  const yes = () => true;
+  const first = wantFolders(["/r", "/plain"], "conv-a");
+  assert.deepEqual([...first.decide((k) => k === "/r")], [["/r", "place"], ["/plain", "place"]], "alone: it works in the folder itself");
+  const other = wantFolders(["/r", "/plain"], "conv-b");
+  assert.deepEqual([...other.decide((k) => k === "/r")], [["/r", "beside"], ["/plain", "place"]], "another conversation's quest is in the folder: a worktree at once, but never where one can't be");
+  const same = wantFolders(["/r"], "conv-a");
+  assert.deepEqual([...same.decide(yes)], [["/r", "place"]], "its own conversation's quest is in the folder: it waits its turn there");
+  const third = wantFolders(["/r"], "conv-c");
+  assert.deepEqual([...third.decide(yes)], [["/r", "beside"]], "a third conversation is beside it too");
+  const none = wantFolders(["/r"]);
+  assert.deepEqual([...none.decide(yes)], [["/r", "beside"]], "work outside a conversation is another conversation's");
+  first.leave(); other.leave(); same.leave(); third.leave(); none.leave();
+  assert.deepEqual(questTreesForTests.wanting(), []);
+});
+
+test("a worktree cut beside another conversation's quest doesn't wait for the folder, and lands nothing when nothing changed", async () => {
+  const repo = newRepo("beside", { "a.txt": "one\n" });
+  writeFileSync(join(repo.dir, "half.txt"), "the other quest's work so far\n");
+  const held = (await lockFolders([repo.dir], "Artificer"))!;
+  try {
+    const tree = await cutQuestTree({ id: "beside01-1", link: "x", root: repo.dir, lockKey: repo.dir, who: "Artificer", beside: true });
+    assert.ok(tree, "cut while the folder is held");
+    assert.equal(readFileSync(join(tree.path, "half.txt"), "utf8"), "the other quest's work so far\n", "cut from the folder as it is");
+    assert.equal((await closeQuestTree(tree, "Artificer")).state, "unchanged", "nothing to land: it doesn't wait for the folder either");
+  } finally { held(); }
+  assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
 });
 
 // ---------- 2. Two writers sent at once ----------
