@@ -9,7 +9,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -217,6 +217,92 @@ test("a worktree that still holds files no commit takes (a secret file) is left 
   assert.equal(readFileSync(join(repo.dir, "a.txt"), "utf8"), "two\n");
 });
 
+test("files git ignores that a quest made keep its worktree, and are named; what a build made doesn't", async () => {
+  const repo = newRepo("ignored", { "a.txt": "one\n", ".gitignore": ".env.local\ndata/\nnode_modules/\ndist/\n" });
+  const make = (path: string, ...files: string[]) => { for (const f of files) { mkdirSync(join(path, f, ".."), { recursive: true }); writeFileSync(join(path, f), "made here\n"); } };
+  const a = await cut(repo, "aaaaaaaa-i");
+  writeFileSync(join(a!.path, "a.txt"), "two\n");
+  make(a!.path, ".env.local", "data/seed.db", "node_modules/x/index.js");
+  const end = await closeQuestTree(a!, "A");
+  assert.equal(end.state, "merged", "what git keeps is merged");
+  assert.equal(readFileSync(join(repo.dir, "a.txt"), "utf8"), "two\n");
+  assert.equal(end.left, a!.path);
+  assert.deepEqual([...end.leftFiles!].sort(), [".env.local", "data/"]);
+  assert.equal(readFileSync(join(a!.path, "data/seed.db"), "utf8"), "made here\n");
+  // One that changed nothing else, and one whose work is held on its branch.
+  const b = await cut(repo, "bbbbbbbb-i");
+  make(b!.path, ".env.local");
+  const same = await closeQuestTree(b!, "B");
+  assert.deepEqual([same.state, same.left, same.leftFiles], ["unchanged", b!.path, [".env.local"]]);
+  const c = await cut(repo, "cccccccc-i");
+  make(c!.path, "c.txt", ".env.local");
+  const kept = await closeQuestTree(c!, "C", { keep: "its checks failed" });
+  assert.deepEqual([kept.state, kept.left, kept.leftFiles], ["kept", c!.path, [".env.local"]]);
+  assert.equal(repo.git("show", `${c!.branch}:c.txt`), "made here", "its work is on the branch all the same");
+  // Only a build's: it goes.
+  const d = await cut(repo, "dddddddd-i");
+  make(d!.path, "d.txt", "node_modules/x/index.js", "dist/app.js");
+  const gone = await closeQuestTree(d!, "D");
+  assert.deepEqual([gone.state, gone.left], ["merged", undefined]);
+  assert.ok(!existsSync(d!.path));
+});
+
+test("an ignored file doesn't stop a conflict from being made to fit in the worktree", async () => {
+  const repo = newRepo("ignored-meet", { "a.txt": "one\n", ".gitignore": ".env.local\n" });
+  const a = await cut(repo, "aaaaaaaa-j");
+  writeFileSync(join(a!.path, "a.txt"), "from a\n");
+  writeFileSync(join(a!.path, ".env.local"), "K=1\n");
+  writeFileSync(join(repo.dir, "a.txt"), "from someone else\n");
+  const first = await closeQuestTree(a!, "A", { stay: true });
+  assert.deepEqual([first.state, first.open], ["kept", true]);
+  const met = await meetFolder(a!, "A");
+  assert.ok(met);
+  writeFileSync(join(a!.path, "a.txt"), "both\n");
+  const end = await closeQuestTree(met.tree, "A");
+  assert.deepEqual([end.state, end.leftFiles], ["merged", [".env.local"]]);
+  assert.equal(readFileSync(join(repo.dir, "a.txt"), "utf8"), "both\n");
+});
+
+test("a change that ends in a blank line, or in spaces, comes back as it was made", async () => {
+  const repo = newRepo("blank", { "a.ts": "one\ntwo\nthree\nfour\n\nsix\nseven\n" });
+  const a = await cut(repo, "aaaaaaaa-k");
+  const files = { "a.ts": "one\nTWO\nthree\nfour\n\nsix\nseven\n" }; // the diff's last line is the blank one
+  for (const [f, text] of Object.entries(files)) writeFileSync(join(a!.path, f), text);
+  const end = await closeQuestTree(a!, "A");
+  assert.equal(end.state, "merged", `it came back: ${end.reason}`);
+  assert.equal(readFileSync(join(repo.dir, "a.ts"), "utf8"), files["a.ts"]);
+  const b = await cut(repo, "bbbbbbbb-k");
+  writeFileSync(join(b!.path, "z.txt"), "text  \n\n  \n\n");
+  assert.equal((await closeQuestTree(b!, "B")).state, "merged");
+  assert.equal(readFileSync(join(repo.dir, "z.txt"), "utf8"), "text  \n\n  \n\n");
+});
+
+for (const [setting, value] of [["diff.noprefix", "true"], ["diff.mnemonicPrefix", "true"], ["color.ui", "always"], ["diff.context", "0"], ["diff.external", "false"], ["core.autocrlf", "input"]])
+  test(`changes land where they were made with ${setting}=${value} in your git config`, async () => {
+    const name = `cfg-${setting.replace(".", "-")}`;
+    const repo = newRepo(name, { "top.txt": "1\n2\n3\n4\n5\n6\n7\n8\n" });
+    mkdirSync(join(repo.dir, "src"));
+    writeFileSync(join(repo.dir, "src/b.ts"), "b\n");
+    repo.git("add", "-A"); repo.git("commit", "-qm", "src");
+    const config = join(scratch, `${name}.gitconfig`), was = process.env.GIT_CONFIG_GLOBAL;
+    execFileSync("git", ["config", "--file", config, setting, value]);
+    process.env.GIT_CONFIG_GLOBAL = config;
+    try {
+      const a = await cut(repo, `${setting.replace(/\W/g, "").slice(-8).padEnd(8, "x")}-1`);
+      writeFileSync(join(a!.path, "src/new.ts"), "new\n");
+      writeFileSync(join(a!.path, "src/b.ts"), "B\n");
+      writeFileSync(join(a!.path, "top.txt"), "1\n2\n3\nfour\n5\n6\n7\n8\n");
+      const end = await closeQuestTree(a!, "A");
+      assert.equal(end.state, "merged", `it came back: ${end.reason}`);
+      assert.equal(readFileSync(join(repo.dir, "src/new.ts"), "utf8"), "new\n");
+      assert.equal(readFileSync(join(repo.dir, "src/b.ts"), "utf8"), "B\n");
+      assert.match(readFileSync(join(repo.dir, "top.txt"), "utf8"), /3\nfour\n5/);
+      assert.ok(!existsSync(join(repo.dir, "new.ts")), "not a folder up");
+    } finally {
+      if (was === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = was;
+    }
+  });
+
 test("asked to commit (a project the outpost started): what lands is committed as the outpost, and a kept branch goes once its work is in", async () => {
   const repo = newRepo("ours", { "a.txt": "one\n" });
   const [a, b] = [await cut(repo, "aaaaaaaa-6"), await cut(repo, "bbbbbbbb-6")];
@@ -392,6 +478,30 @@ test("two quests that change the same repository at once work side by side, each
   assert.deepEqual(questTreesForTests.wanting(), []);
   assert.deepEqual(questSlotsForTests.now(), { running: 0, waiting: 0 });
   setLinkVerify(link.name, []);
+});
+
+test("a quest whose worktree stays for a file git ignores: you and the Quartermaster are told which file, and where", async () => {
+  for (const f of ["Scribe.txt", "Artificer.txt"]) rmSync(join(web.dir, f), { force: true }); // the last test's
+  writeFileSync(join(web.dir, ".git/info/exclude"), "drafts/\n");
+  const watch = watchTwoWriters();
+  const writes = twoWriters(L, watch);
+  script = async (b) => {
+    const r = await writes(b);
+    if (whoAsks(b) === "Scribe" && typeof r === "object" && "tools" in r) r.tools!.push({ name: "write_file", input: { path: `${L}/drafts/plan.md`, content: "a plan\n" } });
+    return r;
+  };
+  await runExpedition("Two changes, and a draft", { links: [link.name] }).finally(watch.done);
+  const said = events.filter((e) => e.type === "notice" && /'s worktree of links\/web is left at /.test(e.text));
+  assert.equal(said.length, 1);
+  assert.match(said[0].text, /^Scribe's worktree of links\/web is left at .*, with files in it that git doesn't keep \(drafts\/\)\. They aren't in the folder\./);
+  const reports = api.seen.filter((s) => s.who === "Quartermaster").map((s) => lastToolResults(s.body)).join("\n");
+  assert.match(reports, /merged back into the folder: 1 file, uncommitted, as usual\. Its worktree is left at .*\(drafts\/\)\. They are not in links\/web: tell the user/);
+  const path = web.git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree "))[1].slice("worktree ".length);
+  assert.equal(readFileSync(join(path, "drafts/plan.md"), "utf8"), "a plan\n");
+  // Put back for the tests after this one.
+  web.git("worktree", "remove", "--force", path);
+  for (const b of web.git("for-each-ref", "--format=%(refname:short)", "refs/heads/outpost/").split("\n").filter(Boolean)) web.git("branch", "-D", b);
+  writeFileSync(join(web.dir, ".git/info/exclude"), "");
 });
 
 test("a quest alone in a repository works in the folder itself, as it always did", async () => {

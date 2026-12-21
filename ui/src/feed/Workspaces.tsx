@@ -99,7 +99,7 @@ function WorkspaceRow({ w, st, setSt, gone, onRemoved, showBranch, expId }: {
         {st.changed > 0 && <Button small disabled={busy} title="Commit everything in this worktree to its branch" onClick={() => setCommitting(true)}>Commit…<ScribeMark kind="commit" path={w.path} /></Button>}
         {st.commits > 0 && !st.changed && !merged && <Button small disabled={busy} title="Push this branch to origin and open a pull request with the GitHub CLI" onClick={() => setPr(true)}>Pull request…<ScribeMark kind="pr" path={w.path} /></Button>}
         <CopyButton text={w.path} label="Copy the folder's path" title={w.path} />
-        {w.created && !(merged && mergedWork.strip) && <IconButton icon="trash" label="Remove worktree" disabled={busy} title="Remove this worktree folder (the branch is kept). Git refuses if there are uncommitted changes." onClick={remove} />}
+        {w.created && !(merged && mergedWork.strip) && <IconButton icon="trash" label="Remove worktree" disabled={busy} title="Remove this worktree folder (the branch is kept). It stays if it has uncommitted changes, or files git ignores that would be lost." onClick={remove} />}
       </span>
       {note && <span className="ws-note meta">{note}</span>}
       {committing && <CommitDialog w={w} expId={expId} branch={st.branch} changed={st.changed} onClose={() => setCommitting(false)}

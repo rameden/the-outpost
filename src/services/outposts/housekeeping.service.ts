@@ -27,10 +27,11 @@ import { FEED_PATH, trimFeed } from "../../stores/feed.store.js";
 import { findLink } from "../projects/links.service.js";
 import { questTreeOpen, TREES_SUFFIX } from "../projects/questtrees.service.js";
 import { MEMORY_MAX_CHARS, fullMemory } from "../memory/memory.service.js";
-import { linkedRepos, removeWorkspace, tryGit } from "../projects/repos.service.js";
+import { git, linkedRepos, removeWorkspace, tryGit } from "../projects/repos.service.js";
 import { allTurns, compactThreads, threadLines } from "../../stores/threads.store.js";
 import { campMode, type Tool } from "../../tools/tools.tool.js";
 import { canon } from "../../utils/platform.js";
+import { ignoredFiles, nameFiles } from "../../utils/ignoredfiles.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
 import { pruneUploads, uploadBatches, MIN_AGE_DAYS } from "./uploads.service.js";
 import { a as aWord, say, w as word } from "../crew/words.service.js";
@@ -74,11 +75,13 @@ function unusedUploads(now: number) {
 //   - or nothing has happened in it for IDLE_DAYS: no commit, and no conversation turn there.
 // Removing the folder never removes its branch, so every commit stays reachable; a worktree whose
 // HEAD isn't on a branch is offered only when its work has landed or is pushed.
-// A worktree that has uncommitted work is never offered: the report mentions it if it's idle.
+// A worktree that has uncommitted work is never offered: the report mentions it if it's idle. Nor is
+// one with files git ignores that nothing would make again (utils/ignoredfiles.ts): they'd be deleted
+// with it. Those are all that keep it, so the report names them at once.
 const IDLE_DAYS = 14;
 const MADE_IN = ["-camp", TREES_SUFFIX];
 type Spare = { link: string; path: string; branch: string; why: string; bytes: number };
-type Held = { path: string; branch: string; since: number; bytes: number };
+type Held = { path: string; branch: string; since: number; bytes: number; files?: string[] };
 async function diskSize(dir: string): Promise<number> {
   try { return Number((await run("du", ["-sk", dir], { timeout: 20_000 })).stdout.split(/\s/)[0]) * 1024 || 0; } catch { return 0; }
 }
@@ -120,7 +123,12 @@ async function unusedWorktrees(now: number): Promise<{ spare: Spare[]; held: Hel
         else if (onBranch && quest) why = `left by ${aWord("quest")} that has ended`;
         else if (onBranch && idle) why = `unused since ${day(since)}`;
       }
-      if (why) spare.push({ link: repo.link, path, branch: w.branch, why, bytes: await diskSize(path) });
+      if (!why) continue;
+      // (Git couldn't say: not offered either.)
+      const files = await ignoredFiles(path, link.path, (args) => git(path, args)).catch(() => null);
+      if (!files) continue;
+      if (files.length) held.push({ path, branch: w.branch, since, bytes: await diskSize(path), files });
+      else spare.push({ link: repo.link, path, branch: w.branch, why, bytes: await diskSize(path) });
     }
   }
   return { spare, held };
@@ -201,7 +209,7 @@ export async function findings(only?: Step, now = Date.now()): Promise<Finding[]
     if (w.length) out.push({ step: "worktrees", title: `remove ${w.length} worktree${w.length === 1 ? "" : "s"} made for earlier work that nothing is using`,
       count: w.length, bytes: w.reduce((n, x) => n + x.bytes, 0),
       items: few(w.map((x) => `links/${x.link}: ${x.branch} (${x.why}${x.bytes ? `, ${size(x.bytes)}` : ""}) at ${x.path}`)),
-      lost: "The folders go (with whatever was installed or built in them). The branches and their commits stay, and each has nothing uncommitted. A conversation that worked there can be given a new worktree of the same branch." });
+      lost: "The folders go (with whatever was installed or built in them). The branches and their commits stay, and each has nothing uncommitted, and no files of its own that git ignores. A conversation that worked there can be given a new worktree of the same branch." });
   }
   if (want("damaged")) {
     const d = damagedCopies();
@@ -233,9 +241,12 @@ export async function findings(only?: Step, now = Date.now()): Promise<Finding[]
 // Things worth knowing that this doesn't clean (they have their own place and their own approval).
 export async function notes(now = Date.now()): Promise<string[]> {
   const out: string[] = [];
-  const { held } = await unusedWorktrees(now);
+  const { held: all } = await unusedWorktrees(now);
+  const held = all.filter((h) => !h.files), ignored = all.filter((h) => h.files);
   if (held.length) out.push(`${held.length} worktree${held.length === 1 ? "" : "s"} the ${word("camp")} made ${held.length === 1 ? "has" : "have"} uncommitted work and nothing has happened there for ${IDLE_DAYS}+ days (about ${size(held.reduce((n, h) => n + h.bytes, 0))}), so ${held.length === 1 ? "it's" : "they're"} left alone: ` +
     few(held.map((h) => `${h.path} (${h.branch}, since ${day(h.since)})`), 6).join("; ") + ". Commit or discard the work there and the next clean-up can remove it.");
+  if (ignored.length) out.push(`${ignored.length} worktree${ignored.length === 1 ? "" : "s"} nothing is using ${ignored.length === 1 ? "holds" : "hold"} files git doesn't keep, which would be deleted with ${ignored.length === 1 ? "it" : "them"}, so ${ignored.length === 1 ? "it's" : "they're"} left alone: ` +
+    few(ignored.map((h) => `${h.path} (${h.branch}): ${nameFiles(h.files!)}`), 6).join("; ") + ". Move or delete those files and the next clean-up can remove it.");
   const full = CREW_IDS.filter((id) => fullMemory(id).length >= MEMORY_MAX_CHARS * 0.8).map((id) => CREW[id].name);
   if (full.length) out.push(`Memory nearly full: ${full.join(", ")}. A shorter version is drafted, for the user to approve, under Settings → Memory.`);
   return out;

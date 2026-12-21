@@ -16,6 +16,7 @@ import { checkFailed, gh, githubGitEnv } from "../integrations/github.service.js
 import { w } from "../crew/words.service.js";
 import { signFlags, signUnpushed } from "./signing.service.js";
 import { gitSafeFor } from "../../utils/gitsafe.js";
+import { ignoredFiles, nameFiles } from "../../utils/ignoredfiles.js";
 
 const run = promisify(execFile);
 // Under gitSafe (utils/gitsafe.ts), so nothing the repository's own config names runs. What you
@@ -318,6 +319,9 @@ export async function removeWorkspace(w: Pick<Workspace, "link" | "path">): Prom
   const dir = await checked(w);
   const link = findLink(w.link)!;
   if (samePath(dir, link.path)) throw new Error("That's the linked folder itself, not a worktree.");
+  // Git refuses one with uncommitted or untracked files, but deletes the files it ignores without a word.
+  const held = await ignoredFiles(dir, link.path, (args) => git(dir, args)).catch((e) => { throw fail(e); });
+  if (held.length) throw new Error(`The worktree at ${dir} holds files git doesn't keep, which would be deleted with it: ${nameFiles(held)}. Move or delete them, then remove the worktree.`);
   try { await git(link.path, ["worktree", "remove", dir]); } catch (e) { throw fail(e); }
   // What the camp keeps about its code goes with it (code/codecache.service.ts; loaded when
   // needed, since the code services import this folder's modules).

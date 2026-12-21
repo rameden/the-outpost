@@ -19,7 +19,8 @@
 // there as uncommitted changes, exactly as if the quest had worked in the folder. A merge that
 // conflicts, a failed check, a stopped or failed quest: nothing lands, and the branch stays for
 // you to merge. The worktree is removed either way, unless it still holds files no commit could
-// take (secret files a quest made), in which case it is left where it is and you're told.
+// take (secret files, and files git ignores that nothing would make again: utils/ignoredfiles.ts),
+// in which case it is left where it is and you're told which.
 //
 // A merge that conflicts is tried once more before it's given up (meetFolder): the folder as it is
 // now is merged into the quest's own worktree, and whoever did the work is sent back there to make
@@ -40,7 +41,7 @@
 // committed as the outpost, and a branch kept for a quest's unmerged work goes once that work is
 // in. Anyone else's repository is never committed to.
 
-import { existsSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -51,6 +52,7 @@ import { replyIn } from "../run/replyin.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { canon as real } from "../../utils/platform.js";
 import { gitRunner } from "../../utils/gitrun.js";
+import { ignoredFiles } from "../../utils/ignoredfiles.js";
 import { savedFor } from "../run/oplog.service.js";
 import type { Work } from "../run/context.service.js";
 import { noteTree, treesLeft, type LeftTree } from "../../stores/questtrees.store.js";
@@ -223,19 +225,22 @@ export function treesLeftFor(at: { thread?: string; agent: string; work: Work; r
 // A worktree with no commit on record was left by an outpost that was killed while a quest worked
 // in it: what it holds is committed and kept now, as it would have been had the quest come back
 // (and the record says so from here on, if `thread` is given), and the worktree is removed.
-export type TakenUp = { base: string; final: string; branch: string };
+// left, leftFiles: that worktree, when it had to stay for files no commit could take (TreeEnd).
+export type TakenUp = { base: string; final: string; branch: string; left?: string; leftFiles?: string[] };
 export async function takeUpTree(left: Pick<LeftTree, "id" | "link" | "branch" | "base" | "final" | "path">, root: string, who: string, thread?: string): Promise<TakenUp | null> {
   let final = left.final;
+  let stays: Pick<TakenUp, "left" | "leftFiles"> = {};
   if (!final) {
     if (!existsSync(left.path) || questTreeOpen(left.path)) return null;
     const end = await closeQuestTree({ id: left.id, link: left.link, root, lockKey: root, path: real(left.path), branch: left.branch, base: left.base }, who, { keep: "the outpost closed before it finished" })
       .catch((): TreeEnd | null => null);
     if (!end?.final || end.state !== "kept") return null;
     final = end.final;
+    if (end.left) stays = { left: end.left, ...(end.leftFiles ? { leftFiles: end.leftFiles } : {}) };
     if (thread) { const rec = treesLeft(thread).find((t) => t.id === left.id && t.link === left.link); if (rec) noteTree(thread, { ...rec, final }); }
   }
   for (const commit of [final, left.base]) if (!(await git(root, ["cat-file", "-e", `${commit}^{commit}`])).ok) return null;
-  return { base: left.base, final, branch: left.branch };
+  return { base: left.base, final, branch: left.branch, ...stays };
 }
 
 // ---------- Back ----------
@@ -245,6 +250,7 @@ export type TreeEnd = { link: string; branch: string; state: "merged" | "kept" |
   final?: string;       // the quest's work as a commit (also on its private ref)
   commit?: string;      // the folder's new commit, when what landed was committed there (commitFolder)
   left?: string;        // the worktree, when it couldn't be removed without losing something
+  leftFiles?: string[]; // and the files that would have been lost (paths inside it), when that's why
   open?: boolean };     // kept because the merge conflicted, with its worktree still there to try again (opts.stay)
 
 // Everything in the worktree, committed to whatever it has checked out. Returns that commit.
@@ -323,6 +329,11 @@ export async function leaveMeeting(tree: QuestTree, final: string): Promise<void
 export const markersLeft = (tree: QuestTree, files: string[]): string[] =>
   files.filter((f) => { try { return /^(<{7}|>{7}) /m.test(readFileSync(join(tree.path, f), "utf8")); } catch { return false; } });
 
+// A patch comes out as git apply reads it, whatever your git config says: diff.noprefix would have a
+// new file land in the wrong folder, diff.context=0 leaves nothing to place a change by, and colour
+// goes into the text. (diff.external and textconv would write something else altogether.)
+const AS_A_PATCH = ["--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0"];
+
 // The quest's changes, merged into the folder as it is now and left there uncommitted. Returns the
 // files that changed, or why nothing was done (the folder is untouched then).
 async function land(tree: QuestTree, final: string, beforeLanding?: () => Promise<void>): Promise<{ files: string[] } | { conflict: string }> {
@@ -338,10 +349,10 @@ async function land(tree: QuestTree, final: string, beforeLanding?: () => Promis
   }
   const names = (await must(root, ["diff", "--name-only", "--no-renames", "-z", now, merged])).split("\0").filter(Boolean);
   if (!names.length) return { files: [] };
-  const patch = await must(root, ["diff", "--binary", "--no-ext-diff", "--no-renames", "--full-index", now, merged]);
   const file = join(tmpdir(), `outpost-tree-${randomUUID()}.patch`);
   try {
-    writeFileSync(file, patch + "\n");
+    // (Written by git itself: read here, it would be trimmed, and a patch may end in a blank line.)
+    await must(root, ["diff", ...AS_A_PATCH, `--output=${file}`, now, merged]);
     const check = await git(root, ["apply", "--check", "--whitespace=nowarn", file]);
     if (!check.ok) return { conflict: `the folder changed while it was being brought back (${check.err.split("\n")[0]})` };
     await beforeLanding?.(); // the run's Diff and Undo cover what lands (a snapshot of the folder, taken once)
@@ -419,22 +430,29 @@ async function closeTree(tree: QuestTree, who: string, opts: CloseOpts): Promise
     // Nothing could be recorded: the worktree stays exactly as it is.
     return end("kept", { reason: `its changes couldn't be recorded (${e.message}), so its worktree is left as it is`, left: tree.path });
   }
-  // What no commit takes (secret files): the worktree stays, with them in it.
-  const leftovers = (await git(tree.path, ["status", "--porcelain", "--untracked-files=all"])).out.split("\n").filter(Boolean);
-  const left = leftovers.length ? { left: tree.path } : {};
+  // What no commit takes: secret files, and files git ignores that nothing would make again. The
+  // worktree stays, with them in it. (And when git can't say, it stays too.)
+  let secret: string[] = [], left: Pick<TreeEnd, "left" | "leftFiles"> = {};
+  try {
+    secret = (await must(tree.path, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])).split("\0").filter(Boolean).map((l) => l.replace(/^[^/]{1,2} /, ""));
+    const files = [...secret, ...(await ignoredFiles(tree.path, tree.root, (args) => must(tree.path, args)))];
+    if (files.length) left = { left: tree.path, leftFiles: files };
+  } catch {
+    left = { left: tree.path };
+  }
   const remove = async (keepBranch: boolean) => {
-    if (!leftovers.length) {
+    if (!left.left) {
       await git(tree.root, ["worktree", "remove", "--force", tree.path]);
       try { if (!readdirSync(dirname(tree.path)).length) rmdirSync(dirname(tree.path)); } catch { /* still in use */ }
     }
     // The branch names the quest's work for as long as it's wanted (the quest may have moved it, or left it).
-    if (keepBranch) { if (!leftovers.length) await git(tree.root, ["branch", "-f", tree.branch, final]); }
-    else if (!leftovers.length) await git(tree.root, ["branch", "-D", tree.branch]);
+    if (keepBranch) { if (!left.left) await git(tree.root, ["branch", "-f", tree.branch, final]); }
+    else if (!left.left) await git(tree.root, ["branch", "-D", tree.branch]);
   };
   const unchanged = (await must(tree.root, ["rev-parse", `${final}^{tree}`])) === (await must(tree.root, ["rev-parse", `${tree.base}^{tree}`]));
   if (unchanged) {
     await remove(false);
-    if (!leftovers.length) await git(tree.root, ["update-ref", "-d", questRef(tree.id)]);
+    if (!left.left) await git(tree.root, ["update-ref", "-d", questRef(tree.id)]);
     return end("unchanged", { final, ...left });
   }
   if (opts.keep) { await remove(true); return end("kept", { reason: opts.keep, final, ...left }); }
@@ -455,7 +473,8 @@ async function closeTree(tree: QuestTree, who: string, opts: CloseOpts): Promise
     free();
   }
   if ("conflict" in landed) {
-    if (opts.stay && !leftovers.length) return end("kept", { reason: landed.conflict, final, open: true });
+    // (Ignored files don't end it here: they're still there when the tree is closed again.)
+    if (opts.stay && !secret.length) return end("kept", { reason: landed.conflict, final, open: true });
     await remove(true);
     return end("kept", { reason: landed.conflict, final, ...left });
   }

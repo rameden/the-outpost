@@ -58,6 +58,7 @@ import { backWith, boardsFor, keepBoard, pickUp, planEvent, standPlan, type Expe
 import { carryOn, followed } from "../../stores/runchain.store.js";
 import { LEFT_BY_FAILURE, closeRun, leftBy, replyingTo } from "./kept.service.js";
 import { sha256 } from "../../utils/hash.js";
+import { nameFiles } from "../../utils/ignoredfiles.js";
 import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping } from "./questslots.service.js";
 import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange, workChanged } from "./changereview.service.js";
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
@@ -583,7 +584,8 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (!end.left) forgetFolder(currentExpeditionId(), tree.path); // its files are in the folder now, or on the branch
         if (end.state === "merged") noteLanded(end.files, sender?.questId ?? questId);
         emit({ type: "quest_tree", ...me, link: tree.link, branch: tree.branch, state: end.state, ...(end.reason ? { reason: end.reason } : {}), ...(end.state === "merged" ? { files: end.files.length } : {}) });
-        if (end.state === "kept") emit({ type: "notice", ...me, depth, text: `${spec.name}'s changes to links/${tree.link} weren't merged back: ${end.reason}. They're on the branch ${tree.branch}${end.left ? `, and its worktree is left at ${end.left}` : ""}.` });
+        if (end.state === "kept") emit({ type: "notice", ...me, depth, text: `${spec.name}'s changes to links/${tree.link} weren't merged back: ${end.reason}. They're on the branch ${tree.branch}${end.left ? `, and its worktree is left at ${end.left}${heldThere(end)}` : ""}.` });
+        else if (end.left) emit({ type: "notice", ...me, depth, text: `${spec.name}'s worktree of links/${tree.link} is left at ${end.left}${heldThere(end)}. ${end.leftFiles ? "They aren't in the folder. Move or delete them and the next clean-up can remove the worktree." : ""}`.trim() });
         notes.push(treeReport(spec.name, end));
       }
       await release();
@@ -640,7 +642,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         if (thread) { if (again) dropTree(thread, again.left); noteTree(thread, onRecord(tree)); }
         if (again) {
           backIn.push(f.name);
-          emit({ type: "notice", ...me, depth, text: `${spec.name} is back in a worktree of links/${f.name} as this work left it (from the branch ${again.from.branch}), so what was changed before it broke off is there.` });
+          emit({ type: "notice", ...me, depth, text: `${spec.name} is back in a worktree of links/${f.name} as this work left it (from the branch ${again.from.branch}), so what was changed before it broke off is there.${again.from.left ? ` The worktree it had is left at ${again.from.left}${heldThere(again.from)}.` : ""}` });
         }
         emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
       }
@@ -812,12 +814,15 @@ const mergeBrief = (link: string, files: string[]) =>
   "- Leave no conflict markers behind, and change nothing outside what the merge needs.\n" +
   `- Don't run git merge, commit, reset, checkout or stash: the merge is under way, and the ${w("camp")} concludes it when you finish. Only edit the files.\n` +
   "- Then say in a line or two what you reconciled. The checks run again when you finish, and the result is merged back.";
+// Why a worktree is left where it is: the files in it that no commit takes, by name.
+const heldThere = (at: { leftFiles?: string[] }): string => at.leftFiles?.length ? `, with files in it that git doesn't keep (${nameFiles(at.leftFiles)})` : "";
 // What whoever sent the quest reads about where its changes are now.
 function treeReport(name: string, end: TreeEnd): string {
-  if (end.state === "merged") return `(${name} worked in its own worktree of links/${end.link}. Its changes are merged back into the folder: ${end.files.length} file${end.files.length === 1 ? "" : "s"}, ${end.commit ? `committed there as ${end.commit.slice(0, 10)}` : "uncommitted, as usual"}.)`;
-  if (end.state === "unchanged") return `(${name} worked in its own worktree of links/${end.link} and changed nothing there.)`;
+  const left = end.left ? ` Its worktree is left at ${end.left}${heldThere(end)}.${end.leftFiles ? ` They are not in links/${end.link}: tell the user where they are.` : ""}` : "";
+  if (end.state === "merged") return `(${name} worked in its own worktree of links/${end.link}. Its changes are merged back into the folder: ${end.files.length} file${end.files.length === 1 ? "" : "s"}, ${end.commit ? `committed there as ${end.commit.slice(0, 10)}` : "uncommitted, as usual"}.${left})`;
+  if (end.state === "unchanged") return `(${name} worked in its own worktree of links/${end.link} and changed nothing there${end.leftFiles ? " that git keeps" : ""}.${left})`;
   return `(${name} worked in its own worktree of links/${end.link}, and its changes were NOT merged back into the folder: ${end.reason}. They are kept on the branch ${end.branch} of that repository` +
-    `${end.left ? `, and its worktree is left at ${end.left}` : ""}. Nothing of them is in links/${end.link}. To bring them in: \`git diff ${end.base.slice(0, 12)} ${end.branch} | git apply --3way\` there, or send ${name} back to that step's work (dispatch with follows) to redo that part on top of what's there now. Tell the user about the branch if it stays.)`;
+    `${end.left ? `, and its worktree is left at ${end.left}${heldThere(end)}` : ""}. Nothing of them is in links/${end.link}. To bring them in: \`git diff ${end.base.slice(0, 12)} ${end.branch} | git apply --3way\` there, or send ${name} back to that step's work (dispatch with follows) to redo that part on top of what's there now. Tell the user about the branch if it stays.)`;
 }
 
 // The Warden, sent to review a change, on a model from another maker than the one that wrote it

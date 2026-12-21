@@ -88,6 +88,20 @@ test("an expedition can work in its own worktree and branch; file tools and the 
   assert.match(git(repo, "branch", "--list", w.branch), /camp\/fix-the-login-button-abcd/, "the branch is kept");
 });
 
+test("a worktree with files git ignores isn't removed, and they're named; with only a build's, it is", async () => {
+  const w = (await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "Ignored files", "abcd0002"))[link.name];
+  writeFileSync(join(w.path, ".gitignore"), ".env.local\nnode_modules/\n");
+  git(w.path, "add", "-A"); git(w.path, "commit", "-qm", "ignore");
+  mkdirSync(join(w.path, "node_modules"));
+  writeFileSync(join(w.path, "node_modules/x.js"), "x\n");
+  writeFileSync(join(w.path, ".env.local"), "K=1\n");
+  await assert.rejects(() => repos.removeWorkspace(w), /holds files git doesn't keep, which would be deleted with it: \.env\.local\. Move or delete them/);
+  assert.equal(readFileSync(join(w.path, ".env.local"), "utf8"), "K=1\n");
+  rmSync(join(w.path, ".env.local"));
+  await repos.removeWorkspace(w);
+  assert.ok(!existsSync(w.path));
+});
+
 test("a worktree can commit only the files picked, taken literally; the rest stay as they were", async () => {
   const ws = await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "Pick some files", "beef0001");
   const w = ws[link.name];
