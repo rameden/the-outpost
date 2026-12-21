@@ -6,7 +6,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import type { Workspace } from "../run/context.service.js";
 import { history, titleOf } from "./conversations.service.js";
 import { emit } from "../run/events.service.js";
@@ -194,7 +194,7 @@ export type PrState = {
 export const needsYou = (p: PrState) => p.state === "OPEN" && (p.conflicts || p.failing > (p.seen?.failing ?? 0) || p.comments > (p.seen?.comments ?? 0) || (p.review === "changes" && !p.seen));
 
 function loadWatch(): Record<string, PrState> {
-  return (readJsonFile(PRWATCH_PATH, {}) as { prs?: Record<string, PrState> } | null)?.prs ?? {};
+  return (readJsonOr(PRWATCH_PATH, {}) as { prs?: Record<string, PrState> } | null)?.prs ?? {};
 }
 function saveWatch(prs: Record<string, PrState>) {
   writeJsonAtomic(PRWATCH_PATH, { prs });
@@ -465,7 +465,7 @@ const none = (): Pulls => ({ fetched: "", login: "", pulls: [] });
 // A read that changed nothing isn't written: when it was read is kept here instead.
 let readAt = "";
 export function pulls(): Pulls {
-  const p = readJsonFile(PULLS_PATH, none()) as Pulls;
+  const p = readJsonOr(PULLS_PATH, none()) as Pulls;
   const known = p && Array.isArray(p.pulls) ? p : none();
   return readAt > known.fetched ? { ...known, fetched: readAt } : known;
 }

@@ -79,7 +79,7 @@ import { addressOf } from "../src/services/outposts/access.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { campFile } from "../src/config/paths.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
-import { readJsonFile } from "../src/utils/atomic.ts";
+import { readJsonOr } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
@@ -91,7 +91,7 @@ import { checkBranch, listBranches, pullBranch, type BranchInfo, type Code } fro
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
 const RELEASES_FILE = join(ROOT, campFile("releases.json"));
 const readReleases = (): Releases => {
-  const r = readJsonFile(RELEASES_FILE, null) as Releases | null;
+  const r = readJsonOr(RELEASES_FILE, null) as Releases | null;
   return r && Array.isArray(r.releases) ? r : { checked: "", repo: "", releases: [] };
 };
 
@@ -476,7 +476,7 @@ export function startHub({
   // a run on a branch was a test, and ends with the outpost (a note from before that says which
   // branch one was on is read only to say so).
   const bringBack = async () => {
-    const was = readJsonFile(againFile, null) as { ids?: unknown; branches?: unknown } | null;
+    const was = readJsonOr(againFile, null) as { ids?: unknown; branches?: unknown } | null;
     if (!was) return [];
     if (!remember) rmSync(againFile, { force: true });
     const ids = Array.isArray(was.ids) ? was.ids.filter((x): x is string => typeof x === "string") : [];

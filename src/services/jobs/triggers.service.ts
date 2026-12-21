@@ -32,7 +32,7 @@ import { linearFilter, type LinearFilter } from "../outposts/settings.service.js
 import { overFilter } from "../../shared/linearfilter.js";
 import { findLink } from "../projects/links.service.js";
 import { conversationOf, feedbackText, freshPulls, type Pull, type Said } from "../projects/pulls.service.js";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonFile, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { gh } from "../integrations/github.service.js";
 import { w } from "../crew/words.service.js";
 import { isPaused } from "../../stores/pause.store.js";
@@ -93,7 +93,7 @@ export type TriggerItem = { id: string; title: string; url: string; body: string
 export function loadTriggers(): Trigger[] {
   // A file that can't be read is none, but never silently: the next save would write over it, so
   // the file as it was is kept beside it and the terminal says so (readJsonFile).
-  const list = readJsonFile<Trigger[]>(TRIGGERS_PATH, []);
+  const list = readJsonOr(TRIGGERS_PATH, []);
   return Array.isArray(list) ? (list as Trigger[]) : [];
 }
 export function saveTriggers(list: Trigger[]) {

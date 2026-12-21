@@ -21,7 +21,7 @@
 
 import { ProviderError, providerKey } from "../../providers/providers.provider.js";
 import { campFile } from "../../config/paths.js";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { elevenLabsKey } from "./voice.service.js";
 import { CREW, outriderNow } from "../crew/crew.service.js";
 import { DEFAULT_MACHINE_MODEL, MACHINE_WHERE, fetchModel, hearOnMachine, isMachineModel, machineState, removeModel, type MachineModelId } from "./listenmachine.service.js";
@@ -239,7 +239,7 @@ const SPEECH: Record<SpeechId, Speech> = { gemini, elevenlabs, openai };
 // What's kept of the choice, each part as it should be.
 type Kept = { provider: SpeechId; engine: "provider" | "machine"; model: MachineModelId };
 function kept(): Kept {
-  const k = readJsonFile<Record<string, unknown>>(LISTEN_PATH, {}) as Record<string, unknown> | null;
+  const k = readJsonOr(LISTEN_PATH, {}) as Record<string, unknown> | null;
   const o = k && typeof k === "object" ? k : {};
   return { provider: isSpeechId(o.provider) ? o.provider : "gemini", engine: o.engine === "machine" ? "machine" : "provider", model: isMachineModel(o.model) ? o.model : DEFAULT_MACHINE_MODEL };
 }

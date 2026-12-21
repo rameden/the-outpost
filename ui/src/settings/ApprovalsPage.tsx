@@ -6,7 +6,7 @@ import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
-import { Button, Choices, Disclosure, Input, SettingRow, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Choices, Disclosure, Input, SettingRow, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
 import { CampHooks } from "../panels/Connectors.tsx";
 
 // away: this browser isn't on the camp's own machine, where a rule can only be made stricter.
@@ -70,6 +70,7 @@ export function Approvals({ S, refresh }: { S: CampState; refresh: () => void })
   const onlyThere = <span className="pc-hint" role="note">Turned on only on the {w("camp")}'s own machine.</span>;
   return (
     <>
+      {S.settingsTrouble && <Banner tone="bad" title="The settings file can't be used.">{S.settingsTrouble}</Banner>}
       {away && <p className="pc-setnote" role="note">You're on another machine. From here these can be made stricter, not looser: a higher approval level, a looser rule, the reviewer and letting the {w("crew")} edit the {w("camp")}'s own code are changed only on the {w("camp")}'s own machine, in a browser there.</p>}
       <SettingRow label="Approval level" help={`What the ${w("crew")}'s shell commands may do without asking you. Plans, new scheduled jobs and connector writes always ask. A card waits a day for your answer: then it lapses, and its run stops there and waits for you to resume it.`} wide>
         <Choices name="Approval level" value={st.approval} onChange={(level) => tryIt(() => api("/api/approvals", { level }), refresh)} options={[

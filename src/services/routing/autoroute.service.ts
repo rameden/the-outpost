@@ -8,7 +8,7 @@ import { legacyOnly } from "../chatgpt/scope.service.js";
 // ended. Never a prompt, never a key. It keeps its newest ROUTING_MAX records.
 
 import { statSync } from "node:fs";
-import { appendLine, readJsonFile, readJsonl, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
+import { appendLine, readJsonl, readJsonOr, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { rateOf } from "../run/costs.service.js";
 import { archiveText } from "../../stores/archive.store.js";
 import { anthropicKey, providersState } from "../../providers/providers.provider.js";
@@ -125,7 +125,7 @@ export function gradeOf(status: string, checked: boolean | null): Grade | null {
   return status === "out_of_turns" ? "failed" : null;
 }
 const storedEvidence = (): Evidence => {
-  const e = readJsonFile(EVIDENCE_PATH, {});
+  const e = readJsonOr(EVIDENCE_PATH, {});
   return e && typeof e === "object" && !Array.isArray(e) ? (e as Evidence) : {};
 };
 const graded = (x: { expected?: number } | undefined): x is { n: number; ok: number; expected: number } => typeof x?.expected === "number";

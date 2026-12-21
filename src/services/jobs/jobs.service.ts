@@ -10,7 +10,7 @@ import { campMode, type Tool } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
 import { emit } from "../run/events.service.js";
 import { currentProjectId } from "../run/context.service.js";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonFile, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { say } from "../crew/words.service.js";
 import { EFFORTS, TURNS_MAX, TURNS_MIN, type Effort } from "../outposts/settings.service.js";
 import { cronMinGap, cronNext, looksLikeCron, parseCron, validTimeZone, type CronSpec } from "../../utils/cron.js";
@@ -249,8 +249,9 @@ export function jobExtras(input: Record<string, unknown>, name: string, known: s
 
 export function loadJobs(): Job[] {
   // The file invites hand edits, and this runs on a timer: a typo must not take the camp down.
-  // An unreadable file is kept aside (atomic.ts) and no jobs run until it's fixed.
-  const jobs = readJsonFile(JOBS_PATH, []);
+  // An unreadable file is kept aside (atomic.ts) and no jobs run until it's fixed; one that can't
+  // be opened is left as it is, and none run until it can.
+  const jobs = readJsonOr(JOBS_PATH, []);
   return Array.isArray(jobs) ? (jobs as Job[]).filter((j) => j && typeof j.name === "string").map(byHand) : [];
 }
 // Written by hand, the newer fields may be spelled the way other tools spell them.

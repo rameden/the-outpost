@@ -156,9 +156,10 @@ export function outpostFacts(dir: string): OutpostFacts {
 
 // How many runs are going in the outpost in `dir`, by the queue it keeps on disk as it works
 // (stores/queuefile.store.ts): what stopping the outpost now would cut off. Read from the file, so
-// the chart needs no key for it.
+// the chart needs no key for it. A file that can't be opened counts as a run going: what asks is
+// about to warn before one is cut off.
 export function runsGoing(dir: string): number {
-  return loadQueue(join(dir, QUEUE_PATH)).running.length;
+  try { return loadQueue(join(dir, QUEUE_PATH)).running.length; } catch { return 1; }
 }
 
 // Which chart a page is looking at, for the page to keep each chart's key apart: the desktop app
