@@ -664,3 +664,133 @@ test("the limit on quests at once holds at every depth: with one slot, helpers r
     setAgentSettings("artificer", { helpers: false });
   }
 });
+
+// ---------- 4. A slot and a folder ----------
+// A quest never waits for a folder while it holds a slot (questslots.service.ts): whoever holds the
+// folder may be waiting for a slot.
+
+const until = async (what: () => boolean, ms = 15_000) => { for (const end = Date.now() + ms; Date.now() < end && !what();) await new Promise((ok) => setTimeout(ok, 10)); return what(); };
+const within = <T>(p: Promise<T>, ms: number): Promise<T | "STUCK"> => { let t: NodeJS.Timeout; return Promise.race([p, new Promise<"STUCK">((ok) => (t = setTimeout(() => ok("STUCK"), ms)))]).finally(() => clearTimeout(t)); };
+
+test("a quest's changes wait for the folder holding no slot; sent back to make a merge fit, it takes one again", async () => {
+  const repo = newRepo("noslot", { "a.txt": "one\n" });
+  const [a, b] = [await cut(repo, "aaaaaaaa-s"), await cut(repo, "bbbbbbbb-s")];
+  writeFileSync(join(a!.path, "a.txt"), "from a\n");
+  writeFileSync(join(b!.path, "a.txt"), "from b\n");
+  for (const t of [a!, b!]) { assert.equal(await questSlotsForTests.take(), true); questSlotsForTests.hold(t.id); }
+  const free = await lockFolders([repo.dir], "someone in the folder itself");
+  const landing = closeQuestTree(a!, "A");
+  assert.ok(await until(() => folderLocksForTests.now().waiting === 1));
+  assert.deepEqual(questSlotsForTests.now(), { running: 1, waiting: 0 }, "its slot went back before it waited");
+  free!();
+  assert.equal((await landing).state, "merged");
+  assert.deepEqual(questSlotsForTests.now(), { running: 1, waiting: 0 }, "landed, it takes none again");
+  // The second meets the first's change in the same line: back to work, so back in a slot.
+  const end = await closeQuestTree(b!, "B", { stay: true });
+  assert.deepEqual([end.state, end.open], ["kept", true]);
+  assert.deepEqual(questSlotsForTests.now(), { running: 0, waiting: 0 });
+  assert.deepEqual((await meetFolder(b!, "B"))?.conflicts, ["a.txt"]);
+  assert.deepEqual(questSlotsForTests.now(), { running: 1, waiting: 0 });
+  assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 }, "and it holds no folder while it works there");
+  await leaveMeeting(b!, end.final!);
+  assert.equal((await closeQuestTree(b!, "B", { keep: "given up" })).state, "kept");
+  for (const t of [a!, b!]) questSlotsForTests.drop(t.id);
+  questSlotsForTests.release(); // b's: a quest's slot goes back when it ends, if it still has one
+  assert.deepEqual(questSlotsForTests.now(), { running: 0, waiting: 0 });
+});
+
+// One run's quest (the Artificer) changes the folder itself, so it holds it, and then sends a
+// helper, which lends its slot away. Other quests change the same folder meanwhile: each moves into
+// a worktree, finishes, and waits for the folder to land in. ready: when the holder sends its helper.
+// others: by run, the briefs its Quartermaster sends in one turn.
+function holderAndOthers(tag: string, ready: () => boolean) {
+  const turn = (b: any) => b.messages.filter((m: any) => m.role === "assistant").length + 1;
+  const write = (path: string, content: string): Reply => ({ tools: [{ name: "write_file", input: { path, content } }] });
+  return async (b: any): Promise<Reply> => {
+    const who = whoAsks(b), first = JSON.stringify(b.messages[0].content);
+    if (who === "Quartermaster") {
+      if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "do it" } }] };
+      if (!lastToolResults(b).includes("approved the plan")) return { text: "Back." };
+      const others = first.match(/Others ([\d ]+)/)?.[1].trim().split(" ");
+      return others ? { tools: others.map((n) => ({ name: "dispatch", input: { adventurer: "scribe", brief: `OTHER${n} job` } })) }
+        : { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "HOLDER job" } }] };
+    }
+    if (first.includes("HELPER piece")) return { text: "Helper: looked." };
+    if (first.includes("HOLDER job")) {
+      if (turn(b) === 1) return write(`${L}/holder-${tag}.txt`, "h\n");
+      if (turn(b) === 2) { await until(ready); return { tools: [{ name: "dispatch_helper", input: { helper: "scout", brief: "HELPER piece" } }] }; }
+      return { text: "Holder: done." };
+    }
+    const n = first.match(/OTHER(\d+) job/)?.[1];
+    if (n) return turn(b) === 1 ? write(`${L}/other-${tag}-${n}.txt`, "o\n") : { text: "Other: done." };
+    return { text: "ok" };
+  };
+}
+// Every run that's sent ends by itself, done; one that doesn't is stopped, so the next test starts clean.
+async function allEnd(tag: string, others: string[], limit: number) {
+  setAgentSettings("artificer", { helpers: true });
+  setQuestLimit(limit);
+  const want = others.join(" ").split(" ").length;
+  // The holder sends its helper once every other quest is waiting: for the folder, or for a slot.
+  script = holderAndOthers(tag, () => folderLocksForTests.now().waiting + questSlotsForTests.now().waiting >= want);
+  const stops: AbortController[] = [];
+  const send = (task: string, id: string) => { const stop = new AbortController(); stops.push(stop); return runExpedition(task, { id, links: [link.name], signal: stop.signal }); };
+  try {
+    const runs = [send("Run holder", `hold-${tag}`)];
+    assert.ok(await until(() => Object.keys(folderLocksForTests.now().held).length > 0), "the holder's quest has the folder");
+    others.forEach((o, i) => runs.push(send(`Run Others ${o}`, `others-${tag}-${i}`)));
+    const all = Promise.all(runs).then((r) => r.map((x) => x.status));
+    const end = await within(all, 30_000);
+    if (end === "STUCK") { for (const s of stops) s.abort(); await within(all, 10_000); }
+    assert.deepEqual(end, runs.map(() => "done"), `the runs lock each other: folders ${JSON.stringify(folderLocksForTests.now())}, slots ${JSON.stringify(questSlotsForTests.now())}`);
+    assert.equal(readFileSync(join(web.dir, `holder-${tag}.txt`), "utf8"), "h\n");
+    for (const n of others.join(" ").split(" ")) assert.equal(readFileSync(join(web.dir, `other-${tag}-${n}.txt`), "utf8"), "o\n", "every other quest's change landed");
+    assert.deepEqual(events.filter((e) => e.type === "quest_tree" && e.state !== "working").map((e) => e.state), others.join(" ").split(" ").map(() => "merged"));
+    assert.equal(worktrees(web), 1);
+    assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
+    assert.deepEqual(questSlotsForTests.now(), { running: 0, waiting: 0 });
+  } finally {
+    setQuestLimit(4);
+    setAgentSettings("artificer", { helpers: false });
+  }
+}
+
+test("a quest that holds a folder and sends a helper, and four quests of another run that land in that folder: all end, at the default limits", { timeout: 60_000 }, () =>
+  allEnd("four", ["1 2 3 4"], 4));
+
+test("the same with two slots and two other runs of one quest each", { timeout: 60_000 }, () =>
+  allEnd("two", ["1", "2"], 2));
+
+test("Stop on a run whose quest waits for a slot after its helper ends that run, whoever has the slot", { timeout: 60_000 }, async () => {
+  setAgentSettings("artificer", { helpers: true });
+  setQuestLimit(1);
+  let helperOut = false, otherIn = false, letOther!: () => void;
+  const hold = new Promise<void>((ok) => (letOther = ok));
+  const inner = holderAndOthers("stop", () => true);
+  script = async (b) => {
+    const first = JSON.stringify(b.messages[0].content);
+    // The helper has the one slot until another run's quest is in line for it; that quest then keeps it.
+    if (first.includes("HELPER piece")) { helperOut = true; await until(() => questSlotsForTests.now().waiting >= 1); }
+    if (first.includes("OTHER1 job")) { otherIn = true; await hold; return { text: "Other: done." }; }
+    return inner(b);
+  };
+  const stop = new AbortController();
+  try {
+    const holder = runExpedition("Run holder", { id: "hold-stop", links: [link.name], signal: stop.signal });
+    assert.ok(await until(() => helperOut));
+    const other = runExpedition("Run Others 1", { id: "others-stop", links: [link.name] });
+    assert.ok(await until(() => otherIn && questSlotsForTests.now().waiting === 1), "the other quest has the slot, and the holder's waits for one");
+    stop.abort();
+    const ended = await within(holder.then((r) => r.status), 10_000);
+    letOther();
+    assert.equal((await other).status, "done");
+    if (ended === "STUCK") await within(holder, 10_000);
+    assert.equal(ended, "stopped", "Stop on its own run is enough");
+    assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
+    assert.deepEqual(questSlotsForTests.now(), { running: 0, waiting: 0 });
+  } finally {
+    letOther();
+    setQuestLimit(4);
+    setAgentSettings("artificer", { helpers: false });
+  }
+});

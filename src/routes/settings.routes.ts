@@ -19,6 +19,7 @@ import { isAutoChoice, POLICY } from "../services/routing/routing.service.js";
 import { routingReport } from "../services/routing/autoroute.service.js";
 import { OUTPOST, describeOutpost, renameOutpost } from "../config/outpost.js";
 import { drain } from "../services/run/queue.service.js";
+import { questLimitChanged } from "../services/run/questslots.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { flag, isTrue, sent, strings, text, whole } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
@@ -113,6 +114,7 @@ export const settingsRoutes: Route[] = [
     const n = Number(body.n);
     if (!Number.isInteger(n) || n < 1 || n > QUESTS_MAX) throw refuse(400, `Pick a number from 1 to ${QUESTS_MAX}`);
     setQuestLimit(n);
+    questLimitChanged(); // raised: the quests waiting for a slot that there is now room for start
     return send(res, 200, { ok: true, questsAtOnce: questLimit() });
   }),
 

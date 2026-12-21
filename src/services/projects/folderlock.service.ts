@@ -23,6 +23,8 @@
 //   helpers among themselves) takes them all at once, when all are free (lockFolders), holding none
 //   while it waits.
 // Waiting only ever happens holding nothing, so no ring of quests each waiting on the next can form.
+// Nothing includes a quest slot (questslots.service.ts): a quest gives its slot back before its
+// changes wait for a folder to land in, since whoever holds that folder may be waiting for a slot.
 
 import type { AgentSpec } from "../run/agent.service.js";
 import { inScope } from "../run/context.service.js";
