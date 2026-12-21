@@ -19,6 +19,10 @@
 //   stream    the Artificer's reply is part-way through arriving (its first words are out)
 //   bg        the Artificer has a background process going, and its next reply is on the way
 //   between   step 1 is back and the Quartermaster hasn't sent step 2 yet
+//   folder    two runs at once, one slot: the run's quest holds a linked folder and waits for the
+//             helper it sent, and another run's quest, done in a worktree of that folder, waits for
+//             the folder to land in. A job of its own (walkFolderCell, at the foot), on the API loop,
+//             with Stop then Resume done to the run that holds the folder.
 // The things done:
 //   stop       Stop, then Resume: the run you stopped keeps its transcripts, its journal and its
 //              plan, as one a restart cut off does, and Resume carries on from them
@@ -36,21 +40,23 @@
 //              runner, mid tool call.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { job, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
+import { folderJob, folderTask, job, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
 import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
 import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "../throwaway.ts";
 
-export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between";
+export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between" | "folder";
 export type Action = "stop" | "twice" | "restart" | "kill" | "reconnect" | "crash";
-export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between"];
+export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between", "folder"];
 export const ACTIONS: Action[] = ["stop", "twice", "restart", "kill", "reconnect", "crash"];
-export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members" };
+export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members", folder: "another run at its folder" };
 export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", twice: "Resume pressed twice", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on" };
-// The cells there are: every point and thing done on every path, but a CLI dying only where one runs, and Resume twice only once.
+// The cells there are: every point and thing done on every path, but a CLI dying only where one
+// runs, Resume twice only once, and two runs at one folder only once.
 export const inGrid = (path: PathId, point: Point, action: Action) =>
-  action === "crash" ? path !== "api" && point === "tool" : action === "twice" ? path === "api" && point === "between" : true;
+  point === "folder" ? path === "api" && action === "stop"
+  : action === "crash" ? path !== "api" && point === "tool" : action === "twice" ? path === "api" && point === "between" : true;
 
 export type Cell = { path: PathId; point: Point; action: Action; id: string };
 export const cellId = (path: PathId, point: Point, action: Action) => `${path === "claude-code" ? "cc" : path}-${point}-${action}`;
@@ -73,6 +79,7 @@ const running = (marker: string): number[] => {
 export type Walk = { t: Throwaway; model: GridModel; path: PathSetup; say?: (line: string) => void };
 
 export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
+  if (cell.point === "folder") return walkFolderCell(w, cell);
   const { t, model, path } = w;
   const out: CellOutcome = { cell, ok: true, ms: 0, checks: 0, known: [], notes: [] };
   const began = Date.now();
@@ -424,6 +431,140 @@ export async function walkCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     // Whatever happened, the next cell starts from an outpost with nothing going.
     hold?.release();
     await tidy(w, j.dir, j.go).catch((e) => note(`tidying up after the cell failed: ${e?.message ?? e}`));
+  }
+  out.ms = Date.now() - began;
+  return out;
+}
+
+// ---------- Two runs, one linked folder (the "folder" point) ----------
+// With one quest at a time, a quest that holds a linked folder sends a helper, which lends its slot
+// away, and another run's quest takes that slot, changes the same folder from a worktree, and waits
+// for the folder to land in. Each then needs what the other has: the helper needs a slot, and the
+// landing needs the folder. The landing gives its slot back first (questslots.service.ts), so the
+// helper runs; a quest that kept its slot while it waited would lock both runs for good, and every
+// other conversation's quests with them.
+// The point is the helper asking the model while the other quest waits for the folder. The thing
+// done is Stop, then Resume, to the run that holds the folder: the other run lands and ends by
+// itself, and the resumed run finishes without writing its file again.
+async function walkFolderCell(w: Walk, cell: Cell): Promise<CellOutcome> {
+  const { t, model } = w;
+  const out: CellOutcome = { cell, ok: true, ms: 0, checks: 0, known: [], notes: [] };
+  const began = Date.now();
+  const check = (what: string, ok: unknown, found?: unknown) => { out.checks++; if (!ok) throw new SmokeFailure(`${what}${found === undefined ? "" : `\n      found: ${show(found)}`}`); };
+  const events = t.outpost.events;
+  const ended = (run: string) => events.find((e) => e.type === "expedition_end" && e.id === run);
+  const answered = (id: unknown) => events.some((e) => e.type === "answered" && e.id === id);
+  const noticed = (at: number, words: RegExp) => events.slice(at).filter((e) => e.type === "notice" && words.test(String(e.text)));
+  // Every card of these runs gets a yes, as you would give it, until `there` says the cell is where it's going.
+  const drive = async <T>(runs: string[], to: string, there: () => T | undefined | null | false, ms = 45_000): Promise<T> => {
+    let asked = 0;
+    return t.until(to, async () => {
+      for (const a of events.filter((e) => e.type === "ask" && runs.includes(String(e.expeditionId)) && !answered(e.id)) as unknown as (Ask & Seen)[]) {
+        if (++asked > 12) check(`${to}: the runs don't keep asking`, false, a);
+        const yes = await t.outpost.post("/api/answer", { id: a.id, answer: "y" });
+        if (yes.status !== 200 && !answered(a.id)) check(`the ${a.kind} card takes a yes`, false, yes);
+        await t.event(`the answer to ${a.id} on the event stream`, (x) => x.type === "answered" && x.id === a.id);
+      }
+      return there();
+    }, ms);
+  };
+  const repo = join(t.tmp, "folders", `${cell.id}-${Math.random().toString(36).slice(2, 6)}`);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  const fileIn = (name: string): string | null => { try { return readFileSync(join(repo, name), "utf8"); } catch { return null; } };
+  let link = "";
+  const holds: Hold[] = [];
+  try {
+    // ---------- A folder to share, one slot, and helpers on ----------
+    mkdirSync(repo, { recursive: true });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "grid@example.com");
+    git("config", "user.name", "Grid");
+    writeFileSync(join(repo, "app.txt"), "v1\n");
+    git("add", "-A");
+    git("commit", "-qm", "first");
+    const linked = await t.outpost.post("/api/links", { path: repo, access: "write" });
+    check("the folder is linked for writing", linked.status === 200 && typeof linked.body?.name === "string", linked);
+    link = linked.body.name;
+    const f = folderJob(cell.id, link);
+    check("helpers are turned on for the Artificer", (await t.outpost.post("/api/agents", { id: "artificer", helpers: true })).status === 200);
+    check("one quest runs at a time", (await t.outpost.post("/api/quests-at-once", { n: 1 })).status === 200);
+
+    // ---------- To the point ----------
+    const mine = (a: Asked) => a.cell === cell.id;
+    const sendsHelper = model.hold((a) => mine(a) && a.who === "Artificer" && a.reply.tools?.[0]?.name === "dispatch_helper");
+    const helperAsks = model.hold((a) => mine(a) && a.who === "Scout");
+    holds.push(sendsHelper, helperAsks);
+    const at0 = events.length;
+    const sent = await t.outpost.post("/api/send", { text: folderTask(cell.id, link, "holder"), use: [link] });
+    check("the first task is taken", sent.status === 200 && typeof sent.body?.id === "string", sent);
+    const first: string = sent.body.id;
+    await drive([first], "the first run's quest to have written its file and be about to send its helper", () => sendsHelper.hit() ?? (ended(first) && check("the first run gets there before it ends", false, ended(first))));
+    check("its file is in the folder itself, which it holds from then on", fileIn("holder.txt") === "holder\n", fileIn("holder.txt"));
+    const other = await t.outpost.post("/api/send", { text: folderTask(cell.id, link, "other"), use: [link] });
+    check("the second task is taken while the first runs", other.status === 200 && typeof other.body?.id === "string" && !other.body.queued, other);
+    const second: string = other.body.id;
+    await drive([first, second], "the second run's quest to be in line for the one slot", () => noticed(at0, /is waiting for a free slot/).length > 0 || (ended(second) && check("the second run gets there before it ends", false, ended(second))));
+    // The helper goes: the slot its sender lends goes to the quest ahead of it in line, the other run's.
+    sendsHelper.release();
+    await drive([first, second], "the other quest to be done in its worktree, and waiting for the folder with no slot, so that the helper gets one and asks the model",
+      () => helperAsks.hit() ?? ((ended(first) || ended(second)) && check("neither run ends before the helper has run", false, { first: ended(first), second: ended(second) })));
+    const trees = (state?: string) => events.filter((e) => e.type === "quest_tree" && e.expeditionId === second && (!state || e.state === state));
+    check("the other quest moved into a worktree of the folder rather than wait for it", trees("working").length === 1 && noticed(at0, /carries on in a worktree of its own/).length === 1, events.filter((e) => e.type === "quest_tree"));
+    check("its change hasn't landed: the first run's quest still holds the folder", trees("merged").length === 0 && fileIn("other.txt") === null, fileIn("other.txt"));
+    check("and both runs are going", (await t.outpost.state()).running.length === 2);
+
+    // ---------- The thing done: Stop the run that holds the folder, then Resume ----------
+    let at = events.length;
+    const stop = await t.outpost.post("/api/stop", { id: first });
+    check("the stop is taken, for that one run", stop.status === 200 && stop.body?.stopped?.length === 1, stop);
+    const end = await t.event("the first run's end on the event stream", (e) => e.type === "expedition_end" && e.id === first, at);
+    check("it ended as stopped", end.status === "stopped", { status: end.status, text: end.text });
+    const held = helperAsks.hit()!;
+    await t.until("the helper's model request to be hung up on after Stop", () => held.gone, 8_000).catch(() => check("the helper's model request is dropped after Stop", false, { who: held.who, sent: held.sent }));
+    out.checks++;
+    // The folder is free, so the other run's change lands, and that run ends by itself.
+    const otherEnd = await drive([second], "the second run to finish by itself once the folder is free", () => ended(second));
+    check("the second run ended as done", otherEnd.status === "done" && String(otherEnd.text).includes(f.done.other), { status: otherEnd.status, text: otherEnd.text });
+    check("its change landed in the folder", trees("merged").length === 1 && fileIn("other.txt") === "other\n", { trees: trees().map((e) => e.state), file: fileIn("other.txt") });
+    helperAsks.release();
+
+    at = events.length;
+    const resumed = await t.outpost.post("/api/send", { resume: first });
+    check("Resume is taken, as a run of its own", resumed.status === 200 && typeof resumed.body?.id === "string" && resumed.body.id !== first, resumed);
+    const last: string = resumed.body.id;
+    const lastEnd = await drive([last], "the resumed run to finish", () => ended(last));
+    check("the resumed run ended as done", lastEnd.status === "done" && String(lastEnd.text).includes(f.done.holder), { status: lastEnd.status, text: lastEnd.text });
+    check("the plan approved before the Stop isn't put to you again", events.slice(at).filter((e) => e.type === "ask" && e.kind === "plan" && e.expeditionId === last).length === 0);
+    const wrote = model.seen.filter((a) => mine(a) && a.who === "Artificer" && a.reply.tools?.some((x) => x.name === "write_file"));
+    check("the file written before the Stop isn't written again", wrote.length === 1, wrote.length);
+    check("the helper is sent again, and reports this time", events.slice(at).filter((e) => e.type === "dispatch" && e.who === "Scout").length === 1, events.slice(at).filter((e) => e.type === "dispatch"));
+
+    // ---------- What holds at the end ----------
+    check("both files are in the folder, as they were written", fileIn("holder.txt") === "holder\n" && fileIn("other.txt") === "other\n", [fileIn("holder.txt"), fileIn("other.txt")]);
+    check("the worktree is gone", git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).length === 1, git("worktree", "list"));
+    check("and no branch of a quest is left", git("branch", "--list", "outpost/*") === "", git("branch", "--list", "outpost/*"));
+    const state = await t.until("the state to settle", async () => { const st = await t.outpost.state(); return st.running.length === 0 ? st : null; });
+    check("nothing is running, waiting, asked or cut off", state.queued.length === 0 && state.asks.length === 0 && (state.cutOff ?? []).length === 0, { queued: state.queued, asks: state.asks, cutOff: state.cutOff });
+    await t.until("the conversations on disk to have each run as it ended", () => turnOf(t, last)?.status === "done" && turnOf(t, second)?.status === "done", 5_000);
+    check("the conversations on disk hold each run as it ended", [first, second, last].map((r) => turnOf(t, r)?.status).join() === "stopped,done,done", [first, second, last].map((r) => turnOf(t, r)?.status));
+    // The slot is free again: a quest sent now starts at once, with nobody left in line ahead of it.
+    const quiet = events.length;
+    const third = await t.outpost.post("/api/send", { text: folderTask(cell.id, link, "other"), use: [link] });
+    check("a third task is taken", third.status === 200 && typeof third.body?.id === "string", third);
+    const thirdEnd = await drive([third.body.id], "a run sent afterwards to finish", () => ended(third.body.id));
+    check("a run sent afterwards finishes", thirdEnd.status === "done", { status: thirdEnd.status, text: thirdEnd.text });
+    check("and its quest didn't wait for a slot or for the folder", noticed(quiet, /is waiting for/).length === 0, noticed(quiet, /is waiting for/).map((e) => e.text));
+  } catch (e) {
+    out.ok = false;
+    out.failed = e instanceof SmokeFailure ? e.message : e instanceof Error ? e.stack ?? e.message : String(e);
+  } finally {
+    // Whatever happened, the next cell starts from an outpost with nothing going, set as it was.
+    for (const h of holds) h.release();
+    const note = (line: string) => { out.notes.push(line); };
+    await tidy(w, job(cell.id).dir, job(cell.id).go).catch((e) => note(`tidying up after the cell failed: ${e?.message ?? e}`));
+    await t.outpost.post("/api/quests-at-once", { n: 4 }).catch(() => null);
+    await t.outpost.post("/api/agents", { id: "artificer", helpers: false }).catch(() => null);
+    if (link) await t.outpost.post("/api/links/remove", { name: link }).catch(() => null);
   }
   out.ms = Date.now() - began;
   return out;
