@@ -21,7 +21,8 @@ const live = await import("./listenlive.service.ts");
 const { startListening, onListening, liveOffered, levelOf, setLiveSocketForTests, setLiveTimingsForTests, forgetListeningForTests, LIVE_MAX_SECONDS, SOUND_MAX } = live;
 type ListenReport = import("./listenlive.service.ts").ListenReport;
 type LiveSocket = import("./listenlive.service.ts").LiveSocket;
-const { chooseListener, listenState, OUR_WORDS, LISTEN_PATH } = await import("./listen.service.ts");
+const { chooseListener, listenState, wordsFor, OUR_WORDS, LISTEN_PATH } = await import("./listen.service.ts");
+const crew = await import("../crew/crew.service.ts");
 const { PROVIDERS_PATH } = await import("../../providers/providers.provider.ts");
 const { writeJsonAtomic } = await import("../../utils/atomic.ts");
 const { listener } = await import("../../routes/router.ts");
@@ -695,4 +696,23 @@ test("nothing of the sound or the words is left on disk, heard, cancelled or fai
     for (const s of sounds) assert.ok(!held.includes(s.subarray(0, 600).toString("latin1")) && !held.includes(s.toString("base64").slice(0, 300)), `${at} holds part of the sound`);
     assert.ok(!held.includes("Quartermaster sent"), `${at} holds the words`);
   }
+});
+
+test("a live listen for Velocity ({ velocity: true }) is sent its wider list, the pack's names in it; a plain one what it was before", async () => {
+  crew.setPack("winter");
+  try {
+    const vocabulary = async (body: unknown) => {
+      const got = await call("/api/listen/live/start", body);
+      assert.equal(got.status, 200);
+      await until(() => socket()?.got.length > 0);
+      const words = socket().got[0].setup.inputAudioTranscription.customVocabulary as string[];
+      await cancel(got.json.id);
+      return words;
+    };
+    const v = wordsFor({ velocity: true });
+    assert.ok(v.includes("Elf") && v.includes("Velocity") && v.includes("standup"));
+    assert.deepEqual(await vocabulary({ velocity: true }), v);
+    assert.deepEqual(await vocabulary({}), OUR_WORDS);
+    assert.deepEqual(await vocabulary({ velocity: "yes" }), OUR_WORDS); // only true asks for Velocity's
+  } finally { crew.setPack("guild"); }
 });

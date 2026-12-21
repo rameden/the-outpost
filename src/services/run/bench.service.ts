@@ -83,10 +83,10 @@ export function enterBench(o: BenchOptions = {}, env: NodeJS.ProcessEnv = proces
 export async function setUpBench(o: BenchOptions): Promise<string | undefined> {
   const { setAgentSettings, setApprovalLevel, setBudgetUsd } = await import("../outposts/settings.service.js");
   const { addLink } = await import("../projects/links.service.js");
-  const { CREW_IDS } = await import("../crew/crew.service.js");
+  const { CREW_IDS, takesQuests } = await import("../crew/crew.service.js");
   setApprovalLevel("god");
   if (o.budgetUsd) setBudgetUsd(o.budgetUsd);
-  if (o.model) for (const id of CREW_IDS) setAgentSettings(id, { model: o.model });
+  if (o.model) for (const id of CREW_IDS.filter(takesQuests)) setAgentSettings(id, { model: o.model });
   return o.link ? addLink(o.link, "write", process.cwd(), { bench: true }).name : undefined;
 }
 

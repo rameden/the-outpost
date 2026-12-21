@@ -204,6 +204,8 @@
 .orb-caption p { margin: 0; font: 16px/1.4 var(--sans); color: var(--o-ink); }
 .orb-caption b { display: block; margin-bottom: 3px; font: 600 11px/1.3 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--o-dim); }
 .orb-caption small { font-size: 11px; color: var(--o-faint); }
+/* Velocity's button in the strip (velocity/spot.tsx), on a window too narrow for it and all the numbers: Zoom and Local give way. */
+@media (max-width: 1139px) { .orb-top:has(.orb-tools .pc-vbtn) .orb-read > div:nth-last-child(-n+2) { display: none; } }
 @media (max-width: 899px) {
   .orb-read, .orb-hint, .orb-holding, .orb-title span:not(.orb-pretend) { display: none; } .orbit:has(.orb-reel) .orb-panel { bottom: 140px; } .orb-caption { left: 18px; bottom: 20px; }
   .orb-title .orb-pretend { position: absolute; top: 112px; left: 18px; right: 14px; }

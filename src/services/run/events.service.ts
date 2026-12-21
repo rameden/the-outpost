@@ -69,7 +69,7 @@ export type CampEventBody =
   // ended. port: the one it serves on, or the PORT it was handed. end: how it ended, in a few words.
   | { type: "process"; id: string; state: "started" | "ready" | "exited"; command: string; who: string; questId?: string; port?: number; exitCode?: number | null; end?: string }
   | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string }
-  | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" | "side" };
+  | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" | "side" | "velocity" };
 
 export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you. browser: clicking and typing on a site (browser.tool.ts)
 // expeditionId: which expedition an event belongs to (several can run at once). Added by emit().

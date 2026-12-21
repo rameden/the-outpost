@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { About } from "../components/About.tsx";
 import { AvatarCostume } from "../components/Costume.tsx";
-import { isSix, ringOf } from "../components/CrewPicture.tsx";
+import { partCrew, ringOf } from "../components/CrewPicture.tsx";
 import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { cClass, cx, isAuto } from "../utils/format.ts";
@@ -67,7 +67,7 @@ function RailItem({ c, on, onPick }: { c: Character; on: boolean; onPick: (id: s
   return (
     <NavItem className={cx("set-crew__item", cClass(c.name))} current={on}
       aria-label={`${c.name}: ${runs}, ${extra}`} onClick={() => onPick(c.id)}>
-      <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={34} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} over={<AvatarCostume name={c.name} />} />
+      <Avatar crew={partCrew(c.id)} size={34} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} over={<AvatarCostume name={c.name} />} />
       <span className="set-crew__text">
         <b>{c.name}</b>
         <small>{runs}</small>

@@ -1,7 +1,7 @@
 // The dictation key, the one shortcut you can change: how a key is read, written and named, which
 // keys are refused or cautioned against, and the list's own entry following what's kept.
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { DICTATE_DEFAULT, SHORTCUTS, bindingIs, bindingLabel, bindingOf, captureKeys, dictateKey, dictateLabel, dictateOver, keyTrouble, matches, readBinding, setDictateKey, writeBinding, type KeyLike } from "./shortcuts.ts";
+import { DICTATE_DEFAULT, SHORTCUTS, VELOCITY_DEFAULT, bindingGlyphs, bindingIs, bindingLabel, bindingOf, captureKeys, dictateKey, dictateLabel, dictateOver, keyTrouble, matches, noteVelocityKey, readBinding, setDictateKey, velocityKey, writeBinding, type KeyLike } from "./shortcuts.ts";
 import { dictateMode } from "../stores/prefs.store.ts";
 
 const k = (key: string, code: string, held: Partial<KeyLike> = {}): KeyLike => ({ key, code, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, target: document.body, ...held });
@@ -158,4 +158,59 @@ test("what the sheet says the key does follows hold or tap", () => {
   expect(does()).toMatch(/^Dictate: hold it and talk, let go and your words go in at the cursor/);
   dictateMode.set("tap");
   expect(does()).toMatch(/^Dictate: press it and talk, press it again and your words go in at the cursor/);
+});
+
+// ---------- Velocity's talk key ----------
+
+test("Velocity's talk key is the outpost's: the default until it's told, on the sheet, and a shortcut while it's that", () => {
+  noteVelocityKey(null);
+  expect(velocityKey()).toEqual(VELOCITY_DEFAULT);
+  const row = SHORTCUTS.find((s) => s.id === "velocity")!;
+  expect(row.group).toBe("Anywhere");
+  expect(row.keys(false)).toEqual(["Ctrl+Alt+Space"]);
+  expect(row.keys(true)).toEqual(["Ctrl+Option+Space"]);
+  const talk = { key: " ", code: "Space", ctrlKey: true, altKey: true, shiftKey: false, metaKey: false, target: document.body };
+  expect(matches("velocity", talk, false)).toBe(true);
+  noteVelocityKey({ code: "F9" });
+  expect(row.keys(false)).toEqual(["F9"]);
+  expect(matches("velocity", talk, false)).toBe(false);
+  noteVelocityKey(null);
+});
+
+test("the dictation key and Velocity's talk key can't be set to each other, either way", () => {
+  noteVelocityKey(null);
+  setDictateKey(null);
+  // Velocity's can't be dictation's, whether that's the default or one you set.
+  expect(keyTrouble(DICTATE_DEFAULT, false, undefined, "velocity").refuse).toBe("Ctrl+Shift+Space is the dictation key. Choose another, or change that one first.");
+  setDictateKey({ code: "KeyD", ctrl: true, alt: true });
+  expect(keyTrouble({ code: "KeyD", ctrl: true, alt: true }, false, undefined, "velocity").refuse).toContain("is the dictation key");
+  expect(keyTrouble(DICTATE_DEFAULT, false, undefined, "velocity").refuse).toBeUndefined();
+  // Dictation's can't be Velocity's, the default or one the outpost has.
+  expect(keyTrouble(VELOCITY_DEFAULT, false).refuse).toBe("Ctrl+Alt+Space is Velocity's talk key. Choose another, or change that one first.");
+  noteVelocityKey({ code: "F9" });
+  expect(keyTrouble({ code: "F9" }, false).refuse).toContain("is Velocity's talk key");
+  expect(keyTrouble(VELOCITY_DEFAULT, false).refuse).toBeUndefined();
+  // A kept dictation key that has since become Velocity's is passed over for the default.
+  noteVelocityKey({ code: "KeyD", ctrl: true, alt: true });
+  expect(dictateKey()).toEqual(DICTATE_DEFAULT);
+  noteVelocityKey(null);
+  setDictateKey(null);
+});
+
+test("on a Mac, Ctrl+Option+Space is warned of (macOS's input menu), and it can still be set", () => {
+  noteVelocityKey({ code: "F9" });
+  const mac = keyTrouble(VELOCITY_DEFAULT, true, undefined, "velocity");
+  expect(mac.refuse).toBeUndefined();
+  expect(mac.warn).toBe("Ctrl+Option+Space is macOS's or the browser's key for the next keyboard in the Input menu, when macOS has more than one. Set here, it may never reach Outpost, or it stops doing that in the message box.");
+  expect(keyTrouble(VELOCITY_DEFAULT, false, undefined, "velocity").warn).toBeUndefined();
+  // Esc and Enter are never Velocity's.
+  expect(keyTrouble({ code: "Escape", ctrl: true }, false, undefined, "velocity").refuse).toBe("Esc cancels what Velocity is doing, so it can't be what starts it.");
+  expect(keyTrouble({ code: "Enter", ctrl: true }, false, undefined, "velocity").refuse).toBe("Enter sends your message, so it can't be Velocity's talk key.");
+  noteVelocityKey(null);
+});
+
+test("Velocity's key as a Mac marks it, on its button and in its bar; in words elsewhere", () => {
+  expect(bindingGlyphs({ code: "Space", ctrl: true, alt: true }, true)).toBe("⌃⌥Space");
+  expect(bindingGlyphs({ code: "KeyD", alt: true, shift: true, meta: true }, true)).toBe("⌥⇧⌘D");
+  expect(bindingGlyphs({ code: "Space", ctrl: true, alt: true }, false)).toBe("Ctrl+Alt+Space");
 });

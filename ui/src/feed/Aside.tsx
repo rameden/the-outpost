@@ -6,17 +6,17 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
-import { cClass, crewNow } from "../utils/format.ts";
-import { isSix, ringOf } from "../components/CrewPicture.tsx";
+import { cClass, crewNow, takesQuests } from "../utils/format.ts";
+import { partCrew, ringOf } from "../components/CrewPicture.tsx";
 import { complain } from "../components/StatusLine.tsx";
-import { Avatar, IconButton, Menu, MenuItem, MenuLabel, Popover, type Crew as PartCrew } from "../parts/parts.tsx";
+import { Avatar, IconButton, Menu, MenuItem, MenuLabel, Popover } from "../parts/parts.tsx";
 
 // kind: what's being asked for. answeredBy: the crew member whose answer this is (they aren't offered).
 export function AsideButton({ expId, kind, answeredBy }: { expId: string; kind: "opinion" | "review"; answeredBy?: string }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
-  const crew = crewNow().filter((c) => c.id !== "quartermaster" && c.id !== answeredBy);
+  const crew = crewNow().filter((c) => c.id !== "quartermaster" && c.id !== answeredBy && takesQuests(c));
   if (!crew.length) return null;
   async function ask(id: string) {
     setBusy(true);
@@ -39,7 +39,7 @@ export function AsideButton({ expId, kind, answeredBy }: { expId: string; kind: 
             <MenuLabel>{name} from</MenuLabel>
             {crew.map((c) => (
               <MenuItem key={c.id} disabled={busy} meta={c.role} onClick={() => ask(c.id)}>
-                <Avatar crew={isSix(c.id) ? c.id as PartCrew : "other"} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} />{c.name}
+                <Avatar crew={partCrew(c.id)} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} />{c.name}
               </MenuItem>
             ))}
           </Menu>

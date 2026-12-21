@@ -25,7 +25,7 @@ import { steerNote, wrapUpNote } from "../utils/run-notes.js";
 import { holding, steersSince } from "../services/run/context.service.js";
 import { w } from "../services/crew/words.service.js";
 import { costOf } from "../services/run/costs.service.js";
-import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, type UsageWindow } from "../stores/limits.store.js";
+import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, planUsedUpUntil, type UsageWindow } from "../stores/limits.store.js";
 import { zeroUsage as zero } from "../utils/usage.js";
 import { inReply } from "../services/run/replyin.service.js";
 import { leash } from "../utils/leash.js";
@@ -479,6 +479,194 @@ function failure(err: any, partial: CliFailure["partial"]): CliFailure {
   const e: CliFailure = until ? new Error(pauseMessage(until)) : err instanceof Error ? err : new Error(String(err));
   e.partial = partial;
   return e;
+}
+
+// ---------- One call, from a Claude Code started ahead of time ----------
+// For a turn that is one tool call and nothing else, and has to be quick: Velocity's Outrider.
+// Measured through the outpost on the plan (Haiku 5.5, the agent's phrases), a turn as a crew
+// member's run is sent took 1.95 s at the median and 2.43 s for nine in ten. Where it went: about
+// 0.17 s for Claude Code to start, 0.6 to 1.1 s of thinking before the call (Claude Code asks for
+// adaptive thinking, and --thinking=disabled doesn't change what it sends), and now and then a few
+// words before the call. So a call here is sent:
+//  - with thinking off and the tool call forced, as the API path sends it (in the request's body:
+//    CLAUDE_CODE_EXTRA_BODY, the one way Claude Code takes either);
+//  - with your own Claude Code memory left out (it's put into every first message otherwise) and
+//    every tool listed, not deferred behind a search: there are five;
+//  - from a Claude Code started before the ask (a spare: the SDK's startup()), so the ask goes to
+//    one that's already up. A spare sends nothing until it's asked, so it costs your plan nothing.
+// What's left is the model's first byte, about 0.7 s, and its call, about 0.15 s.
+// It ends as soon as the call has been carried out (ask.end), with no second reply, and at once at
+// the plan's usage limit, with what that says: nothing is carried out.
+export type OneCall = { model: string; system: string; tools: Tool[] };
+export type OneCallAsk = {
+  task: string;
+  signal: AbortSignal;                         // cancelled, or the call is done: the session ends
+  inContext: <R>(fn: () => R) => R;            // where its tool calls run (the turn they're for)
+  onTool: (name: string, input: unknown) => void;
+  onFirstByte?: () => void;                    // the model's reply has begun
+};
+export type OneCallResult = { text: string; usage: CliUsage; costUsd: number; warm: boolean };
+// The plan is used up: limit is when it resets (ms), or true when Claude Code didn't say.
+export type OneCallLimit = CliFailure & { limit: number | true };
+const oneLineOf = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 160);
+
+const ONE_CALL_ENV: Record<string, string> = {
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+  ENABLE_TOOL_SEARCH: "false",
+  CLAUDE_CODE_DISABLE_THINKING: "1",
+  CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ thinking: { type: "disabled" }, tool_choice: { type: "any", disable_parallel_tool_use: true } }),
+};
+
+type Warm = { query(prompt: AsyncIterable<SDKUserMessage>): AsyncIterable<SDKMessage> & { close?: () => void }; close(): void };
+type StartFn = (p: { options: Options }) => Promise<Warm>;
+// In tests a spare is the stand-in query, started when it's asked.
+const fakeStart = (query: QueryFn): StartFn => async ({ options }) => ({ query: (prompt) => query({ prompt, options }), close() {} });
+
+// What a session for these calls is started with. turn: where each tool call runs, read when it runs.
+function oneCallOptions(o: OneCall, turn: () => (<R>(fn: () => R) => R) | null, stderr: { tail: string }, abort?: AbortController): Options {
+  return {
+    ...(abort ? { abortController: abort } : {}),
+    cwd: process.cwd(),
+    ...claudeStart(stderr).sdk,
+    model: o.model,
+    systemPrompt: o.system,
+    tools: [],
+    mcpServers: { camp: campServer(o.tools, (fn) => (turn() ?? ((f) => f()))(fn)) },
+    canUseTool: async (name, input) => name.startsWith(MCP_PREFIX)
+      ? { behavior: "allow", updatedInput: input }
+      : { behavior: "deny", message: `That tool isn't available in the ${w("camp")}.` },
+    settingSources: [],
+    strictMcpConfig: true,
+    persistSession: false,
+    includePartialMessages: true,
+    maxTurns: 1,
+    env: { ...cliEnv(), ...ONE_CALL_ENV },
+  };
+}
+
+// A Claude Code started now, for one later call with these settings. take() hands it over once it
+// is up (null before then, or if it couldn't start: the call starts its own); close() ends it.
+export type Spare = { key: string; readonly at: number; ready(): boolean; take(): { warm: Warm; use: (c: <R>(fn: () => R) => R) => void; stderr: { tail: string } } | null; close(): void };
+export const spareKey = (o: OneCall) => JSON.stringify([o.model, o.system, o.tools.map((t) => ("name" in t.def ? t.def.name : ""))]);
+export function startSpare(o: OneCall): Spare {
+  const stderr = { tail: "" };
+  let ctx: (<R>(fn: () => R) => R) | null = null;
+  let warm: Warm | null = null, taken = false, closed = false;
+  const spare: Spare = {
+    key: spareKey(o), at: Date.now(),
+    ready: () => !!warm && !taken && !closed,
+    take() {
+      if (!warm || taken || closed) return null;
+      taken = true;
+      return { warm, use: (c) => { ctx = c; }, stderr };
+    },
+    close() {
+      closed = true;
+      if (warm && !taken) { try { warm.close(); } catch { /* gone already */ } }
+    },
+  };
+  void (async () => {
+    try {
+      legacyOnly();
+      if (!(await claudeLogin()).ok || closed) return;
+      const start: StartFn = (queryOverride ? fakeStart(queryOverride) : (await import("@anthropic-ai/claude-agent-sdk")).startup as unknown as StartFn);
+      const w = await start({ options: oneCallOptions(o, () => ctx, stderr) });
+      if (closed) { try { w.close(); } catch { /* gone */ } return; }
+      warm = w;
+    } catch { /* no spare: the call starts its own */ }
+  })();
+  return spare;
+}
+
+export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }): Promise<OneCallResult> {
+  legacyOnly();
+  const halted = (): OneCallResult => ({ text: "", usage: zero(), costUsd: 0, warm: false });
+  if (o.signal.aborted) return halted();
+  const got = o.spare && o.spare.key === spareKey(o) ? o.spare.take() : null;
+  const abort = new AbortController();
+  const stderr = got?.stderr ?? { tail: "" };
+  let q: AsyncIterable<SDKMessage> & { close?: () => void };
+  const first: SDKUserMessage = { type: "user", message: { role: "user", content: o.task }, parent_tool_use_id: null } as SDKUserMessage;
+  let ended!: () => void;
+  const over = new Promise<void>((ok) => (ended = ok));
+  async function* prompt() { yield first; await over; } // open until the call is done, so its answer can go back
+  if (got) {
+    got.use(o.inContext);
+    q = got.warm.query(prompt());
+  } else {
+    const login = await claudeLogin(false, o.signal).catch((e) => { if (o.signal.aborted) return null; throw e; });
+    if (!login || o.signal.aborted) return halted();
+    if (!login.ok) throw new Error(login.problem);
+    const query: QueryFn = queryOverride ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as QueryFn);
+    if (o.signal.aborted) return halted();
+    q = query({ prompt: prompt(), options: oneCallOptions(o, () => o.inContext, stderr, abort) });
+  }
+  const end = () => { ended(); abort.abort(); try { q.close?.(); } catch { /* gone */ } };
+  if (o.signal.aborted) end(); else o.signal.addEventListener("abort", end, { once: true });
+
+  let text = "", costUsd = 0, said = "";
+  const usage = zero();
+  const replies = new Map<string, CliUsage>();
+  const total = () => { const u = zero(); for (const r of replies.values()) { u.input += r.input; u.output += r.output; u.cacheRead += r.cacheRead; u.cacheWrite += r.cacheWrite; } return u; };
+  const partial = () => ({ text, turns: replies.size, usage: total(), costUsd: costUsd || costOf(o.model, total()), spentLive: 0 });
+  // At the plan's usage limit: said as the outpost says it, with when it resets if that's known.
+  const limit = (fallback?: string): OneCallLimit | null => {
+    const until = planUsedUpUntil();
+    if (!until && !fallback) return null;
+    const e = new Error(until ? pauseMessage(until) : `Your Claude plan's usage limit is used up (Claude Code said: ${oneLineOf(fallback!)}).`) as OneCallLimit;
+    e.partial = partial();
+    e.limit = until ?? true;
+    return e;
+  };
+  let begun = false;
+  const read = async () => {
+    for await (const m of q) {
+      if (m.type === "stream_event" && !begun) { begun = true; o.onFirstByte?.(); }
+      if (m.type === "rate_limit_event") {
+        noteRateLimit(m.rate_limit_info);
+        // The plan is used up: said at once, whatever Claude Code would go on to do (wait, or fail).
+        const info = m.rate_limit_info as { status?: string; isUsingOverage?: boolean };
+        const no = info?.status === "rejected" && !info.isUsingOverage ? limit("the plan's limit was reached") : null;
+        if (no) throw no;
+      } else if (m.type === "assistant" && !m.parent_tool_use_id && (m as any).error) {
+        said = String((m as any).error);
+      } else if (m.type === "assistant" && !m.parent_tool_use_id) {
+        const blocks = (m.message.content ?? []) as any[];
+        const u = (m.message as any).usage;
+        if (m.message.id && u) replies.set(m.message.id, { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 });
+        for (const b of blocks) {
+          if (b.type === "text" && b.text.trim()) text = b.text.trim();
+          if (b.type === "tool_use") o.onTool(String(b.name).replace(MCP_PREFIX, ""), b.input);
+        }
+      } else if (m.type === "result") {
+        costUsd = m.total_cost_usd ?? 0;
+        if (endOf(m, said ? { error: said } : {}) === "error") {
+          const why = ("errors" in m ? m.errors : []).join("; ") || ("result" in m && m.result) || m.subtype;
+          const no = limit(said === "rate_limit" ? String(why) : undefined);
+          if (no) throw no;
+          throw failure(new Error(`Claude Code stopped with an error: ${why}`), partial());
+        }
+        return;
+      }
+    }
+  };
+  // Ended from outside (the call was carried out, or cancelled): over now. Claude Code takes a moment
+  // more to close (up to about 2 s), and nothing waits for that.
+  const stopped = new Promise<"stopped">((ok) => { if (o.signal.aborted) ok("stopped"); else o.signal.addEventListener("abort", () => ok("stopped"), { once: true }); });
+  const reading = read();
+  reading.catch(() => { /* said below, unless it was ended from outside */ });
+  try {
+    await Promise.race([reading, stopped]);
+  } catch (err: any) {
+    if (err?.partial) throw err;
+    if (!o.signal.aborted) throw failure(withStderr(err, stderr), partial());
+  } finally {
+    o.signal.removeEventListener("abort", end);
+    end();
+    void refreshPlanUsage(); // it used some of your plan: read how full its windows are now
+  }
+  Object.assign(usage, total());
+  return { text, usage, costUsd: costUsd || costOf(o.model, usage), warm: !!got };
 }
 
 // A single question with no tools (the eval judge, on the subscription).

@@ -23,6 +23,7 @@ import { ProviderError, providerKey } from "../../providers/providers.provider.j
 import { campFile } from "../../config/paths.js";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { elevenLabsKey } from "./voice.service.js";
+import { CREW, outriderNow } from "../crew/crew.service.js";
 import { DEFAULT_MACHINE_MODEL, MACHINE_WHERE, fetchModel, hearOnMachine, isMachineModel, machineState, removeModel, type MachineModelId } from "./listenmachine.service.js";
 
 // The most one clip may be: 10 MB, about five and a half minutes at 16 kHz mono 16-bit.
@@ -41,6 +42,30 @@ const LANGUAGE: Language = "en";
 // Outpost's own words, which a speech model would otherwise hear as others ("work tree",
 // "quarter master"). Crew, pack and project names come later.
 export const OUR_WORDS = ["Outpost", "Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Wizard", "worktree", "Barnstorm", "Orbit"];
+
+// What Velocity listens for besides: its own views and words, and the crew by the names they go by
+// now (the six and Velocity's crew member as the pack in use calls them, and anyone you added), so
+// a renamed crew is heard right too. Of the Velocity spike's 153 synthetic clips Gemini missed 8
+// with OUR_WORDS alone ("hair" for Hare, "wipeout" for Whiteout) and none of them with these added.
+export const VELOCITY_WORDS = ["Velocity", "Constellation", "Whiteout", "standup", "Today"];
+// Within what every provider takes: Gemini and ElevenLabs take 1,000 terms (ElevenLabs of 50
+// characters at most); OpenAI's gpt-transcribe publishes no limit, so the list stays far short.
+const WORDS_MOST = 100, WORD_LONGEST = 50;
+// The list a listen is sent: dictation's own, or for Velocity those and Velocity's, read from the
+// crew as it is now. No word twice, whatever its capitals.
+export function wordsFor(o: { velocity?: boolean } = {}): string[] {
+  if (!o.velocity) return OUR_WORDS;
+  const crew = [...Object.values(CREW).map((c) => c.name), outriderNow().name];
+  const seen = new Set<string>(), out: string[] = [];
+  for (const raw of [...OUR_WORDS, ...VELOCITY_WORDS, ...crew]) {
+    const w = String(raw ?? "").replace(/\s+/g, " ").trim(), k = w.toLowerCase();
+    if (!w || w.length > WORD_LONGEST || seen.has(k)) continue;
+    seen.add(k);
+    out.push(w);
+    if (out.length === WORDS_MOST) break;
+  }
+  return out;
+}
 
 // In the order the page lists them.
 export const SPEECH_IDS = ["gemini", "elevenlabs", "openai"] as const;
@@ -302,22 +327,24 @@ function nothingSaid(s: { pcm16: boolean; data: Buffer }): boolean {
   return true;
 }
 
-// A clip's words. An empty or silent clip is "" and isn't sent anywhere.
-export async function hear(clip: Buffer): Promise<{ text: string }> {
+// A clip's words. An empty or silent clip is "" and isn't sent anywhere. velocity: a clip of
+// Velocity's, heard with its words as well as dictation's (wordsFor).
+export async function hear(clip: Buffer, o: { velocity?: boolean } = {}): Promise<{ text: string }> {
   if (clip.length > CLIP_MAX) throw Object.assign(new ProviderError(tooLong()), { tooBig: true });
   const samples = samplesOf(clip);
   if (!samples || nothingSaid(samples)) return { text: "" };
   const k = kept();
+  const words = wordsFor(o);
   if (k.engine === "machine") {
     // The model reads plain 16-bit sound, as the page records it, at any rate (it resamples).
     if (!samples.pcm16 || !samples.channels || samples.rate < 8000) throw new ProviderError("The on-machine model hears plain 16-bit WAV sound, and this clip isn't that.");
-    const text = await hearOnMachine({ rate: samples.rate, channels: samples.channels, data: samples.data }, { model: k.model, words: OUR_WORDS });
+    const text = await hearOnMachine({ rate: samples.rate, channels: samples.channels, data: samples.data }, { model: k.model, words });
     return { text: text.replace(/\s+/g, " ").trim() };
   }
   const s = chosen();
   const key = s.key();
   if (!key) throw new ProviderError(s.noKey);
-  const text = await s.hear(clip, { key, language: LANGUAGE, words: OUR_WORDS, signal: AbortSignal.timeout(callTimeoutMs) });
+  const text = await s.hear(clip, { key, language: LANGUAGE, words, signal: AbortSignal.timeout(callTimeoutMs) });
   return { text: text.replace(/\s+/g, " ").trim() };
 }
 export const tooLong = () => `That clip is too long to send (${CLIP_MAX / 1024 / 1024} MB at most, about five minutes). Dictate in shorter goes.`;

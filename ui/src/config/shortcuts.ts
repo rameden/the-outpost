@@ -2,7 +2,9 @@
 // palette) is drawn from it, and the key handlers ask it whether a key is theirs (matches()), so
 // the sheet can't say one thing while the keys do another.
 //
-// One of them is yours to change: the dictation key (Settings → Voice). The rest are fixed.
+// Two of them are yours to change: the dictation key (Settings → Voice), kept in this browser, and
+// Velocity's talk key (Settings → Velocity), kept by the outpost and told to this module by
+// services/velocity.service.ts. Neither can be set to the other. The rest are fixed.
 
 import { dictateKeyKept, dictateMode } from "../stores/prefs.store.ts";
 
@@ -32,6 +34,9 @@ const modLetter = (letter: string, shift = false) => (ev: KeyLike, mac: boolean)
 export type Binding = { code: string; ctrl?: boolean; alt?: boolean; shift?: boolean; meta?: boolean };
 // Ctrl+Shift+Space: nothing in the app, its desktop menu, macOS or a browser is known to take it.
 export const DICTATE_DEFAULT: Binding = { code: "Space", ctrl: true, shift: true };
+
+// Ctrl+Alt+Space: Velocity's, kept by the outpost (stores/velocity.store.ts, TALK_KEY) and set in Settings → Velocity.
+export const VELOCITY_DEFAULT: Binding = { code: "Space", ctrl: true, alt: true };
 
 const HELD = ["ctrl", "alt", "shift", "meta"] as const;
 const MODIFIER = /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$|^(AltGraph|CapsLock|Fn|FnLock|NumLock|ScrollLock)$/;
@@ -67,6 +72,12 @@ export function bindingLabel(b: Binding, mac = onMac()): string {
   const held = [b.ctrl && "Ctrl", b.alt && (mac ? "Option" : "Alt"), b.shift && "Shift", b.meta && !mac && "Super"].filter(Boolean);
   return [...held, (b.meta && mac ? "⌘" : "") + keyName(b.code)].join("+");
 }
+// As it's written where there's little room (Velocity's button in the top bar): ⌃⌥Space on a Mac,
+// as the keys are marked there, and as above elsewhere (Ctrl+Alt+Space).
+export function bindingGlyphs(b: Binding, mac = onMac()): string {
+  if (!mac) return bindingLabel(b, mac);
+  return [b.ctrl && "⌃", b.alt && "⌥", b.shift && "⇧", b.meta && "⌘"].filter(Boolean).join("") + keyName(b.code);
+}
 
 // The binding as a key press, to ask the fixed shortcuts whether it's one of theirs. typed: the
 // character the key gave when it was pressed (they go by the letter, wherever the layout puts it).
@@ -93,19 +104,26 @@ const TAKEN_LINUX: Record<string, string> = {
 const TAKEN_MAC: Record<string, string> = {
   ...taken("meta"), "meta+KeyH": "hide the app", "meta+Space": "Spotlight", "meta+Tab": "switch apps", "meta+Backquote": "the app's next window", "meta+Comma": "the app's settings",
   "alt+meta+KeyI": "the developer tools", "alt+meta+KeyH": "hide the other apps", "alt+meta+Escape": "force an app to quit", "shift+meta+Digit3": "a screenshot", "shift+meta+Digit4": "a screenshot", "shift+meta+Digit5": "a screenshot",
-  "ctrl+Space": "switch keyboards, when macOS has more than one", "ctrl+meta+Space": "the emoji picker", "ctrl+meta+KeyF": "full screen", "ctrl+meta+KeyQ": "lock the screen",
+  "ctrl+Space": "switch keyboards, when macOS has more than one", "ctrl+alt+Space": "the next keyboard in the Input menu, when macOS has more than one", "ctrl+meta+Space": "the emoji picker", "ctrl+meta+KeyF": "full screen", "ctrl+meta+KeyQ": "lock the screen",
   "ctrl+ArrowLeft": "the desktop to the left", "ctrl+ArrowRight": "the desktop to the right", "ctrl+ArrowUp": "the overview of every window", "ctrl+ArrowDown": "the app's windows", "F11": "show the desktop",
 };
 
-// What stands in the way of a key being the dictation key. refuse: it can't be (a key you type
-// with, or one this app already uses). warn: it can, and here is what else is known to take it.
-export function keyTrouble(b: Binding, mac = onMac(), typed?: string): { refuse?: string; warn?: string } {
+// The two keys you can set, by their shortcut's id.
+export type OwnKey = "dictate" | "velocity";
+const OWN_NAME: Record<OwnKey, string> = { dictate: "the dictation key", velocity: "Velocity's talk key" };
+
+// What stands in the way of a key being the dictation key (or, with whose "velocity", Velocity's
+// talk key). refuse: it can't be (a key you type with, or one this app already uses, the other of
+// the two included). warn: it can, and here is what else is known to take it.
+export function keyTrouble(b: Binding, mac = onMac(), typed?: string, whose: OwnKey = "dictate"): { refuse?: string; warn?: string } {
   const label = bindingLabel(b, mac);
-  if (b.code === "Escape") return { refuse: "Esc throws a listen away, so it can't be what starts one." };
-  if (b.code === "Enter" || b.code === "NumpadEnter") return { refuse: "Enter sends your message, so it can't be the dictation key." };
+  if (b.code === "Escape") return { refuse: whose === "velocity" ? "Esc cancels what Velocity is doing, so it can't be what starts it." : "Esc throws a listen away, so it can't be what starts one." };
+  if (b.code === "Enter" || b.code === "NumpadEnter") return { refuse: `Enter sends your message, so it can't be ${OWN_NAME[whose]}.` };
   if (!b.ctrl && !b.alt && !b.meta && !/^F\d{1,2}$/.test(b.code)) return { refuse: `${label} by itself is a key you type with. Hold ${mac ? "Ctrl, Option or ⌘" : "Ctrl or Alt"} with it.` };
   const press = pressOf(b, typed);
-  const used = SHORTCUTS.find((s) => s.id !== "dictate" && s.match?.(press, mac));
+  const other: OwnKey = whose === "velocity" ? "dictate" : "velocity";
+  if (sameBinding(b, other === "velocity" ? velocityKey() : dictateKey(mac))) return { refuse: `${label} is ${OWN_NAME[other]}. Choose another, or change that one first.` };
+  const used = SHORTCUTS.find((s) => s.id !== "dictate" && s.id !== "velocity" && s.match?.(press, mac));
   if (used) return { refuse: `${label} is already a shortcut here: ${used.does.replace(/ \(.*$/, "")}.` };
   const what = (mac ? TAKEN_MAC : TAKEN_LINUX)[writeBinding(b)];
   if (what) return { warn: `${label} is ${mac ? "macOS's or the browser's" : "Linux's or the browser's"} key for ${what}. Set here, it may never reach Outpost, or it stops doing that in the message box.` };
@@ -115,7 +133,7 @@ export function keyTrouble(b: Binding, mac = onMac(), typed?: string): { refuse?
 }
 
 // The dictation key as it is now: yours if you've set one, else the default. (A kept key the app
-// has since taken for itself is passed over.)
+// has since taken for itself, Velocity's talk key among them, is passed over.)
 let read: { kept: string | null; mac: boolean; key: Binding } | null = null;
 export function dictateKey(mac = onMac()): Binding {
   const kept = dictateKeyKept.get();
@@ -136,11 +154,57 @@ export function useDictateKey(): { key: Binding; label: string; tap: boolean; ch
   const tap = dictateMode.use() === "tap", key = dictateKey();
   return { key, label: bindingLabel(key), tap, changed: !sameBinding(key, DICTATE_DEFAULT) };
 }
+
+// ---------- Velocity's talk key ----------
+
+// As the outpost has it. The outpost keeps it; the page is told it whenever its state comes
+// (services/velocity.service.ts, noteVelocity), and until then it's the default.
+let velocityNow: Binding = VELOCITY_DEFAULT;
+const velocityWatch = new Set<() => void>();
+export const velocityKey = (): Binding => velocityNow;
+export const velocityLabel = (mac = onMac()) => bindingLabel(velocityNow, mac);
+export const velocityGlyphs = (mac = onMac()) => bindingGlyphs(velocityNow, mac);
+export function noteVelocityKey(b: Binding | null | undefined): void {
+  const next = b && typeof b.code === "string" ? tidy(b) : VELOCITY_DEFAULT;
+  if (sameBinding(next, velocityNow)) return;
+  velocityNow = next;
+  read = null; // the dictation key is read again: what it may be has changed
+  for (const f of velocityWatch) f();
+}
+export const onVelocityKey = (f: () => void) => { velocityWatch.add(f); return () => { velocityWatch.delete(f); }; };
+
 // A hold is over when any part of the key comes up, whichever finger lets go first. (With ⌘ held,
 // macOS never says the other key came up: ⌘ coming up is what ends it.)
+// (Velocity's talk key ends the same way: pass it as b.)
 export function dictateOver(ev: Pick<KeyboardEvent, "key" | "code">, b: Binding = dictateKey()): boolean {
   return ev.code === b.code || (!!b.ctrl && ev.key === "Control") || (!!b.shift && ev.key === "Shift") || (!!b.alt && ev.key === "Alt") || (!!b.meta && (ev.key === "Meta" || ev.key === "OS"));
 }
+
+// A hold that ended on Ctrl, Alt or Shift coming up leaves its key still held, repeating as a key
+// of its own: Option+Space types non-breaking spaces on a Mac, Shift+Space types spaces, and Alt+Space
+// is GNOME's window menu. So after a hold ends, that key's presses are swallowed until it comes up
+// itself (or the window loses the keyboard). Both held keys use it: dictation's and Velocity's.
+// ended: the key coming up that ended the hold. Nothing is swallowed when it was the key itself.
+let swallowing: string | null = null;
+const swallow = (ev: KeyboardEvent) => { if (swallowing && ev.code === swallowing) { ev.preventDefault(); ev.stopPropagation(); } };
+const swallowed = (ev: KeyboardEvent) => { if (ev.code === swallowing) unswallow(); };
+function unswallow() {
+  swallowing = null;
+  document.removeEventListener("keydown", swallow, true);
+  window.removeEventListener("keyup", swallowed, true);
+  window.removeEventListener("blur", unswallow);
+}
+export function holdEnded(ended: Pick<KeyboardEvent, "code"> | null, b: Binding): void {
+  if (typeof document === "undefined" || (ended && ended.code === b.code)) return;
+  if (!swallowing) {
+    document.addEventListener("keydown", swallow, true);
+    window.addEventListener("keyup", swallowed, true);
+    window.addEventListener("blur", unswallow);
+  }
+  swallowing = b.code;
+}
+// (For tests: whether a key is being swallowed now.)
+export const swallowingNow = () => swallowing;
 
 // While Settings waits for a new key, no key is a shortcut: what's pressed is the key being set.
 let capturing = false;
@@ -179,6 +243,9 @@ export const SHORTCUTS: Shortcut[] = [
     match: (ev) => ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.code === "Backquote" },
   { id: "files", group: "Anywhere", does: "Show or hide the files (when a folder is attached)", keys: () => ["Ctrl+Shift+E"], match: (ev) => ctrlShift(ev, "KeyE") },
   { id: "close", group: "Anywhere", does: "Close a menu, dialog or panel", keys: () => ["Esc"] },
+  // (Its listener is the Velocity view's, and only while Velocity is on.)
+  { id: "velocity", group: "Anywhere", does: "Velocity, while it's on: hold it and say what you want, let go and it's done", keys: (m) => [velocityLabel(m)],
+    match: (ev) => bindingIs(velocityNow, ev) },
 
   // ---- In the message box (Composer.tsx and MessageInput.tsx)
   { id: "send", group: "In the message box", does: "Send", keys: () => ["Enter"] },

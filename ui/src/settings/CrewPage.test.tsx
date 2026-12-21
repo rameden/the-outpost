@@ -1,9 +1,12 @@
 // Settings → Crew: the crew down a rail, and the one picked with their model, helpers and who they are.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Settings } from "./Settings.tsx";
 import { camp } from "./settings.fixtures.tsx";
 import type { CampState } from "../types/camp.ts";
+import { PACK_MARKS } from "../config/marks.tsx";
+import { wearPack } from "../stores/themes.store.ts";
 
 const posts: { path: string; body: unknown }[] = [];
 const member = (id: string, name: string, over: Record<string, unknown> = {}) => ({
@@ -58,4 +61,17 @@ test("Save is off until something changes, and says when it applies", async () =
   await act(async () => { fireEvent.click(save); });
   expect(posts.at(-1)).toEqual({ path: "/api/agents", body: { id: "quartermaster", model: "claude-sonnet-4-5", effort: "medium", maxTurns: 60 } });
   expect(screen.getByText("Saved. Applies from Quartermaster's next run.").getAttribute("role")).toBe("status");
+});
+
+test("while Velocity is on its crew member is in the rail by the pack's drawing of them, not their emoji", () => {
+  wearPack("lab", [{ id: "lab" }]);
+  try {
+    const on = { ...S(), characters: [...S().characters, member("outrider", "Lab Assistant", { emoji: "🥼", velocity: true })] } as unknown as CampState;
+    render(<Settings S={on} section="crew" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
+    const item = within(screen.getByRole("navigation", { name: "Crew" })).getByRole("button", { name: /^Lab Assistant:/ });
+    const ring = item.querySelector(".pc-avatar")!;
+    expect(ring.getAttribute("data-crew")).toBe("outrider");
+    expect(ring.querySelector(".pc-avatar__mark")?.innerHTML).toBe(renderToStaticMarkup(<svg>{PACK_MARKS.lab!.outrider}</svg>).replace(/^<svg>|<\/svg>$/g, ""));
+    expect(ring.textContent).not.toContain("🥼");
+  } finally { wearPack(undefined); }
 });

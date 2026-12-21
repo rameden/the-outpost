@@ -1,26 +1,23 @@
 // Work under way: steering, stopping, pausing and answering it, the queue, goals, limits, and how a reply was rated.
 
 import { emit } from "../services/run/events.service.js";
-import { answerAsk, isWaiting, openAsks, refusedFromAway, wasWithdrawn } from "../services/run/ask.service.js";
-import { sendMessage, SENT } from "../services/run/send.service.js";
-import { steer } from "../services/run/context.service.js";
+import { answerCard, sendMessage, SENT, steerRun, stopRuns } from "../services/run/send.service.js";
 import { retryStep } from "../services/run/quartermaster.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
 import { refreshPlanUsage } from "../providers/claude-code.provider.js";
 import { w as word } from "../services/crew/words.service.js";
 import { pause, pauseState, resume } from "../stores/pause.store.js";
 import { clearGoal, goalFor, resumeGoal, setGoal } from "../services/run/goals.service.js";
-import { noteAsked } from "../services/jobs/nightshift.service.js";
 import { resumeNow } from "../stores/limits.store.js";
-import { setPlanAside, turnOf, turnsOf } from "../stores/threads.store.js";
+import { setPlanAside, turnsOf } from "../stores/threads.store.js";
 import { autoRateUnrated, giveFeedback, skipRating, unratedList } from "../services/memory/feedback.service.js";
 import { adhdVersion } from "../services/run/adhdversion.service.js";
-import { recordSignal, sendsFindingsBack, signalText } from "../stores/signals.store.js";
-import { aboutWork, afterResume, drain, keepQueue, kickGoal, leaveCutOff, planStarted, queuedWork, runningWork, stopWork } from "../services/run/queue.service.js";
+import { recordSignal } from "../stores/signals.store.js";
+import { afterResume, drain, keepQueue, kickGoal, leaveCutOff, planStarted, queuedWork } from "../services/run/queue.service.js";
 import { notePaused } from "../services/jobs/ticks.service.js";
 import { refuse, send } from "../utils/http.js";
 import { flag, optionalText, sent, text } from "../utils/body.js";
-import { fromHere, onlyHere } from "../services/outposts/here.service.js";
+import { fromHere } from "../services/outposts/here.service.js";
 import { createOnce, keyOf, type Answer } from "../utils/once.js";
 import { get, post, type Route } from "./router.js";
 
@@ -83,14 +80,7 @@ export const runRoutes: Route[] = [
   // Say something to a running expedition ({ id, text }). The agents working in it see it on their next step.
   post("/api/steer", { id: sent, text: text }, async ({ req, res, body }) => {
     const answer = await once.run(keyOf(req.headers["x-idempotency-key"]), "steer", async () => {
-      const w = runningWork().get(String(body.id));
-      const said = body.text.trim();
-      if (!w) throw refuse(409, `That ${word("expedition")} isn't running any more. Use Reply to follow up.`);
-      if (!said) throw refuse(400, "Nothing to send");
-      steer(w.steering, said.slice(0, 8000));
-      recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.store.ts)
-      if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
-      emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
+      steerRun(String(body.id), body.text);
       return { status: 200, body: { ok: true } };
     }, (via) => (via === "send" ? { status: 200, body: { ok: true } } : null));
     return send(res, answer.status, answer.body);
@@ -172,29 +162,13 @@ export const runRoutes: Route[] = [
     return send(res, 200, { ok: true });
   }),
 
-  post("/api/stop", { id: sent }, ({ res, body }) => {
-    // On record (signals.store.ts): each run you stopped while it was going, and how far in it was.
-    // (One taken off the queue before it started isn't a run that was stopped.)
-    const going = [...runningWork().values()].filter((w) => (!body.id || w.id === String(body.id)) && w.controller && !w.controller.signal.aborted);
-    const stopped = stopWork(body.id ? String(body.id) : undefined);
-    for (const w of going) {
-      const began = Date.parse(turnOf(w.id)?.time ?? "");
-      recordSignal("stopped", { label: w.label, ...(Number.isFinite(began) ? { secondsIn: Math.max(0, Math.round((Date.now() - began) / 1000)) } : {}), ...(body.id ? {} : { all: true }) }, aboutWork(w));
-    }
-    if (!stopped.length) throw refuse(409, "Nothing is running");
-    return send(res, 200, { ok: true, stopped });
-  }),
+  // Stop a run ({ id }), or with no id everything that's running (send.service.ts, stopRuns).
+  post("/api/stop", { id: sent }, ({ res, body }) => send(res, 200, { ok: true, stopped: stopRuns(body.id ? String(body.id) : undefined) })),
 
+  // Answer a card that waits ({ id, answer }): send.service.ts, answerCard, which holds an answer
+  // from another machine to the rule for answers from away.
   post("/api/answer", { id: sent, answer: text }, ({ req, res, body }) => {
-    // Withdrawn: its run was stopped or ended, or what asked it is gone, so nothing waits on the answer.
-    if (!isWaiting(String(body.id))) throw refuse(404, wasWithdrawn(String(body.id)) ? "That question was withdrawn: the run that asked it was stopped or has ended, so nothing was done" : "That question was already answered");
-    // From another machine, what may be answered is the rule a phone's button goes through as well
-    // (refusedFromAway, ask.service.ts): no pattern, no "always", no yes that keeps commands to run by itself.
-    const asked = openAsks().find((q) => q.id === String(body.id));
-    const no = !fromHere(req) && asked ? refusedFromAway(asked, body.answer) : null;
-    if (no) throw refuse(403, onlyHere(no.what, no.still));
-    noteAsked();
-    answerAsk(String(body.id), body.answer);
+    answerCard(String(body.id), body.answer, fromHere(req));
     return send(res, 200, { ok: true });
   }),
 

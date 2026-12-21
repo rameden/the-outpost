@@ -10,17 +10,15 @@
 import { useRef, useState } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { glide, motionOK } from "../utils/motion.ts";
-import { Button, Count, CrewBar, type Crew as PartCrew, type CrewBarMember } from "../parts/parts.tsx";
+import { Button, Count, CrewBar, type CrewBarMember } from "../parts/parts.tsx";
 import { AvatarCostume } from "./Costume.tsx";
-import { markFor } from "./CrewPicture.tsx";
+import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, shortModel } from "../utils/format.ts";
 import { w, a as an, cap } from "../utils/words.ts";
 import type { CampState, Character } from "../types/camp.ts";
 import { statusLine, type CrewStatus } from "../feed/reducer.ts";
 
-// The crew the catalog has a colour for; anyone else is "other", in the colour the camp gave them (cClass).
-const CREW = new Set<string>(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
 
 export type OpenPicker = (c: Character, anchor: HTMLElement) => void;
 
@@ -68,13 +66,10 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
     const outLines = several ? `\n${out.map((q) => `• ${q.brief || cap(an("quest"))}: ${q.waiting ? "waiting for your OK" : q.line || "working"}`).join("\n")}` : "";
     const says = statusLine(st, out);
     const model = shortModel(c.model);
-    const six = CREW.has(c.id);
-    // Their drawing under the pack that's on; with none, their emoji (one of the six would get the Guild's otherwise).
-    const mark = markFor(c.id, c.emoji);
     return {
-      id: key(c), crew: six ? c.id as PartCrew : "other", name: c.name, status: st.status, line: says, level, model,
+      id: key(c), crew: partCrew(c.id), name: c.name, status: st.status, line: says, level, model,
       effort: `${c.effort}${c.maxTurns !== c.defaultMaxTurns ? ` · ${c.maxTurns} turns` : ""}`, custom: c.overridden,
-      ...(mark ? { mark } : six ? { picture: <span className="pc-avatar__emoji">{c.emoji}</span> } : { emoji: c.emoji }),
+      ...ringOf(c.id, c.emoji), // their drawing under the pack that's on; with none, their emoji (one of the camp's own would get the Guild's otherwise)
       className: cClass(c.name) || undefined,
       count: several ? <span aria-label={`${out.length} ${w("quests")} out`}><Count>×{out.length}</Count></span> : undefined,
       title: slim ? `${c.name}: ${says}${outLines}\n${model} · ${c.effort} · Lv ${level}\n${c.role}\nClick to open ${c.name}'s page.`

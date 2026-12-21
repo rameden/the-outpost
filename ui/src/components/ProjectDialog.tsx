@@ -9,12 +9,12 @@
 
 import { useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { cClass, nameNow } from "../utils/format.ts";
+import { cClass, nameNow, takesQuests } from "../utils/format.ts";
 import { friendlyModel } from "../utils/modelNames.ts";
 import type { CampState, History, PickResult, Project, ProjectSettings } from "../types/camp.ts";
 import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "./ModelSelect.tsx";
-import { isSix, ringOf } from "./CrewPicture.tsx";
+import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { Layer } from "./Dialog.tsx";
 import { Avatar, Button, Count, Dialog, Disclosure, Field, FolderAdd, FolderList, Input, ModelRow, RefList, Select, SettingRow, TextArea, type Crew, type FolderRow } from "../parts/parts.tsx";
 
@@ -207,10 +207,10 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
                 placeholder={S?.budgetUsd ? `Same as the ${w("camp")} ($${S.budgetUsd})` : `Same as the ${w("camp")} (none)`} onChange={(ev) => setBudget(ev.target.value)} />
             </SettingRow>
             <SettingRow label="Models" wide>
-              {S?.characters.map((c) => {
+              {S?.characters.filter(takesQuests).map((c) => {
                 const mine = agents[c.id];
                 const efforts = models?.models.find((m) => m.id === mine?.model)?.efforts ?? [];
-                const crew: Crew = isSix(c.id) ? c.id as Crew : "other";
+                const crew: Crew = partCrew(c.id);
                 return (
                   <ModelRow key={c.id} crew={crew} name={c.name} avatar={<Avatar crew={crew} size={22} className={cClass(c.name) || undefined} {...ringOf(c.id, c.emoji)} />}>
                     <ModelSelect label={`${c.name}'s model in this project`} value={mine?.model ?? ""} models={models?.models} auto

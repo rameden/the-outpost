@@ -125,6 +125,27 @@ ${signature}
 ${stackEnd}`);
 tsx = swap(tsx, 'import { cx } from "../utils/format.ts";', 'import { cx } from "../utils/format.ts";\nimport { useModal as usePageModal } from "../hooks/useModal.ts"; // App patch (parts-sync.ts): one modal stack', "the cx import");
 
+// App patch (parts-sync.ts): a seventh crew member, Velocity's own (the Outrider, id "outrider"), who is with
+// the crew only while Velocity is on. The catalog's Crew names the six and "other"; the app adds "outrider",
+// so Avatar, CrewMark, CrewStrip, CrewBar and every part that colours by crew can show them in a colour of
+// their own (--c-outrider and --c-outrider-ink in tokens.css; the rules are added to the stylesheet below).
+if (!tsx.includes('"outrider"')) tsx = swap(tsx, 'export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "other";',
+  'export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "outrider" /* App patch (parts-sync.ts): Velocity\'s crew member */ | "other";', "the Crew type");
+// Their line drawing under the Guild, as the six have theirs in CREW_MARKS: a horse's head, the same paths
+// as PACK_MARKS.guild.outrider in ui/src/config/marks.tsx (a test holds the two together). And CrewMark
+// takes a mark, as Avatar does, so the ring on its own (Velocity's bar, a crew strip) can show the pack's.
+{
+  const at = tsx.indexOf("export const CREW_MARKS"), end = tsx.indexOf("\n};", at);
+  if (at < 0 || end < 0) throw new Error("Can't find CREW_MARKS in the catalog: has it moved?");
+  if (!tsx.slice(at, end).includes("outrider:")) {
+    tsx = tsx.slice(0, end) + '\n  outrider: <><path d="M7.6 20.8 C8.4 18 9.4 16 9 14.2 L5.4 14.4 C3.8 14.4 3 13 3.6 11.6 L5.2 9.2 C6.4 7.2 8 5.6 9.8 4.8 L11 2.6 L12.6 4.6 C16.6 5 19.2 8.6 19.2 13.6 C19.2 16.4 18.6 18.8 18 20.8 Z" /><path d="M10.2 8.6 V8.8" /></>, // App patch (parts-sync.ts): Velocity\'s crew member' + tsx.slice(end);
+  }
+}
+tsx = swap(tsx, "  /** A letter in the ring for a member with no drawing (anyone outside the six). */\n  initial?: string;\n",
+  "  /** A letter in the ring for a member with no drawing (anyone outside the six). */\n  initial?: string;\n  /** App patch (parts-sync.ts). Paths in a 24-unit box to draw in place of the default mark, as on Avatar: the pack's picture of them. */\n  mark?: React.ReactNode;\n", "CrewMark's initial prop");
+tsx = swap(tsx, "export function CrewMark({ crew, label, size = 16, initial, state }: CrewMarkProps) {\n  return (\n    <Avatar crew={crew} label=",
+  "export function CrewMark({ crew, label, size = 16, initial, state, mark }: CrewMarkProps) {\n  return (\n    <Avatar crew={crew} mark={mark} label=", "CrewMark");
+
 // 2. Confirm: a body of more than one paragraph (or a list, a fieldset) isn't put inside a <p>; and
 // `ready` (false: the act can't go ahead yet, as while Move waits for an outpost to be picked) disables
 // the act without busy's spinner, and leaves Cancel alone.
@@ -275,6 +296,13 @@ tsx = swap(tsx, "  useRestoreFocus();\n  return (\n    <aside className=\"pc-dra
   "  const box = React.useRef<HTMLElement>(null);\n  const id = React.useId();\n  useModal(box, onClose); // App patch (parts-sync.ts): on the page's modal stack\n  return (\n    <aside ref={box} className={cx(\"pc-drawer\", className)} data-crew={crew} role=\"dialog\" aria-modal=\"true\" aria-labelledby={id} tabIndex={-1}>", "Drawer's box");
 tsx = swap(tsx, "<Avatar crew={crew} size={56} mark={mark} picture={picture} emoji={emoji} initial={typeof name === \"string\" ? name : undefined} />\n        <div>\n          <h2 className=\"pc-drawer__name\">{name}</h2>",
   "<Avatar crew={crew} size={56} mark={mark} picture={picture} emoji={emoji} initial={typeof name === \"string\" ? name : undefined} className={className} />\n        <div>\n          <h2 className=\"pc-drawer__name\" id={id}>{name}</h2>", "Drawer's head");
+// Drawer and SettingsFrame: something in the head, before the close button. The page puts Velocity's button
+// there while one of them is on top (velocity/spot.tsx), so the bar hangs from it as it does from the top bar.
+tsx = swap(tsx, "  /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */\n  className?: string;\n",
+  "  /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */\n  className?: string;\n  /** App patch (parts-sync.ts). In the head, before the close button. */\n  tools?: React.ReactNode;\n", "Drawer's tools prop");
+tsx = swap(tsx, "words, className, children }: DrawerProps) {", "words, className, tools, children }: DrawerProps) {", "Drawer's signature, for its tools");
+tsx = swap(tsx, "        <Button variant=\"quiet\" icon=\"x\" aria-label=\"Close\" onClick={onClose} />\n      </header>\n      {tabs}\n      <div className=\"pc-drawer__body\">",
+  "        {tools ? <div className=\"pc-drawer__tools\">{tools}<Button variant=\"quiet\" icon=\"x\" aria-label=\"Close\" onClick={onClose} /></div> /* App patch (parts-sync.ts) */\n          : <Button variant=\"quiet\" icon=\"x\" aria-label=\"Close\" onClick={onClose} />}\n      </header>\n      {tabs}\n      <div className=\"pc-drawer__body\">", "Drawer's close button, for its tools");
 // Tabs: the browser's developer tools name each tab and its panel by id (aria-controls, aria-labelledby).
 tsx = swap(tsx, "  onChange: (id: string) => void;\n  label?: string;\n}\n\n/** Words on the page's colour",
   "  onChange: (id: string) => void;\n  label?: string;\n  /** App patch (parts-sync.ts). Gives each tab the id `${ids}-${tab}`, controlling the panel `${ids}-${tab}-pane`. */\n  ids?: string;\n}\n\n/** Words on the page's colour", "Tabs' props");
@@ -293,6 +321,11 @@ tsx = swap(tsx, "      {(onSave || onReset || onCancel) && (\n        <div class
 // (else on its first field, which here would be a box on the open section): Close, as Settings always has.
 tsx = swap(tsx, '<button type="button" className="pc-settings__close" aria-label="Close settings" onClick={onClose}>',
   '<button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}>', "SettingsFrame's close button");
+tsx = swap(tsx, "  /** The section's rows. */\n  children?: React.ReactNode;\n}\n\n/** The Settings modal",
+  "  /** The section's rows. */\n  children?: React.ReactNode;\n  /** App patch (parts-sync.ts). In the head, before the close button. */\n  tools?: React.ReactNode;\n}\n\n/** The Settings modal", "SettingsFrame's tools prop");
+tsx = swap(tsx, "defaultOpen = \"current\", children }: SettingsFrameProps) {", "defaultOpen = \"current\", children, tools }: SettingsFrameProps) {", "SettingsFrame's signature, for its tools");
+tsx = swap(tsx, "            <div className=\"pc-settings__crumbs\">Settings <span>›</span> <b>{crumb}</b></div>\n",
+  "            <div className=\"pc-settings__crumbs\">Settings <span>›</span> <b>{crumb}</b></div>\n            {tools && <div className=\"pc-settings__tools\">{tools}</div> /* App patch (parts-sync.ts) */}\n", "SettingsFrame's head, for its tools");
 // Composer: the page's message box (components/Composer.tsx) keeps its own box, MessageInput, which styles
 // markdown as you type and owns Enter, the @ and / lists and ↑ for an earlier message; so the part takes it in
 // place of its textarea (`input`), with the text kept by the caller. After the + button come the quiet
@@ -837,6 +870,259 @@ export function KeyCapture({ label, keys, onKey, onWaiting, onReset, note, tone 
 }
 
 ${rule}// PC-14 Status\n`, "the Status section, for the Talk button before it");
+// Velocity (the plan's "New Parts Catalog parts"): the catalog has no parts for it yet. Until it does, these
+// are added here, built from what it has (CrewMark, Stamp, Spinner, Kbd, Input, TextArea, Button, and
+// dictation's TalkButton and Waveform above). Drop each as the catalog gains it:
+//   - VelocityBar, the one bar: the crew member's ring, a box that is the typed ask's field and, while an ask
+//     is under way, your words as heard, the Talk button, and a line that says where it stands;
+//   - VelocityButton, the top bar's way into Velocity and what the bar hangs from: the mark, the word and the
+//     talk key, pressed while a turn is on;
+//   - ReadBack, the words about to go and where, with Send, Change (edited in place) and Cancel, and what
+//     to say for each: on its own, or as the bar's lower half;
+//   - ringControl, the action ring: a solid 2px ring round the control that was just used, drawn over the
+//     page so nothing moves, gone after a moment.
+// Nothing here talks to the server: the page (ui/src/velocity/) drives them.
+tsx = swap(tsx, `${rule}// PC-14 Status\n`, `${rule}// App patch (parts-sync.ts): Velocity bar, Velocity button, Read-back and Action ring. Velocity's own parts (you say what you want, and a crew member works the page); not in the catalog yet.
+${rule}export type VelocityState = "idle" | "listening" | "working" | "confirm" | "done" | "error" | "off";
+
+export interface VelocityBarProps {
+  /** Where the ask stands. idle: on, and waiting for you. listening: the microphone is open. working: from the moment you let go until the line comes back, so a slow turn never sits silent. confirm: a send or an answer waits for your yes (its ReadBack is the bar's children). done and error: the line that came back. off: Velocity is switched off. */
+  state: VelocityState;
+  /** The crew member's name in the pack in use. Default "Outrider". */
+  name?: string;
+  /** The name as a sentence says it, with "the" when it takes one: "the Outrider", "Turbo". Default "the" and the name. */
+  called?: string;
+  /** Their ring, in place of the CrewMark the bar draws: the pack's picture of them. */
+  mark?: React.ReactNode;
+  /** Your words as heard: so far while it listens, and in full after. For a typed ask, what you typed. */
+  heard?: string;
+  /** The one line back: what was done, or what went wrong. When off, why (default "Velocity is off."). */
+  reply?: React.ReactNode;
+  /** While it listens, how loud each moment was, oldest first, each 0 to 1: a Waveform's levels. */
+  levels?: number[];
+  /** The talk key as it's written: Ctrl+Alt+Space. */
+  keys?: string;
+  /** The key is pressed once to start and again to stop, not held. */
+  tap?: boolean;
+  /** Why the microphone can't be used here (it was refused, the page isn't secure): the Talk button shows as off, and the bar says to type. */
+  noMic?: string;
+  /** The Talk button was pressed: start listening, or stop. Left out, the bar has no Talk button. */
+  onTalk?: () => void;
+  /** A typed ask, on Enter or the Ask button. Left out, the bar has no field to type in. */
+  onAsk?: (text: string) => void;
+  /** What's typed, when the caller keeps it (with onText). Left out, the bar keeps it and empties the field after an ask. */
+  text?: string;
+  onText?: (text: string) => void;
+  /** Stops a listen or a turn that's under way: a quiet button with Esc on it. The key itself is the caller's. */
+  onStop?: () => void;
+  /** The quiet words at the end of the line, in place of the bar's own: how this listen ends, when it wasn't the key that began it. */
+  hint?: React.ReactNode;
+  /** Small Buttons at the end of the line: Turn on when it's off, Try again after an error. */
+  actions?: React.ReactNode;
+  /** Under the line: the ReadBack, while state is confirm. */
+  children?: React.ReactNode;
+  className?: string;
+}
+
+const VELOCITY_SAYS: Record<Exclude<VelocityState, "idle">, [NonNullable<StampProps["tone"]>, string]> = {
+  listening: ["run", "Listening"], working: ["run", "Working"], confirm: ["wait", "Needs your yes"],
+  done: ["done", "Done"], error: ["fail", "Didn't work"], off: ["idle", "Off"],
+};
+
+/** App patch (parts-sync.ts). Velocity in one bar: the crew member's ring, a box that is the field you type an ask in and, while one is under way, your words as they were heard, the Talk button, and under them one line that says where it stands (listening with the level, working, needs your yes, done, didn't work, off) and what came back. It takes the keyboard only when you click into it. The box is one line and one height in every state: words arriving as you speak run off its left end. */
+export function VelocityBar({ state, name = "Outrider", called = \`the \${name}\`, mark, heard, reply, levels, keys, tap, noMic, onTalk, onAsk, text, onText, onStop, hint, actions, children, className }: VelocityBarProps) {
+  const [own, setOwn] = React.useState("");
+  const typed = text ?? own;
+  const type = (next: string) => { if (text === undefined) setOwn(next); onText?.(next); };
+  const ask = () => { const said = typed.trim(); if (!said || !onAsk) return; onAsk(said); if (text === undefined) setOwn(""); };
+  const under = state === "listening" || state === "working" || state === "confirm"; // an ask is under way: the box shows what was heard
+  const box = React.useRef<HTMLDivElement>(null);
+  // The newest words stay in sight: a long sentence runs off the box's left end, and the box never wraps or grows.
+  React.useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.scrollLeft = el.scrollWidth;
+    el.toggleAttribute("data-over", el.scrollWidth > el.clientWidth + 1);
+  }, [heard, under]);
+  const says = state === "idle" ? null : VELOCITY_SAYS[state];
+  const quote = heard && (state === "done" || state === "error") ? <q className="pc-vbar__quote" title={heard}>{heard}</q> : null;
+  const how = hint ?? (
+    state === "idle" ? (noMic ? <>{noMic}{onAsk && " Type what you want instead."}</>
+      : onTalk && keys ? (tap ? <>Press <Kbd>{keys}</Kbd>, say what you want, and press it again{onAsk && ", or type it"}.</> : <>Hold <Kbd>{keys}</Kbd> and say what you want{onAsk && ", or type it"}.</>)
+      : onAsk ? "Type what you want, and press Enter." : null)
+    : state === "listening" && keys ? (tap ? <>Press <Kbd>{keys}</Kbd> again when you're done.</> : <>Let go of <Kbd>{keys}</Kbd> when you're done.</>)
+    : null);
+  return (
+    <section className={cx("pc-vbar", className)} data-state={state} aria-label={\`Velocity: \${name}\`}>
+      <div className="pc-vbar__row">
+        {mark ?? <CrewMark crew="outrider" label={name} size={24} state={state === "working" ? "working" : state === "confirm" ? "held" : state === "off" ? "off" : undefined} />}
+        {under || !onAsk
+          ? <div ref={box} className="pc-vbar__heard" role="group" aria-label="What was heard">{heard || <span className="pc-vbar__none">{state === "listening" ? "Say what you want…" : state === "off" ? "" : " "}</span>}</div>
+          : <Input className="pc-vbar__box" aria-label={\`Type what you want \${called} to do\`} placeholder={\`Ask \${called}…\`} enterKeyHint="send" autoComplete="off" value={typed} disabled={state === "off"}
+              onChange={e => type(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }} />}
+        {!under && onAsk && <Button small onClick={ask} disabled={state === "off" || !typed.trim()}>Ask</Button>}
+        {onStop && (state === "listening" || state === "working") && <Button variant="quiet" small kbd="Esc" onMouseDown={e => e.preventDefault()} onClick={onStop}>{state === "listening" ? "Cancel" : "Stop"}</Button>}
+        {onTalk && <TalkButton aria-label={\`Talk to \${called}\`} listening={state === "listening"} busy={state === "working"} off={noMic} keys={keys} tap={tap} disabled={state === "off"}
+          title={noMic ?? (state === "listening" ? "Stop listening" : \`Talk to \${called}\${keys ? (tap ? \` (or press \${keys}, talk, and press it again)\` : \` (or hold \${keys} and talk)\`) : ""}\`)}
+          onMouseDown={e => e.preventDefault() /* the keyboard stays where it was */} onClick={onTalk} />}
+      </div>
+      <div className="pc-vbar__line">
+        <span className="pc-vbar__said" role={state === "error" ? "alert" : "status"}>
+          {says && <Stamp tone={says[0]}>{state === "working" && <Spinner label="" />}{says[1]}</Stamp>}
+          {(state === "done" || state === "error") && reply != null && <span className="pc-vbar__reply">{reply}</span>}
+          {state === "off" && <span className="pc-vbar__reply">{reply ?? "Velocity is off."}</span>}
+          {quote}
+        </span>
+        {state === "listening" && levels && <Waveform levels={levels} />}
+        {how && <span className="pc-vbar__hint">{how}</span>}
+        {actions && <span className="pc-vbar__actions">{actions}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export interface VelocityButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Velocity's mark, drawn by the page in its wordmark's colour. */
+  mark?: React.ReactNode;
+  /** The talk key as it's written: Ctrl+Alt+Space. */
+  keys?: string;
+  /** A turn is on (listening, working, a line back, a read-back): pressed, with a solid 2px accent edge. */
+  pressed?: boolean;
+  /** The bar hangs open from it. */
+  open?: boolean;
+  /** The word. Default "Velocity". */
+  children?: React.ReactNode;
+}
+
+/** App patch (parts-sync.ts). The top bar's way into Velocity, and what its bar hangs from: the mark, the word and the talk key, quiet as the bar's own controls. Pressed while a turn is on, with a solid 2px accent edge. On a narrow window the word goes, and the mark and the key stay; on a phone's, the key goes too (there's no key to hold), and it's a 30px square like the bar's other icons. */
+export const VelocityButton = React.forwardRef<HTMLButtonElement, VelocityButtonProps>(function VelocityButton(
+  { mark, keys, pressed, open, className, children = "Velocity", type = "button", ...rest }, ref) {
+  return (
+    <button aria-label={typeof children === "string" ? children : undefined} {...rest} ref={ref} type={type} className={cx("pc-vbtn", className)} aria-pressed={!!pressed} aria-expanded={!!open}>
+      {mark}<span className="pc-vbtn__word">{children}</span>{keys && <Kbd>{keys}</Kbd>}
+    </button>
+  );
+});
+
+export interface ReadBackProps {
+  /** send (default): a request on its way to the crew. answer: an answer to a card that waits. */
+  kind?: "send" | "answer";
+  /** Where the words are going, as it reads in the sentence: "the Quartermaster". For an answer, what is being answered: "the Artificer's question". */
+  to: string;
+  /** The words about to go. */
+  words: string;
+  /** The sentence over the words, in place of the part's own ("Send this to the Quartermaster:"). */
+  lead?: React.ReactNode;
+  /** The button that lets them go. Default Send, or Answer. */
+  action?: string;
+  /** Yes: the words go, as they stand or as they were changed. */
+  onSend: (words: string) => void;
+  onCancel: () => void;
+  /** Whether the words are being changed, when the caller keeps that (a spoken "change it" opens the box): with onEditing. Left out, the part keeps it. */
+  editing?: boolean;
+  onEditing?: (editing: boolean) => void;
+  /** The words are on their way: the buttons wait. */
+  busy?: boolean;
+  /** What to say for each answer, shown beside the buttons. false: this one can't be answered by voice, and nothing is shown. */
+  say?: false | { send?: string; change?: string; cancel?: string };
+  /** Why the last try didn't go. */
+  error?: React.ReactNode;
+  /** The words can't be changed (an approve or a deny): no Change button. */
+  fixed?: boolean;
+}
+
+/** App patch (parts-sync.ts). The words about to go and where they're going, read back before a send or an answer: Send, Change (the words become a box you edit in place; Enter sends, Esc goes back) and Cancel, with what to say for each. It doesn't take the keyboard as it appears, so a spoken yes and a click both answer it. On its own it's drawn as an ask card is; inside a VelocityBar it's the bar's lower half. */
+export function ReadBack({ kind = "send", to, words, lead, action, onSend, onCancel, editing, onEditing, busy, say, error, fixed }: ReadBackProps) {
+  const [own, setOwn] = React.useState(false);
+  const changing = !fixed && (editing ?? own);
+  const [draft, setDraft] = React.useState(words);
+  const root = React.useRef<HTMLDivElement>(null);
+  const id = React.useId();
+  const change = (on: boolean) => { if (on) setDraft(words); if (editing === undefined) setOwn(on); onEditing?.(on); };
+  // Opened, by a click or a spoken "change it": the box takes the keyboard, with the cursor after the last word.
+  React.useEffect(() => {
+    if (!changing) return;
+    setDraft(words);
+    const el = root.current?.querySelector<HTMLTextAreaElement>("textarea");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }, [changing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const back = () => { const had = root.current?.contains(document.activeElement); change(false); if (had) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".pc-readback__change")?.focus()); };
+  const go = () => { const out = (changing ? draft : words).trim(); if (out && !busy) onSend(out); };
+  const does = action ?? (kind === "answer" ? "Answer" : "Send");
+  const s = say === false ? null : { send: "yes", change: "change it", cancel: "cancel", ...say };
+  return (
+    <div ref={root} className="pc-readback" data-kind={kind} role="group" aria-labelledby={id + "-lead"} aria-describedby={changing ? undefined : id + "-words"}>
+      <div className="pc-readback__lead" id={id + "-lead"}>{lead ?? (kind === "answer" ? \`Answer \${to} with:\` : \`Send this to \${to}:\`)}</div>
+      {changing
+        ? <TextArea className="pc-readback__edit" aria-labelledby={id + "-lead"} rows={2} value={draft} disabled={busy} onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); }
+              else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); }
+            }} />
+        : <blockquote className="pc-readback__words" id={id + "-words"}>{words}</blockquote>}
+      {error && <div className="pc-readback__problem" role="alert">{error}</div>}
+      <div className="pc-readback__row">
+        <Button variant="primary" small onClick={go} disabled={busy || !(changing ? draft : words).trim()} aria-busy={busy || undefined}>{busy ? <><Spinner label="" />{does}</> : does}</Button>
+        {changing
+          ? <Button small onClick={back} disabled={busy}>Back</Button>
+          : !fixed && <Button small className="pc-readback__change" onClick={() => change(true)} disabled={busy}>Change</Button>}
+        <Button variant="quiet" small onClick={onCancel} disabled={busy}>Cancel</Button>
+        {changing ? <span className="pc-readback__say">Enter sends. Esc goes back.</span>
+          : s && <span className="pc-readback__say">Or say <b>{s.send}</b>{fixed ? " or " : <>, <b>{s.change}</b> or </>}<b>{s.cancel}</b>.</span>}
+      </div>
+    </div>
+  );
+}
+
+export interface RingOptions {
+  /** How long it stays, in ms. Default 900. */
+  ms?: number;
+  /** Whose hand it was: the ring is their colour. Default "outrider", Velocity's own. */
+  crew?: Crew;
+}
+
+let ringOff: (() => void) | null = null;
+
+/** App patch (parts-sync.ts). The action ring: a solid 2px ring drawn round a control on the page for a moment, to show what was just used. Give it the element, or a selector for it. The ring is drawn over the page (fixed, taking no clicks), so nothing in the layout moves; it follows its control if the page scrolls, and goes after \`ms\`. One at a time: a new ring takes the last one's place. With reduced motion it appears and goes with no fade. It answers a function that clears it early. For the eye only: say what was done in words as well. */
+export function ringControl(target: Element | string | null | undefined, { ms = 900, crew = "outrider" }: RingOptions = {}): () => void {
+  ringOff?.();
+  if (typeof document === "undefined") return () => {};
+  let el: Element | null | undefined;
+  try { el = typeof target === "string" ? document.querySelector(target) : target; } catch { el = null; }
+  if (!el || !el.isConnected) return () => {};
+  const first = el.getBoundingClientRect();
+  if (!first.width && !first.height) return () => {}; // not on show
+  const GAP = 3;
+  const ring = document.createElement("div");
+  ring.className = "pc-ring";
+  ring.setAttribute("aria-hidden", "true");
+  ring.style.setProperty("--c", \`var(--c-\${crew})\`);
+  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) ring.dataset.still = "";
+  else ring.style.animationDelay = \`0ms, \${Math.max(0, ms - 160)}ms\`; // in at once, and out over its last 160ms
+  const round = getComputedStyle(el).borderTopLeftRadius;
+  ring.style.borderRadius = round.endsWith("%") ? round : (parseFloat(round) || 0) + GAP + "px";
+  const place = () => {
+    const r = el.getBoundingClientRect();
+    ring.style.left = r.left - GAP + "px"; ring.style.top = r.top - GAP + "px";
+    ring.style.width = r.width + GAP * 2 + "px"; ring.style.height = r.height + GAP * 2 + "px";
+  };
+  place();
+  document.body.appendChild(ring);
+  let frame = 0;
+  const follow = () => { if (!el.isConnected) return off(); place(); frame = requestAnimationFrame(follow); };
+  frame = requestAnimationFrame(follow);
+  const timer = setTimeout(() => off(), ms);
+  function off() {
+    clearTimeout(timer); cancelAnimationFrame(frame); ring.remove();
+    if (ringOff === off) ringOff = null;
+  }
+  ringOff = off;
+  return off;
+}
+
+${rule}// PC-14 Status\n`, "the Status section, for Velocity's parts before it");
 // Files, diffs and the terminal (components/Files.tsx, Changes.tsx, FilesView.tsx, FileViewer.tsx, FileEditor.tsx,
 // DiffTable.tsx, Terminal.tsx). The parts are the frame and the controls; the app keeps what each one does.
 // Tree: a row's tooltip and class (what kind of file it is, git's mark, a secret that's listed but not opened),
@@ -1003,6 +1289,13 @@ if (!css.includes(".pc-composer__tools")) css = swap(css, ".pc-composer__chips {
 a.pc-chip__name { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .pc-composer__foot > .pc-btn--icon .pc-icon { transition: none; } }
 .pc-composer__chips {`, "the composer's chips");
+// App patch (parts-sync.ts): the seventh crew member's colour (see the Crew type's patch above): wherever a
+// part gives the Wizard theirs by data-crew, the Outrider gets --c-outrider the same way.
+if (!css.includes('[data-crew="outrider"]')) {
+  const lines = css.split("\n");
+  if (!lines.some((l) => l.includes('[data-crew="wizard"]'))) throw new Error("Can't find the crew's colour rules in the catalog: have they changed? (Check by hand and update this script.)");
+  css = lines.flatMap((l) => (l.includes('[data-crew="wizard"]') ? [l, `${l.replaceAll("wizard", "outrider")} /* App patch (parts-sync.ts) */`] : [l])).join("\n");
+}
 // Dictation (TalkButton, Waveform and the Composer's listening line: see their patch above). The pressed
 // button's edge is a solid 2px ring all round, drawn inside it so nothing moves.
 if (!css.includes(".pc-talk")) css = swap(css, ".pc-composer__chips {", `.pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"], .pc-btn--quiet.pc-btn--icon.pc-talk[aria-pressed="true"]:hover { color: var(--accent-deep); background: var(--accent-soft); box-shadow: inset 0 0 0 var(--stroke-mark) var(--accent); } /* App patch (parts-sync.ts) */
@@ -1024,6 +1317,59 @@ if (!css.includes(".pc-talk")) css = swap(css, ".pc-composer__chips {", `.pc-btn
 .pc-keycap__note { margin: 0; font: 13px/1.45 var(--font-sans); color: var(--bad); }
 .pc-keycap__note[data-tone="wait"] { color: var(--muted); }
 .pc-composer__chips {`, "the composer's chips, for dictation");
+// Velocity's parts (VelocityBar, VelocityButton, ReadBack and the action ring: see their patch above). A bar that listens or
+// waits for your yes has a solid 2px accent edge all round, the second pixel drawn inside it so nothing moves.
+if (!css.includes(".pc-vbar")) css = swap(css, ".pc-composer__chips {", `.pc-vbar { display: flex; flex-direction: column; gap: 6px; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: var(--stroke-hair) solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font: var(--text-row); box-shadow: var(--shadow-lg); } /* App patch (parts-sync.ts) */
+.pc-vbar[data-state="listening"], .pc-vbar[data-state="confirm"] { border-color: var(--accent); box-shadow: inset 0 0 0 var(--stroke-hair) var(--accent), var(--shadow-lg); }
+.pc-vbar[data-state="confirm"] { background: var(--accent-soft); }
+.pc-vbar[data-state="off"] { background: var(--surface-2); border-color: var(--border); box-shadow: none; }
+.pc-vbar__row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pc-vbar__row > .pc-avatar { flex: none; }
+.pc-vbar__row > .pc-btn { flex: none; }
+.pc-vbar__box, .pc-vbar__heard { flex: 1 1 0; width: 0; min-width: 0; height: 34px; box-sizing: border-box; }
+.pc-vbar__heard { padding: 7px 10px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font: 14px/18px var(--font-sans); color: var(--text); white-space: pre; overflow: hidden; }
+.pc-vbar__heard[data-over] { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px); mask-image: linear-gradient(to right, transparent, #000 28px); }
+.pc-vbar[data-state="confirm"] .pc-vbar__heard { background: var(--surface); }
+.pc-vbar__none { color: var(--faint); }
+.pc-vbar__box:disabled { opacity: var(--pc-disabled); cursor: default; }
+.pc-vbar__line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; padding-left: 30px; font: var(--text-secondary); color: var(--muted); }
+.pc-vbar__said { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.pc-vbar__said:empty { display: none; }
+.pc-vbar__said .pc-spin { align-self: center; }
+.pc-vbar__reply { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.pc-vbar:is([data-state="done"], [data-state="error"], [data-state="off"]) .pc-vbar__said { flex: 1 1 0; display: flex; }
+.pc-vbar__quote { flex: 1 1 0; width: 0; min-width: 8ch; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-vbar__line > .pc-wave { flex: 1 1 60px; width: 0; }
+.pc-vbar__hint { min-width: 0; }
+.pc-vbar__line > .pc-wave + .pc-vbar__hint { flex: none; }
+.pc-vbar__actions { display: inline-flex; gap: 6px; margin-left: auto; }
+.pc-vbar > .pc-readback { padding: 8px 0 2px 30px; border: 0; border-top: var(--stroke-hair) solid var(--border-strong); border-radius: 0; background: none; box-shadow: none; }
+@media (max-width: 640px) { .pc-vbar__line, .pc-vbar > .pc-readback { padding-left: 0; } .pc-vbar__line > .pc-wave + .pc-vbar__hint { flex: 1 0 100%; } .pc-vbar__row > .pc-btn > .pc-kbd { display: none; } }
+.pc-readback { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border: var(--stroke-mark) solid var(--accent); border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--text); font: var(--text-row); box-shadow: var(--shadow-lg); }
+.pc-readback__lead { font-weight: 600; }
+.pc-readback__words { margin: 0; max-height: 8.8em; overflow-y: auto; padding: 8px 10px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-xs); background: var(--surface); font: var(--text-read); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pc-readback__edit { display: block; width: 100%; min-height: 58px; box-sizing: border-box; resize: vertical; font: var(--text-read); }
+.pc-readback__problem { font: var(--text-secondary); color: var(--text); }
+.pc-readback__problem::before { content: "✕ "; color: var(--bad); font-weight: 700; }
+.pc-readback__row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.pc-readback__say { margin-left: auto; font: var(--text-secondary); color: var(--muted); }
+.pc-readback__say b { font-weight: 600; color: var(--text); }
+.pc-vbtn { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 30px; box-sizing: border-box; padding: 0 8px 0 5px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-xs); background: none; color: var(--muted); font: 400 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.pc-vbtn:hover { background: var(--surface-2); color: var(--text); }
+.pc-vbtn[aria-expanded="true"] { color: var(--text); }
+.pc-vbtn[aria-pressed="true"] { padding: 0 7px 0 4px; border: var(--stroke-mark) solid var(--accent); color: var(--text); }
+.pc-vbtn:focus-visible { outline: var(--stroke-mark) solid var(--accent); outline-offset: 2px; }
+.pc-vbtn > svg { display: block; flex: none; width: 18px; height: 18px; }
+.pc-drawer__tools, .pc-settings__tools { display: flex; align-items: center; gap: 8px; }
+.pc-settings__tools { margin-left: auto; }
+@media (max-width: 760px) { .pc-vbtn__word { display: none; } }
+@media (max-width: 480px) { .pc-vbtn, .pc-vbtn[aria-pressed="true"] { width: 30px; padding: 0; justify-content: center; } .pc-vbtn > .pc-kbd { display: none; } }
+.pc-ring { position: fixed; z-index: 90; box-sizing: border-box; pointer-events: none; border: var(--stroke-mark) solid var(--c, var(--c-outrider)); animation: pc-ring-in var(--duration-enter) var(--ease-out), pc-ring-out var(--duration-leave) ease-in 740ms forwards; }
+.pc-ring[data-still] { animation: none; }
+@keyframes pc-ring-in { from { opacity: 0; transform: scale(1.12); } }
+@keyframes pc-ring-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pc-ring { animation: none; } }
+.pc-composer__chips {`, "the composer's chips, for Velocity");
 // AskCard's folds (see its patch above): the plan as it was written, inside the card, and an answered command as one line.
 if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask--held {", `.pc-ask .pc-disc { border-top: 0; }
 .pc-ask .pc-disc__head { padding: 0; }

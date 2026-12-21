@@ -19,7 +19,7 @@ import { useBrowserShots } from "../browser/popout.ts";
 import { FilesPanel, FilesRail } from "../components/Files.tsx";
 import { NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
-import { appendToNote, newNote, noteFile, notesNow, openNote, titleOf } from "../stores/notes.store.ts";
+import { appendToNote, newNote, noteFile, notesNow, keptLine, openNote } from "../stores/notes.store.ts";
 import { LayoutFrame, railSide } from "../components/Zones.tsx";
 import { Presence } from "../components/Presence.tsx";
 import { hear, MENU_BROWSER } from "../services/bus.service.ts";
@@ -39,6 +39,7 @@ import { wearPack } from "../stores/themes.store.ts";
 import { setWords, w } from "../utils/words.ts";
 import { Home } from "../components/Home.tsx";
 import { api, errorText } from "../services/api.service.ts";
+import { noteVelocity } from "../services/velocity.service.ts";
 import type { History as HistoryData, Project, SendResult } from "../types/camp.ts";
 import { suggestedDefault, latestLiveRun, usePast, type ActivityTab, type View } from "../feed/conversation.ts";
 import { useFeed } from "../feed/store.ts";
@@ -73,6 +74,9 @@ import { lazyView } from "../services/build.service.ts";
 import { useKonami } from "../egg/konami.ts";
 import { Lines, Skeleton } from "../components/Skeleton.tsx";
 import { matches } from "../config/shortcuts.ts";
+import { Velocity, useVelocityContext } from "../velocity/Velocity.tsx";
+import { useVelocityHands } from "../velocity/useVelocityHands.ts";
+import { settingsGroups } from "../settings/sections.ts";
 
 // The big pieces that not every visit opens load when they're first opened, each its own script:
 // the terminal (xterm.js is a quarter of the page's code), the browser, Orbit, Settings, the Tickets page and
@@ -137,6 +141,8 @@ export function App({ store }: { store: FeedStore }) {
   const { S, refresh, patch, stale } = useCampState(!!settings || !!palette || view.kind === "memory" || view.kind === "activity");
   // The skills on disk are / commands too (/pr-review …): the / menu and the palette list them, and the message box sends them (Composer.tsx).
   useEffect(() => { if (S?.installedSkills) joinCommands("skills", skillCommands(S.installedSkills)); }, [S?.installedSkills]);
+  // Velocity's talk key, as the outpost has it, for the key rules and the shortcut sheet.
+  useEffect(() => noteVelocity(S?.velocity), [S?.velocity]);
   const conn = useCampEvents(store, refresh);
 
   const [agentId, setAgentId] = useState<string | null>(null);
@@ -240,7 +246,7 @@ export function App({ store }: { store: FeedStore }) {
     if (target) appendToNote(target.id, text);
     else newNote({ text, from: conversation ? { conversation: conversation.id, title: conversation.title } : undefined });
     if (hasNotes) showNotes(true);
-    tell(store, `${target ? `Added to the note “${titleOf(target)}”` : "Kept in a new note"}${hasNotes ? "" : ". Notes has no zone in your layout: give it one with /layout to see it."}`);
+    tell(store, keptLine(target, hasNotes));
   };
 
   // ---------- Getting about from the keyboard ----------
@@ -272,8 +278,13 @@ export function App({ store }: { store: FeedStore }) {
     if (hasNotes) showNotes(true); else { tell(store, "Notes has no zone in your layout yet: pick one for it here."); setLayoutEditor({}); }
   };
   // What each of the page's commands does (useCommands.ts).
-  const command = useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn: !!S?.settings.adhdReplies, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard });
+  const command = useCommands({ store, composer, refresh, nav, panels, conversation, project, convRunning, adhdOn: !!S?.settings.adhdReplies, velocityOn: !!S?.velocity?.on, here: !!S?.here, hasFiles, asks, needs, nextDecision, goToNeed, noteIt, openPath, goHome, setPalette, setKeysOpen, setWizard });
   // The newest of each, for the listeners and the handlers below that are set up once.
+  // Velocity (velocity/): the bar, the talk key and the Outrider's hands on the page. Its button sits in
+  // the top bar, or in the top strip of a view over it, and the bar hangs from the button.
+  const velocityCtx = useVelocityContext(S);
+  const velocitySections = useMemo(() => settingsGroups().flatMap((g) => g.items.map(([id, label]) => ({ id, label }))), [S?.pack]); // eslint-disable-line react-hooks/exhaustive-deps
+  const velocityHands = useVelocityHands({ S, command, nav, panels, asks, ctx: velocityCtx, openPath, sections: velocitySections });
   const act = useRef({ command, openPath, toggleFocus, goToNeed, noteIt });
   act.current = { command, openPath, toggleFocus, goToNeed, noteIt };
   useEffect(() => hear((ask) => {
@@ -599,6 +610,7 @@ export function App({ store }: { store: FeedStore }) {
       )}
       {/* Text selected in the thread: a small bar beside it, to keep it in a note or have it read aloud. */}
       {!page && <PickToNote active={hasNotes && notesOpen} onAdd={onPickToNote} />}
+      <ZoneBoundary name="Velocity"><Velocity S={S} hands={velocityHands} /></ZoneBoundary>
       {/* "Are you sure?", asked from anywhere on the page (ask() in Confirm.tsx). */}
       <ConfirmHost />
       <Decorations store={store} finished={S?.finishedLately} />

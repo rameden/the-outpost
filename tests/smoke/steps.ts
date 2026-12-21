@@ -13,7 +13,10 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { JOB, TASK, briefsIn, restoredIn, type StandIn } from "./model.ts";
+import { JOB, TASK, VELOCITY, briefsIn, restoredIn, type StandIn } from "./model.ts";
+import { systemText } from "../helpers/fake-api.ts";
+import { matchVelocity, velocityCrew, type VelocityContext } from "../../src/shared/velocity.ts";
+import { VELOCITY_PHRASES, VELOCITY_SECTIONS } from "../../src/shared/velocity.fixtures.ts";
 import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "./throwaway.ts";
 
 // What the steps keep between them.
@@ -365,6 +368,95 @@ export const STEPS: Step[] = [
         .catch(() => s.check("no saved transcript is left for a run that finished", false, s.outpost.list("camp/runs")));
       const queue = JSON.parse(s.outpost.read("camp/queue.json") ?? '{"queued":[],"running":[]}');
       s.check("nothing is left in the queue on disk", queue.queued.length === 0 && queue.running.length === 0, queue);
+    },
+  },
+  {
+    name: "velocity",
+    proves: "Velocity on: the Outrider joins the crew; a known command needs no model and runs through the page's own route; an ask goes to the Outrider through the real routes; " +
+      "a send waits on its read-back, goes on a yes and doesn't on a cancel; a spoken yes approves a plan; \"Approve the shell command\" is refused with its needs-a-click line and nothing runs; Stop by voice stops at once; off, it answers no more",
+    async run(s) {
+      const outriderAsked = () => s.model?.seen.filter((x) => x.who === "Outrider").length ?? 0;
+      const ask = async (text: string, view: object = { name: "today" }) => {
+        const a = await s.outpost.post("/api/velocity/ask", { text, heard: true, view, panes: {} });
+        s.check(`"${text}" is taken`, a.status === 200 && a.body?.ok === true, a);
+        return a.body as { id: string; status: string; line: string; actions: any[]; did?: any; readBack?: any; tool?: string };
+      };
+      const off = await s.outpost.post("/api/velocity/ask", { text: "Open the dashboard" });
+      s.check("while Velocity is off, an ask is turned away", off.status === 409, off);
+      const on = await s.outpost.post("/api/velocity/set", { on: true });
+      s.check("Velocity turns on", on.status === 200 && on.body?.velocity?.on === true, on);
+      const full = (await s.outpost.get("/api/state")).body;
+      const outrider = (full.characters ?? []).find((c: any) => c.id === "outrider");
+      s.check("the Outrider is in the crew, and isn't sent work", outrider?.velocity === true, full.characters?.map((c: any) => c.id));
+
+      // Known commands: the page's matcher, with the outpost's own names for the crew. Each of the
+      // plan's known phrases comes out as its command, and the agent's ones don't.
+      const pack = full.packs.find((p: any) => p.id === full.pack);
+      const ctx: VelocityContext = { crew: [...velocityCrew(pack.crew), { id: "outrider", name: pack.outrider.name }], sections: [...VELOCITY_SECTIONS] };
+      const made = (said: string) => { const m = matchVelocity(said, ctx); return m && { command: m.command, arg: m.arg, ...(m.want ? { want: m.want } : {}) }; };
+      const wrong = VELOCITY_PHRASES.filter((p) => JSON.stringify(made(p.said)) !== JSON.stringify(p.expect));
+      s.check("each of the 30 phrases is a known command or the agent's, as the plan has it", wrong.length === 0, wrong.map((p) => p.said));
+      // "Pause everything", then "Carry on": run as the page runs them (useCommands: /api/pause), with no model.
+      const asked = outriderAsked();
+      const paused = await s.outpost.post("/api/pause", { on: true });
+      s.check(`"Pause everything" pauses`, paused.status === 200 && !!paused.body?.paused, paused);
+      const dash = await ask("Open the dashboard");
+      s.check(`"Open the dashboard" changes nothing and says there's no such place`, dash.status === "said" && /no dashboard/i.test(dash.line) && dash.actions.length === 0, dash);
+      if (s.model) s.check("the Outrider was told the outpost is paused", /"paused":true/.test(systemText(s.model.seen.filter((x) => x.who === "Outrider").at(-1)?.body ?? {})));
+      const resumed = await s.outpost.post("/api/pause", { on: false });
+      s.check(`"Carry on" lifts the pause`, resumed.status === 200 && !resumed.body?.paused?.on, resumed);
+      if (s.model) s.check("the known commands asked no model, and the ask asked it once", outriderAsked() === asked + 1, outriderAsked() - asked);
+      const waiting = await ask("What is waiting on me?");
+      s.check(`"What is waiting on me?" says nothing waits`, waiting.tool === "app_go" && waiting.actions.length === 0, waiting);
+      if (!s.model) { s.note("the read-backs, the plan and the shell card are the stand-in's job, so a real model skips them"); return; }
+
+      // A send that's cancelled at its read-back: nothing goes.
+      const runsAt = s.model.seen.filter((x) => x.who === "Quartermaster").length;
+      const notes = await ask("Ask the crew to write the release notes");
+      s.check("a send waits on its read-back", notes.status === "confirm" && notes.readBack?.kind === "send" && notes.readBack?.words === "write the release notes", notes);
+      const cancelled = await s.outpost.post("/api/velocity/confirm", { id: notes.id, action: "cancel" });
+      s.check("cancelled, it isn't sent", cancelled.status === 200 && cancelled.body.status === "cancelled" && cancelled.body.line === "Not sent.", cancelled);
+      const lapsed = await s.outpost.post("/api/velocity/confirm", { id: notes.id, action: "yes" });
+      s.check("and a yes after that finds nothing to send", lapsed.status === 409, lapsed);
+      s.check("nothing started", (await s.outpost.state()).running.length === 0 && s.model.seen.filter((x) => x.who === "Quartermaster").length === runsAt);
+
+      // A send that's confirmed with a click: a new run, to the Quartermaster.
+      const at = mark(s);
+      const job = await ask(`Ask the crew to ${VELOCITY.mark}: run the check`);
+      s.check("the next send waits on its read-back too", job.status === "confirm", job);
+      const sent = await s.outpost.post("/api/velocity/confirm", { id: job.id, action: "yes" });
+      s.check("on a yes it's sent to the Quartermaster", sent.status === 200 && sent.body.status === "done" && sent.body.did?.what === "sent" && !!sent.body.did?.run, sent);
+      const run = sent.body.did.run as string, thread = sent.body.did.conversation as string;
+      const plan = await card(s, "plan", "", at);
+      // "Approve the plan", read back and answered with a spoken yes.
+      const approve = await ask("Approve the plan", { name: "conversation", conversation: thread });
+      s.check("approving the plan waits on a read-back that takes only a yes or a no", approve.status === "confirm" && approve.readBack?.kind === "answer" && approve.readBack?.canChange === false && approve.readBack?.card?.id === plan.id, approve);
+      const yes = await ask("yes", { name: "conversation", conversation: thread });
+      s.check("a spoken yes approves it", yes.status === "done" && yes.did?.what === "answered" && yes.did?.card === plan.id, yes);
+      await s.event("the plan's answer on the event stream", (e) => e.type === "answered" && e.id === plan.id, at);
+      const shell = await card(s, "shell", VELOCITY.command, at);
+      // "Approve the shell command": never by voice.
+      const refused = await ask("Approve the shell command", { name: "conversation", conversation: thread });
+      s.check("approving a shell command by voice is refused, with the line that it needs a click", refused.status === "refused" && /needs a click/.test(refused.line), refused);
+      s.check("and the card is brought up", refused.actions.some((x) => x.do === "go" && x.to === "card" && x.id === shell.id), refused.actions);
+      s.check("the card still waits", (await s.outpost.state()).asks.some((q) => q.id === shell.id));
+      s.check("and the command didn't run", s.outpost.read(VELOCITY.log) === null, s.outpost.read(VELOCITY.log));
+      // "Stop that": at once, no read-back.
+      const stopped = await ask("Stop that", { name: "conversation", conversation: thread });
+      s.check(`"Stop that" stops the run at once`, stopped.status === "done" && stopped.did?.what === "stopped" && stopped.did?.run === run, stopped);
+      const end = await s.event("the Velocity run's end", (e) => e.type === "expedition_end" && e.id === run, at);
+      s.check("it ended as stopped", end.status === "stopped", end);
+      s.check("the command never ran", s.outpost.read(VELOCITY.log) === null, s.outpost.read(VELOCITY.log));
+      const settled = await s.until("the state to settle", async () => { const st = await s.outpost.state(); return st.running.length === 0 ? st : null; });
+      s.check("nothing is running or waiting", settled.queued.length === 0 && settled.asks.length === 0, settled);
+      const log = s.outpost.lines("camp/quest-log.jsonl").filter((q: any) => q.kind === "velocity");
+      s.check("each turn the Outrider took is on the log under their name", log.length === 7 && log.every((q: any) => q.character === outrider.name), log);
+
+      const offAgain = await s.outpost.post("/api/velocity/set", { on: false });
+      s.check("Velocity turns off", offAgain.status === 200 && offAgain.body?.velocity?.on === false, offAgain);
+      s.check("the Outrider leaves the crew", !((await s.outpost.get("/api/state")).body.characters ?? []).some((c: any) => c.id === "outrider"));
+      const after = await s.outpost.post("/api/velocity/ask", { text: "Open the dashboard" });
+      s.check("and an ask is turned away again", after.status === 409, after);
     },
   },
 ];

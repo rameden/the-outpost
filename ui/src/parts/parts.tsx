@@ -107,7 +107,7 @@ export type IconName = keyof typeof ICONS;
 
 
 /** The crew colours. Anything else draws in c-other. */
-export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "other";
+export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "outrider" /* App patch (parts-sync.ts): Velocity's crew member */ | "other";
 
 // ---------------------------------------------------------------------------
 // PC-12 Icon
@@ -844,6 +844,248 @@ export function KeyCapture({ label, keys, onKey, onWaiting, onReset, note, tone 
 }
 
 // ---------------------------------------------------------------------------
+// App patch (parts-sync.ts): Velocity bar, Velocity button, Read-back and Action ring. Velocity's own parts (you say what you want, and a crew member works the page); not in the catalog yet.
+// ---------------------------------------------------------------------------
+export type VelocityState = "idle" | "listening" | "working" | "confirm" | "done" | "error" | "off";
+
+export interface VelocityBarProps {
+  /** Where the ask stands. idle: on, and waiting for you. listening: the microphone is open. working: from the moment you let go until the line comes back, so a slow turn never sits silent. confirm: a send or an answer waits for your yes (its ReadBack is the bar's children). done and error: the line that came back. off: Velocity is switched off. */
+  state: VelocityState;
+  /** The crew member's name in the pack in use. Default "Outrider". */
+  name?: string;
+  /** The name as a sentence says it, with "the" when it takes one: "the Outrider", "Turbo". Default "the" and the name. */
+  called?: string;
+  /** Their ring, in place of the CrewMark the bar draws: the pack's picture of them. */
+  mark?: React.ReactNode;
+  /** Your words as heard: so far while it listens, and in full after. For a typed ask, what you typed. */
+  heard?: string;
+  /** The one line back: what was done, or what went wrong. When off, why (default "Velocity is off."). */
+  reply?: React.ReactNode;
+  /** While it listens, how loud each moment was, oldest first, each 0 to 1: a Waveform's levels. */
+  levels?: number[];
+  /** The talk key as it's written: Ctrl+Alt+Space. */
+  keys?: string;
+  /** The key is pressed once to start and again to stop, not held. */
+  tap?: boolean;
+  /** Why the microphone can't be used here (it was refused, the page isn't secure): the Talk button shows as off, and the bar says to type. */
+  noMic?: string;
+  /** The Talk button was pressed: start listening, or stop. Left out, the bar has no Talk button. */
+  onTalk?: () => void;
+  /** A typed ask, on Enter or the Ask button. Left out, the bar has no field to type in. */
+  onAsk?: (text: string) => void;
+  /** What's typed, when the caller keeps it (with onText). Left out, the bar keeps it and empties the field after an ask. */
+  text?: string;
+  onText?: (text: string) => void;
+  /** Stops a listen or a turn that's under way: a quiet button with Esc on it. The key itself is the caller's. */
+  onStop?: () => void;
+  /** The quiet words at the end of the line, in place of the bar's own: how this listen ends, when it wasn't the key that began it. */
+  hint?: React.ReactNode;
+  /** Small Buttons at the end of the line: Turn on when it's off, Try again after an error. */
+  actions?: React.ReactNode;
+  /** Under the line: the ReadBack, while state is confirm. */
+  children?: React.ReactNode;
+  className?: string;
+}
+
+const VELOCITY_SAYS: Record<Exclude<VelocityState, "idle">, [NonNullable<StampProps["tone"]>, string]> = {
+  listening: ["run", "Listening"], working: ["run", "Working"], confirm: ["wait", "Needs your yes"],
+  done: ["done", "Done"], error: ["fail", "Didn't work"], off: ["idle", "Off"],
+};
+
+/** App patch (parts-sync.ts). Velocity in one bar: the crew member's ring, a box that is the field you type an ask in and, while one is under way, your words as they were heard, the Talk button, and under them one line that says where it stands (listening with the level, working, needs your yes, done, didn't work, off) and what came back. It takes the keyboard only when you click into it. The box is one line and one height in every state: words arriving as you speak run off its left end. */
+export function VelocityBar({ state, name = "Outrider", called = `the ${name}`, mark, heard, reply, levels, keys, tap, noMic, onTalk, onAsk, text, onText, onStop, hint, actions, children, className }: VelocityBarProps) {
+  const [own, setOwn] = React.useState("");
+  const typed = text ?? own;
+  const type = (next: string) => { if (text === undefined) setOwn(next); onText?.(next); };
+  const ask = () => { const said = typed.trim(); if (!said || !onAsk) return; onAsk(said); if (text === undefined) setOwn(""); };
+  const under = state === "listening" || state === "working" || state === "confirm"; // an ask is under way: the box shows what was heard
+  const box = React.useRef<HTMLDivElement>(null);
+  // The newest words stay in sight: a long sentence runs off the box's left end, and the box never wraps or grows.
+  React.useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.scrollLeft = el.scrollWidth;
+    el.toggleAttribute("data-over", el.scrollWidth > el.clientWidth + 1);
+  }, [heard, under]);
+  const says = state === "idle" ? null : VELOCITY_SAYS[state];
+  const quote = heard && (state === "done" || state === "error") ? <q className="pc-vbar__quote" title={heard}>{heard}</q> : null;
+  const how = hint ?? (
+    state === "idle" ? (noMic ? <>{noMic}{onAsk && " Type what you want instead."}</>
+      : onTalk && keys ? (tap ? <>Press <Kbd>{keys}</Kbd>, say what you want, and press it again{onAsk && ", or type it"}.</> : <>Hold <Kbd>{keys}</Kbd> and say what you want{onAsk && ", or type it"}.</>)
+      : onAsk ? "Type what you want, and press Enter." : null)
+    : state === "listening" && keys ? (tap ? <>Press <Kbd>{keys}</Kbd> again when you're done.</> : <>Let go of <Kbd>{keys}</Kbd> when you're done.</>)
+    : null);
+  return (
+    <section className={cx("pc-vbar", className)} data-state={state} aria-label={`Velocity: ${name}`}>
+      <div className="pc-vbar__row">
+        {mark ?? <CrewMark crew="outrider" label={name} size={24} state={state === "working" ? "working" : state === "confirm" ? "held" : state === "off" ? "off" : undefined} />}
+        {under || !onAsk
+          ? <div ref={box} className="pc-vbar__heard" role="group" aria-label="What was heard">{heard || <span className="pc-vbar__none">{state === "listening" ? "Say what you want…" : state === "off" ? "" : " "}</span>}</div>
+          : <Input className="pc-vbar__box" aria-label={`Type what you want ${called} to do`} placeholder={`Ask ${called}…`} enterKeyHint="send" autoComplete="off" value={typed} disabled={state === "off"}
+              onChange={e => type(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }} />}
+        {!under && onAsk && <Button small onClick={ask} disabled={state === "off" || !typed.trim()}>Ask</Button>}
+        {onStop && (state === "listening" || state === "working") && <Button variant="quiet" small kbd="Esc" onMouseDown={e => e.preventDefault()} onClick={onStop}>{state === "listening" ? "Cancel" : "Stop"}</Button>}
+        {onTalk && <TalkButton aria-label={`Talk to ${called}`} listening={state === "listening"} busy={state === "working"} off={noMic} keys={keys} tap={tap} disabled={state === "off"}
+          title={noMic ?? (state === "listening" ? "Stop listening" : `Talk to ${called}${keys ? (tap ? ` (or press ${keys}, talk, and press it again)` : ` (or hold ${keys} and talk)`) : ""}`)}
+          onMouseDown={e => e.preventDefault() /* the keyboard stays where it was */} onClick={onTalk} />}
+      </div>
+      <div className="pc-vbar__line">
+        <span className="pc-vbar__said" role={state === "error" ? "alert" : "status"}>
+          {says && <Stamp tone={says[0]}>{state === "working" && <Spinner label="" />}{says[1]}</Stamp>}
+          {(state === "done" || state === "error") && reply != null && <span className="pc-vbar__reply">{reply}</span>}
+          {state === "off" && <span className="pc-vbar__reply">{reply ?? "Velocity is off."}</span>}
+          {quote}
+        </span>
+        {state === "listening" && levels && <Waveform levels={levels} />}
+        {how && <span className="pc-vbar__hint">{how}</span>}
+        {actions && <span className="pc-vbar__actions">{actions}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export interface VelocityButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Velocity's mark, drawn by the page in its wordmark's colour. */
+  mark?: React.ReactNode;
+  /** The talk key as it's written: Ctrl+Alt+Space. */
+  keys?: string;
+  /** A turn is on (listening, working, a line back, a read-back): pressed, with a solid 2px accent edge. */
+  pressed?: boolean;
+  /** The bar hangs open from it. */
+  open?: boolean;
+  /** The word. Default "Velocity". */
+  children?: React.ReactNode;
+}
+
+/** App patch (parts-sync.ts). The top bar's way into Velocity, and what its bar hangs from: the mark, the word and the talk key, quiet as the bar's own controls. Pressed while a turn is on, with a solid 2px accent edge. On a narrow window the word goes, and the mark and the key stay; on a phone's, the key goes too (there's no key to hold), and it's a 30px square like the bar's other icons. */
+export const VelocityButton = React.forwardRef<HTMLButtonElement, VelocityButtonProps>(function VelocityButton(
+  { mark, keys, pressed, open, className, children = "Velocity", type = "button", ...rest }, ref) {
+  return (
+    <button aria-label={typeof children === "string" ? children : undefined} {...rest} ref={ref} type={type} className={cx("pc-vbtn", className)} aria-pressed={!!pressed} aria-expanded={!!open}>
+      {mark}<span className="pc-vbtn__word">{children}</span>{keys && <Kbd>{keys}</Kbd>}
+    </button>
+  );
+});
+
+export interface ReadBackProps {
+  /** send (default): a request on its way to the crew. answer: an answer to a card that waits. */
+  kind?: "send" | "answer";
+  /** Where the words are going, as it reads in the sentence: "the Quartermaster". For an answer, what is being answered: "the Artificer's question". */
+  to: string;
+  /** The words about to go. */
+  words: string;
+  /** The sentence over the words, in place of the part's own ("Send this to the Quartermaster:"). */
+  lead?: React.ReactNode;
+  /** The button that lets them go. Default Send, or Answer. */
+  action?: string;
+  /** Yes: the words go, as they stand or as they were changed. */
+  onSend: (words: string) => void;
+  onCancel: () => void;
+  /** Whether the words are being changed, when the caller keeps that (a spoken "change it" opens the box): with onEditing. Left out, the part keeps it. */
+  editing?: boolean;
+  onEditing?: (editing: boolean) => void;
+  /** The words are on their way: the buttons wait. */
+  busy?: boolean;
+  /** What to say for each answer, shown beside the buttons. false: this one can't be answered by voice, and nothing is shown. */
+  say?: false | { send?: string; change?: string; cancel?: string };
+  /** Why the last try didn't go. */
+  error?: React.ReactNode;
+  /** The words can't be changed (an approve or a deny): no Change button. */
+  fixed?: boolean;
+}
+
+/** App patch (parts-sync.ts). The words about to go and where they're going, read back before a send or an answer: Send, Change (the words become a box you edit in place; Enter sends, Esc goes back) and Cancel, with what to say for each. It doesn't take the keyboard as it appears, so a spoken yes and a click both answer it. On its own it's drawn as an ask card is; inside a VelocityBar it's the bar's lower half. */
+export function ReadBack({ kind = "send", to, words, lead, action, onSend, onCancel, editing, onEditing, busy, say, error, fixed }: ReadBackProps) {
+  const [own, setOwn] = React.useState(false);
+  const changing = !fixed && (editing ?? own);
+  const [draft, setDraft] = React.useState(words);
+  const root = React.useRef<HTMLDivElement>(null);
+  const id = React.useId();
+  const change = (on: boolean) => { if (on) setDraft(words); if (editing === undefined) setOwn(on); onEditing?.(on); };
+  // Opened, by a click or a spoken "change it": the box takes the keyboard, with the cursor after the last word.
+  React.useEffect(() => {
+    if (!changing) return;
+    setDraft(words);
+    const el = root.current?.querySelector<HTMLTextAreaElement>("textarea");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }, [changing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const back = () => { const had = root.current?.contains(document.activeElement); change(false); if (had) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".pc-readback__change")?.focus()); };
+  const go = () => { const out = (changing ? draft : words).trim(); if (out && !busy) onSend(out); };
+  const does = action ?? (kind === "answer" ? "Answer" : "Send");
+  const s = say === false ? null : { send: "yes", change: "change it", cancel: "cancel", ...say };
+  return (
+    <div ref={root} className="pc-readback" data-kind={kind} role="group" aria-labelledby={id + "-lead"} aria-describedby={changing ? undefined : id + "-words"}>
+      <div className="pc-readback__lead" id={id + "-lead"}>{lead ?? (kind === "answer" ? `Answer ${to} with:` : `Send this to ${to}:`)}</div>
+      {changing
+        ? <TextArea className="pc-readback__edit" aria-labelledby={id + "-lead"} rows={2} value={draft} disabled={busy} onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); }
+              else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); }
+            }} />
+        : <blockquote className="pc-readback__words" id={id + "-words"}>{words}</blockquote>}
+      {error && <div className="pc-readback__problem" role="alert">{error}</div>}
+      <div className="pc-readback__row">
+        <Button variant="primary" small onClick={go} disabled={busy || !(changing ? draft : words).trim()} aria-busy={busy || undefined}>{busy ? <><Spinner label="" />{does}</> : does}</Button>
+        {changing
+          ? <Button small onClick={back} disabled={busy}>Back</Button>
+          : !fixed && <Button small className="pc-readback__change" onClick={() => change(true)} disabled={busy}>Change</Button>}
+        <Button variant="quiet" small onClick={onCancel} disabled={busy}>Cancel</Button>
+        {changing ? <span className="pc-readback__say">Enter sends. Esc goes back.</span>
+          : s && <span className="pc-readback__say">Or say <b>{s.send}</b>{fixed ? " or " : <>, <b>{s.change}</b> or </>}<b>{s.cancel}</b>.</span>}
+      </div>
+    </div>
+  );
+}
+
+export interface RingOptions {
+  /** How long it stays, in ms. Default 900. */
+  ms?: number;
+  /** Whose hand it was: the ring is their colour. Default "outrider", Velocity's own. */
+  crew?: Crew;
+}
+
+let ringOff: (() => void) | null = null;
+
+/** App patch (parts-sync.ts). The action ring: a solid 2px ring drawn round a control on the page for a moment, to show what was just used. Give it the element, or a selector for it. The ring is drawn over the page (fixed, taking no clicks), so nothing in the layout moves; it follows its control if the page scrolls, and goes after `ms`. One at a time: a new ring takes the last one's place. With reduced motion it appears and goes with no fade. It answers a function that clears it early. For the eye only: say what was done in words as well. */
+export function ringControl(target: Element | string | null | undefined, { ms = 900, crew = "outrider" }: RingOptions = {}): () => void {
+  ringOff?.();
+  if (typeof document === "undefined") return () => {};
+  let el: Element | null | undefined;
+  try { el = typeof target === "string" ? document.querySelector(target) : target; } catch { el = null; }
+  if (!el || !el.isConnected) return () => {};
+  const first = el.getBoundingClientRect();
+  if (!first.width && !first.height) return () => {}; // not on show
+  const GAP = 3;
+  const ring = document.createElement("div");
+  ring.className = "pc-ring";
+  ring.setAttribute("aria-hidden", "true");
+  ring.style.setProperty("--c", `var(--c-${crew})`);
+  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) ring.dataset.still = "";
+  else ring.style.animationDelay = `0ms, ${Math.max(0, ms - 160)}ms`; // in at once, and out over its last 160ms
+  const round = getComputedStyle(el).borderTopLeftRadius;
+  ring.style.borderRadius = round.endsWith("%") ? round : (parseFloat(round) || 0) + GAP + "px";
+  const place = () => {
+    const r = el.getBoundingClientRect();
+    ring.style.left = r.left - GAP + "px"; ring.style.top = r.top - GAP + "px";
+    ring.style.width = r.width + GAP * 2 + "px"; ring.style.height = r.height + GAP * 2 + "px";
+  };
+  place();
+  document.body.appendChild(ring);
+  let frame = 0;
+  const follow = () => { if (!el.isConnected) return off(); place(); frame = requestAnimationFrame(follow); };
+  frame = requestAnimationFrame(follow);
+  const timer = setTimeout(() => off(), ms);
+  function off() {
+    clearTimeout(timer); cancelAnimationFrame(frame); ring.remove();
+    if (ringOff === off) ringOff = null;
+  }
+  ringOff = off;
+  return off;
+}
+
+// ---------------------------------------------------------------------------
 // PC-14 Status
 // ---------------------------------------------------------------------------
 
@@ -1162,11 +1404,13 @@ export interface DrawerProps {
   words?: PackWords;
   /** App patch (parts-sync.ts). A class for the drawer and its ring: the colour of a member you added. */
   className?: string;
+  /** App patch (parts-sync.ts). In the head, before the close button. */
+  tools?: React.ReactNode;
   children?: React.ReactNode;
 }
 
 /** A crew member's page, in from the right with a hairline edge and a soft side shadow. */
-export function Drawer({ crew, name, role, status, statusLine, model, onModel, modelCustom, level, runs, done, cost, meta, onClose, tabs, foot, mark, picture, emoji, words, className, children }: DrawerProps) {
+export function Drawer({ crew, name, role, status, statusLine, model, onModel, modelCustom, level, runs, done, cost, meta, onClose, tabs, foot, mark, picture, emoji, words, className, tools, children }: DrawerProps) {
   const pw = packWords(words);
   const said = statusLine ?? (status === "active" ? "Working…" : status === "waiting" ? "Waiting for your OK" : pw.camp === "camp" ? `At ${pw.camp}` : `At the ${pw.camp}`);
   const runWords = runs !== undefined
@@ -1192,7 +1436,8 @@ export function Drawer({ crew, name, role, status, statusLine, model, onModel, m
           {role && <p className="pc-drawer__role">{role}</p>}
           {parts.length > 0 && <div className="pc-drawer__meta">{parts.map((p, i) => <React.Fragment key={i}>{p}</React.Fragment>)}</div>}
         </div>
-        <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />
+        {tools ? <div className="pc-drawer__tools">{tools}<Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} /></div> /* App patch (parts-sync.ts) */
+          : <Button variant="quiet" icon="x" aria-label="Close" onClick={onClose} />}
       </header>
       {tabs}
       <div className="pc-drawer__body">{children}</div>
@@ -3942,6 +4187,8 @@ export interface CrewMarkProps {
   size?: 12 | 16 | 24 | 32 | 40;
   /** A letter in the ring for a member with no drawing (anyone outside the six). */
   initial?: string;
+  /** App patch (parts-sync.ts). Paths in a 24-unit box to draw in place of the default mark, as on Avatar: the pack's picture of them. */
+  mark?: React.ReactNode;
   /** working (a small green dot on the ring), held (the ring in accent), off (a plain border-strong ring). */
   state?: "working" | "held" | "off";
 }
@@ -3949,9 +4196,9 @@ export interface CrewMarkProps {
 const MARK_RING: Record<NonNullable<CrewMarkProps["size"]>, AvatarSize> = { 12: 22, 16: 22, 24: 22, 32: 30, 40: 44 };
 
 /** A crew member's ring on its own, where there's no room for the name: the crew strip, a memory rail, a drawer's head. */
-export function CrewMark({ crew, label, size = 16, initial, state }: CrewMarkProps) {
+export function CrewMark({ crew, label, size = 16, initial, state, mark }: CrewMarkProps) {
   return (
-    <Avatar crew={crew} label={state ? `${label}, ${state}` : label} size={MARK_RING[size] ?? 22} initial={initial ?? label}
+    <Avatar crew={crew} mark={mark} label={state ? `${label}, ${state}` : label} size={MARK_RING[size] ?? 22} initial={initial ?? label}
       className="pc-mark" data-state={state} title={label} />
   );
 }
@@ -4418,6 +4665,7 @@ export const CREW_MARKS: Partial<Record<Crew, React.ReactNode>> = {
   artificer: <g transform="translate(-0.8 0.9) rotate(40 12 12)"><rect x="6" y="3.5" width="12" height="6" rx="1.5" /><path d="M12 9.5 V20.5" /></g>,
   warden: <><path d="M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z" /><path d="M8.8 11.9 L11.2 14.3 L15.4 9.9" /></>,
   wizard: <g transform="translate(-0.25 0.5)"><path d="M4 20 L14.5 9.5" /><path d="M17.5 3 V8 M15 5.5 H20" /><path d="M19.5 11.5 V13.5 M18.5 12.5 H20.5" /></g>,
+  outrider: <><path d="M7.6 20.8 C8.4 18 9.4 16 9 14.2 L5.4 14.4 C3.8 14.4 3 13 3.6 11.6 L5.2 9.2 C6.4 7.2 8 5.6 9.8 4.8 L11 2.6 L12.6 4.6 C16.6 5 19.2 8.6 19.2 13.6 C19.2 16.4 18.6 18.8 18 20.8 Z" /><path d="M10.2 8.6 V8.8" /></>, // App patch (parts-sync.ts): Velocity's crew member
 };
 
 /** The ring sizes the app draws: 22 in the crew bar, 30 beside a message, 34 in a Settings or Memory rail, 44 on its own, 56 in a drawer's head. */
@@ -4602,10 +4850,12 @@ export interface SettingsFrameProps {
   defaultOpen?: "current" | "all";
   /** The section's rows. */
   children?: React.ReactNode;
+  /** App patch (parts-sync.ts). In the head, before the close button. */
+  tools?: React.ReactNode;
 }
 
 /** The Settings modal: a dimmed backdrop, a 14px panel with the sections down the left, a crumb head and the open section's rows. */
-export function SettingsFrame({ groups = SETTINGS_GROUPS, section, onSection, onClose, title, inline, defaultOpen = "current", children }: SettingsFrameProps) {
+export function SettingsFrame({ groups = SETTINGS_GROUPS, section, onSection, onClose, title, inline, defaultOpen = "current", children, tools }: SettingsFrameProps) {
   const pressedOutside = React.useRef(false);
   const groupOf = (id: string) => groups.find(g => g.items.some(i => i.id === id))?.title;
   const [open, setOpen] = React.useState<Set<string>>(() => new Set(defaultOpen === "all" ? groups.map(g => g.title) : [groupOf(section) ?? ""]));
@@ -4648,6 +4898,7 @@ export function SettingsFrame({ groups = SETTINGS_GROUPS, section, onSection, on
         <div className="pc-settings__main">
           <header className="pc-settings__head">
             <div className="pc-settings__crumbs">Settings <span>›</span> <b>{crumb}</b></div>
+            {tools && <div className="pc-settings__tools">{tools}</div> /* App patch (parts-sync.ts) */}
             <button type="button" className="pc-settings__close" data-autofocus /* App patch (parts-sync.ts) */ aria-label="Close settings" onClick={onClose}><Icon name="x" /></button>
           </header>
           <div className="pc-settings__body">{children}</div>

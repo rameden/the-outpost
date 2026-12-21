@@ -15,7 +15,7 @@
   --text: #ece6d9; --muted: #b9b2a5; --faint: #a9a293;
   --accent: #f0a640; --accent-deep: #f6bd6c; --accent-soft: #3a2a14; --accent-ink: #1a1206; --bad: #f08c7a; --bad-soft: #33201a;
   --scrim: rgba(3, 5, 10, .6);
-  --c-quartermaster: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-artificer: #e8935f; --c-warden: #8fb0ea; --c-wizard: #d79be0; --c-other: #7cb7c4;
+  --c-quartermaster: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-artificer: #e8935f; --c-warden: #8fb0ea; --c-wizard: #d79be0; --c-outrider: #f090ad; --c-other: #7cb7c4;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
   --shadow-lg: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 2px 4px rgba(0, 0, 0, .35), 0 16px 40px rgba(0, 0, 0, .4);
   color: var(--text); color-scheme: dark;

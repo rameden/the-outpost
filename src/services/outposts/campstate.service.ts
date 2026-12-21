@@ -8,7 +8,8 @@ import { meaningStatus } from "../memory/meaning.service.js";
 import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { OUTPOST } from "../../config/outpost.js";
-import { ROSTER } from "../../config/roster.js";
+import { specOf } from "../../config/roster.js";
+import { velocityState } from "../run/velocity.service.js";
 import { PACKS, RETIRED } from "../../shared/packs.js";
 import { RUNNER_NAMES } from "../../shared/runners.js";
 import { openAsks } from "../run/ask.service.js";
@@ -18,7 +19,7 @@ import { resolveTurns } from "../run/agent.service.js";
 import { sandboxAvailable, sandboxKind } from "../run/sandbox.service.js";
 import { DEFAULT_ALLOW } from "../run/shell.service.js";
 import { loadGoals } from "../run/goals.service.js";
-import { CREW, CREW_IDS, ownOf, activePack, packsLeftOut, currentName, type CrewId } from "../crew/crew.service.js";
+import { CREW, CREW_IDS, ownOf, activePack, packsLeftOut, currentName, takesQuests, type CrewId } from "../crew/crew.service.js";
 import { readMemory, recentSessions, listOutputs, workspace, ensureWorkspace } from "../memory/memory.service.js";
 import { autoState, fixDates, memoryOverview, migratePins, proposals } from "../memory/keeping.service.js";
 import { reviews as learningReviews } from "../memory/learning.service.js";
@@ -122,14 +123,14 @@ function installedSkills() {
 
 export async function agentDetail(id: CrewId) {
   const c = CREW[id];
-  const spec = id === "quartermaster" ? quartermasterSpec() : ROSTER[id];
+  const spec = id === "quartermaster" ? quartermasterSpec() : specOf(id)!;
   const { model, effort } = resolveModel({ id, model: spec.model, effort: spec.effort });
   const runs = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => currentName(q.character) === c.name).reverse();
   const done = runs.filter((r) => r.status === "done").length;
   const costs = runs.map((r) => questCost(r));
   ensureWorkspace(id);
   const memoryFile = workspace(id).memory;
-  const mcp = await mcpToolsFor(id);
+  const mcp = takesQuests(id) ? await mcpToolsFor(id) : []; // Velocity's crew member works the app, and no connector
   // Runs from before runs were linked to transcripts: find the session that ended during the run.
   const sessions = recentSessions(id, 2000);
   const linked = runs.map((r) => {
@@ -193,7 +194,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     here,
     characters: CREW_IDS.map((id) => {
       const c = CREW[id];
-      const base = id === "quartermaster" ? QM_DEFAULTS : ROSTER[id];
+      const base = id === "quartermaster" ? QM_DEFAULTS : specOf(id);
       const { model, effort } = resolveModel({ id, model: base?.model, effort: base?.effort });
       const override = agentSettings(id);
       return {
@@ -207,7 +208,9 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
         maxTurns: resolveTurns({ id, maxTurns: base?.maxTurns }), defaultMaxTurns: base?.maxTurns ?? DEFAULT_TURNS,
         defaultModel: offeredDefault(base?.model ?? DEFAULT_MODEL), defaultEffort: base?.effort ?? "default",
         overridden: !!(override.model || override.effort || override.maxTurns),
-        helpers: id !== "quartermaster" && override.helpers === true, // may send helpers of its own while it works
+        helpers: id !== "quartermaster" && takesQuests(id) && override.helpers === true, // may send helpers of its own while it works
+        // Velocity's crew member: with the crew while Velocity is on, and never sent a quest. Their model is Velocity's setting.
+        ...(takesQuests(id) ? {} : { velocity: true }),
       };
     }),
     // The theme pack that's on, and every pack there is: the page needs the others' names for the
@@ -221,6 +224,8 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // Other models you've connected (DeepSeek, Gemini, Groq, OpenAI, OpenRouter): which, and how many models each offers. Never a key.
     providers: none(() => providersState()),
     anthropic: anthropicKeyState(),
+    // Velocity (velocity.service.ts): whether it's on, and how it's set. Its crew member is in `characters` only while it is.
+    velocity: velocityState(),
     // Reading aloud (voice.service.ts): whether ElevenLabs is connected, and which voice and model read. Never the key.
     voice: voiceState(),
     // What's remembered, line by line, and what's waiting for your say (keeping.service.ts).

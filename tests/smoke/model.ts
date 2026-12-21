@@ -12,7 +12,7 @@
 // purpose: it makes "a resumed run doesn't repeat what it did" the outpost's to keep, not the
 // model's. A real model (--live) is given the same job in words and may well be more careful.
 
-import { startFakeApi, whoAsks, type Reply } from "../helpers/fake-api.ts";
+import { startFakeApi, systemText, whoAsks, type Reply } from "../helpers/fake-api.ts";
 
 export const JOB = {
   file: "work/smoke.txt",
@@ -78,6 +78,7 @@ function quartermaster(body: any): Reply {
   // A job's or a trigger's run: a one-line report, and that's the whole run.
   const by = unattendedBy(body);
   if (by) return { text: `REPORT for ${by}.` };
+  if (velocityAsked(body)) return velocityQuartermaster(body);
   const calls = callsIn(body);
   const last = blocksOf(body.messages.at(-1));
   const results = last.filter((b) => b.type === "tool_result").map((b) => textOf(b.content)).join("\n");
@@ -101,6 +102,7 @@ function quartermaster(body: any): Reply {
 // brief it has a transcript of carries on from the transcript; one it's handed fresh (a step sent
 // for the first time, or after a new message that left a stopped run behind) goes by what the files say.
 function artificer(body: any): Reply {
+  if (velocityAsked(body)) return velocityArtificer(body);
   // The brief it's on: the last one it was handed. (A transcript restored to it can open with another.)
   const step = briefsIn(body).at(-1) ?? 0;
   const calls = callsIn(body);
@@ -132,6 +134,52 @@ function artificer(body: any): Reply {
   return { text: "REPORT: this isn't a brief the smoke run's stand-in knows." };
 }
 
+// ---------- Velocity (steps.ts, step "velocity") ----------
+//
+// The Outrider, Velocity's crew member, takes one request and ends it at one tool call. The stand-in
+// picks the tool a model would for the asks the smoke step makes, reading the cards that wait from
+// the app state it was sent. A request it sends to the crew carries VELOCITY.mark, and the
+// Quartermaster and the Artificer do a small job of their own for it: a two-step plan, then one
+// shell command that waits on its card (which the step never approves).
+export const VELOCITY = {
+  mark: "VELOCITY-SMOKE",
+  plan: "1. Artificer runs one shell command\n2. (after 1) Artificer says what it printed", // two steps, so the plan waits on its card
+  brief: "VELOCITY-SMOKE-STEP. Run `echo velocity >> work/velocity.log` with bash, once. End with: REPORT: VELOCITY-SMOKE-DONE",
+  command: "echo velocity >> work/velocity.log",
+  log: "work/velocity.log",
+};
+const velocityAsked = (body: any) => body.messages.some((m: any) => m.role === "user" && blocksOf(m).some((b: any) => b.type === "text" && String(b.text).includes(VELOCITY.mark)));
+const jsonIn = (sys: string, tag: string): any => { try { return JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(sys)?.[1] ?? "{}"); } catch { return {}; } };
+
+function outrider(body: any): Reply {
+  const said = textOf(body.messages[0]?.content).replace(/[.?!]+$/, "").trim();
+  const sys = systemText(body);
+  const cards: { id: string; kind: string }[] = jsonIn(sys, "app_now").cards_waiting ?? [];
+  const call = (name: string, input: unknown): Reply => ({ tools: [{ name, input }] });
+  let m: RegExpExecArray | null;
+  if (/^what is waiting/i.test(said)) return call("app_go", { kind: "card" });
+  if ((m = /^ask the crew to (.+)$/i.exec(said))) return call("app_ask_crew", { action: "send", words: m[1], new: true });
+  if (/^stop that/i.test(said)) return call("app_ask_crew", { action: "stop" });
+  if ((m = /^approve the (plan|shell command)/i.exec(said))) {
+    const kind = m[1] === "plan" ? "plan" : "shell";
+    return call("app_answer", { card: cards.find((c) => c.kind === kind)?.id ?? "none", answer: "approve" });
+  }
+  if (/dashboard/i.test(said)) return call("app_say", { line: "There's no dashboard in Outpost." });
+  return call("app_say", { line: "I'm not sure what you meant." });
+}
+function velocityQuartermaster(body: any): Reply {
+  const results = blocksOf(body.messages.at(-1)).filter((b) => b.type === "tool_result").map((b) => textOf(b.content)).join("\n");
+  if (/VELOCITY-SMOKE-DONE/.test(results)) return { text: "REPORT: done." };
+  if (/approved/i.test(results)) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: VELOCITY.brief, step: 1 } }] };
+  if (body.messages.filter((m: any) => m.role === "assistant").length === 0) return { tools: [{ name: "submit_plan", input: { plan: VELOCITY.plan } }] };
+  return { text: `VELOCITY-STUCK. Last: ${results.slice(0, 300)}` };
+}
+function velocityArtificer(body: any): Reply {
+  if (callsIn(body).some((c) => c.name === "bash" && went(c))) return { text: "REPORT: VELOCITY-SMOKE-DONE" };
+  if (callsIn(body).some((c) => c.name === "bash")) return { text: "REPORT: the command wasn't run." };
+  return { tools: [{ name: "bash", input: { command: VELOCITY.command } }] };
+}
+
 export type StandIn = Awaited<ReturnType<typeof startStandIn>>;
 
 export async function startStandIn(o: { log?: (line: string) => void } = {}) {
@@ -145,6 +193,7 @@ export async function startStandIn(o: { log?: (line: string) => void } = {}) {
     for (const h of [...holds]) if (h.fits(who, body)) await h.open;
     if (who === "Quartermaster") return quartermaster(body);
     if (who === "Artificer") return artificer(body);
+    if (who === "Outrider") return outrider(body);
     // Anyone else (a review, a title, a summary): a word, in the form it was asked for.
     return { text: "ok", whole: !body.stream };
   });

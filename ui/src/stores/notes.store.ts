@@ -64,6 +64,13 @@ export function titleOf(n: Pick<Note, "title" | "text">) {
   return n.title.trim() || (first.length > 60 ? `${first.slice(0, 60).trimEnd()}…` : first) || "Untitled note";
 }
 
+// What the page says when something is kept in a note: one sentence, with a full stop, and the
+// second when Notes has no zone to show it in.
+export function keptLine(target: Pick<Note, "title" | "text"> | undefined, hasNotes: boolean) {
+  const kept = target ? `Added to the note “${titleOf(target)}”.` : "Kept in a new note.";
+  return hasNotes ? kept : `${kept} Notes has no zone in your layout: give it one with /layout to see it.`;
+}
+
 // A note as a file, to attach to a message: Markdown, under its own name.
 export function noteFile(n: Pick<Note, "title" | "text">): File {
   const name = titleOf(n).replace(/[^\w.\- ()]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 60).replace(/[.\s]+$/, "") || "note";

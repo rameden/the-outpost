@@ -15,15 +15,15 @@ import { Markdown } from "./Markdown.tsx";
 import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
 import { Clamp, Empty } from "./bits.tsx";
-import { isSix, ringOf } from "./CrewPicture.tsx";
+import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { Bubble, Button, Composer, Drawer, LinkButton, NavItem, NavList, Pill, Tabs, TextArea, ToolLine, type Crew as PartCrew } from "../parts/parts.tsx";
+import { VelocitySpot } from "../velocity/spot.tsx";
 import { About } from "./About.tsx";
 
 import { w, a as an, atCamp } from "../utils/words.ts";
 export type AgentTab = "chat" | "runs" | "memory" | "outputs" | "about";
 // The colour a part draws them in: their own if they're one of the six, and otherwise the class of a
 // member you added (cClass), which the drawer and their bubbles carry.
-const partCrew = (id: string | undefined): PartCrew => (isSix(id) ? id as PartCrew : "other");
 const TABS: [AgentTab, string][] = [["chat", "Chat"], ["runs", "Runs"], ["memory", "Memory"], ["outputs", "Outputs"], ["about", "About"]];
 const sourceLabel = (source: string): string | undefined => ({ user: "You", direct: "You", discord: "You (Discord)", brief: `${leadName()}'s brief`, job: "Scheduled job" } as Record<string, string>)[source];
 
@@ -173,7 +173,7 @@ function Run({ a, q }: { a: AgentDetail; q: AgentDetail["runs"][number] }) {
     <li className="agent-run">
       <div className="agent-run__top">
         <Pill tone={ok ? "done" : "bad"}>{spaced(q.status)}</Pill>
-        {q.kind === "job" ? `Job: ${q.job ?? "scheduled"}` : q.kind === "expedition" ? w("Expedition") : w("Quest")}
+        {q.kind === "job" ? `Job: ${q.job ?? "scheduled"}` : q.kind === "velocity" ? "Velocity" : q.kind === "expedition" ? w("Expedition") : w("Quest")}
         <time>{when(q.time)}</time>
       </div>
       <div className="agent-run__meta">
@@ -358,6 +358,7 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
     <div className="agent-drawer">
       <div className="drawer-backdrop" onClick={onClose} />
       <Drawer className={cClass(name) || undefined} crew={partCrew(id)} name={name} role={a?.role ?? character?.role} onClose={onClose}
+        tools={<VelocitySpot />/* Velocity's button, while it's on (velocity/spot.tsx) */}
         {...ringOf(id, emoji)}
         {...(a ? {
           status: st.status, statusLine: status,
