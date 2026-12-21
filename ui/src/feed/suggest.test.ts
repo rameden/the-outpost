@@ -15,6 +15,9 @@ test("a Next step line the crew would carry out becomes the reply, in your words
   expect(suggestReply(ending("**Next step:** apply the patch, then tell me to send the Security Chief."))).toBe("Send the Security Chief.");
   expect(suggestReply(ending("**Next step:** I'd send the Security Chief on a deeper pass of concern 1. They'd check out the branch first. Want me to?")))
     .toBe("Send the Security Chief on a deeper pass of concern 1.");
+  // "whether" is what they'd find out, not a choice between two things.
+  expect(suggestReply(ending("**Next step:** I can send the Scout to confirm how V2 gets its redacted gyda and whether the BFF has a batch lookup. That would remove the biggest unknown from the estimate. Want me to?")))
+    .toBe("Send the Scout to confirm how V2 gets its redacted gyda and whether the BFF has a batch lookup.");
   // Only the step: a second sentence on the same line is something else.
   expect(suggestReply(ending("**Next step:** I'll open the PR and check the state. Still open from earlier: whether to drop the stale line. Do you want that done?")))
     .toBe("Open the PR and check the state.");
@@ -76,6 +79,8 @@ test("no clear way on offers nothing", () => {
   expect(suggestReply("Done: the cache is fixed.")).toBeNull();
   expect(suggestReply(ending("Next step: merge it or close it."))).toBeNull();                 // a choice
   expect(suggestReply(ending("Next step: tell me 1 or 2, and I'll send them."))).toBeNull();
+  expect(suggestReply(ending("Next step: I'll check whether to keep the cache or drop it."))).toBeNull();
+  expect(suggestReply(ending("Next step: whether to drop the stale line."))).toBeNull();      // a question for you
   expect(suggestReply(ending("Next step: which branch should this go on?"))).toBeNull();
   expect(suggestReply(ending("Want me to fix it now, or leave it for the PR?"))).toBeNull();
   expect(suggestReply(ending("Next steps:\n- Commit\n- Open the PR"))).toBeNull();             // several, not one

@@ -27,7 +27,8 @@ const Q = `["“'‘\`]`, ENDQ = `["”'’\`]`;
 const ASKED = new RegExp(`\\b(?:say|reply(?: with)?|respond with|answer(?: with)?|send back)\\s+(?:${Q}([^"”'’\`\\n]{1,60})${ENDQ}|(go|yes|ok|okay|proceed)\\b)(\\s+or\\s+(?:${Q}|go\\b|yes\\b|no\\b))?`, "i");
 
 // Something only you can do, or nothing to do yet: a decision, waiting, a step for later.
-const YOURS = /^(?:decide|choose|pick|answer|none|nothing|wait|you\b|once\b|when\b|after\b|in about\b|in \d)/i;
+// A step that opens on "whether" ("whether to drop the stale line") is a question for you, too.
+const YOURS = /^(?:decide|choose|pick|answer|none|nothing|wait|whether\b|you\b|once\b|when\b|after\b|in about\b|in \d)/i;
 // What says the crew does it: "I'll …", "tell me to …", "have the Engineer …", or work the crew does on the code.
 const CREW_SAID = /\b(?:I'll|I will|I'd|I would|I can|I could|(?:tell|ask) me to)\b/;
 const CREW_SENT = /^(?:[Hh]ave|[Ss]end|[Gg]et|[Ll]et) (?:the )?[A-Z]/;
@@ -78,7 +79,9 @@ const plain = (s: string) => s.replace(/\*\*|__/g, "").replace(/(^|\s)[*_](\S[^*
 function ownWords(step: string, crew: boolean): string | null {
   let s = step.replace(/[.!]+$/, "").trim();
   if (!s || s.length > MAX || s.includes("?")) return null;
-  if (/\bor\b|\beither\b|\bwhether\b/i.test(s)) return null;                       // a choice, not a path
+  // A choice, not a path. "whether" alone isn't one: "find out whether the BFF has a batch lookup" is
+  // what the crew would look into, and a real "whether A or B" has its "or".
+  if (/\bor\b|\beither\b/i.test(s)) return null;
   if (YOURS.test(s)) return null;
   if (crew && !CREW_SAID.test(s) && !CREW_SENT.test(s) && !CREW_WORK.test(s)) return null;
   s = s
