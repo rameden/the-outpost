@@ -10,7 +10,10 @@ enterSandbox("memlog");
 const {
   MEMLOG_PATH, MEMLOG_MAX, NEAR_LOG_PATH, NEAR_MAX,
   logKept, logNear, nearLog, originsOf, trimMemoryLog, trimNearLog,
+  addAbout, readAbout, writeAbout,
 } = await import("./memlog.store.ts");
+const k = await import("../services/memory/keeping.service.ts");
+(await import("../tools/tools.tool.ts")).rl.close();
 const { ARCHIVE_DIR } = await import("./archive.store.ts");
 const { EVIDENCE_PATH, allEvidence } = await import("./evidence.store.ts");
 
@@ -97,4 +100,24 @@ test("memory-near.jsonl rotates to archive once it grows past NEAR_MAX + slack a
   assert.equal(trimNearLog(20), true);
   assert.equal(nearLog().length, 20);
   assert.equal(trimNearLog(20), false);
+});
+
+test("about-you past 20,000 characters keeps every other note when one is forgotten, edited or archived", () => {
+  writeAbout("");
+  for (let i = 1; i <= 150; i++) addAbout(`Preference ${i}: for part ${i} use --part-${i}, ${"and say what was left out ".repeat(5).trim()}`);
+  let rows = readAbout().split("\n");
+  assert.equal(rows.length, 150);
+  assert.ok(rows.join("\n").length > 20_000);
+
+  k.forgetLine("about", rows[0]);
+  rows = rows.slice(1);
+  assert.deepEqual(readAbout().split("\n"), rows, "forgotten: only that one goes");
+
+  k.editLine("about", rows[0], "Preference 2 is told another way");
+  const edited = readAbout().split("\n");
+  assert.match(edited[0], /Preference 2 is told another way/);
+  assert.deepEqual(edited.slice(1), rows.slice(1), "edited: the rest are as they were");
+
+  assert.ok(k.archiveNote("about", edited[3], "not used in 90 days", "2026-12-21"));
+  assert.deepEqual(readAbout().split("\n"), edited.filter((_, i) => i !== 3), "archived: only that one goes");
 });
