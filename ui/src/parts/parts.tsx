@@ -4161,6 +4161,8 @@ export interface CrewMarkProps {
   size?: 12 | 16 | 24 | 32 | 40;
   /** A letter in the ring for a member with no drawing (anyone outside the six). */
   initial?: string;
+  /** App patch (parts-sync.ts). Paths in a 24-unit box to draw in place of the default mark, as on Avatar: the pack's picture of them. */
+  mark?: React.ReactNode;
   /** working (a small green dot on the ring), held (the ring in accent), off (a plain border-strong ring). */
   state?: "working" | "held" | "off";
 }
@@ -4168,9 +4170,9 @@ export interface CrewMarkProps {
 const MARK_RING: Record<NonNullable<CrewMarkProps["size"]>, AvatarSize> = { 12: 22, 16: 22, 24: 22, 32: 30, 40: 44 };
 
 /** A crew member's ring on its own, where there's no room for the name: the crew strip, a memory rail, a drawer's head. */
-export function CrewMark({ crew, label, size = 16, initial, state }: CrewMarkProps) {
+export function CrewMark({ crew, label, size = 16, initial, state, mark }: CrewMarkProps) {
   return (
-    <Avatar crew={crew} label={state ? `${label}, ${state}` : label} size={MARK_RING[size] ?? 22} initial={initial ?? label}
+    <Avatar crew={crew} mark={mark} label={state ? `${label}, ${state}` : label} size={MARK_RING[size] ?? 22} initial={initial ?? label}
       className="pc-mark" data-state={state} title={label} />
   );
 }
@@ -4637,6 +4639,7 @@ export const CREW_MARKS: Partial<Record<Crew, React.ReactNode>> = {
   artificer: <g transform="translate(-0.8 0.9) rotate(40 12 12)"><rect x="6" y="3.5" width="12" height="6" rx="1.5" /><path d="M12 9.5 V20.5" /></g>,
   warden: <><path d="M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z" /><path d="M8.8 11.9 L11.2 14.3 L15.4 9.9" /></>,
   wizard: <g transform="translate(-0.25 0.5)"><path d="M4 20 L14.5 9.5" /><path d="M17.5 3 V8 M15 5.5 H20" /><path d="M19.5 11.5 V13.5 M18.5 12.5 H20.5" /></g>,
+  outrider: <><path d="M7.6 20.8 C8.4 18 9.4 16 9 14.2 L5.4 14.4 C3.8 14.4 3 13 3.6 11.6 L5.2 9.2 C6.4 7.2 8 5.6 9.8 4.8 L11 2.6 L12.6 4.6 C16.6 5 19.2 8.6 19.2 13.6 C19.2 16.4 18.6 18.8 18 20.8 Z" /><path d="M10.2 8.6 V8.8" /></>, // App patch (parts-sync.ts): Velocity's crew member
 };
 
 /** The ring sizes the app draws: 22 in the crew bar, 30 beside a message, 34 in a Settings or Memory rail, 44 on its own, 56 in a drawer's head. */
