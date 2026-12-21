@@ -49,9 +49,10 @@ const read = (file: string) => { try { return readFileSync(file, "utf8").trim();
 export const projectNotes = (id: string) => (SAFE_ID.test(id) ? read(join(dir(id), "notes.md")) : "");
 export const projectBrief = (id: string) => (SAFE_ID.test(id) ? read(join(dir(id), "brief.md")) : "");
 
-// What's kept of a text for either file: both go into prompts, so no credential is kept in them
-// (redacted before it's cut, so no half a key is left).
-const bodyOf = (text: string) => redact(stripInvisible(text.trim())).slice(0, 20_000).trim();
+// What's kept of a text for either file: both go into prompts, so no credential is kept in them.
+// All of it, however long: forgetting or editing one note writes the whole file again, so a cut here
+// would drop the newest notes. What a prompt gets of them is limited where it's read.
+const bodyOf = (text: string) => redact(stripInvisible(text.trim())).trim();
 function write(id: string, file: "notes.md" | "brief.md", text: string) {
   if (!SAFE_ID.test(id)) throw new Error("No such project.");
   mkdirSync(dir(id), { recursive: true });
@@ -100,7 +101,7 @@ function rewrite(id: string, file: "notes.md" | "brief.md", text: string): { los
   const path = join(dir(id), file);
   const prior = existsSync(path) ? readFileSync(path, "utf8") : "";
   if (prior.trim()) backUp(path, prior);
-  // Against what's written, so a specific past the cut is archived too.
+  // Against what's written, so a specific that was redacted is archived too.
   const out = file === "notes.md" && prior.trim() ? setAsideLost(`project:${id}`, prior.trim(), bodyOf(text)) : { lost: [], missing: [] };
   write(id, file, text);
   return out;
