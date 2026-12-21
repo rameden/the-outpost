@@ -5,8 +5,8 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { stepState, type FeedNode, type PlanNode, type PlanQuest, type StepState } from "../feed/reducer.ts";
 import { STEP_MARK, STEP_SAYS, stepTone } from "../feed/steps.ts";
-import { Avatar, Pill, type Crew } from "../parts/parts.tsx";
-import { isSix, ringOf } from "../components/CrewPicture.tsx";
+import { Avatar, Pill } from "../parts/parts.tsx";
+import { partCrew, ringOf } from "../components/CrewPicture.tsx";
 import { cClass, cx, leadName } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import { layoutOf, PAD, STEP_H, STEP_W } from "./layout.ts";
@@ -89,7 +89,7 @@ export function Chip({ q, ended, expId, crewId, onOpen }: { q: PlanQuest; ended?
   const colour = cClass(id) || cClass(q.who);
   const cls = cx("trail-chip", colour, `q-${state}`);
   // Their picture in its ring (the catalog's crew mark, drawn as the theme pack draws them), their name, and how their quest stands.
-  const inner = <><Avatar crew={isSix(id) ? id as Crew : "other"} size={22} className={cx("pc-mark", colour)} {...ringOf(id, q.emoji)} /><b>{q.who}</b><i aria-hidden="true">{STEP_MARK[state]}</i></>;
+  const inner = <><Avatar crew={partCrew(id)} size={22} className={cx("pc-mark", colour)} {...ringOf(id, q.emoji)} /><b>{q.who}</b><i aria-hidden="true">{STEP_MARK[state]}</i></>;
   if (!onOpen) return <span className={cls} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}`}>{inner}<span className="sr-only">, {QUEST_SAYS[state]}</span></span>;
   return (
     <button type="button" className={cls} data-who={id} title={`${q.who}: ${QUEST_SAYS[state]}. Go to this ${w("quest")}`} aria-label={`${q.who}, ${QUEST_SAYS[state]}: go to this ${w("quest")}`}

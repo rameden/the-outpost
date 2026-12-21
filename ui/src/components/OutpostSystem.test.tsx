@@ -3,6 +3,9 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PACK_MARKS } from "../config/marks.tsx";
+import { wearPack } from "../stores/themes.store.ts";
 import { setCrewColors } from "../utils/format.ts";
 import { LAPS, OutpostSystem, MOST, TURN_MS } from "./OutpostSystem.tsx";
 
@@ -99,6 +102,18 @@ test("the Test Pilot is one of the camp's own, and someone you added joins the r
   // The stylesheet has a pace, a reach and a width for every orbit it can be asked to draw.
   for (let n = 1; n <= MOST; n++) expect(css).toMatch(new RegExp(`\\.sys-o${n} \\{ animation-duration: ${LAPS[n - 1]}s; --r: ${42 + 22 * (n - 1)}px; \\}`)); // (LAPS: the same paces, for the full-screen view)
   for (let n = 5; n <= MOST; n++) expect(css).toMatch(new RegExp(`\\.outpost-system\\.sys-n${n} \\{ width: \\d+px;`));
+});
+
+test("while Velocity is on its crew member circles the sun too, marked with the pack's drawing of them rather than their emoji", () => {
+  wearPack("newyear", [{ id: "newyear" }]);
+  try {
+    const crew = [{ id: "scout", name: "Herald", emoji: "📯", role: "" }, { id: "outrider", name: "DJ", emoji: "🎧", role: "" }];
+    setCrewColors(crew);
+    const { container } = render(<OutpostSystem crew={crew} />);
+    const dj = container.querySelector('[data-who="outrider"]')!;
+    expect(dj.querySelector(".sys-emoji")).toBeNull();
+    expect(dj.querySelector(".sys-mark")?.innerHTML).toBe(renderToStaticMarkup(<svg>{PACK_MARKS.newyear!.outrider}</svg>).replace(/^<svg>|<\/svg>$/g, ""));
+  } finally { wearPack(undefined); }
 });
 
 test("the crew take turns with a quest: one at a time, in order, and round again", () => {

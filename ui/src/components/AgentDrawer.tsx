@@ -15,7 +15,7 @@ import { Markdown } from "./Markdown.tsx";
 import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
 import { Clamp, Empty } from "./bits.tsx";
-import { isSix, partCrew, ringOf } from "./CrewPicture.tsx";
+import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { Bubble, Button, Composer, Drawer, LinkButton, NavItem, NavList, Pill, Tabs, TextArea, ToolLine, type Crew as PartCrew } from "../parts/parts.tsx";
 import { VelocitySpot } from "../velocity/spot.tsx";
 import { About } from "./About.tsx";

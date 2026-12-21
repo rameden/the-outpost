@@ -1,6 +1,10 @@
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { PACKS, PACK_CREW } from "../../../src/shared/packs.ts";
 import { markFor } from "../components/CrewPicture.tsx";
+import { CREW_MARKS } from "../parts/parts.tsx";
+import { OUTRIDER } from "../utils/format.ts";
 import { EMOJI_MARKS, PACK_MARKS } from "./marks.tsx";
 
 test("every theme pack the camp comes with has a drawing for each of its six, and there are none for a pack that's gone", () => {
@@ -23,4 +27,22 @@ test("an emoji's drawing is found however the emoji was written, and only when i
   expect(markFor(undefined, undefined)).toBeNull();
   // One of the six keeps the pack's drawing, whatever their emoji.
   expect(markFor("scout", "🎨", "starship")).toBe(PACK_MARKS.starship!.scout);
+});
+
+test("every theme pack the camp comes with has a drawing for Velocity's crew member too, unlike any of its six", () => {
+  const drawn = (m: unknown) => renderToStaticMarkup(<svg>{m as ReactNode}</svg>);
+  for (const p of PACKS.filter((x) => !x.custom)) {
+    const outrider = PACK_MARKS[p.id]?.outrider;
+    expect(outrider, `${p.name}: ${p.outrider.name}`).toBeTruthy();
+    for (const id of PACK_CREW) expect(drawn(outrider), `${p.name}: ${p.outrider.name} and the ${id}`).not.toBe(drawn(PACK_MARKS[p.id]![id]));
+    expect(markFor(OUTRIDER, p.outrider.emoji, p.id)).toBe(outrider);
+  }
+  // A pack of your own has none, so they keep their emoji, as the six do.
+  expect(markFor(OUTRIDER, "🐎", "mine")).toBeNull();
+});
+
+test("the catalog's own drawing of Velocity's crew member is the Guild's", () => {
+  // CREW_MARKS is the parts' default when no pack's mark is passed (an app patch in scripts/parts-sync.ts).
+  const drawn = (m: unknown) => renderToStaticMarkup(<svg>{m as ReactNode}</svg>);
+  expect(drawn(CREW_MARKS.outrider)).toBe(drawn(PACK_MARKS.guild!.outrider));
 });

@@ -129,9 +129,22 @@ tsx = swap(tsx, 'import { cx } from "../utils/format.ts";', 'import { cx } from 
 // the crew only while Velocity is on. The catalog's Crew names the six and "other"; the app adds "outrider",
 // so Avatar, CrewMark, CrewStrip, CrewBar and every part that colours by crew can show them in a colour of
 // their own (--c-outrider and --c-outrider-ink in tokens.css; the rules are added to the stylesheet below).
-// They have no line drawing yet (CREW_MARKS has none for them), so their ring shows their emoji.
 if (!tsx.includes('"outrider"')) tsx = swap(tsx, 'export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "other";',
   'export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "outrider" /* App patch (parts-sync.ts): Velocity\'s crew member */ | "other";', "the Crew type");
+// Their line drawing under the Guild, as the six have theirs in CREW_MARKS: a horse's head, the same paths
+// as PACK_MARKS.guild.outrider in ui/src/config/marks.tsx (a test holds the two together). And CrewMark
+// takes a mark, as Avatar does, so the ring on its own (Velocity's bar, a crew strip) can show the pack's.
+{
+  const at = tsx.indexOf("export const CREW_MARKS"), end = tsx.indexOf("\n};", at);
+  if (at < 0 || end < 0) throw new Error("Can't find CREW_MARKS in the catalog: has it moved?");
+  if (!tsx.slice(at, end).includes("outrider:")) {
+    tsx = tsx.slice(0, end) + '\n  outrider: <><path d="M7.6 20.8 C8.4 18 9.4 16 9 14.2 L5.4 14.4 C3.8 14.4 3 13 3.6 11.6 L5.2 9.2 C6.4 7.2 8 5.6 9.8 4.8 L11 2.6 L12.6 4.6 C16.6 5 19.2 8.6 19.2 13.6 C19.2 16.4 18.6 18.8 18 20.8 Z" /><path d="M10.2 8.6 V8.8" /></>, // App patch (parts-sync.ts): Velocity\'s crew member' + tsx.slice(end);
+  }
+}
+tsx = swap(tsx, "  /** A letter in the ring for a member with no drawing (anyone outside the six). */\n  initial?: string;\n",
+  "  /** A letter in the ring for a member with no drawing (anyone outside the six). */\n  initial?: string;\n  /** App patch (parts-sync.ts). Paths in a 24-unit box to draw in place of the default mark, as on Avatar: the pack's picture of them. */\n  mark?: React.ReactNode;\n", "CrewMark's initial prop");
+tsx = swap(tsx, "export function CrewMark({ crew, label, size = 16, initial, state }: CrewMarkProps) {\n  return (\n    <Avatar crew={crew} label=",
+  "export function CrewMark({ crew, label, size = 16, initial, state, mark }: CrewMarkProps) {\n  return (\n    <Avatar crew={crew} mark={mark} label=", "CrewMark");
 
 // 2. Confirm: a body of more than one paragraph (or a list, a fieldset) isn't put inside a <p>; and
 // `ready` (false: the act can't go ahead yet, as while Move waits for an outpost to be picked) disables
