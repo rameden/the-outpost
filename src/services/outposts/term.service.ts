@@ -33,6 +33,7 @@ type Session = { id: string; title: string; cols: number; rows: number; action?:
 
 const MAX_SESSIONS = 8;
 const FIRST_PROMPT_SETTLE = 150, FIRST_PROMPT_WAIT = 1500; // ms: after a new shell's first output, and at most
+const HANG_UP_AGAIN = 500, FORCE_QUIT = 2000; // ms after closing a shell that's still there
 const MAX_BUFFER = 300_000; // characters of recent output kept for a page that reattaches
 const sessions = new Map<string, Session>();
 // last: the last line the shell finished printing, as plain text (the hidden pane's rail shows it).
@@ -214,11 +215,22 @@ export function resizeTerminal(id: string, cols: unknown, rows: unknown): boolea
   return true;
 }
 
+// Ends a session's shell. One hang-up isn't always enough: macOS's /bin/sh loses one that lands while
+// it's drawing its prompt, and stays up with its terminal open. So it's asked once more (a shell that
+// hangs up takes its background jobs with it), and then made to stop.
+// The timers don't hold the process: when it ends, its shells lose their terminals anyway.
+function endShell(s: Session) {
+  const send = (signal: string) => { if (s.exited === null) { try { s.pty.kill(signal); } catch { /* already gone */ } } };
+  send("SIGHUP");
+  setTimeout(send, HANG_UP_AGAIN, "SIGHUP").unref();
+  setTimeout(send, FORCE_QUIT, "SIGKILL").unref();
+}
+
 export function closeTerminal(id: string): boolean {
   const s = sessions.get(id);
   if (!s) return false;
   sessions.delete(id);
-  if (s.exited === null) { try { s.pty.kill(); } catch { /* already gone */ } }
+  if (s.exited === null) endShell(s);
   s.screen?.dispose();
   for (const [res, done] of s.clients) { res.end(); done(); }
   return true;

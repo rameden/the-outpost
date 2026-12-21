@@ -186,3 +186,17 @@ test("the shell works as this outpost's GitHub account: its token is set, anothe
   assert.match(await l.until(/signed out/), /rameden-melt is signed out/);
   term.closeTerminal(n.id);
 });
+
+test("a closed terminal's shell ends even when it doesn't hear the hang-up", { skip: !works }, async () => {
+  const t = term.openTerminal({ type: "trap '' HUP; echo deaf-$((1+1))\r" });
+  const l = listener();
+  term.streamTerminal(t.id, l.res, () => {});
+  assert.match(await l.until(/deaf-2/), /deaf-2/);
+  const { pid } = term.terminalShells()[0];
+  const running = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  term.closeTerminal(t.id);
+  for (let i = 0; i < 100 && running(); i++) await new Promise((r) => setTimeout(r, 50));
+  const left = running();
+  if (left) process.kill(pid, "SIGKILL"); // or this file would never end
+  assert.ok(!left, "the shell is gone");
+});
