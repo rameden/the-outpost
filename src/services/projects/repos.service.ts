@@ -320,7 +320,7 @@ export async function removeWorkspace(w: Pick<Workspace, "link" | "path">): Prom
   const link = findLink(w.link)!;
   if (samePath(dir, link.path)) throw new Error("That's the linked folder itself, not a worktree.");
   // Git refuses one with uncommitted or untracked files, but deletes the files it ignores without a word.
-  const held = await ignoredFiles(dir, link.path, (args) => git(dir, args)).catch((e) => { throw fail(e); });
+  const held = await ignoredFiles(dir, link.path, (cwd, args) => git(cwd, args)).catch((e) => { throw fail(e); });
   if (held.length) throw new Error(`The worktree at ${dir} holds files git doesn't keep, which would be deleted with it: ${nameFiles(held)}. Move or delete them, then remove the worktree.`);
   try { await git(link.path, ["worktree", "remove", dir]); } catch (e) { throw fail(e); }
   // What the camp keeps about its code goes with it (code/codecache.service.ts; loaded when

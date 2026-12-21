@@ -18,7 +18,7 @@ function pair(name: string, ignore: string) {
   run(repo, "add", "-A");
   run(repo, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "first");
   run(repo, "worktree", "add", "-q", "-b", "work", tree);
-  return { repo, tree, held: () => ignoredFiles(tree, repo, async (args) => run(tree, ...args)) };
+  return { repo, tree, held: () => ignoredFiles(tree, repo, async (cwd, args) => run(cwd, ...args)) };
 }
 
 test("files git ignores are named, an ignored folder as one; a new worktree and files git would show have none", async () => {
@@ -47,6 +47,44 @@ test("a copy of the folder's own file is no loss, nor is a link; the same file c
   put(tree, ".env", "A=2\n"); // as long as the folder's
   put(tree, "data/two", "2\n");
   assert.deepEqual((await held()).sort(), [".env", "data/"]);
+});
+
+test("a build's name counts only for a folder git ignores by that name: not for one your files are in, nor inside another ignored folder", async () => {
+  const { repo, tree, held } = pair("names", ".env.local\nnotes/\nvenv/\npkg/dist/\ntarget\n");
+  put(repo, "src/build/tool.ts"); run(repo, "add", "-A"); run(repo, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "a folder of source called build");
+  run(tree, "merge", "-q", "main");
+  put(tree, "venv/bin/python"); put(tree, "pkg/dist/app.js"); // ignored as such: a build's
+  assert.deepEqual(await held(), []);
+  const yours = ["src/build/.env.local", ...["dist", "vendor", "coverage"].map((d) => `lib/${d}/.env.local`), "docs/target"]; // (the last is a file)
+  for (const f of [...yours, "notes/build/plan.md"]) put(tree, f);
+  assert.deepEqual((await held()).sort(), [...yours, "notes/"].sort());
+});
+
+test("a folder only a tool makes is left out wherever it is, also one that ignores itself; Yarn's patches are yours", async () => {
+  const { tree, held } = pair("tools", "tmp/\n.yarn/\n");
+  for (const d of [".venv", "py/.pytest_cache"]) { put(tree, `${d}/.gitignore`, "*\n"); put(tree, `${d}/v/one`); }
+  put(tree, "tmp/x/node_modules/a.js"); put(tree, ".yarn/cache/a.zip"); put(tree, ".yarn/install-state.gz");
+  assert.deepEqual(await held(), []);
+  put(tree, ".yarn/patches/a.patch");
+  assert.deepEqual(await held(), [".yarn/"]);
+});
+
+test("a file isn't taken for a compiler's by its ending: a 3D model is an .obj too", async () => {
+  const { tree, held } = pair("endings", "*.obj\n*.o\n*.class\n*.pyc\n*.log\n");
+  const files = ["assets/ship.obj", "blob.o", "given.class", "old.pyc", "npm-debug.log"];
+  for (const f of files) put(tree, f);
+  assert.deepEqual((await held()).sort(), files.slice(0, 4).sort());
+});
+
+test("a copy of the folder's file is a loss when the folder's git tracks it, or would: what lands may take that one away", async () => {
+  const { repo, tree, held } = pair("untracked", ".env\n");
+  for (const f of ["config.local.json", "a [1]/b.json"]) put(repo, f);
+  run(repo, "add", "-A"); run(repo, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "config");
+  run(tree, "merge", "-q", "main");
+  run(tree, "rm", "-rq", "--cached", "config.local.json", "a [1]");
+  put(tree, ".gitignore", ".env\nconfig.local.json\na [[]1]/\n");
+  for (const d of [repo, tree]) put(d, ".env", "A=1\n"); // ignored there as well: no landing touches it
+  assert.deepEqual((await held()).sort(), ["a [1]/", "config.local.json"]);
 });
 
 test("when git can't say, it throws rather than answer none", async () => {

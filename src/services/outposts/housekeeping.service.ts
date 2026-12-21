@@ -125,7 +125,7 @@ async function unusedWorktrees(now: number): Promise<{ spare: Spare[]; held: Hel
       }
       if (!why) continue;
       // (Git couldn't say: not offered either.)
-      const files = await ignoredFiles(path, link.path, (args) => git(path, args)).catch(() => null);
+      const files = await ignoredFiles(path, link.path, (cwd, args) => git(cwd, args)).catch(() => null);
       if (!files) continue;
       if (files.length) held.push({ path, branch: w.branch, since, bytes: await diskSize(path), files });
       else spare.push({ link: repo.link, path, branch: w.branch, why, bytes: await diskSize(path) });
