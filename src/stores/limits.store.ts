@@ -37,6 +37,7 @@ type Saved = { limits: Record<string, PlanLimit>; resumed?: number; credit?: Cre
 // see what the other noted (a pause one of them hit holds for both).
 let cache: Saved | null = null;
 let cacheKey = "";
+let unsaved = false; // the cache holds something the file doesn't: its last save failed
 const fileKey = () => { try { const st = statSync(LIMITS_PATH); return `${process.cwd()}|${st.mtimeMs}:${st.size}`; } catch { return `${process.cwd()}|none`; } };
 function load(): Saved {
   const key = fileKey();
@@ -44,17 +45,31 @@ function load(): Saved {
   // Can't be opened: what was last known holds (a pause does), and it's read again next time.
   let opened = true;
   const known = cacheKey.startsWith(`${process.cwd()}|`) ? cache : null;
-  cache = (readJsonOr(LIMITS_PATH, null, () => { opened = false; return known; }) as Saved | null) ?? { limits: {} };
-  cache.limits ??= {};
+  const file = (readJsonOr(LIMITS_PATH, null, () => { opened = false; return known; }) as Saved | null) ?? { limits: {} };
+  file.limits ??= {};
+  unsaved &&= !!known; // what was noted in another outpost's folder isn't this one's
+  cache = unsaved && known && opened ? newestOf(known, file) : file;
   cacheKey = opened ? key : `${process.cwd()}|unread`;
   return cache;
+}
+// What's known here but couldn't be saved, put together with what the file says: the later word on
+// each. So a limit that was refused holds on a full disk, and goes into the file with the next save
+// that works, without undoing what another process noted meanwhile.
+function newestOf(known: Saved, file: Saved): Saved {
+  const limits = { ...file.limits };
+  for (const [type, l] of Object.entries(known.limits)) if (!limits[type] || l.seen >= limits[type].seen) limits[type] = l;
+  const said = (c?: Credit) => Math.max(c?.seen ?? 0, c?.measured ?? 0);
+  const credit = known.credit && said(known.credit) >= said(file.credit) ? known.credit : file.credit;
+  const resumed = Math.max(known.resumed ?? 0, file.resumed ?? 0);
+  return { ...file, limits, ...(credit ? { credit } : {}), ...(resumed ? { resumed } : {}) };
 }
 function save(s: Saved) {
   cache = s;
   // Called as Claude Code speaks, in the middle of a run: a limit that can't be written down is
-  // still known here, and is no reason for the run to fail.
-  try { writeJsonAtomic(LIMITS_PATH, s); cacheKey = fileKey(); }
-  catch (err) { cacheKey = `${process.cwd()}|unread`; console.error(`⚠️  Your plan's limits couldn't be saved: ${(err as Error).message}`); }
+  // still known here, and is no reason for the run to fail. The next load reads the file again (it
+  // may be one that couldn't be read) and adds to it what wasn't saved.
+  try { writeJsonAtomic(LIMITS_PATH, s); cacheKey = fileKey(); unsaved = false; }
+  catch (err) { unsaved = true; cacheKey = `${process.cwd()}|unread`; console.error(`⚠️  Your plan's limits couldn't be saved: ${(err as Error).message}`); }
 }
 
 const LABELS: Record<string, string> = {
@@ -188,4 +203,4 @@ export function pauseMessage(until: number): string {
   return `Your Claude plan's ${blocked.join(" and ") || "usage limit"} is used up. It resets ${at}.`;
 }
 
-export function resetLimitsForTests() { cache = { limits: {} }; }
+export function resetLimitsForTests() { cache = { limits: {} }; unsaved = false; }

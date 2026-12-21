@@ -47,7 +47,9 @@ const refOf = (ticket: string | TicketIn | undefined): TicketIn | undefined => (
 const saying = new Set<string>();
 async function say(conversation: string, event: WriteEvent, ticket: TicketIn | undefined, detail: WriteDetail, run: string | undefined, write?: Write): Promise<string | null> {
   const t = trackerOf(ticket), id = `${conversation}|${event}`;
-  if (!t || !t.tracker.writesAt(event) || saying.has(id) || (said()[id] && !stale.has(id))) return null;
+  if (!t || !t.tracker.writesAt(event) || saying.has(id)) return null;
+  // What was said can't be read: it may have been said already, so nothing is written, and that's logged.
+  try { if (said()[id] && !stale.has(id)) return null; } catch (e) { failed("a ticket's moment wasn't said: what was said before", e); return null; }
   saying.add(id);
   let line: string | null = null;
   try {

@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, lstatSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendLine, readJsonFile, readJsonl, tightenStateFolder, writeAtomic, writeJsonAtomic } from "./atomic.ts";
+import { appendLine, noteUnread, readJsonFile, readJsonl, tightenStateFolder, unreadFiles, UnreadableFile, writeAtomic, writeJsonAtomic } from "./atomic.ts";
 
 const modeOf = (path: string) => statSync(path).mode & 0o7777;
 const temp = () => mkdtempSync(join(tmpdir(), "atomic-modes-"));
@@ -131,6 +131,27 @@ test("only a missing file is an empty one: one that can't be opened throws, and 
     assert.deepEqual(readJsonFile(file, []), notes);
     writeJsonAtomic(file, [...notes, { n: 20 }]);
     assert.equal((readJsonFile(file, []) as unknown[]).length, 21);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a file that can't be opened is listed with why until it can be, and listing it doesn't let anything be saved over it", () => {
+  const root = temp();
+  try {
+    const file = join(root, "notes.json"), log = join(root, "log.jsonl");
+    const listed = () => unreadFiles().filter((f) => f.path.startsWith(root)).map((f) => f.path).sort();
+    writeJsonAtomic(file, [1]);
+    writeFileSync(log, "{}\n");
+    chmodSync(file, 0o000); chmodSync(log, 0o000);
+    assert.throws(() => readJsonFile(file, []), (e: unknown) => e instanceof UnreadableFile && e.path === file && e.message.startsWith(`${file} couldn't be read (EACCES`));
+    // (A log isn't guarded, being only added to: whoever carries on without it has it listed.)
+    assert.throws(() => readJsonl(log), (e: unknown) => { noteUnread(log, e); return e instanceof UnreadableFile; });
+    assert.deepEqual(listed(), [log, file].sort());
+    assert.match(unreadFiles().find((f) => f.path === file)!.why, /EACCES/);
+    chmodSync(file, 0o600);
+    assert.deepEqual(listed(), [log], "one that's mended is off the list at the next look");
+    assert.throws(() => writeJsonAtomic(file, [2]), /wasn't saved over/, "but what was made without it still isn't saved over it");
+    rmSync(log, { force: true });
+    assert.deepEqual(listed(), [], "nor is one that's gone");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

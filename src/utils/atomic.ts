@@ -44,8 +44,8 @@ function writeAll(fd: number, text: string | Buffer) {
 // Throws if this file's last read failed: for whoever is about to replace it (writeAtomic asks
 // itself) or remove it because nothing is left to keep in it.
 export function mustHaveRead(path: string) {
-  const why = unread.get(keyOf(path));
-  if (why) throw new Error(`${path} couldn't be read (${why}), so it wasn't saved over`);
+  const last = unread.get(keyOf(path));
+  if (last) throw new Error(`${path} couldn't be read (${last.why}), so it wasn't saved over`);
 }
 
 // Every byte is in place when this returns; if it throws, the old file is as it was.
@@ -76,8 +76,41 @@ const reason = (err: unknown) => (err as Error)?.message ?? String(err);
 export const isMissing = (err: unknown) => (err as NodeJS.ErrnoException)?.code === "ENOENT";
 
 // The files whose last read failed, and why: writeAtomic won't replace one of these. The next read
-// that works takes it off the list.
-const unread = new Map<string, string>();
+// that works takes it off the list. `damaged`: it opened, but isn't JSON and couldn't be copied.
+const unread = new Map<string, { path: string; why: string; damaged?: boolean }>();
+
+// A state file that's there but can't be opened. Its message is what you're shown wherever the throw
+// ends up (a route's answer, a failed run or job), so it names the file and says what to do about it.
+export class UnreadableFile extends Error {
+  readonly path: string;
+  readonly code?: string;
+  constructor(path: string, cause: unknown) {
+    super(`${path} couldn't be read (${reason(cause)}). Check its permissions and the disk: it's left as it is, and nothing is saved over it until it can be read.`, { cause });
+    this.name = "UnreadableFile";
+    this.path = path;
+    this.code = (cause as NodeJS.ErrnoException)?.code;
+  }
+}
+
+// Files that aren't read through here (a log, a memory file) that couldn't be read, for unreadFiles
+// to list. They aren't guarded: a log is only added to.
+const alsoUnread = new Map<string, { path: string; why: string; damaged?: boolean }>();
+export function noteUnread(path: string, err: unknown) {
+  alsoUnread.set(keyOf(path), { path, why: reason((err as Error)?.cause ?? err) });
+}
+
+// The files here that can't be read now, and why, for the page to say. One that was mended since is
+// left out, but stays guarded until it's really been read.
+export function unreadFiles(): { path: string; why: string }[] {
+  const here = `${process.cwd()}|`;
+  for (const [at, u] of alsoUnread) if (at.startsWith(here) && reads(u.path)) alsoUnread.delete(at);
+  const still = [...unread].filter(([at, u]) => at.startsWith(here) && (u.damaged || !reads(u.path)));
+  return [...new Map([...[...alsoUnread].filter(([at]) => at.startsWith(here)), ...still]).values()].map(({ path, why }) => ({ path, why }));
+}
+// Whether there's nothing in the way of reading it: it can be, or it's gone.
+function reads(path: string): boolean {
+  try { readFileSync(path); return true; } catch (err) { return isMissing(err); }
+}
 
 // A state file that's there but can't be parsed (a hand-edit typo, or damage from before writes
 // were atomic). The caller carries on with its defaults, and its next save would replace the
@@ -99,12 +132,14 @@ export function keepDamaged(path: string, why: unknown) {
   } catch (err) {
     if (isMissing(err)) return void unread.delete(at); // it went away meanwhile: nothing to keep
     if (!unread.has(at)) console.error(`⚠️  ${path} couldn't be read (${reason(why)}), and no copy of it could be made (${reason(err)}). It's left as it is.`);
-    unread.set(at, reason(why));
+    unread.set(at, { path, why: reason(why), damaged: true });
   }
 }
 
 // Read a JSON state file. Missing: the fallback. There but not JSON: the fallback, with the damaged
-// file kept aside. There but can't be opened: it throws, and the file isn't saved over meanwhile.
+// file kept aside. There but can't be opened: it throws an UnreadableFile, and the file isn't saved
+// over meanwhile. So whoever calls this needs something above them that tells you; where nothing does,
+// or where the throw would take more down than the file is worth, use readJsonOr.
 export function readJsonFile<T>(path: string, fallback: T): T | unknown {
   const at = keyOf(path);
   let text: string;
@@ -112,8 +147,8 @@ export function readJsonFile<T>(path: string, fallback: T): T | unknown {
     text = readFileSync(path, "utf8");
   } catch (err) {
     if (isMissing(err)) { unread.delete(at); return fallback; }
-    unread.set(at, reason(err));
-    throw err;
+    unread.set(at, { path, why: reason(err) });
+    throw new UnreadableFile(path, err);
   }
   try {
     const value = JSON.parse(text);
@@ -128,9 +163,10 @@ export function readJsonFile<T>(path: string, fallback: T): T | unknown {
 // The same for what's read as the outpost starts, on a timer, for the page or during a run, where a
 // file that can't be opened mustn't take the rest down: `instead` stands in for it (what was last
 // read, or the fallback) and the terminal says so once. `instead` is never what's in the file, so
-// don't keep it under the file's stamp; a save made from it is refused by writeAtomic.
+// don't keep it under the file's stamp; a save made from it is refused by writeAtomic. It's given the
+// error, to throw it after all when there's nothing fit to stand in.
 const told = new Set<string>();
-export function readJsonOr(path: string, fallback: unknown, instead: () => unknown = () => fallback): unknown {
+export function readJsonOr(path: string, fallback: unknown, instead: (err: unknown) => unknown = () => fallback): unknown {
   try {
     const value = readJsonFile(path, fallback);
     told.delete(keyOf(path));
@@ -138,18 +174,18 @@ export function readJsonOr(path: string, fallback: unknown, instead: () => unkno
   } catch (err) {
     if (!told.has(keyOf(path))) {
       told.add(keyOf(path));
-      console.error(`⚠️  ${path} couldn't be read (${reason(err)}). It's left as it is, and nothing is saved over it until it can be read.`);
+      console.error(`⚠️  ${reason(err)}`);
     }
-    return instead();
+    return instead(err);
   }
 }
 
 // Read a log of one JSON value per line (feed, threads, quest log…), oldest first. No file: no
 // lines. A blank line, or one that can't be parsed (torn by a crash mid-append), is skipped. A file
-// that's there but can't be opened throws.
+// that's there but can't be opened throws an UnreadableFile.
 export function readJsonl<T>(path: string): T[] {
   let text: string;
-  try { text = readFileSync(path, "utf8"); } catch (err) { if (isMissing(err)) return []; throw err; }
+  try { text = readFileSync(path, "utf8"); } catch (err) { if (isMissing(err)) return []; throw new UnreadableFile(path, err); }
   const out: T[] = [];
   for (const line of text.split("\n")) {
     if (!line) continue;

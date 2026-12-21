@@ -205,6 +205,8 @@ const approvedScripts = (): Record<string, string> => {
   const held = readJsonFile(JOB_SCRIPTS_PATH, {});
   return held && typeof held === "object" && !Array.isArray(held) ? (held as Record<string, string>) : {};
 };
+// What you approved can't be read: it throws, saying which file. In a run that's the job failed and in
+// your inbox, script not run; the lists say "not approved", which is as true as can be told.
 export function scriptApproved(job: Pick<Job, "name" | "script">): boolean {
   return !!job.script?.trim() && approvedScripts()[job.name] === scriptHash(job.script);
 }
@@ -284,7 +286,8 @@ export function describeJobs(jobs = loadJobs()): string {
         : "never run";
       const cost = [j.model, j.effort && `${j.effort} effort`, j.maxTurns != null && `${j.maxTurns} turns`].filter(Boolean).join(", ");
       const watch = j.watch?.length ? `, skipped while ${j.watch.join(", ")} unchanged` : "";
-      const script = j.script ? `, ${j.noAgent ? "script only" : "script first"}${scriptApproved(j) ? "" : " (not approved yet, so it won't run)"}` : "";
+      const approved = () => { try { return scriptApproved(j); } catch { return false; } };
+      const script = j.script ? `, ${j.noAgent ? "script only" : "script first"}${approved() ? "" : " (not approved yet, so it won't run)"}` : "";
       const context = j.contextFrom?.length ? `, given the latest from ${j.contextFrom.join(", ")}` : "";
       const where = sameConversation(j) ? ", every run in the same conversation" : "";
       return `- ${j.name} (${j.schedule}${j.timezone ? ` ${j.timezone}` : ""}, ${state}, ${last}${cost ? `, ${cost}` : ""}${watch}${script}${context}${where}): ${j.task}`;

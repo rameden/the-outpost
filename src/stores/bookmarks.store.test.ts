@@ -1,11 +1,11 @@
 // The browser's bookmarks: kept in camp/browser/bookmarks.json, in your order, each address once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("bookmarks");
-const { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark, BOOKMARKS_PATH, MAX_BOOKMARKS } = await import("./bookmarks.store.ts");
+const { addBookmark, loadBookmarks, moveBookmark, removeBookmark, renameBookmark, shownBookmarks, BOOKMARKS_PATH, MAX_BOOKMARKS } = await import("./bookmarks.store.ts");
 
 const urls = () => loadBookmarks().map((b) => b.url);
 const refused = (fn: () => unknown, status: number, message: RegExp) =>
@@ -63,4 +63,21 @@ test(`no more than ${MAX_BOOKMARKS}`, () => {
     ({ id: `abcdef${String(i).padStart(6, "0")}`, url: `https://example.com/${i}`, title: `${i}`, added: "2026-12-01T00:00:00.000Z" }))));
   refused(() => addBookmark({ url: "https://one-more.example/" }), 400, /200 bookmarks already/);
   assert.equal(addBookmark({ url: "https://example.com/5" }).length, MAX_BOOKMARKS, "one that's kept already is still answered");
+});
+
+test("a file that can't be opened: the browser's state keeps the bookmarks last read, and a change to them says what's wrong", async () => {
+  writeFileSync(BOOKMARKS_PATH, "[]");
+  addBookmark({ url: "https://example.com/kept", title: "Kept" });
+  const was = readFileSync(BOOKMARKS_PATH, "utf8");
+  const { browserState } = await import("../services/browser/browser.service.ts");
+  const fresh: typeof import("./bookmarks.store.ts") = await import(`${"./bookmarks.store.ts"}?fresh`);
+  utimesSync(BOOKMARKS_PATH, new Date(), new Date(Date.now() + 5000)); // changed since it was read, so it's read again
+  chmodSync(BOOKMARKS_PATH, 0o000);
+  try {
+    assert.deepEqual(browserState().bookmarks.map((b) => b.title), ["Kept"]);
+    assert.deepEqual(shownBookmarks().map((b) => b.title), ["Kept"]);
+    assert.deepEqual(fresh.shownBookmarks(), [], "none read yet");
+    assert.throws(() => addBookmark({ url: "https://example.com/new", title: "New" }), /bookmarks\.json couldn't be read/);
+  } finally { chmodSync(BOOKMARKS_PATH, 0o600); }
+  assert.equal(readFileSync(BOOKMARKS_PATH, "utf8"), was);
 });

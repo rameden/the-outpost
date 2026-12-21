@@ -11,6 +11,7 @@ import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { ROSTER } from "../../config/roster.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { emit } from "../run/events.service.js";
+import { failed } from "../../stores/errlog.store.js";
 import { noteSkillCreated } from "./curator.service.js";
 import { a, w } from "../crew/words.service.js";
 import { campFile, skillsDir } from "../../config/paths.js";
@@ -156,7 +157,10 @@ function goLive(owner: string, name: string, text: string) {
   mkdirSync(join(SKILLS_DIR, owner, name), { recursive: true });
   writeFileSync(livePath(owner, name), text);
   noteSkillCreated(`${owner}/${name}`); // its unused clock starts now, not at the curator's next look
-  if (passedSkills().some((x) => x.owner === owner && x.name === name)) writeJsonAtomic(PASSED_PATH, forgetPassed(owner, name));
+  // The skill is live by now, so a list of turned-down ones that can't be read or saved is logged, not
+  // thrown: the approval stands, and the skill doesn't go on waiting for review as well.
+  try { if (passedSkills().some((x) => x.owner === owner && x.name === name)) writeJsonAtomic(PASSED_PATH, forgetPassed(owner, name)); }
+  catch (e) { failed(`taking ${owner}/${name} off the skills you turned down`, e); }
 }
 
 // Why a rule's steps can't go in under this name, or null when the name is free: a live skill of that

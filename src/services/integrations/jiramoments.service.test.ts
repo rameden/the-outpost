@@ -77,3 +77,14 @@ test("a note that can't be taken back doesn't hide what went wrong, and the mome
   assert.equal(await m.pullMerged("stuck-1", { jira: "APP-7" }, PR, async (_e, k) => `Commented on ${k}.`), "Commented on APP-7.", "and it's said all the same");
   assert.equal(await m.pullMerged("stuck-1", { jira: "APP-7" }, PR, async () => "again"), null, "once");
 });
+
+test("what was said can't be read: nothing is posted, since it may have been said already, and nothing is thrown", async () => {
+  await m.pullMerged("talk-shut", { jira: "APP-9" }, PR, async () => "Commented.");
+  let posted = 0;
+  const write = async () => { posted++; return "Commented."; };
+  chmodSync(m.MOMENTS_PATH, 0o000);
+  try { assert.equal(await m.pullMerged("talk-shut", { jira: "APP-9" }, PR, write), null); }
+  finally { chmodSync(m.MOMENTS_PATH, 0o600); }
+  assert.equal(posted, 0);
+  assert.match(readFileSync("camp/errors.jsonl", "utf8"), /jira-moments\.json couldn't be read/);
+});

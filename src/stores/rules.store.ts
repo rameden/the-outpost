@@ -18,7 +18,7 @@
 // Nothing here imports the rest of the camp, so any service can use it without import cycles.
 
 import { randomBytes } from "node:crypto";
-import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
 import { FLAG_SAYS, flagInjection, stripInvisible } from "../utils/injection.js";
 import { fixable } from "../utils/errors.js";
@@ -119,9 +119,22 @@ const replacedOf = (v: unknown): ReplacedNote[] => (Array.isArray(v) ? v : [])
 const empty = (): RulesFile => ({ version: 1, rules: [], archive: [], tombstones: [] });
 const isRule = (r: any): r is Rule => !!r && typeof r.id === "string" && typeof r.text === "string" && typeof r.place === "string" && !!kindOf(r.place);
 
-// The whole file. Missing or broken: no rules (a broken one is kept aside by readJsonFile).
+// The rules as they were last read here, for while the file can't be opened.
+let good: { camp: string; raw: unknown } | null = null;
+
+// The whole file. Missing or broken: no rules (a broken one is kept aside by readJsonOr). There but
+// can't be opened: the rules as last read, so a run goes on under them, and the page and the terminal
+// say so; a change to them is refused until it can be read. With none read yet it throws, naming the
+// file: a run without the rules you wrote would look like any other, so it ends saying why instead.
 export function loadRules(): RulesFile {
-  const raw = readJsonFile(RULES_PATH, null) as any;
+  const camp = process.cwd();
+  let opened = true;
+  const raw = readJsonOr(RULES_PATH, null, (err) => {
+    if (good?.camp !== camp) throw err;
+    opened = false;
+    return structuredClone(good.raw);
+  }) as any;
+  if (opened) good = raw ? { camp, raw: structuredClone(raw) } : null;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty();
   const fix = (r: any) => {
     const { kind, neverAutoRetire, replaced, ...rest } = r;
