@@ -46,7 +46,7 @@ import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.j
 import { BROWSER_REQUESTS_MAX, BROWSER_SIZES, BROWSER_TEXT_MAX, originShown, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab, type BrowserText } from "../../shared/browser.js";
 import { refuse } from "../../utils/http.js";
 import { endOnSignals } from "../../utils/signals.js";
-import { loadBookmarks } from "../../stores/bookmarks.store.js";
+import { shownBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
 import { crewRefusal, crewRefusalAt, toAddress } from "./address.service.js";
@@ -174,7 +174,7 @@ export function browserState(): BrowserState {
     ...(front ? { front } : {}),
     driver,
     ...(held ? { held: { ...held } } : {}),
-    bookmarks: loadBookmarks(),
+    bookmarks: shownBookmarks(),
     ...(recording ? { recording: { ...recording } } : {}),
     ...(lookback ? { lookback: { ...lookback } } : {}),
   };

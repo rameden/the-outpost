@@ -2,7 +2,7 @@
 // last try for the night in the inbox too, not only in errors.jsonl.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("ticks");
@@ -13,6 +13,15 @@ const { INBOX_PATH } = await import("./scheduler.service.ts");
 const { setDrive } = await import("../outposts/settings.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
 after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
+
+test("a file one part of the clock can't read doesn't stop the parts after it", () => {
+  writeFileSync("camp/tickets.json", "[]");
+  chmodSync("camp/tickets.json", 0o000);
+  setDrive({ debrief: true });
+  try { T.unaskedTick(); } finally { chmodSync("camp/tickets.json", 0o600); setDrive({ debrief: false }); }
+  assert.match(readFileSync("camp/errors.jsonl", "utf8"), /tickets\.json couldn't be read/, "the debriefs said why they didn't go");
+  assert.ok(existsSync("camp/skill-usage.json"), "the skills curator, which comes after them, still had its look");
+});
 
 test("a night shift that couldn't finish says so on the page, and in the inbox once it stops trying", async () => {
   setDrive({ night: true, nightFrom: "00:00", nightTo: "23:59" });   // whatever the time the test runs at, it's tonight

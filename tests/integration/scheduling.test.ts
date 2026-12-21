@@ -3,7 +3,7 @@
 // while the outpost is paused (camp/PAUSE) nothing new starts anywhere. Against the fake API.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, whoAsks, type Reply } from "../helpers/fake-api.ts";
 
@@ -494,4 +494,17 @@ test("schedule_job: cron, a time zone, a script and context are shown on the car
 
   assert.match(String(await cancelJob.run!({ name: "standup" })), /Cancelled/);
   assert.equal(readFileSync(JOB_SCRIPTS_PATH, "utf8").includes("standup"), false, "cancelling drops the approval");
+});
+
+test("a file of approved scripts that can't be opened: no script runs, and the job's failure names the file", async () => {
+  saveJobs([job("shut", { script: "touch ran-anyway; echo hello" })]);
+  approveScript("shut", held("shut").script);
+  chmodSync(JOB_SCRIPTS_PATH, 0o000);
+  try {
+    await assert.rejects(runJobScript(held("shut")), /job-scripts\.json couldn't be read/);
+    assert.deepEqual(await outcomes(() => runJob(held("shut"))), ["running", "failed"]);
+    assert.match(describeJobs(), /shut/, "the list of jobs still answers");
+  } finally { chmodSync(JOB_SCRIPTS_PATH, 0o600); }
+  assert.ok(!existsSync("ran-anyway"));
+  assert.match(inbox(), /job-scripts\.json couldn't be read/);
 });

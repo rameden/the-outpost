@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
-import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble } from "./settings.service.js";
+import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { specOf } from "../../config/roster.js";
@@ -21,7 +21,7 @@ import { DEFAULT_ALLOW } from "../run/shell.service.js";
 import { loadGoals } from "../run/goals.service.js";
 import { CREW, CREW_IDS, ownOf, activePack, packsLeftOut, currentName, takesQuests, type CrewId } from "../crew/crew.service.js";
 import { readMemory, recentSessions, listOutputs, workspace, ensureWorkspace } from "../memory/memory.service.js";
-import { autoState, fixDates, memoryOverview, migratePins, proposals } from "../memory/keeping.service.js";
+import { autoState, fixDates, memoryOverview, migratePins, proposals, type AutoState } from "../memory/keeping.service.js";
 import { reviews as learningReviews } from "../memory/learning.service.js";
 import { unratedRuns } from "../memory/feedback.service.js";
 import { wikiPages } from "../memory/wiki.service.js";
@@ -31,7 +31,7 @@ import { alwaysFor } from "../skills/skillpacks.service.js";
 import { loadJobs, nextRunOf, scriptApproved } from "../jobs/jobs.service.js";
 import { inboxEntries, inboxUnread, schedulerOwner } from "../jobs/scheduler.service.js";
 import { loadTriggers } from "../jobs/triggers.service.js";
-import { history, historyVersion } from "../projects/conversations.service.js";
+import { GENERAL, history, historyVersion } from "../projects/conversations.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { campHooks, repoHooksOf } from "../run/hooks.service.js";
 import { claudeHooksOf } from "../run/claudehooks.service.js";
@@ -53,11 +53,32 @@ import { runnerHidden } from "../../providers/acp.provider.js";
 import { expeditionsFinished, recentQuests, questCost } from "../../stores/questlog.store.js";
 import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
 import { pauseState } from "../../stores/pause.store.js";
+import { isMissing, noteUnread, unreadFiles, UnreadableFile } from "../../utils/atomic.js";
 
 // A new one each start: a page that was open across a restart sees it change and reloads what it holds.
 export const BOOT_ID = randomBytes(6).toString("hex");
 
 // ---------- State for the panels ----------
+// One part of the state. A file it's made from that can't be read leaves that part empty, and the
+// file is named in `unreadable`: the page still gets the rest, and can say what's wrong, where a throw
+// would leave it with nothing at all. Only that: any other error is a bug, and still fails the request.
+const saidUnread = new Set<string>(); // the terminal hears of each once
+function part<T>(make: () => T, empty: T): T {
+  try { return make(); } catch (err) {
+    const { code, path } = err as NodeJS.ErrnoException;
+    if (!(err instanceof UnreadableFile) && !(typeof code === "string" && typeof path === "string")) throw err;
+    if (path && !isMissing(err)) { // (gone since it was listed: nothing's wrong)
+      noteUnread(path, err);
+      const key = `${process.cwd()}|${path}`;
+      if (!saidUnread.has(key)) { saidUnread.add(key); console.error(`⚠️  ${(err as Error).message}`); }
+    }
+    return empty;
+  }
+}
+// The files that can't be read now, by name, for the header and Settings to say. The settings file has
+// a line of its own (settingsTrouble), which says what's in force meanwhile.
+const unreadable = () => unreadFiles().filter((f) => f.path !== SETTINGS_PATH);
+
 // Spending from the quest log: every API call is logged once (the Quartermaster's own calls,
 // and each quest's), so summing entries doesn't double count.
 function spending(all: ReturnType<typeof recentQuests>) {
@@ -75,7 +96,7 @@ function spending(all: ReturnType<typeof recentQuests>) {
   // Learning reviews (learning.service.ts) are logged apart from the runs they looked at, so they're added
   // here: the totals are everything spent, and `reviews` is how much of each was reviews.
   const reviews = { today: 0, week: 0, total: 0, count: 0 };
-  for (const r of learningReviews()) {
+  for (const r of part(() => learningReviews(), [])) {
     const c = r.costUsd, t = new Date(r.time).getTime();
     total += c; reviews.total += c; reviews.count++;
     if (t >= day.getTime()) { today += c; reviews.today += c; const who = CREW[r.agent as CrewId]?.name; if (who) byAgent[who] = (byAgent[who] ?? 0) + c; }
@@ -180,10 +201,13 @@ export async function state(full: boolean, historySeen: string | undefined, here
   return fullState(full, historySeen, here, lan);
 }
 async function fullState(full: boolean, historySeen: string | undefined, here: boolean, lan: string[] | null) {
-  const historyNow = historyVersion();
+  let historyNow = historyVersion();
   const sameHistory = !full && historySeen === historyNow;
-  const all = recentQuests(Number.MAX_SAFE_INTEGER);
+  const all = part(() => recentQuests(Number.MAX_SAFE_INTEGER), []);
   const none = <T,>(make: () => T): T => (full ? make() : (undefined as T)); // not sent: the page keeps what it had
+  // One that can't be read isn't what this stamp says, so it goes out under another: a page that has
+  // your conversations keeps them, and it's asked for again on every refresh until it can be read.
+  const past = () => part(() => history(), null) ?? (historyNow = "unread", full || !historySeen ? { projects: [{ id: GENERAL, name: "General" }], conversations: [] } : undefined as unknown as ReturnType<typeof history>);
   const xp: Record<string, number> = {};
   for (const q of all) if (q.status === "done") { const who = currentName(q.character); xp[who] = (xp[who] ?? 0) + 10; }
   return {
@@ -231,13 +255,13 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // What's remembered, line by line, and what's waiting for your say (keeping.service.ts).
     // (Pinned notes left in old files are offered as rules first, once: migratePins.)
     // (Doubled dates and empty notes are put right once too: fixDates, an automatic change you can undo.)
-    memory: none(() => { migratePins(); fixDates(); return memoryOverview(); }),
+    memory: none(() => { part(migratePins, undefined); part(fixDates, undefined); return part(() => memoryOverview(), []); }),
     // Sent on every refresh, light ones too: the inbox's count (header, sidebar, Today) includes them,
     // and the crew proposes them after a run has ended, from any page.
-    memoryProposals: proposals(),
+    memoryProposals: part(() => proposals(), []),
     // What memory's upkeep did on its own this week, with undo, and what's waiting out its veto window (levels.service.ts).
-    memoryAuto: none(() => autoState()),
-    memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: readMemory(id), sessions: recentSessions(id, 1000).length }))),
+    memoryAuto: none(() => part<AutoState>(() => autoState(), { setting: memoryAuto(), changes: [], held: [], breakers: [], trust: [] })),
+    memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: part(() => readMemory(id), ""), sessions: recentSessions(id, 1000).length }))),
     xp,
     // When the expeditions of the last fortnight that went well finished (Halloween's pumpkins are carved from them).
     finishedLately: expeditionsFinished(all, Date.now() - 14 * 86_400_000),
@@ -295,10 +319,10 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       // Where it can be reached from: only here, or (LAN mode) your other machines, at these addresses.
       lan,
     },
-    installedSkills: none(() => installedSkills()),
-    archivedSkills: none(() => archivedSkills()), // skills the curator set aside (skills/_archive): kept, and one click to restore
+    installedSkills: none(() => part(() => installedSkills(), [])),
+    archivedSkills: none(() => part(() => archivedSkills(), [])), // skills the curator set aside (skills/_archive): kept, and one click to restore
     curator: none(() => lastPass()),               // its last look: when, and what it moved
-    reviews: none(() => learningReviews().slice(-40).reverse()), // the latest learning reviews, for Usage
+    reviews: none(() => part(() => learningReviews().slice(-40).reverse(), [])), // the latest learning reviews, for Usage
     limits: campRuntime() === "claude-code" ? planLimits().map((l) => ({ ...l, label: limitLabel(l.type) })) : [],
     credit: campRuntime() === "claude-code" ? creditState() : null, // extra usage: running on credit, and how much is left
     limitsMeasured: usageMeasuredAt() || null, // when the plan's own usage figures were last read
@@ -311,20 +335,20 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     settingsTrouble: settingsTrouble(), // why the settings file can't be used, and what's in force meanwhile, or null
     goals: loadGoals(),
     // next: when it next comes due, worked out here so the page needn't know cron. scriptApproved: false means its script won't run until you approve it.
-    jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(j.script ? { scriptApproved: scriptApproved(j) } : {}) })),
+    jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(j.script ? { scriptApproved: part(() => scriptApproved(j), false) } : {}) })),
     triggers: loadTriggers().map(({ seen, had, tries: _tries, ...t }) => ({ ...t, seen: (seen?.length ?? 0) + Object.keys(had ?? {}).length })),
     quests: none(() => all.slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
     spend: spending(all),
     budgetUsd: budgetUsd() ?? null,
     connectors: full ? await connectorStatus() : (undefined as unknown as Awaited<ReturnType<typeof connectorStatus>>),
-    wiki: none(() => wikiPages()),
-    skills: pendingDetails(),
-    inboxCount: inboxUnread(), // for the badge in Settings' own menu: what you haven't marked as read
-    unrated: unratedRuns(),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.service.ts)
-    inbox: none(() => inboxEntries()),
+    wiki: none(() => part(() => wikiPages(), [])),
+    skills: part(() => pendingDetails(), []),
+    inboxCount: part(() => inboxUnread(), 0), // for the badge in Settings' own menu: what you haven't marked as read
+    unrated: part(() => unratedRuns(), { count: 0 }),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.service.ts)
+    inbox: none(() => part(() => inboxEntries(), [])),
     links: loadLinks().map((l) => ({ ...l, repoHooks: repoHooksOf(l), claudeHooks: claudeHooksOf(l), lspFound: serversFound(l) })), // (with what its repository's .outpost/hooks.json and .claude/settings.json say, for the trust prompt, and the language servers it has)
-    history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : history(), // your conversations, filed under projects (the sidebar)
-    historyVersion: historyNow,
+    history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : past(), // your conversations, filed under projects (the sidebar)
+    historyVersion: historyNow, // (read after `history`, which may change it)
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
     linear: linearStatus(), // the same for Linear (never the key)
     figma: figmaStatus(),   // and for Figma (never the token)
@@ -334,6 +358,8 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     prs: prStates().map((p) => ({ ...p, attention: needsYou(p) })),
     runtime: campRuntime(),
     login: campRuntime() === "claude-code" ? await claudeLogin() : null,
+    // Files of the outpost's that are there but can't be read, and why: what they hold is missing above.
+    unreadable: unreadable(), // (last, once everything has been read)
   };
 }
 

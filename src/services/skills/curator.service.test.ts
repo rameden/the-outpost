@@ -3,7 +3,7 @@
 // never touched, nothing is deleted, and every look backs the skills up first.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -279,4 +279,15 @@ test("the forge says who wrote a skill, and approval starts its clock", () => {
 
   forge.draftSkill({ owner: "scribe", name: "release-notes", description: "Write release notes", instructions: "1. Lead with users.", reason: "Came up again.", by: "scribe (learning review)" });
   assert.match(readFileSync("skills/_pending/scribe/release-notes/SKILL.md", "utf8"), /^created_by: scribe \(learning review\)$/m);
+});
+
+test("a skill is approved though the list of turned-down ones can't be read: it's live, and no longer waiting", () => {
+  forge.draftSkill({ owner: "scout", name: "read-logs", description: "Read the logs", instructions: "1. Open them.", reason: "Came up twice" });
+  writeFileSync(forge.PASSED_PATH, "[]");
+  chmodSync(forge.PASSED_PATH, 0o000);
+  try { assert.equal(forge.approveSkill("scout", "read-logs"), true); }
+  finally { chmodSync(forge.PASSED_PATH, 0o600); }
+  assert.ok(live("scout/read-logs"));
+  assert.deepEqual(forge.pendingSkills().filter((p) => p.name === "read-logs"), []);
+  assert.match(readFileSync("camp/errors.jsonl", "utf8"), /skills-passed\.json couldn't be read/);
 });

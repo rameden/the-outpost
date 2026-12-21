@@ -63,6 +63,7 @@ import { questsRunning, questSlot, releaseQuestSlot, slotHolders, whileHelping }
 import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange, workChanged } from "./changereview.service.js";
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
+import { backInSlot, leaveSlot } from "./questslots.service.js";
 import { makeOfferNextStep, type NextStep } from "./nextstep.service.js";
 import { makeOfferChoices } from "./choices.service.js";
 import { zeroUsage } from "../../utils/usage.js";
@@ -624,11 +625,15 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
             notBack.push(leftBehindBrief(f.name, again.from));
           }
           if (!sender) continue;
-          if (await takeAtOnce([f])) continue;
+          // It waits for that folder, which another of its sender's helpers may hold, with no slot:
+          // that helper may be waiting for one (questslots.service.ts). Once it has the folder it
+          // takes a slot again, as it did when it started.
+          leaveSlot(questId);
+          if ((await takeAtOnce([f])) && (await backInSlot(questId, signal))) continue;
           tree = null;
         }
         if (!tree) {
-          // Stopped while it waited for this folder: the worktrees it had already cut come back
+          // Stopped while it waited for this folder (or for a slot after it): the worktrees it had already cut come back
           // (nothing was done in them yet, so they come down with their branches; one it had taken
           // up from an earlier try holds that try's work, and is kept for the next).
           await bringBack("it was stopped before it started", undefined, true).catch(() => "");

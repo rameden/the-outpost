@@ -5,7 +5,7 @@ import { outpostName } from "../config/outpost.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { tryIt } from "../components/StatusLine.tsx";
-import { Button, Input, SettingRow, TextArea, Toggle } from "../parts/parts.tsx";
+import { Banner, Button, Input, SettingRow, TextArea, Toggle } from "../parts/parts.tsx";
 
 // This outpost's name: "Outpost <name>" in the header, the tab's title and notifications. Kept in
 // camp/outpost.json; the folder it lives in stays where it is.
@@ -76,6 +76,11 @@ export function General({ S, refresh }: { S: CampState; refresh: () => void }) {
   const costShown = showCost.use();
   return (
     <>
+      {!!S.unreadable?.length && (
+        <Banner tone="bad" title={S.unreadable.length === 1 ? "One of this outpost's files can't be read." : `${S.unreadable.length} of this outpost's files can't be read.`}>
+          What's in {S.unreadable.length === 1 ? "it" : "them"} is missing from these pages, and nothing is saved over {S.unreadable.length === 1 ? "it" : "them"} until {S.unreadable.length === 1 ? "it" : "they"} can be read. Check the permissions and the disk: {S.unreadable.map((f) => `${f.path} (${f.why})`).join("; ")}.
+        </Banner>
+      )}
       <OutpostName S={S} refresh={refresh} />
       <OutpostDescription S={S} refresh={refresh} />
       <SettingRow label="Name conversations automatically" help="After a new conversation's first answer, the smallest model writes it a short title. Each one uses a little of your plan (or a fraction of a cent on the API). Off, a conversation is named after its first request.">

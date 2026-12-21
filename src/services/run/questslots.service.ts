@@ -3,14 +3,17 @@
 //
 // A quest also holds linked folders (folderlock.service.ts), and a slot and a folder are two things
 // to wait for. So that no ring can form of quests each waiting for what the next one holds, a
-// quest never waits for a folder while it holds a slot: it gives its slot back before its changes
-// land (leaveSlot), which is the one place a quest that has started waits for a folder, and takes
-// one again, holding no folder, only if it is sent back to make a merge fit (backInSlot). The
-// other way round does happen (a quest that holds a folder waits for a slot again once its helpers
-// are in), and can't lock anything by itself: whoever holds a slot gets to the end of their work
-// without waiting for a folder, and frees it. Stop ends every wait for a slot.
-// (One wait for a folder on a slot is left, in sendQuest: a helper that git refused a worktree
-// waits for its sender's folder, which only that sender's other helpers ever hold.)
+// quest never waits for a folder while it holds a slot. A quest that has started waits for a
+// folder in two places, and gives its slot back first in both (leaveSlot):
+// - before its changes land (questtrees.service.ts). It takes a slot again (backInSlot), holding
+//   no folder, only if it is sent back to make a merge fit;
+// - a helper that git refused a worktree, before it waits for its sender's folder to work in
+//   instead (sendQuest in quartermaster.service.ts). It takes a slot again once it has the folder.
+// The other way round does happen: a quest that holds a folder waits for a slot once its helpers
+// are in, and a helper takes its folders before its slot, and again after such a wait. That can't
+// lock anything by itself: whoever waits for a folder holds nothing, so is in nobody's way, and
+// whoever holds a slot waits for neither, so gets to the end of their work and frees it. Stop ends
+// every wait for a slot.
 import { questLimit } from "../outposts/settings.service.js";
 import { currentSignal, runSignal } from "./context.service.js";
 
@@ -78,8 +81,10 @@ export async function whileHelping<T>(questId: string | undefined, fn: () => Pro
     // Stopped while it waited: it goes on to its end with no slot (it does no more work), so Stop
     // on its run is enough to end the wait, whatever the other runs are doing.
     if (!st.out && (await questSlot(signal))) {
-      // While it waited, it may have sent another helper (the slot is theirs again) or ended.
-      if (st.out || slotHolders.get(questId!) !== st) releaseQuestSlot();
+      // While it waited, it may have sent another helper (the slot is theirs again), ended, or got
+      // a slot already: a second helper sent during the wait and back before it ended waits here
+      // too, and one slot is all the quest holds, so the other goes straight back.
+      if (st.out || st.holding || slotHolders.get(questId!) !== st) releaseQuestSlot();
       else st.holding = true;
     }
   }

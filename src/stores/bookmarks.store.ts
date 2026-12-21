@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import type { BrowserBookmark } from "../shared/browser.js";
-import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { readJsonFile, UnreadableFile, writeJsonAtomic } from "../utils/atomic.js";
 import { refuse } from "../utils/http.js";
 import { campDir } from "../config/paths.js";
 
@@ -47,6 +47,16 @@ export function loadBookmarks(): BrowserBookmark[] {
   const list = (Array.isArray(kept) ? kept.filter(isBookmark) : []).filter((b) => !seen.has(b.url) && !!seen.add(b.url));
   cache = { at, key, list };
   return list.map((b) => ({ ...b }));
+}
+
+// For the browser's state, which goes out as a page loads: a file that can't be opened leaves the
+// bookmarks as they were last read, or none, rather than take the browser panel down with it. The
+// bookmarks' own routes, and every change to them, still say what's wrong.
+export function shownBookmarks(): BrowserBookmark[] {
+  try { return loadBookmarks(); } catch (err) {
+    if (!(err instanceof UnreadableFile)) throw err;
+    return cache?.at === process.cwd() ? cache.list.map((b) => ({ ...b })) : [];
+  }
 }
 
 function save(list: BrowserBookmark[]): BrowserBookmark[] {
