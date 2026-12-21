@@ -4,7 +4,7 @@
 // tools can't write to camp/).
 // No tool imports here, so anything can read the crew without import cycles.
 
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { mustHaveRead, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { DEFAULT_PACK, PACKS, RETIRED, customPacks, isPack, packAliases, packById, packFrom, packName, retiredAliases, setCustomPacks, setRetired, theName, type Pack, type PackInput, type Taken } from "../../shared/packs.js";
 import { packId, setPackId } from "../outposts/settings.service.js";
 import { fill } from "./wordfill.service.js";
@@ -260,8 +260,18 @@ function spokenFor(members: Identity[]): Taken[] {
   ];
 }
 
+// A crew or packs file that couldn't be opened when they were last loaded: the outpost goes on with
+// who it had, and reads them again before the next change to either.
+let behind = false;
+function catchUp() {
+  if (!behind) return;
+  loadCrew();
+  mustHaveRead(CREW_PATH);
+  mustHaveRead(PACKS_PATH);
+}
+
 function readPacks(members: Identity[]) {
-  const file = readJsonFile(PACKS_PATH, {}) as { packs?: unknown; retired?: unknown } | null;
+  const file = readJsonOr(PACKS_PATH, {}, () => { behind = true; return packsNow(); }) as { packs?: unknown; retired?: unknown } | null;
   const taken = spokenFor(members);
   const good: Pack[] = [];
   leftOut = [];
@@ -279,13 +289,15 @@ function readPacks(members: Identity[]) {
   setRetired(file?.retired, [], taken);
 }
 
+const packsNow = () => ({
+  packs: [...customPacks().map(({ custom: _, ...p }) => p), ...leftOut.map((x) => x.raw)],
+  ...(Object.keys(RETIRED).length ? { retired: { ...RETIRED } } : {}),
+});
+
 // was: the pack as it stood before this change, whose names history may still use.
 function savePacks(was: Pack[] = []) {
   setRetired(RETIRED, was, spokenFor(customMembers()));
-  writeJsonAtomic(PACKS_PATH, {
-    packs: [...customPacks().map(({ custom: _, ...p }) => p), ...leftOut.map((x) => x.raw)],
-    ...(Object.keys(RETIRED).length ? { retired: RETIRED } : {}),
-  });
+  writeJsonAtomic(PACKS_PATH, packsNow());
   pack = packById(packId());
   dress();
   dressYours();
@@ -293,6 +305,7 @@ function savePacks(was: Pack[] = []) {
 }
 
 export function addPack(input: PackInput): Pack {
+  catchUp();
   if (customPacks().length >= 12) throw new Error("That's 12 packs of your own already. Delete one first.");
   const p = packFrom(input, { packs: PACKS, taken: spokenFor(customMembers()) });
   setCustomPacks([...customPacks(), p]);
@@ -302,6 +315,7 @@ export function addPack(input: PackInput): Pack {
 
 // Change a pack of yours. Its id stays (the camp's settings name the pack that's on by it).
 export function updatePack(id: string, input: PackInput): Pack {
+  catchUp();
   const was = customPacks().find((p) => p.id === id);
   if (!was) throw new Error(isPack(id) ? worded("The packs the {camp} comes with are part of its code and can't be changed here. Start a new pack from it instead.") : `No theme pack called "${id}".`);
   const p = packFrom(input, { packs: PACKS, taken: spokenFor(customMembers()), editing: id });
@@ -312,6 +326,7 @@ export function updatePack(id: string, input: PackInput): Pack {
 
 // Delete a pack of yours. If it's the one that's on, the camp goes back to the Guild.
 export function removePack(id: string): boolean {
+  catchUp();
   const was = customPacks().find((p) => p.id === id);
   if (!was) return false;
   if (packId() === id) setPackId(DEFAULT_PACK);
@@ -406,8 +421,10 @@ function save() {
 // Read camp/crew.json again (at start, and when another process may have changed it).
 export function loadCrew() {
   let saved: unknown[] = [];
-  // Unreadable: just the built-in crew, with the damaged file kept aside (atomic.ts).
-  saved = (readJsonFile(CREW_PATH, {}) as { crew?: unknown[] } | null)?.crew ?? [];
+  // Unreadable: just the built-in crew, with the damaged file kept aside (atomic.ts). One that can't
+  // be opened: whoever was here already (at start, the built-in crew).
+  behind = false;
+  saved = (readJsonOr(CREW_PATH, {}, () => { behind = true; return { crew: customMembers() }; }) as { crew?: unknown[] } | null)?.crew ?? [];
   undress();
   OWN.clear();
   for (const id of Object.keys(CREW)) if (!isBuiltIn(id)) delete CREW[id];
@@ -425,10 +442,11 @@ export function loadCrew() {
   readPacks(members);
   pack = packById(packId());
   apply(members);
-  if (kept.length < list.length) save();
+  if (kept.length < list.length && !behind) save();
 }
 
 export function addMember(input: NewMember): Identity {
+  catchUp();
   if (customMembers().length >= 12) throw new Error(worded("That's 12 added {crew} members already. Remove one first."));
   const m = memberFrom(input);
   apply([...customMembers(), m]);
@@ -438,6 +456,7 @@ export function addMember(input: NewMember): Identity {
 
 // Change a crew member you added (their handle stays, since their memory and history are filed under it).
 export function updateMember(id: string, input: NewMember): Identity {
+  catchUp();
   if (!CREW[id]?.custom) throw new Error(isBuiltIn(id) || id === OUTRIDER ? worded("The original {crew} members are defined in the {camp}'s code and can't be changed here.") : worded("No such {crew} member."));
   const m = memberFrom(input, id);
   apply(customMembers().map((c) => (c.id === id ? m : c)));
@@ -447,6 +466,7 @@ export function updateMember(id: string, input: NewMember): Identity {
 
 // Their memory and files stay in camp/agents/<handle>/; adding them again with the same handle picks those up.
 export function removeMember(id: string): boolean {
+  catchUp();
   if (!CREW[id]?.custom) return false;
   apply(customMembers().filter((c) => c.id !== id));
   save();

@@ -24,7 +24,7 @@
 // jump (pruneJournals, below).
 
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { appendLine, readJsonFile, readJsonl, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
+import { appendLine, readJsonl, readJsonOr, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { sha256 } from "../../utils/hash.js";
 import { archiveFile } from "../../stores/archive.store.js";
 import { autoApproval } from "./shell.service.js";
@@ -534,7 +534,7 @@ type KeptClock = { up: number; at: number; seen: Record<string, { mtime: number;
 let started = performance.now(); // when this process began, as the monotonic clock has it: its first count runs from here
 const marks = new Map<string, number>(); // camp folder → performance.now() at this process's last count there
 function tick(wall: number, mono = performance.now()): KeptClock {
-  const c = readJsonFile<any>(CLOCK, null) as any;
+  const c = readJsonOr(CLOCK, null) as any;
   const kept = c && Number.isFinite(c.up) && Number.isFinite(c.at);
   const was: KeptClock = kept ? { up: c.up, at: c.at, seen: c.seen && typeof c.seen === "object" ? c.seen : {} } : { up: 0, at: wall, seen: {} };
   const camp = process.cwd(), last = marks.get(camp) ?? started;

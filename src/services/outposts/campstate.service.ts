@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
-import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings } from "./settings.service.js";
+import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { specOf } from "../../config/roster.js";
@@ -308,6 +308,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     phone: !!phoneConfig(),
     asks: openAsks(),
     paused: pauseState(), // everything is paused by you (camp/PAUSE): { since?, reason? }, or null
+    settingsTrouble: settingsTrouble(), // why the settings file can't be used, and what's in force meanwhile, or null
     goals: loadGoals(),
     // next: when it next comes due, worked out here so the page needn't know cron. scriptApproved: false means its script won't run until you approve it.
     jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(j.script ? { scriptApproved: scriptApproved(j) } : {}) })),

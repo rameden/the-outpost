@@ -62,15 +62,15 @@ test("a typo in jobs.json doesn't throw (it's read on a timer): no jobs run unti
   assert.deepEqual(loadJobs(), []);
 });
 
-test("unreadable settings fall back to asking, and your rules survive in the copy kept aside", () => {
+test("settings damaged while the outpost runs: the ones from before stay in force, and the file as it was is kept aside", () => {
   settings.setBudgetUsd(5);
-  writeFileSync("camp/settings.json", '{"shell": {"deny": ["rm -rf *"]}, "budgetUsd": 5,,}');
-  assert.equal(settings.budgetUsd(), undefined);
-  assert.deepEqual(settings.shellSettings(), {}, "nothing is auto-approved or sandboxed by default: commands ask");
-  settings.setParallelLimit(2); // the next save replaces the damaged file…
-  assert.equal(JSON.parse(readFileSync("camp/settings.json", "utf8")).parallel, 2);
+  writeFileSync("camp/settings.json", '{"shell": {"deny": ["rm -rf *"]}, "budgetUsd": 7,,}');
+  assert.equal(settings.budgetUsd(), 5);
+  settings.setParallelLimit(2); // the next save replaces the damaged file, with the settings in force…
+  const saved = JSON.parse(readFileSync("camp/settings.json", "utf8"));
+  assert.deepEqual([saved.parallel, saved.budgetUsd], [2, 5]);
   const copies = damagedCopies("settings.json");
-  assert.equal(copies.length, 1, "…but what you had written is still there to recover");
+  assert.equal(copies.length, 1, "…and what you had written is still there to recover");
   assert.match(readFileSync(`camp/${copies[0]}`, "utf8"), /rm -rf \*/);
   assert.equal(statSync("camp/settings.json").mode & 0o777, 0o600);
 });

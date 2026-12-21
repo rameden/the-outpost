@@ -3,8 +3,8 @@
 // that agent's next quest without restarting anything. Anything not set falls back to the
 // defaults in code (roster.ts / quartermaster.service.ts).
 
-import { statSync } from "node:fs";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { existsSync, statSync } from "node:fs";
+import { keepDamaged, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import type { CrewId } from "../crew/crew.service.js";
 import { DEFAULT_PACK, isPack } from "../../shared/packs.js";
@@ -127,25 +127,74 @@ const own = <T>(v: T): T => structuredClone(v);
 // file that leaves it out still means on: that's how outposts made before this have it saved.
 const FRESH = (): Settings => ({ agents: {}, memoryCare: { generalFeedback: false } });
 
+// What stands in for settings that are there but can't be read, with none read before in this
+// process: every command asks, and a run a restart cut off is offered rather than picked up.
+const STRICT = (): Settings => ({ ...FRESH(), shell: { autoApprove: false, sandbox: false }, pickUp: "ask" });
+
+// The settings as last read well here, for when the file no longer can be; and what's wrong with
+// it now, if anything is. strict: the strict ones are standing in.
+let good: { camp: string; s: Settings } | null = null;
+let wrong: { camp: string; how: "closed" | "damaged"; strict: boolean } | null = null;
+const CLOSED = Symbol("can't be opened"), DAMAGED = Symbol("can't be parsed, or isn't there");
+
+// What's wrong with the settings file, in words for the page, or null.
+export function settingsTrouble(): string | null {
+  read();
+  if (wrong?.camp !== process.cwd()) return null;
+  return `${SETTINGS_PATH} ${wrong.how === "closed" ? "couldn't be opened" : "has a mistake in it and couldn't be read"}. ` +
+    (wrong.strict ? "Until it can be, every command asks you first, and your command rules, budget cap and other settings aren't in force. " : "The settings from before are still in force. ") +
+    (wrong.how === "closed" ? "Nothing you change is saved until it can be opened."
+      : wrong.strict ? "Nothing you change is saved until you fix the file, or delete it to start again. A copy of it is kept beside it."
+      : "A copy of it is kept beside it. The next change you save here replaces the file.");
+}
+// Said once in the conversation when it starts; the page shows it for as long as it lasts.
+function trouble(now: typeof wrong) {
+  if (JSON.stringify(now) === JSON.stringify(wrong)) return;
+  wrong = now;
+  if (now) emit({ type: "notice", who: "Settings", emoji: "⚠️", depth: 0, text: settingsTrouble()! });
+  emit({ type: "changed", what: "settings" });
+}
+
 // The settings as they are, to look at: shared, and frozen. Anything handed on from here that
 // isn't a plain value goes through own().
 function read(): Settings {
   const stamp = stampOf();
   if (cache?.stamp === stamp) return cache.s;
-  // A settings file that can't be parsed is kept aside before the defaults take over (atomic.ts),
-  // so a hand-edit typo never costs you your rules. The defaults ask before any command that isn't
-  // plainly read-only, so losing the file never loosens what runs without you.
-  const s = readJsonFile(SETTINGS_PATH, null) as Settings | null;
+  // A new outpost's settings are for one with no file. When there's a file that can't be opened, or
+  // that isn't settings (a hand-edit typo: a copy is kept aside, atomic.ts), the ones last read here
+  // stay in force, else the strict ones do: losing the file never loosens what runs without you.
+  const camp = process.cwd();
+  const s = readJsonOr(SETTINGS_PATH, DAMAGED, () => CLOSED);
+  if (s === CLOSED) {
+    // Not kept under the file's stamp, which is the same once it can be opened again.
+    const known = good?.camp === camp ? good.s : null;
+    cache = null;
+    trouble({ camp, how: "closed", strict: !known });
+    return known ?? frozen(STRICT());
+  }
   const usable = !!s && typeof s === "object" && !Array.isArray(s);
-  cache = { stamp, s: frozen(usable ? { ...s!, agents: s!.agents ?? {} } : FRESH()) };
-  return cache.s;
+  if (!usable && existsSync(SETTINGS_PATH)) {
+    if (s !== DAMAGED) keepDamaged(SETTINGS_PATH, new Error("it isn't an object of settings"));
+    const known = good?.camp === camp ? good.s : null;
+    cache = { stamp, s: known ?? frozen(STRICT()) };
+    trouble({ camp, how: "damaged", strict: !known });
+    return cache.s;
+  }
+  const kept = frozen(usable ? { ...(s as Settings), agents: (s as Settings).agents ?? {} } : FRESH());
+  cache = { stamp, s: kept };
+  good = { camp, s: kept };
+  trouble(null);
+  return kept;
 }
 // The settings to change and save: a copy, so a change that's never saved (or a save that fails) leaves no trace.
 const load = (): Settings => own(read());
 
 function save(s: Settings) {
+  // The strict settings are the outpost's stand-in, not your choice: they're never written over yours.
+  if (wrong?.strict && wrong.camp === process.cwd() && existsSync(SETTINGS_PATH)) throw new Error(`That wasn't saved. ${settingsTrouble()}`);
   writeJsonAtomic(SETTINGS_PATH, s, { mode: 0o600 }); // it can hold your phone topic: yours to read, nobody else's
   cache = null; // read back from the file, so what's kept is always what's on disk
+  good = { camp: process.cwd(), s: frozen(own(s)) }; // …unless it's spoiled before anyone reads it
   emit({ type: "changed", what: "settings" });
 }
 

@@ -102,7 +102,12 @@ function load(): Saved {
   const stamp = fileStamp(CONVERSATIONS_PATH);
   if (conversationsCache?.stamp === stamp) return conversationsCache.s;
   // An unreadable file is kept aside before this starts over (atomic.ts): it holds your projects.
-  const read = readJsonFile(CONVERSATIONS_PATH, {});
+  // One that can't be opened: what was last read here, and it's read again next time. With nothing
+  // read yet it throws: a project's approval level is in it, and without it a run would go on at the
+  // outpost's own, which may be looser.
+  let read: unknown;
+  try { read = readJsonFile(CONVERSATIONS_PATH, {}); }
+  catch (err) { if (conversationsCache?.stamp.startsWith(`${process.cwd()}|`)) return conversationsCache.s; throw err; }
   const s: Partial<Saved> = read && typeof read === "object" ? (read as Partial<Saved>) : {};
   const projects = (Array.isArray(s.projects) ? s.projects.filter((p) => p && typeof p.id === "string" && typeof p.name === "string") : []).map((p) => {
     // Older files had one folder per project, as "link".

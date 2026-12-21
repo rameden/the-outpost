@@ -1,11 +1,14 @@
+// A write is whole or the old file stands, and what couldn't be read isn't saved over.
+//
 // State is private: what's written here is 0600 in 0700 folders, and an outpost from before that
 // has its camp/ tightened once at start, without following a link or touching what's outside it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, lstatSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, lstatSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendLine, tightenStateFolder, writeAtomic, writeJsonAtomic } from "./atomic.ts";
+import { appendLine, readJsonFile, readJsonl, tightenStateFolder, writeAtomic, writeJsonAtomic } from "./atomic.ts";
 
 const modeOf = (path: string) => statSync(path).mode & 0o7777;
 const temp = () => mkdtempSync(join(tmpdir(), "atomic-modes-"));
@@ -90,4 +93,71 @@ test("no camp/ yet, or a camp/ that is a link, is left alone", () => {
     assert.equal(tightenStateFolder(join(outpost, "camp")), false);
     assert.equal(modeOf(elsewhere), 0o755);
   } finally { rmSync(outpost, { recursive: true, force: true }); }
+});
+
+// What a full disk does, forced with a limit on how big a file the process may write: the first write
+// puts down what fits and says so without failing, and only the next one fails.
+test("a write that only partly fits throws, and the old file stays whole", () => {
+  const root = temp();
+  try {
+    const file = join(root, "threads.json");
+    const old = JSON.stringify({ kept: "o".repeat(300_000) });
+    writeFileSync(file, old);
+    const script = join(root, "write.mts");
+    writeFileSync(script, `
+      import { writeAtomic } from ${JSON.stringify(join(import.meta.dirname, "atomic.ts"))};
+      process.on("SIGXFSZ", () => {});
+      try { writeAtomic(${JSON.stringify(file)}, "n".repeat(900_000)); console.log("SAVED"); }
+      catch (err) { console.log("THREW " + err.code); }`);
+    const ran = spawnSync("sh", ["-c", `ulimit -f 400; exec "$0" --import tsx "$1"`, process.execPath, script], { encoding: "utf8", cwd: join(import.meta.dirname, "..", "..") });
+    assert.match(ran.stdout, /^THREW EFBIG/, ran.stderr);
+    assert.equal(readFileSync(file, "utf8"), old);
+    assert.deepEqual(readdirSync(root).filter((n) => n.includes(".tmp-")), [], "no half-written file is left beside it");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("only a missing file is an empty one: one that can't be opened throws, and isn't saved over until it's read", () => {
+  const root = temp();
+  try {
+    const file = join(root, "notes.json");
+    assert.deepEqual(readJsonFile(file, []), []);
+    const notes = Array.from({ length: 20 }, (_, n) => ({ n }));
+    writeJsonAtomic(file, notes);
+    chmodSync(file, 0o000);
+    assert.throws(() => readJsonFile(file, []), { code: "EACCES" });
+    assert.throws(() => writeJsonAtomic(file, [{ n: 99 }]), /couldn't be read .* wasn't saved over/);
+    chmodSync(file, 0o600);
+    assert.throws(() => writeJsonAtomic(file, [{ n: 99 }]), /wasn't saved over/, "what's being saved was still made without what's in the file");
+    assert.deepEqual(readJsonFile(file, []), notes);
+    writeJsonAtomic(file, [...notes, { n: 20 }]);
+    assert.equal((readJsonFile(file, []) as unknown[]).length, 21);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a damaged file that can't be copied aside isn't saved over: it's the only one there is", () => {
+  const root = temp();
+  try {
+    const file = join(root, "jobs.json");
+    writeFileSync(file, "[{,]");
+    chmodSync(root, 0o500);
+    assert.deepEqual(readJsonFile(file, []), []);
+    chmodSync(root, 0o700);
+    assert.throws(() => writeJsonAtomic(file, []), /wasn't saved over/);
+    assert.equal(readFileSync(file, "utf8"), "[{,]");
+    assert.deepEqual(readJsonFile(file, []), []); // the copy can be made now
+    writeJsonAtomic(file, []);
+    assert.equal(readdirSync(root).filter((n) => n.startsWith("jobs.json.damaged-")).length, 1);
+  } finally { chmodSync(root, 0o700); rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a line torn by another process after this one has appended doesn't take the next one with it", () => {
+  const root = temp();
+  try {
+    const log = join(root, "feed.jsonl");
+    appendLine(log, '{"n":1}');
+    writeFileSync(log, '{"n":2,"text":"cut off he', { flag: "a" });
+    appendLine(log, '{"n":3}');
+    appendLine(log, '{"n":4}');
+    assert.deepEqual(readJsonl<{ n: number }>(log).map((l) => l.n), [1, 3, 4]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

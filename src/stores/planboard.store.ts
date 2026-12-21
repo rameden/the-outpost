@@ -44,7 +44,7 @@
 // it, so it is never taken for a transcript.
 
 import { rmSync } from "node:fs";
-import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { readJsonFile, readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import type { PlanStepLine } from "../services/run/plans.service.js";
 import { RUNS_DIR } from "./runstore.store.js";
 
@@ -85,7 +85,7 @@ const asideOf = (thread: string, run: string) => `${RUNS_DIR}/${`${thread}_plan-
 // Where the board this run saved is now: the main file, or the one of its own it was moved to.
 function whereIs(thread: string, run: string): string | null {
   for (const path of [pathOf(thread), asideOf(thread, run)]) {
-    const saved = readJsonFile<SavedBoard | null>(path, null);
+    const saved = readJsonOr(path, null);
     if (valid(saved) && saved.run === run) return path;
   }
   return null;
@@ -125,7 +125,7 @@ export function saveBoard(thread: string, run: string, board: Kept) {
 export function boardLeftBy(thread: string, run: string): SavedBoard | null {
   if (live.has(run)) return null;
   const path = whereIs(thread, run);
-  const saved = path ? readJsonFile<SavedBoard | null>(path, null) : null;
+  const saved = path ? readJsonOr(path, null) : null;
   if (!valid(saved)) return null;
   const { review, sessions, named, approved, ...rest } = saved;
   return { ...rest, ...(approved === true ? { approved } : {}), ...(review !== undefined && reviewOk(review) ? { review } : {}),

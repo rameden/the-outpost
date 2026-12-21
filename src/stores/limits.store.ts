@@ -4,7 +4,7 @@
 // Kept in camp/limits.json so a restart (or a `watch --once` run) still knows about a pause.
 
 import { statSync } from "node:fs";
-import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import { emit } from "../services/run/events.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
 import { campFile } from "../config/paths.js";
@@ -41,15 +41,20 @@ const fileKey = () => { try { const st = statSync(LIMITS_PATH); return `${proces
 function load(): Saved {
   const key = fileKey();
   if (cache && cacheKey === key) return cache;
-  cache = (readJsonFile(LIMITS_PATH, null) as Saved | null) ?? { limits: {} };
+  // Can't be opened: what was last known holds (a pause does), and it's read again next time.
+  let opened = true;
+  const known = cacheKey.startsWith(`${process.cwd()}|`) ? cache : null;
+  cache = (readJsonOr(LIMITS_PATH, null, () => { opened = false; return known; }) as Saved | null) ?? { limits: {} };
   cache.limits ??= {};
-  cacheKey = key;
+  cacheKey = opened ? key : `${process.cwd()}|unread`;
   return cache;
 }
 function save(s: Saved) {
-  writeJsonAtomic(LIMITS_PATH, s);
   cache = s;
-  cacheKey = fileKey();
+  // Called as Claude Code speaks, in the middle of a run: a limit that can't be written down is
+  // still known here, and is no reason for the run to fail.
+  try { writeJsonAtomic(LIMITS_PATH, s); cacheKey = fileKey(); }
+  catch (err) { cacheKey = `${process.cwd()}|unread`; console.error(`⚠️  Your plan's limits couldn't be saved: ${(err as Error).message}`); }
 }
 
 const LABELS: Record<string, string> = {

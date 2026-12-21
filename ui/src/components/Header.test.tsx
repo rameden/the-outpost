@@ -384,6 +384,18 @@ test("an outpost the star chart started links back to it, from this machine only
   expect(screen.queryByRole("menuitem", { name: /^Outposts/ })).toBeNull();
 });
 
+test("a settings file that can't be used: the bar says so for as long as it lasts, and leads to Approvals", () => {
+  const open = vi.fn();
+  const bar = (settingsTrouble: string | null) => <Header S={camp({ settingsTrouble } as Partial<CampState>)} store={createFeedStore()} conn="live" refresh={() => {}} onOpenSettings={open} />;
+  const { rerender } = render(bar(null));
+  expect(screen.queryByRole("button", { name: /Settings file problem/ })).toBeNull();
+  rerender(bar("camp/settings.json couldn't be opened."));
+  const chip = screen.getByRole("button", { name: /Settings file problem/ });
+  expect(chip.title).toMatch(/couldn't be opened/);
+  fireEvent.click(chip);
+  expect(open).toHaveBeenCalledWith("approvals");
+});
+
 test("everything paused: the bar says so, and the chip resumes", async () => {
   const refresh = vi.fn();
   const { rerender } = render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={refresh} />);

@@ -235,6 +235,9 @@ export const Header = memo(function Header({ S, store, conn, stale, refresh, onO
           {inboxLabel(inbox)}
         </Chip>
       )}
+      {S?.settingsTrouble && (
+        <Chip tone="paused" icon="shield" title={`${S.settingsTrouble} Click for details.`} onClick={() => onOpenSettings?.("approvals")}>Settings file problem</Chip>
+      )}
       {S?.paused && (
         <Chip tone="paused" icon="pause" title={`Nothing new starts: jobs, triggers and queued work wait until you resume${S.paused.reason ? ` (${S.paused.reason})` : ""}. What's running finishes. Click to resume.`}
           onClick={() => void api("/api/pause", { on: false }).then(refresh, (e) => complain(errorText(e)))}>

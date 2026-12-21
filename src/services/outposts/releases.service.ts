@@ -10,7 +10,7 @@
 // files it touched (ui/, docs/, extension/ are the front end; the rest is the back end), so a
 // write-up is never lost for want of a model. Nothing here writes to GitHub.
 
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { CODE_ROOT, campFile, outpostDir } from "../../config/paths.js";
 import { realpathSync } from "node:fs";
 import { emit } from "../run/events.service.js";
@@ -33,7 +33,7 @@ export type Releases = { checked: string; repo: string; releases: Release[]; err
 
 const none = (): Releases => ({ checked: "", repo: "", releases: [] });
 export function releases(): Releases {
-  const r = readJsonFile(RELEASES_PATH, none()) as Releases;
+  const r = readJsonOr(RELEASES_PATH, none()) as Releases;
   return r && Array.isArray(r.releases) ? r : none();
 }
 
