@@ -205,3 +205,34 @@ test("a quest gives its slot back before its changes land, and takes one again o
     setQuestLimit(settings.QUESTS_DEFAULT);
   }
 });
+
+test("a quest whose helpers come back one after another, each while it waits for a slot, ends up with one slot, not two", async () => {
+  setQuestLimit(2);
+  try {
+    const gate = () => { let go!: () => void; const p = new Promise<void>((ok) => (go = ok)); return { p, go }; };
+    assert.equal(await slots.take(), true); // another quest
+    assert.equal(await slots.take(), true);
+    slots.hold("q5");
+    const one = gate(), two = gate();
+    const first = slots.whileHelping("q5", () => one.p); // its slot is lent…
+    await tick();
+    assert.equal(await slots.take(), true);              // …and a third quest has it
+    one.go();
+    await tick();
+    assert.deepEqual(slots.now(), { running: 2, waiting: 1 }, "the first helper is in, and the quest waits for a slot");
+    // A second helper is sent while that wait goes on (a CLI's second call, the first unanswered), and is in before it ends.
+    const second = slots.whileHelping("q5", () => two.p);
+    await tick();
+    two.go();
+    await tick();
+    assert.deepEqual(slots.now(), { running: 2, waiting: 2 }, "the quest waits twice over");
+    slots.release(); slots.release(); // the other two quests end
+    await Promise.all([first, second]);
+    assert.deepEqual(slots.now(), { running: 1, waiting: 0 }, "it holds one slot");
+    slots.drop("q5");
+    slots.release(); // the quest ends, and frees the one it has
+    assert.deepEqual(slots.now(), { running: 0, waiting: 0 }, "no slot is left taken for good");
+  } finally {
+    setQuestLimit(settings.QUESTS_DEFAULT);
+  }
+});

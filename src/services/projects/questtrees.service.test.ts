@@ -794,3 +794,56 @@ test("Stop on a run whose quest waits for a slot after its helper ends that run,
     setAgentSettings("artificer", { helpers: false });
   }
 });
+
+// A sender's helpers that git refuses a worktree (something stands where their worktrees would
+// go) work in the sender's folder itself, one after the other. The Artificer sends two at once.
+const refused = newRepo("refused", { "app.txt": "v1\n" });
+writeFileSync(join(scratch, "refused-outpost-quests"), "a file where the quests' worktrees would go\n");
+const refusedLink = addLink(refused.dir, "write");
+// seen: what the slots were while one helper worked and the other waited for the folder.
+async function helpersRefusedWorktrees(tag: string, limit: number, links: string[]) {
+  setAgentSettings("artificer", { helpers: true });
+  setQuestLimit(limit);
+  let seen: { running: number; waiting: number } | undefined;
+  script = async (b) => {
+    const who = whoAsks(b), res = lastToolResults(b), first = JSON.stringify(b.messages[0].content);
+    const part = first.match(/REFUSED part (one|two)/)?.[1];
+    if (part) {
+      if (!isFirstTurn(b)) return { text: `Part ${part} is written.` };
+      // Whoever has the folder works; the other is waiting for it by now, or for a slot.
+      if (await until(() => folderLocksForTests.now().waiting >= 1, 3_000)) seen ??= questSlotsForTests.now();
+      return { tools: [{ name: "write_file", input: { path: `links/${refusedLink.name}/${tag}-${part}.txt`, content: `${part}\n` } }] };
+    }
+    if (who === "Artificer") return isFirstTurn(b) ? { tools: [
+      { name: "dispatch_helper", input: { brief: "REFUSED part one." } },
+      { name: "dispatch_helper", input: { helper: "scribe", brief: "REFUSED part two." } },
+    ] } : { text: "Both parts are in." };
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "one quest" } }] };
+    if (res.includes("approved the plan")) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "Build both parts; split the work." } }] };
+    return { text: "Done." };
+  };
+  const stop = new AbortController();
+  try {
+    const run = runExpedition("Build two parts where git refuses worktrees", { id: `refused-${tag}`, links, signal: stop.signal }).then((r) => r.status);
+    const end = await within(run, 30_000);
+    if (end === "STUCK") { stop.abort(); await within(run, 10_000); }
+    assert.equal(end, "done", `the helpers lock each other: folders ${JSON.stringify(folderLocksForTests.now())}, slots ${JSON.stringify(questSlotsForTests.now())}`);
+    assert.equal(events.filter((e) => e.type === "notice" && /couldn't get a worktree of links\//.test(e.text)).length, 2, "git refused both a worktree");
+    for (const part of ["one", "two"]) assert.equal(readFileSync(join(refused.dir, `${tag}-${part}.txt`), "utf8"), `${part}\n`);
+    assert.deepEqual(folderLocksForTests.now(), { held: {}, waiting: 0 });
+    assert.deepEqual(questSlotsForTests.now(), { running: 0, waiting: 0 });
+    return seen;
+  } finally {
+    setQuestLimit(4);
+    setAgentSettings("artificer", { helpers: false });
+  }
+}
+
+test("a helper that git refused a worktree waits for its sender's folder holding no slot", { timeout: 60_000 }, async () => {
+  const seen = await helpersRefusedWorktrees("apart", 2, [refusedLink.name]);
+  assert.deepEqual(seen, { running: 1, waiting: 0 }, "one helper works on its slot; the one waiting for the folder has given its slot back");
+});
+
+test("with one slot, and a folder that isn't a git repository beside the one git refuses worktrees of, the helpers still take turns and end", { timeout: 60_000 }, async () => {
+  await helpersRefusedWorktrees("plain", 1, [plainLink.name, refusedLink.name]);
+});
