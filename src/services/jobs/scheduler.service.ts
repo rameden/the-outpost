@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
 import type { AgentResult } from "../run/agent.service.js";
-import { PRIVATE_FILE, makeStateDir, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { makeStateDir, PRIVATE_FILE, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { changingJobs, giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
 import { turnsOf } from "../../stores/threads.store.js";
@@ -314,11 +314,11 @@ export function keepWatchSlot(slot: JobSlot) {
   writeJsonAtomic(WATCH_SLOT, { pid: process.pid, ...(ourStart() ? { started: ourStart()! } : {}), slot } satisfies LeftSlot);
 }
 export function dropWatchSlot(slot: JobSlot) {
-  const left = readJsonFile(WATCH_SLOT, null) as LeftSlot | null;
+  const left = readJsonOr(WATCH_SLOT, null) as LeftSlot | null;
   if (left?.pid === process.pid && left.slot?.stamp === slot.stamp) rmSync(WATCH_SLOT, { force: true });
 }
 export function handBackLeftSlot(): boolean {
-  const left = readJsonFile(WATCH_SLOT, null) as Partial<LeftSlot> | null;
+  const left = readJsonOr(WATCH_SLOT, null) as Partial<LeftSlot> | null;
   if (left === null) return false;
   const { pid, slot } = left;
   if (!Number.isInteger(pid) || typeof slot?.name !== "string" || typeof slot.stamp !== "string") {

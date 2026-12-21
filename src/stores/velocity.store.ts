@@ -8,7 +8,7 @@
 // member is with the crew.
 
 import { campFile } from "../config/paths.js";
-import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import { fixable } from "../utils/errors.js";
 
 export const VELOCITY_PATH = campFile("velocity.json");
@@ -46,7 +46,7 @@ function talkKeyFrom(v: unknown): TalkKey | null {
 }
 
 export function velocitySettings(): VelocitySettings {
-  const k = readJsonFile<Record<string, unknown>>(VELOCITY_PATH, {}) as Record<string, unknown> | null;
+  const k = readJsonOr(VELOCITY_PATH, {}) as Record<string, unknown> | null;
   const o = k && typeof k === "object" ? k : {};
   const d = VELOCITY_DEFAULTS;
   return {

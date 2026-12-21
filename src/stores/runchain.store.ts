@@ -25,7 +25,7 @@
 // run it replies to and no other, as it always did.
 
 import { rmSync } from "node:fs";
-import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { mustHaveRead, readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import { emit } from "../services/run/events.service.js";
 import { RUNS_DIR } from "./runstore.store.js";
 import { setCarriedOn } from "./threads.store.js";
@@ -46,8 +46,9 @@ const MOST_CARRIED = 50; // and how far back one run carries
 const live = new Set<string>(); // runs going in this process that are written here
 const pathOf = (thread: string) => `${RUNS_DIR}/${`${thread}_carried-on`.replace(/[^\w.-]+/g, "_").slice(0, 140)}.json`;
 const ids = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
+// (One that can't be opened says nothing, and write leaves it as it is.)
 function read(thread: string): Record<string, Carried> {
-  const saved = readJsonFile<SavedChain | null>(pathOf(thread), null) as SavedChain | null;
+  const saved = readJsonOr(pathOf(thread), null) as SavedChain | null;
   if (!saved || saved.v !== 1 || !saved.runs || typeof saved.runs !== "object") return {};
   return Object.fromEntries(Object.entries(saved.runs).filter(([, c]) => !!c && ids(c.carries) && typeof c.at === "number")
     .map(([run, c]) => [run, { carries: c.carries, at: c.at, ...(c.stopped === true ? { stopped: true as const, ...(ids(c.then) && c.then.length ? { then: c.then } : {}) } : {}) }]));
@@ -55,6 +56,7 @@ function read(thread: string): Record<string, Carried> {
 function write(thread: string, runs: Record<string, Carried>) {
   const newest = Object.entries(runs).sort((a, b) => b[1].at - a[1].at);
   const kept = [...newest.filter(([, c]) => c.stopped).slice(0, MOST_RUNS), ...newest.filter(([, c]) => !c.stopped).slice(0, MOST_RUNS)];
+  mustHaveRead(pathOf(thread));
   if (!kept.length) { rmSync(pathOf(thread), { force: true }); return; }
   writeJsonAtomic(pathOf(thread), { v: 1, runs: Object.fromEntries(kept) } satisfies SavedChain);
 }

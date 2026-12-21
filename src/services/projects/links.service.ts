@@ -11,7 +11,7 @@
 //    (so a link can't be used to read .env or another agent's memory).
 
 import { existsSync, readFileSync, realpathSync, statSync, readdirSync, lstatSync, readlinkSync } from "node:fs";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { canon, unlinkable } from "../../utils/platform.js";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
@@ -57,8 +57,14 @@ export const SECRET_NAME = /^(\.env.*|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|id_e
 
 export { inside }; // (newproject and tools take it from here)
 
+// A links file that can't be opened: the links as they were last read here, else none (the crew then
+// reaches no linked folder). JSON, since whoever loads them may change what they get.
+let lastRead: { camp: string; links: string } | null = null;
 export function loadLinks(): Link[] {
-  return readJsonFile(LINKS_PATH, []) as Link[];
+  let opened = true;
+  const links = readJsonOr(LINKS_PATH, [], () => { opened = false; return lastRead?.camp === process.cwd() ? JSON.parse(lastRead.links) : []; }) as Link[];
+  if (opened) lastRead = { camp: process.cwd(), links: JSON.stringify(links) };
+  return links;
 }
 
 function saveLinks(links: Link[]) {

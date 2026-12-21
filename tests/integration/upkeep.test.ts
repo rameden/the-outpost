@@ -3,7 +3,7 @@
 // can be picked up from are cleared away, and the routing log keeps to a size.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
@@ -158,8 +158,10 @@ test("settings: the file is read once, and again only when it has changed", () =
   writeSettings({ agents: {}, budgetUsd: 444 });
   utimesSync(settings.SETTINGS_PATH, at, at);
   assert.equal(settings.budgetUsd(), 444);
-  // And a file that can't be read is the defaults again.
+  // A file that can't be read keeps the ones from before; one that's gone is the defaults again.
   writeFileSync(settings.SETTINGS_PATH, "{ not json");
+  assert.equal(settings.budgetUsd(), 444);
+  rmSync(settings.SETTINGS_PATH);
   assert.equal(settings.budgetUsd(), undefined);
   assert.equal(settings.parallelLimit(), settings.PARALLEL_DEFAULT);
 });

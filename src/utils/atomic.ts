@@ -6,6 +6,10 @@
 // flushed to disk, and are renamed into place: a reader sees the old file or the new one, never
 // a piece of either.
 //
+// Reading has a rule to match: only a file that isn't there is an empty one. One that's there but
+// can't be opened (its mode, a failing disk, no file handles left) is an error, and nothing is saved
+// over it until it has been read, since whatever would be saved was made without what's in it.
+//
 // No imports from the rest of the camp, so anything can use it without import cycles.
 //
 // State is the outpost's owner's alone: the feed, threads, memory and notes say what you've been
@@ -15,7 +19,7 @@
 // The process's umask is left alone: the crew's commands inherit it, and the files they write in
 // a linked repository must keep the modes that repository expects.
 
-import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const PRIVATE_FILE = 0o600;
@@ -26,13 +30,33 @@ export function makeStateDir(path: string) {
   mkdirSync(path, { recursive: true, mode: PRIVATE_DIR });
 }
 
+// One write may put down only part of what it's given and still not fail (a disk that fills part-way
+// does this on Linux): so it goes on until every byte is down, or the write that can't throws.
+function writeAll(fd: number, text: string | Buffer) {
+  const bytes = typeof text === "string" ? Buffer.from(text) : text;
+  for (let at = 0; at < bytes.length;) {
+    const n = writeSync(fd, bytes, at, bytes.length - at);
+    if (n <= 0) throw new Error(`only ${at} of ${bytes.length} bytes could be written`);
+    at += n;
+  }
+}
+
+// Throws if this file's last read failed: for whoever is about to replace it (writeAtomic asks
+// itself) or remove it because nothing is left to keep in it.
+export function mustHaveRead(path: string) {
+  const why = unread.get(keyOf(path));
+  if (why) throw new Error(`${path} couldn't be read (${why}), so it wasn't saved over`);
+}
+
+// Every byte is in place when this returns; if it throws, the old file is as it was.
 export function writeAtomic(path: string, text: string | Buffer, opts: { mode?: number } = {}) {
+  mustHaveRead(path);
   makeStateDir(dirname(path));
   const tmp = `${path}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   let fd: number | undefined;
   try {
     fd = openSync(tmp, "w", opts.mode ?? PRIVATE_FILE);
-    writeSync(fd, text as any);
+    writeAll(fd, text);
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
@@ -47,77 +71,110 @@ export function writeAtomic(path: string, text: string | Buffer, opts: { mode?: 
 export const writeJsonAtomic = (path: string, value: unknown, opts: { mode?: number } = {}) =>
   writeAtomic(path, JSON.stringify(value, null, 2) + "\n", opts);
 
+const keyOf = (path: string) => `${process.cwd()}|${path}`;
+const reason = (err: unknown) => (err as Error)?.message ?? String(err);
+export const isMissing = (err: unknown) => (err as NodeJS.ErrnoException)?.code === "ENOENT";
+
+// The files whose last read failed, and why: writeAtomic won't replace one of these. The next read
+// that works takes it off the list.
+const unread = new Map<string, string>();
+
 // A state file that's there but can't be parsed (a hand-edit typo, or damage from before writes
 // were atomic). The caller carries on with its defaults, and its next save would replace the
-// file: so a copy is set aside first, once per damaged version, and the terminal says where.
+// file: so a copy is set aside first, once per damaged version, and the terminal says where. If the
+// copy can't be made, the file is the only one there is, and isn't saved over.
 const setAside = new Map<string, string>(); // path → "<mtime>:<size>" of the copy already made
-function keepDamaged(path: string, why: unknown) {
+export function keepDamaged(path: string, why: unknown) {
+  const at = keyOf(path);
   try {
     const st = statSync(path);
     const key = `${st.mtimeMs}:${st.size}`;
-    const at = `${process.cwd()}|${path}`;
-    if (setAside.get(at) === key) return;
-    setAside.set(at, key);
-    const copy = `${path}.damaged-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-    copyFileSync(path, copy);
-    console.error(`⚠️  ${path} couldn't be read (${(why as Error)?.message ?? why}). Carrying on with defaults; the file as it was is kept at ${copy}.`);
-  } catch { /* it went away meanwhile: nothing to keep */ }
+    if (setAside.get(at) !== key) {
+      const to = `${path}.damaged-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+      copyFileSync(path, to, constants.COPYFILE_EXCL);
+      setAside.set(at, key);
+      console.error(`⚠️  ${path} couldn't be read (${reason(why)}). The file as it was is kept at ${to}.`);
+    }
+    unread.delete(at);
+  } catch (err) {
+    if (isMissing(err)) return void unread.delete(at); // it went away meanwhile: nothing to keep
+    if (!unread.has(at)) console.error(`⚠️  ${path} couldn't be read (${reason(why)}), and no copy of it could be made (${reason(err)}). It's left as it is.`);
+    unread.set(at, reason(why));
+  }
 }
 
-// Read a JSON state file. Missing: the fallback. Unreadable: the fallback, with the damaged file kept aside.
+// Read a JSON state file. Missing: the fallback. There but not JSON: the fallback, with the damaged
+// file kept aside. There but can't be opened: it throws, and the file isn't saved over meanwhile.
 export function readJsonFile<T>(path: string, fallback: T): T | unknown {
-  if (!existsSync(path)) return fallback;
+  const at = keyOf(path);
   let text: string;
-  try { text = readFileSync(path, "utf8"); } catch { return fallback; }
   try {
-    return JSON.parse(text);
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if (isMissing(err)) { unread.delete(at); return fallback; }
+    unread.set(at, reason(err));
+    throw err;
+  }
+  try {
+    const value = JSON.parse(text);
+    unread.delete(at);
+    return value;
   } catch (err) {
     keepDamaged(path, err);
     return fallback;
   }
 }
 
+// The same for what's read as the outpost starts, on a timer, for the page or during a run, where a
+// file that can't be opened mustn't take the rest down: `instead` stands in for it (what was last
+// read, or the fallback) and the terminal says so once. `instead` is never what's in the file, so
+// don't keep it under the file's stamp; a save made from it is refused by writeAtomic.
+const told = new Set<string>();
+export function readJsonOr(path: string, fallback: unknown, instead: () => unknown = () => fallback): unknown {
+  try {
+    const value = readJsonFile(path, fallback);
+    told.delete(keyOf(path));
+    return value;
+  } catch (err) {
+    if (!told.has(keyOf(path))) {
+      told.add(keyOf(path));
+      console.error(`⚠️  ${path} couldn't be read (${reason(err)}). It's left as it is, and nothing is saved over it until it can be read.`);
+    }
+    return instead();
+  }
+}
+
 // Read a log of one JSON value per line (feed, threads, quest log…), oldest first. No file: no
-// lines. A blank line, or one that can't be parsed (torn by a crash mid-append), is skipped.
+// lines. A blank line, or one that can't be parsed (torn by a crash mid-append), is skipped. A file
+// that's there but can't be opened throws.
 export function readJsonl<T>(path: string): T[] {
-  if (!existsSync(path)) return [];
+  let text: string;
+  try { text = readFileSync(path, "utf8"); } catch (err) { if (isMissing(err)) return []; throw err; }
   const out: T[] = [];
-  for (const line of readFileSync(path, "utf8").split("\n")) {
+  for (const line of text.split("\n")) {
     if (!line) continue;
     try { out.push(JSON.parse(line) as T); } catch { /* a torn line */ }
   }
   return out;
 }
 
-// Append one line to a log (feed, threads, quest log). If the camp died mid-append, the file ends
-// without a newline and the next line would run into the torn one, losing both: so the first
-// append to each file in this process checks the last byte and closes the line off first. An append
-// that fails (a full disk) may have written part of its line: the next one checks again.
-const checked = new Set<string>();
+// Append one line to a log (feed, threads, quest log). If a camp died mid-append, or the disk filled,
+// the file ends without a newline and the next line would run into the torn one, losing both: so
+// every append looks at the last byte and closes the line off first. Every one, not the first in
+// this process: the star chart, the terminal and the server append to the same logs, and any of them
+// can tear one. If the last byte can't be read the line is closed off anyway, since a blank one is skipped.
 export function appendLine(path: string, line: string) {
-  const at = `${process.cwd()}|${path}`;
   let lead = "";
-  if (!checked.has(at)) {
-    checked.add(at);
-    try {
-      const size = statSync(path).size;
-      if (size > 0) {
-        const fd = openSync(path, "r");
-        try {
-          const last = Buffer.alloc(1);
-          readSync(fd, last, 0, 1, size - 1);
-          if (last[0] !== 10) lead = "\n";
-        } finally { closeSync(fd); }
-      }
-    } catch { /* no file yet */ }
-  }
-  makeStateDir(dirname(path));
   try {
-    appendFileSync(path, lead + line + "\n", { mode: PRIVATE_FILE }); // the mode is used only when the file is new
-  } catch (err) {
-    checked.delete(at);
-    throw err;
-  }
+    const fd = openSync(path, "r");
+    try {
+      const size = fstatSync(fd).size;
+      const last = Buffer.alloc(1);
+      if (size > 0 && (readSync(fd, last, 0, 1, size - 1) !== 1 || last[0] !== 10)) lead = "\n";
+    } finally { closeSync(fd); }
+  } catch (err) { if (!isMissing(err)) lead = "\n"; }
+  makeStateDir(dirname(path));
+  appendFileSync(path, lead + line + "\n", { mode: PRIVATE_FILE }); // the mode is used only when the file is new
 }
 
 // An outpost made before state was private has a 0755 camp/ full of 0644 files. Taking group and

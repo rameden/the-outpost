@@ -36,6 +36,7 @@ import { pruneUploads, uploadBatches, MIN_AGE_DAYS } from "./uploads.service.js"
 import { a as aWord, say, w as word } from "../crew/words.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { campDir, campFile } from "../../config/paths.js";
+import { settingsTrouble } from "./settings.service.js";
 
 const run = promisify(execFile);
 export const STEPS = ["uploads", "worktrees", "damaged", "leftovers", "feed", "threads"] as const;
@@ -164,7 +165,11 @@ function filesMatching(test: (name: string) => boolean): { path: string; bytes: 
   return out;
 }
 // A state file that couldn't be read, set aside before defaults took over (atomic.ts).
-const damagedCopies = () => filesMatching((n) => /\.damaged-\d{4}-\d{2}-\d{2}T/.test(n));
+// The settings' own copies are kept while the file is still in trouble: one may be all there is of your rules.
+const damagedCopies = () => {
+  const keep = settingsTrouble() !== null;
+  return filesMatching((n) => /\.damaged-\d{4}-\d{2}-\d{2}T/.test(n) && !(keep && n.startsWith("settings.json.")));
+};
 // What a write leaves if the camp dies between writing the new file and putting it in place.
 const leftovers = (now: number) => filesMatching((n) => /\.tmp-\d+-[a-z0-9]{1,8}$/.test(n)).filter((f) => now - f.modified > LEFTOVER_AGE);
 

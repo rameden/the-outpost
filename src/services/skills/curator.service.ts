@@ -16,7 +16,7 @@
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync } from "node:fs";
 import { posix, relative, sep } from "node:path";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { alwaysSkills, learning } from "../outposts/settings.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
@@ -43,7 +43,7 @@ export type CuratorPass = { at: string; checked: number; stale: string[]; archiv
 type UsageFile = { skills: Record<string, SkillRecord>; lastPass?: string; last?: CuratorPass };
 
 function load(): UsageFile {
-  const kept = readJsonFile(USAGE_PATH, null) as UsageFile | null;
+  const kept = readJsonOr(USAGE_PATH, null) as UsageFile | null;
   const skills: Record<string, SkillRecord> = {};
   if (kept && typeof kept === "object" && kept.skills && typeof kept.skills === "object") {
     for (const [key, r] of Object.entries(kept.skills)) {

@@ -20,7 +20,8 @@
 import http from "node:http";
 import { listenLocally } from "../../helpers/stand-in.ts";
 
-export type Variant = "plain" | "slow" | "bg";
+// holder, other, helper: the three who meet in the "folder" cell (folderJob, below).
+export type Variant = "plain" | "slow" | "bg" | "holder" | "other" | "helper";
 
 // What one cell's job touches: all of it under work/<cell>/, so cells never read each other's marks.
 export const job = (cell: string) => {
@@ -59,6 +60,33 @@ Step 1: "${brief(cell, variant, 1)}"
 Step 2: "${brief(cell, variant, 2)}"
 
 When step 2 is back, reply with one line: ${job(cell).done}`;
+
+// ---------- Two runs, one linked folder ----------
+// The job of the "folder" cell: two conversations at once, each with one quest that changes a file
+// in the same linked folder. The holder's (the Artificer) writes its file, so it holds the folder,
+// and then sends a helper (a Scout, who only looks); the other's (the Scribe) writes its own file,
+// finds the folder held, and carries on in a worktree whose changes wait for the folder to land.
+export const folderJob = (cell: string, link: string) => ({
+  holderFile: `links/${link}/holder.txt`,
+  otherFile: `links/${link}/other.txt`,
+  done: { holder: `GRID-DONE ${cell} holder`, other: `GRID-DONE ${cell} other` },
+});
+const folderPlan = (variant: "holder" | "other") => `1. ${variant === "holder" ? "Artificer" : "Scribe"} writes a file in the linked folder`;
+const folderBrief = (cell: string, link: string, variant: "holder" | "other") => {
+  const f = folderJob(cell, link);
+  return `GRID-CELL[${cell}|${variant}] FOLDER[${link}]. ` + (variant === "holder"
+    ? `With write_file, create ${f.holderFile} holding exactly one line: holder. Then send a Scout with dispatch_helper, once, and wait for its report.`
+    : `With write_file, create ${f.otherFile} holding exactly one line: other.`) +
+    ` If the transcript of this work shows a call already went through, don't make it again. End with: REPORT: GRID-FOLDER-DONE`;
+};
+export const folderTask = (cell: string, link: string, variant: "holder" | "other") => `@quartermaster GRID-CELL[${cell}|${variant}] FOLDER[${link}] This is a cell of Outpost's stop/resume/restart grid: a scripted check of the app itself. Do exactly what follows and nothing more.
+
+Submit this plan with submit_plan, as this one numbered step and nothing else:
+${folderPlan(variant)}
+
+Once it's approved, dispatch the ${variant === "holder" ? "Artificer" : "Scribe"} for step 1, with this brief, word for word: "${folderBrief(cell, link, variant)}"
+
+When it is back, reply with one line: ${folderJob(cell, link).done[variant]}`;
 
 // ---------- Reading a request ----------
 type Call = { name: string; input: any; result?: string };
@@ -187,10 +215,41 @@ const opens = (body: any): boolean => {
   return last.includes(OPENER) && !/GRID-CELL\[/.test(last);
 };
 
+// The "folder" cell's crew: a Quartermaster with one step to send, whoever writes the file, and the helper.
+function folderCrew(body: any, who: string, cell: string, variant: "holder" | "other" | "helper"): Reply {
+  if (variant === "helper") return { text: "REPORT: GRID-HELPER-DONE. Looked; nothing to add." };
+  const link = /FOLDER\[([\w-]+)\]/.exec(said(body))?.[1] ?? /FOLDER\[([\w-]+)\]/.exec(systemText(body))?.[1] ?? "";
+  const f = folderJob(cell, link);
+  const calls = callsIn(body);
+  const turns = body.messages.filter((m: any) => m.role === "assistant").length;
+  if (who === "Quartermaster") {
+    const last = blocksOf(body.messages.at(-1));
+    const results = last.filter((b) => b.type === "tool_result").map((b) => textOf(b.content)).join("\n");
+    const words = last.some((b) => b.type === "text" && String(b.text).trim());
+    if (calls.some((c) => c.name === "dispatch" && /GRID-FOLDER-DONE/.test(c.result ?? ""))) return { text: f.done[variant] };
+    if (turns > 20) return { text: `GRID-STUCK after 20 turns. Last: ${results.slice(0, 300)}` };
+    if (/Blocked: submit your plan/.test(results)) return { tools: [{ name: "submit_plan", input: { plan: folderPlan(variant) } }] };
+    if (/approved/i.test(results)) return { tools: [{ name: "dispatch", input: { adventurer: variant === "holder" ? "artificer" : "scribe", brief: folderBrief(cell, link, variant), step: 1 } }] };
+    if (words) return { tools: [{ name: "submit_plan", input: { plan: folderPlan(variant) } }] };
+    return { text: `GRID-STUCK. Last: ${results.slice(0, 300)}` };
+  }
+  if (who !== (variant === "holder" ? "Artificer" : "Scribe")) return { text: "ok" };
+  const did = (name: string) => calls.some((c) => c.name === name && went(c));
+  if (turns > 10) return { text: `REPORT: GRID-STUCK after 10 turns. Last: ${calls.at(-1)?.result?.slice(0, 300) ?? ""}` };
+  // The file is read before it's written, as in the grid's other job: a run with no transcript goes by it.
+  const file = variant === "holder" ? f.holderFile : f.otherFile;
+  const read = calls.filter((c) => c.name === "read_file" && c.input?.path === file && c.result !== undefined).at(-1);
+  if (!read) return { tools: [{ name: "read_file", input: { path: file } }] };
+  if (!did("write_file") && !(went(read) && new RegExp(`\\b${variant}\\b`).test(read.result ?? ""))) return { tools: [{ name: "write_file", input: { path: file, content: `${variant}\n` } }] };
+  if (variant === "holder" && !did("dispatch_helper")) return { tools: [{ name: "dispatch_helper", input: { helper: "scout", brief: `GRID-CELL[${cell}|helper] Look at ${f.holderFile} and say what you see.` } }] };
+  return { text: `REPORT: GRID-FOLDER-DONE ${cell}. The file is written.` };
+}
+
 export function decide(body: any): Reply {
   if (opens(body)) return { text: "ok" };
   const who = whoAsks(body), at = cellOf(body);
   if (!at) return { text: "ok" };
+  if (at.variant === "holder" || at.variant === "other" || at.variant === "helper") return folderCrew(body, who, at.cell, at.variant);
   if (who === "Quartermaster") return quartermaster(body, at.cell, at.variant);
   if (who === "Artificer") return artificer(body, at.cell, at.variant);
   // Anyone else (a review, a title, a summary): a word.

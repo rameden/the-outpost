@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { readJsonFile, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { ProviderError, keepSideKey, sideKey } from "../../providers/providers.provider.js";
 import { campDir, campFile } from "../../config/paths.js";
@@ -66,7 +66,7 @@ export const elevenLabsKey = (): string | undefined => key();
 
 type Prefs = typeof DEFAULTS;
 function prefs(): Prefs {
-  const kept = readJsonFile<Partial<Prefs>>(VOICE_PATH, {}) as Partial<Prefs> | null;
+  const kept = readJsonOr(VOICE_PATH, {}) as Partial<Prefs> | null;
   return { ...DEFAULTS, ...(kept && typeof kept === "object" ? kept : {}) };
 }
 

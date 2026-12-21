@@ -21,7 +21,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { rmSync } from "node:fs";
 import { emit } from "../services/run/events.service.js";
 import { providerApproved, setProviderApproved, type Effort } from "../services/outposts/settings.service.js";
-import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { mustHaveRead, readJsonFile, readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import { fileStamp } from "../utils/helpers.js";
 import { campFile } from "../config/paths.js";
 import { registerSecret } from "../utils/redact.js";
@@ -114,8 +114,11 @@ function load(): Saved {
   if (savedCache?.stamp === stamp) return savedCache.s;
   // A file that can't be read is no keys, but never silently: connecting a provider again would
   // write over it, so the file as it was is kept beside it and the terminal says so (readJsonFile).
-  const read = readJsonFile<Saved>(PROVIDERS_PATH, {});
+  // One that can't be opened: the keys as last read, and it's read again next time.
+  let opened = true;
+  const read = readJsonOr(PROVIDERS_PATH, {}, () => { opened = false; return savedCache?.s ?? {}; });
   const s: Saved = read && typeof read === "object" && !Array.isArray(read) ? (read as Saved) : {};
+  if (!opened) return s;
   savedCache = { stamp, s };
   registerSaved(s);
   return s;
@@ -126,6 +129,7 @@ function registerSaved(s: Saved) {
 }
 function save(s: Saved) {
   registerSaved(s);
+  mustHaveRead(PROVIDERS_PATH);
   if (!Object.keys(s).length) { rmSync(PROVIDERS_PATH, { force: true }); savedCache = { stamp: fileStamp(PROVIDERS_PATH), s: {} }; return; }
   writeJsonAtomic(PROVIDERS_PATH, s, { mode: 0o600 });
   savedCache = { stamp: fileStamp(PROVIDERS_PATH), s };

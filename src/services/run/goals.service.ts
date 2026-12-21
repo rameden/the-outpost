@@ -18,7 +18,7 @@
 // This module keeps the goals (camp/goals.json) and makes the decisions. Sending the next round
 // is the queue's job (queue.service.ts).
 
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "./events.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { campFile } from "../../config/paths.js";
@@ -45,7 +45,8 @@ export type Goal = {
 };
 
 export function loadGoals(): Goal[] {
-  const held = readJsonFile(GOALS_PATH, []);
+  // Read for the page and as each run ends. One that can't be opened: no goal goes on until it can.
+  const held = readJsonOr(GOALS_PATH, []);
   return Array.isArray(held) ? (held as Goal[]).filter((g) => g && typeof g.thread === "string" && typeof g.goal === "string") : [];
 }
 function saveGoals(goals: Goal[]) {

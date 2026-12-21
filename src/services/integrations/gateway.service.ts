@@ -76,7 +76,7 @@ export function fileStore(path = GATEWAY_PATH): ThreadStore {
   let all: Record<string, string> | null = null;
   const load = (): Record<string, string> => {
     if (!all) {
-      const raw = readJsonFile<Record<string, string>>(path, {});
+      const raw = readJsonFile<Record<string, string>>(path, {}); // (one that can't be opened throws, and is read again next time)
       all = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, string> : {};
     }
     return all;

@@ -46,6 +46,7 @@ import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { campGitEnvFor, SECRETS_OUT, workingTree } from "../run/checkpoints.service.js";
 import { lockFolders, tryLockFolder } from "./folderlock.service.js";
+import { backInSlot, leaveSlot } from "../run/questslots.service.js";
 import { replyIn } from "../run/replyin.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { canon as real } from "../../utils/platform.js";
@@ -288,8 +289,12 @@ export async function asItWas<T>(at: { path: string; branch: string; base: strin
 // commits the result as that merge and lands it. Returns the tree as it stands now (cut, in
 // effect, from the folder as it is now) and the files in conflict (none: the merge went through
 // and only has to land). null: no merge could be started, and the worktree is as it was.
+// The quest gave its slot back when it first came to land (closeTree). With files in conflict it is
+// about to work again, so it takes a slot again here, the folder let go of first: a run stopped
+// while it waits gets the conflicts back as they are, for its caller to undo.
 export async function meetFolder(tree: QuestTree, who: string, signal?: AbortSignal): Promise<{ tree: QuestTree; conflicts: string[] } | null> {
   if (!existsSync(tree.path)) return null;
+  leaveSlot(tree.id);
   const free = await lockFolders([tree.lockKey], who, signal);
   if (!free) return null;
   let now: string;
@@ -304,6 +309,7 @@ export async function meetFolder(tree: QuestTree, who: string, signal?: AbortSig
   const m = await git(tree.path, ["merge", "--no-commit", "--no-ff", now]);
   const conflicts = (await git(tree.path, ["diff", "--name-only", "--diff-filter=U", "-z"])).out.split("\0").filter(Boolean);
   if (!m.ok && !conflicts.length) { await git(tree.path, ["merge", "--abort"]); return null; }
+  if (conflicts.length) await backInSlot(tree.id, signal);
   return { tree: { ...tree, base: now }, conflicts };
 }
 // The merge couldn't be finished: the worktree goes back to the quest's own work (final), as it
@@ -433,6 +439,10 @@ async function closeTree(tree: QuestTree, who: string, opts: CloseOpts): Promise
   }
   if (opts.keep) { await remove(true); return end("kept", { reason: opts.keep, final, ...left }); }
   // The folder is held while the changes land, so they meet a folder nobody is half-way through changing.
+  // Waiting for it, the quest holds nothing: its folders were let go of before this (sendQuest),
+  // and its slot goes back here, its work being over. Whoever holds the folder may be waiting for a
+  // slot, and a quest that waited for them on one would wait for ever (questslots.service.ts).
+  leaveSlot(tree.id);
   const free = await lockFolders([tree.lockKey], who, opts.signal);
   if (!free) { await remove(true); return end("kept", { reason: "the run was stopped before its changes were brought back", final, ...left }); }
   let landed: Awaited<ReturnType<typeof land>>;

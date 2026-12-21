@@ -3,7 +3,7 @@
 // who opened it, whether your review is asked for, and how its checks and reviews stand. Nothing
 // else in the camp acts on these; they're only shown. Bots' pull requests are left out.
 
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { ghFetcher, linkedRepositories, type Fetcher } from "./pulls.service.js";
 import { campFile } from "../../config/paths.js";
@@ -68,7 +68,7 @@ const none = (): TeamPulls => ({ fetched: "", login: "", pulls: [] });
 // A read that changed nothing isn't written: when it was read is kept here instead.
 let readAt = "";
 export function teamPulls(): TeamPulls {
-  const p = readJsonFile(TEAM_PULLS_PATH, none()) as TeamPulls;
+  const p = readJsonOr(TEAM_PULLS_PATH, none()) as TeamPulls;
   const known = p && Array.isArray(p.pulls) ? p : none();
   return readAt > known.fetched ? { ...known, fetched: readAt } : known;
 }

@@ -37,7 +37,7 @@ import { createServer } from "node:net";
 import { constants as osConstants } from "node:os";
 import { closeSync, mkdirSync, openSync, readdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { campDir } from "../../config/paths.js";
-import { readJsonFile, writeAtomic } from "../../utils/atomic.js";
+import { readJsonOr, writeAtomic } from "../../utils/atomic.js";
 import { groupAlive, killGroupNow, stopGroup } from "../../utils/platform.js";
 import { endOnSignals } from "../../utils/signals.js";
 import { DAY_MS } from "../../utils/time.js";
@@ -111,7 +111,7 @@ let next = 0;
 // ---------- the file ----------
 
 function readFile(): ProcsFile {
-  const raw = readJsonFile<ProcsFile>(PROCS_FILE, { next: 0, procs: [] }) as Partial<ProcsFile> | null;
+  const raw = readJsonOr(PROCS_FILE, { next: 0, procs: [] }) as Partial<ProcsFile> | null;
   return { next: Number(raw?.next) || 0, procs: Array.isArray(raw?.procs) ? raw!.procs.filter((p) => p && typeof p.pid === "number" && typeof p.id === "string") : [] };
 }
 function save(): void {
