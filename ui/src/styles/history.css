@@ -58,6 +58,9 @@
 .hist-row.done:not(:hover) > .pc-nav__item:not([aria-current]) .pc-nav__name { opacity: .7; }
 /* Chats with one crew member sit under their name; a project's own folders the same, with a ⋯ of their own. */
 .hist-group > .pc-nav__item:disabled { cursor: default; }
+/* A crew member's group reads in their colour (`c-<id>` from cClass sets --c); folders have no --c and stay as they are. */
+.hist-group:not(.hist-folder) > .pc-nav__item,
+.hist-group:not(.hist-folder) > .pc-nav__item > :is(.pc-icon, .pc-count:not(.pc-count--needs)) { color: color-mix(in srgb, var(--c, var(--text)) 60%, var(--text)); }
 .hist-folder .pc-nav__name > .pc-icon { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; color: var(--muted); }
 .hist-empty { padding: 0 8px; }
 .hist-all { justify-self: start; margin-left: var(--space-1); }
