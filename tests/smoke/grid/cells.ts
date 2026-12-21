@@ -40,7 +40,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { job, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
+import { job, opener as opening, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
 import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
 import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "../throwaway.ts";
 
@@ -148,7 +148,7 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
     if (goBack) {
       mkdirSync(join(t.outpost.dir, YOURS), { recursive: true });
       writeFileSync(join(t.outpost.dir, yours.old), "as it was before the run\n");
-      const o = await t.outpost.post("/api/send", { text: "@quartermaster Say ok, and nothing more." });
+      const o = await t.outpost.post("/api/send", { text: opening() });
       check("the opening message is taken", o.status === 200 && typeof o.body?.id === "string", o);
       opener = o.body.id as string;
       const end = await t.event("the opening run's end", (e) => e.type === "expedition_end" && e.id === opener, at0);

@@ -177,7 +177,18 @@ function artificer(body: any, cell: string, variant: Variant): Reply {
   return { text: "REPORT: this isn't a brief the grid's stand-in knows." };
 }
 
+// What a cell opens its conversation with when it needs an answer there before the job (Go back).
+// It carries no cell's mark, and the digests of other conversations in the prompt do, so it is
+// known by its own: whoever is asked it answers in a word.
+export const OPENER = "GRID-OPENER";
+export const opener = () => `@quartermaster ${OPENER} Say ok, and nothing more.`;
+const opens = (body: any): boolean => {
+  const last = blocksOf(body.messages.filter((m: any) => m.role === "user").at(-1)).map((b: any) => (b.type === "text" ? String(b.text) : "")).join("\n");
+  return last.includes(OPENER) && !/GRID-CELL\[/.test(last);
+};
+
 export function decide(body: any): Reply {
+  if (opens(body)) return { text: "ok" };
   const who = whoAsks(body), at = cellOf(body);
   if (!at) return { text: "ok" };
   if (who === "Quartermaster") return quartermaster(body, at.cell, at.variant);
