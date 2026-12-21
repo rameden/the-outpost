@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampEvent } from "../types/camp.ts";
 import { Feed } from "./Feed.tsx";
 import { createFeedStore } from "./store.ts";
+import { hear } from "../services/bus.service.ts";
 import { player, reading } from "../services/readaloud.service.ts";
 
 const posts: { path: string; body: unknown }[] = [];
@@ -327,4 +328,48 @@ test("a next step the reply offered: its button shows once the run is done, send
   fireEvent.click(within(card("Review PR 6002")).getByRole("button", { name: "Post" }));
   await vi.waitFor(() => expect(posts).toContainEqual({ path: "/api/send", body: { next: "s1" } }));
   await vi.waitFor(() => expect(within(card("Review PR 6002")).queryByRole("button", { name: "Post" })).toBeNull());
+});
+
+test("Resume goes from a card once a later run has taken it up, live and in a feed that's replayed", () => {
+  const run = (id: string, task: string) => [
+    { type: "expedition_start", id, task, source: "user", thread: "r1", expeditionId: id },
+    { type: "expedition_end", id, status: "interrupted", text: "Cut off.", expeditionId: id },
+  ];
+  const resume = (task: string) => within(card(task)).queryByRole("button", { name: "Resume" });
+  const store = createFeedStore();
+  const view = render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  send(store, ...run("r1", "Tidy the wiki"), ...run("r2", "Sort the notes"));
+  expect(resume("Tidy the wiki")).toBeTruthy();
+
+  send(store, { type: "expedition_start", id: "r3", task: "Pick up where you left off", source: "user", thread: "r1", replyTo: "r1", expeditionId: "r3" },
+    { type: "carried_on", id: "r1", by: "r3", expeditionId: "r1" });
+  expect(resume("Tidy the wiki")).toBeNull();
+  expect(card("Tidy the wiki").textContent).toContain("interrupted"); // what became of it still shows
+  expect(resume("Sort the notes")).toBeTruthy();
+  view.unmount();
+
+  const again = createFeedStore();
+  render(<Feed store={again} onReply={() => {}} onExample={() => {}} />);
+  send(again, ...run("r1", "Tidy the wiki"), { type: "carried_on", id: "r1", by: "r3", expeditionId: "r1" });
+  expect(resume("Tidy the wiki")).toBeNull();
+});
+
+test("a Resume the outpost refuses says why, and the button can be pressed again", async () => {
+  vi.useRealTimers();
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "That run has already been picked up." }), { status: 409 })));
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  act(() => {
+    for (const b of [
+      { type: "expedition_start", id: "u1", task: "Tidy the wiki", source: "user", expeditionId: "u1" },
+      { type: "expedition_end", id: "u1", status: "error", text: "It broke.", expeditionId: "u1" },
+    ]) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent);
+  });
+  const button = await screen.findByRole("button", { name: "Resume" });
+  const told: unknown[] = [];
+  const off = hear((ask) => told.push(ask)); // the line by the message box
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(told).toEqual([{ do: "tell", text: "That run has already been picked up.", error: true }]));
+  await vi.waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Resume" }).disabled).toBe(false));
+  off();
 });

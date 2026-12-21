@@ -25,7 +25,7 @@ import { runFinished } from "../integrations/jiramoments.service.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { allQuests } from "../../stores/questlog.store.js";
-import { allTurns, threadFor, turnOf, turnsOf } from "../../stores/threads.store.js";
+import { allTurns, carriedOnBy, threadFor, turnOf, turnsOf } from "../../stores/threads.store.js";
 import { followResume, loadQueue, planRestore, saveQueue, type PickUp, type SavedTrigger, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
 import { failed } from "../../stores/errlog.store.js";
 import type { JobSlot } from "../jobs/jobs.service.js";
@@ -324,7 +324,8 @@ function leave(c: PickUp, again = false) {
   waitingOnYou.set(c.id, { id: c.id, task: c.task ?? "", again });
   emit({ type: "changed", what: "queue" });
 }
-export const cutOffWaiting = () => [...waitingOnYou.values()];
+// (One a message of yours has carried on since isn't waiting any more.)
+export const cutOffWaiting = () => [...waitingOnYou.values()].filter((c) => !carriedOnBy(c.id));
 export function leaveCutOff(id: string): boolean {
   const had = waitingOnYou.delete(id);
   if (had) emit({ type: "changed", what: "queue" });

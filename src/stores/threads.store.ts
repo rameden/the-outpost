@@ -56,6 +56,9 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // with a button (nextstep.service.ts). carriedOut: the offered step this run was, sent that way.
   next?: { id: string; who: string; brief: string; label: string; size?: "small" | "full" };
   carriedOut?: string;
+  // carriedOnBy: the later run that took this one up where it ended (its Resume, or a reply that
+  // picked it up), so it isn't resumed a second time (runchain.store.ts, carryOn).
+  carriedOnBy?: string;
   // choices: what was offered at the end of this run for the user to pick from with a button (choices.service.ts).
   choices?: ChoicesOffer };
 
@@ -362,6 +365,22 @@ export function setPlanAside(ask: string): Turn | undefined {
   const { time: _, ...rest } = t;
   recordTurn({ ...rest, parked: { ...t.parked, aside: new Date().toISOString() } });
   return t;
+}
+
+// A later run has taken this one up: written down on its line, once. False when there's nothing to
+// say: it isn't on record, it finished, another run took it up before, or it's still going (it
+// writes its own line when it ends, and what it leaves then is still there to pick up).
+export function setCarriedOn(expedition: string, by: string): boolean {
+  const t = turnOf(expedition);
+  if (!t || t.status === "done" || t.status === "running" || carriedOnBy(expedition)) return false;
+  const { time: _, ...rest } = t;
+  recordTurn({ ...rest, carriedOnBy: by });
+  return true;
+}
+// The later run that took this one up, while that run is on record itself.
+export function carriedOnBy(expedition: string): string | undefined {
+  const by = turnOf(expedition)?.carriedOnBy;
+  return by && turnOf(by) ? by : undefined;
 }
 
 // The folders a conversation has, as its runs leave them, oldest first: each run adds the ones it
