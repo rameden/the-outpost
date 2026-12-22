@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import type { CampEvent } from "../types/camp.ts";
 import { addSysLine, applyEvent, closeRuns, emptyFeed, findNodes, runningCount, stepState, worksInRepo, type ExpNode, type FeedNode, type FeedState, type PlanNode, type QuestNode } from "./reducer.ts";
+import { ranInRepo } from "../../../src/shared/inrepo.ts";
 import { longFeed } from "./feed.fixtures.ts";
 
 // Events as the server sends them: numbered in order, a second apart.
@@ -342,6 +343,28 @@ describe("working in linked repositories", () => {
     // A new project the camp started: worktrees, but no remote, so nothing to post on.
     const local = feedOf([start("L", "Build it"), { type: "expedition_end", id: "L", status: "done", text: "ok", repo: false, workspaces: s.items.flatMap((n) => (n.kind === "exp" && n.end ? n.end.workspaces : [])) }]);
     expect(worksInRepo(local.items)).toBe(false);
+  });
+
+  // The camp answers the same question for the runs of a long conversation it hasn't sent (a part
+  // at a time, past.ts), from each run's events: both go by src/shared/inrepo.ts and say the same.
+  test("the camp's answer from a run's events is the page's answer from its cards", () => {
+    const ws = [{ link: "app", path: "/tmp/w", branch: "b", changed: 1, commits: 1 }];
+    const end = (more: object = {}): Body => ({ type: "expedition_end", id: "R", status: "done", text: "ok", ...more });
+    const tool = (name: string): Body => ({ type: "tool", ...scout, tool: name, input: "{}", expeditionId: "R" });
+    const runs: [string, Body[], boolean][] = [
+      ["a repository with a remote, no worktree", [start("R", "Fix it"), end({ repo: true })], true],
+      ["a worktree, from before a repository was noted", [start("R", "Fix it"), end({ workspaces: ws })], true],
+      ["a worktree with nowhere to push to", [start("R", "Fix it"), end({ repo: false, workspaces: ws })], false],
+      ["a plain folder", [start("R", "Fix it"), end({ changed: 40 })], false],
+      ["only read a pull request", [start("R", "Fix it"), tool("pull_request"), end()], true],
+      ["read one and is still going", [start("R", "Fix it"), tool("pull_request")], true],
+      ["other tools", [start("R", "Fix it"), tool("read_file"), end()], false],
+      ["still going", [start("R", "Fix it")], false],
+    ];
+    for (const [what, events, says] of runs) {
+      expect(worksInRepo(feedOf(events).items), `the page: ${what}`).toBe(says);
+      expect(ranInRepo(events as { type: string }[]), `the camp: ${what}`).toBe(says);
+    }
   });
 
   test("a finished expedition keeps the worktrees it worked in", () => {

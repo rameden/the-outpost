@@ -2,15 +2,15 @@
 // crew's answer under it (on the left: its quests, the crew's messages and tool calls, and any
 // approvals waiting inside it). Several can be running at once.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { crewNow, cx, handleFor, leadName, nameNow } from "../utils/format.ts";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { crewNow, cx, handleFor, leadName, nameNow, plural } from "../utils/format.ts";
 import { Button, Chip, EmptyState, LinkButton, Pill } from "../parts/parts.tsx";
 import { OutpostSystem } from "../components/OutpostSystem.tsx";
 import { motionOK } from "../utils/motion.ts";
 import { MergedWork } from "./context/MergedWork.tsx";
 import { StopInBox } from "./context/StopInBox.tsx";
 import { Resend, type ResendFrom } from "./context/Resend.tsx";
-import { cardsFor, type Past, type View } from "./conversation.ts";
+import { pageFor, type Past, type View } from "./conversation.ts";
 import { worksInRepo, type FeedNode } from "./reducer.ts";
 import { WorksInRepo } from "./context/WorksInRepo.tsx";
 import { FindingsNow } from "./context/FindingsNow.tsx";
@@ -47,11 +47,17 @@ function inRotation() {
 const paged = () => typeof matchMedia === "function" && matchMedia("(max-width: 860px)").matches;
 // How far the thread's last line is below the bottom of what you can see. (On the page, the
 // message box sticks to the window's foot over it: its height, --dock-h, is counted as hidden.)
+// How far down the thread is scrolled (the page, when it's the page that scrolls).
+const scrolledTo = (el: HTMLElement) => (paged() ? window.scrollY : el.scrollTop);
 const leftBelow = (el: HTMLElement) => paged()
   ? el.getBoundingClientRect().bottom - window.innerHeight + (parseFloat(getComputedStyle(el).getPropertyValue("--dock-h")) || 0)
   : el.scrollHeight - el.scrollTop - el.clientHeight;
 
+// The runs' cards in the thread, top to bottom (Nodes.tsx names each by its run).
+const cardsIn = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>("article.exp[data-id]")];
+
 const EVERYTHING: View = { kind: "all" };
+const QUIET_MS = 1000; // how long the thread isn't read out for, as older runs go into it
 const NO_PAST: FeedNode[] = [];
 const NO_MERGED: ReadonlySet<string> = new Set();
 
@@ -72,25 +78,36 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
   const mergedWork = useMemo(() => ({ paths: merged, strip: view.kind === "conversation" }), [merged, view.kind]);
   // Everything: the live feed, under any older runs read back from history (a run in both is shown live).
   const older = useOlder(cursor, view.kind === "all");
+  // A conversation: the runs on its page, in order, with where each sits in it (pageFor).
+  const held = reading?.held;
+  const page = useMemo(() => (view.kind === "conversation" ? pageFor(view.id, live, past, held) : null), [view, live, past, held]);
   const items = useMemo(() => {
-    const now = cardsFor(view, live, past);
-    if (view.kind !== "all" || !older.cards.length) return now;
-    const here = new Set(now.flatMap((n) => (n.kind === "exp" ? [n.expId] : [])));
-    return [...older.cards.filter((n) => n.kind !== "exp" || !here.has(n.expId)), ...now];
-  }, [view, live, past, older.cards]);
-  const inRepo = useMemo(() => worksInRepo(items), [items]);
+    if (page) return page.items;
+    if (view.kind !== "all") return NO_PAST;
+    if (!older.cards.length) return live;
+    const here = new Set(live.flatMap((n) => (n.kind === "exp" ? [n.expId] : [])));
+    return [...older.cards.filter((n) => n.kind !== "exp" || !here.has(n.expId)), ...live];
+  }, [page, view.kind, live, older.cards]);
+  // A long conversation is read a part at a time (past.ts): how many runs aren't on the page, and the way to read more.
+  const more = reading?.more;
+  const unshown = page?.older?.runs ?? 0;
+  const earlier = useMemo(() => (unshown && more ? { runs: unshown, state: more.state, load: more.load } : undefined), [unshown, more]);
+  // Runs older than the ones not shown (an old one still waiting on you) go above the line that says how many those are.
+  const [above, below] = useMemo(() => (page?.above ? [items.slice(0, page.above), items.slice(page.above)] : [NO_PAST, items]), [items, page?.above]);
+  // The camp says it for the runs that aren't here.
+  const inRepo = useMemo(() => worksInRepo(items) || (view.kind === "conversation" && !!reading?.inRepo), [items, view.kind, reading?.inRepo]);
   const handled = useHandled();
   // (Made again only when what's become of one changes, as with the runs below, so the reviews aren't drawn again.)
   const findingsKey = useMemo(() => JSON.stringify([...findingsNow(reviewsIn(items), handled, runningIn(items).size > 0)]), [items, handled]);
   const findings = useMemo(() => new Map<string, FindingNow>(JSON.parse(findingsKey)), [findingsKey]);
-  // In a conversation: its runs in order, so a message can be changed and sent again from where it was.
+  // In a conversation: its runs in order, each with the run before it, so a message can be changed and sent again from where it was.
   // (Made again only when that changes, not with every word streamed in, so the messages aren't drawn again.)
-  const runsKey = view.kind !== "conversation" ? "" : items.flatMap((n) => (n.kind === "exp" ? [`${n.expId}${n.end ? "" : "*"}`] : [])).join(" ");
+  const runsKey = !page ? "" : JSON.stringify(page.runs.map((r, i) => [r.id, r.prev === undefined ? 0 : r.prev, r.skipped, page.items[i].kind === "exp" && (page.items[i] as { end: unknown }).end ? 1 : 0]));
   const resend = useMemo<ResendFrom | null>(() => {
-    if (view.kind !== "conversation") return null;
-    const runs = runsKey ? runsKey.split(" ") : [];
-    return { runs: runs.map((r) => r.replace(/\*$/, "")), project, busy: runs.some((r) => r.endsWith("*")) };
-  }, [view.kind, runsKey, project]);
+    if (!runsKey) return null;
+    const runs = JSON.parse(runsKey) as [string, string | null | 0, number, 0 | 1][];
+    return { runs: runs.map(([id, prev, skipped]) => ({ id, prev: prev === 0 ? undefined : prev, skipped })), project, busy: runs.some((r) => !r[3]) };
+  }, [runsKey, project]);
   const viewKey = view.kind === "conversation" ? view.id : view.kind;
   // The conversation on screen keeps its runs in the live feed, however many others finish meanwhile.
   useEffect(() => {
@@ -130,10 +147,67 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     resized?.observe(el);
     return () => { el.removeEventListener("scroll", onScroll); window.removeEventListener("scroll", onScroll); resized?.disconnect(); };
   }, []);
+  // Load older keeps you where you are. Just ahead of the older runs going in above, the card at
+  // the top of what you can see and where it sits are noted (and the runs there were); once they're
+  // in, the thread is scrolled so that card is back where it was.
+  //
+  // The thread is a live region, and thirty runs going in shouldn't be read out: it's quiet while
+  // they do, and one line says what was loaded. The control keeps the keyboard's focus through a
+  // load (it's marked disabled, not made so, which would drop it); when the last runs are in and
+  // the line goes, focus moves to the first run they brought.
+  const place = useRef<{ id: string; top: number; had: ReadonlySet<string>; focused: boolean } | null>(null);
+  const control = useRef<HTMLButtonElement>(null);
+  const [quiet, setQuiet] = useState(false);
+  const [told, setTold] = useState("");
+  const loadEarlier = useCallback(() => earlier?.load(() => {
+    const el = box.current;
+    if (!el) return;
+    const cards = cardsIn(el);
+    const edge = paged() ? 0 : el.getBoundingClientRect().top;
+    const card = cards.find((c) => c.getBoundingClientRect().bottom > edge) ?? cards[0];
+    if (!card) return;
+    place.current = { id: card.dataset.id!, top: card.getBoundingClientRect().top, had: new Set(cards.map((c) => c.dataset.id!)), focused: !!control.current && document.activeElement === control.current };
+    setQuiet(true);
+  }), [earlier]);
+  useEffect(() => {
+    if (!quiet) return;
+    const t = setTimeout(() => setQuiet(false), QUIET_MS);
+    return () => clearTimeout(t);
+  }, [quiet]);
   // Opening another conversation starts at its newest line.
-  useLayoutEffect(() => { stick.current = true; setAway(false); setFresh(false); seenAt.current = null; }, [viewKey]);
+  useLayoutEffect(() => { stick.current = true; setAway(false); setFresh(false); seenAt.current = null; place.current = null; setTold(""); }, [viewKey]);
   useLayoutEffect(() => {
     const el = box.current;
+    const kept = place.current;
+    place.current = null; // it's good for the one change it was noted ahead of
+    if (el && kept) {
+      const brought = cardsIn(el).filter((c) => !kept.had.has(c.dataset.id!));
+      if (brought.length) setTold(`${brought.length.toLocaleString("en-US")} earlier ${plural(brought.length, "run")} loaded. ${earlier ? `${earlier.runs.toLocaleString("en-US")} more ${earlier.runs === 1 ? "isn't" : "aren't"} shown.` : "That's the start of the conversation."}`);
+      if (kept.focused && !control.current && brought[0]) { brought[0].tabIndex = -1; brought[0].focus({ preventScroll: true }); }
+    }
+    const card = el && kept ? cardsIn(el).find((c) => c.dataset.id === kept.id) : undefined;
+    if (el && kept && card) {
+      const settle = () => {
+        const by = card.getBoundingClientRect().top - kept.top;
+        if (by) { if (paged()) window.scrollBy(0, by); else el.scrollTop += by; }
+        return scrolledTo(el);
+      };
+      let at = settle();
+      // What was read back isn't news: it doesn't raise "New messages", or count as said since you scrolled up.
+      if (seenAt.current) seenAt.current = new Set([...seenAt.current, ...messageIds(items.filter((n) => n.kind === "exp" && !kept.had.has(n.expId)))]);
+      if (!stick.current) {
+        // The cards that went in above are measured as they come near, which moves this one for a
+        // few frames more: it's put back each time, until you scroll yourself.
+        if (typeof requestAnimationFrame === "undefined") return;
+        let frames = 12;
+        let next = requestAnimationFrame(function again() {
+          if (scrolledTo(el) !== at) return;
+          at = settle();
+          if (--frames > 0) next = requestAnimationFrame(again);
+        });
+        return () => cancelAnimationFrame(next);
+      }
+    }
     if (el && !stick.current) setFresh(true); // more came in while you were reading further up
     if (!el || !stick.current) return;
     el.scrollTop = el.scrollHeight;
@@ -166,7 +240,7 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
 
   return (
     <>
-    <div className="feed pc-dock-feed" id="feed" aria-live="polite" ref={box}>
+    <div className="feed pc-dock-feed" id="feed" aria-live={quiet ? "off" : "polite"} aria-busy={quiet || undefined} ref={box}>
       {items.length === 0 && view.kind === "conversation" ? (
         <div className="empty-feed">{waiting ? <div>{waiting}</div> : <PastNote reading={reading} />}</div>
       ) : items.length === 0 ? (
@@ -184,14 +258,22 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
       ) : <>{view.kind === "all" && older.more && (
         <div className="meta feed-older" role="status">
           {older.state === "failed" ? "Older runs couldn't be loaded. " : "Older runs were cleared from this page to save memory. "}
-          <LinkButton inherit icon={false} disabled={older.state === "loading"} onClick={older.load}>
+          <LinkButton inherit icon={false} aria-disabled={older.state === "loading" || undefined} onClick={older.load}>
             {older.state === "loading" ? "Loading…" : older.state === "failed" ? "Try again" : "Load older"}
           </LinkButton>
         </div>
       )}{view.kind === "all" && older.full && (
         <div className="meta feed-older" role="status">This page shows {OLDER_KEEP_RUNS} older runs at most. Earlier ones are in History, by conversation.</div>
-      )}<StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></>}
+      )}<StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}>{above.length > 0 && <Nodes nodes={above} onReply={onReply} />}{earlier && (
+        <div className="meta feed-older">
+          {earlier.state === "failed" ? "The earlier runs couldn't be loaded. " : `${earlier.runs.toLocaleString("en-US")} earlier ${plural(earlier.runs, "run")} ${earlier.runs === 1 ? "isn't" : "aren't"} shown. `}
+          <LinkButton ref={control} inherit icon={false} aria-disabled={earlier.state === "loading" || undefined} onClick={loadEarlier}>
+            {earlier.state === "loading" ? "Loading…" : earlier.state === "failed" ? "Try again" : "Load older"}
+          </LinkButton>
+        </div>
+      )}<Nodes nodes={below} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></>}
     </div>
+    <span className="sr-only" role="status">{told}</span>
     {away && items.length > 0 && (
       <div className="jump-latest">
         <Chip icon="chevron" tone={fresh ? "news" : "plain"} dot={fresh ? "live" : undefined} onClick={jump}
