@@ -13,6 +13,7 @@ const load = async () => { vi.resetModules(); return import("./api.service.ts");
 beforeEach(() => {
   calls = [];
   localStorage.clear();
+  sessionStorage.clear();
   history.replaceState(null, "", "/");
   answer = (c) => (c.path === "/api/login" ? json({ token: "the-key" }) : json({ ok: true }));
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
@@ -165,13 +166,100 @@ test("a ?t= link while the camp can't be asked, or answers with a fault, never r
     let api = await load();
     expect(await api.signIn()).toBe(true);
     expect([api.TOKEN, localStorage.getItem("camp-key"), api.linkRefused()]).toEqual(["kept-key", "kept-key", false]);
+    expect([api.linkWaiting(), location.search]).toEqual([true, ""]);
     // With none kept, the link's is what there is to wait with.
     localStorage.clear();
+    sessionStorage.clear();
     history.replaceState(null, "", "/?t=link-key");
     api = await load();
     expect(await api.signIn()).toBe(true);
     expect(api.TOKEN).toBe("link-key");
   }
+});
+
+test("a link's key the camp couldn't be asked about is tried until it answers, and only then taken or turned down", async () => {
+  for (const good of ["link-key", "kept-key"]) {
+    vi.useFakeTimers();
+    try {
+      sessionStorage.clear();
+      localStorage.setItem("camp-key", "kept-key");
+      history.replaceState(null, "", "/?t=link-key");
+      answer = () => { throw new TypeError("Failed to fetch"); };
+      const api = await load();
+      const heard = vi.fn();
+      window.addEventListener(api.LINK_ANSWERED, heard);
+      expect(await api.signIn()).toBe(true);
+      await vi.advanceTimersByTimeAsync(api.LINK_RETRY_MS * 3);
+      expect([api.TOKEN, api.linkWaiting(), heard.mock.calls.length]).toEqual(["kept-key", true, 0]);
+      answer = goodKey(good);
+      await vi.advanceTimersByTimeAsync(api.LINK_RETRY_MS);
+      window.removeEventListener(api.LINK_ANSWERED, heard);
+      expect([api.TOKEN, localStorage.getItem("camp-key"), api.linkWaiting()]).toEqual([good, good, false]);
+      expect([api.linkRefused(), heard.mock.calls.length]).toEqual(good === "link-key" ? [false, 0] : [true, 1]);
+      const asked = calls.length;
+      await vi.advanceTimersByTimeAsync(api.LINK_RETRY_MS * 3);
+      expect(calls.length).toBe(asked); // settled: not asked again
+    } finally { vi.useRealTimers(); }
+  }
+});
+
+test("a link's key still waiting is there after a reload, and when the kept one is turned down", async () => {
+  localStorage.setItem("camp-key", "stale-key");
+  history.replaceState(null, "", "/?t=link-key");
+  answer = () => json({ error: "broken" }, 500);
+  let api = await load();
+  expect(await api.signIn()).toBe(true);
+  api = await load(); // reloaded: the address is plain by now
+  expect(await api.signIn()).toBe(true);
+  expect([api.TOKEN, api.linkWaiting()]).toEqual(["stale-key", true]);
+  answer = goodKey("link-key");
+  await expect(api.api("/api/state")).rejects.toThrow(/wrong camp token/);
+  expect([api.TOKEN, api.linkWaiting()]).toEqual(["", true]);
+  expect(await api.signIn()).toBe(true); // what main.tsx does on camp:signed-out while one waits
+  expect([api.TOKEN, localStorage.getItem("camp-key"), api.linkWaiting()]).toEqual(["link-key", "link-key", false]);
+});
+
+test("a camp that never answers can't hold the page back: no answer in time is one that couldn't be asked", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("fetch", vi.fn((_path: string, init?: RequestInit) => new Promise((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    })));
+    localStorage.setItem("camp-key", "kept-key");
+    for (const address of ["/?t=link-key", "/"]) {
+      history.replaceState(null, "", address);
+      const api = await load();
+      let signedIn: boolean | undefined;
+      void api.signIn().then((v) => { signedIn = v; });
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect([signedIn, api.TOKEN, localStorage.getItem("camp-key"), api.linkRefused()]).toEqual([true, "kept-key", "kept-key", false]);
+      sessionStorage.clear();
+    }
+  } finally { vi.useRealTimers(); }
+});
+
+test("a link's key taken with none kept, and turned down once the camp answers, is said to be the link's", async () => {
+  history.replaceState(null, "", "/?t=link-key");
+  answer = () => { throw new TypeError("Failed to fetch"); };
+  const api = await load();
+  expect(await api.signIn()).toBe(true);
+  expect([api.TOKEN, api.linkRefused()]).toEqual(["link-key", false]);
+  answer = wrong;
+  await expect(api.api("/api/state")).rejects.toThrow(/wrong camp token/);
+  expect([api.TOKEN, localStorage.getItem("camp-key"), api.linkRefused()]).toEqual(["", null, true]);
+});
+
+test("a call sent with a key that's been replaced since doesn't sign the new one out", async () => {
+  localStorage.setItem("camp-key", "stale-key");
+  const api = await load();
+  let late!: (r: Response) => void;
+  vi.stubGlobal("fetch", vi.fn((path: string) => (path === "/api/state" ? new Promise((done) => { late = done; }) : Promise.resolve(json({ ok: true })))));
+  const call = expect(api.api("/api/state")).rejects.toThrow(/wrong camp token/);
+  history.replaceState(null, "", "/?t=link-key");
+  expect(await api.signIn()).toBe(true);
+  late(wrong());
+  await call;
+  expect([api.TOKEN, localStorage.getItem("camp-key")]).toEqual(["link-key", "link-key"]);
 });
 
 test("a link with a spent code and a key in it: the key is still tried", async () => {

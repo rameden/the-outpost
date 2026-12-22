@@ -18,12 +18,45 @@ let linkBad = false;
 export const linkRefused = () => linkBad;
 export const linkRefusedSaid = () => { linkBad = false; };
 
-// What the camp makes of a key: null when it can't be asked just now, or answers something else.
+// Said on the window when that's found out later, with the page already open (tryLink).
+export const LINK_ANSWERED = "camp:link-answered";
+
+// A link's key the camp couldn't be asked about, while another is kept here: held for this tab (a
+// reload included) and tried until the camp answers, so a good new link isn't lost to a restart.
+const LINK_NAME = "camp-link-key";
+export const LINK_RETRY_MS = 5_000;
+let held = (() => { try { return sessionStorage.getItem(LINK_NAME) ?? ""; } catch { return ""; } })();
+let again: ReturnType<typeof setTimeout> | undefined;
+function hold(key: string) {
+  held = key;
+  try { if (key) sessionStorage.setItem(LINK_NAME, key); else sessionStorage.removeItem(LINK_NAME); } catch { /* private mode: it lasts until the page is closed */ }
+  clearTimeout(again);
+  if (key) again = setTimeout(() => void tryLink(), LINK_RETRY_MS);
+}
+export const linkWaiting = () => !!held;
+let untried = ""; // a link's key taken with none kept here, while the camp couldn't be asked about it
+
+async function tryLink() {
+  const key = held;
+  const good = await accepts(key);
+  if (held !== key) return; // settled meanwhile, by signing in
+  if (good === null) return hold(key);
+  hold("");
+  if (good) { TOKEN = key; keep(key); return; }
+  linkBad = true;
+  window.dispatchEvent(new Event(LINK_ANSWERED));
+}
+
+// What the camp makes of a key: null when it can't be asked just now (no answer in time is that
+// too), or answers something else. The page draws nothing until it's known, so it isn't given long.
+export const ASK_TIMEOUT_MS = 5_000;
 async function accepts(key: string): Promise<boolean | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ASK_TIMEOUT_MS);
   try {
-    const r = await fetch("/api/ping", { headers: { "x-camp-token": key } });
+    const r = await fetch("/api/ping", { headers: { "x-camp-token": key }, signal: ctl.signal });
     return r.ok ? true : r.status === 401 ? false : null;
-  } catch { return null; }
+  } catch { return null; } finally { clearTimeout(timer); }
 }
 
 // Sign this browser in, as the page opens. True when it holds a key the camp accepts (or the camp
@@ -33,8 +66,8 @@ export async function signIn(): Promise<boolean> {
   linkBad = false;
   const url = new URL(location.href);
   const code = new URLSearchParams(url.hash.replace(/^#/, "")).get("k");
-  const inLink = url.searchParams.get("t"); // a link from before sign-in codes: taken once, then out of the address
-  if (code || inLink) {
+  const given = url.searchParams.get("t"); // a link from before sign-in codes: taken once, then out of the address
+  if (code || given) {
     url.hash = "";
     url.searchParams.delete("t");
     history.replaceState(null, "", url.pathname + url.search); // neither stays in the address bar
@@ -48,13 +81,15 @@ export async function signIn(): Promise<boolean> {
     } catch { /* the camp isn't answering: fall back on a key already kept here */ }
   }
   // A key in the link takes the place of the one kept here only once the camp has accepted it: an
-  // old link mustn't cost this browser a key that works. (With none kept there's nothing to lose,
-  // so while the camp can't be asked the link's is held, and tried when it answers.)
+  // old link mustn't cost this browser a key that works. While the camp can't be asked, the kept one
+  // is what the page waits with and the link's is held; with none kept, the link's is.
+  const inLink = given || held;
+  hold("");
   if (inLink && !traded && inLink !== TOKEN) {
     const good = await accepts(inLink);
-    if (good || (good === null && !TOKEN)) { TOKEN = inLink; keep(TOKEN); }
-    if (good) return true;
-    linkBad = good === false;
+    if (good || (good === null && !TOKEN)) { TOKEN = inLink; keep(TOKEN); untried = good ? "" : inLink; return true; }
+    if (good === null) { hold(inLink); return true; }
+    linkBad = true;
   }
   if (!TOKEN) return false;
   if (await accepts(TOKEN) === false) { signOut(); return false; }
@@ -64,9 +99,14 @@ export async function signIn(): Promise<boolean> {
 // (Another tab may have signed in with the new one since: that one stays kept.)
 export function signOut() {
   if (kept() === TOKEN) keep("");
+  if (TOKEN && TOKEN === untried) linkBad = true; // it came in a link, and this is the camp's first word on it
+  untried = "";
   TOKEN = "";
   if (typeof window !== "undefined") window.dispatchEvent(new Event("camp:signed-out"));
 }
+
+// The camp refused a call sent with this key: signed out, unless the key has been replaced since.
+export function turnedDown(sent: string) { if (sent && sent === TOKEN) signOut(); }
 
 // Said on the window each time the camp's event stream connects (hooks/useCampEvents.ts): the camp
 // is there, so what couldn't be sent while it wasn't (a note's save) can be tried now.
@@ -109,10 +149,11 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
   const timeoutMs = opts.timeoutMs ?? timeoutFor(path);
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
+  const sent = TOKEN;
   try {
     const r = await fetch(path, {
       method: body ? "POST" : "GET",
-      headers: { ...(planLease && path.startsWith("/api/chatgpt-plan/") ? { "x-plan-owner": planLease } : {}), "x-camp-token": TOKEN, "content-type": "application/json", ...(opts.key ? { "x-idempotency-key": opts.key } : {}) },
+      headers: { ...(planLease && path.startsWith("/api/chatgpt-plan/") ? { "x-plan-owner": planLease } : {}), "x-camp-token": sent, "content-type": "application/json", ...(opts.key ? { "x-idempotency-key": opts.key } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       signal: ctl.signal,
       ...(opts.keepalive ? { keepalive: true } : {}),
@@ -124,7 +165,7 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
     let j: any = {};
     let whole = r.status === 204 || !r.ok;
     try { if (text) { j = JSON.parse(text); whole = true; } } catch { /* not JSON */ }
-    if (r.status === 401 && TOKEN) signOut();
+    if (r.status === 401) turnedDown(sent);
     if (!r.ok) throw new ApiError(j.error || r.statusText, r.status, j);
     if (!whole) throw new ApiError("That answer was cut off on the way. Try again.", r.status);
     return j as T;
