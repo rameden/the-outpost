@@ -21,25 +21,29 @@
 //     the file tools refuse (utils/secretnames.ts), and can't be named as a path or rev:path,
 //     wherever in the argument the path stands (:0:.env, HEAD:./.env)
 //   - so is every outpost's camp/, this one's and any other's in the repository
+//   - what was left out is said under the answer, by name, so a diff that hides a change never
+//     reads like one that has none
+//   - log -L and log --follow, which git won't run beside a list of what to leave out, name one
+//     file each: that file is checked, and so is every name it had before
 //   - a revision has to be a commit: git prints a file's content given only the content's own id
 //     (or a tag on it), and shows a folder given its id with the names from there down, so neither
 //     would say it was .env or .ssh/config
 
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { join, normalize, relative, resolve } from "node:path";
-import { secretPath, SECRETS_UNREAD } from "../utils/secretnames.js";
+import { secretPath, secretUnread, SECRETS_UNREAD } from "../utils/secretnames.js";
 import { PRIVATE_CAMP_DIRS, PRIVATE_CAMP_FILES } from "../services/outposts/privatecamp.service.js";
 import { campPath, type Tool } from "./tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { currentSignal } from "../services/run/context.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
-import { refusedGitArgs } from "../services/run/gitflags.service.js";
+import { gitAsked, refusedGitArgs, tracedLog } from "../services/run/gitflags.service.js";
 import { runGit } from "../utils/gitrun.js";
 import { gitUnread } from "../utils/gitsafe.js";
 import { w } from "../services/crew/words.service.js";
 import { CAMP, outpostDir } from "../config/paths.js";
 import { inside } from "../utils/paths.js";
-import { campsIn, MARKS, otherCampOf, otherCamps, otherOutposts } from "../services/outposts/camps.service.js";
+import { campName, campsIn, MARKS, otherCampOf, otherCamps, otherOutposts } from "../services/outposts/camps.service.js";
 
 export const GIT_SUBCOMMANDS = ["status", "diff", "log", "show", "blame"] as const;
 type Sub = (typeof GIT_SUBCOMMANDS)[number];
@@ -54,21 +58,22 @@ const EXCLUDES = [...SECRETS_UNREAD, `:(exclude,top,glob,icase)${CAMP}/**`, `:(e
 
 // An outpost's camp/ that was committed and has since gone (or moved) is in the history and nowhere on
 // disk, where what's in it would say what it is. So an outpost's private files are left out by name in
-// any folder called camp, and refusedPath asks no more of one that isn't there.
+// any folder called camp (or like a copy of one: camp.bak), and refusedPath asks no more of one that isn't there.
 // (Functions, not lists: tools.tool.ts loads this file while it is still loading itself.)
 const campFiles = () => [...new Set([...PRIVATE_CAMP_FILES, ...MARKS])].map((f) => f.toLowerCase()); // and each one's other forms: .damaged-…, -wal
 const campDirs = () => [...PRIVATE_CAMP_DIRS, "agents"]; // agents/: their memory and sessions
-const privateInCamps = () => [
-  ...campFiles().map((f) => `:(exclude,top,glob,icase)**/${CAMP}/${f}*`),
-  ...campDirs().map((d) => `:(exclude,top,glob,icase)**/${CAMP}/${d}/**`),
-];
+const CAMP_FOLDERS = [CAMP, `${CAMP}[!a-z]*`]; // campName, as git says it
+const privateInCamps = () => CAMP_FOLDERS.flatMap((c) => [
+  ...campFiles().map((f) => `:(exclude,top,glob,icase)**/${c}/${f}*`),
+  ...campDirs().map((d) => `:(exclude,top,glob,icase)**/${c}/${d}/**`),
+]);
 const namesPrivate = (path: string) => {
   const parts = normalize(path).toLowerCase().split("/");
-  return parts.some((p, i) => p === CAMP && !!parts[i + 1] && (campDirs().includes(parts[i + 1]) || campFiles().some((f) => parts[i + 1].startsWith(f))));
+  return parts.some((p, i) => campName(p) && !!parts[i + 1] && (campDirs().includes(parts[i + 1]) || campFiles().some((f) => parts[i + 1].startsWith(f))));
 };
 // The folder called camp this path is, or is in, as `from` has it.
 const campPart = (from: string, path: string) => {
-  const parts = resolve(from, path).split("/"), i = parts.findIndex((p, n) => n >= from.split("/").length && p.toLowerCase() === CAMP);
+  const parts = resolve(from, path).split("/"), i = parts.findIndex((p, n) => n >= from.split("/").length && campName(p));
   return i < 0 ? "" : parts.slice(0, i + 1).join("/");
 };
 
@@ -102,7 +107,7 @@ function refusedPath(arg: string, at?: GitPlace): string | null {
     if (namesPrivate(path)) return `${arg} has the name of an outpost's own records (its keys, settings and conversations) and is off limits.`;
     if (at) {
       const camps = [at.dir, at.top].map((from) => campPart(from, path)).filter(Boolean);
-      if (camps.length && !camps.some((c) => existsSync(c))) return `${arg} is in a folder called ${CAMP} that isn't on disk, so whether it was an outpost's own records can't be told, and it's off limits.`;
+      if (camps.length && !camps.some((c) => existsSync(c))) return `${arg} is in a folder named like an outpost's own (${CAMP}) that isn't on disk, so whether it held an outpost's records can't be told, and it's off limits.`;
     }
   }
   return null;
@@ -135,6 +140,22 @@ function holdsCamp(args: string[], at: GitPlace): string | null {
 const EVERY_REF = /^--(all|branches|tags|remotes|glob)(=|$)/;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
+// What git may take for a revision in an argument: the whole of it, each side of a range, and what
+// comes before the colon of rev:path. Braces belong to a revision (HEAD^{/a:b}) but a tag's name can
+// have an open one in it (x{y), so it's cut where git cuts it, at the first colon outside braces, and
+// at the first of all. And a name that ends -g<id> is that id to git, whatever comes before it.
+function revisionsIn(arg: string): string[] {
+  const revs = [arg, ...arg.split(/\.{2,3}/)].flatMap((piece) => {
+    const rev = piece.replace(/^\^/, "");
+    let depth = 0, cut = 0;
+    for (; cut < rev.length && (depth || rev[cut] !== ":"); cut++) { if (rev[cut] === "{") depth++; else if (depth && rev[cut] === "}") depth--; }
+    const described = /-g([0-9a-f]{4,})$/i.exec(rev)?.[1];
+    return [rev.slice(0, cut), rev.split(":")[0], ...(described ? [described] : [])];
+  });
+  // HEAD^{tree} is a commit's whole tree.
+  return [...new Set(revs.map((r) => r.replace(/\^\{tree\}$/, "")))].filter((r) => r && r !== EMPTY_TREE);
+}
+
 // Why a revision among these arguments isn't allowed: one that names something and isn't a commit
 // (a file's content or a folder, by its id or by a tag). What names nothing is left for git to say.
 // ask: git's rev-parse, there. When it can't answer, the careful answer: not run.
@@ -145,10 +166,7 @@ async function refusedRevision(sub: Sub, args: string[], ask: (rev: string) => P
   if (sub === "show") { const all = before.find((a) => EVERY_REF.test(a)); if (all) return `show ${all} isn't available here: name the commit to show (log takes ${all}).`; }
   for (const arg of before) {
     if (arg.startsWith("-")) continue;
-    for (const piece of arg.split(/\.{2,3}/)) {
-      // The revision is what's before the first colon outside braces; HEAD^{tree} is a commit's whole tree.
-      const rev = (/^\^?((?:\{[^}]*\}|[^:{])*)/.exec(piece)?.[1] ?? "").replace(/\^\{tree\}$/, "");
-      if (!rev || rev === EMPTY_TREE) continue;
+    for (const rev of revisionsIn(arg)) {
       const commit = await ask(`${rev}^{commit}`);
       const something = commit === "no" ? await ask(`${rev}^{object}`) : commit;
       if (something === "unknown") return `Not run: git didn't say what ${arg} is. Try again, or name the commit another way.`;
@@ -168,12 +186,13 @@ export function refusedArgs(sub: Sub, args: string[], at?: GitPlace): string | n
 // The command line for one request: fixed safety settings, the subcommand, its flags, and the
 // secret excludes after "--" (blame takes exactly one file, so it gets no excludes).
 // camps: the excludes for the camps elsewhere in this repository (campsUnder).
+const safely = (dir: string) => [
+  "-C", dir, "--no-pager",
+  "-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "color.ui=false",
+  "-c", "core.quotePath=false", // names with accents as they are, so the crew can open them
+];
 export function gitArgs(dir: string, sub: Sub, args: string[], camps: string[] = []): string[] {
-  const safety = [
-    "-C", dir, "--no-pager",
-    "-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "color.ui=false",
-    "-c", "core.quotePath=false", // names with accents as they are, so the crew can open them
-  ];
+  const safety = safely(dir);
   if (sub === "blame") return [...safety, sub, "--no-textconv", ...args];
   // status and diff look at the working tree; "dirty" keeps git from running itself inside each
   // submodule to see whether it has uncommitted changes (a moved submodule commit still shows).
@@ -181,20 +200,84 @@ export function gitArgs(dir: string, sub: Sub, args: string[], camps: string[] =
   const split = args.indexOf("--");
   const flags = split >= 0 ? args.slice(0, split) : args;
   const paths = split >= 0 ? args.slice(split + 1) : [];
+  // These two take no excludes. -L is kept to the file it names, which was checked; --follow goes
+  // to the names the file had before, which earlierNames has checked.
+  const traced = sub === "log" ? tracedLog(args)?.by : undefined;
+  if (traced === "-L") return [...safety, sub, ...fixed, ...flags, "--no-renames"];
+  if (traced === "--follow") return [...safety, sub, ...fixed, ...flags, "--", ...paths];
   return [...safety, sub, ...fixed, ...flags, "--", ...paths, ...EXCLUDES, ...privateInCamps(), ...camps];
 }
 
-// env: the camp's environment without its secrets, plus the settings that keep the repository's
-// own config from running anything (gitSafeEnv).
-async function answerOf(argv: string[], signal?: AbortSignal, env: NodeJS.ProcessEnv = gitSafeEnv()): Promise<string> {
-  return answerFor(await runGit(argv, { cwd: process.cwd(), env, signal, limitMs: TIMEOUT_MS, maxBuffer: MAX_BYTES }));
-}
 function answerFor(r: Awaited<ReturnType<typeof runGit>>): string {
   if (r.cut === "start" && /ENOENT/.test(r.err)) return "git isn't installed on this machine.";
   if (r.cut === "stop") return `Not run: the ${w("expedition")} was stopped.`;
   if (r.cut === "time") return `git took longer than ${TIMEOUT_MS / 1000}s and was stopped. Narrow it (a path, -n 20, a revision range).`;
   if (!r.ok) return `git failed: ${r.err.trim()}${r.cut === "size" ? " Narrow it (a path, -n 20, a revision range)." : ""}`;
   return r.out.trim() ? r.out : "(no output)";
+}
+
+// ---------- What was left out ----------
+type Ask = (args: string[]) => ReturnType<typeof runGit>;
+const NAMES = ["--no-ext-diff", "--no-textconv", "--name-only", "-z", "--no-renames", "--no-relative"];
+
+// The names of the files the excludes kept out of an answer: git asked the same again with nothing
+// left out, for names alone. null when it couldn't say. Which names there are can turn on nothing in
+// the files themselves (gitAsked drops a search).
+async function leftOut(sub: Sub, args: string[], at: GitPlace, ask: Ask): Promise<{ secrets: string[]; camps: string[] } | null> {
+  const { asked, paths, counted } = gitAsked(sub, args);
+  const lists: string[][] = [];
+  if (sub === "status") lists.push(["status", "--porcelain", "-z", "--no-renames", "--ignore-submodules=dirty", ...asked, "--", ...paths]);
+  if (sub === "diff") lists.push(["diff", ...NAMES, "--ignore-submodules=dirty", ...asked, "--", ...paths]);
+  if (sub === "log") lists.push(["log", ...NAMES, "--format=", ...asked, "--", ...paths]);
+  if (sub === "show") {
+    // As log shows them, which leaves out a tag's own words. A file or a folder by rev:path was checked by its name.
+    const file = (a: string) => !a.startsWith("-") && (/\^\{tree\}$/.test(a) || a === EMPTY_TREE || a.replace(/\{[^}]*\}/g, "").includes(":"));
+    const commits = asked.filter((a) => !file(a));
+    if (commits.length || !asked.length) lists.push(["log", "--no-walk", "--cc", ...NAMES, "--format=", ...commits, "--", ...paths]);
+  }
+  // The newest five commits that aren't all secrets go further back than the newest five.
+  if (sub === "log" && counted) {
+    const shown = await ask(["log", "--format=%H", ...gitAsked(sub, args, true).asked, "--", ...paths, ...EXCLUDES, ...privateInCamps(), ...campExcludes(at.top, at.camps)]);
+    if (!shown.ok) return null;
+    const ids = shown.out.split("\n").filter(Boolean);
+    if (ids.length > 2000) return null;
+    if (ids.length) lists.push(["log", "--no-walk", ...NAMES, "--format=", ...ids, "--", ...paths]);
+  }
+  const secrets = new Set<string>(), camps = new Set<string>();
+  for (const list of lists) {
+    const r = await ask(list);
+    if (!r.ok) return null;
+    for (const entry of r.out.split("\0")) {
+      const path = (sub === "status" ? entry.slice(3) : entry).replace(/^\n+|\/$/g, "");
+      if (!path) continue;
+      const abs = join(at.top, path), under = (dir: string) => inside(abs.toLowerCase(), dir.toLowerCase());
+      if (under(join(at.top, CAMP)) || under(join(at.dir, CAMP)) || at.camps.some(under) || namesPrivate(path)) camps.add(relative(at.top, campPart(at.top, path)) || path);
+      else if (secretUnread(path)) secrets.add(path);
+    }
+  }
+  return { secrets: [...secrets].sort(), camps: [...camps].sort() };
+}
+const MOST_NAMES = 20;
+const listed = (names: string[]) => names.slice(0, MOST_NAMES).join(", ") + (names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : "");
+function saysLeftOut(out: Awaited<ReturnType<typeof leftOut>>): string {
+  if (!out) return "\n\n[Files named like secrets and outposts' own records are left out of this, and which there were couldn't be listed. Narrow it (a path, -n 20) to be told.]";
+  const said = [
+    out.secrets.length ? `${listed(out.secrets)}: named like a secret (a key, an .env, credentials)` : "",
+    out.camps.length ? `files in ${listed(out.camps)}: a folder called ${CAMP} is where an outpost keeps its keys, settings and conversations` : "",
+  ].filter(Boolean);
+  return said.length ? `\n\n[Left out of this, though git had them to show: ${said.join("; and ")}.]` : "";
+}
+
+// Why a file can't be followed back through its names: one of them is off limits. Asked with the
+// same commits and the same rules for a rename as the run itself.
+async function earlierNames(args: string[], at: GitPlace, ask: Ask): Promise<string | null> {
+  const { asked, paths } = gitAsked("log", args);
+  const r = await ask(["log", "--follow", "--no-ext-diff", "--no-textconv", "--no-relative", "--name-status", "-z", "--format=", ...asked, "--", ...paths]);
+  if (!r.ok) return r.cut ? answerFor(r) : null; // (git says itself what's wrong with it)
+  for (const name of r.out.split("\0").map((n) => n.replace(/^\n+/, ""))) {
+    if (name && refusedPath(name, { ...at, dir: at.top })) return `${paths[0]} was called ${name} before, which is off limits here (a secret's name, or an outpost's own records), so it can't be followed. Leave out --follow for its history under this name.`;
+  }
+  return null;
 }
 
 export function gitFor(self: string): Tool {
@@ -206,7 +289,7 @@ export function gitFor(self: string): Tool {
         "{subcommand: \"diff\", args: [\"HEAD\"]} (everything uncommitted), {subcommand: \"log\", args: [\"--oneline\", \"-n\", \"10\"]}, " +
         "{subcommand: \"show\", args: [\"--stat\", \"HEAD\"]}, {subcommand: \"diff\", args: [\"main...HEAD\", \"--\", \"src/app.tsx\"]}, " +
         "{subcommand: \"blame\", args: [\"-L\", \"10,40\", \"src/app.tsx\"]}. Paths are relative to the repository. " +
-        "It can't change anything, and secret files (.env, keys) are left out."; },
+        "It can't change anything. Secret files (.env, keys) are left out, and named under the answer."; },
       input_schema: {
         type: "object",
         properties: {
@@ -223,12 +306,16 @@ export function gitFor(self: string): Tool {
       if (args.length > 40) return "That's too many arguments; narrow it down.";
       const why = refusedArgs(subcommand, args);
       if (why) return why;
+      const no = subcommand === "log" ? tracedLog(args)?.no : subcommand === "show" && tracedLog(args) ? "-L and --follow are log's here: {subcommand: \"log\", args: [\"-L\", \"10,40:src/app.ts\"]}." : null;
+      if (no) return no;
       const dir = campPath(String(where), "read", self);
       if (!statSync(dir).isDirectory()) return `${where} is a file. Put the repository folder in "in" and the file in args.`;
       if (inOwnCamp(real(dir))) return `${where} is the ${w("camp")}'s private record, not part of the project's history.`;
       // Where the repository's top is: excludes and rev:path are told from there, whichever folder this is.
       const said = await runGit(["-C", dir, "rev-parse", "--show-toplevel"], { cwd: process.cwd(), env: gitSafeEnv(), signal: currentSignal(), limitMs: TIMEOUT_MS, maxBuffer: MAX_BYTES });
       if (said.cut) return answerFor(said);
+      // Outside a repository, diff compares any two files on the disk, and takes the excludes for more of them.
+      if (!said.ok && subcommand === "diff") return `Not run: ${where} isn't in a git repository's working folder, and diff needs one (git: ${said.err.trim().split("\n")[0]}).`;
       const top = said.ok ? real(said.out.replace(/\n$/, "")) : real(dir); // (no repository: git says so itself)
       const camps = campsUnder(top);
       const at = { dir: real(dir), top, camps };
@@ -246,7 +333,16 @@ export function gitFor(self: string): Tool {
       // No answer (a config git couldn't list): the filters in it can't be switched off, so git isn't run.
       const unread = gitUnread(filters);
       if (unread !== null) return `Not run: ${unread} log and show read no working files and still work here.`;
-      return clipOutput(await answerOf(gitArgs(dir, subcommand as Sub, args, campExcludes(top, camps)), currentSignal(), gitSafeEnv(filters)));
+      const env = gitSafeEnv(filters), signal = currentSignal();
+      const ask: Ask = (more) => runGit([...safely(dir), ...more], { cwd: process.cwd(), env, signal, limitMs: TIMEOUT_MS, maxBuffer: MAX_BYTES });
+      const traced = subcommand === "log" ? tracedLog(args) : null;
+      if (traced?.by === "--follow") { const no = await earlierNames(args, at, ask); if (no) return no; }
+      const tells = said.ok && subcommand !== "blame" && !traced; // (the others name the one file they show)
+      const [ran, out] = await Promise.all([
+        runGit(gitArgs(dir, subcommand as Sub, args, campExcludes(top, camps)), { cwd: process.cwd(), env, signal, limitMs: TIMEOUT_MS, maxBuffer: MAX_BYTES }),
+        tells ? leftOut(subcommand, args, at, ask) : { secrets: [], camps: [] },
+      ]);
+      return clipOutput(answerFor(ran)) + (ran.ok ? saysLeftOut(out) : "");
     },
   };
 }
