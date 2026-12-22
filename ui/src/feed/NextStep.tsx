@@ -155,7 +155,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
     pr: pr?.state === "OPEN" ? "Change this pull request's title and description" : "Push the branch and open a pull request, with the description drafted from the record",
     feedback: "Read the review comments and failing checks into the message box, for you to send on",
     resume: `Start again from what the last ${w("expedition")} had done, without redoing finished work`,
-    remove: "Remove this worktree's folder (its branch is kept). Git refuses if there are uncommitted changes.",
+    remove: "Remove this worktree's folder (its branch is kept). It stays if it has uncommitted changes, or files git ignores that would be lost.",
   };
 
   // A step as the part takes it: its words (with the Scribe's mark while it drafts that one), its hint, and what it does.
@@ -179,7 +179,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
       <Presence>{open === "remove" && ws && (
         <Confirm title="Remove this worktree?" action="Remove the worktree" danger busy={busy} onConfirm={remove} onCancel={close}>
           <p>The folder <code>{ws.path}</code> is removed. Its branch, <code>{branch}</code>, stays in the repository.</p>
-          <p className="meta">Git refuses if the worktree has uncommitted changes, and nothing is lost.</p>
+          <p className="meta">It stays if it has uncommitted changes, or files git ignores that would be lost.</p>
         </Confirm>
       )}</Presence>
     </>

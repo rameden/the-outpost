@@ -8,7 +8,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -38,7 +38,7 @@ const { youStopped } = await import("../run/kept.service.ts");
 // Stop, as the queue presses it: said to be you, then the signal (a bare abort is a break: kept.service.ts).
 const press = (c: AbortController) => { youStopped(c.signal); c.abort(); };
 const { cutQuestTree, closeQuestTree, takeUpTree, treesLeftFor, wantFolders, questBranch, questTreesForTests } = await import("./questtrees.service.ts");
-const { noteTree, treesLeft } = await import("../../stores/questtrees.store.ts");
+const { noteTree, treesLeft, QUEST_TREES_DIR } = await import("../../stores/questtrees.store.ts");
 const { folderLocksForTests } = await import("./folderlock.service.ts");
 const { questSlotsForTests } = await import("../run/questslots.service.ts");
 const { addLink } = await import("./links.service.ts");
@@ -279,6 +279,46 @@ test("a worktree the outpost was killed in: its edits were never committed, and 
   assert.equal((await closeQuestTree(b, "A")).state, "merged");
   assert.equal(read(repo.dir, "new.txt"), "new\n");
   assert.equal(branches(repo), "");
+});
+
+// Not as root, who can open any file.
+const asRoot = process.getuid?.() === 0 && "root can open any file";
+test("the record of its worktrees can't be opened: the quest goes without, told so as you are with the file's name, and what was left stays", { skip: asRoot }, async () => {
+  const web = newRepo("unreadable", { "app.txt": "v1\n" });
+  const { L, links } = linked(web);
+  const a = await cutQuestTree({ id: "aaaaaaaa-r", link: links[0], root: web.dir, lockKey: web.dir, who: "Artificer" });
+  noteTree("shut", { id: a!.id, agent: "artificer", exp: "shut", work: "step:2", link: a!.link, branch: a!.branch, base: a!.base, path: a!.path, at: Date.now() });
+  writeFileSync(join(a!.path, "early.txt"), "from before\n");
+  const file = join(QUEST_TREES_DIR, "shut.json"), was = readFileSync(file, "utf8");
+  chmodSync(file, 0o000);
+  try {
+    script = crew(L, (n) => (n === 1 ? { tools: [WRITE_ONE(L)] } : { text: "Artificer wrote its file." }),
+      quartermaster([() => ({ tools: [{ name: "submit_plan", input: { plan: PLAN } }] }), () => ({ tools: AGAIN })]));
+    assert.equal((await runExpedition("One change", { id: "shut", links })).status, "done");
+  } finally { chmodSync(file, 0o644); }
+  assert.equal(read(web.dir, "Artificer.txt"), "one\n", "the quest did its work");
+  const said = events.filter((e) => e.type === "notice" && e.text.includes("shut.json"));
+  assert.equal(said.length, 1);
+  assert.match(said[0].text, /couldn't be read .* left as they are/);
+  assert.match(systemText(api.seen.find((s) => s.who === "Artificer")!.body), /Changes you made before may not be here[\s\S]*\(outpost\/quest-…\)/);
+  assert.equal(readFileSync(file, "utf8"), was, "the record isn't saved over");
+  assert.equal(read(a!.path, "early.txt"), "from before\n", "nor the worktree touched");
+  nothingHeld();
+});
+
+test("the record can't be opened as a killed outpost's worktree is taken up: its work, committed by then, is still what the quest starts from", { skip: asRoot }, async () => {
+  const web = newRepo("unreadable-midway", { "app.txt": "v1\n" });
+  const a = await cutQuestTree({ id: "bbbbbbbb-r", link: "web", root: web.dir, lockKey: web.dir, who: "Artificer" });
+  const left = { id: a!.id, agent: "artificer", exp: "e1", work: "step:2", link: "web", branch: a!.branch, base: a!.base, path: a!.path, at: Date.now() };
+  noteTree("midway", left);
+  writeFileSync(join(a!.path, "early.txt"), "from before\n");
+  questTreesForTests.killed(a!.path);
+  const file = join(QUEST_TREES_DIR, "midway.json");
+  chmodSync(file, 0o000);
+  try {
+    const from = await takeUpTree(left, web.dir, "Artificer", "midway");
+    assert.equal(web.git("show", `${from?.final}:early.txt`), "from before");
+  } finally { chmodSync(file, 0o644); }
 });
 
 test("which worktree a quest takes up: the one left for the same work by the run it carries on, or by its own run with the same brief", () => {

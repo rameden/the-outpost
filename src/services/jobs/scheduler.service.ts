@@ -68,7 +68,8 @@ function stillRunning(l: { pid: number; started?: string }): boolean {
 function isNode(pid: number): boolean {
   const name = processName(pid);
   // npm and tsx rename the process they run in (on Linux its comm becomes "npm start" and the like).
-  return name === null ? true : /node|tsx|npm/i.test(name); // alive but nameless: can't tell, so hold back as before
+  // Node 24 names its main thread as it starts, and on Linux that is the process's name: "MainThread".
+  return name === null ? true : /node|tsx|npm|^MainThread$/i.test(name); // alive but nameless: can't tell, so hold back as before
 }
 
 function readLock(): { raw: string | null; lock: SchedulerLock | null } {

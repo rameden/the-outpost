@@ -2,7 +2,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -184,6 +184,26 @@ test("with your yes each step does its one thing: what's in use, unmerged, uncom
   // Nothing left, and what it never touches is as it was.
   assert.deepEqual(await hk.findings(), []);
   assert.ok(fullMemory("scribe").length > 4000);
+});
+
+test("a worktree with files git ignores isn't offered: the report names them, and it goes once they're gone", async () => {
+  const w = Object.values(await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "ignored files", "feed0001"))[0];
+  writeFileSync(join(w.path, ".gitignore"), ".env.local\ndist/\n");
+  git(w.path, "add", "-A"); git(w.path, "commit", "-qm", "ignore"); git(repo, "merge", "-q", w.branch);
+  mkdirSync(join(w.path, "dist")); writeFileSync(join(w.path, "dist/app.js"), "built");
+  writeFileSync(join(w.path, ".env.local"), "K=1\n");
+  const others = (await hk.findings("worktrees"))[0]?.items.length ?? 0;
+  const path = realpathSync.native(w.path);
+  assert.ok(!(await hk.findings("worktrees")).some((f) => f.items.some((i) => i.includes(path))));
+  const said = (await hk.notes()).find((n) => n.includes(path)) ?? "";
+  assert.match(said, /files git doesn't keep, which would be deleted with it, so it's left alone: .*\.env\.local/);
+  assert.ok(!said.includes("dist"));
+  await hk.clean("worktrees");
+  assert.ok(existsSync(join(w.path, ".env.local")));
+  rmSync(join(w.path, ".env.local"));
+  assert.equal((await hk.findings("worktrees"))[0].items.length, others + 1, "with only a build in it, it's offered");
+  await hk.clean("worktrees");
+  assert.ok(!existsSync(w.path));
 });
 
 test("a large feed is offered for trimming, with where the cut falls; a small one never is", async () => {
