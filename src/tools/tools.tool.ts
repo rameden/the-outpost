@@ -622,6 +622,11 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   // worktree as one of its own (which a command inside the worktree can't arrange).
   let common = top ? realOf(resolve(dir, gitAt(["rev-parse", "--git-common-dir"]) || ".git")) : "";
   if (common && !inside(common, root) && !(basename(common) === ".git" && allowed(dirname(common)) && listsWorktree(common, top))) common = "";
+  // Nor the .git of the camp's own code, for a worktree of it that is linked as a project of its
+  // own: named apart from the code's folder it would be the nearer name, and so writable inside a
+  // folder that is read-only whole. (Such a worktree's files are a project's; its commits are
+  // made outside the sandbox, as they are where the code's folder isn't one the camp was given.)
+  if (common && !inside(common, root) && isOwnCode(common) && !selfEditAllowed()) common = "";
   const writable = [...(root ? [root] : []), ...(common && !inside(common, root) ? [common] : [])];
   // Hooks and git config run later, outside the sandbox, so a command can't plant them.
   const readOnly = common ? [resolve(common, "hooks"), resolve(common, "config"), resolve(common, "modules")] : [];

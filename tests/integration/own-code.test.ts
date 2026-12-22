@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 
 const camp = enterSandbox("own-code");
@@ -172,7 +172,10 @@ test("a git worktree of the running repository, in a folder of its own, is a pro
     assert.ok(writableIn(plan, join(tree, "package.json")));
     // The running code itself stays closed from there, and so does the repository's git data it shares.
     assert.ok(!writableIn(plan, join(REPO, "scripts", "env.mjs")));
-    assert.ok(!plan.writable.some((w) => w.endsWith("/.git")), "the running repository's .git isn't a folder the outpost was given");
+    // (Here the code's folder is linked too, so its .git is one the outpost was given: it stays closed all the same.)
+    const common = realpathSync.native(resolve(REPO, git("rev-parse", "--git-common-dir").trim()));
+    assert.ok(!writableIn(plan, join(common, "refs", "heads", "probe")), "the running repository's git data can be written from its worktree");
+    assert.ok(!plan.writable.some((w) => w === common));
   } finally {
     if (link) removeLink(link.name);
     git("worktree", "remove", "--force", tree);
