@@ -33,7 +33,7 @@ import { uptime } from "node:os";
 import { join } from "node:path";
 import { campDir, outpostPath } from "../../config/paths.js";
 import { writeAtomic } from "../../utils/atomic.js";
-import { endGroup, standingNow, standingOf } from "../../utils/leftover.js";
+import { endGroup, pidAlive, standingNow, standingOf } from "../../utils/leftover.js";
 import { groupAlive, killGroupNow } from "../../utils/platform.js";
 import { processStart, processStartLater, stillGoing } from "../../utils/procstart.js";
 import { endOnSignals } from "../../utils/signals.js";
@@ -48,7 +48,6 @@ const mine = new Map<number, Running & { exited?: boolean }>();
 let file: string | undefined;
 let ownStart: string | null | undefined;
 
-const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
 const short = (command: string) => command.trim().split("\n")[0]!.slice(0, 300);
 
 // One whose shell has exited has gone with its group, or when its number leads something again

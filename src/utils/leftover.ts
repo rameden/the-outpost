@@ -21,28 +21,32 @@ export type Leftover = { pid?: number; start?: string | null; seen: number };
 export type Standing = "ours" | "gone" | "unknown";
 export type Member = { pid: number; started: number };
 
-const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
+export const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
 
 // ps gives a start to the second, and on Linux works it out from the boot time, which can put it a
 // second out either way. (Nothing hands out every other pid and comes back to one in that time.)
 const SLACK_MS = 2_000;
 
-// What's running in group pgid, with when each started; null when ps can't say. One that has ended
-// and hasn't been collected (a zombie) isn't running.
-export function groupMembers(pgid: number): Promise<Member[] | null> {
+// What's running in each of these groups, with when each started; null when ps can't say. One that
+// has ended and hasn't been collected (a zombie) isn't running.
+export function groupsMembers(pgids: number[]): Promise<Map<number, Member[]> | null> {
   return new Promise((done) => {
     execFile("ps", ["-A", "-o", "pid=,pgid=,stat=,lstart="], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, maxBuffer: 16_000_000, timeout: 10_000 }, (err, out) => {
       if (err) return done(null);
-      const found: Member[] = [];
+      const found = new Map<number, Member[]>(pgids.map((g) => [g, []]));
       for (const line of out.split("\n")) {
         const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/);
-        if (!m || Number(m[2]) !== pgid || m[3]!.startsWith("Z")) continue;
-        found.push({ pid: Number(m[1]), started: Date.parse(`${m[4]} UTC`) }); // (NaN proves nothing below)
+        if (!m || m[3]!.startsWith("Z")) continue;
+        found.get(Number(m[2]))?.push({ pid: Number(m[1]), started: Date.parse(`${m[4]} UTC`) }); // (NaN proves nothing below)
       }
       done(found);
     });
   });
 }
+export const groupMembers = async (pgid: number): Promise<Member[] | null> => (await groupsMembers([pgid]))?.get(pgid) ?? null;
+
+// Whether one of them was in the group by `seen`, and so whether the group is still the command's.
+export const hasOld = (there: Member[], seen: number): boolean => there.some((m) => m.started <= seen + SLACK_MS);
 
 export type Looks = { alive?: (pid: number) => boolean; group?: (pgid: number) => boolean; startOf?: (pid: number) => string | null; members?: typeof groupMembers; bootedAt?: () => number };
 
@@ -64,7 +68,7 @@ export async function standingOf(k: Leftover, look: Looks = {}): Promise<Standin
   if (atOnce) return atOnce;
   if (k.pid && k.pid > 1) {
     const there = await members(k.pid);
-    if (there?.some((m) => m.started <= k.seen + SLACK_MS)) return "ours";
+    if (there && hasOld(there, k.seen)) return "ours";
     if (there && !there.length) return "gone"; // only zombies, or it ended meanwhile
   }
   // (Nothing outlives the machine going down. A minute's slack: a clock set right after a start.)

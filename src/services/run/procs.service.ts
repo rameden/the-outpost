@@ -20,6 +20,10 @@
 // there. An entry goes in before its process is started, and comes out only once the whole group is
 // known to have gone: a stop that didn't take keeps it, and is tried again every minute.
 //
+// A group's number is its shell's pid. Until this process has collected that shell nobody else can
+// have the number. After that, what it left running with & is all that keeps it, so its number is
+// proven again before anything is sent to it (standingHere), by the rule the sweep goes by.
+//
 // The server sweeps the file when it starts and every minute after (sweepOrphans). One whose
 // outpost is still going is that one's business. Of the rest, what's proven to be the process on
 // record (leftover.ts) is stopped, group and all; what's proven gone comes off; and what can't be
@@ -49,7 +53,7 @@ import { constants as osConstants } from "node:os";
 import { closeSync, mkdirSync, openSync, readdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { campDir } from "../../config/paths.js";
 import { changingFile, readJsonOr, writeAtomic } from "../../utils/atomic.js";
-import { endGroup, groupMembers, standingNow, standingOf, type Leftover, type Standing } from "../../utils/leftover.js";
+import { endGroup, groupsMembers, hasOld, pidAlive, standingNow, standingOf, type Leftover, type Standing } from "../../utils/leftover.js";
 import { groupAlive, killGroupNow } from "../../utils/platform.js";
 import { processStart, processStartLater, stillGoing } from "../../utils/procstart.js";
 import { endOnSignals } from "../../utils/signals.js";
@@ -75,7 +79,8 @@ export const KEEP_SOLO_MS = 30 * 60_000;
 export const KEEP_ENDED = 12;
 export const KEEP_ENDED_BYTES = 4_000_000;
 const FORGOTTEN_NOTES = 200;           // the notes of let-go ones kept (a few hundred bytes each)
-const GROUP_LOOK_MS = 1_000;           // once its shell has exited, how often to look whether its group is gone
+const GROUP_LOOK_MS = 1_000;           // once its shell has exited, how often to look whether its group is gone, or still its own
+const OURS_FOR_MS = 5_000;             // how long that proof holds where ps can't be asked: on exit, or when it won't say
 const AGAIN_MS = 60_000;               // how often a stop that didn't take, and what's left on record, is looked at again
 
 export type ProcScope = "quest" | "expedition";
@@ -94,15 +99,19 @@ export type Proc = {
   port?: number;      // the PORT it was handed
   listening?: number; // the port it was last found serving on (process_wait), which may not be that one
   unstopped?: boolean; // stopped, but its group is still there: tried again every minute
+  unsure?: boolean;    // and what's there can't be told from something else, so nothing was sent to it
 };
 type Live = Proc & {
   child: ChildProcess;
+  seen: number;                     // when its group was last known to be its own (once its shell has gone)
+  doubted?: boolean;                // the last look at it found only what can't be told from a stranger's
   buf: string; dropped: number;     // the ring buffer: the newest output, and how much came before it
   logFd: number | null; logged: number;
   cursors: Map<string, number>;     // each reader's place: what it has seen of the output
   closed: Promise<void>;            // its pipes have closed (it and anything holding them have gone)
   waiters: Set<() => void>;         // woken by new output and by the end
   timer: NodeJS.Timeout;
+  onLook: (at: Standing) => void;   // what a look at its group says, once its shell has gone
   stopping?: Promise<void>;
   stopped?: boolean;                // that stop has seen the group gone
   killed?: boolean;                 // killProcsNow has sent it SIGKILL already
@@ -189,6 +198,59 @@ const startOfFor = (k: OnRecord) => k.start || !k.startTime ? processStart : (pi
 // How a group is stopped and looked at, for tests to stand in for one that won't stop.
 let stopIt: typeof endGroup = endGroup;
 export function setGroupStopForTests(fn: typeof endGroup | null): void { stopIt = fn ?? endGroup; }
+let membersOf: typeof groupsMembers = groupsMembers;
+export function setGroupLookForTests(fn: typeof groupsMembers | null): void { membersOf = fn ?? groupsMembers; }
+
+// ---------- whose a group is ----------
+
+// Whether its shell has been collected. Until then the number is certainly its own.
+const shellGone = (p: Live) => p.child.exitCode !== null || p.child.signalCode !== null;
+// What can be said at once of one whose shell has gone. Something has that pid again: the number was
+// free to hand out, so the group had ended, and it's a stranger that leads this one.
+const goneNow = (p: Live) => !groupAlive(p.pid) || pidAlive(p.pid);
+// Known to be its own a moment ago, and nothing since says otherwise.
+const latelyOurs = (p: Live, now = Date.now()) => !p.doubted && Math.abs(now - p.seen) <= OURS_FOR_MS && !goneNow(p);
+
+// Whether each one's group is still its own; a proof is noted (seen). null: ps wouldn't say.
+async function standingsHere(ps: Live[]): Promise<Map<Live, Standing | null>> {
+  const at = Date.now();
+  const all = new Map<Live, Standing | null>();
+  const ask = ps.filter((p) => {
+    if (!shellGone(p)) { p.seen = at; all.set(p, "ours"); return false; }
+    if (goneNow(p)) { all.set(p, "gone"); return false; }
+    return true;
+  });
+  const there = ask.length ? await membersOf(ask.map((p) => p.pid)) : null;
+  for (const p of ask) {
+    const members = there?.get(p.pid);
+    if (!members) all.set(p, null);
+    else if (!members.length) all.set(p, "gone"); // only zombies, or it ended meanwhile
+    else if (hasOld(members, p.seen)) { p.seen = Math.max(p.seen, at); p.doubted = false; all.set(p, "ours"); }
+    else { p.doubted = true; all.set(p, "unknown"); }
+  }
+  return all;
+}
+const standingHere = async (p: Live): Promise<Standing> => (await standingsHere([p])).get(p) ?? (latelyOurs(p) ? "ours" : "unknown");
+
+// The ones whose shell has exited while its group goes on: looked at every second, together. What
+// becomes of one is its onLook's to say.
+const leaderless = new Set<Live>();
+let looking: NodeJS.Timeout | undefined;
+let lookUnderWay = false;
+function watchGroup(p: Live): void {
+  leaderless.add(p);
+  looking ??= setInterval(() => void lookAtGroups(), GROUP_LOOK_MS);
+  looking.unref();
+}
+async function lookAtGroups(): Promise<void> {
+  for (const p of leaderless) if (p.state !== "running") leaderless.delete(p);
+  if (!leaderless.size) { clearInterval(looking); looking = undefined; return; }
+  if (lookUnderWay) return;
+  lookUnderWay = true;
+  try {
+    for (const [p, at] of await standingsHere([...leaderless])) if (at && p.state === "running") p.onLook(at);
+  } finally { lookUnderWay = false; }
+}
 
 // ---------- output ----------
 
@@ -352,13 +414,21 @@ export async function startProc(o: StartOpts): Promise<Started> {
   }
   entry.pid = child.pid;
   entry.seen = Date.now();
+  let closed = false;
   let closedNow!: () => void;
   const p: Live = {
     id, pid: child.pid, command, cwd: o.cwd, owner: o.owner, scope,
     startedAt: Date.now(), log, state: "running", exitCode: null, ...(port !== undefined ? { port } : {}),
-    child, buf: "", dropped: 0, logFd, logged: 0, cursors: new Map(), waiters: new Set(),
+    child, seen: Date.now(), buf: "", dropped: 0, logFd, logged: 0, cursors: new Map(), waiters: new Set(),
     closed: new Promise<void>((ok) => { closedNow = ok; }),
     timer: setTimeout(() => { void stopProc(id, `stopped after ${HARD_CAP_MS / 3_600_000} hours, the longest a background process may run`); }, HARD_CAP_MS),
+    onLook: (at) => {
+      const how = p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`;
+      if (at === "gone") {
+        ended(p, "exited", closed ? undefined : `${how}, leaving something running that detached itself and still holds its output (it isn't stopped with the run)`);
+        letGo(p);
+      } else if (at === "unknown") void stopProc(id, how); // (which leaves it alone, and says so)
+    },
   };
   p.timer.unref();
   procs.set(id, p);
@@ -376,36 +446,22 @@ export async function startProc(o: StartOpts): Promise<Started> {
     stream.on("error", () => { /* the pipe went away with it */ });
   }
   child.stdin?.on("error", () => { /* it stopped reading */ });
-  let closed = false, looking = false;
   // Its shell has exited. What it started with & may still be running in its group, holding its
   // pipes or not (`npm run dev > log &`): it has ended once the group has gone, and until then it's
   // running, and stopped with its run like any other. Whatever still holds the pipes after that
   // detached itself (setsid, a daemon's double fork) and isn't its to account for.
-  const whenGone = () => {
-    if (looking) return;
-    looking = true;
-    const over = () => {
-      clearInterval(look);
-      ended(p, "exited", closed ? undefined : `${p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`}, leaving something running that detached itself and still holds its output (it isn't stopped with the run)`);
-      letGo(p);
-    };
-    const look = setInterval(() => {
-      if (p.state !== "running") return clearInterval(look);
-      if (!groupAlive(p.pid)) over();
-    }, GROUP_LOOK_MS);
-    look.unref();
-  };
   child.on("exit", (code, sig) => {
     p.exitCode = code ?? (sig ? 128 + (signalNumber(sig) ?? 0) : null);
-    whenGone();
+    p.seen = Date.now(); // (just collected: whatever is in the group now is its own)
+    if (p.state === "running") watchGroup(p);
   });
   child.on("error", (e) => take(p, `\n[${e.message}]\n`));
   child.on("close", (code) => {
     closed = true;
     p.exitCode ??= code;
     void (async () => {
-      // (one that has ended and that nobody has collected yet still counts to groupAlive)
-      if (p.state === "running" && groupAlive(p.pid) && (await groupMembers(p.pid))?.length !== 0) return whenGone();
+      // (what's left in its group, if anything, is looked at every second: watchGroup)
+      if (p.state === "running" && await standingHere(p) !== "gone") return;
       ended(p, "exited");
       letGo(p);
     })().finally(closedNow);
@@ -469,7 +525,7 @@ export function localSpawner(command: string, cwd: string, env: NodeJS.ProcessEn
 
 // ---------- reading, writing, waiting ----------
 
-const view = (p: Live): Proc => ({ id: p.id, pid: p.pid, command: p.command, cwd: p.cwd, owner: p.owner, scope: p.scope, startedAt: p.startedAt, log: p.log, state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}), ...(p.port !== undefined ? { port: p.port } : {}), ...(p.listening !== undefined ? { listening: p.listening } : {}), ...(p.unstopped ? { unstopped: true } : {}) });
+const view = (p: Live): Proc => ({ id: p.id, pid: p.pid, command: p.command, cwd: p.cwd, owner: p.owner, scope: p.scope, startedAt: p.startedAt, log: p.log, state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}), ...(p.port !== undefined ? { port: p.port } : {}), ...(p.listening !== undefined ? { listening: p.listening } : {}), ...(p.unstopped ? { unstopped: true } : {}), ...(p.unsure ? { unsure: true } : {}) });
 export const getProc = (id: string): Proc | undefined => { const p = procs.get(id); return p && view(p); };
 export const listProcs = (filter: (p: Proc) => boolean = () => true): Proc[] => [...procs.values()].map(view).filter(filter);
 // What an outpost that's gone left on record and what became of it, for a crew member asking after
@@ -531,7 +587,10 @@ export function stillRunning(now = Date.now()): void {
   let any = false;
   for (const p of procs.values()) {
     const k = mine.get(p.id);
-    if (k && p.state === "running" && groupAlive(p.pid)) { k.seen = now; any = true; }
+    if (!k || (p.state !== "running" && !p.unstopped)) continue;
+    // (once its shell has gone, only as far as its group was proven its own)
+    const seen = shellGone(p) ? p.seen : now;
+    if (k.seen !== seen) { k.seen = seen; any = true; }
   }
   if (any) save();
 }
@@ -647,9 +706,10 @@ export async function waitFor(id: string, o: { line?: RegExp; port?: number | "a
   });
 }
 
-export const describeEnd = (p: Pick<Proc, "state" | "why" | "exitCode" | "unstopped" | "pid">): string =>
+export const describeEnd = (p: Pick<Proc, "state" | "why" | "exitCode" | "unstopped" | "pid" | "unsure">): string =>
   p.state === "running" ? "still running" : (p.why ? p.why : p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`) +
-    (p.unstopped ? `, but not all of it would stop: something in its process group (${p.pid}) is still there, and it's tried again every minute` : "");
+    (p.unsure ? `, but something may be left of it: what has its process group's number now (${p.pid}) can't be told from something else, so it has been left alone, and it's looked at again every minute`
+    : p.unstopped ? `, but not all of it would stop: something in its process group (${p.pid}) is still there, and it's tried again every minute` : "");
 
 // ---------- stopping ----------
 
@@ -664,12 +724,12 @@ export async function stopProc(id: string, why = "stopped", graceMs?: number): P
     // (under way before it's marked ended, so forgetEnded leaves it be until it's done)
     p.stopping = (async () => {
       try { p.child.stdin?.end(); } catch { /* closed */ }
-      // (minutes after the first try its number may be somebody else's: looked at first)
-      const k = mine.get(id);
-      const standing: Standing = again && k ? await standingOf(asLeftover(k)) : "ours";
+      // (once its shell has gone, its number may be somebody else's: looked at first)
+      const standing: Standing = shellGone(p) ? await standingHere(p) : "ours";
       const gone = standing === "gone" || (standing === "ours" && await stopIt(p.pid, graceMs));
       p.stopped = gone;
       p.unstopped = !gone;
+      p.unsure = standing === "unknown";
       if (!gone) { if (!again) told(p, "exited"); return; } // (it stays on record, and keeps its port)
       offRecord(id);
       // (the pipes close once nothing holds them; a moment for its last words)
@@ -695,13 +755,15 @@ export async function stopProcs(of: { quest: string } | { expedition: string } |
   return theirs.length;
 }
 
-// The exit hook: nothing can be waited for, so straight to SIGKILL. That includes one whose stop is still under way: the process ending now would leave the
-// rest of that stop undone. procs.json is left as it was, so the next start can say these ended
-// when the outpost restarted. kill: for tests.
-export function killProcsNow(kill: (pid: number) => void = (pid) => killGroupNow(pid)): void {
+// The exit hook: nothing can be waited for, so straight to SIGKILL. That includes one whose stop is
+// still under way: the process ending now would leave the rest of that stop undone. Only a group
+// whose number is certainly its own is sent it: its shell not collected yet, or proven in the last
+// OURS_FOR_MS. Any other stays on record for the next start's sweep, which can ask ps. procs.json is
+// left as it was, so the next start can say these ended when the outpost restarted. kill, now: for tests.
+export function killProcsNow(kill: (pid: number) => void = (pid) => killGroupNow(pid), now = Date.now()): void {
   for (const p of procs.values()) {
     const live = p.state === "running" || (p.stopping !== undefined && !p.stopped);
-    if (!live || p.killed) continue;
+    if (!live || p.killed || (shellGone(p) && !latelyOurs(p, now))) continue;
     p.killed = true;
     kill(p.pid);
   }
@@ -801,6 +863,7 @@ const signalNumber = (sig: NodeJS.Signals): number | undefined => osConstants.si
 export async function resetProcsForTests(o: { from?: number } = {}): Promise<void> {
   await stopProcs("all", undefined, 200);
   procs.clear();
+  leaderless.clear();
   forgotten.clear();
   runOver.clear();
   handedOut.clear();

@@ -477,6 +477,80 @@ test("a stop that has finished isn't killed again on exit (its pid may belong to
   assert.deepEqual(killed, []);
 });
 
+// One whose shell has exited, leaving something running in its group (its output elsewhere, so that
+// starting it needn't wait). What a look at its group finds is stood in for; the signals are counted.
+async function leaderless(expedition: string) {
+  const { proc } = await start("sleep 300 >/dev/null 2>&1 & exit 0", { expedition });
+  assert.deepEqual([proc.state, groupAlive(proc.pid)], ["running", true], "it goes on while its group does");
+  return proc;
+}
+// What has its number now started long after it was last known to be its own.
+const strangers = async (pgids: number[]) => new Map(pgids.map((g) => [g, [{ pid: g + 1, started: Date.now() + 3_600_000 }]]));
+const endOwn = (pid: number) => { try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ } };
+const until = async (what: () => boolean) => { const end = Date.now() + 20_000; while (!what() && Date.now() < end) await new Promise((ok) => setTimeout(ok, 20)); assert.ok(what(), "it came to that"); };
+
+test("once its shell has exited, a group that can't be told from a stranger's is never signalled: not by a stop, the run's end, the minute's retry or the exit hook", async () => {
+  await P.resetProcsForTests();
+  const proc = await leaderless("e-stranger");
+  const signalled: number[] = [];
+  try {
+    P.setGroupStopForTests(async (pid) => { signalled.push(pid); return true; });
+    P.setGroupLookForTests(strangers);
+    await P.stopProcs({ expedition: "e-stranger" });
+    const p = P.getProc(proc.id)!;
+    assert.deepEqual([p.state, p.unstopped, p.unsure], ["stopped", true, true]);
+    assert.match(P.describeEnd(p), /can't be told from something else, so it has been left alone, and it's looked at again every minute/);
+    await P.stopProc(proc.id); // (as the minute's look does)
+    P.killProcsNow((pid) => signalled.push(pid));
+    assert.deepEqual(signalled, []);
+    assert.deepEqual(onRecord().map((k) => k.id), [proc.id], "it stays on record for the next start");
+    // Once what's there is known to be its own again, it's stopped and comes off.
+    P.setGroupLookForTests(null);
+    P.setGroupStopForTests(null);
+    assert.equal((await P.stopProc(proc.id, "stopped", 300))!.unsure, undefined);
+    assert.deepEqual([onRecord(), groupAlive(proc.pid)], [[], false]);
+  } finally { P.setGroupLookForTests(null); P.setGroupStopForTests(null); endOwn(proc.pid); }
+});
+
+test("a running one whose number has gone to a stranger's group is ended, left alone and kept on record; ps not answering ends nothing", async () => {
+  await P.resetProcsForTests();
+  const proc = await leaderless("e-taken");
+  const signalled: number[] = [];
+  try {
+    P.setGroupStopForTests(async (pid) => { signalled.push(pid); return true; });
+    let asked = 0;
+    P.setGroupLookForTests(async () => { asked++; return null; });
+    await until(() => asked >= 2);
+    assert.equal(P.getProc(proc.id)!.state, "running");
+    P.setGroupLookForTests(strangers);
+    await until(() => P.getProc(proc.id)!.unsure === true);
+    assert.match(P.describeEnd(P.getProc(proc.id)!), /^exited with code 0, but something may be left of it/);
+    assert.deepEqual([signalled, onRecord().map((k) => k.id)], [[], [proc.id]]);
+    endOwn(proc.pid);
+    assert.ok(await gone(proc.pid));
+    await P.stopProc(proc.id); // (the minute's look)
+    assert.deepEqual([signalled, onRecord()], [[], []], "it comes off once the number is nobody's");
+  } finally { P.setGroupLookForTests(null); P.setGroupStopForTests(null); endOwn(proc.pid); }
+});
+
+test("the record says a group was seen only when it was proven its own, and the exit hook goes by a proof no older than a few seconds", async () => {
+  await P.resetProcsForTests();
+  const proc = await leaderless("e-proof");
+  try {
+    P.setGroupLookForTests(async () => null); // (ps says nothing from here on)
+    P.stillRunning();
+    const proven = onRecord()[0]!.seen!;
+    P.stillRunning(proven + 3_600_000);
+    assert.equal(onRecord()[0]!.seen, proven, "there being a group isn't proof");
+    const killed: number[] = [];
+    P.killProcsNow((pid) => { killed.push(pid); }, proven + 60_000);
+    assert.equal(killed.length, 0, "too long ago: left on record for the next start");
+    assert.equal(onRecord().length, 1);
+    P.killProcsNow((pid) => killed.push(pid), proven + 1_000);
+    assert.deepEqual(killed, [proc.pid], "proven a moment ago");
+  } finally { P.setGroupLookForTests(null); endOwn(proc.pid); }
+});
+
 // The terminal, a headless run and the watch hook nothing of their own: what starts a process hooks
 // the process's exit. Each way a process like theirs ends, in a process of its own.
 for (const [how, end] of [
