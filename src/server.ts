@@ -18,7 +18,7 @@ import { attachConsole } from "./services/run/events.service.js";
 import { answerAsk, askOnThePage } from "./services/run/ask.service.js";
 import { campRuntime, pickUpMode } from "./services/outposts/settings.service.js";
 import { claudeLogin } from "./providers/claude-code.provider.js";
-import { closeConnectors } from "./services/integrations/mcp.service.js";
+import { closeConnectors, warmConnectors } from "./services/integrations/mcp.service.js";
 import { rl } from "./tools/tools.tool.js";
 import { CREW, activePack } from "./services/crew/crew.service.js";
 import { say, w as word } from "./services/crew/words.service.js"; // "word": w is what a piece of queued work is called here
@@ -185,6 +185,8 @@ server.listen(PORT, ACCESS.listen, () => {
   startCodeCacheSweeps((s) => console.log(`${sign()}  Code cache: let go of ${s.rows} row${s.rows === 1 ? "" : "s"} of removed folders and ${s.files} unused file${s.files === 1 ? "" : "s"}${s.bytes ? ` (${(s.bytes / 1e6).toFixed(1)} MB)` : ""}${s.vacuumed ? `; ${s.vacuumed} vacuumed` : ""}.`));
   // The linked folders' code maps, built in the background now so the first run doesn't wait for one (repomap.service.ts).
   warmAtStart();
+  // The crew's connectors, so the first run finds them connected (mcp.service.ts).
+  warmConnectors();
   // Velocity left on, its turns on the Claude plan: a Claude Code ready for the first ask (velocity.service.ts).
   warmVelocity();
   // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a

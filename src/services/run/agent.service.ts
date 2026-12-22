@@ -46,7 +46,7 @@ import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.s
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
 import { allQuests } from "../../stores/questlog.store.js";
 import { rateOf, costOf, plainCostOf, searchCost, usageFrom, usd } from "./costs.service.js";
-import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
+import { connectorTrouble, connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { codeMapForRun } from "../code/repomap.service.js";
 import { GENERAL, getProject } from "../projects/conversations.service.js";
@@ -144,6 +144,13 @@ const modelName = (id: string): string => {
   return base ? `${base} (1M context)` : id;
 };
 
+// What a run is told of the connectors it was given and doesn't have, so that it says so rather than
+// working as if there were none. (In the prompt, since every way of running a model is sent that,
+// and it's gone from the next run once the connector is back.)
+const withoutBlock = (lines: string[]) => lines.length ? `## Connectors missing from this run
+${lines.join("\n")}
+Their tools aren't among yours, for this whole run. If the task needs one, say in your answer which connector was missing and what couldn't be done or checked without it. Don't guess at what it would have told you.` : "";
+
 export function crewSetup(spec: AgentSpec): string {
   const { model, effort } = resolveModel(spec);
   const choice = parseChoice(model);
@@ -160,7 +167,7 @@ export function crewSetup(spec: AgentSpec): string {
     `${resolveTurns(spec)} turns per run`,
     `tools: ${tools.join(", ") || "none"}`,
     `skills: ${skills.join(", ") || "none"}`,
-    ...(connectors.length ? [`connectors: ${connectors.join(", ")}`] : []),
+    ...(connectors.length ? [`connectors: ${connectors.map((c) => { const wrong = connectorTrouble(c); return wrong ? `${c} (${wrong})` : c; }).join(", ")}`] : []),
   ].join("; ");
 }
 
@@ -438,7 +445,8 @@ export async function runAgent(
   }, opts.plain);
   // What's said about models names the one answering, so it's worked out for each route. It goes
   // last: an Auto route switch only invalidates that trailing piece, not the rest of the moving part.
-  const movingFor = (m: string) => parts([movingRest, modelsBlock(m)]);
+  const without: string[] = []; // the connectors this run started without, and why (filled in below, with the tools)
+  const movingFor = (m: string) => parts([movingRest, withoutBlock(without), modelsBlock(m)]);
   const systemFor = (m: string) => parts([fixed, steady, movingFor(m)]); // as one text, for the runtimes that take it that way (their prefix caching gains from the same order)
 
   // The character's own tools plus any MCP connectors assigned to it (camp/mcp.json).
@@ -468,6 +476,7 @@ export async function runAgent(
   const tools = [...offeredNow(spec.tools).filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id, project?.settings?.web, {
     signal: currentSignal(),
     late: (server) => notice(`${server} isn't answering, so ${spec.name} is starting without its tools. It's still being tried: the next run has them if it answers.`),
+    without: (server, why) => without.push(`- ${server}: ${why}`),
   }))]
     .map((t) => announcingFiles(t, spec.id, me))
     .map((t) => noticingSkills(t, skillsRead))
