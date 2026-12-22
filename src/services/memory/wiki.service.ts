@@ -19,6 +19,7 @@ import { say, w } from "../crew/words.service.js";
 import { noteWritten } from "./searchindex.service.js";
 import { fixable } from "../../utils/errors.js";
 import { campDir } from "../../config/paths.js";
+import { backUp, backupsOf } from "./rewrite.service.js";
 // Paths inside the camp are written with forward slashes.
 const join = posix.join;
 import { stripInvisible } from "../../utils/injection.js";
@@ -29,6 +30,8 @@ export type WikiSection = "facts" | "notes";
 const PAGE_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_INDEX_PAGES = 80;
 const MAX_PAGE = 100_000;
+const REPLACE_MIN = 0.4;    // of the page's size: a 'replace' that comes to less is refused (as remember's rewrite is),
+const REPLACE_FLOOR = 2000; // for a page of this many characters or more: a short page may be corrected to a shorter one
 
 export type WikiPage = { section: WikiSection; path: string; summary: string; updated: string };
 
@@ -149,6 +152,10 @@ function wikiEntry(sections: WikiSection[], { section, page, summary, content, s
 // An append is journaled (oplog.service.ts), so a task picked up after it ran doesn't add the
 // entry again. reconcile: an append that started with no outcome on record looks in the page for
 // its entry (under any date: the task may have been picked up the next day).
+// A 'replace' of a page that's there keeps a copy of it first (<page>.md.<time>.bak beside it, the
+// newest few: rewrite.service.ts). One that would cut a long page (REPLACE_FLOOR) to under 40% of
+// its size is refused: 'replace' where 'append' was meant is what that looks like. The refusal says
+// how a real shortening goes through: in steps, each a page that stands on its own.
 export function wikiWrite(sections: WikiSection[]): Tool & { reconcile: (input: any) => Promise<Reconciled> } {
   const forFacts = sections.includes("facts");
   return {
@@ -192,10 +199,17 @@ export function wikiWrite(sections: WikiSection[]): Tool & { reconcile: (input: 
       const { dir, path, oneLine } = e;
       const entry = `## ${today()}\n\n${e.text}`;
 
-      let next: string;
+      let next: string, was: string | null = null;
       if (mode === "replace" || !existsSync(path)) {
         const title = page.replace(/-/g, " ");
         next = `---\nsummary: ${oneLine}\nupdated: ${today()}\n---\n\n# ${title}\n\n${entry}`;
+        if (existsSync(path)) {
+          was = readFileSync(path, "utf8");
+          if (was.length >= REPLACE_FLOOR && next.length < was.length * REPLACE_MIN) {
+            return `Replace refused: the new page is under 40% of the old one's size (${next.length.toLocaleString("en-US")} against ${was.length.toLocaleString("en-US")} characters), and 'replace' takes away everything it doesn't repeat. Nothing was changed. ` +
+              "If you meant to add to the page, use 'append'. If most of the page really is wrong or out of date, read it and replace it in steps, each no shorter than 40% of the page before it and each leaving out only what you know no longer holds; a copy of every page replaced is kept.";
+          }
+        }
       } else {
         const old = readFileSync(path, "utf8")
           .replace(/^summary:.*$/m, () => `summary: ${oneLine}`)
@@ -206,6 +220,7 @@ export function wikiWrite(sections: WikiSection[]): Tool & { reconcile: (input: 
       }
       if (next.length > MAX_PAGE) return `That's over ${MAX_PAGE.toLocaleString("en-US")} characters: split it into pages about one thing each.`;
       mkdirSync(dir, { recursive: true });
+      if (was !== null && was !== next) backUp(path, was); // the copy is down before the page is replaced
       writeAtomic(path, next);
       bustWikiCache();
       emit({ type: "changed", what: "wiki" });
@@ -255,7 +270,10 @@ export function saveWikiPage(input: { create?: unknown; path?: unknown; section?
   mkdirSync(join(WIKI_DIR, section), { recursive: true });
   // A page starts with its title, as the crew's own pages do.
   const text = /^#\s+\S/.test(body) ? body : `# ${title || page.replace(/-/g, " ")}\n\n${body}`;
-  writeAtomic(file, `---\nsummary: ${summary}\nupdated: ${today()}\n---\n\n${text}\n`);
+  const next = `---\nsummary: ${summary}\nupdated: ${today()}\n---\n\n${text}\n`;
+  // Your own change to a page keeps a copy of it too, as the crew's 'replace' does.
+  if (input.create !== true) { const was = readFileSync(file, "utf8"); if (was !== next) backUp(file, was); }
+  writeAtomic(file, next);
   bustWikiCache();
   emit({ type: "changed", what: "wiki" });
   return { section, path: file, summary, updated: today() };
@@ -264,6 +282,8 @@ export function saveWikiPage(input: { create?: unknown; path?: unknown; section?
 export function removeWikiPage(path: string): boolean {
   const { file } = pageFile(path);
   rmSync(file);
+  // Taken away means gone: the copies kept of its earlier versions go with it.
+  for (const copy of backupsOf(file)) rmSync(copy, { force: true });
   bustWikiCache();
   emit({ type: "changed", what: "wiki" });
   return true;

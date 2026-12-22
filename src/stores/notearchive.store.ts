@@ -72,6 +72,13 @@ export function readArchive(where: Where): ArchivedNote[] {
   if (!file || !existsSync(file)) return [];
   try { return parseArchive(readFileSync(file, "utf8")); } catch { return []; }
 }
+// The same, to write it back with a change: a file that's there and can't be read throws, so adding
+// or taking one note never writes the archive again from nothing.
+function archiveToChange(where: Where): ArchivedNote[] {
+  const file = archiveFile(where);
+  if (!file || !existsSync(file)) return [];
+  return parseArchive(readFileSync(file, "utf8"));
+}
 function writeArchive(where: Where, notes: ArchivedNote[]) {
   const file = archiveFile(where);
   if (!file) throw new Error("There's no such memory.");
@@ -81,13 +88,13 @@ function writeArchive(where: Where, notes: ArchivedNote[]) {
 
 // Add a note to the end of its place's archive.
 export function appendArchive(where: Where, note: ArchivedNote) {
-  writeArchive(where, [...readArchive(where), { text: note.text.replace(/\s+/g, " ").trim(), ...(note.date ? { date: note.date } : {}), archived: note.archived, why: note.why }]);
+  writeArchive(where, [...archiveToChange(where), { text: note.text.replace(/\s+/g, " ").trim(), ...(note.date ? { date: note.date } : {}), archived: note.archived, why: note.why }]);
 }
 
 // Take a note out of its place's archive: the newest archived that says this (text: its words, or
 // its line as written). Returns it, or null when it isn't there.
 export function takeFromArchive(where: Where, text: string): ArchivedNote | null {
-  const list = readArchive(where), want = norm(text);
+  const list = archiveToChange(where), want = norm(text);
   if (!want) return null;
   let at = -1;
   for (let i = list.length - 1; i >= 0 && at < 0; i--) if (norm(list[i].text) === want) at = i;

@@ -3,7 +3,7 @@
 // step at level 1 with its undo, restoring one, and recall still finding them. The notes are made up.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("notearchive");
@@ -122,6 +122,22 @@ test("the night's step: each note a level-1 change, undone back where it stood a
   assert.deepEqual(S.readArchive("agent:scout").map((n) => n.text), ["Water the tomatoes at dawn"]);
   assert.deepEqual(due(), [], "undone, its clock starts again: it isn't archived the next night");
   assert.ok(loadAuto().decisions.some((d) => d.kind === "note-archive" && d.by === "undo"));
+});
+
+test("a night whose archive can't be written leaves that place's notes where they are, says so, and goes on with the other places", () => {
+  began(400);
+  const rows = [`- ${ago(100)} Water the tomatoes at dawn`, `- ${ago(100)} Mulch keeps the beds damp`];
+  writeMemory("scout", rows.join("\n"));
+  writeMemory("artificer", `- ${ago(100)} Seed packets are filed by month`);
+  mkdirSync("camp/agents/scout/memory.archive.md"); // a folder where the archive file goes
+  try {
+    const r = A.archiveDue(NOW);
+    assert.deepEqual([r.archived.map((n) => n.text), r.waiting], [["Seed packets are filed by month"], 2]);
+    assert.match(r.why ?? "", /^a note of .* couldn't be moved to its archive \(/);
+    assert.equal(fullMemory("scout"), rows.join("\n"), "neither note left memory");
+    assert.equal(fullMemory("artificer"), "", "the other place's note was archived the same night");
+    assert.deepEqual(loadAuto().changes.map((x) => x.says), ['Archived "Seed packets are filed by month": not used in 45 days'], "and only that one is logged as archived");
+  } finally { rmSync("camp/agents/scout/memory.archive.md", { recursive: true }); }
 });
 
 test("a night archives at most what the day's automatic changes allow; the rest wait", () => {

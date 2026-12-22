@@ -34,6 +34,23 @@ test("a tidy of a memory that had outgrown its room says it was cut to fit, and 
   expect(t.getAllByRole("status")[1].textContent).toMatch(/^As edited, this is 71 characters over what a prompt loads/);
 });
 
+test("a tidy says which lines it didn't read, which notes lost something, and which lines that aren't notes it would take away", () => {
+  const before = "Call the product Mira.\n## Style\n- 2026-01-01 Old one\n- 2026-01-02 Old two\n- 2026-01-03 Likes short answers, see docs/style.md\n- 2026-01-04 Likes answers that are short";
+  const long: Proposal = { ...tidy, before, after: "- 2026-01-01 Old one\n- 2026-01-02 Old two\n- 2026-01-04 Likes short answers", limit: 60, unread: 2, prose: ["Call the product Mira.", "## Style"], lost: ["- 2026-01-03 Likes short answers, see docs/style.md"] } as Proposal;
+  cards([long]);
+  const t = within(screen.getByRole("listitem", { name: "A shorter version of Scribe's memory" }));
+  // Too long to read in one go means merged only: the card doesn't say it was cut to fit.
+  expect(t.queryByText(/drafted it to fit/)).toBeNull();
+  expect(t.getByText(/^Duplicates merged and superseded lines dropped/)).toBeTruthy();
+  const [unread, lost, prose, ...more] = t.getAllByRole("status").map((n) => n.textContent);
+  expect(unread).toMatch(/^This was too long to read in one go, so only the newest lines were tidied, and nothing was cut to fit\. The 2 oldest lines weren't read and stay as they are, above the tidied ones\. It would still be \d+ characters over what a prompt loads: tidy again afterwards to go on\.$/);
+  expect(lost).toMatch(/^This note names something \(a path, a command, a number\) that the draft no longer has\. Put back what you'd rather keep:2026-01-03 Likes short answers, see docs\/style\.md$/);
+  expect(prose).toMatch(/^A tidied version is dated notes only, so these 2 lines, which aren't notes, are not in it\. Put back what you'd rather keep:Call the product Mira\.## Style$/);
+  expect(more).toEqual([]); // still over what a prompt loads, which the first notice already says
+  // The draft opens ready to edit, so a line can be put back before approving.
+  expect((t.getByLabelText("The tidied Scribe's memory") as HTMLTextAreaElement).value).toBe(long.kind === "tidy" ? long.after : "");
+});
+
 test("what's waiting, as the Inbox shows it: a tidy you can read, edit and approve; a suggestion you can reword, keep or drop", async () => {
   const refresh = vi.fn();
   cards([tidy, keep], refresh);
