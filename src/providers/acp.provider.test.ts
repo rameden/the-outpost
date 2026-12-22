@@ -140,6 +140,31 @@ test("something you say while it works rides along with the next tool result, or
   assert.equal(logged().filter((l) => l.got === "session/prompt").length, 1);
 });
 
+test("whoever leads the run reads for it: what it takes is read, what's said as it finishes gets a turn, and its last look ends the looking", async () => {
+  const { listener, newSteering, steer, unreadIn } = await import("../services/run/context.service.ts");
+  // With a tool's result.
+  fake({ steps: [{ tool: { name: "read_file", args: { path: "a" } } }] });
+  let steering = newSteering();
+  const tools = [tool("read_file", () => { steer(steering, "Skip the tests."); return "ok"; })];
+  await start({ steering, said: listener(steering, "scribe", true), tools }).p;
+  assert.deepEqual(unreadIn(steering), [], "read");
+  assert.equal(steering.over, true, "and nothing more is read in this run");
+  assert.equal(logged().filter((l) => l.got === "session/prompt").length, 1);
+  // As it writes its last words: no tool result is left to carry it, so it gets a turn of its own.
+  fake({ steps: [{ say: "All done" }] });
+  steering = newSteering();
+  const here = steering;
+  let once = false;
+  const r = await start({ steering, said: listener(steering, "scribe", true), onDelta: () => { if (!once) { once = true; steer(here, "And the changelog."); } } }).p;
+  assert.equal(r.status, "done");
+  const prompts = logged().filter((l) => l.got === "session/prompt").slice(1); // (after the first run's one)
+  assert.equal(prompts.length, 2);
+  assert.match(JSON.stringify(prompts[1].params.prompt), /The user sent this while you were working.*And the changelog\./s);
+  assert.deepEqual(unreadIn(steering), []);
+  steer(steering, "Too late");
+  assert.deepEqual(unreadIn(steering), ["Too late"], "said after its last look: unread, to be carried on");
+});
+
 test("it picks the model you chose from the ones the session offers, and refuses one it doesn't offer", async () => {
   fake({ models: ["model-a", "model-b"] });
   await start({ model: "model-b" }).p;

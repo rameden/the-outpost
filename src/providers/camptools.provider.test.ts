@@ -10,14 +10,16 @@ const tool = (name: string, run: (input: any) => Promise<string> | string): Tool
 
 async function served(tools: Tool[]) {
   const heard: { name: string; unheard: boolean }[] = [];
-  const mcp = await serveCampMcp(tools, { inContext: (fn) => fn(), after: (call, _out, _error, unheard) => { heard.push({ name: call.name, unheard: !!unheard }); } });
+  const notes = { asked: 0 };
+  const mcp = await serveCampMcp(tools, { inContext: (fn) => fn(), after: (call, _out, _error, unheard) => { heard.push({ name: call.name, unheard: !!unheard }); },
+    note: () => { notes.asked++; return "[Outpost note: the user said something]"; } });
   const post = (body: object) => fetch(mcp.url, {
     method: "POST", body: JSON.stringify({ jsonrpc: "2.0", ...body }),
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${mcp.token}` },
   });
   const call = (id: number, name: string) => post({ id, method: "tools/call", params: { name, arguments: {} } });
   const giveUp = (requestId: number) => post({ method: "notifications/cancelled", params: { requestId, reason: "gave up" } });
-  return { mcp, heard, call, giveUp };
+  return { mcp, heard, notes, call, giveUp };
 }
 
 test("a request given up marks the call under way by that id, and not a later call that uses the id again", async () => {
@@ -46,5 +48,24 @@ test("a request given up marks the call under way by that id, and not a later ca
     await giveUp(9);
     await (await call(9, "quick")).text();
     assert.deepEqual(heard[2], { name: "quick", unheard: false });
+  } finally { await mcp.close(); }
+});
+
+test("what was said rides only on an answer somebody is waiting for: a call given up takes nothing with it", async () => {
+  let letGo!: () => void;
+  const held = new Promise<void>((ok) => { letGo = ok; });
+  let started!: () => void;
+  const under = new Promise<void>((ok) => { started = ok; });
+  const { mcp, notes, call, giveUp } = await served([tool("slow", async () => { started(); await held; return "done"; }), tool("quick", () => "done")]);
+  try {
+    const first = call(3, "slow");
+    await under;
+    await giveUp(3);
+    letGo();
+    await (await first).text();
+    assert.equal(notes.asked, 0, "nothing was taken to go with an answer nobody gets: it would count as read");
+    const heardIt = await (await call(4, "quick")).text();
+    assert.equal(notes.asked, 1);
+    assert.match(heardIt, /the user said something/, "it goes with the next answer that is waited for");
   } finally { await mcp.close(); }
 });

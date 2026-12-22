@@ -65,7 +65,7 @@ function jobTick() {
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) continue;
       const claim = claimSlot(due.name);
-      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id) => runJob(claim.job, signal, id, { claimed: true }) });
+      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: true, steering }) });
     }
   } catch (e: any) {
     failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp

@@ -333,21 +333,87 @@ test("a run that fails part-way is still logged, with what it spent", async () =
   assert.ok(q.session && existsSync(q.session), "its transcript is kept");
 });
 
-test("steering: what you say mid-run is passed into the running session", async () => {
-  const { newSteering, steer } = await import("../services/run/context.service.ts");
+// What you say to a run goes into the session at a point the camp chooses, so it's known to have
+// been read: with a tool's result, or as a turn of its own once the model has finished one.
+test("steering: what you say while it works rides along with the next tool result, once", async () => {
+  const { newSteering, steer, unreadIn } = await import("../services/run/context.service.ts");
   const steering = newSteering();
-  let got: any = null;
+  let results: string[] = [], extra: any = "none";
+  useQueryForTests((async function* ({ prompt, options }: any) {
+    const it = prompt[Symbol.asyncIterator]();
+    await it.next(); // the task
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await options.mcpServers.camp.instance.connect(b);
+    const client = new Client({ name: "fake-claude", version: "0" });
+    await client.connect(a);
+    steer(steering, "Skip the changelog");
+    for (const n of [1, 2]) {
+      yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: `tu_${n}`, name: "mcp__camp__list_dir", input: { path: "." } }] } };
+      const res: any = await client.callTool({ name: "list_dir", arguments: { path: "." } });
+      const text = res.content.map((x: any) => x.text ?? "").join("\n");
+      results.push(text);
+      yield { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: `tu_${n}`, content: text }] } };
+    }
+    yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "text", text: "Skipped it." }] } };
+    await client.close();
+    yield { type: "result", subtype: "success", result: "Skipped it.", num_turns: 3, total_cost_usd: 0, is_error: false, usage: {} };
+    extra = await Promise.race([it.next().then((n: any) => (n.done ? "closed" : n.value)), new Promise((ok) => setTimeout(() => ok("open"), 300))]);
+  }) as any);
+  const r = await runDirect("scribe", "Write the release notes", "direct", undefined, undefined, undefined, undefined, { steering });
+  assert.equal(r?.status, "done");
+  assert.match(results[0], /The user sent this while you were working[\s\S]*Skip the changelog/);
+  assert.doesNotMatch(results[1], /Skip the changelog/, "not a second time");
+  assert.equal(extra, "closed", "nothing more was written into the session, and it closed");
+  assert.deepEqual(unreadIn(steering), [], "read");
+  assert.equal(steering.over, true);
+});
+
+test("steering: what you say during its last turn gets a turn of its own before the session closes (it used to reach a session that was closing)", async () => {
+  const { newSteering, steer, unreadIn } = await import("../services/run/context.service.ts");
+  const steering = newSteering();
+  let got: any = null, closed: any = null;
   useQueryForTests((async function* ({ prompt }: any) {
     const it = prompt[Symbol.asyncIterator]();
     await it.next(); // the task
-    setTimeout(() => steer(steering, "Skip the changelog"), 20);
-    got = (await it.next()).value; // arrives while the session is still open
+    yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "text", text: "Here are the notes." }] } };
+    steer(steering, "Skip the changelog"); // said as the model finishes: no tool result is left to carry it
+    yield { type: "result", subtype: "success", result: "Here are the notes.", num_turns: 1, total_cost_usd: 0, is_error: false, usage: {} };
+    got = (await it.next()).value;
     yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "text", text: "Skipping it." }] } };
-    yield { type: "result", subtype: "success", result: "Skipping it.", num_turns: 1, total_cost_usd: 0, is_error: false, usage: {} };
+    yield { type: "result", subtype: "success", result: "Skipping it.", num_turns: 2, total_cost_usd: 0, is_error: false, usage: {} };
+    closed = (await it.next()).done;
   }) as any);
   const r = await runDirect("scribe", "Write the release notes", "direct", undefined, undefined, undefined, undefined, { steering });
   assert.equal(r?.status, "done");
   assert.match(got.message.content, /The user sent this while you were working[\s\S]*Skip the changelog/);
+  assert.equal(r?.text, "Skipping it.", "the answer is the one that took it into account");
+  assert.equal(closed, true);
+  assert.deepEqual(unreadIn(steering), []);
+  // From its last look on, what's said is nobody's to read in this run: it stays unread, to be carried on.
+  steer(steering, "Too late");
+  assert.deepEqual(unreadIn(steering), ["Too late"]);
+});
+
+test("steering: taken with a tool result and never answered (the session ran out of turns there): unread again, so it's carried on", async () => {
+  const { newSteering, steer, unreadIn } = await import("../services/run/context.service.ts");
+  const steering = newSteering();
+  useQueryForTests((async function* ({ prompt, options }: any) {
+    const it = prompt[Symbol.asyncIterator]();
+    await it.next();
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await options.mcpServers.camp.instance.connect(b);
+    const client = new Client({ name: "fake-claude", version: "0" });
+    await client.connect(a);
+    yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: "tu_1", name: "mcp__camp__list_dir", input: { path: "." } }] } };
+    steer(steering, "Skip the changelog");
+    const res: any = await client.callTool({ name: "list_dir", arguments: { path: "." } });
+    yield { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_1", content: res.content.map((x: any) => x.text ?? "").join("\n") }] } };
+    await client.close();
+    yield { type: "result", subtype: "error_max_turns", num_turns: 1, total_cost_usd: 0, is_error: true, usage: {} };
+  }) as any);
+  const r = await runDirect("scribe", "Write the release notes", "direct", undefined, undefined, undefined, undefined, { steering });
+  assert.equal(r?.status, "out_of_turns");
+  assert.deepEqual(unreadIn(steering), ["Skip the changelog"], "the model never answered it, and the transcript it's in is let go");
 });
 
 test("tools that only read, and dispatch, are marked so Claude Code runs several at once; writers and commands aren't", async () => {

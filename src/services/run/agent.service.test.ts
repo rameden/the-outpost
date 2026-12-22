@@ -424,6 +424,44 @@ test("on the API runtime, a folder's Stop hooks run when the model stops calling
   }
 });
 
+// Said while the folder's Stop hooks run, after the model's last reply (RUN-2): the run looks once
+// more when they're through, so it is read in a turn of its own and not left behind an ended run.
+test("on the API runtime, something said while a folder's Stop hooks run is read before the run ends", async () => {
+  const { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { addLink, setLinkHooks } = await import("../projects/links.service.ts");
+  const { writeFileFor } = await import("../../tools/tools.tool.ts");
+  const { newSteering, steer, unreadIn } = await import("./context.service.ts");
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "agent-stop-said-")));
+  const scripts = realpathSync.native(mkdtempSync(join(tmpdir(), "agent-stop-said-hooks-")));
+  const began = join(scripts, "began"), go = join(scripts, "go"), hook = join(scripts, "stop.mjs");
+  try {
+    const link = addLink(folder, "write", camp);
+    const artificer = { id: "artificer" as const, name: "Artificer", emoji: "🔨", role: "test", persona: "test", tools: [writeFileFor("artificer")], skillDirs: [] };
+    // The hook says it has begun, and passes once it's let go.
+    writeFileSync(hook, `import { existsSync, writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(began)}, "");\nwhile (!existsSync(${JSON.stringify(go)})) await new Promise((ok) => setTimeout(ok, 20));\n`);
+    setLinkHooks(link.name, [{ event: "Stop", command: `node "${hook}"` }]);
+    let turn = 0;
+    script = () => (turn++ === 0 ? { tools: [{ name: "write_file", input: { path: `links/${link.name}/said.txt`, content: "x" } }] } : { text: turn === 2 ? "done" : "heard you" });
+    const steering = newSteering();
+    const going = withExpedition({ id: "e-stop-said", steering }, () => runAgent(artificer as any, "Write the file", { plain: true }));
+    while (!existsSync(began)) await new Promise((ok) => setTimeout(ok, 10));
+    steer(steering, "one more thing: SAID-DURING-HOOKS");
+    writeFileSync(go, "");
+    const r = await going;
+    assert.equal(r.status, "done");
+    assert.equal(r.text, "heard you", "it got a turn of its own, and that turn's reply is the run's");
+    assert.equal(api.seen.length, 3, "the write, the reply the hooks ran after, and the turn that read what was said");
+    assert.match(JSON.stringify(api.seen[2].body.messages.at(-1)), /SAID-DURING-HOOKS/);
+    assert.equal(api.seen.filter((c) => /SAID-DURING-HOOKS/.test(JSON.stringify(c.body.messages.filter((m: any) => m.role === "user").at(-1)))).length, 1, "told once");
+    assert.deepEqual(unreadIn(steering), [], "and nothing is left unread, to be carried on as well");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(scripts, { recursive: true, force: true });
+  }
+});
+
 // Each reason a reply can stop for gets what it should (audit R7): only a finished answer is "done".
 // The model asks for a shell command on every reply; the reason it stops for is the test's.
 function stopping(thread: string, stops: Reply["stop"][]) {

@@ -18,11 +18,18 @@
 //                                   and Stop then Resume done to the first
 //   and one on the API loop         killed outright mid tool call and picked up, then Go back past it:
 //                                   what you did in the folder since is left as it is
+//   and two on every path           something said to the run, and the outpost down and up: said mid
+//                                   tool call and never read, it comes back as a reply behind the run
+//                                   picked up, and is read once; said and read before a restart, it
+//                                   isn't sent again
+//   and two on the API loop         a goal on the conversation: restarted mid tool call, it is still
+//                                   there, and is checked when the picked-up run ends; killed while it
+//                                   was being checked, it is checked by the next start
 //
 // One outpost per path, its cells one after another. No key, no network, nothing spent: on the
 // Claude Code path the CLI is the real one the Agent SDK ships, pointed at the stand-in.
 //
-//   npm run smoke:grid                             all 77 cells
+//   npm run smoke:grid                             all 85 cells
 //   npm run smoke:grid -- --path api,acp           only those paths (api, claude-code, acp)
 //   npm run smoke:grid -- --point tool --action restart    only those points and things done
 //   npm run smoke:grid -- --cell cc-stream-stop    only those cells, by id

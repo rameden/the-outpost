@@ -78,7 +78,7 @@ export const jobsRoutes: Route[] = [
       emit({ type: "changed", what: "jobs" });
     } else if (action === "run") {
       if (isPaused()) throw refuse(409, "Outpost is paused: resume it to run a job.");
-      if (!queuedJob(name)) enqueue({ label: `job:${name}`, run: (signal, id) => runJob(job, signal, id, { asked: true }) });
+      if (!queuedJob(name)) enqueue({ label: `job:${name}`, run: (signal, id, steering) => runJob(job, signal, id, { asked: true, steering }) });
     } else {
       throw refuse(400, "Unknown action");
     }

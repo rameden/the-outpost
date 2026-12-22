@@ -351,3 +351,35 @@ test("a goal whose queued round was taken off the queue stops there, and can be 
   assert.equal(stopGoal("nobody", "x"), null);
   assert.equal(resumeGoal("c1")!.status, "active");
 });
+
+// ---------- Across a restart (RUN-4) ----------
+test("a round that's due is on record with its count, and the mark goes when the goal moves on", async () => {
+  setGoal("c1", "Anything", 5);
+  const j = judge(says("continue", "more"), says("done", "all of it"));
+  const next = await afterRound("c1", run("some progress", "done", "run-1"), { ask: j.ask });
+  assert.deepEqual([next?.rounds, next?.due, goalFor("c1")!.due], [1, "run-1", "run-1"], "in the same write as the count");
+  await afterRound("c1", run("finished", "done", "run-2"), { ask: j.ask });
+  assert.deepEqual([goalFor("c1")!.status, "due" in goalFor("c1")!], ["done", false]);
+  // A round you start yourself is marked the same way, after the conversation's last run.
+  resumeGoal("c1");
+  assert.deepEqual([nextRound("c1", "run-2")?.rounds, goalFor("c1")!.due], [1, "run-2"]);
+  stopGoal("c1", "Enough.");
+  assert.equal("due" in goalFor("c1")!, false);
+});
+
+test("a run that stopped without you stopping it isn't put down to you", async () => {
+  assert.equal(runEndsGoal("stopped"), "You stopped the run.");
+  assert.equal(runEndsGoal("stopped", false), "The run stopped part-way.");
+  assert.equal(runEndsGoal("error", false), "The run failed.");
+  setGoal("c1", "Anything", 5);
+  assert.equal(await afterRound("c1", run("…", "stopped"), { ask: judge(says("continue")).ask, notYours: true }), null);
+  assert.deepEqual([goalFor("c1")!.status, goalFor("c1")!.lastReason], ["stopped", "The run stopped part-way."]);
+});
+
+test("a goal that needs you, and one that waits with its run", () => {
+  setGoal("c1", "Anything", 5);
+  assert.deepEqual([g.goalWaits("c1", "Its run is waiting on you.")?.status, goalFor("c1")!.lastReason], ["active", "Its run is waiting on you."], "still active: it goes on when the run does");
+  assert.deepEqual([g.needsYou("c1", "A card went unanswered.")?.status, goalFor("c1")!.lastReason], ["blocked", "A card went unanswered."]);
+  assert.equal(g.needsYou("c1", "Again."), null, "only an active goal");
+  assert.equal(g.goalWaits("none", "x"), null);
+});

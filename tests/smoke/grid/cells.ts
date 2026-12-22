@@ -23,6 +23,8 @@
 //             helper it sent, and another run's quest, done in a worktree of that folder, waits for
 //             the folder to land in. A job of its own (walkFolderCell, at the foot), on the API loop,
 //             with Stop then Resume done to the run that holds the folder.
+//   check     the run has ended and its goal is being checked: the judge's answer is held. A job of
+//             its own (walkGoalCheckCell, at the foot), on the API loop, with the outpost killed there.
 // The things done:
 //   stop       Stop, then Resume: the run you stopped keeps its transcripts, its journal and its
 //              plan, as one a restart cut off does, and Resume carries on from them
@@ -44,25 +46,41 @@
 //              left as it is: the run the outpost was killed under never recorded how it left that
 //              folder, so nothing there is put back, and Go back says so (checkpoints.service.ts).
 //              Only on the API loop, mid tool call (inGrid).
+//   said       something is said to the run (Steer), and the outpost goes down. Mid tool call,
+//              nobody has read it (the Quartermaster waits on the Artificer), and the outpost is
+//              killed outright: it is in the queue's file with the run, and comes back as a reply
+//              that waits behind the run picked up, then starts, and is read there, once. Between
+//              crew members it was said as the run began and the Quartermaster has read it; the
+//              outpost is restarted: it is in the transcript the picked-up run carries on from,
+//              and nothing is sent a second time. On every path: who reads what you say, and when,
+//              is each one's own.
+//   goal       a goal is set on the conversation, and the outpost is restarted (mid tool call) or
+//              killed (while the goal is being checked). The goal is still there, still active and
+//              still that conversation's; no round of it starts by itself; the run is picked up,
+//              and when it ends the judge is asked, once. Only on the API loop: the goal is the
+//              queue's, whatever runs the crew.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { folderJob, folderTask, job, opener as opening, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
+import { carries, folderJob, folderTask, goal as goalOf, heard, job, judges, opener as opening, said as wordsTo, saying, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
 import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
 import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "../throwaway.ts";
 
-export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between" | "folder";
-export type Action = "stop" | "twice" | "restart" | "kill" | "reconnect" | "crash" | "goback";
-export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between", "folder"];
-export const ACTIONS: Action[] = ["stop", "twice", "restart", "kill", "reconnect", "crash", "goback"];
-export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members", folder: "another run at its folder" };
-export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", twice: "Resume pressed twice", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on", goback: "killed outright, picked up, then Go back past it" };
+export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between" | "folder" | "check";
+export type Action = "stop" | "twice" | "restart" | "kill" | "reconnect" | "crash" | "goback" | "said" | "goal";
+export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between", "folder", "check"];
+export const ACTIONS: Action[] = ["stop", "twice", "restart", "kill", "reconnect", "crash", "goback", "said", "goal"];
+export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members", folder: "another run at its folder", check: "its goal being checked" };
+export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", twice: "Resume pressed twice", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on", goback: "killed outright, picked up, then Go back past it", said: "something said to it, then the outpost down and up", goal: "a goal set, then the outpost down and up" };
 // The cells there are: every point and thing done on every path, but a CLI dying only where one
 // runs, Resume twice only once, two runs at one folder only once, and Go back once (what it checks
-// is the checkpoint's, the same on every path).
+// is the checkpoint's, the same on every path). Something said: mid tool call (unread) and between
+// crew members (read), on every path. A goal: on the API loop, mid tool call and while it's checked.
 export const inGrid = (path: PathId, point: Point, action: Action) =>
   point === "folder" ? path === "api" && action === "stop"
+  : point === "check" || action === "goal" ? path === "api" && action === "goal" && (point === "check" || point === "tool")
+  : action === "said" ? point === "tool" || point === "between"
   : action === "crash" ? path !== "api" && point === "tool" : action === "twice" ? path === "api" && point === "between" : action === "goback" ? path === "api" && point === "tool" : true;
 
 export type Cell = { path: PathId; point: Point; action: Action; id: string };
@@ -87,10 +105,16 @@ export type Walk = { t: Throwaway; model: GridModel; path: PathSetup; say?: (lin
 
 export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
   if (asked.point === "folder") return walkFolderCell(w, asked);
+  if (asked.point === "check") return walkGoalCheckCell(w, asked);
   const { t, model, path } = w;
   // Go back is the "kill" cell with an answer before it and the going back after it: walked as that.
   const goBack = asked.action === "goback";
-  const cell: Cell = goBack ? { ...asked, action: "kill" } : asked;
+  // Something said, and a goal, are a "kill" or a "restart" cell with that put in before the
+  // outpost goes down and looked for after it: walked as those. unread: said where nobody reads
+  // it before the outpost is killed. read: said as the run begins, and read well before the restart.
+  const unread = asked.action === "said" && asked.point === "tool", read = asked.action === "said" && !unread;
+  const goal = asked.action === "goal";
+  const cell: Cell = goBack || unread ? { ...asked, action: "kill" } : read || goal ? { ...asked, action: "restart" } : asked;
   const out: CellOutcome = { cell: asked, ok: true, ms: 0, checks: 0, known: [], notes: [] };
   const began = Date.now();
   const j = job(cell.id);
@@ -178,6 +202,20 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
     const start = await t.event("the run's start on the event stream", (e) => e.type === "expedition_start" && e.id === first, at0);
     const thread = String(start.thread ?? first);
     const runs = [first];
+    const words = saying(cell.id);
+    const told = (a: Asked) => carries(a.body, words);
+    const say = async (when: string) => {
+      const r = await t.outpost.post("/api/steer", { id: first, text: words });
+      check(`what's said to the run ${when} is taken, for the run to read`, r.status === 200 && !r.body?.carried, r);
+    };
+    const kept = () => { try { return JSON.parse(t.outpost.read("camp/queue.json") ?? "{}") as { running?: { id: string; unread?: string[] }[]; queued?: { id: string }[] }; } catch { return {}; } };
+    const goalNow = () => { try { return (JSON.parse(t.outpost.read("camp/goals.json") ?? "[]") as { thread: string; goal: string; status: string; lastReason?: string }[]).find((g) => g.thread === thread); } catch { return undefined; } };
+    const judged = () => model.seen.filter((a) => judges(a.body) && carries(a.body, goalOf(cell.id)));
+    if (read) await say("as it begins");
+    if (goal) {
+      const g = await t.outpost.post("/api/goal", { thread, action: "set", goal: goalOf(cell.id) });
+      check("the goal is set on the run's conversation, and is active", g.status === 200 && g.body?.goal?.status === "active", g);
+    }
 
     const aCard = (a: Ask) => a.kind === "shell" && String(a.body).includes(j.a);
     if (cell.point === "approval") await drive(first, "the first command's card", () => waiting(first).find(aCard), aCard);
@@ -215,6 +253,23 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
         check(`the command didn't carry on ${after}`, !lines(j.slowLog).includes("end"), lines(j.slowLog));
       }
     };
+
+    // Something said, where it stands as the outpost goes down.
+    let inFile = false;
+    if (unread) {
+      await say("while the Artificer's command runs");
+      // Nobody reads it there: the Quartermaster waits on the Artificer, who waits on the command.
+      // (Waited for, so the outpost isn't killed before the message could be on disk. Whether it was
+      // is checked after what matters: that it comes back, and is read once.)
+      inFile = await t.until("the queue's file to have it with the run, as not read", () => kept().running?.find((r) => r.id === first)?.unread?.join() === words, 5_000).then(() => true, () => false);
+      check("nobody has been told it yet", !model.seen.some(told), model.seen.filter(told).map((a) => a.who));
+    }
+    if (read) {
+      check("the Quartermaster has read what was said", model.seen.some((a) => a.cell === cell.id && a.who === "Quartermaster" && told(a)), model.seen.filter((a) => a.cell === cell.id).map((a) => `${a.who} ${told(a)}`));
+      await t.until("the queue's file to have nothing unread with the run", () => { const r = kept().running?.find((x) => x.id === first); return !!r && !r.unread?.length; }, 5_000)
+        .catch(() => check("what was read isn't kept as unread in the queue's file", false, kept().running));
+      out.checks++;
+    }
 
     // ---------- The thing done ----------
     let last = first;
@@ -322,6 +377,8 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
         check("its port is closed", !(await listening(t.outpost.port)));
         check("its process is gone", pid !== null && t.outpost.pid() === null, pid);
         await nothingLeft("once the outpost is down");
+        // The outpost closing under the run isn't you stopping it: the goal stands.
+        if (goal) check("the goal is still active with the outpost down, and still this conversation's", goalNow()?.status === "active" && goalNow()?.goal === goalOf(cell.id), goalNow());
       } else {
         // Killed outright: nothing of its own shut-down runs. What it had started is on its own
         // until the next start (which sweeps the background processes the last one left).
@@ -377,8 +434,40 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
       const how = (await t.event("the cut-off run's end, as the outpost recorded it", (e) => e.type === "expedition_end" && e.id === first, at)).status;
       check("the run it went down under is on record as ended, not left running", how === "interrupted" || how === "stopped", how);
       if (cell.action === "kill") check("a killed outpost's run is on record as interrupted", how === "interrupted", how);
+      const fromHere = model.seen.length;
+      if (unread) check("what was said waits behind the run that was picked up", state.queued.length === 1, state.queued);
+      if (goal) check("no round of the goal was started beside the run that was picked up", state.queued.length === 0 && since(at, (e) => e.type === "expedition_start").length === 1, { queued: state.queued, started: since(at, (e) => e.type === "expedition_start").map((e) => e.id) });
       await finish(last);
       carriedOn("the restart");
+      if (unread) {
+        // The reply it became: started once the picked-up run had ended, in the same conversation.
+        const began = await t.event("what was said starting as a reply, once the picked-up run has ended", (e) => e.type === "expedition_start" && e.id !== last && String(e.thread) === thread, at);
+        const reply = String(began.id);
+        check("it starts after the run it waited behind has ended", events.indexOf(began) > events.findIndex((e) => e.type === "expedition_end" && e.id === last), { began: events.indexOf(began) });
+        const end = await drive(reply, "the reply to finish", () => ended(reply));
+        check("the reply ended as done, with the answer to what was said", end.status === "done" && String(end.text).includes(heard(cell.id)), { status: end.status, text: end.text });
+        runs.push(reply);
+        // Read once: only the reply's run was told it, never the cut-off run or the one that picked it up.
+        const toldIt = model.seen.filter(told);
+        check("only the reply's run was told what was said", toldIt.length > 0 && toldIt.every((a) => !/GRID-CELL\[/.test(wordsTo(a.body))), toldIt.map((a) => `${a.who} ${a.cell}`));
+        await wait(400);
+        check("and it started once", since(at, (e) => e.type === "expedition_start").length === 2, since(at, (e) => e.type === "expedition_start").map((e) => e.id));
+        check("it was in the queue's file with the run, as not read, when the outpost was killed", inFile);
+      }
+      if (read) {
+        // It went into the transcript before the restart, and that transcript was kept: nothing is sent again.
+        await wait(400);
+        check("what was read before the restart isn't sent again as a reply", since(at, (e) => e.type === "expedition_start").length === 1 && (await t.outpost.state()).queued.length === 0, since(at, (e) => e.type === "expedition_start").map((e) => e.id));
+        // (On every path: a CLI that picks a run up is told its transcript as it stood, and what was said is in that.)
+        check("the run that picked it up has it in the transcript it carried on from", model.seen.slice(fromHere).some((a) => a.who === "Quartermaster" && told(a)), model.seen.slice(fromHere).map((a) => `${a.who} ${told(a)}`));
+      }
+      if (goal) {
+        await t.until("the goal to be checked once the picked-up run has ended, and found reached", () => goalNow()?.status === "done", 10_000).catch(() => check("the goal is checked once the picked-up run has ended", false, goalNow()));
+        out.checks++;
+        check("the judge was asked once, after that run", judged().length === 1 && model.seen.indexOf(judged()[0]!) >= fromHere, judged().length);
+        await wait(400);
+        check("and no round of the goal was started", since(at, (e) => e.type === "expedition_start").length === 1, since(at, (e) => e.type === "expedition_start").map((e) => e.id));
+      }
     } else {
       const page = new Set(events.map((e) => `${e.seq}|${e.time}|${e.type}`));
       t.outpost.drop();
@@ -421,7 +510,7 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
     // The record on disk: the conversation, the saved transcripts, the queue, the journals, the feed.
     await t.until("the conversation on disk to have the last run as done", () => turnOf(t, last)?.status === "done", 5_000);
     const statuses = runs.map((r) => turnOf(t, r)?.status);
-    const want = cell.action === "stop" || cell.action === "twice" ? ["stopped", "done"] : cell.action === "crash" ? ["error", "done"] : cell.action === "reconnect" ? ["done"] : ["interrupted|stopped", "done"];
+    const want = cell.action === "stop" || cell.action === "twice" ? ["stopped", "done"] : cell.action === "crash" ? ["error", "done"] : cell.action === "reconnect" ? ["done"] : ["interrupted|stopped", "done", ...(unread ? ["done"] : [])];
     check("the conversation on disk holds each run as it ended", statuses.length === want.length && statuses.every((s, i) => want[i]!.split("|").includes(String(s))), statuses);
     if (cell.action === "restart" || cell.action === "kill") {
       // A run left "running" on record couldn't be rated, forked or gone back past (F1).
@@ -475,6 +564,94 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
     // Whatever happened, the next cell starts from an outpost with nothing going.
     hold?.release();
     await tidy(w, j.dir, j.go).catch((e) => note(`tidying up after the cell failed: ${e?.message ?? e}`));
+    if (goal) await clearGoals(t).catch(() => null);
+  }
+  out.ms = Date.now() - began;
+  return out;
+}
+
+// ---------- A goal being checked when the outpost is killed (the "check" point) ----------
+// The run has ended by itself and the judge is being asked whether the goal is reached: his
+// answer is held, and the outpost is killed outright. Nothing of the run is left to pick up, so
+// nothing would ask again; the next start does (settleGoals, queue.service.ts): the run that ended
+// and was never judged is judged then, once, and no round is started that the judge didn't ask for.
+async function walkGoalCheckCell(w: Walk, cell: Cell): Promise<CellOutcome> {
+  const { t, model } = w;
+  const out: CellOutcome = { cell, ok: true, ms: 0, checks: 0, known: [], notes: [] };
+  const began = Date.now();
+  const j = job(cell.id);
+  const check = (what: string, ok: unknown, found?: unknown) => { out.checks++; if (!ok) throw new SmokeFailure(`${what}${found === undefined ? "" : `\n      found: ${show(found)}`}`); };
+  const events = t.outpost.events;
+  const ended = (run: string) => events.find((e) => e.type === "expedition_end" && e.id === run);
+  const answered = (id: unknown) => events.some((e) => e.type === "answered" && e.id === id);
+  const lines = (rel: string) => (t.outpost.read(rel) ?? "").split("\n").filter(Boolean);
+  const asks = () => model.seen.filter((a) => judges(a.body) && carries(a.body, goalOf(cell.id)));
+  let hold: Hold | null = null;
+  try {
+    hold = model.hold((a) => judges(a.body) && carries(a.body, goalOf(cell.id)));
+    const at0 = events.length;
+    const sent = await t.outpost.post("/api/send", { text: task(cell.id, "plain") });
+    check("the task is taken", sent.status === 200 && typeof sent.body?.id === "string", sent);
+    const first: string = sent.body.id;
+    const start = await t.event("the run's start on the event stream", (e) => e.type === "expedition_start" && e.id === first, at0);
+    const thread = String(start.thread ?? first);
+    const goalNow = () => { try { return (JSON.parse(t.outpost.read("camp/goals.json") ?? "[]") as { thread: string; goal: string; status: string; lastReason?: string }[]).find((g) => g.thread === thread); } catch { return undefined; } };
+    const g = await t.outpost.post("/api/goal", { thread, action: "set", goal: goalOf(cell.id) });
+    check("the goal is set on the run's conversation, and is active", g.status === 200 && g.body?.goal?.status === "active", g);
+
+    // ---------- To the point ----------
+    let asked = 0;
+    const end = await t.until("the run to finish", async () => {
+      for (const a of events.filter((e) => e.type === "ask" && e.expeditionId === first && !answered(e.id)) as unknown as (Ask & Seen)[]) {
+        if (++asked > 12) check("the run doesn't keep asking", false, a);
+        const yes = await t.outpost.post("/api/answer", { id: a.id, answer: "y" });
+        if (yes.status !== 200 && !answered(a.id)) check(`the ${a.kind} card takes a yes`, false, yes);
+        await t.event(`the answer to ${a.id} on the event stream`, (x) => x.type === "answered" && x.id === a.id);
+      }
+      return ended(first);
+    }, 45_000);
+    check("the run ended as done", end.status === "done" && String(end.text).includes(j.done), { status: end.status, text: end.text });
+    await t.until("the judge to be asked about the goal", () => hold!.hit(), 10_000);
+    const held = hold.hit()!;
+    await t.until("the conversation on disk to have the run as done", () => turnOf(t, first)?.status === "done", 5_000);
+    check("the goal is active while its judge is asked", goalNow()?.status === "active", goalNow());
+
+    // ---------- The thing done: the outpost killed outright, and started again ----------
+    const pid = t.outpost.pid();
+    check("the outpost's process is there to kill", pid !== null, pid);
+    t.outpost.drop();
+    process.kill(pid!, "SIGKILL");
+    await t.until("its port to close", async () => !(await listening(t.outpost.port)), 5_000);
+    hold.release();
+    await t.until("the judge's answer to be hung up on once the outpost is killed", () => held.gone || held.sent, 8_000);
+    check("the goal is still active with the outpost down, and still this conversation's", goalNow()?.status === "active" && goalNow()?.goal === goalOf(cell.id), goalNow());
+    const before = asks().length;
+    const at = events.length;
+    const up = await t.outpost.launch();
+    check("the chart launched it again", up.status === 200, up);
+    t.notePid(t.outpost.pid());
+    await t.until("the goal to be checked by the start, and found reached", () => goalNow()?.status === "done", 15_000).catch(() => check("the run that ended and was never judged is judged at the next start", false, goalNow()));
+    out.checks++;
+    check("the judge was asked once more, and no more than that", asks().length === before + 1, { before, now: asks().length });
+    check("with the judge's reason kept on the goal", goalNow()?.lastReason === "GRID-JUDGED", goalNow());
+    await wait(500);
+    const started = events.slice(at).filter((e) => e.type === "expedition_start");
+    check("no run was started: nothing was cut off, and the judge asked for no round", started.length === 0, started.map((e) => e.id));
+
+    // ---------- What holds at the end ----------
+    check("each command ran exactly once", lines(j.log).join() === "a,b", lines(j.log));
+    check("the note is as it was written", t.outpost.read(j.note) === "one\n", t.outpost.read(j.note));
+    const state = await t.outpost.state();
+    check("nothing is running, waiting, asked or cut off", state.running.length === 0 && state.queued.length === 0 && state.asks.length === 0 && (state.cutOff ?? []).length === 0, { running: state.running, queued: state.queued, asks: state.asks, cutOff: state.cutOff });
+    check("the conversation on disk holds the run as done", turnOf(t, first)?.status === "done", turnOf(t, first)?.status);
+  } catch (e) {
+    out.ok = false;
+    out.failed = e instanceof SmokeFailure ? e.message : e instanceof Error ? e.stack ?? e.message : String(e);
+  } finally {
+    hold?.release();
+    const note = (line: string) => { out.notes.push(line); };
+    await tidy(w, j.dir, j.go).catch((e) => note(`tidying up after the cell failed: ${e?.message ?? e}`));
+    await clearGoals(t).catch(() => null);
   }
   out.ms = Date.now() - began;
   return out;
@@ -618,6 +795,13 @@ const turnOf = (t: Throwaway, run: string) => (t.outpost.lines("camp/threads.jso
 // The events the outpost's feed on disk holds for these runs.
 const feedOf = (t: Throwaway, runs: string[]) => (t.outpost.lines("camp/feed.jsonl") as Seen[])
   .filter((e) => runs.includes(String(e.expeditionId)) || ((e.type === "expedition_start" || e.type === "expedition_end") && runs.includes(String(e.id))));
+
+// A cell's goal is taken off its conversation, so none is left to be looked at by a later start.
+async function clearGoals(t: Throwaway) {
+  let goals: { thread: string }[] = [];
+  try { goals = JSON.parse(t.outpost.read("camp/goals.json") ?? "[]"); } catch { /* nothing to clear */ }
+  for (const g of goals) await t.outpost.post("/api/goal", { thread: g.thread, action: "clear" });
+}
 
 // After a cell, passed or not: holds let go, the outpost up, nothing running in it, none of the cell's commands left.
 async function tidy(w: Walk, dir: string, go: string) {

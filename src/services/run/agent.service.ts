@@ -30,7 +30,7 @@ import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../pr
 import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
-import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, holding, isUnattended, steerChanges, steersSince, type Work } from "./context.service.js";
+import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
@@ -524,11 +524,12 @@ export async function runAgent(
 
   // Messages the user sends while this expedition runs reach every agent working in it (and one
   // said to this agent alone reaches only them).
+  // Whoever the run's messages are for (its lead) is who reads them for the run: what they
+  // take is read, and what they never took is carried to the next turn (context.service.ts, listener).
   const steering = currentSteering();
-  let steerSeen = steering?.messages.length ?? 0;
+  const hears = listener(steering, spec.id, hearsForRun(), () => !!signal?.aborted || campClosing());
   const takeSteer = (): string | null => {
-    const { texts, seen } = steersSince(steering, steerSeen, spec.id);
-    steerSeen = seen;
+    const texts = hears.take();
     return texts.length ? steerNote(texts) : null;
   };
 
@@ -620,8 +621,23 @@ export async function runAgent(
   // what's on disk is the run as it stood then, which is what gets picked up or resumed. (Saved
   // after that, it would hold "aborted" as the result of a call that was under way, and the same
   // call made again would no longer be known to the journal as the one that may have got half-way.)
-  const saveRun = () => { trace.sync(messages); if (campClosing() || signal?.aborted) return; store?.save({ model, turn, messages, authorOf: (m) => transcript.authorOf(m), ops: journal?.callCounts() ?? [] }); };
+  const saveRun = () => {
+    trace.sync(messages);
+    if (campClosing() || signal?.aborted || !store) return;
+    store.save({ model, turn, messages, authorOf: (m) => transcript.authorOf(m), ops: journal?.callCounts() ?? [] });
+    // What was said to the run and is in this save is on its way to disk (context.service.ts, listener).
+    let flat: string | undefined;
+    hears.saved((words) => (flat ??= JSON.stringify(messages)).includes(JSON.stringify(words).slice(1, -1)));
+  };
   const add = (m: Anthropic.MessageParam) => { messages.push(m); sizer.addMessage(m); saveRun(); };
+  // Something more for the model on the end of what it was last sent (the task, as a run begins).
+  const noteOnLast = (text: string) => {
+    const last = messages[messages.length - 1];
+    if (last?.role !== "user") return add({ role: "user", content: text });
+    last.content = typeof last.content === "string" ? [{ type: "text", text: last.content }, { type: "text", text }] : [...last.content, { type: "text", text }];
+    sizer.setMessages(messages);
+    saveRun();
+  };
 
   // ---------- Keeping within the context ----------
   // Looked at before each request (compaction.service.ts): past the set share of the model's context, old
@@ -920,6 +936,7 @@ export async function runAgent(
         if (!done) { Object.assign(usage, u); return; }
         usage.input += u.input; usage.output += u.output; usage.cacheRead += u.cacheRead; usage.cacheWrite += u.cacheWrite;
       };
+      let toldAtStart: string | null = null;
       for (let cli = cliFor(model); cli; cli = cliFor(model)) {
         const barred = cli.barred?.();
         if (barred) throw new Error(barred);
@@ -932,8 +949,13 @@ export async function runAgent(
         const before = done ? `[Outpost note: this task was under way on another model, which couldn't carry on, so you're taking it over from here. What was done so far is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(messages)}\n\n[End of what was done so far. The task as it was given follows.]\n\n`
           : restored ? `[Outpost note: this task broke off part-way and was picked up again. Its transcript as it stood is below: carry on from where it stopped, and don't redo steps that already finished.]\n\n${transcriptText(restored.messages)}\n\n[End of the restored transcript. What was said on picking it up again follows.]\n\n`
           : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
-        // (What you said since the API loop last looked: the CLI only hears what's said from its start on.)
-        const said = from ? takeSteer() : null;
+        // (What you said before it could look: since the API loop last did, or while this run
+        // waited to begin. The CLI hears what's said from its start on.)
+        const fresh = takeSteer();
+        if (fresh) noteOnLast(fresh); // (in the transcript too: a run that picks this one up reads it there)
+        // (A CLI before this one was set aside before it took a step: what it had been handed with the task, this one is too.)
+        const said: string | null = [done ? null : toldAtStart, fresh].filter(Boolean).join("\n\n") || null;
+        toldAtStart = said;
         const given: RequestContent = !said ? task : typeof task === "string" ? `${task}\n\n${said}` : [...task, { type: "text", text: said }];
         const cliTask: RequestContent = !before ? given : typeof given === "string" ? before + given : [{ type: "text", text: before }, ...given];
         if (from) {
@@ -946,7 +968,7 @@ export async function runAgent(
         saveRun();
         try {
           const r = await cli.run({
-            model, system: systemFor(model), task: cliTask, tools, signal, messages, steering, who: spec.id, spillAs: spec.id, onMessage: saveRun,
+            model, system: systemFor(model), task: cliTask, tools, signal, messages, steering, said: hears, who: spec.id, spillAs: spec.id, onMessage: saveRun,
             // Each tool round trip counts as a turn, like the API loop's.
             maxTurns: from?.left ?? maxTurns,
             // The shared tally moves with every reply, so parallel quests and the Quartermaster see
@@ -1004,6 +1026,9 @@ export async function runAgent(
       trace.note("carry_on", { text }); // added to a message the trace already has
       saveRun();
     };
+    // What you said before this run could look (it waited for a folder, a worktree was set up) goes with the task.
+    const early = takeSteer();
+    if (early) noteOnLast(early);
     // Until this turn's reply comes, every way out (Stop, the budget, Auto's re-choice, a wait
     // between tries, a failure) reports only the turns that got one: finish reads asking.
     for (turn = 1; ; turn++) {
@@ -1043,6 +1068,7 @@ export async function runAgent(
         try {
           resp = await send(outgoing, (delta) => emit({ type: "text_delta", ...me, delta }));
           got = true;
+          hears.heard(); // (whatever was said and taken before this request, the model has now answered)
         } catch (err: any) {
           if (signal?.aborted) return finish("stopped", stoppedWithHandoff()); // Stop cut the reply off mid-stream
           const passing = err instanceof ProviderError ? err.passing : isPassingFailure(err);
@@ -1168,22 +1194,28 @@ export async function runAgent(
       // No tool requested: this character is done, unless the user said something in the meantime.
       if (resp.stop_reason !== "tool_use") {
         let said = takeSteer();
-        // Something is out that will answer this agent when it's back (a plan step the user sent
-        // again from the page, for the Quartermaster): it waits for that rather than finish.
-        while (!said && holding(steering, spec.id) && !signal?.aborted) { await steerChanges(steering!, signal); said = takeSteer(); }
-        // A linked folder's Stop hooks, here as well as with the quest's checks: a ✗ goes back to the
-        // model before it reports. Twice at most, so a hook that never passes can't keep it here.
-        if (!said && stopChecks < MAX_STOP_CHECKS && (opts.depth ?? 0) < 2 && !signal?.aborted) {
+        for (;;) {
+          // Something is out that will answer this agent when it's back (a plan step the user sent
+          // again from the page, for the Quartermaster): it waits for that rather than finish.
+          while (!said && holding(steering, spec.id) && !signal?.aborted) { await steerChanges(steering!, signal); said = takeSteer(); }
+          if (said || stopChecks >= MAX_STOP_CHECKS || (opts.depth ?? 0) >= 2 || signal?.aborted) break;
+          // A linked folder's Stop hooks, here as well as with the quest's checks: a ✗ goes back to the
+          // model before it reports. Twice at most, so a hook that never passes can't keep it here.
           const stop = await stopHooksFor(currentRunKey(), { who: me, depth: me.depth + 1, crew: spec.id, again: stopChecks > 0 });
           if (stop?.failed && !signal?.aborted) {
             stopChecks++;
             emit({ type: "notice", ...me, text: `A Stop hook failed: ${spec.name} carries on to fix it (${stopChecks} of ${MAX_STOP_CHECKS}).` });
-            add({ role: "user", content: stopBrief(stop.text) });
-            continue;
+            said = [stopBrief(stop.text), takeSteer()].filter(Boolean).join("\n\n");
+            break;
           }
           stopChecks = MAX_STOP_CHECKS; // passed (or nothing to run): not again in this run
+          // The hooks took a while: what was said meanwhile, or sent out for this agent to wait on, is looked at again.
+          said = takeSteer();
         }
-        if (!said) return finish("done");
+        // The last look, and the end of looking, in one breath: from here what's said to the run
+        // is carried to the next turn, and nothing more is sent out for this agent to wait on.
+        if (!said && hears.last()) return finish("done");
+        if (!said) continue; // (stopped while it waited on what was out: the top of the loop ends it as stopped)
         const steerMsg: Anthropic.MessageParam = { role: "user", content: said };
         add(steerMsg);
         continue;
@@ -1263,6 +1295,7 @@ export async function runAgent(
   const close = (r: AgentResult) => {
     crewDone(spec.id); // (they're no longer using the browser, and nothing waits to be given back to them)
     const left = leftBy(r.status, signal);
+    hears.end(!!left); // (kept with the transcript, or unread again: context.service.ts, listener)
     if (left) { journal?.abandon(left === "stopped"); store?.abandon(); return; }
     journal?.end();
     store?.finish();
@@ -1282,6 +1315,7 @@ export async function runAgent(
     crewDone(spec.id); // (a run that failed is over too: it isn't left driving the browser, or holding it open)
     journal?.abandon();
     saveRun();
+    hears.end(true); // (its transcript is kept, with what it had taken that a save of it has)
     store?.abandon();
     const e: AgentFailure = err instanceof Error ? err : new Error(String(err));
     logError(`run:${spec.id}`, e, { run: runId, model }); // the feed shows it once; camp/errors.jsonl keeps it
