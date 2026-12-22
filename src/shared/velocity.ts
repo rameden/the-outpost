@@ -37,7 +37,7 @@ export type VoiceCommand = (typeof VOICE_COMMANDS)[number];
 export const KEPT_FROM_VOICE: Readonly<Record<string, string>> = {
   btw: "asks a model about the conversation; a question on the side is the agent's to put",
   goal: "sets work going towards a goal, which is a send",
-  parallel: "gives a brief to several of the crew at once, which is a send",
+  parallel: "gives one brief to several members at once, which is a send",
   adhd: "changes a setting (Settings → General)",
   prstudy: "sends the Scout to read the project's pull requests, a run of its own",
   velocity: "turns Velocity itself on or off, a setting: a click or a typed /velocity",
