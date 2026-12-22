@@ -545,7 +545,8 @@ tsx = swap(tsx, '{composer && <div className="pc-dock__box">{composer}</div>}', 
 // AskCard: the pack's words; an id (a notification scrolls to its card); a question asked in place of the
 // buttons before the answer goes (does this plan replace the one already waiting?); a plan drawn elsewhere
 // folded behind "The plan as it was written"; an answered command folded to one line; and the two answers
-// that replace a waiting plan can't be typed as a request for changes either.
+// that replace a waiting plan can't be typed as a request for changes either. A long command or call shows its
+// first 300px, with a button for the rest.
 tsx = swap(tsx, '  tool: "This connector tool makes changes outside the camp.",\n', '  tool: "", // App patch (parts-sync.ts): AskCard says it, with the pack\'s word for the camp\n', "AskCard's connector note");
 tsx = swap(tsx, "const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*)$/i;", "const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*|(y|later)\\+replace)$/i; // App patch (parts-sync.ts): and the two that replace a waiting plan", "AskCard's reserved words");
 tsx = swap(tsx, "  onTickets?: () => void;\n  sending?: boolean;\n}",
@@ -577,7 +578,7 @@ tsx = swap(tsx, `  return (
               <dl>{plain.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
             </div>
           )}
-          <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>
+          {cmd ? <AskCommand body={body} noun={kind === "tool" ? "call" : "command"} /> : <div className="pc-ask__body">{body}</div>}
         </Disclosure>
       </div>
     );
@@ -586,7 +587,42 @@ tsx = swap(tsx, `  return (
     <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} id={id} data-kind={kind}>`, "AskCard's card");
 tsx = swap(tsx, `{kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}`,
   `{written ? <Disclosure summary="The plan as it was written"><div className="pc-ask__body">{body}</div></Disclosure>
-        : kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}`, "AskCard's body");
+        : kind === "plan" ? <AskPlanRows body={body} />
+        : cmd ? <AskCommand body={body} noun={kind === "tool" ? "call" : "command"} /> : <div className="pc-ask__body">{body}</div>}`, "AskCard's body");
+const askCardDoc = "/** An approval card: a plan, a shell command,";
+tsx = swap(tsx, askCardDoc, `/** App patch (parts-sync.ts). The command or call an approval is for. A long one shows its first 300px (--ask-clip), with a button under it that says how long it is and shows the rest, or puts it away again. */
+function AskCommand({ body, noun }: { body: string; noun: string }) {
+  const [all, setAll] = React.useState(false);
+  const [long, setLong] = React.useState(false);
+  const wrap = React.useRef<HTMLDivElement>(null);
+  const box = React.useRef<HTMLDivElement>(null);
+  const id = React.useId();
+  // Measured, not counted: one line can wrap to twenty. Again when its width changes, or a fold it's in opens. Shown whole, it stays long, so it can be put away.
+  React.useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || all) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    watch?.observe(el);
+    return () => watch?.disconnect();
+  }, [body, all]);
+  // Put away from its far end, its start would be left above the window: it comes back into view.
+  const flip = () => { setAll(!all); if (all) requestAnimationFrame(() => wrap.current?.scrollIntoView?.({ block: "nearest" })); };
+  const lines = body.trimEnd().split("\\n").length;
+  return (
+    <div className="pc-ask__cmd" ref={wrap} data-clipped={(long && !all) || undefined}>
+      <div className={cx("pc-ask__body pc-ask__body--cmd", !all && "pc-ask__body--clip")} id={id} ref={box}>{body}</div>
+      {long && (
+        <button type="button" className="pc-more__btn" aria-expanded={all} aria-controls={id} onClick={flip}>
+          {all ? "Show less" : \`Show the whole \${noun}\${lines > 1 ? \` (\${lines} lines)\` : ""}\`}<Icon name={all ? "chevronUp" : "chevron"} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+${askCardDoc}`, "AskCard's own words");
 tsx = swap(tsx, '<span className="pc-ask__note">It carries on this conversation. Nobody has left camp yet.</span>', '<span className="pc-ask__note">It carries on this conversation. Nobody has left {pw.camp} yet.</span>', "AskCard's start note");
 tsx = swap(tsx, '<div className="pc-ask__note">{note ?? ASK_NOTE[kind]}</div>', '<div className="pc-ask__note">{note ?? (kind === "tool" ? `This connector tool makes changes outside the ${pw.camp}.` : ASK_NOTE[kind])}</div>', "AskCard's note");
 tsx = swap(tsx, `<div className="pc-ask__row">
@@ -1380,6 +1416,12 @@ if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask-
 .pc-ask--folded .pc-disc[data-open] .pc-disc__sum > code { visibility: hidden; }
 .pc-ask--folded .pc-disc__body:not([hidden]) { display: flex; flex-direction: column; gap: 10px; padding-bottom: 3px; }
 .pc-ask--resolved.pc-ask--held {`, "AskCard's resolved rule");
+// AskCard's long command: its first 300px, fading out at the foot where there's more.
+if (!css.includes(".pc-ask__cmd")) css = swap(css, ".pc-ask__plain {", `.pc-ask__cmd { min-width: 0; }
+.pc-ask__body--clip { box-sizing: border-box; max-height: var(--ask-clip, 300px); overflow: hidden; }
+.pc-ask__cmd[data-clipped] > .pc-ask__body { -webkit-mask: linear-gradient(#000 calc(100% - 48px), transparent); mask: linear-gradient(#000 calc(100% - 48px), transparent); }
+.pc-ask__cmd > .pc-more__btn { color: var(--accent-deep); }
+.pc-ask__plain {`, "AskCard's plain words rule");
 // WarnNote: its 2px edge runs straight down a square side, not round the box's corners.
 css = swap(css, ".pc-warnnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px 12px; border: var(--stroke-hair) solid var(--accent); border-left-width: var(--stroke-mark); border-radius: var(--radius-sm);",
   ".pc-warnnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px 12px; border: var(--stroke-hair) solid var(--accent); border-left-width: var(--stroke-mark); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;", "WarnNote's edge");

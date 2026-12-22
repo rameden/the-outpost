@@ -141,11 +141,11 @@
 .orb-sure { display: flex; gap: 6px; } .orb-sure .pc-btn { flex: 1; justify-content: center; }
 .orb-hand > .pc-btn, .orb-work-card > .pc-btn, .orb-panel footer > .pc-btn, :is(.orb-kit-about, .orb-holding-about) .pc-btn { justify-self: start; }
 /* A decision, answered here. The card is the page's own (feed/AskCard.tsx, the catalog's AskCard), given this view's colours and its square corners. */
-.orb-asks { margin: 0 0 6px; --surface: #0e131d; }
+.orb-asks { margin: 0 0 6px; --surface: #0e131d; --ask-clip: 220px; }
 .orb-panel .orb-asks h4 { color: var(--o-warn); }
 .orb-asks .pc-ask { margin: 0 0 8px; padding: 10px 12px; border-radius: 0; gap: 8px; font: 13px/1.45 var(--sans); color: var(--o-ink); }
 .orb-asks :is(.pc-ask__body, .pc-ask__plain, .pc-btn) { border-radius: 0; }
-.orb-asks .pc-ask__body { max-height: 220px; overflow-y: auto; font-size: 12px; } .orb-asks .pc-ask__body--cmd { font-size: 11px; }
+.orb-asks .pc-ask__body { font-size: 12px; } .orb-asks .pc-ask__body:not(.pc-ask__body--cmd) { max-height: 220px; overflow-y: auto; } .orb-asks .pc-ask__body--cmd { font-size: 11px; }
 .orb-asks .pc-ask__plain { font-size: 12px; } .orb-asks .pc-ask__plain dl > div { grid-template-columns: 84px minmax(0, 1fr); }
 .orb-asks .pc-btn { padding: 5px 10px; font: 600 12px/1.3 var(--sans); color: var(--o-ink); } .orb-asks .pc-btn--primary { color: var(--o-bg); } .orb-asks .pc-btn--danger { color: var(--o-bad); }
 .orb-asks :is(.pc-ask__note, .pc-ask__question) { font-size: 12px; }
