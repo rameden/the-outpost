@@ -34,6 +34,7 @@ import { alwaysFor } from "../skills/skillpacks.service.js";
 import { jobProblem, loadJobs, nextRunOf, scriptApproved } from "../jobs/jobs.service.js";
 import { inboxEntries, inboxUnread, schedulerOwner } from "../jobs/scheduler.service.js";
 import { loadTriggers } from "../jobs/triggers.service.js";
+import { peopleOf } from "../integrations/ticketpeople.service.js";
 import { GENERAL, history, historyVersion } from "../projects/conversations.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { campHooks, repoHooksOf } from "../run/hooks.service.js";
@@ -372,6 +373,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     historyVersion: historyNow, // (read after `history`, which may change it)
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
     linear: linearStatus(), // the same for Linear (never the key)
+    ticketPeople: { jira: peopleOf("jira"), linear: peopleOf("linear") }, // whose tickets count when nobody is watching, per tracker, beside your own (ticketpeople.service.ts)
     figma: figmaStatus(),   // and for Figma (never the token)
     slack: slackStatus(), // whether Slack is on, who may use it, and whether it's connected (never a token)
     gcal: calendarStatus(), // whether your Google Calendar is linked, as whom, and whether the crew may add events (never a token)
