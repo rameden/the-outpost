@@ -39,7 +39,7 @@ const adhdStamp = () => (adhdRepliesOn() ? { adhd: true } : {});
 import { changedFiles, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
 import { stopLeftBehind } from "../browser/devservers.service.js";
 import { stopProcs } from "./procs.service.js";
-import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, settle, takeUpTree, treesLeftFor, wantFolders, type QuestTree, type TakenUp, type TreeEnd } from "../projects/questtrees.service.js";
+import { closeQuestTree, commitFolder, cutQuestTree, isGitTop, leaveMeeting, markersLeft, meetFolder, questBranch, settle, takeUpTree, treesLeftFor, wantFolders, type QuestTree, type TakenUp, type TreeEnd } from "../projects/questtrees.service.js";
 import { dropTree, noteTree, type LeftTree } from "../../stores/questtrees.store.js";
 import { findLink, linkedDisplayPath, loadLinks } from "../projects/links.service.js";
 import { agreeCommands, projectsHome, startProject } from "../projects/newproject.service.js";
@@ -820,7 +820,7 @@ const leftBehindBrief = (link: string, from: TakenUp) =>
   "A call you repeat exactly as you made it before may be answered from the record without running: if the file doesn't show it, change the call.";
 // And when the record of its worktrees can't be read, so nobody knows whether it left one.
 const leftUnknownBrief = (links: string[]) =>
-  `## Changes you made before may not be here\nIf this work broke off part-way before, what you had changed in ${links.map((l) => `links/${l}`).join(" and ")} may be on a branch of that repository (outpost/quest-…) and not in the folder: the record of it can't be read. ` +
+  `## Changes you made before may not be here\nIf this work broke off part-way before, what you had changed in ${links.map((l) => `links/${l}`).join(" and ")} may be on a branch of that repository (${questBranch("…")}) and not in the folder: the record of it can't be read. ` +
   "Look at each file before you rely on an earlier change to it, and make again what is missing. Leave those branches and their worktrees as they are. " +
   "A call you repeat exactly as you made it before may be answered from the record without running: if the file doesn't show it, change the call.";
 // What a {member} is told when it's sent back to its worktree to make its changes fit other work.

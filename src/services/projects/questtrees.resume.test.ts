@@ -300,7 +300,7 @@ test("the record of its worktrees can't be opened: the quest goes without, told 
   const said = events.filter((e) => e.type === "notice" && e.text.includes("shut.json"));
   assert.equal(said.length, 1);
   assert.match(said[0].text, /couldn't be read .* left as they are/);
-  assert.match(systemText(api.seen.find((s) => s.who === "Artificer")!.body), /Changes you made before may not be here/);
+  assert.match(systemText(api.seen.find((s) => s.who === "Artificer")!.body), /Changes you made before may not be here[\s\S]*\(outpost\/quest-…\)/);
   assert.equal(readFileSync(file, "utf8"), was, "the record isn't saved over");
   assert.equal(read(a!.path, "early.txt"), "from before\n", "nor the worktree touched");
   nothingHeld();
