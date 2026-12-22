@@ -6,7 +6,7 @@
 import { useContext, useState, type KeyboardEvent } from "react";
 import { Resend } from "../context/Resend.tsx";
 import { errorText, statusOf } from "../../services/api.service.ts";
-import { sendOnce } from "../../services/sendonce.service.ts";
+import { SURE_FOR_MS, sendOnce } from "../../services/sendonce.service.ts";
 import { say } from "../../services/bus.service.ts";
 import { Confirm } from "../../components/Confirm.tsx";
 import { plural } from "../../utils/format.ts";
@@ -18,7 +18,7 @@ import type { ExpNode } from "../reducer.ts";
 type ForkResult = { ok: true; thread: string; expedition: string; restored: string[]; skipped: string[] };
 // The copy made for an edit whose send hasn't gone through yet, by the run it was taken at and
 // whether the files went back with it. Kept in the page until the send lands.
-const forks = new Map<string, ForkResult>();
+const forks = new Map<string, { f: ForkResult; at: number }>();
 // For tests: forget them.
 export function forgetEditForks() { forks.clear(); }
 
@@ -55,10 +55,13 @@ export function useEditAsk(exp: ExpNode) {
       if (before) {
         // The copy is made once: if the send into it fails, the next try goes into the same copy
         // instead of leaving a spare conversation behind for every try.
-        const slot = `${before}\u0000${rewind}`;
-        const had = forks.get(slot);
+        // The same words into the same copy only, and not long after: other words go into a copy of their
+        // own (the first may have been taken, its answer lost), and an old copy's files may have moved on.
+        const slot = `${before}\u0000${rewind}\u0000${said}`;
+        const kept = forks.get(slot);
+        const had = kept && Date.now() - kept.at <= SURE_FOR_MS ? kept.f : undefined;
         const f = had ?? await sendOnce<ForkResult>("/api/fork", { id: before, rewind });
-        forks.set(slot, f);
+        if (!had) forks.set(slot, { f, at: Date.now() });
         try {
           const r = await sendOnce<SendResult>("/api/send", { text: said, attachments, replyTo: f.expedition });
           thread = r.thread;

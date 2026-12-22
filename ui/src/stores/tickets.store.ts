@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { fromRepeat, sendOnce } from "../services/sendonce.service.ts";
 import type { OutpostTicket, TicketDraft, TicketFrom, TicketStatus } from "../types/camp.ts";
 import type { Tracker } from "../utils/tracker.ts";
 
@@ -49,7 +49,8 @@ type Answer = { tickets: OutpostTicket[] };
 // once: making tickets goes through sendOnce, so a second press after a lost answer doesn't make them twice.
 async function act<T extends Answer>(body: object, once = false): Promise<T> {
   const r = await (once ? sendOnce : api)<T>("/api/tickets", body);
-  set({ tickets: r.tickets, loaded: true, error: "" });
+  // (A repeat's answer may carry the list as it was the first time: read it afresh then.)
+  if (fromRepeat(r)) { set({ error: "" }); await loadTickets(); } else set({ tickets: r.tickets, loaded: true, error: "" });
   return r;
 }
 export const createTicket = async (input: TicketInput) => (await act<Answer & { ticket: OutpostTicket }>({ action: "create", ...input }, true)).ticket;

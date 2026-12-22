@@ -19,6 +19,7 @@ const { recentErrors } = await import("../stores/errlog.store.ts");
 const { fixableOr, refuse, send } = await import("../utils/http.ts");
 const { flag, sent, text, whole } = await import("../utils/body.ts");
 const { fixable } = await import("../utils/errors.ts");
+const { WENT_THROUGH } = await import("../utils/once.ts");
 const { askWithKey, proofFor, seal } = await import("../utils/keyedask.ts");
 
 const boom = () => { throw new Error("It broke."); };
@@ -46,8 +47,9 @@ const server = http.createServer(listener([
   post("/counted-fault", () => { faults++; throw new Error("It broke."); }, { fails: 502 }),
   post("/counted-pieces", ({ res }) => { pieces++; res.writeHead(200, { "content-type": "application/json" }); res.write("{\"n\":"); res.end(`${pieces}}`); }),
   post("/counted-own", ({ res }) => send(res, 200, { n: ++own }), { ownKey: true }),
+  post("/counted-long", ({ res }) => send(res, 200, { n: ++long, list: "x".repeat(600_000) })),
 ]));
-let counted = 0, refused = 0, faults = 0, pieces = 0, own = 0;
+let counted = 0, refused = 0, faults = 0, pieces = 0, own = 0, long = 0;
 let slow: Promise<void> = Promise.resolve();
 await new Promise<void>((ok) => server.listen(held.server, ok));
 after(() => { server.close(); server.closeAllConnections(); });
@@ -225,4 +227,12 @@ test("an answer sent in pieces isn't kept, and a route that reads the key itself
   assert.deepEqual(await keyed("/counted-pieces", "key-cccc0001"), [200, { n: 2 }]);
   assert.deepEqual(await keyed("/counted-own", "key-cccc0002"), [200, { n: 1 }]);
   assert.deepEqual(await keyed("/counted-own", "key-cccc0002"), [200, { n: 2 }]);
+});
+
+test("an answer too long to keep is still done once: its repeat is told it went through", async () => {
+  const [status, first] = await keyed("/counted-long", "key-dddd0001");
+  assert.equal(status, 200);
+  assert.equal((first as { n: number }).n, 1);
+  assert.deepEqual(await keyed("/counted-long", "key-dddd0001"), [409, { error: WENT_THROUGH }]);
+  assert.equal(long, 1);
 });

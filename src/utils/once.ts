@@ -56,10 +56,13 @@ export function createOnce(opts: { max?: number; ttlMs?: number; now?: () => num
 // The same for a whole request, whatever route answers it: `work` answers `res` itself, and what it
 // sent (a JSON answer, in one piece) is kept for a repeat of `id`, which is sent that instead of
 // being done again. A repeat that comes while the first is still being worked out waits for it.
-// What can't be kept (an answer that was streamed, wasn't JSON or is very large) isn't: a repeat
-// of that one is done again, as it would be without a key.
-const KEPT_ANSWER_MAX = 200_000;
+// What can't be kept (an answer that was streamed or wasn't JSON) isn't: a repeat of that one is
+// done again, as it would be without a key. A JSON answer too long to keep is remembered as done
+// all the same: its repeat isn't done again, it's told that it went through and to read the page afresh.
+const KEPT_ANSWER_MAX = 500_000;
 const NOT_KEPT: Answer = { status: 599, body: null };
+const TOO_LONG = { tooLong: true };
+export const WENT_THROUGH = "That went through the first time it was sent. Its answer was too long to keep, so reload the page to see what it did.";
 export function createAnsweredOnce(opts: Parameters<typeof createOnce>[0] = {}) {
   const once = createOnce(opts);
   return async (id: string, res: http.ServerResponse, work: () => Promise<void>): Promise<void> => {
@@ -80,10 +83,12 @@ export function createAnsweredOnce(opts: Parameters<typeof createOnce>[0] = {}) 
       res.end = ((...a: Parameters<typeof end>) => { if (typeof a[0] === "string") text = a[0]; return end(...a); }) as typeof res.end;
       await work();
       const json = (type || String(res.getHeader("content-type") ?? "")).startsWith("application/json");
-      return text !== undefined && !pieces && json && text.length <= KEPT_ANSWER_MAX ? { status: res.statusCode, body: text } : NOT_KEPT;
+      if (text === undefined || pieces || !json) return NOT_KEPT;
+      return { status: res.statusCode, body: text.length <= KEPT_ANSWER_MAX ? text : TOO_LONG };
     });
     if (mine) return; // it answered for itself
     if (answer === NOT_KEPT) return work();
+    if (answer.body === TOO_LONG) return send(res, 409, { error: WENT_THROUGH });
     send(res, answer.status, answer.body, "application/json", true);
   };
 }

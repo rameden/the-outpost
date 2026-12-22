@@ -128,6 +128,25 @@ test("a send that fails after the copy was made: the next try goes into the same
   await waitFor(() => expect(calls.filter((c) => c.path === "/api/fork")).toHaveLength(2));
 });
 
+test("other words after a send that got no answer go into a copy of their own", async () => {
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    calls.push({ path: url, body: JSON.parse(String(init?.body ?? "{}")) });
+    if (url === "/api/fork") return Promise.resolve(new Response(JSON.stringify({ ok: true, thread: "t-copy", expedition: `fork-${calls.filter((c) => c.path === "/api/fork").length}`, restored: [], skipped: [] })));
+    return Promise.reject(new TypeError("Failed to fetch")); // (it may have been taken all the same)
+  }));
+  draw(run("r2"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  const say = async (text: string) => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Your message, changed" }), { target: { value: text } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); });
+    await waitFor(() => expect(calls.at(-1)).toMatchObject({ path: "/api/send", body: { text } }));
+  };
+  await say("Asked better");
+  await say("Asked better still");
+  // Not after "Asked better" in the first copy, where that one may be waiting.
+  expect(calls.filter((c) => c.path === "/api/send").map((c) => c.body.replyTo)).toEqual(["fork-1", "fork-2"]);
+});
+
 test("Esc or Cancel leaves it as it was", () => {
   draw(run("r2"));
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));

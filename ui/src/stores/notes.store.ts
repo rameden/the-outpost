@@ -10,7 +10,7 @@
 
 import { useSyncExternalStore } from "react";
 import { api, CAMP_HEARD, errorText, refused, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { fromRepeat, sendOnce } from "../services/sendonce.service.ts";
 import type { Note } from "../types/camp.ts";
 
 export type NotesState = {
@@ -214,7 +214,7 @@ export async function writeTicket(id: string, project?: string): Promise<string 
   try {
     await flushNotes();
     const r = await sendOnce<{ thread: string; notes: Note[] }>("/api/notes/ticket", { id, ...(project ? { project } : {}) });
-    take(r.notes);
+    if (fromRepeat(r)) await loadNotes(); else take(r.notes); // (a repeat's answer may carry the list as it was the first time)
     return r.thread;
   } catch (e) { set({ error: errorText(e) }); return null; }
 }
@@ -230,7 +230,7 @@ export async function suggestIdeas(project: string, replace = false): Promise<{ 
   try {
     await flushNotes();
     const r = await sendOnce<{ added: number; cleared: number; notes: Note[] }>("/api/ideas", { project, ...(replace ? { replace: true } : {}) });
-    take(r.notes);
+    if (fromRepeat(r)) await loadNotes(); else take(r.notes);
     return { added: r.added, cleared: r.cleared };
   } catch (e) { set({ error: errorText(e) }); return null; }
 }

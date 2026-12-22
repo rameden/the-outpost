@@ -73,7 +73,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     if (a && a !== "weekly" && a !== "off") return tell(store, "Usage: /prstudy [weekly | off]");
     if (!a) tell(store, `Reading the review comments on ${project.name}'s merged pull requests…`);
     try {
-      const r = await sendOnce<{ says: string; proposed?: number }>("/api/project/pr-study", { id: project.id, ...(a ? { weekly: a === "weekly" ? "on" : "off" } : {}) });
+      const r = await sendOnce<{ says: string; proposed?: number }>("/api/project/pr-study", { id: project.id, ...(a ? { weekly: a === "weekly" ? "on" : "off" } : {}) }, a ? { twice: "same" } : {});
       tell(store, r.says.split("\n")[0]);
       if (r.proposed) { setSettings(null); setView({ kind: "memory" }); }
     } catch (e) { tell(store, errorText(e), true); }

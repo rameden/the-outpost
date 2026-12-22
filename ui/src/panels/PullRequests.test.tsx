@@ -50,3 +50,14 @@ test("Try again reads at once", async () => {
   expect(asked).toEqual(["/api/pulls", "/api/pulls"]);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("a read still out when the panel is closed starts nothing going again when it fails", async () => {
+  let fail!: (e: Error) => void;
+  vi.stubGlobal("fetch", vi.fn((path: string) => { asked.push(path); return new Promise<Response>((_, no) => { fail = no; }); }));
+  const { unmount } = render(<PullRequests store={createFeedStore()} setView={() => {}} />);
+  await tick(0);
+  unmount();
+  fail(new TypeError("Failed to fetch"));
+  await tick(10 * 60_000);
+  expect(asked).toEqual(["/api/pulls"]);
+});

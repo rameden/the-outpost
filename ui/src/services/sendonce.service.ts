@@ -7,18 +7,23 @@
 // - pressed again while the first is still on its way (a double click, Enter held down, the same
 //   button in two places): one request, and both are given its answer;
 // - no answer (the connection dropped, it took too long, the answer was cut off): the work may
-//   have been done, so the key is kept and the next press is the same attempt, not a new one;
-// - refused (a 4xx): nothing was done, and the next press is a new attempt.
-// The camp remembers a key for a quarter of an hour after it answered, in memory. A try that got no
-// answer longer ago than that can't be told from a new one any more, there or here: the next press
-// says so, once, instead of sending, and the press after that goes as a new attempt. Keys are kept in
-// this page only: a reload forgets them, and so does a restart of the camp.
+//   have been done, so the key is kept and a press soon after is the same attempt, not a new one;
+// - the camp said no (a 4xx, or a fault of its own that it answered with): it keeps nothing of
+//   that, and the next press is a new attempt.
+// "Soon after" is a few minutes from when the failure was shown: that long, the same thing pressed
+// again is a retry. Later it may as well be meant afresh (Push after new commits, Run now a second
+// time), and the camp may have forgotten the key besides (it keeps one a quarter of an hour, in
+// memory), so the page can't tell which: that press says so, once, instead of sending, and the
+// press after it goes as a new attempt. Keys are kept in this page only: a reload forgets them, and
+// so does a restart of the camp.
 
-import { api, newKey, refused } from "./api.service.ts";
+import { ApiError, api, newKey, refused } from "./api.service.ts";
 
+// How long after a try was shown to have failed the same thing pressed again is that try, again.
+export const RETRY_FOR_MS = 3 * 60_000;
 // A little under what the camp keeps (REMEMBERED_MS in src/utils/once.ts: its time runs from its
-// answer, which is never before the try was sent). Counted from when the try was sent, so the
-// longest wait for an answer (five minutes) still leaves most of it.
+// answer, which is never before the try was sent). Counted from when the first try without an
+// answer was sent: a later one that failed may never have reached the camp to be counted from.
 export const SURE_FOR_MS = 14 * 60_000;
 const KEPT_MAX = 200;
 
@@ -27,7 +32,9 @@ export class MaybeSent extends Error {}
 const MAYBE = "An earlier try got no answer, so it may have gone through all the same. Look for it before you try again: another try would do it a second time.";
 const MAYBE_OTHER = "Your last choice got no answer, so it may have gone through all the same. Look for it before you choose again: this would be a second one.";
 
-type Attempt = { key: string; lost?: number; slot?: string }; // lost: when the last try that got no answer was sent
+// first: when the first try that got no answer was sent. failed: when the last one was shown to have failed.
+// asked: another pick for its slot has been asked about already.
+type Attempt = { key: string; first?: number; failed?: number; slot?: string; asked?: boolean };
 const attempts = new Map<string, Attempt>(); // by what's sent
 const going = new Map<string, Promise<unknown>>();
 const slots = new Map<string, string>(); // a slot's send that got no answer
@@ -41,7 +48,18 @@ export interface SendOpts {
   // resumed or stopped, a message already off the queue), so a try long after one that got no
   // answer is simply sent, and the camp says what became of the first.
   late?: "send";
+  // "same": doing this twice comes to the same as once (it sets something: on or off, cleared), so
+  // a try that got no answer isn't held on to. Only a press while one is on its way is joined.
+  twice?: "same";
 }
+// The answers that came to a try sent again after one without an answer: the camp may have given
+// the first one's, so a list in it can be older than what the page has.
+const repeats = new WeakSet<object>();
+export const fromRepeat = (answer: unknown): boolean => typeof answer === "object" && answer !== null && repeats.has(answer);
+// The camp answered, and the answer was no: a refusal, or a fault it reported itself (it keeps
+// neither, so the key would do nothing). A 5xx that isn't its own words came from something in between.
+const saidNo = (e: unknown): boolean => refused(e)
+  || (e instanceof ApiError && e.status >= 500 && typeof (e.data as { error?: unknown } | undefined)?.error === "string");
 // For those sends, in one word at the call.
 export const CAMP_SAYS: SendOpts = { late: "send" };
 
@@ -56,7 +74,7 @@ export function sendOnce<T = unknown>(path: string, body: object = {}, opts: Sen
   if (flying) return flying as Promise<T>;
   const now = Date.now();
   let a = attempts.get(what);
-  if (a?.lost !== undefined && now - a.lost > SURE_FOR_MS) {
+  if (a?.failed !== undefined && (now - a.failed > RETRY_FOR_MS || now - (a.first ?? a.failed) > SURE_FOR_MS)) {
     settled(what, a);
     if (opts.late !== "send") return Promise.reject(new MaybeSent(MAYBE));
     a = undefined;
@@ -64,9 +82,11 @@ export function sendOnce<T = unknown>(path: string, body: object = {}, opts: Sen
   const other = opts.slot ? slots.get(opts.slot) : undefined;
   if (other && other !== what) {
     const was = attempts.get(other);
-    if (was) settled(other, was); else slots.delete(opts.slot!);
-    if (was?.lost !== undefined) return Promise.reject(new MaybeSent(MAYBE_OTHER));
+    if (was?.failed !== undefined && !was.asked) { was.asked = true; return Promise.reject(new MaybeSent(MAYBE_OTHER)); }
+    // Asked about already: this one goes. The first keeps its key, in case it's the one pressed again after all.
+    slots.delete(opts.slot!);
   }
+  const repeat = a?.failed !== undefined;
   if (!a) {
     a = { key: newKey(), slot: opts.slot };
     attempts.set(what, a);
@@ -74,11 +94,11 @@ export function sendOnce<T = unknown>(path: string, body: object = {}, opts: Sen
   }
   const attempt = a;
   const sent = api<T>(path, body, { ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}), key: attempt.key }).then(
-    (r) => { settled(what, attempt); return r; },
+    (r) => { settled(what, attempt); if (repeat && typeof r === "object" && r !== null) repeats.add(r); return r; },
     (e) => {
-      // A refusal says it wasn't done. Anything else (no answer, an answer cut off, a fault part-way) may have been.
-      if (refused(e)) settled(what, attempt);
-      else { attempt.lost = now; if (attempt.slot) slots.set(attempt.slot, what); }
+      // The camp saying no says it wasn't done. Anything else (no answer, an answer cut off on the way) may have been.
+      if (saidNo(e) || opts.twice === "same") settled(what, attempt);
+      else { attempt.first ??= now; attempt.failed = Date.now(); attempt.asked = false; if (attempt.slot) slots.set(attempt.slot, what); }
       throw e;
     },
   ).finally(() => { if (going.get(what) === sent) going.delete(what); });

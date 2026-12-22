@@ -675,11 +675,11 @@ test("a project page that couldn't be read says so in place of its notes, with n
 });
 
 test("a search that didn't come back says so, and isn't said to have found nothing", async () => {
-  vi.useRealTimers();
   setup();
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "The camp isn't answering." }), { status: 500 })));
   fireEvent.change(screen.getByRole("textbox", { name: "Search conversations" }), { target: { value: "guard" } });
-  await vi.waitFor(() => expect(screen.getByText(`The search for "guard" didn't come back.`)).toBeTruthy());
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); }); // (it asks a moment after you stop typing)
+  expect(screen.getByText(`The search for "guard" didn't come back.`)).toBeTruthy();
   expect(screen.getByText(/The camp isn't answering\. Change what you typed to look again\./)).toBeTruthy();
   expect(screen.queryByText(/Nothing mentions/)).toBeNull();
 });

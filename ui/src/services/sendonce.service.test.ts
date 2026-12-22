@@ -1,7 +1,7 @@
 // sendOnce: one key for one attempt, kept until it's answered, so a second press is the same
 // attempt and not a second piece of work.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CAMP_SAYS, MaybeSent, SURE_FOR_MS, sendOnce } from "./sendonce.service.ts";
+import { CAMP_SAYS, MaybeSent, RETRY_FOR_MS, SURE_FOR_MS, fromRepeat, sendOnce } from "./sendonce.service.ts";
 
 type Call = { path: string; body: unknown; key: string | undefined; answer: (r: Response) => void; fail: (e: Error) => void };
 let calls: Call[] = [];
@@ -46,7 +46,7 @@ test("no answer: the next press is the same attempt, with the same key", async (
   await again;
 });
 
-test("it took too long, or the answer was cut off, or the camp failed part-way: the key is kept too", async () => {
+test("it took too long, or the answer was cut off, or something in between failed: the key is kept too", async () => {
   const slow = sendOnce("/api/pulls/address", { url: "u" });
   const failed = expect(slow).rejects.toThrow("didn't answer in time");
   await vi.advanceTimersByTimeAsync(300_000);
@@ -57,10 +57,21 @@ test("it took too long, or the answer was cut off, or the camp failed part-way: 
   await expect(cut).rejects.toThrow("cut off");
   const fault = sendOnce("/api/pulls/address", { url: "u" });
   expect(calls[2].key).toBe(calls[0].key);
-  calls[2].answer(json({ error: "It broke." }, 500));
-  await expect(fault).rejects.toThrow("It broke.");
+  calls[2].answer(new Response("<html>Bad Gateway</html>", { status: 502, statusText: "Bad Gateway" })); // not the camp's words
+  await expect(fault).rejects.toThrow("Bad Gateway");
   void sendOnce("/api/pulls/address", { url: "u" });
   expect(calls[3].key).toBe(calls[0].key);
+});
+
+test("a fault the camp answered with itself: it keeps nothing of that, so the next press is a new attempt", async () => {
+  const first = sendOnce("/api/ideas", { project: "p1" });
+  calls[0].answer(json({ error: "The model didn't answer." }, 502));
+  await expect(first).rejects.toThrow("The model didn't answer.");
+  // Long after, it's simply sent: nothing says "it may have gone through" of a try the camp said had failed.
+  await vi.advanceTimersByTimeAsync(SURE_FOR_MS * 2);
+  void sendOnce("/api/ideas", { project: "p1" });
+  expect(calls).toHaveLength(2);
+  expect(calls[1].key).not.toBe(calls[0].key);
 });
 
 test("refused: nothing was done, so the next press is a new attempt", async () => {
@@ -86,17 +97,62 @@ test("a try that got no answer longer ago than the camp remembers: the next pres
   expect(calls[1].key).not.toBe(calls[0].key);
 });
 
-test("tried again in time, the count starts from that try", async () => {
-  const first = sendOnce("/api/send", { resume: "e1" });
+test("a press a few minutes after the failure was shown isn't taken for a retry: it says so, once", async () => {
+  const first = sendOnce("/api/repo/push", { link: "web" });
   calls[0].fail(dropped());
   await expect(first).rejects.toThrow();
-  await vi.advanceTimersByTimeAsync(SURE_FOR_MS - 1000);
-  const second = sendOnce("/api/send", { resume: "e1" });
+  // Soon after: the same attempt.
+  await vi.advanceTimersByTimeAsync(RETRY_FOR_MS - 1000);
+  const second = sendOnce("/api/repo/push", { link: "web" });
+  expect(calls[1].key).toBe(calls[0].key);
   calls[1].fail(dropped());
   await expect(second).rejects.toThrow();
-  await vi.advanceTimersByTimeAsync(SURE_FOR_MS - 1000);
-  void sendOnce("/api/send", { resume: "e1" });
-  expect(calls.map((c) => c.key)).toEqual([calls[0].key, calls[0].key, calls[0].key]);
+  // Later it may be meant afresh (there may be new commits to push): asked about, then sent as a new attempt.
+  await vi.advanceTimersByTimeAsync(RETRY_FOR_MS + 1000);
+  await expect(sendOnce("/api/repo/push", { link: "web" })).rejects.toBeInstanceOf(MaybeSent);
+  expect(calls).toHaveLength(2);
+  void sendOnce("/api/repo/push", { link: "web" });
+  expect(calls).toHaveLength(3);
+  expect(calls[2].key).not.toBe(calls[0].key);
+});
+
+test("tries that keep failing don't stretch what the camp remembers: it counts from the first one sent", async () => {
+  let n = 0;
+  // A try every two minutes, each soon after the last failure, none of them answered.
+  for (let at = 0; at < SURE_FOR_MS; at += 2 * 60_000) {
+    const p = sendOnce("/api/send", { resume: "e1" });
+    expect(calls[n].key).toBe(calls[0].key);
+    calls[n++].fail(dropped());
+    await expect(p).rejects.toThrow("Failed to fetch");
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+  }
+  // Past what the camp keeps from the first: the key could be forgotten there, so it isn't sent as that try.
+  await vi.advanceTimersByTimeAsync(1000);
+  await expect(sendOnce("/api/send", { resume: "e1" })).rejects.toBeInstanceOf(MaybeSent);
+  expect(calls).toHaveLength(n);
+});
+
+test("an answer to a try sent again is marked: it may be the first one's, with a list as it was then", async () => {
+  const first = sendOnce<{ tickets: string[] }>("/api/tickets", { action: "create", title: "A" });
+  calls[0].fail(dropped());
+  await expect(first).rejects.toThrow();
+  const again = sendOnce<{ tickets: string[] }>("/api/tickets", { action: "create", title: "A" });
+  calls[1].answer(json({ tickets: ["A"] }));
+  expect(fromRepeat(await again)).toBe(true);
+  const fresh = sendOnce<{ tickets: string[] }>("/api/tickets", { action: "create", title: "A" });
+  calls[2].answer(json({ tickets: ["A", "A"] }));
+  expect(fromRepeat(await fresh)).toBe(false);
+});
+
+test("what comes to the same done twice (a switch set, a goal cleared) isn't held on to after a lost answer", async () => {
+  const on = sendOnce("/api/project/pr-study", { id: "p1", weekly: "on" }, { twice: "same" });
+  expect(sendOnce("/api/project/pr-study", { id: "p1", weekly: "on" }, { twice: "same" })).toBe(on); // a double press is still one
+  calls[0].fail(dropped());
+  await expect(on).rejects.toThrow();
+  // Off, then on again: the second "on" is sent as itself, not answered with the first one's answer.
+  void sendOnce("/api/project/pr-study", { id: "p1", weekly: "on" }, { twice: "same" });
+  expect(calls).toHaveLength(2);
+  expect(calls[1].key).not.toBe(calls[0].key);
 });
 
 test("one of several for the same slot: another choice after one that got no answer is asked about first", async () => {
@@ -116,6 +172,17 @@ test("one of several for the same slot: another choice after one that got no ans
   await expect(c).rejects.toThrow();
   void sendOnce("/api/send", { text: "C", replyTo: "e9" }, { slot: "choices:e9" });
   expect(calls[3].key).toBe(calls[2].key);
+});
+
+test("asked about another choice, the first one pressed again after all is still its own attempt", async () => {
+  const a = sendOnce("/api/send", { text: "A", replyTo: "e1" }, { slot: "choices:e1" });
+  calls[0].fail(dropped());
+  await expect(a).rejects.toThrow();
+  await expect(sendOnce("/api/send", { text: "B", replyTo: "e1" }, { slot: "choices:e1" })).rejects.toBeInstanceOf(MaybeSent);
+  // A again: the key it went with the first time, so the camp answers it once if that one got through.
+  void sendOnce("/api/send", { text: "A", replyTo: "e1" }, { slot: "choices:e1" });
+  expect(calls).toHaveLength(2);
+  expect(calls[1].key).toBe(calls[0].key);
 });
 
 test("a refused choice leaves the slot free for another", async () => {

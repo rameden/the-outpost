@@ -35,11 +35,13 @@ export function PullRequests({ store, setView }: { store: FeedStore; setView: (v
   // five-minute look: the panel would say "Asking GitHub…" beside the error until then.
   const fails = useRef(0);
   const again = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const left = useRef(false); // the panel is closed: a read still out then sets nothing going again
   const load = useCallback((now = false) => {
     if (now) setChecking(true);
     clearTimeout(again.current);
     return (now ? api<OpenPulls>("/api/pulls/check", {}, { timeoutMs: 120_000 }) : api<OpenPulls>("/api/pulls"))
       .then((r) => { fails.current = 0; kept = r; setRead(r); setNote(""); }, (e) => {
+        if (left.current) return;
         setNote(errorText(e));
         clearTimeout(again.current);
         again.current = setTimeout(() => void load(), tryAgainIn(++fails.current));
@@ -47,9 +49,10 @@ export function PullRequests({ store, setView }: { store: FeedStore; setView: (v
       .finally(() => setChecking(false));
   }, []);
   useEffect(() => {
+    left.current = false;
     void load();
     const t = setInterval(() => void load(), LOOK_AGAIN_MS);
-    return () => { clearInterval(t); clearTimeout(again.current); };
+    return () => { left.current = true; clearInterval(t); clearTimeout(again.current); };
   }, [load]);
   // The camp read them again by itself (the ten-minute poll, or another page asked).
   useEffect(() => store.onEvent((e) => { if (e.type === "changed" && e.what === "prs") void load(); }), [store, load]);

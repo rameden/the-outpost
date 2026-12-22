@@ -15,7 +15,7 @@ export function GoalBar({ goal, paused, refresh }: { goal?: Goal; paused?: boole
   if (!goal) return null;
   const act = async (action: "clear" | "resume") => {
     setBusy(true);
-    try { await sendOnce("/api/goal", { thread: goal.thread, action }); refresh(); } catch (e) { complain(errorText(e)); }
+    try { await sendOnce("/api/goal", { thread: goal.thread, action }, action === "clear" ? { twice: "same" } : {}); refresh(); } catch (e) { complain(errorText(e)); }
     setBusy(false);
   };
   return (
