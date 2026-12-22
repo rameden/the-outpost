@@ -1,0 +1,115 @@
+/* ---------- Memory, its rules and the skills' upkeep (the Memory page, Settings → Memory and Skills, and the Inbox's cards) ----------
+   Each of those imports this, so it comes with them, not in the page's first stylesheet. These rules come after
+   that whole stylesheet: a .meta's margin-top is set there, so what sits on a .meta line here says its own. */
+/* Settings → Memory */
+.mem-waiting { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 10px; }
+.mem-wait-note { color: var(--muted); font-size: 13px; margin: 0; }
+.mem-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* A card waiting on you and Settings → Memory's plates: the body is a stack, the boxes fill it. */
+.mem-card, .mem-switches { display: grid; gap: var(--space-2); }
+/* Its lines sit on the stack's gap alone, and "from <conversation>" reads as a link in the line, not a button that makes the line tall. */
+.mem-card > p { margin: 0; }
+.mem-card > .pc-meta .pc-btn { padding: 0; border: 0; font: inherit; font-weight: 600; color: var(--text); vertical-align: baseline; }
+.mem-card > .pc-meta .pc-btn:hover:not(:disabled) { background: none; text-decoration: underline; }
+.mem-switches > .pc-toggle + .pc-hint { margin: calc(-1 * var(--space-1)) 0 var(--space-2) var(--space-6); }
+.mem-switches .pc-field { margin-top: var(--space-2); }
+.mem-card .pc-input, .mem-draft, .mem-about, .rule-edit .pc-input { width: 100%; box-sizing: border-box; resize: vertical; }
+.mem-care { display: grid; gap: 4px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.mem-care .field-hint { margin: -2px 0 8px 24px; }
+/* Settings → Skills → Learning: the same box, with numbers you can type inside the hints. */
+.learn-care .field-hint { margin-left: 36px; line-height: 1.9; }
+.learn-count { width: 58px; padding: 2px 6px; margin: 0 2px; font: inherit; color: var(--text); border-radius: var(--radius-xs); border: 1px solid var(--field); background: var(--surface); }
+.learn-count:focus-visible { outline: none; border: 2px solid var(--accent); padding: 1px 5px; }
+.learn-count:disabled { opacity: .55; }
+.learn-last { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+.learn-last .meta { margin-right: auto; }
+/* An installed skill's use and standing: one line of small facts, then Pin. */
+.skill-standing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.mem-place { --c: var(--c-other); padding: 16px 0 8px; border-top: 1px solid var(--border); }
+.mem-place-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 6px; }
+.mem-found { margin: 3px 0 6px; }
+.mem-place-head h4 { margin: 0 auto 0 0; font: 600 15px var(--display); color: color-mix(in srgb, var(--c) 60%, var(--text)); }
+.mem-warn { margin: 4px 0 8px; }
+.mem-left { margin: 6px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.mem-lines { list-style: none; margin: 0; padding: 0; }
+.mem-lines li { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.mem-lines li > div { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.mem-lines small { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--faint); }
+.mem-lines li.unloaded > div > span { color: var(--muted); }
+.mem-out { color: var(--bad); }
+/* Make a rule: faint until you point at the line, so a list of notes isn't a column of buttons. */
+.mem-make { font-size: 12px; white-space: nowrap; padding-top: 2px; opacity: .45; }
+.mem-lines li:hover .mem-make, .mem-make:focus-visible, .mem-make:disabled { opacity: 1; }
+@media (hover: none) { .mem-make { opacity: 1; } }
+/* A place's rules, apart from its notes (MemoryRules.tsx): the same rows, each with its why under it. */
+.mem-sub-head { display: flex; align-items: baseline; gap: 10px; margin: 10px 0 2px; }
+.mem-sub-head h5 { margin: 0; font: 600 12px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.mem-rules { margin-bottom: 6px; }
+/* A place's archived notes (MemoryArchive.tsx): a quiet fold under the notes, its lines in quieter text. */
+.mem-archive { margin-top: 4px; }
+.mem-lines.archived li > div > span { color: var(--muted); }
+.mem-restore { font-size: 12px; white-space: nowrap; padding-top: 2px; }
+.mem-ask { margin-top: 2px; }
+.mem-ask-acts { display: flex; gap: 10px; font-size: 12px; white-space: nowrap; padding-top: 2px; }
+.mem-rules > .meta { margin: 4px 0 8px; font-size: 13px; }
+/* The weekly Rules report (RulesReport.tsx): the same quiet fold, the report under it in ordinary text. */
+.rules-report { margin: 2px 0 6px; }
+.rules-report-body { display: grid; gap: 8px; margin: 4px 0 8px; padding-left: 14px; }
+.rules-report-text { font-size: 13.5px; }
+.mem-rules > .mem-wait-actions { margin-top: 8px; }
+.mem-rules .mem-waiting { margin-bottom: 8px; }
+.rule-why-text { color: var(--muted); }
+.rule-health { font-variant-numeric: tabular-nums; }
+.rule-broke-count { color: var(--bad); }
+.rule-broke { display: inline-flex; margin: 0 7px 1px 0; vertical-align: middle; }
+.rule-acts { display: flex; gap: 10px; flex: none; padding-top: 2px; font-size: 12px; }
+.rule-edit { display: grid; gap: 6px; margin-top: 6px; }
+/* A rule change waiting (RuleCard.tsx): the rule as it is, then as it would be. */
+.rule-side { display: grid; gap: 4px; }
+.rule-before { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.rule-after, .rule-gone { margin: 0; font-size: 14px; }
+.rule-gone { color: var(--muted); }
+.rule-count { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.rule-count.over { color: var(--bad); }
+/* What memory's upkeep did on its own (AutoChanges.tsx): one row a change, its undo at the end. */
+.upkeep-strip { margin-bottom: 14px; }
+.upkeep-strip .pc-setsub .meta { font-weight: 400; margin-left: 4px; }
+.upkeep-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 2px; }
+.upkeep-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.upkeep-list li:last-child { border-bottom: none; }
+.upkeep-list li.undone > span:first-child { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.upkeep-list .pc-btn, .upkeep-acts { flex: none; }
+.upkeep-acts { display: flex; align-items: center; gap: 10px; }
+.upkeep-hold { color: var(--text); }
+.mem-origin .pc-btn { font-size: 12px; }
+.pc-toggle.rule-never { font-size: 12px; color: var(--muted); }
+
+/* Memory → By member (MemoryRail.tsx): the crew down the left with their avatars, the one picked on
+   the right. The one picked is marked by a border all the way round, in their colour. */
+.mem-crew { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
+.mem-rail { display: grid; gap: 4px; position: sticky; top: 8px; }
+/* The Memory page's rail (MemoryRail.tsx) is a NavList: a place's picture, its name, and how full it is. */
+.mem-rail .pc-nav__name > .pc-avatar { vertical-align: middle; margin-right: 10px; }
+.mem-near { color: var(--accent); }
+.mem-over { color: var(--bad); font-weight: 600; }
+.mem-crew-view .mem-place { border-top: 0; padding-top: 0; }
+/* Rules are cards, so they stand apart from the plain list of notes; health and "never retire" share one line. */
+.mem-crew-view .mem-rules .mem-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 14px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
+.mem-crew-view .mem-rules li > div { display: contents; }
+.mem-crew-view .mem-rules li > div > :not(.rule-health):not(.rule-never) { grid-column: 1 / -1; }
+.mem-crew-view .mem-rules li > .rule-acts { padding-top: 0; }
+/* A row's actions show when you point at it or tab into it, so the page isn't a column of links. */
+.mem-crew-view .mem-lines li :is(.rule-acts, .mem-make, .mem-forget), .mem-crew-view .rule-never:not(:has(input:checked)) { opacity: 0; transition: opacity .12s; }
+.mem-crew-view .mem-lines li:is(:hover, :focus-within) :is(.rule-acts, .mem-make, .mem-forget, .rule-never) { opacity: 1; }
+@media (hover: none) {
+  .mem-crew-view .mem-lines li :is(.rule-acts, .mem-make, .mem-forget), .mem-crew-view .rule-never:not(:has(input:checked)) { opacity: 1; }
+}
+/* A narrow window: the crew is a row of avatars across the top. */
+@media (max-width: 760px) {
+  .mem-crew { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .mem-rail { position: static; display: flex; gap: 2px; overflow-x: auto; padding-bottom: 4px; }
+  .mem-rail > .pc-nav { flex: none; flex-direction: row; gap: 2px; }
+  .mem-rail .pc-nav > li { flex: none; }
+  .mem-rail .pc-nav__item { width: auto; }
+  .mem-rail > .pc-nav__sec, .mem-rail .pc-nav__aside { display: none; } /* the names alone: the heads and how full each is are for the wide list */
+}

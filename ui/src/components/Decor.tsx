@@ -29,7 +29,7 @@
 // pumpkins and no midnight show. With the piles off (Settings → Appearance, too) nothing builds up
 // along the bottom: no drift and so no scene in it, and no arcade stack; the rest stays as it is.
 
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
@@ -51,9 +51,10 @@ import { Midnight } from "../visitors/Midnight.tsx";
 import { Visitors } from "../visitors/Visitors.tsx";
 import { Ground } from "../scenes/Ground.tsx";
 import { usePack } from "../scenes/packs.ts";
+import { lazyView } from "../services/build.service.ts";
 import { Pumpkins } from "../visitors/Pumpkins.tsx";
 // The arcade's falling-block stack along the bottom (scenes/arcade/), loaded only with the arcade on.
-const Stack = lazy(() => import("../scenes/arcade/Stack.tsx"));
+const Stack = lazyView(() => import("../scenes/arcade/Stack.tsx"));
 
 export const MAX_PARTICLES = 60;
 export const MIDNIGHT_WAVES_MS = [0, 600, 1200, 1800, 2400]; // when each of midnight's bursts goes up

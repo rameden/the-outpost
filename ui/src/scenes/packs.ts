@@ -3,6 +3,7 @@
 // imports it), so Winter's elves don't load at New Year, nor either for anyone without a scene.
 
 import { useEffect, useState } from "react";
+import { RETRY_MS } from "../services/build.service.ts";
 import type { Pack } from "./scene.ts";
 
 const LOAD: Readonly<Record<string, () => Promise<Pack>>> = {
@@ -32,15 +33,21 @@ export function loadPack(id: string | null | undefined): Promise<Pack | null> {
   return p;
 }
 
-/** The decoration's pack, once it's loaded (at once if it has been before); null till then, and for one with none. */
+/** The decoration's pack, once it's loaded (at once if it has been before); null till then, and for one with none.
+ *  One that couldn't be loaded is asked for once more, a minute later. */
 export function usePack(id: string | null | undefined): Pack | null {
   const [, ready] = useState(0);
   const pack = hasScene(id) ? loaded.get(id) ?? null : null;
   useEffect(() => {
     if (!hasScene(id) || loaded.has(id)) return;
-    let live = true;
-    void loadPack(id).then((p) => { if (live && p) ready((n) => n + 1); });
-    return () => { live = false; };
+    let live = true, later: ReturnType<typeof setTimeout> | undefined;
+    const ask = (last: boolean) => void loadPack(id).then((p) => {
+      if (!live) return;
+      if (p) ready((n) => n + 1);
+      else if (!last) later = setTimeout(() => ask(true), RETRY_MS);
+    });
+    ask(false);
+    return () => { live = false; clearTimeout(later); };
   }, [id]);
   return pack;
 }
