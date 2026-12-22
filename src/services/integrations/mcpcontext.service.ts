@@ -12,9 +12,11 @@ import { stripInvisible } from "../../utils/injection.js";
 import { fixable } from "../../utils/errors.js";
 import { w } from "../crew/words.service.js";
 import { getProject } from "../projects/conversations.service.js";
-import { connectorData, serversGiven, type GivenServer } from "./mcp.service.js";
+import { connectorData, noteList, serversGiven, type GivenServer } from "./mcp.service.js";
+import { pages } from "./mcppages.service.js";
 
-const LIST_MS = 5_000;        // how long a server has to list what it has
+const LIST_MS = 5_000;        // how long a server has to list what it has, or one page of it
+const LISTS_MS = 10_000;      // after this long no other page is asked for
 const READ_MS = 20_000;       // and to hand over one resource or prompt
 const MOST = 200;             // resources (or prompts) listed from one server, over its pages
 const NAME_MAX = 80;
@@ -51,16 +53,11 @@ async function clientWith(s: GivenServer, what: "resources" | "prompts"): Promis
   }
 }
 
-// Every page of a list, up to MOST.
-async function pages<T>(next: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>): Promise<T[]> {
-  const out: T[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await next(cursor);
-    out.push(...page.items);
-    cursor = page.nextCursor;
-  } while (cursor && out.length < MOST);
-  return out.slice(0, MOST);
+// Every page of one of a server's lists, up to MOST. One cut short is said on the server's card.
+async function listed<T>(s: GivenServer, what: "resources" | "prompts", next: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>): Promise<T[]> {
+  const { items, cut } = await pages(next, { most: MOST, within: LISTS_MS });
+  noteList(s.server, what, items.length, cut);
+  return items;
 }
 
 // One server's list, or nothing when it fails: a server that's down doesn't stop the others.
@@ -74,7 +71,7 @@ async function fromEach<T>(agentId: string, project: string | undefined, what: "
 }
 
 async function resourcesOf(s: GivenServer, c: Client): Promise<ContextResource[]> {
-  const all = await pages(async (cursor) => {
+  const all = await listed(s, "resources", async (cursor) => {
     const r = await c.listResources(cursor ? { cursor } : undefined, { timeout: LIST_MS });
     return { items: r.resources, nextCursor: r.nextCursor };
   });
@@ -87,7 +84,7 @@ async function resourcesOf(s: GivenServer, c: Client): Promise<ContextResource[]
 }
 
 async function promptsOf(s: GivenServer, c: Client): Promise<ContextPrompt[]> {
-  const all = await pages(async (cursor) => {
+  const all = await listed(s, "prompts", async (cursor) => {
     const r = await c.listPrompts(cursor ? { cursor } : undefined, { timeout: LIST_MS });
     return { items: r.prompts, nextCursor: r.nextCursor };
   });

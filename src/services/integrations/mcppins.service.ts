@@ -118,8 +118,9 @@ export const toolHash = (t: PinnedTool): string =>
 // A server's tools as it lists them now, against what's kept: the ones that are new or changed,
 // among `watched` (the ones the crew would be offered; a change to one it never sees isn't worth
 // asking about, and stays unaccepted until it is). The first connect, and a tool that's gone, are
-// written down as they are; so is the view of an unchanged tool whose pin has none yet.
-export function review(name: string, at: string, tools: PinnedTool[], watched: (t: PinnedTool) => boolean = () => true): ToolChange[] {
+// written down as they are (unless the list was cut short, `whole` false: a tool that isn't on it may
+// still be there, so what you accepted of it stays); so is the view of an unchanged tool whose pin has none yet.
+export function review(name: string, at: string, tools: PinnedTool[], watched: (t: PinnedTool) => boolean = () => true, whole = true): ToolChange[] {
   return changingFile(MCP_PINS_PATH, () => {
     const kept = pinsOf(name, at);
     const now = new Map(tools.map((t) => [t.name, toolHash(t)]));
@@ -142,7 +143,13 @@ export function review(name: string, at: string, tools: PinnedTool[], watched: (
       if (watched(t)) changes.push({ name: t.name, change: was === undefined ? "new" : "changed", hash: now.get(t.name)!, ...(was === undefined ? {} : { was: seen ?? null }), now: viewOf(t) });
       if (was !== undefined) next[t.name] = was; // (kept as it was, until accepted)
     }
-    const gone = Object.keys(kept.tools).some((n) => !now.has(n));
+    const missing = Object.keys(kept.tools).filter((n) => !now.has(n));
+    if (!whole) for (const n of missing) {
+      next[n] = kept.tools[n];
+      const seen = viewIn(kept, n);
+      if (seen) views[n] = seen;
+    }
+    const gone = whole && missing.length > 0;
     const pins = pinsFor(at, next, views);
     // (Written when a tool has gone, or an unchanged one's view is new and fits: not on every connect
     // for one whose view never will.)
