@@ -14,6 +14,12 @@
 .meta { margin-top: 3px; }
 .lazy-wait { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; pointer-events: none; }
 .lazy-wait.inline { position: static; padding: 16px; place-items: start; }
+.lazy-wait:focus, .note-read[data-keys-held]:focus { outline: none; }
+/* In the place of what opens over the page (LazyWait's onClose): it has the clicks and the keyboard
+   from the start, and shows only when the view hasn't come at once. */
+.lazy-wait.over { z-index: 55; pointer-events: auto; }
+.lazy-wait__plate { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-lg); animation: lazy-wait .15s ease-out .2s backwards; }
+@keyframes lazy-wait { from { opacity: 0; } }
 .clamp { font-size: 13px; color: var(--muted); margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; cursor: pointer; }
 .clamp.open { -webkit-line-clamp: unset; display: block; }
 /* The way to open it from the keyboard: the catalog's Show more, under the words. */

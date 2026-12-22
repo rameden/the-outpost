@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<Props, { error: Error | null; key: 
     console.error(error, info.componentStack);
     if (error instanceof ViewError) {
       error.again(); // so whatever draws it next (Try again, opening it again, another resetKey) asks for the file again
-      if (error.why !== "missing") return; // an update, or a camp that's down: nothing is broken
+      if (error.why !== "missing") return; // an update, or a camp that's down or not ready: nothing is broken
     }
     reportError(error, "render");
   }
@@ -46,7 +46,8 @@ export class ErrorBoundary extends Component<Props, { error: Error | null; key: 
 }
 
 // What a view that couldn't be loaded offers: the way out that works for why it couldn't.
-// After an update only a reload does; with the camp down a reload would lose the page too.
+// After an update only a reload does; with the camp down a reload would lose the page too. When the camp
+// answers without its page, either may.
 function ViewActions({ error, retry, small }: { error: ViewError; retry: () => void; small?: boolean }) {
   const reload = error.why !== "away" && <Button small={small} variant={error.why === "updated" ? "primary" : undefined}
     data-autofocus={error.why === "updated" ? "" : undefined} onClick={() => page.reload()}>Reload</Button>;
@@ -73,8 +74,9 @@ export function ZoneBroken({ name, error, retry }: { name: string; error: Error;
 
 // Something that opens over the page (an agent's page, Settings, a dialog): a small dialog in its
 // place, so there's still something to close. What it holds may be fetched as it opens (lazyView):
-// one that has no wait of its own gets the page's. Both go on the page itself, since what opens it may
-// sit in the feed or the message box, where the page's own bars would draw across them.
+// until it's here the page's wait has the keyboard, and Escape or Cancel there closes it. Both go on
+// the page itself, since what opens it may sit in the feed or the message box, where the page's own
+// bars would draw across them.
 export function OverlayBoundary({ name, onClose, children }: { name: string; onClose: () => void; children: ReactNode }) {
   return (
     <ErrorBoundary fallback={(error, retry) => createPortal(
@@ -85,7 +87,7 @@ export function OverlayBoundary({ name, onClose, children }: { name: string; onC
           <p>{error.message || "Something went wrong while drawing it."}</p>
         </Dialog>
       </Layer>, document.body,
-    )}><Suspense fallback={createPortal(<LazyWait />, document.body)}>{children}</Suspense></ErrorBoundary>
+    )}><Suspense fallback={<LazyWait onClose={onClose} />}>{children}</Suspense></ErrorBoundary>
   );
 }
 

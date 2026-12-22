@@ -6,6 +6,7 @@
 // Velocity's talk key (Settings → Velocity), kept by the outpost and told to this module by
 // services/velocity.service.ts. Neither can be set to the other. The rest are fixed.
 
+import { KEYS_HELD } from "../hooks/useModal.ts";
 import { dictateKeyKept, dictateMode } from "../stores/prefs.store.ts";
 
 export type KeyLike = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"> & { target?: EventTarget | null };
@@ -213,10 +214,11 @@ export const captureKeys = (on: boolean) => { capturing = on; };
 // A box you type in that isn't a field: the message box. (Its contenteditable is "plaintext-only"
 // where the browser has that, "true" elsewhere.)
 const EDITABLE = "[contenteditable]:not([contenteditable='false'])";
-// Typing somewhere: a key there is a character, not a shortcut.
+// Typing somewhere: a key there is a character, not a shortcut. (So it is while a view that will
+// take the keyboard is on its way: KEYS_HELD.)
 export function typingIn(target: EventTarget | null | undefined): boolean {
   if (!(target instanceof Element)) return false;
-  if (target.closest(`.xterm, ${EDITABLE}, textarea, select`)) return true;
+  if (target.closest(`.xterm, ${EDITABLE}, textarea, select, ${KEYS_HELD}`)) return true;
   if (target instanceof HTMLInputElement) return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(target.type);
   return false;
 }

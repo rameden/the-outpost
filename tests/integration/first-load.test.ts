@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { firstLoad, imported, named, over, total } from "../../scripts/first-load.ts";
+import { early, firstLoad, imported, listed, named, over, total } from "../../scripts/first-load.ts";
 
 const HTML = `<link rel="icon" href="data:image/svg+xml,x">
   <script type="module" crossorigin src="/assets/index-a.js"></script>
@@ -45,6 +45,26 @@ test("the first load is each file once, with what the html left out followed fro
 test("a page that names no script or no stylesheet is an error, not a page of nothing within budget", (t) => {
   const dist = built(t, { "index-a.js": "", "react-b.js": "" }, HTML.replace(/<link rel="stylesheet"[^>]*>/, ""));
   assert.throws(() => firstLoad(dist, "index.html"), /nothing to measure/);
+});
+
+test("a view meant to load later fails the check in the first load, however small, and in whichever script it landed", (t) => {
+  const dist = built(t, { "index-a.js": 'import"./deep-d.js";()=>import("./Settings-e.js")', "react-b.js": "", "deep-d.js": "", "Settings-e.js": "", "styles-c.css": "" });
+  const files = firstLoad(dist, "index.html"), later = ["src/Settings.tsx", "src/Small.tsx"];
+  const chunks = { "assets/index-a.js": ["src/App.tsx"], "assets/react-b.js": [], "assets/deep-d.js": ["src/bits.tsx"], "assets/Settings-e.js": ["src/Settings.tsx", "src/Small.tsx"] };
+  assert.deepEqual(early("index.html", files, { chunks, later }, later), []);
+  chunks["assets/deep-d.js"].push("src/Small.tsx");
+  assert.deepEqual(early("index.html", files, { chunks, later }, later),
+    ["index.html: ui/src/Small.tsx is in the first load (assets/deep-d.js), and is meant to load later: something in the first load imports it outright."]);
+  // A script the build's list doesn't know can't be vouched for.
+  assert.throws(() => early("index.html", files, { chunks: {}, later }, later), /doesn't know assets\/index-a\.js/);
+});
+
+test("the list of what loads later has to match the build's: a name nothing asks for later fails, and so does one that's missing", () => {
+  assert.deepEqual(listed({ chunks: {}, later: ["src/A.tsx", "src/B.tsx"] }, ["src/B.tsx", "src/A.tsx"]), []);
+  const wrong = listed({ chunks: {}, later: ["src/A.tsx", "src/New.tsx"] }, ["src/A.tsx", "src/Renamed.tsx"]);
+  assert.equal(wrong.length, 2);
+  assert.match(wrong[0], /^ui\/src\/Renamed\.tsx is meant to load later, and nothing asks for it later/);
+  assert.match(wrong[1], /^ui\/src\/New\.tsx is asked for later/);
 });
 
 test("scripts and styles each have a budget: on it passes, a byte over is said with both numbers", () => {

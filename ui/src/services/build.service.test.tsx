@@ -2,7 +2,7 @@
 // whose file can't be fetched says about it (never a reload by itself).
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { lazyView, mendStyles, noteServerBuild, page, pageBuild, resetNewVersion } from "./build.service.ts";
+import { lazyView, noteServerBuild, page, pageBuild, resetNewVersion, warmLater, warmViews } from "./build.service.ts";
 
 beforeEach(() => { localStorage.clear(); resetNewVersion(); });
 afterEach(async () => { (await import("@testing-library/react")).cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); document.head.innerHTML = ""; });
@@ -110,29 +110,64 @@ test("the whole page, when it is the view that couldn't be fetched, says so in t
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Reload"]);
 });
 
-test("a stylesheet that couldn't be fetched is asked for again before the view that needs it is drawn", async () => {
-  document.head.innerHTML = '<link rel="stylesheet" href="/assets/view.css"><link rel="stylesheet" href="/assets/fine.css">';
-  const [dead, fine] = document.querySelectorAll("link");
-  dead.dispatchEvent(new Event("error"));
-  let mended = false;
-  const mending = mendStyles().then(() => { mended = true; });
-  const again = document.querySelector("link")!;
-  expect(again).not.toBe(dead);
-  expect(again.getAttribute("href")).toBe("/assets/view.css");
-  expect(document.querySelectorAll("link")[1]).toBe(fine); // in its own place, and the others left alone
+test("a camp that answers but not with its page (it isn't built) isn't called away: both ways on are offered", async () => {
+  const { screen } = await import("@testing-library/react");
+  const { OverlayBoundary } = await import("../components/ErrorBoundary.tsx");
+  campServes("OLD123");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("Mission control's page isn't built", { status: 503 })));
+  await openView(() => Promise.reject(GONE()), ({ children }) => <OverlayBoundary name="This file" onClose={() => {}}>{children}</OverlayBoundary>);
+  const said = (await screen.findByRole("alertdialog")).textContent;
+  expect(said).toMatch(/answered, but not with its page/);
+  expect(said).not.toMatch(/isn't answering/);
+  for (const name of ["Reload", "Try again"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+});
+
+// What Vite does for a view's stylesheet before it lets the view in: nothing when the page has a <link> to
+// it already, else it adds one and waits for it.
+function sheet(href: string): Promise<void> {
+  if (document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) return Promise.resolve();
+  const link = Object.assign(document.createElement("link"), { rel: "stylesheet" });
+  link.setAttribute("href", href);
+  document.head.append(link);
+  return new Promise((done, fail) => { link.onload = () => done(); link.onerror = () => fail(new Error(`Unable to preload CSS for ${href}`)); });
+}
+const linkTo = (href: string) => document.querySelector(`link[href="${href}"]`);
+
+test("a view whose stylesheet failed asks for that one again and waits for it; another view's load has nothing to do with it", async () => {
+  document.head.innerHTML = '<link rel="stylesheet" href="https://elsewhere.test/other.css">';
+  const other = document.querySelector("link")!;
+  const first = sheet("/assets/a.css");
+  linkTo("/assets/a.css")!.dispatchEvent(new Event("error"));
+  await expect(first).rejects.toThrow(/a\.css/);
+  expect(linkTo("/assets/a.css")).toBeNull();
+  // A second view, with a sheet of its own, comes in on that alone.
+  const b = sheet("/assets/b.css");
+  linkTo("/assets/b.css")!.dispatchEvent(new Event("load"));
+  await b;
+  expect(linkTo("/assets/a.css")).toBeNull();
+  // The first, opened again: not in until its sheet is.
+  let styled = false;
+  const again = sheet("/assets/a.css").then(() => { styled = true; });
   await Promise.resolve();
-  expect(mended).toBe(false);
-  again.dispatchEvent(new Event("load"));
-  await mending;
-  await mendStyles(); // nothing left to mend
-  // Gone for good: the view fails rather than coming up with no styles, and the next try asks once more.
-  again.dispatchEvent(new Event("error"));
-  const failing = mendStyles();
-  document.querySelector("link")!.dispatchEvent(new Event("error"));
-  await expect(failing).rejects.toThrow(/view\.css/);
-  const last = mendStyles();
-  document.querySelector("link")!.dispatchEvent(new Event("load"));
-  await last;
+  expect(styled).toBe(false);
+  linkTo("/assets/a.css")!.dispatchEvent(new Event("load"));
+  await again;
+  expect(linkTo("/assets/b.css")).not.toBeNull();
+  // A stylesheet that isn't one of the build's is nobody's to take out.
+  other.dispatchEvent(new Event("error"));
+  expect(other.isConnected).toBe(true);
+});
+
+test("views are fetched ahead all at once, unless the browser is set to save data", () => {
+  const views = [{ preload: vi.fn() }, { preload: vi.fn() }];
+  warmLater(views);
+  vi.stubGlobal("navigator", { connection: { saveData: true } });
+  warmViews();
+  for (const v of views) expect(v.preload).not.toHaveBeenCalled();
+  vi.stubGlobal("navigator", { connection: { saveData: false } });
+  warmViews();
+  for (const v of views) expect(v.preload).toHaveBeenCalledTimes(1);
+  warmLater([]);
 });
 
 test("a view fetched when it's opened shows its fallback until it comes, then itself; one fetched ahead (preload) is fetched once", async () => {

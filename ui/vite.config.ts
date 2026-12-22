@@ -4,7 +4,7 @@
 
 import { defineConfig } from "vitest/config";
 import type { Plugin } from "vite";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import react from "@vitejs/plugin-react";
 
 const CAMP = `http://127.0.0.1:${process.env.CAMP_PORT ?? 4747}`;
@@ -20,9 +20,50 @@ const renderBlocking: Plugin = {
   },
 };
 
+// What the build put where, for npm run ui:budget (scripts/first-load.ts): each script's own source files, and the
+// ones something asks for later (`import("./x.tsx")`). It's written beside the pages, and never served
+// (the camp server gives out the pages and what's in assets/).
+const chunkList: Plugin = {
+  name: "outpost-chunk-list",
+  apply: "build",
+  generateBundle(_, bundle) {
+    const mine = (ids: Iterable<string>) => [...ids].filter((id) => !id.startsWith("\0") && !id.includes("node_modules"))
+      .map((id) => relative(import.meta.dirname, id.replace(/\?.*$/, ""))).sort();
+    const chunks = Object.values(bundle).flatMap((c) => (c.type === "chunk" ? [[c.fileName, mine(c.moduleIds)] as const] : []));
+    const later = mine([...this.getModuleIds()].filter((id) => this.getModuleInfo(id)?.dynamicImporters.length));
+    this.emitFile({ type: "asset", fileName: "chunks.json", source: JSON.stringify({ chunks: Object.fromEntries(chunks), later }, null, 1) });
+  },
+};
+
+// A view's stylesheet that couldn't be fetched, asked for again with the view. What Vite puts in the page to
+// fetch a view's files (its preload helper) notes each one as asked for, and a stylesheet that failed keeps
+// its note: the view opened again would come up with no styles of its own. Here a failed one is forgotten.
+// (Its dead <link> goes too: services/build.service.ts.) If Vite's helper stops reading as it does now, the
+// build stops here and says so, rather than bring that back.
+const HELPER = "\0vite/preload-helper.js", KEPT = /\((\w+)\) => \{\s*seen\[href\] = void 0;\s*throw \1;/;
+export const failedSheets = (): Plugin => {
+  let mended = false;
+  return {
+    name: "outpost-failed-sheets",
+    apply: "build",
+    buildStart() { mended = false; },
+    transform: {
+      filter: { id: /vite\/preload-helper\.js$/ },
+      handler(code, id) {
+        if (id !== HELPER || !KEPT.test(code)) return;
+        mended = true;
+        return { code: code.replace(KEPT, (all) => all.replace("seen[href] = void 0", "delete seen[href]")), map: null };
+      },
+    },
+    generateBundle() {
+      if (!mended) this.error("Vite's preload helper has changed: see whether it now asks again for a stylesheet that failed. If it does, drop failedSheets from ui/vite.config.ts; if not, match its new text there.");
+    },
+  };
+};
+
 export default defineConfig({
   root: import.meta.dirname,
-  plugins: [react(), renderBlocking],
+  plugins: [react(), renderBlocking, chunkList, failedSheets()],
   // The page's own addresses (/c/<conversation>, /activity/jobs…: src/utils/address.ts) are all this one
   // page: the dev server answers them with index.html, as the camp server does (isAppPath).
   appType: "spa",

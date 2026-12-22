@@ -11,6 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, treeQuery } from "../services/api.service.ts";
+import { warmViews } from "../services/build.service.ts";
 import type { IconName } from "./bits.tsx";
 import type { FileRoot } from "./Files.tsx";
 import { Layer, useModalPart } from "./Dialog.tsx";
@@ -76,6 +77,7 @@ export function Palette({ items, roots, start = "", trackers = {}, onOpenFile, o
   const [issues, setIssues] = useState<{ key: string; summary: string; tracker: Tracker }[]>([]);
   const layer = useRef<HTMLDivElement>(null);
   useModalPart(layer, ".pc-palette", { onClose }); // Tab stays in the box, and it's on top of whatever is open
+  useEffect(warmViews, []); // what's picked here may open one
 
   // Jira tickets and Linear issues by key or title, a moment after you stop typing (from each one that's linked).
   const linked = (Object.keys(TRACKERS) as Tracker[]).filter((t) => trackers[t]);
