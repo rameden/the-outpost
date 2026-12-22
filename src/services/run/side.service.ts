@@ -143,7 +143,9 @@ export function askSide(thread: string, asked: string): SideTurn {
     let end: Pick<SideTurn, "answer" | "status">;
     try {
       const r = await run({ id, thread, question, signal, model });
-      end = { answer: r.text, status: r.status === "stopped" ? "stopped" : r.status === "error" || !r.text.trim() ? "error" : "done" };
+      // (What a refusal says isn't an answer: it isn't kept as one, nor told to the next question as one.)
+      if (r.status === "refused") end = { answer: "The model declined this question.", status: "error" };
+      else end = { answer: r.text, status: r.status === "stopped" ? "stopped" : r.status === "error" || !r.text.trim() ? "error" : "done" };
       if (end.status === "error" && !end.answer.trim()) end.answer = "It came back with nothing. Ask again.";
     } catch (err: any) {
       end = signal.aborted ? { answer: err?.partial?.text ?? "", status: "stopped" } : { answer: `It couldn't be answered: ${err?.message ?? err}`, status: "error" };

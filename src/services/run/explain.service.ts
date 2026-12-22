@@ -51,7 +51,7 @@ export async function explain(kind: AskKind, title: string, body: string, projec
   if (had !== undefined) return had;
   const what = kind === "tool" ? `A connector tool call. ${title.replace(/^\S+\s+/, "")}\nIts input, between the markers:` : "A shell command, between the markers:";
   const cut = body.length > MAX_INPUT ? `${body.slice(0, MAX_INPUT)}\n…(cut: say under Watch for that the rest wasn't read)` : body;
-  const text = tidy(await small(SYSTEM, `${what}\n<<<\n${cut}\n>>>`, MAX_OUT, { project }));
+  const text = tidy(await small(SYSTEM, `${what}\n<<<\n${cut}\n>>>`, MAX_OUT, { project, what: "Explaining an approval card" }));
   if (seen.size > 200) seen.clear();
   seen.set(key, text);
   return text;

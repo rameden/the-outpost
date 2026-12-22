@@ -2,7 +2,7 @@
 // approved for it, when one can take it; and the reviewer's own model otherwise. Nothing here calls a model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { priorSuccess, routeId, type CandidateSnapshot, type Route } from "./routing.service.ts";
+import { estimateRoutes, POLICY, priorSuccess, routeId, type CandidateSnapshot, type Route } from "./routing.service.ts";
 import { chooseReviewer, makerOfModel, NOT_APPROVED, providerOfModel, REVIEW_MARGIN, REVIEW_PROFILE, reviewFloor, type ReviewerInput } from "./crossreview.service.ts";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -181,6 +181,11 @@ test("of those strong enough, the cheapest takes the review, and none over what'
   const some = ask([SONNET, DEAR, CHEAP], {}, { budgetLeftUsd: 0.25 });
   assert.equal(some.kind === "other" && some.model, "deepseek:deepseek-v4-pro");
   assert.deepEqual(some.exclusions, [{ routeId: "openai:gpt-6@default", reason: "expected to cost more than the $0.25 left in the budget" }]);
+  // One whose price isn't known is charged to the run at the stand-in price, dearer than the guess it's compared at.
+  const guess = ask([SONNET, DEEP]);
+  assert.equal(guess.kind, "other");
+  const e = estimateRoutes([DEEP], REVIEW_PROFILE, { trigger: "new_task", historyTokens: 0, repeatedFailures: 0 }, snap([DEEP]), POLICY, "economy")[0];
+  assert.equal(ask([SONNET, DEEP], {}, { budgetLeftUsd: e.attemptUsd * 1.5 }).kind, "kept");
 });
 
 test("a strong open model's review isn't handed to a small fast one for being cheaper: the floor is never lower than it was", () => {

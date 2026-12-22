@@ -16,7 +16,7 @@
 // A thumbs-down's reason goes in as its note, so the crew member sees it in its next prompts
 // (feedback.service.ts, which applies the calls: autoRateUnrated).
 
-import { askSmall, SMALL_MODEL } from "../../providers/small.provider.js";
+import { askSmall, SMALL_MODEL, SmallJobEnded, spentTally, type Spent } from "../../providers/small.provider.js";
 import { costOf } from "../run/costs.service.js";
 import { campRuntime } from "../outposts/settings.service.js";
 import { logReview } from "./learning.service.js";
@@ -24,7 +24,7 @@ import { headTail } from "../../utils/text.js";
 
 export type AutoCall = { rating: "up" | "down" | "skip"; why: string; by: "rules" | "model" };
 export type RateRun = { expedition: string; task: string; reply: string; time?: string; agent?: string; project?: string; before?: { task: string; reply: string } };
-export type Ask = (system: string, prompt: string, maxTokens: number, o: { project?: string }) => Promise<string>;
+export type Ask = (system: string, prompt: string, maxTokens: number, o: { project?: string; onSpent?: (s: Spent) => void }) => Promise<string>;
 
 // ---------- 1. Plain rules ----------
 const STOPPED = /^\s*\[Stopped by the user\.?\]/i;
@@ -116,22 +116,29 @@ export async function reviewRun(run: RateRun, ask: Ask = askSmall): Promise<Auto
   if (reviewed.has(key)) return reviewed.get(key)!;
   const prompt = reviewPrompt(run);
   let text = "", error: string | undefined;
-  try { text = String(await ask(REVIEW_SYSTEM, prompt, REPLY_TOKENS, { project: run.project }) ?? ""); }
-  catch (e: any) { error = String(e?.message ?? e).slice(0, 200); }
-  logRate(run, prompt, text, error);
-  if (error) return null; // not kept: asked again next time
+  const used = spentTally();
+  try { text = String(await ask(REVIEW_SYSTEM, prompt, REPLY_TOKENS, { project: run.project, onSpent: used.add }) ?? ""); }
+  catch (e: any) {
+    error = String(e?.message ?? e).slice(0, 200);
+    // It was asked and gave no verdict (declined, cut off): asked again it would cost the same and say the same.
+    if (e instanceof SmallJobEnded) reviewed.set(key, null);
+  }
+  logRate(run, prompt, text, error, used.total());
+  if (error) return null; // one that couldn't be asked isn't kept: it's asked again next time
   const v = readVerdict(text);
   const call: AutoCall | null = v ? { ...v, by: "model" } : null;
   reviewed.set(key, call);
   return call;
 }
 
-// Logged with the learning reviews, so Usage counts what Auto-rate spent (as rulecheck.service.ts does).
-function logRate(run: RateRun, prompt: string, reply: string, error: string | undefined) {
+// Logged with the learning reviews, so Usage counts what Auto-rate spent (as rulecheck.service.ts does):
+// what the small model says it used, or a guess from the text where whoever answered didn't say.
+function logRate(run: RateRun, prompt: string, reply: string, error: string | undefined, spent: Spent | null) {
   try {
-    const usage = { input: Math.ceil((REVIEW_SYSTEM.length + prompt.length) / 4), output: Math.ceil(reply.length / 4), cacheRead: 0, cacheWrite: 0 };
-    logReview({ time: new Date().toISOString(), kind: "rate", agent: run.agent ?? "", model: SMALL_MODEL, runtime: campRuntime() === "claude-code" ? "claude-code" : "api",
-      run: run.expedition, ...(run.project ? { project: run.project } : {}), turns: 1, usage, costUsd: costOf(SMALL_MODEL, usage),
+    const guessed = { input: Math.ceil((REVIEW_SYSTEM.length + prompt.length) / 4), output: Math.ceil(reply.length / 4), cacheRead: 0, cacheWrite: 0 };
+    const { model, usage, costUsd } = spent ?? { model: SMALL_MODEL, usage: guessed, costUsd: costOf(SMALL_MODEL, guessed) };
+    logReview({ time: new Date().toISOString(), kind: "rate", agent: run.agent ?? "", model, runtime: campRuntime() === "claude-code" ? "claude-code" : "api",
+      run: run.expedition, ...(run.project ? { project: run.project } : {}), turns: 1, usage, costUsd,
       memory: 0, skills: 0, refused: 0, ...(error ? { error } : {}) });
   } catch { /* the review still happened */ }
 }

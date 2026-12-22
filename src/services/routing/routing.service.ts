@@ -10,7 +10,7 @@
 // routes, with their own cost, speed and odds of finishing the task.
 
 import type { Effort } from "../outposts/settings.service.js";
-import { rateAt, type Rate } from "../run/costs.service.js";
+import { priceKnown, rateAt, STAND_IN_RATE, type Rate } from "../run/costs.service.js";
 import { compactionPoint } from "../../providers/windows.provider.js";
 
 // ---------- What you picked ----------
@@ -615,6 +615,16 @@ function unavailableReason(p: TaskProfile, s: CandidateSnapshot, exclusions: Exc
   return { reason: `No model can take ${needsPhrase(p)} right now (${reasons.join("; ")}).${none ? " Connect Anthropic or another provider under Settings → Models." : ""}` };
 }
 
+// What an attempt is expected to take from a budget. A price that isn't known is charged to the run at
+// the stand-in price, which is dearer than the guess routes are compared at, so that's what has to fit.
+// So is one a provider lists at nothing when its name doesn't say it's free: the run's tally goes by the name.
+export function budgetUsd(ests: Estimate[], routes: Route[], ...[profile, session, snapshot, policy, mode]: [TaskProfile, SessionState, CandidateSnapshot, Policy, AutoPreference]): (e: Estimate) => number {
+  const guessed = new Set(routes.filter((r) => !r.price && !(r.free && priceKnown(r.model))).map((r) => r.id));
+  if (!ests.some((e) => guessed.has(e.routeId))) return (e) => e.attemptUsd;
+  const charged = new Map(estimateRoutes(routes.map((r) => (guessed.has(r.id) ? { ...r, free: false } : r)), profile, session, snapshot, { ...policy, unknownRate: STAND_IN_RATE }, mode).map((e) => [e.routeId, e.attemptUsd]));
+  return (e) => (guessed.has(e.routeId) ? charged.get(e.routeId) ?? Infinity : e.attemptUsd);
+}
+
 export function selectRoute(profile: TaskProfile, session: SessionState, snapshot: CandidateSnapshot, policy: Policy = POLICY, mode: AutoPreference = "balanced"): Decision {
   const exclusions: Exclusion[] = [];
   const able: Route[] = [];
@@ -636,7 +646,8 @@ export function selectRoute(profile: TaskProfile, session: SessionState, snapsho
   let ests = estimateRoutes(eligible, profile, session, snapshot, policy, mode);
   // The budget is a hard limit: a route whose expected cost is more than what's left is out.
   if (snapshot.budgetLeftUsd != null) {
-    const over = ests.filter((e) => e.attemptUsd > snapshot.budgetLeftUsd!);
+    const usd = budgetUsd(ests, eligible, profile, session, snapshot, policy, mode);
+    const over = ests.filter((e) => usd(e) > snapshot.budgetLeftUsd!);
     if (over.length === ests.length) {
       for (const e of over) exclusions.push({ routeId: e.routeId, reason: "expected to cost more than the budget left" });
       return { kind: "unavailable", reason: `Every model that can do this is expected to cost more than the $${snapshot.budgetLeftUsd.toFixed(2)} left in the budget.`, ...base };

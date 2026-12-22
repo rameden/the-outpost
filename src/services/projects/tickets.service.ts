@@ -200,7 +200,7 @@ export function draftRequest(text: string, o: { kind: "note" | "plan"; title?: s
 // Ask the smallest model for drafts. Nothing is filed: you choose which to keep.
 export async function draftTickets(text: string, o: { kind: "note" | "plan"; title?: string; projectName?: string; project?: string; one?: boolean; ask?: typeof askSmall }): Promise<TicketDraft[]> {
   if (!text.trim() && !o.title?.trim()) throw fixable("There's nothing there to turn into tickets.");
-  const raw = await (o.ask ?? askSmall)(DRAFT_SYSTEM, draftRequest(text, o), 2500, o.project ? { project: o.project } : {});
+  const raw = await (o.ask ?? askSmall)(DRAFT_SYSTEM, draftRequest(text, o), 2500, { ...(o.project ? { project: o.project } : {}), what: "Drafting tickets" });
   const drafts = parseDrafts(raw);
   if (!drafts.length) throw new Error("The model didn't answer with any tickets. Try again, or make one by hand.");
   return o.one ? drafts.slice(0, 1) : drafts;

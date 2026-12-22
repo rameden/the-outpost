@@ -13,12 +13,14 @@
 // limit is used up. What the pages say is treated as text to summarize, never as instructions.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { runClaudeCode } from "../../providers/claude-code.provider.js";
+import { NO_THINKING_ENV, runClaudeCode } from "../../providers/claude-code.provider.js";
+import type { CliFailure } from "../../providers/clirun.provider.js";
 import { refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { anthropicKey } from "../../providers/providers.provider.js";
 import { campRuntime } from "../outposts/settings.service.js";
-import { SMALL_MODEL } from "../../providers/small.provider.js";
+import { SMALL_MODEL, answerIn, countSmall, replyFromApi, replyFromPlan, type SmallReply } from "../../providers/small.provider.js";
 import { webFetch, webSearch } from "../../tools/tools.tool.js";
+import { addUsage, costOf, usageFrom, type Usage } from "../run/costs.service.js";
 import { flatTrim } from "../../utils/helpers.js";
 
 export type NewsKind = "news" | "feature" | "practice" | "trend";
@@ -68,25 +70,35 @@ export function parseNews(text: string, seen: string[] = []): NewsItem[] {
 const norm = (url: string) => url.trim().replace(/[#?].*$/, "").replace(/\/+$/, "").toLowerCase();
 
 // One search-and-summarize turn with web search, through your subscription or the API key.
-async function askWithWeb(prompt: string): Promise<string> {
+// Its reply is held to what every small job's is (small.provider.ts): one that was declined, cut off or
+// empty is no news, and what it cost is on the log either way. Thinking is off, since the cap covers it too.
+export async function askWithWeb(prompt: string): Promise<string> {
+  const job = { what: "AI news for the morning brief" }, started = new Date();
+  const answer = (r: SmallReply) => { countSmall(r, job, started, r.ended); return answerIn(r); };
   if (campRuntime() === "claude-code") {
     const r = await runClaudeCode({
       model: SMALL_MODEL, system: SYSTEM, task: prompt, tools: [webSearch, webFetch], maxTurns: 10, messages: [],
-      onDelta: () => {}, onText: () => {}, onTool: () => {},
-    });
-    return r.text;
+      onDelta: () => {}, onText: () => {}, onTool: () => {}, env: NO_THINKING_ENV,
+    }).catch((e: CliFailure) => { if (e?.partial) countSmall({ model: SMALL_MODEL, usage: e.partial.usage, costUsd: e.partial.costUsd }, job, started, "error"); throw e; });
+    return answer(replyFromPlan(SMALL_MODEL, r));
   }
   const client = new Anthropic({ apiKey: anthropicKey() });
   const tools = [{ type: "web_search_20250305", name: "web_search", max_uses: 5 }, { type: "web_fetch_20250910", name: "web_fetch", max_uses: 5 }] as unknown as Anthropic.ToolUnion[];
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
-  let text = "";
+  let text = "", stop: string | null = null;
+  let usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   for (let i = 0; i < 4; i++) { // a long search can pause the turn; carry it on a few times
-    const r = await client.messages.create({ model: SMALL_MODEL, max_tokens: 3000, system: SYSTEM, tools, messages }).catch((e) => { throw refusedByAnthropic(e) ?? e; });
+    const r = await client.messages.create({ model: SMALL_MODEL, max_tokens: 3000, thinking: { type: "disabled" }, system: SYSTEM, tools, messages }).catch((e) => {
+      if (i > 0) countSmall({ model: SMALL_MODEL, usage, costUsd: costOf(SMALL_MODEL, usage) }, job, started, "error"); // the turns before it were paid for
+      throw refusedByAnthropic(e) ?? e;
+    });
+    usage = addUsage(usage, usageFrom(r.usage));
+    stop = r.stop_reason;
     text = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     if (r.stop_reason !== "pause_turn") break;
     messages.push({ role: "assistant", content: r.content });
   }
-  return text;
+  return answer(replyFromApi(SMALL_MODEL, stop, text, usage));
 }
 
 // The day's AI news. ask: stands in for the model in tests.
