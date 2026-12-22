@@ -240,7 +240,7 @@ export const SCRIPT_TIMEOUT_MS = 120_000;
 const SCRIPT_MAX_CHARS = 20_000;
 export type ScriptOutcome = { kind: "output"; text: string } | { kind: "skip"; why: string } | { kind: "failed"; why: string };
 
-const SCRIPT_BOXED = "(A job's script runs in the sandbox, since nobody is watching it: it reaches only the hosts you allowed under Settings, and writes nothing outside what a crew command in the outpost's folder may.)";
+const SCRIPT_BOXED = "(A job's script runs in the sandbox, since nobody is watching it: it reaches only the hosts you allowed under Settings, and writes only where a sandboxed command may.)";
 // What the sandbox's own refusals look like in a script's output: a write it didn't allow, a host it has no network for.
 const SCRIPT_STOPPED = /Operation not permitted|Read-only file system|EPERM|ENOTFOUND|EAI_AGAIN|Could not resolve host/;
 // `o.sandbox` is for the tests: whether this machine has a sandbox.

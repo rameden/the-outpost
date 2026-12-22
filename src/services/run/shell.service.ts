@@ -88,11 +88,13 @@ export function approvedSkillPrefixes(): string[] {
 const UNSAFE_CHARS = /[;&|<>`$(){}\n\r\\]/;
 // find can delete or run commands; git can be told to run a pager or editor.
 // wc --files0-from reads the files a list names, wherever they are.
-// (Not -o or -c by themselves: they are wc's byte count, git ls-files' untracked files and a
-// test runner's config as often as an output file or a git setting. This pattern once named both,
-// in a form that only matched them as a line's last word. What they were there for is asked
-// about by name instead: git's own -c, and the git commands that write where -o says, in staysAsked.)
-const UNSAFE_ARGS = /(^|\s)(-exec|-execdir|-delete|-ok|-okdir|-fprint\S*|-fls|--output|--exec|--config|--ext-diff|--textconv|--files0-from)(\s|=|$)/;
+// (-o and -c here only ever match as a line's last word, since each wants a space after it and
+// the pattern wants one more: "git ls-files -o" asks and "git ls-files -o --exclude-standard"
+// doesn't. They are left as they were, so nothing that asks today stops asking. They can't be
+// made to match anywhere: wc -c counts bytes, git switch -c makes a branch, a test runner's -c
+// names its config. What they were there for is asked about by name instead, in staysAsked:
+// git's own -c, and the git commands that write the file -o names.)
+const UNSAFE_ARGS = /(^|\s)(-exec|-execdir|-delete|-ok|-okdir|-fprint\S*|-fls|--output|-o\s|--exec|-c\s|--config|--ext-diff|--textconv|--files0-from)(\s|=|$)/;
 // GNU's tools and git take any start of a long option that could only be that one: wc --files0=list
 // is --files0-from, date --se=… sets the clock. So a start of one of these counts as it.
 const UNSAFE_LONG: Record<string, string[]> = { wc: ["files0-from"], date: ["set"], git: ["output", "exec", "config", "ext-diff", "textconv", "open-files-in-pager", "upload-pack", "receive-pack"] };

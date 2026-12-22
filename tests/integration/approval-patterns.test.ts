@@ -326,7 +326,7 @@ test("nor the git commands that write where they're told, run a program they're 
     "git ls-remote ext::sh", "git fetch ext::sh", "git clone --template=notes/t url there", "git init --templ=notes/t", "git grep -Oless needle", "git grep -nOless needle",
   ]) assert.equal(auto(cmd), null, cmd);
   // What a broad line is for still runs on it: options that look alike elsewhere aren't taken for these.
-  for (const cmd of ["git add -A", "git commit -m x", "git commit -c HEAD", "git checkout main", "git fetch origin", "git grep -n needle", "git stash", "git log -c", "git ls-files -o"]) assert.notEqual(auto(cmd), null, cmd);
+  for (const cmd of ["git add -A", "git commit -m x", "git commit -c HEAD", "git checkout main", "git fetch origin", "git grep -n needle", "git stash", "git log -c -3", "git ls-files -o --exclude-standard", "git switch -c topic"]) assert.notEqual(auto(cmd), null, cmd);
   // (wc -c counts bytes: the word isn't git's setting there.)
   assert.equal(auto("wc -c a.txt"), "builtin");
   await lists({});
