@@ -54,7 +54,8 @@ import { currentCallGone, currentQuestId, currentRunKey, currentSignal, currentT
 import { shownBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
-import { crewRefusal, crewRefusalAt, toAddress } from "./address.service.js";
+import { crewRefusal, toAddress } from "./address.service.js";
+import { OFF_LINE, limitsHere, pageRefusalAt, strictEnough, wayFor, wayRoute, webRefusal, type WebLimits, type WebWay } from "../run/webaccess.service.js";
 import { startCrewProxy, type CrewProxy } from "./crewproxy.service.js";
 import { calledIt, FIELD_INFO, labelOf, landing, siteOf, type Far, type Landing, type LandingFrame, type Send } from "./landing.service.js";
 import { apiLine, bodyOf, describe, exceptionLine, keptLine, logLine, Requests, type BrowserFailedRequest } from "./devtools.service.js";
@@ -119,8 +120,10 @@ type Tab = BrowserTab & {
   loader?: string; // the page in it now, as Chrome names the load that brought it: its own request has the same id
   navs?: Map<string, number>; // what each of its pages' own requests was answered with, by that id (the last few: a page come back to is still known)
   asked?: Set<() => void>; // input of yours waiting for Chrome's answer, to be told if a dialog opens instead (inputTab)
-  context?: string; // Chrome's browser context it's in: the crew's (crewContext), or the default one, yours
+  context?: string; // Chrome's browser context it's in: one of the crew's (crewSpaces), or the default one, yours
+  limits?: WebLimits; // a crew tab: the web access of the run it's for (webaccess.service.ts)
   refused?: string; // it was turned back from an address the crew is kept out of (why), and its crew member hasn't been told yet
+  blanking?: Promise<unknown>; // the blank page it's being sent back to, until it's there: a page opened before then would be cut off by it
   turned?: { from: string; at: number }; // that address, and when: Chrome's page saying it couldn't be reached is at it too, a moment later
   resizeHeld?: boolean; // the panel's size changed while a crew member was using it: applied when they stop
   gateOn?: boolean; // a crew tab: its own session asks before every request now (attach)
@@ -153,9 +156,15 @@ let idle: NodeJS.Timeout | null = null;
 let found: ReturnType<typeof findChrome> | null = null;
 let recording: BrowserRecording | undefined; // a bug report being recorded (recorder.service.ts keeps the rest)
 let lookback: BrowserLookback | undefined; // the last five minutes being kept (lookback.service.ts keeps them)
-let crewContext: string | undefined; // the browser context every crew tab is in, once one has been opened
-let crewContextMaking: { c: Chrome; id: Promise<string> } | null = null;
-let crewProxy: CrewProxy | undefined; // what that context's requests go out through, for as long as this Chrome runs
+// The browser contexts the crew's tabs are in, one for each way a run may reach the web (WebWay),
+// each made when the first tab that needs it is opened. proxy: what its requests go out through,
+// for as long as this Chrome runs.
+type CrewSpace = { context?: string; making?: { c: Chrome; id: Promise<string> }; proxy?: CrewProxy };
+const crewSpaces = new Map<WebWay, CrewSpace>();
+const wayOf = (context: string | undefined): WebWay | undefined => {
+  if (context) for (const [way, space] of crewSpaces) if (space.context === context) return way;
+  return undefined;
+};
 // A new crew tab Chrome is holding before its first request, by target: the session to let it go
 // on with once the tab's own session has the gate on.
 const holds = new Map<string, string>();
@@ -398,14 +407,14 @@ async function start(path: string): Promise<Chrome> {
 function gone() {
   const c = chrome;
   chrome = null;
-  crewContext = undefined; // (it went with Chrome: it's kept in memory only)
-  crewContextMaking = null;
   holds.clear();
   shutting.clear();
   shut.clear();
   for (const id of [...unheld.keys()]) notHeld(id);
   working.clear(); // (whoever was at work in it comes back to another Chrome, and holds that)
-  crewProxy?.stop(); crewProxy = undefined; // (the next Chrome's crew gets one of its own, with a new password)
+  // (The crew's contexts went with Chrome. The next one's crew gets proxies of its own, with new passwords.)
+  for (const space of crewSpaces.values()) space.proxy?.stop();
+  crewSpaces.clear();
   if (c) stopChrome(c);
   for (const id of tabs.keys()) tapped("closed", id);
   tabs.clear();
@@ -457,7 +466,9 @@ export function idleAfter(ms: number, o: { drive?: number; work?: number } = {})
 // own text, and it's shown to the crew).
 export const titleKept = (title: unknown) => String(title ?? "").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
 
-const ofCrew = (t: Tab) => !!crewContext && t.context === crewContext;
+const ofCrew = (t: Tab) => !!wayOf(t.context);
+// (A crew tab nobody has yet: blank, and it goes nowhere until it's somebody's.)
+const limitsOf = (t: Tab): WebLimits => t.limits ?? { project: null, gitHubShut: true };
 
 // Another page is in a tab: refs to what was on the last one point at nothing.
 function newPage(t: Tab, url: string) {
@@ -479,7 +490,7 @@ function created(c: Chrome, info: TargetInfo) {
   if (tabs.has(info.targetId)) return;
   const close = () => closeUnopened(c, info.targetId);
   const opener = info.openerId ? tabs.get(info.openerId) : undefined;
-  if (crewContext && info.browserContextId === crewContext) {
+  if (wayOf(info.browserContextId)) {
     const whose = opener?.crew;
     // (Nobody's: opened from a crew tab that has closed since. Nobody could use it.)
     if (!whose) { if (!crewMaking) close(); else adopt(info); return; }
@@ -487,7 +498,7 @@ function created(c: Chrome, info: TargetInfo) {
     if (tabsOf(run).length >= CREW_TABS || !roomForTab()) return close();
     const t = adopt(info);
     t.crew = { ...whose };
-    t.run = run; t.thread = opener!.thread; t.work = opener!.work; t.left = opener!.left;
+    t.run = run; t.thread = opener!.thread; t.work = opener!.work; t.left = opener!.left; t.limits = opener!.limits;
     // (Opened by a frame in it, which may be another site's: not the page's own word for whose it is.)
     t.from = info.openerFrameId && info.openerFrameId !== opener!.id ? "?" : siteOf({ url: opener!.at ?? opener!.url }, opener!.from ?? "about:blank");
     const d = run ? drives.get(run) : undefined;
@@ -664,7 +675,7 @@ export async function navigateTab(id: unknown, typed: unknown): Promise<BrowserT
   const { t, send } = await sessionOf(id);
   notWhileDriven(t);
   // (A crew member's tab you've taken over is still theirs: it goes nowhere they're kept from.)
-  if (ofCrew(t) && await crewRefusalAt(address)) throw refuse(403, `This is ${t.crew?.name ?? "someone else"}'s tab, and their tabs are kept out of that address. Open it in a tab of your own.`);
+  if (ofCrew(t) && await pageRefusalAt(address, limitsOf(t))) throw refuse(403, `This is ${t.crew?.name ?? "someone else"}'s tab, and their tabs are kept out of that address. Open it in a tab of your own.`);
   tapped("navigated", t.id, "address", address);
   await leaveDialog(t, send);
   await send("Page.navigate", { url: address }).catch(stillGoing);
@@ -863,7 +874,7 @@ async function paused(c: Chrome, t: Tab | undefined, p: { requestId: string; fra
   // (Only a page's own address has to be a web address: what Chrome's own pages and extensions ask
   // of Chrome, on chrome: addresses and the like, goes nowhere on the network and is left alone.)
   const judged = !!t && ofCrew(t) && (page || /^(https?|wss?):/i.test(url));
-  const why = closing ? "closed" : !judged ? null : page ? await crewRefusalAt(url).catch(() => "That address couldn't be checked, so it wasn't asked for.") : crewRefusal(url);
+  const why = closing ? "closed" : !judged ? null : page ? await pageRefusalAt(url, limitsOf(t)).catch(() => "That address couldn't be checked, so it wasn't asked for.") : webRefusal(url, limitsOf(t)) ?? crewRefusal(url);
   try {
     if (!why) return void await c.cdp.send("Fetch.continueRequest", { requestId: p.requestId }, session);
     await c.cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, session);
@@ -878,8 +889,8 @@ async function paused(c: Chrome, t: Tab | undefined, p: { requestId: string; fra
 // made for it, once, and Chrome sends them with everything that context asks from then on. By
 // anything else (a page behind a sign-in, another proxy): Chrome does as it would have unasked.
 function authAsked(c: Chrome, p: { requestId: string; authChallenge?: { source?: string; origin?: string } }, session: string | undefined) {
-  const ours = !!crewProxy && p.authChallenge?.source === "Proxy" && p.authChallenge.origin === crewProxy.origin;
-  const authChallengeResponse = ours ? { response: "ProvideCredentials", username: crewProxy!.username, password: crewProxy!.password } : { response: "Default" };
+  const ours = p.authChallenge?.source === "Proxy" ? [...crewSpaces.values()].find((x) => x.proxy?.origin === p.authChallenge!.origin)?.proxy : undefined;
+  const authChallengeResponse = ours ? { response: "ProvideCredentials", username: ours.username, password: ours.password } : { response: "Default" };
   void c.cdp.send("Fetch.continueWithAuth", { requestId: p.requestId, authChallengeResponse }, session).catch(() => {});
 }
 
@@ -888,7 +899,7 @@ function authAsked(c: Chrome, p: { requestId: string; authChallenge?: { source?:
 // came by the proxy, which doesn't connect to an address the crew is kept out of.
 function landed(t: Tab, url: string) {
   if (!ofCrew(t)) return;
-  const why = crewRefusal(url);
+  const why = webRefusal(url, limitsOf(t)) ?? crewRefusal(url);
   if (why) turnBack(t, why, url);
 }
 
@@ -900,7 +911,7 @@ function held1st(c: Chrome, p: { sessionId: string; targetInfo: TargetInfo & { t
   if (!p.waitingForDebugger) return; // (a session of our own asking, or something that was there already)
   const go = () => void c.cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
   if (info.type !== "page") return go();
-  const crews = !!crewContext && info.browserContextId === crewContext;
+  const crews = !!wayOf(info.browserContextId);
   if (crews && shut.has(info.targetId)) { notHeld(info.targetId); return shutHeld(c, info.targetId, sessionId); }
   if (tabs.get(info.targetId)?.going) return go();
   holds.set(info.targetId, sessionId);
@@ -956,7 +967,10 @@ function turnBack(t: Tab, why: string, from: string) {
   // (Told once for each time it's turned back: the request that was failed, then Chrome's page saying so, are one.)
   const again = t.turned?.from === from && Date.now() - t.turned.at < TURNED_MS;
   if (!again) { t.refused ??= why; t.turned = { from, at: Date.now() }; }
-  if (chrome && t.session) void chrome.cdp.send("Page.navigate", { url: "about:blank" }, t.session).catch(() => {});
+  if (!chrome || !t.session) return;
+  const sent = chrome.cdp.send("Page.navigate", { url: "about:blank" }, t.session).catch(() => {});
+  const both: Promise<unknown> = Promise.all([t.blanking, sent]).then(() => { if (t.blanking === both) delete t.blanking; });
+  t.blanking = both;
 }
 
 // What a crew member is told of it, once.
@@ -1837,6 +1851,7 @@ function claimed(who: BrowserCrew): Tab | undefined {
   for (const x of tabsOf(t.run)) {
     if (x.run !== run) { x.refs.clear(); x.labels?.clear(); delete x.said; delete x.saidMore; }
     x.run = run; forWork(x, who.id, currentThread(), workNow());
+    x.limits = limitsHere();
     delete x.left;
   }
   return t;
@@ -1877,6 +1892,10 @@ async function crewSession(who: BrowserCrew, spot?: CrewSpot, check?: () => stri
     s = await sessionOf(t.id);
     drive(who, t);
   } finally { there(); }
+  // Opened while the run could read more of the web than it may now (the setting was turned off, or a
+  // trigger's run came to a tab one of yours left): what's on it isn't read, whatever its address.
+  const needs = wayFor(limitsOf(t));
+  if (!strictEnough(wayOf(t.context) ?? "web", needs)) throw refuse(403, `${needs === "local" ? `${OFF_LINE}, and this page was opened with it on. Only pages on this machine can be opened now` : "This page was opened by a run that could read more of the web than this one may"}. Open what you need again with browser_open.`);
   // Turned back since their last call (a page sent the tab on by itself), or somewhere it shouldn't be now.
   if (!t.refused) landed(t, t.url);
   if (t.refused) throw refuse(403, turnedBack(t));
@@ -1905,7 +1924,7 @@ async function crewSession(who: BrowserCrew, spot?: CrewSpot, check?: () => stri
   return { t, send, still, here };
 }
 
-// The browser context the crew's tabs are in, made when the first of them is opened. It goes when
+// The browser context for a crew tab that reaches the web this way, made when the first of them is opened. It goes when
 // this connection to Chrome does (disposeOnDetach), and Chrome turns its downloads down as it does
 // the default context's.
 let contextWait = 0;
@@ -1916,31 +1935,33 @@ let proxyStarts: typeof startCrewProxy = startCrewProxy;
 // gate on, "refused" its page, "closed". The tab is named by its id, which is its page's frame's too.)
 let shutSeen: ((step: "let go" | "refused" | "closed", tab: string) => void) | undefined;
 export const crewWithin = (o: { tabs?: number; contextAfter?: number; proxy?: typeof startCrewProxy; shut?: typeof shutSeen } = {}) => { MAX_TABS = o.tabs ?? 30; contextWait = o.contextAfter ?? 0; proxyStarts = o.proxy ?? startCrewProxy; shutSeen = o.shut; };
-async function crewContextOf(c: Chrome): Promise<string> {
-  if (crewContext && chrome === c) return crewContext;
+async function crewContextOf(c: Chrome, way: WebWay): Promise<string> {
+  const it: CrewSpace = crewSpaces.get(way) ?? {};
+  crewSpaces.set(way, it);
+  if (it.context && chrome === c) return it.context;
   // (One being made is this Chrome's only: an earlier Chrome's went with it.)
-  if (crewContextMaking?.c === c) return crewContextMaking.id;
+  if (it.making?.c === c) return it.making.id;
   const making = { c, id: (async () => {
     // (Everything it asks for goes through the crew's proxy, this machine's own addresses too:
     // Chrome leaves those out of a proxy unless told otherwise, which is what <-loopback> says.)
     // (No proxy, no context: a crew tab is never opened with the network straight ahead of it.)
-    const proxy = await proxyStarts().catch((e) => { throw refuse(503, `Your browser couldn't be opened: the proxy its pages go out through didn't start (${e instanceof Error ? e.message : String(e)}).`); });
+    const proxy = await proxyStarts(way === "web" ? {} : { route: (host, port) => wayRoute(way, host, port) }).catch((e) => { throw refuse(503, `Your browser couldn't be opened: the proxy its pages go out through didn't start (${e instanceof Error ? e.message : String(e)}).`); });
     if (contextWait) await new Promise((ok) => setTimeout(ok, contextWait));
     if (chrome !== c) { proxy.stop(); throw refuse(503, "Chrome stopped as the tab was being opened."); }
-    crewProxy?.stop();
-    crewProxy = proxy;
+    it.proxy?.stop();
+    it.proxy = proxy;
     try {
       const { browserContextId } = await c.cdp.send("Target.createBrowserContext", { disposeOnDetach: true, proxyServer: proxy.server, proxyBypassList: "<-loopback>" });
       await c.cdp.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId });
-      if (chrome === c) crewContext = browserContextId;
+      if (chrome === c) it.context = browserContextId;
       return browserContextId as string;
     } catch (e) {
-      if (crewProxy === proxy) { proxy.stop(); crewProxy = undefined; }
+      if (it.proxy === proxy) { proxy.stop(); it.proxy = undefined; }
       throw e;
     }
   })() };
-  crewContextMaking = making;
-  void making.id.then(() => {}, () => {}).then(() => { if (crewContextMaking === making) crewContextMaking = null; });
+  it.making = making;
+  void making.id.then(() => {}, () => {}).then(() => { if (it.making === making) it.making = undefined; });
   return making.id;
 }
 
@@ -1949,7 +1970,8 @@ const tabMaking = new Map<string, Promise<Tab>>(); // (two pages opened at once 
 async function crewTabMade(who: BrowserCrew): Promise<Tab> {
   let t = claimed(who);
   // (A tab whose page crashed is closed, and they get a new one: Chrome doesn't always take a crashed one somewhere new.)
-  while (t?.crashed) { await chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {}); dropTab(t.id); t = claimed(who); }
+  // (Nor is one that reaches the web another way than this run is to: a tab stays in the context it was made in.)
+  while (t && (t.crashed || wayOf(t.context) !== wayFor(limitsOf(t)))) { await chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {}); dropTab(t.id); t = claimed(who); }
   if (t) return t;
   const run = runOf(who.id);
   let making = tabMaking.get(run);
@@ -1966,11 +1988,11 @@ async function newCrewTab(who: BrowserCrew, run: string, thread: string | undefi
   let t: Tab;
   crewMaking++;
   try {
-    const browserContextId = await crewContextOf(c);
+    const limits = limitsHere(), browserContextId = await crewContextOf(c, wayFor(limits));
     const { targetId } = await c.cdp.send("Target.createTarget", { url: "about:blank", browserContextId });
     t = tabs.get(targetId) ?? adopt({ targetId, url: "about:blank", title: "", browserContextId });
     delete t.spare;
-    t.crew = crewIs(who);
+    t.crew = crewIs(who); t.limits = limits;
     for (const x of tabs.values()) if (x.crew?.id === who.id && x.left !== undefined && x.run !== run && x.thread === thread && x.work === work) delete x.thread;
     t.run = run; forWork(t, who.id, thread, work);
     if (going && !runs.has(run)) leave(run); // (it ended meanwhile)
@@ -2002,11 +2024,12 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
   let t: Tab;
   let send: Awaited<ReturnType<typeof sessionOf>>["send"];
   try {
-    const no = await crewRefusalAt(address);
+    const no = await pageRefusalAt(address);
     if (no) throw refuse(403, no);
     t = await crewTabMade(who);
     ({ send } = await sessionOf(t.id));
     drive(who, t);
+    if (t.blanking) await Promise.race([t.blanking, new Promise((ok) => setTimeout(ok, 2000).unref())]);
   } finally { there(); }
   delete t.refused; // (of wherever it was before: they're going somewhere new)
   const nav = await send("Page.navigate", { url: address }).catch((e) => { stillGoing(e); return undefined; });

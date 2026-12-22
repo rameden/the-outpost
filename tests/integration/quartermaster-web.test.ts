@@ -13,17 +13,18 @@ process.env.CAMP_APPROVE_PLANS = "0";
 
 const { runExpedition, quartermasterSpec } = await import("../../src/services/run/quartermaster.service.ts");
 const { crewSetup } = await import("../../src/services/run/agent.service.ts");
+const { withExpedition } = await import("../../src/services/run/context.service.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
 after(async () => { rl.close(); await api.close(); });
 
 const names = (tools: { def: object }[]) => tools.flatMap((t) => ("name" in t.def ? [String((t.def as any).name)] : []));
 
-test("the Quartermaster has web search and fetch, and is told to research general questions itself", () => {
+test("the Quartermaster has web search and fetch, and is told to research general questions itself", async () => {
   const spec = quartermasterSpec();
   assert.ok(names(spec.tools).includes("web_search"));
   assert.ok(names(spec.tools).includes("web_fetch"));
   assert.match(spec.persona, /General questions:[\s\S]*web_search[\s\S]*sources/);
-  assert.match(crewSetup(spec), /web_search, web_fetch/);
+  assert.match(await withExpedition({ id: "setup" }, async () => crewSetup(spec)), /web_search, web_fetch/);
 });
 
 test("a general question reaches the model with the web tools on the Quartermaster's turn", async () => {
@@ -32,5 +33,7 @@ test("a general question reaches the model with the web tools on the Quartermast
   const qm = seen.find((b) => whoAsks(b) === "Quartermaster");
   assert.ok(qm, "the Quartermaster was asked");
   const tools = qm.tools.map((t: any) => t.name);
+  // (The roster he plans by is read inside his run too: it says who else can look things up.)
+  assert.match(qm.tools.find((t: any) => t.name === "dispatch").description, /id: scout\)[^\n]*\n[^\n]*tools: [^\n]*web_search/);
   assert.ok(tools.includes("web_search") && tools.includes("web_fetch"), `tools sent: ${tools.join(", ")}`);
 });

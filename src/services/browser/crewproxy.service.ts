@@ -13,9 +13,10 @@
 // context is given (browser.service.ts answers the proxy's first challenge with them). Its own
 // port is one of the addresses the crew is kept out of.
 //
-// What it doesn't see: anything that isn't TCP by way of an HTTP proxy. WebRTC's UDP goes
-// straight out. And it connects straight out itself: on a machine that reaches the web only
-// through a proxy of its own, crew tabs reach what is local and nothing else.
+// What it doesn't see: anything that isn't TCP by way of an HTTP proxy. WebRTC's UDP would
+// go straight out, so Chrome is started with it off (chromeArgs, chrome.service.ts). And it
+// connects straight out itself: on a machine that reaches the web only through a proxy of its own,
+// crew tabs reach what is local and nothing else.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { STATUS_CODES, createServer, request, type ClientRequest, type IncomingMessage, type ServerResponse } from "node:http";

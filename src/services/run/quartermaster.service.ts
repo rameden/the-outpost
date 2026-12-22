@@ -46,6 +46,7 @@ import { findLink, linkedDisplayPath, loadLinks } from "../projects/links.servic
 import { agreeCommands, projectsHome, startProject } from "../projects/newproject.service.js";
 import { allTurns, attachFolder, recordTurn, setPlanAside, threadFor } from "../../stores/threads.store.js";
 import { GENERAL, getProject, history } from "../projects/conversations.service.js";
+import { isConfidential, webAccess } from "./webaccess.service.js";
 import { proposeSkill, proposeSkillFor, skillCatalog } from "../skills/forge.service.js";
 import { wikiWrite } from "../memory/wiki.service.js";
 import { scheduleJob, listJobs, cancelJob } from "../jobs/jobs.service.js";
@@ -968,7 +969,7 @@ export async function reviewerSpec(exp: Pick<QuestHome, "authors" | "earlier">, 
     if (!codeChanged(exp.earlier).length) return { spec };
     const own = resolveModel(spec);
     const authors = [...(exp.authors ?? [])];
-    const confidential = ["careful", "off"].includes(String(getProject(currentProjectId())?.settings?.web ?? ""));
+    const confidential = isConfidential(webAccess());
     const ledger = currentLedger();
     const budgetLeftUsd = ledger?.budget != null ? ledger.budget - ledger.spent : undefined;
     const choice = chooseReviewer({ on: true, approved: reviewProviders(), own: own.model, ownEffort: own.effort, ownTier: isAutoChoice(own.model) ? null : tierOf(own.model), authors,
@@ -1208,7 +1209,7 @@ export async function runExpedition(
   const carries = follows ? carryOn(turn.thread, id, opts.replyTo!, !follows.picksUp) : undefined;
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, headless: opts.headless, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, headless: opts.headless, startedBy: opts.by ?? (opts.job ? `job:${opts.job}` : opts.headless ? "command:line" : undefined), workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, async () => {
       // The way back into this run for a step the user sends again from the page (retryStep).
       const re: Reentry = exp.reentry = { enter: AsyncLocalStorage.snapshot(), steering: opts.steering, sent: new Map(), again: new Set(), out: new Set(), late: [] };
       liveRuns.set(id, exp);
@@ -1567,7 +1568,7 @@ export async function runDirect(
   if (follows && more.aside) followed(turn.thread, id, replyTo!);
   const carries = !follows ? undefined : more.aside ? [] : carryOn(turn.thread, id, replyTo!, !follows.picksUp);
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, headless: more.headless, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, headless: more.headless, startedBy: more.by ?? (more.headless ? "command:line" : undefined), workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {
       // One writer at a time in a linked folder, here too: another conversation may be working in it.
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
       // Talking to a crew member yourself takes every folder it could change before it starts, all

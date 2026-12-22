@@ -6,8 +6,11 @@ import { join } from "node:path";
 import { generateImageFor, imagePath, imageRequest, IMAGE_MODEL } from "./imagegen.tool.ts";
 import { JOURNALED } from "../services/run/oplog.service.ts";
 import { memberFrom } from "../services/crew/crew.service.ts";
+import { withExpedition } from "../services/run/context.service.ts";
 
 const root = () => mkdtempSync(join(tmpdir(), "imagegen-"));
+// (As a crew member calls it: from inside a run. Asked from outside one, a project's web access isn't known and nothing is sent.)
+const inARun = <T>(body: () => Promise<T>) => withExpedition({ id: "drawing" }, body);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 
 test("pictures go only into the member's own outputs folder, as png or webp", () => {
@@ -37,7 +40,7 @@ test("generate_image saves the picture it's sent, and reconcile sees it", async 
   }) as unknown as typeof fetch;
   const tool = generateImageFor("designer", { fetch: fake, root: r });
   assert.equal((await tool.reconcile({ path: "fox.png" })).state, "not_done");
-  const out = await tool.run!({ prompt: "a fox", path: "fox.png", quality: "low" });
+  const out = await inARun(async () => tool.run!({ prompt: "a fox", path: "fox.png", quality: "low" }));
   assert.match(String(out), /Saved a 1024x1024 low-quality PNG .* to camp\/agents\/designer\/outputs\/fox\.png/);
   assert.match(sent.url, /\/images\/generations$/);
   assert.equal(sent.auth, "Bearer test-key");
@@ -50,7 +53,7 @@ test("an API refusal is an error, and nothing is written", async () => {
   process.env.OPENAI_API_KEY = "test-key";
   const fake = (async () => new Response(JSON.stringify({ error: { message: "Your request was rejected by the safety system." } }), { status: 400 })) as unknown as typeof fetch;
   const tool = generateImageFor("designer", { fetch: fake, root: r });
-  await assert.rejects(() => tool.run!({ prompt: "x", path: "no.png" }), /said no \(400\): Your request was rejected/);
+  await assert.rejects(() => inARun(async () => tool.run!({ prompt: "x", path: "no.png" })), /said no \(400\): Your request was rejected/);
   assert.equal(existsSync(join(r, "camp/agents/designer/outputs/no.png")), false);
 });
 

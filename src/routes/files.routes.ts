@@ -8,7 +8,7 @@ import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { byteRange, refuse, send } from "../utils/http.js";
 import { get, post, type Route } from "./router.js";
-import { fromHere } from "../services/outposts/here.service.js";
+import { ACCESS, fromHere } from "../services/outposts/here.service.js";
 import { isTrue, text } from "../utils/body.js";
 import { askedFor, askerOf, heldPage, holdPage, pageAddress, PREVIEW_CSP } from "../services/projects/pagepreview.service.js";
 import type http from "node:http";
@@ -74,11 +74,14 @@ export const filesRoutes: Route[] = [
   post("/api/preview", { text }, async ({ req, res, url, body }) => {
     const { root, path } = await place(url, true);
     const { path: rel } = pageAsset(root, path);
-    return send(res, 200, { page: pageAddress(holdPage({ text: body.text, root, path: rel }, askerOf(req.socket.remoteAddress)), rel) });
+    const asker = askerOf(req.socket.remoteAddress, req.headers, ACCESS.proxied);
+    if (!asker) throw refuse(400, "No preview here: the proxy this page came through doesn't say who is asking, so a preview couldn't be kept to you. Have it send X-Forwarded-For, or open the file on the outpost's own machine.");
+    return send(res, 200, { page: pageAddress(holdPage({ text: body.text, root, path: rel }, asker), rel) });
   }, { fails: explorerFails }),
   get("/api/preview/", async ({ req, res, url }) => {
     const asked = askedFor(url.pathname);
-    const page = asked && heldPage(asked.id, askerOf(req.socket.remoteAddress));
+    const asker = askerOf(req.socket.remoteAddress, req.headers, ACCESS.proxied);
+    const page = asked && asker && heldPage(asked.id, asker);
     if (!asked || !page) throw refuse(404, "That preview has gone: open the file again.");
     const head = { "content-security-policy": PREVIEW_CSP, "referrer-policy": "no-referrer" };
     if (asked.path === page.path) {

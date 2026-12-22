@@ -78,6 +78,7 @@ import { CLAUDE_SETTINGS_FILES, CLAUDE_SETTINGS_PATH, NOT_EDITS, claudeHooksOf }
 import { sandboxAvailable, SANDBOX_NEEDS, type SandboxPlan } from "./sandbox.service.js";
 import { lspFilesMoved, lspOn, lspWarm, withLspEdits } from "../code/lsp.service.js";
 import { getProc } from "./procs.service.js";
+import type { WebAccess } from "./webaccess.service.js";
 import { isGitCut } from "../../utils/gitrun.js";
 import { visible as procVisible } from "../../tools/procs.tool.js";
 
@@ -175,7 +176,7 @@ export function readOutcome(exit: { code: number | null; stdout: string; stderr:
 const tail = (s: string, n: number) => (s.length > n ? "…" + s.slice(-n) : s);
 
 // Runs one hook: its command in the folder, the payload on stdin.
-export async function runHook(hook: RunningHook, payload: HookPayload, cwd: string): Promise<HookOutcome> {
+export async function runHook(hook: RunningHook, payload: HookPayload, cwd: string, web?: WebAccess): Promise<HookOutcome> {
   const box = hookSandbox(hook, cwd);
   if ("refused" in box) return { kind: "error", why: box.refused, notRun: true };
   let exit: { code: number | null; stdout: string; stderr: string; ended: string | null } = { code: null, stdout: "", stderr: "", ended: "It didn't run." };
@@ -193,7 +194,7 @@ export async function runHook(hook: RunningHook, payload: HookPayload, cwd: stri
   await runShell(hook.command, {
     signal: currentSignal(), cwd, input,
     timeoutMs: hook.timeout ? hook.timeout * 1000 : TIMEOUT_MS[hook.event],
-    sandbox: box.plan,
+    sandbox: box.plan, ...(web ? { web } : {}),
     env: { OUTPOST_HOOK_EVENT: payload.event, OUTPOST_PROJECT_DIR: cwd, CLAUDE_PROJECT_DIR: cwd, OUTPOST_FILES: files.join("\n") },
     onExit: (e) => { exit = { code: e.code, stdout: e.stdout, stderr: e.stderr ?? "", ended: e.ended }; },
   });
@@ -701,9 +702,10 @@ export const campHooks = (): LinkHook[] => cleanHooks(campHooksSaved(), CAMP_HOO
 // - context: what they gave (additionalContext, or what they printed), for the run.
 // - blocked: the first that blocked (UserPromptSubmit stops there; SessionStart can't block, so it's shown and that's all).
 // at: who the feed lines are from, and where (a run's id, when there's one).
+// web: the Web access of the project the message is for, on one that no run is going for yet (webaccess.service.ts).
 export type CampHooksSaid = { context: string | null; blocked?: { command: string; reason: string } };
 export async function campHooksFor(event: (typeof CAMP_HOOK_EVENTS)[number], extra: Partial<HookPayload>,
-  at: { who: string; emoji: string; depth: number; expeditionId?: string; questId?: string }, hooks = campHooks()): Promise<CampHooksSaid> {
+  at: { who: string; emoji: string; depth: number; expeditionId?: string; questId?: string }, hooks = campHooks(), web?: WebAccess): Promise<CampHooksSaid> {
   const mine = hooks.filter((h) => h.event === event);
   if (!mine.length) return { context: null };
   const cwd = outpostDir();
@@ -712,7 +714,7 @@ export async function campHooksFor(event: (typeof CAMP_HOOK_EVENTS)[number], ext
   for (const hook of mine) {
     if (currentSignal()?.aborted) break;
     line({ type: "tool", tool: "hook", input: `${event}: ${hook.command}  (the ${w("camp")}'s hooks)` });
-    const o = await runHook(hook, { event, tool: "", input: null, files: [], cwd, run: { expedition: currentExpeditionId(), quest: currentQuestId() }, ...extra }, cwd);
+    const o = await runHook(hook, { event, tool: "", input: null, files: [], cwd, run: { expedition: currentExpeditionId(), quest: currentQuestId() }, ...extra }, cwd, web);
     if (o.kind === "error") { line({ type: "notice", text: `✗ hook: ${hook.command} (${o.why})` }); continue; }
     if (o.kind === "block") {
       if (event === "UserPromptSubmit") {
