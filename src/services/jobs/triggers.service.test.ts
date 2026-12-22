@@ -630,3 +630,68 @@ test("DAT11: an old pull request that comes back into view brings only what was 
   assert.deepEqual(await look(async () => {}), ["#7@m7"]);
   saveTriggers([]);
 });
+
+test("DAT11: checks that failed while a pull request was out of view start work when it comes back, once", async () => {
+  const dir = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "outpost-prs-"));
+  saveTriggers([{ name: "my-prs", kind: "github-pr", task: "Address it.", enabled: true, created: day(1), since: day(1), link: addLink(dir, "read").name } as any]);
+  // Its latest commit was made in March and pushed today, so its time says nothing of when a check failed.
+  const seven = (more: Record<string, unknown> = {}) => pull({ created: OLD, pushed: OLD, ...more });
+  const go = () => look(async () => {});
+  pulls = [seven()];
+  await go();
+  pulls = [seven({ pending: 2 })];
+  assert.deepEqual(await go(), []);
+  pulls = [];
+  assert.deepEqual(await go(), []);
+  pulls = [seven({ failing: ["test"], failedAt: soon(-1000), mark: "m1" })];
+  assert.deepEqual(await go(), ["#7@m1"]);
+  assert.deepEqual(kept().checks, { 7: ["aaa111aaa111:test"] });
+  // Gone and back with the same check failing: its mark moved because a comment was resolved, and nothing is new.
+  pulls = []; await go();
+  assert.deepEqual(kept().checks, { 7: ["aaa111aaa111:test"] }, "kept while it's out of view");
+  pulls = [seven({ failing: ["test"], mark: "m2" })];
+  assert.deepEqual(await go(), []);
+  // Back with another one failing, and then with the same ones on a new commit.
+  pulls = []; await go();
+  pulls = [seven({ failing: ["test", "lint"], mark: "m3" })];
+  assert.deepEqual(await go(), ["#7@m3"]);
+  pulls = []; await go();
+  pulls = [seven({ head: "bbb222bbb222bbb", failing: ["test"], mark: "m4" })];
+  assert.deepEqual(await go(), ["#7@m4"]);
+  // Passing in view, so the next failure on it is new.
+  pulls = [seven({ head: "bbb222bbb222bbb" })]; await go();
+  assert.deepEqual(kept().checks, {});
+  // Never seen before: by when the check failed, not by its commit.
+  pulls = [...pulls, seven({ number: 5, failing: ["test"], failedAt: soon(-1000), mark: "m5" }), seven({ number: 4, failing: ["test"], failedAt: OLD, mark: "m6" })];
+  assert.deepEqual(await go(), ["#5@m5"]);
+  saveTriggers([]);
+});
+
+test("a check that failed after the trigger was made counts on its first good look, one from before doesn't", async () => {
+  const dir = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "outpost-prs-"));
+  saveTriggers([{ name: "my-prs", kind: "github-pr", task: "Address it.", enabled: true, created: soon(-60_000), since: soon(-60_000), link: addLink(dir, "read").name } as any]);
+  pulls = [pull({ created: OLD, failing: ["test"], failedAt: soon(-1000), mark: "m1" }), pull({ number: 6, created: OLD, failing: ["test"], failedAt: OLD, mark: "m2" })];
+  assert.deepEqual(await look(async () => {}), ["#7@m1"]);
+  saveTriggers([]);
+});
+
+test("DAT11: a trigger kept from before whose source fails first still starts what was made since its last good read", async () => {
+  const hour = 3_600_000, seen = Array.from({ length: 30 }, (_, k) => `#${60 - k}`);
+  const failing = { ...github, githubIssues: async () => { throw new Error("HTTP 502"); } };
+  // Its last look, three hours ago, was a good one; then GitHub fails on this version.
+  await watchIssues(60, { primed: true, lastPoll: soon(-3 * hour), seen });
+  room = 500;
+  open.push({ n: 61, created: soon(-2 * hour), updated: soon(-2 * hour) });
+  open.find((i) => i.n === 5)!.updated = soon(-4 * hour);
+  for (let k = 0; k < 2; k++) assert.deepEqual(await pollTrigger(kept(), failing, async () => {}), []);
+  assert.deepEqual(await peek(), ["#61"]);
+  assert.equal(kept().lastGood, undefined, "not needed once a look read everything");
+  // It was failing before this version came: when it last read them isn't known, only what it had by then.
+  await watchIssues(60, { primed: true, lastPoll: soon(-60_000), lastError: "HTTP 502", seen });
+  room = 500;
+  open.push({ n: 61, created: soon(-2 * hour), updated: soon(-2 * hour) });
+  open.find((i) => i.n === 5)!.updated = soon(-4 * hour);
+  assert.deepEqual(await pollTrigger(kept(), failing, async () => {}), []);
+  assert.deepEqual(await peek(), ["#61"], "#5 was there, out of its sight");
+  saveTriggers([]);
+});

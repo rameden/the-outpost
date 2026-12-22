@@ -78,6 +78,7 @@ export type Trigger = {
   heard?: Record<string, string>; // github-pr: per pull request, the latest feedback it has dealt with (see pullItems)
   heardAt?: string;      // github-pr: when it last read your pull requests
   there?: Record<string, string>; // github-pr: per pull request, the last look it was there on (see pollTrigger)
+  checks?: Record<string, string[]>; // github-pr: the checks that were failing on that look, for the ones that had some (TriggerItem's pr.checks)
   whole?: boolean;       // github-issue, jira: the last look read everything there was (not set: made before this was kept)
   waiting?: string[];    // the items found new that haven't been started yet: more than a few at once, or one that couldn't be
   watching?: string;     // linear, jira: a fingerprint of the filter it last ran with (see watching below)
@@ -88,17 +89,18 @@ export type Trigger = {
   startError?: string;   // while an item that couldn't be started is still to be tried again: "Couldn't start APP-1 (try 1 of 3): …"
   gaveUp?: GaveUp[];     // the latest few items it gave up on, newest first: kept on its card until you clear them or turn it back on
   lastPoll?: string;
+  lastGood?: string;     // github-issue, jira: the last look that could read its source, kept while they fail before `whole` is known (see pollFailed)
   lastError?: string;    // its source couldn't be read on the last look (cleared by the next good one)
 };
 // An item a trigger tried MAX_TRIES times to start, and then stopped trying: when, and why.
 export type GaveUp = { id: string; title: string; url: string; at: string; why: string };
 // pr: the pull request an item is about (github-pr). continues: the run to reply to, when a
 // conversation already worked on it. describe: it's new commits, for the Scribe to describe.
-// pushed: when its latest commit was made, if that one's checks failed.
+// checks: those that fail, each with the commit it failed on; failedAt: when the last of them did.
 // uid: the source's own id for it, which stays when what it's called changes (linear: an issue
 // moved to another team gets a new identifier). updated, created: when it last changed and was made.
 export type TriggerItem = { id: string; title: string; url: string; body: string; jira?: string; linear?: string; uid?: string; updated?: string; created?: string;
-  pr?: { number: number; branch: string; pushed?: string; continues?: string; describe?: boolean } };
+  pr?: { number: number; branch: string; checks?: string[]; failedAt?: string; continues?: string; describe?: boolean } };
 
 export function loadTriggers(): Trigger[] {
   // A file that can't be read is none, but never silently: the next save would write over it, so
@@ -217,7 +219,7 @@ export function pullItems(list: Pull[], describe: boolean, since?: (pr: number) 
   const key = (s: Said) => `${s.who}|${s.when}|${s.kind}`;
   for (const p of list) {
     if (p.state !== "OPEN") continue;
-    const pr = { number: p.number, branch: p.branch, ...(p.pushed && p.failing.length ? { pushed: p.pushed } : {}), ...(conversationOf(p) ? { continues: conversationOf(p)!.expedition } : {}) };
+    const pr = { number: p.number, branch: p.branch, ...(p.failing.length ? { checks: p.failing.map((c) => `${p.head.slice(0, 12)}:${c}`), failedAt: p.failedAt ?? p.pushed } : {}), ...(conversationOf(p) ? { continues: conversationOf(p)!.expedition } : {}) };
     const from = since?.(p.number), waiting = new Set(p.said.map(key));
     const missed = from ? (p.heard ?? []).filter((s) => s.kind !== "line" && s.when > from && !waiting.has(key(s))) : [];
     const latest = [...p.said, ...missed].reduce<string | undefined>((top, s) => (!top || s.when > top ? s.when : top), undefined);
@@ -287,10 +289,12 @@ function giveUp(t: Trigger, item: TriggerItem, why: string): GaveUp[] {
 // What the card says of items still being tried: this look's latest failure, or, when this look
 // didn't try them again (no room), the line it had.
 const stillStarting = (t: Trigger, line: string | undefined, tries: Record<string, number>) => line ?? (Object.keys(tries).length ? t.startError : undefined);
+// lastPoll is moved by a failed look too (pollDue waits from it). A trigger from a version that didn't
+// keep `whole` needs to know when its source was last read, which its lastPoll said until now.
 const pollFailed = (t: Trigger, e: any) => {
   failures.set(t.name, (failures.get(t.name) ?? 0) + 1);
   const msg = String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ");
-  update(t.name, { lastPoll: new Date().toISOString(), lastError: msg.slice(0, 300) });
+  update(t.name, { lastPoll: new Date().toISOString(), lastError: msg.slice(0, 300), ...(t.whole === undefined && !t.lastGood && !t.lastError ? { lastGood: t.lastPoll } : {}) });
 };
 
 // ---------- A Linear trigger's look ----------
@@ -420,8 +424,9 @@ async function pollLinear(t: Trigger, sources: Sources, hand?: Hand): Promise<Tr
 //
 // A pull request is there while it's among your latest changed, so an old one comes back when
 // anything touches it, or when others go. One that wasn't there on the last look brings only what
-// was said since it last was (or, never seen, since the trigger began watching), or the checks that
-// fail on a push made since, unless it was opened since.
+// was said since it last was and the checks that fail now and didn't then (a check ends when it
+// ends: neither the commit's time nor the push's says when). One never seen, and not opened since
+// the last look, brings what was said, and the checks that failed, since the trigger began watching.
 export async function pollTrigger(t: Trigger, sources: Sources = defaultSources, hand?: Hand): Promise<TriggerItem[]> {
   // Everything is paused (pause.store.ts): nothing is looked for, so nothing is marked as seen, and
   // whatever arrives meanwhile starts its conversation on the first poll after you resume.
@@ -455,17 +460,30 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
   const present = new Set(items.map((i) => i.id));
   // Kept by a version that didn't say which were waiting: the ones it had tried are.
   const waited = new Set(primed ? t.waiting ?? Object.keys(t.tries ?? {}) : []);
+  const newestHad = items.reduce<string | undefined>((top, i) => (seen.has(i.id) ? later(i.created, top) : top), undefined);
   const wasThere = (i: TriggerItem): boolean => {
     // A pull request that has come back (one pushed to is told by its head: known, below).
-    if (i.pr) return !i.pr.describe && away(i.pr.number) && when(i.created) <= when(t.heardAt) && when(later(i.updated, i.pr.pushed)) <= when(t.there![String(i.pr.number)] ?? t.since ?? t.created);
+    if (i.pr) {
+      const n = i.pr.number, last = t.there?.[String(n)];
+      if (i.pr.describe || !away(n) || when(i.created) > when(t.heardAt)) return false;
+      if (!last) return when(later(i.updated, i.pr.failedAt)) <= when(t.since ?? t.created);
+      const failing = t.checks?.[String(n)] ?? [];
+      return when(i.updated) <= when(heardFrom?.(n) ?? last) && (i.pr.checks ?? []).every((c) => failing.includes(c));
+    }
     // Kept by a version that read fewer and didn't say when there were more: if it may have been
-    // cut short, only what was made or changed since its last look is new.
-    if (t.whole === undefined) return before.length >= (ONCE_READ[t.kind] ?? Infinity) && !!t.lastPoll && when(later(i.created, i.updated)) <= when(t.lastPoll);
+    // cut short, only what was made or changed since it last read its source is new. If that was
+    // failing already when this version came, nothing says when that was: then it's what was made
+    // after the newest of the items it has had.
+    if (t.whole === undefined) {
+      if (before.length < (ONCE_READ[t.kind] ?? Infinity) || !t.lastPoll) return false;
+      const good = t.lastGood ?? (t.lastError ? undefined : t.lastPoll);
+      return good ? when(later(i.created, i.updated)) <= when(good) : when(i.created) <= when(newestHad);
+    }
     return !t.whole && when(i.created) <= when(t.floor);
   };
   // Not yet primed: only what changed after the trigger began watching is new (an item that doesn't say when it changed isn't).
   const isNew = (i: TriggerItem) => !seen.has(i.id) && (waited.has(i.id) ||
-    (primed ? !refiltered && !wasThere(i) : !!t.since && !!i.updated && when(i.updated) > when(t.since)));
+    (primed ? !refiltered && !wasThere(i) : !!t.since && when(later(i.updated, i.pr?.failedAt)) > when(t.since)));
   // A pull request's description is redrafted when its head moves, not when the pull request is
   // first seen: one opened since the last look is noted, and its next push is what starts the Scribe.
   const known = (i: TriggerItem) => !i.pr?.describe || before.some((s) => s.startsWith(`#${i.pr!.number}^`));
@@ -480,7 +498,7 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
   items.filter((i) => noted.includes(i.id)).forEach(dealt);
   // Noted (and primed) before anything is handed on, so a stop part-way doesn't start what was already there.
   update(t.name, { seen: keptSeen(nowSeen, present), primed: true, lastPoll: now, waiting: stillWaiting(startable), ...(watch ? { watching: watch } : {}),
-    ...(t.kind === "github-pr" ? {} : { whole: !read.more, floor: !read.more ? undefined : t.kind === "github-issue" ? oldestMade(items) ?? now : now }) });
+    ...(t.kind === "github-pr" ? {} : { whole: !read.more, lastGood: undefined, floor: !read.more ? undefined : t.kind === "github-issue" ? oldestMade(items) ?? now : now }) });
   const tried = (i: TriggerItem) => t.tries?.[i.id] ?? 0;
   const started: TriggerItem[] = [], tries: Record<string, number> = {}, waiting = new Set<TriggerItem>(startable);
   let startError: string | undefined, attempts = 0;
@@ -512,7 +530,11 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
     for (const n of Object.keys(heard)) if (!held.has(n) && when(heard[n]) < floor) delete heard[n];
     if (!read.there) return { heard, heardAt: now };
     const there = Object.entries({ ...(t.there ?? {}), ...Object.fromEntries(read.there.map((n) => [String(n), now])) });
-    return { heard, heardAt: now, there: Object.fromEntries(there.sort((a, b) => when(b[1]) - when(a[1])).slice(0, MAX_THERE)) };
+    const kept = Object.fromEntries(there.sort((a, b) => when(b[1]) - when(a[1])).slice(0, MAX_THERE));
+    const checks = { ...(t.checks ?? {}) };
+    for (const n of read.there) delete checks[String(n)];
+    for (const { pr } of items) if (pr?.checks) checks[String(pr.number)] = pr.checks;
+    return { heard, heardAt: now, there: kept, checks: Object.fromEntries(Object.entries(checks).filter(([n]) => kept[n])) };
   })() : {};
   update(t.name, { lastError: undefined, startError: stillStarting(t, startError, tries), waiting: stillWaiting([...waiting]), tries: Object.keys(tries).length ? tries : undefined, ...pr });
   return started;

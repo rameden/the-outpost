@@ -75,12 +75,12 @@ test("its mark moves only for news: a reviewer's new comment or a check that fai
   const theirs = reviewed(); theirs.comments.nodes.push(line(who("ben"), at(11), "One more thing."));
   assert.notEqual(P.readPull(theirs, "ryley", link.name).mark, before);
 
-  const failed = { __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "FAILURE" };
+  const failed = { __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "FAILURE", completedAt: at(9, 12) };
   const going = { __typename: "CheckRun", name: "lint", status: "IN_PROGRESS", conclusion: null };
   const midway = P.readPull(node({ commits: { nodes: [commit(at(9, 9), [failed, going])] } }), "ryley", link.name);
   assert.deepEqual([midway.failing, midway.pending, midway.mark], [[], 1, ""], "while checks are still running, nothing has failed yet");
   const settled = P.readPull(node({ commits: { nodes: [commit(at(9, 9), [failed, { ...going, status: "COMPLETED", conclusion: "SUCCESS" }])] } }), "ryley", link.name);
-  assert.deepEqual(settled.failing, ["test"]);
+  assert.deepEqual([settled.failing, settled.failedAt], [["test"], at(9, 12)]);
   assert.ok(settled.mark);
   const ready = P.readPull(node({ reviewDecision: "APPROVED" }), "ryley", link.name);
   assert.ok(P.readyToMerge(ready) && !P.waitsOnYou(ready));

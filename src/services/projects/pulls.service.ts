@@ -204,23 +204,33 @@ function saveWatch(prs: Record<string, PrState>) {
 }
 export const prStates = (): PrState[] => Object.values(loadWatch());
 
+// Pull requests asked about by their address that GitHub gave no answer for: each is left alone for
+// two minutes, then twice as long after each failure in a row, up to fifteen.
+const REFUSED_MS = 2 * 60_000, REFUSED_MOST_MS = 15 * 60_000;
+export const refused = new Map<string, Backoff>();
+
 // One worktree's pull request as it stands now, or null if its branch has none. url: ask about that
 // pull request instead of the branch's (one it's followed by its address: see checkPullRequests).
 // The pull request outlives the worktree: with the folder gone, it's asked about from the linked folder.
 async function look(w: { conversation: string; link: string; path: string }, before?: PrState, url?: string): Promise<PrState | null> {
   const here = existsSync(w.path);
   if (!here && !(url ??= before?.url)) return null;
+  // Its folder isn't linked any more, or GitHub keeps refusing (you lost access to the repository, say): what was known stays.
+  if (!here && !linkedFolder(w.link)) return before ?? null;
+  if (url && refused.get(url)?.waiting()) return before ?? null;
   // A branch that was never pushed can't have a pull request: don't ask GitHub about it.
   if (!url) {
     try { if (!(await askGit(w.path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]))) return null; }
     catch { return before ?? null; } // git gave no answer: keep what was known
   }
   let pr: any;
-  try { pr = JSON.parse(await ghIn(here ? w.path : linkedFolder(w.link) ?? process.cwd(), ["pr", "view", ...(url ? [url] : []), "--json", "number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName"])); }
+  try { pr = JSON.parse(await ghIn(here ? w.path : linkedFolder(w.link)!, ["pr", "view", ...(url ? [url] : []), "--json", "number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName"])); }
   catch (e: any) {
     if (!url && /no pull requests? found/i.test(String(e?.message))) return null; // the branch has none: one it had before is asked about by its address
+    if (url) { if (!refused.has(url)) refused.set(url, new Backoff(REFUSED_MS, REFUSED_MOST_MS)); refused.get(url)!.failed(); }
     return before ?? null; // GitHub couldn't be reached: keep what was known
   }
+  if (url) refused.delete(url);
   const rollup: any[] = pr.statusCheckRollup ?? [];
   const branch = String(pr.headRefName ?? before?.branch ?? "");
   const elsewhere = !!url && (here ? (await tryGit(w.path, ["symbolic-ref", "-q", "--short", "HEAD"])) !== branch : !!before?.elsewhere);
@@ -316,7 +326,7 @@ export async function checkPullRequests(now = Date.now(), ask: typeof look = loo
       const on = onFile[p.path]?.url === p.url ? onFile[p.path] : Object.values(onFile).find((o) => o.url === p.url);
       if (on?.seen) p.seen = on.seen;
     }
-    const same = (p: PrState) => JSON.stringify({ ...p, checked: "", firstSeen: "" });
+    const same = (p: PrState) => JSON.stringify(Object.entries({ ...p, checked: "", firstSeen: "" }).sort(([a], [b]) => a.localeCompare(b)));
     const changed = Object.keys(next).length !== Object.keys(onFile).length || Object.values(next).some((p) => !onFile[p.path] || same(p) !== same(onFile[p.path]));
     if (changed) { saveWatch(next); emit({ type: "changed", what: "prs" }); }
     return Object.values(changed ? next : onFile);
@@ -381,6 +391,7 @@ export type Pull = {
   review: "approved" | "changes" | null;
   conflicts: boolean;
   failing: string[];        // checks that failed on the latest commit, once none are still running
+  failedAt?: string;        // when the last of those failed
   pending: number;          // checks still running
   said: Said[];             // what's waiting on you: every open line comment, and whatever was said since your last push
   unresolved: number;       // review threads nobody has resolved
@@ -404,7 +415,7 @@ const QUERY = `query($q: String!) {
         reviews(last: 40) { nodes { author { login __typename } submittedAt state body } }
         reviewThreads(last: 60) { nodes { isResolved path line comments(last: 6) { nodes { author { login __typename } createdAt body } } } }
         commits(last: 60) { nodes { commit { committedDate } } }
-        latest: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 60) { nodes { __typename ... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } }
+        latest: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 60) { nodes { __typename ... on CheckRun { name conclusion status completedAt } ... on StatusContext { context state createdAt } } } } } } }
       }
     }
   }
@@ -492,6 +503,7 @@ export function readPull(n: any, me: string, link: string): Pull {
 
   const isOpen = n.state === "OPEN";
   const failing = pending ? [] : failed;
+  const failedAt = failing.length ? checks.filter(checkFailed).map((c) => String(c.completedAt ?? c.createdAt ?? "")).sort().at(-1) : "";
   const latest = said.at(-1)?.when ?? "";
   const mark = isOpen && (said.length || failing.length)
     ? createHash("sha1").update(`${latest}|${failing.length ? `${n.headRefOid}:${[...failing].sort().join(",")}` : ""}`).digest("hex").slice(0, 10) : "";
@@ -500,7 +512,7 @@ export function readPull(n: any, me: string, link: string): Pull {
     state: n.state === "MERGED" ? "MERGED" : isOpen ? "OPEN" : "CLOSED", draft: n.isDraft === true, created: n.createdAt, ...(n.mergedAt ? { merged: n.mergedAt } : {}),
     review: reviewOf(n.reviewDecision),
     conflicts: n.mergeable === "CONFLICTING",
-    failing, pending, said, unresolved: threads.filter((t) => !t.isResolved && lines(t).length).length, earlier: everything.length - said.length,
+    failing, ...(failedAt ? { failedAt } : {}), pending, said, unresolved: threads.filter((t) => !t.isResolved && lines(t).length).length, earlier: everything.length - said.length,
     heard: [...everything].sort((a, b) => a.when.localeCompare(b.when)).slice(-HEARD).map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, ...(pushed ? { pushed } : {}), mark,
   };
 }
