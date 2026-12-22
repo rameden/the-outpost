@@ -39,3 +39,16 @@ export function friendlyModel(id: string, name?: string, all: readonly Named[] =
   }
   return long ? `${shown} · 1M context` : shown;
 }
+
+// The same name for a narrow place (a card on the crew bar), whoever makes the model: "Sonnet 5.6",
+// "Gemini 4 Neon", "GPT-6.3 Astra". The name its provider lists it by, or, until the list is here and for
+// a provider that names its models by id, one read from the id ("groq:openai/gpt-oss-120b" → "GPT-OSS 120b").
+export function modelTitle(id: string, all: readonly Named[] = []): string {
+  if (isAuto(id)) return autoName(id);
+  const own = all.find((m) => m.id === id)?.name ?? "";
+  const bare = id.replace(/:free$/, "").replace(/^.*[:/]/, "").replace(/-\d{8}$/, ""); // no provider, maker or date
+  if (/^claude-/.test(bare)) return friendlyModel(bare, own, all).replace(/^Claude /, "");
+  if (own && !looksLikeId(own.replace(/^.*\//, ""), bare)) return own;
+  if (/^o\d/.test(bare)) return bare; // OpenAI's o-series is written small: "o3-mini"
+  return fromId(bare).replace(/^(Chat)?gpt /i, (_, chat) => `${chat ? "Chat" : ""}GPT-`).replace(/^GPT-Oss\b/, "GPT-OSS").replace(/^Deepseek\b/, "DeepSeek");
+}
