@@ -76,6 +76,8 @@ export function standPlan(exp: Expedition, steps: PlanStepLine[]) {
       if (was.reports.has(n) && (was.done.has(n) || was.work.has(n))) board.reports.set(n, was.reports.get(n)!);
     }
     if (was.before) board.before = new Set([...was.before].filter((n) => same.has(n) && (board.done.has(n) || board.ended.has(n))));
+    // (How often each has come back unfinished: a revised plan doesn't start that count again.)
+    for (const [n, times] of was.tries ?? []) if (same.has(n)) (board.tries ??= new Map()).set(n, times);
   }
   exp.board = board;
   if (was) revisedTo.set(was, exp.board);

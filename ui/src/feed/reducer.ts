@@ -276,7 +276,7 @@ const PROVISIONAL_END_TEXT = "This stopped while the page was away, and its endi
 // A plan's list once its run has ended. A step that never started because one before it isn't
 // finished (held) is not the Quartermaster's own, done with the run: it is marked as left.
 const planEnded = (n: PlanNode, e: EventOf<"expedition_end">): PlanNode => ({ ...n, ended: e.status,
-  ...(e.held?.length ? { steps: n.steps.map((st) => (e.held!.includes(st.n) && !st.quests.length ? { ...st, left: "it comes after a step that isn't finished" } : st)) } : {}) });
+  ...(e.heldSteps?.length ? { steps: n.steps.map((st) => (e.heldSteps!.includes(st.n) && !st.quests.length ? { ...st, left: "it comes after a step that isn't finished" } : st)) } : {}) });
 function endExpedition(s: FeedState, e: EventOf<"expedition_end">, provisional = false) {
   const exp = s.open[e.id];
   if (!exp) {
@@ -406,6 +406,21 @@ function addReturn(s: FeedState, e: EventOf<"return">) {
   setCrew(s, e.who, "idle", e.status === "done" ? "Returned with a report" : `Returned (${e.status.replace(/_/g, " ")})`);
 }
 
+// Steps that came back unfinished are finished after all (a check that failed after them passes
+// now): neither the list nor the quest's own row says "not finished" any more.
+function stepsFinished(s: FeedState, e: EventOf<"step_finished">) {
+  const plan = e.expeditionId ? s.open[e.expeditionId]?.plan : undefined;
+  if (!plan) return;
+  const rows = new Set<string>();
+  s.items = replaceNode(s.items, plan, (n) => n.kind !== "plan" ? n : { ...n, steps: n.steps.map((st) => {
+    if (!e.steps.includes(st.n)) return st;
+    for (const q of st.quests) rows.add(q.node);
+    const { left: _left, ...rest } = st;
+    return { ...rest, quests: st.quests.map(({ unfinished: _was, ...q }) => q) };
+  }) });
+  for (const row of rows) s.items = replaceNode(s.items, row, (n) => { if (n.kind !== "quest") return n; const { unfinished: _was, ...rest } = n; return rest; });
+}
+
 // The plan stands: its steps become a list in the run, right where the approved plan's card is.
 // A plan submitted again (after changes) replaces the list, keeping the quests already sent against their steps.
 function addPlan(s: FeedState, e: EventOf<"plan">) {
@@ -504,6 +519,7 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
     }
     case "process": addProcess(s, e); break;
     case "plan": addPlan(s, e); break;
+    case "step_finished": stepsFinished(s, e); break;
     case "return": addReturn(s, e); break;
     case "ask": addAsk(s, e); break;
     case "explained": explainAsk(s, e); break;

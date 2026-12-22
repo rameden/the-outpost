@@ -381,6 +381,26 @@ test("a ticket hears once that its work is ready to look over, and once that its
   j.saveWriteBack({ on: false });
 });
 
+test("a run that ended with steps of its plan not finished doesn't move its ticket to review", async () => {
+  const m = await import("../../src/services/integrations/jiramoments.service.ts");
+  j.saveWriteBack({ on: true });
+  const wrote: string[] = [];
+  const write = async (event: string, key: string | undefined) => { wrote.push(`${event} ${key}`); return `Commented on ${key}.`; };
+  // A run that ended on its own terms with steps of its plan not finished isn't ready to look over: no comment, no move, and the feed says why.
+  recordTurn({ thread: "jm-5", expedition: "jm-5", agent: "quartermaster", direct: false, task: "Work on MP-555", reply: "All done.\n\n## Not finished\n- Step 1 is not finished: its checks still fail.", status: "done", jira: "MP-555",
+    unfinished: ["Step 1 (Artificer) is not finished: its checks still fail (✗ npm test in links/web).", "Step 2 wasn't started: it comes after step 1."] });
+  const said: string[] = [];
+  const { onEvent } = await import("../../src/services/run/events.service.ts");
+  const off = onEvent((e) => { if (e.type === "notice") said.push(e.text); });
+  assert.equal(await m.runFinished("jm-5", "done", { changed: true, write }), null, "steps of its plan aren't finished");
+  off();
+  assert.deepEqual([wrote, said], [[], ["MP-555 isn't moved to review: 2 of the plan's steps aren't finished."]]);
+  // The run after it finishes them: now it is said.
+  recordTurn({ thread: "jm-5", expedition: "jm-6", agent: "quartermaster", direct: false, task: "Fix the check", reply: "Fixed.", status: "done" });
+  assert.equal(await m.runFinished("jm-6", "done", { changed: true, write }), "Commented on MP-555.");
+  assert.deepEqual(wrote, ["review MP-555"]);
+});
+
 // ---------- Chains ----------
 test("a chained request waits for the work before it, starts when that finished cleanly, and is held when it didn't", () => {
   const flying = new Set(["a"]);

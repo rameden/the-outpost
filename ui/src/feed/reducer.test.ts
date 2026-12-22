@@ -569,10 +569,14 @@ describe("the plan as a list", () => {
     expect(says(s)).toEqual(["1 failed (Artificer)", "2 done (Scout)", "3 todo"]);
     expect(findNodes(s.items, "quest").map((q) => q.unfinished)).toEqual(["its checks still fail (✗ npm test in links/web)", undefined]);
     // The run ends "done": the step that never started is not the Quartermaster's own, done with the run.
-    const ended = feedOf([{ type: "expedition_end", id: "A", status: "done", text: "All done.", held: [3] }], s);
+    const ended = feedOf([{ type: "expedition_end", id: "A", status: "done", text: "All done.", heldSteps: [3] }], s);
     expect(says(ended)).toEqual(["1 failed (Artificer)", "2 done (Scout)", "3 failed"]);
     // Without the camp's word on it, a step nobody was sent on is done with a run that ends well (as before).
     expect(says(feedOf([{ type: "expedition_end", id: "A", status: "done", text: "All done." }], s))[2]).toBe("3 done");
+    // The check that failed after it passes now, after someone else's work in the folder: neither the list nor its row says "not finished" any more.
+    const passes = feedOf([{ type: "step_finished", steps: [1], expeditionId: "A" }], s);
+    expect(says(passes)).toEqual(["1 done (Artificer)", "2 done (Scout)", "3 todo"]);
+    expect(findNodes(passes.items, "quest").map((q) => q.unfinished)).toEqual([undefined, undefined]);
     // Sent again and back finished, it is done.
     s = feedOf([{ type: "dispatch", ...smith, questId: "q3", expeditionId: "A", brief: "Backend, fixed", step: 1 }, { type: "return", ...smith, status: "done", questId: "q3", expeditionId: "A" }], s);
     expect(says(s)[0]).toBe("1 done (Artificer, Artificer)");

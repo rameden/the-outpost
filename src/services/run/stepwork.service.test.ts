@@ -117,8 +117,8 @@ test("a kept branch that is gone: in the folder if its work is, lost if it isn't
   const said = await whereNow(board, at(r.root));
   assert.equal(board.done.has(1), false);
   assert.equal(board.work.get(1)!.places[0].at, "lost");
-  assert.match(board.ended.get(1)!, /NOT in the folder, and the branch that kept it \(outpost\/quest-cccc3333\) is gone \(its work is still there as the commit \w{10}: `git branch outpost\/quest-cccc3333 \w{10}` in that repository brings the branch back\)/);
-  assert.match(said.join("\n"), /was kept on the branch outpost\/quest-cccc3333, which is gone, and it isn't in the folder/);
+  assert.match(board.ended.get(1)!, /NOT in the folder as it was kept \(never brought in, or brought in and changed since\), and the branch that kept it \(outpost\/quest-cccc3333\) is gone \(its work is still there as the commit \w{10}: `git branch outpost\/quest-cccc3333 \w{10}` in that repository brings the branch back\)/);
+  assert.match(said.join("\n"), /was kept on the branch outpost\/quest-cccc3333, which is gone, and the folder's files don't read as that work left them: it was never brought in, or it was and has been changed since/);
   assert.equal(goesNow(board, 2), false);
   // Picked up again, still lost, and nothing new to say about it.
   const twice = boardFrom(JSON.parse(JSON.stringify(boardToKeep(board))));
@@ -158,19 +158,116 @@ test("two steps kept on branches, the second after the first: neither is in, and
   assert.equal(board.work.get(1)!.places[0].at, "branch");
 });
 
-test("a step that was being brought in when the outpost went down: on its branch while that is there, in the folder once the branch is gone", async () => {
+test("a step that was being brought in when the outpost went down: by what its branch holds, the same however many times the board is picked up", async () => {
   const r = repo();
-  r.git("branch", "outpost/quest-9999aaaa"); // cut, and nothing committed to it yet: its work is in a worktree
-  const saved = { steps: STEPS, done: [], unfinished: [left(1, { status: "done", places: [{ link: "web", at: "landing", branch: "outpost/quest-9999aaaa" }] }, "landing")] };
+  const base = r.git("rev-parse", "HEAD");
+  // Killed before the worktree's work was committed to its branch: the branch is still where it was cut, and the work is in the worktree.
+  const tree = join(scratch, `tree-${made}`);
+  r.git("worktree", "add", "-q", "-b", "outpost/quest-9999aaaa", tree, base);
+  writeFileSync(join(tree, "feature.txt"), "the step's work\n");
+  const saved = { steps: STEPS, done: [], unfinished: [left(1, { status: "done", places: [{ link: "web", at: "landing", branch: "outpost/quest-9999aaaa", base }] }, "landing")] };
   let board = boardFrom(saved);
   await whereNow(board, at(r.root));
   assert.equal(board.done.has(1), false, "a branch level with the folder says nothing of a worktree's uncommitted work");
+  assert.match(board.ended.get(1)!, /was being brought into the folder when the \w+ went down, and is NOT known to be there: its changes are in its worktree, .*tree-\d+, not committed and not in the folder \(its branch is outpost\/quest-9999aaaa\)/);
+  // Picked up a second time (Resume again, another restart), from what the first wrote: still not in the folder.
+  for (let time = 2; time <= 3; time++) {
+    board = boardFrom(JSON.parse(JSON.stringify(boardToKeep(board))));
+    const said = await whereNow(board, at(r.root));
+    assert.equal(board.done.has(1), false, `pick-up ${time}: a branch whose tip is where it was cut holds no work, so the folder having that commit isn't the work being in`);
+    assert.doesNotMatch(said.join("\n"), /in the folder now|is finished now/);
+    assert.equal(goesNow(board, 2), false);
+  }
+  // The same as the first pick-up of the build before this kept it (a branch place with no base on record): not "in" either.
+  const older = boardFrom({ steps: STEPS, done: [], unfinished: [left(1, { status: "done", places: [{ link: "web", at: "branch", branch: "outpost/quest-9999aaaa", tip: base, why: "the camp went down while it was being brought into the folder" }] }, "landing")] });
+  await whereNow(older, at(r.root));
+  assert.equal(older.done.has(1), false);
+  // Its work committed to the branch before the outpost went down: kept on the branch, to be applied.
+  execFileSync("git", ["add", "-A"], { cwd: tree }); execFileSync("git", ["commit", "-qm", "the step's work"], { cwd: tree });
+  board = boardFrom(saved);
+  await whereNow(board, at(r.root));
+  assert.deepEqual(board.work.get(1)!.places.map((p) => [p.at, p.branch, p.base]), [["branch", "outpost/quest-9999aaaa", base]]);
   assert.match(board.ended.get(1)!, /kept on the branch outpost\/quest-9999aaaa .* went down while it was being brought into the folder/);
-  r.git("branch", "-D", "outpost/quest-9999aaaa");
+  // And merged: in the folder.
+  r.git("merge", "-q", "--no-ff", "-m", "merge", "outpost/quest-9999aaaa");
+  board = boardFrom(saved);
+  await whereNow(board, at(r.root));
+  assert.ok(board.done.has(1));
+  // The branch gone: the camp removes it only once its work is in.
+  r.git("worktree", "remove", "--force", tree); r.git("branch", "-D", "outpost/quest-9999aaaa");
   board = boardFrom(saved);
   const said = await whereNow(board, at(r.root));
   assert.ok(board.done.has(1));
   assert.match(said.join("\n"), /taken as in the folder: its branch \(outpost\/quest-9999aaaa\) is gone, and that branch goes only once its work is in/);
+  // A worktree that is there and clean, its branch where it was cut: the quest changed nothing there.
+  const clean = repo(), at0 = clean.git("rev-parse", "HEAD"), cleanTree = join(scratch, `tree-${made}`);
+  clean.git("worktree", "add", "-q", "-b", "outpost/quest-bbbb0000", cleanTree, at0);
+  board = boardFrom({ steps: STEPS, done: [], unfinished: [left(1, { status: "done", places: [{ link: "web", at: "landing", branch: "outpost/quest-bbbb0000", base: at0 }] }, "landing")] });
+  await whereNow(board, at(clean.root));
+  assert.deepEqual([board.done.has(1), board.work.get(1)!.places], [true, [{ link: "web", at: "nothing" }]]);
+});
+
+test("git asked while the run is being stopped learns nothing and writes nothing; an answer it didn't give before is asked for again, never remembered", async () => {
+  const r = repo();
+  r.write("b.txt", "step 1\n"); r.git("add", "-A"); r.git("commit", "-qm", "step 1");
+  const commit = r.git("rev-parse", "HEAD");
+  const landed: StepWork = { status: "done", places: [{ link: "web", at: "folder", commit }] };
+  const saved = { steps: STEPS, done: [done(1, landed)] };
+  // Resume, then Stop at once: every question is cut off.
+  const stop = new AbortController(); stop.abort();
+  const board = boardFrom(saved);
+  assert.deepEqual(await whereNow(board, { ...at(r.root), signal: stop.signal }), []);
+  assert.ok(board.done.has(1), "the board is as it was");
+  assert.deepEqual(boardToKeep(board), saved, "and what is kept is what was kept");
+  // A board the build before this wrote in that moment, with git's silence kept as the step's state: asked again, and it answers.
+  const marked = boardFrom({ steps: STEPS, done: [], unfinished: [left(1, { ...landed, unknown: `git gave no answer in links/web, so whether the commit that work went in as (${commit.slice(0, 10)}) is still in the folder isn't known` }, "git gave no answer")] });
+  assert.equal(marked.done.has(1), false);
+  await whereNow(marked, at(r.root));
+  assert.ok(marked.done.has(1), "one unanswered question doesn't mark a finished step for good");
+  assert.equal(marked.work.get(1)!.unknown, undefined);
+  assert.equal(goesNow(marked, 2), true);
+  // A folder git can't answer for now: not known for this run, kept as it stood, and asked again by the next.
+  const plain = join(scratch, "plain-2"); mkdirSync(plain);
+  const unasked = boardFrom(saved);
+  await whereNow(unasked, at(plain));
+  assert.equal(unasked.done.has(1), false);
+  assert.match(unasked.work.get(1)!.unasked!, /git gave no answer in links\/web/);
+  assert.deepEqual(boardToKeep(unasked), saved);
+  const next = boardFrom(JSON.parse(JSON.stringify(boardToKeep(unasked))));
+  await whereNow(next, at(r.root));
+  assert.ok(next.done.has(1));
+});
+
+test("work the folder's branch has, then reverted: not in the folder, for a kept branch that was merged and for a commit of the folder's own", async () => {
+  const r = repo();
+  const k = r.keep("outpost/quest-abab1212", "feature.txt", "new\n");
+  r.git("merge", "-q", "--no-ff", "-m", "merge", "outpost/quest-abab1212");
+  const saved = { steps: STEPS, done: [], unfinished: [left(1, kept("outpost/quest-abab1212", k))] };
+  let board = boardFrom(saved);
+  await whereNow(board, at(r.root));
+  assert.ok(board.done.has(1), "merged: in the folder");
+  r.git("revert", "-m", "1", "--no-edit", "HEAD");
+  board = boardFrom(saved);
+  await whereNow(board, at(r.root));
+  assert.equal(board.done.has(1), false, "merged, then reverted: the folder's branch has the commit and not the work");
+  assert.equal(board.work.get(1)!.places[0].at, "branch");
+  // Work on top of the merge that leaves its files alone doesn't undo it.
+  const s = repo();
+  const k2 = s.keep("outpost/quest-cdcd3434", "feature.txt", "new\n");
+  s.git("merge", "-q", "--no-ff", "-m", "merge", "outpost/quest-cdcd3434");
+  s.write("other.txt", "later\n"); s.git("add", "-A"); s.git("commit", "-qm", "later work");
+  board = boardFrom({ steps: STEPS, done: [], unfinished: [left(1, kept("outpost/quest-cdcd3434", k2))] });
+  await whereNow(board, at(s.root));
+  assert.ok(board.done.has(1));
+  // A commit of the folder's own, reverted.
+  s.write("own.txt", "step 2\n"); s.git("add", "-A"); s.git("commit", "-qm", "step 2");
+  const commit = s.git("rev-parse", "HEAD");
+  const own = { steps: STEPS, done: [done(1, { status: "done", places: [{ link: "web", at: "folder", commit }] })] };
+  s.git("revert", "--no-edit", "HEAD");
+  board = boardFrom(own);
+  const said = await whereNow(board, at(s.root));
+  assert.equal(board.done.has(1), false);
+  assert.match(said.join("\n"), /no longer in the folder: it was committed in the folder as \w{10}, and every file that commit changed reads there now as it did before it/);
 });
 
 test("a board saved before where the work is was kept: looked up in git, and finished only when no branch holds work apart", async () => {
@@ -182,14 +279,25 @@ test("a board saved before where the work is was kept: looked up in git, and fin
   assert.ok(board.done.has(1));
   assert.match(board.work.get(1)!.looked!, /was not on record when it finished, and no branch in the linked folders holds work that isn't in them/);
   assert.equal(goesNow(board, 2), true);
+  // Said once, as what it is: a step that was never unfinished isn't said to have come back unfinished.
+  const both = boardFrom({ steps: STEPS, done: [done(1), done(2)] });
+  const told = await whereNow(both, at(clean.root));
+  assert.deepEqual([...both.done], [1, 2]);
+  assert.equal(told.length, 1);
+  assert.match(told[0], /^This plan was saved before where each step's work is was kept with it\. No branch in the linked folders holds work that isn't in them, so steps 1, 2 stand as finished\.$/);
+  assert.doesNotMatch(told.join("\n"), /came back unfinished/);
   // A quest branch there holds work the folder lacks: it may be this step's, so the step isn't finished.
   const dirty = repo();
   dirty.keep("outpost/quest-0000beef", "feature.txt", "someone's work\n");
   board = boardFrom(old);
   await whereNow(board, at(dirty.root));
   assert.equal(board.done.has(1), false);
-  assert.match(board.ended.get(1)!, /was not on record when it finished, and work that isn't in the folder is kept on a branch that may be its own: outpost\/quest-0000beef in links\/web/);
+  assert.match(board.ended.get(1)!, /was not on record when it finished; work that isn't in the folder is kept on a branch that may be its own: outpost\/quest-0000beef in links\/web/);
   assert.equal(goesNow(board, 2), false);
+  // Kept and picked up again: looked up again, and the record still says only what it never knew.
+  const twice = boardFrom(JSON.parse(JSON.stringify(boardToKeep(board))));
+  await whereNow(twice, at(dirty.root));
+  assert.match(twice.ended.get(1)!, /^where its work is was not on record when it finished; work that isn't in the folder is kept on a branch that may be its own: outpost\/quest-0000beef in links\/web$/);
   // A branch whose work is merged holds nothing apart.
   dirty.git("merge", "-q", "--no-ff", "-m", "merge", "outpost/quest-0000beef");
   board = boardFrom(old);

@@ -27,7 +27,7 @@ function everyField(thread: string, id: string): Required<Expedition> {
   const board: Required<PlanBoard> = { steps: STEPS, out: new Map([[2, 1]]), done: new Set([1]), ended: new Map([[1, "done"]]),
     waiting: new Map([[3, 1]]), work: new Map([[1, { status: "done", places: [{ link: "repo", at: "folder" as const, commit: "abc1234567890" }], checks: { repo: [{ mark: "✓" as const, command: "npm test" }] } }]]),
     reports: new Map([[1, { who: "Scout", text: "the bug is in parse()" }]]),
-    turned: new Set([() => {}]), before: new Set([1]), anyway: new Set([3]) };
+    turned: new Set([() => {}]), before: new Set([1]), anyway: new Set([3]), tries: new Map([[2, 1]]) };
   return { planApproved: true, job: "nightly", parked: { text: "1. later", ask: "ask-1" }, thread, id, project: "proj", shown: "fix the parser",
     board, reviewed: true, authors: new Set(["claude-opus-5-5"]), full: true, earlier: ["run-0"],
     unchecked: new Map([["/work/repo", ["npm test"]]]), checks: new Map([["repo", [{ mark: "✓", command: "npm test" }]]]), out: 1, linked: ["/work/other"],
@@ -95,9 +95,10 @@ const NOT_CARRIED: Record<string, string> = {
   reentry: "the way back into a run while its Quartermaster is at work: a run that takes it up makes its own",
 };
 // Of the board, what isn't on disk: nothing was out or waiting when the run that picks it up began (boardFrom),
-// and a step refused once is refused once again. (ended crosses only for a step that came back unfinished
+// a step refused once is refused once again, and how often a step has come back unfinished is counted afresh
+// by the run that takes the plan up (a Resume is the user saying go on). (ended crosses only for a step that came back unfinished
 // on its own terms, with its work: there is none here. The tests at the foot have that.)
-const BOARD_NOT_CARRIED = ["out", "ended", "waiting", "turned", "anyway"] as const;
+const BOARD_NOT_CARRIED = ["out", "ended", "waiting", "turned", "anyway", "tries"] as const;
 
 test("the record's fields are each carried or on the list of those that aren't, with a reason", () => {
   const keys = Object.keys(everyField("t-keys", "k1")).sort();

@@ -81,6 +81,14 @@ export async function runFinished(run: string, status: string, o: { changed?: bo
   const ticket = trackerOf({ jira: mine.find((t) => t.jira)?.jira, linear: mine.find((t) => t.linear)?.linear });
   if (!ticket || !ticket.tracker.writesAt("review")) return null;
   if (!(o.changed ?? changedFiles(run, { sealedOnly: true }).length > 0)) return null;
+  // It ended on its own terms with steps of its plan not finished (a check still failing, work
+  // that isn't in the folder): that isn't ready for review. The ticket stays where it is, with no
+  // comment, and the feed says why; a later run that finishes them moves it.
+  const left = turn.unfinished?.length ?? 0;
+  if (left) {
+    emit({ type: "notice", who: ticket.tracker.name, emoji: "🔖", depth: 0, text: `${ticket.key} isn't moved to review: ${left} of the plan's steps ${left > 1 ? "aren't" : "isn't"} finished.`, expeditionId: run });
+    return null;
+  }
   return say(turn.thread, "review", { [ticket.tracker.id]: ticket.key }, { branch: Object.values(turn.workspaces ?? {})[0]?.branch }, run, o.write);
 }
 

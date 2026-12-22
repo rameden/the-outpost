@@ -111,7 +111,7 @@ const valid = (v: any): v is SavedBoard => !!v && v.v === 1 && typeof v.run === 
 const PLACES = new Set(["folder", "branch", "nothing", "lost", "landing"]), MARKS = new Set(["✓", "✗", "⚠", "⊘"]);
 const optText = (v: any) => v === undefined || typeof v === "string";
 const workOk = (v: any): v is StepWork => !!v && typeof v.status === "string" && optText(v.unknown) && optText(v.looked)
-  && Array.isArray(v.places) && v.places.every((p: any) => !!p && typeof p.link === "string" && PLACES.has(p.at) && [p.branch, p.tip, p.base, p.commit, p.why].every(optText) && (p.at !== "branch" || typeof p.branch === "string"))
+  && Array.isArray(v.places) && v.places.every((p: any) => !!p && typeof p.link === "string" && PLACES.has(p.at) && [p.branch, p.tip, p.base, p.commit, p.why].every(optText) && (p.at !== "branch" || typeof p.branch === "string") && (p.earlier === undefined || p.earlier === true))
   && (v.checks === undefined || (!!v.checks && typeof v.checks === "object" && !Array.isArray(v.checks)
     && Object.values(v.checks).every((ran: any) => Array.isArray(ran) && ran.every((c: any) => !!c && MARKS.has(c.mark) && typeof c.command === "string"))));
 const leftOk = (v: any): v is LeftStep[] => Array.isArray(v) && v.every((d: any) => !!d && Number.isInteger(d.n) && typeof d.who === "string" && typeof d.report === "string" && typeof d.why === "string");

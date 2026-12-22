@@ -129,7 +129,7 @@ test("checks still failing after the fixes allowed, work in the folder: not fini
   assert.match(turn, /Artificer's report:[\s\S]*✗ test -z "\$\(ls \| grep \^broken\)"/);
   assert.match(turn, new RegExp(`\\(Added by the camp: step 1 is NOT finished: its checks still fail \\(✗ ${CK} in ${L}\\); what it changed in ${L} is in the folder\\.`));
   assert.match(turn, /Not sent: step 2 of the plan starts after step 1 \(came back without finishing: its checks still fail/);
-  assert.match(turn, /dispatch step 2 again: it is sent then, and its brief is told which checks fail/);
+  assert.match(turn, /dispatch step 2 again by itself: it is sent then, and its brief is told which checks fail/);
   // The page's list: the quest came back "done", and the step is not finished.
   assert.match(events.find((e) => e.type === "return" && e.who === "Artificer").unfinished, /^its checks still fail/);
   // The run's last word, whatever the Quartermaster wrote.
@@ -151,6 +151,61 @@ test("the Quartermaster, told why, sends the step after it anyway: it goes, and 
   assert.doesNotMatch(brief, /Where its work is: what it changed/, "not handed on as a finished step's report");
   assert.match(r.text, /## Not finished\n[\s\S]*- Step 1 \(Artificer\) is not finished/, "sending step 2 anyway doesn't finish step 1");
   assert.doesNotMatch(r.text, /Step 2 wasn't started/);
+  // The Quartermaster is told, with the report, that it went on unfinished work; so is the feed.
+  assert.match(qm.answers[1], /Scribe's report:[\s\S]*\(Added by the camp: step 2 went ahead of step 1, which is NOT finished \(its checks still fail [^\n]*\)\. It was sent because you asked for it a second time, and its brief said so\. Say in your summary that it was done on unfinished work\.\)/);
+  assert.ok(events.some((e) => e.type === "notice" && /^Asked for a second time, step 2 went ahead of step 1, which is NOT finished/.test(e.text)));
+});
+
+// ---------- 3b. The unfinished step is sent again (the review of #907) ----------
+test("sent again, its crew member changes nothing and reports done: the step is still not finished, the step sent beside it doesn't start, and the summary still says so", async () => {
+  const qm = quartermaster([
+    () => ({ tools: [dispatch("artificer", "change the app", 1), dispatch("scribe", "write it up", 2)] }),
+    () => ({ tools: [dispatch("artificer", "look at the failing check", 1, { follows: 1 }), dispatch("scribe", "write it up", 2)] }),
+    () => ({ text: "All of the plan is done." }),
+  ]);
+  script = (b) => {
+    if (whoAsks(b) !== "Artificer") return others(b) ?? qm.reply(b);
+    // Sent again, it writes nothing (so the camp runs no checks) and reports.
+    if (/look at the failing check/.test(JSON.stringify(b.messages))) return { text: "Artificer: I looked. That check is not something I can fix from here." };
+    return writes(b, "broken-3b.txt", "oops\n", "Artificer: changed it.");
+  };
+  const r = await runExpedition("Change the app", { review: false });
+  assert.equal(r.status, "done");
+  assert.ok(existsSync(join(repo, "broken-3b.txt")), "the broken work is still in the folder");
+  const back = events.filter((e) => e.type === "return" && e.who === "Artificer");
+  assert.deepEqual(back.map((e) => [e.status, /^its checks still fail/.test(e.unfinished ?? "")]), [["done", true], ["done", true]], "the page's list has it as not finished both times it came back");
+  assert.equal(went("Scribe"), 0, "the step after it never started as if step 1 had finished");
+  assert.match(qm.answers[1], new RegExp(`Artificer's report:\\nArtificer: I looked[\\s\\S]*\\(Added by the camp: step 1 is NOT finished: its checks still fail \\(✗ ${CK} in ${L}\\); what it changed in ${L} is in the folder\\.[^\\n]* It has come back unfinished 2 times now; after 3 it isn't sent again\\.\\)`));
+  assert.match(qm.answers[1], /Not sent: step 2 of the plan starts after step 1 \(came back without finishing: its checks still fail/);
+  assert.match(r.text, /^All of the plan is done\.\n\n## Not finished\n[^\n]*\n- Step 1 \(Artificer\) is not finished: its checks still fail[^\n]*\n- Step 2 wasn't started: it comes after step 1\./);
+});
+
+test("refused once, then sent beside the fix, and the fix still fails: the step after it is refused again; a step that keeps failing stops being sent, and the user is told", async () => {
+  const qm = quartermaster([
+    () => ({ tools: [dispatch("artificer", "change the app", 1), dispatch("scribe", "write it up", 2)] }),
+    () => ({ tools: [dispatch("artificer", "second try: fix the check", 1, { follows: 1 }), dispatch("scribe", "write it up", 2)] }),
+    () => ({ tools: [dispatch("artificer", "third try: fix the check", 1, { follows: 1 })] }),
+    () => ({ tools: [dispatch("artificer", "fourth try: fix the check", 1, { follows: 1 })] }),
+    () => ({ text: "Step 1 could not be finished." }),
+  ]);
+  const tried = new Set<string>();
+  script = (b) => {
+    if (whoAsks(b) !== "Artificer") return others(b) ?? qm.reply(b);
+    const all = JSON.stringify(b.messages);
+    const brief = ["fourth try", "third try", "second try"].find((t) => all.includes(t)) ?? "first try";
+    // Each time it is sent it writes one more file, the check still fails, and it says so (sent back by the check too).
+    if (!tried.has(brief)) { tried.add(brief); return { tools: [{ name: "write_file", input: { path: `${L}/${brief === "first try" ? "broken-3c.txt" : `${brief.replace(" ", "-")}.txt`}`, content: "x\n" } }] }; }
+    return { text: `Artificer: ${brief}, it still fails.` };
+  };
+  const r = await runExpedition("Change the app", { review: false });
+  assert.equal(r.status, "done");
+  assert.deepEqual([...tried].sort(), ["first try", "second try", "third try"], "it went three times, and not a fourth");
+  assert.equal(went("Scribe"), 0, "the pass it was offered was for step 1 as it stood: it didn't start by itself when the fix came back still failing");
+  assert.match(qm.answers[1], /Not sent: step 2 of the plan starts after step 1 \(came back without finishing: its checks still fail[\s\S]*Sent in the same turn as step 1, it waits instead, and is refused again if that comes back unfinished/);
+  assert.match(qm.answers[2], /It has come back unfinished 3 times now, and isn't sent again here: tell the user plainly that it is not finished, what still fails and what you would try next\.\)/);
+  assert.match(qm.answers[3], /^Not sent: step 1 of the plan has come back unfinished 3 times in this \w+ \(its checks still fail [^\n]*\), and it isn't sent again here\. Stop sending it\. Tell the user plainly that step 1 is not finished/);
+  assert.ok(events.some((e) => e.type === "notice" && /^Step 1 has come back unfinished 3 times: it isn't sent again without you\. You can send it again from its row\.$/.test(e.text)), "said in the feed, with what the user can do");
+  assert.match(r.text, /^Step 1 could not be finished\.\n\n## Not finished\n[\s\S]*- Step 1 \(Artificer\) is not finished/);
 });
 
 test("the step is sent again and its check passes: it is finished, the step after it goes, and the summary has nothing to add", async () => {
@@ -170,6 +225,22 @@ test("the step is sent again and its check passes: it is finished, the step afte
   const r = await runExpedition("Change the app", { review: false });
   assert.equal(went("Scribe"), 1, "it waited for the fix, and started by itself when that was back finished");
   assert.match(briefOf("Scribe", /write it up/), /### Step 1 \(Artificer\)\n\(Where its work is: what it changed in .* is in the folder\. Its checks: ✓ test -z "\$\(ls \| grep \^broken\)"/);
+  assert.doesNotMatch(r.text, /Not finished/);
+});
+
+test("someone else's later work in the folder makes the failing check pass: the step is finished, the page's list is told, and the summary has nothing to add", async () => {
+  const qm = quartermaster([
+    () => ({ tools: [dispatch("artificer", "change the app", 1)] }),
+    () => ({ tools: [dispatch("scribe", "tidy the folder", 3)] }),
+  ], "1. Artificer changes the app\n2. (after 1) Scout reads it\n3. Scribe tidies the folder");
+  script = (b) => {
+    if (whoAsks(b) === "Scribe") { if (isFirstTurn(b)) { rmSync(join(repo, "broken-3d.txt")); return { tools: [{ name: "write_file", input: { path: `${L}/tidy.txt`, content: "tidy\n" } }] }; } return { text: "Scribe: tidied." }; }
+    return whoAsks(b) === "Artificer" ? writes(b, "broken-3d.txt", "oops\n", "Artificer: changed it.") : qm.reply(b);
+  };
+  const r = await runExpedition("Change the app", { review: false });
+  assert.match(events.find((e) => e.type === "return" && e.who === "Artificer").unfinished, /^its checks still fail/);
+  assert.deepEqual(events.filter((e) => e.type === "step_finished").map((e) => e.steps), [[1]], "the page is told the step it showed as not finished is finished");
+  assert.ok(events.some((e) => e.type === "notice" && /^Step 1 is finished now: the checks that failed after it pass, after Scribe's work in the same folder\.$/.test(e.text)));
   assert.doesNotMatch(r.text, /Not finished/);
 });
 
@@ -258,7 +329,7 @@ for (const how of ["break", "stop"] as const) {
     const first = await keptThenLeft(id, how);
     assert.deepEqual(events.filter((e) => e.type === "quest_tree" && e.state !== "working").map((e) => `${e.who} ${e.state}`).sort(), ["Artificer kept", "Scribe merged"]);
     assert.match(first.answers[0], /Not sent: step 3 of the plan starts after step 1 \(came back without finishing: what it changed in links\/\w+ is NOT in the folder: it is kept on the branch outpost\/quest-\w+ \(\w{10}\) of that repository \(its checks failed\)\)/, "in the run itself, the step after it was held");
-    assert.doesNotMatch(first.answers[0], /dispatch step 3 again: it is sent then/, "and can't be sent anyway: the work isn't in the folder to build on");
+    assert.doesNotMatch(first.answers[0], /dispatch step 3 again by itself: it is sent then/, "and can't be sent anyway: the work isn't in the folder to build on");
     const board = boardOn(id);
     assert.deepEqual(board.done.map((d: any) => [d.n, d.work.places[0].at]), [[2, "folder"]], "only the step that landed is done on disk");
     const place = board.unfinished[0].work.places[0];
@@ -288,6 +359,28 @@ for (const how of ["break", "stop"] as const) {
   });
 }
 
+test("kept on its own branch, picked up, and sent again: its crew member brings nothing in and reports done, and the step is still kept on its branch", async () => {
+  await keptThenLeft("kept-again", "break");
+  const branch: string = boardOn("kept-again").unfinished[0].work.places[0].branch;
+  events.length = 0; api.seen.length = 0;
+  const qm = quartermaster([
+    () => ({ tools: [dispatch("artificer", "change the app", 1)] }),                         // answered with its record
+    () => ({ tools: [dispatch("artificer", "bring the kept work in", 1, { follows: 1 })] }), // sent
+    () => ({ tools: [dispatch("scout", "read what changed", 3)] }),
+  ], KEPT_PLAN);
+  script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: read it." } : whoAsks(b) === "Artificer" ? { text: "Artificer: it looks fine to me." } : qm.reply(b));
+  const r = await runExpedition("Carry on", { id: "kept-again-2", replyTo: "kept-again", review: false });
+  assert.equal(r.status, "done");
+  assert.equal(events.filter((e) => e.type === "dispatch" && e.who === "Artificer").length, 1, "sent once, on the second ask (with what it did before still in front of it)");
+  const back = events.find((e) => e.type === "return" && e.who === "Artificer");
+  assert.match(back.unfinished, new RegExp(`is NOT in the folder: it is kept on the branch ${branch.replace("/", "\\/")}`), "coming back done with nothing landed doesn't lose where the work is");
+  assert.match(qm.answers[1], new RegExp(`\\(Added by the camp: step 1 is NOT finished: what it changed in ${L} is NOT in the folder: it is kept on the branch ${branch.replace("/", "\\/")}`));
+  assert.match(qm.answers[2], /^Not sent: step 3 of the plan starts after step 1 \(came back without finishing/);
+  assert.equal(went("Scout"), 0);
+  assert.ok(!existsSync(join(repo, "broken-kept-again.txt")), "and the folder still doesn't have it");
+  assert.match(r.text, new RegExp(`## Not finished\\n[\\s\\S]*- Step 1 \\(Artificer\\) is not finished: [^\\n]*kept on the branch ${branch.replace("/", "\\/")}`));
+});
+
 test("kept on its own branch, and merged by hand before the reply: the pick-up finds it in the folder, and the step after it goes", async () => {
   // (The check that failed is taken out of the way first, or the merged work would still be a step whose checks fail.)
   await keptThenLeft("kept-merged", "break");
@@ -301,7 +394,7 @@ test("kept on its own branch, and merged by hand before the reply: the pick-up f
   const r = await runExpedition("Carry on", { id: "kept-merged-2", replyTo: "kept-merged", review: false });
   assert.ok(events.some((e) => e.type === "notice" && /Step 1: what it changed in .* was kept on the branch .*, and is in the folder now\./.test(e.text)), "said in the feed");
   assert.match(qm.answers[0], /Not sent: step 3 of the plan starts after step 1 \(came back without finishing: its checks still fail .* is in the folder\)/, "in the folder now, and its check still failed when it last ran");
-  assert.match(qm.answers[0], /dispatch step 3 again: it is sent then/, "so it can be built on, knowing that");
+  assert.match(qm.answers[0], /dispatch step 3 again by itself: it is sent then/, "so it can be built on, knowing that");
   assert.equal(went("Scout"), 1, "asked for again, it went");
   assert.match(briefOf("Scout", /read what changed/), /Step 1 \(Artificer\) is NOT finished: its checks still fail/);
   assert.match(r.text, /## Not finished/);
@@ -315,7 +408,7 @@ test("kept on its own branch, and the branch deleted before the reply: lost is s
   const qm = quartermaster([() => ({ tools: [dispatch("scout", "read what changed", 3)] })], KEPT_PLAN);
   script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: read it." } : qm.reply(b));
   const r = await runExpedition("Carry on", { id: "kept-gone-2", replyTo: "kept-gone", review: false });
-  assert.ok(events.some((e) => e.type === "notice" && /was kept on the branch .*, which is gone, and it isn't in the folder/.test(e.text)));
+  assert.ok(events.some((e) => e.type === "notice" && /was kept on the branch .*, which is gone, and the folder's files don't read as that work left them/.test(e.text)));
   assert.match(qm.answers[0], /the branch that kept it \(outpost\/quest-\w+\) is gone \(its work is still there as the commit \w{10}: `git branch outpost\/quest-\w+ \w{10}` in that repository brings the branch back\)/);
   assert.equal(went("Scout"), 0);
   assert.match(r.text, /- Step 1 \(Artificer\) is not finished: [^\n]*is gone/);

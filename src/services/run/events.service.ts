@@ -28,8 +28,9 @@ export type CampEventBody =
   // changed: files its file tools changed. workspaces: the worktrees it worked in, and where each stands.
   // repo: it had a linked git repository with a remote to work in (so there can be a pull request for what it did).
   // next: the next step it offered, which the page shows as a button under the reply (nextstep.service.ts).
-  // held: the plan's steps that never started because a step before them came back and isn't finished.
-  | { type: "expedition_end"; id: string; status: string; text: string; changed?: number; repo?: boolean; held?: number[];
+  // heldSteps: the plan's steps that never started because a step before them came back and isn't finished.
+  // stepsLeft: how many of the plan's steps aren't finished, those included (a run that ended "done" with some isn't all done).
+  | { type: "expedition_end"; id: string; status: string; text: string; changed?: number; repo?: boolean; heldSteps?: number[]; stepsLeft?: number;
       next?: { id: string; label: string; who: string };
       choices?: ChoicesOffer; // choices offered for the user to pick from with a button (choices.service.ts), shown as rows under the reply
       workspaces?: { link: string; path: string; branch: string; base?: string; created?: boolean; changed: number; commits: number }[] }
@@ -65,6 +66,8 @@ export type CampEventBody =
   // done: the steps that have already finished and that nobody is sent for (a plan picked up after a restart).
   // unfinished: the steps that came back before then and aren't finished, each with why (a check that still fails, work that isn't in the folder).
   | { type: "plan"; steps: { n: number; text: string; after?: number[] }[]; done?: number[]; unfinished?: { n: number; why: string }[] }
+  // Steps that came back unfinished for a check that failed in the folder are finished after all: later work there, and the check passes.
+  | { type: "step_finished"; steps: number[] }
   // unfinished: it came back done, and what it was sent for still isn't finished: why (a check still fails, its work isn't in the folder).
   | { type: "return"; who: string; emoji: string; status: string; questId?: string; unfinished?: string }
   // waiting: on a plan, the plans from its conversation already waiting to start (it asks if it replaces them)

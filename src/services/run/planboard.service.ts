@@ -14,13 +14,16 @@ import type { PlanStepLine } from "./plans.service.js";
 //   lost:    the folder doesn't have it any more: it was kept on a branch that is gone now, or it
 //            was a commit of the folder's that the folder's branch no longer has. why says which.
 //   landing: it was being brought into the folder when this was written (the outpost went down there).
-export type Place = { link: string; at: "folder" | "branch" | "nothing" | "lost" | "landing"; branch?: string; tip?: string; base?: string; commit?: string; why?: string };
+// earlier: it is from a time the step came back before the last one, and still stands (carriedOver).
+export type Place = { link: string; at: "folder" | "branch" | "nothing" | "lost" | "landing"; branch?: string; tip?: string; base?: string; commit?: string; why?: string; earlier?: true };
 // How a step came back. status: how its crew member ended (agent.service.ts). places: where its
 // work is. checks: how each folder's checks ended after it (verify.service.ts); an empty list for a
-// folder it changed where none ran. unknown: where its
-// work is isn't on record (a board saved before this was kept), and what a look in git found.
-// looked: what a look in git found that changes nothing, said with it.
-export type StepWork = { status: string; places: Place[]; checks?: Record<string, CheckRan[]>; unknown?: string; looked?: string };
+// folder it changed where none ran. unknown: the record doesn't say where its work is (a board
+// saved before this was kept, with what a look in git found; or a record that couldn't be read).
+// unasked: git gave no answer when a place was last asked about (stepwork.service.ts). It is how
+// things stand for this run only: asked again every time a run takes the board up, never an answer
+// to go by later. looked: what a look in git found that changes nothing, said with it.
+export type StepWork = { status: string; places: Place[]; checks?: Record<string, CheckRan[]>; unknown?: string; unasked?: string; looked?: string };
 
 // The plan that stands for a run, and where each of its steps is: how many quests are out for it
 // now, whether it is finished, and how the last one that didn't finish ended. This is what makes
@@ -38,10 +41,16 @@ export type StepWork = { status: string; places: Place[]; checks?: Record<string
 // that haven't been asked for since: the first dispatch for one is answered with its record
 // instead of being sent (finishedBefore).
 // anyway: steps refused once because a step they come after has checks that still fail, with its
-// work in the folder: asked for again, they go, and their brief says what failed (takeTurn).
+// work in the folder: asked for again, they go, and their brief says what failed (takeTurn). The
+// pass is for the step as it stood when it was refused: it is void once a step it comes after
+// comes back again (cameBack), and spent when it goes.
+// tries: how many times each step has come back unfinished in this run (not kept on disk: a run
+// that takes the plan up starts counting afresh). After STEP_SENDS of them it isn't sent again by
+// whoever leads (sentEnough).
 export type PlanBoard = { steps: PlanStepLine[]; out: Map<number, number>; done: Set<number>; ended: Map<number, string>;
   waiting: Map<number, number>; work: Map<number, StepWork>; reports: Map<number, { who: string; text: string }>; turned: Set<() => void>;
-  before?: Set<number>; anyway?: Set<number> };
+  before?: Set<number>; anyway?: Set<number>; tries?: Map<number, number> };
+export const STEP_SENDS = 3;
 export const emptyBoard = (steps: PlanStepLine[]): PlanBoard => ({ steps, out: new Map(), done: new Set(), ended: new Map(), waiting: new Map(), work: new Map(), reports: new Map(), turned: new Set() });
 
 // ---------- How a step came back ----------
@@ -60,9 +69,9 @@ export function whereSaid(work: StepWork | undefined): string {
     p.at === "folder" ? `what it changed in ${inLink(p.link)} is in the folder${p.commit ? ` (committed there as ${short(p.commit)})` : ""}`
     : p.at === "nothing" ? `it changed nothing in ${inLink(p.link)}`
     : p.at === "branch" ? `what it changed in ${inLink(p.link)} is NOT in the folder: it is kept on the branch ${p.branch}${p.tip ? ` (${short(p.tip)})` : ""} of that repository${p.why ? ` (${p.why})` : ""}`
-    : p.at === "lost" ? `what it changed in ${inLink(p.link)} is NOT in the folder${p.branch ? `, and the branch that kept it (${p.branch}) is gone` : ""}${p.why ? ` (${p.why})` : ""}`
-    : `what it changed in ${inLink(p.link)} was being brought into the folder when the ${w("camp")} went down, and whether it is there isn't known${p.branch ? ` (its branch was ${p.branch})` : ""}`);
-  return [...said, ...(work.unknown ? [work.unknown] : []), ...(work.looked ? [work.looked] : [])].join("; ");
+    : p.at === "lost" ? (p.branch ? `what it changed in ${inLink(p.link)} is NOT in the folder as it was kept (never brought in, or brought in and changed since), and the branch that kept it (${p.branch}) is gone` : `what it changed in ${inLink(p.link)} is NOT in the folder`) + (p.why ? ` (${p.why})` : "")
+    : `what it changed in ${inLink(p.link)} was being brought into the folder when the ${w("camp")} went down, and ${p.why ? `is NOT known to be there: ${p.why}` : "whether it is there isn't known"}${p.branch ? ` (its branch ${p.why ? "is" : "was"} ${p.branch})` : ""}`);
+  return [...said, ...(work.unknown ? [work.unknown] : []), ...(work.unasked ? [work.unasked] : []), ...(work.looked ? [work.looked] : [])].join("; ");
 }
 // How a step's checks ended, in a line. "" when none ran.
 export function checksSaid(work: StepWork | undefined): string {
@@ -75,7 +84,7 @@ export function notFinished(work: StepWork | undefined): string | undefined {
   if (!work) return undefined;
   const where = whereSaid(work);
   if (work.status !== "done") return `${work.status.replace(/_/g, " ")}${where ? ` (${where})` : ""}`;
-  if (apart(work).length || work.unknown) return where;
+  if (apart(work).length || work.unknown || work.unasked) return where;
   const fails = failing(work);
   if (fails.length) return `its checks still fail (${fails.map((f) => `✗ ${f.command} in ${inLink(f.link)}`).join(", ")})${where ? `; ${where}` : ""}`;
   return undefined;
@@ -102,22 +111,90 @@ export function leftOpen(board: Pick<PlanBoard, "steps" | "done" | "out" | "ende
 // that comes after it can be sent anyway, knowing (takeTurn). Work that isn't there can't be built on.
 export const failedInPlace = (board: Pick<PlanBoard, "done" | "work">, n: number): boolean => {
   const work = board.work.get(n);
-  return !board.done.has(n) && !!work && work.status === "done" && !apart(work).length && !work.unknown && failing(work).length > 0;
+  return !board.done.has(n) && !!work && work.status === "done" && !apart(work).length && !work.unknown && !work.unasked && failing(work).length > 0;
 };
+// A step sent again is back: what stands of how it came back before. Coming back done is not what
+// finishes a step: its checks passing and its work being in the folder are.
+// - A check that failed then still fails unless this time the same command ran in that folder and
+//   passed. A quest that changed nothing runs no checks, and one that fails "as before", or isn't
+//   run, proves nothing: before, for it, is this step's own failing work.
+// - Work that wasn't in the folder is still where it was, unless this time it came back done with
+//   work in that folder (it was told to redo it there, or to apply the branch), or what it did is
+//   kept on the same branch. A quest that broke off (stopped, failed) leaves its own worktree's
+//   branch for the next one to take up, so that one's is replaced by wherever the next one's work is.
+// - A record that couldn't say where the work was (unknown) is settled by someone coming back done:
+//   that is the look whoever leads is told to have taken (toFinish).
+// What git didn't answer (unasked) and what a look found (looked) were about the record as it was.
+const BROKE_OFF = new Set(["stopped", "error"]);
+export function carriedOver(was: StepWork | undefined | null, now: StepWork): StepWork {
+  const { unasked: _a, looked: _l, ...rest } = now;
+  if (!was) return rest;
+  const done = now.status === "done", brokeOff = BROKE_OFF.has(was.status);
+  const places: Place[] = now.places.filter((p) => p.at !== "nothing" || !was.places.some((x) => x.link === p.link));
+  const news = (link: string) => places.filter((p) => p.link === link && p.at !== "nothing");
+  for (const old of was.places) {
+    const here = news(old.link);
+    const own = brokeOff && !old.earlier; // (a quest that broke off: its own worktree's branch, for the next one to take up)
+    const still: Place = old.at === "folder" || old.at === "nothing" || own ? old : { ...old, earlier: true };
+    if (!here.length) { places.push(still); continue; }
+    if (old.at === "folder") {
+      // (What it committed there before is still to be found there: kept with the place, for git to be asked about.)
+      const i = places.findIndex((p) => p.link === old.link && p.at === "folder" && !p.commit);
+      if (i >= 0 && old.commit) places[i] = { ...places[i], commit: old.commit };
+      continue;
+    }
+    if (old.at === "nothing") continue;
+    const landed = done && here.some((p) => p.at === "folder");
+    const sameBranch = !!old.branch && here.some((p) => p.branch === old.branch);
+    if (!landed && !sameBranch && !own) places.push(still);
+  }
+  const checks: Record<string, CheckRan[]> = Object.fromEntries(Object.entries(now.checks ?? {}).map(([link, ran]) => [link, [...ran]]));
+  for (const [link, ran] of Object.entries(was.checks ?? {})) for (const c of ran) {
+    if (c.mark !== "✗") continue;
+    const here = (checks[link] ??= []);
+    const i = here.findIndex((x) => x.command === c.command);
+    if (i < 0) here.push(c);
+    else if (here[i].mark !== "✓") here[i] = { ...here[i], mark: "✗" };
+  }
+  const unknown = now.unknown ?? (done ? undefined : was.unknown);
+  const { unknown: _u, checks: _c, ...plain } = rest;
+  return { ...plain, places, ...(Object.keys(checks).length ? { checks } : {}), ...(unknown ? { unknown } : {}) };
+}
+// Whether a step that broke off still has in its record what was wrong with it before that: a
+// check that failed, work that isn't in the folder, a record that couldn't be read.
+export const carries = (work: StepWork) => failing(work).length > 0 || !!work.unknown || work.places.some((p) => p.earlier);
 // A step is back: what it reported, where its work is and how its checks ended go on the board, and
-// it is finished or it isn't (notFinished). The last time it came back is the one that counts: a
-// fix to a finished step that comes back with a check failing leaves the step unfinished.
-export function cameBack(board: PlanBoard, n: number, back: { who: string; text: string; work: StepWork }) {
-  board.work.set(n, back.work);
+// it is finished or it isn't (notFinished). A fix to a finished step that comes back with a check
+// failing leaves the step unfinished, and one sent again keeps what was wrong with it until that
+// is put right (carriedOver). was: how it stood before this quest went out, when the board has since
+// been written over (landing, below); null for none.
+// landing: it is back and about to be brought into the folder, and this is the record of that
+// moment (for an outpost that goes down there). The come-back itself follows: nothing is counted yet.
+export function cameBack(board: PlanBoard, n: number, back: { who: string; text: string; work: StepWork }, o: { was?: StepWork | null; landing?: boolean } = {}) {
+  const work = carriedOver(o.was === undefined ? board.work.get(n) : o.was, back.work);
+  board.work.set(n, work);
   board.reports.set(n, { who: back.who, text: shortened(back.text, REPORT_HAND_ON) });
-  const why = notFinished(back.work);
+  const why = notFinished(work);
   if (why) { board.done.delete(n); board.ended.set(n, why); } else { board.done.add(n); board.ended.delete(n); }
+  if (o.landing) return;
+  if (why) (board.tries ??= new Map()).set(n, (board.tries.get(n) ?? 0) + 1);
   board.anyway?.delete(n);
+  // A pass to go ahead of this step was for it as it stood: it has come back again, so it is asked for again.
+  for (const s of board.steps) if (s.after?.includes(n)) board.anyway?.delete(s.n);
+}
+// A step that has come back unfinished as often as whoever leads may send it in one run: what a
+// dispatch for it is answered with. The user can still send it from its row on the page, or say what to do.
+export function sentEnough(board: PlanBoard, n: number): string | null {
+  const tries = board.tries?.get(n) ?? 0;
+  if (tries < STEP_SENDS || board.done.has(n)) return null;
+  return `Not sent: step ${n} of the plan has come back unfinished ${tries} times in this ${w("expedition")} (${board.ended.get(n) ?? "it didn't finish"}), and it isn't sent again here. ` +
+    `Stop sending it. Tell the user plainly that step ${n} is not finished, what was tried and what still fails, and what you would try next; ` +
+    `they can send it again themselves from its row on the page, or say what to do.`;
 }
 // A folder's checks ran again after later work there (the last to change it has the word): a step
 // held only for checks that failed there, every one of which passes now, is finished.
-export function checksNow(board: PlanBoard, latest: Map<string, CheckRan[]> | undefined): boolean {
-  let changed = false;
+export function checksNow(board: PlanBoard, latest: Map<string, CheckRan[]> | undefined): number[] {
+  const changed: number[] = [];
   for (const [n, work] of board.work) {
     if (!failedInPlace(board, n)) continue;
     if (!failing(work).every((f) => latest?.get(f.link)?.some((c) => c.command === f.command && c.mark === "✓"))) continue;
@@ -125,9 +202,9 @@ export function checksNow(board: PlanBoard, latest: Map<string, CheckRan[]> | un
     for (const link of Object.keys(checks)) if (latest?.has(link)) checks[link] = latest.get(link)!;
     board.work.set(n, { ...work, checks });
     board.done.add(n); board.ended.delete(n);
-    changed = true;
+    changed.push(n);
   }
-  if (changed) boardTurned(board);
+  if (changed.length) boardTurned(board);
   return changed;
 }
 
@@ -140,12 +217,14 @@ export function checksNow(board: PlanBoard, latest: Map<string, CheckRan[]> | un
 type Left = { steps: PlanStepLine[]; done: { n: number; who: string; report: string; work?: StepWork }[];
   unfinished?: { n: number; who: string; report: string; why: string; work?: StepWork }[] };
 export const WHERE_UNKNOWN = "where its work is was not on record when it finished";
+export const HOW_UNREAD = "how it came back couldn't be read from the plan that was saved, so where its work is and how its checks ended aren't known";
 export function boardFrom(left: Left): PlanBoard {
   const on = (n: number) => left.steps.some((s) => s.n === n);
   const board = emptyBoard(left.steps);
   board.before = new Set();
+  const read = (work: StepWork): StepWork => { const { unasked: _a, ...rest } = work; return rest; };
   for (const d of left.done.filter((d) => on(d.n))) {
-    const work: StepWork = d.work ?? { status: "done", places: [], unknown: WHERE_UNKNOWN };
+    const work: StepWork = d.work ? read(d.work) : { status: "done", places: [], unknown: WHERE_UNKNOWN };
     board.work.set(d.n, work);
     board.reports.set(d.n, { who: d.who, text: d.report });
     const why = notFinished(work);
@@ -153,23 +232,35 @@ export function boardFrom(left: Left): PlanBoard {
     board.before.add(d.n);
   }
   for (const u of (left.unfinished ?? []).filter((u) => on(u.n) && !board.work.has(u.n))) {
-    if (u.work) board.work.set(u.n, u.work);
+    // (Its record didn't read right, a newer version's say: it is still a step that came back unfinished.)
+    const work: StepWork = u.work ? read(u.work) : { status: "done", places: [], unknown: HOW_UNREAD };
+    board.work.set(u.n, work);
     board.reports.set(u.n, { who: u.who, text: u.report });
-    board.ended.set(u.n, (u.work && notFinished(u.work)) || u.why);
-    board.before.add(u.n);
+    board.ended.set(u.n, notFinished(work) || u.why);
+    // One that broke off (stopped, failed) is sent again as it was, from its own transcript: only
+    // what was wrong with it before that is kept, for when it comes back.
+    if (!BROKE_OFF.has(work.status)) board.before.add(u.n);
   }
   return board;
 }
 // What of a board is kept on disk: its steps; the ones that are finished, with what they reported
 // and where their work is; and the ones that came back unfinished on their own terms, the same way,
 // with why. A step that broke off (stopped, failed) isn't among them: its own transcript, journal
-// and worktree are kept for the quest that is sent for it again (kept.service.ts).
-const BROKE_OFF = new Set(["stopped", "error"]);
+// and worktree are kept for the quest that is sent for it again (kept.service.ts). Unless it still
+// carries what was wrong with it before (a check that failed, work that isn't in the folder): that
+// is kept, or the quest sent for it again would come back to a board that had forgotten it.
+// What git didn't answer when it was last asked (unasked) is never kept: a step that is unfinished
+// for that alone is kept as it stood before the asking, and asked about again by the run that takes
+// the board up (stepwork.service.ts).
 export const boardToKeep = (board: PlanBoard) => {
-  const of = (n: number) => ({ n, who: board.reports.get(n)?.who ?? "", report: board.reports.get(n)?.text ?? "", ...(board.work.has(n) ? { work: board.work.get(n)! } : {}) });
-  const unfinished = [...board.ended.keys()].filter((n) => !board.done.has(n) && board.work.has(n) && !BROKE_OFF.has(board.work.get(n)!.status)).sort((a, b) => a - b)
-    .map((n) => ({ ...of(n), why: board.ended.get(n)! }));
-  return { steps: board.steps, done: [...board.done].sort((a, b) => a - b).map(of), ...(unfinished.length ? { unfinished } : {}) };
+  const kept = (n: number): StepWork | undefined => { const work = board.work.get(n); if (!work) return undefined; const { unasked: _a, ...rest } = work; return rest; };
+  const of = (n: number) => ({ n, who: board.reports.get(n)?.who ?? "", report: board.reports.get(n)?.text ?? "", ...(kept(n) ? { work: kept(n)! } : {}) });
+  // (Finished but for an answer git didn't give.)
+  const butAsked = (n: number) => !board.done.has(n) && !!board.work.get(n)?.unasked && !board.out.get(n) && !notFinished(kept(n));
+  const unfinished = [...board.ended.keys()].filter((n) => !board.done.has(n) && !butAsked(n) && board.work.has(n) && (!BROKE_OFF.has(board.work.get(n)!.status) || carries(board.work.get(n)!))).sort((a, b) => a - b)
+    .map((n) => ({ ...of(n), why: notFinished(kept(n)) ?? board.ended.get(n)! }));
+  const done = [...board.done, ...[...board.work.keys()].filter(butAsked)].sort((a, b) => a - b);
+  return { steps: board.steps, done: done.map(of), ...(unfinished.length ? { unfinished } : {}) };
 };
 // A dispatch for a step that came back before this run picked the plan up: what it is answered with,
 // once, in place of being sent. The Quartermaster's restored transcript may not hold that step's
@@ -207,10 +298,12 @@ ${toFinish(board, n)} Dispatched again, it is sent.`;
 function toFinish(board: PlanBoard, n: number): string {
   const work = board.work.get(n);
   const away = apart(work);
+  const tries = board.tries?.get(n) ?? 0;
+  if (tries >= STEP_SENDS) return `Step ${n} has come back unfinished ${tries} times in this ${w("expedition")} and isn't sent again here: tell the user plainly that it is not finished and why, and what you would try next.`;
   if (away.some((p) => p.at === "branch")) {
     return `To finish step ${n}: get that work into the folder (dispatch step ${n} again, with follows: ${n}, to have whoever did it redo it on top of what's there now, or to apply the branch), then the steps after it can go.`;
   }
-  if (away.length || work?.unknown) return `To finish step ${n}: have someone look at what the folder holds, then dispatch step ${n} again and say in the brief what is left.`;
+  if (away.length || work?.unknown || work?.unasked) return `To finish step ${n}: have someone look at what the folder holds, then dispatch step ${n} again and say in the brief what is left.`;
   if (failing(work).length) return `To finish step ${n}: dispatch it again with follows: ${n} and say which check to fix; when the checks pass, it is finished.`;
   return `To finish step ${n}: dispatch it again, with its step number, and say in the brief what is left.`;
 }
@@ -252,13 +345,20 @@ const boardTurns = (board: PlanBoard, signal?: AbortSignal, ms?: number) => new 
 // folder, it can be sent anyway: asked for again it goes, and its brief says what failed.
 // A step nothing holds goes in the tick it was dispatched in, like any dispatch (so a turn's
 // dispatches start together, in the order they were sent). true: it's out on the board.
+// The unfinished steps a step is going ahead of, on a pass (anyway): none, when everything it comes after is finished.
+export function goesPast(board: PlanBoard, n: number): number[] {
+  if (!board.anyway?.has(n)) return [];
+  return (board.steps.find((s) => s.n === n)?.after ?? []).filter((p) => !board.out.get(p) && !board.done.has(p) && failedInPlace(board, p));
+}
+// (A pass is spent as it goes: ask goesPast first for what it went ahead of.)
 export function goesNow(board: PlanBoard, n: number): boolean {
   if (waitsOn(board, n).length) return false;
+  board.anyway?.delete(n);
   board.out.set(n, (board.out.get(n) ?? 0) + 1);
   boardTurned(board);
   return true;
 }
-export async function takeTurn(board: PlanBoard, n: number, signal: AbortSignal | undefined, notice: (text: string) => void): Promise<{ go: true; waited: number[] } | { go: false; why: string }> {
+export async function takeTurn(board: PlanBoard, n: number, signal: AbortSignal | undefined, notice: (text: string) => void): Promise<{ go: true; waited: number[]; past: number[] } | { go: false; why: string }> {
   const waited: number[] = [];
   let looked = false, told = false;
   const count = (by: number) => { board.waiting.set(n, (board.waiting.get(n) ?? 0) + by); boardTurned(board); };
@@ -266,9 +366,11 @@ export async function takeTurn(board: PlanBoard, n: number, signal: AbortSignal 
     for (;;) {
       const held = waitsOn(board, n);
       if (!held.length) {
+        const past = goesPast(board, n);
+        board.anyway?.delete(n);
         board.out.set(n, (board.out.get(n) ?? 0) + 1);
         boardTurned(board);
-        return { go: true, waited };
+        return { go: true, waited, past };
       }
       if (signal?.aborted) return { go: false, why: `Not sent: the ${w("expedition")} was stopped.` };
       const idle = held.filter((h) => !h.coming);
@@ -277,11 +379,12 @@ export async function takeTurn(board: PlanBoard, n: number, signal: AbortSignal 
         notice(`Step ${n} isn't sent: it starts after ${stepList(held)}.`);
         // Every step in its way is back with its work in the folder and a check failing: it can be sent knowing that.
         const anyway = held.length === broke.length && broke.every((h) => failedInPlace(board, h.n));
-        if (anyway) (board.anyway ??= new Set()).add(n);
+        if (anyway) (board.anyway ??= new Set()).add(n); else board.anyway?.delete(n);
         return { go: false, why: `Not sent: step ${n} of the plan starts after ${stepList(held)}. ` +
           (broke.length ? `A step that came back without finishing has to be finished first, or the plan changed (submit_plan). ${broke.map((h) => toFinish(board, h.n)).join(" ")} `
             : `Dispatch ${idle.length > 1 ? "those" : "that"} too, each with its step number. `) +
-          (anyway ? `Or, if step ${n} should go ahead on that work as it is (the failure isn't that step's doing, say), dispatch step ${n} again: it is sent then, and its brief is told which checks fail. `
+          (anyway ? `Or, if step ${n} should go ahead on that work as it is (the failure isn't that step's doing, say), dispatch step ${n} again by itself: it is sent then, and its brief is told which checks fail. ` +
+            `(Sent in the same turn as ${stepNames(broke.map((h) => h.n))}, it waits instead, and is refused again if ${broke.length > 1 ? "they come" : "that comes"} back unfinished.) `
             : "") +
           `Step ${n} can go out in the same turn as the steps it comes after: it waits, and starts by itself when they are back finished.` };
       }
@@ -326,8 +429,8 @@ export function standingNote(board: PlanBoard | undefined, n?: number): string {
     if (p === n || board.done.has(p) || board.out.get(p)) continue;
     const work = board.work.get(p)!;
     const fails = failing(work), away = apart(work);
-    if (!fails.length && !away.length && !work.unknown) continue;
     const who = board.reports.get(p)?.who;
+    if (!fails.length && !away.length && !work.unknown && !work.unasked) continue;
     lines.push(`- Step ${p}${who ? ` (${who})` : ""} is NOT finished: ${board.ended.get(p) ?? notFinished(work)}.` +
       (fails.length && !away.length ? ` A check you run in ${list([...new Set(fails.map((f) => inLink(f.link)))])} may fail because of that work and not yours: if one does, say which in your report rather than passing it off, and fix it only if your brief asks for that.` : "") +
       (away.length ? ` Don't rely on that work being in the folder: look before you build on it.` : "") +

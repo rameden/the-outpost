@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("planboard");
-const { waitsOn, boardFrom, boardToKeep, finishedBefore, goesNow, takeTurn, cameBack, checksNow, emptyBoard, handOn, standingNote, notFinished, failedInPlace, whereSaid, leftOpen, WHERE_UNKNOWN } = await import("./planboard.service.ts");
+const { waitsOn, boardFrom, boardToKeep, finishedBefore, goesNow, goesPast, takeTurn, cameBack, checksNow, emptyBoard, handOn, standingNote, notFinished, failedInPlace, whereSaid, leftOpen, sentEnough, STEP_SENDS, WHERE_UNKNOWN, HOW_UNREAD } = await import("./planboard.service.ts");
 import type { StepWork } from "./planboard.service.ts";
 process.env.OUTPOST_STEP_SETTLE_MS = "5";
 
@@ -78,7 +78,7 @@ test("finished means back done, checks not failing, work in the folder: every ot
     "a check that failed as it did before the work, or that the sandbox stopped, isn't held against the step");
   assert.match(says(failedThere)!, /^its checks still fail \(✗ npm test in links\/web\); what it changed in links\/web is in the folder$/);
   assert.match(says(onBranch)!, /^what it changed in links\/web is NOT in the folder: it is kept on the branch outpost\/quest-1a2b3c4d \(f00f00f00f\) of that repository \(its checks failed\)$/);
-  assert.match(says({ status: "done", places: [{ link: "web", at: "lost", branch: "outpost/quest-9", why: "and the commit that kept it is gone too" }] })!, /NOT in the folder, and the branch that kept it \(outpost\/quest-9\) is gone/);
+  assert.match(says({ status: "done", places: [{ link: "web", at: "lost", branch: "outpost/quest-9", why: "and the commit that kept it is gone too" }] })!, /NOT in the folder as it was kept \(never brought in, or brought in and changed since\), and the branch that kept it \(outpost\/quest-9\) is gone/);
   assert.match(says({ status: "done", places: [{ link: "web", at: "landing", branch: "outpost/quest-9" }] })!, /was being brought into the folder when the \w+ went down, and whether it is there isn't known/);
   assert.match(says({ status: "done", places: [], unknown: WHERE_UNKNOWN })!, /was not on record/);
   assert.match(says({ status: "out_of_turns", places: [{ link: "web", at: "folder" }] })!, /^out of turns \(what it changed in links\/web is in the folder\)$/, "partial work that landed is said to be there");
@@ -98,7 +98,8 @@ test("a step whose checks still fail isn't done: a step after it doesn't start b
   assert.ok(!first.go);
   assert.match(first.why, /^Not sent: step 2 of the plan starts after step 1 \(came back without finishing: its checks still fail \(✗ npm test in links\/web\)/);
   assert.match(first.why, /To finish step 1: dispatch it again with follows: 1 and say which check to fix/);
-  assert.match(first.why, /Or, if step 2 should go ahead on that work as it is .* dispatch step 2 again: it is sent then, and its brief is told which checks fail/);
+  assert.match(first.why, /Or, if step 2 should go ahead on that work as it is .* dispatch step 2 again by itself: it is sent then, and its brief is told which checks fail/);
+  assert.deepEqual(goesPast(board, 2), [1], "what it would go ahead of, for whoever leads to be told");
   // Asked for again: it goes, and what it is told names the failing check and carries the report.
   assert.equal(goesNow(board, 2), true, "the Quartermaster, told why, sent it anyway");
   const note = standingNote(board, 2);
@@ -128,14 +129,14 @@ test("the fix comes back with the checks passing: the step is finished, and the 
 test("someone else's later work in the folder makes the failing check pass: the step held for it is finished; a check that only stopped being run isn't that", () => {
   const board = emptyBoard(STEPS);
   cameBack(board, 1, { who: "Artificer", text: "Changed the parser.", work: failedThere });
-  assert.equal(checksNow(board, new Map([["web", [{ mark: "⚠" as const, command: "npm test" }]]])), false, "failing as before the later work isn't passing");
-  assert.equal(checksNow(board, new Map([["other", [{ mark: "✓" as const, command: "npm test" }]]])), false, "another folder's checks say nothing of this one");
-  assert.equal(checksNow(board, new Map([["web", [{ mark: "✓" as const, command: "npm test" }]]])), true);
+  assert.deepEqual(checksNow(board, new Map([["web", [{ mark: "⚠" as const, command: "npm test" }]]])), [], "failing as before the later work isn't passing");
+  assert.deepEqual(checksNow(board, new Map([["other", [{ mark: "✓" as const, command: "npm test" }]]])), [], "another folder's checks say nothing of this one");
+  assert.deepEqual(checksNow(board, new Map([["web", [{ mark: "✓" as const, command: "npm test" }]]])), [1], "the steps it finished, for the page to be told");
   assert.ok(board.done.has(1) && !board.ended.has(1));
   // Work that isn't in the folder isn't finished by the folder's checks passing.
   const apart = emptyBoard(STEPS);
   cameBack(apart, 1, { who: "Artificer", text: "x", work: onBranch });
-  assert.equal(checksNow(apart, new Map([["web", [{ mark: "✓" as const, command: "npm test" }]]])), false);
+  assert.deepEqual(checksNow(apart, new Map([["web", [{ mark: "✓" as const, command: "npm test" }]]])), []);
 });
 
 test("a step whose work is kept on its branch holds the steps after it, with no way round: what isn't in the folder can't be built on", async () => {
@@ -210,4 +211,135 @@ test("what a plan has open: the steps back and not finished, and every step that
   // A step that is out, or that came back itself, is not one that never started.
   board.out.set(2, 1);
   assert.deepEqual(leftOpen(board).held.map((h) => h.step.n), [6], "step 3 comes after a step that is out: it may yet start");
+});
+
+// ---------- A step sent again (the review of #907) ----------
+const nothingNew: StepWork = { status: "done", places: [] };
+
+test("a step sent again that comes back done having changed nothing is not finished by that: the check that failed still fails until the same command passes there", () => {
+  const board = emptyBoard(STEPS);
+  cameBack(board, 1, { who: "Artificer", text: "Changed the parser.", work: failedThere });
+  // Sent again: it looks, writes nothing (so no checks run), and reports.
+  cameBack(board, 1, { who: "Artificer", text: "I looked. Not mine to fix.", work: nothingNew });
+  assert.equal(board.done.has(1), false, "coming back done is not what finishes a step");
+  assert.match(board.ended.get(1)!, /^its checks still fail \(✗ npm test in links\/web\); what it changed in links\/web is in the folder$/);
+  assert.equal(goesNow(board, 2), false, "the step after it doesn't start");
+  assert.match(board.reports.get(1)!.text, /I looked/, "its newest report is the one handed on");
+  // Nor by a check that fails "as before" (before, for the quest sent again, is this step's own failing work), or one that wasn't run.
+  for (const mark of ["⚠", "⊘"] as const) {
+    cameBack(board, 1, { who: "Artificer", text: "Tried.", work: { status: "done", places: [{ link: "web", at: "folder" }], checks: { web: [{ mark, command: "npm test" }] } } });
+    assert.equal(board.done.has(1), false, `${mark} is not the check passing`);
+    assert.deepEqual(board.work.get(1)!.checks!.web, [{ mark: "✗", command: "npm test" }]);
+  }
+  // Another command passing there says nothing of the one that failed.
+  cameBack(board, 1, { who: "Artificer", text: "Lint is clean.", work: { status: "done", places: [{ link: "web", at: "folder" }], checks: { web: [{ mark: "✓", command: "npm run lint" }] } } });
+  assert.equal(board.done.has(1), false);
+  // The same command, run in that folder, passes: finished.
+  cameBack(board, 1, { who: "Artificer", text: "Fixed the test.", work: inFolder });
+  assert.deepEqual([[...board.done], [...board.ended]], [[1], []]);
+  assert.deepEqual(board.work.get(1)!.checks!.web.filter((c) => c.mark === "✗"), []);
+});
+
+test("a step kept on a branch and sent again keeps that place until its work lands: done with nothing brought in leaves it where it was", () => {
+  const board = emptyBoard(STEPS);
+  cameBack(board, 1, { who: "Artificer", text: "Changed the parser.", work: onBranch });
+  cameBack(board, 1, { who: "Artificer", text: "Looks fine to me.", work: nothingNew });
+  assert.equal(board.done.has(1), false);
+  assert.match(board.ended.get(1)!, /NOT in the folder: it is kept on the branch outpost\/quest-1a2b3c4d/);
+  assert.equal(board.work.get(1)!.places[0].earlier, true, "on record as from the time before");
+  // A worktree of its own that it left unchanged says nothing either.
+  cameBack(board, 1, { who: "Artificer", text: "Nothing to do.", work: { status: "done", places: [{ link: "web", at: "nothing" }] } });
+  assert.match(board.ended.get(1)!, /kept on the branch outpost\/quest-1a2b3c4d/);
+  // It ran out of turns with something in the folder: not landed, and the branch is still on record beside it.
+  cameBack(board, 1, { who: "Artificer", text: "Ran out.", work: { status: "out_of_turns", places: [{ link: "web", at: "folder" }] } });
+  assert.deepEqual(board.work.get(1)!.places.map((p) => p.at), ["folder", "branch"]);
+  // Kept apart again, on another branch: both are where its work is.
+  const other: StepWork = { status: "done", places: [{ link: "web", at: "branch", branch: "outpost/quest-99999999", tip: "abcabcabcabc", base: "ba5eba5eba5e", why: "its checks failed" }], checks: { web: [{ mark: "✗", command: "npm test" }] } };
+  cameBack(board, 1, { who: "Artificer", text: "Tried again.", work: other });
+  assert.deepEqual(board.work.get(1)!.places.map((p) => p.branch), ["outpost/quest-99999999", "outpost/quest-1a2b3c4d"]);
+  // Back done with work in that folder and the check passing: landed, and finished.
+  cameBack(board, 1, { who: "Artificer", text: "Redid it in the folder.", work: inFolder });
+  assert.deepEqual([[...board.done], board.work.get(1)!.places], [[1], [{ link: "web", at: "folder" }]]);
+});
+
+test("a quest that broke off leaves its own branch for the next one to take up, and what was wrong before it is kept through the break and on disk", () => {
+  const board = emptyBoard(STEPS);
+  const stopped: StepWork = { status: "stopped", places: [{ link: "web", at: "branch", branch: "outpost/quest-aaaa0000", tip: "111111111111", base: "ba5eba5eba5e", why: "it was stopped before it finished" }] };
+  cameBack(board, 1, { who: "Artificer", text: "", work: stopped });
+  assert.equal(boardToKeep(board).unfinished, undefined, "a plain break is not kept: the quest sent again takes its worktree up");
+  // Taken up, and merged: the branch it left is not where the work is any more.
+  cameBack(board, 1, { who: "Artificer", text: "Finished it.", work: inFolder });
+  assert.ok(board.done.has(1));
+  // A step whose check failed, sent again, and that quest is stopped: the failing check is still on record, and kept.
+  const again = emptyBoard(STEPS);
+  cameBack(again, 1, { who: "Artificer", text: "Changed the parser.", work: failedThere });
+  cameBack(again, 1, { who: "Artificer", text: "", work: { status: "stopped", places: [] } });
+  const kept = boardToKeep(again);
+  assert.deepEqual(kept.unfinished?.map((u) => [u.n, u.work?.status, u.work?.checks?.web.some((c) => c.mark === "✗")]), [[1, "stopped", true]]);
+  const picked = boardFrom(JSON.parse(JSON.stringify(kept)));
+  assert.equal(picked.before!.has(1), false, "it is sent again as it was, not answered with a record");
+  cameBack(picked, 1, { who: "Artificer", text: "Done, I think.", work: nothingNew });
+  assert.equal(picked.done.has(1), false, "the run that picks it up still knows the check failed");
+});
+
+test("a pass to go ahead of an unfinished step is for that step as it stood: it comes back unfinished again, and the step after it is refused again", async () => {
+  const board = emptyBoard(STEPS);
+  cameBack(board, 1, { who: "Artificer", text: "Changed the parser.", work: failedThere });
+  const first = await takeTurn(board, 2, undefined, quiet);
+  assert.ok(!first.go && board.anyway!.has(2));
+  // The next turn: the fix for step 1 goes out with step 2 beside it, which waits.
+  board.out.set(1, 1);
+  const waiting = takeTurn(board, 2, undefined, quiet);
+  cameBack(board, 1, { who: "Artificer", text: "Tried, it still fails.", work: failedThere });
+  board.out.set(1, 0);
+  for (const wake of [...board.turned]) wake();
+  const second = await waiting;
+  assert.ok(!second.go, "it doesn't start by itself on a step that came back unfinished again");
+  assert.match(second.why, /^Not sent: step 2 of the plan starts after step 1 \(came back without finishing/);
+  assert.match(second.why, /Sent in the same turn as step 1, it waits instead, and is refused again if that comes back unfinished/);
+  // Asked for by itself: it goes, the pass is spent, and what it went ahead of is known.
+  assert.deepEqual(goesPast(board, 2), [1]);
+  assert.equal(goesNow(board, 2), true);
+  assert.equal(board.anyway!.has(2), false);
+  assert.deepEqual(goesPast(board, 2), []);
+});
+
+test("a step that keeps coming back unfinished isn't sent for ever: after a few times whoever leads is told to stop and say so", async () => {
+  const board = emptyBoard(STEPS);
+  for (let i = 1; i <= STEP_SENDS; i++) {
+    assert.equal(sentEnough(board, 1), null, `time ${i} goes`);
+    cameBack(board, 1, { who: "Artificer", text: `Try ${i}.`, work: failedThere });
+  }
+  assert.equal(board.tries!.get(1), STEP_SENDS);
+  assert.match(sentEnough(board, 1)!, new RegExp(`^Not sent: step 1 of the plan has come back unfinished ${STEP_SENDS} times in this \\w+ \\(its checks still fail .*\\), and it isn't sent again here\\. Stop sending it\\. Tell the user plainly that step 1 is not finished`));
+  // What the step after it is refused with no longer offers the re-send.
+  const held = await takeTurn(board, 2, undefined, quiet);
+  assert.ok(!held.go);
+  assert.match(held.why, new RegExp(`Step 1 has come back unfinished ${STEP_SENDS} times in this \\w+ and isn't sent again here`));
+  assert.doesNotMatch(held.why, /To finish step 1: dispatch it again/);
+  // A come-back that is only the record of a landing isn't one of them, and a finished step is never refused.
+  const other = emptyBoard(STEPS);
+  cameBack(other, 1, { who: "Artificer", text: "x", work: failedThere }, { landing: true });
+  assert.equal(other.tries, undefined);
+  cameBack(board, 1, { who: "Artificer", text: "Fixed.", work: inFolder });
+  assert.equal(sentEnough(board, 1), null);
+});
+
+test("what git didn't answer is never kept as an answer, and an unfinished step whose record can't be read is still one", () => {
+  const board = emptyBoard(STEPS);
+  const landed: StepWork = { status: "done", places: [{ link: "web", at: "folder", commit: "abc1234567890" }] };
+  cameBack(board, 1, { who: "Artificer", text: "Changed it.", work: landed });
+  // (As stepwork.service.ts leaves it when git gives no answer.)
+  board.work.set(1, { ...landed, unasked: "git gave no answer in links/web" }); board.done.delete(1); board.ended.set(1, notFinished(board.work.get(1))!);
+  assert.equal(goesNow(board, 2), false, "not taken as finished in this run");
+  const kept = boardToKeep(board);
+  assert.deepEqual([kept.done.map((d) => [d.n, d.work]), kept.unfinished], [[[1, landed]], undefined], "kept as it stood before the asking");
+  // A board that somehow holds one reads without it.
+  assert.equal(boardFrom({ steps: STEPS, done: [{ n: 1, who: "Artificer", report: "x", work: { ...landed, unasked: "git gave no answer" } as StepWork }] }).done.has(1), true);
+  // An unfinished step whose work didn't read right (the store hands it on without): not known, and kept as that.
+  const unread = boardFrom({ steps: STEPS, done: [], unfinished: [{ n: 1, who: "Artificer", report: "Changed it.", why: "its checks still fail" }] });
+  assert.equal(unread.work.get(1)!.unknown, HOW_UNREAD);
+  assert.equal(unread.done.has(1), false);
+  assert.deepEqual(boardToKeep(unread).unfinished?.map((u) => u.n), [1], "a later restart doesn't send it cold");
+  assert.match(finishedBefore(unread, 1, false) ?? "", /it is NOT finished: how it came back couldn't be read from the plan that was saved/);
 });
