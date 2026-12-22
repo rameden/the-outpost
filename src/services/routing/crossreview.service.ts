@@ -17,7 +17,7 @@
 // call tools, over what's left of the budget, or only offering models clearly weaker than the
 // reviewer's own.
 import type { Effort } from "../outposts/settings.service.js";
-import { POLICY, estimateRoutes, exclusionOf, isAutoChoice, priorSuccess, type CandidateSnapshot, type Exclusion, type Policy, type Route, type TaskProfile, type Tier } from "./routing.service.js";
+import { POLICY, budgetUsd, estimateRoutes, exclusionOf, isAutoChoice, priorSuccess, type CandidateSnapshot, type Exclusion, type Policy, type Route, type TaskProfile, type Tier } from "./routing.service.js";
 
 export type ReviewerChoice =
   | { kind: "other"; model: string; effort?: Effort; provider: string; route: string; reason: string; exclusions: Exclusion[] }
@@ -112,10 +112,13 @@ export function chooseReviewer(i: ReviewerInput): ReviewerChoice {
   }
   // What a review is expected to cost on each, by the same estimate Auto uses; over what's left of
   // the budget, a route can't take it.
-  const est = new Map(estimateRoutes(able, REVIEW_PROFILE, { trigger: "new_task", historyTokens: 0, repeatedFailures: 0 }, i.snapshot, policy, "economy").map((e) => [e.routeId, e]));
+  const fresh = { trigger: "new_task" as const, historyTokens: 0, repeatedFailures: 0 };
+  const ests = estimateRoutes(able, REVIEW_PROFILE, fresh, i.snapshot, policy, "economy");
+  const est = new Map(ests.map((e) => [e.routeId, e]));
+  const charged = budgetUsd(ests, able, REVIEW_PROFILE, fresh, i.snapshot, policy, "economy");
   const left = i.snapshot.budgetLeftUsd;
   if (left != null) able = able.filter((r) => {
-    const usd = est.get(r.id)?.attemptUsd ?? 0;
+    const e = est.get(r.id), usd = e ? charged(e) : 0;
     if (usd <= left) return true;
     exclusions.push({ routeId: r.id, reason: `expected to cost more than the $${Math.max(0, left).toFixed(2)} left in the budget` });
     return false;

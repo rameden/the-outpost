@@ -149,6 +149,10 @@ Rules:
 
 export const validSummary = (s: string) => SECTIONS.every((h) => new RegExp(`^##\\s+${h}\\b`, "mi").test(s));
 
+// Put after a summary the model didn't get to finish. (One that didn't reach its last section isn't
+// valid, and the notes put together from the transcript are used in its place.)
+export const SUMMARY_CUT = "\n\n[These notes were cut off here, before they were finished. Look a thing up again rather than take it that nothing more was known.]";
+
 // With no summariser: the same sections, filled from the transcript itself.
 export function fallbackSummary(task: string, previous: string | null, middle: Msg[]): string {
   const calls: string[] = [], files = new Set<string>(), failed: string[] = [];

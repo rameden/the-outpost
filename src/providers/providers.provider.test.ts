@@ -591,7 +591,7 @@ test("the models guide: every model the camp can reach, by cost, speed and what 
 });
 
 test("DeepSeek: its thinking goes back with every later request, small jobs skip it, pictures go only to the model that takes them, and its cost is counted", async () => {
-  const { costOf } = await import("../services/run/costs.service.ts");
+  const { costOf, STAND_IN_RATE } = await import("../services/run/costs.service.ts");
   const { rateModel, modelGuide } = await import("../services/routing/modelguide.service.ts");
   // Its model list says what each model can be shown. The key is checked by listing it.
   models = { object: "list", data: [
@@ -601,7 +601,7 @@ test("DeepSeek: its thinking goes back with every later request, small jobs skip
   const state = await p.connectProvider("deepseek", "good-key-123456");
   assert.deepEqual([state.connected, state.from, state.models, state.keysAt], [true, "camp", 2, "https://platform.deepseek.com/api_keys"]);
   assert.match(state.privacy, /kept in China/);
-  assert.deepEqual(await p.providerModels("deepseek"), [{ id: "deepseek-flash", name: "DeepSeek-V4.1-Flash" }, { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", noImages: true }]);
+  assert.deepEqual(await p.providerModels("deepseek"), [{ id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", images: true }, { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", noImages: true }]);
   // In the pickers under its own name, each with its listed price.
   assert.deepEqual((await listModels()).models.filter((m) => m.provider === "DeepSeek").map((m) => [m.id, m.price, m.efforts.length]),
     [["deepseek:deepseek-flash", "$0.30 / $1.20", 0], ["deepseek:deepseek-v4-pro", "$1.32 / $3.96", 0]]);
@@ -645,9 +645,9 @@ test("DeepSeek: its thinking goes back with every later request, small jobs skip
   // The run's cost, at DeepSeek's peak prices: input $0.30, cached input $0.006, output $1.20 a million.
   assert.deepEqual(run!.usage, { input: 900, output: 150, cacheRead: 500, cacheWrite: 0 });
   assert.equal(costOf(run!.model, run!.usage).toFixed(6), ((900 * 0.3 + 500 * 0.006 + 150 * 1.2) / 1_000_000).toFixed(6));
-  // One that isn't listed yet is costed at the dearest listed, so a budget still stops it. Other providers stay $0.
+  // One that isn't listed yet is costed at the dearest listed, so a budget still stops it. Another provider's is costed at the dearest price there is.
   assert.equal(costOf("deepseek:deepseek-v5", { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }), 1.32);
-  assert.equal(costOf("openrouter:deepseek/deepseek-flash", { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }), 0);
+  assert.equal(costOf("openrouter:deepseek/deepseek-flash", { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }), STAND_IN_RATE.input);
   setAgentSettings("scout", { model: null });
 
   // A small job wants a few words: it's told not to think first.

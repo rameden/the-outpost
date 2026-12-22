@@ -30,7 +30,7 @@ import { currentName } from "../crew/crew.service.js";
 import { allFeedback, type Feedback } from "../memory/feedback.service.js";
 import { flat } from "../../utils/helpers.js";
 import { plural as count } from "../../utils/text.js";
-import { allQuests, isWork, questCost, QUEST_LOG_PATH, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isSmall, isWork, questCost, QUEST_LOG_PATH, type QuestEntry } from "../../stores/questlog.store.js";
 import { ERRORS_PATH } from "../../stores/errlog.store.js";
 import { CAPTURED_DIR } from "./promote.service.js"; // one folder per captured case, each with a case.json
 import { SIGNALS_PATH } from "../../stores/signals.store.js";
@@ -124,9 +124,14 @@ export type Run = {
 };
 
 const isLead = (q: QuestEntry) => q.kind === "expedition" || q.kind === "job";
+// A line with numbers missing (cut short, or from a much older camp) counts as nothing, not as an error.
+const costOfLine = (q: QuestEntry) => { try { const c = questCost(q); return Number.isFinite(c) ? c : 0; } catch { return 0; } };
+const costOfLines = (lines: QuestEntry[]) => lines.reduce((sum, q) => sum + costOfLine(q), 0);
+const estimatedOf = (lines: QuestEntry[]) => costOfLines(lines.filter((q) => q.runtime === "claude-code"));
 const names = (list: string[]) => (list.length <= 1 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 
-function runOf(lines: QuestEntry[], rated: Map<string, Feedback>): Run {
+// small: the camp's own small jobs done for the run, which add to what it cost and nothing else.
+function runOf(lines: QuestEntry[], rated: Map<string, Feedback>, small: QuestEntry[] = []): Run {
   const leads = lines.filter(isLead);
   const lead = leads[leads.length - 1];
   const head = lead ?? lines[0];
@@ -138,16 +143,15 @@ function runOf(lines: QuestEntry[], rated: Map<string, Feedback>): Run {
   const commit = [head, ...lines].map((q) => (q as { commit?: unknown }).commit).find((c): c is string => typeof c === "string" && c.length > 0);
   const job = lines.find((q) => q.job)?.job;
   const f = head.expedition ? rated.get(head.expedition) : undefined;
-  // A line with numbers missing (cut short, or from a much older camp) counts as nothing, not as an error.
-  const costOfLine = (q: QuestEntry) => { try { const c = questCost(q); return Number.isFinite(c) ? c : 0; } catch { return 0; } };
+  const all = [...lines, ...small];
   return {
     ...(head.expedition ? { expedition: head.expedition } : {}),
     ...(job ? { job } : {}),
     who: others.length ? `${leadName} with ${names(others)}` : leadName,
     task: String(head.task ?? ""),
     status: String(last.status ?? "unknown"),
-    cost: lines.reduce((sum, q) => sum + costOfLine(q), 0),
-    estimated: lines.filter((q) => q.runtime === "claude-code").reduce((sum, q) => sum + costOfLine(q), 0),
+    cost: costOfLines(all),
+    estimated: estimatedOf(all),
     turns: lines.reduce((sum, q) => sum + (Number(q.turns) || 0), 0),
     seconds: (leads.length ? leads : lines).reduce((sum, q) => sum + (Number(q.seconds) || 0), 0),
     started: starts.length ? Math.min(...starts) : 0,
@@ -158,16 +162,19 @@ function runOf(lines: QuestEntry[], rated: Map<string, Feedback>): Run {
   };
 }
 
-// Every run on record, in the order each was first logged.
-function allRuns(rated: Map<string, Feedback>): Run[] {
-  const groups = new Map<string, QuestEntry[]>();
+// Every run on record, in the order each was first logged, and the camp's small jobs that were for none of them.
+function allRuns(rated: Map<string, Feedback>): { runs: Run[]; loose: QuestEntry[] } {
+  const groups = new Map<string, QuestEntry[]>(), small = new Map<string, QuestEntry[]>();
   allQuests().forEach((q, i) => {
-    if (!q || typeof q !== "object" || typeof q.time !== "string" || !isWork(q)) return; // (a Velocity turn is no run to review)
+    if (!q || typeof q !== "object" || typeof q.time !== "string") return;
+    if (isSmall(q)) { small.set(q.expedition ?? "", [...(small.get(q.expedition ?? "") ?? []), q]); return; }
+    if (!isWork(q)) return; // (a Velocity turn is no run to review)
     const key = q.expedition || `line ${i}`;
     const lines = groups.get(key);
     if (lines) lines.push(q); else groups.set(key, [q]);
   });
-  return [...groups.values()].map((lines) => runOf(lines, rated));
+  const runs = [...groups].map(([key, lines]) => runOf(lines, rated, small.get(key)));
+  return { runs, loose: [...small].filter(([key]) => !groups.has(key)).flatMap(([, lines]) => lines) };
 }
 
 // ---------- The review ----------
@@ -188,6 +195,7 @@ export type WeeklyReview = {
     runs: number; jobs: number;
     byStatus: Record<string, number>;
     cost: number; estimated: number; turns: number; seconds: number;
+    small: number;                               // how much of the cost was the camp's own small jobs that were for no run (ideas, tidying notes, the brief)
     up: number; down: number; unrated: number;   // of this week's runs (a scheduled job can't be rated, so it's in none of these)
   };
   ratedDown: RatedDown[];  // notes first, then the dearest
@@ -233,7 +241,8 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
   const inWeek = (t: number) => Number.isFinite(t) && t > from && t <= to;
 
   const rated = new Map(allFeedback().filter((f) => f && typeof f.expedition === "string").map((f) => [f.expedition, f] as const));
-  const everyRun = allRuns(rated);
+  const { runs: everyRun, loose } = allRuns(rated);
+  const small = loose.filter((q) => inWeek(Date.parse(q.time)));
   const known = new Map<string, Run>();
   for (const r of everyRun) if (r.expedition) known.set(r.expedition, r);
   const runs = everyRun.filter((r) => inWeek(r.ended));
@@ -253,7 +262,8 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
   const asked = runs.filter((r) => !r.job);
   const totals = {
     runs: runs.length, jobs: runs.length - asked.length, byStatus,
-    cost: runs.reduce((s, r) => s + r.cost, 0), estimated: runs.reduce((s, r) => s + r.estimated, 0),
+    cost: runs.reduce((s, r) => s + r.cost, 0) + costOfLines(small), estimated: runs.reduce((s, r) => s + r.estimated, 0) + estimatedOf(small),
+    small: costOfLines(small),
     turns: runs.reduce((s, r) => s + r.turns, 0), seconds: runs.reduce((s, r) => s + r.seconds, 0),
     up: asked.filter((r) => r.rating === "up").length, down: asked.filter((r) => r.rating === "down").length,
     unrated: asked.filter((r) => !r.rating).length,
@@ -443,7 +453,7 @@ export function renderWeeklyReview(r: WeeklyReview): string {
     section("The week in numbers", [
       `- Runs: ${t.runs}${t.jobs ? ` (${count(t.jobs, "scheduled job")}, ${t.runs - t.jobs} you asked for)` : ""}`,
       `- How they ended: ${ended.join(", ")}`,
-      `- Cost: ${usd(t.cost)}${t.estimated > 0 ? ` (${usd(t.estimated)} of it is an estimate for work done on your Claude subscription, not a bill)` : ""}`,
+      `- Cost: ${usd(t.cost)}${t.estimated > 0 ? ` (${usd(t.estimated)} of it is an estimate for work done on your Claude subscription, not a bill)` : ""}${t.small > 0 ? `, with ${usd(t.small)} for the camp's own small jobs (tidying notes, ideas, the brief)` : ""}`,
       `- Turns: ${t.turns}`,
       `- Time working: ${took(t.seconds)}`,
       `- Rated: ${t.up} up, ${t.down} down, ${t.unrated} not rated${t.jobs ? " (scheduled jobs can't be rated)" : ""}`,

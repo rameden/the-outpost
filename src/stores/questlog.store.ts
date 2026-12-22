@@ -21,8 +21,9 @@ export const QUEST_LOG_PATH = campFile("quest-log.jsonl");
 export type QuestEntry = {
   time: string;                          // ISO time the quest started
   // Quartermaster run, adventurer dispatch, scheduled run; or one turn of Velocity's crew member
-  // (velocity.service.ts), which is on the log for what it cost and is no run of the crew's work.
-  kind: "expedition" | "quest" | "job" | "velocity";
+  // (velocity.service.ts), or one of the camp's own small jobs (small.provider.ts: a name for a
+  // conversation, a summary), which are on the log for what they cost and are no run of the crew's work.
+  kind: "expedition" | "quest" | "job" | "velocity" | "small";
   character: string;
   job?: string;
   expedition?: string;                   // the expedition a dispatched quest belonged to
@@ -52,9 +53,10 @@ export type QuestEntry = {
   trace?: string;    // everything it was sent and sent back, turn by turn (camp/traces/…)
 };
 
-// A line that is the crew's work: every one but a Velocity turn, which works the app and is counted
-// only for what it cost. What counts runs (the weekly review, the reports, the log read out) asks this.
-export const isWork = (q: Pick<QuestEntry, "kind">): boolean => q.kind !== "velocity";
+// A line that is the crew's work: every one but a Velocity turn, which works the app, and a small job
+// of the camp's own. Those two are counted only for what they cost. What counts runs (the weekly review, the reports, the log read out) asks this.
+export const isWork = (q: Pick<QuestEntry, "kind">): boolean => q.kind !== "velocity" && !isSmall(q);
+export const isSmall = (q: Pick<QuestEntry, "kind">): boolean => q.kind === "small";
 
 // What a quest cost: Claude Code's own figure when it ran on the subscription (an estimate at API
 // prices, not a bill) and the run's own when it kept one, otherwise computed from tokens and the model's price.
@@ -96,6 +98,22 @@ export function logQuest(
     ...(result.stamp ?? {}),
     ...(result.skills ? { skillUse: result.skills } : {}),
   };
+  put(entry);
+}
+
+// One of the camp's own small jobs: what it was for, how it ended and what it cost. Its answer isn't kept here.
+export const SMALL_JOBS = "Small jobs"; // whose line it is: nobody's in the crew
+export function logSmall(what: string, started: Date, r: { model: string; usage: AgentResult["usage"]; costUsd: number; ended: string; runtime?: "claude-code" }, project: string | undefined = currentProjectId(), run: string | undefined = currentExpeditionId()) {
+  put({
+    time: started.toISOString(), kind: "small", character: SMALL_JOBS,
+    ...(run ? { expedition: run } : {}), ...(project && project !== "general" ? { project } : {}),
+    task: redact(clip(what, 200)), result: "", status: r.ended === "done" ? "done" : r.ended === "cut_off" ? "cut_off" : r.ended === "refused" ? "refused" : "error",
+    model: r.model, turns: 1, seconds: Math.round((Date.now() - started.getTime()) / 1000), usage: r.usage, costUsd: r.costUsd,
+    ...(r.runtime ? { runtime: r.runtime } : {}),
+  });
+}
+
+function put(entry: QuestEntry) {
   // Add to the cache so the next read doesn't re-parse the whole file, but only when the cache
   // matched the file just before this write and the file grew by this line alone (another process may
   // have added one of its own meanwhile); otherwise drop it and let the next read rebuild.
@@ -148,9 +166,9 @@ export function formatQuests(entries = recentQuests()): string {
 
 // The quests an expedition sent out, in the order they set out (one sent back to fix a failed check is a line of its own).
 export const questsOf = (expedition: string) => allQuests().filter((q) => q.expedition === expedition && q.kind === "quest");
-// What an expedition's quests cost, from their log lines (the Quartermaster's own run is logged
-// outside the expedition, so whoever has its result adds that).
-export const questsCostOf = (expedition: string) => questsOf(expedition).reduce((sum, q) => sum + questCost(q), 0);
+// What an expedition's quests cost, and the camp's small jobs done for it, from their log lines (the
+// Quartermaster's own run is logged outside the expedition, so whoever has its result adds that).
+export const questsCostOf = (expedition: string) => allQuests().filter((q) => q.expedition === expedition && (q.kind === "quest" || isSmall(q))).reduce((sum, q) => sum + questCost(q), 0);
 
 // When each expedition that went well finished (its start plus how long it took), oldest first,
 // for those that finished at or after `since` (ms). The page carves Halloween's pumpkins from these.
