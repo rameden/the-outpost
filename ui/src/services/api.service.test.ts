@@ -115,6 +115,85 @@ test("a link from before sign-in codes (?t=key) is taken once and removed from t
   expect(location.search).toBe("");
 });
 
+const wrong = () => json({ error: "Missing or wrong camp token" }, 401);
+const goodKey = (key: string) => (c: Call) => (c.key === key ? json({ ok: true }) : wrong());
+
+test("an out-of-date ?t= link leaves the key kept here alone, and the page can say so", async () => {
+  localStorage.setItem("camp-key", "kept-key");
+  history.replaceState(null, "", "/c/c-42?view=wiki&t=stale-key");
+  answer = goodKey("kept-key");
+  const api = await load();
+  const heard = vi.fn();
+  window.addEventListener("camp:signed-out", heard);
+  expect(await api.signIn()).toBe(true);
+  window.removeEventListener("camp:signed-out", heard);
+  expect(calls.map((c) => c.key)).toEqual(["stale-key", "kept-key"]);
+  expect([api.TOKEN, localStorage.getItem("camp-key")]).toEqual(["kept-key", "kept-key"]);
+  expect(location.pathname + location.search).toBe("/c/c-42?view=wiki");
+  expect(heard).not.toHaveBeenCalled();
+  expect(api.linkRefused()).toBe(true);
+  api.linkRefusedSaid();
+  expect(api.linkRefused()).toBe(false);
+});
+
+test("a ?t= link the camp accepts takes the place of a key that's gone stale", async () => {
+  localStorage.setItem("camp-key", "stale-key");
+  history.replaceState(null, "", "/?t=new-key");
+  answer = goodKey("new-key");
+  const api = await load();
+  expect(await api.signIn()).toBe(true);
+  expect([api.TOKEN, localStorage.getItem("camp-key"), api.linkRefused()]).toEqual(["new-key", "new-key", false]);
+});
+
+test("a refused ?t= link with no key kept, or a kept one that's no good either: not signed in, nothing kept", async () => {
+  for (const had of [null, "old-key"]) {
+    localStorage.clear();
+    if (had) localStorage.setItem("camp-key", had);
+    history.replaceState(null, "", "/?t=stale-key");
+    answer = wrong;
+    const api = await load();
+    expect(await api.signIn()).toBe(false);
+    expect([api.TOKEN, localStorage.getItem("camp-key"), api.linkRefused()]).toEqual(["", null, true]);
+  }
+});
+
+test("a ?t= link while the camp can't be asked, or answers with a fault, never replaces a kept key", async () => {
+  for (const down of [() => { throw new TypeError("Failed to fetch"); }, () => json({ error: "broken" }, 500)]) {
+    answer = down;
+    localStorage.setItem("camp-key", "kept-key");
+    history.replaceState(null, "", "/?t=link-key");
+    let api = await load();
+    expect(await api.signIn()).toBe(true);
+    expect([api.TOKEN, localStorage.getItem("camp-key"), api.linkRefused()]).toEqual(["kept-key", "kept-key", false]);
+    // With none kept, the link's is what there is to wait with.
+    localStorage.clear();
+    history.replaceState(null, "", "/?t=link-key");
+    api = await load();
+    expect(await api.signIn()).toBe(true);
+    expect(api.TOKEN).toBe("link-key");
+  }
+});
+
+test("a link with a spent code and a key in it: the key is still tried", async () => {
+  answer = (c) => (c.path === "/api/login" ? json({ error: "used" }, 401) : goodKey("link-key")(c));
+  history.replaceState(null, "", "/?t=link-key#k=spent");
+  const api = await load();
+  expect(await api.signIn()).toBe(true);
+  expect(api.TOKEN).toBe("link-key");
+  expect(location.search + location.hash).toBe("");
+});
+
+test("a tab turned away with an old key leaves the new one another tab has kept since", async () => {
+  localStorage.setItem("camp-key", "old-key");
+  const api = await load();
+  expect(await api.signIn()).toBe(true);
+  localStorage.setItem("camp-key", "new-key");
+  answer = goodKey("new-key");
+  await expect(api.api("/api/state")).rejects.toThrow(/wrong camp token/);
+  expect(api.TOKEN).toBe("");
+  expect(localStorage.getItem("camp-key")).toBe("new-key");
+});
+
 test("a call that gets no answer is given up on and says so; the key rides along", async () => {
   vi.useFakeTimers();
   try {

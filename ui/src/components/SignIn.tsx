@@ -16,6 +16,7 @@ import { DRIFT, SPOKES, STARS, SUN_R, linesFor, orbitOf, reachOf } from "../orbi
 import { outpostName } from "../config/outpost.ts";
 import { Kbd } from "../parts/parts.tsx";
 import { w } from "../utils/words.ts";
+import { LINK_REFUSED, linkRefused } from "../services/api.service.ts";
 
 const LINES = linesFor(0);
 const REACH = reachOf(LINES);
@@ -66,6 +67,7 @@ export function SignIn() {
       <div className="sign-in-panel">
         <p className="sign-in-head"><b>This browser isn't signed in to the {w("camp")}.</b></p>
         <div className="sign-in-body">
+          {linkRefused() && <p role="status">{LINK_REFUSED}</p>}
           <p>You need a sign-in link. Each one works once.</p>
           <ul className="sign-in-ways">
             <li><b>On the {w("camp")}'s own machine:</b> open the link it printed in its terminal when it started. Used already? Press <Kbd>Enter</Kbd> in that terminal for a new one.</li>

@@ -11,10 +11,26 @@ const kept = (): string => { try { return localStorage.getItem(KEY_NAME) ?? ""; 
 const keep = (key: string) => { try { if (key) localStorage.setItem(KEY_NAME, key); else localStorage.removeItem(KEY_NAME); } catch { /* private mode: it lasts until the page is closed */ } };
 export let TOKEN = kept();
 
+// The link this page was opened with carried a key the camp turned down, and it was left at that:
+// said once you're in (components/StatusLine.tsx), or on the sign-in page.
+export const LINK_REFUSED = "That link was out of date, so the key in it wasn't used.";
+let linkBad = false;
+export const linkRefused = () => linkBad;
+export const linkRefusedSaid = () => { linkBad = false; };
+
+// What the camp makes of a key: null when it can't be asked just now, or answers something else.
+async function accepts(key: string): Promise<boolean | null> {
+  try {
+    const r = await fetch("/api/ping", { headers: { "x-camp-token": key } });
+    return r.ok ? true : r.status === 401 ? false : null;
+  } catch { return null; }
+}
+
 // Sign this browser in, as the page opens. True when it holds a key the camp accepts (or the camp
 // can't be reached just now, in which case the page opens and waits for it); false when there's
 // no key, or the camp says the one kept here is no longer good.
 export async function signIn(): Promise<boolean> {
+  linkBad = false;
   const url = new URL(location.href);
   const code = new URLSearchParams(url.hash.replace(/^#/, "")).get("k");
   const inLink = url.searchParams.get("t"); // a link from before sign-in codes: taken once, then out of the address
@@ -23,24 +39,32 @@ export async function signIn(): Promise<boolean> {
     url.searchParams.delete("t");
     history.replaceState(null, "", url.pathname + url.search); // neither stays in the address bar
   }
+  let traded = false;
   if (code) {
     try {
       const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
       const j = await r.json().catch(() => ({}));
-      if (r.ok && typeof j.token === "string") { TOKEN = j.token; keep(TOKEN); }
+      if (r.ok && typeof j.token === "string") { TOKEN = j.token; keep(TOKEN); traded = true; }
     } catch { /* the camp isn't answering: fall back on a key already kept here */ }
-  } else if (inLink) { TOKEN = inLink; keep(TOKEN); }
+  }
+  // A key in the link takes the place of the one kept here only once the camp has accepted it: an
+  // old link mustn't cost this browser a key that works. (With none kept there's nothing to lose,
+  // so while the camp can't be asked the link's is held, and tried when it answers.)
+  if (inLink && !traded && inLink !== TOKEN) {
+    const good = await accepts(inLink);
+    if (good || (good === null && !TOKEN)) { TOKEN = inLink; keep(TOKEN); }
+    if (good) return true;
+    linkBad = good === false;
+  }
   if (!TOKEN) return false;
-  try {
-    const r = await fetch("/api/ping", { headers: { "x-camp-token": TOKEN } });
-    if (r.status === 401) { signOut(); return false; }
-  } catch { /* not reachable right now: the page says so and keeps trying */ }
-  return true;
+  if (await accepts(TOKEN) === false) { signOut(); return false; }
+  return true; // (or not reachable right now: the page says so and keeps trying)
 }
 // The key kept here is no good any more (the camp was given a new one): forget it and say so.
+// (Another tab may have signed in with the new one since: that one stays kept.)
 export function signOut() {
+  if (kept() === TOKEN) keep("");
   TOKEN = "";
-  keep("");
   if (typeof window !== "undefined") window.dispatchEvent(new Event("camp:signed-out"));
 }
 

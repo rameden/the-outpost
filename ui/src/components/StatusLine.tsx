@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { StatusLine as Lines } from "../parts/parts.tsx";
-import { errorText } from "../services/api.service.ts";
+import { errorText, LINK_REFUSED, linkRefused, linkRefusedSaid } from "../services/api.service.ts";
 import { hear, say } from "../services/bus.service.ts";
 import type { FeedStore } from "../feed/store.ts";
 
@@ -42,6 +42,12 @@ export function StatusLine({ skipFed }: { skipFed?: boolean } = {}) {
     const line = { id: nextId++, text: ask.text, error: !!ask.error, until: Date.now() + SHOWN_MS };
     setLines((list) => [...list, line].slice(-KEPT));
   }), [skipFed]);
+  // Signed in with the key kept here after the link's was turned down: said by the first of these on the page.
+  useEffect(() => {
+    if (!linkRefused()) return;
+    linkRefusedSaid();
+    setLines((list) => [...list, { id: nextId++, text: `${LINK_REFUSED} You're still signed in with the one this browser had.`, error: true, until: 0 }]);
+  }, []);
   // One clock, for the plain line that's due to go first.
   const due = lines.find((l) => !l.error);
   useEffect(() => {
