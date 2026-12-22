@@ -1,7 +1,7 @@
 // Sending a file of yours to the camp, for a message or a ticket's brief. Files that go together
 // (one message, one kickoff) share a batch: the first upload starts it, the rest name it.
 
-import { api, ApiError, signOut, SLOW_API_TIMEOUT_MS, TOKEN } from "./api.service.ts";
+import { api, ApiError, SLOW_API_TIMEOUT_MS, TOKEN, turnedDown } from "./api.service.ts";
 import { pathOf } from "./desktop.service.ts";
 import type { InPlace, Uploaded, UploadedZip } from "../types/camp.ts";
 
@@ -28,18 +28,19 @@ export async function uploadFile(file: File, batch?: string, relPath?: string): 
   const ctl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, Math.max(SLOW_API_TIMEOUT_MS, file.size / 250)); // no slower than 250 KB a second
+  const sent = TOKEN;
   try {
     const r = await fetch("/api/upload", {
       method: "POST",
       headers: {
-        "x-camp-token": TOKEN, "content-type": "application/octet-stream", "x-upload-name": encodeURIComponent(file.name),
+        "x-camp-token": sent, "content-type": "application/octet-stream", "x-upload-name": encodeURIComponent(file.name),
         ...(batch ? { "x-upload-batch": encodeURIComponent(batch) } : {}), ...(relPath ? { "x-upload-path": encodeURIComponent(relPath) } : {}),
       },
       body: file,
       signal: ctl.signal,
     });
     const j = await r.json().catch(() => null);
-    if (r.status === 401 && TOKEN) signOut();
+    if (r.status === 401) turnedDown(sent);
     if (!r.ok) throw new ApiError(j?.error || r.statusText, r.status);
     if (!j) throw new ApiError("That answer was cut off on the way. Try again.", r.status);
     return j as Uploaded;

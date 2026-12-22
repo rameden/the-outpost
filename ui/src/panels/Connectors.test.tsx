@@ -119,6 +119,15 @@ test("a tool left out for a schema too long says why", () => {
   expect(cards[1].textContent).toContain("Left out: list_huge (Its input schema is 48,000 characters long");
 });
 
+test("a list that was cut short says how much was read, and why", () => {
+  const S = withChanges();
+  (S.connectors[1] as any).cut = [{ what: "tools", read: 2000, why: "it has more than 2,000" }];
+  show("connectors", S);
+  const cards = plates();
+  expect(cards[1].textContent).toContain("Not all its tools are here: 2,000 were read, and it was left there because it has more than 2,000.");
+  expect(cards[0].textContent).not.toContain("Not all its");
+});
+
 test("a server that wants more access says which scopes signing in again asks for", () => {
   show("connectors", withChanges());
   const cards = plates();
