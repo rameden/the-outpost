@@ -2,8 +2,8 @@
 // crew's answer under it (on the left: its quests, the crew's messages and tool calls, and any
 // approvals waiting inside it). Several can be running at once.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { crewNow, cx, handleFor, leadName, nameNow } from "../utils/format.ts";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { crewNow, cx, handleFor, leadName, nameNow, plural } from "../utils/format.ts";
 import { Button, Chip, EmptyState, LinkButton, Pill } from "../parts/parts.tsx";
 import { OutpostSystem } from "../components/OutpostSystem.tsx";
 import { motionOK } from "../utils/motion.ts";
@@ -47,9 +47,14 @@ function inRotation() {
 const paged = () => typeof matchMedia === "function" && matchMedia("(max-width: 860px)").matches;
 // How far the thread's last line is below the bottom of what you can see. (On the page, the
 // message box sticks to the window's foot over it: its height, --dock-h, is counted as hidden.)
+// How far down the thread is scrolled (the page, when it's the page that scrolls).
+const scrolledTo = (el: HTMLElement) => (paged() ? window.scrollY : el.scrollTop);
 const leftBelow = (el: HTMLElement) => paged()
   ? el.getBoundingClientRect().bottom - window.innerHeight + (parseFloat(getComputedStyle(el).getPropertyValue("--dock-h")) || 0)
   : el.scrollHeight - el.scrollTop - el.clientHeight;
+
+// The runs' cards in the thread, top to bottom (Nodes.tsx names each by its run).
+const cardsIn = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>("article.exp[data-id]")];
 
 const EVERYTHING: View = { kind: "all" };
 const NO_PAST: FeedNode[] = [];
@@ -78,7 +83,17 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     const here = new Set(now.flatMap((n) => (n.kind === "exp" ? [n.expId] : [])));
     return [...older.cards.filter((n) => n.kind !== "exp" || !here.has(n.expId)), ...now];
   }, [view, live, past, older.cards]);
-  const inRepo = useMemo(() => worksInRepo(items), [items]);
+  // A long conversation is read a part at a time (past.ts): the runs before the ones here, and the way to read more.
+  const earlier = view.kind === "conversation" ? reading?.older : undefined;
+  const gaps = view.kind === "conversation" ? reading?.gaps : undefined;
+  // Runs read apart from the rest (an old one still waiting on you) go above the line that says how many aren't shown.
+  const apart = view.kind === "conversation" ? reading?.apart : undefined;
+  const [above, below] = useMemo(() => {
+    const at = apart?.size ? items.findIndex((n) => !(n.kind === "exp" && apart.has(n.expId))) : 0;
+    return at > 0 ? [items.slice(0, at), items.slice(at)] : at < 0 ? [items, NO_PAST] : [NO_PAST, items];
+  }, [items, apart]);
+  // The camp says it for the runs that aren't here.
+  const inRepo = useMemo(() => worksInRepo(items) || (view.kind === "conversation" && !!reading?.inRepo), [items, view.kind, reading?.inRepo]);
   const handled = useHandled();
   const findings = useMemo(() => findingsNow(reviewsIn(items), handled, runningIn(items).size > 0), [items, handled]);
   // In a conversation: its runs in order, so a message can be changed and sent again from where it was.
@@ -87,8 +102,8 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
   const resend = useMemo<ResendFrom | null>(() => {
     if (view.kind !== "conversation") return null;
     const runs = runsKey ? runsKey.split(" ") : [];
-    return { runs: runs.map((r) => r.replace(/\*$/, "")), project, busy: runs.some((r) => r.endsWith("*")) };
-  }, [view.kind, runsKey, project]);
+    return { runs: runs.map((r) => r.replace(/\*$/, "")), project, busy: runs.some((r) => r.endsWith("*")), gaps };
+  }, [view.kind, runsKey, project, gaps]);
   const viewKey = view.kind === "conversation" ? view.id : view.kind;
   // The conversation on screen keeps its runs in the live feed, however many others finish meanwhile.
   useEffect(() => {
@@ -128,10 +143,47 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
     resized?.observe(el);
     return () => { el.removeEventListener("scroll", onScroll); window.removeEventListener("scroll", onScroll); resized?.disconnect(); };
   }, []);
+  // Load older keeps you where you are. Just ahead of the older runs going in above, the card at
+  // the top of what you can see and where it sits are noted (and the runs there were); once they're
+  // in, the thread is scrolled so that card is back where it was.
+  const place = useRef<{ id: string; top: number; had: ReadonlySet<string> } | null>(null);
+  const loadEarlier = useCallback(() => earlier?.load(() => {
+    const el = box.current;
+    if (!el) return;
+    const cards = cardsIn(el);
+    const edge = paged() ? 0 : el.getBoundingClientRect().top;
+    const card = cards.find((c) => c.getBoundingClientRect().bottom > edge) ?? cards[0];
+    if (card) place.current = { id: card.dataset.id!, top: card.getBoundingClientRect().top, had: new Set(cards.map((c) => c.dataset.id!)) };
+  }), [earlier]);
   // Opening another conversation starts at its newest line.
-  useLayoutEffect(() => { stick.current = true; setAway(false); setFresh(false); seenAt.current = null; }, [viewKey]);
+  useLayoutEffect(() => { stick.current = true; setAway(false); setFresh(false); seenAt.current = null; place.current = null; }, [viewKey]);
   useLayoutEffect(() => {
     const el = box.current;
+    const kept = place.current;
+    place.current = null; // it's good for the one change it was noted ahead of
+    const card = el && kept ? cardsIn(el).find((c) => c.dataset.id === kept.id) : undefined;
+    if (el && kept && card) {
+      const settle = () => {
+        const by = card.getBoundingClientRect().top - kept.top;
+        if (by) { if (paged()) window.scrollBy(0, by); else el.scrollTop += by; }
+        return scrolledTo(el);
+      };
+      let at = settle();
+      // What was read back isn't news: it doesn't raise "New messages", or count as said since you scrolled up.
+      if (seenAt.current) seenAt.current = new Set([...seenAt.current, ...messageIds(items.filter((n) => n.kind === "exp" && !kept.had.has(n.expId)))]);
+      if (!stick.current) {
+        // The cards that went in above are measured as they come near, which moves this one for a
+        // few frames more: it's put back each time, until you scroll yourself.
+        if (typeof requestAnimationFrame === "undefined") return;
+        let frames = 12;
+        let next = requestAnimationFrame(function again() {
+          if (scrolledTo(el) !== at) return;
+          at = settle();
+          if (--frames > 0) next = requestAnimationFrame(again);
+        });
+        return () => cancelAnimationFrame(next);
+      }
+    }
     if (el && !stick.current) setFresh(true); // more came in while you were reading further up
     if (!el || !stick.current) return;
     el.scrollTop = el.scrollHeight;
@@ -188,7 +240,14 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
         </div>
       )}{view.kind === "all" && older.full && (
         <div className="meta feed-older" role="status">This page shows {OLDER_KEEP_RUNS} older runs at most. Earlier ones are in History, by conversation.</div>
-      )}<StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}><Nodes nodes={items} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></>}
+      )}<StopInBox.Provider value={stopInBox}><Resend.Provider value={resend}><WorksInRepo.Provider value={inRepo}><FindingsNow.Provider value={findings}><MergedWork.Provider value={mergedWork}>{above.length > 0 && <Nodes nodes={above} onReply={onReply} />}{earlier && (
+        <div className="meta feed-older" role="status">
+          {earlier.state === "failed" ? "The earlier runs couldn't be loaded. " : `${earlier.runs.toLocaleString("en-US")} earlier ${plural(earlier.runs, "run")} ${earlier.runs === 1 ? "isn't" : "aren't"} shown. `}
+          <LinkButton inherit icon={false} disabled={earlier.state === "loading"} onClick={loadEarlier}>
+            {earlier.state === "loading" ? "Loading…" : earlier.state === "failed" ? "Try again" : "Load older"}
+          </LinkButton>
+        </div>
+      )}<Nodes nodes={below} onReply={onReply} /></MergedWork.Provider></FindingsNow.Provider></WorksInRepo.Provider></Resend.Provider></StopInBox.Provider></>}
     </div>
     {away && items.length > 0 && (
       <div className="jump-latest">

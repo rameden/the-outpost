@@ -526,8 +526,8 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
   return s;
 }
 
-// The live feed: applyEvent, then kept within its bounds (trimFeed). History read back
-// (cardsFrom) uses applyEvent alone: a conversation's past is shown whole.
+// The live feed: applyEvent, then kept within its bounds (trimFeed). History read back uses
+// applyEvent alone: what's read of a conversation's past is bounded by how much is asked for (past.ts).
 // Only a card finishing or a new card at the top can take the feed past its bounds: words
 // streaming into a card that's already there never trim (so they cost nothing extra).
 export function applyLive(state: FeedState, e: CampEvent): FeedState {

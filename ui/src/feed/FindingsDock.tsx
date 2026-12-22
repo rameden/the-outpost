@@ -28,14 +28,17 @@ const foldKey = (id: string) => `camp-findings-dock:${id}`;
 // The dock itself is the catalog's FindingsDock (it keeps the ticks, sorts must-fix first and counts the
 // head): this reads the conversation's reviews, says what's become of each finding, and does what its
 // buttons ask.
-export function FindingsDock({ store, view, past }: { store: FeedStore; view: View; past: FeedNode[] }) {
+// It reads the runs on the page: a long conversation's older runs aren't there until they're
+// loaded (past.ts), so a review in one of those isn't listed until then. inRepo: the camp's word
+// that one of the conversation's runs, here or not, worked in a worktree.
+export function FindingsDock({ store, view, past, inRepo: anyRun }: { store: FeedStore; view: View; past: FeedNode[]; inRepo?: boolean }) {
   const live = useFeed(store, (s) => s.items);
   const out = useFeed(store, (s) => s.quests);
   const handled = useHandled();
   const items = useMemo(() => cardsFor(view, live, past), [view, live, past]);
   const reviews = useMemo(() => reviewsIn(items), [items]);
   const running = useMemo(() => runningIn(items), [items]);
-  const inRepo = useMemo(() => worksInRepo(items), [items]);
+  const inRepo = useMemo(() => worksInRepo(items) || !!anyRun, [items, anyRun]);
   const now = useMemo(() => findingsNow(reviews, handled, running.size > 0), [reviews, handled, running]);
 
   // The same finding in two reviews is listed once, under the first. byKey: each row's finding, for the buttons.

@@ -488,7 +488,7 @@ export function App({ store }: { store: FeedStore }) {
                     <StatusLine skipFed={inAll} />
                     {view.kind === "conversation" && thread && !page && <GoalBar goal={S?.goals?.find((g) => g.thread === thread)} paused={!!S?.paused} refresh={refresh} />}
                     {/* A conversation's review findings you haven't dealt with yet, kept in sight over the message box. */}
-                    {view.kind === "conversation" && !page && !missing && <ZoneBoundary name="Findings"><FindingsDock store={store} view={view} past={past} /></ZoneBoundary>}
+                    {view.kind === "conversation" && !page && !missing && <ZoneBoundary name="Findings"><FindingsDock store={store} view={view} past={past} inRepo={pastRead.inRepo} /></ZoneBoundary>}
                   </Dock>
                   {/* Questions asked on the side of this conversation, beside it (feed/Side.tsx). */}
                   {sideHere && <ZoneBoundary name="Side"><SidePanel open={sideHere} live={convRunning ? liveRun : undefined} /></ZoneBoundary>}

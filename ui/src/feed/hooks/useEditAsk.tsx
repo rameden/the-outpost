@@ -27,9 +27,13 @@ export function forgetEditForks() { forks.clear(); }
 const again = (a: Attached[]) => a.filter((x) => x.path || x.url).map(({ kind, name, path, url }) => ({ kind, name, path, url }));
 
 // The plan for a resend, worked out from where the run sits in its conversation.
-export function resendPlan(runs: string[], expId: string) {
+// gaps: the runs on the page whose predecessor isn't (a long conversation is read a part at a
+// time): the run before each, which is what's forked from, and how many runs lie between.
+export function resendPlan(runs: string[], expId: string, gaps?: ReadonlyMap<string, { run: string; skipped: number }>) {
   const at = runs.indexOf(expId);
-  return { before: at > 0 ? runs[at - 1] : null, later: at >= 0 ? runs.length - at - 1 : 0 };
+  if (at < 0) return { before: null, later: 0 };
+  const unseen = runs.slice(at + 1).reduce((n, r) => n + (gaps?.get(r)?.skipped ?? 0), 0);
+  return { before: gaps?.get(expId)?.run ?? (at > 0 ? runs[at - 1] : null), later: runs.length - at - 1 + unseen };
 }
 
 // The Edit button under your message, and the box that opens in its place.
@@ -42,7 +46,7 @@ export function useEditAsk(exp: ExpNode) {
   const [error, setError] = useState("");
   // Only a message you sent, in a conversation, once its run (and every run in the conversation) has finished.
   const can = !!from && exp.source !== "job" && !!exp.end && !from.busy && from.runs.includes(exp.expId);
-  const { before, later } = from ? resendPlan(from.runs, exp.expId) : { before: null, later: 0 };
+  const { before, later } = from ? resendPlan(from.runs, exp.expId, from.gaps) : { before: null, later: 0 };
 
   async function resend() {
     if (text === null || !from) return;

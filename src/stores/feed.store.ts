@@ -419,6 +419,19 @@ export function feedEventsOf(ids: Iterable<string>): CampEvent[] {
   return out;
 }
 
+// How much the feed holds of each of these expeditions, in bytes (nothing for one it doesn't
+// have). Read off the index, so it costs no reading of the file's lines.
+export function feedBytesOf(ids: Iterable<string>): Map<string, number> {
+  const out = new Map<string, number>();
+  const idx = feedIndex();
+  if (!idx) return out;
+  for (const id of ids) {
+    const lines = idx.lines.get(id);
+    if (lines) out.set(id, lines.reduce((sum, [from, to]) => sum + to - from, 0));
+  }
+  return out;
+}
+
 // What the feed recorded of one expedition, as plain text: the plan, who was sent, what they
 // said and did. Used to resume a run that was cut off, when there's no final answer to go on.
 export function expeditionDigest(id: string, maxChars = 14_000): string {
