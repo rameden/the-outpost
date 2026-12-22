@@ -32,15 +32,15 @@ test("a wiki page: saved, read, removed, and the ones that aren't there", async 
 test("the file search, and the tree of a folder that isn't linked or isn't open to it", async () => {
   await pins(s, [
     ["GET", "/api/files?q=x", null, 200, ["files"]],
-    ["GET", "/api/tree?link=nope", null, 400, ["error"]],
-    ["GET", "/api/tree/file?link=nope&path=a", null, 400, ["error"]],
-    ["GET", "/api/tree/find?link=nope&q=a", null, 400, ["error"]],
-    ["GET", "/api/tree/diff?link=nope&path=a", null, 400, ["error"]],
-    ["GET", "/api/tree/raw?link=nope&path=a.png", null, 400, ["error"]],
-    ["GET", "/api/tree/video?link=nope&path=a.mp4", null, 400, ["error"]],
-    ["GET", "/api/tree/pdf?link=nope&path=a.pdf", null, 400, ["error"]],
+    ["GET", "/api/tree?link=nope", null, 404, ["error"]],
+    ["GET", "/api/tree/file?link=nope&path=a", null, 404, ["error"]],
+    ["GET", "/api/tree/find?link=nope&q=a", null, 404, ["error"]],
+    ["GET", "/api/tree/diff?link=nope&path=a", null, 404, ["error"]],
+    ["GET", "/api/tree/raw?link=nope&path=a.png", null, 404, ["error"]],
+    ["GET", "/api/tree/video?link=nope&path=a.mp4", null, 404, ["error"]],
+    ["GET", "/api/tree/pdf?link=nope&path=a.pdf", null, 404, ["error"]],
     // A path under /api/tree it doesn't know still asks for the link first.
-    ["GET", "/api/tree/x?link=nope", null, 400, ["error"]],
+    ["GET", "/api/tree/x?link=nope", null, 404, ["error"]],
     ["GET", "/api/tree?link=@camp&path=x", null, 400, ["error"]],
   ]);
 });
@@ -61,7 +61,7 @@ test("a folder linked, its tree, and the link taken away", async () => {
     ["POST", `/api/tree/file?link=${name}&path=notes.md`, { text: "# Mine\n", was: "0000000000000000" }, 409, ["error", "now"]],
     ["POST", `/api/tree/file?link=${name}&path=notes.md`, { text: "# Mine\n" }, 409, ["error", "now"]],
     ["POST", `/api/tree/file?link=${name}&path=notes.md`, { text: "# Notes\n\nA line to find.\n", over: true }, 200, ["abs", "path", "size", "text", "version"]],
-    ["POST", `/api/tree/file?link=${name}&path=nope.md`, { text: "x", was: "" }, 400, ["error"]],
+    ["POST", `/api/tree/file?link=${name}&path=nope.md`, { text: "x", was: "" }, 404, ["error"]],
     ["POST", "/api/tree/file?link=@camp&path=wiki/x.md", { text: "x", was: "" }, 400, ["error"]],
     ["GET", `/api/tree/find?link=${name}&q=notes`, null, 200, ["files"]],
     ["POST", "/api/links/verify", { name: link.json.name, commands: ["npm test"] }, 200, ["ok"]],
@@ -184,7 +184,7 @@ test("an HTML page held for the viewer's frame: let in by its name, sandboxed, w
   writeFileSync(join(folder, ".env"), "KEY=1");
   await pins(s, [
     ["POST", `/api/preview?link=${link}&path=site/index.html`, { text: "<p>Hi</p>" }, 200, ["page"]],
-    ["POST", `/api/preview?link=${link}&path=nope.html`, { text: "x" }, 400, ["error"]],
+    ["POST", `/api/preview?link=${link}&path=nope.html`, { text: "x" }, 404, ["error"]],
   ]);
   const { page } = (await s.post(`/api/preview?link=${link}&path=site/index.html`, { text: "<h1>Hello</h1><script>1</script>" })).json;
   assert.match(page, /^\/api\/preview\/[A-Za-z0-9_-]+\/site\/index\.html$/);

@@ -183,6 +183,7 @@
 @media (max-width: 760px) { .file-layer > .pc-sheet { max-width: 100vw; } .file-page { padding: 20px 16px 40px; } }
 .file-dirty { flex: none; align-self: center; display: inline-flex; }
 .file-unsaved { margin-right: auto; align-self: center; font-size: 13px; color: var(--muted); }
+.pc-dialog__body p.file-asked { font: 13px/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .file-shown > .ft-note { padding: 0; }
 .file-shown > .pc-banner { margin: 0; }
 /* A file path in an answer: click to open it */

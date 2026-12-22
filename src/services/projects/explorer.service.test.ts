@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -302,4 +302,61 @@ test("letter case doesn't get round it: .GIT and CAMP are git's data and the cam
   assert.throws(() => ex.listFolder(camp, "CAMP"), /outpost's own private folder/);
   assert.throws(() => ex.listFolder(camp, "CAMP/Agents"), /outpost's own private folder/);
   assert.equal((ex.previewFile(camp, "CAMP/agents/scout/outputs/report.md") as any).text, "# Report\n", "what @camp would open still opens, however it's spelled");
+});
+
+// The status the page is told with: a refusal's own, else the routes' rule.
+const told = async (p: () => unknown) => {
+  try { await p(); } catch (e: any) { return { status: e.status ?? ex.explorerFails(e), said: String(e.message) }; }
+  return { status: 200, said: "" };
+};
+// Git that always fails, for as long as this takes.
+async function withoutGit<T>(go: () => Promise<T>): Promise<T> {
+  const bin = join(elsewhere, "bin"), path = process.env.PATH;
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "git"), "#!/bin/sh\necho 'fatal: no answer' >&2\nexit 128\n", { mode: 0o755 });
+  process.env.PATH = `${bin}:${path}`;
+  try { return await go(); } finally { process.env.PATH = path; }
+}
+
+test("what isn't there is told apart from what couldn't be found out, and from what isn't opened", async () => {
+  assert.equal((await told(() => ex.explorerRoot("nope"))).status, 404);
+  assert.equal((await told(() => ex.explorerRoot(link.name, join(elsewhere, "gone")))).status, 404, "git answered, and it isn't one");
+  assert.equal((await told(() => ex.previewFile(repo, "nope.md"))).status, 404);
+  assert.equal((await told(() => ex.previewFile(repo, "README.md/x"))).status, 404);
+  assert.equal((await told(() => ex.previewFile(repo, "src"))).status, 404, "a folder: there's no file there");
+  assert.equal((await told(() => ex.previewFile(repo, ".env"))).status, 400);
+  assert.equal((await told(() => ex.previewFile(repo, "../x"))).status, 400);
+});
+
+test("a folder the disk won't let you into isn't taken for one without the file", { skip: process.getuid?.() === 0 }, async () => {
+  const shut = join(repo, "shut");
+  mkdirSync(shut);
+  writeFileSync(join(shut, "a.txt"), "a\n");
+  chmodSync(shut, 0);
+  try { assert.equal((await told(() => ex.previewFile(repo, "shut/a.txt"))).status, 500); } finally { chmodSync(shut, 0o755); rmSync(shut, { recursive: true }); }
+});
+
+test("when git fails, a worktree isn't said not to be one", async () => {
+  const tree = join(elsewhere, "tree"); // (made above)
+  const failed = await withoutGit(() => told(() => ex.explorerRoot(link.name, tree)));
+  assert.equal(failed.status, 500);
+  assert.match(failed.said, /couldn't list the worktrees/);
+  assert.equal(await ex.explorerRoot(link.name, tree).then((r) => realpathSync.native(r)), realpathSync.native(tree), "and it's found again once git answers");
+});
+
+test("when git fails, a changed file isn't said to have no changes", async () => {
+  const failed = await withoutGit(() => told(() => ex.fileDiff(repo, "src/app.ts")));
+  assert.equal(failed.status, 500);
+  assert.match(failed.said, /couldn't say what changed/);
+  assert.equal((await withoutGit(() => told(() => ex.changedFiles(repo)))).status, 500);
+});
+
+test("no repository means no changes; in one with no commit yet, everything is new", async () => {
+  assert.deepEqual(await ex.fileDiff(elsewhere, "private.txt"), { diff: "", untracked: false });
+  assert.deepEqual(await ex.changedFiles(elsewhere), {});
+  const young = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-young-")));
+  git(young, "init", "-q");
+  writeFileSync(join(young, "a.txt"), "a\n");
+  git(young, "add", "a.txt");
+  assert.deepEqual(await ex.fileDiff(young, "a.txt"), { diff: "@@ -0,0 +1,1 @@\n+a", untracked: true });
 });
