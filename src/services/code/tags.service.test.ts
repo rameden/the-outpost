@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("codetags");
-const { extractTags, codeIndex, refresh, definitions, references, gitBlobSha } = await import("./tags.service.ts");
-const { langOf, LANGS, setParseClock } = await import("./treesitter.service.ts");
+const { extractTags, readTags, codeIndex, refresh, definitions, references, gitBlobSha } = await import("./tags.service.ts");
+const { langOf, LANGS, parseWith, setParseClock, TOO_SLOW } = await import("./treesitter.service.ts");
 const { resetCodeTags } = await import("../../stores/codetags.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => { resetCodeTags(); rl.close(); });
@@ -305,23 +305,87 @@ for (const kept of ["on disk", "in memory"]) test(`a file whose query takes too 
   } finally { setParseClock(); delete process.env.CAMP_CODE_INDEX; resetCodeTags(); }
 });
 
-test("a parse given up is remembered too, and a pause in an ordinary file's query isn't taken for a slow one", async () => {
-  const root = join(camp, "slow-parse");
-  put(join(root, "a.ts"), "export function a() { b(); }\n".repeat(500));
-  const ix = codeIndex("slow-parse", root), scope = { abs: root, isFile: false };
-  let now = 0;
-  setParseClock(() => (now += 5000));
+/** A clock that stands still but for one jump of an hour, at its nth reading. */
+const jumping = (at: number) => { const c = { reads: 0 }; setParseClock(() => (++c.reads >= at ? 3_600_000 : 0)); return c; };
+
+test("a pause while an ordinary file is read doesn't get it given up, wherever it falls", async () => {
+  const text = "export function a() { b(); }\n".repeat(2000);
   try {
-    let s = await refresh(ix, scope, everything);
-    assert.deepEqual(s.slow, [join(root, "a.ts")]);
-    s = await refresh(ix, scope, everything);
-    assert.equal(s.parsed, 0);
-    // The clock jumps an hour while the query runs: the parse asks once to start, and nothing small asks again.
-    let reads = 0;
-    setParseClock(() => (++reads === 1 ? 0 : reads * 3_600_000));
-    const { parseWith } = await import("./treesitter.service.ts");
-    assert.ok(Array.isArray(await parseWith("typescript", "a();", (_tree, matches) => matches())));
+    const still = jumping(Infinity);
+    const tags = await readTags("a.ts", text);
+    assert.ok(Array.isArray(tags) && tags.length > 1000);
+    assert.ok(still.reads > 100, `long enough to pause in (${still.reads} reads)`);
+    for (let at = 2; at <= still.reads; at += 25) {
+      jumping(at);
+      assert.deepEqual(await readTags("a.ts", text), tags, `a pause at reading ${at}`);
+    }
+    // And in the index: nothing is marked.
+    const root = join(camp, "paused");
+    put(join(root, "a.ts"), text);
+    jumping(20);
+    const s = await refresh(codeIndex("paused", root), { abs: root, isFile: false }, everything);
+    assert.deepEqual({ parsed: s.parsed, slow: s.slow }, { parsed: 1, slow: [] });
   } finally { setParseClock(); }
+});
+
+test("a parse that takes too long is given up and remembered, and so is deep nesting that says little of how it's going", async () => {
+  // Every reading of the clock is 200 ms on, so the parse goes on past its time and three times over.
+  const root = join(camp, "slow-parse");
+  put(join(root, "a.ts"), "export function a() { b(); }\n".repeat(2000));
+  const ix = codeIndex("slow-parse", root), scope = { abs: root, isFile: false };
+  let reads = 0;
+  setParseClock(() => ++reads * 200);
+  try {
+    assert.deepEqual((await refresh(ix, scope, everything)).slow, [join(root, "a.ts")]);
+    assert.ok(reads < 60, `stopped at its limit (${reads} reads)`);
+    const s = await refresh(ix, scope, everything);
+    assert.deepEqual({ parsed: s.parsed, slow: s.slow }, { parsed: 0, slow: [join(root, "a.ts")] });
+    // Parsed in no time; each step of the query is slow.
+    const nested = "(".repeat(20_000);
+    let queries = false, now = 0;
+    setParseClock(() => (queries ? (now += 200) : 0));
+    assert.equal(await parseWith("typescript", nested, (_tree, matches) => { queries = true; return matches(); }), TOO_SLOW);
+  } finally { setParseClock(); }
+});
+
+for (const kept of ["on disk", "in memory"]) test(`a file that was given up is tried again after a week (${kept})`, async (t) => {
+  if (kept === "in memory") { process.env.CAMP_CODE_INDEX = "memory"; resetCodeTags(); }
+  try {
+    const root = join(camp, `week-${kept.replace(" ", "-")}`);
+    const chain = join(root, "chain.ts");
+    put(chain, CHAIN);
+    const ix = codeIndex(`week-${kept}`, root), scope = { abs: root, isFile: false };
+    ticking();
+    assert.deepEqual((await refresh(ix, scope, everything)).slow, [chain]);
+    const day = 24 * 3_600_000, start = Date.now();
+    t.mock.timers.enable({ apis: ["Date"], now: start + 6 * day });
+    assert.equal((await refresh(ix, scope, everything)).parsed, 0);
+    t.mock.timers.setTime(start + 8 * day);
+    let s = await refresh(ix, scope, everything); // slow again: left for another week
+    assert.deepEqual({ parsed: s.parsed, slow: s.slow }, { parsed: 1, slow: [chain] });
+    assert.equal((await refresh(ix, scope, everything)).parsed, 0);
+    t.mock.timers.setTime(start + 16 * day);
+    setParseClock(() => 0); // it was the machine
+    s = await refresh(ix, scope, everything);
+    assert.deepEqual({ parsed: s.parsed, slow: s.slow }, { parsed: 1, slow: [] });
+    assert.equal(definitions(ix, scope, { name: "chained", limit: 5 }).total, 1);
+  } finally { setParseClock(); delete process.env.CAMP_CODE_INDEX; resetCodeTags(); }
+});
+
+for (const kept of ["on disk", "in memory"]) test(`with two writers, tags outlive a mark that says the file was given up (${kept})`, () => {
+  if (kept === "in memory") { process.env.CAMP_CODE_INDEX = "memory"; resetCodeTags(); }
+  try {
+    const store = codeIndex(`two-${kept}`, join(camp, `two-${kept.replace(" ", "-")}`)).store;
+    const tag = { name: "a", kind: "function", def: true, line: 1, col: 0, endLine: 1, depth: 0 };
+    const at = { size: 1, mtime: 1, sha: "s" }, range = { lo: "/x", hi: "/x" };
+    store.setFile("/x", at);
+    store.putBlob("s", "typescript", null);
+    assert.deepEqual(store.slow(range), ["/x"]);
+    store.putBlob("s", "typescript", [tag]);
+    assert.deepEqual([store.slow(range), store.ofFile("/x")?.length], [[], 1]);
+    store.putBlob("s", "typescript", null);
+    assert.deepEqual([store.slow(range), store.ofFile("/x")?.length], [[], 1]);
+  } finally { delete process.env.CAMP_CODE_INDEX; resetCodeTags(); }
 });
 
 test("a time budget: what's left is counted and done next time", async () => {

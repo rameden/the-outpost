@@ -7,9 +7,9 @@ import { basename, dirname, extname, isAbsolute, join, relative, sep } from "nod
 import { listFiles, searchText, SKIP_DIRS as SKIP } from "../services/projects/search.service.js";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "./tools.tool.js";
 import { afterWrite, beforeWrite } from "../services/run/checkpoints.service.js";
-import { codeIndex, definitions, readTags, references, refresh, type RefreshStats, type Scope } from "../services/code/tags.service.js";
+import { codeIndex, definitions, gitBlobSha, readTags, references, refresh, type RefreshStats, type Scope } from "../services/code/tags.service.js";
 import { langOf, languagesCovered, TOO_SLOW, treeSitterProblems, treeSitterReady } from "../services/code/treesitter.service.js";
-import type { TagRow } from "../stores/codetags.store.js";
+import { RETRY_GIVEN_UP_MS, type TagRow } from "../stores/codetags.store.js";
 import { importersOf, LANGS, langOf as serverLangOf, lspDiagnostics, lspNav, lspOn, NAMES, type Diag, type Lang, type Nav, type Place } from "../services/code/lsp.service.js";
 import { findLink, type Link } from "../services/projects/links.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
@@ -309,11 +309,22 @@ const signature = (line: string) => {
 
 // The outline from a parse: each definition at its name's line, indented by how deep it sits.
 // null when there's no grammar for the file, tree-sitter isn't there, or it found no definitions;
-// TOO_SLOW when parsing it was given up.
+// TOO_SLOW when parsing it was given up, which is remembered while the server runs (as the index
+// does on disk), so asking again doesn't hold everything up again.
+const gaveUp = new Map<string, number>(); // the content's hash, and when
+const MAX_GAVE_UP = 200;
 export async function treeOutlineOf(name: string, text: string): Promise<string | null | typeof TOO_SLOW> {
-  if (!langOf(name)) return null;
+  const lang = langOf(name);
+  if (!lang) return null;
+  const key = `${lang} ${gitBlobSha(Buffer.from(text))}`;
+  if (Date.now() - (gaveUp.get(key) ?? -Infinity) < RETRY_GIVEN_UP_MS) return TOO_SLOW;
   const tags = await readTags(name, text);
-  if (tags === TOO_SLOW) return tags;
+  if (tags === TOO_SLOW) {
+    gaveUp.delete(key);
+    gaveUp.set(key, Date.now());
+    if (gaveUp.size > MAX_GAVE_UP) gaveUp.delete(gaveUp.keys().next().value!);
+    return tags;
+  }
   const defs = tags?.filter((t) => t.def);
   if (!defs?.length) return null;
   const lines = text.split("\n");
@@ -369,7 +380,7 @@ function indexNotes(stats: RefreshStats): string {
   if (stats.truncated) notes.push("…(the folder has more files than are indexed; narrow it with path)");
   if (stats.slow.length) {
     const [one, many] = [stats.slow.length === 1, stats.slow.length > 5];
-    notes.push(`…(not searched, since parsing took too long: ${stats.slow.slice(0, 5).map(rel).join(", ")}${many ? ` and ${stats.slow.length - 5} more` : ""}; grep works on ${one ? "it, and it's" : "them, and each is"} tried again when it changes)`);
+    notes.push(`…(not searched, since parsing took too long: ${stats.slow.slice(0, 5).map(rel).join(", ")}${many ? ` and ${stats.slow.length - 5} more` : ""}; grep works on ${one ? "it, and it's" : "them, and each is"} tried again when it changes, or in a week)`);
   }
   return notes.length ? "\n" + notes.join("\n") : "";
 }

@@ -35,7 +35,7 @@
 //
 // A server that dies is started again: at once the first time, then after a wait that doubles
 // (RETRY_MS up to MAX_RETRY_MS), and it's said once, in the server's own words. Running STEADY_MS
-// wipes the slate, and so does setting the folder's language servers again (lspTryAgain).
+// wipes the slate (counted over the servers that came after, one let go of early included), and so does setting the folder's language servers again (lspTryAgain).
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -312,8 +312,8 @@ const missingAt = new Map<string, number>(); // when no server was found, by poo
 let exitHooked = false;
 
 // A server that died or never came up, by pool key: how often in a row, when it may be tried again,
-// and why (once its last words are in).
-type Trouble = { link: string; root: string; count: number; cameUp: boolean; at: number; wait: number; why: string; told: boolean; words: Promise<void> };
+// how long servers have run well since, and why (once its last words are in).
+type Trouble = { link: string; root: string; count: number; cameUp: boolean; at: number; wait: number; well: number; why: string; told: boolean; words: Promise<void> };
 const troubles = new Map<string, Trouble>();
 const clock = () => (seams.now ?? Date.now)();
 
@@ -445,7 +445,7 @@ class Server {
     const count = (had?.count ?? 0) + 1;
     // One that had come up is started again at once the first time.
     const n = this.up ? count - 1 : count;
-    const t: Trouble = { link: this.link, root: this.root, count, cameUp: this.up, at: now, wait: n ? Math.min(RETRY_MS * 2 ** (n - 1), MAX_RETRY_MS) : 0, why: "", told: had?.told ?? false, words: Promise.resolve() };
+    const t: Trouble = { link: this.link, root: this.root, count, cameUp: this.up, at: now, wait: n ? Math.min(RETRY_MS * 2 ** (n - 1), MAX_RETRY_MS) : 0, well: 0, why: "", told: had?.told ?? false, words: Promise.resolve() };
     troubles.set(this.key, t);
     if (troubles.size > 100) troubles.delete(troubles.keys().next().value!);
     const late = setTimeout(() => this.onWords(), LAST_WORDS_MS); late.unref?.();
@@ -454,7 +454,9 @@ class Server {
       sayTrouble(t, this.lang, this.tell);
     });
   }
-  private steady = () => this.up && clock() - this.upAt >= STEADY_MS;
+  // How long servers have run well since the last trouble, this one's time in it.
+  private well = () => (this.up ? clock() - this.upAt : 0) + (troubles.get(this.key)?.well ?? 0);
+  private steady = () => this.up && this.well() >= STEADY_MS;
 
   // Files changed on disk other than by the edit being checked: what each open file's errors were is
   // kept, so what comes of it isn't put down to the next edit (foldMoved).
@@ -579,7 +581,8 @@ class Server {
   // Asks it to stop, then makes sure.
   stop() {
     const polite = this.up && !this.dead;
-    if (!this.stopping && !this.failed && this.steady()) troubles.delete(this.key);
+    const t = troubles.get(this.key);
+    if (t && !this.stopping && !this.failed) { if (this.steady()) troubles.delete(this.key); else t.well = this.well(); }
     this.stopping = true;
     this.gone();
     if (this.exited) return;
@@ -1068,18 +1071,20 @@ export async function lspBeforeEdit(link: Link, files: string[], tell?: (text: s
   for (const f of files) { const l = langOf(f); if (l) byLang.set(l, [...(byLang.get(l) ?? []), realOf(f)]); }
   if (!byLang.size) return null;
   const jobs: { server: Server; edited: string[]; old: Map<string, string | null> }[] = [];
-  for (const [lang, edited] of byLang) {
-    const server = serverFor(link, lang, tell);
-    if (!server) continue;
-    const old = new Map<string, string | null>();
-    for (const abs of edited) { old.set(abs, readText(abs)); server.editing.set(abs, (server.editing.get(abs) ?? 0) + 1); }
-    jobs.push({ server, edited, old });
-    for (const abs of edited) for (const imp of await importersOf(abs, server.root).catch(() => [])) if (!old.has(imp)) old.set(imp, readText(imp));
-  }
-  if (!jobs.length) return null;
   const letGo = ({ server, edited }: (typeof jobs)[number]) => {
     for (const abs of edited) { const n = (server.editing.get(abs) ?? 1) - 1; if (n > 0) server.editing.set(abs, n); else server.editing.delete(abs); }
   };
+  try {
+    for (const [lang, edited] of byLang) {
+      const server = serverFor(link, lang, tell);
+      if (!server) continue;
+      const old = new Map<string, string | null>();
+      for (const abs of edited) { old.set(abs, readText(abs)); server.editing.set(abs, (server.editing.get(abs) ?? 0) + 1); }
+      jobs.push({ server, edited, old });
+      for (const abs of edited) for (const imp of await importersOf(abs, server.root).catch(() => [])) if (!old.has(imp)) old.set(imp, readText(imp));
+    }
+  } catch (e) { jobs.forEach(letGo); throw e; }
+  if (!jobs.length) return null;
   let over = false;
   const shown = (server: Server, abs: string) => `links/${link.name}/${relative(server.root, abs).split(sep).join("/")}`;
   return {
@@ -1165,6 +1170,17 @@ export async function lspBeforeEdit(link: Link, files: string[], tell?: (text: s
       };
     },
   };
+}
+
+// One tool call's edits, in however many folders: a handle for each, opened before `work` and all let
+// go of however it ends. (One left open would have its file skipped whenever its server catches up.)
+// A server that can't be asked is no reason to refuse the edit.
+export async function withLspEdits<T>(edits: Iterable<readonly [Link, string[]]>, tell: ((text: string) => void) | undefined, work: (lsp: ReadonlyMap<Link, LspEdit | null>) => Promise<T>): Promise<T> {
+  const lsp = new Map<Link, LspEdit | null>();
+  try {
+    for (const [link, files] of edits) lsp.set(link, await lspBeforeEdit(link, files, tell).catch(() => null));
+    return await work(lsp);
+  } finally { for (const e of lsp.values()) e?.drop(); }
 }
 
 const until = (at: number) => new Promise<void>((done) => { const t = setTimeout(done, Math.max(0, at - Date.now())); t.unref?.(); });
@@ -1294,7 +1310,7 @@ export async function lspDiagnostics(link: Link, files: string[], budgetMs = DIA
 // ---------- Stopping ----------
 
 // The servers running now (for tests and Settings).
-export const lspServers = () => [...pool.values()].map((s) => ({ root: s.root, lang: s.lang, pid: s.proc.pid, up: s.up }));
+export const lspServers = () => [...pool.values()].map((s) => ({ root: s.root, lang: s.lang, pid: s.proc.pid, up: s.up, editing: s.editing.size }));
 
 // Every server, asked to stop.
 export function stopLspServers() { for (const s of [...pool.values()]) s.stop(); }

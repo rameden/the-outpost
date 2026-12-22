@@ -16,6 +16,9 @@
 // which also sweeps what was left by worktrees removed some other way), and the file is vacuumed
 // in a worker thread once enough of it is free (vacuumFile).
 //
+// A file whose reading was given up has a row too, so it isn't tried on every search: only again
+// when it changes, or a week later, in case it was the machine that was slow and not the file.
+//
 // A file made with another engine (other queries, another grammar) or another layout is started
 // again, as is one that's damaged. Without node:sqlite (Node before 22.13) the same is kept in
 // memory for as long as the server runs.
@@ -43,8 +46,8 @@ export type DefQuery = { name?: string; like?: string; kind?: string; limit: num
 export interface CodeTags {
   readonly file: string; // the database's path, or "" when it's kept in memory
   stamps(range: PathRange): Map<string, Stamp>;
-  hasBlob(sha: string): boolean;
-  putBlob(sha: string, lang: string, tags: StoredTag[] | null): void; // null: reading it was given up, so it has none
+  hasBlob(sha: string): boolean; // false too for one given up so long ago that it's due another try
+  putBlob(sha: string, lang: string, tags: StoredTag[] | null): void; // null: reading it was given up, so it has none (tags it already has stay)
   slow(range: PathRange): string[]; // the paths whose content was given up
   setFile(path: string, stamp: Stamp): void;
   dropFiles(paths: string[]): void;
@@ -120,7 +123,12 @@ CREATE INDEX tags_blob ON tags(blob);
 `;
 // (Tags are kept in name order, with a blob's number rather than its SHA: a repository has a
 // few hundred tags per file, so what each row repeats is what the file's size is made of.)
-const GIVEN_UP = -1; // blobs.ntags of a file whose reading was given up
+// blobs.ntags of a file whose reading was given up is below 0: minus the second it was given up.
+const givenUpNow = (): number => -Math.floor(Date.now() / 1000);
+/** How long a file that was given up is left alone before it's tried again. */
+export const RETRY_GIVEN_UP_MS = 7 * 24 * 3_600_000;
+// Given up long enough ago to try again: ntags between this and 0.
+const lapsed = (): number => givenUpNow() + RETRY_GIVEN_UP_MS / 1000;
 const DAMAGED = /malformed|corrupt|not a database|no such table|no such column|disk image/i;
 
 function sqliteStore(d: Sqlite, file: string, engine: string): CodeTags {
@@ -169,18 +177,25 @@ function sqliteStore(d: Sqlite, file: string, engine: string): CodeTags {
     stamps: (range) => guard(() => {
       const out = new Map<string, Stamp>();
       for (const r of db.prepare(`SELECT path, size, mtime, sha FROM files f WHERE ${IN}`).all(range.lo, range.hi) as any[]) out.set(r.path, { size: r.size, mtime: r.mtime, sha: r.sha });
+      // One that's due another try is as good as never looked at.
+      const due = db.prepare(`SELECT path FROM files f WHERE ${IN} AND sha IN (SELECT sha FROM blobs WHERE ntags < 0 AND ntags > ?)`).all(range.lo, range.hi, lapsed()) as any[];
+      for (const r of due) out.set(r.path, { size: 0, mtime: 0, sha: "" });
       return out;
     }),
-    hasBlob: (sha) => guard(() => !!db.prepare("SELECT 1 FROM blobs WHERE sha = ?").get(sha)),
-    // (A blob that was given up has ntags -1.)
+    hasBlob: (sha) => guard(() => !!db.prepare("SELECT 1 FROM blobs WHERE sha = ? AND (ntags >= 0 OR ntags <= ?)").get(sha, lapsed())),
     putBlob: (sha, lang, tags) => guard(() => {
-      const had = db.prepare("SELECT id FROM blobs WHERE sha = ?").get(sha) as any;
-      if (had) db.prepare("DELETE FROM tags WHERE blob = ?").run(had.id);
-      const id = had ? had.id : Number(db.prepare("INSERT INTO blobs(sha, lang, ntags) VALUES (?, ?, ?)").run(sha, lang, tags?.length ?? GIVEN_UP).lastInsertRowid);
+      const had = db.prepare("SELECT id, ntags FROM blobs WHERE sha = ?").get(sha) as any;
+      if (had && !tags && had.ntags >= 0) return; // another writer could read it
+      const ntags = tags?.length ?? givenUpNow();
+      if (had) {
+        db.prepare("DELETE FROM tags WHERE blob = ?").run(had.id);
+        db.prepare("UPDATE blobs SET ntags = ? WHERE id = ?").run(ntags, had.id);
+      }
+      const id = had ? had.id : Number(db.prepare("INSERT INTO blobs(sha, lang, ntags) VALUES (?, ?, ?)").run(sha, lang, ntags).lastInsertRowid);
       const add = db.prepare("INSERT OR IGNORE INTO tags(name, def, blob, line, col, kind, end_line, depth) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
       for (const t of tags ?? []) add.run(t.name, t.def ? 1 : 0, id, t.line, t.col, t.kind, t.endLine, t.depth);
     }),
-    slow: (range) => guard(() => (db.prepare(`SELECT path FROM files f WHERE ${IN} AND sha IN (SELECT sha FROM blobs WHERE ntags = ${GIVEN_UP}) ORDER BY path`).all(range.lo, range.hi) as any[]).map((r) => r.path)),
+    slow: (range) => guard(() => (db.prepare(`SELECT path FROM files f WHERE ${IN} AND sha IN (SELECT sha FROM blobs WHERE ntags < 0) ORDER BY path`).all(range.lo, range.hi) as any[]).map((r) => r.path)),
     setFile: (path, s) => guard(() => { db.prepare("INSERT OR REPLACE INTO files(path, size, mtime, sha) VALUES (?, ?, ?, ?)").run(path, s.size, s.mtime, s.sha); }),
     dropFiles: (paths) => guard(() => { const del = db.prepare("DELETE FROM files WHERE path = ?"); for (const p of paths) del.run(p); }),
     dropRange: (range) => guard(() => Number(db.prepare(`DELETE FROM files WHERE path BETWEEN ? AND ?`).run(range.lo, range.hi).changes)),
@@ -244,23 +259,25 @@ function sqliteStore(d: Sqlite, file: string, engine: string): CodeTags {
 // ---------- In memory (no node:sqlite) ----------
 function memoryStore(): CodeTags {
   const files = new Map<string, Stamp>();
-  const blobs = new Map<string, StoredTag[] | null>();
+  const blobs = new Map<string, StoredTag[] | number>(); // a number: given up, at that time
+  const tagsOf = (sha: string): StoredTag[] => { const b = blobs.get(sha); return Array.isArray(b) ? b : []; };
+  const due = (sha: string): boolean => { const b = blobs.get(sha); return typeof b === "number" && Date.now() - b > RETRY_GIVEN_UP_MS; };
   const inRange = (p: string, r: PathRange) => p >= r.lo && p <= r.hi;
   const all = (range: PathRange, keep: (t: StoredTag) => boolean): TagRow[] => {
     const out: TagRow[] = [];
     for (const [path, s] of files) {
       if (!inRange(path, range)) continue;
-      for (const t of blobs.get(s.sha) ?? []) if (keep(t)) out.push({ ...t, path });
+      for (const t of tagsOf(s.sha)) if (keep(t)) out.push({ ...t, path });
     }
     return out;
   };
   const byPlace = (a: TagRow, b: TagRow) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line || a.col - b.col);
   return {
     file: "",
-    stamps: (range) => new Map([...files].filter(([p]) => inRange(p, range))),
-    hasBlob: (sha) => blobs.has(sha),
-    putBlob: (sha, _lang, tags) => { blobs.set(sha, tags); },
-    slow: (range) => [...files].filter(([p, s]) => inRange(p, range) && blobs.get(s.sha) === null).map(([p]) => p).sort(),
+    stamps: (range) => new Map([...files].filter(([p]) => inRange(p, range)).map(([p, s]) => [p, due(s.sha) ? { size: 0, mtime: 0, sha: "" } : s])),
+    hasBlob: (sha) => blobs.has(sha) && !due(sha),
+    putBlob: (sha, _lang, tags) => { if (tags || !Array.isArray(blobs.get(sha))) blobs.set(sha, tags ?? Date.now()); },
+    slow: (range) => [...files].filter(([p, s]) => inRange(p, range) && typeof blobs.get(s.sha) === "number").map(([p]) => p).sort(),
     setFile: (path, s) => { files.set(path, s); },
     dropFiles: (paths) => { for (const p of paths) files.delete(p); },
     dropRange: (range) => { let n = 0; for (const p of [...files.keys()]) if (inRange(p, range)) { files.delete(p); n++; } return n; },
@@ -288,7 +305,7 @@ function memoryStore(): CodeTags {
     },
     ofFile: (path) => {
       const s = files.get(path);
-      return s ? [...(blobs.get(s.sha) ?? [])].sort((a, b) => a.line - b.line || a.col - b.col) : null;
+      return s ? [...tagsOf(s.sha)].sort((a, b) => a.line - b.line || a.col - b.col) : null;
     },
     close: () => {},
   };

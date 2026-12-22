@@ -96,7 +96,8 @@ export type SkillMatch = { key: string; name: string; desc: string; path: string
 // src/shared/commands.ts skillRequest, or a brief that says "Follow skills/…/SKILL.md") asks for
 // that skill, whatever its words: it goes first, and in full.
 const names = (task: string, s: SkillMeta) => task.includes(s.path);
-// A word a task holds thousands of times (a pasted log) is looked round this many times, no more.
+// A word a task holds thousands of times (a pasted log) is looked round at this many of its places
+// from the start and as many from the end, no more: what's asked comes before a paste or after it.
 const MAX_LOOKS = 300;
 // How many places in a task were looked at (for tests).
 export const looked = { places: 0 };
@@ -114,7 +115,8 @@ function near(ws: string[], at: ReadonlyMap<string, number[]>): boolean {
   const by = (i: number) => places.every((list) => list[next(list, i - span)] <= i + span);
   const [first] = places;
   const rarest = places.reduce((a, b) => (b.length < a.length ? b : a));
-  for (const r of rarest.slice(0, MAX_LOOKS)) {
+  const looks = rarest.length <= 2 * MAX_LOOKS ? rarest : [...rarest.slice(0, MAX_LOOKS), ...rarest.slice(-MAX_LOOKS)];
+  for (const r of looks) {
     if (rarest === first) { if (by(r)) return true; continue; }
     for (let k = next(first, r - span); k < first.length && first[k] <= r + span; k++) if (by(first[k])) return true;
   }

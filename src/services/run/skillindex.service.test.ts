@@ -61,6 +61,17 @@ test("a pasted log that says the same words over and over costs no more than its
   assert.ok(si.looked.places - from < 100_000, `${si.looked.places - from}`);
 });
 
+test("a phrase is found before or after a long paste that has each of its words, scattered", () => {
+  const skills = [made("bump", "release notes")];
+  const far = "filler ".repeat(20);
+  for (const n of [299, 300, 301, 310, 600, 601, 5000]) {
+    const paste = `${far}release ${far}notes `.repeat(n) + far;
+    assert.deepEqual(si.matchSkills(skills, paste), [], `${n} scattered`);
+    assert.equal(si.matchSkills(skills, `${paste}\n\nNow write the release notes.`).length, 1, `after ${n}`);
+    assert.equal(si.matchSkills(skills, `Write the release notes.\n\n${paste}`).length, 1, `before ${n}`);
+  }
+});
+
 test("near each other means the same however it's looked for", () => {
   const words = ["alpha", "bravo", "delta", "omega", "filler", "other", "thing"];
   let seed = 7;

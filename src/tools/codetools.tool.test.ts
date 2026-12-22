@@ -87,10 +87,14 @@ test("a file that takes too long to parse is named in every answer it's missing 
   setParseClock(() => now++); // a tick each time it's read: the chain's query reads it about 28,000 times
   try {
     for (const out of [String(await symbols({ query: "nearby", path: "src/slow" })), String(await symbols({ query: "chained", path: "src/slow" })), String(await refs({ name: "nearby", path: "src/slow" }))])
-      assert.match(out, /not searched, since parsing took too long: src\/slow\/chain\.ts; grep works on it, and it's tried again when it changes/);
+      assert.match(out, /not searched, since parsing took too long: src\/slow\/chain\.ts; grep works on it, and it's tried again when it changes, or in a week/);
     assert.match(String(await symbols({ query: "nearby", path: "src/slow" })), /near\.ts/);
     // The outline still answers, from patterns, and says that's what it did.
     assert.match(String(await outline({ path: "src/slow/chain.ts" })), /1 {2}export function chained[\s\S]*parsing this file took too long/);
+    // Asked again, it isn't parsed again.
+    now = 0;
+    assert.match(String(await outline({ path: "src/slow/chain.ts" })), /parsing this file took too long/);
+    assert.equal(now, 0);
   } finally { setParseClock(); rmSync(dir, { recursive: true, force: true }); }
 });
 

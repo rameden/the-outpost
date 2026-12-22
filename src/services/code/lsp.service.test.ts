@@ -514,6 +514,32 @@ test("a server that ran for long before it died has a clean slate", async () => 
   } finally { done(); }
 });
 
+test("servers let go of before they'd run for long count together towards a clean slate", async () => {
+  try {
+    const d = dying("open");
+    // Dead twice, then up and well for `minutes` at a time, each let go of (idle, or evicted); then dying again.
+    const after = async (minutes: number[]) => {
+      lsp.lspTryAgain(d.link.name);
+      process.env.STUB_LSP_DIE = "open";
+      await d.edit(); await d.edit();
+      d.wait(60_000);
+      delete process.env.STUB_LSP_DIE;
+      for (const m of minutes) {
+        assert.deepEqual(await errorsIn(d.link, d.at("a.ts")), []);
+        d.wait(m * 60_000);
+        lsp.stopLspServers();
+        assert.ok(await until(() => lsp.lspProcesses().length === 0, 30_000), "gone");
+      }
+      process.env.STUB_LSP_DIE = "open";
+      const from = d.starts();
+      await d.edit(); await d.edit();
+      return d.starts() - from;
+    };
+    assert.equal(await after([4, 4]), 1, "8 minutes: a third death in a row, so it waits");
+    assert.equal(await after([4, 4, 4]), 2, "12 minutes: a first death, so it's started again at once");
+  } finally { done(); }
+});
+
 test("the last words are the line that says what went wrong, else the last lines, else how it ended", () => {
   assert.equal(lsp.lastWords("\n<--- Last few GCs --->\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n----- Native stack trace -----\n 1: 0x1 node::Error()\n 2: 0x2\n", "x"), "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory");
   assert.equal(lsp.lastWords("Error: Cannot find module 'x'\n    at Module.error (node:internal)\n", "x"), "Error: Cannot find module 'x'");
@@ -565,4 +591,28 @@ test("typescript-language-server: a changed return type breaks the caller", { sk
   assert.equal(await edit(link, at("a.ts"), "export function f(): number { return 2; }\n", 30_000), null);
   const said = await edit(link, at("a.ts"), 'export function f(): string { return "2"; }\n', 10_000);
   assert.match(said?.text ?? "", /b\.ts:2:\d+: .*not assignable.*\(TS2322\)/);
+});
+
+test("an edit's handles are all let go of, however the call ends: the file isn't skipped from then on", async () => {
+  const held = () => lsp.lspServers().map((s) => s.editing);
+  const one = folder({ "tsconfig.json": "{}", "a.ts": "x\n" });
+  const two = folder({ "tsconfig.json": "{}", "b.ts": "x\n", "c.py": "x\n" });
+  const both = [[one.link, [one.at("a.ts")]], [two.link, [two.at("b.ts")]]] as const;
+  // Something throws once the first folder's part is done, before the second's.
+  await assert.rejects(lsp.withLspEdits(both.map(([l, f]) => [l, [...f]] as const), undefined, async (open) => {
+    assert.deepEqual(held(), [1, 1]);
+    await open.get(one.link)!.after([one.at("a.ts")]);
+    throw new Error("in between");
+  }), /in between/);
+  assert.deepEqual(held(), [0, 0]);
+  // Another call has the same file open: only this one's hold on it goes.
+  const other = await lsp.lspBeforeEdit(one.link, [one.at("a.ts")]);
+  await lsp.withLspEdits([[one.link, [one.at("a.ts")]]], undefined, async () => { /* refused: nothing changed */ });
+  assert.deepEqual(held(), [1, 0]);
+  other!.drop();
+  assert.deepEqual(held(), [0, 0]);
+  // The second language's server can't even be looked for: the first's hold goes, and the edit goes on.
+  lsp.setLspSeams({ ...stub, detect: (lang) => { if (lang === "python") throw new Error("no luck"); return stub.detect(); } });
+  assert.equal(await lsp.withLspEdits([[two.link, [two.at("b.ts"), two.at("c.py")]]], undefined, async (open) => { assert.equal(open.get(two.link), null); return "went on"; }), "went on");
+  assert.deepEqual(held(), [0, 0]);
 });
