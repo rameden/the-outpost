@@ -6,9 +6,9 @@
 // lines of memory (each agent's memory.md, about-you.md, each project's notes.md, and the archive
 // beside each: memory.archive.md, about-you.archive.md, notes.archive.md). The index
 // can be deleted at any time: it's built again from those files the next time something
-// searches. The same happens when it's missing, from an older layout, or damaged. An error that
-// says nothing about the file itself (another process holds it, its permissions, a full disk)
-// leaves it alone: that search reads the records instead, and the next one tries the index again.
+// searches. The same happens when it's missing, from an older layout, or damaged. One made by a
+// newer Outpost is left alone, and so is one that only can't be had now (another process holds it,
+// its permissions, a full disk): searches read the records instead, and each tries the index again.
 //
 // Keeping in step: every source file has a stamp here (size, time, inode). Before a search the
 // stamps are compared, and only what changed is read again: a new session is added, a changed
@@ -115,6 +115,13 @@ const lastCheckpoint = new Map<string, number>();
 const pendingSync = new Map<string, ReturnType<typeof setTimeout>>();
 const inFlightRebuild = new Map<string, Promise<number>>();
 const at = () => `${process.cwd()}|${INDEX_PATH}`;
+// How long to wait for another process that holds the index. It's waited for on the event loop, so
+// only once: after a wait that got nothing the next tries don't wait at all, until one gets through.
+const BUSY_MS = 4000;
+const heldElsewhere = new Set<string>();
+const patience = () => (heldElsewhere.has(at()) ? 0 : BUSY_MS);
+const isBusy = (err: unknown) => /database (table )?is locked/i.test(whyOf(err));
+const whyOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
 
 function cancelPending(key = at()) {
@@ -131,12 +138,15 @@ function walSize(): number {
 
 export type CheckpointResult = { busy: number; log: number; checkpointed: number };
 
+// (It never waits for another process: a WAL that can't be truncated now is truncated another time.)
 function tryCheckpoint(db: DatabaseSync): CheckpointResult | null {
   try {
+    db.exec("PRAGMA busy_timeout = 0");
     const row = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as CheckpointResult | undefined;
     if (row && !row.busy) lastCheckpoint.set(at(), Date.now());
     return row ?? null;
   } catch { return null; }
+  finally { try { db.exec(`PRAGMA busy_timeout = ${patience()}`); } catch { /* closed */ } }
 }
 
 function tryCompact(db: DatabaseSync): boolean {
@@ -210,9 +220,10 @@ function connect(opts?: { skipTidy?: boolean }): DatabaseSync {
   const make = () => {
     const db = new d.DatabaseSync(INDEX_PATH);
     try {
-      db.exec(`PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = ${WAL_LIMIT_BYTES};`);
+      db.exec(`PRAGMA busy_timeout = ${patience()}; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = ${WAL_LIMIT_BYTES};`);
       // (Read in one go: another process making the file between two reads would look like another layout.)
       const { version, tables } = db.prepare("SELECT user_version AS version, (SELECT count(*) FROM sqlite_master WHERE name IN ('docs','docs_fts','docs_tri','sources')) AS tables FROM pragma_user_version").get() as { version: number; tables: number };
+      if (version > LAYOUT) throw newer(version);
       if (version === 1 && tables === 4) {
         migrateV1ToV2(db);
       } else if (version !== LAYOUT || tables !== 4) {
@@ -231,48 +242,81 @@ function connect(opts?: { skipTidy?: boolean }): DatabaseSync {
   let db: DatabaseSync;
   try { db = make(); }
   catch (err) {
-    // Not a database, from another layout, or half made: it's only an index, so it's made again. Anything
+    // Not a database, from an older layout, or half made: it's only an index, so it's made again. Anything
     // else is no reason to: it holds the text of sessions whose transcripts are gone, which no rebuild gets back.
-    if (!(err as { stale?: boolean }).stale && !isDamage(err)) { sayNotOpened(err); throw err; }
+    if (!(err as { stale?: boolean }).stale && !isDamage(err)) { sayNotUsed(err); throw err; }
     removeFiles();
     db = make();
   }
   open.set(at(), db);
-  notOpened.delete(at());
   if (!lastCheckpoint.has(at())) lastCheckpoint.set(at(), Date.now());
   return db;
 }
 
 // Whether an error says the file itself is damaged, not that it couldn't be had just now.
 const DAMAGED = /malformed|corrupt|not a database|no such table|no such column|vtable constructor failed|missing from index/i;
-const isDamage = (err: unknown) => DAMAGED.test(err instanceof Error ? err.message : String(err));
+const isDamage = (err: unknown) => DAMAGED.test(whyOf(err));
 
-// Said once for each spell of not opening, not at every search in it. A file that can't be opened at
+const newer = (version: number) => Object.assign(new Error(`it was made by a newer version of Outpost: its layout is ${version}, and this version reads up to ${LAYOUT}`), { newer: true });
+// Before an index is deleted or replaced: throws if the one there is a newer version's, or can't be
+// read to tell. A damaged one says nothing of its version, and may go.
+function mayReplace(d: Sqlite) {
+  if (!existsSync(INDEX_PATH)) return;
+  let old: DatabaseSync | undefined, version = 0;
+  try {
+    old = new d.DatabaseSync(INDEX_PATH, { readOnly: true });
+    old.exec(`PRAGMA busy_timeout = ${patience()}`);
+    version = (old.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  } catch (err) {
+    if (!isDamage(err)) { sayNotUsed(err); throw err; }
+  } finally { try { old?.close(); } catch { /* already closed */ } }
+  if (version > LAYOUT) { const err = newer(version); sayNotUsed(err); throw err; }
+}
+
+// Said once for each spell of not getting it, not at every search in it. A file that can't be opened at
 // all is on the page's list of files that couldn't be read too, until it can.
-const notOpened = new Map<string, string>();
-function sayNotOpened(err: unknown) {
-  const why = err instanceof Error ? err.message : String(err);
-  if (notOpened.get(at()) === why) return;
-  notOpened.set(at(), why);
+const notUsed = new Map<string, string>();
+function sayNotUsed(err: unknown) {
+  const why = whyOf(err);
+  if (isBusy(err)) heldElsewhere.add(at());
+  if (notUsed.get(at()) === why) return;
+  notUsed.set(at(), why);
   if (/unable to open/i.test(why)) noteUnread(INDEX_PATH, err);
-  console.error(`⚠️  The search index (${INDEX_PATH}) couldn't be opened (${why}). It's left as it is, and searches read the records themselves until it opens.`);
+  console.error(`⚠️  The search index (${INDEX_PATH}) couldn't be used (${why}). It's left as it is, and searches read the records themselves until it can be. ${whatToDo(err)}`);
+}
+function whatToDo(err: unknown): string {
+  const why = whyOf(err);
+  if ((err as { newer?: boolean })?.newer) return "Update this checkout to use it, or move the file somewhere else and this version makes its own.";
+  if (isBusy(err)) return `Another process is using it. If this goes on, \`lsof ${INDEX_PATH}\` says which.`;
+  if (/unable to open|readonly|permission|not authorized/i.test(why)) return `Check that it's a file you own and can write to, and the same for its folder: \`ls -l ${INDEX_PATH}*\`, then \`chmod u+rw ${INDEX_PATH}*\`.`;
+  if (/full/i.test(why)) return "Free some space on this disk.";
+  if (/I\/O/i.test(why)) return "Check that this disk has space and is healthy. If the file itself can't be read, move it somewhere else and it's made again, without the text of sessions whose transcripts are gone.";
+  return "If this goes on, move the file somewhere else and it's made again, without the text of sessions whose transcripts are gone.";
 }
 
 // Run something against the index, in step with the files. If the index turns out to be damaged,
 // it's deleted, built again from the files, and the thing is tried once more.
 function withIndex<T>(fn: (db: DatabaseSync) => T): T {
   cancelPending();
-  try {
+  const go = () => {
     const db = connect();
     sync(db);
-    return fn(db);
-  } catch (err: unknown) {
+    const out = fn(db);
+    notUsed.delete(at());
+    if (heldElsewhere.delete(at())) db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
+    return out;
+  };
+  try { return go(); }
+  catch (err: unknown) {
+    if (isBusy(err)) {
+      sayNotUsed(err);
+      try { open.get(at())?.exec("PRAGMA busy_timeout = 0"); } catch { /* closed */ }
+    }
     if (!isDamage(err)) throw err;
     closeIndex();
+    mayReplace(driver()!);
     removeFiles();
-    const db = connect();
-    sync(db);
-    return fn(db);
+    return go();
   }
 }
 
@@ -676,6 +720,7 @@ function carryPrunedSessions(stage: DatabaseSync, d: Sqlite): number {
 // staging DB and swaps atomically so live searches keep working until the new index is ready.
 // Sessions whose transcripts have already been pruned keep what the old index had of them
 // (carryPrunedSessions); only one the old index never had falls back to index.jsonl's opening lines.
+// An index a newer Outpost made, or one that can't be read, isn't replaced: it throws, saying which.
 // Returns how many rows it has.
 export function rebuildIndex(): Promise<number> {
   const d = driver();
@@ -691,6 +736,7 @@ export function rebuildIndex(): Promise<number> {
     removeFilesAt(staging);
     let stageDb: DatabaseSync | null = null;
     try {
+      mayReplace(d);
       stageDb = new d.DatabaseSync(staging);
       stageDb.exec(`PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = ${WAL_LIMIT_BYTES};`);
       stageDb.exec(`BEGIN IMMEDIATE; ${SCHEMA} PRAGMA user_version = ${LAYOUT}; COMMIT;`);
@@ -746,6 +792,7 @@ export function rebuildIndex(): Promise<number> {
       for (const tail of ["-wal", "-shm", "-journal"]) rmSync(staging + tail, { force: true });
 
       if (process.cwd() !== cwd) return 0;
+      mayReplace(d); // (another process may have changed it while this one was built)
       cancelPending(key);
       closeIndex();
       removeFiles();
@@ -758,9 +805,8 @@ export function rebuildIndex(): Promise<number> {
     } finally {
       if (stageDb) { try { stageDb.close(); } catch { /* already closed */ } }
       removeFilesAt(staging);
-      inFlightRebuild.delete(key);
     }
-  })();
+  })().finally(() => inFlightRebuild.delete(key)); // (after it's set below, even for one that fails at once)
 
   inFlightRebuild.set(key, run);
   return run;

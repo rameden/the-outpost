@@ -3,7 +3,7 @@
 import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("searchindex-keep");
@@ -38,7 +38,7 @@ test("an index another process holds is left alone, and used again after", () =>
   try {
     assert.equal(recallFor("artificer", "thermocouple drifting").length, 1, "the search reads the records instead");
     assert.equal(inode(), before, "still the same file");
-    assert.match(String(said.mock.calls[0]?.arguments[0]), /couldn't be opened \(database is locked\)/);
+    assert.match(String(said.mock.calls[0]?.arguments[0]), /couldn't be used \(database is locked\)/);
   } finally { other.close(); }
 
   assert.equal(contactor(), 1, "what only the index had is still there");
@@ -71,4 +71,57 @@ test("a rebuild that can't read the old index stops, rather than swap away what 
   renameSync("camp/aside.db", ix.INDEX_PATH);
   await ix.rebuildIndex();
   assert.equal(contactor(), 1, "and one that can read it carries it over");
+});
+
+test("while another process holds the index only the first search waits for it, and it's used as soon as it's free", () => {
+  assert.equal(contactor(), 1);
+  // Held under an open index, as when another process starts a long write. (WAL lets readers by, so
+  // what waits is this one's own write: a new session to take in.)
+  const other = new DatabaseSync(ix.INDEX_PATH);
+  other.exec("BEGIN IMMEDIATE;");
+  const took = () => { const t = Date.now(); recallFor("artificer", "thermocouple drifting"); return Date.now() - t; };
+  recordSession("artificer", { source: "brief", task: "Reline the furnace", result: "Relined with firebrick.", status: "done", messages: [
+    { role: "user", content: "Reline the furnace" }, { role: "assistant", content: "Relined with firebrick." },
+  ] as any });
+  const firebrick = () => ix.searchDocs(["firebrick"], { sessions: { owner: "artificer", projects: [""] } }).length;
+  try {
+    took();
+    const next = [took(), took(), took()];
+    assert.ok(next.every((ms) => ms < 1000), `the searches after it don't wait: ${next.join(", ")} ms`);
+    // The same when it has to be opened again.
+    ix.closeIndex();
+    assert.ok(took() < 1000);
+  } finally { other.exec("ROLLBACK"); other.close(); }
+  assert.equal(firebrick(), 1, "the first search after it's let go takes in what was missed");
+});
+
+test("an index a newer version made is left alone by a search and by a rebuild, and said with what to do", async () => {
+  ix.closeIndex();
+  const set = (v: number) => { const db = new DatabaseSync(ix.INDEX_PATH); db.exec(`PRAGMA user_version = ${v}`); db.close(); };
+  const v = new DatabaseSync(ix.INDEX_PATH);
+  const ours = (v.prepare("PRAGMA user_version").get() as any).user_version;
+  v.close();
+  set(99);
+  const before = inode();
+  said.mock.resetCalls();
+  assert.equal(recallFor("artificer", "thermocouple drifting").length, 1, "the search reads the records instead");
+  await assert.rejects(ix.rebuildIndex(), /newer version of Outpost/);
+  assert.equal(inode(), before);
+  assert.equal(said.mock.callCount(), 1);
+  assert.match(String(said.mock.calls[0]?.arguments[0]), /layout is 99.*Update this checkout/);
+  set(ours);
+  assert.equal(contactor(), 1, "its rows are all there");
+});
+
+test("a rebuild that may not read the index doesn't put one without the pruned transcripts in its place", { skip: process.getuid?.() === 0 && "root reads any file" }, async () => {
+  ix.closeIndex();
+  const before = inode();
+  chmodSync(ix.INDEX_PATH, 0);
+  said.mock.resetCalls();
+  try {
+    await assert.rejects(ix.rebuildIndex(), /unable to open|permission/i);
+    assert.match(String(said.mock.calls[0]?.arguments[0]), /chmod u\+rw/);
+  } finally { chmodSync(ix.INDEX_PATH, 0o600); }
+  assert.equal(inode(), before);
+  assert.equal(contactor(), 1);
 });
