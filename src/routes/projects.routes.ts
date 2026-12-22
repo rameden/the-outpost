@@ -13,7 +13,7 @@ import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkH
 import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.service.js";
 import { CLAUDE_SETTINGS_PATH, claudeHooksOf } from "../services/run/claudehooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
-import { history, conversationEvents, conversationPart, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
+import { history, webSetting, conversationEvents, conversationPart, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
 import { indexBuilding, indexTrouble } from "../services/memory/searchindex.service.js";
 import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
 import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
@@ -57,7 +57,7 @@ function remoteSaveCheck(body: Record<string, any>, id: string) {
   if (loosensApproval(to, was ?? approvalLevel())) throw refuse(403, onlyHere("A project's approval level is raised", "From here you can lower it."));
   // Web access only gets stricter too: "off" keeps the most out, then "careful", then none. Settings
   // sent without it (or null) drop it, so they count as loosening it.
-  if (WEB_RANK[after?.web ?? "none"] < WEB_RANK[before?.web ?? "none"]) throw refuse(403, onlyHere("A project's web access is loosened", "From here you can make it stricter."));
+  if (WEB_RANK[webSetting(after?.web) ?? "none"] < WEB_RANK[webSetting(before?.web) ?? "none"]) throw refuse(403, onlyHere("A project's web access is loosened", "From here you can make it stricter."));
 }
 const WEB_RANK: Record<string, number> = { none: 0, careful: 1, off: 2 };
 

@@ -151,7 +151,7 @@ export function sandboxInTheWay(out: string, kind = sandboxKind()): string | nul
 // (A socket or a temp file is named for the process: /tmp/tsx-502/97345.pipe. Only those: a number in
 // the path of a test says which test it is.)
 const sameSockets = (out: string) => out.replace(/\/\S+\.(pipe|sock)\b/g, (p) => p.replace(/\d+/g, "#"));
-const BOXED = "This run is unattended, so its checks run in the sandbox: no network, and nothing written outside the folder and the temp folders.";
+const BOXED = "This run is unattended, so its checks run in the sandbox: no network beyond the hosts you allowed (none of them with the project's Web access off), and nothing written outside the folder and the temp folders.";
 const READ_FIRST = "What they run was just changed with nobody watching, so read the changes first.";
 const BY_HAND = "Tell the user to run it by hand, and to read the changes first: what it runs was just changed with nobody watching.";
 // The documented way to let a check reach the network (macOS: netproxy.service.ts).

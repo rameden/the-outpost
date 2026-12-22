@@ -118,6 +118,12 @@ test("a small job's refused key sets the provider aside as refused, which no run
   assert.ok(Object.values(health).some((h) => h.reason === "failed a small job"));
 });
 
+test("a project that can't be found counts as Web access off: its small jobs aren't said to go to another provider", () => {
+  setSmallModel("groq:llama-fast");
+  assert.equal(smallModelFor(), "groq:llama-fast", "no project: nothing turns the web off");
+  assert.equal(smallModelFor("gone-project"), SMALL_MODEL);
+});
+
 test("what holds small jobs back is a limit on the whole plan, or a weekly one on the model they go to", async (t) => {
   const { noteRateLimit, resetLimitsForTests } = await import("../stores/limits.store.ts");
   t.after(() => resetLimitsForTests());

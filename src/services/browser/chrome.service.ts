@@ -71,6 +71,11 @@ export function chromeArgs(profile: string): string[] {
     "--force-device-scale-factor=2",
     "--hide-scrollbars",
     "--mute-audio",
+    // WebRTC's UDP doesn't go through a proxy, so it would leave the crew's tabs by a way their proxy
+    // never sees (crewproxy.service.ts). With this it has what a proxy carries, or nothing. It's the
+    // whole browser's, your own tabs too, which have no microphone or sound here for a call anyway.
+    // (Chrome has dropped the older --force-webrtc-… spelling: it's taken without a word and does nothing.)
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--password-store=basic",
     "--use-mock-keychain",
     "about:blank",

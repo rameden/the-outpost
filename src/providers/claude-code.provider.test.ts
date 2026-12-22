@@ -17,7 +17,7 @@ chmodSync(fakeClaude, 0o755);
 process.env.CLAUDE_CODE_EXECUTABLE = fakeClaude;
 writeFileSync(".env", "SECRET=nope\n");
 
-const { oneCall, useQueryForTests } = await import("./claude-code.provider.ts");
+const { oneCall, runClaudeCode, useQueryForTests } = await import("./claude-code.provider.ts");
 const { runDirect, runExpedition } = await import("../services/run/quartermaster.service.ts");
 const { onEvent } = await import("../services/run/events.service.ts");
 const { setBudgetUsd } = await import("../services/outposts/settings.service.ts");
@@ -97,6 +97,40 @@ test("a run started from inside a Claude Code session doesn't carry that session
   assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
   assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, "oauth", "a token login still works");
   assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+});
+
+// The answer of a session's PreToolUse hook to a call: its refusal, or the input it changed, or null when it lets it by.
+async function hookSays(options: any, tool_name: string, tool_input: unknown = {}): Promise<{ refused?: string; input?: unknown } | null> {
+  const out: any = await options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name, tool_input }, "tu", { signal: new AbortController().signal });
+  const h = out.hookSpecificOutput;
+  return !h ? null : h.permissionDecision === "deny" ? { refused: h.permissionDecisionReason } : { input: h.updatedInput };
+}
+
+test("every call is judged before Claude Code decides anything itself, and its permission mode isn't yours to widen", async () => {
+  const run = (more: object) => runClaudeCode({ who: "Scout", model: "claude-opus-5-5", system: "s", task: "t", tools: [], maxTurns: 2, onTool: () => {}, onDelta: () => {}, onText: () => {}, messages: [], ...more } as never);
+  const fetches = { def: { type: "web_fetch_20250910", name: "web_fetch" } };
+  useQueryForTests(fakeSession([], "ok") as any);
+  await run({ tools: [fetches], webCall: (_: string, input: any) => (input.url === "no" ? { refuse: "Not that one." } : input.url === "odd" ? (() => { throw new Error("lost"); })() : { input: input.url === "more" ? { ...input, extra: 1 } : input }) });
+  const o = seen.options;
+  assert.equal(o.permissionMode, "default");
+  assert.equal(o.hooks.PreToolUse[0].matcher, undefined, "it's shown every tool");
+  assert.deepEqual(o.disallowedTools, ["WebSearch"], "the web tool it wasn't given is named");
+  assert.deepEqual(await hookSays(o, "WebFetch", { url: "no" }), { refused: "Not that one." });
+  assert.deepEqual(await hookSays(o, "WebFetch", { url: "more" }), { input: { url: "more", extra: 1 } });
+  assert.equal(await hookSays(o, "WebFetch", { url: "yes" }), null);
+  assert.match((await hookSays(o, "WebFetch", { url: "odd" }))!.refused!, /couldn't check this call \(lost\)/, "a check that fails is a refusal: a hook that throws would let the call go");
+  for (const name of ["Bash", "Read", "WebSearch", "mcp__other__read"]) assert.match((await hookSays(o, name))!.refused!, /isn't available/, name);
+  for (const name of ["mcp__camp__read_file", "ToolSearch"]) assert.equal(await hookSays(o, name), null, name);
+  await run({ mayUse: (name: string) => (name === "mcp__camp__write_file" ? "Not in a review." : null) });
+  assert.deepEqual(await hookSays(seen.options, "mcp__camp__write_file"), { refused: "Not in a review." });
+});
+
+test("a one-call session has no web tool of Claude Code's either", async () => {
+  useQueryForTests(fakeSession([], "ok") as any);
+  await oneCall({ model: "claude-haiku-4-5", system: "s", tools: [], task: "t", signal: new AbortController().signal, inContext: (fn: any) => fn(), onTool: () => {} } as never);
+  assert.equal(seen.options.permissionMode, "default");
+  assert.deepEqual([...seen.options.disallowedTools].sort(), ["WebFetch", "WebSearch"]);
+  assert.match((await hookSays(seen.options, "WebFetch", { url: "https://docs.python.org/" }))!.refused!, /isn't available/);
 });
 
 test("runs on the subscription: no API key, camp prompt, only camp tools", async () => {
