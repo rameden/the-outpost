@@ -395,7 +395,7 @@ export function restoreQueue() {
   const auto = mode === "on" ? plan.pickUp.filter((c) => !c.again && !c.lapsed).length : 0;
   if (auto) console.log(`   ${auto} run${auto === 1 ? "" : "s"} the restart cut off ${auto === 1 ? "is" : "are"} being picked up.`);
   drain();
-  settleGoals(true);
+  settleGoals(true, new Set(mode === "on" && pickUp ? plan.pickUp.filter((c) => !c.again && !c.lapsed).map((c) => c.id) : []));
 }
 // Set by the triggers' side (trigger-work.service.ts): a trigger's run kept on disk, made into work again.
 // null: it can't be (the queue says so and drops it).
@@ -409,11 +409,12 @@ export const onPickUp = (fn: typeof pickUp) => { pickUp = fn; };
 // on a card, until it's resumed or you say to leave it. (Not kept: after another restart the
 // run still has its Resume, as any run does.)
 const waitingOnYou = new Map<string, { id: string; task: string; again: boolean }>();
+const WAITS_WITH_RUN = "Its run was cut off by a restart and is waiting on you. The goal goes on when that run does: Resume it, or reply.";
 function leave(c: PickUp, again = false) {
   waitingOnYou.set(c.id, { id: c.id, task: c.task ?? "", again });
   // (A goal on its conversation waits with it, and says so: settleGoals.)
   const thread = turnOf(c.id)?.thread;
-  if (thread) goalWaits(thread, "Its run was cut off by a restart and is waiting on you. The goal goes on when that run does: Resume it, or reply.");
+  if (thread) goalWaits(thread, WAITS_WITH_RUN);
   emit({ type: "changed", what: "queue" });
 }
 // (One a message of yours has carried on since isn't waiting any more.)
@@ -590,7 +591,7 @@ const lastRunOf = (thread: string) => allTurns().filter((t) => t.thread === thre
 //   - you stopped it, and the outpost went down before the run had wound down: the goal stops
 //     with it, as it does while the outpost is up.
 //   - it broke off (the restart cut it off, the outpost closed under it): the goal waits with it,
-//     and goes on when the run does. The outpost picking the run up by itself, your Resume, or a
+//     and says so unless the outpost is picking the run up itself, and goes on when the run does. The outpost picking the run up by itself, your Resume, or a
 //     reply to it, each end in a run of this conversation, and the judge is asked after that as after
 //     any run. A run left for you is never started from here: a goal starts no work that the run's
 //     own rule (kept.service.ts) wouldn't.
@@ -602,7 +603,7 @@ const lastRunOf = (thread: string) => allTurns().filter((t) => t.thread === thre
 // only where it would pick a cut-off run up by itself (the pick-up setting); set to ask first or
 // to leave runs alone, the goal waits for you. A pause lifted is your doing, and settles what the
 // pause held.
-export function settleGoals(atStart = false) {
+export function settleGoals(atStart = false, pickedUp: Set<string> = new Set()) {
   const byItself = !atStart || pickUpMode() === "on";
   for (const g of loadGoals()) {
     if (g.status !== "active" || threadGoing(g.thread)) continue;
@@ -612,7 +613,8 @@ export function settleGoals(atStart = false) {
     const due = g.due === last.expedition, owed = g.owed === last.expedition || g.checking === last.expedition;
     if (!due && !owed) {
       if (yours && (cutOffStatus(last.status) || last.status === "stopped")) { stopGoal(g.thread, runEndsGoal("stopped")!); continue; }
-      if (brokeOff(last)) continue;
+      // (At a start, a run the outpost isn't picking up itself waits on you, and its goal says so: this start left it, or an earlier one did.)
+      if (brokeOff(last)) { if (atStart && !pickedUp.has(last.expedition)) goalWaits(g.thread, WAITS_WITH_RUN); continue; }
       if (last.parked && !last.parked.aside) continue; // (a plan you set to start later: the goal waits for you to start it, as it did)
       if (atStart) needsYou(g.thread, "A restart came before this goal's last run was checked. Take the goal up again to carry it on.");
       continue;

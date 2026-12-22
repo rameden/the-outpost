@@ -318,3 +318,36 @@ test("a run fails with something said to it unread: the message is held for your
   q.stopWork(held[0].id);
   assert.deepEqual([goals.goalFor(thread)?.status, goals.goalFor(thread)?.lastReason], ["stopped", "The run failed."]);
 });
+
+test("set to leave cut-off runs alone: the goal waits with its run and says so, at this start and the next", async () => {
+  setPickUpMode("off");
+  try {
+    const hold = gate();
+    let down = false, judged = 0;
+    script = async (b) => {
+      if (isJudge(b)) { judged++; return verdict("done", "all green"); }
+      if (whoAsks(b) !== "Artificer") return { text: "ok" };
+      if (!down) { await hold.p; return { text: "Cut off." }; }
+      return { text: "Fixed." };
+    };
+    const before = api.seen.filter((s) => s.who === "Artificer").length;
+    const id = idOf(await say({ text: "@artificer get the tests green", goal: true }));
+    await until("the run's request is out", () => api.seen.filter((s) => s.who === "Artificer").length > before);
+    const thread = threadOf(id);
+    q.closeQueue();
+    down = true;
+    hold.open();
+    await until("the run has left", () => !q.runningWork().has(id));
+    for (const _start of [1, 2]) {
+      restart();
+      await sleep(150);
+      assert.equal(goals.goalFor(thread)?.status, "active");
+      assert.match(goals.goalFor(thread)?.lastReason ?? "", /cut off by a restart and is waiting on you/);
+      assert.equal(turnsOf(thread).length, 1, "nothing started by itself");
+      assert.equal(judged, 0);
+    }
+    const resumed = idOf(await say({ resume: id }));
+    await until("the resumed run is judged", () => goals.goalFor(thread)?.status === "done");
+    assert.equal(turnOf(resumed)?.status, "done");
+  } finally { setPickUpMode("on"); }
+});
