@@ -281,11 +281,14 @@ test("the outpost's .env and tsconfig.json can't be written, made, replaced, mov
 // one is a case here. A case runs twice, in a folder of its own: with the secret in plain.txt, to
 // show that the way works at all, and then with it in .env.
 const perl = (call: string) => `perl -e '${call} or print "refused: $!\\n"'`;
-// Two names swapped in one step, and (macOS) a folder cloned in one: by number, since perl has no name for either.
+// Two names swapped in one step, and (macOS) a folder cloned in one. No command does either, so on
+// Linux perl makes the system call by number, and on macOS, where newer perls can't, osascript calls it.
+const osa = (fn: string, a: string, b: string, flags: number) =>
+  `osascript -l JavaScript -e 'ObjC.bindFunction("${fn}", ["int", ["char *", "char *", "int"]]); $.${fn}("${a}", "${b}", ${flags}) ? "refused" : "done"'`;
 const swapped = (a: string, b: string) => kind === "bwrap"
   ? perl(`my ($a, $b) = ("${a}", "${b}"); syscall(${process.arch === "arm64" ? 276 : 316}, -100, $a, -100, $b, 2) == 0`)
-  : perl(`my ($a, $b) = ("${a}", "${b}"); syscall(488, -2, $a, -2, $b, 2) == 0`);
-const cloned = (a: string, b: string) => perl(`my ($a, $b) = ("${a}", "${b}"); syscall(462, -2, $a, -2, $b, 0) == 0`);
+  : osa("renamex_np", a, b, 2);
+const cloned = (a: string, b: string) => osa("clonefile", a, b, 0);
 const TMP = `T=$(mktemp -d "$TMPDIR/env-reach-XXXXXX")`;
 after(() => {
   if (!kind) return;
