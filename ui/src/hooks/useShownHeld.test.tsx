@@ -89,6 +89,7 @@ test("the morning brief: a change still held is watched and says when it applies
   render(<BriefMemory memory={memory} S={{ memoryAuto: auto(change("p1")) } as CampState} onOpenMemory={() => {}} />);
   expect(screen.getByText(/applies on its own/).textContent).toBe("Camp-wide rules · applies on its own 24 hours after you're first shown it, unless you say no");
   expect(screen.getByText("Answered")).toBeTruthy();
+  expect([...watched.keys()].map((el) => el.textContent)).toEqual([expect.stringMatching(/^Added a rule: "p1" .*unless you say no$/)]); // its words, not only when it applies
   view(1);
   await go(1300);
   expect(posts.map((p) => p.body)).toEqual([{ ids: ["p1"] }]);

@@ -12,6 +12,7 @@ const k = await import("./keeping.service.ts");
 const V = await import("./vetoclock.service.ts");
 const R = await import("../../stores/rules.store.ts");
 const { VETO_HOURS } = await import("./levels.service.ts");
+const { onEvent } = await import("../run/events.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
@@ -211,11 +212,11 @@ test("the neighbours on the same wait: a gone rule's retirement and a review's n
   const rule = R.addRule({ place: "camp", text: "Name the tool that was used" });
   const p = k.proposeRule({ change: "retire", rules: [rule.id], by: "engine" });
   const level = k.gateProposal(p.id, { kind: "rule-retire-gone", lossless: true, from: "engine" } as any);
-  // A note put to you by the weekly review, held because its source's undos took it down a level.
-  writeFileSync("camp/memory-auto.json", JSON.stringify({ changes: [], raised: {}, decisions: [], breakers: [{ key: "from:retro", since: new Date().toISOString(), why: "two undos" }] }));
+  // A note from the weekly retro, whose notes had earned going in on their own until two undos took it down a level.
+  writeFileSync("camp/memory-auto.json", JSON.stringify({ changes: [], raised: {}, decisions: Array.from({ length: 20 }, () => ({ time: new Date().toISOString(), kind: "note-keep", from: "retro", ok: true, by: "you" })), breakers: [{ key: "from:retro", since: new Date().toISOString(), why: "two undos" }] }));
   const [note] = await k.proposeKeeps([{ where: "agent:scout", text: "Date every figure" }], "r9", { from: "retro", near: async () => [] } as any);
-  const waiting = [p.id, note.id].filter((id) => holdOf(id));
-  assert.ok(waiting.length, `at least one is held (retire: level ${level}, note: level ${note.level})`);
+  const waiting = [p.id, note.id];
+  assert.deepEqual([level, note.level, waiting.every((id) => holdOf(id))], [2, 2, true]);
   const clock = handClock();
   assert.equal(clock.open(3 * DAY, look, HOUR), 0, "not shown, so not applied");
   k.markShown(waiting, "page", clock.at);
@@ -227,4 +228,15 @@ test("nothing shown is waiting: the minute's look writes no clock", () => {
   held();
   look(handClock().at);
   assert.equal(existsSync(CLOCK), false);
+});
+
+test("the page is told when a day starts, so it can say when the change applies, and not each time it's shown again", () => {
+  const id = held(), clock = handClock(), said: any[] = [];
+  const off = onEvent((e) => said.push(e));
+  k.markShown([id], "page", clock.at);
+  k.markShown([id], "phone", clock.at);
+  k.markShown(["nope"], "page", clock.at);
+  off();
+  assert.deepEqual(said.filter((e) => e.type === "changed").map((e) => e.what), ["memory"]);
+  assert.ok(k.proposals().find((p) => p.id === id)?.hold?.until);
 });

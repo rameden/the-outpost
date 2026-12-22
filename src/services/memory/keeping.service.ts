@@ -1924,7 +1924,7 @@ export function markShown(ids: string[], by: "page" | "phone", at: Instant = rig
   return locked(() => {
     const list = load(), clock = tick(at), begun = unshown(list, clock);
     for (const p of begun) p.hold = { why: p.hold!.why, shown: shownBy(clock, by) };
-    if (begun.length) save(list);
+    if (begun.length) save(list); // (which tells the page, so it can say when they apply)
     return begun.length;
   });
 }

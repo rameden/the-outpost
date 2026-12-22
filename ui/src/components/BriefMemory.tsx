@@ -7,7 +7,7 @@ import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import type { Brief, CampState } from "../types/camp.ts";
 import { plural } from "../utils/format.ts";
-import { HeldMeta } from "../settings/AutoChanges.tsx";
+import { HeldLine } from "../settings/AutoChanges.tsx";
 import { Banner, Button, LinkButton } from "../parts/parts.tsx";
 
 export function BriefMemory({ memory, S, refresh, onOpenMemory }: { memory?: Brief["memory"]; S: CampState; refresh?: () => void; onOpenMemory: () => void }) {
@@ -35,8 +35,8 @@ export function BriefMemory({ memory, S, refresh, onOpenMemory }: { memory?: Bri
         ))}
         {memory.held.map((h) => (
           <li className="home-line" key={h.id}>
-            <span className="home-line-text"><span className="home-line-title">{h.says}</span>
-              {stillHeld.has(h.id) ? <HeldMeta id={h.id} until={stillHeld.get(h.id)!.until} says={`${h.name} · applies on its own`} /> : <span className="meta">{h.name} · was waiting for your no</span>}</span>
+            {stillHeld.has(h.id) ? <HeldLine className="home-line-text home-line-whole" id={h.id} until={stillHeld.get(h.id)!.until} says={`${h.name} · applies on its own`}><span className="home-line-title">{h.says}</span></HeldLine>
+              : <span className="home-line-text"><span className="home-line-title">{h.says}</span><span className="meta">{h.name} · was waiting for your no</span></span>}
             {stillHeld.has(h.id) ? <Button small disabled={!!busy} aria-label={`Stop: ${h.says}`} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "dismiss" })}>Stop it</Button>
               : <span className="meta">Answered</span>}
           </li>
