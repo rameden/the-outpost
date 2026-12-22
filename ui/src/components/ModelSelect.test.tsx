@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ModelSelect, modelGroups, type Model } from "./ModelSelect.tsx";
-import { friendlyModel } from "../utils/modelNames.ts";
+import { friendlyModel, modelTitle } from "../utils/modelNames.ts";
 
 afterEach(cleanup);
 
@@ -20,6 +20,21 @@ test("friendly names: [1m] reads as 1M context, and a bare claude id is spelled 
   expect(friendlyModel("claude-sonnet-5[1m]", undefined, MODELS)).toBe("Claude Sonnet 5 · 1M context");
   expect(friendlyModel("claude-fable-5-2")).toBe("Claude Fable 5.2");
   expect(friendlyModel("auto:balanced")).toMatch(/^Auto/);
+});
+
+test("a model's title, for a narrow place: no provider, no id, and no Claude in front", () => {
+  expect(modelTitle("claude-sonnet-5-6")).toBe("Sonnet 5.6");
+  expect(modelTitle("claude-haiku-4-5-20251001")).toBe("Haiku 4.5");
+  expect(modelTitle("claude-sonnet-5[1m]", MODELS)).toBe("Sonnet 5 · 1M context");
+  expect(modelTitle("auto:balanced")).toBe("Auto · Balanced");
+  expect(modelTitle("openrouter:qwen-3", MODELS)).toBe("Qwen 3");
+  // Not on the list, or listed by its id: read from the id.
+  expect(modelTitle("gemini:gemini-4-neon")).toBe("Gemini 4 Neon");
+  expect(modelTitle("openai:gpt-6.3-astra", [{ id: "openai:gpt-6.3-astra", name: "GPT-6.3-astra" }])).toBe("GPT-6.3 Astra");
+  expect(modelTitle("openai:chatgpt-4o-latest")).toBe("ChatGPT-4o Latest");
+  expect(modelTitle("openai:o3-mini")).toBe("o3-mini");
+  expect(modelTitle("groq:openai/gpt-oss-120b", [{ id: "groq:openai/gpt-oss-120b", name: "openai/gpt-oss-120b" }])).toBe("GPT-OSS 120b");
+  expect(modelTitle("openrouter:deepseek/deepseek-r1:free")).toBe("DeepSeek R1");
 });
 
 test("the groups: the caller's own first, then Auto, then Claude, then each provider by name", () => {
