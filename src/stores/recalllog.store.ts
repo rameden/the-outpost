@@ -16,8 +16,8 @@
 // newest first). It depends only on memlog.store.ts, rules.store.ts, memfit.service.ts and atomic.ts.
 
 import { existsSync, statSync } from "node:fs";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
-import { archiveText } from "./archive.store.js";
+import { appendLine, readJsonl } from "../utils/atomic.js";
+import { newestOver, trimLog } from "./archive.store.js";
 import { fitMemory, parseEntry, type Meaning } from "../services/memory/memfit.service.js";
 import { aboutRoom, norm, readAbout, type Where } from "./memlog.store.js";
 import { rulesBlock } from "./rules.store.js";
@@ -71,13 +71,11 @@ export function logRecalls(where: Where, lines: { text: string; score?: number }
     }
     if (!fresh.length) return;
     have.list.push(...fresh);
-    if (have.list.length > RECALL_MAX + SLACK) {
-      archiveText("recall", "recall", have.list.slice(0, -RECALL_MAX).map((r) => JSON.stringify(r)).join("\n") + "\n");
-      have.list = have.list.slice(-RECALL_MAX);
-      have.seen = new Set(have.list.map(once));
-      writeAtomic(RECALL_LOG, have.list.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    } else appendLine(RECALL_LOG, fresh.map((r) => JSON.stringify(r)).join("\n"));
+    // Added first, in one write; then, past the slack, the oldest make way under the log's lock
+    // (trimLog), from the file as it is then and only once they're in the archive.
+    appendLine(RECALL_LOG, fresh.map((r) => JSON.stringify(r)).join("\n"));
     cache = { stamp: stampOf(), list: have.list, seen: have.seen };
+    if (have.list.length > RECALL_MAX + SLACK && trimLog(RECALL_LOG, "recall", newestOver(RECALL_MAX, SLACK))) cache = null;
   } catch { cache = null; /* a recall that isn't written down is no loss */ }
 }
 

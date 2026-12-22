@@ -26,7 +26,7 @@ import { allTurns, copyTurns, foldersOf, THREADS_PATH, type Turn, turnOf, turnsB
 import { allQuests, type QuestEntry } from "../../stores/questlog.store.js";
 import { contextWindow } from "../../providers/windows.provider.js";
 import { undoCheckpoint } from "../run/checkpoints.service.js";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { fileStamp } from "../../utils/helpers.js";
 import { oneLine } from "../../utils/text.js";
 import { indexAvailable, searchTurns } from "../memory/searchindex.service.js";
@@ -121,6 +121,8 @@ function load(): Saved {
   return saved;
 }
 
+// Everything below that loads, changes and saves does it under the file's lock (changingFile): a
+// job's run in the watcher files and titles its conversation in the same file the server is changing.
 function save(s: Saved) {
   writeJsonAtomic(CONVERSATIONS_PATH, s);
   conversationsCache = { stamp: fileStamp(CONVERSATIONS_PATH), s };
@@ -132,14 +134,21 @@ const cleanName = (s: unknown) => oneLine(s, 60);
 
 // A linked folder gets a project of its own the first time it's seen (once: delete it and it stays gone).
 function withLinkProjects(s: Saved): Saved {
-  const fresh = loadLinks().filter((l) => !s.seenLinks.includes(l.name));
-  if (!fresh.length) return s;
-  for (const l of fresh) {
-    if (!s.projects.some((p) => p.links?.includes(l.name))) s.projects.push({ id: newId(), name: l.name, links: [l.name] });
-    s.seenLinks.push(l.name);
-  }
-  save(s);
-  return s;
+  const unseen = (in_: Saved) => loadLinks().filter((l) => !in_.seenLinks.includes(l.name));
+  if (!unseen(s).length) return s; // the usual case, on every read of the history: no lock taken
+  // Read again and saved under the file's lock: this is reached from runs in any process, and each
+  // would otherwise give the same new folder a project of its own.
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const now = load();
+    const fresh = unseen(now);
+    if (!fresh.length) return now;
+    for (const l of fresh) {
+      if (!now.projects.some((p) => p.links?.includes(l.name))) now.projects.push({ id: newId(), name: l.name, links: [l.name] });
+      now.seenLinks.push(l.name);
+    }
+    save(now);
+    return now;
+  });
 }
 
 export function titleOf(task: string): string {
@@ -263,13 +272,17 @@ export function history(): History {
 
 // ---------- Your changes ----------
 function setMeta(thread: string, patch: Meta) {
-  const s = load();
-  s.meta[thread] = { ...(s.meta[thread] ?? {}), ...patch };
-  save(s);
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    s.meta[thread] = { ...(s.meta[thread] ?? {}), ...patch };
+    save(s);
+  });
 }
 // It came from a chat app (gateway.service.ts): the page marks it so.
 export function markConversationVia(thread: string, via: string) {
-  if (load().meta[thread]?.via !== via) setMeta(thread, { via });
+  return changingFile(CONVERSATIONS_PATH, () => {
+    if (load().meta[thread]?.via !== via) setMeta(thread, { via });
+  });
 }
 
 const cleanDescription = (d: unknown) => String(d ?? "").replace(/\r\n/g, "\n").trim().slice(0, MAX_DESCRIPTION);
@@ -306,38 +319,42 @@ export function cleanSettings(raw: unknown): ProjectSettings | undefined {
 }
 
 export function addProject(details: ProjectDetails | string): Project {
-  const d = typeof details === "string" ? { name: details } : details;
-  const s = load();
-  const links = cleanLinks(d.links, d.link);
-  const description = cleanDescription(d.description);
-  const pins = cleanPins(d.pins);
-  const settings = cleanSettings(d.settings);
-  const project: Project = {
-    id: newId(), name: cleanName(d.name) || links[0] || "New project",
-    ...(links.length ? { links } : {}), ...(description ? { description } : {}), ...(pins.length ? { pins } : {}),
-    ...(d.pinned ? { pinned: true } : {}), ...(settings ? { settings } : {}),
-  };
-  s.projects.push(project);
-  // Its folders now have a project: don't make a second one for them automatically.
-  for (const l of links) if (!s.seenLinks.includes(l)) s.seenLinks.push(l);
-  save(s);
-  return project;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const d = typeof details === "string" ? { name: details } : details;
+    const s = load();
+    const links = cleanLinks(d.links, d.link);
+    const description = cleanDescription(d.description);
+    const pins = cleanPins(d.pins);
+    const settings = cleanSettings(d.settings);
+    const project: Project = {
+      id: newId(), name: cleanName(d.name) || links[0] || "New project",
+      ...(links.length ? { links } : {}), ...(description ? { description } : {}), ...(pins.length ? { pins } : {}),
+      ...(d.pinned ? { pinned: true } : {}), ...(settings ? { settings } : {}),
+    };
+    s.projects.push(project);
+    // Its folders now have a project: don't make a second one for them automatically.
+    for (const l of links) if (!s.seenLinks.includes(l)) s.seenLinks.push(l);
+    save(s);
+    return project;
+  });
 }
 
 // Change what's given: its name, description, folders, pinned references, pin, and defaults.
 export function updateProject(id: string, d: ProjectDetails): boolean {
-  const s = load();
-  const p = s.projects.find((x) => x.id === id);
-  if (!p) return false;
-  if (d.name !== undefined && cleanName(d.name)) p.name = cleanName(d.name);
-  if (d.description !== undefined) { const text = cleanDescription(d.description); if (text) p.description = text; else delete p.description; }
-  if ((d.links !== undefined || d.link !== undefined) && p.id !== GENERAL) { const links = cleanLinks(d.links, d.link); if (links.length) p.links = links; else delete p.links; }
-  if (d.pins !== undefined) { const pins = cleanPins(d.pins); if (pins.length) p.pins = pins; else delete p.pins; }
-  if (d.pinned !== undefined) { if (d.pinned) p.pinned = true; else delete p.pinned; }
-  if (d.settings !== undefined) { const st = cleanSettings(d.settings); if (st) p.settings = st; else delete p.settings; }
-  for (const l of p.links ?? []) if (!s.seenLinks.includes(l)) s.seenLinks.push(l);
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    const p = s.projects.find((x) => x.id === id);
+    if (!p) return false;
+    if (d.name !== undefined && cleanName(d.name)) p.name = cleanName(d.name);
+    if (d.description !== undefined) { const text = cleanDescription(d.description); if (text) p.description = text; else delete p.description; }
+    if ((d.links !== undefined || d.link !== undefined) && p.id !== GENERAL) { const links = cleanLinks(d.links, d.link); if (links.length) p.links = links; else delete p.links; }
+    if (d.pins !== undefined) { const pins = cleanPins(d.pins); if (pins.length) p.pins = pins; else delete p.pins; }
+    if (d.pinned !== undefined) { if (d.pinned) p.pinned = true; else delete p.pinned; }
+    if (d.settings !== undefined) { const st = cleanSettings(d.settings); if (st) p.settings = st; else delete p.settings; }
+    for (const l of p.links ?? []) if (!s.seenLinks.includes(l)) s.seenLinks.push(l);
+    save(s);
+    return true;
+  });
 }
 
 export const renameProject = (id: string, name: unknown) => !!cleanName(name) && updateProject(id, { name });
@@ -356,42 +373,50 @@ export const projectTier = (p: Project) => (p.id === GENERAL || p.pinned ? 0 : 1
 
 // The order you dragged your projects into. Ids it doesn't name keep their place after the ones it does.
 export function orderProjects(ids: unknown): boolean {
-  if (!Array.isArray(ids)) return false;
-  const s = load();
-  const at = new Map(ids.map((id, i) => [String(id), i] as const));
-  const rank = (p: Project) => at.get(p.id) ?? ids.length + s.projects.indexOf(p);
-  s.projects = [...s.projects].sort((a, b) => rank(a) - rank(b));
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    if (!Array.isArray(ids)) return false;
+    const s = load();
+    const at = new Map(ids.map((id, i) => [String(id), i] as const));
+    const rank = (p: Project) => at.get(p.id) ?? ids.length + s.projects.indexOf(p);
+    s.projects = [...s.projects].sort((a, b) => rank(a) - rank(b));
+    save(s);
+    return true;
+  });
 }
 
 export function removeProject(id: string): boolean {
-  const s = load();
-  if (id === GENERAL || !s.projects.some((p) => p.id === id)) return false;
-  s.projects = s.projects.filter((p) => p.id !== id);
-  if (s.defaultProject === id) delete s.defaultProject;
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    if (id === GENERAL || !s.projects.some((p) => p.id === id)) return false;
+    s.projects = s.projects.filter((p) => p.id !== id);
+    if (s.defaultProject === id) delete s.defaultProject;
+    save(s);
+    return true;
+  });
 }
 
 // The project a chat from Today starts in until you pick another (none: outside any project).
 // General isn't one: a chat outside every project is what no default already means.
 export function setDefaultProject(id: string | undefined): boolean {
-  const s = load();
-  if (id && (id === GENERAL || !s.projects.some((p) => p.id === id))) return false;
-  if (id) s.defaultProject = id; else delete s.defaultProject;
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    if (id && (id === GENERAL || !s.projects.some((p) => p.id === id))) return false;
+    if (id) s.defaultProject = id; else delete s.defaultProject;
+    save(s);
+    return true;
+  });
 }
 
 export const renameConversation = (thread: string, title: unknown) => setMeta(thread, { title: cleanName(title) || undefined, titled: !!cleanName(title) });
 // A title the camp wrote for it (never over one you gave it yourself).
 export function autoTitle(thread: string, title: string): boolean {
-  const s = load();
-  if (s.meta[thread]?.titled || !cleanName(title)) return false;
-  s.meta[thread] = { ...(s.meta[thread] ?? {}), title: cleanName(title), titled: true };
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    if (s.meta[thread]?.titled || !cleanName(title)) return false;
+    s.meta[thread] = { ...(s.meta[thread] ?? {}), title: cleanName(title), titled: true };
+    save(s);
+    return true;
+  });
 }
 // ---------- Done ----------
 // A conversation is done while its mark is newer than its latest run: replying in it starts a run
@@ -408,11 +433,13 @@ export function markDone(thread: string, on: boolean, now = new Date()): boolean
 }
 // Its ticket has closed: marked done, unless it's been marked (or unmarked) before.
 export function markDoneByTicket(thread: string, now = new Date()): boolean {
-  const s = load();
-  if (s.meta[thread]?.done !== undefined || s.meta[thread]?.removed || !turnsOf(thread).length) return false;
-  s.meta[thread] = { ...(s.meta[thread] ?? {}), done: now.toISOString(), doneBy: "ticket" };
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    if (s.meta[thread]?.done !== undefined || s.meta[thread]?.removed || !turnsOf(thread).length) return false;
+    s.meta[thread] = { ...(s.meta[thread] ?? {}), done: now.toISOString(), doneBy: "ticket" };
+    save(s);
+    return true;
+  });
 }
 // The conversations whose ticket closing would mark them done: never marked either way, and
 // working on a ticket.
@@ -425,23 +452,29 @@ export const hasTitle = (thread: string) => !!load().meta[thread]?.titled;
 export const removeConversation = (thread: string) => setMeta(thread, { removed: true });
 // Moved to another outpost (handover.service.ts): gone from this one's history, with where it went.
 export function markMoved(thread: string, to: string) {
-  const s = load();
-  s.meta[thread] = { removed: true, movedTo: to };
-  save(s);
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    s.meta[thread] = { removed: true, movedTo: to };
+    save(s);
+  });
 }
 // The conversations moved away from here.
 export const movedAway = (): string[] => Object.entries(load().meta).flatMap(([id, m]) => (m?.movedTo ? [id] : []));
 // One that has come here from another outpost: in General, with the title it had there.
 export function markArrived(thread: string, title?: string) {
-  const s = load();
-  s.meta[thread] = cleanName(title) ? { title: cleanName(title), titled: true } : {};
-  save(s);
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    s.meta[thread] = cleanName(title) ? { title: cleanName(title), titled: true } : {};
+    save(s);
+  });
 }
 export function moveConversation(thread: string, project: string): boolean {
-  if (!load().projects.some((p) => p.id === project)) return false;
-  // Its folder belongs to the project it's leaving.
-  setMeta(thread, { project, category: undefined });
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    if (!load().projects.some((p) => p.id === project)) return false;
+    // Its folder belongs to the project it's leaving.
+    setMeta(thread, { project, category: undefined });
+    return true;
+  });
 }
 
 // ---------- Folders within a project ----------
@@ -449,52 +482,62 @@ export function moveConversation(thread: string, project: string): boolean {
 // is in one folder or none; taking a folder away leaves its conversations loose in the project.
 const MAX_CATEGORIES = 50;
 export function addCategory(project: string, name: unknown): Category | undefined {
-  const s = load();
-  const p = s.projects.find((x) => x.id === project);
-  const clean = cleanName(name);
-  if (!p || !clean || (p.categories?.length ?? 0) >= MAX_CATEGORIES) return undefined;
-  const category = { id: newId(), name: clean };
-  p.categories = [...(p.categories ?? []), category];
-  save(s);
-  return category;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    const p = s.projects.find((x) => x.id === project);
+    const clean = cleanName(name);
+    if (!p || !clean || (p.categories?.length ?? 0) >= MAX_CATEGORIES) return undefined;
+    const category = { id: newId(), name: clean };
+    p.categories = [...(p.categories ?? []), category];
+    save(s);
+    return category;
+  });
 }
 export function renameCategory(project: string, id: string, name: unknown): boolean {
-  const s = load();
-  const c = s.projects.find((x) => x.id === project)?.categories?.find((x) => x.id === id);
-  const clean = cleanName(name);
-  if (!c || !clean) return false;
-  c.name = clean;
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    const c = s.projects.find((x) => x.id === project)?.categories?.find((x) => x.id === id);
+    const clean = cleanName(name);
+    if (!c || !clean) return false;
+    c.name = clean;
+    save(s);
+    return true;
+  });
 }
 export function removeCategory(project: string, id: string): boolean {
-  const s = load();
-  const p = s.projects.find((x) => x.id === project);
-  if (!p?.categories?.some((c) => c.id === id)) return false;
-  p.categories = p.categories.filter((c) => c.id !== id);
-  if (!p.categories.length) delete p.categories;
-  for (const m of Object.values(s.meta)) if (m?.category === id) delete m.category;
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    const p = s.projects.find((x) => x.id === project);
+    if (!p?.categories?.some((c) => c.id === id)) return false;
+    p.categories = p.categories.filter((c) => c.id !== id);
+    if (!p.categories.length) delete p.categories;
+    for (const m of Object.values(s.meta)) if (m?.category === id) delete m.category;
+    save(s);
+    return true;
+  });
 }
 // File a conversation in one of its project's folders, or take it out of its folder ("" or none).
 export function fileInCategory(thread: string, category: unknown): boolean {
-  const s = load();
-  const id = typeof category === "string" ? category : "";
-  if (!turnsOf(thread).length) return false;
-  const project = s.meta[thread]?.project && s.projects.some((p) => p.id === s.meta[thread]?.project) ? s.meta[thread]!.project! : GENERAL;
-  if (id && !s.projects.find((p) => p.id === project)?.categories?.some((c) => c.id === id)) return false;
-  s.meta[thread] = { ...(s.meta[thread] ?? {}), category: id || undefined };
-  save(s);
-  return true;
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    const id = typeof category === "string" ? category : "";
+    if (!turnsOf(thread).length) return false;
+    const project = s.meta[thread]?.project && s.projects.some((p) => p.id === s.meta[thread]?.project) ? s.meta[thread]!.project! : GENERAL;
+    if (id && !s.projects.find((p) => p.id === project)?.categories?.some((c) => c.id === id)) return false;
+    s.meta[thread] = { ...(s.meta[thread] ?? {}), category: id || undefined };
+    save(s);
+    return true;
+  });
 }
 
 // A new conversation started inside a project is filed there.
 export function fileConversation(thread: string, project: unknown) {
-  const s = load();
-  if (typeof project !== "string" || project === GENERAL || !s.projects.some((p) => p.id === project) || s.meta[thread]?.project) return;
-  s.meta[thread] = { ...(s.meta[thread] ?? {}), project };
-  save(s);
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    if (typeof project !== "string" || project === GENERAL || !s.projects.some((p) => p.id === project) || s.meta[thread]?.project) return;
+    s.meta[thread] = { ...(s.meta[thread] ?? {}), project };
+    save(s);
+  });
 }
 
 // ---------- Searching ----------
@@ -590,32 +633,34 @@ export function conversationEvents(thread: string, feedbackOf?: (expedition: str
 // newest first, so the files are as they were right after the run you picked.
 export type Fork = { thread: string; expedition: string; restored: string[]; skipped: string[] };
 export function forkConversation(expedition: string, opts: { rewind?: boolean; running?: (expedition: string) => boolean } = {}): Fork | { error: string } {
-  const run = turnOf(expedition);
-  if (!run) return { error: "There's no record of that run." };
-  const mine = turnsOf(run.thread);
-  const hit = mine.find((t) => t.expedition === expedition) ?? run;
-  if (hit.status === "running") return { error: "That run hasn't finished yet." };
-  const upTo = mine.slice(0, mine.indexOf(hit) + 1);
-  const later = mine.slice(mine.indexOf(hit) + 1);
-  if (opts.rewind && later.some((t) => t.status === "running" || opts.running?.(t.expedition))) return { error: "A later run in this conversation is still going. Stop it first." };
-  const restored: string[] = [], skipped: string[] = [];
-  if (opts.rewind) for (const t of [...later].reverse()) {
-    const r = undoCheckpoint(t.expedition);
-    restored.push(...r.restored.filter((p) => !restored.includes(p)));
-    skipped.push(...r.skipped.filter((p) => !skipped.includes(p)));
-  }
-  const thread = randomBytes(8).toString("hex");
-  const tag = randomBytes(4).toString("hex");
-  const copyId = (id: string) => `${id.slice(0, 60)}-f${tag}`;
-  // (A run taken up by one that isn't copied is there to resume in the copy.)
-  const copies = upTo.map(({ carriedOnBy: by, ...t }) => ({ ...t, thread, expedition: copyId(t.expedition), ...(by && upTo.some((u) => u.expedition === by) ? { carriedOnBy: copyId(by) } : {}) }));
-  copyTurns(copies);
-  const s = load();
-  const meta = s.meta[hit.thread] ?? {};
-  const title = `${meta.title || titleOf(mine[0].task)}`.replace(/ \(fork\)$/, "") + " (fork)";
-  s.meta[thread] = { ...(meta.project ? { project: meta.project } : {}), title, titled: true };
-  save(s);
-  return { thread, expedition: copies[copies.length - 1].expedition, restored, skipped };
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const run = turnOf(expedition);
+    if (!run) return { error: "There's no record of that run." };
+    const mine = turnsOf(run.thread);
+    const hit = mine.find((t) => t.expedition === expedition) ?? run;
+    if (hit.status === "running") return { error: "That run hasn't finished yet." };
+    const upTo = mine.slice(0, mine.indexOf(hit) + 1);
+    const later = mine.slice(mine.indexOf(hit) + 1);
+    if (opts.rewind && later.some((t) => t.status === "running" || opts.running?.(t.expedition))) return { error: "A later run in this conversation is still going. Stop it first." };
+    const restored: string[] = [], skipped: string[] = [];
+    if (opts.rewind) for (const t of [...later].reverse()) {
+      const r = undoCheckpoint(t.expedition);
+      restored.push(...r.restored.filter((p) => !restored.includes(p)));
+      skipped.push(...r.skipped.filter((p) => !skipped.includes(p)));
+    }
+    const thread = randomBytes(8).toString("hex");
+    const tag = randomBytes(4).toString("hex");
+    const copyId = (id: string) => `${id.slice(0, 60)}-f${tag}`;
+    // (A run taken up by one that isn't copied is there to resume in the copy.)
+    const copies = upTo.map(({ carriedOnBy: by, ...t }) => ({ ...t, thread, expedition: copyId(t.expedition), ...(by && upTo.some((u) => u.expedition === by) ? { carriedOnBy: copyId(by) } : {}) }));
+    copyTurns(copies);
+    const s = load();
+    const meta = s.meta[hit.thread] ?? {};
+    const title = `${meta.title || titleOf(mine[0].task)}`.replace(/ \(fork\)$/, "") + " (fork)";
+    s.meta[thread] = { ...(meta.project ? { project: meta.project } : {}), title, titled: true };
+    save(s);
+    return { thread, expedition: copies[copies.length - 1].expedition, restored, skipped };
+  });
 }
 
 // A short stamp that changes whenever history() could answer differently: the record of runs,

@@ -39,15 +39,15 @@ import { posix } from "node:path";
 import { CREW, CREW_IDS, type CrewId } from "../crew/crew.service.js";
 import { CONVERSATIONS_PATH, GENERAL, getProject, history } from "../projects/conversations.service.js";
 import { emit, onEvent } from "../run/events.service.js";
-import { MEMORY_MAX_CHARS, appendMemory, fullMemory, sessionText, writeMemory, type Near } from "./memory.service.js";
-import { ABOUT_MAX, ABOUT_PATH, aboutRoom, addAbout, carryOrigin, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
+import { MEMORY_MAX_CHARS, appendMemory, changingMemory, fullMemory, sessionText, writeMemory, type Near } from "./memory.service.js";
+import { ABOUT_MAX, ABOUT_PATH, aboutRoom, addAbout, carryOrigin, changingAbout, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
 import { questsOf } from "../../stores/questlog.store.js";
 import { externalOrigin } from "../../stores/evidence.store.js";
-import { NOTES_MAX, addProjectNote, projectNotes, setProjectNotes } from "../projects/projects.service.js";
+import { NOTES_MAX, addProjectNote, changingNotes, projectNotes, setProjectNotes } from "../projects/projects.service.js";
 import { memoryCare, memoryAuto } from "../outposts/settings.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import { THREADS_PATH, allTurns, turnOf } from "../../stores/threads.store.js";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { redact } from "../../utils/redact.js";
 import { FLAG_SAYS, flagCategories, flagInjection, stripInvisible, type InjectionFlag } from "../../utils/injection.js";
 import { PIN, alike, alikeWords, cleanEntry, fitMemory, parseEntry, undated, withPin, wordsOf } from "./memfit.service.js";
@@ -103,6 +103,15 @@ export function putText(where: Where, text: string) {
   else writeAbout(text);
   invalidateMemoryOverview();
   emit({ type: "changed", what: "memory" });
+}
+// A place's notes are read, changed and written back under their file's lock (each of the three
+// kinds has its own): a run in another process may be keeping a note there at the same moment, and
+// whichever wrote second would put back the notes as it read them. A place that's gone: fn runs as
+// it is, and says so itself.
+export function changingPlace<T>(where: Where, fn: () => T): T {
+  let p: ReturnType<typeof place>;
+  try { p = place(where); } catch { return fn(); }
+  return p.kind === "agent" ? changingMemory(p.id, fn) : p.kind === "project" ? changingNotes(p.id, fn) : changingAbout(fn);
 }
 // agent: the crew member who put the line forward, for the memory log (a crew member's own memory knows it already).
 function addLine(where: Where, text: string, how: KeptHow, run?: string, agent?: string) {
@@ -261,35 +270,39 @@ export function memoryOverview(): MemoryPlace[] {
 
 // Take one line out (the first that says exactly this). True if it was there.
 export function forgetLine(where: Where, line: string): boolean {
-  const want = norm(line);
-  const rows = textOf(where).split("\n");
-  const at = rows.findIndex((r) => r.trim().startsWith("-") && norm(r) === want);
-  if (at < 0) return false;
-  rows.splice(at, 1);
-  putText(where, rows.join("\n"));
-  return true;
+  return changingPlace(where, () => {
+    const want = norm(line);
+    const rows = textOf(where).split("\n");
+    const at = rows.findIndex((r) => r.trim().startsWith("-") && norm(r) === want);
+    if (at < 0) return false;
+    rows.splice(at, 1);
+    putText(where, rows.join("\n"));
+    return true;
+  });
 }
 
 // Change one line's words in place (keeping its date and where it came from). User-authored: refuses
 // hidden text and empty or multi-line input; strips invisible characters and redacts credentials via cleanEntry.
 export function editLine(where: Where, line: string, next: string): string {
-  place(where);
-  const flag = ruleFlag(String(next ?? ""), "you");
-  if (flag) throw fixable(`It can't be saved because ${FLAG_SAYS[flag]}.`);
-  if (/[\r\n]/.test(stripInvisible(String(next ?? "")).trim())) throw fixable("A note is one line.");
-  const cleaned = cleanEntry(String(next ?? ""));
-  if (!cleaned) throw fixable("Write the note, or forget it instead.");
-  const want = norm(line);
-  const rows = textOf(where).split("\n");
-  const at = rows.findIndex((r) => !!parseEntry(r) && norm(r) === want);
-  if (at < 0) throw fixable("That line is no longer there.");
-  const existing = parseEntry(rows[at])!;
-  const formatted = `- ${existing.date ? `${existing.date} ` : ""}${cleaned}`;
-  if (rows[at] === formatted) return cleaned;
-  rows[at] = formatted;
-  putText(where, rows.join("\n"));
-  carryOrigin(where, existing.text, cleaned); // where it came from stays with it: an edit isn't a new keep
-  return cleaned;
+  return changingPlace(where, () => {
+    place(where);
+    const flag = ruleFlag(String(next ?? ""), "you");
+    if (flag) throw fixable(`It can't be saved because ${FLAG_SAYS[flag]}.`);
+    if (/[\r\n]/.test(stripInvisible(String(next ?? "")).trim())) throw fixable("A note is one line.");
+    const cleaned = cleanEntry(String(next ?? ""));
+    if (!cleaned) throw fixable("Write the note, or forget it instead.");
+    const want = norm(line);
+    const rows = textOf(where).split("\n");
+    const at = rows.findIndex((r) => !!parseEntry(r) && norm(r) === want);
+    if (at < 0) throw fixable("That line is no longer there.");
+    const existing = parseEntry(rows[at])!;
+    const formatted = `- ${existing.date ? `${existing.date} ` : ""}${cleaned}`;
+    if (rows[at] === formatted) return cleaned;
+    rows[at] = formatted;
+    putText(where, rows.join("\n"));
+    carryOrigin(where, existing.text, cleaned); // where it came from stays with it: an edit isn't a new keep
+    return cleaned;
+  });
 }
 
 // ---------- Proposals ----------
@@ -392,6 +405,12 @@ function save(list: Proposal[]) {
   writeJsonAtomic(PROPOSALS, list.map(redactProposal));
   emit({ type: "changed", what: "memory" });
 }
+// What's waiting is read, changed and saved under the file's lock: a run in another process (the
+// watcher, the terminal) adds its own suggestions to the same file, and each would put back the
+// list it had read. Everything below that loads and then saves does it inside this. It's the outer
+// lock here: a note's file, the rules and the log of automatic changes are locked inside it, never
+// the other way round.
+const locked = <T>(fn: () => T): T => changingFile(PROPOSALS, fn);
 // The ones still waiting, for places that still exist.
 export function proposals(): Proposal[] {
   return load().filter((p) => { try { place(p.where); return true; } catch { return false; } });
@@ -553,7 +572,7 @@ export async function proposeMerge(where: Where, group: string[], ask: Ask = (s,
   const same = (x: Proposal) => x.kind === "merge" && x.where === where && key(x.lines) === key(lines);
   const p: Proposal = { id: newId(), kind: "merge", where, name: nameOf(where), created: new Date().toISOString(), lines, text, lossless: lossless(lines, text),
     ...(mergeFlag ? { flag: mergeFlag, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[mergeFlag]}` } : {}) };
-  save([...load().filter((x) => !same(x)), p]); // asked for the same group again: the newer draft replaces the older
+  locked(() => save([...load().filter((x) => !same(x)), p])); // asked for the same group again: the newer draft replaces the older
   return p;
 }
 
@@ -561,20 +580,22 @@ export async function proposeMerge(where: Where, group: string[], ask: Ask = (s,
 // No model call: whether every specific in the notes is in the rule (lossless.service.ts) goes on its card.
 // The same notes under the same rule asked for again: the newer replaces the older.
 export function proposeDrop(rule: Pick<Rule, "id" | "text">, notes: NoteRef[]): Proposal {
-  const live = loadRules().rules.find((r) => r.id === rule.id);
-  if (!live) throw fixable("That rule is no longer there.");
-  const named = [...new Map(notes.map((n) => [`${n.where}|${norm(n.text)}`, n])).values()];
-  if (!named.length) throw fixable("Pick at least one note to take out.");
-  if (named.length > REPLACES_MAX) throw fixable(`One proposal takes out at most ${REPLACES_MAX} notes.`);
-  const there = (n: NoteRef) => { try { return noteAt(textOf(n.where).split("\n"), n.text) >= 0; } catch { return false; } };
-  if (!named.every(there)) throw fixable(named.length === 1 ? "That note is no longer there." : "Some of those notes are no longer there.");
-  const key = (l: NoteRef[]) => l.map((n) => `${n.where}|${norm(n.text)}`).sort().join("\n");
-  const same = (x: Proposal) => x.kind === "drop" && x.rule.id === live.id && key(x.notes) === key(named);
-  const where = named[0].where;
-  const p: Proposal = { id: newId(), kind: "drop", where, name: nameOf(where), created: new Date().toISOString(), notes: named,
-    rule: { id: live.id, text: live.text, place: live.place }, lossless: lossless(named.map((n) => n.text), live.text) };
-  save([...load().filter((x) => !same(x)), p]);
-  return p;
+  return locked(() => {
+    const live = loadRules().rules.find((r) => r.id === rule.id);
+    if (!live) throw fixable("That rule is no longer there.");
+    const named = [...new Map(notes.map((n) => [`${n.where}|${norm(n.text)}`, n])).values()];
+    if (!named.length) throw fixable("Pick at least one note to take out.");
+    if (named.length > REPLACES_MAX) throw fixable(`One proposal takes out at most ${REPLACES_MAX} notes.`);
+    const there = (n: NoteRef) => { try { return noteAt(textOf(n.where).split("\n"), n.text) >= 0; } catch { return false; } };
+    if (!named.every(there)) throw fixable(named.length === 1 ? "That note is no longer there." : "Some of those notes are no longer there.");
+    const key = (l: NoteRef[]) => l.map((n) => `${n.where}|${norm(n.text)}`).sort().join("\n");
+    const same = (x: Proposal) => x.kind === "drop" && x.rule.id === live.id && key(x.notes) === key(named);
+    const where = named[0].where;
+    const p: Proposal = { id: newId(), kind: "drop", where, name: nameOf(where), created: new Date().toISOString(), notes: named,
+      rule: { id: live.id, text: live.text, place: live.place }, lossless: lossless(named.map((n) => n.text), live.text) };
+    save([...load().filter((x) => !same(x)), p]);
+    return p;
+  });
 }
 
 // The model call (swapped out in tests). maxTokens: the room the reply needs.
@@ -619,7 +640,7 @@ export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) =>
   const p: Proposal = { id: newId(), kind: "tidy", where, name: nameOf(where), created: new Date().toISOString(), before, after, limit, ...(leftOut.length ? { leftOut } : {}),
     ...(unreadLines ? { unread: unreadLines } : {}), ...(prose.length ? { prose } : {}), ...(lost.length ? { lost } : {}),
     ...(tidyFlag ? { flag: tidyFlag, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[tidyFlag]}` } : {}) };
-  save([...load().filter((x) => !(x.kind === "tidy" && x.where === where)), p]); // one tidy per place at a time: the newer replaces the older
+  locked(() => save([...load().filter((x) => !(x.kind === "tidy" && x.where === where)), p])); // one tidy per place at a time: the newer replaces the older
   return p;
 }
 
@@ -746,7 +767,7 @@ export function dismissed(): Dismissed[] {
 function rememberDismissed(where: Where, raw: string, more: { rule?: RuleChangeKind; drop?: true; reason?: string; rules?: string[] } = {}) {
   const text = redact(stripInvisible(raw)); // what you turned down, and why, stay out of the record whatever they said
   const reason = more.reason === undefined ? undefined : redact(stripInvisible(more.reason).replace(/\s+/g, " ").trim()).slice(0, 500);
-  writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(more.drop ? { drop: true as const } : {}), ...(reason ? { reason } : {}), ...(more.rules?.length ? { rules: more.rules } : {}) }].slice(-DISMISSED_MAX));
+  changingFile(DISMISSED, () => writeJsonAtomic(DISMISSED, [...dismissed(), { text, where, time: new Date().toISOString(), ...(more.rule ? { rule: more.rule } : {}), ...(more.drop ? { drop: true as const } : {}), ...(reason ? { reason } : {}), ...(more.rules?.length ? { rules: more.rules } : {}) }].slice(-DISMISSED_MAX)));
 }
 // Whether two notes say the same, for notes from different places.
 function sameAs(a: string, b: string): boolean {
@@ -1077,7 +1098,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
       swaps.push({ old, by: made });
     }
   }
-  if (added.length || replaced.size) {
+  if (added.length || replaced.size) locked(() => {
     const waiting = load();
     const folds = new Set(added.flatMap((p) => (p.kind === "keep" && p.updates ? [`${p.where}|${norm(p.updates)}`] : [])));
     const kept = waiting.filter((p) => !replaced.has(p.id) && !(p.kind === "keep" && p.updates && folds.has(`${p.where}|${norm(p.updates)}`)));
@@ -1093,14 +1114,14 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
     for (const p of keeps) if (out.has(p.id) && p.kind === "keep") letGo(p, `Let go of the suggestion ${quote(redact(p.lesson ?? p.text))}: more than ${flagged(p) ? FLAGGED_MAX : KEEPS_MAX} ${flagged(p) ? "flagged ones " : ""}were waiting, and it was the oldest`);
     save([...kept.filter((p) => p.kind !== "keep"), ...keeps.filter((p) => !out.has(p.id))]);
     for (let i = added.length - 1; i >= 0; i--) if (out.has(added[i].id)) added.splice(i, 1);
-  }
+  });
   // Dropped as already kept: on their own (logged, undoable), unless the levels say to ask you, when
   // each is put to you with what it's close to.
   for (const d of drops) {
     const shown = { kind: "note-drop" as const, ...(o.from ? { from: o.from } : {}) };
     if (decide(shown).level === 1) { recordDrop(d, o.from); continue; }
     const p: Proposal = { id: newId(), kind: "keep", where: d.where, name: nameOf(d.where), created: new Date().toISOString(), text: d.text, near: d.like, ...(run ? { run } : {}), ...(o.from ? { from: o.from } : {}), ...(d.flag ? { flag: d.flag } : {}) };
-    save([...load(), p]);
+    locked(() => save([...load(), p]));
     added.push(p);
   }
   // Each one as the levels left it: level 1 is kept already, 2 waits out its veto window, 3 waits for you.
@@ -1126,119 +1147,127 @@ export type Settled = { ok: true; kept?: string; skill?: { key: string; hash?: s
 // bulk: answered with others at one click ("Approve all", "Keep all"): on the record, but not toward trust.
 export type Settle = { why?: string; reason?: string; installSkill?: SkillInstaller; by?: ApprovedBy; note?: string; bulk?: boolean };
 export function settleProposal(id: string, action: "approve" | "dismiss", text?: string, more: Settle = {}): Settled {
-  const list = load();
-  const p = list.find((x) => x.id === id);
-  if (!p) throw Object.assign(new Error("That's no longer waiting."), { fixable: true });
-  const by = more.by ?? "you";
-  if (p.kind === "archive" && more.note !== undefined && !p.notes.some((n) => sameNote(n, more.note!))) throw fixable("That note isn't in this proposal any more.");
-  if (action === "approve" && "flag" in p && p.flag) {
-    if (more.bulk) throw fixable(`Held for you (${FLAG_SAYS[p.flag]}): approve it on its own card.`);
-    if (by !== "you") throw fixable(`Held for you: ${FLAG_SAYS[p.flag]}.`);
-  }
-  // One note of an archive proposal answered alone is on the record, but isn't a veto of the rest.
-  if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve", more.bulk === true && action === "approve");
-  if (p.kind === "rule") return settleRule(list, p, action, { text, ...more });
-  if (p.kind === "archive") { const { changes: _, ...done } = settleArchive(list, p, action, by, more.note); return done; }
-  if (action === "approve") {
-    place(p.where);
-    const how: KeptHow = by === "you" ? "suggestion" : "auto";
-    if (p.kind === "keep" && p.updates) {
-      // A fold: the note it updates takes the new words, where it is, dated today. Gone since, it's added as a note of its own.
-      const raw = text ?? p.text;
-      if (by !== "you") { const f = flagInjection(raw); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
-      const line = cleanEntry(raw);
-      if (!line) throw fixable("There's nothing to keep.");
-      const rows = textOf(p.where).split("\n");
-      const at = noteAt(rows, p.updates);
-      if (at < 0) { addLine(p.where, line, how, p.run, p.agent); if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, p.from, p.agent); }
-      else {
-        // The note keeps its own provenance: from outside only if the note it updates was (a debrief's
-        // fold over a note of yours is still yours).
-        const was = outsideOrigin(p.where, [rows[at]]);
-        rows[at] = `- ${today()} ${line}`;
-        putText(p.where, rows.join("\n"));
-        logKept(p.where, line, how, p.run, was?.source, undefined, was?.from, p.agent);
+  return locked(() => {
+    // A keep, a merge or a tidy reads its place's notes and writes them back: under that place's
+    // lock too, so a note a run keeps there meanwhile isn't written over.
+    const first = load().find((x) => x.id === id);
+    const settle = (): Settled => {
+      const list = load();
+      const p = list.find((x) => x.id === id);
+      if (!p) throw Object.assign(new Error("That's no longer waiting."), { fixable: true });
+      const by = more.by ?? "you";
+      if (p.kind === "archive" && more.note !== undefined && !p.notes.some((n) => sameNote(n, more.note!))) throw fixable("That note isn't in this proposal any more.");
+      if (action === "approve" && "flag" in p && p.flag) {
+        if (more.bulk) throw fixable(`Held for you (${FLAG_SAYS[p.flag]}): approve it on its own card.`);
+        if (by !== "you") throw fixable(`Held for you: ${FLAG_SAYS[p.flag]}.`);
       }
-    } else if (p.kind === "keep") {
-      const raw = text ?? p.text;
-      if (by !== "you") { const f = flagInjection(raw); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
-      const line = cleanEntry(raw);
-      if (!line) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
-      addLine(p.where, line, how, p.run, p.agent);
-      // Its origin gets where it was distilled from too, and a PR study's or a debrief's its source, so the
-      // rule engine knows it came from outside (the newest record of a line is the one read).
-      if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, externalOrigin(p) ? p.from : undefined, p.agent);
-      // The same lesson waiting for this place is answered now; kept in the note about you, it's answered everywhere.
-      const answered = list.filter((x) => x.id !== id && x.kind === "keep" && (p.where === "about" || x.where === p.where) && (sameLesson(x.text, p.text) || sameLesson(x.text, line)));
-      if (answered.length) list.splice(0, list.length, ...list.filter((x) => !answered.includes(x)));
-    } else if (p.kind === "drop") {
-      // The notes come out while the rule that says them is still there. Any gone since are passed over.
-      if (!loadRules().rules.some((r) => r.id === p.rule.id)) {
-        save(list.filter((x) => x.id !== id));
-        throw fixable("The rule that says these notes has gone since, so they were kept.");
+      // One note of an archive proposal answered alone is on the record, but isn't a veto of the rest.
+      if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve", more.bulk === true && action === "approve");
+      if (p.kind === "rule") return settleRule(list, p, action, { text, ...more });
+      if (p.kind === "archive") { const { changes: _, ...done } = settleArchive(list, p, action, by, more.note); return done; }
+      if (action === "approve") {
+        place(p.where);
+        const how: KeptHow = by === "you" ? "suggestion" : "auto";
+        if (p.kind === "keep" && p.updates) {
+          // A fold: the note it updates takes the new words, where it is, dated today. Gone since, it's added as a note of its own.
+          const raw = text ?? p.text;
+          if (by !== "you") { const f = flagInjection(raw); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
+          const line = cleanEntry(raw);
+          if (!line) throw fixable("There's nothing to keep.");
+          const rows = textOf(p.where).split("\n");
+          const at = noteAt(rows, p.updates);
+          if (at < 0) { addLine(p.where, line, how, p.run, p.agent); if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, p.from, p.agent); }
+          else {
+            // The note keeps its own provenance: from outside only if the note it updates was (a debrief's
+            // fold over a note of yours is still yours).
+            const was = outsideOrigin(p.where, [rows[at]]);
+            rows[at] = `- ${today()} ${line}`;
+            putText(p.where, rows.join("\n"));
+            logKept(p.where, line, how, p.run, was?.source, undefined, was?.from, p.agent);
+          }
+        } else if (p.kind === "keep") {
+          const raw = text ?? p.text;
+          if (by !== "you") { const f = flagInjection(raw); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
+          const line = cleanEntry(raw);
+          if (!line) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
+          addLine(p.where, line, how, p.run, p.agent);
+          // Its origin gets where it was distilled from too, and a PR study's or a debrief's its source, so the
+          // rule engine knows it came from outside (the newest record of a line is the one read).
+          if (p.source || externalOrigin(p)) logKept(p.where, line, how, p.run, p.source, undefined, externalOrigin(p) ? p.from : undefined, p.agent);
+          // The same lesson waiting for this place is answered now; kept in the note about you, it's answered everywhere.
+          const answered = list.filter((x) => x.id !== id && x.kind === "keep" && (p.where === "about" || x.where === p.where) && (sameLesson(x.text, p.text) || sameLesson(x.text, line)));
+          if (answered.length) list.splice(0, list.length, ...list.filter((x) => !answered.includes(x)));
+        } else if (p.kind === "drop") {
+          // The notes come out while the rule that says them is still there. Any gone since are passed over.
+          if (!loadRules().rules.some((r) => r.id === p.rule.id)) {
+            save(list.filter((x) => x.id !== id));
+            throw fixable("The rule that says these notes has gone since, so they were kept.");
+          }
+          const out = p.notes.filter((n) => { try { return forgetLine(n.where, n.text); } catch { return false; } });
+          if (!out.length) {
+            save(list.filter((x) => x.id !== id));
+            throw fixable(p.notes.length === 1 ? "That note is gone already." : "Those notes are gone already.");
+          }
+        } else if (p.kind === "merge") {
+          // The new line or lines go where the last of the group was, dated as its newest; the rest of the group goes.
+          const raw = text ?? p.text;
+          if (by !== "you") { const f = draftFlag(raw, p.lines); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
+          const rows = textOf(p.where).split("\n");
+          const at = p.lines.map((l) => noteAt(rows, l));
+          const lines = raw.split("\n").map((l) => cleanEntry(bare(l))).filter(Boolean);
+          if (!lines.length) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
+          if (at.some((i) => i < 0) || new Set(at).size < at.length) {
+            save(list.filter((x) => x.id !== id));
+            throw fixable(`${p.name} has changed since this was drafted (${p.lines.length === 2 ? "one of the two lines is gone" : "a line of the group is gone"}), so it wasn't applied.`);
+          }
+          const date = at.map((i) => parseEntry(rows[i])!.date ?? "").sort().at(-1);
+          const outside = outsideOrigin(p.where, at.map((i) => rows[i])); // from outside only if every line merged was
+          const last = Math.max(...at);
+          rows.splice(last, 1, ...lines.map((l) => `- ${date ? `${date} ` : ""}${l}`));
+          for (const i of at.filter((i) => i !== last).sort((x, y) => y - x)) rows.splice(i, 1);
+          putText(p.where, rows.join("\n"));
+          for (const l of lines) logKept(p.where, l, by === "you" ? "tidy" : "auto", undefined, outside?.source, undefined, outside?.from);
+        } else {
+          // Apply when every note line the tidy was drafted from is still present (an unrelated
+          // prepended edit no longer wastes the draft). Lines added since are kept after the tidy.
+          const raw = text ?? p.after;
+          if (by !== "you") { const f = draftFlag(raw, p.before.split("\n")); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
+          const now = textOf(p.where).trim(), was = p.before.trim();
+          const wasNotes = was.split("\n").filter((l) => parseEntry(l));
+          const nowNotes = new Set(now.split("\n").flatMap((l) => { const e = parseEntry(l); return e ? [norm(e.text)] : []; }));
+          const missing = wasNotes.filter((l) => !nowNotes.has(norm(parseEntry(l)!.text)));
+          if (missing.length) {
+            save(list.filter((x) => x.id !== id));
+            throw Object.assign(new Error(`${p.name} has changed since this was drafted (${missing.length} drafted line${missing.length === 1 ? "" : "s"} gone), so it wasn't applied. Ask for a new draft.`), { fixable: true });
+          }
+          const wasNorms = new Set(wasNotes.map((l) => norm(parseEntry(l)!.text)));
+          // What arrived since the draft: notes that weren't there, and any other line (prose, a
+          // heading, a note's second line) that wasn't there either. Everything that was there is
+          // what the tidy rewrote, so none of it is put back.
+          const wasOther = new Set(was.split("\n").filter((l) => !parseEntry(l)).map((l) => l.trim()));
+          const since = now.split("\n").filter((l) => { const e = parseEntry(l); return e ? !wasNorms.has(norm(e.text)) : l.trim() !== "" && !wasOther.has(l.trim()); }).join("\n").trim();
+          const after = redact(stripInvisible(raw)).trim();
+          putText(p.where, since ? `${after}\n${since}` : after);
+          logKept(p.where, `Tidied: ${p.before.length} characters to ${after.length}.`, "tidy");
+          // A line the tidy reworded was drawn from the lines it reworded or left out (which of them isn't
+          // known): from outside only if every one of those was. Lines it left as they were keep their own origin.
+          const afterNotes = after.split("\n").flatMap((l) => { const e = parseEntry(l); return e ? [e.text] : []; });
+          const kept = new Set(afterNotes.map(norm));
+          const outside = outsideOrigin(p.where, wasNotes.filter((l) => !kept.has(norm(parseEntry(l)!.text))));
+          if (outside) for (const l of afterNotes.filter((l) => !wasNorms.has(norm(l)))) logKept(p.where, l, "tidy", undefined, outside.source, undefined, outside.from);
+        }
       }
-      const out = p.notes.filter((n) => { try { return forgetLine(n.where, n.text); } catch { return false; } });
-      if (!out.length) {
-        save(list.filter((x) => x.id !== id));
-        throw fixable(p.notes.length === 1 ? "That note is gone already." : "Those notes are gone already.");
-      }
-    } else if (p.kind === "merge") {
-      // The new line or lines go where the last of the group was, dated as its newest; the rest of the group goes.
-      const raw = text ?? p.text;
-      if (by !== "you") { const f = draftFlag(raw, p.lines); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
-      const rows = textOf(p.where).split("\n");
-      const at = p.lines.map((l) => noteAt(rows, l));
-      const lines = raw.split("\n").map((l) => cleanEntry(bare(l))).filter(Boolean);
-      if (!lines.length) throw Object.assign(new Error("There's nothing to keep."), { fixable: true });
-      if (at.some((i) => i < 0) || new Set(at).size < at.length) {
-        save(list.filter((x) => x.id !== id));
-        throw fixable(`${p.name} has changed since this was drafted (${p.lines.length === 2 ? "one of the two lines is gone" : "a line of the group is gone"}), so it wasn't applied.`);
-      }
-      const date = at.map((i) => parseEntry(rows[i])!.date ?? "").sort().at(-1);
-      const outside = outsideOrigin(p.where, at.map((i) => rows[i])); // from outside only if every line merged was
-      const last = Math.max(...at);
-      rows.splice(last, 1, ...lines.map((l) => `- ${date ? `${date} ` : ""}${l}`));
-      for (const i of at.filter((i) => i !== last).sort((x, y) => y - x)) rows.splice(i, 1);
-      putText(p.where, rows.join("\n"));
-      for (const l of lines) logKept(p.where, l, by === "you" ? "tidy" : "auto", undefined, outside?.source, undefined, outside?.from);
-    } else {
-      // Apply when every note line the tidy was drafted from is still present (an unrelated
-      // prepended edit no longer wastes the draft). Lines added since are kept after the tidy.
-      const raw = text ?? p.after;
-      if (by !== "you") { const f = draftFlag(raw, p.before.split("\n")); if (f) throw fixable(`Held for you: ${FLAG_SAYS[f]}.`); }
-      const now = textOf(p.where).trim(), was = p.before.trim();
-      const wasNotes = was.split("\n").filter((l) => parseEntry(l));
-      const nowNotes = new Set(now.split("\n").flatMap((l) => { const e = parseEntry(l); return e ? [norm(e.text)] : []; }));
-      const missing = wasNotes.filter((l) => !nowNotes.has(norm(parseEntry(l)!.text)));
-      if (missing.length) {
-        save(list.filter((x) => x.id !== id));
-        throw Object.assign(new Error(`${p.name} has changed since this was drafted (${missing.length} drafted line${missing.length === 1 ? "" : "s"} gone), so it wasn't applied. Ask for a new draft.`), { fixable: true });
-      }
-      const wasNorms = new Set(wasNotes.map((l) => norm(parseEntry(l)!.text)));
-      // What arrived since the draft: notes that weren't there, and any other line (prose, a
-      // heading, a note's second line) that wasn't there either. Everything that was there is
-      // what the tidy rewrote, so none of it is put back.
-      const wasOther = new Set(was.split("\n").filter((l) => !parseEntry(l)).map((l) => l.trim()));
-      const since = now.split("\n").filter((l) => { const e = parseEntry(l); return e ? !wasNorms.has(norm(e.text)) : l.trim() !== "" && !wasOther.has(l.trim()); }).join("\n").trim();
-      const after = redact(stripInvisible(raw)).trim();
-      putText(p.where, since ? `${after}\n${since}` : after);
-      logKept(p.where, `Tidied: ${p.before.length} characters to ${after.length}.`, "tidy");
-      // A line the tidy reworded was drawn from the lines it reworded or left out (which of them isn't
-      // known): from outside only if every one of those was. Lines it left as they were keep their own origin.
-      const afterNotes = after.split("\n").flatMap((l) => { const e = parseEntry(l); return e ? [e.text] : []; });
-      const kept = new Set(afterNotes.map(norm));
-      const outside = outsideOrigin(p.where, wasNotes.filter((l) => !kept.has(norm(parseEntry(l)!.text))));
-      if (outside) for (const l of afterNotes.filter((l) => !wasNorms.has(norm(l)))) logKept(p.where, l, "tidy", undefined, outside.source, undefined, outside.from);
-    }
-  }
-  // A suggestion turned down is remembered, and the same lesson waiting for another place goes with it.
-  const no = action === "dismiss" && p.kind === "keep";
-  const said = p.kind === "keep" ? p.lesson ?? p.text : "";
-  if (no) rememberDismissed(p.where, said);
-  // Notes you kept when a rule says them aren't put to you again.
-  if (action === "dismiss" && p.kind === "drop") for (const n of p.notes) rememberDismissed(n.where, n.text, { drop: true });
-  save(list.filter((x) => x.id !== id && !(no && x.kind === "keep" && (sameLesson(x.text, said) || sameLesson(x.lesson ?? x.text, said)))));
-  return { ok: true, ...(action === "approve" ? { kept: p.name } : {}) };
+      // A suggestion turned down is remembered, and the same lesson waiting for another place goes with it.
+      const no = action === "dismiss" && p.kind === "keep";
+      const said = p.kind === "keep" ? p.lesson ?? p.text : "";
+      if (no) rememberDismissed(p.where, said);
+      // Notes you kept when a rule says them aren't put to you again.
+      if (action === "dismiss" && p.kind === "drop") for (const n of p.notes) rememberDismissed(n.where, n.text, { drop: true });
+      save(list.filter((x) => x.id !== id && !(no && x.kind === "keep" && (sameLesson(x.text, said) || sameLesson(x.lesson ?? x.text, said)))));
+      return { ok: true, ...(action === "approve" ? { kept: p.name } : {}) };
+    };
+    return action === "approve" && first && (first.kind === "keep" || first.kind === "merge" || first.kind === "tidy") ? changingPlace(first.where, settle) : settle();
+  });
 }
 
 // ---------- Rules: the gate ----------
@@ -1274,69 +1303,71 @@ export type RuleAsk = {
 // gone, when the rule is already there, or when you turned the same change down before. The same
 // change already waiting is replaced by this newer draft.
 export function proposeRule(o: RuleAsk): RuleProposal {
-  const change = o.change;
-  if (!["add", "reword", "merge", "move", "split", "retire", "trade"].includes(change)) throw fixable(`"${change}" isn't a change to a rule.`);
-  const live = loadRules().rules;
-  const ids = [...new Set((o.rules ?? []).map(String))];
-  const picked = ids.map((id) => live.find((r) => r.id === id) ?? (() => { throw fixable(`There's no rule ${id} (it may have been retired since).`); })());
-  const want = change === "merge" ? 2 : change === "add" ? 0 : 1;
-  if (change === "merge" ? picked.length < 2 : picked.length !== want) throw fixable(change === "merge" ? "Pick two or more rules to merge." : `Name the one rule to ${change === "trade" ? "retire" : change}.`);
-  const where = change === "add" || change === "trade" ? checkPlace(String(o.place ?? "")) : picked[0].place;
-  place(ruleWhere(where)); // the crew member or project is still there
-  if (picked.some((r) => r.place !== where)) throw fixable(change === "trade" ? "Trade a rule for one in the same place." : "Those rules are in different places: move one first.");
-  if (change !== "retire" && change !== "move") {
-    const flag = ruleFlag(String(o.text ?? ""), o.by);
-    if (flag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[flag]}.`);
-  }
-  const whyFlag = ruleFlag(String(o.why ?? ""), o.by);
-  if (whyFlag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[whyFlag]}.`);
-  const after = change === "retire" ? "" : change === "move" ? picked[0].text : oneLine(o.text);
-  if (change !== "retire" && change !== "move") {
-    if (!after) throw fixable("Write the rule: one short line saying what to do.");
-    if (/[\r\n]/.test(stripInvisible(String(o.text)).trim())) throw fixable("A rule is one line: put its steps in a skill.");
-  }
-  let to: RulePlace | undefined;
-  if (change === "move") {
-    to = checkPlace(String(o.to ?? ""));
-    place(ruleWhere(to));
-    if (to === where) throw fixable("It's there already.");
-  }
-  // The skill that takes the steps: a split always has one; an add or a trade may (the engine's, when
-  // what the notes describe is a procedure). Any other change has none.
-  let skill: RuleSkill | undefined;
-  if (change === "split" || ((change === "add" || change === "trade") && o.skill)) {
-    const s = o.skill ?? {};
-    const skillFlag = ruleFlag(String(s.name ?? ""), o.by) ?? ruleFlag(String(s.description ?? ""), o.by) ?? ruleFlag(String(s.instructions ?? ""), o.by);
-    if (skillFlag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[skillFlag]}.`);
-    const name = stripInvisible(String(s.name ?? "")).trim(), instructions = stripInvisible(String(s.instructions ?? "")).trim();
-    if (!name || !instructions) throw fixable(`A ${change === "split" ? "split" : "rule with steps"} needs the skill that takes the steps: its name and its steps.`);
-    const owner = stripInvisible(String(s.owner ?? (where.startsWith("agent:") ? where.slice(6) : "shared"))).trim();
-    skill = { owner, name, description: oneLine(s.description) || after, instructions };
-  }
-  const absorbs = [...new Set((o.absorbs ?? []).map(String))].filter((id) => !ids.includes(id));
-  for (const id of absorbs) if (!live.some((r) => r.id === id)) throw fixable(`There's no rule ${id} (it may have been retired since).`);
-  const named = (o.replaces ?? []).map((n) => ({ where: String(n?.where ?? ""), text: bare(String(n?.text ?? "")) })).filter((n) => n.text);
-  if (named.length > REPLACES_MAX) throw fixable(`A rule can take the place of at most ${REPLACES_MAX} notes.`);
-  for (const n of named) place(n.where);
-  // Only the notes that are there: one named in a place that doesn't hold it is left out.
-  const replaces = named.filter((n) => textOf(n.where).split("\n").some((r) => !!parseEntry(r) && norm(r) === norm(n.text)));
-  const said = after || picked[0]?.text || "";
-  // Already a rule there (an add, or what a trade brings in).
-  if ((change === "add" || change === "trade") && live.some((r) => r.place === where && (norm(r.text) === norm(after) || sameAs(r.text, after)))) throw fixable(`That's already a rule for ${rulesName(where)}.`);
-  const no = dismissed().find((d) => d.rule === change && d.where === ruleWhere(where) && sameAs(d.text, said));
-  if (no) throw fixable(`That was turned down before${no.reason ? `: "${no.reason}"` : ""}. It isn't put to the user again.`);
-  const p: RuleProposal = {
-    id: newId(), kind: "rule", change, where: ruleWhere(where), name: `${rulesName(where)}'s rules`.replace(/^everyone's rules$/, "Camp-wide rules"), created: new Date().toISOString(),
-    place: where, ...(picked.length ? { rules: picked.map((r) => r.id) } : {}), before: picked.map((r) => r.text), after,
-    ...(to ? { to, toName: rulesName(to) } : {}),
-    ...(oneLine(o.why) ? { why: oneLine(o.why) } : change !== "add" && change !== "trade" && picked[0]?.why ? { why: picked[0].why } : {}),
-    ...((change === "retire" || change === "trade" || change === "reword") && oneLine(o.reason) ? { reason: oneLine(o.reason) } : {}),
-    ...(skill ? { skill } : {}), evidence: shown((o.evidence ?? []).filter((e) => e && typeof e.kind === "string")), replaces, ...(o.by ? { by: o.by } : {}),
-    ...(absorbs.length ? { absorbs } : {}),
-  };
-  const twin = (x: Proposal) => x.kind === "rule" && x.change === change && x.place === where && (x.rules ?? []).join() === (p.rules ?? []).join() && (change === "retire" || change === "move" ? x.to === p.to : sameAs(x.after, after));
-  save([...load().filter((x) => !twin(x)), p]);
-  return p;
+  return locked(() => {
+    const change = o.change;
+    if (!["add", "reword", "merge", "move", "split", "retire", "trade"].includes(change)) throw fixable(`"${change}" isn't a change to a rule.`);
+    const live = loadRules().rules;
+    const ids = [...new Set((o.rules ?? []).map(String))];
+    const picked = ids.map((id) => live.find((r) => r.id === id) ?? (() => { throw fixable(`There's no rule ${id} (it may have been retired since).`); })());
+    const want = change === "merge" ? 2 : change === "add" ? 0 : 1;
+    if (change === "merge" ? picked.length < 2 : picked.length !== want) throw fixable(change === "merge" ? "Pick two or more rules to merge." : `Name the one rule to ${change === "trade" ? "retire" : change}.`);
+    const where = change === "add" || change === "trade" ? checkPlace(String(o.place ?? "")) : picked[0].place;
+    place(ruleWhere(where)); // the crew member or project is still there
+    if (picked.some((r) => r.place !== where)) throw fixable(change === "trade" ? "Trade a rule for one in the same place." : "Those rules are in different places: move one first.");
+    if (change !== "retire" && change !== "move") {
+      const flag = ruleFlag(String(o.text ?? ""), o.by);
+      if (flag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[flag]}.`);
+    }
+    const whyFlag = ruleFlag(String(o.why ?? ""), o.by);
+    if (whyFlag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[whyFlag]}.`);
+    const after = change === "retire" ? "" : change === "move" ? picked[0].text : oneLine(o.text);
+    if (change !== "retire" && change !== "move") {
+      if (!after) throw fixable("Write the rule: one short line saying what to do.");
+      if (/[\r\n]/.test(stripInvisible(String(o.text)).trim())) throw fixable("A rule is one line: put its steps in a skill.");
+    }
+    let to: RulePlace | undefined;
+    if (change === "move") {
+      to = checkPlace(String(o.to ?? ""));
+      place(ruleWhere(to));
+      if (to === where) throw fixable("It's there already.");
+    }
+    // The skill that takes the steps: a split always has one; an add or a trade may (the engine's, when
+    // what the notes describe is a procedure). Any other change has none.
+    let skill: RuleSkill | undefined;
+    if (change === "split" || ((change === "add" || change === "trade") && o.skill)) {
+      const s = o.skill ?? {};
+      const skillFlag = ruleFlag(String(s.name ?? ""), o.by) ?? ruleFlag(String(s.description ?? ""), o.by) ?? ruleFlag(String(s.instructions ?? ""), o.by);
+      if (skillFlag) throw fixable(`It can't be proposed as a rule because ${FLAG_SAYS[skillFlag]}.`);
+      const name = stripInvisible(String(s.name ?? "")).trim(), instructions = stripInvisible(String(s.instructions ?? "")).trim();
+      if (!name || !instructions) throw fixable(`A ${change === "split" ? "split" : "rule with steps"} needs the skill that takes the steps: its name and its steps.`);
+      const owner = stripInvisible(String(s.owner ?? (where.startsWith("agent:") ? where.slice(6) : "shared"))).trim();
+      skill = { owner, name, description: oneLine(s.description) || after, instructions };
+    }
+    const absorbs = [...new Set((o.absorbs ?? []).map(String))].filter((id) => !ids.includes(id));
+    for (const id of absorbs) if (!live.some((r) => r.id === id)) throw fixable(`There's no rule ${id} (it may have been retired since).`);
+    const named = (o.replaces ?? []).map((n) => ({ where: String(n?.where ?? ""), text: bare(String(n?.text ?? "")) })).filter((n) => n.text);
+    if (named.length > REPLACES_MAX) throw fixable(`A rule can take the place of at most ${REPLACES_MAX} notes.`);
+    for (const n of named) place(n.where);
+    // Only the notes that are there: one named in a place that doesn't hold it is left out.
+    const replaces = named.filter((n) => textOf(n.where).split("\n").some((r) => !!parseEntry(r) && norm(r) === norm(n.text)));
+    const said = after || picked[0]?.text || "";
+    // Already a rule there (an add, or what a trade brings in).
+    if ((change === "add" || change === "trade") && live.some((r) => r.place === where && (norm(r.text) === norm(after) || sameAs(r.text, after)))) throw fixable(`That's already a rule for ${rulesName(where)}.`);
+    const no = dismissed().find((d) => d.rule === change && d.where === ruleWhere(where) && sameAs(d.text, said));
+    if (no) throw fixable(`That was turned down before${no.reason ? `: "${no.reason}"` : ""}. It isn't put to the user again.`);
+    const p: RuleProposal = {
+      id: newId(), kind: "rule", change, where: ruleWhere(where), name: `${rulesName(where)}'s rules`.replace(/^everyone's rules$/, "Camp-wide rules"), created: new Date().toISOString(),
+      place: where, ...(picked.length ? { rules: picked.map((r) => r.id) } : {}), before: picked.map((r) => r.text), after,
+      ...(to ? { to, toName: rulesName(to) } : {}),
+      ...(oneLine(o.why) ? { why: oneLine(o.why) } : change !== "add" && change !== "trade" && picked[0]?.why ? { why: picked[0].why } : {}),
+      ...((change === "retire" || change === "trade" || change === "reword") && oneLine(o.reason) ? { reason: oneLine(o.reason) } : {}),
+      ...(skill ? { skill } : {}), evidence: shown((o.evidence ?? []).filter((e) => e && typeof e.kind === "string")), replaces, ...(o.by ? { by: o.by } : {}),
+      ...(absorbs.length ? { absorbs } : {}),
+    };
+    const twin = (x: Proposal) => x.kind === "rule" && x.change === change && x.place === where && (x.rules ?? []).join() === (p.rules ?? []).join() && (change === "retire" || change === "move" ? x.to === p.to : sameAs(x.after, after));
+    save([...load().filter((x) => !twin(x)), p]);
+    return p;
+  });
 }
 
 // Evidence with the conversation each run was in, so the card links to it.
@@ -1491,13 +1522,16 @@ export function migratePins(): RuleProposal[] {
   const made: RuleProposal[] = [];
   const places = [...CREW_IDS.map((id) => `agent:${id}`), ...history().projects.filter((p) => p.id !== GENERAL).map((p) => `project:${p.id}`)];
   for (const where of places) {
-    let text = "";
-    try { text = textOf(where); } catch { continue; }
-    if (!text.includes(PIN)) continue;
-    const rows = text.split("\n"), pinned: string[] = [];
-    rows.forEach((r, i) => { const e = parseEntry(r); if (e?.pinned) { pinned.push(e.text); rows[i] = withPin(r, false); } });
+    const pinned = changingPlace(where, () => {
+      let text = "";
+      try { text = textOf(where); } catch { return []; }
+      if (!text.includes(PIN)) return [];
+      const rows = text.split("\n"), pinned: string[] = [];
+      rows.forEach((r, i) => { const e = parseEntry(r); if (e?.pinned) { pinned.push(e.text); rows[i] = withPin(r, false); } });
+      if (pinned.length) putText(where, rows.join("\n"));
+      return pinned;
+    });
     if (!pinned.length) continue;
-    putText(where, rows.join("\n"));
     for (const t of pinned) {
       try {
         made.push(proposeRule({ change: "add", place: where, text: t, why: "You pinned this note so it loaded in every prompt.", replaces: [{ where, text: t }],
@@ -1531,29 +1565,31 @@ export function decide(mark: Mark): { level: Level; why: string } {
 // For a producer: make the proposal as usual (proposeRule, proposeMerge…), then pass its id with what it is.
 // installSkill: for a rule whose steps go live with it (forge.service.ts), as settleProposal takes it.
 export function gateProposal(id: string, mark: Mark, more: Pick<Settle, "installSkill"> = {}): Level {
-  const list = load();
-  const p = list.find((x) => x.id === id);
-  if (!p) return 3;
-  // A flagged proposal always waits for you at Level 3, whatever the levels or trust say.
-  if ("flag" in p && p.flag) {
-    Object.assign(p, { mark, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[p.flag]}` });
+  return locked(() => {
+    const list = load();
+    const p = list.find((x) => x.id === id);
+    if (!p) return 3;
+    // A flagged proposal always waits for you at Level 3, whatever the levels or trust say.
+    if ("flag" in p && p.flag) {
+      Object.assign(p, { mark, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[p.flag]}` });
+      save(list);
+      return 3;
+    }
+    // A project's rule with steps always asks, whoever marked it (there are no project skills: they'd be everyone's).
+    if (p.kind === "rule" && p.skill && p.place.startsWith("project:")) mark = { ...mark, projectSteps: true };
+    const { level, why } = decide(mark);
+    Object.assign(p, { mark, level, levelWhy: why });
+    if (level === 2) p.hold = { until: new Date(Date.now() + VETO_HOURS * 3_600_000).toISOString(), why };
     save(list);
-    return 3;
-  }
-  // A project's rule with steps always asks, whoever marked it (there are no project skills: they'd be everyone's).
-  if (p.kind === "rule" && p.skill && p.place.startsWith("project:")) mark = { ...mark, projectSteps: true };
-  const { level, why } = decide(mark);
-  Object.assign(p, { mark, level, levelWhy: why });
-  if (level === 2) p.hold = { until: new Date(Date.now() + VETO_HOURS * 3_600_000).toISOString(), why };
-  save(list);
-  if (level !== 1) return level;
-  try { applyAuto(id, "auto", why, more); return 1; }
-  catch (e: any) {
-    const now = load();
-    const q = now.find((x) => x.id === id);
-    if (q) { Object.assign(q, { level: 3, levelWhy: `it couldn't be applied: ${String(e?.message ?? e)}` }); save(now); }
-    return 3;
-  }
+    if (level !== 1) return level;
+    try { applyAuto(id, "auto", why, more); return 1; }
+    catch (e: any) {
+      const now = load();
+      const q = now.find((x) => x.id === id);
+      if (q) { Object.assign(q, { level: 3, levelWhy: `it couldn't be applied: ${String(e?.message ?? e)}` }); save(now); }
+      return 3;
+    }
+  });
 }
 
 // A place's note lines, as written.
@@ -1584,28 +1620,30 @@ function saysOf(p: Proposal): string {
 
 // Apply a proposal on its own (level 1 now, or level 2 once its 24 hours are up), and log what it did.
 function applyAuto(id: string, how: "auto" | "unvetoed", why: string, more: Pick<Settle, "installSkill"> = {}): AutoChange {
-  const list = load();
-  const p = list.find((x) => x.id === id);
-  if (!p) throw fixable("That's no longer waiting.");
-  // An archive proposal logs a change for each note it moves (each undone on its own); the last is returned.
-  if (p.kind === "archive") { const { changes } = settleArchive(list, p, "approve", how, undefined, why); emit({ type: "changed", what: "memory" }); return changes[changes.length - 1]; }
-  const wheres = [...new Set<Where>([p.where, ...(p.kind === "rule" ? p.replaces.map((n) => n.where) : p.kind === "drop" ? p.notes.map((n) => n.where) : [])])];
-  const before = new Map(wheres.map((w) => [w, noteRows(w)]));
-  const rulesBefore = loadRules().rules;
-  const done = settleProposal(id, "approve", undefined, { by: how, installSkill: more.installSkill });
-  // (A rule it retired is in before and not after; one it added, the other way round: putBack undoes both.)
-  const rules = p.kind === "rule" ? diffRules(rulesBefore, loadRules().rules) : undefined;
-  const kind: AutoKind = p.mark?.kind ?? (p.kind === "keep" ? "note-keep" : p.kind === "drop" ? "note-covered" : "note-merge");
-  const change: AutoChange = {
-    id: newId(), time: new Date().toISOString(), kind, level: how === "auto" ? 1 : 2, how, where: p.where, name: p.name, says: saysOf(p), why,
-    ...(p.mark?.from ? { from: p.mark.from } : {}),
-    notes: wheres.map((w) => diffRows(w, before.get(w)!, noteRows(w))).filter((d) => d.removed.length || d.added.length),
-    ...(rules ? { rules } : {}),
-    ...(done.skill ? { skill: done.skill.key, ...(done.skill.hash ? { skillHash: done.skill.hash } : {}) } : {}),
-  };
-  changeAuto((f) => { f.changes.push(change); });
-  emit({ type: "changed", what: "memory" });
-  return change;
+  return locked(() => {
+    const list = load();
+    const p = list.find((x) => x.id === id);
+    if (!p) throw fixable("That's no longer waiting.");
+    // An archive proposal logs a change for each note it moves (each undone on its own); the last is returned.
+    if (p.kind === "archive") { const { changes } = settleArchive(list, p, "approve", how, undefined, why); emit({ type: "changed", what: "memory" }); return changes[changes.length - 1]; }
+    const wheres = [...new Set<Where>([p.where, ...(p.kind === "rule" ? p.replaces.map((n) => n.where) : p.kind === "drop" ? p.notes.map((n) => n.where) : [])])];
+    const before = new Map(wheres.map((w) => [w, noteRows(w)]));
+    const rulesBefore = loadRules().rules;
+    const done = settleProposal(id, "approve", undefined, { by: how, installSkill: more.installSkill });
+    // (A rule it retired is in before and not after; one it added, the other way round: putBack undoes both.)
+    const rules = p.kind === "rule" ? diffRules(rulesBefore, loadRules().rules) : undefined;
+    const kind: AutoKind = p.mark?.kind ?? (p.kind === "keep" ? "note-keep" : p.kind === "drop" ? "note-covered" : "note-merge");
+    const change: AutoChange = {
+      id: newId(), time: new Date().toISOString(), kind, level: how === "auto" ? 1 : 2, how, where: p.where, name: p.name, says: saysOf(p), why,
+      ...(p.mark?.from ? { from: p.mark.from } : {}),
+      notes: wheres.map((w) => diffRows(w, before.get(w)!, noteRows(w))).filter((d) => d.removed.length || d.added.length),
+      ...(rules ? { rules } : {}),
+      ...(done.skill ? { skill: done.skill.key, ...(done.skill.hash ? { skillHash: done.skill.hash } : {}) } : {}),
+    };
+    changeAuto((f) => { f.changes.push(change); });
+    emit({ type: "changed", what: "memory" });
+    return change;
+  });
 }
 
 // A suggestion dropped as already kept: nothing in memory changed, and undoing it keeps the line.
@@ -1633,12 +1671,14 @@ function letGo(p: Proposal & { kind: "keep" }, says: string) {
 // Back to wait for you, as it was, unless the same words wait there already. It asks: a veto window
 // it had isn't started again.
 function waitAgain(was: Proposal) {
-  if (was.kind !== "keep") return;
-  try { place(was.where); } catch { return; } // that place is gone
-  const list = load();
-  if (list.some((p) => p.id === was.id || (p.kind === "keep" && p.where === was.where && norm(p.text) === norm(was.text)))) return;
-  const { hold: _, ...rest } = was;
-  save([...list, { ...rest, level: 3 as Level, levelWhy: "put back to wait for you" }]);
+  return locked(() => {
+    if (was.kind !== "keep") return;
+    try { place(was.where); } catch { return; } // that place is gone
+    const list = load();
+    if (list.some((p) => p.id === was.id || (p.kind === "keep" && p.where === was.where && norm(p.text) === norm(was.text)))) return;
+    const { hold: _, ...rest } = was;
+    save([...list, { ...rest, level: 3 as Level, levelWhy: "put back to wait for you" }]);
+  });
 }
 
 // A change made on its own to one place's notes, not from a proposal (date hygiene): fn rewrites the place.
@@ -1682,17 +1722,19 @@ export function archiveLevel(): { level: Level; why: string; capped: boolean } {
 // and a stop between the two leaves it in both, never in neither. A note the archive already holds
 // as written (left there by such a stop) isn't added a second time.
 function shelve(where: Where, row: string, why: string, day: string): { at: number; text: string } | null {
-  const find = () => { const rows = textOf(where).split("\n"); return { rows, at: rows.findIndex((r) => !!parseEntry(r) && r.trim() === row.trim()) }; };
-  const { rows: was, at } = find();
-  const e = at >= 0 ? parseEntry(was[at]) : null;
-  if (!e) return null;
-  const note = { text: e.text.replace(/\s+/g, " ").trim(), ...(e.date ? { date: e.date } : {}) };
-  if (!readArchive(where).some((n) => n.text === note.text && n.date === note.date)) appendArchive(where, { ...note, archived: day, why });
-  // The place is read again for the rewrite, so the archive's write adds nothing to the time between
-  // reading a place and writing it back (two processes on one camp can still cross there).
-  const { rows, at: now } = find();
-  if (now >= 0) { rows.splice(now, 1); putText(where, rows.join("\n")); }
-  return { at, text: e.text };
+  return changingPlace(where, () => {
+    const find = () => { const rows = textOf(where).split("\n"); return { rows, at: rows.findIndex((r) => !!parseEntry(r) && r.trim() === row.trim()) }; };
+    const { rows: was, at } = find();
+    const e = at >= 0 ? parseEntry(was[at]) : null;
+    if (!e) return null;
+    const note = { text: e.text.replace(/\s+/g, " ").trim(), ...(e.date ? { date: e.date } : {}) };
+    if (!readArchive(where).some((n) => n.text === note.text && n.date === note.date)) appendArchive(where, { ...note, archived: day, why });
+    // The place is read again for the rewrite. (Both reads and the write are under the place's lock,
+    // so a note another process keeps there meanwhile isn't written over.)
+    const { rows, at: now } = find();
+    if (now >= 0) { rows.splice(now, 1); putText(where, rows.join("\n")); }
+    return { at, text: e.text };
+  });
 }
 // A note archived on its own (level 1 now, or level 2 after its veto window), in the log so it can be undone.
 function logShelved(where: Where, row: string, moved: { at: number; text: string }, why: string, how: "auto" | "unvetoed", levelWhy: string): AutoChange {
@@ -1708,12 +1750,14 @@ function logShelved(where: Where, row: string, moved: { at: number; text: string
 // (the night shift: notearchive.service.ts), and gated: held for your veto at level 2, asking at 3.
 // Notes already in a waiting proposal are left out (dueNotes does that). Null when there's nothing to put.
 export function proposeArchive(where: Where, notes: ArchiveAsk[]): (Proposal & { kind: "archive" }) | null {
-  if (!notes.length) return null;
-  const p: Proposal & { kind: "archive" } = { id: newId(), kind: "archive", where, name: nameOf(where), created: new Date().toISOString(),
-    notes: notes.map((n) => ({ row: n.row.trim(), text: n.text, ...(n.date ? { date: n.date } : {}), idle: n.idle, why: n.why, ...(n.gone?.length ? { gone: n.gone } : {}) })) };
-  save([...load(), p]);
-  gateProposal(p.id, { kind: "note-archive" });
-  return load().find((x): x is Proposal & { kind: "archive" } => x.id === p.id) ?? null;
+  return locked(() => {
+    if (!notes.length) return null;
+    const p: Proposal & { kind: "archive" } = { id: newId(), kind: "archive", where, name: nameOf(where), created: new Date().toISOString(),
+      notes: notes.map((n) => ({ row: n.row.trim(), text: n.text, ...(n.date ? { date: n.date } : {}), idle: n.idle, why: n.why, ...(n.gone?.length ? { gone: n.gone } : {}) })) };
+    save([...load(), p]);
+    gateProposal(p.id, { kind: "note-archive" });
+    return load().find((x): x is Proposal & { kind: "archive" } => x.id === p.id) ?? null;
+  });
 }
 
 // Whether a note of an archive proposal is the one you answered (by its line or its words).
@@ -1746,20 +1790,22 @@ function settleArchive(list: Proposal[], p: Proposal & { kind: "archive" }, acti
 // A note back out of the archive, among its place's lines: at a given place (an undo puts it where it
 // stood), or else before the first note dated after it, so the notes stay in the order they were kept.
 export function unshelve(where: Where, row: string, at?: number) {
-  const rows = textOf(where).split("\n").filter((r, i, all) => r.trim() || i < all.length - 1);
-  // (Already among the lines: an earlier try got this far and the archive stopped it. Not put in twice.)
-  if (!rows.some((r) => r.trim() === row.trim())) {
-    const date = parseEntry(row)?.date;
-    const later = date ? rows.findIndex((r) => { const d = parseEntry(r)?.date; return !!d && d > date; }) : -1;
-    const i = at !== undefined ? Math.min(Math.max(0, at), rows.length) : later >= 0 ? later : rows.length;
-    rows.splice(i, 0, row.trim());
-    putText(where, rows.join("\n").replace(/^\n+|\n+$/g, "") + "\n");
-  }
-  // Marked as back before the archive is touched: the note is in its place again whatever the archive
-  // does next, and unmarked it would be due for the archive again the next night.
-  markRestored(where, row);
-  try { takeFromArchive(where, row); }
-  catch (e) { throw fixable(`The note is back in ${nameOf(where)}, but its archive couldn't be changed (${String((e as Error)?.message ?? e)}), so it's still listed there as well.`); }
+  return changingPlace(where, () => {
+    const rows = textOf(where).split("\n").filter((r, i, all) => r.trim() || i < all.length - 1);
+    // (Already among the lines: an earlier try got this far and the archive stopped it. Not put in twice.)
+    if (!rows.some((r) => r.trim() === row.trim())) {
+      const date = parseEntry(row)?.date;
+      const later = date ? rows.findIndex((r) => { const d = parseEntry(r)?.date; return !!d && d > date; }) : -1;
+      const i = at !== undefined ? Math.min(Math.max(0, at), rows.length) : later >= 0 ? later : rows.length;
+      rows.splice(i, 0, row.trim());
+      putText(where, rows.join("\n").replace(/^\n+|\n+$/g, "") + "\n");
+    }
+    // Marked as back before the archive is touched: the note is in its place again whatever the archive
+    // does next, and unmarked it would be due for the archive again the next night.
+    markRestored(where, row);
+    try { takeFromArchive(where, row); }
+    catch (e) { throw fixable(`The note is back in ${nameOf(where)}, but its archive couldn't be changed (${String((e as Error)?.message ?? e)}), so it's still listed there as well.`); }
+  });
 }
 
 // What a kind of rule change is, when its producer didn't say.
@@ -1810,9 +1856,11 @@ export function undoChange(id: string, more: { withdrawSkill?: Withdraw } = {}):
   }
   for (const n of c.shelved ? [] : c.notes) {
     try {
-      const rows = textOf(n.where).split("\n");
-      for (const a of n.added) { const i = rows.findIndex((r) => !!parseEntry(r) && r.trim() === a); if (i >= 0) rows.splice(i, 1); }
-      putText(n.where, [...rows.filter((r, i) => r.trim() || i < rows.length - 1), ...n.removed].join("\n").replace(/\n+$/, "") + "\n");
+      changingPlace(n.where, () => {
+        const rows = textOf(n.where).split("\n");
+        for (const a of n.added) { const i = rows.findIndex((r) => !!parseEntry(r) && r.trim() === a); if (i >= 0) rows.splice(i, 1); }
+        putText(n.where, [...rows.filter((r, i) => r.trim() || i < rows.length - 1), ...n.removed].join("\n").replace(/\n+$/, "") + "\n");
+      });
     } catch { /* that place is gone */ }
   }
   if (c.rules) putBack(c.rules.before, c.rules.after);
@@ -1850,16 +1898,18 @@ export function raiseBreaker(key: string) {
 // stays, waiting for you, with the reason on its card. Called every minute (ticks.service.ts), with the
 // forge's installSkill for a rule whose steps go live with it.
 export function applyDue(now = Date.now(), more: Pick<Settle, "installSkill"> = {}): number {
-  let n = 0;
-  for (const p of load().filter((x) => x.hold && Date.parse(x.hold.until) <= now)) {
-    try { applyAuto(p.id, "unvetoed", p.hold!.why, more); n++; }
-    catch (e: any) {
-      const list = load();
-      const q = list.find((x) => x.id === p.id);
-      if (q) { delete q.hold; Object.assign(q, { level: 3, levelWhy: `it couldn't be applied: ${String(e?.message ?? e)}` }); save(list); }
+  return locked(() => {
+    let n = 0;
+    for (const p of load().filter((x) => x.hold && Date.parse(x.hold.until) <= now)) {
+      try { applyAuto(p.id, "unvetoed", p.hold!.why, more); n++; }
+      catch (e: any) {
+        const list = load();
+        const q = list.find((x) => x.id === p.id);
+        if (q) { delete q.hold; Object.assign(q, { level: 3, levelWhy: `it couldn't be applied: ${String(e?.message ?? e)}` }); save(list); }
+      }
     }
-  }
-  return n;
+    return n;
+  });
 }
 
 // ---------- Date hygiene, once ----------
@@ -1873,9 +1923,9 @@ export function fixDates(): AutoChange[] {
   datesRead.add(key);
   const made: AutoChange[] = [];
   const places = ["about", ...CREW_IDS.map((id) => `agent:${id}`), ...history().projects.filter((p) => p.id !== GENERAL).map((p) => `project:${p.id}`)];
-  for (const where of places) {
+  for (const where of places) changingPlace(where, () => {
     let rows: string[];
-    try { rows = textOf(where).split("\n"); } catch { continue; }
+    try { rows = textOf(where).split("\n"); } catch { return; }
     let fixed = 0, gone = 0;
     const next = rows.flatMap((r) => {
       const e = parseEntry(r);
@@ -1886,10 +1936,10 @@ export function fixDates(): AutoChange[] {
       fixed++;
       return [`- ${e.date ? `${e.date} ` : ""}${e.pinned ? `${PIN} ` : ""}${words}`];
     });
-    if (!fixed && !gone) continue;
+    if (!fixed && !gone) return;
     const says = [fixed ? `${fixed === 1 ? "a doubled date" : `${fixed} doubled dates`} taken off` : "", gone ? `${gone === 1 ? "an empty note" : `${gone} empty notes`} taken out` : ""].filter(Boolean).join(", ");
     try { const c = autoNotes("note-hygiene", where, says[0].toUpperCase() + says.slice(1), () => putText(where, next.join("\n"))); if (c) made.push(c); } catch { /* left as it is */ }
-  }
+  });
   return made;
 }
 

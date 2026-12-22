@@ -11,8 +11,8 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
-import { archiveText } from "./archive.store.js";
+import { appendLine, changingFile, readJsonl, rewriteLog, writeAtomic } from "../utils/atomic.js";
+import { type Cut, newestOver, trimLog } from "./archive.store.js";
 import { redact } from "../utils/redact.js";
 import { stripInvisible } from "../utils/injection.js";
 import { cleanEntry, fitMemory, parseEntry, type Meaning } from "../services/memory/memfit.service.js";
@@ -52,10 +52,6 @@ function all(): KeptLine[] {
   const lines = readJsonl<KeptLine>(MEMLOG_PATH);
   cache = { key, lines };
   return lines;
-}
-function writeLog(lines: KeptLine[]) {
-  writeAtomic(MEMLOG_PATH, lines.length ? lines.map((l) => JSON.stringify(l)).join("\n") + "\n" : "");
-  cache = { key: stampOf(), lines };
 }
 
 // Every note currently on disk across about-you.md, each crew member's memory.md, and each
@@ -110,17 +106,29 @@ function compactMemoryLog(list: KeptLine[], max: number): { kept: KeptLine[]; ar
 
 // Keep the latest origin for every note still on disk plus the newest entries up to `max`;
 // older superseded or removed-note entries go to the archive.
-export function trimMemoryLog(max = MEMLOG_MAX): boolean {
+export function trimMemoryLog(max = MEMLOG_MAX, slack = 0): boolean {
   try {
     const list = all();
-    if (list.length <= max) return false;
-    const { kept, archived } = compactMemoryLog(list, max);
-    if (!archived.length) return false;
-    archiveText("memory-log", "memory-log", archived.map((l) => JSON.stringify(l)).join("\n") + "\n");
-    writeLog(kept);
-    return true;
+    if (list.length <= max + slack || !compactMemoryLog(list, max).archived.length) return false; // a look first, with no lock taken
+    const done = trimLog(MEMLOG_PATH, "memory-log", cutKept(max, slack));
+    if (done) cache = null;
+    return done;
   } catch { cache = null; return false; }
 }
+// compactMemoryLog for trimLog: asked under the log's lock, of the lines the file has then, which
+// stay as they were written. A line that can't be read goes to the archive with the rest.
+const cutKept = (max: number, slack: number): Cut => (lines) => {
+  if (lines.length <= max + slack) return null;
+  const rows = new Map<KeptLine, string>();
+  const drop: string[] = [];
+  for (const line of lines) {
+    let at: KeptLine | null = null;
+    try { at = JSON.parse(line); } catch { /* a torn line */ }
+    if (at && typeof at === "object" && typeof at.text === "string") rows.set(at, line); else drop.push(line);
+  }
+  const { kept, archived } = compactMemoryLog([...rows.keys()], max);
+  return { keep: kept.map((l) => rows.get(l)!), drop: [...drop, ...archived.map((l) => rows.get(l)!)] };
+};
 
 // agent: the crew member who wrote it, where that's known (remember, project_remember, a learning review's keep).
 // Older lines have none.
@@ -128,23 +136,35 @@ export function logKept(where: Where, text: string, how: KeptHow, run?: string, 
   try {
     const line: KeptLine = { time: new Date().toISOString(), where, text: redact(stripInvisible(text).replace(/\s+/g, " ").trim()).slice(0, 600), how, ...(run ? { run } : {}), ...(source ? { source } : {}), ...(project ? { project } : {}), ...(from ? { from } : {}), ...(agent ? { agent } : {}) };
     const list = all().slice();
-    const prev = list.at(-1);
-    const sameRecent = !!prev
+    const sameRecent = (prev: KeptLine | undefined) => !!prev
       && prev.where === line.where
       && norm(prev.text) === norm(line.text)
       && prev.how === line.how
       && (prev.run ?? "") === (line.run ?? "")
       && Math.abs(Date.parse(line.time) - Date.parse(prev.time)) < DEDUPE_MS;
-    if (sameRecent && prev) {
+    if (sameRecent(list.at(-1))) {
       // An immediate follow-up for the same keep (e.g. keeping.service.ts enriching an external
       // keep with source/from right after addLine): merge provenance onto the one entry instead
       // of writing a duplicate row. Emit evidence only if it upgraded to external so rules.service.ts
-      // marks the kept piece external.
-      const merged: KeptLine = { ...prev, ...line };
-      list[list.length - 1] = merged;
-      writeLog(list);
-      if (externalOrigin(merged) && !externalOrigin(prev)) recordEvidence(fromKept(merged));
-      return;
+      // marks the kept piece external. The log's last line is changed under its lock and from the
+      // file as it is then: if another process has added a line since, this one is added after it.
+      let was: KeptLine | null = null, merged: KeptLine | null = null;
+      try {
+        rewriteLog(MEMLOG_PATH, (text) => {
+          const rows = text.split("\n").filter(Boolean);
+          let prev: KeptLine | undefined;
+          try { prev = JSON.parse(rows.at(-1) ?? ""); } catch { /* a torn line */ }
+          if (!prev || typeof prev !== "object" || !sameRecent(prev)) return null;
+          was = prev;
+          merged = { ...prev, ...line };
+          return [...rows.slice(0, -1), JSON.stringify(merged)].join("\n") + "\n";
+        });
+      } catch { was = merged = null; /* the lock couldn't be had: a line of its own, below */ }
+      cache = null;
+      if (was && merged) {
+        if (externalOrigin(merged) && !externalOrigin(was)) recordEvidence(fromKept(merged));
+        return;
+      }
     }
     addToLog(list, line);
     recordEvidence(fromKept(line)); // every note kept is evidence for the rules (evidence.store.ts)
@@ -154,17 +174,11 @@ export function logKept(where: Where, text: string, how: KeptHow, run?: string, 
 // One more line at the end of the log (list: the log as it is, which this changes), archiving the
 // oldest once it's past MEMLOG_MAX + MEMLOG_SLACK.
 function addToLog(list: KeptLine[], line: KeptLine) {
+  const current = cache?.lines === list || cache === null; // (list is a copy of what all() gave: see below)
   list.push(line);
-  if (list.length > MEMLOG_MAX + MEMLOG_SLACK) {
-    const { kept, archived } = compactMemoryLog(list, MEMLOG_MAX);
-    if (archived.length) {
-      archiveText("memory-log", "memory-log", archived.map((l) => JSON.stringify(l)).join("\n") + "\n");
-      writeLog(kept);
-      return;
-    }
-  }
-  appendLine(MEMLOG_PATH, JSON.stringify(line));
-  cache = { key: stampOf(), lines: list };
+  appendLine(MEMLOG_PATH, JSON.stringify(line)); // added first, in one write: then the oldest make way, under the log's lock
+  cache = current ? { key: stampOf(), lines: list } : null;
+  trimMemoryLog(MEMLOG_MAX, MEMLOG_SLACK);
 }
 
 // A note's words were changed by hand (keeping.service.ts, editLine): what's known of where it came
@@ -187,14 +201,10 @@ export const NEAR_LOG_PATH = campFile("memory-near.jsonl");
 export const NEAR_MAX = 500;
 const NEAR_SLACK = 50;
 export type NearLine = { time: string; where: Where; text: string; near: { text: string; score: number; by: "words" | "meaning" } };
-export function trimNearLog(max = NEAR_MAX): boolean {
+export function trimNearLog(max = NEAR_MAX, slack = 0): boolean {
   try {
-    if (!existsSync(NEAR_LOG_PATH)) return false;
-    const list = readJsonl<NearLine>(NEAR_LOG_PATH);
-    if (list.length <= max) return false;
-    archiveText("memory-near", "memory-near", list.slice(0, -max).map((l) => JSON.stringify(l)).join("\n") + "\n");
-    writeAtomic(NEAR_LOG_PATH, list.slice(-max).map((l) => JSON.stringify(l)).join("\n") + "\n");
-    return true;
+    if (!existsSync(NEAR_LOG_PATH) || readJsonl<NearLine>(NEAR_LOG_PATH).length <= max + slack) return false;
+    return trimLog(NEAR_LOG_PATH, "memory-near", newestOver(max, slack));
   } catch { return false; }
 }
 export function logNear(where: Where, text: string, near: NearLine["near"]) {
@@ -205,14 +215,8 @@ export function logNear(where: Where, text: string, near: NearLine["near"]) {
       text: redact(stripInvisible(text).replace(/\s+/g, " ").trim()).slice(0, 600),
       near: { ...near, text: redact(stripInvisible(near.text).replace(/\s+/g, " ").trim()).slice(0, 600) },
     };
-    const list = existsSync(NEAR_LOG_PATH) ? readJsonl<NearLine>(NEAR_LOG_PATH) : [];
-    list.push(entry);
-    if (list.length > NEAR_MAX + NEAR_SLACK) {
-      archiveText("memory-near", "memory-near", list.slice(0, -NEAR_MAX).map((l) => JSON.stringify(l)).join("\n") + "\n");
-      writeAtomic(NEAR_LOG_PATH, list.slice(-NEAR_MAX).map((l) => JSON.stringify(l)).join("\n") + "\n");
-    } else {
-      appendLine(NEAR_LOG_PATH, JSON.stringify(entry));
-    }
+    appendLine(NEAR_LOG_PATH, JSON.stringify(entry)); // added first, in one write: then the oldest make way, under the log's lock
+    trimNearLog(NEAR_MAX, NEAR_SLACK);
   } catch { /* no loss */ }
 }
 export const nearLog = (): NearLine[] => (existsSync(NEAR_LOG_PATH) ? readJsonl<NearLine>(NEAR_LOG_PATH) : []);
@@ -241,14 +245,18 @@ export function writeAbout(text: string) {
   writeAtomic(ABOUT_PATH, body + (body ? "\n" : ""));
   noteWritten();
 }
+// The note about you is read, changed and written back under its lock, as each crew member's memory is.
+export const changingAbout = <T>(fn: () => T): T => changingFile(ABOUT_PATH, fn);
 export function addAbout(text: string, how: KeptHow = "remember", run?: string) {
-  mkdirSync(campDir(), { recursive: true });
-  const line = cleanEntry(text);
-  if (!line) return; // nothing but a date, or nothing at all: refused
-  const prior = existsSync(ABOUT_PATH) ? readFileSync(ABOUT_PATH, "utf8").replace(/\n+$/, "") : "";
-  writeAtomic(ABOUT_PATH, (prior ? prior + "\n" : "") + `- ${today()} ${line}\n`);
-  noteWritten();
-  logKept("about", line, how, run);
+  return changingAbout(() => {
+    mkdirSync(campDir(), { recursive: true });
+    const line = cleanEntry(text);
+    if (!line) return; // nothing but a date, or nothing at all: refused
+    const prior = existsSync(ABOUT_PATH) ? readFileSync(ABOUT_PATH, "utf8").replace(/\n+$/, "") : "";
+    writeAtomic(ABOUT_PATH, (prior ? prior + "\n" : "") + `- ${today()} ${line}\n`);
+    noteWritten();
+    logKept("about", line, how, run);
+  });
 }
 // For every crew member's prompt. Empty until something's been noted.
 // task: the request this run is for, so older lines that bear on it are kept when the note is long.

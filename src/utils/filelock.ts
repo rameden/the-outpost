@@ -42,9 +42,13 @@ const swept = new Map<string, number>();
 const nap = new Int32Array(new SharedArrayBuffer(4));
 const sleep = (ms: number) => Atomics.wait(nap, 0, 0, ms);
 
-export function withFileLock<T>(lock: string, fn: () => T): T {
+// wait: how long to wait for a live holder before giving up, for a caller that has something better
+// to do than wait the whole WAIT_MS (it skips a trim, or carries on as it would have with no lock).
+// It only moves the deadline: what counts as stale is the same however long the wait.
+// waiting: called once, the first time the lock is found taken and this is about to wait for it.
+export function withFileLock<T>(lock: string, fn: () => T, opts: { wait?: number; waiting?: () => void } = {}): T {
   if (held.has(lock)) return fn(); // this process holds it already, further up the stack
-  const mine = take(lock);
+  const mine = take(lock, opts.wait ?? WAIT_MS, opts.waiting);
   held.add(lock);
   try { return fn(); } finally {
     held.delete(lock);
@@ -52,10 +56,11 @@ export function withFileLock<T>(lock: string, fn: () => T): T {
   }
 }
 
-function take(lock: string): string {
+// (A folder made for the lock is a state folder, and private like the rest: atomic.ts, makeStateDir.)
+function take(lock: string, wait: number, waiting?: () => void): string {
   const mine = `${process.pid} ${randomUUID()}\n`;
-  try { mkdirSync(dirname(lock), { recursive: true }); } catch (e) { throw new Error(cantMake(lock, e)); }
-  const until = performance.now() + WAIT_MS; // not the wall clock, which can jump
+  try { mkdirSync(dirname(lock), { recursive: true, mode: 0o700 }); } catch (e) { throw new Error(cantMake(lock, e)); }
+  const until = performance.now() + wait; // not the wall clock, which can jump
   let seen = null as { raw: string; since: number } | null;
   let why = "";
   for (;;) {
@@ -63,7 +68,7 @@ function take(lock: string): string {
     if (got.made) { sweep(lock); return mine; }
     if (got.error) {
       if (LASTING.has(got.error.code ?? "")) throw new Error(cantMake(lock, got.error));
-      if (got.error.code === "ENOENT") { try { mkdirSync(dirname(lock), { recursive: true }); } catch { /* said below if it lasts */ } }
+      if (got.error.code === "ENOENT") { try { mkdirSync(dirname(lock), { recursive: true, mode: 0o700 }); } catch { /* said below if it lasts */ } }
       why = cantMake(lock, got.error);
     } else {
       const raw = read(lock);
@@ -79,6 +84,7 @@ function take(lock: string): string {
       }
     }
     if (performance.now() > until) throw new Error(why);
+    if (waiting) { const tell = waiting; waiting = undefined; tell(); }
     sleep(2 + Math.random() * 3);
   }
 }

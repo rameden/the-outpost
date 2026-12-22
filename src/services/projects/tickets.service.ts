@@ -18,7 +18,7 @@
 // tool, which checks what it writes, and a ticket's words reach it marked as the ticket's content.
 
 import { linkSections } from "../../utils/linearlinks.js";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 import type { Tool } from "../../tools/tools.tool.js";
@@ -102,32 +102,38 @@ function moved(t: OutpostTicket, now: string, was?: OutpostTicket): OutpostTicke
 
 // New tickets, filed together under the next keys (one write: a batch drafted from a plan lands whole or not at all).
 export function createTickets(inputs: Input[]): OutpostTicket[] {
-  if (!inputs.length) return [];
-  const k = kept();
-  if (k.tickets.length + inputs.length > MAX_TICKETS) throw fixable(`That's more than ${MAX_TICKETS} tickets: delete some that are done first.`);
-  const now = new Date().toISOString();
-  const made = inputs.map((input, i) => moved({ key: `OP-${k.next + i}`, ...fields(input), created: now, updated: now }, now));
-  keep({ next: k.next + made.length, tickets: [...made, ...k.tickets] });
-  return made;
+  return changingFile(TICKETS_PATH, () => {
+    if (!inputs.length) return [];
+    const k = kept();
+    if (k.tickets.length + inputs.length > MAX_TICKETS) throw fixable(`That's more than ${MAX_TICKETS} tickets: delete some that are done first.`);
+    const now = new Date().toISOString();
+    const made = inputs.map((input, i) => moved({ key: `OP-${k.next + i}`, ...fields(input), created: now, updated: now }, now));
+    keep({ next: k.next + made.length, tickets: [...made, ...k.tickets] });
+    return made;
+  });
 }
 export const createTicket = (input: Input): OutpostTicket => createTickets([input])[0];
 
 // A change to a ticket that's there. Nothing, if it's gone.
 export function updateTicket(key: string, input: Input): OutpostTicket | null {
-  const k = kept();
-  const was = k.tickets.find((t) => t.key === key);
-  if (!was) return null;
-  const now = new Date().toISOString();
-  const next = moved({ ...was, ...fields(input, was), key, created: was.created, updated: now }, now, was);
-  keep({ ...k, tickets: k.tickets.map((t) => (t.key === key ? next : t)) });
-  return next;
+  return changingFile(TICKETS_PATH, () => {
+    const k = kept();
+    const was = k.tickets.find((t) => t.key === key);
+    if (!was) return null;
+    const now = new Date().toISOString();
+    const next = moved({ ...was, ...fields(input, was), key, created: was.created, updated: now }, now, was);
+    keep({ ...k, tickets: k.tickets.map((t) => (t.key === key ? next : t)) });
+    return next;
+  });
 }
 
 export function removeTicket(key: string): boolean {
-  const k = kept();
-  if (!k.tickets.some((t) => t.key === key)) return false;
-  keep({ ...k, tickets: k.tickets.filter((t) => t.key !== key) });
-  return true;
+  return changingFile(TICKETS_PATH, () => {
+    const k = kept();
+    if (!k.tickets.some((t) => t.key === key)) return false;
+    keep({ ...k, tickets: k.tickets.filter((t) => t.key !== key) });
+    return true;
+  });
 }
 
 // The camp's own moves (work started, its pull request merged): only ever forward, so a ticket

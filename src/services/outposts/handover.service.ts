@@ -28,7 +28,7 @@ import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
-import { appendLine, writeAtomic } from "../../utils/atomic.js";
+import { appendLine, rewriteLog, writeAtomic } from "../../utils/atomic.js";
 import { UPLOADS_DIR } from "../run/attachments.service.js";
 import { CODE_ROOT, campDir, campOf } from "../../config/paths.js";
 import { hasTitle, history, markArrived, markMoved, movedAway, projectOf } from "../projects/conversations.service.js";
@@ -106,10 +106,10 @@ const sha = (b: Buffer | string) => sha256(b);
 const lines = (path: string) => { try { return readFileSync(path, "utf8").split("\n").filter(Boolean); } catch { return []; } };
 
 // The lines of a JSONL file that belong to these runs, by which run each names as its own.
-function ownLines(path: string, ids: Set<string>, of: (row: any) => string | undefined): { mine: string[]; rest: string[] } {
+function ownLines(path: string, ids: Set<string>, of: (row: any) => string | undefined, rows = lines(path)): { mine: string[]; rest: string[] } {
   const mine: string[] = [], rest: string[] = [];
   const all = [...ids];
-  for (const line of lines(path)) {
+  for (const line of rows) {
     let ours = false;
     if (all.some((id) => line.includes(id))) { try { const id = of(JSON.parse(line)); ours = !!id && ids.has(id); } catch { /* a damaged line stays */ } }
     (ours ? mine : rest).push(line);
@@ -244,15 +244,20 @@ function purge(thread: string, batches = new Set<string>()) {
   const ids = new Set(turnsOf(thread).map((t) => t.expedition));
   if (!ids.size) return;
   for (const [path, of] of [[FEED_PATH, feedRun], [FEEDBACK_PATH, feedbackRun]] as const) {
-    if (!existsSync(path)) continue;
-    const { mine, rest } = ownLines(path, ids, of);
-    if (mine.length) writeAtomic(path, joined(rest));
+    // Under the log's lock, from the file as it is then: a line another process adds meanwhile stays.
+    rewriteLog(path, (text) => {
+      const { mine, rest } = ownLines(path, ids, of, text.split("\n").filter(Boolean));
+      return mine.length ? joined(rest) : null;
+    });
   }
   flushRuns(); // (nothing still on its way is written back after these go)
   try { for (const n of readdirSync(RUNS_DIR)) if (n.startsWith(`${thread}_`) && n.endsWith(".json")) rmSync(join(RUNS_DIR, n), { force: true }); } catch { /* none */ }
-  const raw = lines(THREADS_PATH);
-  const kept = raw.filter((l) => { try { return JSON.parse(l).thread !== thread; } catch { return true; } });
-  if (kept.length !== raw.length) { writeAtomic(THREADS_PATH, joined(kept)); noteWritten(); }
+  const cleared = rewriteLog(THREADS_PATH, (text) => {
+    const raw = text.split("\n").filter(Boolean);
+    const kept = raw.filter((l) => { try { return JSON.parse(l).thread !== thread; } catch { return true; } });
+    return kept.length !== raw.length ? joined(kept) : null;
+  });
+  if (cleared) noteWritten();
   // Attachments nothing else here mentions any more.
   for (const b of uploadBatches()) if (batches.has(b.name) && !b.inUse) rmSync(join(UPLOADS_DIR, b.name), { recursive: true, force: true });
 }

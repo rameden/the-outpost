@@ -11,7 +11,7 @@
 //    (so a link can't be used to read .env or another agent's memory).
 
 import { existsSync, readFileSync, realpathSync, statSync, readdirSync, lstatSync, readlinkSync } from "node:fs";
-import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { canon, unlinkable } from "../../utils/platform.js";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
@@ -74,54 +74,64 @@ function saveLinks(links: Link[]) {
 export const findLink = (name: string) => loadLinks().find((l) => l.name === name);
 
 export function setLinkCommands(name: string, field: "verify" | "setup", commands: string[]): boolean {
-  const links = loadLinks();
-  const link = links.find((l) => l.name === name);
-  if (!link) return false;
-  const clean = cleanCommands(commands);
-  if (clean.length) link[field] = clean; else delete link[field];
-  saveLinks(links);
-  return true;
+  return changingFile(LINKS_PATH, () => {
+    const links = loadLinks();
+    const link = links.find((l) => l.name === name);
+    if (!link) return false;
+    const clean = cleanCommands(commands);
+    if (clean.length) link[field] = clean; else delete link[field];
+    saveLinks(links);
+    return true;
+  });
 }
 // What is kept of a list of commands: one line each, at most eight.
 export const cleanCommands = (commands: unknown[]): string[] => commands.map((c) => String(c).trim()).filter((c) => c && !c.includes("\n")).slice(0, 8);
 export function markCampMade(name: string): boolean {
-  const links = loadLinks();
-  const link = links.find((l) => l.name === name);
-  if (!link) return false;
-  if (!link.campMade) { link.campMade = true; saveLinks(links); }
-  return true;
+  return changingFile(LINKS_PATH, () => {
+    const links = loadLinks();
+    const link = links.find((l) => l.name === name);
+    if (!link) return false;
+    if (!link.campMade) { link.campMade = true; saveLinks(links); }
+    return true;
+  });
 }
 export const setLinkVerify = (name: string, commands: string[]) => setLinkCommands(name, "verify", commands);
 export const setLinkSetup = (name: string, commands: string[]) => setLinkCommands(name, "setup", commands);
 // (Hooks as cleanHooks in hooks.service.ts leaves them.)
 export function setLinkHooks(name: string, hooks: LinkHook[]): boolean {
-  const links = loadLinks();
-  const link = links.find((l) => l.name === name);
-  if (!link) return false;
-  if (hooks.length) link.hooks = hooks; else delete link.hooks;
-  saveLinks(links);
-  return true;
+  return changingFile(LINKS_PATH, () => {
+    const links = loadLinks();
+    const link = links.find((l) => l.name === name);
+    if (!link) return false;
+    if (hooks.length) link.hooks = hooks; else delete link.hooks;
+    saveLinks(links);
+    return true;
+  });
 }
 // Turns the language servers' errors after an edit on or off, kept either way so it wins over the
 // default, and whether they may run without the sandbox.
 export function setLinkLsp(name: string, lsp: LinkLsp): boolean {
-  const links = loadLinks();
-  const link = links.find((l) => l.name === name);
-  if (!link) return false;
-  link.lsp = lsp.on ? { on: true, ...(lsp.withoutSandbox ? { withoutSandbox: true } : {}) } : { on: false };
-  saveLinks(links);
-  return true;
+  return changingFile(LINKS_PATH, () => {
+    const links = loadLinks();
+    const link = links.find((l) => l.name === name);
+    if (!link) return false;
+    link.lsp = lsp.on ? { on: true, ...(lsp.withoutSandbox ? { withoutSandbox: true } : {}) } : { on: false };
+    saveLinks(links);
+    return true;
+  });
 }
 // Trusts the repository's .outpost/hooks.json as it is now (its sha256), or stops trusting it (null).
 // from "claude": the hooks in its .claude/settings.json and settings.local.json instead (claudehooks.service.ts).
 export function setTrustedHooks(name: string, sha256: string | null, from: "outpost" | "claude" = "outpost"): boolean {
-  const links = loadLinks();
-  const link = links.find((l) => l.name === name);
-  if (!link) return false;
-  const key = from === "claude" ? "trustedClaudeHooks" : "trustedHooks";
-  if (sha256) link[key] = sha256; else delete link[key];
-  saveLinks(links);
-  return true;
+  return changingFile(LINKS_PATH, () => {
+    const links = loadLinks();
+    const link = links.find((l) => l.name === name);
+    if (!link) return false;
+    const key = from === "claude" ? "trustedClaudeHooks" : "trustedHooks";
+    if (sha256) link[key] = sha256; else delete link[key];
+    saveLinks(links);
+    return true;
+  });
 }
 
 function slug(s: string) {
@@ -150,37 +160,41 @@ export function countFiles(root: string, cap = 50_000): number {
 // home folder (/root). There, and only there, these may be linked too; credential folders still can't.
 const benchLinkable = (real: string) => [canon(HOME), "/root"].includes(real);
 export function addLink(rawPath: string, access: LinkAccess = "read", campRoot = process.cwd(), opts: { bench?: boolean } = {}): Link {
-  const expanded = rawPath.trim().replace(/^['"]|['"]$/g, "").replace(/^~(?=$|[\\/])/, HOME);
-  if (!isAbsolute(expanded)) throw new Error("Use the folder's full path, e.g. /Users/you/Projects/site (in Finder: right-click, hold Option, Copy as Pathname).");
-  if (!existsSync(expanded)) throw new Error(`There's no folder at ${expanded}.`);
-  const real = canon(expanded); // (the real path, so it matches what git says)
-  if (!statSync(real).isDirectory()) throw new Error(`${expanded} is a file, not a folder. Attach files with Files… instead.`);
-  if (!(opts.bench && benchLinkable(real)) && unlinkable(real, canon(HOME))) {
-    throw new Error(`For safety, ${real} can't be linked (system, home, or credential folder). Link a specific project folder instead.`);
-  }
-  if (inside(real, canon(campRoot))) throw new Error("That folder is already inside the outpost's folder; reference it with @path instead.");
+  return changingFile(LINKS_PATH, () => {
+    const expanded = rawPath.trim().replace(/^['"]|['"]$/g, "").replace(/^~(?=$|[\\/])/, HOME);
+    if (!isAbsolute(expanded)) throw new Error("Use the folder's full path, e.g. /Users/you/Projects/site (in Finder: right-click, hold Option, Copy as Pathname).");
+    if (!existsSync(expanded)) throw new Error(`There's no folder at ${expanded}.`);
+    const real = canon(expanded); // (the real path, so it matches what git says)
+    if (!statSync(real).isDirectory()) throw new Error(`${expanded} is a file, not a folder. Attach files with Files… instead.`);
+    if (!(opts.bench && benchLinkable(real)) && unlinkable(real, canon(HOME))) {
+      throw new Error(`For safety, ${real} can't be linked (system, home, or credential folder). Link a specific project folder instead.`);
+    }
+    if (inside(real, canon(campRoot))) throw new Error("That folder is already inside the outpost's folder; reference it with @path instead.");
 
-  const links = loadLinks();
-  const existing = links.find((l) => l.path === real);
-  const files = countFiles(real);
-  if (existing) {
-    existing.access = access;
-    existing.files = files;
-    saveLinks(links);
-    return existing;
-  }
-  let name = slug(basename(real));
-  for (let i = 2; links.some((l) => l.name === name); i++) name = `${slug(basename(real))}-${i}`;
-  const link: Link = { name, path: real, access, added: new Date().toISOString(), files };
-  saveLinks([...links, link]);
-  return link;
+    const links = loadLinks();
+    const existing = links.find((l) => l.path === real);
+    const files = countFiles(real);
+    if (existing) {
+      existing.access = access;
+      existing.files = files;
+      saveLinks(links);
+      return existing;
+    }
+    let name = slug(basename(real));
+    for (let i = 2; links.some((l) => l.name === name); i++) name = `${slug(basename(real))}-${i}`;
+    const link: Link = { name, path: real, access, added: new Date().toISOString(), files };
+    saveLinks([...links, link]);
+    return link;
+  });
 }
 
 export function removeLink(name: string): boolean {
-  const links = loadLinks();
-  if (!links.some((l) => l.name === name)) return false;
-  saveLinks(links.filter((l) => l.name !== name));
-  return true;
+  return changingFile(LINKS_PATH, () => {
+    const links = loadLinks();
+    if (!links.some((l) => l.name === name)) return false;
+    saveLinks(links.filter((l) => l.name !== name));
+    return true;
+  });
 }
 
 // Map links/<name>/… (or an absolute path inside a linked folder) to a real path, enforcing the

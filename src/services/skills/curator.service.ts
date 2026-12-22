@@ -16,7 +16,7 @@
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync } from "node:fs";
 import { posix, relative, sep } from "node:path";
-import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import { alwaysSkills, learning } from "../outposts/settings.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
@@ -76,55 +76,63 @@ export function skillKeyOf(path: string): string | null {
 
 // One use of a skill. Never throws: a run mustn't fail over a counter.
 export function noteSkillUse(key: string, how: "read" | "always", now = Date.now()) {
-  try {
-    const f = load();
-    const r = f.skills[key] ?? fresh(now);
-    if (how === "read") r.reads++; else r.always++;
-    r.last = new Date(now).toISOString();
-    if (r.state === "stale") r.state = "active";
-    f.skills[key] = r;
-    save(f);
-  } catch { /* the count is a nicety */ }
-}
-// Several at once (a run's always-on skills): one write.
-export function noteSkillsInlined(keys: string[], now = Date.now()) {
-  if (!keys.length) return;
-  try {
-    const f = load();
-    for (const key of keys) {
+  return changingFile(USAGE_PATH, () => {
+    try {
+      const f = load();
       const r = f.skills[key] ?? fresh(now);
-      r.always++;
+      if (how === "read") r.reads++; else r.always++;
       r.last = new Date(now).toISOString();
       if (r.state === "stale") r.state = "active";
       f.skills[key] = r;
-    }
-    save(f);
-  } catch { /* as above */ }
+      save(f);
+    } catch { /* the count is a nicety */ }
+  });
+}
+// Several at once (a run's always-on skills): one write.
+export function noteSkillsInlined(keys: string[], now = Date.now()) {
+  return changingFile(USAGE_PATH, () => {
+    if (!keys.length) return;
+    try {
+      const f = load();
+      for (const key of keys) {
+        const r = f.skills[key] ?? fresh(now);
+        r.always++;
+        r.last = new Date(now).toISOString();
+        if (r.state === "stale") r.state = "active";
+        f.skills[key] = r;
+      }
+      save(f);
+    } catch { /* as above */ }
+  });
 }
 // What one run had of its skills (agent.service.ts): each suggested one counts as suggested, and as
 // followed if the run opened it. Opening and inlining are counted as they happen, not here.
 export function noteSkillRun(run: { suggested: string[]; read: string[] }, now = Date.now()) {
-  if (!run.suggested.length) return;
-  try {
-    const f = load();
-    for (const key of run.suggested) {
-      const r = f.skills[key] ?? fresh(now);
-      r.suggested = (r.suggested ?? 0) + 1;
-      if (run.read.includes(key)) r.followed = (r.followed ?? 0) + 1;
-      f.skills[key] = r;
-    }
-    save(f);
-  } catch { /* as above */ }
+  return changingFile(USAGE_PATH, () => {
+    if (!run.suggested.length) return;
+    try {
+      const f = load();
+      for (const key of run.suggested) {
+        const r = f.skills[key] ?? fresh(now);
+        r.suggested = (r.suggested ?? 0) + 1;
+        if (run.read.includes(key)) r.followed = (r.followed ?? 0) + 1;
+        f.skills[key] = r;
+      }
+      save(f);
+    } catch { /* as above */ }
+  });
 }
 // A skill just went live (approved): its clock starts now. What it was used before, as an earlier version, is kept.
 export function noteSkillCreated(key: string, now = Date.now()) {
-  try {
-    const f = load();
-    const was = f.skills[key];
-    f.skills[key] = { ...(was ?? fresh(now)), since: new Date(now).toISOString(), state: "active", ...(was?.pinned ? { pinned: true } : {}) };
-    delete f.skills[key].archived;
-    save(f);
-  } catch { /* as above */ }
+  return changingFile(USAGE_PATH, () => {
+    try {
+      const f = load();
+      const was = f.skills[key];
+      f.skills[key] = { ...(was ?? fresh(now)), since: new Date(now).toISOString(), state: "active", ...(was?.pinned ? { pinned: true } : {}) };
+      delete f.skills[key].archived;
+      save(f);
+    } catch { /* as above */ }
+  });
 }
 
 // ---------- Where a skill stands ----------
@@ -161,15 +169,17 @@ export function standings(now = Date.now()): (owner: string, name: string) => Sk
 // ---------- Pin ----------
 // A pinned skill is never marked stale or archived, however long it sits.
 export function pinSkill(owner: string, name: string, pinned: boolean): { ok: true } | { ok: false; error: string } {
-  const key = `${owner}/${name}`;
-  if (!OWNER_RE.test(owner) || !NAME_RE.test(name) || !existsSync(livePath(key))) return { ok: false, error: `There's no skill ${key}.` };
-  const f = load();
-  const r = f.skills[key] ?? fresh(Date.now());
-  if (pinned) { r.pinned = true; r.state = "active"; } else delete r.pinned;
-  f.skills[key] = r;
-  save(f);
-  emit({ type: "changed", what: "skills" });
-  return { ok: true };
+  return changingFile(USAGE_PATH, () => {
+    const key = `${owner}/${name}`;
+    if (!OWNER_RE.test(owner) || !NAME_RE.test(name) || !existsSync(livePath(key))) return { ok: false, error: `There's no skill ${key}.` };
+    const f = load();
+    const r = f.skills[key] ?? fresh(Date.now());
+    if (pinned) { r.pinned = true; r.state = "active"; } else delete r.pinned;
+    f.skills[key] = r;
+    save(f);
+    emit({ type: "changed", what: "skills" });
+    return { ok: true };
+  });
 }
 
 // ---------- Archive and restore ----------
@@ -209,22 +219,24 @@ export function archivedSkills(): ArchivedSkill[] {
 // Bring an archived skill back. It counts as active again, with its clock started over, so the
 // next look doesn't shelve it straight away.
 export function restoreSkill(owner: string, name: string, now = Date.now()): { ok: true } | { ok: false; error: string } {
-  const key = `${owner}/${name}`;
-  if (!OWNER_RE.test(owner) || !NAME_RE.test(name) || !existsSync(archivedPath(key))) return { ok: false, error: `There's no archived skill ${key}.` };
-  if (existsSync(join(SKILLS_DIR, key))) return { ok: false, error: `A skill named ${key} is in use now. Remove or rename it first, then restore this one.` };
-  mkdirSync(join(SKILLS_DIR, owner), { recursive: true });
-  renameSync(join(ARCHIVE_DIR, key), join(SKILLS_DIR, key));
-  prune(join(ARCHIVE_DIR, owner));
-  prune(ARCHIVE_DIR);
-  const f = load();
-  const r = f.skills[key] ?? fresh(now);
-  r.state = "active";
-  r.restored = new Date(now).toISOString();
-  delete r.archived;
-  f.skills[key] = r;
-  save(f);
-  emit({ type: "changed", what: "skills" });
-  return { ok: true };
+  return changingFile(USAGE_PATH, () => {
+    const key = `${owner}/${name}`;
+    if (!OWNER_RE.test(owner) || !NAME_RE.test(name) || !existsSync(archivedPath(key))) return { ok: false, error: `There's no archived skill ${key}.` };
+    if (existsSync(join(SKILLS_DIR, key))) return { ok: false, error: `A skill named ${key} is in use now. Remove or rename it first, then restore this one.` };
+    mkdirSync(join(SKILLS_DIR, owner), { recursive: true });
+    renameSync(join(ARCHIVE_DIR, key), join(SKILLS_DIR, key));
+    prune(join(ARCHIVE_DIR, owner));
+    prune(ARCHIVE_DIR);
+    const f = load();
+    const r = f.skills[key] ?? fresh(now);
+    r.state = "active";
+    r.restored = new Date(now).toISOString();
+    delete r.archived;
+    f.skills[key] = r;
+    save(f);
+    emit({ type: "changed", what: "skills" });
+    return { ok: true };
+  });
 }
 
 // ---------- Backup ----------
@@ -256,40 +268,42 @@ let looking = false; // one look at a time
 // One pass over the crew-written skills. A skill seen for the first time only has its clock
 // started; a pinned or always-on one is skipped; the rest go by their dates.
 export function curate(now = Date.now(), o: { staleDays: number; archiveDays: number } = learning()): CuratorPass {
-  const pass: CuratorPass = { at: new Date(now).toISOString(), checked: 0, stale: [], archived: [], reactivated: [], backup: null };
-  if (looking) return pass;
-  looking = true;
-  try {
-    const keys = managedSkills();
-    if (keys.length) pass.backup = backupSkills(keys, now);
-    const f = load();
-    for (const key of keys) {
-      pass.checked++;
-      const r = f.skills[key];
-      if (!r) { f.skills[key] = fresh(now); continue; } // first sight: it gets a full term before anything happens to it
-      if (r.pinned || isAlways(key)) { r.state = "active"; continue; }
-      const where = standing(r, now, o);
-      if (where === "archive") {
-        archive(key, now);
-        r.state = "archived";
-        r.archived = new Date(now).toISOString();
-        pass.archived.push(key);
-      } else if (where === "stale") {
-        if (r.state !== "stale") pass.stale.push(key);
-        r.state = "stale";
-      } else {
-        if (r.state === "stale") pass.reactivated.push(key);
-        r.state = "active";
+  return changingFile(USAGE_PATH, () => {
+    const pass: CuratorPass = { at: new Date(now).toISOString(), checked: 0, stale: [], archived: [], reactivated: [], backup: null };
+    if (looking) return pass;
+    looking = true;
+    try {
+      const keys = managedSkills();
+      if (keys.length) pass.backup = backupSkills(keys, now);
+      const f = load();
+      for (const key of keys) {
+        pass.checked++;
+        const r = f.skills[key];
+        if (!r) { f.skills[key] = fresh(now); continue; } // first sight: it gets a full term before anything happens to it
+        if (r.pinned || isAlways(key)) { r.state = "active"; continue; }
+        const where = standing(r, now, o);
+        if (where === "archive") {
+          archive(key, now);
+          r.state = "archived";
+          r.archived = new Date(now).toISOString();
+          pass.archived.push(key);
+        } else if (where === "stale") {
+          if (r.state !== "stale") pass.stale.push(key);
+          r.state = "stale";
+        } else {
+          if (r.state === "stale") pass.reactivated.push(key);
+          r.state = "active";
+        }
       }
+      f.lastPass = pass.at;
+      f.last = pass;
+      save(f);
+    } finally {
+      looking = false;
     }
-    f.lastPass = pass.at;
-    f.last = pass;
-    save(f);
-  } finally {
-    looking = false;
-  }
-  if (pass.archived.length || pass.stale.length || pass.reactivated.length) emit({ type: "changed", what: "skills" });
-  return pass;
+    if (pass.archived.length || pass.stale.length || pass.reactivated.length) emit({ type: "changed", what: "skills" });
+    return pass;
+  });
 }
 
 export const lastPass = (): CuratorPass | null => load().last ?? null;
@@ -305,15 +319,17 @@ export function curatorDue(now: number, o: { on: boolean; busy: boolean; asked: 
 // Called from the server's minute tick. The first time it's ever asked it only notes the time, so
 // a camp that has just been updated waits one full interval before its first look.
 export function curatorTick(now: number, o: { busy: boolean; asked: number; idleFor: number }): CuratorPass | null {
-  const cfg = learning();
-  if (!cfg.curator) return null;
-  const f = load();
-  if (!f.lastPass) { f.lastPass = new Date(now).toISOString(); save(f); return null; }
-  if (!curatorDue(now, { on: true, ...o, last: at(f.lastPass), everyDays: cfg.everyDays })) return null;
-  const pass = curate(now, cfg);
-  if (pass.archived.length) {
-    emit({ type: "notice", who: "Curator", emoji: "🗄️", depth: 0,
-      text: `${pass.archived.length === 1 ? "A skill nobody has used" : `${pass.archived.length} skills nobody has used`} in ${cfg.archiveDays} days moved to the archive: ${pass.archived.join(", ")}. Restore from Settings → Skills.` });
-  }
-  return pass;
+  return changingFile(USAGE_PATH, () => {
+    const cfg = learning();
+    if (!cfg.curator) return null;
+    const f = load();
+    if (!f.lastPass) { f.lastPass = new Date(now).toISOString(); save(f); return null; }
+    if (!curatorDue(now, { on: true, ...o, last: at(f.lastPass), everyDays: cfg.everyDays })) return null;
+    const pass = curate(now, cfg);
+    if (pass.archived.length) {
+      emit({ type: "notice", who: "Curator", emoji: "🗄️", depth: 0,
+        text: `${pass.archived.length === 1 ? "A skill nobody has used" : `${pass.archived.length} skills nobody has used`} in ${cfg.archiveDays} days moved to the archive: ${pass.archived.join(", ")}. Restore from Settings → Skills.` });
+    }
+    return pass;
+  });
 }

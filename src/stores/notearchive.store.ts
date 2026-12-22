@@ -22,7 +22,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
-import { readJsonFile, writeAtomic, writeJsonAtomic } from "../utils/atomic.js";
+import { changingFile, readJsonFile, writeAtomic, writeJsonAtomic } from "../utils/atomic.js";
 import { parseEntry } from "../services/memory/memfit.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
 import { norm, type Where } from "./memlog.store.js";
@@ -86,22 +86,30 @@ function writeArchive(where: Where, notes: ArchivedNote[]) {
   noteWritten();
 }
 
+// A place's archive is read, changed and written back under its file's lock: two processes each
+// archiving a note there would otherwise each write back the list they read, less the other's note.
+const changingArchive = <T>(where: Where, fn: () => T): T => { const file = archiveFile(where); return file ? changingFile(file, fn) : fn(); };
+
 // Add a note to the end of its place's archive.
 export function appendArchive(where: Where, note: ArchivedNote) {
-  writeArchive(where, [...archiveToChange(where), { text: note.text.replace(/\s+/g, " ").trim(), ...(note.date ? { date: note.date } : {}), archived: note.archived, why: note.why }]);
+  return changingArchive(where, () => {
+    writeArchive(where, [...archiveToChange(where), { text: note.text.replace(/\s+/g, " ").trim(), ...(note.date ? { date: note.date } : {}), archived: note.archived, why: note.why }]);
+  });
 }
 
 // Take a note out of its place's archive: the newest archived that says this (text: its words, or
 // its line as written). Returns it, or null when it isn't there.
 export function takeFromArchive(where: Where, text: string): ArchivedNote | null {
-  const list = archiveToChange(where), want = norm(text);
-  if (!want) return null;
-  let at = -1;
-  for (let i = list.length - 1; i >= 0 && at < 0; i--) if (norm(list[i].text) === want) at = i;
-  if (at < 0) return null;
-  const [note] = list.splice(at, 1);
-  writeArchive(where, list);
-  return note;
+  return changingArchive(where, () => {
+    const list = archiveToChange(where), want = norm(text);
+    if (!want) return null;
+    let at = -1;
+    for (let i = list.length - 1; i >= 0 && at < 0; i--) if (norm(list[i].text) === want) at = i;
+    if (at < 0) return null;
+    const [note] = list.splice(at, 1);
+    writeArchive(where, list);
+    return note;
+  });
 }
 
 // ---------- When a note last came back ----------
@@ -109,9 +117,11 @@ type Restored = { where: Where; key: string; time: string };
 const restoredList = (): Restored[] => { const l = readJsonFile(RESTORED_PATH, []); return Array.isArray(l) ? l.filter((r: any) => r && typeof r.key === "string" && typeof r.where === "string" && typeof r.time === "string") : []; };
 // A note came back out of the archive now (or at time).
 export function markRestored(where: Where, text: string, time = new Date().toISOString()) {
-  const key = norm(text);
-  if (!key) return;
-  writeJsonAtomic(RESTORED_PATH, [...restoredList().filter((r) => !(r.where === where && r.key === key)), { where, key, time }].slice(-RESTORED_MAX));
+  return changingFile(RESTORED_PATH, () => {
+    const key = norm(text);
+    if (!key) return;
+    writeJsonAtomic(RESTORED_PATH, [...restoredList().filter((r) => !(r.where === where && r.key === key)), { where, key, time }].slice(-RESTORED_MAX));
+  });
 }
 // When each note came back, by "<where>\n<words>": the latest time.
 export function restoredTimes(): Map<string, number> {

@@ -9,7 +9,7 @@
 //     breakers   the kinds and sources that are down a level since you undid or vetoed two of theirs in
 //                a week, until you raise them again; raised: when you last did, per key.
 
-import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
+import { changingFile, readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import type { AutoKind, Decision, Level } from "../services/memory/levels.service.js";
 import type { Proposal } from "../services/memory/keeping.service.js";
 import type { RetiredRule, Rule } from "./rules.store.js";
@@ -56,9 +56,12 @@ export function saveAuto(f: AutoFile, now = Date.now()) {
   const since = now - KEEP_DAYS * 86_400_000;
   writeJsonAtomic(PATH, { ...f, changes: f.changes.filter((c) => new Date(c.time).getTime() >= since), decisions: f.decisions.slice(-DECISIONS_MAX) });
 }
+// Read, changed and saved under the file's lock: a run in another process changes it too.
 export function changeAuto(fn: (f: AutoFile) => void): AutoFile {
-  const f = loadAuto();
-  fn(f);
-  saveAuto(f);
-  return f;
+  return changingFile(PATH, () => {
+    const f = loadAuto();
+    fn(f);
+    saveAuto(f);
+    return f;
+  });
 }

@@ -11,10 +11,10 @@
 //
 // Recording never throws. No imports from the rest of the camp but the rules store and atomic.ts.
 
-import { readFileSync, statSync } from "node:fs";
-import { archiveText } from "./archive.store.js";
+import { statSync } from "node:fs";
+import { halfOver, trimLog } from "./archive.store.js";
 import { loadRules, type Rule, type RulePlace } from "./rules.store.js";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { appendLine, readJsonl } from "../utils/atomic.js";
 import { campFile } from "../config/paths.js";
 
 export const HEALTH_PATH = campFile("rule-health.jsonl");
@@ -49,14 +49,8 @@ export function recordHealth(lines: HealthLine[]): void {
 // Once the file is large, keep its newer half and put the older half in the archive. A rule's
 // last relevant date then reads from what's kept: at 5 MB, that's still many months of runs.
 export function trimHealth(maxBytes = MAX_FILE_BYTES): boolean {
-  try {
-    if (statSync(HEALTH_PATH).size <= maxBytes) return false;
-    const lines = readFileSync(HEALTH_PATH, "utf8").split("\n").filter(Boolean);
-    const keep = Math.ceil(lines.length / 2);
-    if (keep < lines.length) archiveText("rule-health", "rule-health", lines.slice(0, lines.length - keep).join("\n") + "\n");
-    writeAtomic(HEALTH_PATH, lines.slice(-keep).join("\n") + "\n");
-    return true;
-  } catch { return false; }
+  try { if (statSync(HEALTH_PATH).size <= maxBytes) return false; } catch { return false; }
+  return trimLog(HEALTH_PATH, "rule-health", halfOver(maxBytes));
 }
 
 export function healthLines(): HealthLine[] {

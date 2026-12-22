@@ -31,7 +31,7 @@
 // cites comments by id, and the reviewers and pull requests on a rule are taken from those
 // comments, never from what the model says about them.
 
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { GENERAL, getProject } from "./conversations.service.js";
 import { findLink } from "./links.service.js";
 import { ghFetcher, repoOf, type Fetcher } from "./pulls.service.js";
@@ -257,13 +257,15 @@ export const studyMark = (projectId: string): StudyMark | undefined => marks()[p
 // process: this one's are taken in turn, below). What either put forward is remembered, so neither
 // comes back, and the mark doesn't go back: the one that read further keeps its place.
 function mark(projectId: string, m: StudyMark, was: StudyMark | undefined) {
-  const all = marks(), on = all[projectId];
-  let next = m;
-  if (on && on.studied !== was?.studied && on.repo?.toLowerCase() === m.repo.toLowerCase()) {
-    const proposed = [...new Set([...(Array.isArray(on.proposed) ? on.proposed : []), ...m.proposed])].slice(-REMEMBERED);
-    next = (on.since ?? "") > (m.since ?? "") ? { ...on, proposed, studied: m.studied > on.studied ? m.studied : on.studied } : { ...m, proposed };
-  }
-  writeJsonAtomic(PR_STUDY_PATH, { ...all, [projectId]: next });
+  return changingFile(PR_STUDY_PATH, () => {
+    const all = marks(), on = all[projectId];
+    let next = m;
+    if (on && on.studied !== was?.studied && on.repo?.toLowerCase() === m.repo.toLowerCase()) {
+      const proposed = [...new Set([...(Array.isArray(on.proposed) ? on.proposed : []), ...m.proposed])].slice(-REMEMBERED);
+      next = (on.since ?? "") > (m.since ?? "") ? { ...on, proposed, studied: m.studied > on.studied ? m.studied : on.studied } : { ...m, proposed };
+    }
+    writeJsonAtomic(PR_STUDY_PATH, { ...all, [projectId]: next });
+  });
 }
 // What was kept, as pull requests to show again: their comments numbered e1, e2, …
 const earlierOf = (kept: KeptPull[] | undefined): MergedPull[] => {

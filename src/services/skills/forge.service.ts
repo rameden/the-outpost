@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { skillsStamp } from "../../utils/helpers.js";
 import { posix } from "node:path";
 import type { Interface } from "node:readline/promises";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { ROSTER } from "../../config/roster.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { emit } from "../run/events.service.js";
@@ -159,7 +159,7 @@ function goLive(owner: string, name: string, text: string) {
   noteSkillCreated(`${owner}/${name}`); // its unused clock starts now, not at the curator's next look
   // The skill is live by now, so a list of turned-down ones that can't be read or saved is logged, not
   // thrown: the approval stands, and the skill doesn't go on waiting for review as well.
-  try { if (passedSkills().some((x) => x.owner === owner && x.name === name)) writeJsonAtomic(PASSED_PATH, forgetPassed(owner, name)); }
+  try { changingFile(PASSED_PATH, () => { if (passedSkills().some((x) => x.owner === owner && x.name === name)) writeJsonAtomic(PASSED_PATH, forgetPassed(owner, name)); }); }
   catch (e) { failed(`taking ${owner}/${name} off the skills you turned down`, e); }
 }
 
@@ -295,7 +295,7 @@ export function rejectSkill(owner: string, name: string): boolean {
   const p = findPending(owner, name);
   if (!p) return false;
   const description = frontmatter(readFileSync(p.path, "utf8"), "description");
-  writeJsonAtomic(PASSED_PATH, [...forgetPassed(p.owner, p.name), { owner: p.owner, name: p.name, description, when: new Date().toISOString() }].slice(-MAX_PASSED));
+  changingFile(PASSED_PATH, () => writeJsonAtomic(PASSED_PATH, [...forgetPassed(p.owner, p.name), { owner: p.owner, name: p.name, description, when: new Date().toISOString() }].slice(-MAX_PASSED)));
   clearPending(p);
   emit({ type: "changed", what: "skills" });
   return true;

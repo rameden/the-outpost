@@ -9,7 +9,7 @@ import type { Workspace } from "../services/run/context.service.js";
 import type { ChoicesOffer } from "../shared/choices.js";
 import { expeditionDigest } from "./feed.store.js";
 import { changedFiles } from "../services/run/checkpoints.service.js";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { appendLine, parseJsonl, readJsonl, rewriteLog } from "../utils/atomic.js";
 import { w } from "../services/crew/words.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
 import { campFile } from "../config/paths.js";
@@ -288,15 +288,20 @@ export function threadLines(): { lines: number; runs: number } {
   return { lines: readFileSync(THREADS_PATH, "utf8").split("\n").filter(Boolean).length, runs: all().length };
 }
 export function compactThreads(): number {
-  if (!existsSync(THREADS_PATH)) return 0;
-  // Always from the file itself, never from the cache: what's written back is every run the file has.
-  const raw = readJsonl<Turn>(THREADS_PATH);
-  const turns = rebuild(raw);
-  if (raw.length <= turns.length) return 0;
-  writeAtomic(THREADS_PATH, turns.map((t) => JSON.stringify(t)).join("\n") + "\n");
+  // Always from the file itself, never from the cache, and under its lock: what's written back is
+  // every run the file has, and a run another process records meanwhile is carried over (rewriteLog).
+  let dropped = 0;
+  const done = rewriteLog(THREADS_PATH, (text) => {
+    const raw = parseJsonl<Turn>(text);
+    const turns = rebuild(raw);
+    if (raw.length <= turns.length) return null;
+    dropped = raw.length - turns.length;
+    return turns.map((t) => JSON.stringify(t)).join("\n") + "\n";
+  });
+  if (!done) return 0;
   index = null;
   noteWritten();
-  return raw.length - turns.length;
+  return dropped;
 }
 
 // Turns copied as they are, times included (a fork of a conversation starts with its history).
