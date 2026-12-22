@@ -61,6 +61,14 @@ jobs:
       - name: Build the desktop shell
         run: npx tsx scripts/desktop-build.ts
 
+      # The two browser extensions, each built from the page's and the server's own files: a change
+      # to the game's styles or to the recorder can break them without breaking the page.
+      - name: Build Barnstorm
+        run: npm run extension:build
+
+      - name: Build Outpost Recorder
+        run: npm run recorder:build
+
   # The suite in two halves at once: node's runner takes every other file and vitest every other
   # one of its own, so the six slow browser files land on both sides and the wait about halves.
   tests:
@@ -194,13 +202,15 @@ jobs:
       - name: Tests of the real servers
         run: npx tsx --test --test-reporter=spec --test-timeout=120000 --import ./tests/helpers/exit-watch.ts tests/integration/lsp-nav.test.ts src/services/code/lsp.service.test.ts
 
-  # The check main's ruleset requires, by this name: it passes only when every job above did, so
-  # the builds, both halves, macOS and the language servers all stand behind it. It runs even when
-  # one of them failed (a required check that's skipped counts as passed).
+  # The check main's ruleset requires, by this name: it passes only when every other job in this
+  # file did, so the builds, both halves, macOS, the language servers and both bench bundle smokes
+  # stand behind it: a new job here goes into `needs` too. It runs even when one of them failed (a
+  # required check that's skipped counts as passed). Left out is what isn't in this file: the
+  # run-loop grid (grid.yml), which runs only on pull requests that touch the run loop.
   check:
     name: Typecheck and tests
     if: always()
-    needs: [build, tests, macos, language-servers]
+    needs: [build, tests, macos, language-servers, bench-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

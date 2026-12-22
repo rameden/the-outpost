@@ -1,6 +1,6 @@
 import { StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { signIn } from "./services/api.service.ts";
+import { linkWaiting, signIn } from "./services/api.service.ts";
 import { arriving, DRAWN } from "./starloop/arriving.ts";
 import { holdMark } from "./starloop/arrive.ts";
 import { startThemes } from "./stores/themes.store.ts";
@@ -69,7 +69,8 @@ void signIn().then((signedIn) => {
   // draw, fetch it anyway, so the first code block rarely has to wait for its colours.
   if (signedIn) setTimeout(() => { void loadHighlighter().catch(() => { /* asked for again when there's code */ }); }, HIGHLIGHTER_AFTER_MS);
 });
-// The camp turned this browser's key down part-way (it was given a new one): back to signing in.
-window.addEventListener("camp:signed-out", () => show(false));
+// The camp turned this browser's key down part-way (it was given a new one): back to signing in,
+// unless the link the page was opened with brought a key that hasn't been answered yet.
+window.addEventListener("camp:signed-out", () => { if (linkWaiting()) void signIn().then(show); else show(false); });
 // A sign-in link pasted into this tab's address bar only changes what follows the #: take it.
 window.addEventListener("hashchange", () => { if (location.hash.includes("k=")) void signIn().then(show); });
