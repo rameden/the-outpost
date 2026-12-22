@@ -183,8 +183,8 @@ export function startUnasked() {
 }
 export function unaskedTick() { // (exported for its test)
   try {
-    // Level-2 memory changes whose 24 hours are up, unless you said no (keeping.service.ts). No model, a few file reads.
-    try { applyDue(Date.now(), { installSkill }); } catch (e) { failed("memory changes due", e); }
+    // Level-2 memory changes whose 24 hours since you were shown them are up, unless you said no (keeping.service.ts). No model, a few file reads.
+    try { applyDue(undefined, { installSkill }); } catch (e) { failed("memory changes due", e); }
     const brief = `brief:${date(new Date())}`;
     if (!briefing && !isPaused() && briefDue() && !unaskedWaits.waiting(brief)) {
       briefing = true;
