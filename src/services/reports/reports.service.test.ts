@@ -3,7 +3,8 @@
 // hand-made rules file and health log; when it's due, and that an outpost with no rules gets none.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("rules-report");
@@ -64,4 +65,20 @@ test("a quiet week says so, and an outpost with no rules gets no report", () => 
   assert.ok(Rep.rulesReportText(quiet).includes("Nothing changed in the rules this week"));
   writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] }));
   assert.deepEqual(Rep.rulesReportsDue(new Date(from + 5 * 86_400_000)), []);
+});
+
+test("a chronicle or a rules report written again is swapped in whole, never written over in place", () => {
+  const twice = (path: string, first: () => void, second: () => void) => {
+    first();
+    const ino = statSync(path).ino;
+    second();
+    assert.notEqual(statSync(path).ino, ino, path);
+    assert.deepEqual(readdirSync(dirname(path)).filter((f) => !f.endsWith(".md")), [], "nothing left beside it");
+  };
+  const chronicle = `camp/projects/p1/chronicle/${week}.md`;
+  twice(chronicle, () => Rep.saveChronicle("p1", week, "First."), () => Rep.saveChronicle("p1", week, "Second."));
+  assert.equal(readFileSync(chronicle, "utf8"), "Second.\n");
+  const report = `${Rep.RULES_REPORTS}/${week}.md`;
+  twice(report, () => Rep.writeRulesReport(week), () => Rep.writeRulesReport(week));
+  assert.match(readFileSync(report, "utf8"), /^# Rules, /);
 });
