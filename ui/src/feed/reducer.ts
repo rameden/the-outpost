@@ -46,19 +46,23 @@ export type AskNode = { kind: "ask"; id: string; askId: string; askKind: AskKind
 // The plan you approved, as a list that fills in: each numbered step, and the quests carrying it out.
 // ended: how the run finished, once it has (a step still out then was cut short).
 // exp: the run the quest is in, where that isn't the plan's own (a conversation's trail on the trail map, trail/Ground.tsx).
-export type PlanQuest = { node: string; who: string; emoji: string; status: string | null; exp?: string };
+// unfinished: it came back done, and the step still isn't finished: why (a check still fails, its work isn't in the folder).
+export type PlanQuest = { node: string; who: string; emoji: string; status: string | null; exp?: string; unfinished?: string };
 // after: the steps this one waits for, when the plan said so (the trail map, trail/Trail.tsx, draws them as its edges).
 // ended: how this step's own run finished, where a step is a run of its own (a conversation's trail), not one plan's step.
 // before: it finished before its run was picked up again (after a restart), so no quest of this run carries it out.
-export type PlanStep = { n: number; text: string; after?: number[]; quests: PlanQuest[]; ended?: string; before?: boolean };
+// left: it came back before its run was picked up again and isn't finished: why.
+export type PlanStep = { n: number; text: string; after?: number[]; quests: PlanQuest[]; ended?: string; before?: boolean; left?: string };
 export type PlanNode = { kind: "plan"; id: string; steps: PlanStep[]; ended?: string };
 export type StepState = "todo" | "out" | "done" | "failed" | "stopped";
 // How a step stands. With no quest of its own it's the Quartermaster's to do: done when the run finishes well.
+// A step whose last quest came back done but unfinished (a check still fails, its work isn't in the
+// folder) is failed, not done; so is one that came back that way before the run was picked up.
 export function stepState(step: PlanStep, planEnded?: string): StepState {
   const ended = step.ended ?? planEnded;
-  if (!step.quests.length) return step.before || ended === "done" ? "done" : ended ? "stopped" : "todo";
+  if (!step.quests.length) return step.left ? "failed" : step.before || ended === "done" ? "done" : ended ? "stopped" : "todo";
   if (step.quests.some((q) => q.status === null)) return ended ? "stopped" : "out";
-  return step.quests.every((q) => q.status === "done") ? "done" : "failed";
+  return step.quests.every((q) => q.status === "done") && !step.quests.at(-1)!.unfinished ? "done" : "failed";
 }
 // status null: still out. brief: the quest in a line. started: when it set out. ended: when it
 // came back, however it came back (or its run ended with it still out); none while it is out.
@@ -66,7 +70,8 @@ export function stepState(step: PlanStep, planEnded?: string): StepState {
 // its own branch, and what became of its changes. helper: it was sent by another quest, not by whoever leads.
 export type QuestTree = { link: string; branch: string; state: "working" | "merged" | "kept" | "unchanged"; reason?: string; files?: number };
 export type QuestNode = { kind: "quest"; id: string; who: string; emoji: string; status: string | null; nodes: FeedNode[]; brief?: string; started?: string; ended?: string; step?: number;
-  trees?: QuestTree[]; helper?: boolean; procs?: ProcChip[] };
+  trees?: QuestTree[]; helper?: boolean; procs?: ProcChip[];
+  unfinished?: string }; // it came back done, and what it was sent for still isn't finished: why
 // A background process a crew member started (the "process" event): its chip under the quest (or
 // the run, when no quest started it). ready: found serving on port. end: how it ended, in a few words.
 export type ProcChip = { id: string; command: string; state: "running" | "ready" | "exited"; port?: number; end?: string };
@@ -268,6 +273,10 @@ const RESTARTED = /^The [\w' -]{1,40} was restarted while this was running\.$/;
 export const keptEnd = (text: string) => (RESTARTED.test(text) ? "The {camp} was restarted while this was running." : text);
 const PROVISIONAL_END_TEXT = "This stopped while the page was away, and its ending wasn't kept.";
 
+// A plan's list once its run has ended. A step that never started because one before it isn't
+// finished (held) is not the Quartermaster's own, done with the run: it is marked as left.
+const planEnded = (n: PlanNode, e: EventOf<"expedition_end">): PlanNode => ({ ...n, ended: e.status,
+  ...(e.held?.length ? { steps: n.steps.map((st) => (e.held!.includes(st.n) && !st.quests.length ? { ...st, left: "it comes after a step that isn't finished" } : st)) } : {}) });
 function endExpedition(s: FeedState, e: EventOf<"expedition_end">, provisional = false) {
   const exp = s.open[e.id];
   if (!exp) {
@@ -280,7 +289,7 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">, provisional =
     const failed = e.status === "error" || e.status === "interrupted";
     const cleaned = card.nodes
       .filter((n) => !(n.kind === "notice" && n.kept === PROVISIONAL_END_TEXT))
-      .map((n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));
+      .map((n) => (n.kind === "plan" ? planEnded(n, e) : n));
     s.items = s.items.with(at, {
       ...card,
       nodes: failed ? [...cleaned, notice(`n${e.seq}`, keptEnd(e.text))] : cleaned,
@@ -295,7 +304,8 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">, provisional =
     nodes: failed ? [...n.nodes, notice(`n${e.seq}`, keptEnd(e.text))] : n.nodes,
     end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}), ...(provisional ? { provisional: true } : {}), ...(e.next ? { next: e.next } : {}), ...(e.choices ? { choices: e.choices } : {}) },
   });
-  if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? { ...n, ended: e.status } : n));
+  // A step that never started because one before it isn't finished is not the Quartermaster's own, done with the run.
+  if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? planEnded(n, e) : n));
   // Nothing it started outlives it (procs.service.ts stops them all), though their own "exited" may not have come.
   s.items = replaceNode(s.items, exp.node, (n) => endProcs(n));
   // A quest still out when its run ends (its "return" never came) ended then too.
@@ -383,11 +393,11 @@ function addDispatch(s: FeedState, e: EventOf<"dispatch">) {
 function addReturn(s: FeedState, e: EventOf<"return">) {
   endLive(s, e);
   const quest = e.expeditionId && e.questId ? s.open[e.expeditionId]?.quests[e.questId] : undefined;
-  if (quest) s.items = replaceNode(s.items, quest.node, (n) => (n.kind === "quest" ? { ...n, status: e.status, ...(e.time ? { ended: e.time } : {}) } : n));
+  if (quest) s.items = replaceNode(s.items, quest.node, (n) => (n.kind === "quest" ? { ...n, status: e.status, ...(e.time ? { ended: e.time } : {}), ...(e.unfinished ? { unfinished: e.unfinished } : {}) } : n));
   const plan = quest && e.expeditionId ? s.open[e.expeditionId]?.plan : undefined;
   if (quest && plan) {
     s.items = replaceNode(s.items, plan, (n) => n.kind !== "plan" ? n
-      : { ...n, steps: n.steps.map((st) => (st.quests.some((q) => q.node === quest.node) ? { ...st, quests: st.quests.map((q) => (q.node === quest.node ? { ...q, status: e.status } : q)) } : st)) });
+      : { ...n, steps: n.steps.map((st) => (st.quests.some((q) => q.node === quest.node) ? { ...st, quests: st.quests.map((q) => (q.node === quest.node ? { ...q, status: e.status, ...(e.unfinished ? { unfinished: e.unfinished } : {}) } : q)) } : st)) });
   }
   if (e.questId) s.quests = s.quests.filter((q) => !(q.id === e.questId && q.expId === e.expeditionId));
   // Back from this one, but still out on another: they aren't at camp yet.
@@ -408,7 +418,7 @@ function addPlan(s: FeedState, e: EventOf<"plan">) {
     before = old?.steps ?? [];
     // A step that finished before the run was picked up (after a restart) has no quest here: it is listed as done.
     const node: PlanNode = { kind: "plan", id: `p${e.seq}`, steps: e.steps.map((st) => ({ n: st.n, text: st.text, ...(st.after?.length ? { after: st.after } : {}), quests: before.find((b) => b.n === st.n)?.quests ?? [],
-      ...(e.done?.includes(st.n) ? { before: true } : {}) })) };
+      ...(e.done?.includes(st.n) ? { before: true } : {}), ...(e.unfinished?.some((u) => u.n === st.n) ? { left: e.unfinished.find((u) => u.n === st.n)!.why } : {}) })) };
     // The card it was approved on folds its text away: the list says it now. (The newest approved plan card.)
     const card = x.nodes.findLastIndex((n) => n.kind === "ask" && n.askKind === "plan" && n.outcome !== null);
     const approved = card >= 0 ? x.nodes[card] : null;

@@ -549,3 +549,16 @@ test("a quest's brief in a line: how it opens, without the markdown or a 'Goal:'
   assert.equal(briefLine(""), "");
   assert.equal(briefLine(undefined), "");
 });
+
+// (Last in the file: it adds a run to the conversation the tests above read.)
+test("a pull request's description says which steps of the plan weren't finished, from the run's record and not from its reply", async () => {
+  const w = ws[link.name];
+  recordTurn({ thread: "run1", expedition: "run-left", agent: "quartermaster", direct: false, task: "Finish MP-544", status: "done", workspaces: ws, jira: "MP-544",
+    unfinished: ["Step 1 (Artificer) is not finished: its checks still fail (✗ npm run lint in links/web); what it changed in links/web is in the folder.", "Step 2 wasn't started: it comes after step 1."],
+    reply: "All of the plan is done.\n\n## Not finished\nThe camp adds this, whatever is said above: not every step of the plan is finished.\n- Step 1 (Artificer) is not finished: its checks still fail.\n- Step 2 wasn't started: it comes after step 1.\n\nNothing checked what changed in links/web." });
+  const d = await prs.draftPullRequest(w, { expedition: "run-left", ask: async () => { throw new Error("no model"); } });
+  assert.match(d.body, /## Not finished\n- Step 1 \(Artificer\) is not finished: its checks still fail \(✗ npm run lint in links\/web\); what it changed in links\/web is in the folder\.\n- Step 2 wasn't started: it comes after step 1\.\n\n\(As Outpost /);
+  assert.equal(d.body.match(/## Not finished/g)?.length, 1, "once, as a section of its own");
+  assert.match(d.body, /## Notes from the run\nAll of the plan is done\.\n+Nothing checked what changed in links\/web\./, "and the rest of the reply is still the run's notes");
+  assert.doesNotMatch(d.body, /The camp adds this/);
+});

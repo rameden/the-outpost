@@ -28,7 +28,8 @@ export type CampEventBody =
   // changed: files its file tools changed. workspaces: the worktrees it worked in, and where each stands.
   // repo: it had a linked git repository with a remote to work in (so there can be a pull request for what it did).
   // next: the next step it offered, which the page shows as a button under the reply (nextstep.service.ts).
-  | { type: "expedition_end"; id: string; status: string; text: string; changed?: number; repo?: boolean;
+  // held: the plan's steps that never started because a step before them came back and isn't finished.
+  | { type: "expedition_end"; id: string; status: string; text: string; changed?: number; repo?: boolean; held?: number[];
       next?: { id: string; label: string; who: string };
       choices?: ChoicesOffer; // choices offered for the user to pick from with a button (choices.service.ts), shown as rows under the reply
       workspaces?: { link: string; path: string; branch: string; base?: string; created?: boolean; changed: number; commits: number }[] }
@@ -62,8 +63,10 @@ export type CampEventBody =
   // The plan you approved, as its numbered steps: the feed keeps them as a list that fills in as quests go out and come back.
   // after: the steps a step waits for, when the plan said so ("(after 1, 2)"); the trail map draws them as its edges.
   // done: the steps that have already finished and that nobody is sent for (a plan picked up after a restart).
-  | { type: "plan"; steps: { n: number; text: string; after?: number[] }[]; done?: number[] }
-  | { type: "return"; who: string; emoji: string; status: string; questId?: string }
+  // unfinished: the steps that came back before then and aren't finished, each with why (a check that still fails, work that isn't in the folder).
+  | { type: "plan"; steps: { n: number; text: string; after?: number[] }[]; done?: number[]; unfinished?: { n: number; why: string }[] }
+  // unfinished: it came back done, and what it was sent for still isn't finished: why (a check still fails, its work isn't in the folder).
+  | { type: "return"; who: string; emoji: string; status: string; questId?: string; unfinished?: string }
   // waiting: on a plan, the plans from its conversation already waiting to start (it asks if it replaces them)
   | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; standing?: string } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. standing: a yes keeps commands the camp runs by itself from then on (Question in ask.service.ts)
   | { type: "explained"; id: string; text: string } // an approval, in plain words (explain.service.ts)

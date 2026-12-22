@@ -154,7 +154,7 @@ export function Log({ nodes, live, view }: { nodes: FeedNode[]; live?: boolean; 
               {planRowsOf(seg, stands).map((r) => ("quest" in r
                 ? <Item key={r.quest.id} node={r.quest} view={view} />
                 : <Row key={`step-${r.step.n}`} state={rowStateOf(r.state)} time={String(r.step.n)} what={r.step.text}
-                    says={r.state === "todo" ? (r.step.after?.length ? `after ${plural(r.step.after.length, "step")} ${r.step.after.join(", ")}` : "queued") : r.state === "stopped" ? "cut short" : undefined} />))}
+                    says={r.state === "todo" ? (r.step.after?.length ? `after ${plural(r.step.after.length, "step")} ${r.step.after.join(", ")}` : "queued") : r.state === "stopped" ? "cut short" : r.state === "failed" && r.step.left ? "not finished" : undefined} />))}
             </PlanSteps.Provider>
             {stands && total}
           </PlanList>

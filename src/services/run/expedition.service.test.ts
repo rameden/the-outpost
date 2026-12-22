@@ -2,6 +2,7 @@
 // (boardLeftBy) and picked up (pickUp), field by field, on each of the three ways a run is left.
 // And the plan revised under it: what a revision keeps, and where a step that was out lands.
 import { after, test } from "node:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import type { Expedition } from "./expedition.service.ts";
@@ -24,8 +25,9 @@ const TRANSCRIPT = [{ role: "user", content: "Read the code." }, { role: "assist
 function everyField(thread: string, id: string): Required<Expedition> {
   const file = recordSession("scout", { source: "user", task: "Read the code", result: "Read it", status: "done", messages: TRANSCRIPT });
   const board: Required<PlanBoard> = { steps: STEPS, out: new Map([[2, 1]]), done: new Set([1]), ended: new Map([[1, "done"]]),
-    waiting: new Map([[3, 1]]), unmerged: new Map([[1, "outpost/quest-1"]]), reports: new Map([[1, { who: "Scout", text: "the bug is in parse()" }]]),
-    turned: new Set([() => {}]), before: new Set([1]) };
+    waiting: new Map([[3, 1]]), work: new Map([[1, { status: "done", places: [{ link: "repo", at: "folder" as const, commit: "abc1234567890" }], checks: { repo: [{ mark: "✓" as const, command: "npm test" }] } }]]),
+    reports: new Map([[1, { who: "Scout", text: "the bug is in parse()" }]]),
+    turned: new Set([() => {}]), before: new Set([1]), anyway: new Set([3]) };
   return { planApproved: true, job: "nightly", parked: { text: "1. later", ask: "ask-1" }, thread, id, project: "proj", shown: "fix the parser",
     board, reviewed: true, authors: new Set(["claude-opus-5-5"]), full: true, earlier: ["run-0"],
     unchecked: new Map([["/work/repo", ["npm test"]]]), checks: new Map([["repo", [{ mark: "✓", command: "npm test" }]]]), out: 1, linked: ["/work/other"],
@@ -52,8 +54,9 @@ const CARRIED: Record<string, (was: Was, now: Expedition, how: { resumed: boolea
     assert.deepEqual(b.steps, was.board.steps);
     assert.deepEqual([...b.done], [...was.board.done]);
     assert.deepEqual([...b.reports], [...was.board.reports]);
+    assert.deepEqual([...b.work], [...was.board.work], "where each finished step's work is, and how its checks ended");
     assert.deepEqual([...b.before!], [...was.board.done], "a step done before the pick-up is answered once instead of sent (finishedBefore)");
-    for (const k of BOARD_NOT_CARRIED) assert.equal((b[k] as Map<unknown, unknown> | Set<unknown>).size, 0, `board.${k}`);
+    for (const k of BOARD_NOT_CARRIED) assert.equal((b[k] as Map<unknown, unknown> | Set<unknown> | undefined)?.size ?? 0, 0, `board.${k}`);
   },
   reviewed: (was, now) => assert.equal(now.reviewed, was.reviewed),
   full: (was, now) => assert.equal(now.full, was.full),
@@ -91,15 +94,17 @@ const NOT_CARRIED: Record<string, string> = {
   carrying: "only while an offered step is being sent",
   reentry: "the way back into a run while its Quartermaster is at work: a run that takes it up makes its own",
 };
-// Of the board, what isn't on disk: nothing was out, waiting or merged-back-pending when the run that picks it up began (boardFrom).
-const BOARD_NOT_CARRIED = ["out", "ended", "waiting", "unmerged", "turned"] as const;
+// Of the board, what isn't on disk: nothing was out or waiting when the run that picks it up began (boardFrom),
+// and a step refused once is refused once again. (ended crosses only for a step that came back unfinished
+// on its own terms, with its work: there is none here. The tests at the foot have that.)
+const BOARD_NOT_CARRIED = ["out", "ended", "waiting", "turned", "anyway"] as const;
 
 test("the record's fields are each carried or on the list of those that aren't, with a reason", () => {
   const keys = Object.keys(everyField("t-keys", "k1")).sort();
   assert.deepEqual([...Object.keys(CARRIED), ...Object.keys(NOT_CARRIED)].sort(), keys,
     "a field of Expedition is neither carried across a pick-up (CARRIED) nor on the list of those that aren't (NOT_CARRIED)");
   const boardKeys = Object.keys(everyField("t-keys", "k2").board).sort();
-  assert.deepEqual([..."steps done reports before".split(" "), ...BOARD_NOT_CARRIED].sort(), boardKeys, "a field of PlanBoard nobody decided about");
+  assert.deepEqual([..."steps done reports before work".split(" "), ...BOARD_NOT_CARRIED].sort(), boardKeys, "a field of PlanBoard nobody decided about");
 });
 
 // What runExpedition does when it starts as a reply to `run`: what it may take up (kept.service.ts), the board, the pick-up.
@@ -258,4 +263,94 @@ test("SP-4-n: a run that breaks off before any plan stands still hands on who th
   keepBoard(was);
   closeRun("t-noboard", "p1", LEFT_BY_FAILURE);
   assert.deepEqual(replyTo("t-noboard", "p1", "p2").now.named, was.named);
+});
+
+// ---------- Where a step's work is crosses with it (the other audit's findings 16 and 18) ----------
+const { cameBack, goesNow, finishedBefore } = await import("./planboard.service.ts");
+const KEPT = { status: "done", places: [{ link: "repo", at: "branch" as const, branch: "outpost/quest-1a2b3c4d", tip: "f00f00f00f00", base: "ba5eba5eba5e", why: "it met other work in the same lines" }] };
+const FAILED = { status: "done", places: [{ link: "repo", at: "folder" as const }], checks: { repo: [{ mark: "✗" as const, command: "npm test" }] } };
+const LANDED = { status: "done", places: [{ link: "repo", at: "folder" as const, commit: "abc1234567890" }] };
+
+test("a step kept on its own branch isn't picked up as finished: the board on disk says where its work is, after a break and after Stop and Resume alike", () => {
+  for (const how of ["break", "stop"] as const) {
+    const thread = `t-kept-${how}`, was: Expedition = { planApproved: true, thread, id: "k1" };
+    standPlan(was, STEPS);
+    cameBack(was.board!, 1, { who: "Scout", text: "Read it.", work: LANDED });
+    cameBack(was.board!, 2, { who: "Engineer", text: "Fixed it.", work: KEPT });
+    keepBoard(was);
+    const stop = new AbortController();
+    if (how === "stop") { youStopped(stop.signal, thread, "k1"); stop.abort(); }
+    closeRun(thread, "k1", how === "stop" ? leftBy("stopped", stop.signal) : LEFT_BY_FAILURE);
+    const saved = boardLeftBy(thread, "k1")!;
+    assert.deepEqual(saved.done.map((d) => [d.n, d.work]), [[1, LANDED]]);
+    assert.deepEqual(saved.unfinished?.map((u) => [u.n, u.work]), [[2, KEPT]]);
+    const { now } = replyTo(thread, "k1", "k2", { resume: how === "stop" });
+    assert.deepEqual([...now.board!.done], [1], "only the step whose work is in the folder is done");
+    assert.match(now.board!.ended.get(2)!, /is NOT in the folder: it is kept on the branch outpost\/quest-1a2b3c4d/);
+    assert.equal(goesNow(now.board!, 3), false, "the step after it doesn't start as if it were merged");
+    assert.deepEqual(planEvent(now, STEPS), { type: "plan", steps: STEPS, done: [1], unfinished: [{ n: 2, why: now.board!.ended.get(2)! }] }, "and the page's list has it as neither done nor never sent");
+    assert.match(finishedBefore(now.board!, 2, false) ?? "", /^Not sent yet: step 2 .* \(Engineer\), and it is NOT finished/);
+    // Picked up a second time (the run that picked it up broke off too): the same again.
+    closeRun(thread, "k2", LEFT_BY_FAILURE);
+    const twice = replyTo(thread, "k2", "k3").now;
+    assert.deepEqual([[...twice.board!.done], [...twice.board!.ended.keys()], twice.board!.work.get(2)], [[1], [2], KEPT]);
+  }
+});
+
+test("a step whose checks still failed when the run broke off is picked up as that, with the checks that failed", () => {
+  const was: Expedition = { planApproved: true, thread: "t-failed", id: "f1" };
+  standPlan(was, STEPS);
+  cameBack(was.board!, 1, { who: "Engineer", text: "Changed it.", work: FAILED });
+  keepBoard(was);
+  closeRun("t-failed", "f1", LEFT_BY_FAILURE);
+  const { now } = replyTo("t-failed", "f1", "f2");
+  assert.equal(now.board!.done.size, 0);
+  assert.match(now.board!.ended.get(1)!, /^its checks still fail \(✗ npm test in links\/repo\); what it changed in links\/repo is in the folder$/);
+  assert.match(finishedBefore(now.board!, 1, false) ?? "", /Its checks then: ✗ npm test \(FAILED\) in links\/repo\./);
+});
+
+test("a board saved before where the work is was kept: its finished steps are picked up as not known to be in the folder", () => {
+  const was: Expedition = { planApproved: true, thread: "t-older", id: "o1" };
+  standPlan(was, STEPS);
+  was.board!.done.add(1); was.board!.reports.set(1, { who: "Scout", text: "Read it." }); // as a board from before this had it: done, and nothing of where
+  keepBoard(was);
+  closeRun("t-older", "o1", LEFT_BY_FAILURE);
+  assert.deepEqual(boardLeftBy("t-older", "o1")!.done, [{ n: 1, who: "Scout", report: "Read it." }]);
+  const { now } = replyTo("t-older", "o1", "o2");
+  assert.equal(now.board!.done.has(1), false, "never as landed");
+  assert.match(now.board!.ended.get(1)!, /was not on record when it finished/);
+  assert.equal(goesNow(now.board!, 2), false);
+});
+
+test("a step's work that doesn't read right on disk is left out: the step is then one whose work isn't known, not one that landed", () => {
+  const was: Expedition = { planApproved: true, thread: "t-bad", id: "b1" };
+  standPlan(was, STEPS);
+  cameBack(was.board!, 1, { who: "Scout", text: "Read it.", work: LANDED });
+  keepBoard(was);
+  closeRun("t-bad", "b1", LEFT_BY_FAILURE);
+  const dir = process.cwd() + "/camp/runs";
+  const file = `${dir}/t-bad_plan-board.json`;
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  saved.done[0].work = { status: "done", places: [{ link: "repo", at: "somewhere" }] };
+  saved.unfinished = "not a list";
+  writeFileSync(file, JSON.stringify(saved));
+  const read = boardLeftBy("t-bad", "b1")!;
+  assert.deepEqual(read.done, [{ n: 1, who: "Scout", report: "Read it." }]);
+  assert.equal(read.unfinished, undefined);
+});
+
+test("a revised plan keeps where an unchanged step's work is: one kept on a branch is still that, and still holds the step after it", () => {
+  const exp: Expedition = { planApproved: true, thread: "t-revise-kept", id: "v1" };
+  standPlan(exp, STEPS);
+  cameBack(exp.board!, 1, { who: "Scout", text: "Read it.", work: LANDED });
+  cameBack(exp.board!, 2, { who: "Engineer", text: "Fixed it.", work: KEPT });
+  standPlan(exp, [...STEPS, { n: 4, text: "Scribe: write it up", after: [2] }]);
+  assert.deepEqual([...exp.board!.done], [1]);
+  assert.deepEqual(exp.board!.work.get(2), KEPT, "the revision doesn't forget the branch");
+  assert.match(exp.board!.ended.get(2)!, /kept on the branch/);
+  assert.equal(exp.board!.reports.get(2)?.text, "Fixed it.");
+  assert.equal(goesNow(exp.board!, 4), false);
+  // Reworded, it is a new step: nothing of the old one stands for it.
+  standPlan(exp, [STEPS[0]!, { n: 2, text: "Engineer: fix it another way", after: [1] }]);
+  assert.deepEqual([exp.board!.work.has(2), exp.board!.ended.has(2), exp.board!.reports.has(2)], [false, false, false]);
 });

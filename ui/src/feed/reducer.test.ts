@@ -558,6 +558,31 @@ describe("the plan as a list", () => {
     { type: "plan", steps, expeditionId: "A" },
   ];
 
+  test("a step that came back done and isn't finished is failed, not done; so is one left that way before a pick-up, and a step that never started after one", () => {
+    const ordered = [{ n: 1, text: "Backend" }, { n: 2, text: "Studio UI" }, { n: 3, text: "Viewer", after: [1] }];
+    let s = feedOf([...approved.slice(0, 3), { type: "plan", steps: ordered, expeditionId: "A" },
+      { type: "dispatch", ...smith, questId: "q1", expeditionId: "A", brief: "Backend", step: 1 },
+      { type: "dispatch", ...scout, questId: "q2", expeditionId: "A", brief: "Studio UI", step: 2 },
+      { type: "return", ...smith, status: "done", questId: "q1", expeditionId: "A", unfinished: "its checks still fail (✗ npm test in links/web)" },
+      { type: "return", ...scout, status: "done", questId: "q2", expeditionId: "A" },
+    ]);
+    expect(says(s)).toEqual(["1 failed (Artificer)", "2 done (Scout)", "3 todo"]);
+    expect(findNodes(s.items, "quest").map((q) => q.unfinished)).toEqual(["its checks still fail (✗ npm test in links/web)", undefined]);
+    // The run ends "done": the step that never started is not the Quartermaster's own, done with the run.
+    const ended = feedOf([{ type: "expedition_end", id: "A", status: "done", text: "All done.", held: [3] }], s);
+    expect(says(ended)).toEqual(["1 failed (Artificer)", "2 done (Scout)", "3 failed"]);
+    // Without the camp's word on it, a step nobody was sent on is done with a run that ends well (as before).
+    expect(says(feedOf([{ type: "expedition_end", id: "A", status: "done", text: "All done." }], s))[2]).toBe("3 done");
+    // Sent again and back finished, it is done.
+    s = feedOf([{ type: "dispatch", ...smith, questId: "q3", expeditionId: "A", brief: "Backend, fixed", step: 1 }, { type: "return", ...smith, status: "done", questId: "q3", expeditionId: "A" }], s);
+    expect(says(s)[0]).toBe("1 done (Artificer, Artificer)");
+    // Picked up after a break: the plan's list comes with what was finished and what came back unfinished.
+    const picked = feedOf([start("B", "Carry on"), { type: "plan", steps: ordered, done: [2], unfinished: [{ n: 1, why: "what it changed in links/web is NOT in the folder" }], expeditionId: "B" }]);
+    const list = findNodes(picked.items, "plan")[0] as PlanNode;
+    expect(list.steps.map((st) => stepState(st, list.ended))).toEqual(["failed", "done", "todo"]);
+    expect(list.steps[0].left).toBe("what it changed in links/web is NOT in the folder");
+  });
+
   test("what a step waits for comes through with it, and a plan sent again keeps who was on each step", () => {
     const waits = (s: FeedState) => plan(s).steps.map((st) => st.after ?? null);
     const ordered = [{ n: 1, text: "Backend" }, { n: 2, text: "Studio UI" }, { n: 3, text: "I read the diffs", after: [1, 2] }];

@@ -10,7 +10,7 @@ import type { Steering } from "./context.service.js";
 import type { NextStep } from "./nextstep.service.js";
 import type { ChoicesOffer } from "../../shared/choices.js";
 import type { PlanStepLine } from "./plans.service.js";
-import { boardFrom, boardToKeep, type PlanBoard } from "./planboard.service.js";
+import { boardFrom, boardToKeep, emptyBoard, type PlanBoard } from "./planboard.service.js";
 import { forgetBoard, saveBoard, type KeptReview, type KeptSession, type SavedBoard } from "../../stores/planboard.store.js";
 
 // parked: a plan you approved to start later (its text and its card). The run ends without
@@ -56,18 +56,28 @@ export type Reentry = { enter: <R>(fn: () => R) => R; steering?: Steering;
 // What one {quest} needs of the run that sent it (quartermaster.service.ts, sendQuest).
 export type QuestHome = Pick<Expedition, "job" | "unchecked" | "checks" | "reviewed" | "authors" | "earlier" | "carrying">;
 
-// A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
-// steps that are in it unchanged (same number, same words) and had finished under the last one.
+// A plan stands (approved now, or held earlier and started now). A revised plan keeps, for the
+// steps that are in it unchanged (same number, same words), how they stood under the last one:
+// finished, or back unfinished with why, and either way where their work is and what they reported.
+// (A step whose work is kept on a branch is still that after the plan is revised.)
 // The same holds for a plan picked up from a run that broke off: its board is what was (runExpedition).
 // A step it keeps that is out now is out on the new plan too (revisedTo).
 export function standPlan(exp: Expedition, steps: PlanStepLine[]) {
   const was = exp.board;
   const unchanged = (s: PlanStepLine) => was?.steps.find((o) => o.n === s.n)?.text === s.text;
-  const done = new Set(steps.filter((s) => was?.done.has(s.n) && unchanged(s)).map((s) => s.n));
-  const out = new Map(steps.filter((s) => was?.out.get(s.n) && unchanged(s)).map((s) => [s.n, was!.out.get(s.n)!]));
-  exp.board = { steps, out, done, ended: new Map(), waiting: new Map(), unmerged: new Map(),
-    reports: new Map([...(was?.reports ?? [])].filter(([n]) => done.has(n))), turned: new Set(),
-    ...(was?.before ? { before: new Set([...was.before].filter((n) => done.has(n))) } : {}) };
+  const same = new Set(steps.filter(unchanged).map((s) => s.n));
+  const board = emptyBoard(steps);
+  if (was) {
+    for (const n of same) {
+      if (was.done.has(n)) board.done.add(n);
+      if (was.out.get(n)) board.out.set(n, was.out.get(n)!);
+      // (Unfinished by how it came back, not by a Stop that never let it start: that has no work on record.)
+      if (was.work.has(n)) { board.work.set(n, was.work.get(n)!); if (!was.done.has(n) && was.ended.has(n)) board.ended.set(n, was.ended.get(n)!); }
+      if (was.reports.has(n) && (was.done.has(n) || was.work.has(n))) board.reports.set(n, was.reports.get(n)!);
+    }
+    if (was.before) board.before = new Set([...was.before].filter((n) => same.has(n) && (board.done.has(n) || board.ended.has(n))));
+  }
+  exp.board = board;
   if (was) revisedTo.set(was, exp.board);
   keepBoard(exp);
 }
@@ -132,9 +142,12 @@ export function backWith(s: { who: string; carried: Carried; file?: string }): C
 }
 // The plan's steps as the page lists them, with the ones already finished (under the plan as it
 // was before a change, or before the run was picked up) marked done: nobody is sent for those.
+// unfinished: the ones that came back and aren't finished, each with why (a check that still fails,
+// work that isn't in the folder), so the list doesn't show them as done or as never sent.
 export const planEvent = (exp: Expedition, steps: PlanStepLine[]) => {
   const done = steps.filter((s) => exp.board?.done.has(s.n)).map((s) => s.n);
-  return { type: "plan" as const, steps, ...(done.length ? { done } : {}) };
+  const unfinished = steps.filter((s) => !exp.board?.done.has(s.n) && exp.board?.work.has(s.n) && exp.board.ended.has(s.n)).map((s) => ({ n: s.n, why: exp.board!.ended.get(s.n)! }));
+  return { type: "plan" as const, steps, ...(done.length ? { done } : {}), ...(unfinished.length ? { unfinished } : {}) };
 };
 
 // The run this one replies to left a plan standing (it broke off, or you stopped it and this is its

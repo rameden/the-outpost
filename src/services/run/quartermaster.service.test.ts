@@ -104,7 +104,7 @@ test("a step kept by the revision isn't sent again by the run that picks this on
   };
   await assert.rejects(runExpedition("Look it up, then change the plan", { id: "pick-a" }));
   await runsSettled();
-  assert.deepEqual(boardOn("pick-a")?.done, [{ n: 1, who: "Scout", report: "Scout: found it." }], "the board left behind has step 1 done");
+  assert.deepEqual(boardOn("pick-a")?.done, [{ n: 1, who: "Scout", report: "Scout: found it.", work: { status: "done", places: [] } }], "the board left behind has step 1 done, with where its work is: it changed no folder");
 
   events.length = 0; api.seen.length = 0;
   const again = quartermaster([
@@ -342,7 +342,7 @@ const RESTORED = /Outpost note: this task broke off part-way/;
 
 test("a run you stopped keeps its plan, and Resume carries on under it: no plan again, no card, the finished step isn't sent again", async () => {
   await stoppedAfterStep1("stop-a");
-  assert.deepEqual(boardOn("stop-a")?.done, [{ n: 1, who: "Scout", report: "Scout: found it." }], "the board is kept, step 1 done");
+  assert.deepEqual(boardOn("stop-a")?.done, [{ n: 1, who: "Scout", report: "Scout: found it.", work: { status: "done", places: [] } }], "the board is kept, step 1 done");
   assert.equal(boardOn("stop-a")?.approved, true, "as a plan you approved");
   assert.ok(keptFor("stop-a").includes("stop-a_quartermaster.json"), "and so is the Quartermaster's transcript");
 
