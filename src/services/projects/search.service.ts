@@ -15,7 +15,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { CAMP_ROOT } from "../../tools/tools.tool.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
 import { readLines } from "../../utils/lines.js";
-import { secretName, secretPath } from "../../utils/secretnames.js";
+import { secretFolder, secretName, secretPath } from "../../utils/secretnames.js";
 import { otherCampOf } from "../outposts/camps.service.js";
 
 export const SKIP_DIRS = ["node_modules", ".git", "dist", "build", ".next", "coverage"];
@@ -71,7 +71,7 @@ function rg(args: string[], cwd: string, onLine: (line: string) => boolean, end 
 const inCamp = (dir: string) => { const r = relative(CAMP_ROOT, dir); return r === "" || (!r.startsWith(".." + sep) && r !== ".."); };
 function baseArgs(dir: string): string[] {
   const skip = (inCamp(dir) ? SKIP_DIRS : [".git", "node_modules"]).flatMap((d) => ["-g", `!${d}`]);
-  return ["--hidden", ...(inCamp(dir) ? ["--no-ignore"] : []), ...skip, "-g", "!.env*", "-g", "!.DS_Store"];
+  return ["--hidden", ...(inCamp(dir) ? ["--no-ignore"] : []), ...skip, "-g", "!.DS_Store"];
 }
 
 // ---------- Listing files ----------
@@ -111,7 +111,7 @@ function listWithoutRipgrep(dir: string): FileList {
     try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
       if (++seen > WALK_CAP) return { files, truncated: true };
-      if (skip.has(e.name) || secretName(e.name) || e.name === ".DS_Store") continue;
+      if (skip.has(e.name) || (e.isDirectory() ? secretFolder : secretName)(e.name) || e.name === ".DS_Store") continue;
       const abs = join(d, e.name);
       if (otherCampOf(abs)) continue;
       if (e.isDirectory()) stack.push(abs);

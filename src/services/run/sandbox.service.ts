@@ -251,7 +251,22 @@ const withheld = (name: string, value = "") => CAMP_OWN_ENV.test(name) || secret
 export function childEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   const keep = new Set((process.env.CAMP_SHELL_ENV_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean));
   const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env)) if (keep.has(name) || !withheld(name, value)) env[name] = value;
+  const settings: [string, string][] = [];
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!keep.has("GIT_CONFIG_COUNT") && /^GIT_CONFIG_(COUNT|(KEY|VALUE)_\d+)$/.test(name)) continue; // (below)
+    if (keep.has(name) || !withheld(name, value)) env[name] = value;
+  }
+  // Git settings given as numbered pairs. Git stops when one of a pair is missing, so a setting that
+  // carries a secret (a sign-in header, an address with a password in it) goes as a pair, and the rest
+  // are numbered again.
+  if (!keep.has("GIT_CONFIG_COUNT")) for (let i = 0; i < Math.min(Number(process.env.GIT_CONFIG_COUNT) || 0, 1000); i++) {
+    const key = process.env[`GIT_CONFIG_KEY_${i}`], value = process.env[`GIT_CONFIG_VALUE_${i}`];
+    if (key === undefined || value === undefined) continue;
+    if (/extraheader|password|token|secret/i.test(key) || passwordIn(key.replace(/^url\./i, "")) || passwordIn(value)) continue;
+    settings.push([key, value]);
+  }
+  settings.forEach(([key, value], i) => { env[`GIT_CONFIG_KEY_${i}`] = key; env[`GIT_CONFIG_VALUE_${i}`] = value; });
+  if (settings.length) env.GIT_CONFIG_COUNT = String(settings.length);
   return { ...env, ...extra };
 }
 

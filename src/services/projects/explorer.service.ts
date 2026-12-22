@@ -14,7 +14,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { imageType } from "../run/attachments.service.js";
 import { findLink, inside } from "./links.service.js";
-import { secretName } from "../../utils/secretnames.js";
+import { secretFolder, secretName, secretPath } from "../../utils/secretnames.js";
 import { otherCampOf } from "../outposts/camps.service.js";
 import { fail, worktreesOf } from "./repos.service.js";
 import { samePath } from "../../utils/platform.js";
@@ -115,14 +115,15 @@ function locate(root: string, rel: string): { abs: string; real: string; parts: 
   if (isGit(realParts)) throw new Error("Git's own data isn't shown here.");
   return { abs, real, parts, realParts };
 }
-const secretIn = (...lists: string[][]) => lists.some((l) => l.some(secretName));
+// (A last part of "" makes the one before it a folder.)
+const secretIn = (...lists: string[][]) => lists.some((l) => secretPath(l.join("/")));
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 // One folder's contents: folders first, then files, by name.
 export function listFolder(root: string, rel = ""): Listing {
   const { abs, real: realDir, parts, realParts } = locate(root, rel);
-  if (secretIn(parts, realParts)) throw new Error("That folder holds secrets (keys, credentials) and isn't shown here.");
+  if (secretIn(parts.concat(""), realParts.concat(""))) throw new Error("That folder holds secrets (keys, credentials) and isn't shown here.");
   if (otherCampOf(abs) || otherCampOf(realDir)) throw new Error("That's another outpost's own private folder (its keys, settings and conversations), so it isn't shown here.");
   if (inPrivateCamp(realDir, true)) throw new Error("That's the outpost's own private folder (its token, keys, records), so it isn't shown here.");
   if (!statSync(abs).isDirectory()) throw new Error("That's a file, not a folder.");
@@ -142,7 +143,7 @@ export function listFolder(root: string, rel = ""): Listing {
       }
       if (!entry.dir && !entry.outside) entry.size = statSync(path).size;
     } catch { entry.outside = true; } // a broken symlink, or something that vanished meanwhile
-    if (secretName(e.name)) entry.secret = true;
+    if ((entry.dir ? secretFolder : secretName)(e.name)) entry.secret = true;
     entries.push(entry);
   }
   entries.sort((a, b) => Number(b.dir) - Number(a.dir) || byName.compare(a.name, b.name));
@@ -286,7 +287,7 @@ export async function findFiles(root: string, query: string): Promise<string[]> 
   for (const path of all) {
     const low = path.toLowerCase();
     if (!words.every((w) => low.includes(w))) continue;
-    if (path.split("/").some((seg) => secretName(seg) || seg === ".git") || otherCampOf(join(root, path))) continue;
+    if (secretPath(path) || path.split("/").includes(".git") || otherCampOf(join(root, path))) continue;
     const name = low.slice(low.lastIndexOf("/") + 1);
     // The name itself matching beats a folder matching; a name that starts with it beats that; shorter paths first.
     const score = (name === q ? 0 : name.startsWith(words[0]) ? 1 : words.every((w) => name.includes(w)) ? 2 : 3) * 1000 + path.length;

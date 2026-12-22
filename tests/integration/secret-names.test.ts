@@ -15,14 +15,21 @@ const SECRET_FILES = [
   ".env", ".env.local", ".envrc", ".ENV", "server.pem", "Server.PEM", "tls.key", "store.p12", "store.pfx", "id_rsa", "id_rsa.old", "id_dsa", "id_ed25519", "id_ecdsa",
   ".netrc", ".npmrc", ".pypirc", ".pgpass", ".git-credentials", ".vault-token", "credentials", "credentials.json",
   ".ssh/config", ".aws/config", ".gnupg/pubring.kbx", ".SSH/known_hosts",
+  "prod.env", ".dev.vars", "release.keystore", "upload.jks", "putty.ppk", "vault.kdbx", "service-account-prod.json", "client_secret_12.json", "kubeconfig",
+  "terraform.tfstate", "prod.tfvars", "secrets.yml", ".htpasswd", "wp-config.php", ".my.cnf", ".env.example.local", "id_rsa.pub.old",
 ];
-const PLAIN_FILES = ["app.ts", "env.ts", "keyboard.ts", "key.ts", "credentials.ts", "ssh/config", "pem.md", "environment.json", "rsa.ts"];
+const PLAIN_FILES = ["app.ts", "env.ts", "keyboard.ts", "key.ts", "credentials.ts", "ssh/config", "pem.md", "environment.json", "rsa.ts",
+  // What an env file is copied from, a key's public half, and folders of code that share a file's name.
+  ".env.example", ".env.sample", ".env.template", ".env.local.example", "id_rsa.pub", "id_ed25519_work.pub", ".envoy/envoy.yaml", "kubeconfig/loader.go"];
 
 const SECRET_VARS = [
   "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "DATABASE_URL", "DATABASE_URI", "PGPASSWORD", "GITHUB_PAT", "PRIVATE_KEY", "MYSQL_PASSWD", "DB_PASSWD", "SUDO_PASS", "REDIS_URL", "MONGODB_URI",
   "SENTRY_DSN", "ANTHROPIC_API_KEY", "GH_TOKEN", "npm_config__authToken", "BASIC_AUTH", "GOOGLE_APPLICATION_CREDENTIALS", "SLACK_WEBHOOK", "KEY_FOR_X", "SSH_KEY_PASSPHRASE", "SESSION_COOKIE", "MY_JWT", "AZURE_STORAGE_CONNECTION_STRING",
+  "BW_SESSION", "OP_SESSION_team", "STRIPE_SK", "ADMIN_PW", "TOTP_SEED", "MNEMONIC", "AWS_ACCESS_KEY_ID", "API_KEY2", "OPENAIKEY",
 ];
-const PLAIN_VARS = ["PATH", "PWD", "OLDPWD", "HOME", "LANG", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "KEYBOARD_LAYOUT", "TOKENIZERS_PARALLELISM", "SSH_ASKPASS", "GIT_ASKPASS", "NODE_ENV", "EDITOR", "COMPAT_MODE", "PATTERN", "XAUTHORITY"];
+const PLAIN_VARS = ["PATH", "PWD", "OLDPWD", "HOME", "LANG", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "KEYBOARD_LAYOUT", "TOKENIZERS_PARALLELISM", "SSH_ASKPASS", "GIT_ASKPASS", "NODE_ENV", "EDITOR", "COMPAT_MODE", "PATTERN", "XAUTHORITY",
+  "MONKEY", "HOCKEY", "LESSKEY", "KEYCHAIN", "MAX_TOKENS", "MAX_OUTPUT_TOKENS", "TOKEN_LIMIT", "CACHE_KEY_PREFIX", "PRIMARY_KEY_COLUMN", "OAUTH_CLIENT_ID",
+  "COOKIE_DOMAIN", "NEXTAUTH_URL", "PASSWORD_STORE_DIR", "SSH_KEY_PATH", "PYTHONHASHSEED", "XDG_SESSION_ID"];
 
 // ---------- A repository with every one of them, committed, then changed ----------
 const box = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-names-")));
@@ -48,7 +55,7 @@ const { gitFor } = await import("../../src/tools/git.tool.ts");
 const { childEnv } = await import("../../src/services/run/sandbox.service.ts");
 const { redact, forgetSecretsForTests } = await import("../../src/utils/redact.ts");
 const { rememberSecrets } = await import("../../src/services/integrations/mcp.service.ts");
-const { secretName, secretPath, secretVar } = await import("../../src/utils/secretnames.ts");
+const { passwordIn, secretFolder, secretName, secretPath, secretUnread, secretVar, SECRETS_UNREAD } = await import("../../src/utils/secretnames.ts");
 const { campPath, rl } = await import("../../src/tools/tools.tool.ts");
 after(() => { rl.close(); rmSync(box, { recursive: true, force: true }); });
 const link = addLink(repo, "write");
@@ -64,7 +71,18 @@ const throws = (f: () => unknown, why: RegExp) => { try { f(); return false; } c
 
 test("the list itself: a part of a path, and the whole of it", () => {
   refuses("secretPath", secretPath);
-  refuses("secretName", (f) => f.split("/").some(secretName));
+  refuses("secretName and secretFolder", (f) => f.split("/").some((part, i, all) => (i < all.length - 1 ? secretFolder : secretName)(part)));
+  // Git leaves out by its own reading of the patterns; what the git tool says it left out is by ours.
+  const shown = new Set(git("ls-files", "-z", "--", ...SECRETS_UNREAD).split("\0"));
+  assert.deepEqual([...files, ...plain].filter((f) => shown.has(f) === secretUnread(f)), []);
+});
+
+test("a folder that only shares a secret file's name: its code is in the diff, and the file tools say why they won't open it", () => {
+  for (const f of ["src/credentials/login.ts", "certs.key/index.ts", "id_rsa/notes.md"]) {
+    assert.equal(secretUnread(f), false, f);
+    assert.equal(secretPath(f), true, f);
+  }
+  for (const f of ["x/.ssh/config", ".aws/sso/cache.json", "a/.gnupg/b/c"]) assert.equal(secretUnread(f), true, f);
 });
 
 test("file tools: reading and writing in a linked folder", () => {
@@ -164,10 +182,26 @@ test("variables: the list, and what commands, language servers and connectors ar
       assert.deepEqual(SECRET_VARS.filter((n) => n in childEnv()), ["DATABASE_URL", "GITHUB_PAT"]);
     });
   });
+  // Git's numbered settings: one with a secret goes whole, and the rest are numbered again.
+  const pairs = [["user.name", "t"], ["http.https://example.com/.extraHeader", "Authorization: Basic aHVudGVyMg=="], ["url.https://me:hunter2hunter2@example.com/.insteadOf", "https://example.com/"], ["core.abbrev", "9"]];
+  withVars({ GIT_CONFIG_COUNT: "4", ...Object.fromEntries(pairs.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])) }, () => {
+    const env = childEnv();
+    assert.deepEqual(Object.keys(env).filter((n) => n.startsWith("GIT_CONFIG_")).sort().map((n) => env[n]), ["2", "user.name", "core.abbrev", "t", "9"]);
+    assert.match(execFileSync("git", ["config", "--list"], { env, cwd: box, encoding: "utf8" }), /core\.abbrev=9/);
+  });
   // An address with a password in it, under a name that says nothing.
   withVars({ NAMES_UPSTREAM: "https://me:hunter2hunter2@example.com/x", NAMES_PLAIN: "https://example.com/x" }, () => {
     assert.deepEqual(["NAMES_UPSTREAM", "NAMES_PLAIN"].map((n) => n in childEnv()), [false, true]);
   });
+});
+
+test("the secret in a value, whatever the variable is called", () => {
+  for (const [value, secret] of [
+    ["postgres://me:hunter2@db/x", "hunter2"], ["https://ghp_abcdefghijklmnop12@github.com/x", "ghp_abcdefghijklmnop12"], ["https://me@github.com/x", undefined],
+    ["host=db user=me password=hunter2", "hunter2"], ["https://x.test/?a=1&token=abc123&b=2", "abc123"], ["https://x.test/?password=hunter2", "hunter2"],
+    ["-Xmx1g -Djavax.net.ssl.trustStorePassword=changeit", "changeit"], ["password=/a+b/c", "/a+b/c"],
+    ["max_tokens=5", undefined], ["PWD=/home/me", undefined], ["tokenizer=fast", undefined], ["a word about a token = a thing", undefined], ["password=$PGPASSWORD", undefined],
+  ] as const) assert.equal(passwordIn(value), secret, value);
 });
 
 test("variables: the redactor learns the value of each, the environment's and a connector's", () => {

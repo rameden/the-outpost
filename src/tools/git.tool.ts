@@ -28,7 +28,8 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { join, normalize, relative, resolve } from "node:path";
 import { secretPath, SECRETS_UNREAD } from "../utils/secretnames.js";
-import { campPath, PRIVATE_CAMP_DIRS, PRIVATE_CAMP_FILES, type Tool } from "./tools.tool.js";
+import { PRIVATE_CAMP_DIRS, PRIVATE_CAMP_FILES } from "../services/outposts/privatecamp.service.js";
+import { campPath, type Tool } from "./tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { currentSignal } from "../services/run/context.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
