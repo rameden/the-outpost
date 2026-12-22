@@ -80,3 +80,9 @@ test("keyDirs: the chart job's checkout first, then the panel's own, each once",
   assert.deepEqual(keyDirs([{ ...chart, dir: "" }], "/here"), ["/here"]);
   assert.deepEqual(keyDirs([], "/here"), ["/here"]);
 });
+
+test("an update that didn't finish shows on the light before a restart does", () => {
+  const s = demoState();
+  const code = { ...s.code!, behind: 0, commits: [], restart: true, unfinished: "The last update didn't finish: npm install failed. Update again to finish it, before Outpost restarts." };
+  assert.deepEqual(lightOf({ ...s, code }), { colour: "amber", line: "The last update didn't finish: pull again" });
+});

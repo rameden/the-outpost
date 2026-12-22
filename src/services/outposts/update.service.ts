@@ -13,18 +13,27 @@
 // isn't built here: the chart builds it as it starts again, and building it now would hand the
 // outposts still running the old server a page made for the new one.
 //
+// What an update has left to do is kept on disk from before main moves until every step after it
+// has worked (camp/.update-unfinished.json: the commit it set out from). So an install that failed,
+// or that the machine went down in the middle of, isn't taken for an update that's done: the status
+// says so, restarting waits for it, and updating again does what's left even with nothing new to
+// bring in. What's left is worked out from that commit, however many tries (and commits) it takes.
+//
 // What's running doesn't change until it starts again: the chart and every outpost hold the code
 // they started with. `running` is the commit the chart started on, so the page can say a restart
 // is due even after a `git pull` made in a terminal.
 //
-// No imports from the rest of the camp: the chart (scripts/launch.ts) uses it. (utils/gitsafe.ts
-// knows nothing of the camp either: git here runs nothing the checkout's own config names.)
+// Next to nothing from the rest of the camp: the chart (scripts/launch.ts) and the Linux box's panel
+// use it. (utils/gitsafe.ts knows nothing of the camp: git here runs nothing the checkout's own
+// config names.)
 
 import { execFile, execFileSync } from "node:child_process";
 import { runGit } from "../../utils/gitrun.js";
 import { gitSafe, gitSafeFor } from "../../utils/gitsafe.js";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { campFile } from "../../config/paths.js";
+import { readJsonOr, writeAtomic } from "../../utils/atomic.js";
 
 export const BRANCH = "main";
 export const FRESH_MS = 30 * 60_000;
@@ -42,6 +51,7 @@ export type UpdateStatus = {
   checked: string;     // when the upstream was last fetched (ISO), "" if never
   restart: boolean;    // the checkout has moved since the chart started: start again to run it
   canRestart: boolean; // the desktop app or a job (launchd, systemd) keeps the chart running, so it can start again
+  unfinished?: string; // an update moved the checkout, but what comes after hasn't all worked: why. Updating again finishes it
   blocked?: string;    // why this checkout can't be updated from here
   error?: string;      // why the last look failed (no network, no access)
 };
@@ -92,13 +102,33 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
   let fetchedAt = 0;
   let fetchError = "";
   let going: Promise<UpdateResult> | null = null;
+  // What was left was done after the chart had started on this very commit: it runs with the old packages.
+  let finishedSince = false;
+
+  // The update that isn't finished. One that can't be read is one all the same, from nobody knows where.
+  type Left = { from: string; electron: string; why: string };
+  const leftFile = join(o.root, campFile(".update-unfinished.json"));
+  const readLeft = (): Left | null => {
+    if (!existsSync(leftFile)) return null;
+    const was = readJsonOr(leftFile, null) as Partial<Record<keyof Left, unknown>> | null;
+    const text = (x: unknown) => (typeof x === "string" ? x : "");
+    return { from: text(was?.from), electron: text(was?.electron), why: text(was?.why) };
+  };
+  const writeLeft = (left: Left) => writeAtomic(leftFile, JSON.stringify(left) + "\n");
+  const whyUnfinished = (branch: string): string | undefined => {
+    const left = branch === BRANCH ? readLeft() : null; // on another branch, what's installed is its owner's business
+    if (!left) return undefined;
+    return going ? "An update is under way." : `The last update didn't finish: ${left.why || "it was cut off partway"}. Update again to finish it, before Outpost restarts.`;
+  };
 
   async function look(fresh: boolean): Promise<UpdateStatus> {
     const on = await git("symbolic-ref", "--short", "-q", "HEAD"), at = await git("rev-parse", "--short=12", "HEAD");
     const branch = on.ok ? on.out : "", head = at.ok ? at.out : "";
     const up = await git("rev-parse", "--abbrev-ref", "--symbolic-full-name", `${BRANCH}@{upstream}`);
     const upstream = up.ok ? up.out : "";
-    const base = { branch, upstream, head, running: o.running, behind: 0, ahead: 0, commits: [] as Commit[], checked: fetchedAt ? new Date(fetchedAt).toISOString() : "", restart: !!o.running && !!head && head !== o.running, canRestart: o.canRestart };
+    const base: UpdateStatus = { branch, upstream, head, running: o.running, behind: 0, ahead: 0, commits: [], checked: fetchedAt ? new Date(fetchedAt).toISOString() : "", restart: !!o.running && !!head && (head !== o.running || finishedSince), canRestart: o.canRestart };
+    const unfinished = whyUnfinished(branch);
+    if (unfinished) Object.assign(base, { unfinished });
     const unsaid = [on, at, up].find((r) => r.cut);
     if (unsaid) return { ...base, error: `Git couldn't say where this checkout is: ${lastLines(unsaid.out, 3)}` };
     if (!upstream) return { ...base, blocked: `${BRANCH} here doesn't follow a branch anywhere else, so there's nowhere to update it from.` };
@@ -129,33 +159,57 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
   async function apply(): Promise<UpdateResult> {
     const before = await look(true);
     if (before.error) throw new Error(before.upstream && before.error === fetchError ? `Couldn't reach ${before.upstream}: ${before.error}` : before.error);
-    if (before.blocked) throw new Error(before.blocked);
-    if (!before.behind) return { status: before, did: ["Already up to date."] };
+    // Left from an update before: finished here, with whatever is new, or by itself when main can't move.
+    const was = before.branch === BRANCH ? readLeft() : null;
+    if (before.blocked && !was) throw new Error(before.blocked);
+    const move = before.behind > 0 && !before.blocked;
+    if (!move && !was) return { status: before, did: ["Already up to date."] };
 
     const start = await git("rev-parse", "HEAD");
     if (!start.ok) throw new Error(`Git couldn't say which commit this checkout is on, so nothing was moved: ${lastLines(start.out, 3)}`);
-    const from = start.out;
-    const electron = electronVersion(o.root);
-    const moved = await git("merge", "--ff-only", "--quiet", before.upstream);
-    if (moved.cut) throw new Error(`Moving ${BRANCH} forward was cut off (${lastLines(moved.out, 3)}), so some files may already be the new ones. Run git status in the checkout before you restart.`);
-    if (!moved.ok) throw new Error(`Git wouldn't move ${BRANCH} forward:\n${lastLines(moved.out)}`);
-    const did = [`Moved ${BRANCH} forward ${before.behind} ${before.behind === 1 ? "commit" : "commits"}, to ${before.upstream}.`];
-    const diff = await git("diff", "--name-only", from, "HEAD");
-    if (!diff.ok) throw new Error(`${did[0]} But git couldn't say which files changed, so run npm install in the checkout, then restart:\n${lastLines(diff.out, 3)}`);
-    const changed = diff.out.split("\n").filter(Boolean);
+    const left: Left = was ?? { from: start.out, electron: electronVersion(o.root), why: "" };
+    const did: string[] = [];
+    // A step after the move didn't work: noted with why, for the status and the next try.
+    const unfinished = (why: string, says: string) => {
+      try { writeLeft({ ...left, why }); } catch { /* it's noted already, without why */ }
+      return new Error(`${[...did, says].join(" ")}`);
+    };
+    // Noted before anything moves, so however this ends the next update knows. (What stopped the last
+    // try is no longer why.)
+    try { writeLeft({ ...left, why: "" }); }
+    catch (e) { throw new Error(`The update couldn't be noted (${e instanceof Error ? e.message : String(e)}), so nothing was moved.`); }
 
-    if (changed.some((f) => PACKAGES.test(f))) {
+    if (move) {
+      const moved = await git("merge", "--ff-only", "--quiet", before.upstream);
+      if (moved.cut) throw unfinished(`moving ${BRANCH} forward was cut off`, `Moving ${BRANCH} forward was cut off (${lastLines(moved.out, 3)}), so some files may already be the new ones. Run git status in the checkout before you restart.`);
+      if (!moved.ok) {
+        // Nothing moved: only what was left before is still to do.
+        if (was) writeLeft(was); else rmSync(leftFile, { force: true });
+        throw new Error(`Git wouldn't move ${BRANCH} forward:\n${lastLines(moved.out)}`);
+      }
+      did.push(`Moved ${BRANCH} forward ${before.behind} ${before.behind === 1 ? "commit" : "commits"}, to ${before.upstream}.`);
+    }
+    const diff = left.from ? await git("diff", "--name-only", left.from, "HEAD") : { ok: false, out: "" };
+    if (diff.cut) throw unfinished("git couldn't say which files changed", `But git couldn't say which files changed, so run npm install in the checkout, or update again, then restart:\n${lastLines(diff.out, 3)}`);
+    // Where it set out from isn't known (any more): then everything may have changed.
+    const changed = diff.ok ? diff.out.split("\n").filter(Boolean) : null;
+    const any = (what: RegExp) => !changed || changed.some((f) => what.test(f));
+
+    if (any(PACKAGES)) {
       const npm = await run("npm", ["install", "--no-audit", "--no-fund"], 10 * 60_000);
-      if (!npm.ok) throw new Error(`${did[0]} But npm install failed, so restart only once it has worked (run it in the checkout):\n${lastLines(npm.out)}`);
-      did.push("Installed packages: package.json changed.");
+      if (!npm.ok) throw unfinished("npm install failed", `${did.length ? "But npm" : "npm"} install failed, so restart only once it has worked. Update again to try it again:\n${lastLines(npm.out)}`);
+      did.push(changed ? "Installed packages: package.json changed." : "Installed packages.");
     }
     const shellBuilt = existsSync(join(o.root, "desktop", "dist", "main.cjs"));
-    if (shellBuilt && changed.some((f) => SHELL.test(f))) {
+    if (shellBuilt && any(SHELL)) {
       const built = await run(process.execPath, ["--import", "tsx", join("scripts", "desktop-build.ts")], 2 * 60_000);
-      if (!built.ok) throw new Error(`${did.join(" ")} But the desktop app's shell didn't build (npm run app builds it again):\n${lastLines(built.out)}`);
+      if (!built.ok) throw unfinished("the desktop app's shell didn't build", `${did.length ? "But the" : "The"} desktop app's shell didn't build. Update again to try it again (npm run app builds it too):\n${lastLines(built.out)}`);
       did.push("Built the desktop app's shell again.");
     }
-    const bundleChanged = changed.some((f) => BUNDLE.test(f)) || (!!electron && electronVersion(o.root) !== electron);
+    rmSync(leftFile, { force: true });
+    if (was) finishedSince = true;
+    if (!did.length) did.push("Nothing was left to do from the last update.");
+    const bundleChanged = any(BUNDLE) || (!!left.electron && electronVersion(o.root) !== left.electron);
     const appAgain = bundleChanged && existsSync(join(o.root, "desktop", "dist", "Outpost.app"))
       ? "The app's own bundle changed too. Once Outpost has started again, quit it and run npm run app:install in the checkout, then open it again."
       : undefined;
@@ -164,6 +218,8 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
 
   return {
     status: (fresh = false) => look(fresh),
+    // Why a restart should wait (an update under way, or one that didn't finish), without a fetch.
+    unfinished: async () => { const on = await git("symbolic-ref", "--short", "-q", "HEAD"); return whyUnfinished(on.ok ? on.out : on.cut ? BRANCH : ""); },
     // One at a time: a second ask while one is going waits on that one.
     apply: () => {
       if (!going) going = apply().finally(() => { going = null; });

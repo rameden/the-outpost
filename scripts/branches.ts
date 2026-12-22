@@ -50,17 +50,22 @@ export const branchSlug = (branch: string) => branch.toLowerCase().replace(/[^a-
 
 type Ran = { ok: boolean; out: string; err: string; cut?: GitCutBy };
 // A command run without holding up the process (the star chart serves every outpost while a branch
-// is got ready): what it printed, kept, or (stdio "inherit") shown as it goes.
-function run(cmd: string, args: string[], { cwd = undefined as string | undefined, stdio = "pipe" as "pipe" | "inherit", timeout = 120_000, env = process.env as NodeJS.ProcessEnv } = {}): Promise<Ran> {
+// is got ready): what it printed, kept, or (stdio "inherit") shown as it goes. signal: ends it early.
+function run(cmd: string, args: string[], { cwd = undefined as string | undefined, stdio = "pipe" as "pipe" | "inherit", timeout = 120_000, env = process.env as NodeJS.ProcessEnv, signal = undefined as AbortSignal | undefined } = {}): Promise<Ran> {
   return new Promise((done) => {
+    if (signal?.aborted) return done({ ok: false, out: "", err: "stopped" });
     const io: StdioOptions = stdio === "inherit" ? ["ignore", "inherit", "inherit"] : ["ignore", "pipe", "pipe"];
     const child = spawn(cmd, args, { cwd, env, stdio: io });
     let out = "", err = "";
     child.stdout?.on("data", (c: Buffer) => { out += c; });
     child.stderr?.on("data", (c: Buffer) => { err += c; });
     const timer = setTimeout(() => child.kill("SIGTERM"), timeout);
-    child.once("error", (e) => { clearTimeout(timer); done({ ok: false, out, err: e.message }); });
-    child.once("close", (code) => { clearTimeout(timer); done({ ok: code === 0, out: out.trim(), err: err.trim() }); });
+    let hard: NodeJS.Timeout | undefined;
+    const end = () => { child.kill("SIGTERM"); hard = setTimeout(() => child.kill("SIGKILL"), 3000); };
+    signal?.addEventListener("abort", end, { once: true });
+    const over = (ran: Ran) => { clearTimeout(timer); clearTimeout(hard); signal?.removeEventListener("abort", end); done(ran); };
+    child.once("error", (e) => over({ ok: false, out, err: e.message }));
+    child.once("close", (code) => over({ ok: code === 0, out: out.trim(), err: err.trim() }));
   });
 }
 // Every git here has a time limit (src/utils/gitrun.ts) and ends with whatever it started. `cut`: it
@@ -204,15 +209,15 @@ export async function bringPackages(root: string, dir: string, say: (s: string) 
 }
 const readMark = (mods: string) => { try { return readFileSync(join(mods, MARK), "utf8").trim(); } catch { return ""; } };
 
-async function npmCi(dir: string) {
-  const r = await run("npm", ["ci", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, stdio: "inherit", timeout: 15 * 60_000 });
+async function npmCi(dir: string, signal?: AbortSignal) {
+  const r = await run("npm", ["ci", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, stdio: "inherit", timeout: 15 * 60_000, signal });
   if (!r.ok) throw new Error(`npm ci failed in ${dir}${r.err ? `: ${r.err}` : ""}.`);
 }
 
 // A script of the worktree's own (its page build, its server build), run with its own copy of tsx.
-export async function runScript(dir: string, script: string, args: string[] = []): Promise<void> {
+export async function runScript(dir: string, script: string, args: string[] = [], signal?: AbortSignal): Promise<void> {
   const tsx = join(dir, "node_modules", "tsx", "dist", "cli.mjs");
-  const r = await run(process.execPath, [tsx, join(dir, "scripts", script), ...args], { cwd: dir, stdio: "inherit", timeout: 15 * 60_000 });
+  const r = await run(process.execPath, [tsx, join(dir, "scripts", script), ...args], { cwd: dir, stdio: "inherit", timeout: 15 * 60_000, signal });
   if (!r.ok) throw new Error(`${script} failed on this branch.`);
 }
 
@@ -235,10 +240,13 @@ export function prepareBranch(root: string, rawBranch: string, opts: PrepareOpti
 }
 export type PrepareOptions = {
   home?: string; build?: Build; say?: (s: string) => void; pull?: boolean; expect?: string;
-  packages?: (root: string, dir: string, say: (s: string) => void) => Promise<void>;
-  script?: (dir: string, script: string, args?: string[]) => Promise<void>;
+  packages?: (root: string, dir: string, say: (s: string) => void, install?: (dir: string) => Promise<void>) => Promise<void>;
+  script?: (dir: string, script: string, args?: string[], signal?: AbortSignal) => Promise<void>;
+  // Ends getting it ready early (the star chart closing). An install or a build going is stopped,
+  // and is done over the next time; git is let finish, since a worktree cut off part way is no use.
+  signal?: AbortSignal;
 };
-async function getReady(root: string, branch: string, dir: string, { build = "page", say = () => {}, pull = false, expect, packages = bringPackages, script = runScript }: PrepareOptions): Promise<Code> {
+async function getReady(root: string, branch: string, dir: string, { build = "page", say = () => {}, pull = false, expect, packages = bringPackages, script = runScript, signal }: PrepareOptions): Promise<Code> {
   await moving.get(dir)?.catch(() => {});
   if (pull || !existsSync(join(dir, ".git"))) await moveToNewest(root, branch, dir, say);
   if (existsSync(unfinished(dir))) throw new Error(halfMoved(branch, dir));
@@ -249,9 +257,12 @@ async function getReady(root: string, branch: string, dir: string, { build = "pa
   if (want && (!/^[0-9a-f]{7,40}$/.test(want) || !at.commit.startsWith(want))) {
     throw new Error(`${branch} is at ${at.commit.slice(0, 7)} here (${at.subject}), not ${want.slice(0, 7)}: look at it again before you launch it. Nothing of it was run.`);
   }
-  await packages(root, dir, say);
-  if (build === "page" || build === "server") { say(`Building ${branch}'s page (when it's changed)…`); await script(dir, "ui-build.ts", ["--if-stale"]); }
-  if (build === "server") { say(`Building ${branch}'s server…`); await script(dir, "server-build.ts"); }
+  signal?.throwIfAborted();
+  await packages(root, dir, say, (d) => npmCi(d, signal));
+  signal?.throwIfAborted();
+  if (build === "page" || build === "server") { say(`Building ${branch}'s page (when it's changed)…`); await script(dir, "ui-build.ts", ["--if-stale"], signal); }
+  signal?.throwIfAborted();
+  if (build === "server") { say(`Building ${branch}'s server…`); await script(dir, "server-build.ts", [], signal); }
   return { branch, dir, commit: at.commit.slice(0, 12), subject: at.subject };
 }
 

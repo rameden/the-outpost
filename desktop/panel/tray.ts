@@ -29,7 +29,7 @@ export function trayItems(s: PanelState): Item[] {
     { label: "Open panel", action: "panel" },
     { separator: true },
     ...(code && code.branch !== "main" ? [{ label: "Check out main", action: "checkout" as Action, enabled: !busy }] : []),
-    ...(code?.behind ? [{ label: `Pull ${code.behind} ${code.behind === 1 ? "commit" : "commits"}`, action: "pull" as Action, enabled: !busy }] : []),
+    ...(code?.behind || code?.unfinished ? [{ label: code.unfinished ? "Pull again" : `Pull ${code.behind} ${code.behind === 1 ? "commit" : "commits"}`, action: "pull" as Action, enabled: !busy }] : []),
     up ? { label: "Restart Outpost", action: "restart", enabled: !busy } : { label: "Start Outpost", action: "start", enabled: !busy },
     ...(up ? [{ label: "Stop Outpost", action: "stop" as Action, enabled: !busy }] : []),
     { separator: true },

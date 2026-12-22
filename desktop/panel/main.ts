@@ -350,6 +350,9 @@ async function restartOutpost(): Promise<Said> {
   if (state.answering) {
     // The chart notes the outposts it started, so they start again with it; systemd starts it again.
     const res = await chartFetch("/api/restart", true);
+    // An update that isn't finished: asked of systemd instead, it would start new code without its packages.
+    const no = res && !res.ok ? res.body as { error?: string; unfinished?: boolean } | null : null;
+    if (no?.unfinished) return { ok: false, text: no.error ?? "The last update didn't finish: pull again first." };
     if (res?.ok) {
       const others = units.filter((u) => u.role !== "chart" && u.active === "active").map((u) => u.id);
       if (others.length) { const r = await systemctl("restart", others); if (!r.ok) return { ok: false, text: r.out }; }

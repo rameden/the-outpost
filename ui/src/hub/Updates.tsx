@@ -15,11 +15,12 @@ import type { Updates } from "./hooks/useUpdates.ts";
 export function UpdatesButton({ u, pressed, onClick }: { u: Updates; pressed: boolean; onClick: () => void }) {
   const s = u.status;
   const waiting = s && !s.blocked && !s.restart ? s.behind : 0;
+  const title = s?.unfinished ?? (s?.restart ? "Outpost was updated: restart it to use the new code" : waiting ? `${waiting} ${plural(waiting, "update")} to Outpost` : "Look for updates to Outpost");
   return (
     <Button small aria-pressed={pressed} onClick={onClick}
-      title={s?.restart ? "Outpost was updated: restart it to use the new code" : waiting ? `${waiting} ${plural(waiting, "update")} to Outpost` : "Look for updates to Outpost"}>
+      title={title}>
       Updates
-      {s?.restart ? <Pill tone="live">restart</Pill> : waiting ? <Count needs>{waiting}</Count> : null}
+      {s?.unfinished ? <Pill tone="live">unfinished</Pill> : s?.restart ? <Pill tone="live">restart</Pill> : waiting ? <Count needs>{waiting}</Count> : null}
     </Button>
   );
 }
@@ -36,7 +37,7 @@ function RestartSays({ u }: { u: Updates }) {
 export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }) {
   const s = u.status;
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
-  const canUpdate = !!s && !s.blocked && !s.error && s.behind > 0 && !s.restart;
+  const canUpdate = !!s && !s.error && (!!s.unfinished || (!s.blocked && s.behind > 0 && !s.restart));
   return (
     <aside className="hub-panel hub-updates" aria-label="Updates">
       <header>
@@ -46,8 +47,10 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
       <div className="hub-panel-body" aria-live="polite">
         {!s ? <p className="hub-text" role="status">Looking for updates…</p> : <>
           {u.result && <ul className="hub-update-did">{u.result.did.map((d) => <li key={d}>{d}</li>)}</ul>}
-          {s.restart ? <>
-            <p className="hub-text"><b>Restart Outpost to use the update.</b> What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.</p>
+          {s.unfinished ? (
+            <p className="hub-text"><b>{s.unfinished}</b></p>
+          ) : s.restart ? <>
+            <p className="hub-text"><b>Restart Outpost to use the update.</b> {s.running === s.head ? "What's running started before its packages were installed." : <>What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.</>}</p>
             {s.canRestart
               ? <RestartSays u={u} />
               : <p className="hub-quiet">The star chart was started in a terminal: stop it there (Ctrl-C) and run <code>npm start</code> again. Outposts started elsewhere need starting again too.</p>}
@@ -67,16 +70,16 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
             </ul>
           )}
           <p className="hub-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
-          {!s.restart && s.canRestart && <RestartSays u={u} />}
+          {!s.restart && !s.unfinished && s.canRestart && <RestartSays u={u} />}
         </>}
         {u.error && <Banner tone="bad" title={u.error} />}
       </div>
       <footer>
-        {s?.restart && s.canRestart ? (
+        {s?.restart && s.canRestart && !s.unfinished ? (
           <Button variant="primary" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>
         ) : (<>
-          <Button variant="primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" ? "Updating…" : "Update"}</Button>
-          {s?.canRestart && <Button disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>}
+          <Button variant="primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" ? "Updating…" : s?.unfinished ? "Update again" : "Update"}</Button>
+          {s?.canRestart && !s.unfinished && <Button disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>}
         </>)}
         <Button disabled={u.busy !== null} onClick={() => void u.check(true)}>{u.busy === "checking" ? "Looking…" : "Look again"}</Button>
       </footer>

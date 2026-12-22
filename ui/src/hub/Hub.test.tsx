@@ -519,4 +519,29 @@ describe("the star chart's Updates", () => {
     expect(await within(panel).findByText(/run npm start again|npm start/)).toBeTruthy();
     expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
   });
+
+  it("after an update that didn't finish, offers it again and holds the restart back until it has", async () => {
+    const unfinished = "The last update didn't finish: npm install failed. Update again to finish it, before Outpost restarts.";
+    let left: string | undefined = unfinished;
+    const now = () => ({ json: status({ head: "bbbbbbbbbbbb", restart: true, unfinished: left }) });
+    serve([outpost({ running: true, ours: true })], {
+      "/api/update": (body) => {
+        if (!body) return now();
+        left = undefined;
+        return { json: { did: ["Installed packages: package.json changed."], status: now().json } };
+      },
+      "/api/update?fresh=1": now,
+      "/api/quitting": () => ({ json: { stops: [] } }),
+    });
+    render(<Hub />);
+    const button = await screen.findByRole("button", { name: /^Updates/ });
+    await waitFor(() => expect(button.textContent).toBe("Updatesunfinished"));
+    fireEvent.click(button);
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText(unfinished)).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Update again" }));
+    expect(await within(panel).findByText("Installed packages: package.json changed.")).toBeTruthy();
+    expect(await within(panel).findByRole("button", { name: "Restart" })).toBeTruthy();
+  });
 });

@@ -79,3 +79,11 @@ test("askingFor: on the kiosk's screen, everything that stops something or chang
   assert.equal(actionFrom("confirm", s.units), "confirm");
   assert.equal(actionFrom("cancel", s.units), "cancel");
 });
+
+test("an update that didn't finish is said on a refresh, and can be pulled again whatever else is wrong", () => {
+  const code = { ...s.code!, behind: 0, unfinished: "The last update didn't finish: npm install failed. Update again to finish it, before Outpost restarts." };
+  assert.deepEqual(refreshedLine(code), { ok: false, text: code.unfinished });
+  assert.equal(pullRefusal({ ...code, blocked: "main has commits of its own" }), null);
+  assert.equal(pullRefusal({ ...code, unfinished: undefined, blocked: "main has commits of its own" }), "main has commits of its own");
+  assert.match(askingFor("pull-restart", { ...s, code, outposts: [] }, true)?.detail ?? "", /^Finishes the last update/);
+});
