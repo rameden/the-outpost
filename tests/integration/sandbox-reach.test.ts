@@ -443,7 +443,9 @@ test("macOS: rm still removes a folder with a .env in it (node_modules, a build 
 });
 test("what a command could do with .env files besides, it still can: make an .env.example, move one into place, and rename the folder one is in", { skip: !kind && "needs a sandbox" }, async () => {
   const box = envBox(".env");
-  const out = await inRepoBox(box, "echo A= > .env.example && echo B= > t && mv t .env.sample && mv sub sub2 && mv link-.env l && echo all-done");
+  // (A link by a name that doesn't end in .env, since prod.env and its like are hidden, and so held, as well.)
+  symlinkSync(".env", join(box, "link-to-it"));
+  const out = await inRepoBox(box, "echo A= > .env.example && echo B= > t && mv t .env.sample && mv sub sub2 && mv link-to-it l && echo all-done");
   assert.match(out, /all-done/);
   assert.equal(readFileSync(join(box, ".env.example"), "utf8"), "A=\n");
   assert.equal(readFileSync(join(box, ".env.sample"), "utf8"), "B=\n");

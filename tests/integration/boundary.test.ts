@@ -64,7 +64,7 @@ symlinkSync(join(site, ".env"), "into-site-env");
 const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, readOnlyPlanFor, strayWorkspacePath, rl } = await import("../../src/tools/tools.tool.ts");
 const { addLink, removeLink } = await import("../../src/services/projects/links.service.ts");
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
-const { setShellLists, setShellSandbox } = await import("../../src/services/outposts/settings.service.ts");
+const { approvalLevel, setApprovalLevel, setShellLists, setShellSandbox } = await import("../../src/services/outposts/settings.service.ts");
 const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS, KEY_FILES } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
 const explorer = await import("../../src/services/projects/explorer.service.ts");
@@ -847,13 +847,24 @@ test("a command in a linked folder that's since become a hidden one is told so, 
   writeFileSync(join(dir, "hosts.yml"), "oauth_token: moved-signin\n");
   const link = addLink(dir, "write");
   const cwd = `links/${link.name}`, bash = bashFor("artificer").run!;
+  const level = approvalLevel();
+  let asked = 0;
+  setAsker(async () => { asked++; return "n"; });
+  const refused = async (input: { command: string; cwd?: string }) => {
+    const said = String(await bash(input));
+    assert.match(said, /^Not run: .*credential folder/, input.command);
+    assert.doesNotMatch(said, /moved-signin|hosts\.yml/, input.command);
+  };
   try {
+    setApprovalLevel("sandbox");
     assert.match(String(await bash({ command: "cat hosts.yml", cwd })), /moved-signin/, "(read while it's an ordinary folder)");
     process.env.GH_CONFIG_DIR = dir;
-    for (const input of [{ command: "cat hosts.yml", cwd }, { command: `cd ${cwd} && ls` }]) {
-      const said = String(await bash(input));
-      assert.match(said, /^Not run: .*credential folder/, input.command);
-      assert.doesNotMatch(said, /moved-signin|hosts\.yml/, input.command);
-    }
-  } finally { delete process.env.GH_CONFIG_DIR; removeLink(link.name); }
+    await refused({ command: "cat hosts.yml", cwd });
+    await refused({ command: `cd ${cwd} && cat hosts.yml` });
+    // The simple read-only commands run in the sandbox at the level that asks about the rest, too.
+    setApprovalLevel("safe");
+    await refused({ command: "ls", cwd });
+    await refused({ command: `cd ${cwd} && ls` });
+    assert.equal(asked, 0);
+  } finally { delete process.env.GH_CONFIG_DIR; setApprovalLevel(level); removeLink(link.name); }
 });
