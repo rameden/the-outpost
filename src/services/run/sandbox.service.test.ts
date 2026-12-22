@@ -424,7 +424,7 @@ test("sandboxProfile: a hidden path, an outpost's key and every folder above the
   const held = (plan: Parameters<typeof sandboxProfile>[0]) => sandboxProfile(plan, { homes: [others], code: [join(root, "code")], own: "" }).split("\n").find((l) => l.startsWith("(deny file-write-unlink ") && l.includes(join(homedir(), ".ssh")))!;
   const line = held({ writable: [root], unreadable: [join(root, "store/private")] });
   for (const p of ["", "op", "op/camp", "store", "outposts", "code"]) assert.ok(line.includes(`(literal "${join(root, p)}")`), p || "the folder itself");
-  const names = [...line.matchAll(/\(regex "(\^[^"]*tT[^"]*)"\)/g)].map((m) => new RegExp(m[1].replace(/\\\\/g, "\\")));
+  const names = [...line.matchAll(/\(regex "(\^[^"]*\[kK\][^"]*)"\)/g)].map((m) => new RegExp(m[1].replace(/\\\\/g, "\\")));
   assert.ok(!line.includes("process-path"), "for every program, rm too");
   assert.equal(names.length, 1, "one rule for the one camp/ with keys in it");
   for (const p of ["op/camp/.token", "op/camp/.chart-key.tmp-1"]) assert.ok(names[0].test(join(root, p)), p);
