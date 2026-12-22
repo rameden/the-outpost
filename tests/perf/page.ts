@@ -3,7 +3,8 @@
 // perf.ts walks the script; this file is how each step is taken and read.
 
 import type { Browser, Page } from "./chrome.ts";
-import { COMPOSER, INJECT } from "./inject.ts";
+import { INJECT } from "./inject.ts";
+import { COMPOSER } from "./selectors.ts";
 
 const wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
@@ -87,10 +88,13 @@ export async function openTab(browser: Browser, storage: Record<string, Record<s
     async focusComposer(): Promise<boolean> {
       return page.eval(`(() => { const c = document.querySelector(${JSON.stringify(COMPOSER)}); if (!c) return false; c.focus(); const s = getSelection(); s.selectAllChildren(c); s.collapseToEnd(); return document.activeElement === c; })()`);
     },
+    // Selected from the page: ⌘A is the menu bar's on a Mac, and sent this way it selects nothing.
     async clearComposer() {
-      await tab.focusComposer();
-      await tab.key("a", { code: "KeyA", modifiers: process.platform === "darwin" ? 4 : 2 });
+      if (!(await tab.focusComposer())) throw new Error(`the message box, ${COMPOSER}, couldn't be focused`);
+      await page.eval(`(getSelection().selectAllChildren(document.querySelector(${JSON.stringify(COMPOSER)})), 1)`);
       await tab.key("Backspace", { code: "Backspace", keyCode: 8 });
+      const left = await page.eval<string>(`document.querySelector(${JSON.stringify(COMPOSER)})?.textContent ?? ""`);
+      if (left.trim()) throw new Error(`the message box, ${COMPOSER}, wasn't cleared (it held "${left.slice(0, 40)}")`);
     },
     async click(x: number, y: number) {
       for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });

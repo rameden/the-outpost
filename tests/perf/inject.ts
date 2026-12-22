@@ -14,8 +14,7 @@
 // Everything is kept on window.__perf for the harness to read and reset.
 
 import { LAST_ROW } from "./seed.ts";
-
-export const COMPOSER = ".pc-composer [contenteditable]:not([contenteditable='false'])";
+import { COMPOSER } from "./selectors.ts";
 
 export const INJECT = String.raw`(() => {
   if (window.__perf) return;

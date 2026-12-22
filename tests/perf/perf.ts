@@ -20,7 +20,9 @@
 //                                         before, after, the change, and whether it's past the spread (--moved: only those that are)
 //
 // Each pass waits for the machine's load (1 minute) to be 5 or under before it starts; a run with a
-// pass that started over 5 anyway is written with "comparable": false. Nothing here changes the app: what's measured inside the page is put there
+// pass that started over 5 anyway is written with "comparable": false. A step that can't find what it
+// measures (selectors.ts), or that took no number, fails by name: the rest of the run goes on, the
+// failures are listed last, and the command ends with 1. Nothing here changes the app: what's measured inside the page is put there
 // by the harness (inject.ts), and inside the server by a probe loaded through NODE_OPTIONS (probe.mjs).
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -31,10 +33,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { makeThrowaway, type Throwaway } from "../smoke/throwaway.ts";
 import { findChrome, launchChrome, type Browser } from "./chrome.ts";
-import { COMPOSER } from "./inject.ts";
 import { DELTAS, startPerfModel } from "./model.ts";
 import { duplicates, measure, openTab, ownRequests, type Req, type Tab, type Window } from "./page.ts";
 import { runId, seed, SIZES, titleOf, type Size } from "./seed.ts";
+import { COMPOSER, DECOR, FEED, LOADING, PANEL, VIEWS, drawn } from "./selectors.ts";
+import { steps } from "./steps.ts";
 import { LOAD_LIMIT, comparableLoad, compareRuns, formatCompare, formatRun, median, quantile, routeOf, summarize, unusedCssBytes, unusedJsBytes, type Better, type Metric, type Run } from "./stats.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -60,13 +63,14 @@ function put(key: string, value: number | null | undefined, unit: string, better
   if (!specs.has(key)) specs.set(key, { unit, better, note });
   const list = samples.get(key) ?? [];
   list[passNo] = typeof value === "number" && Number.isFinite(value) ? value : null;
+  if (list[passNo] === null) walked.empty(key);
   samples.set(key, list);
 }
 const notes: string[] = [];
 const noteOnce = (s: string) => { if (!notes.includes(s)) notes.push(s); };
-async function step(name: string, fn: () => Promise<void>) {
-  try { await fn(); } catch (e) { noteOnce(`pass ${passNo + 1}: "${name}" failed: ${e instanceof Error ? e.message : String(e)}`); say(`  ${name} failed: ${e instanceof Error ? e.message : e}`); }
-}
+// Each step by name, and what failed (steps.ts): any failure at all, and the command ends with 1.
+const walked = steps(say);
+const { step, fail, failures } = walked;
 
 // ---------- The bundles: what index.html loads up front, raw, gzip -9 and the brotli copy that's served ----------
 function bundles() {
@@ -238,7 +242,7 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
         throw new NeverRendered(`the page never became usable on its first open, so nothing was measured${tab.errors.length ? `. It threw: ${tab.errors.slice(0, 3).join(" | ")}` : ""}. Build ui/dist from a clean tree (a worktree whose node_modules links another checkout's can bundle React twice) and run again`);
       }
       await step(`open ${size} warm`, async () => { await openPage(tab, `${base}/c/${threads[size]}`, `c${size}.warm`, { cold: false, size }); });
-      if (passNo === 0 && size === 50 && !(await tab.perf<number>("P.injected").catch(() => 0))) noteOnce("React never handed itself to the injected DevTools hook: commit counts are missing");
+      if (passNo === 0 && size === 50 && !(await tab.perf<number>("P.injected").catch(() => 0))) fail("react hook", "React never handed itself to the injected DevTools hook, so every commit count is 0");
       for (const e of new Set(tab.errors)) noteOnce(`the page threw (c${size}): ${e}`);
     } finally { await browser.close(); }
   }
@@ -258,7 +262,9 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
   const { browser, tab } = await fresh();
   try {
     await tab.go(`${base}/c/${threads[500]}`);
-    for (let i = 0; i < 300 && !(await tab.perf<number>("P.lastRowAt").catch(() => 0)); i++) await wait(100);
+    let there = 0;
+    for (let i = 0; i < 300 && !there; i++) { there = await tab.perf<number>("P.composerAt && P.lastRowAt").catch(() => 0); if (!there) await wait(100); }
+    if (!there) throw new Error(`the 500-row conversation wasn't open in 30s: ${COMPOSER} or its last row never showed`);
     await tab.settle(2000, 20_000);
 
     // Idle, in front.
@@ -287,8 +293,11 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
       await other.send("Page.bringToFront");
       await wait(1000);
       const hidden = await tab.page.eval<boolean>("document.hidden");
-      if (!hidden) noteOnce("idle hidden: the page didn't report itself hidden behind another tab");
-      const w = await measure(tab, () => wait(IDLE_S * 1000), { walk: false });
+      const w = hidden ? await measure(tab, () => wait(IDLE_S * 1000), { walk: false }) : null;
+      await browser.cdp.send("Target.closeTarget", { targetId: other.targetId }).catch(() => {});
+      await tab.page.send("Page.bringToFront");
+      await wait(1000);
+      if (!w) throw new Error("the page didn't report itself hidden behind another tab");
       const perMin = 60_000 / w.ms;
       put("api.idle.hidden.requestsPerMin", ownRequests(w.requests).length * perMin, "/min");
       put("react.idle.hidden.commitsPerMin", w.commits * perMin, "/min");
@@ -297,9 +306,6 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
         for (const r of ownRequests(w.requests)) { const p = new URL(r.url).pathname; by.set(p, (by.get(p) ?? 0) + 1); }
         noteOnce(`idle hidden (${IDLE_S}s): ${[...by].sort((a, b) => b[1] - a[1]).map(([p, n]) => `${p} ×${n}`).join(", ") || "no requests"}`);
       }
-      await browser.cdp.send("Target.closeTarget", { targetId: other.targetId }).catch(() => {});
-      await tab.page.send("Page.bringToFront");
-      await wait(1000);
     });
 
     // Typing: 20 keys into the message box, then cleared.
@@ -307,6 +313,8 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
       if (!(await tab.focusComposer())) throw new Error("the message box couldn't be focused");
       const text = "measuring each key ty";
       const w = await measure(tab, async () => { await tab.type(text, 60); await wait(500); });
+      const typed = await tab.page.eval<string>(`document.querySelector(${JSON.stringify(COMPOSER)})?.textContent ?? ""`);
+      if (!typed.replace(/\u00a0/g, " ").includes(text)) throw new Error(`the keys didn't land in the message box, ${COMPOSER} (it held "${typed.slice(0, 40)}")`);
       const inputs = await tab.perf<{ name: string; delay: number; paint: number }[]>("P.inputs");
       const keys = inputs.filter((i) => i.name === "keydown");
       put("react.key.commitsPerKey", w.commits / text.length, "/key");
@@ -335,6 +343,7 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
           await tab.settle(800, 10_000);
         });
         const p = await tab.perf<{ at: number; inputs: { name: string; at: number; delay: number; paint: number }[] }>("({ at: P.lastRowAt, inputs: P.inputs })");
+        if (!p.at) throw new Error(`"${titleOf(to)}" was clicked in the list, and its last row never showed`);
         const click = p.inputs.find((i) => i.name === "pointerdown");
         put(`load.switch.${label}.lastRowOnScreen`, click && p.at ? p.at - click.at : null, "ms", "lower", "the click to the conversation's last row on screen");
         put(`dom.input.switch.${label}.toPaint`, click?.paint, "ms");
@@ -367,6 +376,7 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
       put("dom.input.sendDelay", send?.delay, "ms");
       put("dom.input.sendToPaint", send?.paint, "ms");
       const deltas = w.sse.filter((e) => e.type === "text_delta").length;
+      if (!deltas) throw new Error("no text_delta reached the page's event stream while the reply streamed");
       put("api.stream.open.deltasOnStream", deltas, "count", "lower", `the stand-in sends ${DELTAS.length} deltas a reply`);
       perDelta("delta.open", w, deltas);
       put("dom.stream.framesOver50", frames.over50, "count");
@@ -391,21 +401,30 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
         await t.event("the other reply's end", (e) => e.type === "expedition_end" && e.id === start.id, at, 60_000);
         await wait(500);
       });
-      perDelta("delta.other", w, w.sse.filter((e) => e.type === "text_delta").length);
+      const deltas = w.sse.filter((e) => e.type === "text_delta").length;
+      if (!deltas) throw new Error("no text_delta reached the page's event stream while the other reply streamed");
+      perDelta("delta.other", w, deltas);
       await tab.settle(1000, 10_000);
     });
 
     // Scrolling the feed: up for 2.5 s, then down again.
     await step("scroll", async () => {
-      const box = await tab.page.eval<{ x: number; y: number } | null>(`(() => { const f = document.getElementById("feed"); if (!f) return null; const r = f.getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(innerHeight - 100, r.top + r.height / 2) }; })()`);
-      if (!box) throw new Error("no feed on the page");
+      const box = await tab.page.eval<{ x: number; y: number } | null>(`(() => { const f = document.querySelector(${JSON.stringify(FEED)}); if (!f) return null; const r = f.getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(innerHeight - 100, r.top + r.height / 2) }; })()`);
+      if (!box) throw new Error(`no feed on the page: ${FEED}`);
+      const top = () => tab.page.eval<number>(`document.querySelector(${JSON.stringify(FEED)}).scrollTop + scrollY`);
+      const from = await top();
+      let up = from;
       await tab.perf("(P.countFrames(true), 1)");
       const w = await measure(tab, async () => {
-        for (const dy of [-240, 240]) for (let i = 0; i < 150; i++) { await tab.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: box.x, y: box.y, deltaX: 0, deltaY: dy }); await wait(16); }
+        for (const dy of [-240, 240]) {
+          for (let i = 0; i < 150; i++) { await tab.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: box.x, y: box.y, deltaX: 0, deltaY: dy }); await wait(16); }
+          if (dy < 0) up = await top();
+        }
         await wait(300);
       }, { walk: false });
       const f = await tab.perf<{ n: number; over50: number; worst: number }>("({ ...P.frames })");
       await tab.perf("(P.countFrames(false), 1)");
+      if (up >= from) throw new Error(`the wheel didn't scroll the feed, ${FEED} (at ${from}, then ${up})`);
       put("dom.scroll.framesOver50", f.over50, "count");
       put("dom.scroll.worstFrameMs", f.worst, "ms");
       put("dom.scroll.frames", f.n, "count", "higher", "frames drawn while the feed scrolled for 5 s");
@@ -423,13 +442,16 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
       await wait(250);
       const left = await tab.page.eval<string>(`document.querySelector(${JSON.stringify(COMPOSER)})?.textContent ?? ""`);
       if (!left.trim().startsWith(`/${name}`)) throw new Error(`/${name} wasn't in the message box after the / menu (it held "${left.slice(0, 40)}")`);
+      if (!(await tab.focusComposer())) throw new Error("the message box lost the keyboard and couldn't be focused again");
       await fn();
     };
     // A panel opened and closed: the notes pane.
     await step("panel", async () => {
       for (const way of ["open", "close"]) {
-        await command("notes", async () => {
+        await command(PANEL.command, async () => {
           const w = await measure(tab, async () => { await tab.enter(); await wait(1200); });
+          const there = await tab.page.eval<boolean>(drawn(PANEL.sel));
+          if (there !== (way === "open")) throw new Error(`${PANEL.sel} ${there ? "was still there after the /command that closes it" : `didn't show after /${PANEL.command}`}`);
           put(`react.panel.${way}.commits`, w.commits, "count");
           put(`react.panel.${way}.rendered`, w.rendered, "count");
           put(`dom.panel.${way}.mutations`, w.mut.added + w.mut.removed + w.mut.attrs + w.mut.text, "count");
@@ -439,33 +461,44 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
     });
 
     // Each view that's a script of its own, the first time it's opened: Enter to drawn.
-    const VIEWS: [string, string, "escape" | "again"][] = [["settings", ".settings", "escape"], ["orbit", ".orbit", "escape"], ["terminal", "section.term", "again"], ["browser", "section.browser", "again"], ["standup", ".standup", "escape"]];
-    for (const [name, sel, close] of VIEWS) {
+    for (const { command: name, sel, close } of VIEWS) {
       await step(`view ${name}`, async () => {
+        if (await tab.page.eval<boolean>(drawn(sel))) throw new Error(`${sel} was on the page before /${name} was sent`);
+        let at = 0;
         await command(name, async () => {
           await tab.perf("(P.inputs = [], 1)");
-          const shown = tab.when(`document.querySelector(${JSON.stringify(sel)}) && document.querySelector(${JSON.stringify(sel)}).getClientRects().length && !document.querySelector(".lazy-wait")`);
+          const shown = tab.when(`${drawn(sel)} && !document.querySelector(${JSON.stringify(LOADING)})`);
           await tab.enter();
-          const at = await shown;
+          at = await shown;
           const enter = (await tab.perf<{ name: string; key: string; at: number }[]>("P.inputs")).find((i) => i.key === "Enter");
-          put(`load.view.${name}.firstOpen`, at && enter ? at - enter.at : null, "ms", "lower", "Enter on its /command to the view drawn (the views are fetched ahead a moment after the page opens)");
-          if (!at) throw new Error(`${sel} didn't show within 15s`);
+          if (at) put(`load.view.${name}.firstOpen`, enter ? at - enter.at : null, "ms", "lower", "Enter on its /command to the view drawn (the views are fetched ahead a moment after the page opens)");
         });
+        // Closed whether or not it was found: a view left open under another name would be measured with the next one.
+        // Settled first: the terminal takes the keyboard once it's ready, which on a busy machine is well after it's drawn.
         await wait(800);
+        await tab.settle(500, 10_000);
         if (close === "escape") await tab.escape(); else { await tab.clearComposer(); await command(name, () => tab.enter()); }
         const gone = await tab.when(`!document.querySelector(${JSON.stringify(sel)})`, 5000);
-        if (!gone) { await tab.escape(); noteOnce(`view ${name}: didn't close the way it was asked to`); }
-        await tab.clearComposer().catch(() => {});
+        if (!gone) await tab.escape();
+        const cleared = await tab.clearComposer().then(() => "", (e: Error) => e.message);
         await wait(500);
+        if (!at) throw new Error(`${sel} didn't show within 15s of /${name}`);
+        if (!gone) throw new Error(`${sel} didn't close within 5s of ${close === "escape" ? "Escape" : `/${name} again`}`);
+        if (cleared) throw new Error(cleared);
       });
     }
 
     // The decoration's CPU, reported (area 9 owns it): every Chrome process's CPU over CPU_S, winter on and off.
     await step("decoration cpu", async () => {
-      for (const [mode, set] of [["decor", { "camp-season": "winter", "camp-decor-piles": "1" }], ["nodecor", { "camp-season": "" }]] as const) {
+      try { for (const [mode, set] of [["decor", { "camp-season": "winter", "camp-decor-piles": "1" }], ["nodecor", { "camp-season": "" }]] as const) {
         await tab.page.eval(`${Object.entries(set).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(" ")} 1`);
         await tab.go(`${base}/c/${threads[50]}`);
         await wait(8000);
+        if (!(await tab.perf<number>("P.composerAt"))) throw new Error(`the 50-row conversation didn't open: ${COMPOSER} never showed`);
+        for (const sel of DECOR) {
+          const there = await tab.page.eval<boolean>(drawn(sel));
+          if (there !== (mode === "decor")) throw new Error(`${sel} ${there ? "was still drawn with the decoration off" : "wasn't drawn with the winter decoration on"}`);
+        }
         const snap = async () => (await browser.cdp.send("SystemInfo.getProcessInfo")).processInfo as { id: number; type: string; cpuTime: number }[];
         const a = await snap(); const t0 = Date.now();
         await wait(CPU_S * 1000);
@@ -474,8 +507,7 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
         for (const q of z) { const s = a.find((x) => x.id === q.id); if (s) by[q.type] = (by[q.type] ?? 0) + (q.cpuTime - s.cpuTime); }
         put(`cpu.${mode}.renderer`, ((by.renderer ?? 0) / secs) * 100, "% core", "lower", `CPU of Chrome's renderers over ${CPU_S}s on the 50-row conversation (100 = one core)`);
         put(`cpu.${mode}.gpu`, ((by.GPU ?? by.gpu ?? 0) / secs) * 100, "% core");
-      }
-      await tab.page.eval(`localStorage.setItem("camp-season", ""); localStorage.removeItem("camp-decor-piles"); 1`);
+      } } finally { await tab.page.eval(`localStorage.setItem("camp-season", ""); localStorage.removeItem("camp-decor-piles"); 1`); }
     });
 
     // The server: time per route, the biggest answers, memory.
@@ -515,6 +547,8 @@ async function pass(t: Throwaway, chrome: string, first: string[], threads: Reco
 async function soak(t: Throwaway, tab: Tab, threads: Record<Size, string>) {
   await tab.go(`${t.outpost.base}/c/${threads[500]}`);
   await tab.settle(2000, 30_000);
+  if (!(await tab.perf<number>("P.composerAt")) || !(await tab.page.eval<boolean>(drawn(FEED)))) throw new Error(`the 500-row conversation didn't open: ${COMPOSER} or ${FEED} never showed`);
+  const heard = tab.sse.length;
   const read = async () => {
     await tab.page.send("HeapProfiler.collectGarbage").catch(() => {});
     const m = await tab.metrics();
@@ -536,6 +570,7 @@ async function soak(t: Throwaway, tab: Tab, threads: Record<Size, string>) {
     replies++;
   }
   await wait(3000);
+  if (!tab.sse.slice(heard).some((e) => e.type === "text_delta")) throw new Error("no text_delta reached the page's event stream during the soak");
   const z = await read();
   const minutes = SOAK_S / 60;
   const n = `a soak of ${minutes.toFixed(1)} min: ${replies} replies streamed back to back into the open 500-row conversation`;
@@ -648,13 +683,13 @@ async function main(): Promise<number> {
       const start = await quiet(before);
       say(`pass ${passNo + 1} of ${PASSES} (load ${start})…`);
       const t0 = Date.now();
+      walked.pass = passNo + 1;
       bundleNumbers();
       try { await pass(t, chrome, b.named, threads, { soak: passNo === PASSES - 1 }); }
       catch (e) {
         if (e instanceof NeverRendered) throw e;
         // One pass that broke (Chrome didn't start, the outpost didn't come up) is noted, and the next one goes on.
-        noteOnce(`pass ${passNo + 1} broke off: ${e instanceof Error ? e.message : String(e)}`);
-        say(`pass ${passNo + 1} broke off: ${e instanceof Error ? e.message : String(e)}`);
+        fail("the rest of the pass", e instanceof Error ? e.message : String(e));
       }
       const end = Math.round(loadavg()[0] * 100) / 100;
       passLoad.push({ start, end });
@@ -684,6 +719,7 @@ async function main(): Promise<number> {
     comparable: comparableLoad(readings), notes, metrics,
   };
   if (!run.comparable) notes.unshift(`NOT COMPARABLE: a pass started with the machine's load (1 minute) at ${run.load.max}, over ${LOAD_LIMIT}`);
+  notes.unshift(...failures);
   const out = has("--out") ? resolve(args[args.indexOf("--out") + 1]) : join(ROOT, "notes", "hardening", "perf");
   mkdirSync(out, { recursive: true });
   const file = join(out, `${started.toISOString().slice(0, 10)}-${commit}.json`);
@@ -691,7 +727,8 @@ async function main(): Promise<number> {
   console.log("\n" + formatRun(run));
   if (notes.length) console.log("\n" + notes.map((n) => `- ${n}`).join("\n"));
   say(`${Object.keys(metrics).length} numbers from ${run.passes} passes${run.comparable ? "" : " (NOT COMPARABLE: load over 5)"}, written to ${file}`);
-  return run.passes === PASSES ? 0 : 1;
+  if (failures.length) console.error(`\nperf: ${failures.length} step${failures.length === 1 ? "" : "s"} FAILED, so this run is missing what they measure:\n${failures.map((f) => `  ${f}`).join("\n")}`);
+  return run.passes === PASSES && !failures.length ? 0 : 1;
 }
 
 main().then((code) => process.exit(code), (e) => { console.error(e); process.exit(1); });
