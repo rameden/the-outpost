@@ -932,5 +932,8 @@ export async function resetProcsForTests(o: { from?: number } = {}): Promise<voi
   lastPort = o.from !== undefined ? o.from - 1 : startOfWalk();
   await sweepSettled();
   leftBehind.clear();
+  // (one whose stop couldn't be seen to finish, ps being slow to answer on a busy machine, would
+  // otherwise stay on record into every test after it)
+  if (mine.size) { mine.clear(); save(); }
   next = 0;
 }

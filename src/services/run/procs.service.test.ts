@@ -26,13 +26,22 @@ async function start(command: string, o: { expedition?: string; quest?: string; 
   return r as { proc: import("./procs.service.ts").Proc; first: string };
 }
 
+// Stopped, and seen to be: a stop that couldn't be seen to finish (a busy machine takes its time
+// over a kill) leaves it on record and is tried again, as the minute's look does.
+async function stopFully(id: string, why = "done") {
+  const end = Date.now() + 30_000;
+  let p = await P.stopProc(id, why, 300);
+  while (p?.unstopped && Date.now() < end) p = await P.stopProc(id, why, 300);
+  return p;
+}
+
 test("a process starts in the background: its first output comes back, colour codes are stripped, and the log keeps it all", async () => {
   const { proc, first } = await start("printf '\\033[32mready\\033[0m on 5173\\n'; sleep 30");
   assert.equal(proc.state, "running");
   assert.match(proc.id, /^p\d+$/);
   assert.equal(first, "ready on 5173\n");
   assert.ok(groupAlive(proc.pid), "it leads a process group of its own");
-  const done = await P.stopProc(proc.id, "done here", 300);
+  const done = await stopFully(proc.id, "done here");
   assert.equal(done!.state, "stopped");
   assert.equal(readFileSync(proc.log, "utf8"), "ready on 5173\n");
   assert.deepEqual(JSON.parse(readFileSync(P.PROCS_FILE, "utf8")).procs, [], "procs.json lists only what's running");
@@ -178,6 +187,20 @@ async function standIn(): Promise<{ pid: number; end: () => void }> {
 }
 const gone = async (pid: number, ms = 10_000) => { const until = Date.now() + ms; while (groupAlive(pid) && Date.now() < until) await new Promise((ok) => setTimeout(ok, 20)); return !groupAlive(pid); };
 
+test("a reset between tests leaves nothing of its own on record, even one whose stop couldn't be seen to finish", async () => {
+  await P.resetProcsForTests();
+  putOnRecord([]);
+  const { proc } = await start("sleep 60");
+  P.setGroupStopForTests(async () => false);
+  try {
+    await P.resetProcsForTests();
+    assert.deepEqual(onRecord(), []);
+  } finally {
+    P.setGroupStopForTests(null);
+    endOwn(proc.pid);
+  }
+});
+
 test("it's on record before it's started, with its port, so an outpost killed in between leaves a trace; one that never starts comes off", async () => {
   await P.resetProcsForTests();
   putOnRecord([]);
@@ -190,7 +213,7 @@ test("it's on record before it's started, with its port, so an outpost killed in
   assert.equal(before.by?.pid, process.pid);
   assert.equal(before.port, r.proc.port);
   assert.equal(onRecord().find((k) => k.id === r.proc.id)?.pid, r.proc.pid, "filled in once it has one");
-  await P.stopProc(r.proc.id, "done", 300);
+  await stopFully(r.proc.id);
   const failed = await P.startProc({ command: "x", cwd: process.cwd(), owner: owner(), spawn: () => { throw new Error("no such thing"); } });
   assert.ok("refused" in failed);
   assert.deepEqual(onRecord(), []);
