@@ -240,3 +240,52 @@ test("the page is told when a day starts, so it can say when the change applies,
   assert.deepEqual(said.filter((e) => e.type === "changed").map((e) => e.what), ["memory"]);
   assert.ok(k.proposals().find((p) => p.id === id)?.hold?.until);
 });
+
+test("twenty held and never shown don't stop the upkeep that needs no yes, for days: only another held one is put to you, with the true reason", () => {
+  const evidence = { pieces: 5, days: 5, strong: true }, clock = handClock();
+  const ids = ["Name the file a change is in", "Run the linter before committing", "Ask before deleting a branch", "Quote prices in euros", "Keep pull requests under 400 lines",
+    "Write dates month first", "Prefer tabs in Makefiles", "Never email customers on Sunday", "Reply in British spelling", "Start servers on port 4747",
+    "Cite the ticket in each commit", "Use metric units for lengths", "Draw icons as outlines", "Store secrets in the keychain", "Round percentages to whole numbers",
+    "Put screenshots beside their caption", "Translate menus into French", "Check contrast on dark backgrounds", "Archive finished spreadsheets monthly", "Call the warehouse before shipping"].map((t) => held(t));
+  for (let day = 0; day < 3; day++) clock.open(DAY, look, HOUR);
+  assert.equal(k.autoState().held.length, 20, "none was applied");
+  assert.equal(k.decide({ kind: "note-drop" }).level, 1);
+  assert.equal(k.decide({ kind: "rule-tighten", lossless: true }).level, 1);
+  assert.equal(k.archiveLevel().level, 1);
+  assert.deepEqual(k.decide({ kind: "rule-merge", lossless: true }), { level: 3, why: "20 changes are already waiting for you to see them" });
+  // One of them, put through the levels again, isn't one of the others waiting ahead of it.
+  assert.equal(k.gateProposal(ids[0], { kind: "rule-add", lossless: true, evidence, underCap: true, from: "engine" }), 2);
+  // Shown, they're the day's changes: that many are about to be made, so the rest ask, as they do past the limit.
+  assert.equal(k.markShown(ids, "page", clock.at), 20);
+  const now = k.decide({ kind: "note-drop" });
+  assert.equal(now.level, 3);
+  assert.match(now.why, /waiting out their 24 hours come to 20/);
+});
+
+test("held changes piling up unseen are said in the feed once: at five, or when one has waited three days, and again only after none was", () => {
+  const said: string[] = [], off = onEvent((e: any) => { if (e.type === "notice" && e.who === "Memory") said.push(e.text); });
+  try {
+    const words = ["Say which file a change is in", "Run the linter before a commit", "Keep every heading under eight words", "Never email a customer on Sunday", "Quote prices in euros"];
+    const ids = words.slice(0, 4).map((w) => held(w));
+    assert.equal(k.sayUnseen(), false, "four, all new");
+    ids.push(held(words[4]));
+    assert.equal(k.sayUnseen(), true);
+    assert.match(said[0], /^5 changes to memory are waiting for you to see them, the oldest since \d\d\/\d\d\/\d{4}\./);
+    for (let day = 1; day < 40; day++) assert.equal(k.sayUnseen(Date.now() + day * DAY), false, "once, not daily");
+    assert.equal(JSON.parse(readFileSync("camp/memory-auto.json", "utf8")).unseenSaid !== undefined, true, "kept, so a restart doesn't say it again");
+    k.markShown(ids, "page", handClock().at);
+    assert.equal(k.sayUnseen(), false);
+    const one = held("Name the branch after the ticket");
+    assert.equal(k.sayUnseen(Date.now() + 2 * DAY), false, "one, for two days");
+    assert.equal(k.sayUnseen(Date.now() + 4 * DAY), true, "one, for four");
+    assert.match(said[1], /^1 change to memory is waiting for you to see it/);
+    assert.equal(said.length, 2);
+    assert.ok(one);
+  } finally { off?.(); }
+});
+
+test("what a held change says is all of it: a long rule, and what it takes the place of", () => {
+  const long = `Before a release, ${"check the notes and the numbers in every table, and ".repeat(6)}then tag it`;
+  held(long);
+  assert.ok(k.autoState().held[0].says.includes(long), k.autoState().held[0].says);
+});

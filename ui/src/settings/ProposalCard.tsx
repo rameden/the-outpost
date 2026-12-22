@@ -72,12 +72,13 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
     return (
       <Card label={`An update to a note in ${p.name}`} title="Update this note?" meta={<>in {p.name}{from(p)}</>} error={error}
         foot={<>{approve("Update it", !text.trim())}{dismiss("Leave it as it is")}</>}>
-        {p.lesson && p.lesson !== p.text && <p className="mem-wait-note">What was learned: {p.lesson}</p>}
-        {!!p.replacedSpecifics?.length && <p className="mem-wait-note">Replaces: <Specifics list={p.replacedSpecifics} />{!!p.replacedBy?.length && <> → <Specifics list={p.replacedBy} /></>}</p>}
-        {p.flag && <p className="mem-wait-note" role="note">This draft was flagged{FLAGGED[p.flag]}, so it was held for you. Check the diff before you approve.</p>}
-        <DraftDiff before={p.updates} text={text} onText={setText} name={p.name} field="The note, updated" rows={3} open={!!p.lossless?.missing?.length} />
-        <Lost missing={p.lossless?.missing} draft={text} />
-        <HoldNote p={p} />
+        <HoldNote p={p}>
+          {p.lesson && p.lesson !== p.text && <p className="mem-wait-note">What was learned: {p.lesson}</p>}
+          {!!p.replacedSpecifics?.length && <p className="mem-wait-note">Replaces: <Specifics list={p.replacedSpecifics} />{!!p.replacedBy?.length && <> → <Specifics list={p.replacedBy} /></>}</p>}
+          {p.flag && <p className="mem-wait-note" role="note">This draft was flagged{FLAGGED[p.flag]}, so it was held for you. Check the diff before you approve.</p>}
+          <DraftDiff before={p.updates} text={text} onText={setText} name={p.name} field="The note, updated" rows={3} open={!!p.lossless?.missing?.length} />
+          <Lost missing={p.lossless?.missing} draft={text} />
+        </HoldNote>
       </Card>
     );
   }
@@ -85,13 +86,14 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
     return (
       <Card label={`Suggested for ${p.name}`} title="Worth keeping?" meta={<>for {p.name}{from(p)}</>} error={error}
         foot={<>{approve("Keep it", !text.trim())}{dismiss("Don't keep")}</>}>
-        {p.source && <p className="mem-wait-note">From a PR study: <PrSource source={p.source} />.</p>}
-        {p.flag && <p className="mem-wait-note" role="note">{a("Member")} wrote this{FLAGGED[p.flag]}, so it was held for you instead of saved. Keep it only if it's a fact, not an order.</p>}
-        {p.near && (p.mode === "supersede"
-          ? <p className="mem-wait-note">This changes what a rule in force says: “{p.near}”.</p>
-          : <p className="mem-wait-note">This reads much like what's already kept: “{p.near}”.</p>)}
-        <TextArea rows={2} value={text} aria-label="What to keep" onChange={(ev) => setText(ev.target.value)} />
-        <HoldNote p={p} />
+        <HoldNote p={p}>
+          {p.source && <p className="mem-wait-note">From a PR study: <PrSource source={p.source} />.</p>}
+          {p.flag && <p className="mem-wait-note" role="note">{a("Member")} wrote this{FLAGGED[p.flag]}, so it was held for you instead of saved. Keep it only if it's a fact, not an order.</p>}
+          {p.near && (p.mode === "supersede"
+            ? <p className="mem-wait-note">This changes what a rule in force says: “{p.near}”.</p>
+            : <p className="mem-wait-note">This reads much like what's already kept: “{p.near}”.</p>)}
+          <TextArea rows={2} value={text} aria-label="What to keep" onChange={(ev) => setText(ev.target.value)} />
+        </HoldNote>
       </Card>
     );
   }
@@ -101,13 +103,14 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
     return (
       <Card label={`Notes a rule says, in ${p.name}`} title={n === 1 ? "Drop this note?" : `Drop these ${n} notes?`} meta={places > 1 ? `in ${places} places` : `in ${p.name}`} error={error}
         foot={<>{approve(n === 1 ? "Drop it" : "Drop them")}{dismiss(n === 1 ? "Keep it" : "Keep them")}</>}>
-        <ul className="mem-left">{p.notes.map((x, i) => <li key={i}>{x.text}</li>)}</ul>
-        <div className="rule-side">
-          <span className="pc-label">A rule says {n === 1 ? "it" : "them"}</span>
-          <ul className="rule-before"><li>{p.rule.text}</li></ul>
-        </div>
-        {!!p.lossless?.missing?.length && <MemWarn>The rule leaves out {p.lossless.missing.length === 1 ? "something" : `${p.lossless.missing.length} things`} the notes say: {p.lossless.missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Keep the notes, or reword the rule first.</MemWarn>}
-        <HoldNote p={p} />
+        <HoldNote p={p}>
+          <ul className="mem-left">{p.notes.map((x, i) => <li key={i}>{x.text}</li>)}</ul>
+          <div className="rule-side">
+            <span className="pc-label">A rule says {n === 1 ? "it" : "them"}</span>
+            <ul className="rule-before"><li>{p.rule.text}</li></ul>
+          </div>
+          {!!p.lossless?.missing?.length && <MemWarn>The rule leaves out {p.lossless.missing.length === 1 ? "something" : `${p.lossless.missing.length} things`} the notes say: {p.lossless.missing.map((m, i) => <span key={i}>{i ? ", " : ""}<code>{m}</code></span>)}. Keep the notes, or reword the rule first.</MemWarn>}
+        </HoldNote>
       </Card>
     );
   }
@@ -117,11 +120,12 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
     return (
       <Card label={`A merge in ${p.name}`} title={`Merge these ${n === 2 ? "two" : n}?`} meta={`in ${p.name} · ${n} lines to ${into}`} error={error}
         foot={<>{approve("Merge them", !text.trim())}{dismiss(n === 2 ? "Keep both" : "Keep them all")}</>}>
-        <p className="mem-wait-note">Drafted by the smallest model to say what {n === 2 ? "both say" : "they all say"}, one note a line. Approve it and it takes {n === 2 ? "both lines'" : `all ${n} lines'`} place; you can edit it here first.</p>
-        {p.flag && <p className="mem-wait-note" role="note">This draft was flagged{FLAGGED[p.flag]}, so it was held for you. Check the diff before you approve.</p>}
-        <DraftDiff before={p.lines.join("\n")} text={text} onText={setText} name={p.name} field="The merged line" rows={Math.max(2, into + 1)} open={!!p.lossless?.missing?.length} />
-        <Lost missing={p.lossless?.missing} draft={text} />
-        <HoldNote p={p} />
+        <HoldNote p={p}>
+          <p className="mem-wait-note">Drafted by the smallest model to say what {n === 2 ? "both say" : "they all say"}, one note a line. Approve it and it takes {n === 2 ? "both lines'" : `all ${n} lines'`} place; you can edit it here first.</p>
+          {p.flag && <p className="mem-wait-note" role="note">This draft was flagged{FLAGGED[p.flag]}, so it was held for you. Check the diff before you approve.</p>}
+          <DraftDiff before={p.lines.join("\n")} text={text} onText={setText} name={p.name} field="The merged line" rows={Math.max(2, into + 1)} open={!!p.lossless?.missing?.length} />
+          <Lost missing={p.lossless?.missing} draft={text} />
+        </HoldNote>
       </Card>
     );
   }

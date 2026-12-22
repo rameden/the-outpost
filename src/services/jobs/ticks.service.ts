@@ -9,14 +9,14 @@ import { cutOffHere, dueJobs, runJob, claimScheduler, handBackLeftSlot, holderTe
 import { IDLE_FOR, lastAsked, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
-import { scanUploadRefs } from "../outposts/uploadrefs.service.js";
+import { BUSY, scanFeed } from "../outposts/uploadrefs.service.js";
 import { tidyReports } from "../browser/reportkeeping.service.js";
 import { freshPulls } from "../projects/pulls.service.js";
 import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { markClosedTickets } from "../projects/donechats.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
 import { debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
-import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
+import { applyDue, memoryBrief, proposals, sayUnseen } from "../memory/keeping.service.js";
 import { checkpointIndex, flushIndex } from "../memory/searchindex.service.js";
 import { installSkill, pendingDetails } from "../skills/forge.service.js";
 import { curatorTick } from "../skills/curator.service.js";
@@ -25,6 +25,7 @@ import { date } from "../../shared/dates.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { trimFeed } from "../../stores/feed.store.js";
+import { newlyStuck, type Tidy } from "../../stores/tidysaid.store.js";
 import { failed } from "../../stores/errlog.store.js";
 import { Backoffs } from "../../utils/backoff.js";
 
@@ -108,15 +109,23 @@ export function jobTick() { // (exported for its test)
   }
 }
 
+// A clean-up that can't tell what's safe to delete says so in the feed, with the file and why: once,
+// not every day, until it can again or it's another reason. (One that only met a file as it was being
+// written says nothing: the next day's settles it.)
+function sayStuck(tidy: Tidy, why: string | undefined, text: string) {
+  if (why?.includes(BUSY)) return;
+  if (newlyStuck(tidy, why)) emit({ type: "notice", who: "Housekeeping", emoji: "🧹", depth: 0, text });
+}
+
 // Uploads nothing uses any more are deleted once they're as old as you said (Settings → General),
 // a little after start-up and then once a day. Never, unless you set a number of days.
-async function tidyUploads() {
+export async function tidyUploads() {
   const days = uploadKeepDays();
   if (!days) return;
   try {
     const gone = await pruneUploads(days);
     if (gone.batches) console.log(`🧹 Cleared ${gone.files} upload${gone.files === 1 ? "" : "s"} nothing uses any more (older than ${days} days).`);
-    if (gone.unsure) console.error(`⚠️ ${gone.unsure}`);
+    sayStuck("uploads", gone.unsure, `Unused uploads weren't all cleared. ${gone.unsure}`);
   } catch (e: any) { failed("clearing uploads", e); }
 }
 export function startUploadTidy() {
@@ -127,11 +136,11 @@ export function startUploadTidy() {
 // Bug reports this outpost has had for 90 days are deleted, unless a ticket or a conversation still
 // refers to one (reportkeeping.service.ts, which says what went in the feed): a little after
 // start-up and then once a day, and never from inside a save or a listing.
-async function tidyOldReports() {
+export async function tidyOldReports() {
   try {
-    await scanUploadRefs(); // (the feed's archive read a piece at a time, so the sweep has only what's new to read)
+    await scanFeed(); // (the feed and its archive read a piece at a time, so the sweep has only what's new to read)
     const { unsure } = tidyReports();
-    if (unsure) console.log(`🧹 Couldn't work out which bug reports are still referred to, so none was deleted for its age this time: ${unsure}.`);
+    sayStuck("reports", unsure, `Couldn't work out which bug reports are still referred to, so none is deleted for its age until this is put right: ${unsure}.`);
   } catch (e: any) { failed("clearing old bug reports", e); }
 }
 export function startReportTidy() {
@@ -185,6 +194,8 @@ export function unaskedTick() { // (exported for its test)
   try {
     // Level-2 memory changes whose 24 hours since you were shown them are up, unless you said no (keeping.service.ts). No model, a few file reads.
     try { applyDue(undefined, { installSkill }); } catch (e) { failed("memory changes due", e); }
+    // And once in the feed, when held ones pile up with nobody to see them.
+    try { sayUnseen(); } catch (e) { failed("memory changes waiting unseen", e); }
     const brief = `brief:${date(new Date())}`;
     if (!briefing && !isPaused() && briefDue() && !unaskedWaits.waiting(brief)) {
       briefing = true;

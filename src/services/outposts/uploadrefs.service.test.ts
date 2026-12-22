@@ -1,7 +1,9 @@
 // What refers to an upload: every place a path to one can be, each kind of archive included, and
 // what's deleted (nothing) when one of them can't be read.
-import { test, after, beforeEach } from "node:test";
+import { test, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { appendFileSync, existsSync, mkdirSync, rmSync, symlinkSync, truncateSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -9,8 +11,9 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("uploadrefs");
 const { saveUpload } = await import("../run/attachments.service.ts");
-const { holdUploads, pruneUploads, uploadBatches, uploadsUsage } = await import("./uploads.service.ts");
-const { feedReports, scanUploadRefs, uploadRefs } = await import("./uploadrefs.service.ts");
+const { holdUploads, pruneUploads, uploadBatches, uploadsOnlyIn, uploadsUsage } = await import("./uploads.service.ts");
+const { feedReports, scanFeed, scanUploadRefs, uploadRefs, whenSure } = await import("./uploadrefs.service.ts");
+const { emit } = await import("../run/events.service.ts");
 const { archiveFile, halfOver, trimLog } = await import("../../stores/archive.store.ts");
 const { FEED_PATH } = await import("../../stores/feed.store.ts");
 const { recordTurn } = await import("../../stores/threads.store.ts");
@@ -205,4 +208,154 @@ test("something moved to the archive as it's swept is still found there", async 
   assert.ok(!existsSync("camp/ops/e9_scout.jsonl"));
   await pruneUploads(undefined, now);
   assert.ok(kept(u.batch));
+});
+
+test("a path is known however it's written, and so is a batch's name on its own", async () => {
+  const wide = (text: string, big: boolean) => { const b = Buffer.from(text, "utf16le"); return big ? b.swap16() : b; };
+  const forms: Record<string, (batch: string) => string | Buffer> = {
+    "u002f": (b) => `{"src":"camp\\u002fuploads\\u002f${b}\\u002fshot.png"}`,
+    "u002F, escaped twice": (b) => `camp\\\\u002Fuploads\\\\u002F${b}\\\\u002Fshot.png`,
+    "u005c": (b) => `camp\\u005cuploads\\u005c${b}`,
+    "a dot on the way": (b) => `camp/uploads/./${b}/shot.png`,
+    "a hex entity": (b) => `<img src="camp&#x2F;uploads&#x2F;${b}&#x2F;shot.png">`,
+    "a decimal entity": (b) => `<img src="camp&#47;uploads&#047;${b}">`,
+    "a named entity": (b) => `<img src="camp&sol;uploads&sol;${b}">`,
+    "another case": (b) => `Camp/Uploads/${b.toUpperCase()}/shot.png`,
+    "the folder gone into first": (b) => `cd camp/uploads && open ${b}/shot.png`,
+    "no word of uploads at all": (b) => `the one in ${b}, I think`,
+    "UTF-16": (b) => wide(`\ufeffsee camp/uploads/${b}/shot.png`, false),
+    "UTF-16, the other way round": (b) => wide(`\ufeffsee camp/uploads/${b}/shot.png`, true),
+  };
+  const all = Object.entries(forms).map(([form, said], i) => {
+    const page = upload(), row = upload();
+    put(`camp/wiki/form${i}.md`, said(page.batch));
+    const text = said(row.batch);
+    // (Lines are only ever the outpost's own, which it doesn't write in UTF-16: a file that was is another kind.)
+    if (typeof text === "string") put(`camp/archive/session-index/form${i}.jsonl.gz`, gzipSync(line({ id: "s", task: text })));
+    else put(`camp/archive/spill/form${i}.txt.gz`, gzipSync(text));
+    return { form, page, row };
+  });
+  const loose = upload();
+  await pruneUploads(undefined, now);
+  for (const { form, page, row } of all) assert.deepEqual([kept(page.batch), kept(row.batch)], [true, true], form);
+  assert.ok(!kept(loose.batch));
+});
+
+test("a conversation that only listed the uploads doesn't take them with it when it's deleted", async () => {
+  const sent = upload(), listed = upload();
+  put(FEED_PATH, start("e1", [sent.path]) + line({ type: "tool_result", thread: "e1", expeditionId: "e1", text: `${sent.batch}\n${listed.batch}` }));
+  turn("e1");
+  assert.deepEqual((await uploadsOnlyIn("e1")).uploads.map((b) => b.name), [sent.batch]);
+  assert.equal(uploadRefs().used.has(listed.batch), true, "though while it's there, that's a reference");
+});
+
+test("what's in a folder is read whatever the folder is called", async () => {
+  const all = ["camp/wiki/shots.png/page.md", "camp/wiki/exports.zip/page.md", "camp/agents/scout/work.lock/notes.md"].map((at) => { const u = upload(); put(at, u.path); return { at, u }; });
+  await pruneUploads(undefined, now);
+  for (const { at, u } of all) assert.ok(kept(u.batch), at);
+});
+
+test("a link: what it points at counts, one inside the camp is read in its place, one out of it is followed but not from a workspace", async () => {
+  const target = upload(), inside = upload(), outside = upload(), workspace = upload();
+  put("camp/wiki/real/page.md", inside.path);
+  symlinkSync(join(process.cwd(), "camp/wiki/real/page.md"), "camp/wiki/again.md");
+  symlinkSync(join(process.cwd(), target.path), "camp/wiki/shot");
+  symlinkSync("nowhere", "camp/wiki/dangling");
+  put("elsewhere/outside.md", outside.path);
+  symlinkSync(join(process.cwd(), "elsewhere/outside.md"), "camp/wiki/outside.md");
+  put("elsewhere/workspace.md", workspace.path);
+  mkdirSync("camp/agents/scout/outputs", { recursive: true });
+  symlinkSync(join(process.cwd(), "elsewhere/workspace.md"), "camp/agents/scout/outputs/workspace.md");
+  const went = await pruneUploads(undefined, now);
+  assert.equal(went.unsure, undefined);
+  assert.deepEqual([target, inside, outside, workspace].map((u) => kept(u.batch)), [true, true, true, false]);
+});
+
+test("a broken .gz in a workspace, a checkpoint or a skill is read as it is; in the outpost's own archive it's can't tell", async () => {
+  const good = gzipSync("x".repeat(5000));
+  for (const at of ["camp/agents/scout/outputs/repo/fixtures/bad.gz", "camp/archive/checkpoints/e1/bad.gz", "skills/look/bad.gz"]) {
+    for (const [what, bytes] of Object.entries({ "cut short": (_: string) => good.subarray(0, good.length - 9), "not zipped": (p: string) => Buffer.concat([Buffer.from([0x1f, 0x8b]), Buffer.from(` see ${p}`)]) })) {
+      const named = upload(), loose = upload();
+      put(at, bytes(named.path));
+      const went = await pruneUploads(undefined, now);
+      assert.deepEqual([went.unsure, kept(named.batch), kept(loose.batch)], [undefined, what === "not zipped", false], `${at}, ${what}`);
+      rmSync(at);
+    }
+  }
+  const u = upload();
+  put("camp/archive/spill/bad.txt.gz", good.subarray(0, good.length - 9));
+  assert.match((await pruneUploads(undefined, now)).unsure ?? "", /bad\.txt\.gz can't be read right/);
+  assert.ok(kept(u.batch));
+});
+
+// Has every open of a file at this path refused, as one that isn't yours is.
+function refusing(path: string) {
+  const real = fs.openSync;
+  const m = mock.method(fs, "openSync", (p: any, ...rest: any[]) => {
+    if (String(p).endsWith(path)) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    return (real as any)(p, ...rest);
+  });
+  syncBuiltinESMExports();
+  return () => { m.mock.restore(); syncBuiltinESMExports(); };
+}
+
+test("a file in a workspace that can't be read keeps only the uploads from before it was last changed", async () => {
+  const at = "camp/agents/scout/outputs/repo/locked.txt", early = upload();
+  put(at, "whatever it says");
+  const later = `2099-01-01-${"a".repeat(6)}`; // made after that file was last written
+  const { path } = saveUpload({ name: "shot.png", data: "eA==", batch: later });
+  const ahead = new Date(Date.now() + 10 * DAY);
+  utimesSync(path, ahead, ahead); utimesSync(join("camp/uploads", later), ahead, ahead);
+  const undo = refusing("locked.txt");
+  try {
+    await scanUploadRefs();
+    const refs = uploadRefs();
+    assert.equal(refs.unsure, undefined, "it isn't can't tell for all of them");
+    assert.ok(refs.before!.until < ahead.getTime());
+    const went = await pruneUploads(undefined, now);
+    assert.ok(kept(early.batch));
+    assert.match(went.unsure!, /locked\.txt can't be read right: Outpost isn't allowed to\. Give it leave to read it, or move it out of camp\//);
+  } finally { undo(); }
+  put(at, "changed"); // it can be read now
+  await pruneUploads(undefined, now);
+  assert.ok(!kept(early.batch));
+});
+
+test("what comes to refer to an upload after the scan, and before it would be deleted, keeps it", async () => {
+  const page = upload(), work = upload();
+  let scan = scanUploadRefs();
+  void scan.then(() => put("camp/wiki/late.md", page.path)); // (asked before whenSure, so it's done before its last look)
+  let used = new Set<string>();
+  await whenSure(undefined, (refs) => { used = refs.used; return false; });
+  assert.ok(used.has(page.batch));
+  emit({ type: "expedition_start", id: "busy", task: "x", source: "user" } as any);
+  try {
+    scan = scanUploadRefs();
+    void scan.then(() => put("camp/agents/scout/outputs/late.md", work.path));
+    await whenSure(undefined, (refs) => { used = refs.used; return false; });
+    assert.ok(used.has(work.batch), "in a workspace too, while a run is going");
+  } finally { emit({ type: "expedition_end", id: "busy", status: "done", text: "" } as any); }
+});
+
+test("a long clear-out lets the server answer between one stretch of it and the next, and looks again each time", async () => {
+  const u = upload();
+  let others = 0, turns = 0;
+  const seen: boolean[] = [];
+  await whenSure(undefined, (refs) => {
+    seen.push(refs.used.has(u.batch));
+    setImmediate(() => { others++; put("camp/wiki/between.md", u.path); });
+    return ++turns < 2;
+  });
+  assert.deepEqual([others >= 1, seen], [true, [false, true]]);
+});
+
+test("the bug reports' sweep reads the feed and its archive, and nothing else", async () => {
+  put(FEED_PATH, line({ type: "notice", text: "live" }));
+  put("camp/archive/feed/2026.jsonl.gz", gzipSync(line({ type: "notice", text: "older" })));
+  put("camp/archive/spill/big.txt.gz", gzipSync("x")); put("camp/wiki/page.md", "x"); put("skills/look/SKILL.md", "x");
+  const opened: string[] = [], real = fs.createReadStream;
+  const m = mock.method(fs, "createReadStream", (p: any, ...rest: any[]) => { opened.push(String(p)); return (real as any)(p, ...rest); });
+  syncBuiltinESMExports();
+  try { await scanFeed(); } finally { m.mock.restore(); syncBuiltinESMExports(); }
+  assert.deepEqual(opened.sort(), ["camp/archive/feed/2026.jsonl.gz", "camp/feed.jsonl"]);
 });
