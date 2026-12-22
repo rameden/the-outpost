@@ -69,9 +69,10 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // choices: what was offered at the end of this run for the user to pick from with a button (choices.service.ts).
   choices?: ChoicesOffer;
   // panel: this run sent one brief to several of the crew at once and compared their reports
-  // (panel.service.ts): who (their ids, in the order named) and the brief. Its Resume reads them
-  // back from here, so it comes back as a panel and sends the same brief.
-  panel?: { members: string[]; brief: string } };
+  // (panel.service.ts): its seats in the order named (each a crew member's id, and the model's id
+  // when the seat named one) and the brief. Its Resume reads them back from here, so it comes back
+  // as a panel and sends the same brief.
+  panel?: { seats: { name: string; model?: string }[]; brief: string } };
 
 // ---------- Side questions (services/run/side.service.ts) ----------
 // A question asked on the side of a conversation, and its answer. They're kept with the

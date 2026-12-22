@@ -31,7 +31,7 @@ import { oneTicket } from "../integrations/trackers.service.js";
 import { writeBackTo } from "../integrations/writeback.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.service.js";
-import { pickPanel, type Panel } from "./panel.service.js";
+import { pickPanel, readSeats, type Panel } from "./panel.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
 import { aboutWork, carryOver, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy, threadGoing, type Work } from "./queue.service.js";
@@ -45,7 +45,7 @@ export const SENT = {
   planSelection: sent, policy: sent, providerPolicy: sent, provider: sent, registrationRef: sent,
   text: textOf, attachments: sent, resume: optionalText, start: optionalText, next: optionalText, replyTo: optionalText,
   aside: isTrue, brief: sent, chat: sent, project: sent, jira: optionalText, linear: optionalText, ticket: optionalText,
-  after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent, panel: strings,
+  after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent, panel: readSeats,
 };
 export type Sent = Body<typeof SENT>;
 
@@ -99,11 +99,11 @@ export async function resumeCutOff(id: string, o: { said?: Sent; auto?: number }
   // (Without its turn on record there's no conversation to carry on: it would start a new one.)
   if (o.auto && !turnOf(id)) return answer(404, { error: "That run's conversation isn't on record." });
   const said = o.said ?? NOTHING_SAID;
-  // A panel comes back as one (panel.service.ts): the same crew members (those still with the crew),
-  // sent the brief they had. It's read from the run's turn, since nothing sent with a Resume says it.
+  // A panel comes back as one (panel.service.ts): the same seats (those whose member is still with
+  // the crew), sent the brief they had. It's read from the run's turn, since nothing sent with a Resume says it.
   const was = turnOf(id)?.panel;
   resuming.add(id);
-  try { return await send({ ...said, resume: id, text: said.text.trim() || PICK_UP, panel: was?.members.filter((m) => findCrew(m)) }, o.auto, was?.brief); }
+  try { return await send({ ...said, resume: id, text: said.text.trim() || PICK_UP, panel: was?.seats.filter((s) => findCrew(s.name)) }, o.auto, was?.brief); }
   finally { resuming.delete(id); }
 }
 onPickUp(async (id, times) => {
@@ -150,16 +150,18 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
   if (body.aside && isAsideBrief(brief) && /^@\w+$/.test(text)) text = `${text} ${ASIDE_BRIEFS[brief]}`;
   if (!text && attachments.length === 0) return answer(400, { error: "Empty request" });
   if (!text) text = "Take a look at what I attached.";
-  // { panel: ["artificer", "wizard", …] }: the message is a brief for each of them at once, every one
-  // reading alone, and the Quartermaster compares their reports (/parallel: panel.service.ts). The
-  // names come as they were typed, beside the text and not in it. It is always the crew's work: not
-  // a message to whoever the text begins with, and not a plain chat.
+  // { panel: [{ name: "artificer" }, { name: "wizard", model: "gpt-6.2-sol" }, …] }: the message is a
+  // brief for each of those seats at once, every one reading alone, and the Quartermaster compares
+  // their reports (/parallel: panel.service.ts). A seat is a crew member and, if it named one, the
+  // model it runs on, so one member can be on it twice. They come as they were typed, beside the
+  // text and not in it. It is always the crew's work: not a message to whoever the text begins
+  // with, and not a plain chat.
   let panel: Panel | undefined;
   if (body.panel?.length) {
     if (held || step) return answer(400, { error: `A panel can't be sent with a plan to start or a next step. Send it as a message of its own.` });
-    const picked = pickPanel(body.panel);
+    const picked = await pickPanel(body.panel);
     if ("error" in picked) return answer(400, { error: picked.error });
-    panel = { members: picked.members, ...(panelBrief ? { brief: panelBrief } : {}), ...(picked.notes.length ? { notes: picked.notes } : {}) };
+    panel = { seats: picked.seats, ...(panelBrief ? { brief: panelBrief } : {}), ...(picked.notes.length ? { notes: picked.notes } : {}) };
   }
   const direct = panel ? null : text.match(/^@(\w+)\s+([\s\S]+)$/) ?? (attachments.length ? text.match(/^@(\w+)$/) : null);
   let who = direct ? findCrew(direct[1]) : undefined;

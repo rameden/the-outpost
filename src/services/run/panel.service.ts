@@ -1,5 +1,9 @@
 // A panel: the same brief to several of the crew at once, then one answer (/parallel on the page).
 //
+// A place on a panel is a seat: a crew member and, when one was named, the model they run on for
+// it (@wizard:gpt-6.2-sol). The same member can sit twice on different models, which is how one
+// brief compares models: each seat is a quest of its own, with its own step and its own report.
+//
 // Each of them works alone and only reads: nobody sees another's report, and nobody changes a
 // file, runs a command or writes to memory. When they are back the Quartermaster takes one turn,
 // with no tools, to compare their reports into the run's answer. It is an ordinary expedition
@@ -14,17 +18,23 @@
 // report there is nothing to compare, and the answer says so and gives that report. With none,
 // the run fails. Stopped, it ends without the comparison.
 //
-// Resume sends everyone again with the brief they had: a quest that broke off gets its transcript
+// Resume sends every seat again with the brief it had: a quest that broke off gets its transcript
 // back (it is saved for the same work: its step and brief), and one that had finished starts over,
 // since nothing of a finished quest is kept.
+//
+// The kit holds on each way a seat can run, because each is handed the kit and nothing else: the
+// API loop sends those tools; Claude Code is started with its own tools off and takes the camp's
+// (plus its own web search and fetch, and only where the kit has them: claude-code.provider.ts); a
+// runner's CLI is started with its shell and file tools off, and is refused where that can't be
+// done (acp.provider.ts).
 
 import { randomBytes } from "node:crypto";
 import { ROSTER } from "../../config/roster.js";
 import { CREW, findCrew } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
-import { resolveModel } from "../../providers/models.provider.js";
+import { listModels, resolveModel } from "../../providers/models.provider.js";
+import { otherModel, providerKey } from "../../providers/providers.provider.js";
 import { isAutoChoice } from "../routing/routing.service.js";
-import { getProject } from "../projects/conversations.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import type { SessionSource } from "../memory/memory.service.js";
 import { zeroUsage } from "../../utils/usage.js";
@@ -34,54 +44,97 @@ import { currentSignal } from "./context.service.js";
 import { emit } from "./events.service.js";
 import type { QuestHome } from "./expedition.service.js";
 
+// A seat as it is asked for (POST /api/send) and as it is kept. name: who, as typed without the @
+// when asked for, and their id once it has been looked up. model: the model that seat runs on
+// when it named one: what followed the colon as typed, then the model's id.
+export type Seat = { name: string; model?: string };
 // A panel as it is carried from the message to its run, and kept on the run's turn.
-// members: their ids, each once, in the order they were named (a member's place is their step, so
-// it has to hold across a Resume). brief: what they were all sent, kept so a Resume sends the same
-// (its own message is "pick up where this left off"). notes: what to say in the feed as the run
-// starts (a name that was dropped as someone already on the panel).
-export type Panel = { members: string[]; brief?: string; notes?: string[] };
+// seats: in the order they were named (a seat's place is its step, so it has to hold across a
+// Resume). brief: what they were all sent, kept so a Resume sends the same (its own message is
+// "pick up where this left off"). notes: what to say in the feed as the run starts (a seat that
+// was dropped as one already on the panel).
+export type Panel = { seats: Seat[]; brief?: string; notes?: string[] };
+
+// What a message's `panel` field holds, read: a list of { name, model? }. (A bare name is taken as
+// a seat with no model.) Nothing if no list was sent.
+export function readSeats(v: unknown): Seat[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.flatMap((x): Seat[] => {
+    if (typeof x === "string") return [{ name: x }];
+    if (!x || typeof x !== "object" || typeof (x as Seat).name !== "string") return [];
+    const { name, model } = x as Seat;
+    return [{ name, ...(typeof model === "string" && model.trim() ? { model } : {}) }];
+  });
+}
 
 // ---------- Who is on it ----------
-// The names as they were typed, with or without the @. Each is looked up as an @mention is, so a
-// theme pack's name or an alias finds its member: a second name for someone already on the panel
-// is dropped and said. The Quartermaster compares the reports, so isn't on it. Refused in one
-// plain sentence the page shows.
-export function pickPanel(names: string[]): { members: string[]; notes: string[] } | { error: string } {
-  const members: string[] = [], notes: string[] = [];
-  const typed = new Map<string, string>(); // member → the name that put them on the panel
-  for (const raw of names) {
-    const name = raw.trim().replace(/^@/, "");
+// The seats as they were typed. Each name is looked up as an @mention is, so a theme pack's name
+// or an alias finds its member. A seat's model has to be one this outpost can run now: on the
+// list the model picker shows, by its id or by its name without the provider in front
+// ("gpt-6.2-sol" for "openai:gpt-6.2-sol"). Two seats are the same when the member and the model
+// both are (no model is one value): a repeat is dropped and said. The same member on another
+// model is a seat of its own. The Quartermaster compares the reports, so isn't on it. Refused in
+// one plain sentence the page shows.
+export async function pickPanel(asked: Seat[]): Promise<{ seats: Seat[]; notes: string[] } | { error: string }> {
+  const seats: Seat[] = [], notes: string[] = [];
+  const typed = new Map<string, string>(); // seat → the words that put it on the panel
+  const offered = asked.some((a) => a.model?.trim()) ? (await listModels()).models.map((m) => m.id) : [];
+  for (const a of asked) {
+    const name = a.name.trim().replace(/^@/, "");
     if (!name) continue;
     const who = findCrew(name);
     if (!who || (who.id !== CREW.quartermaster.id && !ROSTER[who.id])) return { error: `No ${w("crew")} member named "${name}".` };
     if (who.id === CREW.quartermaster.id) return { error: `${who.name} compares the reports, so can't be on the panel as well. Name two or more of the others.` };
-    if (typed.has(who.id)) {
-      const first = typed.get(who.id)!;
-      notes.push(first.toLowerCase() === name.toLowerCase() ? `@${name} was named twice, so ${who.name} is on the panel once.` : `@${name} is ${who.name} here, as @${first} is, so ${who.name} is on the panel once.`);
+    let model: string | undefined;
+    if (a.model?.trim()) {
+      const found = seatModel(a.model.trim(), offered, who.name);
+      if ("error" in found) return found;
+      model = found.model;
+    }
+    const words = `@${name}${a.model?.trim() ? `:${a.model.trim()}` : ""}`;
+    const key = `${who.id}\n${model ?? ""}`;
+    const first = typed.get(key);
+    if (first) {
+      const seat = model ? `${who.name} on ${model}` : who.name;
+      notes.push(first.toLowerCase() === words.toLowerCase() ? `${words} was named twice, so ${seat} is on the panel once.` : `${words} is ${seat} here, as ${first} is, so ${seat} is on the panel once.`);
       continue;
     }
-    typed.set(who.id, name);
-    members.push(who.id);
+    typed.set(key, words);
+    seats.push({ name: who.id, ...(model ? { model } : {}) });
   }
-  if (members.length < 2) {
-    return { error: members.length ? `A panel needs at least two different ${w("crew")} members, and only ${ROSTER[members[0]!]!.name} was named.` : `A panel needs at least two ${w("crew")} members: name them after /parallel.` };
+  if (seats.length < 2) {
+    return { error: seats.length ? `A panel needs at least two different ${w("crew")} members, or one of them on two models, and only ${seatName(seats[0]!)} was named.`
+      : `A panel needs at least two ${w("crew")} members: name them after /parallel.` };
   }
-  return { members, notes };
+  return { seats, notes };
+}
+// The model a seat named, as this outpost knows it, or why that seat can't run.
+function seatModel(typed: string, offered: string[], who: string): { model: string } | { error: string } {
+  const lower = typed.toLowerCase();
+  if (isAutoChoice(lower)) return { error: `Auto isn't a model a seat can name. Name the model, or leave it off and ${who} runs as they're set.` };
+  const exact = offered.find((id) => id.toLowerCase() === lower);
+  if (exact) return { model: exact };
+  // Without the provider (or the runner) in front, when only one offers it.
+  const bare = offered.filter((id) => id.slice(id.indexOf(":") + 1).toLowerCase() === lower && id.includes(":"));
+  if (bare.length === 1) return { model: bare[0]! };
+  if (bare.length > 1) return { error: `More than one provider here offers "${typed}": say which, as ${bare.join(" or ")}.` };
+  const other = otherModel(typed);
+  if (other && !providerKey(other.provider)) return { error: `${other.name} isn't connected here, so nobody can run on ${typed}. Add its key under Settings → Models, or name another model.` };
+  return { error: `No model named "${typed}" is offered here. Name one from the list beside the message box.` };
 }
 
-// The model a member's quest will run on, for the page to say before it starts: the one they are
-// set to here (the project's choice ahead of the outpost's). None under Auto, which chooses as the
-// quest goes and says so then. project: the run's, since this is asked before the run is under way.
-export function memberModel(spec: AgentSpec, project?: string): string | undefined {
-  const model = getProject(project)?.settings?.agents?.[spec.id]?.model ?? resolveModel(spec).model;
-  return isAutoChoice(model) ? undefined : model;
-}
-// Who is on a panel, as expedition_start says it.
-export const panelMembers = (ids: string[], project?: string) => ({
-  members: ids.flatMap((id) => {
-    const spec = ROSTER[id];
-    const model = spec && memberModel(spec, project);
-    return spec ? [{ id: spec.id, who: spec.name, emoji: spec.emoji, ...(model ? { model } : {}) }] : [];
+// What a seat is called where more than a member's name is needed to tell it apart: in the
+// comparison, and in what is said of who is missing.
+export const seatName = (seat: Seat): string => {
+  const name = ROSTER[seat.name]?.name ?? seat.name;
+  return seat.model ? `${name} on ${seat.model}` : name;
+};
+// Who is on a panel, as expedition_start says it: one entry for each seat, in order, with the
+// model when the seat named one. A quest's `seat` (on its dispatch) is its place in this list.
+export const panelMembers = (seats: Seat[]) => ({
+  members: seats.flatMap((seat) => {
+    const spec = ROSTER[seat.name];
+    return spec ? [{ id: spec.id, who: spec.name, emoji: spec.emoji, ...(seat.model ? { model: seat.model } : {}) }] : [];
   }),
 });
 
@@ -100,14 +153,17 @@ const toolName = (t: Tool) => ("name" in t.def ? t.def.name : "");
 // The member as a panel sends them: those tools of their own, and nothing added where they run
 // (kitOnly: agent.service.ts). With no edit_file, bash or write_file they take no folder and get
 // no worktree (folderlock.service.ts, canChangeFolders).
-export const readOnlyKit = (spec: AgentSpec): AgentSpec => ({ ...spec, tools: spec.tools.filter((t) => PANEL_TOOLS.has(toolName(t))), kitOnly: true });
+// model: the one a seat named. It is set for this run (forRun), which comes ahead of how the
+// member is set here and in the project, so it is a model that was pinned: Auto has no say in it.
+export const readOnlyKit = (spec: AgentSpec, model?: string): AgentSpec => ({ ...spec, tools: spec.tools.filter((t) => PANEL_TOOLS.has(toolName(t))), kitOnly: true,
+  ...(model ? { forRun: { ...spec.forRun, model } } : {}) });
 
 // ---------- What each of them is told ----------
 // Ahead of the brief, the same for everyone: the Artificer's and the Wizard's own ways of working
 // expect to edit and to run checks, so it has to be said that here they don't. The brief goes in
 // as it was written (a pack's words are put only into the part around it).
 export const panelBrief = (brief: string, size: number): string => say(
-  `(The user sent this same brief to ${size} of the {crew} at once, to set what each of you finds beside the others'. ` +
+  `(The user sent this same brief out ${size} times at once, to several of the {crew} or to one of you on different models, to set what each finds beside the others'. ` +
   `You work alone: you see nobody else's report, and yours goes to ${CREW.quartermaster.name}, who compares them.)\n\n` +
   "Read and report. Change nothing: for this {quest} you have only tools that read (files, search, git history, the web where you have it), " +
   "whatever your usual way of working says about editing files, running commands or running checks. " +
@@ -137,7 +193,8 @@ export function comparisonPrompt(brief: string, reports: PanelReport[], missing:
   const fenced = reports.map((r) =>
     `<report-${mark} from="${r.who}"${r.status ? ` ended="${r.status}"` : ""}>\n${keep(r.text.trim(), r.who)}\n</report-${mark}>`).join("\n\n");
   return say(
-    `The user sent one brief to ${reports.length + missing.length} of the {crew} at once, to compare what each finds. Each worked alone, reading only, and saw nobody else's report. ` +
+    `The user sent one brief out ${reports.length + missing.length} times at once, to several of the {crew} or to one of them on different models, to compare what each finds. ` +
+    "Each worked alone, reading only, and saw nobody else's report. Where a name below has \"on\" and a model after it, that is the model that seat ran on, and the model is part of who it is. " +
     `${reports.length} ${reports.length === 1 ? "report is" : "reports are"} in. Compare them and write the one answer the user reads.\n\n`) +
     `## The brief they were all given\n<brief-${mark}>\n${brief.trim()}\n</brief-${mark}>\n\n` +
     `## The reports\n${fenced}\n\n` +
@@ -160,7 +217,7 @@ export function comparisonPrompt(brief: string, reports: PanelReport[], missing:
 // How the Quartermaster works in that one turn. He is himself (his name, his memory of you), without
 // the planning and dispatching his usual way of working is about, and with nothing to call.
 const COMPARING =
-  "In this turn you compare reports. The user sent one brief to several of the {crew} at once and each reported back alone. " +
+  "In this turn you compare reports. The user sent one brief to several of the {crew} at once, or to one of them on several models, and each reported back alone. " +
   "You weigh what they wrote against each other and give the user one answer they can act on: what the {crew} agree on, where they split, and what you make of it. " +
   "You have no tools here, you send nobody, and you plan nothing: you write the comparison, and that is the whole turn. " +
   "Be plain and exact, name who said what, and never invent a finding that no report has.";
@@ -168,28 +225,29 @@ const COMPARING =
 // The run's own quest sender (quartermaster.service.ts, sendQuest), handed in: importing it would
 // make a cycle. It throws when the quest fails, and gives null when the run was stopped before the
 // quest started.
-export type SendQuest = (exp: QuestHome, asked: AgentSpec, brief: string, step?: number) => Promise<{ result: AgentResult; text: string } | null>;
+// seat: the quest's place on the panel, which its dispatch says.
+export type SendQuest = (exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: undefined, carried?: undefined, o?: { seat?: number }) => Promise<{ result: AgentResult; text: string } | null>;
 
 const failure = (err: unknown) => String((err as { message?: unknown })?.message ?? err).replace(/\s+/g, " ").slice(0, 300);
 
-// The panel's run, inside its expedition: everyone goes out at once, each as a step of their own
+// The panel's run, inside its expedition: every seat goes out at once, each as a step of its own
 // (1, 2, …, in the order they were named: what a quest's saved transcript is found by after a
-// break), and then the comparison. What comes back is the run's result, as the Quartermaster's own
+// break, and what keeps two seats of one member apart), and then the comparison. What comes back is the run's result, as the Quartermaster's own
 // turn would have given it.
 // lead: how the Quartermaster is set for this run (his defaults in code, a job's own). extraSystem:
 // what his turn is told besides (the conversation so far).
-export async function runPanel(exp: QuestHome, members: AgentSpec[], brief: string, sendQuest: SendQuest,
+export async function runPanel(exp: QuestHome, seats: Seat[], brief: string, sendQuest: SendQuest,
   o: { lead?: Pick<AgentSpec, "model" | "effort" | "maxTurns" | "forRun">; extraSystem?: string; source?: SessionSource } = {}): Promise<AgentResult> {
   const qm = CREW.quartermaster;
   const lead: AgentSpec = { id: qm.id, name: qm.name, emoji: qm.emoji, role: qm.role, persona: say(COMPARING), tools: [], skillDirs: [], ...o.lead, kitOnly: true };
   const ended = (status: AgentResult["status"], text: string): AgentResult => ({ text, status, turns: 0, usage: zeroUsage(), model: resolveModel(lead).model });
   const said = (text: string) => emit({ type: "text", who: qm.name, emoji: qm.emoji, depth: 0, text });
-  const task = panelBrief(brief, members.length);
-  const back = await Promise.allSettled(members.map((m, i) => sendQuest(exp, readOnlyKit(m), task, i + 1)));
+  const task = panelBrief(brief, seats.length);
+  const back = await Promise.allSettled(seats.map((seat, i) => sendQuest(exp, readOnlyKit(ROSTER[seat.name]!, seat.model), task, i + 1, undefined, undefined, { seat: i })));
 
   const reports: PanelReport[] = [], missing: PanelMissing[] = [];
   back.forEach((b, i) => {
-    const who = members[i]!.name;
+    const who = seatName(seats[i]!);
     if (b.status === "rejected") return void missing.push({ who, why: `failed (${failure(b.reason)})` });
     if (!b.value) return void missing.push({ who, why: "never started: the run was stopped first" });
     const { result, text } = b.value;

@@ -38,7 +38,8 @@ export const RESTARTED = "restarted";
 // resumes, when that wasn't you typing, and that nobody was there for it (a trigger, a scheduled
 // job): a Resume carries that on (send.service.ts), so it is kept here and on the run's turn.
 // panel: the message goes to several of the crew at once, each reading alone, and the Quartermaster
-// compares their reports (panel.service.ts): who, and on a Resume the brief they were first sent.
+// compares their reports (panel.service.ts): its seats (who, and on which model when one was
+// named), and on a Resume the brief they were first sent.
 export type SentRequest = {
   kind: "chat" | "direct" | "expedition";
   to?: string;
