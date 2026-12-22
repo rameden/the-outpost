@@ -17,8 +17,17 @@
 //   "shell": { "deny": ["git push*", "rm -rf *"], "ask": ["npm install*"] }
 // A command that matches a deny rule never runs (not with "always allow", not in the sandbox, not
 // with your OK). One that matches an ask rule always waits for you, even where the sandbox would
-// have run it. Each part of a chained command (a && b; c | d) is checked on its own, so
-// "cd web && git push" is caught by "git push*". * matches anything; the rest matches as written.
+// have run it. * matches anything; the rest matches as written.
+//
+// What a rule is matched against: every command the line runs, as command.service.ts reads it (the
+// one reader of what a command really is, which the journal uses too), and the line's own text as
+// before. So "git push*" meets "cd web && git -C web push", "sudo -E git push", "/usr/bin/git push",
+// "if true; then git push; fi" and sh -c "git push"; "rm -rf *" meets "rm -fr x"; "npm install*"
+// meets "npm i x". Where the reader can't tell what will run (the command is a variable, text
+// handed to eval isn't known yet) and a rule could be about it, the command asks: see shellRule.
+// The other way round, a command runs without asking only as it is written: an allow rule for
+// "npm test" doesn't cover "sudo npm test", and the built-in read-only list is matched on the
+// reader's words, exactly ("npm --version" is those two words and nothing after).
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -27,6 +36,7 @@ import { shellSettings, approvalLevel, skillCommands, type ApprovalLevel } from 
 import { currentProjectId } from "./context.service.js";
 import { getProject } from "../projects/conversations.service.js";
 import { refusedGitArgs, type GitSub } from "./gitflags.service.js";
+import { readCommand, HOLE, QHOLE, holed } from "./command.service.js";
 
 // How shell commands are approved for the run that's asking: its project's own level if it set
 // one, else the camp's. ("ask": everything waits for you. "safe": simple read-only commands
@@ -35,8 +45,9 @@ export function approvalNow(): ApprovalLevel {
   return getProject(currentProjectId())?.settings?.approval ?? approvalLevel();
 }
 
-// Each entry: a command prefix. "git status" allows "git status -s", not "git push".
-// ("git branch" is narrower: only its listing forms. See gitBranchOnlyLists.)
+// Each entry: the words a command starts with. "git status" allows "git status -s", not "git push".
+// ("git branch" is narrower: only its listing forms, see gitBranchOnlyLists. The ones that print a
+// version are the whole command, and npm's take only the flags in npmReads: see builtinWords.)
 // Deliberately NOT here by default:
 //  - test runners and build scripts (npm test, pytest, cargo test…): they run project code, and
 //    the Artificer can edit that code, so "npm test" could run anything. Add them to "allow" if
@@ -82,18 +93,120 @@ export function commandParts(command: string): string[] {
   const plain = (p: string) => p.replace(/["'\\]/g, "");
   return [...new Set([command.trim().replace(/\s+/g, " "), ...parts.flatMap((p) => [p, p.replace(/^(sudo|exec|command|nohup|time|env(\s+\w+=\S+)*)\s+/, ""), bare(p), plain(p), bare(plain(p))])])].filter(Boolean);
 }
-// The first of your rules this command meets: deny before ask.
-export function shellRule(command: string, also: string[] = []): { verdict: "deny" | "ask"; rule: string } | null {
-  const s = shellSettings();
-  const parts = [...commandParts(String(command)), ...also.flatMap(commandParts)];
-  for (const verdict of ["deny", "ask"] as const) {
-    for (const rule of s[verdict] ?? []) {
-      const re = globToRegex(rule);
-      if (parts.some((p) => re.test(p))) return { verdict, rule };
+
+// A command's flags in one order, so "rm -fr x", "rm -r -f x" and "rm x -rf" are one spelling: the
+// program (and for a tool whose next word is what it does, that word), then the one-letter flags
+// as one sorted group, then the other flags, then the rest. rm's long flags are its short ones.
+const TWO_WORDS = new Set(["git", "npm", "pnpm", "yarn", "bun", "cargo", "go", "make", "docker", "gh", "kubectl", "brew", "apt", "apt-get", "pip", "pip3"]);
+// keep: a rule's own one-letter flags. A command that has them all is shown with just those, so
+// "rm -rf *" also meets "rm -rfv x".
+function flagsFirst(words: string[], keep?: Set<string>): string {
+  const [cmd, ...rest] = words;
+  const head = [cmd], letters = new Set<string>(), long: string[] = [], others: string[] = [];
+  let done = false, named = !TWO_WORDS.has(cmd);
+  for (const w of rest) {
+    if (done) others.push(w);
+    else if (w === "--") { done = true; others.push(w); }
+    else if (/^-[A-Za-z]+$/.test(w)) for (const ch of w.slice(1)) letters.add(cmd === "rm" && ch === "R" ? "r" : ch);
+    else if (cmd === "rm" && (w === "--recursive" || w === "--force")) letters.add(w[2]);
+    else if (w.startsWith("-")) long.push(w);
+    else if (!named) { head.push(w); named = true; }
+    else others.push(w);
+  }
+  const shown = keep?.size && [...keep].every((k) => letters.has(k)) ? keep : letters;
+  return [...head, ...(shown.size ? ["-" + [...shown].sort().join("")] : []), ...long, ...others].join(" ");
+}
+// The one-letter flags a rule names ("rm -rf *": r and f).
+const ruleLetters = (form: string): Set<string> => new Set(form.split(" ").slice(1).filter((w) => /^-[A-Za-z]+\*?$/.test(w)).flatMap((w) => [...w.replace(/[-*]/g, "")]));
+// The same for a rule, when its only * is at its end ("rm -rf *", "git push*"); null for any other.
+function flagsFirstRule(rule: string): string | null {
+  const words = rule.trim().split(/\s+/);
+  const last = words[words.length - 1];
+  if (words.slice(0, -1).some((w) => w.includes("*")) || last.slice(0, -1).includes("*")) return null;
+  if (last === "*") return words.length > 1 ? flagsFirst(words.slice(0, -1)) + " *" : null;
+  if (last.endsWith("*")) return flagsFirst([...words.slice(0, -1), last.slice(0, -1)]) + "*";
+  return flagsFirst(words);
+}
+// Could the rule match once the command's unknown stretches are filled in? Both sides have a
+// wildcard: the rule's *, and the command's HOLE (any text) and QHOLE (a quoted variable: text
+// that stays inside its one word, so it can't stand for a space between two of the rule's words).
+function mayMatch(rule: string, text: string): boolean {
+  if (text.length > 4000) return true;
+  const n = rule.length, m = text.length;
+  const seen = new Int8Array((n + 1) * (m + 1)); // 0 not tried, 1 yes, 2 no
+  const go = (i: number, j: number): boolean => {
+    const at = i * (m + 1) + j;
+    if (seen[at]) return seen[at] === 1;
+    let ok: boolean;
+    if (i === n && j === m) ok = true;
+    else if (i < n && rule[i] === "*") ok = go(i + 1, j) || (j < m && go(i, j + 1));
+    else if (j < m && text[j] === HOLE) ok = go(i, j + 1) || (i < n && go(i + 1, j));
+    else if (j < m && text[j] === QHOLE) ok = go(i, j + 1) || (i < n && rule[i] !== " " && go(i + 1, j));
+    else ok = i < n && j < m && rule[i] === text[j] && go(i + 1, j + 1);
+    seen[at] = ok ? 1 : 2;
+    return ok;
+  };
+  return go(0, 0);
+}
+// What a rule is tried on. sure: the line's own spellings (commandParts) and every command the
+// reader finds in it, at each layer (sudo -E git push, then git push), as written and with its
+// flags in one order. starts and maybe are the commands with a stretch that isn't known until the
+// line runs: starts is each one's text up to that stretch, maybe the whole of it with HOLE where
+// the stretch is (a word that is all HOLE may turn out to be no word, or several).
+function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure: string[]; starts: string[]; maybe: string[] } {
+  const sure = new Set<string>(), starts = new Set<string>(), maybe = new Set<string>();
+  for (const text of [command, ...also]) for (const p of commandParts(text)) sure.add(p);
+  const add = (words: string[]) => {
+    if (!words.length) return;
+    for (const t of [words.join(" "), flagsFirst(words, keep)]) {
+      if (!holed(t)) { sure.add(t); continue; }
+      starts.add(t.slice(0, t.search(/[\0\x01]/)));
+      let m = t.replace(/\0+/g, HOLE);
+      for (let was = ""; was !== m;) { was = m; m = m.replace(/(^| )\0( |$)/g, HOLE).replace(/\0+/g, HOLE); }
+      maybe.add(m);
     }
+  };
+  const reading = readCommand(command);
+  if (reading.unreadable) maybe.add(HOLE);
+  for (const run of reading.runs) {
+    if (run.unknown) maybe.add(HOLE); // what runs here can't be told, so any rule could be about it
+    for (const form of [...run.layers, run.written, run.words]) add(form);
+  }
+  return { sure: [...sure], starts: [...starts], maybe: [...maybe] };
+}
+// The first of your rules this command meets: deny before ask.
+// unsure: no rule is known to match, but part of the command isn't known until it runs (a variable
+// as the command, eval of text made on the way, a line the reader can't follow) and this rule
+// could be about it. That is never taken for "no rule": it asks, whatever the rule's own verdict.
+export type RuleHit = { verdict: "deny" | "ask"; rule: string; unsure?: true };
+export function shellRule(command: string, also: string[] = []): RuleHit | null {
+  const s = shellSettings();
+  const rules = (["deny", "ask"] as const).flatMap((verdict) => (s[verdict] ?? []).filter((rule) => rule.trim()).map((rule) => ({
+    verdict, rule, forms: [...new Set([rule, flagsFirstRule(rule)].filter((f): f is string => !!f).map((f) => f.trim().replace(/\s+/g, " ")))],
+  })));
+  if (!rules.length) return null;
+  // The command's texts, once for each set of one-letter flags a rule names.
+  const made = new Map<string, ReturnType<typeof ruleTexts>>();
+  const textsFor = (form: string) => {
+    const keep = ruleLetters(form), key = [...keep].sort().join("");
+    if (!made.has(key)) made.set(key, ruleTexts(String(command), also, keep));
+    return made.get(key)!;
+  };
+  for (const { verdict, rule, forms } of rules) {
+    for (const form of forms) {
+      const re = globToRegex(form), texts = textsFor(form);
+      if (texts.sure.some((t) => re.test(t)) || (form.endsWith("*") && texts.starts.some((t) => re.test(t)))) return { verdict, rule };
+    }
+  }
+  for (const { rule, forms } of rules) {
+    if (forms.some((form) => textsFor(form).maybe.some((t) => mayMatch(form, t)))) return { verdict: "ask", rule, unsure: true };
   }
   return null;
 }
+// What a card or a reply says about the rule a command met.
+export const ruleNote = (hit: RuleHit): string => hit.unsure
+  ? `Part of this command isn't known until it runs, so it can't be checked against your rule "${hit.rule}".`
+  : `Your rule "${hit.rule}" says to always ask about this.`;
 
 // Flags that send a command somewhere else: another registry (npm view x --registry=https://…
 // makes a request to whoever is named), another config file, another folder. npm takes any
@@ -238,6 +351,51 @@ function wrapperPart(part: ShellPart, first: boolean, o: AutoOpts): boolean {
 
 const matcher = (cmd: string) => (prefix: string) => (prefix.includes("*") ? globToRegex(prefix).test(cmd) : cmd === prefix || cmd.startsWith(prefix + " "));
 
+// npm ls, outdated and view with the flags that only change what is printed, written out in full.
+// Any other flag asks: npm takes a flag for a program to run (--git, --script-shell, --viewer,
+// --node-options), and a word after a flag it doesn't know as that flag's value.
+const NPM_READS: Record<string, RegExp> = {
+  ls: /^(--all|-a|--json|--long|-l|--parseable|-p|--global|-g|--depth=\d+|--omit=(dev|optional|peer)|--include=(dev|optional|peer|prod)|--link|--package-lock-only|--unicode|--no-unicode|--production|--prod|--dev|--workspaces|-ws|--include-workspace-root)$/,
+  outdated: /^(--all|-a|--json|--long|-l|--parseable|-p|--global|-g|--workspaces|-ws)$/,
+  view: /^(--json|--workspaces|-ws)$/,
+};
+// A package by its name in the registry, with a version or tag if it has one: not a/b (a GitHub
+// repository, which npm fetches with git), a URL, a file or a folder. view's field names fit it too.
+const NPM_NAME = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(@[\w.^~-]+)?$/i;
+function npmReads(sub: string, args: string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (NPM_READS[sub].test(a)) continue;
+    if (/^(-w|--workspace)$/.test(a) && NPM_NAME.test(args[i + 1] ?? "")) { i++; continue; }
+    if (/^--workspace=/.test(a) && NPM_NAME.test(a.slice(12))) continue;
+    if (a === "--depth" && sub === "ls" && /^\d+$/.test(args[i + 1] ?? "")) { i++; continue; }
+    if (a.startsWith("-") || !NPM_NAME.test(a)) return false;
+  }
+  return true;
+}
+// Is this command, as its words, on the built-in read-only list? A command that prints a version
+// is the whole of it: the tool and the one flag ("npm --version false run x" runs x).
+const PRINTS_VERSION = new Set(DEFAULT_ALLOW.filter((e) => / (--version|-v)$/.test(e)));
+function builtinWords(words: string[]): boolean {
+  const entry = DEFAULT_ALLOW.map((e) => e.split(" ")).find((e) => e.every((w, i) => words[i] === w) && (!PRINTS_VERSION.has(e.join(" ")) || words.length === e.length));
+  if (!entry) return false;
+  return entry[0] !== "npm" || PRINTS_VERSION.has(entry.join(" ")) || npmReads(entry[1], words.slice(2));
+}
+// The reader's word on it (command.service.ts), which is the last one: every command it finds in
+// the line is a harmless wrapper or on the built-in list, with nothing between the line and the
+// program: no sudo or other wrapper, no path to the program, no global options (git -C, npm
+// --prefix), nothing run inside another command, nothing it can't tell.
+const WRAPPER_NAMES = new Set(["cd", "export", "set", "echo", "tail", "head", "true"]);
+function readsAsBuiltin(command: string): boolean {
+  const reading = readCommand(command);
+  if (reading.unreadable || !reading.runs.length) return false;
+  return reading.runs.every((run) => {
+    if (run.unknown || run.inner || run.through.length || run.path || run.options.length || run.appends || run.fed) return false;
+    if (WRAPPER_NAMES.has(run.written[0])) return true;
+    return run.assigns.every((a) => HARMLESS_ENV.test(a)) && !run.written.some(holed) && builtinWords(run.written);
+  });
+}
+
 // One simple command (no operators), as its text with spaces collapsed: would it run without asking?
 function simpleApproval(cmd: string, yours: string[]): "builtin" | "yours" | null {
   if (!cmd || UNSAFE_CHARS.test(cmd) || UNSAFE_ARGS.test(` ${cmd} `) || redirects(cmd)) return null;
@@ -251,7 +409,7 @@ function simpleApproval(cmd: string, yours: string[]): "builtin" | "yours" | nul
     if (/(^|[/:])camp\/agents(\/|$)/.test(bare) || /[*?[]/.test(bare)) return null; // private workspaces; globs
   }
   const matches = matcher(cmd);
-  if (DEFAULT_ALLOW.some(matches) && (!matches("git branch") || gitBranchOnlyLists(words.slice(2))) && gitFlagsOk(words)) return "builtin";
+  if (builtinWords(words.map((w) => w.replace(/^['"]|['"]$/g, ""))) && (!matches("git branch") || gitBranchOnlyLists(words.slice(2))) && gitFlagsOk(words)) return "builtin";
   return yours.some(matches) ? "yours" : null;
 }
 
@@ -293,7 +451,9 @@ export function autoApproval(command: string, o: AutoOpts = {}): "builtin" | "yo
   const yours = [...(s.allow ?? []), ...approvedSkillPrefixes()];
   // A second line is a second command: it is never folded into the first one's arguments.
   if (/[\n\r\0]/.test(command.trim())) return null;
-  return simpleApproval(command.trim().replace(/\s+/g, " "), yours) ?? wrappedApproval(command, yours, o);
+  const verdict = simpleApproval(command.trim().replace(/\s+/g, " "), yours) ?? wrappedApproval(command, yours, o);
+  // A built-in one runs unasked only if the reader finds the same thing in the line as it was matched on.
+  return verdict === "builtin" && !readsAsBuiltin(command) ? null : verdict;
 }
 export const isAutoApproved = (command: string): boolean => autoApproval(command) !== null;
 

@@ -191,7 +191,7 @@ export async function agreeCommands(link: Link, want: { checks?: unknown[]; setu
     const body = [`links/${link.name}/ (${link.path})`, ...asked.map((x) => (x.field === "verify"
       ? `\nChecks: run after each change there${sandboxOn() ? ", inside the sandbox" : ""}:`
       : `\nSetup: run in each new worktree made there, before anyone works in it, outside the sandbox (installs need the network):`) +
-      x.list.map((c) => `\n  ${c}${shellRule(c) ? `  (your rule "${shellRule(c)!.rule}" says to ask about this)` : ""}`).join("")),
+      x.list.map((c) => `\n  ${c}${shellRule(c) ? (shellRule(c)!.unsure ? `  (part of it isn't known until it runs, so your rule "${shellRule(c)!.rule}" may be about it)` : `  (your rule "${shellRule(c)!.rule}" says to ask about this)`) : ""}`).join("")),
       `\nFrom now on the ${w("camp")} runs these by itself, without asking you each time. You can change them on the project's page.`].join("\n");
     const ok = (await ask({ kind: "shell", standing: `Commands the ${w("camp")} runs by itself are kept`, title: `📁 The ${CREW.quartermaster.name} wants commands for the new project that the ${w("camp")} will run by itself:`, body })).toLowerCase();
     if (!["y", "yes", "a", "always"].includes(ok)) {

@@ -28,6 +28,7 @@ import { appendLine, readJsonl, readJsonOr, writeAtomic, writeJsonAtomic } from 
 import { sha256 } from "../../utils/hash.js";
 import { archiveFile } from "../../stores/archive.store.js";
 import { autoApproval } from "./shell.service.js";
+import { readCommand, checks, PLAIN_THROUGH, type Ran } from "./command.service.js";
 import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { oncePerCamp } from "../../utils/throttle.js";
@@ -43,141 +44,41 @@ export const OPS_DIR = campDir("ops");
 // its calls are known by, Tool.journalAs, and every call of it is journaled. mcp.service.ts.)
 export const JOURNALED = new Set(["tickets", "calendar", "bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay", "wiki_write"]);
 // A command that only reads, or checks (tests, linters, builds, type checks), is run afresh every
-// time: its answer is the point, and an old one would be stale.
-const VERIFYING = [
-  "(npm|pnpm|yarn|bun)\\s+(run\\s+)?(test|lint|typecheck|check|build)\\b",
-  "npx\\s+(tsc|eslint|jest|vitest|mocha|tsx\\s+--test)\\b",
-  "(tsc|eslint|pytest|jest|vitest|mocha)\\b", "go\\s+(test|vet|build)\\b", "cargo\\s+(test|check|build|clippy)\\b",
-  "make\\s+(test|check|lint)\\b", "node\\s+\\S*(test|check|spec)\\S*",
-];
-const anyOf = (list: string[]) => new RegExp("(^|[;&|]\\s*)(" + list.join("|") + ")");
-// One part of a command that is a check: it starts with one.
-const CHECK = new RegExp("^(" + [...VERIFYING, "git\\s+(status|diff|log|show)\\b"].join("|") + ")");
+// time: its answer is the point, and an old one would be stale. What a line runs is read by the one
+// reader (command.service.ts), and what counts as a check is decided there on the command's words:
+// "npm run build" is one, "npm run build:deploy", "npm run lint:fix" and "pytest --deploy" are not.
 // Parts that change nothing and may sit round a check: moving about, printing, waiting, and the
 // filters a check's output is piped through (npm test 2>&1 | tail -40). Alone they aren't a check.
 const NEUTRAL = new Set(["cd", "pushd", "popd", "pwd", "true", "false", ":", "echo", "printf", "set", "export", "sleep", "ls", "which",
   "wc", "cat", "head", "tail", "grep", "egrep", "fgrep", "cut", "tr", "sort", "uniq"]); // and tee and git's reads, below
 type Kind = "check" | "neutral" | "other";
-type Part = { words: string[]; appends: boolean };
-const SUB = "\0"; // in a word that has a $( ) or ` ` in it: what it says isn't known until that runs
-
-// The simple commands a line of shell runs, as their words with the quotes taken off. It's split on
-// ; && || | |& & and newlines, and what's inside ( ), { }, $( ), ` ` and <( ) are parts of their
-// own. Redirects are taken off. One that writes a file over (> log, 2>&1) leaves the same file
-// however often it runs, so it's no reason to journal; appends: one adds to a file (>> anything but
-// /dev/null), so running it again adds again.
-// null when the line can't be read with confidence: a here-doc, an unclosed quote or bracket, a ${ }
-// with a command in it, ( in the middle of a word.
-function shellParts(src: string): Part[] | null {
-  const parts: Part[] = [];
-  let i = 0;
-  const fail = (): never => { throw new SyntaxError("unreadable"); };
-  // Reads from i up to `closer` (")" or "`"; the end of the line when there's none), leaving i on it.
-  const read = (closer?: string): void => {
-    let words: string[] = [], word: string | null = null, appends = false;
-    let target: "over" | "append" | null = null; // the file a redirect just read is waiting for
-    const endWord = () => {
-      if (word === null) return;
-      if (target === "append") appends ||= word !== "/dev/null";
-      else if (target === null) words.push(word);
-      target = null; word = null;
-    };
-    const endPart = () => {
-      endWord();
-      if (target === "append") appends = true; // >> with nothing after it
-      if (words.length || appends) parts.push({ words, appends });
-      words = []; appends = false; target = null;
-    };
-    const inner = (skip: number, close: string) => { i += skip; read(close); word = (word ?? "") + SUB; };
-    const dollar = () => { // at a $: a command, a ${ }, or a variable
-      if (src[i + 1] === "(") return inner(2, ")");
-      if (src[i + 1] === "{") {
-        const end = src.indexOf("}", i);
-        if (end < 0 || /\$\(|`/.test(src.slice(i, end))) fail();
-        word = (word ?? "") + src.slice(i, end + 1); i = end; return;
-      }
-      word = (word ?? "") + "$";
-    };
-    for (; i < src.length; i++) {
-      const c = src[i], next = src[i + 1];
-      if (closer && c === closer) { endPart(); return; }
-      if (c === "'") {
-        const end = src.indexOf("'", i + 1);
-        if (end < 0) fail();
-        word = (word ?? "") + src.slice(i + 1, end); i = end;
-      } else if (c === '"') {
-        word ??= "";
-        for (i++; src[i] !== '"'; i++) {
-          if (i >= src.length) fail();
-          const d = src[i];
-          if (d === "\\") { i++; if (src[i] !== "\n") word += "$`\"\\".includes(src[i]) ? src[i] : "\\" + src[i]; }
-          else if (d === "$") dollar();
-          else if (d === "`") inner(1, "`");
-          else word += d;
-        }
-      } else if (c === "\\") { i++; if (i < src.length && src[i] !== "\n") word = (word ?? "") + src[i]; }
-      else if (c === "$") dollar();
-      else if (c === "`") inner(1, "`");
-      else if (c === "#" && word === null) { while (i + 1 < src.length && src[i + 1] !== "\n") i++; }
-      else if (c === " " || c === "\t") endWord();
-      else if (c === ";" || c === "\n") endPart();
-      else if (c === "&" && next === ">") { endWord(); i += src[i + 2] === ">" ? 2 : 1; target = src[i] === ">" && src[i - 1] === ">" ? "append" : "over"; } // &> and &>>
-      else if (c === "&" || c === "|") { endPart(); if (next === c || (c === "|" && next === "&")) i++; }
-      else if ((c === "<" || c === ">") && next === "(") inner(2, ")"); // <( ) and >( ) run what's inside
-      else if (c === "<" || c === ">") {
-        if (word !== null && /^\d+$/.test(word)) word = null; else endWord(); // 2>…: the descriptor
-        if (c === "<" && next === "<") fail(); // a here-doc or here-string: text this reader doesn't follow
-        if (c === "<" && next === ">") { i++; target = "append"; } // <> writes into it without emptying it first
-        else if (c === ">" && next === ">") { i++; target = "append"; }
-        else { if (next === "&" || next === "|") i++; target = "over"; } // < file, <&0, > file, >| file, 2>&1, >&file
-      } else if (c === "(") { if (word !== null) fail(); endPart(); i++; read(")"); }
-      else if (c === ")") fail(); // one that closes nothing
-      else if ((c === "{" || c === "}") && word === null && !words.length && (c === "}" || /\s/.test(next ?? " "))) { /* { …; } groups */ }
-      else word = (word ?? "") + c;
-    }
-    if (closer) fail();
-    endPart();
-  };
-  try { read(); return parts; } catch { return null; }
-}
+// Options in front of a command that say where it works or how much it prints, not what it does:
+// git -C dir status, npm --prefix dir test, pnpm --filter web test.
+const WHERE = /^(-C|--prefix|--dir|--cwd|--git-dir|--work-tree|--filter|-F|-w|--workspace|--workspaces|-ws|--no-pager|-P|--no-optional-locks|--silent|-s|--quiet|-q|--if-present)$/;
 
 // What a command is to the journal, taken part by part: "other" if any part may change something
 // (or can't be told apart from one that does), "check" if at least one part is a check and the
 // rest are neutral, "neutral" if all of it is.
-function commandKind(command: string, depth = 0): Kind {
-  const parts = depth > 3 ? null : shellParts(command);
-  if (!parts) return "other";
+function commandKind(command: string): Kind {
+  const reading = readCommand(command);
+  if (reading.unreadable) return "other";
   let kind: Kind = "neutral";
-  for (const part of parts) {
-    const k = partKind(part, depth);
+  for (const run of reading.runs) {
+    if (run.inner) continue; // what xargs, find -exec, eval or npx runs: the command that carries it is judged
+    const k = runKind(run);
     if (k === "other") return "other";
     if (k === "check") kind = "check";
   }
   return kind;
 }
-function partKind({ words, appends }: Part, depth: number): Kind {
-  if (appends) return "other";
-  let w = words;
-  // What may stand in front of a command without changing which one runs: VAR=value, env, time, command, exec, !.
-  while (w.length && (/^[A-Za-z_]\w*=/.test(w[0]) || ["env", "time", "command", "exec", "!"].includes(w[0]))) {
-    w = w.slice(1);
-    if (w[0]?.startsWith("-")) return "other"; // env -S …, time -p …: not read any further
-  }
-  if (!w.length) return "neutral";
-  const cmd = w[0];
-  let args = w.slice(1);
-  if (/[$\0]/.test(cmd)) return "other"; // the command is in a variable, or comes out of another one
-  // sh -c '…': what it runs is that text. Any other script, sudo, xargs, eval: not followed.
-  if (/^(ba|z|da)?sh$/.test(cmd)) return /^-[a-z]*c[a-z]*$/.test(args[0] ?? "") && args[1] !== undefined ? commandKind(args[1], depth + 1) : "other";
-  // Which folder it works in isn't what it does: git -C dir status, npm --prefix dir test.
-  if (/^(git|npm|pnpm|yarn)$/.test(cmd)) {
-    for (;;) {
-      if (/^(-C|--prefix|--dir|--cwd)$/.test(args[0] ?? "") && args.length > 2) args = args.slice(2);
-      else if (/^--(prefix|dir|cwd)=/.test(args[0] ?? "")) args = args.slice(1);
-      else break;
-    }
-  }
-  if (CHECK.test([cmd, ...args].join(" "))) return "check";
+function runKind(run: Ran): Kind {
+  // It adds to a file, is fed a here-document, can't be told, or runs under sudo or the like: not followed.
+  if (run.appends || run.fed || run.unknown || run.through.some((t) => !PLAIN_THROUGH.has(t))) return "other";
+  if (run.options.some(([flag]) => !WHERE.test(flag.replace(/=.*/, "")))) return "other"; // git -c x=y …, npm --version false …
+  if (run.path) return "other"; // a program given as a path is whatever is at that path
+  const [cmd, ...args] = run.words;
+  if (!cmd) return "neutral";
+  if (checks(run)) return "check";
   if (cmd === "git") return GIT_READS.test(args.join(" ")) && !(args[0] === "branch" && !branchLists(args.slice(1))) ? "neutral" : "other";
   if (cmd === "tee") return args.some((a) => /^(-[a-zA-Z]*a|--append)/.test(a)) ? "other" : "neutral";
   return NEUTRAL.has(cmd) ? "neutral" : "other";
@@ -190,9 +91,10 @@ function branchLists(args: string[]): boolean {
   return args.every((a) => a.startsWith("-")) || args.some((a) => /^(-l|--list|--contains|--no-contains|--merged|--no-merged|--points-at)/.test(a));
 }
 // A command that puts the work to the test (tests, a linter, a build, a type check): what it says
-// is whether the work holds up. Looking at git isn't one.
-const VERIFIES = anyOf(VERIFYING);
-export const verifies = (command: string) => VERIFIES.test(command);
+// is whether the work holds up. Looking at git isn't one. Any part of the line may be it
+// (cd ui && npm test), under nothing but the plain wrappers.
+export const verifies = (command: string) => readCommand(command).runs.some((run) =>
+  !run.inner && !run.unknown && !run.path && run.through.every((t) => PLAIN_THROUGH.has(t)) && run.options.every(([flag]) => WHERE.test(flag.replace(/=.*/, ""))) && checks(run, { git: false }));
 export function journals(tool: string, input: any): boolean {
   // Filing or changing an Outpost ticket (tickets.service.ts) is a change; listing or reading them isn't.
   if (tool === "tickets") return input?.action === "create" || input?.action === "update";
