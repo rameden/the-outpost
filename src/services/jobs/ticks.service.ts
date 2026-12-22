@@ -128,7 +128,7 @@ export function sayLeftBehind(): void { // (exported for its test)
   }
 }
 export function startLeftoverSweeps(): void {
-  sayLeftBehind();
+  try { sayLeftBehind(); } catch (e) { failed("saying what was left running", e); } // (the sweeps start whatever it was)
   setInterval(() => {
     void Promise.all([sweepOrphans(), sweepForeground()]).then(([procs, commands]) => {
       const n = procs + commands;

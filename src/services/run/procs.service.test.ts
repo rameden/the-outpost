@@ -4,7 +4,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -580,6 +580,111 @@ for (const [how, end] of [
       assert.equal(groupAlive(pid), false, "nothing of it is left");
       assert.notEqual(code, null, "the process ended by exiting, so its exit hooks ran");
     } finally { try { process.kill(-pid, "SIGKILL"); } catch { /* gone, as it should be */ } }
+  });
+}
+
+test("entries that can't be right are set aside and said once; what's good in the file is kept, and nothing is signalled by a number that names no process", async () => {
+  await P.resetProcsForTests();
+  const it = await standIn();
+  const said: string[] = [], was = console.error;
+  console.error = (...a: unknown[]) => { said.push(a.join(" ")); };
+  const copies = () => readdirSync("camp").filter((n) => n.startsWith("procs.json.damaged-"));
+  const before = copies().length;
+  try {
+    const dead = { pid: 2 ** 30, start: "never", run: "another life" };
+    const odd = [null, "p1", 7, {}, { id: 5, pid: it.pid }, ...[0, 1, -1, 1.5, "12", null, -it.pid].map((pid, i) => ({ ...entryOf(`p7${i}`), pid })),
+      { ...entryOf("p80", { pid: it.pid }), by: { pid: 0, start: "x", run: "r" } }, { ...entryOf("p81", { pid: it.pid }), by: "me" }];
+    const bare = { id: "p90", pid: it.pid, owner: { agent: "artificer" } }; // (no command, no times: kept, and proven by nothing)
+    const noNumber = { ...entryOf("p91", { by: dead }), pid: -1 };
+    writeFileSync(P.PROCS_FILE, JSON.stringify({ next: 95, procs: [...odd, bare, noNumber] }));
+    const signalled: number[] = [], kill = process.kill;
+    process.kill = ((pid: number, sig?: string | number) => { if (sig !== 0) signalled.push(pid); return sig === 0 ? kill.call(process, pid, sig) : true; }) as typeof process.kill;
+    try { assert.equal(await P.sweepOrphans(100), 0); } finally { process.kill = kill; }
+    assert.deepEqual(signalled, []);
+    assert.deepEqual(P.stillLeft().map((k) => [k.id, k.fate, typeof k.command]), [["p90", "unknown", "string"], ["p91", "unknown", "string"]]);
+    assert.deepEqual(onRecord().map((k) => k.id), ["p90", "p91"]);
+    await P.sweepOrphans(100);
+    assert.equal(copies().length, before + 1, "one copy of the file as it was");
+    assert.equal(said.length, 1);
+    assert.match(said[0]!, new RegExp(`${odd.length} of the background processes on record can't be made out, so if they're still running, they won't be found and stopped.*kept at`));
+    const { proc } = await start("sleep 30");
+    assert.equal(proc.id, "p96");
+    await P.stopProc(proc.id, "done", 300);
+  } finally {
+    console.error = was;
+    it.end();
+    for (const n of copies().slice(before)) rmSync(join("camp", n));
+  }
+  assert.ok(await gone(it.pid));
+  P.dismissLeft("p91");
+  await P.sweepOrphans(100);
+  assert.deepEqual(onRecord(), []);
+});
+
+test("an owner on record with no start is told by its pid: one that's going keeps its processes", async () => {
+  await P.resetProcsForTests();
+  const [it, by] = [await standIn(), await standIn()];
+  try {
+    putOnRecord([entryOf("p30", { pid: it.pid, start: processStart(it.pid)!, by: { pid: by.pid, run: "another" } })]);
+    assert.equal(await P.sweepOrphans(200), 0);
+    assert.ok(groupAlive(it.pid), "its owner is still going");
+    by.end();
+    assert.ok(await gone(by.pid));
+    assert.equal(await P.sweepOrphans(200), 1);
+    assert.ok(await gone(it.pid));
+  } finally { it.end(); by.end(); }
+});
+
+test("ids go on past every one there's a trace of when the record is damaged or gone, so none names two processes", async () => {
+  const mine = join("camp", "procs", "ids-run"), aside = join("camp", "procs.json.damaged-2026-01-01");
+  const was = console.error;
+  console.error = () => {};
+  try {
+    await P.resetProcsForTests();
+    mkdirSync(mine, { recursive: true });
+    writeFileSync(join(mine, "p700.log"), "an earlier one's output");
+    writeFileSync(P.PROCS_FILE, '{"next": 650, "procs": [{"id": "p6');
+    const one = await start("sleep 30");
+    assert.equal(one.proc.id, "p701", "past the logs");
+    await P.stopProc(one.proc.id, "done", 300);
+    await P.resetProcsForTests();
+    rmSync(P.PROCS_FILE, { force: true });
+    writeFileSync(aside, '{"next": 800, "procs": [{"id": "p6');
+    const two = await start("sleep 30");
+    assert.equal(two.proc.id, "p801", "and past what was set aside");
+    await P.stopProc(two.proc.id, "done", 300);
+  } finally {
+    console.error = was;
+    for (const n of readdirSync("camp")) if (n.startsWith("procs.json.damaged-")) rmSync(join("camp", n));
+    rmSync(mine, { recursive: true, force: true });
+    await P.resetProcsForTests();
+    putOnRecord([]);
+  }
+});
+
+for (const [what, clears] of [["a terminal's or a headless run's own come off the record as it exits, others' stay", true], ["the server's stay for its next start to say", false]] as const) {
+  test(`at a camp with no server: ${what}`, async () => {
+    await P.resetProcsForTests();
+    putOnRecord([entryOf("p20", { by: { pid: 2 ** 30, start: "never", run: "another life" } })]);
+    const script = join(process.cwd(), `leaver-${clears}.mts`);
+    writeFileSync(script, [
+      `const P = await import(${JSON.stringify(new URL("./procs.service.ts", import.meta.url).href)});`,
+      clears ? "P.clearRecordOnExit();" : "",
+      `const r = await P.startProc({ command: "sleep 120", cwd: process.cwd(), port: false, owner: { expedition: "leaver", agent: "artificer" } });`,
+      `console.log("pid " + r.proc.pid);`,
+      `process.exit(0);`,
+    ].join("\n"));
+    const child = spawn(process.execPath, ["--import", "tsx", script], { cwd: process.cwd(), stdio: ["ignore", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => { out += d; });
+    await new Promise<void>((ok) => child.once("close", () => ok()));
+    const pid = Number(out.match(/pid (\d+)/)?.[1]);
+    assert.ok(pid > 0, out);
+    try {
+      assert.ok(await gone(pid));
+      assert.deepEqual(onRecord().map((k) => k.pid), clears ? [undefined] : [undefined, pid]);
+    } finally { try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ } }
+    putOnRecord([]);
   });
 }
 

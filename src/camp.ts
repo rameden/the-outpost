@@ -20,6 +20,7 @@ import { QM_DEFAULTS } from "./services/run/quartermaster.service.js";
 import type { CrewId } from "./services/crew/crew.service.js";
 import { runExpedition, runDirect } from "./services/run/quartermaster.service.js";
 import { youStopped } from "./services/run/kept.service.js";
+import { clearRecordOnExit } from "./services/run/procs.service.js";
 import { pendingSkills, reviewPending } from "./services/skills/forge.service.js";
 import { formatQuests } from "./stores/questlog.store.js";
 import { describeJobs } from "./services/jobs/jobs.service.js";
@@ -425,6 +426,7 @@ async function stoppable<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T
 
 async function main() {
   tightenStateFolder(outpostPath(CAMP)); // camp/ private, once, for an outpost from before it was (atomic.ts)
+  clearRecordOnExit();
   console.log(`${sign()}  ${w("ready")}. Type a request for the ${CREW.quartermaster.name}, or /help.`);
   await describeRuntime();
   await joinPrompts();

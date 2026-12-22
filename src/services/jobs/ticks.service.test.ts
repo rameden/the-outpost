@@ -270,6 +270,20 @@ test("N-1125-a: a night whose hours passed with the shift on and nothing started
   } finally { t.mock.timers.reset(); setDrive({ night: false }); rmSync(N.NIGHT_DIR, { recursive: true, force: true }); }
 });
 
+test("the minute's sweeps start even if the first word on what was left can't be said", async (t) => {
+  const P = await import("../run/procs.service.ts");
+  mkdirSync("camp", { recursive: true });
+  writeFileSync(P.PROCS_FILE, JSON.stringify({ next: 9, procs: [{ id: "p7", command: "npm run dev", owner: { agent: "artificer" }, by: { pid: 2 ** 30, start: "never", run: "another life" } }] }));
+  await P.sweepOrphans(100);
+  const off = onEvent((e) => { if (e.type === "notice" && e.who === "Left running") throw new Error("the feed is gone"); });
+  const every: unknown[] = [];
+  t.mock.method(globalThis, "setInterval", (_: unknown, ms: number) => { every.push(ms); return { unref() {} }; });
+  try { T.startLeftoverSweeps(); } finally { off(); t.mock.restoreAll(); }
+  assert.deepEqual(every, [60_000]);
+  assert.match(readFileSync("camp/errors.jsonl", "utf8"), /the feed is gone/);
+  assert.ok(P.dismissLeft("p7"));
+});
+
 test("a process a killed outpost left that isn't known to have gone is said in the feed, once", async () => {
   const P = await import("../run/procs.service.ts");
   mkdirSync("camp", { recursive: true });

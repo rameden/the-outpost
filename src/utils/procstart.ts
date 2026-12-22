@@ -37,11 +37,24 @@ const alive = (pid: number): boolean => {
 };
 
 // Whether the process noted by its pid and its start is still going. (A start that couldn't be
-// read, then or now, leaves the pid to go by.)
-export function stillGoing(p: { pid: number; start: string | null }, startOf = processStart): boolean {
+// read, then or now, or that isn't in the note, leaves the pid to go by.)
+export function stillGoing(p: { pid: number; start?: string | null }, startOf = processStart): boolean {
   if (!alive(p.pid)) return false;
   const start = startOf(p.pid);
-  return start === null || p.start === null ? alive(p.pid) : start === p.start;
+  return start === null || (p.start ?? null) === null ? alive(p.pid) : start === p.start;
+}
+
+// The starts of all of these, read at once (macOS: one ps for the lot, not one each), to be asked
+// one by one as processStart is. One that has ended, or wasn't asked for, reads as null.
+export function startsOf(pids: Iterable<number | undefined>, run = psAll): (pid: number) => string | null {
+  const live = [...new Set(pids)].filter((pid): pid is number => Number.isInteger(pid) && pid! > 0 && alive(pid!));
+  if (process.platform === "linux") { const all = new Map(live.map((pid) => [pid, processStart(pid)])); return (pid) => all.get(pid) ?? null; }
+  const all = new Map<number, string>();
+  if (live.length) for (const line of run(live).split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+(.+)$/);
+    if (m) all.set(Number(m[1]), m[2]!.replace(/\s+/g, " "));
+  }
+  return (pid) => all.get(pid) ?? null;
 }
 
 // The program the process is running, by its file name ("node"); null if there's no such process.
@@ -67,6 +80,11 @@ export function processStartLater(pid: number): Promise<string | null> {
 // The same words and time zone whoever asks: a server and a background watcher started with
 // different settings must read the same start for the same process.
 const PS_ENV = () => ({ ...process.env, LC_ALL: "C", TZ: "UTC" });
+
+function psAll(pids: number[]): string {
+  try { return execFileSync("ps", ["-o", "pid=,lstart=", "-p", pids.join(",")], { encoding: "utf8", env: PS_ENV(), stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 }); }
+  catch (e) { return String((e as { stdout?: unknown }).stdout ?? ""); } // (it may say 1 when one of them has ended)
+}
 
 function ps(pid: number, field: string): string | null {
   try {

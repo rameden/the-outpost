@@ -35,7 +35,7 @@ import { campDir, outpostPath } from "../../config/paths.js";
 import { writeAtomic } from "../../utils/atomic.js";
 import { endGroup, pidAlive, standingNow, standingOf } from "../../utils/leftover.js";
 import { groupAlive, killGroupNow } from "../../utils/platform.js";
-import { processStart, processStartLater, stillGoing } from "../../utils/procstart.js";
+import { processStart, processStartLater, startsOf, stillGoing } from "../../utils/procstart.js";
 import { endOnSignals } from "../../utils/signals.js";
 
 export const FOREGROUND_DIR = campDir("foreground");
@@ -152,6 +152,9 @@ async function sweepOnce(graceMs?: number): Promise<number> {
   const dir = outpostPath(FOREGROUND_DIR);
   try { names = readdirSync(dir); } catch { return 0; }
   let stopped = 0;
+  // (Each file is named for its owner's pid, so the starts of them all are read at once.)
+  const starts = startsOf(names.map((n) => parseInt(n, 10)));
+  const startOf = (pid: number) => starts(pid) ?? processStart(pid);
   await Promise.all(names.map(async (name) => {
     const path = join(dir, name);
     if (path === file) return;
@@ -170,10 +173,10 @@ async function sweepOnce(graceMs?: number): Promise<number> {
       return;
     }
     const owner = kept.owner;
-    if (owner && typeof owner.pid === "number" && owner.pid !== process.pid && stillGoing(owner)) return; // its own
+    if (owner && typeof owner.pid === "number" && owner.pid !== process.pid && stillGoing(owner, startOf)) return; // its own
     const left: Running[] = [];
     await Promise.all(kept.commands.map(async (c) => {
-      if (!c || typeof c.pid !== "number" || c.pid <= 1) return;
+      if (!c || !Number.isInteger(c.pid) || c.pid <= 1) return;
       const how = await settle(c, graceMs);
       if (how === "stopped") stopped++;
       const key = `${name}:${c.pid}`;

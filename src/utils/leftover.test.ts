@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { processStart, startsOf } from "./procstart.ts";
 import { groupMembers, standingNow, standingOf, type Looks, type Member } from "./leftover.ts";
 
 const SEEN = Date.parse("2026-12-22T12:00:00Z"), PID = 4242;
@@ -61,4 +62,22 @@ test("a real group's members, with when each started", async () => {
     await new Promise((ok) => child.once("exit", ok));
   }
   assert.deepEqual(await groupMembers(child.pid!), []);
+});
+
+test("the starts of many are read in one go, each the same as asked on its own; one that has ended reads as none", async () => {
+  const a = spawn("/bin/sh", ["-c", "sleep 60"], { stdio: "ignore" }), b = spawn("/bin/sh", ["-c", "exit 0"], { stdio: "ignore" });
+  await new Promise((ok) => b.once("exit", ok));
+  try {
+    const at = startsOf([a.pid, process.pid, b.pid, undefined, -1, 1.5, a.pid]);
+    assert.ok(at(a.pid!));
+    assert.equal(at(a.pid!), processStart(a.pid!));
+    assert.equal(at(process.pid), processStart(process.pid));
+    assert.equal(at(b.pid!), null);
+    if (process.platform === "darwin") {
+      const asked: number[][] = [];
+      startsOf([a.pid, process.pid, b.pid], (pids) => { asked.push(pids); return ""; });
+      startsOf([b.pid], (pids) => { asked.push(pids); return ""; });
+      assert.deepEqual(asked, [[a.pid, process.pid]], "one ps for them all, and none for none");
+    }
+  } finally { a.kill("SIGKILL"); }
 });

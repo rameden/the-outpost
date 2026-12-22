@@ -10,7 +10,7 @@
 // "gone" takes proof too: nothing has the number, or its holder started at another time than the
 // record says. Anything between is "unknown": left alone, and kept on record by whoever asks.
 
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { uptime } from "node:os";
 import { groupAlive, stopGroup } from "./platform.js";
 import { processStart } from "./procstart.js";
@@ -44,6 +44,16 @@ export function groupsMembers(pgids: number[]): Promise<Map<number, Member[]> | 
   });
 }
 export const groupMembers = async (pgid: number): Promise<Member[] | null> => (await groupsMembers([pgid]))?.get(pgid) ?? null;
+
+// Which of these groups have nothing running in them, for a process on its way out, which can't wait
+// for an answer or collect its own children. None, when ps can't say.
+export function emptyGroupsNow(pgids: number[]): number[] {
+  try {
+    const out = execFileSync("ps", ["-A", "-o", "pgid=,stat="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16_000_000, timeout: 2_000 });
+    const running = new Set(out.split("\n").map((l) => l.trim().split(/\s+/)).filter((c) => c[1] && !c[1].startsWith("Z")).map((c) => Number(c[0])));
+    return running.size ? pgids.filter((g) => !running.has(g)) : [];
+  } catch { return []; }
+}
 
 // Whether one of them was in the group by `seen`, and so whether the group is still the command's.
 export const hasOld = (there: Member[], seen: number): boolean => there.some((m) => m.started <= seen + SLACK_MS);

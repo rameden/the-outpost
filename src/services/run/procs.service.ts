@@ -50,12 +50,13 @@ import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { createServer } from "node:net";
 import { constants as osConstants } from "node:os";
-import { closeSync, mkdirSync, openSync, readdirSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { campDir } from "../../config/paths.js";
-import { changingFile, readJsonOr, writeAtomic } from "../../utils/atomic.js";
-import { endGroup, groupsMembers, hasOld, pidAlive, standingNow, standingOf, type Leftover, type Standing } from "../../utils/leftover.js";
+import { basename, dirname, join } from "node:path";
+import { changingFile, keepDamaged, readJsonOr, writeAtomic } from "../../utils/atomic.js";
+import { emptyGroupsNow, endGroup, groupsMembers, hasOld, pidAlive, standingNow, standingOf, type Leftover, type Standing } from "../../utils/leftover.js";
 import { groupAlive, killGroupNow } from "../../utils/platform.js";
-import { processStart, processStartLater, stillGoing } from "../../utils/procstart.js";
+import { processStart, processStartLater, startsOf, stillGoing } from "../../utils/procstart.js";
 import { endOnSignals } from "../../utils/signals.js";
 import { DAY_MS } from "../../utils/time.js";
 import { processLimits } from "../outposts/settings.service.js";
@@ -120,12 +121,12 @@ type Live = Proc & {
 };
 type Was = Pick<Proc, "id" | "pid" | "command" | "cwd" | "owner" | "scope" | "startedAt" | "log">;
 // An outpost process: its pid, its start, and a name of its own for as long as it runs.
-type By = { pid: number; start: string | null; run: string };
+type By = { pid: number; start?: string | null; run: string };
 // What camp/procs.json keeps of each: whose it is, enough to find it again after a crash, and what
 // it was. No pid: about to be started. start: processStart(pid), once read. seen: when it was last
 // known to be running. (startTime: what an earlier Outpost wrote for start, as startTimeOf has it.)
 export type OnRecord = Omit<Was, "pid"> & { pid?: number; port?: number; by?: By; start?: string; seen?: number; startTime?: string };
-type ProcsFile = { next: number; procs: OnRecord[] };
+type ProcsFile = { next?: number; procs: OnRecord[]; unusable: number };
 // What's kept of one let go of (forgetEnded): enough to say what it was, how it ended, and where its log is.
 export type Forgotten = Was & Pick<Proc, "state" | "exitCode" | "endedAt" | "why">;
 // What became of one an outpost that's gone left on record: being looked at or stopped; stopped
@@ -149,13 +150,54 @@ const isMine = (k: OnRecord) => k.by?.run === by().run;
 // Whether the outpost process that started it is still going, so that it's not for this one to
 // touch. (One with this process's own pid and another name was a process before it. An entry that
 // names nobody was written by an earlier Outpost, which left them only when it was killed.)
-const othersNow = (k: OnRecord): boolean => !!k.by && !isMine(k) && k.by.pid !== process.pid && stillGoing(k.by);
+const othersNow = (k: OnRecord, startOf = processStart): boolean => !!k.by && !isMine(k) && k.by.pid !== process.pid && stillGoing(k.by, startOf);
 const sameEntry = (a: OnRecord, b: OnRecord) => a.id === b.id && a.pid === b.pid && a.by?.run === b.by?.run;
 
-function readFile(): ProcsFile {
-  const raw = readJsonOr(PROCS_FILE, { next: 0, procs: [] }) as Partial<ProcsFile> | null;
-  return { next: Number(raw?.next) || 0, procs: Array.isArray(raw?.procs) ? raw!.procs.filter((p) => p && typeof p.id === "string" && !!p.owner && (typeof p.pid === "number" || !!p.by)) : [] };
+// An entry as the rest of this file may take it, whatever was in the file (a hand-edit, a bad disk).
+// What's missing that only says what it was is filled in; a number or a time that can't be right is
+// left out, and nothing is then proven by it. null: whose it is or what it names can't be known.
+const isPid = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 1;
+const text = (s: unknown): string | undefined => (typeof s === "string" && s ? s : undefined);
+const aTime = (n: unknown): number | undefined => (typeof n === "number" && n > 0 && n <= Date.now() + 60_000 ? n : undefined);
+function usable(e: any): OnRecord | null {
+  if (!e || typeof e !== "object" || !text(e.id)) return null;
+  const by = e.by;
+  if (by !== undefined && !(by && typeof by === "object" && isPid(by.pid) && text(by.run) && (by.start == null || typeof by.start === "string"))) return null;
+  if (!isPid(e.pid) && !by) return null;
+  const o = e.owner && typeof e.owner === "object" ? e.owner : {};
+  const start = text(e.start), startTime = text(e.startTime), seen = aTime(e.seen);
+  return {
+    id: e.id, ...(isPid(e.pid) ? { pid: e.pid } : {}), command: text(e.command) ?? "(what it ran isn't on record)", cwd: text(e.cwd) ?? "",
+    owner: { ...(text(o.expedition) ? { expedition: o.expedition } : {}), ...(text(o.quest) ? { quest: o.quest } : {}), agent: text(o.agent) ?? "unknown" },
+    scope: e.scope === "quest" ? "quest" : "expedition", startedAt: aTime(e.startedAt) ?? 0, log: text(e.log) ?? "",
+    ...(isPid(e.port) ? { port: e.port } : {}), ...(by ? { by } : {}), ...(start ? { start } : {}), ...(seen ? { seen } : {}), ...(startTime ? { startTime } : {}),
+  };
 }
+// An entry that can't be used is left out, and the file it was in is set aside first and said
+// (keepDamaged), since the next write is without it.
+function readFile(): ProcsFile {
+  const raw = readJsonOr(PROCS_FILE, { procs: [] }) as { next?: unknown; procs?: unknown } | null;
+  const all = Array.isArray(raw?.procs) ? raw.procs : null;
+  const procs = (all ?? []).map(usable).filter((k) => k !== null);
+  const unusable = all ? all.length - procs.length : 1;
+  if (unusable) keepDamaged(PROCS_FILE, all ? `${unusable} of the background processes on record can't be made out, so if ${unusable === 1 ? "it's" : "they're"} still running, ${unusable === 1 ? "it" : "they"} won't be found and stopped` : "it isn't a list of background processes");
+  return { ...(Number.isSafeInteger(raw?.next) && (raw!.next as number) >= 0 ? { next: raw!.next as number } : {}), procs, unusable };
+}
+// The highest id there's any trace of, for a file that doesn't say (gone, damaged): in the names of
+// the logs, and in what was set aside. An id is never to name two processes, nor two share a log.
+function highestId(): number {
+  let top = 0;
+  const count = (n: string | undefined) => { const v = Number(n); if (Number.isSafeInteger(v)) top = Math.max(top, v); };
+  const names = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
+  for (const run of names(PROCS_DIR)) for (const log of names(join(PROCS_DIR, run))) count(log.match(/^p(\d+)\.log$/)?.[1]);
+  const dir = dirname(PROCS_FILE);
+  for (const name of names(dir)) {
+    if (!name.startsWith(`${basename(PROCS_FILE)}.damaged-`)) continue;
+    try { for (const m of readFileSync(join(dir, name), "utf8").matchAll(/"id"\s*:\s*"p(\d+)"|"next"\s*:\s*(\d+)/g)) count(m[1] ?? m[2]); } catch { /* the logs say */ }
+  }
+  return top;
+}
+const countedTo = (file: ProcsFile) => Math.max(next, file.next ?? highestId(), ...file.procs.map((k) => Number(k.id.match(/^p(\d+)$/)?.[1] ?? 0)));
 // Puts this process's entries in the file as they are now, and leaves everyone else's as they
 // stand there, less any `off` names. What can't be read isn't written over (atomic.ts).
 let toldUnsaved = false;
@@ -163,7 +205,7 @@ function save(off: OnRecord[] = [], first?: () => void): void {
   try {
     changingFile(PROCS_FILE, () => {
       const file = readFile();
-      next = Math.max(next, file.next);
+      next = countedTo(file);
       first?.();
       const others = file.procs.filter((k) => !isMine(k) && !off.some((o) => sameEntry(o, k)));
       writeAtomic(PROCS_FILE, JSON.stringify({ next, procs: [...others, ...mine.values()] }, null, 1));
@@ -180,6 +222,7 @@ function enter(entry: Omit<OnRecord, "id" | "log">, logOf: (id: string) => strin
   let made: OnRecord | undefined;
   const make = () => { if (made) return; const id = `p${++next}`; made = { ...entry, id, log: logOf(id) }; mine.set(id, made); };
   save([], make);
+  if (!made) next = Math.max(next, highestId());
   make(); // (the file can't be read or written: counted on from what's known here)
   return made!;
 }
@@ -192,8 +235,8 @@ export function startTimeOf(pid: number): string | undefined {
   try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined; } catch { return undefined; }
 }
 // An entry as leftover.ts looks at it.
-const asLeftover = (k: OnRecord): Leftover => ({ pid: k.pid, start: k.start ?? (k.startTime ? `ps ${k.startTime}` : null), seen: k.seen ?? k.startedAt });
-const startOfFor = (k: OnRecord) => k.start || !k.startTime ? processStart : (pid: number) => { const t = startTimeOf(pid); return t ? `ps ${t}` : null; };
+const asLeftover = (k: OnRecord): Leftover => ({ pid: k.pid, start: k.start ?? (k.startTime ? `ps ${k.startTime}` : null), seen: k.seen ?? (k.startedAt || NaN) }); // (NaN: no time to go by, so nothing in it is proven by one)
+const startOfFor = (k: OnRecord, startOf = processStart) => k.start || !k.startTime ? startOf : (pid: number) => { const t = startTimeOf(pid); return t ? `ps ${t}` : null; };
 
 // How a group is stopped and looked at, for tests to stand in for one that won't stop.
 let stopIt: typeof endGroup = endGroup;
@@ -776,8 +819,24 @@ let hooked = false;
 function killOnExit(): void {
   if (hooked) return;
   hooked = true;
-  process.on("exit", () => killProcsNow());
+  process.on("exit", () => { killProcsNow(); if (leavesNone) offRecordNow(); });
   endOnSignals(); // (a signal that would end it without running "exit" hooks)
+}
+// A terminal, a headless run or the watcher may be at a camp no server ever sweeps, so it takes what it
+// ended off the record itself on its way out. (The server leaves it for its next start, which says
+// what became of each.) What isn't seen to have gone in half a second stays.
+let leavesNone = false;
+export function clearRecordOnExit(): void { leavesNone = true; }
+function offRecordNow(): void {
+  const by = Date.now() + 500;
+  for (;;) {
+    const left = [...mine.values()].filter((k) => k.pid !== undefined);
+    if (!left.length) return;
+    const empty = new Set(emptyGroupsNow(left.map((k) => k.pid!)));
+    for (const k of left) if (empty.has(k.pid!)) mine.delete(k.id);
+    if (empty.size === left.length || Date.now() >= by) return save();
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+  }
 }
 export const exitHooked = (): boolean => hooked;
 
@@ -797,13 +856,16 @@ export const sweepSettled = async (): Promise<void> => { await sweep?.catch(() =
 
 async function sweepOnce(graceMs?: number): Promise<number> {
   const file = readFile();
-  next = Math.max(next, file.next);
+  next = countedTo(file);
+  if (file.unusable) save(); // (set aside and said; the file goes on without what can't be used)
   let stopped = 0;
-  await Promise.all(file.procs.filter((k) => !isMine(k) && !othersNow(k)).map(async (k) => {
+  const theirs = file.procs.filter((k) => !isMine(k));
+  const startOf = startsOf(theirs.flatMap((k) => [k.by?.pid, k.pid]));
+  await Promise.all(theirs.filter((k) => !othersNow(k, startOf)).map(async (k) => {
     const was = leftBehind.get(k.id);
     const found: LeftBehind = was && sameEntry(was, k) ? was : { ...k, fate: "stopping" };
     leftBehind.set(k.id, found);
-    const look = { startOf: startOfFor(k) };
+    const look = { startOf: startOfFor(k, startOf) };
     const at = standingNow(asLeftover(k), look) ?? await standingOf(asLeftover(k), look);
     if (at === "unknown") { found.fate = "unknown"; return; }
     if (at === "ours") {
