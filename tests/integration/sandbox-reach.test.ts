@@ -344,12 +344,24 @@ test("macOS: a .env written with capitals, .env.local and the .env.example that'
     assert.equal(readFileSync(join(box, f), "utf8"), "KEY=env-secret\n", `${f} is where it was`);
   }
 });
-test("a .env file that's there can't be replaced or removed from the sandbox either: to it, that's a rename", { skip: !kind && "needs a sandbox" }, async () => {
+test("a .env file that's there can't be replaced from the sandbox either, nor removed by a program: to it, that's a rename", { skip: !kind && "needs a sandbox" }, async () => {
   const box = envBox(".env");
-  for (const command of ["echo new > n; mv -f n .env", "rm -rf sub", "find sub -name .env -delete", `"${process.execPath}" -e 'require("fs").unlinkSync(".env")'`]) {
+  for (const command of ["echo new > n; mv -f n .env", "find sub -name .env -delete", `"${process.execPath}" -e 'require("fs").unlinkSync(".env")'`]) {
     assert.match(await inRepoBox(box, command), /not permitted|busy|EPERM|EBUSY/i, command);
   }
   for (const at of ["", "sub"]) assert.equal(readFileSync(join(box, at, ".env"), "utf8"), "KEY=env-secret\n");
+});
+test("macOS: rm still removes a folder with a .env in it (node_modules, a build folder), and nothing else passes for rm", { skip: macos }, async () => {
+  const box = envBox(".env");
+  mkdirSync(join(box, "node_modules", "dep"), { recursive: true });
+  writeFileSync(join(box, "node_modules", "dep", ".env"), "A=1\n");
+  const gone = await inRepoBox(box, `/bin/rm -rf node_modules && ${TMP} && echo A > $T/.env && /bin/rm -r $T && ls -d $T node_modules`);
+  assert.doesNotMatch(gone, /not permitted|not empty/i);
+  assert.ok(!existsSync(join(box, "node_modules")));
+  for (const command of ["ln -s /bin/mv rm; ./rm .env x", "(exec -a /bin/rm /bin/mv .env x)", "cp /bin/mv rm; ./rm .env x", "mkdir node_modules; mv sub node_modules/s; mv node_modules/s/.env x"]) {
+    assert.doesNotMatch(await inRepoBox(box, `${command}; cat x`), /env-secret/, command);
+    assert.ok(!existsSync(join(box, "x")), command);
+  }
 });
 test("what a command could do with .env files besides, it still can: make an .env.example, move one into place, and rename the folder one is in", { skip: !kind && "needs a sandbox" }, async () => {
   const box = envBox(".env");

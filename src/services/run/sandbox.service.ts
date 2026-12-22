@@ -337,16 +337,22 @@ function cachesRules(plan: SandboxPlan): string {
 }
 
 // macOS: .env and .env.anything, in any case. They're kept from being read by name, so the name has
-// to stay on them: a file renamed to anything else could be read. So none can be renamed, swapped
-// or removed, nor have another file renamed onto it. (Seatbelt asks one question, file-write-unlink,
-// for a rename's source, a file it replaces, both sides of a swap and a removal, so there's no
-// refusing the first without the last.) A hard link and a copy are refused already, as reads.
-// Temp folders aren't left out, as they are for git: a rename, or a clone, of a folder is asked about
-// the folder's own name only, so one with a .env in it can be moved to a temp folder, and only the
-// name still holds there. A new .env.example can be made, and any of them written in place.
+// to stay on them: a file renamed to anything else could be read. So none can be renamed or swapped,
+// nor have another file renamed onto it. Seatbelt asks one question, file-write-unlink, for a
+// rename's source, a file it replaces, both sides of a swap and a removal, so the rule can't refuse
+// the first without the last. What it can go by is the program asking: the system's rm only ever
+// removes, and macOS (with SIP on) lets nothing be loaded into it, so rm still may (REMOVERS: rm -rf node_modules,
+// or a build folder, with a dependency's .env in it), and any other program (npm ci, node's rmSync)
+// is refused. A hard link and a copy are refused already, as reads.
+// No folder is left out, not temp ones as they are for git, nor node_modules: a rename, or a clone,
+// of a folder is asked about the folder's own name only, so one with a .env in it can be moved
+// into any that was, and the file renamed there. A new .env.example can be made, and any of them
+// written in place.
 // What a name can't cover: a second hard link to the file made earlier, outside the sandbox, or the
 // file a .env that is a symlink leads to. Each can be read by its own name.
 const ENV_FILES = `/\\.${anyCase("env")}[^/]*$`;
+// (rm and unlink are one file with two names, and the system may know it by either.)
+const REMOVERS = ["/bin/rm", "/bin/unlink"];
 
 export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
@@ -386,8 +392,8 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     `(deny file-write* (require-all (regex #"${GIT_RUNS}") ${TEMP_DIRS.map((t) => `(require-not (subpath ${q(t)}))`).join(" ")}))`,
     // Nor may the folders the repositories are in be moved away or removed (heldFolders).
     heldRule(plan),
-    // Nor a .env file's name, which is what keeps it from being read (below).
-    `(deny file-write-unlink (regex #"${ENV_FILES}"))`,
+    // Nor a .env file's name, which is what keeps it from being read (below): only rm may remove one.
+    `(deny file-write-unlink (require-all (regex #"${ENV_FILES}") ${REMOVERS.map((p) => `(require-not (process-path ${q(p)}))`).join(" ")}))`,
     // Nor a linked folder's hook settings (wherever it is, temp folders included).
     hookSettingsRules(plan),
     // Nor tsx's compile cache, which the outpost runs from at its next start (tsxCaches).
