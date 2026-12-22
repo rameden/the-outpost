@@ -14,7 +14,9 @@ import { Button, Count, CrewBar, type CrewBarMember } from "../parts/parts.tsx";
 import { AvatarCostume } from "./Costume.tsx";
 import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { useFeed, type FeedStore } from "../feed/store.ts";
-import { cClass, shortModel } from "../utils/format.ts";
+import { useModelList } from "../hooks/useModelList.ts";
+import { cClass, isAuto } from "../utils/format.ts";
+import { modelTitle } from "../utils/modelNames.ts";
 import { w, a as an, cap } from "../utils/words.ts";
 import type { CampState, Character } from "../types/camp.ts";
 import { statusLine, type CrewStatus } from "../feed/reducer.ts";
@@ -30,6 +32,10 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
   const crew = useFeed(store, (s) => s.crew);
   const quests = useFeed(store, (s) => s.quests); // every quest that's out: a crew member can have several
   const [slim, setSlim] = useState(() => storeGet("camp-crew") !== "cards");
+  // The names other providers give their models; a Claude model's can be read from its id.
+  const others = !!S?.characters.some((c) => !isAuto(c.model) && !c.model.startsWith("claude-"));
+  const connected = (S?.providers ?? []).filter((p) => p.connected).map((p) => p.id).join(",");
+  const { list } = useModelList(S && others ? `${S.runtime}|${connected}` : null);
   const zone = useRef<HTMLDivElement>(null);
   // Opening the bar up (or folding it down) slides each crew card, the rail itself, and everything
   // after the roster smoothly into place via transform, without popping.
@@ -65,7 +71,7 @@ export function Crew({ S, store, pickerFor, onOpenAgent, onOpenPicker, onAdd, on
     const several = out.length > 1;
     const outLines = several ? `\n${out.map((q) => `• ${q.brief || cap(an("quest"))}: ${q.waiting ? "waiting for your OK" : q.line || "working"}`).join("\n")}` : "";
     const says = statusLine(st, out);
-    const model = shortModel(c.model);
+    const model = modelTitle(c.model, list?.models);
     return {
       id: key(c), crew: partCrew(c.id), name: c.name, status: st.status, line: says, level, model,
       effort: `${c.effort}${c.maxTurns !== c.defaultMaxTurns ? ` · ${c.maxTurns} turns` : ""}`, custom: c.overridden,
