@@ -6,13 +6,14 @@ import { subscriptionOf, type RunnerId } from "../shared/runners.js";
 import { existsSync, statSync } from "node:fs";
 import type { AgentResult, RunSkills } from "../services/run/agent.service.js";
 import { emit } from "../services/run/events.service.js";
-import { plainCostOf, usd } from "../services/run/costs.service.js";
+import { costKept, guessed, oldCostOf, usd } from "../services/run/costs.service.js";
 import { currentExpeditionId, currentProjectId } from "../services/run/context.service.js";
 import { appendLine, readJsonl } from "../utils/atomic.js";
 import { flat as clip } from "../utils/helpers.js";
 import { currentName } from "../services/crew/crew.service.js";
 import { w } from "../services/crew/words.service.js";
 import { dateTime } from "../shared/dates.js";
+import { guessNote } from "../shared/guess.js";
 import { redact } from "../utils/redact.js";
 import { campFile } from "../config/paths.js";
 
@@ -39,7 +40,8 @@ export type QuestEntry = {
   contextTokens?: number;                // what its last model request read in (input + cache read + cache write): how full its context was at the end
   session?: string;                      // that run's full transcript (camp/agents/<id>/sessions/…)
   runtime?: "api" | "claude-code" | RunnerId; // API key, your Claude subscription through Claude Code, or a runner on its own sign-in (no dollar cost)
-  costUsd?: number;                      // Claude Code's own figure at API prices (subscription runs)
+  costUsd?: number;                      // what it cost, worked out as it was logged (on a subscription, Claude Code's own figure at API prices). Older lines may have none.
+  guessedUsd?: number;                   // how much of that was counted at the stand-in price, for a model whose price wasn't known (costs.service.ts)
   // Auto: what you picked, and each model it ran on with the reason (model is the last of them).
   route?: { choice: string; steps: { model: string; effort?: string; trigger: string; reason: string }[] };
   // What it ran on (trace.store.ts's RunStamp), so a change in how runs go can be put beside what changed:
@@ -59,11 +61,18 @@ export const isWork = (q: Pick<QuestEntry, "kind">): boolean => q.kind !== "velo
 export const isSmall = (q: Pick<QuestEntry, "kind">): boolean => q.kind === "small";
 
 // What a quest cost: Claude Code's own figure when it ran on the subscription (an estimate at API
-// prices, not a bill) and the run's own when it kept one, otherwise computed from tokens and the model's price.
+// prices, not a bill) and the run's own when it kept one. A line with none on it was logged before every
+// line kept one: it's worth what it was shown at then (oldCostOf), and no price known since changes it.
 export function questCost(q: Pick<QuestEntry, "model" | "usage" | "costUsd">): number {
-  return q.costUsd ?? plainCostOf(q.model, q.usage);
+  return q.costUsd ?? oldCostOf(q.model, q.usage);
 }
-
+// What some lines cost together, and how much of it is a guess. Every total made from the log is made
+// here, and says so when part of it is one: withGuess puts it in words beside the sum.
+export type Spend = { usd: number; guessed: number };
+export function spendOf(entries: readonly Pick<QuestEntry, "model" | "usage" | "costUsd" | "guessedUsd">[]): Spend {
+  return entries.reduce((s, q) => ({ usd: s.usd + questCost(q), guessed: s.guessed + (q.guessedUsd ?? 0) }), { usd: 0, guessed: 0 });
+}
+export const withGuess = (amount: string, part: number): string => (part > 0 ? `${amount} (${guessNote(usd(part))})` : amount);
 
 export function logQuest(
   kind: QuestEntry["kind"],
@@ -93,7 +102,7 @@ export function logQuest(
     ...(result.lastInput ? { contextTokens: result.lastInput } : {}),
     ...(result.session ? { session: result.session } : {}),
     ...(result.runtime ? { runtime: result.runtime } : {}),
-    ...(result.costUsd != null ? { costUsd: result.costUsd } : {}),
+    ...costKept(result),
     ...(result.route ? { route: { choice: result.route.choice, steps: result.route.steps.map(({ model, effort, trigger, reason }) => ({ model, ...(effort ? { effort } : {}), trigger, reason })) } } : {}),
     ...(result.stamp ?? {}),
     ...(result.skills ? { skillUse: result.skills } : {}),
@@ -103,12 +112,12 @@ export function logQuest(
 
 // One of the camp's own small jobs: what it was for, how it ended and what it cost. Its answer isn't kept here.
 export const SMALL_JOBS = "Small jobs"; // whose line it is: nobody's in the crew
-export function logSmall(what: string, started: Date, r: { model: string; usage: AgentResult["usage"]; costUsd: number; ended: string; runtime?: "claude-code" }, project: string | undefined = currentProjectId(), run: string | undefined = currentExpeditionId()) {
+export function logSmall(what: string, started: Date, r: { model: string; usage: AgentResult["usage"]; costUsd: number; guessedUsd?: number; ended: string; turns?: number; runtime?: QuestEntry["runtime"] }, project: string | undefined = currentProjectId(), run: string | undefined = currentExpeditionId()) {
   put({
     time: started.toISOString(), kind: "small", character: SMALL_JOBS,
     ...(run ? { expedition: run } : {}), ...(project && project !== "general" ? { project } : {}),
-    task: redact(clip(what, 200)), result: "", status: r.ended === "done" ? "done" : r.ended === "cut_off" ? "cut_off" : r.ended === "refused" ? "refused" : "error",
-    model: r.model, turns: 1, seconds: Math.round((Date.now() - started.getTime()) / 1000), usage: r.usage, costUsd: r.costUsd,
+    task: redact(clip(what, 200)), result: "", status: r.ended === "done" ? "done" : r.ended === "cut_off" ? "cut_off" : r.ended === "refused" ? "refused" : r.ended === "you_stopped" ? "stopped" : "error",
+    model: r.model, turns: r.turns ?? 1, seconds: Math.round((Date.now() - started.getTime()) / 1000), usage: r.usage, costUsd: r.costUsd, ...guessed(r.guessedUsd),
     ...(r.runtime ? { runtime: r.runtime } : {}),
   });
 }
@@ -157,7 +166,9 @@ export function formatQuests(entries = recentQuests()): string {
       const tokens = `${((u.input + u.cacheRead + u.cacheWrite) / 1000).toFixed(1)}k in (${cached}% cached), ${(u.output / 1000).toFixed(1)}k out`;
       const name = currentName(e.character); // the log keeps the name of the day: show who that is now
       const who = e.job ? `${name} [job: ${e.job}]` : name;
-      const cost = `${subscriptionOf(e.runtime) ? `subscription (${subscriptionOf(e.runtime)}), no dollar cost,` : `${usd(questCost(e))}${e.runtime === "claude-code" ? " est. (subscription)" : ""}`} on ${e.model.replace(/^claude-/, "")}`;
+      const cost = `${subscriptionOf(e.runtime) ? `subscription (${subscriptionOf(e.runtime)}), no dollar cost,` : `${withGuess(usd(questCost(e)), e.guessedUsd ?? 0)}${e.runtime === "claude-code" ? " est. (subscription)" : ""}`} on ${e.model.replace(/^claude-/, "")}`;
+      // (The camp's own small jobs are nobody's work: one line, said as what they are, with no reply to show.)
+      if (isSmall(e)) return `${when}  small job      ${e.status.padEnd(12)} ${e.seconds}s, ${tokens}, ${cost}\n      ${w("camp")}'s own: ${e.task}`;
       return `${when}  ${who.padEnd(14)} ${e.status.padEnd(12)} ${e.seconds}s, ${e.turns} turns, ${tokens}, ${cost}\n` +
         `      asked: ${e.task}\n      result: ${e.result}`;
     })
@@ -168,7 +179,7 @@ export function formatQuests(entries = recentQuests()): string {
 export const questsOf = (expedition: string) => allQuests().filter((q) => q.expedition === expedition && q.kind === "quest");
 // What an expedition's quests cost, and the camp's small jobs done for it, from their log lines (the
 // Quartermaster's own run is logged outside the expedition, so whoever has its result adds that).
-export const questsCostOf = (expedition: string) => allQuests().filter((q) => q.expedition === expedition && (q.kind === "quest" || isSmall(q))).reduce((sum, q) => sum + questCost(q), 0);
+export const questsSpendOf = (expedition: string): Spend => spendOf(allQuests().filter((q) => q.expedition === expedition && (q.kind === "quest" || isSmall(q))));
 
 // When each expedition that went well finished (its start plus how long it took), oldest first,
 // for those that finished at or after `since` (ms). The page carves Halloween's pumpkins from these.

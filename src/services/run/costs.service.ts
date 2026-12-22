@@ -137,6 +137,17 @@ export const SET_PRICE = "Say what it costs, or that it's free, in Settings → 
 // Whether what this model costs is its own price (or its family's dearest, or free), and not the stand-in.
 export const priceKnown = (model: string) => isFree(model) || !!(rateOf(model) ?? estimateRate(model));
 
+// How much of what this model was counted at is a guess: all of it at the stand-in, none of it otherwise.
+// It's worked out as the money is counted and kept beside it (guessedUsd, on every log line), since the
+// model may have a price by the time somebody reads the line.
+export const guessOf = (model: string, usd: number): number => (priceKnown(model) ? 0 : usd);
+// A cost as a record keeps it: the money, and the part of it that's a guess when there is one.
+export const guessed = (usd: number | undefined): { guessedUsd?: number } => (usd && usd > 0 ? { guessedUsd: usd } : {});
+export const counted = (model: string, usd: number): { costUsd: number; guessedUsd?: number } => ({ costUsd: usd, ...guessed(guessOf(model, usd)) });
+// What a run came to, as a record keeps it: its own figures when it has them, else worked out from its tokens.
+export const costKept = (r: { model: string; usage: Usage; costUsd?: number; guessedUsd?: number }) =>
+  (r.costUsd != null ? { costUsd: r.costUsd, ...guessed(r.guessedUsd) } : counted(r.model, plainCostOf(r.model, r.usage)));
+
 const chargedAt = (model: string): Rate => rateOf(model) ?? estimateRate(model) ?? (isFree(model) ? FREE : STAND_IN_RATE);
 
 // searches: the web searches the API ran for it, left out when there were none.

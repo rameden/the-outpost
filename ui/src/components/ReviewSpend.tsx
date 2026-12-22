@@ -1,4 +1,4 @@
-import { kTok, money, plural, shortModel, when } from "../utils/format.ts";
+import { kTok, money, plural, shortModel, when, moneySaid, moneyShort } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 import { Disclosure, Pill, Plate, PlateBody, SpecTable } from "../parts/parts.tsx";
 
@@ -20,7 +20,7 @@ export function ReviewSpend({ S }: { S: CampState }) {
               <Plate className="rec" no={when(e.time)} title={`Review of ${who?.name ?? e.agent}'s run`}
                 stamp={<Pill tone={e.error ? "bad" : "plain"}>{e.error ? "failed" : put ? `${put} proposed` : "nothing to save"}</Pill>}>
                 <PlateBody>
-                  <div className="meta"><b>{money(e.costUsd)}{e.runtime === "claude-code" ? " est." : ""}</b> · {e.turns} {plural(e.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(e.usage.output)} out · {shortModel(e.model)}</div>
+                  <div className="meta"><b>{moneySaid(e.costUsd, e.guessedUsd)}{e.runtime === "claude-code" ? " est." : ""}</b> · {e.turns} {plural(e.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(e.usage.output)} out · {shortModel(e.model)}</div>
                   {e.error && <div className="meta">{e.error}</div>}
                 </PlateBody>
               </Plate>
@@ -48,7 +48,7 @@ export function SmallSpend({ S }: { S: CampState }) {
     <Disclosure summary={<>Small jobs: <b>{money(r.today)}</b> today, <b>{money(r.week)}</b> in the last 7 days, <b>{money(r.total)}</b> in all ({r.count} {plural(r.count, "job")}). Counted in the totals above.</>}>
       {r.jobs.length ? (
         <SpecTable columns={[{ key: "what", label: "In the last 7 days", rowHead: true }, { key: "count", label: "Times", num: true }, { key: "cost", label: "Cost", num: true }]}
-          rows={r.jobs.map((j) => ({ what: j.what, count: j.count, cost: money(j.cost) }))} />
+          rows={r.jobs.map((j) => ({ what: j.what, count: j.count, cost: moneyShort(j.cost, j.guessed) }))} />
       ) : <div className="meta">None in the last 7 days.</div>}
     </Disclosure>
   );

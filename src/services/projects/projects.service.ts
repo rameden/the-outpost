@@ -19,7 +19,7 @@ import { loadJobs } from "../jobs/jobs.service.js";
 import { loadLinks } from "./links.service.js";
 import { logKept, norm, type KeptHow } from "../../stores/memlog.store.js";
 import { currentExpeditionId } from "../run/context.service.js";
-import { isSmall, questCost, recentQuests } from "../../stores/questlog.store.js";
+import { isSmall, recentQuests, spendOf } from "../../stores/questlog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { campPath, type Tool } from "../../tools/tools.tool.js";
 import { changingFile, writeAtomic } from "../../utils/atomic.js";
@@ -305,7 +305,7 @@ export function surveyRequest(p: Project): string {
 // ---------- A project's page ----------
 export type ProjectPageData = {
   notes: string; brief: string;
-  usage: { runs: number; cost: number; week: number; lastRun: string | null };
+  usage: { runs: number; cost: number; guessed: number; week: number; lastRun: string | null }; // guessed: how much of the cost is on a model whose price wasn't known
   workspaces: (Workspace & { conversation: string })[]; // worktrees its conversations have worked in, newest first
   changed: { path: string; change: string; conversation: string; title: string }[];
   jobs: { name: string; schedule: string; enabled: boolean; lastRun?: string }[];
@@ -319,10 +319,11 @@ export function projectPage(id: string): ProjectPageData | null {
   const runs = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.project === id);
   const weekAgo = Date.now() - 7 * 86_400_000;
   const worked = runs.filter((q) => !isSmall(q)); // (a small job of the camp's own counts for its cost alone)
+  const spent = spendOf(runs);
   const usage = {
     runs: worked.length,
-    cost: runs.reduce((s, q) => s + questCost(q), 0),
-    week: runs.filter((q) => new Date(q.time).getTime() > weekAgo).reduce((s, q) => s + questCost(q), 0),
+    cost: spent.usd, guessed: spent.guessed,
+    week: spendOf(runs.filter((q) => new Date(q.time).getTime() > weekAgo)).usd,
     lastRun: worked.at(-1)?.time ?? null,
   };
   const turns = allTurns().filter((t) => titles.has(t.thread)).reverse();

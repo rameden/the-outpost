@@ -61,7 +61,7 @@ export const removeTicket = async (key: string) => { await act({ action: "remove
 
 // How the crew did on a ticket that's done (the camp's debrief in src/services/reports/reports.service.ts): what went well, what could have
 // gone better, and the lessons it put in front of you to keep (Settings, Memory). None until it's written.
-export type Debrief = { key: string; written: string; conversations: number; runs: number; asks: number; quests: number; cost: number;
+export type Debrief = { key: string; written: string; conversations: number; runs: number; asks: number; quests: number; cost: number; guessed?: number;
   well: string[]; better: string[]; proposed: { where: string; name: string; text: string }[] };
 // worked: the crew has work on record for it, so there's something to debrief.
 // tracker: "linear" for a Linear issue, whose key looks like a Jira ticket's.

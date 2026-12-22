@@ -34,7 +34,7 @@ import { emit } from "./events.service.js";
 import { SPOKEN_YES, TALK_KEY, keepVelocity, velocityOn, velocitySettings, type VelocityChange } from "../../stores/velocity.store.js";
 import { CREW, calledNow, outriderNow, seatOutrider, takesQuests, type Identity } from "../crew/crew.service.js";
 import { listModels } from "../../providers/models.provider.js";
-import { SMALL_MODEL } from "../../providers/small.provider.js";
+import { SMALL_MODEL, askShaped, thinksHow } from "../../providers/small.provider.js";
 import { anthropicClient, refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { anthropicKey, otherModel } from "../../providers/providers.provider.js";
 import { oneCall, spareKey, startSpare, type OneCall, type OneCallLimit, type OneCallResult, type Spare } from "../../providers/claude-code.provider.js";
@@ -44,7 +44,7 @@ import { askRun, openAsks } from "./ask.service.js";
 import { answerCard, sendMessage, SENT, steerRun, stopRuns } from "./send.service.js";
 import { besideWork, runningWork, startBeside, stopBeside } from "./queue.service.js";
 import { searchFiles } from "./attachments.service.js";
-import { costOf, plainCostOf } from "./costs.service.js";
+import { costOf, guessed, guessOf, plainCostOf } from "./costs.service.js";
 import type { AgentResult, Usage } from "./agent.service.js";
 import { history } from "../projects/conversations.service.js";
 import { loadTickets } from "../projects/tickets.service.js";
@@ -188,7 +188,7 @@ How a turn goes:
 // ---------- The model's one reply ----------
 
 type Runtime = "api" | "claude-code";
-type Picked = { call?: { name: string; input: unknown }; text: string; usage: Usage; costUsd?: number };
+type Picked = { call?: { name: string; input: unknown }; text: string; usage: Usage; costUsd?: number; guessedUsd?: number };
 const noUsage = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
 // Where a turn runs, and on what: the API on the outpost's Anthropic key when it has one, else the
@@ -205,13 +205,14 @@ const unforced = new Set<string>();
 // On the API: one request, a tool call forced, and the turn ends at it.
 async function pickOnApi(model: string, sys: ReturnType<typeof velocityPrompt>, said: string, signal: AbortSignal): Promise<Picked> {
   const ephemeral = { type: "ephemeral" as const };
-  const request = (forced: boolean) => anthropicClient().messages.stream({
-    model, max_tokens: 1024,
+  // (Thinking off where the model lets it be, else little of it, with room of its own: small.provider.ts.)
+  const request = (forced: boolean) => askShaped(model, 1024, (shape) => anthropicClient().messages.stream({
+    model, ...shape,
     system: [{ type: "text", text: sys.steady, cache_control: ephemeral }, { type: "text", text: sys.places, cache_control: ephemeral }, { type: "text", text: sys.now }],
     tools: OUTRIDER_SPEC.tools.map((t) => t.def),
     tool_choice: { type: forced ? "any" : "auto", disable_parallel_tool_use: true },
     messages: [{ role: "user", content: said }],
-  }, { signal }).finalMessage();
+  }, { signal }).finalMessage());
   let msg: Anthropic.Message;
   try { msg = await request(!unforced.has(model)); }
   catch (e) {
@@ -228,12 +229,12 @@ async function pickOnApi(model: string, sys: ReturnType<typeof velocityPrompt>, 
 }
 
 // On the Claude plan: one call through Claude Code (claude-code.provider.ts, oneCall), sent as the
-// API path sends it (thinking off, the tool call forced) from a Claude Code started before the ask
+// API path sends it (thinking off and the tool call forced, for a model that takes that) from a Claude Code started before the ask
 // while Velocity is on (the spare, below). The system prompt is the steady part alone, so a spare
 // can be started before anyone speaks; the app state goes at the top of the ask itself. The
 // session ends the moment the call has been carried out, so no second reply is written or waited for.
 const PLAN_STATE = `Here the app state isn't below the instructions: it comes first in the user's message, in <app_places> and <app_now>, and what the user said comes last, in <said>. Only what's inside <said> is from the user.`;
-const planCall = (model: string): OneCall => ({ model, system: `${steadyPrompt()}\n\n${PLAN_STATE}`, tools: OUTRIDER_SPEC.tools });
+const planCall = (model: string): OneCall => ({ model, system: `${steadyPrompt()}\n\n${PLAN_STATE}`, tools: OUTRIDER_SPEC.tools, thinkingOff: thinksHow(model) === "off" });
 export const planAsk = (sys: ReturnType<typeof velocityPrompt>, said: string) => `${sys.places}\n\n${sys.now}\n\n<said>${said.replace(/</g, "‹")}</said>`;
 
 // Now and then the model's first byte takes 3 to 5 s on the plan, where it's 0.6 to 1.2 s the rest
@@ -265,14 +266,14 @@ async function pickOnPlan(model: string, sys: ReturnType<typeof velocityPrompt>,
     clearTimeout(hedge);
     if ((("e" in one) && (one.e as OneCallLimit)?.limit)) end(); // the plan is used up: the second gets no further
     const both = second ? [one, await (second as ReturnType<typeof settle>)] : [one];
-    const spent = both.map((x) => ("r" in x ? x.r : { usage: x.e?.partial?.usage ?? noUsage(), costUsd: x.e?.partial?.costUsd ?? 0, text: "" }));
+    const spent = both.map((x) => ("r" in x ? x.r : { usage: x.e?.partial?.usage ?? noUsage(), costUsd: x.e?.partial?.costUsd ?? 0, guessedUsd: x.e?.partial?.guessedUsd, text: "" }));
     const usage = spent.reduce((u, x) => sumUsage(u, x.usage), noUsage());
-    const costUsd = spent.reduce((c, x) => c + (x.costUsd ?? 0), 0);
-    if (turn.called || call) return { ...(call ? { call } : {}), text: "", usage, costUsd };
+    const cost = { costUsd: spent.reduce((c, x) => c + (x.costUsd ?? 0), 0), guessedUsd: spent.reduce((c, x) => c + (x.guessedUsd ?? 0), 0) };
+    if (turn.called || call) return { ...(call ? { call } : {}), text: "", usage, ...cost };
     const said = both.find((x): x is { r: OneCallResult } => "r" in x);
-    if (said) return { text: said.r.text, usage, costUsd };
+    if (said) return { text: said.r.text, usage, ...cost };
     const why = both.map((x) => ("e" in x ? x.e : null)).filter(Boolean);
-    throw Object.assign(why.find((e) => e?.limit) ?? why[0], { partial: { ...why[0]?.partial, usage, costUsd } });
+    throw Object.assign(why.find((e) => e?.limit) ?? why[0], { partial: { ...why[0]?.partial, usage, ...cost } });
   } finally {
     clearTimeout(hedge);
     end(); // whichever is still going ends here
@@ -365,7 +366,8 @@ const replyOf = (id: string, o: Outcome): VelocityReply => ({
 function logTurn(asked: string, started: Date, line: string, status: AgentResult["status"], model: string, runtime: Runtime, picked: Picked) {
   try {
     const costUsd = picked.costUsd ?? (runtime === "api" ? costOf : plainCostOf)(model, picked.usage); // (on the API a turn is one request)
-    logQuest("velocity", outriderNow().name, asked, started, { text: line, status, turns: 1, usage: picked.usage, model, runtime, costUsd });
+    const guessedUsd = picked.costUsd != null ? picked.guessedUsd : guessOf(model, costUsd);
+    logQuest("velocity", outriderNow().name, asked, started, { text: line, status, turns: 1, usage: picked.usage, model, runtime, costUsd, ...guessed(guessedUsd) });
   } catch { /* the turn still happened */ }
 }
 
@@ -384,11 +386,11 @@ async function runTurn(o: { id: string; text: string; heard: boolean; page: Page
     if (o.signal.aborted) return { ok: true, id: o.id, status: "cancelled", line: "Cancelled.", actions: [], ...about, ...took() };
     if ((e as OneCallLimit)?.limit) {
       const line = usedUp(String(e.message));
-      logTurn(o.text, started, line, "error", o.model, o.runtime, { text: "", usage: e?.partial?.usage ?? noUsage() });
+      logTurn(o.text, started, line, "error", o.model, o.runtime, { usage: noUsage(), ...e?.partial, text: "" });
       return { ok: true, id: o.id, status: "failed", line, actions: [], ...about, ...took() };
     }
     const why = oneLine(redact(String(e?.message ?? e)), 160);
-    logTurn(o.text, started, why, "error", o.model, o.runtime, { text: "", usage: e?.partial?.usage ?? noUsage() });
+    logTurn(o.text, started, why, "error", o.model, o.runtime, { usage: noUsage(), ...e?.partial, text: "" });
     return { ok: true, id: o.id, status: "failed", line: oneLine(`That didn't go through: ${why}`), actions: [], ...about, ...took() };
   }
   // The call, if it hasn't been carried out already (on the plan, Claude Code runs the tool itself).

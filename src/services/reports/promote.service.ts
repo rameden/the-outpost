@@ -28,12 +28,14 @@ import type { CampEvent } from "../run/events.service.js";
 import { feedEventsOf } from "../../stores/feed.store.js";
 import { feedbackFor } from "../memory/feedback.service.js";
 import { secretPath } from "../../utils/secretnames.js";
-import { allQuests, isSmall, questCost, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isSmall, questCost, spendOf, type QuestEntry } from "../../stores/questlog.store.js";
 import { redact, redactDeep } from "../../utils/redact.js";
 import { SIGNALS_PATH } from "../../stores/signals.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { w } from "../crew/words.service.js";
+import { usd } from "../run/costs.service.js";
+import { guessNote } from "../../shared/guess.js";
 import { plural } from "../../utils/text.js";
 import { campDir } from "../../config/paths.js";
 import { askEnd } from "../../shared/askend.js";
@@ -343,6 +345,8 @@ export async function promoteRun(expedition: string, opts: { expect?: string } =
   // (you asked one crew member) is the sum of its parts.
   const status = turn?.status ?? lead?.status ?? end?.status ?? (log.length === 1 ? log[0].status : "unknown");
   if (status === "running") warnings.push("The run hadn't finished (it is still going, or was cut off), so how it ended is only what was on record so far.");
+  const spent = spendOf(onLog);
+  if (spent.guessed > 0) warnings.push(`Its cost ${guessNote(usd(spent.guessed))}.`);
   if (!log.length) warnings.push("No record of this run's work was found, so its turns, time and cost aren't known.");
   const seconds = lead?.seconds
     ?? (start && end ? Math.max(0, Math.round((Date.parse(end.time) - Date.parse(start.time)) / 1000)) : log.reduce((s, q) => s + (q.seconds ?? 0), 0));
@@ -353,7 +357,7 @@ export async function promoteRun(expedition: string, opts: { expect?: string } =
     status,
     turns: log.reduce((s, q) => s + (q.turns ?? 0), 0),
     seconds,
-    costUsd: money(onLog.reduce((s, q) => s + questCost(q), 0)),
+    costUsd: money(spent.usd),
     models: [...new Set(log.map((q) => q.model).filter(Boolean))],
     ...(commit ? { commit } : {}),
     ...(stamped?.prompt ? { prompt: stamped.prompt } : {}), ...(stamped?.tools ? { tools: stamped.tools } : {}), ...(stamped?.skills ? { skills: stamped.skills } : {}),

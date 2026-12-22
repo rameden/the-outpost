@@ -6,10 +6,10 @@ import type { Payoff } from "../types/camp.ts";
 import { PayoffSection, payoffRows } from "./Payoff.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-const none = { runs: 0, cost: 0 };
+const none = { runs: 0, cost: 0, guessed: 0 };
 const P: Payoff = {
-  days: 30, conversations: 4, total: 10, checkingShare: 40,
-  usage: { work: { runs: 12, cost: 6 }, review: { runs: 3, cost: 2 }, opinion: { runs: 1, cost: 0.5 }, fixup: { runs: 2, cost: 1.5 }, feedback: none, chronicle: none, small: none },
+  days: 30, conversations: 4, total: 10, guessed: 0, checkingShare: 40,
+  usage: { work: { runs: 12, cost: 6, guessed: 0 }, review: { runs: 3, cost: 2, guessed: 0 }, opinion: { runs: 1, cost: 0.5, guessed: 0 }, fixup: { runs: 2, cost: 1.5, guessed: 0 }, feedback: none, chronicle: none, small: none },
   reviews: { asked: 3, findings: 5, blockers: 2, sentBack: 2, clean: 1 }, opinions: 1, fixups: 2,
   prs: { seen: 3, merged: 2, open: 1, feedbackRounds: 0, medianHoursToPr: 5.4 }, ratings: { up: 6, down: 1 },
 };

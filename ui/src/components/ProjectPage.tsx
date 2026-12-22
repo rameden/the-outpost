@@ -11,7 +11,7 @@ import { activityOf, type View } from "../feed/conversation.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { WorkspaceBox } from "../feed/Workspaces.tsx";
 import { MergedWork } from "../feed/context/MergedWork.tsx";
-import { crewName, cx, money, nameNow, plural, shortModel, spaced, when } from "../utils/format.ts";
+import { crewName, cx, money, nameNow, plural, shortModel, spaced, when, guessLine } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, Conversation, History, Project, ProjectPageData, SendResult } from "../types/camp.ts";
 import { Icon } from "./bits.tsx";
@@ -197,7 +197,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
           <div className="section-label">Usage</div>
           <StatRow label="Usage">
             <Stat value={money(page.usage.week)} label={`last 7 days${S.runtime === "claude-code" ? " (est.)" : ""}`} />
-            <Stat value={money(page.usage.cost)} label={`all time${S.runtime === "claude-code" ? " (est.)" : ""}`} />
+            <Stat value={money(page.usage.cost)} label={`all time${S.runtime === "claude-code" ? " (est.)" : ""}`} foot={guessLine(page.usage.guessed) || undefined} />
             <Stat value={page.usage.runs} label={`${plural(page.usage.runs, "run")}${page.usage.lastRun ? ` · last ${when(page.usage.lastRun)}` : ""}`} />
           </StatRow>
         </section>
