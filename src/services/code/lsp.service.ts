@@ -29,15 +29,24 @@
 // before the camp first looked at it, then, after each report, all it has now. Errors are told
 // apart by code and message, not place, since an edit moves lines. A report that misses its time
 // leaves `known` as it was, so what it would have said comes with the next edit instead.
+//
+// A server answers from the files it has open as they were last sent, so before it's asked anything
+// each open file that's another on disk by now (a command, a branch switch, a hook) is sent again.
+//
+// A server that dies is started again: at once the first time, then after a wait that doubles
+// (RETRY_MS up to MAX_RETRY_MS), and it's said once, in the server's own words. Running STEADY_MS
+// wipes the slate (counted over the servers that came after, one let go of early included), and so does setting the folder's language servers again (lspTryAgain).
 
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, readdirSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { childEnv, gitSafeEnv, sandboxed, sandboxKind, type SandboxKind, type SandboxPlan } from "../run/sandbox.service.js";
+import { childEnv, sandboxed, sandboxKind, type SandboxKind, type SandboxPlan } from "../run/sandbox.service.js";
 import { linkRoot, type Link, type LinkLsp, type LspFound } from "../projects/links.service.js";
 import { inside } from "../../utils/paths.js";
+import { filesIn, filesMoved, type FileList } from "./filelist.service.js";
 
 export type Lang = "typescript" | "python" | "go" | "rust";
 export const LANGS: Lang[] = ["typescript", "python", "go", "rust"];
@@ -51,7 +60,11 @@ const MAX_SERVERS = 4;
 const MAX_OPEN = 50;          // files one server keeps open (each is checked again after every change)
 const MAX_IMPORTERS = 8;
 const MIN_READ = 24;          // the nearest files read for importers whatever the clock says
+const READ_AT_ONCE = 12;      // files read side by side, looking for importers
 const RETRY_MS = 60_000;      // after a server failed to start, or wasn't found, it's tried again after this
+const MAX_RETRY_MS = 30 * 60_000; // and the most that wait grows to, for one that keeps failing
+const STEADY_MS = 10 * 60_000; // a server that ran this long was fine: a death after it is a first one
+const LAST_WORDS_MS = 500;    // the most a server's stderr is waited for once it has exited
 const SHOW_MAX = 30;          // errors in one report
 const SHOW_CHARS = 4_000;
 
@@ -159,6 +172,7 @@ export type LspSeams = {
   detect?: (lang: Lang, root: string) => Found | null;
   kind?: SandboxKind | null; // the sandbox, as if this were what the machine has
   idleMs?: number; max?: number; budgetMs?: number; quietMs?: number; noNewsMs?: number;
+  now?: () => number; // the clock the wait after a server's death goes by
 };
 let seams: LspSeams = {};
 export function setLspSeams(s: LspSeams) { seams = s; }
@@ -283,16 +297,42 @@ type Doc = {
   seen: number;         // the publish count of its last diagnostics
   errors: Diag[];
   known?: Map<string, number>; // the errors the model knows of (see the top)
+  before?: Map<string, number>; // its errors when files first changed under the server since the last report (Server.moved)
   used: number;
 };
 const keyOf = (d: Diag) => `${d.code}\u0000${d.message}`;
 const tally = (ds: Diag[]) => { const m = new Map<string, number>(); for (const d of ds) m.set(keyOf(d), (m.get(keyOf(d)) ?? 0) + 1); return m; };
 
+type Mark = { count: number; time: number }; // the publish count at a moment, and when it was
+
 const pool = new Map<string, Server>();
 // Stopped but not gone yet: out of the pool, still to be killed if the camp exits first.
 const leaving = new Set<Server>();
-const failedAt = new Map<string, number>();
+const missingAt = new Map<string, number>(); // when no server was found, by pool key
 let exitHooked = false;
+
+// A server that died or never came up, by pool key: how often in a row, when it may be tried again,
+// how long servers have run well since, and why (once its last words are in).
+type Trouble = { link: string; root: string; count: number; cameUp: boolean; at: number; wait: number; well: number; why: string; told: boolean; words: Promise<void> };
+const troubles = new Map<string, Trouble>();
+const clock = () => (seams.now ?? Date.now)();
+
+// The line of a server's stderr that says what went wrong: the last that reads like an error, not a
+// stack's frame; else its last few lines. Without any, how it ended.
+export function lastWords(stderr: string, ended: string): string {
+  const lines = stderr.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const said = lines.filter((l) => !/^(?:at |\d+: |-{3,}|<-{2,})/.test(l) && /error\b|fatal|panic|exception|cannot|can't|not found|no such|denied|killed|out of memory/i.test(l)).pop();
+  return (said ?? (lines.slice(-3).join(" ") || ended)).slice(0, 300);
+}
+// What's wrong with a server that isn't running because it keeps failing, and when it's tried again.
+const inWords = (t: Trouble) => `${t.cameUp ? (t.count > 1 ? `keeps stopping (${t.count} times now)` : "stopped") : "didn't start"}${t.why ? `: ${t.why.replace(/\.$/, "")}` : ""}`;
+const TRY_AGAIN = "turn Language servers off and on again in the folder's settings";
+
+// The folder's servers may be tried again now, whatever went wrong: its setting was set again.
+export function lspTryAgain(link: string): void {
+  for (const [key, t] of troubles) if (t.link === link) troubles.delete(key);
+  missingAt.clear();
+}
 
 class Server {
   readonly proc: ChildProcess;
@@ -302,6 +342,14 @@ class Server {
   dead = false;      // no longer used (stopped, or it exited)
   exited = false;
   private stopping = false;
+  private failed = false;            // its death is counted (once)
+  private upAt = 0;
+  private onWords!: () => void;
+  readonly words$ = new Promise<void>((r) => { this.onWords = r; }); // resolved once why it ended is known
+  tell?: (text: string) => void;     // who last asked for it, to be told if it keeps dying
+  // Files being edited right now (a count of the edits on each): new on disk, but the edit's to send.
+  editing = new Map<string, number>();
+  moved: Mark | null = null;         // when files last changed under it that no edit has taken in yet
   private onExit!: () => void;
   readonly gone$ = new Promise<void>((r) => { this.onExit = r; }); // resolved once its process has exited
   docs = new Map<string, Doc>();
@@ -315,7 +363,7 @@ class Server {
   why = "";
   caps: Record<string, unknown> = {}; // what it said it can do
 
-  constructor(readonly key: string, readonly root: string, readonly lang: Lang, found: Found, kind: SandboxKind | null) {
+  constructor(readonly key: string, readonly link: string, readonly root: string, readonly lang: Lang, found: Found, kind: SandboxKind | null) {
     const env = childEnv({ GOPROXY: "off" });
     const opts = { cwd: root, env, stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"], detached: true };
     if (kind) {
@@ -329,9 +377,10 @@ class Server {
     } else {
       this.proc = spawn(found.bin, found.args, opts);
     }
-    this.proc.on("error", () => this.ended());
-    this.proc.on("exit", () => this.ended());
-    this.proc.stderr?.on("data", (c: Buffer) => { this.stderr = (this.stderr + c.toString("utf8")).slice(-2000); });
+    this.proc.on("error", (e) => { this.ended(e.message); this.onWords(); });
+    this.proc.on("exit", (code, signal) => this.ended(signal ? `it was ended by ${signal}` : `it exited with code ${code}`));
+    this.proc.on("close", () => this.onWords()); // (its stderr read to the end, which can come after its exit)
+    this.proc.stderr?.on("data", (c: Buffer) => { this.stderr = (this.stderr + c.toString("utf8")).slice(-8000); });
     this.proc.stdin?.on("error", () => { /* it went away; exit says so */ });
     this.rpc = new Rpc(this.proc.stdin!, this.proc.stdout!, (m, p) => this.notified(m, p), (m, p) => this.asked(m, p));
     const uri = pathToFileURL(root).href;
@@ -352,8 +401,9 @@ class Server {
       if (result?.capabilities && typeof result.capabilities === "object") this.caps = result.capabilities;
       this.rpc.notify("initialized", {});
       this.up = true;
+      this.upAt = clock();
       return !this.dead;
-    }, (e: Error) => { this.why = e.message; if (!this.stopping) failedAt.set(key, Date.now()); this.stop(); return false; });
+    }, (e: Error) => { if (!this.exited) { this.failure(e.message); this.onWords(); } this.stop(); return false; });
     this.touch();
   }
 
@@ -385,8 +435,58 @@ class Server {
     this.idle.unref?.();
   }
 
+  // It died, or didn't come up, without being asked to stop: counted, so it isn't started over and
+  // over. `ended` is how, for when it said nothing itself.
+  private failure(ended: string) {
+    if (this.stopping || this.failed) return;
+    this.failed = true;
+    const now = clock();
+    const had = this.steady() ? undefined : troubles.get(this.key);
+    const count = (had?.count ?? 0) + 1;
+    // One that had come up is started again at once the first time.
+    const n = this.up ? count - 1 : count;
+    const t: Trouble = { link: this.link, root: this.root, count, cameUp: this.up, at: now, wait: n ? Math.min(RETRY_MS * 2 ** (n - 1), MAX_RETRY_MS) : 0, well: 0, why: "", told: had?.told ?? false, words: Promise.resolve() };
+    troubles.set(this.key, t);
+    if (troubles.size > 100) troubles.delete(troubles.keys().next().value!);
+    const late = setTimeout(() => this.onWords(), LAST_WORDS_MS); late.unref?.();
+    t.words = this.words$.then(() => {
+      this.why = t.why = lastWords(this.stderr, ended);
+      sayTrouble(t, this.lang, this.tell);
+    });
+  }
+  // How long servers have run well since the last trouble, this one's time in it.
+  private well = () => (this.up ? clock() - this.upAt : 0) + (troubles.get(this.key)?.well ?? 0);
+  private steady = () => this.up && this.well() >= STEADY_MS;
+
+  // Files changed on disk other than by the edit being checked: what each open file's errors were is
+  // kept, so what comes of it isn't put down to the next edit (foldMoved).
+  private outside() {
+    this.moved = { count: this.publishes, time: Date.now() };
+    for (const doc of this.docs.values()) doc.before ??= tally(doc.errors);
+  }
+  // What changed files brought about is known: it's nothing the next edit did.
+  foldMoved() {
+    for (const doc of this.docs.values()) {
+      if (doc.before && doc.known) for (const [k, n] of tally(doc.errors)) { const more = n - (doc.before.get(k) ?? 0); if (more > 0) doc.known.set(k, (doc.known.get(k) ?? 0) + more); }
+      doc.before = undefined;
+    }
+    this.moved = null;
+  }
+  // Sends again every open file that's another on disk by now (closes one that's gone): a command, a
+  // branch switch or a hook may have changed it since it was last sent. `now` are texts to take for a
+  // file's instead of what's on disk. A file in the middle of an edit is left to that edit.
+  async refresh(now: ReadonlyMap<string, string | null> = new Map()): Promise<void> {
+    const open = [...this.docs.keys()].filter((abs) => now.has(abs) || !this.editing.has(abs));
+    const texts = await Promise.all(open.map(async (abs) => (now.has(abs) ? now.get(abs)! : readFile(abs, "utf8").catch(() => null))));
+    if (this.dead) return;
+    const differ = open.map((abs, i) => [abs, texts[i]] as const).filter(([abs, text]) => this.docs.has(abs) && this.docs.get(abs)!.text !== text);
+    if (!differ.length) return;
+    this.outside();
+    for (const [abs, text] of differ) this.sync(abs, text, false);
+  }
+
   // Sends a file's text: opens it, or changes it if the server has another. Null closes it.
-  sync(abs: string, text: string | null): Doc | null {
+  sync(abs: string, text: string | null, use = true): Doc | null {
     const uri = pathToFileURL(abs).href;
     const doc = this.docs.get(abs);
     if (text === null) {
@@ -401,7 +501,7 @@ class Server {
       this.closeOldest();
       return fresh;
     }
-    doc.used = Date.now();
+    if (use) doc.used = Date.now();
     if (doc.text !== text) {
       doc.version++;
       doc.text = text;
@@ -425,7 +525,7 @@ class Server {
   settle(need: Doc[], until: number, also: Doc[] = [], since = { count: this.publishes, time: Date.now() }): Promise<boolean> {
     const quiet = seams.quietMs ?? SPECS[this.lang].quietMs;
     const noNews = seams.noNewsMs ?? SPECS[this.lang].noNewsMs;
-    const all = [...need.map((d) => ({ d, mark: () => d.sentAt, time: () => d.sentTime })), ...also.filter((d) => !need.includes(d)).map((d) => ({ d, mark: () => since.count, time: () => since.time }))];
+    const all = [...need.map((d) => ({ d, mark: () => d.sentAt, time: () => d.sentTime })), ...also.filter((d) => !need.includes(d)).map((d) => ({ d, mark: () => Math.max(since.count, d.sentAt), time: () => Math.max(since.time, d.sentTime) }))];
     return new Promise((done) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (v: boolean) => { clearTimeout(timer); this.wake.delete(check); done(v); };
@@ -462,12 +562,12 @@ class Server {
     clearTimeout(this.idle);
     for (const f of this.wake) f();
   }
-  private ended() {
+  private ended(how: string) {
     if (this.exited) return;
     this.exited = true;
     this.onExit();
     leaving.delete(this);
-    if (!this.up && !this.stopping) failedAt.set(this.key, Date.now());
+    this.failure(how);
     this.gone();
     this.rpc.close();
   }
@@ -481,6 +581,8 @@ class Server {
   // Asks it to stop, then makes sure.
   stop() {
     const polite = this.up && !this.dead;
+    const t = troubles.get(this.key);
+    if (t && !this.stopping && !this.failed) { if (this.steady()) troubles.delete(this.key); else t.well = this.well(); }
     this.stopping = true;
     this.gone();
     if (this.exited) return;
@@ -510,8 +612,16 @@ function once(tell: ((text: string) => void) | undefined, key: string, text: str
   tell(text);
 }
 
+// Says that a server isn't being started for a while because it keeps failing: once, until it has run
+// steadily again. (A death it's started again from at once isn't worth a word.)
+function sayTrouble(t: Trouble, lang: Lang, tell?: (text: string) => void) {
+  if (!tell || t.told || !t.wait || !t.why) return;
+  t.told = true;
+  tell(`The ${NAMES[lang]} language server for links/${t.link} ${inWords(t)}. Edits there aren't checked for errors until it runs again. It's tried again now and then, less often each time it fails; to have it tried at once, ${TRY_AGAIN}.`);
+}
+
 // The folder's server for `lang`, started if it isn't (when it may be). Null when it's off,
-// refused, not installed, or failed to start a moment ago.
+// refused, not installed, or being left alone for a while since it failed (lspTrouble says why).
 export function serverFor(link: Link, lang: Lang, tell?: (text: string) => void): Server | null {
   const may = lspAllowed(link);
   if (!may.ok) {
@@ -521,12 +631,14 @@ export function serverFor(link: Link, lang: Lang, tell?: (text: string) => void)
   const root = realOf(linkRoot(link));
   const key = `${root}\u0000${lang}`;
   const have = pool.get(key);
-  if (have && !have.dead) { have.touch(); return have; }
-  const failed = failedAt.get(key);
-  if (failed && Date.now() - failed < RETRY_MS) return null;
+  if (have && !have.dead) { have.touch(); if (tell) have.tell = tell; return have; }
+  const trouble = troubles.get(key);
+  if (trouble && clock() - trouble.at < trouble.wait) { sayTrouble(trouble, lang, tell); return null; }
+  const missing = missingAt.get(key);
+  if (missing && Date.now() - missing < RETRY_MS) return null;
   const found = findServer(lang, root, root === realOf(link.path) ? [] : [link.path]);
   if (!found) {
-    failedAt.set(key, Date.now());
+    missingAt.set(key, Date.now());
     const want = SPECS[lang].bins.map(([b]) => b).join(lang === "python" ? " or " : "");
     if (!byDefault(link)) once(tell, `missing|${link.name}|${lang}`, `No ${NAMES[lang]} language server for links/${link.name}, so edits there aren't checked for errors. Install ${want} in the project or on your PATH; the camp never downloads one.`);
     return null;
@@ -536,43 +648,48 @@ export function serverFor(link: Link, lang: Lang, tell?: (text: string) => void)
     oldest.stop();
   }
   if (!exitHooked) { exitHooked = true; process.once("exit", killLspServersNow); }
-  const server = new Server(key, root, lang, found, may.kind);
+  const server = new Server(key, link.name, root, lang, found, may.kind);
+  server.tell = tell;
   pool.set(key, server);
-  failedAt.delete(key);
-  void server.ready.then((ok) => {
-    const why = (server.why || server.stderr.trim().split("\n").slice(-3).join(" ")).slice(0, 300);
-    if (!ok) once(tell, `failed|${key}`, `The ${NAMES[lang]} language server for links/${link.name} didn't start${why ? `: ${why}` : ""}.`);
-  });
+  missingAt.delete(key);
   return server;
+}
+
+// Why the folder's server for `lang` isn't running, if it has been failing.
+async function lspTrouble(link: Link, lang: Lang): Promise<string | null> {
+  const t = troubles.get(`${realOf(linkRoot(link))}\u0000${lang}`);
+  if (!t) return null;
+  await t.words; // (at most LAST_WORDS_MS)
+  const left = Math.ceil((t.at + t.wait - clock()) / 60_000);
+  return `the ${NAMES[lang]} language server for links/${link.name} ${inWords(t)}; ${left > 0 ? `it's tried again in ${left === 1 ? "a minute" : `${left} minutes`}, or at once if you ${TRY_AGAIN}` : "ask again to have it started again"}`;
 }
 
 // ---------- Importers ----------
 
-const listed = new Map<string, { at: number; files: string[] }>();
-function filesIn(root: string): string[] {
-  const had = listed.get(root);
-  if (had && Date.now() - had.at < 10_000) return had.files;
-  let files: string[] = [];
-  try {
-    files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 3_000 })
-      .split("\0").filter(Boolean).map((f) => join(root, f));
-  } catch {
-    const walk = (dir: string, depth: number) => {
-      if (files.length > 20_000) return;
-      let names: string[];
-      try { names = readdirSync(dir); } catch { return; }
-      for (const n of names) {
-        if (n.startsWith(".") || n === "node_modules" || n === "dist" || n === "build" || n === "venv" || n === "__pycache__") continue;
-        const p = join(dir, n);
-        try { const st = statSync(p); if (st.isDirectory()) { if (depth > 0) walk(p, depth - 1); } else files.push(p); } catch { /* gone */ }
-      }
-    };
-    walk(root, 8);
+// What looking for importers needs of a folder's files, worked out once per listing: each language's
+// files by their folder, and the folders with a package.json.
+type Sources = { byLang: Map<Lang, Map<string, string[]>>; packageDirs: string[] };
+const sourcesOf = new WeakMap<FileList, Sources>();
+function sources(list: FileList): Sources {
+  const had = sourcesOf.get(list);
+  if (had) return had;
+  const out: Sources = { byLang: new Map(), packageDirs: [] };
+  for (const f of list.files) {
+    const lang = langOf(f);
+    if (!lang) { if (basename(f) === "package.json") out.packageDirs.push(dirname(f)); continue; }
+    let dirs = out.byLang.get(lang);
+    if (!dirs) out.byLang.set(lang, dirs = new Map());
+    const dir = dirname(f);
+    const there = dirs.get(dir);
+    if (there) there.push(f); else dirs.set(dir, [f]);
   }
-  files = files.filter((f) => langOf(f));
-  listed.set(root, { at: Date.now(), files });
-  if (listed.size > 50) listed.delete(listed.keys().next().value!);
-  return files;
+  sourcesOf.set(list, out);
+  return out;
+}
+// Those files, the nearest folder's first.
+function* nearest(dirs: Map<string, string[]>, from: string): Generator<string> {
+  const far = (dir: string) => (dir === from ? 0 : relative(from, dir).split(sep).length);
+  for (const { files } of [...dirs].map(([dir, files]) => ({ files, far: far(dir) })).sort((a, b) => a.far - b.far)) yield* files;
 }
 
 // Whether a file imports the edited one is read from its import lines, resolved the way the
@@ -598,9 +715,8 @@ const posix = (p: string) => p.split(sep).join("/");
 const within = (dir: string, root: string) => dir === root || dir.startsWith(root.endsWith(sep) ? root : root + sep);
 
 // Reads JSON with comments and trailing commas (tsconfig.json, jsconfig.json). Null if it can't.
-function readJsonc(file: string): any {
-  let text: string;
-  try { text = readFileSync(file, "utf8"); } catch { return null; }
+const readJsonc = (file: string): any => { const text = readText(file); return text === null ? null : parseJsonc(text); };
+function parseJsonc(text: string): any {
   let out = "";
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -666,23 +782,19 @@ function tsConfigFor(r: TsResolver, dir: string, root: string): TsConfig | null 
   r.configs.set(dir, found);
   return found;
 }
-// The folder's own packages, by name: where a package.json sits beside or above its source files.
-function tsPackages(r: TsResolver, root: string, files: string[]): Map<string, TsPackage> {
+// The folder's own packages, by name, from the package.json files listed in it.
+async function tsPackages(r: TsResolver, dirs: string[]): Promise<Map<string, TsPackage>> {
   if (r.packages) return r.packages;
-  const dirs = new Set<string>();
-  for (const f of files) {
-    if (langOf(f) !== "typescript") continue;
-    for (let d = dirname(f); within(d, root) && !dirs.has(d); d = dirname(d)) { dirs.add(d); if (d === root) break; }
-  }
   const out = new Map<string, TsPackage>();
-  for (const d of dirs) {
-    const pj = join(d, "package.json");
-    if (!existsSync(pj)) continue;
-    const json = readJsonc(pj);
-    if (typeof json?.name === "string" && !out.has(json.name)) out.set(json.name, { name: json.name, dir: d, json });
+  for (let i = 0; i < dirs.length; i += READ_AT_ONCE) {
+    const some = dirs.slice(i, i + READ_AT_ONCE);
+    const texts = await Promise.all(some.map((d) => readFile(join(d, "package.json"), "utf8").catch(() => null)));
+    some.forEach((dir, j) => {
+      const json = texts[j] === null ? null : parseJsonc(texts[j]!);
+      if (typeof json?.name === "string" && !out.has(json.name)) out.set(json.name, { name: json.name, dir, json });
+    });
   }
-  r.packages = out;
-  return out;
+  return r.packages = out;
 }
 // Every path a package.json's `exports` value can lead to (all conditions).
 function leaves(v: unknown, out: string[] = []): string[] {
@@ -726,7 +838,7 @@ function packageTargets(pkg: TsPackage, sub: string): string[] {
   return out;
 }
 // The paths an import in `from` may lead to, without extensions.
-function tsTargets(spec: string, from: string, root: string, r: TsResolver, files: string[]): string[] {
+function tsTargets(spec: string, from: string, root: string, r: TsResolver, packages: Map<string, TsPackage>): string[] {
   if (spec.startsWith("./") || spec.startsWith("../") || spec === "." || spec === "..") return [resolve(dirname(from), spec)];
   if (spec.startsWith("/") || /^[a-z]+:/i.test(spec)) return []; // (node:fs, https://…)
   const out: string[] = [];
@@ -740,16 +852,17 @@ function tsTargets(spec: string, from: string, root: string, r: TsResolver, file
   }
   const parts = spec.split("/");
   const name = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const pkg = tsPackages(r, root, files).get(name);
+  const pkg = packages.get(name);
   if (pkg) out.push(...packageTargets(pkg, parts.slice(spec.startsWith("@") ? 2 : 1).join("/")));
   return out;
 }
-function tsImporter(target: string, root: string, files: string[]): (from: string, text: string) => boolean {
+async function tsImporter(target: string, root: string, packageDirs: string[]): Promise<(from: string, text: string) => boolean> {
   const want = stripExt(target);
   const r = tsResolver(root);
+  const packages = await tsPackages(r, packageDirs);
   const hit = (p: string) => { const s = stripExt(p); return s === want || join(s, "index") === want; };
   return (from, text) => {
-    for (const m of text.matchAll(TS_IMPORT)) if (tsTargets(m[1], from, root, r, files).some(hit)) return true;
+    for (const m of text.matchAll(TS_IMPORT)) if (tsTargets(m[1], from, root, r, packages).some(hit)) return true;
     return false;
   };
 }
@@ -878,37 +991,51 @@ function rustImporter(target: string, root: string): ((from: string, text: strin
 // `budgetMs` is for reading the files, counted once they're listed and the resolving is set up:
 // the listing (git, under its own timeout) and the configs are paid for either way, and a slow
 // one mustn't leave no time to read anything. The nearest MIN_READ are read whatever the clock.
-export function importersOf(abs: string, root: string, budgetMs = 300): string[] {
+export async function importersOf(abs: string, root: string, budgetMs = 300): Promise<string[]> {
   const lang = langOf(abs);
   if (!lang) return [];
-  const files = filesIn(root);
+  const { byLang, packageDirs } = sources(await filesIn(root));
   const out: string[] = [];
   let test: ((from: string, text: string) => boolean) | null;
   let same: (f: string) => boolean = () => false;
-  if (lang === "typescript") test = tsImporter(abs, root, files);
+  if (lang === "typescript") test = await tsImporter(abs, root, packageDirs);
   else if (lang === "python") test = pyImporter(abs, root);
   else if (lang === "go") ({ test, same } = goImporter(abs, root));
   else test = rustImporter(abs, root);
-  const near = (f: string) => relative(dirname(abs), f).split(sep).length;
   // (A Go package's own files take at most half the places, so the packages that import it get some.)
   let sameLeft = MAX_IMPORTERS / 2;
-  const candidates = files.filter((f) => f !== abs && langOf(f) === lang).sort((a, b) => near(a) - near(b));
   const until = Date.now() + budgetMs;
   let looked = 0;
-  for (const f of candidates) {
-    if (out.length >= MAX_IMPORTERS || (looked++ >= MIN_READ && Date.now() > until)) break;
-    if (same(f)) { if (sameLeft-- > 0) out.push(f); continue; }
-    if (!test) continue;
-    let text: string;
-    try { if (statSync(f).size > 512 * 1024) continue; text = readFileSync(f, "utf8"); } catch { continue; }
-    if (test(f, text)) out.push(f);
+  const enough = () => out.length >= MAX_IMPORTERS || (looked >= MIN_READ && Date.now() > until);
+  const look = async (some: string[]) => {
+    const texts = await Promise.all(some.map(async (f) => {
+      if (same(f) || !test) return null;
+      try { return (await stat(f)).size > 512 * 1024 ? null : await readFile(f, "utf8"); } catch { return null; }
+    }));
+    for (const [i, f] of some.entries()) {
+      if (enough()) return;
+      looked++;
+      if (same(f)) { if (sameLeft-- > 0) out.push(f); } else if (texts[i] !== null && test!(f, texts[i]!)) out.push(f);
+    }
+  };
+  let next: string[] = [];
+  for (const f of nearest(byLang.get(lang) ?? new Map(), dirname(abs))) {
+    if (f === abs) continue;
+    if (next.push(f) < READ_AT_ONCE) continue;
+    await look(next);
+    next = [];
+    if (enough()) return out;
   }
+  await look(next);
   return out;
 }
 
 // ---------- Before and after an edit ----------
 
 const readText = (abs: string): string | null => { try { return readFileSync(abs, "utf8"); } catch { return null; } };
+
+// A command ran in the folder: files may have come or gone, so they're listed again when next needed.
+export const lspFilesMoved = (link: Link) => filesMoved(realOf(linkRoot(link)));
 
 // Starts the folder's servers before they're needed, on any tool call that works in the folder: the
 // file it names (opened, so its errors before any edit are known), or the languages the folder has.
@@ -932,39 +1059,54 @@ export function lspWarm(link: Link, files: string[], tell?: (text: string) => vo
 }
 
 export type LspReport = { text: string; count: number; server: string };
-export type LspEdit = { after: (changed: string[], budgetMs?: number) => Promise<LspReport | null> };
+// Either `after` the edit or, if it came to nothing, `drop` must be called: until then the files are
+// taken to be in the middle of it.
+export type LspEdit = { after: (changed: string[], budgetMs?: number) => Promise<LspReport | null>; drop: () => void };
 
 // Before an edit: the files as they are now, and the files that import them, so what the edit
 // breaks can be told from what was broken already. Null when the folder has none of this.
-export function lspBeforeEdit(link: Link, files: string[], tell?: (text: string) => void): LspEdit | null {
+export async function lspBeforeEdit(link: Link, files: string[], tell?: (text: string) => void): Promise<LspEdit | null> {
   if (!lspOn(link)) return null;
   const byLang = new Map<Lang, string[]>();
   for (const f of files) { const l = langOf(f); if (l) byLang.set(l, [...(byLang.get(l) ?? []), realOf(f)]); }
   if (!byLang.size) return null;
   const jobs: { server: Server; edited: string[]; old: Map<string, string | null> }[] = [];
-  for (const [lang, edited] of byLang) {
-    const server = serverFor(link, lang, tell);
-    if (!server) continue;
-    const old = new Map<string, string | null>();
-    for (const abs of edited) old.set(abs, readText(abs));
-    for (const abs of edited) for (const imp of importersOf(abs, server.root)) if (!old.has(imp)) old.set(imp, readText(imp));
-    jobs.push({ server, edited, old });
-  }
+  const letGo = ({ server, edited }: (typeof jobs)[number]) => {
+    for (const abs of edited) { const n = (server.editing.get(abs) ?? 1) - 1; if (n > 0) server.editing.set(abs, n); else server.editing.delete(abs); }
+  };
+  try {
+    for (const [lang, edited] of byLang) {
+      const server = serverFor(link, lang, tell);
+      if (!server) continue;
+      const old = new Map<string, string | null>();
+      for (const abs of edited) { old.set(abs, readText(abs)); server.editing.set(abs, (server.editing.get(abs) ?? 0) + 1); }
+      jobs.push({ server, edited, old });
+      for (const abs of edited) for (const imp of await importersOf(abs, server.root).catch(() => [])) if (!old.has(imp)) old.set(imp, readText(imp));
+    }
+  } catch (e) { jobs.forEach(letGo); throw e; }
   if (!jobs.length) return null;
+  let over = false;
   const shown = (server: Server, abs: string) => `links/${link.name}/${relative(server.root, abs).split(sep).join("/")}`;
   return {
+    drop: () => { if (!over) { over = true; jobs.forEach(letGo); } },
     after: async (changed, budgetMs) => {
+      if (over) return null;
+      over = true;
       const now = new Set(changed.map(realOf));
       const reportBy = Date.now() + (budgetMs ?? seams.budgetMs ?? BUDGET_MS);
       const lines: string[] = [];
       const names: string[] = [];
-      await Promise.all(jobs.map(async ({ server, edited, old }) => {
+      await Promise.all(jobs.map(async (job) => {
+        const { server, edited, old } = job;
         const mine = edited.filter((abs) => now.has(abs));
-        if (!mine.length) return;
+        if (!mine.length) return letGo(job);
+        if (mine.some((abs) => old.get(abs) === null)) filesMoved(server.root); // (a new file: it may import the next one edited)
         let late = false;
         const work = server.serial(async () => {
           const workBy = Date.now() + WORK_MS;
           if (!(await Promise.race([server.ready, until(workBy).then(() => false)]))) return null;
+          // Whatever else has changed since the server last heard: what comes of that isn't this edit's.
+          await server.refresh(old);
           // The files as they were before the edit: their errors then are what's known, unless
           // the model has been told of more since.
           const fresh: Doc[] = [];
@@ -974,7 +1116,10 @@ export function lspBeforeEdit(link: Link, files: string[], tell?: (text: string)
             const doc = server.sync(abs, text)!;
             if (doc.version !== was || doc.seen <= doc.sentAt || !doc.known) fresh.push(doc);
           }
-          if (fresh.length && !(await server.settle(fresh, workBy))) return null;
+          const rest = server.moved ? [...old.keys()].map((abs) => server.docs.get(abs)).filter((d): d is Doc => !!d && !fresh.includes(d)) : [];
+          if ((fresh.length || rest.length) && !(await server.settle(fresh, workBy, rest, server.moved ?? undefined))) return null;
+          for (const doc of fresh) doc.before = undefined;
+          server.foldMoved();
           for (const doc of fresh) {
             const was = tally(doc.errors);
             if (doc.known) for (const [k, n] of was) doc.known.set(k, Math.max(n, doc.known.get(k) ?? 0));
@@ -1009,7 +1154,7 @@ export function lspBeforeEdit(link: Link, files: string[], tell?: (text: string)
             doc.known = tally(doc.errors);
           }
           return found;
-        });
+        }).finally(() => letGo(job));
         const said = await Promise.race([work, until(reportBy).then(() => { late = true; return null; })]);
         server.touch();
         if (said?.length) { lines.push(...said); names.push(NAMES[server.lang]); }
@@ -1025,6 +1170,17 @@ export function lspBeforeEdit(link: Link, files: string[], tell?: (text: string)
       };
     },
   };
+}
+
+// One tool call's edits, in however many folders: a handle for each, opened before `work` and all let
+// go of however it ends. (One left open would have its file skipped whenever its server catches up.)
+// A server that can't be asked is no reason to refuse the edit.
+export async function withLspEdits<T>(edits: Iterable<readonly [Link, string[]]>, tell: ((text: string) => void) | undefined, work: (lsp: ReadonlyMap<Link, LspEdit | null>) => Promise<T>): Promise<T> {
+  const lsp = new Map<Link, LspEdit | null>();
+  try {
+    for (const [link, files] of edits) lsp.set(link, await lspBeforeEdit(link, files, tell).catch(() => null));
+    return await work(lsp);
+  } finally { for (const e of lsp.values()) e?.drop(); }
 }
 
 const until = (at: number) => new Promise<void>((done) => { const t = setTimeout(done, Math.max(0, at - Date.now())); t.unref?.(); });
@@ -1067,22 +1223,29 @@ export function hoverLine(contents: any): string | null {
   return line ? (line.length > 200 ? line.slice(0, 199) + "…" : line) : null;
 }
 
+// Why a server that was there is gone, once its last words are in.
+async function whyGone(link: Link, lang: Lang, server: Server): Promise<string> {
+  await Promise.race([server.words$, until(Date.now() + LAST_WORDS_MS)]);
+  return (server.why && (await lspTrouble(link, lang))) || `the ${NAMES[lang]} language server for links/${link.name} stopped; ask again to have it started again`;
+}
+
 // The folder's server for files of `lang`, up and ready to be asked; null (and why) when it isn't.
 export async function lspNav(link: Link, lang: Lang, waitMs = NAV_START_MS): Promise<{ nav: Nav } | { why: string }> {
   if (!lspOn(link)) return { why: "off" };
   const may = lspAllowed(link);
   if (!may.ok) return { why: `language servers can't run for links/${link.name}: ${may.why}` };
   const server = serverFor(link, lang);
-  if (!server) return { why: `there's no ${NAMES[lang]} language server for links/${link.name} (or it failed to start a moment ago)` };
+  if (!server) return { why: (await lspTrouble(link, lang)) ?? `there's no ${NAMES[lang]} language server for links/${link.name}` };
   const ok = await Promise.race([server.ready, until(Date.now() + waitMs).then(() => null)]);
   if (ok === null) return { why: `the ${NAMES[lang]} language server for links/${link.name} is still starting; ask again in a moment` };
-  if (!ok) return { why: `the ${NAMES[lang]} language server for links/${link.name} didn't start` };
+  if (!ok) return { why: await whyGone(link, lang, server) };
   const has = (k: string) => !!server.caps[k];
-  // Each question opens the file as it is on disk first, in turn with any edit's work.
+  // Each question first sends the open files as they are on disk, and this one, in turn with any edit's work.
   const ask = <T>(method: string, abs: string, line: number, col: number, extra: object, out: (r: any) => T): Promise<T | null> => {
     const real = realOf(abs);
     return Promise.race([
       server.serial(async () => {
+        await server.refresh();
         const text = readText(real);
         if (text === null || server.dead) return null;
         server.sync(real, text);
@@ -1116,22 +1279,28 @@ export async function lspDiagnostics(link: Link, files: string[], budgetMs = DIA
     const got = await lspNav(link, lang, Math.max(0, by - Date.now()));
     if ("why" in got) return { lang, why: got.why };
     const server = pool.get(`${got.nav.root}\u0000${lang}`);
-    if (!server || server.dead) return { lang, why: `the ${NAMES[lang]} language server for links/${link.name} stopped` };
+    if (!server || server.dead) return { lang, why: (await lspTrouble(link, lang)) ?? `the ${NAMES[lang]} language server for links/${link.name} stopped` };
+    let asked = false; // (the queue may be long: until its turn came, what the server has is old)
     const done = await Promise.race([
       server.serial(async () => {
+        await server.refresh();
         const docs: [string, Doc][] = [];
         for (const f of abs.slice(0, MAX_OPEN)) { const t = readText(f); if (t !== null) { const d = server.sync(f, t); if (d) docs.push([f, d]); } }
-        return { docs, settled: await server.settle(docs.map(([, d]) => d), by) };
+        asked = true;
+        const of = docs.map(([, d]) => d);
+        // (Another file having changed may change what's wrong in one that hasn't.)
+        return { docs, settled: await (server.moved ? server.settle([], by, of, server.moved) : server.settle(of, by)) };
       }).catch(() => null),
       until(by + 500).then(() => null),
     ]);
+    if (server.dead) return { lang, why: await whyGone(link, lang, server) };
     server.touch();
     const errors = new Map<string, Diag[]>();
-    const late: string[] = [];
+    const late = abs.slice(MAX_OPEN);
     const docs = done?.docs ?? abs.slice(0, MAX_OPEN).map((f) => [f, server.docs.get(f)] as [string, Doc | undefined]);
     for (const [f, d] of docs) {
       // Settled: every file has been heard from, or has gone quiet since (its errors unchanged).
-      if (!d || d.seen < 0 || (!done?.settled && d.seen <= d.sentAt)) { late.push(f); continue; }
+      if (!d || !asked || d.seen < 0 || (!done?.settled && d.seen <= Math.max(d.sentAt, server.moved?.count ?? -1))) { late.push(f); continue; }
       errors.set(f, d.errors);
     }
     return { lang, name: NAMES[lang], root: server.root, errors, late };
@@ -1141,7 +1310,7 @@ export async function lspDiagnostics(link: Link, files: string[], budgetMs = DIA
 // ---------- Stopping ----------
 
 // The servers running now (for tests and Settings).
-export const lspServers = () => [...pool.values()].map((s) => ({ root: s.root, lang: s.lang, pid: s.proc.pid, up: s.up }));
+export const lspServers = () => [...pool.values()].map((s) => ({ root: s.root, lang: s.lang, pid: s.proc.pid, up: s.up, editing: s.editing.size }));
 
 // Every server, asked to stop.
 export function stopLspServers() { for (const s of [...pool.values()]) s.stop(); }
@@ -1151,6 +1320,7 @@ export function stopLspServers() { for (const s of [...pool.values()]) s.stop();
 export async function stopLspServersFor(root: string, waitMs = 2_500): Promise<number> {
   try {
     const at = realOf(root);
+    for (const [key, t] of troubles) if (inside(t.root, at)) troubles.delete(key);
     const mine = [...pool.values(), ...leaving].filter((s) => inside(s.root, at));
     if (!mine.length) return 0;
     for (const s of mine) s.stop();

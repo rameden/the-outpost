@@ -466,6 +466,7 @@ export async function runAgent(
   const runFor: Work = currentWork() ?? { key: currentQuestId() ? "quest" : "lead" };
   const journal = thread ? new OpJournal(`${thread}:${spec.id}`, runId, currentCarries(), currentExpeditionId() ?? "solo", runFor) : null;
   const notice = (text: string, retry?: true) => emit({ type: "notice", ...me, text, ...(retry ? { retry } : {}) });
+  for (const text of map?.tell ?? []) notice(text); // a file newly left out of the code map
   // The next allowance of turns begins: the feed says so, and what the run is told comes back.
   const carryOn = (): string => {
     carried++;

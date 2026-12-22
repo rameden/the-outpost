@@ -96,6 +96,32 @@ export type SkillMatch = { key: string; name: string; desc: string; path: string
 // src/shared/commands.ts skillRequest, or a brief that says "Follow skills/…/SKILL.md") asks for
 // that skill, whatever its words: it goes first, and in full.
 const names = (task: string, s: SkillMeta) => task.includes(s.path);
+// A word a task holds thousands of times (a pasted log) is looked round at this many of its places
+// from the start and as many from the end, no more: what's asked comes before a paste or after it.
+const MAX_LOOKS = 300;
+// How many places in a task were looked at (for tests).
+export const looked = { places: 0 };
+// Whether every word of a phrase is within a few words of its first, somewhere in the task. `at` is
+// where each word is, in order. Looked for round the phrase's rarest word, so a common one costs nothing.
+function near(ws: string[], at: ReadonlyMap<string, number[]>): boolean {
+  const span = ws.length + 1;
+  const places = ws.map((w) => at.get(w) ?? []);
+  // The first of `list` at `from` or after.
+  const next = (list: number[], from: number) => {
+    let a = 0, b = list.length;
+    while (a < b) { looked.places++; const m = (a + b) >> 1; if (list[m] < from) a = m + 1; else b = m; }
+    return a;
+  };
+  const by = (i: number) => places.every((list) => list[next(list, i - span)] <= i + span);
+  const [first] = places;
+  const rarest = places.reduce((a, b) => (b.length < a.length ? b : a));
+  const looks = rarest.length <= 2 * MAX_LOOKS ? rarest : [...rarest.slice(0, MAX_LOOKS), ...rarest.slice(-MAX_LOOKS)];
+  for (const r of looks) {
+    if (rarest === first) { if (by(r)) return true; continue; }
+    for (let k = next(first, r - span); k < first.length && first[k] <= r + span; k++) if (by(first[k])) return true;
+  }
+  return false;
+}
 // Pure: the skills a task looks like, best first. A trigger phrase whose words are all in the task
 // is a strong match (its instructions go in the prompt); otherwise enough of the words of its name
 // and description is a suggestion (named, to be opened). Nothing is called, so it's free and
@@ -104,14 +130,9 @@ export function matchSkills(skills: SkillMeta[], task: string, limit = 3): Skill
   // The task as roots in order, so a phrase's words can be found near each other.
   const seq = spelled(task).split(/\s+/).map((t) => [...wordsOf(t)]);
   const at = new Map<string, number[]>();
-  seq.forEach((ws, i) => ws.forEach((w) => at.set(w, [...(at.get(w) ?? []), i])));
+  seq.forEach((ws, i) => ws.forEach((w) => { const there = at.get(w); if (there) there.push(i); else at.set(w, [i]); }));
   if (!at.size) return [];
   const has = (w: string) => at.has(w);
-  // Every word of the phrase within a few words of one another ("pull request title", not "pull request … title" a page apart).
-  const near = (ws: string[]) => {
-    const span = ws.length + 1;
-    return (at.get(ws[0]) ?? []).some((i) => ws.every((w) => (at.get(w) ?? []).some((j) => Math.abs(j - i) <= span)));
-  };
   const out: SkillMatch[] = [];
   for (const s of skills) {
     const key = s.dir.replace(/^skills\//, "");
@@ -119,7 +140,8 @@ export function matchSkills(skills: SkillMeta[], task: string, limit = 3): Skill
     if (names(task, s)) { out.push({ ...base, score: 3, strong: true, why: "asked for by name", asked: true }); continue; }
     if (s.triggers.length) {
       // A skill that names its triggers is matched on them alone: its description is for the reader.
-      const hits = s.triggers.filter((t) => { const ws = [...wordsOf(spelled(t))]; return ws.length > 0 && ws.every(has) && near(ws); });
+      // ("pull request title" near each other, not "pull request … title" a page apart.)
+      const hits = s.triggers.filter((t) => { const ws = [...wordsOf(spelled(t))]; return ws.length > 0 && ws.every(has) && near(ws, at); });
       if (hits.length) out.push({ ...base, score: 1 + hits.length / 10, strong: true, why: hits.join(", ") });
       continue;
     }
@@ -128,7 +150,7 @@ export function matchSkills(skills: SkillMeta[], task: string, limit = 3): Skill
     const terms = [...new Set([...named, ...wordsOf(spelled(s.desc))])].filter((w) => !VAGUE.has(w));
     const found = terms.filter(has);
     const share = found.length / Math.min(terms.length || 1, 12);
-    const wholeName = named.length >= 2 && named.every(has) && near(named);
+    const wholeName = named.length >= 2 && named.every(has) && near(named, at);
     if (wholeName || (found.length >= 4 && share >= 0.4)) out.push({ ...base, score: Math.min(share, 0.99) + (wholeName ? 0.5 : 0), strong: false, why: found.slice(0, 5).join(", ") });
   }
   return out.sort((a, b) => b.score - a.score).slice(0, limit);

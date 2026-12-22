@@ -21,7 +21,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { listFiles } from "../projects/search.service.js";
 import { codeTagsPath, openCodeTags, type CodeTags, type DefQuery, type Found, type PathRange, type StoredTag } from "../../stores/codetags.store.js";
-import { engineStamp, langOf, parseWith } from "./treesitter.service.js";
+import { engineStamp, langOf, parseWith, TOO_SLOW } from "./treesitter.service.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
 
 export type Tag = StoredTag;
@@ -54,15 +54,16 @@ function looksMinified(text: string): boolean {
 }
 
 // The definitions and references in one file, in the order they appear. null when there's no
-// grammar for it or tree-sitter isn't there.
-export async function extractTags(file: string, text: string): Promise<Tag[] | null> {
+// grammar for it or tree-sitter isn't there; TOO_SLOW when reading it was given up (parseWith),
+// which the index remembers, so the file isn't tried again until it changes.
+export async function readTags(file: string, text: string): Promise<Tag[] | null | typeof TOO_SLOW> {
   const lang = langOf(file);
   if (!lang) return null;
   if (text.includes("\u0000") || looksMinified(text)) return [];
-  return parseWith(lang, text, (tree, query) => {
+  return parseWith(lang, text, (_tree, matches) => {
     type Found = Tag & { start: number; end: number; pattern: number };
     const best = new Map<string, Found>();
-    for (const m of query.matches(tree.rootNode)) {
+    for (const m of matches()) {
       let name, role;
       for (const c of m.captures) {
         if (c.name === "name") name = c.node;
@@ -100,6 +101,12 @@ export async function extractTags(file: string, text: string): Promise<Tag[] | n
       .slice(0, MAX_TAGS)
       .map(({ start: _s, end: _e, pattern: _p, ...t }) => t);
   });
+}
+
+/** The same for a caller that has nothing to say of a file that was given up: null for that too. */
+export async function extractTags(file: string, text: string): Promise<Tag[] | null> {
+  const tags = await readTags(file, text);
+  return tags === TOO_SLOW ? null : tags;
 }
 
 // ---------- A folder's index ----------
@@ -155,6 +162,7 @@ export type RefreshStats = {
   removed: number;    // gone since last time
   pending: number;    // left for the next call (the time budget ran out)
   truncated: boolean; // the folder has more files than are looked at
+  slow: string[];     // files in the scope with no tags because reading them was given up
 };
 
 // One refresh of an index at a time; a second caller waits for the first and then looks again.
@@ -179,7 +187,7 @@ export function refresh(ix: CodeIndex, scope: Scope, opts: { accept: (abs: strin
     }
     const store = ix.store;
     const known = store.stamps(rangeOf(scope));
-    const stats: RefreshStats = { files: listed.length, reused: 0, hashed: 0, parsed: 0, removed: 0, pending: 0, truncated };
+    const stats: RefreshStats = { files: listed.length, reused: 0, hashed: 0, parsed: 0, removed: 0, pending: 0, truncated, slow: [] };
     const seen = new Set<string>();
     let writes: (() => void)[] = [];
     const flush = () => { if (writes.length) { const w = writes; writes = []; store.batch(() => w.forEach((f) => f())); } };
@@ -199,11 +207,12 @@ export function refresh(ix: CodeIndex, scope: Scope, opts: { accept: (abs: strin
       const sha = gitBlobSha(bytes);
       stats.hashed++;
       if (!store.hasBlob(sha)) {
-        const tags = await extractTags(abs, bytes.toString("utf8"));
+        const tags = await readTags(abs, bytes.toString("utf8"));
         if (!tags) continue; // the grammar didn't load: tried again next time
         const lang = langOf(abs)!;
-        writes.push(() => store.putBlob(sha, lang, tags));
+        writes.push(() => store.putBlob(sha, lang, tags === TOO_SLOW ? null : tags));
         stats.parsed++;
+        if (tags === TOO_SLOW) sinceYield = 25; // it held the server up long enough
       }
       const settled = Date.now() - st.mtimeMs > SETTLE_MS;
       const size = st.size, mtime = settled ? st.mtimeMs : 0;
@@ -219,6 +228,7 @@ export function refresh(ix: CodeIndex, scope: Scope, opts: { accept: (abs: strin
       stats.removed = gone.length;
     }
     if (stats.removed || stats.hashed) store.prune(); // a changed file leaves its old content's tags behind
+    stats.slow = store.slow(rangeOf(scope)).filter(opts.accept);
     return stats;
   });
 }
