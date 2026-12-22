@@ -75,7 +75,7 @@ import { w } from "../crew/words.service.js";
 import { emit } from "./events.service.js";
 import { CLAUDE_SETTINGS_FILES, CLAUDE_SETTINGS_PATH, NOT_EDITS, claudeHooksOf } from "./claudehooks.service.js";
 import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
-import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
+import { lspFilesMoved, lspOn, lspWarm, withLspEdits } from "../code/lsp.service.js";
 import { getProc } from "./procs.service.js";
 import { isGitCut } from "../../utils/gitrun.js";
 import { visible as procVisible } from "../../tools/procs.tool.js";
@@ -98,6 +98,8 @@ const MAX_HOOKS = 16;
 const SAID_MAX = 4_000; // what one hook's output may add to a tool's result
 // The tools that edit a file, by the input that names it.
 const EDIT_TOOLS = new Set(["write_file", "edit_file"]);
+// Tools that only look: after any other but an edit, a folder's files may have come or gone.
+const LOOK_TOOLS = new Set(["read_file", "list_dir", "glob", "grep", "outline", "symbols", "find_references", "diagnostics", "pull_request", "process_list"]);
 
 // What is kept of a list of hooks sent in: known events, one-line commands, a matcher that is a
 // regular expression, a timeout within reason. At most sixteen. events: the ones allowed here (a
@@ -440,43 +442,48 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
       const edits = EDIT_TOOLS.has(name) ? [...touched].filter(([link, files]) => files.length && (lspOn(link) || of(link).some((h) => h.event === "PostEdit" && matches(h, name)))) : [];
       const before = new Map<string, string | null>();
       for (const [, files] of edits) for (const abs of files) before.set(abs, fingerprint(abs));
-      const lsp = new Map<Link, LspEdit | null>(edits.map(([link, files]) => [link, lspBeforeEdit(link, files, (text) => say(me, text))]));
+      const ran = await withLspEdits(edits, (text) => say(me, text), async (lsp) => {
+        let out: ToolOutput = "";
+        let failed: { error: unknown } | null = null;
+        try { out = await run(use, ctx); } catch (error) { failed = { error }; }
+        if (!EDIT_TOOLS.has(name) && !LOOK_TOOLS.has(name)) for (const [link] of touched) if (lspOn(link)) lspFilesMoved(link);
+        if (failed && currentSignal()?.aborted) throw failed.error;
 
-      let out: ToolOutput = "";
-      let failed: { error: unknown } | null = null;
-      try { out = await run(use, ctx); } catch (error) { failed = { error }; }
-      if (failed && currentSignal()?.aborted) throw failed.error;
-
-      for (const [link, files] of failed ? [] : edits) {
-        const changed = files.filter((abs) => existsSync(abs) && fingerprint(abs) !== before.get(abs));
-        if (!changed.length) continue; // refused, or nothing changed: nothing to follow up
-        const cwd = linkRoot(link);
-        await oneAtATime(changed.join("\n"), async () => {
-          const prints = new Map(changed.map((abs) => [abs, fingerprint(abs)]));
-          // First, the language servers: errors the edit brought in (at most ~1.5s).
-          const report = await lsp.get(link)?.after(changed).catch(() => null);
-          if (report) {
-            say(me, `⚠ ${report.server}: ${report.count === 1 ? "a new error" : `${report.count} new errors`} after the edit`);
-            notes.push(report.text);
-          }
-          for (const hook of of(link).filter((h) => h.event === "PostEdit" && matches(h, name))) {
-            show(me, `PostEdit: ${hook.command}  (${where(link, hook)}, after ${name})`);
-            const o = await runHook(hook, { event: "PostEdit", tool: name, input: use, files: changed, cwd, result: resultText(out), run: runInfo }, cwd);
-            if (o.kind === "error") { say(me, `✗ hook: ${hook.command} (${o.why})`); continue; }
-            if (o.kind === "block") {
-              say(me, `⚠ hook flagged the edit: ${hook.command}`);
-              notes.push(`[A hook in links/${link.name} (${hook.command}) flagged this edit:]\n${tail(o.reason, SAID_MAX)}`);
-              continue;
+        for (const [link, files] of failed ? [] : edits) {
+          const changed = files.filter((abs) => existsSync(abs) && fingerprint(abs) !== before.get(abs));
+          if (!changed.length) continue; // refused, or nothing changed: nothing to follow up
+          const cwd = linkRoot(link);
+          await oneAtATime(changed.join("\n"), async () => {
+            const prints = new Map(changed.map((abs) => [abs, fingerprint(abs)]));
+            // First, the language servers: errors the edit brought in (at most ~1.5s).
+            const report = await lsp.get(link)?.after(changed).catch(() => null);
+            if (report) {
+              say(me, `⚠ ${report.server}: ${report.count === 1 ? "a new error" : `${report.count} new errors`} after the edit`);
+              notes.push(report.text);
             }
-            say(me, `✓ hook: ${hook.command}`);
-            const words = o.context ?? o.said;
-            if (words) notes.push(`[From a hook in links/${link.name} (${hook.command}):]\n${tail(words, SAID_MAX)}`);
-          }
-          const redone = changed.filter((abs) => fingerprint(abs) !== prints.get(abs));
-          for (const abs of redone) afterWrite(abs); // (the edit itself saved the file's first version)
-          if (redone.length) notes.push(`[Reformatted by a hook after the edit: ${redone.map((abs) => linkedDisplayPath(abs) ?? abs).join(", ")}. Read it again before editing it, so old_string matches what's there now.]`);
-        });
-      }
+            for (const hook of of(link).filter((h) => h.event === "PostEdit" && matches(h, name))) {
+              show(me, `PostEdit: ${hook.command}  (${where(link, hook)}, after ${name})`);
+              const o = await runHook(hook, { event: "PostEdit", tool: name, input: use, files: changed, cwd, result: resultText(out), run: runInfo }, cwd);
+              if (lspOn(link)) lspFilesMoved(link); // (its command may have made files)
+              if (o.kind === "error") { say(me, `✗ hook: ${hook.command} (${o.why})`); continue; }
+              if (o.kind === "block") {
+                say(me, `⚠ hook flagged the edit: ${hook.command}`);
+                notes.push(`[A hook in links/${link.name} (${hook.command}) flagged this edit:]\n${tail(o.reason, SAID_MAX)}`);
+                continue;
+              }
+              say(me, `✓ hook: ${hook.command}`);
+              const words = o.context ?? o.said;
+              if (words) notes.push(`[From a hook in links/${link.name} (${hook.command}):]\n${tail(words, SAID_MAX)}`);
+            }
+            const redone = changed.filter((abs) => fingerprint(abs) !== prints.get(abs));
+            for (const abs of redone) afterWrite(abs); // (the edit itself saved the file's first version)
+            if (redone.length) notes.push(`[Reformatted by a hook after the edit: ${redone.map((abs) => linkedDisplayPath(abs) ?? abs).join(", ")}. Read it again before editing it, so old_string matches what's there now.]`);
+          });
+        }
+        return { out, failed };
+      });
+      const { failed } = ran;
+      let { out } = ran;
 
       // PostToolUse: after any tool, with what it gave back, or why it failed.
       const error = failed ? (failed.error instanceof Error ? failed.error.message : String(failed.error)) : undefined;
@@ -486,6 +493,7 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
           if (currentSignal()?.aborted) break;
           show(me, `PostToolUse: ${hook.command}  (${where(link, hook)}, after ${name})`);
           const o = await runHook(hook, { event: "PostToolUse", tool: name, input: use, files, cwd, ...(failed ? { error } : { result: resultText(out) }), run: runInfo }, cwd);
+          if (lspOn(link)) lspFilesMoved(link); // (its command may have made files)
           if (o.kind === "error") { say(me, `✗ hook: ${hook.command} (${o.why})`); continue; }
           if (o.kind === "block") {
             say(me, `⚠ hook flagged ${name}: ${hook.command}`);

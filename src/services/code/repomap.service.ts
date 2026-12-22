@@ -28,11 +28,11 @@ import { promisify } from "node:util";
 import { existsSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { openCodeTags, type CodeTags, type StoredTag } from "../../stores/codetags.store.js";
-import { codeIndex, extractTags } from "./tags.service.js";
+import { codeIndex, readTags } from "./tags.service.js";
 import { loadLinks, linkRoot } from "../projects/links.service.js";
 import { GENERAL, getProject, history } from "../projects/conversations.service.js";
 import { currentProjectId, currentSignal, currentWorkspaces, inScope } from "../run/context.service.js";
-import { engineStamp, langOf } from "./treesitter.service.js";
+import { engineStamp, langOf, TOO_SLOW } from "./treesitter.service.js";
 import { codeMeaningOn, embedFiles, forgetMeaningRoot, nearDefs, vectorsFor } from "./codemeaning.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
 import { otherCampOf } from "../outposts/camps.service.js";
@@ -66,7 +66,8 @@ export type Def = { name: string; kind: string; line: number };
 // binds: in JavaScript and TypeScript, a name the file imports, and the file (in the graph) and
 // name it comes from. stars: the files it re-exports everything from.
 export type FileTags = { path: string; sha: string; size?: number; defs: Def[]; refs: Map<string, number>; binds?: Map<string, { file: string; name: string }>; stars?: string[] };
-export type Graph = { key: string; root: string; files: FileTags[] };
+// slow: files with no tags because reading them took too long and was given up.
+export type Graph = { key: string; root: string; files: FileTags[]; slow?: { path: string; sha: string }[] };
 
 // The linked repository's own git config isn't trusted (a sandboxed command may have written it):
 // every git call here runs with gitSafeEnv, so nothing that config names runs as you.
@@ -224,10 +225,10 @@ async function buildGraph(root: string, store: CodeTags): Promise<Graph> {
       const content = bytes.get(b.sha);
       if (!content) continue;
       bytes.delete(b.sha); // once per blob
-      const tags = await extractTags(b.path, content.toString("utf8"));
-      if (tags) { const lang = langOf(b.path)!; writes.push(() => store.putBlob(b.sha, lang, tags)); }
+      const tags = await readTags(b.path, content.toString("utf8"));
+      if (tags) { const lang = langOf(b.path)!; writes.push(() => store.putBlob(b.sha, lang, tags === TOO_SLOW ? null : tags)); }
       // Parsing is synchronous: let the server answer other requests now and then.
-      if (++n % 25 === 0) await new Promise((r) => setImmediate(r));
+      if (++n % 25 === 0 || tags === TOO_SLOW) await new Promise((r) => setImmediate(r));
     }
     if (writes.length) store.batch(() => writes.forEach((w) => w()));
   }
@@ -269,7 +270,8 @@ async function buildGraph(root: string, store: CodeTags): Promise<Graph> {
     if (raw) withBindings(f, raw, has);
     files.push(f);
   }
-  return { key, root, files };
+  const slow = new Set(store.slow(range));
+  return { key, root, files, slow: blobs.filter((b) => slow.has(storeKey(root, b.path))).map(({ path, sha }) => ({ path, sha })) };
 }
 
 // ---------- JavaScript and TypeScript imports ----------
@@ -286,9 +288,10 @@ export function parseBindings(text: string): RawBindings {
   const out: RawBindings = { imports: [], reexports: [], stars: [] };
   if (!/\b(?:import|export)\b/.test(text)) return out;
   const re = /\b(import|export)\s+(?:type\s+)?([^;'"]*?)\s*from\s*['"]([^'"\n]+)['"]/g;
+  let line = 1, nl = text.indexOf("\n"); // the line each match starts on, counted on from the last one
   for (const m of text.matchAll(re)) {
     const [, verb, clause, spec] = m;
-    const line = text.slice(0, m.index).split("\n").length;
+    for (; nl >= 0 && nl < m.index; nl = text.indexOf("\n", nl + 1)) line++;
     const braces = clause.match(/\{([^}]*)\}/)?.[1];
     const pairs = (braces ?? "").split(",").map((x) => x.trim().replace(/^type\s+/, "")).filter(Boolean)
       .map((x) => { const [a, b] = x.split(/\s+as\s+/); return [b ?? a, a] as [string, string]; })
@@ -841,6 +844,26 @@ export async function changedFiles(root: string): Promise<string[]> {
   return [...new Set([...mine, ...branch])];
 }
 
+// A file with no tags because reading it was given up isn't in the map: its section says so.
+const leftOutLine = (slow: Graph["slow"] = []): string =>
+  !slow.length ? "" : `\n(Not in this map, since parsing took too long: ${slow.slice(0, 5).map((f) => f.path).join(", ")}${slow.length > 5 ? ` and ${slow.length - 5} more` : ""}. grep and read_file work on ${slow.length === 1 ? "it" : "them"}.)`;
+
+// The files left out of these folders' maps that nobody has been told of: once for each content of a file.
+const toldSlow = new Set<string>();
+/** What to tell the user of files newly left out of these folders' maps. */
+export async function slowNews(places: MapPlace[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const p of places) {
+    const fresh = ((await graphs.get(p.root)?.catch(() => undefined))?.slow ?? []).filter((f) => !toldSlow.has(`${p.name}/${f.path} ${f.sha}`));
+    if (!fresh.length) continue;
+    for (const f of fresh) toldSlow.add(`${p.name}/${f.path} ${f.sha}`);
+    const names = fresh.slice(0, 3).map((f) => `links/${p.name}/${f.path}`).join(", ") + (fresh.length > 3 ? ` and ${fresh.length - 3} more` : "");
+    const it = fresh.length === 1 ? "it" : "they";
+    out.push(`⚠ ${names} took too long to parse, so ${it} ${fresh.length === 1 ? "isn't" : "aren't"} in the code map or in symbols until ${it} change${fresh.length === 1 ? "s" : ""}. A very long chain of calls is the usual reason: split it up, or leave the file to grep.`);
+  }
+  return out;
+}
+
 /**
  * The codemap block: one section per folder, the budget split between them (twice it when the task
  * names nothing in any of them). Empty when there's nothing to show.
@@ -860,7 +883,7 @@ export async function codeMapBlock(places: MapPlace[], task: string, opts: { cha
     p: m.p,
     text: m.ranked.length && perPlace > 0 ? (await fitRanked(m.p.root, m.g, m.ranked, perPlace)).text : "",
   })));
-  const sections = shown.filter((m) => m.text).map((m) => `### links/${m.p.name}/\n${m.text}`);
+  const sections = shown.filter((m) => m.text).map((m) => `### links/${m.p.name}/\n${m.text}` + leftOutLine(rankedPlaces.find((r) => r.p === m.p)?.g.slow));
   if (!sections.length) return "";
   return "## Code map (as of HEAD)\n" +
     "Definitions in the linked folders that likely bear on this task, ranked by how the code uses them and what the task says. " +
@@ -924,10 +947,10 @@ export function placesInScope(): MapPlace[] {
  */
 export type MapNote = { sent: boolean; why?: "off" | "project" | "none" | "late" | "failed" | "stopped" | "empty"; ms: number; error?: string };
 
-/** The codemap block for this run, waiting for it while it's built (agent.service.ts), and whether it was sent. changed: start from the files changed (the Warden). Never throws. */
-export async function codeMapForRun(task: string, changed = false): Promise<{ text: string; note: MapNote }> {
+/** The codemap block for this run, waiting for it while it's built (agent.service.ts), whether it was sent, and what to tell the user (tell: files newly left out of it). changed: start from the files changed (the Warden). Never throws. */
+export async function codeMapForRun(task: string, changed = false): Promise<{ text: string; note: MapNote; tell: string[] }> {
   const started = Date.now();
-  const done = (text: string, why?: MapNote["why"], error?: string) => ({ text, note: { sent: !why, ...(why ? { why } : {}), ms: Date.now() - started, ...(error ? { error } : {}) } });
+  const done = (text: string, why?: MapNote["why"], error?: string, tell: string[] = []) => ({ text, tell, note: { sent: !why, ...(why ? { why } : {}), ms: Date.now() - started, ...(error ? { error } : {}) } });
   try {
     if (mapsOff()) return done("", "off");
     if (!mapsOnHere()) return done("", "project");
@@ -935,7 +958,8 @@ export async function codeMapForRun(task: string, changed = false): Promise<{ te
     const places = placesInScope().filter((p) => inGitRepo(p.root));
     if (!places.length) return done("", "none");
     const r = await mapInTime(() => codeMapBlock(places, task, { changed }), READY_MS, currentSignal());
-    return done(r.text, r.why ?? (r.text ? undefined : "empty"), r.error);
+    // (Late or stopped, the graph is still being built: said by the next run.)
+    return done(r.text, r.why ?? (r.text ? undefined : "empty"), r.error, r.why === "late" || r.why === "stopped" ? [] : await slowNews(places));
   } catch (e: unknown) { return done("", "failed", String((e as Error)?.message ?? e).slice(0, 200)); }
 }
 
@@ -968,6 +992,6 @@ export function warmAtStart(): void {
 }
 
 /** For tests: forget the graphs kept in memory. */
-export function resetMaps(): void { graphs.clear(); lines.clear(); lineCacheBytes = 0; bindingsOf.clear(); graphShas.clear(); }
+export function resetMaps(): void { graphs.clear(); lines.clear(); lineCacheBytes = 0; bindingsOf.clear(); graphShas.clear(); toldSlow.clear(); }
 /** For tests: how much is held in memory. */
 export const mapsHeld = () => ({ graphs: [...graphs.keys()], bindings: bindingsOf.size, lineFiles: lines.size, lineBytes: lineCacheBytes });
