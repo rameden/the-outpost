@@ -94,6 +94,10 @@ test("a request it won't take fails with what it said, not after a wait", async 
   await connectProvider("groq", "first-key-123456");
   refuses = { status: 400, message: "messages: too many" };
   assert.match((await run()).error, /Groq answered 400: messages: too many/);
+  refuses = { status: 403, message: "Your project does not have access to this model", code: "model_not_found" };
+  const { error } = await run();
+  assert.match(error, /Groq answered 403: Your project does not have access to this model/);
+  assert.doesNotMatch(error, /API key/, "the key is fine");
   refuses = null;
   assert.equal((await run()).status, "done", "another run isn't held up by it");
 });

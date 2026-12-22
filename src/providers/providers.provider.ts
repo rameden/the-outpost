@@ -227,7 +227,9 @@ const waitFor = (ms: number, signal?: AbortSignal | null) => new Promise<void>((
 // A 429 that says the account's credit is gone, not that it's asking too fast. OpenAI puts it in both code and type.
 const SPENT = /^(insufficient_quota|billing_hard_limit_reached)$/;
 const quotaSpent = (body: string): boolean => { try { const e = JSON.parse(body)?.error; return [e?.code, e?.type].some((x) => SPENT.test(String(x ?? ""))); } catch { return false; } };
-const flagged = (body: string): boolean => { try { return Array.isArray(JSON.parse(body)?.error?.metadata?.reasons); } catch { return false; } };
+// A 403 about what was asked for, with the key itself taken: OpenRouter's moderation, which gives its
+// reasons, or a model this OpenAI project may not use.
+const aboutTheAsk = (body: string): boolean => { try { const e = JSON.parse(body)?.error; return Array.isArray(e?.metadata?.reasons) || e?.code === "model_not_found"; } catch { return false; } };
 
 type OpenedCall = {
   res: Response;
@@ -291,8 +293,7 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
   let said = "";
   try { const j = JSON.parse(body); said = String((Array.isArray(j) ? j[0] : j)?.error?.message ?? j?.message ?? ""); } catch { said = body.slice(0, 200); }
   // Gemini answers a bad key with 400 ("Please pass a valid API key"), not 401.
-  // (A 403 that gives reasons is OpenRouter's moderation turning down what was asked, not the key.)
-  if (res.status === 401 || (res.status === 403 && !flagged(body)) || (res.status === 400 && /api key/i.test(said))) {
+  if (res.status === 401 || (res.status === 403 && !aboutTheAsk(body)) || (res.status === 400 && /api key/i.test(said))) {
     const held = keyOf(p);
     // The key the camp works with, or one you've just typed to connect with (its field is in front of you).
     throw new ProviderError(held?.key === key ? keyRefused(p.name, said, { from: held.from, variable: p.env }) : `${p.name} didn't accept that key${said ? `: ${said}` : "."}`, { status: res.status, account: true });
