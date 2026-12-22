@@ -419,6 +419,9 @@ function leave(c: PickUp, again = false) {
 }
 // (One a message of yours has carried on since isn't waiting any more.)
 export const cutOffWaiting = () => [...waitingOnYou.values()].filter((c) => !carriedOnBy(c.id));
+// Whether a run that was cut off goes on only when someone resumes it: it's one of those, or nothing
+// is picked up by itself here. (It says nothing of a run that ended: ask only about one cut off.)
+export const leftForYou = (id: string) => pickUpMode() === "off" || cutOffWaiting().some((c) => c.id === id);
 export function leaveCutOff(id: string): boolean {
   const had = waitingOnYou.delete(id);
   if (had) emit({ type: "changed", what: "queue" });

@@ -14,8 +14,8 @@
 // The answer still comes when the outpost restarts in between: where each run's answer goes is kept on
 // disk until it's posted. A request that was waiting comes back under its own id; one that was cut
 // off is taken up by a later run with an id of its own, and its place goes over to that run. What
-// ended while nobody was there to post it (the outpost or the app was down, or the post was refused) is
-// posted once the app is connected again (catchUp).
+// ended while nobody was there to post it (the outpost or the app was down) is posted once the app is
+// connected again (catchUp), and a post the app refused is tried again a few times over the next while.
 //
 // What it never does:
 //  - Give an approval. A run that stops for one says so in the thread and waits for you in the outpost.
@@ -120,6 +120,13 @@ export class AwaitedRuns {
   all(): [string, Awaited][] { this.load(); return [...this.held].filter(([run]) => this.get(run)); }
   set(run: string, a: Awaited, log?: (line: string) => void) { this.load(); this.held.set(run, a); this.save(log); }
   delete(run: string, log?: (line: string) => void) { this.load(); if (!this.loaded) this.gone.add(run); if (this.held.delete(run)) this.save(log); }
+  // The app was turned off: nothing is owed there any more.
+  drop(provider: string, log?: (line: string) => void) {
+    this.load();
+    const its = [...this.held].filter(([, a]) => a.provider === provider);
+    for (const [run] of its) { this.held.delete(run); if (!this.loaded) this.gone.add(run); }
+    if (its.length) this.save(log);
+  }
   // A later run took this one up: the answer is that run's to give, in the same place (unless it was
   // asked for from a chat thread itself, and has a place already).
   move(run: string, to: string, log?: (line: string) => void) {
@@ -168,6 +175,7 @@ export type GatewayOptions = {
   limit: number;                    // the most characters one message may have
   format?: (markdown: string) => string; // the app's own markup
   store?: ThreadStore;
+  retryMs?: readonly number[];      // how long after each refusal a post is tried again (tests shorten it)
   log?: (line: string) => void;     // what went wrong, without anything anyone wrote
 };
 
@@ -192,7 +200,11 @@ export function trimTo(text: string, limit: number, note: string): { text: strin
 }
 
 const SEEN_MAX = 2000;
-const MAX_TRIES = 5; // how often an answer the app refuses is posted again (each time it connects)
+// An answer the app refuses is tried again after each of these waits, then left until the app next
+// connects, which begins them again; one refused on this many connections is given up on. (So an app
+// that can't be reached for hours costs nobody an answer.)
+const RETRY_MS = [30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000];
+const MAX_TRIES = 5;
 
 export class Gateway {
   private seen = new Set<string>();
@@ -206,8 +218,20 @@ export class Gateway {
     this.off = o.host.onEvent((e) => this.onEvent(e));
   }
   // (The runs still to be answered stay in the store: the next gateway made with it has them.)
-  stop() { this.stopped = true; this.off(); }
+  stop() { this.stopped = true; this.off(); for (const r of this.retries.values()) clearTimeout(r.timer); this.retries.clear(); }
   private stopped = false;
+  private retries = new Map<string, { n: number; timer: ReturnType<typeof setTimeout> }>(); // by run
+
+  // Something about this run was refused: `go` tries it again. n: how many of these there have been since it was last tried afresh.
+  private later(run: string, n: number, go: (n: number) => void) {
+    const wait = (this.o.retryMs ?? RETRY_MS)[n];
+    clearTimeout(this.retries.get(run)?.timer);
+    this.retries.delete(run);
+    if (this.stopped || wait === undefined) return;
+    const timer = setTimeout(() => { this.retries.delete(run); go(n + 1); }, wait);
+    timer.unref();
+    this.retries.set(run, { n, timer });
+  }
 
   private key = (m: Pick<Inbound, "channel" | "thread">) => `${this.o.provider}:${m.channel}:${m.thread}`;
 
@@ -306,22 +330,27 @@ export class Gateway {
       catch (e: any) { this.o.log?.(`${this.o.label}: how a request ended couldn't be read: ${e?.message ?? e}`); return; }
       if (!end) return;
       if ("by" in end) { this.store.runs.move(run, end.by, this.o.log); run = end.by; continue; }
-      if ("left" in end) return this.tellLeft(run);
+      if ("left" in end) return void this.tellLeft(run);
       void this.answer(run, end.text, end.status);
       return;
     }
   }
   // It was cut off and nobody has picked it up: said once, so the thread isn't left wondering.
-  private tellLeft(run: string) {
+  private async tellLeft(run: string, n = 0) {
     const w = this.awaited(run);
     if (!w || w.told) return;
     this.store.runs.set(run, { ...w, told: true }, this.o.log);
-    if (this.mayHear(w)) void this.say(w.place, leftNote());
+    if (!this.mayHear(w) || await this.say(w.place, leftNote())) return;
+    const now = this.awaited(run);
+    if (!now) return; // picked up since: its answer is what's to come
+    const { told: _told, ...rest } = now;
+    this.store.runs.set(run, rest, this.o.log);
+    this.later(run, n, (m) => void this.tellLeft(run, m));
   }
 
   // A run's answer, in its thread. Its place is let go of once it's posted: if that's refused, it's
-  // tried again when the app next connects.
-  private async answer(run: string, text: string, status: string) {
+  // tried again. n: how many times it has been since it ended, or since the app last connected.
+  private async answer(run: string, text: string, status: string, n = 0) {
     const w = this.awaited(run), { runs } = this.store;
     if (!w) return;
     if (runs.answered.has(run)) return; // on its way already: whoever posts it lets go of the place
@@ -332,10 +361,16 @@ export class Gateway {
     const posted = this.o.host.confidential(w.conversation)
       ? await this.say(w.place, confidentialNote(this.o.label), true)
       : await this.say(w.place, `${ended}${text.trim() || "(No answer was given.)"}`);
-    const tries = (w.tries ?? 0) + 1;
-    if (posted || tries >= MAX_TRIES) return runs.delete(run, this.o.log);
+    const tries = (w.tries ?? 0) + (n ? 0 : 1);
+    if (posted || tries >= MAX_TRIES) {
+      clearTimeout(this.retries.get(run)?.timer);
+      this.retries.delete(run);
+      return runs.delete(run, this.o.log);
+    }
     runs.answered.delete(run);
-    if (this.awaited(run)) runs.set(run, { ...w, tries }, this.o.log);
+    if (!this.awaited(run)) return; // the app was turned off meanwhile
+    if (!n) runs.set(run, { ...w, tries }, this.o.log);
+    this.later(run, n, (m) => void this.answer(run, text, status, m));
   }
 
   // Post into the thread: in the app's markup, within its limit. plain: one of the gateway's own notes, as it is.

@@ -111,6 +111,7 @@ const idList = (raw: unknown): string[] =>
 export function saveSlack(body: Record<string, unknown>, opts: { here: boolean }): SlackStatus {
   if (body.disconnect === true) {
     rmSync(SLACK_PATH, { force: true });
+    store?.runs.drop("slack");
     const left = TOKENS.forget();
     if (left) console.warn(left);
     applySlack();
@@ -164,6 +165,9 @@ export function saveSlack(body: Record<string, unknown>, opts: { here: boolean }
   const onDisk = record() ?? {}, out: Saved = { ...settings };
   for (const k of ["appToken", "botToken"] as const) if (onDisk[k] && !typed[k]) out[k] = onDisk[k];
   try { keep(out); } catch (e) { kept.undo(); throw e; }
+  // Turned off, what's still owed in a thread is let go of: turning it on again days later shouldn't
+  // post old answers there. They're in the outpost all the same.
+  if (was.on && !next.on) store?.runs.drop("slack");
   applySlack();
   return slackStatus();
 }

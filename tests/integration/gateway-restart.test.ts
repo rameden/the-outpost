@@ -19,7 +19,8 @@ process.env.ANTHROPIC_BASE_URL = api.url; // must be set before src/services/run
 const { recordTurn, turnOf } = await import("../../src/stores/threads.store.ts");
 const { QUEUE_PATH } = await import("../../src/stores/queuefile.store.ts");
 await import("../../src/services/run/send.service.ts"); // (what picks a run up, as the server loads it)
-const { restoreQueue, runningWork, queuedWork, cutOffWaiting } = await import("../../src/services/run/queue.service.ts");
+const { restoreQueue, runningWork, queuedWork, leftForYou } = await import("../../src/services/run/queue.service.ts");
+const { markStopped } = await import("../../src/stores/runchain.store.ts");
 const { sendMessage } = await import("../../src/services/run/send.service.ts");
 const { setPickUpMode } = await import("../../src/services/outposts/settings.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
@@ -35,7 +36,7 @@ after(async () => { rl.close(); outpost.close(); await api.close(); });
 
 const ends: any[] = [];
 onEvent((e: any) => { if (e.type === "expedition_end") ends.push(e); });
-beforeEach(() => { ends.length = 0; });
+beforeEach(() => { ends.length = 0; setPickUpMode("on"); });
 async function until(cond: () => boolean, what: string) {
   for (let i = 0; i < 3000 && !cond(); i++) await new Promise((r) => setTimeout(r, 10));
   assert.ok(cond(), `waited for ${what}`);
@@ -44,7 +45,7 @@ const quiet = () => runningWork().size === 0 && queuedWork().length === 0;
 
 function gateway() {
   const posted: { thread: string; text: string }[] = [];
-  const host = gatewayHost({ base: `http://127.0.0.1:${(outpost.address() as AddressInfo).port}`, token: "t", busy: () => false, left: (run) => cutOffWaiting().some((c) => c.id === run) });
+  const host = gatewayHost({ base: `http://127.0.0.1:${(outpost.address() as AddressInfo).port}`, token: "t", busy: () => false, left: leftForYou });
   const gw = new Gateway({ provider: "slack", label: "Slack", host, rules: () => ({ users: ["UALLOWED"] }), limit: 4000, store: fileStore(), post: async (p, text) => void posted.push({ thread: p.thread, text }) });
   return { gw, posted };
 }
@@ -95,5 +96,37 @@ test("set to ask first, the thread is told it waits, and a Resume in the outpost
   assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
   await until(() => now.posted.length === 2, "the answer");
   assert.deepEqual(now.posted[1], { thread: "30.1", text: "The answer." });
+  now.gw.stop();
+});
+
+test("set to pick nothing up, a run that had ended is answered as it ended, and only one cut off is said to wait", async () => {
+  setPickUpMode("off");
+  // Ended while no gateway was there to hear it: as the outpost closed, or with Slack away.
+  const ended: [string, string, string, string][] = [
+    ["off-done", "40.1", "done", "All of it."],
+    ["off-failed", "40.2", "error", "[Failed: the model refused]"],
+    ["off-stopped", "40.3", "stopped", "As far as I got."],
+  ];
+  for (const [run, thread, status, reply] of ended) {
+    await askedThenDown(run, thread, status);
+    recordTurn({ thread: run, expedition: run, agent: "quartermaster", direct: false, task: "What's left to do?", reply, status });
+  }
+  markStopped("off-stopped", "off-stopped");
+  await askedThenDown("off-cut", "40.4", "interrupted");
+  await askedThenDown("off-closed", "40.5", "stopped");
+  const now = gateway();
+  now.gw.catchUp();
+  await until(() => now.posted.length === 5, "every thread to hear");
+  const said = (thread: string) => now.posted.filter((p) => p.thread === thread).map((p) => p.text);
+  assert.deepEqual(said("40.1"), ["All of it."]);
+  assert.match(said("40.2")[0], /didn't finish: error[\s\S]*the model refused/);
+  assert.match(said("40.3")[0], /didn't finish: stopped[\s\S]*As far as I got/);
+  assert.match(said("40.4")[0], /waiting to be resumed/);
+  assert.match(said("40.5")[0], /waiting to be resumed/);
+  // A Resume in the outpost still brings the answer.
+  const resumed = await sendMessage({ resume: "off-cut", text: "" } as any);
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+  await until(() => said("40.4").length === 2, "the answer");
+  assert.equal(said("40.4")[1], "The answer.");
   now.gw.stop();
 });

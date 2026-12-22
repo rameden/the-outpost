@@ -405,9 +405,9 @@ test("settings: away from this machine it can be turned off or narrowed, never o
 
 // ---------- Across a restart, or a time the app can't be reached ----------
 // A gateway on a store (each start makes both afresh, from the files), whose posts can be refused.
-function started(h: ReturnType<typeof fakeHost>, o: { store?: ReturnType<typeof fileStore>; users?: string[]; refuse?: () => boolean } = {}) {
+function started(h: ReturnType<typeof fakeHost>, o: { store?: ReturnType<typeof fileStore>; users?: string[]; refuse?: () => boolean; retryMs?: number[] } = {}) {
   const posted: { channel: string; thread: string; text: string }[] = [];
-  const gw = new Gateway({ provider: "slack", label: "Slack", host: h.host, rules: () => ({ users: o.users ?? ["UALLOWED"] }), limit: 4000, store: o.store ?? fileStore(),
+  const gw = new Gateway({ provider: "slack", label: "Slack", host: h.host, rules: () => ({ users: o.users ?? ["UALLOWED"] }), limit: 4000, store: o.store ?? fileStore(), ...(o.retryMs ? { retryMs: o.retryMs } : {}),
     post: async (p, text) => { if (o.refuse?.()) throw new Error("Slack said no"); posted.push({ ...p, text }); } });
   return { gw, posted };
 }
@@ -495,6 +495,51 @@ test("an answer the app refused is posted when it's next connected, and given up
   assert.deepEqual(owed(), []);
 });
 
+test("an answer the app refused is tried again by itself, a few times, and kept for the next connection after that", async () => {
+  const h = fakeHost();
+  let tries = 0, takes = 3;
+  const a = started(h, { refuse: () => ++tries < takes, retryMs: [5, 5, 5] });
+  await a.gw.receive(msg({ thread: "14.1" }));
+  h.emit({ type: "expedition_end", id: "run-1", status: "done", text: "Third time." });
+  await until(() => a.posted.length === 1, "the answer, with no reconnect");
+  assert.deepEqual([tries, a.posted[0].text], [3, "Third time."]);
+  await until(() => owed().length === 0, "its place let go of");
+  // Refused every time: it stops trying, and the next connection begins again.
+  tries = 0; takes = Infinity;
+  await a.gw.receive(msg({ thread: "14.2" }));
+  h.outcomes.set("run-2", { status: "done", text: "Later." });
+  h.emit({ type: "expedition_end", id: "run-2", status: "done", text: "Later." });
+  await until(() => tries === 4, "the tries");
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(tries, 4, "bounded");
+  assert.deepEqual(owed(), ["run-2"]);
+  takes = 0;
+  a.gw.catchUp();
+  await until(() => a.posted.length === 2, "the answer");
+  // A gateway that has been stopped tries nothing more.
+  tries = 0; takes = Infinity;
+  await a.gw.receive(msg({ thread: "14.3" }));
+  h.emit({ type: "expedition_end", id: "run-3", status: "done", text: "No." });
+  await until(() => tries === 1, "the first try");
+  a.gw.stop();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(tries, 1);
+});
+
+test("the note that a run waits to be resumed is tried again too when the app refuses it", async () => {
+  const h = fakeHost();
+  let tries = 0;
+  const a = started(h, { refuse: () => ++tries < 3, retryMs: [5, 5, 5] });
+  await a.gw.receive(msg({ thread: "15.1" }));
+  h.outcomes.set("run-1", { left: true });
+  a.gw.catchUp();
+  await until(() => a.posted.length === 1, "the note");
+  a.gw.catchUp();
+  await tick();
+  assert.deepEqual(a.posted.map((p) => p.text), [leftNote()]);
+  assert.deepEqual(owed(), ["run-1"]);
+});
+
 test("the answer goes by the rules as they are when it's posted: nobody taken off the list, nothing confidential", async () => {
   const confidential = new Set<string>();
   const h = fakeHost({ confidential });
@@ -563,6 +608,26 @@ test("what ended while Slack was away is posted when it connects", async () => {
   const post = slack.calls.find((c) => c.method === "chat.postMessage")!;
   assert.deepEqual([post.body.channel, post.body.thread_ts, post.body.text], ["D1", "55.1", "While you were out."]);
   saveSlack({ on: false }, { here: true });
+  stopSlackGateway();
+});
+
+test("turning Slack off lets go of the answers owed in it; a closing outpost or another setting doesn't", async () => {
+  FakeSocket.all.length = 0;
+  const slack = fakeSlack();
+  const h = fakeHost();
+  const store = memoryStore();
+  const owe = (provider: string) => store.runs.set(`${provider}-run`, { provider, place: { channel: "D1", thread: "56.1" }, sender: "U0ALLOWED", direct: true, conversation: "c", at: Date.now() });
+  owe("slack"); owe("other");
+  saveSlack({ ...TOKENS, users: "U0ALLOWED", on: true }, { here: true });
+  startSlackGateway(h.host, slack.deps, store);
+  stopSlackGateway();
+  saveSlack({ users: "U0ALLOWED U0SECOND" }, { here: true });
+  assert.deepEqual(store.runs.all().map(([r]) => r), ["slack-run", "other-run"]);
+  saveSlack({ on: false }, { here: true });
+  assert.deepEqual(store.runs.all().map(([r]) => r), ["other-run"]);
+  owe("slack");
+  saveSlack({ disconnect: true }, { here: true });
+  assert.deepEqual(store.runs.all().map(([r]) => r), ["other-run"]);
   stopSlackGateway();
 });
 

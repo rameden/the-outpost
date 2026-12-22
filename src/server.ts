@@ -36,7 +36,7 @@ import { isMae, sh } from "./services/jobs/watcher.service.js";
 import { keepsReleaseNotes, startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
-import { closeQueue, cutOffWaiting, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
+import { closeQueue, leftForYou, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
 import { sweepOrphans } from "./services/run/procs.service.js";
 import { sweepForeground } from "./services/run/foreground.service.js";
 import { movedAsideAtStart, sweepGitLooks } from "./services/run/sandbox.service.js";
@@ -204,7 +204,7 @@ server.listen(PORT, ACCESS.listen, () => {
   console.log(`   ${PRINT_CODES ? "Press Enter here for another sign-in link. " : ""}Scheduled jobs run while this is open. Ctrl+C to ${word("close")}.`);
   void announceRuntime();
   // Slack, if it's on (Settings → Connectors): its requests come in here like the page's.
-  startSlackGateway(gatewayHost({ base: `http://${ACCESS.listen === "0.0.0.0" ? "127.0.0.1" : ACCESS.listen}:${PORT}`, token: TOKEN, busy: (t) => threadBusy(t), left: (run) => pickUpMode() === "off" || cutOffWaiting().some((c) => c.id === run) }));
+  startSlackGateway(gatewayHost({ base: `http://${ACCESS.listen === "0.0.0.0" ? "127.0.0.1" : ACCESS.listen}:${PORT}`, token: TOKEN, busy: (t) => threadBusy(t), left: leftForYou }));
 });
 
 // Enter in the camp's terminal: a sign-in link for another browser (or after clearing this one's storage).

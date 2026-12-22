@@ -69,19 +69,19 @@ function latestRun(conversation: string): string | undefined {
 
 // How a run ended, as its turn has it. The outpost closing ends a run as "stopped" too, or leaves it
 // "interrupted": those have no last word until they're picked up, where one you stopped has had it.
+// left: whether a run that was cut off waits for someone to resume it. Only asked of one that was.
 export function runOutcome(run: string, left: (run: string) => boolean = () => false): Outcome | undefined {
   const by = carriedOnBy(run);
   if (by) return { by };
   const t = turnOf(run);
   if (!t) return undefined;
-  if (t.status !== "running" && left(run)) return { left: true };
-  if (cutOffStatus(t.status) || (t.status === "stopped" && !stoppedByYou(t.thread, run))) return undefined;
+  if (cutOffStatus(t.status) || (t.status === "stopped" && !stoppedByYou(t.thread, run))) return t.status !== "running" && left(run) ? { left: true } : undefined;
   // (A failure is kept with what it had said by then, which isn't posted when it fails either.)
   const why = t.status === "error" ? t.reply.match(/^\[Failed: ([\s\S]*?)\](?:\n|$)/)?.[1] : undefined;
   return { status: t.status, text: why ?? t.reply };
 }
 
-// left: whether a run a restart cut off is waiting to be resumed by hand (queue.service.ts, cutOffWaiting).
+// left: whether a run a restart cut off is waiting to be resumed by hand (queue.service.ts, leftForYou).
 export function gatewayHost(o: { base: string; token: string; busy: (conversation: string) => boolean; left?: (run: string) => boolean; label?: string }): Host {
   const label = o.label ?? "Slack";
   return {
