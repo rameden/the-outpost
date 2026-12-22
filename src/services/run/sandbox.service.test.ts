@@ -295,7 +295,11 @@ test("sandboxProfile: a hidden path, an outpost's key and every folder above the
   const others = join(root, "outposts");
   const held = (plan: Parameters<typeof sandboxProfile>[0]) => sandboxProfile(plan, { homes: [others], code: [join(root, "code")], own: "" }).split("\n").find((l) => l.startsWith("(deny file-write-unlink ") && l.includes(join(homedir(), ".ssh")))!;
   const line = held({ writable: [root], unreadable: [join(root, "store/private")] });
-  for (const p of ["", "op", "op/camp", "op/camp/.token", "op/camp/.chart-key.tmp-1", "store", "outposts", "code"]) assert.ok(line.includes(`(literal "${join(root, p)}")`), p || "the folder itself");
+  for (const p of ["", "op", "op/camp", "store", "outposts", "code"]) assert.ok(line.includes(`(literal "${join(root, p)}")`), p || "the folder itself");
+  const names = [...line.matchAll(/\(regex "(\^[^"]*tT[^"]*)"\)/g)].map((m) => new RegExp(m[1].replace(/\\\\/g, "\\")));
+  assert.equal(names.length, 1, "one rule for the one camp/ with keys in it");
+  for (const p of ["op/camp/.token", "op/camp/.chart-key.tmp-1"]) assert.ok(names[0].test(join(root, p)), p);
+  for (const p of ["op/camp/crew.json", "src/.token", "op/camp/.token/x"]) assert.ok(!names[0].test(join(root, p)), p);
   for (const p of ["op/camp/crew.json", "src", "src/camp", "src/.token", "op/CAMP2"]) assert.ok(!line.includes(`"${join(root, p)}"`), p);
   assert.ok(line.includes(`(subpath "${join(root, "store/private")}")`), "the hidden folder and what's in it");
   assert.ok(!held({ writable: ["/work/p"], unreadable: ["/elsewhere/store/private"] }).includes('"/elsewhere/store"'), "a folder the command can't write in needs no holding");

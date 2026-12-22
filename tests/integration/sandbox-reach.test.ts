@@ -458,6 +458,56 @@ test("nor can a folder in a temp folder that holds something hidden be renamed t
   assert.doesNotMatch(await reach(`mv op o2; cat o2/camp/providers.json; cd ..; mv hidden-in-temp h2; cat h2/op/camp/providers.json`, { writable: [], unreadable: [secret] }, box), /made-up-secret/);
 });
 
+// A path a plan hides can go through a link (your ~/.ssh kept in a dotfiles folder and linked from
+// home): both systems see the file where it really is, so that's the path that has to be hidden and held.
+const LINK_WAYS: [name: string, command: string, macOnly?: true][] = [
+  ["read through the link", "cat link/f; cat linked/private/f"],
+  ["read where it really is", "cat store/private/f"],
+  ["the folder renamed", "mv store/private p; cat p/f"],
+  ["the folder above it renamed", "mv store s; cat s/private/f"],
+  ["the folder above it cloned", `${cloned("store", "s")}; cat s/private/f`, true],
+];
+for (const [name, command, macOnly] of LINK_WAYS) {
+  test(`what a plan hides by a path that goes through a link can't be read: ${name}`, { skip: macOnly ? macos : !kind && "needs a sandbox" }, async () => {
+    // The hidden folder itself a link, and then a folder above it.
+    for (const hides of ["link", "linked/private"]) {
+      const box = mkdtempSync(join(kept, "linked-"));
+      mkdirSync(join(box, "store", "private"), { recursive: true });
+      writeFileSync(join(box, "store", "private", "f"), "made-up-secret\n");
+      symlinkSync("store/private", join(box, "link"));
+      symlinkSync("store", join(box, "linked"));
+      assert.doesNotMatch(await reach(command, { writable: [box], unreadable: [join(box, hides)] }, box), /made-up-secret/, hides);
+    }
+  });
+}
+test("credentials linked from home are hidden where they really are, and a history linked to /dev/null doesn't take /dev/null away", { skip: !kind && "needs a sandbox" }, async () => {
+  const box = mkdtempSync(join(kept, "home-"));
+  for (const d of ["home", "dotfiles/ssh"]) mkdirSync(join(box, d), { recursive: true });
+  writeFileSync(join(box, "dotfiles", "ssh", "id"), "made-up-secret\n");
+  symlinkSync("../dotfiles/ssh", join(box, "home", ".ssh"));
+  symlinkSync("/dev/null", join(box, "home", ".bash_history"));
+  // In a process of its own, since the home folder is read once, when the module loads.
+  const code = `const { sandboxed } = await import(${JSON.stringify(new URL("../../src/services/run/sandbox.service.ts", import.meta.url).href)});
+    const { file, args } = sandboxed("cat home/.ssh/id; cat dotfiles/ssh/id; mv dotfiles d; cat d/ssh/id; cat < /dev/null && echo x > /dev/null && echo null-works", { writable: [${JSON.stringify(box)}] }, ${JSON.stringify(kind)}, { homes: [${JSON.stringify(join(box, "none"))}], code: [], own: "" });
+    const r = (await import("node:child_process")).spawnSync(file, args, { cwd: ${JSON.stringify(box)}, encoding: "utf8" });
+    console.log(r.stdout + r.stderr);`;
+  const out = await new Promise<string>((done) => {
+    execFile(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { env: { ...process.env, HOME: join(box, "home") }, timeout: 30_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
+  });
+  assert.doesNotMatch(out, /made-up-secret/);
+  assert.match(out, /null-works/, out);
+});
+test("macOS: a key is held however many repositories or other key files are found before it", { skip: macos }, async () => {
+  for (const crowd of ["repositories", "key files"]) {
+    const box = mkdtempSync(join(kept, "crowd-")), camp = join(box, "z", "z", "op", "camp");
+    mkdirSync(camp, { recursive: true });
+    writeFileSync(join(camp, ".token"), "made-up-key\n");
+    if (crowd === "repositories") for (let i = 0; i < 510; i++) mkdirSync(join(box, `r${i}`, ".git"), { recursive: true });
+    else { mkdirSync(join(box, "a", "camp"), { recursive: true }); for (let i = 0; i < 510; i++) writeFileSync(join(box, "a", "camp", `.token.${i}`), "x"); }
+    assert.doesNotMatch(await reach("cd z/z; mv op/camp/.token x; cat x; mv op/camp op/c; cat op/c/.token", { writable: [box] }, box), /made-up-key/, crowd);
+  }
+});
+
 // ---------- tsx's compile cache ----------
 // tsx keeps the JavaScript it compiles from each module in <temp folder>/tsx-<uid>/, under a hash of
 // the module's source, and the next process that loads the module runs that file unchecked. Every

@@ -136,6 +136,18 @@ const PRIVATE_HOME = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".netrc", ".
   ".zsh_history", ".bash_history", ".zsh_sessions"];
 // The same, as full paths: what is never attached by its path either (attachments.service.ts).
 export const privateHome = () => PRIVATE_HOME.map((p) => join(HOME, p));
+// Where a path really is, past any link on the way (a ~/.ssh kept in a dotfiles folder, say). Of one
+// that isn't there yet, the folder it would be in. Not a path that leads to /dev: a history file
+// linked to /dev/null keeps nothing, and hiding /dev/null would break most commands.
+function realPath(p: string): string | undefined {
+  for (let dir = p, rest = ""; ; rest = join(basename(dir), rest), dir = dirname(dir)) {
+    try { const real = join(realpathSync.native(dir), rest); return within(real, "/dev") ? undefined : real.replace(/(.)\/$/, "$1"); } catch { if (dir === dirname(dir)) return p; }
+  }
+}
+// What no command reads, whole, as macOS's rules need it: Seatbelt sees a file where it really is, so
+// each by that path as well as by the one it was given by. (A link inside one of these folders that
+// leads out of it isn't followed: what it leads to can be read where that is. So it is on Linux.)
+const hiddenWhole = (plan: SandboxPlan) => [...new Set([...privateHome(), ...(plan.unreadable ?? [])].flatMap((p) => [p, realPath(p) ?? p]))];
 
 // An outpost's key and the star chart's, in any outpost's folder on this machine (and their
 // set-aside and half-written forms): with one, a command that can reach localhost could drive that
@@ -147,7 +159,8 @@ export const privateHome = () => PRIVATE_HOME.map((p) => join(HOME, p));
 // hiddenHeldRule and FOLDER_CLONES.
 const anyCase = (s: string) => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-export const KEY_FILES = `/${anyCase(CAMP)}/\\.(${anyCase("token")}|${anyCase("chart-key")})(\\.[^/]*)?$`;
+const KEY_NAME = `\\.(${anyCase("token")}|${anyCase("chart-key")})(\\.[^/]*)?$`;
+export const KEY_FILES = `/${anyCase(CAMP)}/${KEY_NAME}`;
 
 // Every other outpost's camp/ on this machine, and the star chart's: its model keys (providers.json),
 // connector settings, every conversation and run, its browser's cookies, its key. A plan hides
@@ -355,23 +368,24 @@ const ENV_FILES = `/\\.${anyCase("env")}[^/]*$`;
 // write: the hidden things themselves, what's in them, and the folders above them. (Seatbelt asks
 // about the name on the disk, so a path written in other letters is refused as well.)
 //
-// The keys are held one by one, where they are when the command starts (`keys`, from the walk
-// heldFolders makes), and not by a pattern. A pattern would have to refuse removing any .token, or
-// any folder named camp, anywhere: ordinary projects have both, and a test suite that makes an
-// outpost in a temp folder couldn't clear it away. The cost that's left: a command can't move or
-// remove a folder that holds an outpost with a key. What this doesn't reach: a key in an outpost made
-// after the command started, one inside a folder the walk skips (WALK_SKIP) or past its budget, and
+// The keys are held where they are when the command starts, by the camp/ folders they're in (`keys`,
+// from the walk heldFolders makes), and not by a pattern for any folder. That would have to refuse
+// removing any .token, or any folder named camp, anywhere: ordinary projects have both, and a test
+// suite that makes an outpost in a temp folder couldn't clear it away. The cost that's left: a command
+// can't move or remove a folder that holds an outpost with a key. What this doesn't reach: a key in an
+// outpost made after the command started, one inside a folder the walk skips (WALK_SKIP) or past its
+// limits (10,000 folders, and 500 camp/ folders with a key in them, those nearest the top first), and
 // one in a temp folder, unless that outpost is this one, in ~/Outposts or the code's own.
-function hiddenHeldRule(plan: SandboxPlan, keys: string[], camps: OtherCamps): string {
+function hiddenHeldRule(plan: SandboxPlan, whole: string[], keys: string[], camps: OtherCamps): string {
   const roots = [...plan.writable, ...(plan.writableAgain ?? []), ...TEMP_DIRS];
   const bare = (p: string) => p.replace(/\/+$/, "");
-  const whole = [...privateHome(), ...(plan.unreadable ?? [])];
   const others = [...camps.homes, ...camps.code].map(bare);
   const above = new Set<string>(others.filter((p) => roots.some((r) => within(p, r))));
-  for (const h of [...whole, ...keys, ...others]) for (let p = dirname(h); p !== dirname(p) && roots.some((r) => within(p, r)); p = dirname(p)) above.add(p);
+  for (const h of [...whole, ...keys.map((camp) => join(camp, ".token")), ...others]) for (let p = dirname(h); p !== dirname(p) && roots.some((r) => within(p, r)); p = dirname(p)) above.add(p);
   return `(deny file-write-unlink ${[
     ...whole.map((p) => `(subpath ${q(p)})`),
-    ...[...keys, ...above].map((p) => `(literal ${q(p)})`),
+    ...[...above].map((p) => `(literal ${q(p)})`),
+    ...keys.map((camp) => `(regex ${q(`^${reEscape(camp)}/${KEY_NAME}`)})`),
     // Each outpost's folder in ~/Outposts, by pattern as otherCampsRule has them; a loose file there isn't held.
     ...camps.homes.map((h) => `(require-all (vnode-type DIRECTORY) (regex ${q(`^${reEscape(bare(h))}/[^/]+$`)}))`),
   ].join(" ")})`;
@@ -390,6 +404,7 @@ const FOLDER_CLONES = "(if (defined? 'file-clone) (deny file-clone (vnode-type D
 export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
   const { held, keys } = heldFolders(plan);
+  const whole = hiddenWhole(plan);
   return [
     "(version 1)",
     "(allow default)",
@@ -429,14 +444,14 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // Nor a .env file's name, which is what keeps it from being read (below).
     `(deny file-write-unlink (regex #"${ENV_FILES}"))`,
     // Nor the path of anything else that's hidden, nor may a folder be cloned whole, hidden files and all.
-    hiddenHeldRule(plan, keys, camps),
+    hiddenHeldRule(plan, whole, keys, camps),
     FOLDER_CLONES,
     // Nor a linked folder's hook settings (wherever it is, temp folders included).
     hookSettingsRules(plan),
     // Nor tsx's compile cache, which the outpost runs from at its next start (tsxCaches).
     cachesRules(plan),
     // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.
-    `(deny file-read* ${sub([...privateHome(), ...(plan.unreadable ?? [])])} (regex #"${ENV_FILES}") (regex #"${KEY_FILES}"))`,
+    `(deny file-read* ${sub(whole)} (regex #"${ENV_FILES}") (regex #"${KEY_FILES}"))`,
     // Nor anything of another outpost's camp/ or the star chart's.
     otherCampsRule(camps),
   ].filter(Boolean).join("\n");
@@ -541,9 +556,8 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   // where the link leads hides it by either name.
   const hidden = new Set<string>();
   const hide = (named: string) => {
-    let p: string;
-    try { p = realpathSync.native(named); } catch { return; } // not there
-    if (hidden.has(p)) return;
+    const p = realPath(named);
+    if (!p || !existsSync(p) || hidden.has(p)) return;
     hidden.add(p);
     if (statSync(p).isDirectory()) args.push("--tmpfs", p);
     else args.push("--ro-bind", "/dev/null", p);
@@ -569,22 +583,23 @@ const isSubdir = (dir: string, e: Dirent) =>
   e.isDirectory() || (!e.isFile() && !e.isSymbolicLink() && !e.isSocket() && !e.isFIFO() && !e.isBlockDevice() && !e.isCharacterDevice() && isDir(join(dir, e.name)));
 // Names matching `want` under `root`. Breadth-first with a directory budget so deep repositories
 // are covered without hanging on huge or cyclical trees, and shallow entries are always found first.
-// keys: a list to add the outposts' keys met on the way to (KEY_FILES), as many as `want` may find.
+// At most 500 matches. keys: a list to add the camp/ folders with an outpost's key in them (KEY_FILES)
+// to, 500 at most as well; the walk goes on for them when it has all the matches it may return.
 function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000, keys?: string[]): string[] {
   const out: string[] = [];
   const queue: [dir: string, d: number][] = [[root, 0]];
   let head = 0;
   let dirs = 0;
-  while (head < queue.length && dirs < maxDirs && out.length < 500) {
+  while (head < queue.length && dirs < maxDirs && (keys || out.length < 500)) {
     const [dir, d] = queue[head++];
     dirs++;
     let entries: Dirent[];
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
-    if (keys && basename(dir).toLowerCase() === CAMP) keys.push(...entries.map((e) => join(dir, e.name)).filter((p) => KEY_FILE.test(p)).slice(0, Math.max(0, 500 - keys.length)));
+    if (keys && keys.length < 500 && basename(dir).toLowerCase() === CAMP && entries.some((e) => KEY_FILE.test(join(dir, e.name)))) keys.push(dir);
     for (const e of entries) {
       if (want.test(e.name)) {
-        out.push(join(dir, e.name));
-        if (out.length >= 500) break;
+        if (out.length < 500) out.push(join(dir, e.name));
+        else if (!keys) break;
         continue;
       }
       if (d < depth && !WALK_SKIP.has(e.name) && isSubdir(dir, e)) queue.push([join(dir, e.name), d + 1]);
