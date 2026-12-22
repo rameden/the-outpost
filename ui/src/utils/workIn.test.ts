@@ -10,6 +10,9 @@ test("outside a project nothing is used until it's picked: what's kept, what's s
   expect(usedIn(picks)).toEqual(["web", "notes"]);
   expect(chosenWorkspaces(picks)).toEqual({ api: { mode: "new" } });
   expect(leftOut(picks)).toBeUndefined();
+  // Your checkout, asked for by name, goes by its path; with no path to give there's nothing to ask for.
+  expect(chosenWorkspaces({ web: "" }, () => "/code/web")).toEqual({ web: { mode: "existing", path: "/code/web" } });
+  expect(chosenWorkspaces({ web: "" })).toBeUndefined();
   expect(usedIn({ api: "new" })).toBeUndefined();
   // What the picker shows: everything else is "not used", and a folder attached to the message counts as used.
   expect(outsideChoice(picks, ["web", "api", "docs", "notes", "specs"], [])).toEqual({ api: "new", docs: "none", specs: "none" });

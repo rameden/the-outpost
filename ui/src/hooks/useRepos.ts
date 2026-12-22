@@ -22,9 +22,10 @@ export function useRepos(links: Link[] | undefined) {
   const now = useRef(as);
   now.current = as;
   const asked = useRef(0), shown = useRef(0); // reads are numbered, so an old answer can't replace a newer one
+  const failedAt = useRef(0); // the newest read that failed: an older one's answer is taken, and it's still tried again
 
   const take = useCallback((repos: RepoInfo[], then: Record<string, string>) => {
-    setFailures(0);
+    if (shown.current > failedAt.current) setFailures(0);
     // A repository that's still linked as it was and isn't in the answer keeps what was known of it: the
     // answer leaves one out when git couldn't say, too.
     setKnown((old) => ({ as: then, repos: [...repos, ...old.repos.filter((r) => old.as[r.link] === then[r.link] && !repos.some((x) => x.link === r.link))] }));
@@ -34,7 +35,7 @@ export function useRepos(links: Link[] | undefined) {
     try {
       const { repos } = await api<{ repos: RepoInfo[] }>("/api/repos");
       if (mine > shown.current) { shown.current = mine; take(repos, then); }
-    } catch { if (mine > shown.current) { shown.current = mine; setFailures((n) => n + 1); } }
+    } catch { if (mine > shown.current) { failedAt.current = Math.max(failedAt.current, mine); setFailures((n) => n + 1); } }
   }, [take]);
 
   useEffect(() => { if (key !== undefined) void load(); }, [load, key]);

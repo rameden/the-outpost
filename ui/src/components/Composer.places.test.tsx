@@ -15,15 +15,17 @@ const REPO = { link: "web", branch: "main", access: "write", worktrees: [{ path:
 const J = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
 const sends: (Body & { url: string; key: string })[] = [];
 let landing: { ok: (r: Response) => void; fail: (e: unknown) => void }[] = [], uploads: typeof landing = [];
+const heads: string[] = []; // the upload folder each file asked for
 let reads = 0, repos: () => Promise<Response> = () => Promise.resolve(J({ repos: [REPO] }));
 const good = () => Promise.resolve(J({ repos: [REPO] })), down = () => Promise.reject(new TypeError("Failed to fetch"));
 const later = (list: typeof landing) => new Promise<Response>((ok, fail) => { list.push({ ok, fail }); });
 
 beforeEach(() => {
-  sends.length = 0; landing = []; uploads = []; reads = 0; repos = good; localStorage.clear();
+  sends.length = 0; heads.length = 0; landing = []; uploads = []; reads = 0; repos = good; localStorage.clear();
   vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
     if (url === "/api/send" || url === "/api/steer") { sends.push({ url, ...JSON.parse(String(init?.body)), key: (init?.headers as Record<string, string>)["x-idempotency-key"] }); return later(landing); }
     if (url === "/api/repos") { reads++; return repos(); }
+    if (url.startsWith("/api/upload")) heads.push((init?.headers as Record<string, string>)["x-upload-batch"] ?? "none");
     if (url.startsWith("/api/upload") || url.startsWith("/api/jira") || url.startsWith("/api/attach")) return later(uploads);
     return Promise.resolve(J({ live: true, models: [], files: [], resources: [], prompts: [] }));
   }));
@@ -122,7 +124,7 @@ test("a project that starts in a new worktree still does after a failed read, an
   await pick("Branch");
   expect(where()).toContain("main");
   c.write("two"); await c.submit();
-  expect(sends[1].workspaces).toBeUndefined();
+  expect(sends[1].workspaces).toEqual({ web: { mode: "existing", path: "/w/web" } });
 });
 
 test("a follow-up goes whether or not the folders could be read", async () => {
@@ -263,4 +265,92 @@ test("Enter in another conversation while one is still going says so, and keeps 
   expect(localStorage.getItem("camp-draft:c:B")).toBe("for B");
   await land(); await c.submit();
   expect(sends[1]).toMatchObject({ text: "for B", replyTo: "runB" });
+});
+
+const lose = async (n: number) => { await act(async () => landing[n].fail(new TypeError("Failed to fetch"))); await settle(); };
+const MAYBE = "The first try may have gone through";
+
+test("your checkout picked for one of several folders is sent by its path; the others keep their new worktree", async () => {
+  const links = [{ name: "web", path: "/w/web", access: "write" }, { name: "api", path: "/w/api", access: "write" }];
+  repos = () => Promise.resolve(J({ repos: [REPO, { ...REPO, link: "api", worktrees: [] }] }));
+  const c = await setup({ ...NEW, S: state(links), context: { project: "p1", folders: ["web", "api"], newWorktree: true } });
+  fireEvent.click(screen.getByRole("button", { name: /^Where to work in web/ })); await settle();
+  fireEvent.click(screen.getAllByRole("radio", { name: "Branch" })[0]); await settle();
+  expect(where()).toContain("main");
+  c.write("x"); await c.submit();
+  expect(sends[0].workspaces).toEqual({ web: { mode: "existing", path: "/w/web" }, api: { mode: "new" } });
+});
+
+test("a list the camp refuses to give (503) keeps the worktree picked, and it's what's sent", async () => {
+  const c = await setup(NEW); await pick("Worktree");
+  repos = () => Promise.resolve(J({ error: "git didn't answer" }, 503)); await again();
+  c.write("x"); await c.submit();
+  expect(sends[0].workspaces).toEqual({ web: { mode: "new" } });
+});
+
+test("a slow list that comes after a later one failed is used", async () => {
+  const rs: typeof landing = []; repos = () => later(rs);
+  const c = await setup(NEW); await again();
+  await act(async () => rs[1].fail(new TypeError("Failed to fetch"))); await settle();
+  await act(async () => rs[0].ok(J({ repos: [REPO] }))); await settle();
+  c.write("go"); await c.submit();
+  expect(sends).toHaveLength(1);
+});
+
+test("what's attached while the page open has no message box waits for the first one you go to", async () => {
+  const c = await setup({ hidden: true, draftKey: "memory", context: undefined });
+  c.attach("shot.png"); await settle();
+  await c.go(A); expect(c.has("shot.png")).toBe(true);
+  await c.go(B); expect(c.has("shot.png")).toBe(false);
+});
+
+test("sent again after a lost answer it's the same message; with another choice it says the first may be in, then goes as a new one", async () => {
+  const c = await setup(NEW); c.write("x"); await c.submit(); await lose(0);
+  await c.submit(); await lose(1);
+  expect(sends[1].key).toBe(sends[0].key);
+  await pick("Worktree"); await c.submit();
+  expect(sends).toHaveLength(2);
+  expect(c.has(MAYBE)).toBe(true);
+  await c.submit();
+  expect(sends[2].workspaces).toEqual({ web: { mode: "new" } });
+  expect(sends[2].key).not.toBe(sends[0].key);
+  await lose(2);
+  // Back to what was chosen first: that's the first try again.
+  await pick("Branch"); await c.submit();
+  expect(sends[3].key).toBe(sends[0].key);
+});
+
+test("an answer cut off on the way counts as lost: the message may be in", async () => {
+  const c = await setup(NEW); c.write("x"); await c.submit();
+  await act(async () => landing[0].ok(new Response('{"ok":tr'))); await settle();
+  await pick("Worktree"); await c.submit();
+  expect(sends).toHaveLength(1);
+  expect(c.has(MAYBE)).toBe(true);
+});
+
+test("a send the camp refused, tried again with another choice, just goes", async () => {
+  const c = await setup(NEW); c.write("x"); await c.submit();
+  await act(async () => landing[0].ok(J({ error: "no" }, 400))); await settle();
+  await pick("Worktree"); await c.submit();
+  expect(sends[1].workspaces).toEqual({ web: { mode: "new" } });
+  expect(sends[1].key).not.toBe(sends[0].key);
+});
+
+test("a message a button sends doesn't make the box's own, tried again, a new one", async () => {
+  const c = await setup(A); c.write("mine"); await c.submit(); await lose(0);
+  await act(async () => { void c.ref.current!.send("Ask for fixes"); }); await settle();
+  await lose(1);
+  await c.submit();
+  expect(sends[2].text).toBe("mine");
+  expect(sends[2].key).toBe(sends[0].key);
+});
+
+test("a folder's files go up together, whatever the message does meanwhile", async () => {
+  const c = await setup(A); c.write("first"); await c.submit();
+  const files = ["a", "b", "c"].map((n) => { const f = new File(["x"], n); Object.defineProperty(f, "webkitRelativePath", { value: `dir/${n}` }); return f; });
+  const el = c.box.querySelector("input[webkitdirectory]")!;
+  Object.defineProperty(el, "files", { value: files, configurable: true }); fireEvent.change(el); await settle();
+  const up = async (n: number) => { await act(async () => uploads[n].ok(J({ path: `camp/uploads/b1/dir/${n}`, name: String(n), batch: "b1" }))); await settle(); };
+  await up(0); await land(); await up(1); await up(2);
+  expect(heads).toEqual(["none", "b1", "b1"]);
 });

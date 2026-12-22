@@ -34,9 +34,16 @@ export const replyPick = (v: string, without: boolean) => (v === LEFT_OUT ? (wit
 export const outOnReply = (choice: WorkChoice, without: string[] | undefined, link: string) => choice[link] === LEFT_OUT || (!!without?.includes(link) && choice[link] !== USED);
 export const branchOf = (v: string) => (v.startsWith("new:") ? v.slice(4) : "");
 
-export function chosenWorkspaces(choice: WorkChoice) {
+// checkoutOf: where a folder's linked checkout is. Your checkout is sent by its path, so that the camp works
+// there and not where it would have by itself (a project's new worktree).
+export function chosenWorkspaces(choice: WorkChoice, checkoutOf: (link: string) => string | undefined = () => undefined) {
   const out: Record<string, { mode: "new"; branch?: string } | { mode: "existing"; path: string }> = {};
-  for (const [link, v] of Object.entries(choice)) if (v !== LEFT_OUT && v !== USED) out[link] = isNewWork(v) ? { mode: "new", ...(branchOf(v) ? { branch: branchOf(v) } : {}) } : { mode: "existing", path: v };
+  for (const [link, v] of Object.entries(choice)) {
+    if (v === LEFT_OUT || v === USED) continue;
+    const path = v || checkoutOf(link);
+    if (isNewWork(v)) out[link] = { mode: "new", ...(branchOf(v) ? { branch: branchOf(v) } : {}) };
+    else if (path) out[link] = { mode: "existing", path };
+  }
   return Object.keys(out).length ? out : undefined;
 }
 

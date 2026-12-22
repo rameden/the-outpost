@@ -41,6 +41,7 @@ import { hook } from "../velocity/controls.ts";
 const MAX_FOLDER_FILES = 200;
 const MAX_DRAFT = 20_000; // how much of a message is kept as its draft
 const NONE: PendingAttachment[] = [];
+const NOWHERE = "nowhere"; // opened on a page with no message box: what's attached waits here for the first one you go to
 const draftOf = (place: string) => `camp-draft:${place}`;
 
 // What the rest of the page can ask of the composer.
@@ -118,7 +119,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
 }) {
   const [text, setText] = useState("");
   // Where you are. On a page with no message box it's the last one that had it, for what's attached from there.
-  const [lastPlace, setLastPlace] = useState(draftKey ?? "new:");
+  const [lastPlace, setLastPlace] = useState(hidden ? NOWHERE : draftKey ?? "new:");
   const place = hidden ? lastPlace : draftKey ?? "new:";
   if (lastPlace !== place) setLastPlace(place);
   const here = useRef<string | null>(null); // the place whose message is in the box now: none while the box is out of sight
@@ -127,6 +128,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const pending = kept[place] ?? NONE;
   const setPending = (fn: (list: PendingAttachment[]) => PendingAttachment[], at = place) => setKept((all) => ({ ...all, [at]: fn(all[at] ?? NONE) }));
   const everywhere = (fn: (list: PendingAttachment[]) => PendingAttachment[]) => setKept((all) => Object.fromEntries(Object.entries(all).map(([at, list]) => [at, fn(list)])));
+  if (lastPlace === NOWHERE && place !== NOWHERE && kept[NOWHERE]) setKept(({ [NOWHERE]: waiting, ...all }) => ({ ...all, [place]: [...(all[place] ?? NONE), ...waiting] }));
   const [errors, setErrors] = useState<Record<string, string>>({}); // and what went wrong there
   const error = errors[place] ?? "";
   const setError = (line: string, at = place) => setErrors((all) => ((all[at] ?? "") === line ? all : { ...all, [at]: line }));
@@ -164,10 +166,13 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const { repos, unread, failed: reposFailed, reload: reloadRepos, switchBranch } = useRepos(S?.links);
   const linked = (l: string) => !S || (S.links.some((x) => x.name === l) && (!context?.folders || context.folders.includes(l)));
   const atStart: WorkChoice = !followsUp && context?.newWorktree ? Object.fromEntries(repos.filter((r) => r.access === "write" && !!context.folders?.includes(r.link)).map((r) => [r.link, "new"])) : {};
-  const fits = (v: string) => (followsUp ? v === LEFT_OUT || v === USED : !!v && v !== (optIn ? LEFT_OUT : USED));
-  const picks: WorkChoice = Object.fromEntries(Object.entries({ ...atStart, ...workChoice }).filter(([l, v]) => fits(v) && linked(l)));
   // A chained request: it waits for this run to finish before it starts.
   const [after, setAfter] = useState<{ id: string; name: string } | null>(null);
+  // Your checkout ("") is a pick to send only where the camp would work somewhere else without being told:
+  // over a new worktree the project starts with, or the worktree of the run this one waits for.
+  const fits = (l: string, v: string) => (followsUp ? v === LEFT_OUT || v === USED : v ? v !== (optIn ? LEFT_OUT : USED) : !optIn && (!!atStart[l] || (!!after && repos.some((r) => r.link === l))));
+  const picks: WorkChoice = Object.fromEntries(Object.entries({ ...atStart, ...workChoice }).filter(([l, v]) => fits(l, v) && linked(l)));
+  const checkoutOf = (l: string) => S?.links.find((x) => x.name === l)?.path;
   const [afterOpen, setAfterOpen] = useState(false);
   const inFlight = [...(S?.running ?? []), ...(S?.queued ?? [])];
   const afterLive = after && inFlight.some((w) => w.id === after.id) ? after : null; // it finished meanwhile: nothing to wait for
@@ -258,9 +263,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const homeOf = (key: number) => Object.keys(keptNow.current).find((at) => keptNow.current[at].some((a) => a.key === key));
   const failed = (key: number, e: unknown, at = place) => { update(key, { status: "error" }); setError(errorText(e), homeOf(key) ?? at); };
 
-  async function uploadFile(file: File, relPath?: string) {
-    const r = await sendFile(file, batches.current[place], relPath);
-    batches.current[place] = r.batch;
+  // batch: the upload folder it has to go in with others (a folder's files), whatever the message's is by then.
+  async function uploadFile(key: number, file: File, relPath?: string, batch?: string) {
+    const r = await sendFile(file, batch ?? batches.current[homeOf(key) ?? place], relPath);
+    batches.current[homeOf(key) ?? place] = r.batch;
     return r;
   }
 
@@ -273,7 +279,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       if (own) return addInPlace(own, f.name, "file");
       const key = add({ kind: "file", name: f.name, status: "uploading", image: (f.type || "").startsWith("image/") });
       return async () => {
-        try { const r = await uploadFile(f); update(key, { path: r.path, name: r.name, status: "ready" }); }
+        try { const r = await uploadFile(key, f); update(key, { path: r.path, name: r.name, status: "ready" }); }
         catch (e) { failed(key, e); }
       };
     });
@@ -299,8 +305,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     if (files.length > MAX_FOLDER_FILES) return setError(`That folder has ${files.length} files. Attach a folder with up to ${MAX_FOLDER_FILES}.`);
     const key = add({ kind: "folder", name: files[0].webkitRelativePath.split("/")[0], count: files.length, status: "uploading" });
     try {
-      const first = await uploadFile(files[0], files[0].webkitRelativePath); // sets the batch folder
-      for (const f of files.slice(1)) await uploadFile(f, f.webkitRelativePath);
+      const first = await uploadFile(key, files[0], files[0].webkitRelativePath); // sets the batch folder
+      for (const f of files.slice(1)) await uploadFile(key, f, f.webkitRelativePath, first.batch);
       update(key, { path: first.path.split("/").slice(0, 4).join("/"), status: "ready" }); // camp/uploads/<batch>/<folder>
     } catch (e) { failed(key, e); }
   }
@@ -374,7 +380,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const file = pastedFile(long);
     const key = add({ kind: "file", name: file.name, status: "uploading" });
     setPasted({ key, text: long });
-    try { const r = await uploadFile(file); update(key, { path: r.path, name: r.name, status: "ready" }); }
+    try { const r = await uploadFile(key, file); update(key, { path: r.path, name: r.name, status: "ready" }); }
     catch { pasteFailed({ key, text: long }); }
   }
   // Put in the message it was pasted into: the box, or that place's draft when you've gone elsewhere since.
@@ -607,12 +613,23 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   // One id for one attempt at sending a message, kept until it's confirmed sent. Sent with the request, it
   // lets the camp see that a second try is the same message (the answer to the first was lost) and not
   // deliver it again. Changing the words makes it a new message, with a new id.
-  // Changing what's attached does too. Each place has its own.
-  const attempts = useRef<Record<string, { id: string; sig: string }>>({});
-  function attemptFor(message: string, files: number[]): string {
-    const sig = `${message}\u0000${files.join()}`;
-    if (attempts.current[place]?.sig !== sig) attempts.current[place] = { id: newKey(), sig };
-    return attempts.current[place].id;
+  // Changing what's attached does too. Each place has its own, and one made for you has its own beside it.
+  // So does each set of choices it's sent with (where it works, the project, the model…): the camp answers a
+  // repeat with the first one's answer, which is for the first one's choices. (Only what you chose counts, not
+  // what the page works out as it goes: a run that has ended meanwhile doesn't make it another message.)
+  // lost: tries that got no answer, so they may have landed.
+  const attempts = useRef<Record<string, { said: string; ids: Record<string, string>; lost: Set<string>; warned: Set<string> }>>({});
+  function attemptFor(slot: string, message: string, files: number[], choices: string) {
+    const said = `${message}\u0000${files.join()}`;
+    if (attempts.current[slot]?.said !== said) attempts.current[slot] = { said, ids: {}, lost: new Set(), warned: new Set() };
+    const a = attempts.current[slot];
+    return {
+      key: (a.ids[choices] ??= newKey()),
+      // No answer, or one cut off on the way: it may be in all the same. (A refusal says it isn't.)
+      failed: (e: unknown) => { if ((statusOf(e) ?? 200) < 300) a.lost.add(choices); },
+      // Sent like this it would be a second message, where the first may be in. Said once for each set of choices.
+      twice: () => { const ask = a.lost.size > 0 && !a.lost.has(choices) && !a.warned.has(choices); if (ask) a.warned.add(choices); return ask; },
+    };
   }
   async function submit(ev: FormEvent | null, now = false, given?: string): Promise<Sent> {
     ev?.preventDefault();
@@ -694,6 +711,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     // One made for you goes to this conversation as it stands: its working run, else a reply to its
     // latest. What you've set up for your own message (Reply on another run, Start after…, folders) is for that one.
     const run = given === undefined ? live : context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null;
+    const slot = given === undefined ? place : `${place}\u0000given`;
+    const model = optIn && !followedProject ? chatModelNow : undefined;
+    const attempt = attemptFor(slot, message, files, given === undefined ? JSON.stringify([Object.entries(picks).sort(([a], [b]) => (a < b ? -1 : 1)), context?.project, model, after?.id, reply?.id, typed]) : "");
+    if (attempt.twice()) { setError("The first try may have gone through, with what you had chosen then. Look for it before you send again: this would be a second one."); return null; }
     // Send now: say it to the run while it works.
     if (run && now) {
       if (attachments.length || resources.length) { setError(`${cap(an("expedition"))} that's working can't take attachments. Queue the message instead, and it goes once the ${w("expedition")} has finished.`); return null; }
@@ -702,16 +723,16 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       setSending(true);
       let refused = false;
       let failed = "";
-      try { await api("/api/steer", { id: run, text: message }, { key: attemptFor(message, files) }); }
+      try { await api("/api/steer", { id: run, text: message }, { key: attempt.key }); }
       // 409: the run had finished, so nothing took the message and it goes as a reply below. Any other
       // failure (the connection dropped, no answer in time) may have been after the camp took it, so
       // it isn't sent a second way: the same attempt is tried again, and the camp says if it's already in.
-      catch (e) { if (statusOf(e) === 409) refused = true; else failed = errorText(e); }
+      catch (e) { if (statusOf(e) === 409) refused = true; else { failed = errorText(e); attempt.failed(e); } }
       sendingNow.current = false;
       setSending(false);
       if (failed) return still() ? notSent(`${failed} Your message is still here: send it again, and it won't be delivered twice.`) : notSent(failed);
       if (!refused) {
-        delete attempts.current[place];
+        delete attempts.current[slot];
         if (given === undefined) forget();
         return "now";
       }
@@ -745,10 +766,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       }
       const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { workspaces: chosenWorkspaces(atStart), project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
         ...(typed ? { goal: typed.maxRounds ? { maxRounds: typed.maxRounds } : true } : {}),
-        ...(optIn && !followedProject && chatModelNow !== undefined ? { model: chatModelNow } : {}),
-        ...(follows ? { replyTo: follows, use: usedIn(picks), without: leftOut(picks) } : { workspaces: chosenWorkspaces(picks), use: usedIn(picks), without: leftOut(picks), project: context?.project }) },
-        { key: attemptFor(message, files) });
-      delete attempts.current[place];
+        ...(model !== undefined ? { model } : {}),
+        ...(follows ? { replyTo: follows, use: usedIn(picks), without: leftOut(picks) } : { workspaces: chosenWorkspaces(picks, checkoutOf), use: usedIn(picks), without: leftOut(picks), project: context?.project }) },
+        { key: attempt.key }).catch((e) => { attempt.failed(e); throw e; });
+      delete attempts.current[slot];
       if (given === undefined) { forget(files); delete batches.current[place]; }
       // The camp had already taken this one as a message to the run (an earlier try's answer was lost).
       if (r.steered) return "now";
