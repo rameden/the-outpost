@@ -206,6 +206,7 @@ export const settingsRoutes: Route[] = [
     const kinds = ["plan", "job", "question", "shell", "tool"];
     const approve = body.approve?.filter((k) => kinds.includes(k));
     setPhoneSettings(topic ? { topic, ...(server ? { server: origin } : {}), ...(approve ? { approve } : {}) } : {});
+    emit({ type: "changed", what: "settings" }); // the bridge reads the reply topic these name, from now (phone.service.ts)
     return send(res, 200, { ok: true, on: !!phoneConfig() });
   }),
 

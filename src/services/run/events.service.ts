@@ -15,6 +15,7 @@ type Who = { who: string; emoji: string; depth: number; questId?: string };
 export type CampEventBody =
   // chat: a plain chat with a model, outside any project: nobody from the crew is in it.
   | { type: "expedition_start"; id: string; task: string; source: "user" | "direct" | "job"; job?: string; replyTo?: string; chat?: boolean;
+      by?: string; // who sent it, when it wasn't you at the page: "trigger:<name>", "job:<name>" and the like (a turn's `by`)
       commit?: string; // the build of the app it ran on (version.service.ts). Added by emit().
       adhd?: boolean; // ADHD-style replies were on when it started (Settings → General): its answer shows an ADHD'ed badge
       lead?: string; // what whoever plans it is called (the theme pack's name for the Quartermaster)
@@ -69,7 +70,16 @@ export type CampEventBody =
   // A crew member's background process (procs.service.ts): started, found serving on a port (ready), or
   // ended. port: the one it serves on, or the PORT it was handed. end: how it ended, in a few words.
   | { type: "process"; id: string; state: "started" | "ready" | "exited"; command: string; who: string; questId?: string; port?: number; exitCode?: number | null; end?: string }
-  | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string }
+  // A scheduled job's run (scheduler.service.ts): running, then how it ended. quiet: nothing to report (text: why
+  // no model was asked, when none was: its script had nothing for it, or nothing it watches changed). failed: text
+  // says how. notify: on a failure, one worth a notification on your phone: the first of a job's that a phone can
+  // hear of, then one a day while it goes on failing, and never a run that was stopped or put off.
+  // (A job that's due and isn't started says so in a notice, under its own name.)
+  // away: what a notification that leaves the outpost (the phone) may say of it, decided by whoever
+  // sends the event, who knows which project it belongs to: true, its text as it is; a string, that
+  // and nothing of the text (a project marked confidential). Left out, the phone looks the job up
+  // itself and says only that it happened when it can't tell.
+  | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string; notify?: boolean; away?: true | string }
   | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" | "side" | "velocity" };
 
 export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you. browser: clicking and typing on a site (browser.tool.ts)
@@ -122,7 +132,7 @@ export function attachConsole(words: () => ConsoleWords = () => ({ lead: "Quarte
         return console.log(`\n📬 ${e.who} ${words().back}.`);
       case "job":
         if (e.outcome === "running") return console.log(`\n⏰ ${dateTime(e.time)}: running "${e.name}"`);
-        if (e.outcome === "quiet") return console.log(`🤫 "${e.name}": nothing new.`);
+        if (e.outcome === "quiet") return console.log(`🤫 "${e.name}": ${e.text ?? "nothing new."}`);
         if (e.outcome === "reported") return console.log(`📨 "${e.name}" reported. See ${campFile("inbox.md")}.`);
         return console.error(`💥 "${e.name}" failed: ${e.text ?? ""}`);
     }

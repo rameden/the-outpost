@@ -199,6 +199,9 @@ test("a watch job cut off by the outpost closing sees the same change on the nex
   const stop = new AbortController();
   setTimeout(() => { markCampClosing(true); stop.abort(); }, 300);
   try { assert.equal(await pass("w-closed", stop.signal), "failed"); } finally { markCampClosing(false); }
+  const { cutOffHere } = await import("./scheduler.service.ts");
+  assert.ok(cutOffHere.has("w-closed"), "it's known as one the close cut off, so the clock doesn't then say it was never started");
+  cutOffHere.clear();
   setScript("w-closed", "echo looked at it now");
   assert.equal(await pass("w-closed"), "reported");
 });
@@ -281,7 +284,7 @@ test("a run that reached the model's limit isn't filed as cut off", async () => 
 
 // A run that didn't finish tells nobody it reported: no system notification, no "reported" event
 // (which is what sends the phone one), and the job's report and its time stay as they were.
-test("a run that didn't finish notifies nothing and leaves lastReportAt alone", async () => {
+test("a run that didn't finish is no report: it leaves lastReportAt alone, and five in a row are one notification", async () => {
   watchJob("w-quiet-fail", { noAgent: false });
   const before = jobNow("w-quiet-fail").lastReportAt;
   const real = { ...jobRunner };
@@ -294,14 +297,16 @@ test("a run that didn't finish notifies nothing and leaves lastReportAt alone", 
       jobRunner.runExpedition = (async () => ({ text: "half of a report", status, turns: 3 })) as any;
       await pass("w-quiet-fail");
     }
-    assert.deepEqual(notified, []);
+    assert.equal(notified.length, 1, "the first failure, and not the four after it");
+    assert.match(notified[0], /: w-quiet-fail failed$/);
+    assert.equal(jobNow("w-quiet-fail").failing?.times, 5);
     assert.ok(!outcomes.includes("reported"), outcomes.join(","));
     assert.equal(jobNow("w-quiet-fail").lastReportAt, before);
     assert.equal(jobNow("w-quiet-fail").lastReport, "what it said last time");
-    // The seam does see a report, so the empty list above means something.
     jobRunner.runExpedition = (async () => ({ text: "the whole report", status: "done", turns: 3 })) as any;
     await pass("w-quiet-fail");
-    assert.equal(notified.length, 1);
+    assert.equal(notified.length, 2, "the report");
+    assert.equal(jobNow("w-quiet-fail").failing?.times, 0, "and its runs aren't failing any more (when you were told is kept for its day)");
   } finally { Object.assign(jobRunner, real); off(); }
 });
 
@@ -369,7 +374,8 @@ test("a run the plan's limit stopped gives its slot back and isn't reported as a
     }) as any;
     await runJob(claim.job, undefined, undefined, { claimed: claim.slot });
     assert.equal(jobNow("digest").lastRun, "2026-03-01T09:00:00.000Z", `${how}: due again after the reset`);
-    assert.match(said.join(), /It will run after the reset\./, how);
+    assert.match(said.join(), /It will run after the reset\.$/, how);
+    assert.equal(jobNow("digest").failing, undefined, `${how}: not counted as a failure of the job's`);
     assert.equal(inboxText(), "", how);
   });
 });
@@ -425,6 +431,265 @@ test("a slot is given back only while the job still carries that claim's stamp",
     await runJob(stale, undefined, undefined, { asked: true });
     assert.equal(jobNow("digest").lastRun, newer, "asked for");
   });
+});
+
+// ---------- A job that failed, was skipped or didn't start says so ----------
+// (U1, U14 and U16 in notes/hardening/unattended.md.)
+const { dueJobs } = await import("./scheduler.service.ts");
+const { TELL_AGAIN_MS, toldOnPhone } = await import("./jobs.service.ts");
+type JobEvent = { outcome: string; text?: string; notify?: boolean; away?: true | string };
+let phoneThere = true, phoneTakes = true;
+// What the outpost says about one job while `fn` runs: its events but "running" (a notice under its
+// name among them, as "notice"), and the system's notifications.
+async function saidOf(name: string, fn: () => unknown): Promise<{ events: JobEvent[]; notified: { title: string; message: string }[] }> {
+  const events: JobEvent[] = [], notified: { title: string; message: string }[] = [];
+  const real = { ...jobRunner };
+  const off = onEvent((e: any) => {
+    if (e.type === "job" && e.name === name && e.outcome !== "running") events.push({ outcome: e.outcome, ...(e.text ? { text: e.text } : {}), ...(e.notify ? { notify: true } : {}), ...(e.away !== undefined ? { away: e.away } : {}) });
+    if (e.type === "notice" && e.who === name) events.push({ outcome: "notice", text: e.text });
+    if (e.type === "job" && e.name === name && e.notify && phoneTakes) toldOnPhone(name); // the bridge's part: ntfy took it
+  });
+  jobRunner.notify = (title: string, message: string) => { notified.push({ title, message }); };
+  jobRunner.phone = () => phoneThere; // (no bridge runs in this file: whether there's a phone to hear, and whether ntfy takes what it's sent, is the test's to say)
+  try { await fn(); } finally { off(); Object.assign(jobRunner, real); }
+  return { events, notified };
+}
+const scripted = (name: string, script: string, more: Record<string, unknown> = {}) => {
+  saveJobs([...loadJobs().filter((j) => j.name !== name), { name, schedule: "every 30m", task: "Say what it printed.", created: "2026-01-01T00:00:00.000Z", enabled: true, lastRun: "2026-03-01T09:00:00.000Z", script, ...more }]);
+  approveScript(name, script);
+};
+
+test("U1: a job that fails tells you, by the system's notification and an event marked for the phone", async () => {
+  scripted("breaks", "echo the feed is gone >&2; exit 2", { noAgent: true });
+  const first = await saidOf("breaks", () => runJob(jobNow("breaks")));
+  assert.equal(first.events.length, 1);
+  assert.equal(first.events[0].outcome, "failed");
+  assert.equal(first.events[0].notify, true, "marked for the phone");
+  assert.equal(first.notified.length, 1, "and the system's notification");
+  assert.match(first.notified[0].title, /: breaks failed$/);
+  assert.match(first.notified[0].message, /the feed is gone/);
+  assert.deepEqual({ times: jobNow("breaks").failing?.times, told: !!jobNow("breaks").failing?.told }, { times: 1, told: true });
+});
+
+test("U1: a job that fails on every run is in the inbox every time, and one notification a day", async () => {
+  rmSync(INBOX_PATH, { force: true });
+  scripted("stuck", "exit 2", { noAgent: true });
+  const runs = await saidOf("stuck", async () => { for (let i = 0; i < 4; i++) await runJob(jobNow("stuck")); });
+  assert.deepEqual(runs.events.map((e) => [e.outcome, !!e.notify]), [["failed", true], ["failed", false], ["failed", false], ["failed", false]]);
+  assert.equal(runs.notified.length, 1, "the first, and not one a run");
+  assert.match(runs.events[3].text ?? "", /\(4 runs in a row have failed, since /, "a later one says how long it has gone on");
+  assert.equal((readFileSync(INBOX_PATH, "utf8").match(/· stuck \(failed\)/g) ?? []).length, 4, "each failure is still in the inbox");
+
+  // The count is the job's own, on file: another process that runs it next (a restart, the watcher) goes on from it.
+  assert.equal(JSON.parse(readFileSync(join(dir, "camp", "jobs.json"), "utf8")).find((j: any) => j.name === "stuck").failing.times, 4);
+
+  // A day after you were last told, you're told again, with how many there have been.
+  const told = new Date(Date.now() - TELL_AGAIN_MS - 60_000).toISOString();
+  saveJobs(loadJobs().map((j) => (j.name === "stuck" ? { ...j, failing: { ...j.failing!, told, toldPhone: told } } : j)));
+  const later = await saidOf("stuck", async () => { await runJob(jobNow("stuck")); await runJob(jobNow("stuck")); });
+  assert.deepEqual(later.events.map((e) => !!e.notify), [true, false]);
+  assert.match(later.notified[0].message, /\(5 runs in a row have failed/);
+
+  // A run that works ends the run of failures, and not the day you were told in: a job that fails
+  // on and off is one notification a day too, and says that's what it has been doing.
+  setScript("stuck", "echo all well");
+  assert.equal(await pass("stuck"), "reported");
+  assert.equal(jobNow("stuck").failing?.times, 0);
+  setScript("stuck", "exit 2");
+  const again = await saidOf("stuck", () => runJob(jobNow("stuck")));
+  assert.deepEqual(again.events.map((e) => !!e.notify), [false]);
+  assert.equal(again.notified.length, 0);
+  assert.match(again.events[0].text ?? "", /\(It has been failing on and off: 7 runs have failed since /);
+  assert.equal(jobNow("stuck").failing?.times, 1);
+
+  // Once the day is over and it works, nothing of it is left: the next failure is news again.
+  saveJobs(loadJobs().map((j) => (j.name === "stuck" ? { ...j, failing: { ...j.failing!, told, toldPhone: told } } : j)));
+  setScript("stuck", "echo all well");
+  assert.equal(await pass("stuck"), "reported");
+  assert.equal(jobNow("stuck").failing, undefined);
+  setScript("stuck", "exit 2");
+  const fresh = await saidOf("stuck", () => runJob(jobNow("stuck")));
+  assert.deepEqual(fresh.events.map((e) => !!e.notify), [true]);
+  assert.equal(fresh.notified.length, 1);
+  assert.doesNotMatch(fresh.events[0].text ?? "", /on and off|in a row/);
+});
+
+test("U1: a phone notification ntfy never took doesn't count as told: the next failure it can hear of is sent", async () => {
+  scripted("unheard", "exit 2", { noAgent: true });
+  phoneTakes = false; // sent the phone's way, and never taken
+  try {
+    const first = await saidOf("unheard", () => runJob(jobNow("unheard")));
+    assert.deepEqual(first.events.map((e) => !!e.notify), [true]);
+    assert.equal(jobNow("unheard").failing?.toldPhone, undefined, "nothing says the phone was told");
+    assert.ok(jobNow("unheard").failing?.told, "the system's notification was shown, and is counted");
+    phoneTakes = true;
+    const next = await saidOf("unheard", async () => { await runJob(jobNow("unheard")); await runJob(jobNow("unheard")); });
+    assert.deepEqual(next.events.map((e) => !!e.notify), [true, false], "sent again, taken, and then it's the day's one");
+    assert.equal(next.notified.length, 0, "the system's notification isn't shown again for it");
+    assert.ok(jobNow("unheard").failing?.toldPhone);
+  } finally { phoneTakes = true; }
+});
+
+test("a confidential project's job says on the event what may leave the outpost; any other job's text may", async () => {
+  const { addProject, updateProject } = await import("../projects/conversations.service.ts");
+  const sealed = addProject("Sealed books");
+  assert.ok(updateProject(sealed.id, { settings: { web: "careful" } }));
+  scripted("sealed-digest", "echo Revenue fell 40% this week.", { noAgent: true, project: sealed.id });
+  scripted("open-digest", "echo Nothing to hide.", { noAgent: true });
+  const kept = await saidOf("sealed-digest", () => runJob(jobNow("sealed-digest")));
+  assert.equal(kept.events[0].text, "Revenue fell 40% this week.", "the page still shows it");
+  assert.match(String(kept.events[0].away), /^It left a report\. It's in a project marked confidential, so what it said stays in /);
+  const open = await saidOf("open-digest", () => runJob(jobNow("open-digest")));
+  assert.equal(open.events[0].away, true);
+  setScript("sealed-digest", "echo the ledger at /books/2026 is gone >&2; exit 2");
+  const broke = await saidOf("sealed-digest", () => runJob(jobNow("sealed-digest")));
+  assert.equal(broke.events[0].notify, true);
+  assert.match(String(broke.events[0].away), /^It failed\. It's in a project marked confidential/);
+});
+
+test("U1: failures the watcher ran, with no phone to tell, don't use up the phone's first notification", async () => {
+  scripted("closed", "exit 2", { noAgent: true });
+  phoneThere = false; // the outpost is closed: the watcher runs the job, and shows the system's notification
+  try {
+    const away = await saidOf("closed", async () => { await runJob(jobNow("closed")); await runJob(jobNow("closed")); });
+    assert.deepEqual(away.events.map((e) => !!e.notify), [false, false]);
+    assert.equal(away.notified.length, 1);
+    phoneThere = true; // the outpost is open again, phone and all
+    const back = await saidOf("closed", async () => { await runJob(jobNow("closed")); await runJob(jobNow("closed")); });
+    assert.deepEqual(back.events.map((e) => !!e.notify), [true, false], "the phone hears of the next failure, once");
+    assert.match(back.events[0].text ?? "", /\(3 runs in a row have failed/);
+    assert.deepEqual(back.notified, [], "the system's notification was shown for this run of failures already");
+  } finally { phoneThere = true; }
+});
+
+test("U1: a run you stopped, or one the outpost closed under, is neither a notification nor a failure of the job's", async () => {
+  scripted("halted", "sleep 30", { noAgent: true });
+  const stop = new AbortController();
+  const said = await saidOf("halted", async () => { const run = runJob(jobNow("halted"), stop.signal); stop.abort(); await run; });
+  assert.deepEqual(said.events.map((e) => [e.outcome, !!e.notify]), [["failed", false]]);
+  assert.match(said.events[0].text ?? "", /stopped by you/);
+  assert.deepEqual(said.notified, []);
+  assert.equal(jobNow("halted").failing, undefined);
+});
+
+test("U1: a job that can't run as it's written tells you once, by notification too", async () => {
+  saveJobs([{ name: "unreadable", schedule: "whenever", task: "Read it.", created: "2026-01-01T00:00:00.000Z", enabled: true }]);
+  const said = await saidOf("unreadable", () => { dueJobs(); dueJobs(); });
+  assert.deepEqual(said.events.map((e) => [e.outcome, !!e.notify]), [["failed", true]]);
+  assert.equal(said.notified.length, 1);
+  assert.match(said.notified[0].title, /: unreadable can't run$/);
+  saveJobs([]);
+});
+
+test("U14: a script that printed nothing says so, apart from one that gave its skip code, and the job keeps how long it has gone on", async () => {
+  scripted("silent", "true");
+  const first = await saidOf("silent", () => runJob(jobNow("silent")));
+  assert.deepEqual(first.events.map((e) => e.outcome), ["quiet"]);
+  assert.match(first.events[0].text ?? "", /^its script printed nothing and gave no skip code, so no model was asked\.$/);
+  assert.equal(jobNow("silent").scriptSkips?.why, "no output");
+  const second = await saidOf("silent", () => runJob(jobNow("silent")));
+  assert.match(second.events[0].text ?? "", /That's 2 runs in a row, since .*run the script by hand\.$/);
+  assert.equal(jobNow("silent").scriptSkips?.times, 2);
+  assert.deepEqual(first.notified.concat(second.notified), [], "quiet all the same: nothing pings you");
+
+  // The skip code is the script saying there's nothing to do: a reason, and a count of its own.
+  scripted("silent", "exit 3", { skipExit: 3, scriptSkips: jobNow("silent").scriptSkips });
+  const coded = await saidOf("silent", () => runJob(jobNow("silent")));
+  assert.match(coded.events[0].text ?? "", /^its script said there was nothing to do \(exit code 3, the job's skip code\), so no model was asked\.$/);
+  assert.deepEqual({ why: jobNow("silent").scriptSkips?.why, times: jobNow("silent").scriptSkips?.times }, { why: "exit code 3", times: 1 });
+
+  // Once it prints something it isn't skipping any more.
+  scripted("silent", "echo three new", { noAgent: true, scriptSkips: jobNow("silent").scriptSkips });
+  assert.equal(await pass("silent"), "reported");
+  assert.equal(jobNow("silent").scriptSkips, undefined);
+});
+
+test("U14: a run whose model found nothing new gives no reason of the script's", async () => {
+  scripted("nothing-new", "echo the same as before");
+  const real = jobRunner.runExpedition;
+  jobRunner.runExpedition = (async () => ({ text: "NOTHING_NEW", status: "done", turns: 1 })) as any;
+  try {
+    const said = await saidOf("nothing-new", () => runJob(jobNow("nothing-new")));
+    assert.deepEqual(said.events, [{ outcome: "quiet" }]);
+    assert.equal(jobNow("nothing-new").scriptSkips, undefined);
+  } finally { jobRunner.runExpedition = real; }
+});
+
+const waitsOnFile = () => { try { return JSON.parse(readFileSync(join(dir, "camp", "job-waits.json"), "utf8")); } catch { return {}; } };
+test("U16: a job that comes due while everything is paused says so once, not on every look, and again the next time", async () => {
+  saveJobs([every1h(), every1h({ name: "later", lastRun: new Date().toISOString() })]);
+  pause("hold still");
+  try {
+    const said = await saidOf("digest", () => { for (let i = 0; i < 5; i++) assert.deepEqual(dueJobs(), []); });
+    assert.deepEqual(said.events.map((e) => e.outcome), ["notice"], "once for five looks");
+    assert.equal(said.events[0].text, 'Scheduled job "digest" came due while everything is paused. It runs once you resume.');
+    assert.deepEqual(waitsOnFile(), { digest: "pause" }, "kept on file, so a restart or the watcher's next pass doesn't say it again; the job that isn't due isn't there");
+    resume();
+    assert.deepEqual(dueJobs().map((j) => j.name), ["digest"]);
+    assert.deepEqual(waitsOnFile(), {}, "resumed: nothing holds it");
+    pause();
+    const again = await saidOf("digest", () => { dueJobs(); dueJobs(); });
+    assert.equal(again.events.length, 1, "a second pause is said afresh, once");
+  } finally { resume(); saveJobs([]); dueJobs(); }
+});
+
+test("U16: a job that comes due while the plan's limit is used up says so once, and when it resets", async () => {
+  await onThePlan(async (said) => {
+    saveJobs([every1h()]);
+    useUpThePlan();
+    const waiting = await saidOf("digest", () => { for (let i = 0; i < 3; i++) assert.deepEqual(dueJobs(), []); });
+    assert.equal(waiting.events.length, 1, "once for three looks");
+    assert.match(waiting.events[0].text ?? "", /^Scheduled job "digest" came due while your Claude plan's .* is used up \(it resets .*\)\. It runs after the reset\.$/);
+    assert.deepEqual(said, [], "and it isn't a failure");
+    resetLimitsForTests();
+    assert.deepEqual(dueJobs().map((j) => j.name), ["digest"]);
+  });
+  dueJobs();
+});
+
+test("U16: a job that starts has nothing holding it any more", async () => {
+  saveJobs([every1h({ script: "echo here", noAgent: true })]);
+  approveScript("digest", "echo here");
+  pause();
+  dueJobs();
+  resume();
+  assert.deepEqual(waitsOnFile(), { digest: "pause" }, "nobody has looked since the pause lifted");
+  await runJob(jobNow("digest"), undefined, undefined, { asked: true });
+  assert.deepEqual(waitsOnFile(), {});
+  saveJobs([]);
+});
+
+test("U1: a run the script skipped, between failures, doesn't make the next failure news again", async () => {
+  scripted("patchy", "exit 2", { noAgent: true, skipExit: 3 });
+  const first = await saidOf("patchy", () => runJob(jobNow("patchy")));
+  assert.deepEqual(first.events.map((e) => !!e.notify), [true]);
+  setScript("patchy", "exit 3"); // a run with nothing to do: it got no further than the script
+  assert.equal(await pass("patchy"), "quiet");
+  assert.equal(jobNow("patchy").failing?.times, 0, "its runs aren't failing now, and when you were told is kept");
+  setScript("patchy", "exit 2");
+  const next = await saidOf("patchy", () => runJob(jobNow("patchy")));
+  assert.deepEqual(next.events.map((e) => [e.outcome, !!e.notify]), [["failed", false]], "told within the day already");
+  assert.equal(next.notified.length, 0);
+  assert.doesNotMatch(next.events[0].text ?? "", /runs in a row/, "and it's one failure, not a run of them");
+  assert.equal(jobNow("patchy").failing?.times, 1);
+
+  // A day on from the last telling, a skip leaves nothing behind.
+  const told = new Date(Date.now() - TELL_AGAIN_MS - 60_000).toISOString();
+  saveJobs(loadJobs().map((j) => (j.name === "patchy" ? { ...j, failing: { ...j.failing!, told, toldPhone: told } } : j)));
+  setScript("patchy", "exit 3");
+  assert.equal(await pass("patchy"), "quiet");
+  assert.equal(jobNow("patchy").failing, undefined);
+});
+
+test("U14: a script that fails after skipping isn't still said to be skipping", async () => {
+  scripted("turned", "true", { noAgent: true });
+  await runJob(jobNow("turned"));
+  await runJob(jobNow("turned"));
+  assert.equal(jobNow("turned").scriptSkips?.times, 2);
+  setScript("turned", "exit 2");
+  await saidOf("turned", () => runJob(jobNow("turned")));
+  assert.equal(jobNow("turned").scriptSkips, undefined);
+  assert.equal(jobNow("turned").failing?.times, 1);
 });
 
 // ---------- The inbox's length ----------

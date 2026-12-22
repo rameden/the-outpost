@@ -7,7 +7,7 @@
 // The smallest model and the housekeeping report are stood in for by functions: nothing is called.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("nightshift");
@@ -462,4 +462,178 @@ test("hours inside the hour the clocks skip in spring still come round, starting
     assert.deepEqual([N.inWindow(t(13, 2, 30), "02:00", "03:00"), N.inWindow(t(13, 3, 30), "02:00", "03:00")], [true, false], "any other day is as it was");
     assert.deepEqual([N.inWindow(t(14, 1, 30), "01:00", "05:00"), N.inWindow(t(14, 4, 30), "01:00", "05:00"), N.inWindow(t(14, 5, 0), "01:00", "05:00")], [true, true, false], "hours that begin before the jump are as they were");
   } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
+});
+
+// ---------- A night that never started (N-1125-a) ----------
+// watchNight is what the clock calls every minute (ticks.service.ts), with what holds tonight's shift back.
+const nightFile = (day: string) => `${N.NIGHT_DIR}/${day}.json`;
+function nightsFrom(evening: Date) {
+  empty();
+  rmSync(`${N.NIGHT_DIR}/watch.json`, { force: true });
+  setDrive(on);
+  assert.equal(N.watchNight(evening, "outside"), null); // the switch is seen on, before the night's hours
+}
+
+test("a night that never started, with nobody looking during its hours: the outpost wasn't running", () => {
+  nightsFrom(at(12, 20));
+  assert.equal(N.watchNight(at(13, 4, 59), "outside"), null, "not while its hours last");
+  const missed = N.watchNight(at(13, 6), "outside")!;
+  assert.equal(missed.day, "2026-11-13");
+  assert.equal(missed.missed, "down");
+  assert.deepEqual(missed.notes, ["The night shift didn't run on the night of 11/13/2026: the outpost wasn't running, or this machine was asleep, during its hours."]);
+  assert.ok(existsSync(nightFile("2026-11-13")));
+  assert.equal(N.watchNight(at(13, 6, 1), "outside"), null, "written up once");
+  assert.equal(N.nightDue(at(13, 6, 1), { ...quiet(at(13, 6, 1)), ran: undefined }), false);
+  assert.equal(N.nightLine(N.nights(1, at(13, 7))[0]), "Didn't run: the outpost wasn't running, or this machine was asleep, during its hours.");
+  assert.deepEqual(N.nightCard(N.nights(5, at(13, 7)))?.notes, missed.notes, "the morning's card says so");
+});
+
+test("a night that never started says what held it, when that was seen to the end of its hours", () => {
+  for (const [held, why] of [["busy", /still waiting for nothing to be running or queued/], ["asked", /half an hour with nothing asked/], ["limit", /usage limit was still used up/], ["paused", /everything was still paused/]] as const) {
+    nightsFrom(at(12, 20));
+    for (let m = 0; m < 240; m += 1) assert.equal(N.watchNight(new Date(at(13, 1).getTime() + m * 60_000), held), null);
+    const missed = N.watchNight(at(13, 5, 1), "outside")!;
+    assert.equal(missed.missed, held);
+    assert.match(missed.notes[0], why);
+  }
+});
+
+test("what held a night back early on isn't blamed when the outpost went down for the rest of it", () => {
+  nightsFrom(at(12, 20));
+  N.watchNight(at(13, 1, 5), "busy");
+  N.watchNight(at(13, 1, 30), "busy"); // …and then it went down, or the lid was shut
+  assert.equal(N.watchNight(at(13, 8), "outside")!.missed, "down");
+});
+
+test("why tonight hasn't started is written down when it changes and every ten minutes, not every minute", () => {
+  nightsFrom(at(12, 20));
+  const writes = new Set<string>();
+  for (let m = 0; m < 60; m++) { N.watchNight(new Date(at(13, 1).getTime() + m * 60_000), m < 30 ? "busy" : "asked"); writes.add(readFileSync(`${N.NIGHT_DIR}/watch.json`, "utf8")); }
+  assert.equal(writes.size, 6, "three for each half hour");
+});
+
+test("no line for a night the shift wasn't on for, one that ran, or one it was switched on part-way through", () => {
+  empty();
+  rmSync(`${N.NIGHT_DIR}/watch.json`, { force: true });
+  setDrive({ ...on, night: false });
+  assert.equal(N.watchNight(at(13, 6), "off"), null, "switched off");
+  setDrive(on);
+  assert.equal(N.watchNight(at(13, 3), "busy"), null);          // first seen on inside the hours of the 13th
+  assert.equal(N.watchNight(at(13, 6), "outside"), null, "switched on after its hours began: that night wasn't owed");
+  assert.ok(!existsSync(nightFile("2026-11-13")));
+
+  // The night after is owed, and it ran: its own record stands.
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  const ran = { day: "2026-11-14", started: at(14, 1).toISOString(), finished: at(14, 1, 2).toISOString(), tidied: [], stale: [], housekeeping: [], notes: [], calls: 0 };
+  writeFileSync(nightFile("2026-11-14"), JSON.stringify(ran));
+  assert.equal(N.watchNight(at(14, 6), "outside"), null);
+  assert.deepEqual(JSON.parse(readFileSync(nightFile("2026-11-14"), "utf8")), ran);
+
+  // Switched off, what was seen is let go of: switched on again later, it counts from then.
+  setDrive({ ...on, night: false });
+  N.watchNight(at(14, 7), "off");
+  assert.ok(!existsSync(`${N.NIGHT_DIR}/watch.json`));
+});
+
+test("a run of nights missed for the same reason is one card, and a week away is one line", () => {
+  nightsFrom(at(12, 20));
+  assert.equal(N.watchNight(at(13, 6), "outside")!.seen, undefined, "the first shows on the card");
+  assert.equal(N.markNightSeen(at(13, 9)), 1);
+  const second = N.watchNight(at(14, 6), "outside")!;
+  assert.ok(second.seen, "the next, for the same reason, is on record and already seen");
+  assert.equal(N.nightCard(N.nights(5, at(14, 7))), null, "so there's no card for it");
+  assert.match(N.nightLine(N.nights(1, at(14, 7))[0]), /^Didn't run: /, "and the Settings row still says how the last night went");
+
+  // Away for a week: the latest night is written up, not each of the seven.
+  const back = N.watchNight(at(21, 9), "outside")!;
+  assert.equal(back.day, "2026-11-21");
+  assert.equal(readdirSync(N.NIGHT_DIR).filter((f) => /^\d{4}-\d\d-\d\d\.json$/.test(f)).length, 3);
+
+  // A different reason is news again.
+  // (The 24th: an earlier test in this file leaves a shift under way on the 22nd.)
+  for (let m = 0; m < 240; m++) N.watchNight(new Date(at(24, 1).getTime() + m * 60_000), "limit");
+  const other = N.watchNight(at(24, 6), "outside")!;
+  assert.equal(other.missed, "limit");
+  assert.equal(other.seen, undefined);
+});
+
+test("a housekeeping report isn't shown again for a missed night between two that said the same", () => {
+  nightsFrom(at(12, 20));
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  const found = [{ step: "logs", title: "clear old logs", count: 3, bytes: 2048 }];
+  const night = (day: number, more = {}) => ({ day: `2026-11-${day}`, started: at(day, 1).toISOString(), finished: at(day, 1, 2).toISOString(), tidied: [], stale: [], housekeeping: found, notes: [], calls: 0, ...more });
+  writeFileSync(nightFile("2026-11-13"), JSON.stringify(night(13, { seen: at(13, 9).toISOString() })));
+  N.watchNight(at(14, 6), "outside");
+  N.markNightSeen(at(14, 9));
+  writeFileSync(nightFile("2026-11-15"), JSON.stringify(night(15)));
+  assert.equal(N.nightCard(N.nights(5, at(15, 7))), null, "the same report as the last night that ran: not news");
+});
+
+test("a missed night doesn't hide what the night before it found, if you hadn't seen that yet", () => {
+  nightsFrom(at(12, 20));
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  const found = [{ step: "logs", title: "clear old logs", count: 3, bytes: 2048 }];
+  writeFileSync(nightFile("2026-11-13"), JSON.stringify({ day: "2026-11-13", started: at(13, 1).toISOString(), finished: at(13, 1, 2).toISOString(), tidied: [], stale: [], housekeeping: found, notes: ["One memory file couldn't be read."], calls: 0 }));
+  N.watchNight(at(14, 6), "outside"); // and the night after never started
+  const card = N.nightCard(N.nights(5, at(14, 7)))!;
+  assert.equal(card.day, "2026-11-14");
+  assert.equal(card.nights, 2);
+  assert.deepEqual(card.housekeeping.map((f) => f.step), ["logs"], "the report of the night that ran is still there");
+  assert.equal(card.notes.length, 2);
+  assert.match(card.notes[0], /^The night shift didn't run on the night of 11\/14\/2026/);
+  assert.equal(card.notes[1], "One memory file couldn't be read.");
+});
+
+test("hours changed after a night has run: the night the new hours name isn't written up as missed", () => {
+  empty();
+  rmSync(`${N.NIGHT_DIR}/watch.json`, { force: true });
+  setDrive({ ...on, nightFrom: "23:00", nightTo: "06:00" });
+  N.watchNight(at(12, 20), "outside");
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  // Last night's shift ran, under the day its hours began.
+  writeFileSync(nightFile("2026-11-12"), JSON.stringify({ day: "2026-11-12", started: at(12, 23).toISOString(), finished: at(12, 23, 5).toISOString(), tidied: [], stale: [], housekeeping: null, notes: [], calls: 0 }));
+  assert.equal(N.watchNight(at(13, 9), "outside"), null);
+  setDrive(on); // at ten the hours become 01:00 to 05:00, which name a night on the 13th that's already over
+  try {
+    assert.equal(N.watchNight(at(13, 10), "outside"), null, "nothing was owed under hours that weren't set");
+    assert.ok(!existsSync(nightFile("2026-11-13")));
+    assert.equal(N.watchNight(at(14, 6), "outside")!.day, "2026-11-14", "the first night under the new hours is watched as any other");
+  } finally { setDrive(on); }
+});
+
+test("a night written up as never started isn't a night that was done, and its line stays on the card when another night follows", () => {
+  nightsFrom(at(12, 20));
+  const missed = N.watchNight(at(13, 6), "outside")!;
+  assert.equal(missed.missed, "down");
+  assert.equal(N.nightDone("2026-11-13"), false, "if its hours come round again (they were changed), the shift runs");
+  // The next night runs, before you've looked: its notes lead, and the line for the night before is still there.
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  writeFileSync(nightFile("2026-11-14"), JSON.stringify({ day: "2026-11-14", started: at(14, 1).toISOString(), finished: at(14, 1, 2).toISOString(), tidied: [], stale: [], housekeeping: null, notes: ["One memory file couldn't be read."], calls: 0 }));
+  const card = N.nightCard(N.nights(5, at(14, 7)))!;
+  assert.deepEqual(card.notes.map((n) => n.slice(0, 33)), ["One memory file couldn't be read.", "The night shift didn't run on the"]);
+});
+
+test("a watch that can't be kept on file goes on in memory, and still writes up a night that never started", () => {
+  empty();
+  rmSync(`${N.NIGHT_DIR}/watch.json`, { recursive: true, force: true });
+  setDrive(on);
+  mkdirSync(`${N.NIGHT_DIR}/watch.json`, { recursive: true }); // a folder where the file goes: it can be neither read nor written, whoever runs this
+  try {
+    assert.equal(N.watchNight(at(12, 20), "outside"), null);
+    for (let m = 0; m < 240; m++) assert.equal(N.watchNight(new Date(at(13, 1).getTime() + m * 60_000), "limit"), null); // every minute of the night, without a throw
+    const missed = N.watchNight(at(13, 6), "outside")!;
+    assert.equal(missed.missed, "limit", "what held it back was kept, though not on file");
+  } finally { rmSync(`${N.NIGHT_DIR}/watch.json`, { recursive: true, force: true }); }
+});
+
+test("hours that cross midnight: the night is the day its hours began", () => {
+  empty();
+  rmSync(`${N.NIGHT_DIR}/watch.json`, { force: true });
+  setDrive({ ...on, nightFrom: "23:00", nightTo: "05:00" });
+  N.watchNight(at(12, 20), "outside");
+  assert.equal(N.watchNight(at(13, 2), null), null, "inside tonight's hours and due: nothing to write up");
+  const missed = N.watchNight(at(13, 5, 30), "outside")!;
+  assert.equal(missed.day, "2026-11-12");
+  assert.match(missed.notes[0], /on the night of 11\/12\/2026/);
+  setDrive(on);
 });
