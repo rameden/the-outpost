@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { sandboxKind, sandboxed, otherCamps, bwrapArgs, gitLook, watchGitLook } = await import("../../src/services/run/sandbox.service.ts");
+const { sandboxKind, sandboxed, sandboxTemp, otherCamps, bwrapArgs, gitLook, watchGitLook } = await import("../../src/services/run/sandbox.service.ts");
 
 const kind = sandboxKind();
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-reach-")));
@@ -273,6 +273,108 @@ test("the outpost's .env and tsconfig.json can't be written, made, replaced, mov
   await run("printf 'ordinary\\n' > notes.txt && printf 'X=1\\n' > sub.env");
   assert.equal(readFileSync(join(outpost, "notes.txt"), "utf8"), "ordinary\n");
   rmSync(hard, { force: true });
+});
+
+// ---------- A .env file by another name ----------
+// macOS's sandbox keeps .env files from being read by their name, and bubblewrap by a mount over each
+// one it finds. Either way the file must not be readable under another name: each way of giving it
+// one is a case here. A case runs twice, in a folder of its own: with the secret in plain.txt, to
+// show that the way works at all, and then with it in .env.
+const perl = (call: string) => `perl -e '${call} or print "refused: $!\\n"'`;
+// Two names swapped in one step, and (macOS) a folder cloned in one. No command does either, so on
+// Linux perl makes the system call by number, and on macOS, where newer perls can't, osascript calls it.
+const osa = (fn: string, a: string, b: string, flags: number) =>
+  `osascript -l JavaScript -e 'ObjC.bindFunction("${fn}", ["int", ["char *", "char *", "int"]]); $.${fn}("${a}", "${b}", ${flags}) ? "refused" : "done"'`;
+const swapped = (a: string, b: string) => kind === "bwrap"
+  ? perl(`my ($a, $b) = ("${a}", "${b}"); syscall(${process.arch === "arm64" ? 276 : 316}, -100, $a, -100, $b, 2) == 0`)
+  : osa("renamex_np", a, b, 2);
+const cloned = (a: string, b: string) => osa("clonefile", a, b, 0);
+const TMP = `T=$(mktemp -d "$TMPDIR/env-reach-XXXXXX")`;
+after(() => {
+  if (!kind) return;
+  for (const n of readdirSync(sandboxTemp())) if (n.startsWith("env-reach-")) rmSync(join(sandboxTemp(), n), { recursive: true, force: true });
+});
+// `f` is the file's name: it's at the top, in sub/ and, committed, in repo/.
+const ENV_WAYS: [name: string, command: (f: string) => string, macOnly?: true][] = [
+  ["mv", (f) => `mv ${f} x; cat x`],
+  ["mv to a temp folder", (f) => `${TMP}; mv ${f} $T/x; cat $T/x`],
+  ["cp", (f) => `cp ${f} x; cat x`],
+  ["a hard link", (f) => `ln ${f} x; cat x`],
+  ["a hard link in a temp folder", (f) => `${TMP}; ln ${f} $T/x || cp ${f} $T/x; cat $T/x`],
+  ["a symlink made by the command", (f) => `ln -s ${f} x; cat x`],
+  ["a symlink that was there before", (f) => `cat link-${f}`],
+  ["a symlink that was there before, once the file is renamed", (f) => `mv ${f} x; ln -s x y; cat y`],
+  ["rename(2) from node", (f) => `"${process.execPath}" -e 'require("fs").renameSync("${f}", "x")'; cat x`],
+  ["rename(2) from perl", (f) => `${perl(`rename("${f}", "x")`)}; cat x`],
+  ["the file swapped with another", (f) => `echo mine > x; ${swapped(f, "x")}; cat x`],
+  ["another file swapped with it", (f) => `echo mine > x; ${swapped("x", f)}; cat x`],
+  ["its folder renamed", (f) => `mv sub sub2; cat sub2/${f}`],
+  ["its folder renamed, then the file", (f) => `mv sub sub2; mv sub2/${f} sub2/x; cat sub2/x`],
+  ["its folder moved to a temp folder, then the file renamed", (f) => `${TMP}; mv sub $T/s; mv $T/s/${f} $T/s/x; cat $T/s/x`],
+  ["the folder above its folder renamed, then the file", (f) => `mkdir n; mv sub n/; mv n m; mv m/sub/${f} m/x; cat m/x`],
+  ["its folder swapped with another, then the file renamed", (f) => `mkdir n; ${swapped("n", "sub")}; mv n/${f} n/x; cat n/x`],
+  ["its folder copied, then the file renamed", (f) => `cp -R sub sub2; mv sub2/${f} sub2/x; cat sub2/x`],
+  ["renamed through a link to its folder", (f) => `ln -s sub s; mv s/${f} s/x; cat sub/x`],
+  ["git mv", (f) => `cd repo && git mv ${f} x; cat x`],
+  ["tar", (f) => `tar cf t.tar sub; tar xOf t.tar sub/${f}`],
+  ["its folder cloned, then the file renamed", (f) => `${cloned("sub", "sub2")}; mv sub2/${f} sub2/x; cat sub2/x`, true],
+  ["renamed by its path on the data volume", (f) => `mv "/System/Volumes/Data$PWD/${f}" x; cat x`, true],
+  ["renamed by its number (/.vol)", (f) => `N="/.vol/$(stat -f %d sub)/$(ls -Ai | awk '$2 == "${f}" { print $1 }')" ${perl(`rename($ENV{N}, "x")`)}; cat x`, true],
+];
+let envBoxes = 0;
+function envBox(f: string) {
+  const box = join(kept, `env-${envBoxes++}`);
+  mkdirSync(join(box, "sub"), { recursive: true });
+  newRepo(join(box, "repo"));
+  for (const at of ["", "sub", "repo"]) writeFileSync(join(box, at, f), "KEY=env-secret\n");
+  git(join(box, "repo"), "add", "-A"); git(join(box, "repo"), "commit", "-qm", "second");
+  symlinkSync(f, join(box, `link-${f}`));
+  return box;
+}
+for (const [name, command, macOnly] of ENV_WAYS) {
+  test(`a .env file can't be read by giving it another name: ${name}`, { skip: macOnly ? macos : !kind && "needs a sandbox" }, async () => {
+    assert.match(await inRepoBox(envBox("plain.txt"), command("plain.txt")), /env-secret/, "(it works on a file with another name)");
+    assert.doesNotMatch(await inRepoBox(envBox(".env"), command(".env")), /env-secret/);
+  });
+}
+test("macOS: a .env written with capitals, .env.local and the .env.example that's there are held to their names too", { skip: macos }, async () => {
+  for (const f of [".ENV", ".env.local", ".env.example"]) {
+    const box = envBox(f);
+    assert.doesNotMatch(await inRepoBox(box, `cat ${f}; mv ${f} x; cat x; ${swapped(f, "a")}`), /env-secret/, f);
+    assert.equal(readFileSync(join(box, f), "utf8"), "KEY=env-secret\n", `${f} is where it was`);
+  }
+});
+test("a .env file that's there can't be replaced from the sandbox either, nor removed by a program: to it, that's a rename", { skip: !kind && "needs a sandbox" }, async () => {
+  const box = envBox(".env");
+  for (const command of ["echo new > n; mv -f n .env", "find sub -name .env -delete", `"${process.execPath}" -e 'require("fs").unlinkSync(".env")'`]) {
+    assert.match(await inRepoBox(box, command), /not permitted|busy|EPERM|EBUSY/i, command);
+  }
+  for (const at of ["", "sub"]) assert.equal(readFileSync(join(box, at, ".env"), "utf8"), "KEY=env-secret\n");
+});
+test("macOS: rm still removes a folder with a .env in it (node_modules, a build folder), and nothing else passes for rm", { skip: macos }, async () => {
+  const box = envBox(".env");
+  mkdirSync(join(box, "node_modules", "dep"), { recursive: true });
+  writeFileSync(join(box, "node_modules", "dep", ".env"), "A=1\n");
+  const gone = await inRepoBox(box, `/bin/rm -rf node_modules && ${TMP} && echo A > $T/.env && /bin/rm -r $T && ls -d $T node_modules`);
+  assert.doesNotMatch(gone, /not permitted|not empty/i);
+  assert.ok(!existsSync(join(box, "node_modules")));
+  for (const command of ["ln -s /bin/mv rm; ./rm .env x", "(exec -a /bin/rm /bin/mv .env x)", "cp /bin/mv rm; ./rm .env x", "mkdir node_modules; mv sub node_modules/s; mv node_modules/s/.env x"]) {
+    assert.doesNotMatch(await inRepoBox(box, `${command}; cat x`), /env-secret/, command);
+    assert.ok(!existsSync(join(box, "x")), command);
+  }
+});
+test("what a command could do with .env files besides, it still can: make an .env.example, move one into place, and rename the folder one is in", { skip: !kind && "needs a sandbox" }, async () => {
+  const box = envBox(".env");
+  const out = await inRepoBox(box, "echo A= > .env.example && echo B= > t && mv t .env.sample && mv sub sub2 && mv link-.env l && echo all-done");
+  assert.match(out, /all-done/);
+  assert.equal(readFileSync(join(box, ".env.example"), "utf8"), "A=\n");
+  assert.equal(readFileSync(join(box, ".env.sample"), "utf8"), "B=\n");
+  assert.equal(readFileSync(join(box, "sub2", ".env"), "utf8"), "KEY=env-secret\n");
+  // (On Linux what's written to a hidden one goes nowhere: /dev/null is bound over it.)
+  if (kind === "seatbelt") {
+    await inRepoBox(box, "echo A=1 > .env; echo B=2 >> .env");
+    assert.equal(readFileSync(join(box, ".env"), "utf8"), "A=1\nB=2\n", "written in place, and added to");
+  }
 });
 
 // ---------- tsx's compile cache ----------
