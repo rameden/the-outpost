@@ -1,7 +1,7 @@
 // Dictation's page half: the sound as a 16 kHz WAV file whatever the microphone runs at, and a
 // listen from the press to the words, against a stand-in microphone and a stand-in ear.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MAX_SECONDS, PIECE, RATE, TROUBLE_MS, agree, cancel, onDictation, chooseProvider, chosenOf, dictation, dismiss, fit, forgetDictation, heard as wordsSoFar, keyPlace, level, levelOf, listenState, pcm, pieces, providersOf, refusedLine, resample, secretField, start, stop, switchTo, switchToMachine, wav, whereOf } from "./dictation.service.ts";
+import { MAX_SECONDS, PIECE, RATE, TROUBLE_MS, agree, cancel, onDictation, chooseProvider, chosenOf, dictation, discard, dismiss, fit, keptClip, tryAgain, forgetDictation, heard as wordsSoFar, keyPlace, level, levelOf, listenState, pcm, pieces, providersOf, refusedLine, resample, secretField, start, stop, switchTo, switchToMachine, wav, whereOf } from "./dictation.service.ts";
 import { LIVE, NO_KEY, READY, WHERE, fakeEar, fakeMic, machine, three, withMachine, type FakeMic } from "./dictation.fixtures.ts";
 import { setDictateKey } from "../config/shortcuts.ts";
 import { dictateLive } from "../stores/prefs.store.ts";
@@ -432,14 +432,260 @@ test("a clip the camp won't take, or can't turn into words, says why in the camp
   mic.speak(1);
   await stop();
   expect(dictation().trouble).toEqual({ what: "failed", line: "That was too long to send in one go. Try a shorter stretch." });
+  expect(keptClip()).toBeUndefined(); // too long once is too long again: nothing to try
   ear.status = 502; ear.error = "Gemini didn't answer.";
   void start("button", into);
   await heard();
   mic.speak(1);
   await stop();
-  expect(dictation().trouble).toEqual({ what: "failed", line: "Gemini didn't answer." });
+  // Said in the camp's words, with the clip kept to try again (below).
+  expect(keptClip()).toEqual({ line: "Gemini didn't answer.", seconds: 1 });
+  expect(dictation()).toEqual({ state: "idle" });
   expect(into).not.toHaveBeenCalled();
   expect(mic.live()).toBe(false);
+});
+
+// ---------- A clip whose request failed ----------
+// One listen of the given length, let go, with the ear answering as it's set to.
+async function say(seconds: number, o: { velocity?: boolean } = {}) {
+  void start("button", into, null, o);
+  await heard();
+  mic.speak(seconds);
+  await stop();
+}
+const bytesOf = (b: ArrayBuffer) => Array.from(new Uint8Array(b.slice(0, 4000)));
+
+test("a clip whose request fails is kept, with what went wrong, until it's tried again or discarded", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  ear.status = 502; ear.error = "Gemini didn't answer. Try again.";
+  void start("button", into);
+  await vi.waitFor(() => expect(dictation().state).toBe("listening"));
+  mic.speak(20);
+  const stopped = stop();
+  await vi.advanceTimersByTimeAsync(200);
+  await stopped;
+  expect(keptClip()).toEqual({ line: "Gemini didn't answer. Try again.", seconds: 20 });
+  expect(ear.clips).toHaveLength(1);
+  expect(mic.live()).toBe(false);
+  // It doesn't go by itself, as a line on what went wrong does.
+  await vi.advanceTimersByTimeAsync(TROUBLE_MS * 6);
+  expect(keptClip()?.seconds).toBe(20);
+  // The mic starts nothing new meanwhile: a slip of the key can't lose it.
+  const opened = mic.opened();
+  await start("key", into);
+  await start("button", into);
+  expect([dictation().state, mic.opened(), ear.clips.length]).toEqual(["idle", opened, 1]);
+
+  // Tried again while it still fails: the same clip, and it's still kept, with the new line.
+  ear.error = "Gemini says you've hit its rate limit.";
+  ear.status = 429;
+  await tryAgain();
+  expect(ear.clips).toHaveLength(2);
+  expect(bytesOf(ear.clips[1].bytes)).toEqual(bytesOf(ear.clips[0].bytes));
+  expect(ear.clips[1].bytes.byteLength).toBe(ear.clips[0].bytes.byteLength);
+  expect(keptClip()).toEqual({ line: "Gemini says you've hit its rate limit.", seconds: 20 });
+  expect(into).not.toHaveBeenCalled();
+
+  // Tried again once the camp can hear: the words go where the listen would have put them, and it's let go.
+  ear.status = 200; ear.text = "twenty seconds of speech";
+  const trying = tryAgain();
+  expect(dictation()).toEqual({ state: "sending", by: "button" });
+  expect(keptClip()?.trying).toBe(true);
+  await trying;
+  expect(into).toHaveBeenCalledExactlyOnceWith("twenty seconds of speech");
+  expect(ear.clips).toHaveLength(3);
+  expect(ear.clips[2].bytes.byteLength).toBe(ear.clips[0].bytes.byteLength);
+  expect(keptClip()).toBeUndefined();
+  expect(dictation()).toEqual({ state: "idle" });
+  // And the mic listens again.
+  void start("button", into);
+  await vi.waitFor(() => expect(dictation().state).toBe("listening"));
+});
+
+test("discarding a kept clip lets it go, and the mic listens again", async () => {
+  ear.status = 502; ear.error = "Gemini didn't answer.";
+  await say(2);
+  expect(keptClip()).toBeTruthy();
+  discard();
+  expect(keptClip()).toBeUndefined();
+  await tryAgain(); // nothing to try
+  expect(ear.clips).toHaveLength(1);
+  ear.status = 200;
+  await say(1);
+  expect(into).toHaveBeenCalledExactlyOnceWith("hello there");
+});
+
+test("every way a clip's request fails keeps it: the provider's error, a camp that can't be reached, an answer that never comes", async () => {
+  // The provider's own trouble, and a choice the camp can't read (a 400 with its line).
+  for (const [status, error] of [[502, "Couldn't reach Gemini."], [500, "Something broke."], [400, "Dictation is off: camp/listen.json, which says who hears you, is damaged (it isn't whole JSON)."], [401, "Sign in again."]] as const) {
+    ear.status = status; ear.error = error;
+    await say(1);
+    expect(keptClip(), String(status)).toEqual({ line: error, seconds: 1 });
+    discard();
+  }
+  // The camp can't be reached at all.
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => (String(url).startsWith("/api/listen/clip") ? Promise.reject(new TypeError("Failed to fetch")) : real(url, init))));
+  await say(1);
+  expect(keptClip()?.line).toMatch(/^Dictation didn't work: /);
+  discard();
+  vi.stubGlobal("fetch", real);
+  // The answer never comes: the wait runs out.
+  ear.status = 200;
+  ear.wait();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  void start("button", into);
+  await vi.waitFor(() => expect(dictation().state).toBe("listening"));
+  mic.speak(1);
+  const stopped = stop();
+  await vi.advanceTimersByTimeAsync(61_000);
+  await stopped;
+  expect(keptClip()).toEqual({ line: "The outpost didn't answer in time. Try again.", seconds: 1 });
+  expect(into).not.toHaveBeenCalled();
+});
+
+test("Esc while a kept clip is being tried again stops the try, and the clip is still kept; Esc on a new clip throws that one away", async () => {
+  ear.status = 502; ear.error = "Gemini didn't answer.";
+  await say(3);
+  ear.status = 200;
+  ear.wait();
+  const trying = tryAgain();
+  await vi.waitFor(() => expect(ear.clips).toHaveLength(2));
+  cancel();
+  ear.land();
+  await trying;
+  await settle();
+  expect(into).not.toHaveBeenCalled();
+  expect(keptClip()).toEqual({ line: "Gemini didn't answer.", seconds: 3 });
+  expect(dictation()).toEqual({ state: "idle" });
+  // Discarded while it's being tried: given up on, and the words that come back go nowhere.
+  ear.wait();
+  const again = tryAgain();
+  await vi.waitFor(() => expect(ear.clips).toHaveLength(3));
+  discard();
+  ear.land();
+  await again;
+  await settle();
+  expect([keptClip(), dictation().state, into.mock.calls.length]).toEqual([undefined, "idle", 0]);
+  // A clip that was never kept, thrown away while it's with the camp, is gone (as before).
+  ear.wait();
+  void start("button", into);
+  await heard();
+  mic.speak(1);
+  const sent = stop();
+  await vi.waitFor(() => expect(ear.clips).toHaveLength(4));
+  cancel();
+  await sent;
+  expect(keptClip()).toBeUndefined();
+});
+
+test("Velocity's hold-a-key path keeps its clip too, apart from the box's: tried again as Velocity's, and a new hold lets it go", async () => {
+  const heardBy = vi.fn();
+  ear.status = 502; ear.error = "Gemini didn't answer.";
+  void start("key", heardBy, null, { velocity: true });
+  await heard();
+  mic.speak(2);
+  await stop();
+  expect(keptClip(true)).toEqual({ line: "Gemini didn't answer.", seconds: 2 });
+  expect(keptClip()).toBeUndefined(); // the message box draws none of it
+  expect(dictation()).toEqual({ state: "idle", velocity: true });
+  // The box's own mic isn't held up by Velocity's clip, and its failure is kept beside it.
+  await say(1);
+  expect([keptClip()?.seconds, keptClip(true)?.seconds]).toEqual([1, 2]);
+  discard();
+  expect(keptClip(true)?.seconds).toBe(2);
+  // Tried again: sent as a clip of Velocity's, its words to Velocity.
+  ear.status = 200; ear.text = "open the terminal";
+  const trying = tryAgain(true);
+  expect(dictation()).toEqual({ state: "sending", by: "button", velocity: true });
+  await trying;
+  expect(ear.clips.at(-1)!.url).toBe("/api/listen/clip?velocity=1");
+  expect(heardBy).toHaveBeenCalledExactlyOnceWith("open the terminal");
+  expect(keptClip(true)).toBeUndefined();
+  expect(into).not.toHaveBeenCalled();
+  // A new hold is how a command is said again: the kept one gives way.
+  ear.status = 502;
+  void start("key", heardBy, null, { velocity: true });
+  await heard();
+  mic.speak(1);
+  await stop();
+  expect(keptClip(true)).toBeTruthy();
+  ear.status = 200;
+  void start("key", heardBy, null, { velocity: true });
+  expect(keptClip(true)).toBeUndefined();
+  await heard();
+  cancel();
+});
+
+// ---------- The page hidden or closed ----------
+const hide = (how: "hidden" | "visible") => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => how });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+afterEach(() => { delete (document as { visibilityState?: unknown }).visibilityState; });
+
+test("the page hidden: the box's listen ends as letting go ends it, with the microphone off at once and the words still written down", async () => {
+  void start("button", into);
+  await heard();
+  mic.speak(1);
+  hide("hidden");
+  expect(mic.live()).toBe(false);
+  expect(dictation().state).toBe("sending");
+  await vi.waitFor(() => expect(into).toHaveBeenCalledExactlyOnceWith("hello there"));
+  expect(ear.clips).toHaveLength(1);
+  // Coming back starts nothing by itself.
+  hide("visible");
+  expect([dictation().state, mic.live()]).toEqual(["idle", false]);
+});
+
+test("the page hidden while the microphone is still opening: none is left open when it arrives", async () => {
+  mic.hold();
+  void start("button", into);
+  await vi.waitFor(() => expect(mic.getUserMedia).toHaveBeenCalled());
+  await settle();
+  hide("hidden");
+  mic.allow();
+  await settle();
+  await settle();
+  expect([dictation().state, mic.live()]).toEqual(["idle", false]);
+  expect(ear.clips).toEqual([]);
+});
+
+test("the page hidden during a listen of Velocity's: thrown away, since half a command is no command", async () => {
+  const heardBy = vi.fn();
+  void start("button", heardBy, null, { velocity: true });
+  await heard();
+  mic.speak(1);
+  hide("hidden");
+  expect([dictation().state, mic.live()]).toEqual(["idle", false]);
+  await settle();
+  expect(ear.clips).toEqual([]);
+  expect(heardBy).not.toHaveBeenCalled();
+});
+
+test("the page closed: the microphone is off, a live listen is cancelled at the camp, and a clip on its way is given up on", async () => {
+  ear.state = LIVE;
+  void start("button", into);
+  await heard();
+  mic.speak(0.5);
+  await vi.waitFor(() => expect(ear.live.id).toBeTruthy());
+  window.dispatchEvent(new Event("pagehide"));
+  expect([dictation().state, mic.live()]).toEqual(["idle", false]);
+  await vi.waitFor(() => expect(ear.live.cancels).toEqual([ear.live.id]));
+  // A clip already with the camp.
+  ear.state = READY;
+  ear.wait();
+  void start("button", into);
+  await heard();
+  mic.speak(1);
+  const sent = stop();
+  await vi.waitFor(() => expect(ear.clips).toHaveLength(1));
+  window.dispatchEvent(new Event("pagehide"));
+  ear.land();
+  await sent;
+  await settle();
+  expect(into).not.toHaveBeenCalled();
+  expect([dictation().state, mic.live(), keptClip()]).toEqual(["idle", false, undefined]);
 });
 
 test("a listen ends by itself at the longest clip the page sends", async () => {
@@ -688,14 +934,23 @@ test("live: a failure after words have shown says what went wrong, and that the 
   ear.live.words("ship it");
   await vi.waitFor(() => expect(wordsSoFar()).toBe("ship it"));
   ear.live.failed("Gemini closed the connection before it had finished. Try again.");
-  await vi.waitFor(() => expect(dictation().trouble).toBeTruthy());
-  expect(dictation()).toEqual({ state: "idle", trouble: { what: "failed", line: "Gemini closed the connection before it had finished. Try again. The words heard so far weren't kept." } });
+  await vi.waitFor(() => expect(keptClip()).toBeTruthy());
+  // The words that showed are gone, but the page has all of the sound: it's kept as a clip.
+  expect(keptClip()).toEqual({ line: "Gemini closed the connection before it had finished. Try again.", seconds: 1 });
+  expect(dictation()).toEqual({ state: "idle" });
   expect(wordsSoFar()).toBe("");
   expect(mic.live()).toBe(false);
   await stop();
   await settle();
   expect(into).not.toHaveBeenCalled();
-  expect(ear.clips).toEqual([]); // no clip: the brief is that words once shown aren't swapped for a second hearing
+  expect(ear.clips).toEqual([]); // no clip by itself: the brief is that words once shown aren't swapped for a second hearing
+  // Asked for, it's heard again as a clip.
+  ear.text = "ship it today";
+  await tryAgain();
+  expect(ear.clips).toHaveLength(1);
+  expect(new Uint8Array(ear.clips[0].bytes).byteLength).toBe(44 + 0.5 * RATE * 2);
+  expect(into).toHaveBeenCalledExactlyOnceWith("ship it today");
+  expect(keptClip()).toBeUndefined();
 });
 
 test("live: the camp letting the listen go after words have shown (no sound reached it) is said the same way", async () => {
@@ -707,7 +962,7 @@ test("live: the camp letting the listen go after words have shown (no sound reac
   ear.live.words("ship");
   await vi.waitFor(() => expect(wordsSoFar()).toBe("ship"));
   ear.live.left();
-  await vi.waitFor(() => expect(dictation().trouble?.line).toBe("The outpost stopped listening: no sound reached it for a few seconds. The words heard so far weren't kept."));
+  await vi.waitFor(() => expect(keptClip()?.line).toBe("The outpost stopped listening: no sound reached it for a few seconds."));
   expect(into).not.toHaveBeenCalled();
 });
 

@@ -26,7 +26,7 @@ import type { CampState } from "../types/camp.ts";
 import { forgetTimings, spread, timings } from "./timings.ts";
 import { talkKey } from "./key.ts";
 import { showButton, useTopSpot, velocityButton } from "./spot.tsx";
-import { agreeToListen, answer, cutIn, dismissNote, escape, hold, lendHands, letGo, reset, setChanging, settle, turnNow, typed, useTurn, watchHearing, type Hands } from "./turn.ts";
+import { agreeToListen, answer, cutIn, discardHeard, dismissNote, escape, hold, lendHands, letGo, reset, setChanging, settle, tryHeardAgain, turnNow, typed, useTurn, watchHearing, type Hands } from "./turn.ts";
 
 // The bar's words: the pack's name for the Outrider, and whether this page may use Velocity at all.
 export const velocityHere = (S: CampState | null | undefined) => !!S?.velocity?.on && S.here !== false;
@@ -166,11 +166,12 @@ export function Velocity({ S, hands }: Props) {
   }, [on]);
 
   // A line back stays a while, then the bar folds away (unless you've started typing another).
+  // A line that offers a kept clip again stays until it's answered: folding it would let the clip go.
   useEffect(() => {
-    if (t.phase !== "done" && t.phase !== "error") return;
+    if ((t.phase !== "done" && t.phase !== "error") || t.again) return;
     const tm = setTimeout(settle, SETTLE_MS);
     return () => clearTimeout(tm);
-  }, [t.phase, t.line]);
+  }, [t.phase, t.line, t.again]);
 
   // A turn that's over folds the bar: settled after its line, cancelled, or cut in on. What you've
   // typed meanwhile keeps it open, and so does the microphone saying it can't be used (its line is
@@ -261,6 +262,10 @@ export function Velocity({ S, hands }: Props) {
     : t.note?.act === "voice" ? <>
       <Button small onClick={() => { dismissNote(); hands.command("settings", "voice"); }}>Open Settings → Voice</Button>
       <Button small variant="quiet" onClick={dismissNote}>Not now</Button></>
+    // What you said couldn't be written down, and its clip is kept (dictation.service.ts): send it again, or let it go.
+    : t.again && state === "error" ? <>
+      <Button small variant="primary" onClick={tryHeardAgain}>Try again</Button>
+      <Button small variant="quiet" onClick={discardHeard}>Discard</Button></>
     : undefined;
 
   // Their ring is their picture, drawn the way every crew member's is: the pack's drawing of them,

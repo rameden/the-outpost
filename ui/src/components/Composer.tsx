@@ -213,7 +213,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   pendingNow.current = pending;
 
   const focus = () => input.current?.focus();
-  const dictate = useDictate(input);
+  const dictate = useDictate(input, { draftKey, hidden, S });
 
   // Once new text is in the box, put the cursor where whoever changed it asked. (The box grows
   // with the message by itself, up to a point: see .mi in the stylesheet.)

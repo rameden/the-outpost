@@ -6,7 +6,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { listenLocally } from "../../../tests/helpers/stand-in.ts";
@@ -55,7 +55,7 @@ for (const k of ["GEMINI_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY"]) dele
 const { hear, listenState, chooseListener, setListenTimeoutForTests, wordsFor, CLIP_MAX, OUR_WORDS, VELOCITY_WORDS, LISTEN_PATH } = await import("./listen.service.ts");
 const crew = await import("../crew/crew.service.ts");
 const { PROVIDERS_PATH } = await import("../../providers/providers.provider.ts");
-const { writeJsonAtomic } = await import("../../utils/atomic.ts");
+const { writeJsonAtomic, unreadFiles } = await import("../../utils/atomic.ts");
 const { listener } = await import("../../routes/router.ts");
 const { listenRoutes } = await import("../../routes/listen.routes.ts");
 const { TOKEN } = await import("../outposts/key.service.ts");
@@ -289,11 +289,103 @@ test("the choice is kept in camp/listen.json, across a restart", async () => {
   answer = transcribed("Kept.");
   assert.deepEqual(await again.hear(wav(1)), { text: "Kept." });
   assert.equal(seen.at(-1)!.who, "openai");
-  // Nothing chosen, or a file that names nothing it knows: Gemini.
+  // Nothing chosen (no file): Gemini. A file from before there was a machine names only the provider.
   rmSync(LISTEN_PATH);
   assert.equal(listenState().provider, "gemini");
-  writeJsonAtomic(LISTEN_PATH, { provider: "whisper" });
-  assert.equal(listenState().provider, "gemini");
+  writeJsonAtomic(LISTEN_PATH, { provider: "elevenlabs" });
+  assert.deepEqual([listenState().provider, listenState().engine], ["elevenlabs", "provider"]);
+});
+
+// ---------- A choice that can't be read ----------
+// Each way camp/listen.json can be there and not say who hears. (Not there at all is the test above.)
+const spoiled: [string, () => void, RegExp][] = [
+  ["cut short", () => writeFileSync(LISTEN_PATH, '{"provider":"gemini","engine":"mach'), /is damaged \(it isn't whole JSON\)/],
+  ["empty", () => writeFileSync(LISTEN_PATH, ""), /is damaged/],
+  ["not a choice", () => writeFileSync(LISTEN_PATH, "[]"), /doesn't hold a choice/],
+  ["null", () => writeFileSync(LISTEN_PATH, "null"), /doesn't hold a choice/],
+  ["a provider this version doesn't know", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "whisper", engine: "provider" })), /names a provider this version of Outpost doesn't know \("whisper"\)/],
+  ["an engine this version doesn't know", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "openai", engine: "cloud" })), /names a way of hearing this version of Outpost doesn't know \("cloud"\)/],
+  ["a model this version doesn't know", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "openai", engine: "machine", model: "whisper-large" })), /names an on-machine model this version of Outpost doesn't know \("whisper-large"\)/],
+  ["a provider that isn't a name", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: 7 })), /names a provider this version of Outpost doesn't know/],
+];
+const asRoot = process.getuid?.() === 0; // root opens any file: the mode can't stand in for one that won't open
+if (!asRoot) spoiled.push(["can't be opened", () => chmodSync(LISTEN_PATH, 0o000), /couldn't be read \(EACCES/]);
+
+for (const chosen of ["gemini", "elevenlabs", "openai"] as const) {
+  test(`a choice that can't be read sends a clip nowhere, with ${chosen} chosen and every key held`, async (t) => {
+    useKeys(ALL);
+    answer = chosen === "gemini" ? words("Heard.") : chosen === "elevenlabs" ? scribed("Heard.") : transcribed("Heard.");
+    for (const [what, spoil, why] of spoiled) {
+      rmSync(LISTEN_PATH, { force: true });
+      chooseListener(chosen);
+      assert.deepEqual(await hear(wav(1)), { text: "Heard." });
+      seen.length = 0;
+      spoil();
+      t.after(() => { try { chmodSync(LISTEN_PATH, 0o600); } catch { /* gone */ } });
+      // The service, for a clip of dictation's and one of Velocity's.
+      for (const o of [{}, { velocity: true }]) {
+        await assert.rejects(hear(wav(1), o), (e: any) => e.fixable === true && /^Dictation is off: /.test(e.message) && e.message.includes(LISTEN_PATH) && why.test(e.message) && /Nothing you say is sent anywhere/.test(e.message), what);
+      }
+      // The routes: the clip is turned down with that line, and the state says nobody hears.
+      for (const query of ["", "?velocity=1"]) {
+        const res = await post(wav(1), {}, query);
+        assert.equal(res.status, 400, what);
+        assert.match((await res.json()).error, why, what);
+      }
+      const state = await (await fetch(`${base}/api/listen/state`, { headers: { "x-camp-token": TOKEN } })).json();
+      assert.deepEqual([state.ready, state.engine, state.provider, state.providerName, state.unread, state.live], [false, "none", "none", "nobody", true, false], what);
+      assert.match(state.reason, why, what);
+      assert.ok(state.reason.includes(LISTEN_PATH), what);
+      // The providers are all still listed, ready, to choose from.
+      assert.deepEqual(state.providers.map((p: any) => [p.id, p.ready]), [["gemini", true], ["elevenlabs", true], ["openai", true]]);
+      assert.equal(seen.length, 0, `${what}: no provider was asked`);
+      try { chmodSync(LISTEN_PATH, 0o600); } catch { /* gone */ }
+    }
+  });
+}
+
+test("a choice that can't be read is put right by choosing again, and a choice has to say who hears", async () => {
+  useKeys(ALL);
+  writeFileSync(LISTEN_PATH, '{"provider":"openai","engi');
+  // "Back to the provider" would be whichever was kept, and that's what's lost.
+  assert.throws(() => chooseListener(undefined, { engine: "provider" }), /Dictation is off: .*Say which provider, or this machine\./);
+  const refused = await set({ engine: "provider" });
+  assert.equal(refused.status, 400);
+  assert.equal(listenState().unread, true);
+  assert.equal(seen.length, 0);
+  // A model alone is this machine: a choice that sends nothing anywhere.
+  assert.deepEqual([chooseListener(undefined, { model: "moonshine-tiny" }).engine, JSON.parse(readFileSync(LISTEN_PATH, "utf8"))], ["machine", { provider: "gemini", engine: "machine", model: "moonshine-tiny" }]);
+  // A provider by name: heard by it from then on, and the state is whole again.
+  writeFileSync(LISTEN_PATH, "{{");
+  const res = await set({ provider: "elevenlabs" });
+  assert.equal(res.status, 200);
+  const { listen } = await res.json();
+  assert.deepEqual([listen.ready, listen.provider, listen.unread], [true, "elevenlabs", undefined]);
+  answer = scribed("Chosen again.");
+  assert.deepEqual(await hear(wav(1)), { text: "Chosen again." });
+  assert.equal(seen.at(-1)!.who, "elevenlabs");
+});
+
+test("a choice that can't be opened isn't saved over, and is the choice again once it opens", { skip: asRoot }, async (t) => {
+  useKeys(ALL);
+  chooseListener("openai");
+  chmodSync(LISTEN_PATH, 0o000);
+  t.after(() => { try { chmodSync(LISTEN_PATH, 0o600); } catch { /* gone */ } });
+  assert.equal(listenState().unread, true);
+  // Choosing can't put it right while it won't open: the file is left as it is, and the answer names it.
+  assert.throws(() => chooseListener("gemini"), (e: any) => e.message.includes(LISTEN_PATH) && /wasn't saved over/.test(e.message));
+  const res = await set({ provider: "gemini" });
+  assert.ok(res.status >= 400);
+  assert.ok((await res.json()).error.includes(LISTEN_PATH));
+  await assert.rejects(hear(wav(1)), /couldn't be read/);
+  assert.equal(seen.length, 0);
+  // It's among the files the page is told can't be read.
+  assert.ok(unreadFiles().some((f) => f.path === LISTEN_PATH));
+  chmodSync(LISTEN_PATH, 0o600);
+  assert.deepEqual([listenState().provider, listenState().ready, listenState().unread], ["openai", true, undefined]);
+  answer = transcribed("Still OpenAI.");
+  assert.deepEqual(await hear(wav(1)), { text: "Still OpenAI." });
+  assert.equal(seen.at(-1)!.who, "openai");
 });
 
 test("an unknown provider is refused, and the choice stays as it was", async () => {

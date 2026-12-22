@@ -11,8 +11,9 @@ import { createFeedStore } from "../feed/store.ts";
 import type { CampState } from "../types/camp.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { forgetModelLists } from "../hooks/useModelList.ts";
-import { TROUBLE_MS, forgetDictation } from "../services/dictation.service.ts";
-import { LIVE, NO_KEY, WHERE, fakeEar, fakeMic, machine, three, withMachine, type FakeMic } from "../services/dictation.fixtures.ts";
+import { TROUBLE_MS, dictation, forgetDictation, keptClip, start as startListen } from "../services/dictation.service.ts";
+import { placeGone } from "./Dictate.tsx";
+import { LIVE, NO_KEY, UNREAD, UNREAD_WHY, WHERE, fakeEar, fakeMic, machine, three, withMachine, type FakeMic } from "../services/dictation.fixtures.ts";
 import { SHORTCUTS, setDictateKey } from "../config/shortcuts.ts";
 import { dictateLive, dictateMode } from "../stores/prefs.store.ts";
 import * as bus from "../services/bus.service.ts";
@@ -505,9 +506,14 @@ test("live: a failure after words have shown says so in the snackbar, and the bo
   await act(async () => { ear.live.failed("Gemini closed the connection before it had finished. Try again."); await new Promise((r) => setTimeout(r, 10)); });
   const snack = await screen.findByRole("alert");
   expect(snack.textContent).toContain("Gemini closed the connection before it had finished.");
-  expect(snack.textContent).toContain("The words heard so far weren't kept.");
+  // The sound is still here: it's offered again as a clip.
+  expect(snack.textContent).toContain("What you said (1 s) is kept until you try again or discard it.");
   expect(dimmed(box)).toBeNull();
   expect(box.textContent).toBe("Ship it");
+  ear.text = "today";
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(box.textContent).toBe("Ship it today"));
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("live: with words as you speak turned off, nothing shows dimmed and a clip goes as before", async () => {
@@ -618,4 +624,253 @@ test("the setup leaves this machine out where the outpost can't run a model, and
   fireEvent.click(second.talk());
   expect((await setupNote()).querySelector("p")!.textContent).toBe("The on-machine speech engine (sherpa-onnx) isn't installed here.");
   expect(screen.getByRole("button", { name: "Open Settings → Voice" })).toBeTruthy();
+});
+
+// ---------- Where the box is, and leaving it ----------
+// The box at a place (a conversation by its draft key), which the test can move.
+const CONVERSATIONS = { ...S, history: { projects: [{ id: "general", name: "General" }, { id: "p1", name: "P1" }], conversations: [{ id: "A" }, { id: "B" }] } } as unknown as CampState;
+function place(at: { draftKey?: string; hidden?: boolean; S?: CampState } = {}) {
+  const ref = createRef<ComposerHandle>();
+  let now = { draftKey: "c:A" as string | undefined, hidden: false, S: CONVERSATIONS, ...at };
+  const el = () => <Composer ref={ref} S={now.S} store={createFeedStore()} refresh={() => {}} patch={() => {}} context={{ placeholder: "Ask…" }} draftKey={now.draftKey} hidden={now.hidden} />;
+  const view = render(el());
+  const box = view.container.querySelector<HTMLElement>(".mi")!;
+  act(() => ref.current!.focus());
+  const go = (to: Partial<typeof now>) => act(() => { now = { ...now, ...to }; view.rerender(el()); });
+  const talk = () => view.container.querySelector<HTMLElement>(".pc-composer__foot button[aria-label='Dictate'], button[aria-label='Dictate']")!;
+  const listening = () => waitFor(() => expect(dictation().state).toBe("listening"));
+  const pause = (ms = 20) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+  return { ref, box, go, talk, listening, pause, view };
+}
+const draftOf = (key: string) => localStorage.getItem(`camp-draft:${key}`);
+
+// Each way of leaving the conversation you're dictating in.
+const LEAVING: [string, (p: ReturnType<typeof place>) => void][] = [
+  ["another conversation", (p) => p.go({ draftKey: "c:B" })],
+  ["a full-page view (Projects, Jira, the wiki: no message box)", (p) => p.go({ hidden: true, draftKey: "projects" })],
+  ["the box put away where you are (the conversation turns out to be missing)", (p) => p.go({ hidden: true })],
+  ["a new conversation's page", (p) => p.go({ draftKey: "new:" })],
+  ["the box going away for good", (p) => act(() => p.view.unmount())],
+];
+for (const [how, leave] of LEAVING) {
+  test(`leaving by ${how} turns the microphone off at once, and what was said is still written down for where it was said`, async () => {
+    ear.text = "for A only";
+    ear.wait();
+    const p = place();
+    fireEvent.click(p.talk());
+    await p.listening();
+    act(() => mic.speak(2));
+    expect(mic.live()).toBe(true);
+    leave(p);
+    // Off before anything else: no waiting on the camp.
+    expect(mic.live()).toBe(false);
+    expect(dictation().state).not.toBe("listening");
+    await waitFor(() => expect(ear.clips).toHaveLength(1));
+    const focused = document.activeElement;
+    await act(async () => { ear.land(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(dictation().state).toBe("idle");
+    if (how.startsWith("the box put away where you are")) {
+      // Still the place it was said in: the words are in its box, which didn't take the keyboard.
+      expect(p.box.textContent).toBe("for A only");
+    } else {
+      // Somewhere else now: the words are in A's draft, not in the box in front of you, and the keyboard stays put.
+      expect(draftOf("c:A")).toBe("for A only");
+      if (!how.startsWith("the box going away")) expect(p.box.textContent).toBe("");
+      for (const other of ["c:B", "projects", "new:"]) expect(draftOf(other)).toBeNull();
+    }
+    expect(document.activeElement).toBe(focused);
+  });
+}
+
+test("leaving while the microphone is still opening: none is left open when the browser gives it", async () => {
+  mic.hold();
+  const p = place();
+  fireEvent.click(p.talk());
+  await waitFor(() => expect(mic.getUserMedia).toHaveBeenCalled());
+  p.go({ draftKey: "c:B" });
+  act(() => mic.allow());
+  await p.pause();
+  expect([dictation().state, mic.live(), ear.clips.length]).toEqual(["idle", false, 0]);
+});
+
+test("the key held when you leave: the listen ends there, and letting go later does nothing more", async () => {
+  ear.text = "held in A";
+  const p = place();
+  fireEvent.keyDown(p.box, { key: " ", code: "Space", ctrlKey: true, shiftKey: true });
+  await p.listening();
+  act(() => mic.speak(1));
+  p.go({ draftKey: "c:B" });
+  expect(mic.live()).toBe(false);
+  fireEvent.keyUp(p.box, { key: " ", code: "Space", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(draftOf("c:A")).toBe("held in A"));
+  expect(ear.clips).toHaveLength(1);
+  expect(p.box.textContent).toBe("");
+});
+
+test("words for a conversation you left are added to what its draft already holds, and a line says where they went", async () => {
+  localStorage.setItem("camp-draft:c:A", "Ship it");
+  ear.text = "today";
+  ear.wait();
+  const p = place();
+  await waitFor(() => expect(p.box.textContent).toBe("Ship it"));
+  fireEvent.click(p.talk());
+  await p.listening();
+  act(() => mic.speak(1));
+  p.go({ draftKey: "c:B" });
+  await waitFor(() => expect(p.box.textContent).toBe(""));
+  await act(async () => { ear.land(); await new Promise((r) => setTimeout(r, 20)); });
+  expect(draftOf("c:A")).toBe("Ship it today");
+  expect(p.box.textContent).toBe("");
+  const snack = p.view.container.querySelector(".composer-snack")!;
+  expect(snack.querySelector("b")?.textContent).toBe("Your words are in the draft where you said them.");
+  expect(snack.textContent).toContain("Go back there to find them in the message box.");
+  // Back in A, they're in the box.
+  p.go({ draftKey: "c:A" });
+  await waitFor(() => expect(p.box.textContent).toBe("Ship it today"));
+});
+
+test("back in the conversation before the words arrive: they go into its box, at the cursor", async () => {
+  ear.text = "for A only";
+  ear.wait();
+  const p = place();
+  fireEvent.click(p.talk());
+  await p.listening();
+  act(() => mic.speak(1));
+  p.go({ draftKey: "c:B" });
+  p.go({ draftKey: "c:A" });
+  await act(async () => { ear.land(); await new Promise((r) => setTimeout(r, 20)); });
+  expect(p.box.textContent).toBe("for A only");
+  expect(p.view.container.querySelector(".composer-snack")).toBeNull();
+});
+
+test("the conversation you spoke in is gone when the words arrive: they're dropped, and a line says so", async () => {
+  ear.text = "for A only";
+  ear.wait();
+  const p = place();
+  fireEvent.click(p.talk());
+  await p.listening();
+  act(() => mic.speak(1));
+  // You moved to B, and A was deleted meanwhile.
+  p.go({ draftKey: "c:B", S: { ...CONVERSATIONS, history: { ...CONVERSATIONS.history, conversations: [{ id: "B" }] } } as unknown as CampState });
+  await act(async () => { ear.land(); await new Promise((r) => setTimeout(r, 20)); });
+  expect(draftOf("c:A")).toBeNull();
+  expect(p.box.textContent).toBe("");
+  const snack = p.view.container.querySelector(".composer-snack")!;
+  expect(snack.querySelector("b")?.textContent).toBe("Your words were dropped.");
+  expect(snack.textContent).toContain("The conversation you said them in is gone.");
+  expect(snack.querySelector("[role=status]")).toBeTruthy(); // said plainly: nothing failed
+});
+
+test("what counts as gone: only a conversation or project the camp surely no longer has", () => {
+  expect(placeGone("c:A", CONVERSATIONS)).toBe(false);
+  expect(placeGone("c:Z", CONVERSATIONS)).toBe(true);
+  // Running or queued and not yet in the history: still there.
+  expect(placeGone("c:Z", { ...CONVERSATIONS, running: [{ id: "Z" }] } as unknown as CampState)).toBe(false);
+  expect(placeGone("c:Z", { ...CONVERSATIONS, queued: [{ id: "Z" }] } as unknown as CampState)).toBe(false);
+  expect(placeGone("p:p1", CONVERSATIONS)).toBe(false);
+  expect(placeGone("p:gone", CONVERSATIONS)).toBe(true);
+  for (const key of ["new:", "new:p1", "home", "projects"]) expect(placeGone(key, CONVERSATIONS)).toBe(false);
+  expect(placeGone("c:Z", null)).toBe(false); // nothing to go by: not gone
+  expect(placeGone(undefined, CONVERSATIONS)).toBe(true); // nowhere a draft is kept
+});
+
+test("Velocity's listen isn't the box's to end: leaving the conversation leaves it on", async () => {
+  const p = place();
+  const heardBy = vi.fn();
+  void startListen("key", heardBy, null, { velocity: true });
+  await p.listening();
+  p.go({ draftKey: "c:B" });
+  p.go({ hidden: true, draftKey: "projects" });
+  expect([dictation().state, mic.live()]).toEqual(["listening", true]);
+});
+
+// ---------- A clip whose request failed ----------
+test("a clip the camp can't write down is kept: the snackbar offers Try again and Discard, and stays", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  ear.status = 502; ear.error = "Gemini didn't answer. Try again.";
+  const p = place();
+  fireEvent.click(p.talk());
+  await vi.waitFor(() => expect(dictation().state).toBe("listening"));
+  act(() => mic.speak(20));
+  fireEvent.click(p.talk());
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  const snack = screen.getByRole("alert");
+  expect(snack.textContent).toContain("Gemini didn't answer.");
+  expect(snack.textContent).toContain("What you said (20 s) is kept until you try again or discard it.");
+  expect(p.box.textContent).toBe("");
+  // Not put away after ten seconds, as a plain line is.
+  await act(async () => { await vi.advanceTimersByTimeAsync(TROUBLE_MS * 3); });
+  expect(screen.getByRole("alert")).toBeTruthy();
+  // The mic starts nothing new while it waits.
+  const opened = mic.opened();
+  fireEvent.click(p.talk());
+  await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  expect([mic.opened(), dictation().state]).toEqual([opened, "idle"]);
+  // Try again, once the camp can hear: the same clip, and the words are in the box.
+  ear.status = 200; ear.text = "twenty seconds of speech";
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  expect(ear.clips).toHaveLength(2);
+  expect(ear.clips[1].bytes.byteLength).toBe(ear.clips[0].bytes.byteLength);
+  expect(p.box.textContent).toBe("twenty seconds of speech");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(keptClip()).toBeUndefined();
+});
+
+test("Discard, or closing the snackbar, lets a kept clip go", async () => {
+  ear.status = 502; ear.error = "Gemini didn't answer.";
+  for (const name of ["Discard", "Close"]) {
+    const p = place();
+    fireEvent.click(p.talk());
+    await p.listening();
+    act(() => mic.speak(1));
+    fireEvent.click(p.talk());
+    fireEvent.click(await screen.findByRole("button", { name }));
+    expect(keptClip()).toBeUndefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+  }
+});
+
+test("a kept clip tried again from another conversation still goes to the one it was said in", async () => {
+  ear.status = 502; ear.error = "Gemini didn't answer.";
+  const p = place();
+  fireEvent.click(p.talk());
+  await p.listening();
+  act(() => mic.speak(1));
+  fireEvent.click(p.talk());
+  await screen.findByRole("button", { name: "Try again" });
+  p.go({ draftKey: "c:B" });
+  // The offer is still there, in B.
+  ear.status = 200; ear.text = "said in A";
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(draftOf("c:A")).toBe("said in A"));
+  expect(p.box.textContent).toBe("");
+  expect(draftOf("c:B")).toBeNull();
+});
+
+// ---------- Nobody chosen ----------
+test("the outpost's record of who hears can't be read: no microphone is opened and nothing is sent; the setup says why and offers to choose again", async () => {
+  for (const by of ["button", "key"]) {
+    ear.state = UNREAD;
+    const say = vi.spyOn(bus, "say");
+    const p = place();
+    if (by === "button") fireEvent.click(p.talk()); else fireEvent.keyDown(p.box, { key: " ", code: "Space", ctrlKey: true, shiftKey: true });
+    const box = await screen.findByRole("group", { name: "Set up dictation" });
+    expect(box.textContent).toContain(UNREAD_WHY);
+    expect(box.textContent).not.toContain("A key is connected");
+    expect(box.textContent).not.toContain("free tier");
+    await waitFor(() => expect(mic.live()).toBe(false));
+    expect([ear.clips.length, ear.live.starts]).toEqual([0, 0]);
+    fireEvent.click(screen.getByRole("button", { name: "Open Settings → Voice" }));
+    expect(say).toHaveBeenCalledWith({ do: "command", name: "settings", arg: "voice" });
+    // Choosing one the outpost holds a key for puts it right, and the press goes ahead with it.
+    fireEvent.click(screen.getByRole("button", { name: "Use Gemini" }));
+    await waitFor(() => expect(ear.chosen).toHaveLength(by === "button" ? 1 : 2));
+    expect(ear.chosen.at(-1)).toBe("gemini");
+    await p.listening();
+    say.mockRestore();
+    cleanup();
+    forgetDictation();
+  }
 });

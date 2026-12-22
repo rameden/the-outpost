@@ -225,9 +225,11 @@ const LIVE: Partial<Record<SpeechId, LiveSpeech>> = { gemini: geminiLive };
 // Who would hear a live listen, as the ear's state has it: a provider with a live service, and
 // its id. Nobody when the model on this machine hears (listenmachine.service.ts): it takes a
 // clip whole and has no words to give as you speak, whichever provider is kept beside it.
-type Hearer = Pick<ListenState, "engine" | "provider">;
+// Nobody either when the choice can't be read (the state's engine and provider are then "none",
+// and it says unread): no listen is started and no sound goes to anyone.
+type Hearer = Pick<ListenState, "engine" | "provider"> & { unread?: boolean };
 function liveFor(state: Hearer): { id: SpeechId; speech: LiveSpeech } | undefined {
-  if (state.engine !== "provider" || state.provider === "machine") return undefined;
+  if (state.unread || state.engine !== "provider" || state.provider === "machine" || state.provider === "none") return undefined;
   const speech = LIVE[state.provider];
   return speech && { id: state.provider, speech };
 }
@@ -421,6 +423,8 @@ function stop(l: Listen, pieces: number | null): Promise<{ text: string }> {
 // Velocity's, sent its words as well as dictation's (wordsFor in listen.service.ts).
 export function startListening(o: { velocity?: boolean } = {}) {
   const state = listenState();
+  // Who hears isn't known (camp/listen.json can't be read): its line says so and names the file.
+  if (state.unread) throw new ProviderError(state.reason ?? "Dictation is off: who hears you couldn't be read.");
   const hearer = liveFor(state);
   if (!hearer) throw new ProviderError(`${state.engine === "machine" ? "The model on this machine" : state.providerName} has no live words in Outpost yet. Dictation with it sends a clip when you let go.`);
   const { speech } = hearer;

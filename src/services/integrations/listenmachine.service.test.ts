@@ -7,7 +7,7 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -62,7 +62,7 @@ const fetcher: typeof fetch = async (url) => {
   return new Response("not here", { status: 404 });
 };
 const STAND_IN = pathToFileURL(join(import.meta.dirname, "../../../tests/fixtures/listenmachine/sherpa.mjs")).href;
-async function use(o: { idleMs?: number; answerMs?: number; pkg?: string } = {}) {
+async function use(o: { idleMs?: number; answerMs?: number; pkg?: string; retryMs?: number } = {}) {
   await m.setMachineSeams({ fetch: fetcher, pkg: STAND_IN, models: models.map((s) => s.model), ...o });
 }
 
@@ -321,4 +321,165 @@ test("nothing of a clip is left on disk: the camp holds only the choice, the mod
   const want = models[0].model.files.map((f) => join(MODELS, models[0].model.repo, models[0].model.revision.slice(0, 12), f.path)).sort();
   assert.deepEqual(files(MODELS).sort(), want);
   for (const f of files(MODELS)) assert.ok(!/RIFF|WAVE/.test(readFileSync(f, "latin1")));
+});
+
+// ---------- A choice that can't be read, with this machine chosen ----------
+// Google, as it would be asked if the ear moved to the default: a stand-in that counts.
+let google = 0;
+const googleStandIn = http.createServer((req, res) => { req.resume(); req.on("end", () => { google++; res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: "heard by the Google stand-in" }] } }] })); }); });
+await new Promise<void>((ok) => googleStandIn.listen(0, "127.0.0.1", ok));
+after(() => { googleStandIn.closeAllConnections(); googleStandIn.close(); });
+const asRoot = process.getuid?.() === 0;
+
+test("this machine chosen and the choice can't be read: the clip goes nowhere, not to Google and not to the model", async (t) => {
+  process.env.GEMINI_SPEECH_BASE_URL = `http://127.0.0.1:${(googleStandIn.address() as { port: number }).port}`;
+  process.env.GEMINI_API_KEY = "test-not-a-key";
+  t.after(() => { delete process.env.GEMINI_SPEECH_BASE_URL; delete process.env.GEMINI_API_KEY; try { chmodSync(LISTEN_PATH, 0o600); } catch { /* gone */ } });
+  google = 0;
+  chooseListener(undefined, { engine: "machine", model: "moonshine-base" });
+  await fetched();
+  assert.deepEqual(await hear(wav(1)), { text: "the worktree is ready" });
+  await m.shutMachine();
+
+  const spoiled: [string, () => void, RegExp][] = [
+    ["cut short", () => writeFileSync(LISTEN_PATH, '{"provider":"gemini","engine":"mach'), /is damaged/],
+    ["a provider this version doesn't know", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "whisper", engine: "machine", model: "moonshine-base" })), /names a provider this version of Outpost doesn't know/],
+    ["a model this version doesn't know", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "gemini", engine: "machine", model: "moonshine-huge" })), /names an on-machine model/],
+  ];
+  if (!asRoot) spoiled.push(["can't be opened", () => chmodSync(LISTEN_PATH, 0o000), /couldn't be read/]);
+  for (const [what, spoil, why] of spoiled) {
+    spoil();
+    await assert.rejects(hear(wav(1)), (e: any) => /^Dictation is off: /.test(e.message) && e.message.includes(LISTEN_PATH) && why.test(e.message), what);
+    const res = await clip(wav(1));
+    assert.equal(res.status, 400, what);
+    assert.match((await res.json()).error, why, what);
+    const s = listenState();
+    assert.deepEqual([s.ready, s.engine, s.provider, s.unread], [false, "none", "none", true], what);
+    assert.equal(google, 0, `${what}: Google wasn't asked`);
+    assert.equal(m.machinePid(), undefined, `${what}: no model was started`);
+    // The model's own part of the state is still there, for Settings to offer it again.
+    assert.equal(s.machine.models[0].fetched, true);
+    try { chmodSync(LISTEN_PATH, 0o600); } catch { /* gone */ }
+    // Put right: opened again it's the choice it was; damaged, it's chosen again.
+    if (what !== "can't be opened") assert.equal(chooseListener("machine").engine, "machine");
+    assert.deepEqual(await hear(wav(1)), { text: "the worktree is ready" });
+    assert.equal(google, 0);
+    await m.shutMachine();
+  }
+});
+
+// ---------- A helper Outpost ended itself, and one that failed ----------
+const SLOW = (ms: number) => ({ ...MOONSHINE_FILES, "tokens.txt": `loads in ${ms} ms` });
+
+test("another model chosen while the first still loads: that clip is lost, and nothing is held against the first model", async () => {
+  models = [standIn("moonshine-base", SLOW(700)), standIn("parakeet", PARAKEET_FILES)];
+  await use();
+  chooseListener(undefined, { engine: "machine", model: "moonshine-base" });
+  await fetched();
+  await fetched("parakeet");
+  const first = hear(wav(1)).then((r) => r.text, (e) => e as Error & { passing?: boolean });
+  await until(() => listenState().machine.state === "loading");
+  chooseListener(undefined, { model: "parakeet" });
+  const second = await hear(wav(1));
+  assert.match(second.text, /the worktree is ready/);
+  const lost = await first as Error & { passing?: boolean };
+  assert.match(lost.message, /Stand-in Moonshine was stopped while it was starting .* Try again\./);
+  assert.equal(lost.passing, true, "a passing failure: the page keeps the clip to try again");
+  // Back to the first: it isn't "failed", and it hears.
+  const back = chooseListener(undefined, { model: "moonshine-base" });
+  assert.deepEqual([back.ready, back.machine.state === "failed", back.reason], [true, false, undefined]);
+  assert.deepEqual(await hear(wav(1)), { text: "the worktree is ready" });
+});
+
+test("a model removed, or the outpost closing, while it loads isn't a failed start either", async () => {
+  models = [standIn("moonshine-base", SLOW(700)), standIn("parakeet", PARAKEET_FILES)];
+  await use();
+  chooseListener(undefined, { engine: "machine", model: "moonshine-base" });
+  await fetched();
+  const waiting = hear(wav(1)).then((r) => r.text, (e) => (e as Error).message);
+  await until(() => listenState().machine.state === "loading");
+  await m.shutMachine(); // as the outpost closing does
+  assert.match(await waiting, /was stopped while it was starting/);
+  assert.deepEqual([listenState().ready, listenState().machine.state], [true, "idle"]);
+  const again = hear(wav(1)).then((r) => r.text, (e) => (e as Error).message);
+  await until(() => listenState().machine.state === "loading");
+  const gone = post("/api/listen/remove", { model: "moonshine-base" });
+  assert.match(await again, /was stopped while it was starting/);
+  assert.equal((await gone).status, 200);
+  assert.equal(listenState().machine.state, "missing");
+  await fetched();
+  assert.deepEqual(await hear(wav(1)), { text: "the worktree is ready" });
+});
+
+test("the idle timer a dead helper left doesn't end the next one while it loads", async () => {
+  models = [standIn("moonshine-base", SLOW(500)), standIn("parakeet", PARAKEET_FILES)];
+  await use({ idleMs: 400 });
+  chooseListener(undefined, { engine: "machine", model: "moonshine-base" });
+  await fetched();
+  await hear(wav(1)); // (the idle timer starts here)
+  const pid = m.machinePid()!;
+  process.kill(pid, "SIGKILL"); // our own helper, as the system would end it when memory runs out
+  await until(() => m.machinePid() === undefined && !alive(pid));
+  // The next clip starts a new helper, which is still loading when the old timer would have fired.
+  assert.deepEqual(await hear(wav(1)), { text: "the worktree is ready" });
+  assert.deepEqual([listenState().ready, listenState().machine.state], [true, "ready"]);
+  // Idle is still idle: the new helper is ended once it has gone unused.
+  const next = m.machinePid();
+  await until(() => m.machinePid() === undefined && !alive(next));
+  assert.equal(listenState().machine.state, "idle");
+});
+
+test("an idle helper is ended and nothing is held against the model: the next clip starts it again", async () => {
+  models = [standIn("moonshine-base", SLOW(200)), standIn("parakeet", PARAKEET_FILES)];
+  await use({ idleMs: 100 });
+  chooseListener(undefined, { engine: "machine", model: "moonshine-base" });
+  await fetched();
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(await hear(wav(1)), { text: "the worktree is ready" });
+    const pid = m.machinePid();
+    await until(() => m.machinePid() === undefined && !alive(pid));
+    assert.deepEqual([listenState().ready, listenState().machine.state], [true, "idle"]);
+  }
+});
+
+test("a start that really failed is held for a short while, says what failed, and is tried again when it's chosen or fetched again", async () => {
+  models = [standIn("moonshine-base", { ...MOONSHINE_FILES, "tokens.txt": "won't load" }), standIn("parakeet", PARAKEET_FILES)];
+  await use();
+  chooseListener("machine");
+  await fetched();
+  const WHY = /Stand-in Moonshine wouldn't start on this machine: this model won't load here\. It's tried again in half a minute, or at once when you choose it again in Settings → Voice\./;
+  await assert.rejects(hear(wav(1)), WHY);
+  assert.deepEqual([listenState().ready, listenState().machine.state], [false, "failed"]);
+  assert.match(listenState().reason!, WHY);
+  // Held: the next clip starts no process, and says the same.
+  await assert.rejects(hear(wav(1)), WHY);
+  assert.equal(m.machinePid(), undefined);
+  // Choosing the listener again, any way the page does it, clears it at once.
+  for (const body of [{ provider: "machine" }, { engine: "machine" }, { model: "moonshine-base" }]) {
+    const res = await post("/api/listen/set", body);
+    const { listen } = await res.json();
+    assert.deepEqual([res.status, listen.ready, listen.machine.state], [200, true, "idle"], JSON.stringify(body));
+    await assert.rejects(hear(wav(1)), WHY); // (it's tried, and this stand-in fails again)
+    assert.equal(listenState().machine.state, "failed");
+  }
+  // So does pressing Download for a model that's already here.
+  const res = await post("/api/listen/fetch", { model: "moonshine-base" });
+  assert.deepEqual([res.status, (await res.json()).listen.machine.state], [200, "idle"]);
+  // And by itself, once the short while is over.
+  await use({ retryMs: 150 });
+  await fetched();
+  await assert.rejects(hear(wav(1)), WHY);
+  assert.equal(listenState().machine.state, "failed");
+  await until(() => listenState().machine.state === "idle");
+  assert.equal(listenState().ready, true);
+});
+
+test("two clips waiting on one start that fails: both are told, and the pause is set once", async () => {
+  models = [standIn("moonshine-base", { ...MOONSHINE_FILES, "tokens.txt": "loads in 200 ms, and then won't load" }), standIn("parakeet", PARAKEET_FILES)];
+  await use();
+  chooseListener("machine");
+  await fetched();
+  const both = await Promise.allSettled([hear(wav(1)), hear(wav(1))]);
+  for (const r of both) assert.match(String((r as PromiseRejectedResult).reason?.message), /wouldn't start on this machine: this model won't load here/);
+  assert.equal(listenState().machine.state, "failed");
 });
