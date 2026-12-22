@@ -374,7 +374,7 @@ const watchPath = (p: string) => (p === "~" ? homedir() : p.startsWith("~/") ? j
 export function nothingChanged(job: Pick<Job, "watch" | "lastReport"> & { task?: string }, since?: string): boolean {
   if (!since || !job.lastReport || !job.watch?.length) return false;
   const at = new Date(since).getTime();
-  if (!Number.isFinite(at) || at > Date.now()) return false; // a date still to come (a clock since put right) says nothing about what's changed
+  if (!Number.isFinite(at) || aheadOf(since, new Date())) return false; // a date still to come (a clock since put right) says nothing about what's changed
   const budget = { left: WATCH_MAX_ENTRIES };
   for (const p of job.watch) {
     const newest = newestChange(watchPath(p), budget);

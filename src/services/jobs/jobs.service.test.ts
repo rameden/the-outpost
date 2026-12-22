@@ -2,7 +2,7 @@
 // otherwise, so every job written before the setting) or the same conversation each run.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -132,7 +132,7 @@ test("saving a watch job by hand keeps how far it has looked, unless what it wat
 
 // ---------- A clock put right, and a schedule nobody can read ----------
 
-const { giveBackSlot, isDue } = await import("./jobs.service.ts");
+const { giveBackSlot, isDue, nothingChanged } = await import("./jobs.service.ts");
 const { dueJobs, INBOX_PATH } = await import("./scheduler.service.ts");
 const { readFileSync } = await import("node:fs");
 const HOUR = 3_600_000;
@@ -174,4 +174,12 @@ test("a job whose run is going keeps the date it was stamped with until the run 
   saveJobs([plain("going", { lastRun: stamp })]);
   dueJobs();
   assert.equal(held("going").lastRun, new Date(now).toISOString(), "and once it's over the date is put right");
+});
+
+test("a watch job whose last look is dated well ahead of the clock runs, rather than taking nothing as changed", () => {
+  const folder = resolve("watched-ahead");
+  mkdirSync(folder, { recursive: true });
+  const job = { watch: [folder], lastReport: "all fine" };
+  assert.equal(nothingChanged(job, new Date(Date.now() + 60_000).toISOString()), true, "a minute is two clocks differing");
+  assert.equal(nothingChanged(job, new Date(Date.now() + 48 * HOUR).toISOString()), false);
 });
