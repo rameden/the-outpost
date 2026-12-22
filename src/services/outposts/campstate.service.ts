@@ -18,6 +18,7 @@ import { QM_DEFAULTS, quartermasterSpec } from "../run/quartermaster.service.js"
 import { resolveTurns } from "../run/agent.service.js";
 import { sandboxAvailable, sandboxKind } from "../run/sandbox.service.js";
 import { DEFAULT_ALLOW } from "../run/shell.service.js";
+import { canon } from "../../utils/platform.js";
 import { loadGoals } from "../run/goals.service.js";
 import { CREW, CREW_IDS, ownOf, activePack, packsLeftOut, currentName, takesQuests, type CrewId } from "../crew/crew.service.js";
 import { readMemory, recentSessions, listOutputs, workspace, ensureWorkspace } from "../memory/memory.service.js";
@@ -81,6 +82,21 @@ const unreadable = () => unreadFiles().filter((f) => f.path !== SETTINGS_PATH);
 
 // Spending from the quest log: every API call is logged once (the Quartermaster's own calls,
 // and each quest's), so summing entries doesn't double count.
+// What "Always allow" kept on approval cards, by the folder each was approved for (approvalFolder in
+// tools.tool.ts), with that folder as the page says it: null for this outpost's own (the page has the
+// word for it), a linked folder by its name, or the path of one that isn't linked any more (where
+// nothing runs, so it's only there to remove).
+function allowedIn(): { folder: string; where: string | null; allow: string[]; exact: string[] }[] {
+  const folders = shellSettings().folders;
+  if (!folders || typeof folders !== "object") return [];
+  const lines = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const here = canon(process.cwd()), links = loadLinks();
+  return Object.entries(folders).map(([folder, kept]) => {
+    const link = links.find((l) => canon(l.path) === folder);
+    return { folder, where: folder === here ? null : link ? `links/${link.name}` : folder, allow: lines(kept?.allow), exact: lines(kept?.exact) };
+  }).filter((f) => f.allow.length || f.exact.length);
+}
+
 function spending(all: ReturnType<typeof recentQuests>) {
   const now = Date.now();
   const day = new Date(); day.setHours(0, 0, 0, 0);
@@ -276,6 +292,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       approval: approvalLevel(),
       allow: shellSettings().allow ?? [],
       exact: shellSettings().exact ?? [],
+      allowedIn: allowedIn(), // what "Always allow" kept, by the folder each was approved for (allow and exact above have none: they hold in every folder)
       deny: shellSettings().deny ?? [],
       allowHosts: shellSettings().allowHosts ?? [],
       askAlways: shellSettings().ask ?? [],

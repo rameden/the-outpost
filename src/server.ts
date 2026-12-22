@@ -166,7 +166,8 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) { takesSignal(sig); 
 
 server.on("error", (err: NodeJS.ErrnoException) => {
   console.error(err.code === "EADDRINUSE"
-    ? `💥 Port ${PORT} is taken: another ${word("camp")} may be running. Stop it, or set OUTPOST_PORT to a free port.`
+    // (Not a second server of this outpost: the claim below is taken first and refuses that, whatever the port.)
+    ? `💥 Port ${PORT} is taken by something else: another outpost or another program, not Outpost ${OUTPOST.name}, which runs nowhere else. Stop what's on the port, or give this ${word("camp")} a port of its own (the port in camp/outpost.json, or CAMP_PORT when you start it by itself).`
     : `💥 ${word("Hq")} couldn't start: ${err.message}`);
   process.exit(1);
 });

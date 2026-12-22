@@ -5,8 +5,12 @@
 //   - no URLs and no flags that point it at another server or config (--registry, --prefix…)
 // Anything else still asks you. Add your own in camp/settings.json:
 //   "shell": { "allow": ["npm run build", "npm run test:*"] }      or  "shell": { "autoApprove": false }
-// "Always allow" on an approval adds that exact command to "shell": { "exact": [...] }, or a
-// pattern you agreed to ("pnpm exec jest *") to "allow".
+// "Always allow" on an approval keeps that exact command, or a pattern you agreed to ("pnpm exec
+// jest *"), for the folder the command ran in: "shell": { "folders": { "<folder>": { "exact": [...],
+// "allow": [...] } } }. It then runs unasked there and nowhere else. The lines of "allow" and "exact"
+// themselves have no folder: the ones you write in Settings, and the ones kept before folders were
+// saved. Those hold in every folder. In a run nobody is watching (a job, a trigger), whatever you
+// allowed runs inside the sandbox, and not at all on a machine that has none (see approvalOf).
 //
 // One wider case, for the wrapper the crew puts round a command (cd X && … 2>&1 | tail -30; echo …):
 // a command made of several parts runs without asking only when splitWrapped() below can read all
@@ -40,7 +44,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { shellSettings, approvalLevel, skillCommands, type ApprovalLevel } from "../outposts/settings.service.js";
-import { currentProjectId } from "./context.service.js";
+import { currentProjectId, isUnattended } from "./context.service.js";
+import { sandboxAvailable } from "./sandbox.service.js";
 import { getProject } from "../projects/conversations.service.js";
 import { refusedGitArgs, type GitSub } from "./gitflags.service.js";
 import { readCommand, readWords, HOLE, QHOLE, holed, type Ran } from "./command.service.js";
@@ -437,7 +442,7 @@ function pathValueOk(value: string): boolean {
 //   echo <text>            prints its words (the reader has already refused redirects and $( )); no * ? [ or ~
 //   tail / head            with a line or byte count and no file: they read what's piped to them
 //   true
-export type AutoOpts = { cdOk?: (folder: string) => boolean };
+export type AutoOpts = { cdOk?: (folder: string) => boolean; folder?: string; sandbox?: boolean };
 function wrapperPart(part: ShellPart, first: boolean, o: AutoOpts): boolean {
   const [cmd, ...args] = part.words;
   // echo prints its words. A * ? [ or ~ would have the shell fill in file names first, so those ask.
@@ -520,8 +525,38 @@ function simpleApproval(cmd: string, yours: string[]): "builtin" | "yours" | nul
     }
   }
   const matches = matcher(cmd);
-  if (builtinWords(words.map((w) => w.replace(/^['"]|['"]$/g, ""))) && (!matches("git branch") || gitBranchOnlyLists(words.slice(2))) && gitFlagsOk(words)) return "builtin";
+  const bare = words.map((w) => w.replace(/^['"]|['"]$/g, ""));
+  if (builtinWords(bare) && (!matches("git branch") || gitBranchOnlyLists(words.slice(2))) && gitFlagsOk(words)) return "builtin";
+  if (staysAsked(bare)) return null;
   return yours.some(matches) ? "yours" : null;
+}
+
+// What no line of an allow-list covers, however wide it is: the command asks each time (or is
+// allowed as that exact command, which you saw whole).
+//   - a word that names git's own data (.git/hooks/pre-commit, .git/config): what is written there
+//     git runs later, as you
+//   - git mv: it moves the file before it finds the place isn't one it keeps, so "git mv x
+//     .git/hooks/pre-commit" plants a hook, and through a symlink no word shows it
+//   - git rebase, in every form: -x (alone, glued to its command, or among other letters: -ix)
+//     runs the program it's given after each commit, and --continue, --skip and --edit-todo carry
+//     on with a list of steps kept in .git, where an "exec" line runs a program too. That list is
+//     written by whatever rebase came before, one run in the sandbox included, so no form of it
+//     can be told from its words to run nothing. (git cherry-pick --continue reads a list as
+//     well, and git refuses an "exec" line there.)
+//   - git apply --unsafe-paths (writes outside the folder) and --build-fake-ancestor (writes the
+//     file it names), by any start of their names
+const GIT_DATA = /(^|[/=:])\.git(\/|$)/i;
+const APPLY_LEAVES = ["unsafe-paths", "build-fake-ancestor"];
+function staysAsked(words: string[]): boolean {
+  if (words.slice(1).some((w) => GIT_DATA.test(w))) return true;
+  if (words[0] !== "git") return false;
+  // (What git does is its first word that isn't an option of git's own: git -C web rebase …)
+  const at = words.findIndex((a, k) => k > 0 && !a.startsWith("-") && words[k - 1] !== "-C");
+  if (at < 0) return false;
+  const sub = words[at], args = words.slice(at + 1);
+  if (sub === "mv" || sub === "rebase") return true;
+  if (sub === "apply") return args.some((a) => { const m = /^--([\w-]+)/.exec(a); return !!m && APPLY_LEAVES.some((full) => full.startsWith(m[1])); });
+  return false;
 }
 
 // A command of several parts (or one with a variable in front, or quotes): every part must be a
@@ -553,19 +588,49 @@ function wrappedApproval(command: string, yours: string[], o: AutoOpts): "builti
 //              command you approved for an imported skill. These run as you approved them.
 // o.cdOk: says whether a leading "cd <folder>" goes somewhere this run may work (tools.tool.ts knows;
 // without it, a command that starts with cd asks).
-export function autoApproval(command: string, o: AutoOpts = {}): "builtin" | "yours" | null {
+// o.folder: the folder the command is for (approvalFolder in tools.tool.ts). What "Always allow"
+// kept for that folder counts only with it; without it, only the lines that have no folder do.
+// o.sandbox: whether this machine has a sandbox (named only by tests; the machine's own answer otherwise).
+export type Approval = { by: "builtin" } | { by: "yours"; scope: "folder" | "everywhere" | "skill" };
+// And for one you allowed, how far that reaches:
+//   "folder"      kept from a card for the folder this command is for
+//   "everywhere"  a line with no folder: one you wrote in Settings, or kept before folders were saved
+//   "skill"       a command you approved for an imported skill (its own approval, pinned to the script)
+// What you allowed, you allowed with you here. In a run nobody is watching (a job, a trigger, the
+// watcher) a command you allowed runs only inside the sandbox (tools.tool.ts puts it there), as
+// the folder's checks and hooks do (verify.service.ts, hooks.service.ts): the command is yours,
+// what it runs is the folder's code, which that run may just have changed. On a machine with no
+// sandbox, then, nothing you allowed applies to such a run: approvalOf says so, and coveredBy is
+// the same answer without that, for saying why a command wasn't run.
+export function approvalOf(command: string, o: AutoOpts = {}): Approval | null {
+  const a = coveredBy(command, o);
+  return a?.by === "yours" && isUnattended() && !(o.sandbox ?? sandboxAvailable()) ? null : a;
+}
+export function coveredBy(command: string, o: AutoOpts = {}): Approval | null {
   const s = shellSettings();
   if (approvalNow() === "ask") return null;
   if (shellRule(command)) return null; // your deny and ask rules win over every allow
+  // (Read with care: the file can be edited by hand, and a line that isn't a line allows nothing.)
+  const lines = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const kept = o.folder && s.folders && typeof s.folders === "object" && Object.hasOwn(s.folders, o.folder) ? s.folders[o.folder] : undefined;
+  const here = { exact: lines(kept?.exact), allow: lines(kept?.allow) };
   // Commands you chose "Always allow" for run as-is, but only that exact command.
-  if (s.exact?.includes(command.trim())) return "yours";
-  const yours = [...(s.allow ?? []), ...approvedSkillPrefixes()];
+  if (here.exact.includes(command.trim())) return { by: "yours", scope: "folder" };
+  if (s.exact?.includes(command.trim())) return { by: "yours", scope: "everywhere" };
   // A second line is a second command: it is never folded into the first one's arguments.
   if (/[\n\r\0]/.test(command.trim())) return null;
-  const verdict = simpleApproval(command.trim().replace(/\s+/g, " "), yours) ?? wrappedApproval(command, yours, o);
+  const read = (yours: string[]) => simpleApproval(command.trim().replace(/\s+/g, " "), yours) ?? wrappedApproval(command, yours, o);
+  // The narrowest say-so that covers every part of it: this folder's own lines, then a skill's
+  // commands with them, then the lines with no folder.
+  const folder = here.allow, skill = approvedSkillPrefixes();
+  let verdict = read(folder);
+  if (verdict === "yours") return { by: "yours", scope: "folder" };
+  if (verdict === null && skill.length && (verdict = read([...folder, ...skill])) === "yours") return { by: "yours", scope: "skill" };
+  if (verdict === null && (verdict = read([...folder, ...skill, ...(s.allow ?? [])])) === "yours") return { by: "yours", scope: "everywhere" };
   // A built-in one runs unasked only if the reader finds the same thing in the line as it was matched on.
-  return verdict === "builtin" && !readsAsBuiltin(command) ? null : verdict;
+  return verdict === "builtin" && readsAsBuiltin(command) ? { by: "builtin" } : null;
 }
+export const autoApproval = (command: string, o: AutoOpts = {}): "builtin" | "yours" | null => approvalOf(command, o)?.by ?? null;
 export const isAutoApproved = (command: string): boolean => autoApproval(command) !== null;
 
 // ---------- "Always allow commands like this" ----------
@@ -584,7 +649,12 @@ const RUNS_NEXT = new Set(["exec", "run", "run-script", "x"]); // pnpm exec <too
 const INTERPRETERS = new Set(["node", "python", "python3", "ruby", "perl", "php", "tsx", "ts-node"]);
 const PY_MODULE_NO = /^(pip|ensurepip|venv|http\.server|smtpd|ftplib|webbrowser|urllib.*)$/;
 const pyModule = (cmd: string, sub?: string) => /^python3?$/.test(cmd) && sub === "-m";
-const GIT_OK = new Set(["add", "commit", "switch", "checkout", "merge", "rebase", "cherry-pick", "mv", "apply"]);
+// Not rebase (-x runs a program after each commit, and --continue whatever an earlier rebase left
+// to do), apply (a patch writes any file it names, and with --unsafe-paths outside the folder) or
+// mv (it can move a file into .git/hooks): each of those is asked about, or allowed as the exact
+// command you saw. A line for rebase or mv that is already on your allow-list covers nothing any
+// more, and one for apply only its forms that stay inside the folder (staysAsked).
+const GIT_OK = new Set(["add", "commit", "switch", "checkout", "merge", "cherry-pick"]);
 const RISKY_WORD = /^(install|i|ci|add|remove|rm|uninstall|un|update|up|upgrade|publish|dlx|create|init|link|login|logout|adduser|push|pull|fetch|clone|deploy|release|get|download|pip|pip3|sync|require|tool|self-update|audit|clean|prune|purge|reset|destroy|drop)$/;
 const WORD = /^[\w./@:+=-]+$/;
 

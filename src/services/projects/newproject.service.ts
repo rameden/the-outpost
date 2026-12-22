@@ -24,13 +24,14 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ask } from "../run/ask.service.js";
 import { addLink, cleanCommands, findLink, inside, loadLinks, markCampMade, setLinkSetup, setLinkVerify, type Link } from "./links.service.js";
-import { campGitEnv, SECRETS_OUT } from "../run/checkpoints.service.js";
+import { campGitEnvFor, SECRETS_OUT } from "../run/checkpoints.service.js";
 import { gitTop } from "./questtrees.service.js";
 import { OUTPOST, outpostsHome, outpostSlug } from "../../config/outpost.js";
 import { canon } from "../../utils/platform.js";
 import { autoApproval, shellRule, ruleWhy } from "../run/shell.service.js";
-import { campMode, godOn, sandboxOn } from "../../tools/tools.tool.js";
+import { approvalFolder, campMode, godOn, isOwnCode, sandboxOn } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
+import { selfEditAllowed } from "../outposts/settings.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { gitRunner, isGitCut } from "../../utils/gitrun.js";
 import { currentSignal } from "../run/context.service.js";
@@ -53,7 +54,9 @@ const GITIGNORE = ["node_modules/", ".env", ".env.*", "!.env.example", ".DS_Stor
 
 // (Its Stop is the run's. Making the repository goes on past it for a few seconds: by then the
 // folder is where it's going, and half a project helps nobody.)
-const { must, ask: gitSays } = gitRunner({ maxBuffer: 50_000_000, env: () => campGitEnv(), signal: currentSignal }); // (asked for at each run, as before)
+// (An adopted folder may come with a repository of its own: what its config names for git to run on
+// particular files, a clean filter on `git add`, is undone as it is everywhere the camp runs git.)
+const { must, ask: gitSays } = gitRunner({ maxBuffer: 50_000_000, env: (cwd, args) => campGitEnvFor(cwd, args), signal: currentSignal }); // (asked for at each run, as before)
 
 export type Started = { link: Link; path: string; state: "new" | "adopted" | "existing"; movedFrom?: string; commit: string };
 
@@ -84,6 +87,9 @@ async function cantAdopt(from: string, campRoot: string): Promise<string | undef
   // A crew member's outputs are theirs to make things in: a folder there can become a project.
   const output = top === CAMP && parts[1] === "agents" && parts[3] === "outputs" && parts.length >= 5;
   if (!output && (OUTPOST_OWN.has(top) || top.startsWith("."))) return `${top}/ is part of the outpost itself, not a project.`;
+  // Where the outpost runs in the folder its own code is in, moving a folder out of it changes that
+  // code as a write would (dist/ is the built server, and git tracks none of it): the same rule as the file tools.
+  if (isOwnCode(from) && !selfEditAllowed()) return `${rel} is in the folder the ${w("camp")}'s own code runs from, which the ${w("crew")} doesn't change. A folder made in an outputs folder can be adopted.`;
   // In an outpost that is itself a repository (Mae is the app's own checkout), what git tracks there is the outpost's.
   let tracked: string | null; // (null: it isn't a repository)
   try { tracked = await gitSays(campRoot, ["ls-files", "-z", "--", rel]); }
@@ -194,7 +200,7 @@ export async function agreeCommands(link: Link, want: { checks?: unknown[]; setu
     return lines.join("\n");
   }
   const unasked = (x: (typeof asked)[number]) => x.list.every((c) => !shellRule(c)) &&
-    (godOn() || x.list.every((c) => autoApproval(c) === "yours"));
+    (godOn() || x.list.every((c) => autoApproval(c, { folder: approvalFolder(link.path) }) === "yours"));
   if (!asked.every(unasked)) {
     const body = [`links/${link.name}/ (${link.path})`, ...asked.map((x) => (x.field === "verify"
       ? `\nChecks: run after each change there${sandboxOn() ? ", inside the sandbox" : ""}:`

@@ -53,6 +53,8 @@
 .exact-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .exact-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .exact-list code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The folder each one holds in (and "and commands like it" on a pattern): a long path is cut short, whole in its title. */
+.exact-list .pc-tag { flex: none; max-width: 40%; }
 .checks { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
 .skill-owner + .skill-owner { margin-top: 12px; }
 .skill-owner .pc-setsub { margin-top: 10px; margin-bottom: 8px; }

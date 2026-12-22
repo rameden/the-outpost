@@ -12,13 +12,13 @@ import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, 
 import { currentExpeditionId, currentOutside, currentQuestId, currentSignal, currentWorkspaces, isUnattended } from "../services/run/context.service.js";
 import { atWorkIn, placesOf, stopIfMoved } from "../services/run/atwork.service.js";
 import { emit } from "../services/run/events.service.js";
-import { autoApproval, approvalNow, shellRule, ruleNote, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
+import { approvalOf, coveredBy, approvalNow, shellRule, ruleNote, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
 import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isClaudeSettings, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
 import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
-import { childEnv, gitLook, gitSafeEnv, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
+import { SANDBOX_NEEDS, childEnv, gitLook, gitRepoSettingsSync, gitSafeEnv, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
@@ -86,15 +86,73 @@ export const offeredNow = (tools: Tool[]): Tool[] => tools.filter((t) => !t.offe
 export const CAMP_ROOT = outpostDir();
 const READ_ONLY = new Set([SKILLS, CAMP, ".git", "node_modules", "plugins"]);
 
-// The camp's own code. Agents can read it but not change it (unless you set "selfEdit": true in
-// camp/settings.json), so nothing they read can talk them into loosening the rules in this file
-// or in shell.service.ts. It only applies where the harness itself lives, not to a project's own src/.
-const HARNESS_DIRS = ["src", "dist", "tests", "evals"]; // dist/: the built server that `npm run prod` runs
-const HARNESS_FILES = ["package.json", "package-lock.json", "tsconfig.json"];
-function isHarnessCode(abs: string): boolean {
-  const rel = relative(HARNESS_ROOT, abs);
-  if (rel.startsWith("..") || isAbsolute(rel)) return false;
-  return HARNESS_FILES.includes(rel) || HARNESS_DIRS.includes(rel.split(sep)[0]);
+// The camp's own code: the folder the running server's code is in (CODE_ROOT, config/paths.ts),
+// whole. The crew reads it and changes none of it (unless you set "selfEdit": true in
+// camp/settings.json), so nothing they read can talk them into loosening the rules in this file,
+// or into writing what runs as you the next time Outpost starts: scripts/env.mjs, the page's
+// source, a package in node_modules, package.json's scripts, the repository's git hooks.
+//
+// The rule is the folder, not a list of what's in it: a folder added to the repository tomorrow is
+// read-only without anyone remembering to name it. What stays writable is named instead:
+//   notes/                 your working notes beside the code (git-ignored; nothing runs from them)
+//   camp/, skills/, plugins/ of the outpost that runs here (Mae's): its own data, under the camp's
+//                          own rules below (an agent's outputs folder, and nothing else)
+// It holds wherever the code is reached from: the outpost's own folder when that is the code's
+// (Mae), a linked folder that is the code's folder, holds it or is inside it, a symlink that leads
+// into it, and a run's own worktree of such a linked folder (what changes there lands in the
+// folder itself when the work is done). A checkout of Outpost that this server does not run from
+// is a project like any other: an outpost made to work on Outpost links one and edits it freely.
+//
+// Two more places count as the code, for what they are to it:
+//   - where its node_modules really is, when that's a link to somewhere else (an outpost run on a
+//     feature branch borrows the main checkout's: scripts/branches.ts)
+//   - the repository's main folder, when the code runs from a git worktree of it: the star chart
+//     and the outposts on main run from there, and the worktree's hooks and config are in its .git
+type OwnCode = { root: string; open: string[] };
+const CODE_WRITABLE = ["notes"];
+let ownCodeRoots: OwnCode[] | undefined;
+function ownCode(): OwnCode[] {
+  if (ownCodeRoots) return ownCodeRoots;
+  const roots = new Map<string, string[]>();
+  const add = (root: string, open: string[]) => { for (const r of new Set([root, realOf(root)])) if (!roots.has(r)) roots.set(r, open); };
+  add(HARNESS_ROOT, CODE_WRITABLE);
+  const modules = resolve(HARNESS_ROOT, "node_modules");
+  if (!inside(realOf(modules), realOf(HARNESS_ROOT))) add(realOf(modules), []);
+  // A worktree's .git is a file, "gitdir: <main>/.git/worktrees/<name>".
+  try {
+    const dotGit = resolve(HARNESS_ROOT, ".git");
+    if (lstatSync(dotGit).isFile()) {
+      const gitDir = resolve(HARNESS_ROOT, readFileSync(dotGit, "utf8").replace(/^gitdir:\s*/, "").trim());
+      const common = dirname(dirname(gitDir));
+      if (basename(dirname(gitDir)) === "worktrees") { if (basename(common) === ".git") add(dirname(common), CODE_WRITABLE); else add(common, []); }
+    }
+  } catch { /* no .git, or one that can't be read: the code's own folder is what's known */ }
+  return (ownCodeRoots = [...roots].map(([root, open]) => ({ root, open })).sort((a, b) => b.root.length - a.root.length));
+}
+// Whether a place is part of the camp's own code (and so not written while self-edit is off).
+// The nearest of the folders above that holds it decides.
+export function isOwnCode(abs: string): boolean {
+  const code = ownCode().find((c) => inside(abs, c.root));
+  if (!code) return false;
+  const first = relative(code.root, abs).split(sep)[0];
+  if (first && code.open.includes(first)) return false;
+  // The data of the outpost that runs in the code's folder: the camp's own rules decide there.
+  return ![CAMP_ROOT, realCamp()].some((camp) => [CAMP, SKILLS, "plugins"].some((own) => inside(abs, resolve(camp, own))));
+}
+// A place in a run's own worktree of a linked folder, as the place in that folder it will land in.
+function landsAt(abs: string): string | undefined {
+  for (const [name, ws] of Object.entries(currentWorkspaces())) {
+    if (!inside(abs, ws.path) && !inside(abs, realOf(ws.path))) continue;
+    const link = loadLinks().find((l) => l.name === name);
+    if (link) return resolve(link.path, relative(inside(abs, ws.path) ? ws.path : realOf(ws.path), abs));
+  }
+  return undefined;
+}
+const ownCodeAt = (abs: string): boolean => { const lands = landsAt(abs); return isOwnCode(abs) || (!!lands && isOwnCode(lands)); };
+// Why a write there is refused, or null where it isn't. `path` is how the agent named it.
+function ownCodeRefusal(path: string, self?: string): string {
+  return `${path} is in the folder the ${w("camp")}'s own code runs from, which is read-only to the ${w("crew")}. Work in a linked folder or your outputs folder` +
+    (self ? ` (${outputsDir(self)}/)` : "") + `. The user can let the ${w("crew")} change the ${w("camp")}'s own code in Settings → Approvals ("selfEdit": true in ${campFile("settings.json")}).`;
 }
 // Camp files that can hold tokens (connector env, the phone topic). Nobody's file tools read them.
 const PRIVATE_CAMP_FILES = new Set([
@@ -169,7 +227,7 @@ export function campPath(path: string, mode: "read" | "write", self?: string): s
     // Nor does a symlink inside such a link that leads into the camp.
     const real = realTarget(linked);
     if (inside(real, realCamp())) campRules(resolve(CAMP_ROOT, relative(realCamp(), real)), path, mode, self);
-    if (mode === "write" && (isHarnessCode(linked) || isHarnessCode(real)) && !selfEditAllowed()) throw new Error(`${path} is part of the ${w("camp")}'s own code, which is read-only.`);
+    if (mode === "write" && (ownCodeAt(linked) || ownCodeAt(real)) && !selfEditAllowed()) throw new Error(ownCodeRefusal(path, self));
     return linked;
   }
   const abs = resolve(CAMP_ROOT, path);
@@ -189,7 +247,7 @@ export function campPath(path: string, mode: "read" | "write", self?: string): s
       let inLink: string | undefined;
       try { inLink = resolveLinked(real, mode); } catch (e: any) { throw new Error(`${path} is a symlink, and where it leads is off limits: ${e.message}`); }
       if (!inLink) throw new Error(`${path} is a symlink that leads outside the outpost's folder, so file tools don't follow it.`);
-      if (mode === "write" && isHarnessCode(real) && !selfEditAllowed()) throw new Error(`${path} is part of the ${w("camp")}'s own code, which is read-only.`);
+      if (mode === "write" && ownCodeAt(real) && !selfEditAllowed()) throw new Error(ownCodeRefusal(path, self));
     }
     if (mode === "write" && isSymlink(abs)) throw new Error(`${path} is a symlink. File tools don't write through symlinks: write to the file it points to, by its own path.`);
   }
@@ -238,10 +296,7 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   // Nor a repository's own Outpost settings (.outpost/hooks.json runs commands once it's trusted).
   if (mode === "write" && parts.includes(".outpost")) throw new Error(`${path} is a repository's own Outpost settings (.outpost/), which file tools don't change. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isClaudeSettings(parts)) throw new Error(`${path} is a repository's Claude Code settings, whose hooks the ${w("camp")} runs once they're trusted, so file tools don't change it. If it needs changing, say what to change and the user will do it.`);
-  if (mode === "write" && isHarnessCode(abs) && !selfEditAllowed()) {
-    throw new Error(`${path} is part of the ${w("camp")}'s own code, which is read-only. Work in a linked folder or your outputs folder` +
-      (self ? ` (${outputsDir(self)}/)` : "") + `. The user can allow it with "selfEdit": true in ${campFile("settings.json")}.`);
-  }
+  if (mode === "write" && isOwnCode(abs) && !selfEditAllowed()) throw new Error(ownCodeRefusal(path, self));
 
   // camp/agents/<owner>/<area>/...
   if (top === CAMP && parts[1] === "agents" && parts[2]) {
@@ -368,14 +423,16 @@ const SHELL_MAX_BYTES = 2_000_000;
 // onExit: told how the command ended, with what it printed to stdout alone, for a caller that has
 // to tell output from complaint and one exit code from another (a job's script: see scheduler.service.ts).
 // input: what the command reads on stdin (a hook's JSON: hooks.service.ts); without it, stdin is closed.
+// (A name given as undefined is taken out of it: gitSafeExtra.)
 // op: the journal's operation id a bash call runs under (oplog.service.ts), kept with the record of
 // the command while it runs (foreground.service.ts), so a run picked up after a kill is told what became of it.
+export type ShellEnv = Record<string, string | undefined>;
 export type ShellExit = { code: number | null; stdout: string; stderr?: string; ended: string | null };
-export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: Record<string, string>; input?: string; onExit?: (exit: ShellExit) => void; op?: string };
+export type ShellOpts = { signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: ShellEnv; input?: string; onExit?: (exit: ShellExit) => void; op?: string };
 // Starts a command the way every crew command starts: in a process group of its own, with the
 // camp's environment without its secrets, in the sandbox if it's given one. stdin: "pipe" for a
 // command that's written to (a hook's input, a background process), else closed.
-async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPlan; env?: Record<string, string>; stdin: "pipe" | "ignore"; proxyTag?: string }): Promise<ChildProcess> {
+async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPlan; env?: ShellEnv; stdin: "pipe" | "ignore"; proxyTag?: string }): Promise<ChildProcess> {
   // Every command gets the camp's environment without its secrets (API keys, tokens: see childEnv
   // in sandbox.service.ts), sandboxed or not. The owner can let a name through with CAMP_SHELL_ENV_ALLOW.
   let env = childEnv(o.env);
@@ -573,14 +630,24 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   // plugins/ would otherwise have that folder as its project, writable whole.
   if (root && (inside(root, camp) || inside(camp, root))) {
     readOnly.push(resolve(camp, CAMP), resolve(camp, SKILLS), resolve(camp, "plugins"));
-    if (!selfEditAllowed()) readOnly.push(...HARNESS_DIRS.map((d) => resolve(HARNESS_ROOT, d)), ...HARNESS_FILES.map((f) => resolve(HARNESS_ROOT, f)));
     startFiles.push(...startFilesFor(camp));
   }
   // (A real folder only: a link put there would name somewhere else.)
+  const realDir = (p: string) => { try { return lstatSync(p).isDirectory(); } catch { return false; /* not made yet */ } };
   const outputs = self ? resolve(camp, outputsDir(self)) : "";
-  let ownOutputs = false;
-  try { ownOutputs = !!outputs && lstatSync(outputs).isDirectory(); } catch { /* not made yet */ }
-  const writableAgain = ownOutputs ? [outputs] : [];
+  const writableAgain = outputs && realDir(outputs) ? [outputs] : [];
+  // The camp's own code (isOwnCode above), whole, wherever a writable folder is inside it or
+  // holds it: the same rule as the file tools, so a folder new to the repository is covered here
+  // too. That takes in its .git (what a worktree of it shares for commits), its node_modules, and
+  // this run's own worktree of a linked folder that is the code's (its changes land there).
+  if (!selfEditAllowed()) {
+    for (const code of ownCode()) {
+      if (!writable.some((w) => inside(w, code.root) || inside(code.root, w))) continue;
+      readOnly.push(code.root);
+      writableAgain.push(...code.open.map((name) => resolve(code.root, name)).filter(realDir));
+    }
+    for (const w of writable) { const lands = landsAt(w); if (lands && lands !== w && isOwnCode(lands)) readOnly.push(w); }
+  }
   // The linked folders in reach, whose .outpost/ and .claude/settings*.json say which hooks run:
   // not written from a shell, as not by the file tools (the folders themselves, not a worktree).
   const hookRoots = [...new Set(loadLinks().map((l) => realOf(l.path)))].filter((p) => writable.some((w) => inside(p, w)));
@@ -591,7 +658,7 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
 // (scripts/env.mjs: CAMP_GH, CAMP_LAN, CAMP_SHELL_ENV_ALLOW, NODE_OPTIONS and the like decide what
 // runs outside the sandbox), which the hub reads too; and its tsconfig.json, which tsx reads from the
 // folder it starts in (scripts/outpost.ts, ui-dev.ts), whose "paths" can send an import of the camp's
-// code anywhere. In the code's own folder tsconfig.json is the camp's code (HARNESS_FILES), yours to
+// code anywhere. In the code's own folder tsconfig.json is the camp's code (isOwnCode), yours to
 // open to the crew with "selfEdit"; .env never is.
 function startFilesFor(camp: string): string[] {
   const own = camp === realOf(HARNESS_ROOT);
@@ -642,6 +709,33 @@ function listsWorktree(common: string, top: string): boolean {
   } catch { return false; }
 }
 
+// The folder an "Always allow" is kept for and holds in (settings.service.ts, approvalOf): the
+// project the command runs in, not the exact folder, so one kept in links/web/packages/app holds
+// in the rest of links/web and in every run's own worktree of it, and nowhere else.
+//   - in a run's own worktree of a linked folder: that linked folder
+//   - in the outpost's own folder: the outpost's folder
+//   - in a linked folder: the linked folder (the nearest, where one holds another)
+// By real path, so the same folder reached another way is the same folder.
+export function approvalFolder(dir: string): string {
+  const here = realOf(dir), links = loadLinks();
+  for (const l of links) { const ws = currentWorkspaces()[l.name]; if (ws && inside(here, realOf(ws.path))) return realOf(l.path); }
+  if (inside(here, realCamp())) return realCamp();
+  const link = links.map((l) => realOf(l.path)).filter((p) => inside(here, p)).sort((a, b) => b.length - a.length)[0];
+  return link ?? here;
+}
+
+// What keeps git from running a program the repository in `dir` names (gitSafeEnv, with what its
+// own config names for particular files undone), as the changes to make to a shell command's
+// environment: for a built-in read-only command (git status, git diff…) on a machine with no
+// sandbox to run it in. Throws GitRefused when that config can't be read: git isn't run there.
+function gitSafeExtra(dir: string): ShellEnv {
+  const plain = childEnv(), safe = gitSafeEnv(gitRepoSettingsSync(dir));
+  const extra: ShellEnv = {};
+  for (const [name, value] of Object.entries(safe)) if (plain[name] !== value) extra[name] = value;
+  for (const name of Object.keys(plain)) if (!(name in safe)) extra[name] = undefined;
+  return extra;
+}
+
 // God mode is for when you're here. A scheduled job has nobody watching and can be working from
 // what it read somewhere (a ticket, a page), so there it gets the sandbox instead.
 // Linux's sandbox (bubblewrap) gives each command a network of its own: a server started in it
@@ -662,6 +756,8 @@ const SANDBOX_STOPPED = /Operation not permitted|Read-only file system|Permissio
 const SANDBOX_HINT = "\n\n[Ran in the sandbox: no network (beyond any hosts the user allowed), and writes only inside this project. If that is why it failed " +
   "(an install, a download, a push), call bash again with unsandboxed: true and the user will be asked. Only that command: " +
   "a test or check that simply fails doesn't need it, and your next commands go through the sandbox as usual.]";
+const UNATTENDED_SANDBOX_HINT = "\n\n[Ran in the sandbox, as every command does in a run nobody is watching: no network (beyond any hosts the user allowed), and writes only inside this project. " +
+  "If that is why it failed, it can't be run from here: report what you would have run and why it needs more.]";
 // macOS's `open` (an app, a file, a link) is refused in the sandbox, and says so only as "error -54".
 const OPEN_REFUSED = /LSOpen\w*\(\) failed.*error -54/;
 const OPEN_HINT = "\n\n[The sandbox doesn't let a command open an app, a file or a link (macOS's `open`): what it opened would run outside the sandbox. " +
@@ -702,7 +798,7 @@ export function withoutLeadingSleep(command: string): { command: string; skipped
 // bash with background: true, once it's cleared to run: started through the registry
 // (procs.service.ts), with the same sandbox and environment as any command, and stdin left open.
 // Its id goes to the sandbox's proxy, so a host refused for it shows in its output.
-async function startInBackground(command: string, dir: string, o: { sandbox?: SandboxPlan; env: Record<string, string> }, self: string, scope?: ProcScope): Promise<string> {
+async function startInBackground(command: string, dir: string, o: { sandbox?: SandboxPlan; env: ShellEnv }, self: string, scope?: ProcScope): Promise<string> {
   const owner = { expedition: currentExpeditionId(), quest: currentQuestId(), agent: self };
   const r = await startProc({
     command, cwd: dir, owner, scope, signal: currentSignal(),
@@ -748,8 +844,9 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
 }
 const clipFirst = (text: string) => (text.length > 4_000 ? `…${text.slice(-4_000)}` : text).trimEnd();
 
-export function bashFor(self: string, was = "Artificer"): Tool {
-  const tool = shellFor(self, was);
+// o.sandbox: whether this machine has a sandbox (named only by tests; the machine's own answer otherwise).
+export function bashFor(self: string, was = "Artificer", o: { sandbox?: () => boolean } = {}): Tool {
+  const tool = shellFor(self, was, o.sandbox ?? sandboxAvailable);
   return {
     ...tool,
     run: async (input, ctx) => {
@@ -779,7 +876,7 @@ export async function reconcileShell(op: string): Promise<Reconciled & { why?: s
   };
 }
 
-function shellFor(self: string, was: string): Tool & { reconcile: (input: unknown, op: string) => Promise<Reconciled & { why?: string }> } {
+function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & { reconcile: (input: unknown, op: string) => Promise<Reconciled & { why?: string }> } {
   const called = () => CREW[self]?.name ?? was; // what they're called now (the theme pack can change it)
   return {
     reconcile: (_input, op) => reconcileShell(op),
@@ -835,11 +932,11 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       // Linux: a server can't run in the sandbox, where it would have a network of its own that
       // nothing else reaches, so it asks to run outside it (decision 25), saying why.
       const leaves = sandboxOn() && !unsandboxed && mustLeaveSandbox({ background, listens });
-      const start = (o: { sandbox?: SandboxPlan; env: Record<string, string> }): Promise<string> =>
+      const start = (o: { sandbox?: SandboxPlan; env: ShellEnv }): Promise<string> =>
         bg ? startInBackground(String(command), dir, o, self, lasting) : runShell(String(command), { signal, cwd: dir, op: ctx?.opId, ...o });
       // Looked at right before it starts, however long a card waited: a linked folder that was switched
       // to another branch since this run came to it isn't worked in any more (atwork.service.ts).
-      const go = async (o: { sandbox?: SandboxPlan; env: Record<string, string> }): Promise<string> => {
+      const go = async (o: { sandbox?: SandboxPlan; env: ShellEnv }): Promise<string> => {
         const places = placesOf(String(command), dir);
         const moved = stopIfMoved(places, called());
         if (moved) return refuse(ctx, moved);
@@ -859,32 +956,69 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       // Commands the user allowed themselves ("Always allow", their allow list) run as approved.
       // A leading "cd <folder>" counts as harmless only where cwd could have named the same folder.
       // (The same reading of the folder as shellStartDir: the camp, or a folder linked to this conversation.)
+      // cdTo: where that "cd" goes, as the reading that allowed it has it (startDir is the same
+      // folder read by shellStartDir's own pattern; this one is kept so the two can't differ unseen).
+      let cdTo: string | undefined;
       const cdOk = (to: string) => {
         const path = to.replace(/^~(?=\/|$)/, homedir());
-        try { shellDir(isAbsolute(path) || dir !== CAMP_ROOT ? resolve(dir, path) : path, self); return true; } catch { return false; }
+        try { cdTo = shellDir(isAbsolute(path) || dir !== CAMP_ROOT ? resolve(dir, path) : path, self); return true; } catch { return false; }
       };
-      const auto = autoApproval(String(command), { cdOk });
-      if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return auto === "builtin" ? start({ env }) : go({ env });
+      // What the sandbox answers with when a command it ran failed: which hosts it was kept from, and how to ask to leave it.
+      const inSandbox = async (): Promise<string> => {
+        const from = Date.now();
+        const out = await go({ sandbox: sandboxPlanFor(startDir, self), env });
+        if (!/^(Exit code|Couldn't run)/.test(out)) return out;
+        const hosts = refusedSince(from);
+        if (OPEN_REFUSED.test(out)) return out + OPEN_HINT;
+        return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + (envHint(out) || (campMode.unattended ? UNATTENDED_SANDBOX_HINT : SANDBOX_HINT));
+      };
+      const shortCommand = String(command).split("\n")[0].slice(0, 120);
+      const allowed = approvalOf(String(command), { cdOk, folder: approvalFolder(startDir), sandbox: hasSandbox() });
+      const auto = allowed?.by ?? null;
+      if (allowed?.by === "yours") {
+        // With you here it runs as you approved it. With nobody here (a job, a trigger, the
+        // watcher) it runs in the sandbox, whatever the approval level and whatever `unsandboxed`
+        // says: what you allowed was a command, not whatever a run nobody watches has made of
+        // the files it reads. That goes for one you approved for an imported skill too. (On a
+        // machine with no sandbox nothing you allowed gets this far in such a run: approvalOf.)
+        // The folder's checks and hooks are held to the same in verify.service.ts and hooks.service.ts.
+        if (!campMode.unattended) return go({ env });
+        if (mustLeaveSandbox({ background, listens })) return refuse(ctx, `Not run: nobody is watching this run, so a command you allowed runs only inside the sandbox, and this one can't. ${LISTEN_WHY} If it doesn't need to serve on a port (a watcher, a build), start it with listens: false.`);
+        const out = await inSandbox();
+        if (/^(Exit code|Couldn't run)/.test(out) && SANDBOX_STOPPED.test(out)) emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `⊘ ${shortCommand} (the sandbox stopped it: nobody is watching this run, so a command you allowed runs in the sandbox)` });
+        return out;
+      }
       // The built-in ones are read-only by definition, so where there is a sandbox they run in it
       // with nothing writable: "git diff" in a folder whose git config names a program to run
       // (diff.external, a filter, fsmonitor) can't be used to get out of the sandbox. Git is told
       // not to take its optional locks, since it can't write the index here. With unsandboxed: true
       // the command is treated like any other and waits for the user.
+      // Where there is no sandbox (Linux without bubblewrap) they run as they are, and git is given
+      // the settings the camp's own git runs under, which switch those programs off. If the
+      // repository's config can't be read to do that, the command isn't run.
+      if (auto === "builtin" && !hasSandbox()) {
+        let safe: ShellEnv = {};
+        if (/\bgit\b/.test(String(command))) {
+          // (Read where git will run: a folder the line goes to first can be a repository of its own.)
+          const gitAt = cdTo ?? startDir;
+          try { safe = gitSafeExtra(gitAt); }
+          catch (e) { return refuse(ctx, `Not run: git's settings in ${displayPath(gitAt)} couldn't be read (${e instanceof Error ? e.message : String(e)}), and there's no sandbox on this machine to run git in without knowing what they'd have it start. Read the files with read_file, grep and glob instead, and say what you needed.`); }
+        }
+        return start({ env: { ...env, ...safe } });
+      }
       if (auto === "builtin" && !unsandboxed) {
         const out = await start({ sandbox: readOnlyPlanFor(dir, self), env: { ...env, GIT_OPTIONAL_LOCKS: "0" } });
         return /^(Exit code|Couldn't run)/.test(out) && SANDBOX_STOPPED.test(out) ? out + READ_ONLY_HINT : out;
       }
       // God mode: everything else runs as it is, without asking. (Your "always ask" rules still ask.)
       if (godOn() && !rule) return go({ env });
-      if (sandboxOn() && !unsandboxed && !rule && !leaves) {
-        const from = Date.now();
-        const out = await go({ sandbox: sandboxPlanFor(startDir, self), env });
-        if (!/^(Exit code|Couldn't run)/.test(out)) return out;
-        const hosts = refusedSince(from);
-        if (OPEN_REFUSED.test(out)) return out + OPEN_HINT;
-        return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + (envHint(out) || SANDBOX_HINT);
-      }
+      if (sandboxOn() && !unsandboxed && !rule && !leaves) return inSandbox();
       if (campMode.unattended) {
+        // One you allowed, on a machine with no sandbox to run it in: said as the checks and hooks say it.
+        if (!hasSandbox() && coveredBy(String(command), { cdOk, folder: approvalFolder(startDir) })?.by === "yours") {
+          emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `⊘ ${shortCommand} (not run: nobody is watching this run, so a command you allowed runs only inside the sandbox, and this machine has none)` });
+          return refuse(ctx, `Not run: nobody is watching this run, so a command you allowed runs only inside the sandbox, and this machine has none. ${SANDBOX_NEEDS} Report what you would have run, so the user can run it.`);
+        }
         return refuse(ctx, "Not run: this run was started by a scheduled job or a trigger, with nobody here to approve that command. " + (leaves ? LISTEN_WHY + " " : "") +
           "Only simple read-only commands (ls, git status, git diff…) run unattended. Report what you would have run.");
       }
@@ -915,8 +1049,9 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       const said = await ask({ kind: "shell", title: `⚔️  The ${called()} wants to run a shell command${bg ? " in the background" : ""}:`, body: command + where + note, ...(like ? { like } : {}) }, undefined, settle);
       const ok = said.toLowerCase();
       // "always": run it, and stop asking about this exact command. "like:": stop asking about commands the pattern covers.
-      if (ok === "a" || ok === "always") allowShellCommand(String(command));
-      else if (ok.startsWith(LIKE)) allowShellPattern(said.slice(LIKE.length));
+      // Kept for the folder this command ran in (approvalFolder), and looked up by it: it isn't asked about there again, and is everywhere else.
+      if (ok === "a" || ok === "always") allowShellCommand(String(command), approvalFolder(startDir));
+      else if (ok.startsWith(LIKE)) allowShellPattern(said.slice(LIKE.length), approvalFolder(startDir));
       else if (ok !== "y") {
         // Nothing ran: the journal has this call as not run, not as one that may have got half-way.
         // (Stop, and the outpost closing, answer a waiting card with a no as well: the run that

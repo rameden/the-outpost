@@ -16,7 +16,8 @@ test("the approval level, the allow-list, and removing an always-allowed command
   fireEvent.change(screen.getByLabelText("Allowed command prefixes"), { target: { value: "npm run build\npytest" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save allowed command prefixes" })); });
   fireEvent.click(screen.getByRole("button", { name: /\d+ commands?$/ })); // the always-allowed list is folded
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove" })); });
+  expect(screen.getByText("Every folder")).toBeTruthy(); // kept before the folder was saved with each one
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove npm test -- --watch=false (Every folder)" })); });
   expect(posts).toEqual([
     { path: "/api/approvals", body: { level: "ask" } },
     { path: "/api/shell", body: { allow: ["npm run build", "pytest"] } },
@@ -36,7 +37,7 @@ test("always-allowed commands fold to a count, can be searched, and are all remo
   fireEvent.change(screen.getByLabelText("Search always-allowed commands"), { target: { value: "PNPM" } });
   expect(within(fold).getByText("2 of 3 match")).toBeTruthy();
   expect(within(fold).queryByText("npm test -- --watch=false")).toBeNull();
-  expect(within(fold).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+  expect(within(fold).getAllByRole("button", { name: /^Remove .+ \(Every folder\)$/ })).toHaveLength(2);
 
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove all" })); });
   expect(posts).toEqual([]); // asked first: nothing is removed yet
@@ -44,6 +45,47 @@ test("always-allowed commands fold to a count, can be searched, and are all remo
   expect(within(sure).getByText("Remove all 3 always-allowed commands?")).toBeTruthy();
   await act(async () => { fireEvent.click(within(sure).getByRole("button", { name: "Remove all" })); });
   expect(posts).toEqual([{ path: "/api/shell", body: { exact: [] } }]);
+});
+
+test("an always-allowed command shows the folder it holds in, and is removed from that folder alone", async () => {
+  const S = camp({ exact: ["pnpm lint"] });
+  S.settings.allowedIn = [
+    { folder: "/repos/web", where: "links/web", allow: ["pnpm exec jest *"], exact: ["pnpm lint"] },
+    { folder: "/outposts/mae", where: null, allow: [], exact: ["node tools/report.mjs"] },
+    { folder: "/repos/gone", where: "/repos/gone", allow: [], exact: ["make check"] },
+  ];
+  const refresh = vi.fn();
+  render(<><Settings S={S} section="approvals" setSection={() => {}} refresh={refresh} onAttachLink={() => {}} onClose={() => {}} /><ConfirmHost /></>);
+  const fold = screen.getByText("5 commands").closest(".exact-fold") as HTMLElement;
+  fireEvent.click(within(fold).getByRole("button", { name: "5 commands" }));
+  const row = (line: string, where: string) => within(fold).getByRole("button", { name: `Remove ${line} (${where})` }).closest("li") as HTMLElement;
+  // The same line kept twice is two entries: one for every folder, one for the folder it was approved in.
+  expect(within(row("pnpm lint", "Every folder")).getByText("Every folder")).toBeTruthy();
+  expect(within(row("pnpm lint", "links/web")).getByText("links/web")).toBeTruthy();
+  expect(within(row("node tools/report.mjs", "This camp's folder")).getByText("This camp's folder")).toBeTruthy();
+  expect(within(row("make check", "/repos/gone")).getByText("/repos/gone")).toBeTruthy(); // a folder that isn't linked any more: its path
+  // A pattern says it covers more than the one command.
+  expect(within(row("pnpm exec jest *", "links/web")).getByText("and commands like it")).toBeTruthy();
+  expect(within(row("pnpm lint", "links/web")).queryByText("and commands like it")).toBeNull();
+  // Search finds a folder as well as a command.
+  fireEvent.change(screen.getByLabelText("Search always-allowed commands"), { target: { value: "links/web" } });
+  expect(within(fold).getByText("2 of 5 match")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Search always-allowed commands"), { target: { value: "" } });
+
+  await act(async () => { fireEvent.click(within(fold).getByRole("button", { name: "Remove pnpm lint (links/web)" })); });
+  await act(async () => { fireEvent.click(within(fold).getByRole("button", { name: "Remove pnpm exec jest * (links/web)" })); });
+  await act(async () => { fireEvent.click(within(fold).getByRole("button", { name: "Remove pnpm lint (Every folder)" })); });
+  expect(posts).toEqual([
+    { path: "/api/shell/forget", body: { folder: "/repos/web", kind: "exact", line: "pnpm lint" } },
+    { path: "/api/shell/forget", body: { folder: "/repos/web", kind: "allow", line: "pnpm exec jest *" } },
+    { path: "/api/shell", body: { exact: [] } },
+  ]);
+  posts.length = 0;
+  await act(async () => { fireEvent.click(within(fold).getByRole("button", { name: "Remove all" })); });
+  const sure = screen.getByRole("alertdialog");
+  expect(within(sure).getByText("Remove all 5 always-allowed commands?")).toBeTruthy();
+  await act(async () => { fireEvent.click(within(sure).getByRole("button", { name: "Remove all" })); });
+  expect(posts).toEqual([{ path: "/api/shell", body: { exact: [] } }, { path: "/api/shell/forget", body: { all: true } }]);
 });
 
 test("the sandbox level is off where the sandbox isn't available", () => {

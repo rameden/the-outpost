@@ -25,7 +25,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { STATUS_CODES } from "node:http";
 import type { BrowserTab } from "../shared/browser.js";
-import { CAMP_ROOT, pageOf, refuse, type Handler, type Tool } from "./tools.tool.js";
+import { CAMP_ROOT, campPath, pageOf, refuse, type Handler, type Tool } from "./tools.tool.js";
 import { w } from "../services/crew/words.service.js";
 import { outputsDir } from "../config/paths.js";
 import { ask } from "../services/run/ask.service.js";
@@ -240,6 +240,8 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
         const ext = shot.type === "png" ? "png" : "jpg";
         const rel = `${outputsDir(self)}/browser/${B.shotName(shot.url, new Date()).replace(/\s+/g, "-")}${shot.full ? "-full" : ""}.${ext}`;
         const abs = resolve(root, rel);
+        // (Where it really lands has to be a place this agent's file tools may write: a link put in the outputs folder can't send the picture somewhere else.)
+        if (root === CAMP_ROOT) campPath(rel, "write", self);
         mkdirSync(dirname(abs), { recursive: true });
         writeFileSync(abs, Buffer.from(shot.data, "base64"));
         const said = `A picture of ${at(shot)} (${shot.width}×${shot.height}${shot.full ? ", the whole page" : ""}${shot.cut ? ", cut off partway: the page is longer than one picture" : ""}), saved to ${rel}.`;

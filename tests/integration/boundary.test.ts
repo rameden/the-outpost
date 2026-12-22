@@ -64,7 +64,8 @@ symlinkSync(join(site, ".env"), "into-site-env");
 const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, readOnlyPlanFor, strayWorkspacePath, rl } = await import("../../src/tools/tools.tool.ts");
 const { addLink, removeLink } = await import("../../src/services/projects/links.service.ts");
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
-const { setShellLists, setShellSandbox } = await import("../../src/services/outposts/settings.service.ts");
+const { setShellLists, setShellSandbox, setSelfEdit } = await import("../../src/services/outposts/settings.service.ts");
+const codeOpen = async (t: { after: (fn: () => unknown) => void }) => { await setSelfEdit(true); t.after(() => setSelfEdit(false)); };
 const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS, KEY_FILES } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
 const explorer = await import("../../src/services/projects/explorer.service.ts");
@@ -78,6 +79,9 @@ const { ensureProxy, stopProxy } = await import("../../src/services/run/netproxy
 // A folder that isn't under a temp folder, for what only shows there: the sandbox lets every
 // command write in temp folders, so "this can't be written" needs a project somewhere else.
 // node_modules/.cache is ignored by git and is where tools keep throwaway files.
+// (It is inside the folder the camp's own code runs from, which a sandboxed command writes nothing in
+// while self-edit is off: own-code.test.ts. The live tests that work there are about what the
+// sandbox does in a project, so their outpost has self-edit on for as long as each runs: codeOpen.)
 let probe = join(REPO, "node_modules", ".cache", `mae-boundary-${process.pid}`);
 try { mkdirSync(probe, { recursive: true }); probe = realpathSync.native(probe); } catch { probe = ""; }
 const live = sandboxKind() === "seatbelt" && !!probe;
@@ -514,7 +518,8 @@ test("the sandbox profile: an agent's own outputs are writable inside the read-o
   assert.ok(at("--bind", outputs, outputs) > at("--ro-bind", join(camp, "camp"), join(camp, "camp")));
 });
 
-test("live: a sandboxed command can't plant git config or hooks in the project, in any repository", { skip: !live }, async () => {
+test("live: a sandboxed command can't plant git config or hooks in the project, in any repository", { skip: !live }, async (t) => {
+  await codeOpen(t);
   const proj = newRepo(join(probe, "plant"));
   const wt = join(proj, "wt");
   git(proj, "worktree", "add", "-q", "-b", "wt-plant", wt);
@@ -577,7 +582,8 @@ test("the sandbox profile: no AppleEvents, so osascript can't have Terminal (or 
 
 // SB2: a repository made in a temp folder (where git's config can be written), with a config that
 // names a program, brought into the project by moving the folder it is in.
-test("live: a sandboxed command can't swap the project, or a repository in it, for one made in a temp folder, nor mount one there; one moved in beside them runs nothing when the camp runs git", { skip: !live }, async () => {
+test("live: a sandboxed command can't swap the project, or a repository in it, for one made in a temp folder, nor mount one there; one moved in beside them runs nothing when the camp runs git", { skip: !live }, async (t) => {
+  await codeOpen(t);
   const proj = newRepo(join(probe, "swap"));
   const inner = newRepo(join(proj, "pkgs", "inner"));
   const deep = newRepo(join(proj, "a", "b", "c", "d", "e", "deep"));
@@ -672,7 +678,8 @@ test("live: a sandboxed command can't start anything outside the sandbox through
   }
 });
 
-test("live: a sandboxed command can't rewrite, make or move a linked folder's hook settings", { skip: !live }, async () => {
+test("live: a sandboxed command can't rewrite, make or move a linked folder's hook settings", { skip: !live }, async (t) => {
+  await codeOpen(t);
   const proj = newRepo(join(probe, "hooked"));
   mkdirSync(join(proj, ".outpost"));
   writeFileSync(join(proj, ".outpost", "hooks.json"), "[]\n");

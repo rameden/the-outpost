@@ -18,7 +18,7 @@ writeFileSync("notes.txt", "one\ntwo\nthree\n");
 const { campPath, pageOf, runShell, writeFileFor, readFileFor, rl } = await import("../../src/tools/tools.tool.ts");
 const { clipOutput, MAX_TOOL_OUTPUT } = await import("../../src/utils/tool-output.ts");
 const { editFileFor } = await import("../../src/tools/codetools.tool.ts");
-const { isAutoApproved } = await import("../../src/services/run/shell.service.ts");
+const { isAutoApproved, autoApproval } = await import("../../src/services/run/shell.service.ts");
 const { allowShellCommand } = await import("../../src/services/outposts/settings.service.ts");
 const { addLink } = await import("../../src/services/projects/links.service.ts");
 const { withExpedition, withQuest } = await import("../../src/services/run/context.service.ts");
@@ -51,7 +51,9 @@ test("the camp's own code can't be edited, even through an editable link", () =>
   assert.ok(!allowed(`links/${link.name}/src/services/run/shell.service.ts`, "write"), "the shell rules");
   assert.ok(!allowed(`links/${link.name}/package.json`, "write"));
   assert.ok(allowed(`links/${link.name}/src/services/run/shell.service.ts`, "read"), "reading it is fine");
-  assert.ok(allowed(`links/${link.name}/docs/new.md`, "write"), "the rest of an editable link still is");
+  assert.ok(!allowed(`links/${link.name}/docs/new.md`, "write"), "nor the rest of the folder the code is in: it is read-only whole (own-code.test.ts)");
+  assert.ok(!allowed(`links/${link.name}/scripts/env.mjs`, "write"), "the script every start loads");
+  assert.ok(allowed(`links/${link.name}/notes/new.md`, "write"), "your notes there aside");
   assert.ok(allowed("src/x.ts", "write"), "a project's own src/ is not the camp's code");
 });
 
@@ -90,11 +92,13 @@ test("shell commands don't block the camp, and Stop ends them", async () => {
   assert.match(await runShell("sleep 30", undefined, 150), /^Stopped after/);
 });
 
-test("\"always allow\" covers that exact command only", () => {
-  assert.ok(!isAutoApproved("npm test -- --grep x | tail"));
-  allowShellCommand("npm test -- --grep x | tail");
-  assert.ok(isAutoApproved("npm test -- --grep x | tail"));
-  assert.ok(!isAutoApproved("npm test -- --grep x | tail; rm -rf ."));
+test("\"always allow\" covers that exact command only", async () => {
+  const here = { folder: process.cwd() };
+  assert.equal(autoApproval("npm test -- --grep x | tail", here), null);
+  await allowShellCommand("npm test -- --grep x | tail", here.folder);
+  assert.equal(autoApproval("npm test -- --grep x | tail", here), "yours");
+  assert.equal(autoApproval("npm test -- --grep x | tail; rm -rf .", here), null);
+  assert.equal(autoApproval("npm test -- --grep x | tail", { folder: "/somewhere/else" }), null, "and only in the folder it was allowed in");
 });
 
 test("checkpoints: an expedition's changes can be listed, diffed, and undone", async () => {
