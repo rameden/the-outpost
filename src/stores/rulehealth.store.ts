@@ -11,11 +11,10 @@
 //
 // Recording never throws. No imports from the rest of the camp but the rules store and atomic.ts.
 
-import { readFileSync, statSync } from "node:fs";
-import { archiveText } from "./archive.store.js";
+import { statSync } from "node:fs";
+import { carriedOver, trimLog } from "./archive.store.js";
 import { loadRules, type Rule, type RulePlace } from "./rules.store.js";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
-import { cutTo, ownCount } from "../utils/carried.js";
+import { appendLine, readJsonl } from "../utils/atomic.js";
 import { campFile } from "../config/paths.js";
 
 export const HEALTH_PATH = campFile("rule-health.jsonl");
@@ -52,15 +51,10 @@ export function recordHealth(lines: HealthLine[]): void {
 // the first line stays (when the log began) and the last one about each rule the newer half doesn't name
 // (carried.ts), so "the last time it bore on a run, ever" holds however busy the outpost is.
 export function trimHealth(maxBytes = MAX_FILE_BYTES): boolean {
-  try {
-    if (statSync(HEALTH_PATH).size <= maxBytes) return false;
-    const lines = readFileSync(HEALTH_PATH, "utf8").split("\n").filter(Boolean);
-    const all = lines.flatMap((l) => { try { return [JSON.parse(l) as HealthLine]; } catch { return []; } }); // (a torn line says nothing)
-    const { kept, dropped } = cutTo(all, Math.ceil(ownCount(all) / 2), (l) => l.rule);
-    if (dropped.length) archiveText("rule-health", "rule-health", dropped.map((l) => JSON.stringify(l)).join("\n") + "\n");
-    writeAtomic(HEALTH_PATH, kept.map((l) => JSON.stringify(l)).join("\n") + "\n");
-    return true;
-  } catch { return false; }
+  try { if (statSync(HEALTH_PATH).size <= maxBytes) return false; } catch { return false; }
+  // Under the log's lock, from the file as it is then, and only once the older half is archived
+  // (trimLog). Too big is judged there again: another process may have cut it back meanwhile.
+  return trimLog(HEALTH_PATH, "rule-health", carriedOver<HealthLine>((own, bytes) => (bytes > maxBytes ? Math.ceil(own / 2) : null), (l) => l.rule));
 }
 
 export function healthLines(): HealthLine[] {

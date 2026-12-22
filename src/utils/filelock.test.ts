@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -102,6 +102,40 @@ test("a live holder that stays put is waited for, then named", () => {
   const took = performance.now() - t;
   assert.ok(took >= 4_000 && took < 7_000, `waited about the wait (${Math.round(took)} ms)`);
   assert.ok(existsSync(lock), "the holder's lock is left alone");
+});
+
+// A caller with something better to do than wait five seconds (atomic.ts: a store's change, a trim)
+// gives its own wait. It moves the deadline and nothing else.
+test("a caller's own wait is how long a live holder is waited for, and it's told once that it waits", () => {
+  const { lock } = place();
+  writeFileSync(lock, `${process.ppid} busy\n`);
+  let told = 0;
+  const t = performance.now();
+  assert.throws(() => withFileLock(lock, () => "never", { wait: 300, waiting: () => { told++; } }), new RegExp(`held by pid ${process.ppid}`));
+  const took = performance.now() - t;
+  assert.ok(took >= 300 && took < 4_000, `waited its own wait, not the five seconds (${Math.round(took)} ms)`);
+  assert.equal(told, 1);
+  assert.ok(existsSync(lock), "the holder's lock is left alone");
+  let free = 0;
+  const { lock: other } = place();
+  assert.equal(withFileLock(other, () => "mine", { wait: 300, waiting: () => { free++; } }), "mine");
+  assert.equal(free, 0, "a lock that's free isn't waited for");
+});
+
+test("what counts as stale is the same under a shorter wait", () => {
+  const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+  const a = place();
+  writeFileSync(a.lock, `${dead} gone\n`);
+  assert.equal(withFileLock(a.lock, () => "mine", { wait: 1_500 }), "mine", "a dead holder's");
+  const b = place();
+  writeFileSync(b.lock, "");
+  assert.equal(withFileLock(b.lock, () => "mine", { wait: 1_500 }), "mine", "a blank one");
+  const c = place();
+  writeFileSync(c.lock, `${process.ppid} reused\n`);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(c.lock, old, old);
+  // (This one is watched for a second before it's taken: the stores' second and a half leaves room for that.)
+  assert.equal(withFileLock(c.lock, () => "mine", { wait: 3_000 }), "mine", "an old one whose pid went to another process");
 });
 
 test("stray temp files older than the stale time are cleared when the lock is taken", () => {

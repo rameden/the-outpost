@@ -4,11 +4,11 @@
 // down is closed off: an unanswered approval is marked as ended by the camp closing, and an unfinished expedition as
 // interrupted, so nothing in the reloaded feed looks like it's still waiting or running.
 
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import type { CampEvent } from "../services/run/events.service.js";
-import { appendLine, writeAtomic } from "../utils/atomic.js";
+import { appendLine } from "../utils/atomic.js";
 import { a } from "../services/crew/words.service.js";
-import { archiveText } from "./archive.store.js";
+import { halfOver, trimLog } from "./archive.store.js";
 import { redact } from "../utils/redact.js";
 import { campFile } from "../config/paths.js";
 import { askEnd } from "../shared/askend.js";
@@ -335,17 +335,12 @@ export function feedBefore(before: number, runs = FEED_PAGE_RUNS): { events: Cam
 // Once the file is large, move its older half to the archive (camp/archive/feed/, gzipped). Called at start-up and now and then while the
 // camp runs (it can stay up for weeks). The new file is written beside the old one and renamed
 // into place, so a crash part-way leaves the feed as it was. Returns whether it trimmed.
-export function trimFeed(maxBytes = MAX_FILE_BYTES): boolean {
-  try {
-    if (statSync(FEED_PATH).size <= maxBytes) return false;
-    const lines = readFileSync(FEED_PATH, "utf8").split("\n").filter(Boolean);
-    const keep = Math.ceil(lines.length / 2);
-    archiveText("feed", "feed", lines.slice(0, lines.length - keep).join("\n") + "\n");
-    writeAtomic(FEED_PATH, lines.slice(-keep).join("\n") + "\n");
-    index = null; // the file was rewritten: the next read indexes it again
-    pageCache = null;
-    return true;
-  } catch { return false; }
+export function trimFeed(maxBytes = MAX_FILE_BYTES, asked = false): boolean {
+  try { if (statSync(FEED_PATH).size <= maxBytes) return false; } catch { return false; }
+  if (!trimLog(FEED_PATH, "feed", halfOver(maxBytes), { asked })) return false;
+  index = null; // the file was rewritten: the next read indexes it again
+  pageCache = null;
+  return true;
 }
 
 // ---------- Reading one expedition's events without reading the whole file ----------

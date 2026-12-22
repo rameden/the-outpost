@@ -345,8 +345,8 @@ test("back from a restart, the chart starts again the outposts it had going, onc
   const hub = startHub({ port: 0, log: () => {}, againFile, keyFile: tempKey() });
   try {
     await hub.listen();
-    assert.deepEqual(await hub.bringBack(), ["Away"]); // one no longer on the chart, and junk, are passed over
-    assert.equal(existsSync(againFile), false);
+    assert.deepEqual(await hub.bringBack(), ["Away"]); // junk is dropped; one whose folder isn't there now waits for the next time
+    assert.deepEqual(JSON.parse(readFileSync(againFile, "utf8")), { ids: ["gone-since"] });
     assert.deepEqual(await hub.bringBack(), []);         // once: a plain start after it brings back nothing
   } finally {
     await hub.close();
@@ -398,7 +398,7 @@ test("kept as a job, the chart keeps its note of the outposts going, so they com
   try {
     await hub.listen();
     assert.deepEqual(await hub.bringBack(), ["Away"]);
-    assert.deepEqual(JSON.parse(readFileSync(againFile, "utf8")), { ids: ["away"] }); // kept, now of what came back
+    assert.deepEqual(JSON.parse(readFileSync(againFile, "utf8")), { ids: ["away", "gone-since"] }); // kept, with the one whose folder isn't there now
     assert.deepEqual(await hub.bringBack(), ["Away"]);  // and the next start brings it back again
   } finally {
     await hub.close();

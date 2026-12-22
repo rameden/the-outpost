@@ -4,7 +4,7 @@
 // defaults in code (roster.ts / quartermaster.service.ts).
 
 import { existsSync, statSync } from "node:fs";
-import { keepDamaged, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, keepDamaged, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { emit } from "../run/events.service.js";
 import type { CrewId } from "../crew/crew.service.js";
 import { DEFAULT_PACK, isPack } from "../../shared/packs.js";
@@ -187,6 +187,9 @@ function read(): Settings {
   return kept;
 }
 // The settings to change and save: a copy, so a change that's never saved (or a save that fails) leaves no trace.
+// Every setter below loads, changes and saves under the file's lock (changingFile): a run in another
+// process (the terminal, the watcher) may be allowing a command or setting a runner aside at the same
+// moment, and whichever saved second would put back the settings as it read them.
 const load = (): Settings => own(read());
 
 function save(s: Settings) {
@@ -200,10 +203,12 @@ function save(s: Settings) {
 
 export const budgetUsd = () => read().budgetUsd;
 export function setBudgetUsd(value: number | null) {
-  const s = load();
-  if (value && value > 0) s.budgetUsd = Math.round(value * 100) / 100;
-  else delete s.budgetUsd;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (value && value > 0) s.budgetUsd = Math.round(value * 100) / 100;
+    else delete s.budgetUsd;
+    save(s);
+  });
 }
 
 // How many expeditions (and direct chats, and jobs) mission control runs at the same time.
@@ -212,9 +217,11 @@ export const PARALLEL_DEFAULT = 3;
 export const PARALLEL_MAX = 8;
 export const parallelLimit = () => Math.min(PARALLEL_MAX, Math.max(1, Math.round(read().parallel ?? PARALLEL_DEFAULT)));
 export function setParallelLimit(n: number) {
-  const s = load();
-  s.parallel = Math.min(PARALLEL_MAX, Math.max(1, Math.round(n)));
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    s.parallel = Math.min(PARALLEL_MAX, Math.max(1, Math.round(n)));
+    save(s);
+  });
 }
 
 export const shellSettings = (): ShellSettings => own(read().shell ?? {});
@@ -223,10 +230,12 @@ export const shellSettings = (): ShellSettings => own(read().shell ?? {});
 export const UPLOAD_DAYS_MAX = 3650;
 export const uploadKeepDays = (): number | null => { const d = read().uploads?.keepDays; return typeof d === "number" && d >= 1 ? Math.min(UPLOAD_DAYS_MAX, Math.round(d)) : null; };
 export function setUploadKeepDays(days: number | null) {
-  const s = load();
-  if (days && days >= 1) s.uploads = { keepDays: Math.min(UPLOAD_DAYS_MAX, Math.round(days)) };
-  else delete s.uploads;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (days && days >= 1) s.uploads = { keepDays: Math.min(UPLOAD_DAYS_MAX, Math.round(days)) };
+    else delete s.uploads;
+    save(s);
+  });
 }
 
 // When a model declines a request (its safety checks, not an error), let another Claude model
@@ -248,36 +257,44 @@ export function compactAt(): number {
 // crew (setPack there is what the page calls): this only keeps the choice.
 export const packId = (): string => { const id = read().pack; return isPack(id) ? id : DEFAULT_PACK; };
 export function setPackId(id: string) {
-  if (!isPack(id)) throw new Error(`No theme pack called "${id}".`);
-  const s = load();
-  if (id === DEFAULT_PACK) delete s.pack; else s.pack = id;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    if (!isPack(id)) throw new Error(`No theme pack called "${id}".`);
+    const s = load();
+    if (id === DEFAULT_PACK) delete s.pack; else s.pack = id;
+    save(s);
+  });
 }
 
 // "Always allow" on a shell approval: that exact command runs without asking from now on.
 export function allowShellCommand(command: string) {
-  const s = load();
-  const exact = new Set(s.shell?.exact ?? []);
-  exact.add(command.trim());
-  s.shell = { ...(s.shell ?? {}), exact: [...exact] };
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const exact = new Set(s.shell?.exact ?? []);
+    exact.add(command.trim());
+    s.shell = { ...(s.shell ?? {}), exact: [...exact] };
+    save(s);
+  });
 }
 
 // "Always allow commands like this": a pattern you agreed to on an approval card joins your
 // allow-list (shell.service.ts decides which patterns may be kept this way, before this is called).
 export function allowShellPattern(pattern: string) {
-  const s = load();
-  const allow = new Set(s.shell?.allow ?? []);
-  allow.add(pattern.trim().replace(/\s+/g, " "));
-  s.shell = { ...(s.shell ?? {}), allow: [...allow] };
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const allow = new Set(s.shell?.allow ?? []);
+    allow.add(pattern.trim().replace(/\s+/g, " "));
+    s.shell = { ...(s.shell ?? {}), allow: [...allow] };
+    save(s);
+  });
 }
 
 export function setShellSandbox(on: boolean) {
-  const s = load();
-  s.shell = { ...(s.shell ?? {}), sandbox: on };
-  delete s.shell.god; // the sandbox switch chooses between the sandbox and asking
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    s.shell = { ...(s.shell ?? {}), sandbox: on };
+    delete s.shell.god; // the sandbox switch chooses between the sandbox and asking
+    save(s);
+  });
 }
 
 // Dispatched quests running at once, camp-wide. One Quartermaster can send several adventurers
@@ -296,19 +313,23 @@ export const questLimit = () => Math.min(16, Math.max(1, Math.round(read().quest
 
 export const QUESTS_MAX = 16;
 export function setQuestLimit(n: number) {
-  const s = load();
-  s.questsAtOnce = Math.min(QUESTS_MAX, Math.max(1, Math.round(n)));
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    s.questsAtOnce = Math.min(QUESTS_MAX, Math.max(1, Math.round(n)));
+    save(s);
+  });
 }
 
 // The Jira tickets the camp pulls in (the Jira page, and the attach menu's first list), as JQL.
 export const JIRA_FILTER_DEFAULT = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
 export const jiraFilter = () => read().jiraFilter?.trim() || JIRA_FILTER_DEFAULT;
 export function setJiraFilter(jql: string) {
-  const s = load();
-  const clean = jql.trim();
-  if (clean && clean !== JIRA_FILTER_DEFAULT) s.jiraFilter = clean.slice(0, 2000); else delete s.jiraFilter;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const clean = jql.trim();
+    if (clean && clean !== JIRA_FILTER_DEFAULT) s.jiraFilter = clean.slice(0, 2000); else delete s.jiraFilter;
+    save(s);
+  });
 }
 
 // When your checks fail after a quest, the same adventurer is sent back to fix them, this many times at most.
@@ -316,16 +337,20 @@ export const FIX_ATTEMPTS_DEFAULT = 1;
 export const FIX_ATTEMPTS_MAX = 3;
 export const fixAttempts = () => Math.min(FIX_ATTEMPTS_MAX, Math.max(0, Math.round(read().fixAttempts ?? FIX_ATTEMPTS_DEFAULT)));
 export function setFixAttempts(n: number) {
-  const s = load();
-  s.fixAttempts = Math.min(FIX_ATTEMPTS_MAX, Math.max(0, Math.round(n)));
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    s.fixAttempts = Math.min(FIX_ATTEMPTS_MAX, Math.max(0, Math.round(n)));
+    save(s);
+  });
 }
 // A second pair of eyes on changes before they're reported. Off unless you turn it on: it's another quest's worth of usage.
 export const reviewChangesOn = () => read().reviewChanges === true;
 export function setReviewChanges(on: boolean) {
-  const s = load();
-  if (on) s.reviewChanges = true; else delete s.reviewChanges;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) s.reviewChanges = true; else delete s.reviewChanges;
+    save(s);
+  });
 }
 // That review, by a model from a different maker than the one that wrote the change, on a provider
 // you've approved for it. Off unless you turn it on: the review then goes to another company, which
@@ -333,9 +358,11 @@ export function setReviewChanges(on: boolean) {
 // off once; a camp that never touched it reads as off now, since nothing ever stored `true`.)
 export const reviewOtherProviderOn = () => read().reviewOtherProvider === true;
 export function setReviewOtherProvider(on: boolean) {
-  const s = load();
-  if (on) s.reviewOtherProvider = true; else delete s.reviewOtherProvider;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) s.reviewOtherProvider = true; else delete s.reviewOtherProvider;
+    save(s);
+  });
 }
 // Who may stand in as the reviewer of the crew's changes: the providers you've approved under
 // Settings → Models (the same tick that clears them for confidential projects), and the runners
@@ -347,18 +374,22 @@ export const reviewProviders = (): string[] =>
 // a bug that already happened can still be reported. Off unless you turn it on.
 export const browserLookbackOn = () => read().browserLookback === true;
 export function setBrowserLookback(on: boolean) {
-  const s = load();
-  if (on) s.browserLookback = true; else delete s.browserLookback;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) s.browserLookback = true; else delete s.browserLookback;
+    save(s);
+  });
 }
 // A linked folder with no checks set up: the camp looks for likely ones there (its package.json
 // scripts and the like) and says what it found. Running them is off unless you turn it on: unlike
 // your own checks, these commands come from the folder's files, which a quest may just have changed.
 export const runFoundChecksOn = () => read().runFoundChecks === true;
 export function setRunFoundChecks(on: boolean) {
-  const s = load();
-  if (on) s.runFoundChecks = true; else delete s.runFoundChecks;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) s.runFoundChecks = true; else delete s.runFoundChecks;
+    save(s);
+  });
 }
 
 // What the camp does without being asked. brief: each weekday at briefAt (your local time) it
@@ -384,18 +415,20 @@ export function drive(): Drive {
 }
 const clock = (t: unknown, otherwise: string) => (typeof t === "string" && CLOCK.test(t) ? t.padStart(5, "0") : otherwise);
 export function setDrive(c: { brief?: unknown; briefAt?: unknown; briefNews?: unknown; retro?: unknown; debrief?: unknown; night?: unknown; nightFrom?: unknown; nightTo?: unknown }) {
-  const s = load();
-  const next = { ...(s.drive ?? {}) };
-  if (typeof c.brief === "boolean") { if (c.brief) delete next.brief; else next.brief = false; }
-  if (typeof c.briefAt === "string" && CLOCK.test(c.briefAt)) next.briefAt = c.briefAt.padStart(5, "0");
-  if (typeof c.briefNews === "boolean") { if (c.briefNews) next.briefNews = true; else delete next.briefNews; }
-  if (typeof c.retro === "boolean") next.retro = c.retro;
-  if (typeof c.debrief === "boolean") next.debrief = c.debrief;
-  if (typeof c.night === "boolean") { if (c.night) next.night = true; else delete next.night; }
-  if (typeof c.nightFrom === "string" && CLOCK.test(c.nightFrom)) next.nightFrom = c.nightFrom.padStart(5, "0");
-  if (typeof c.nightTo === "string" && CLOCK.test(c.nightTo)) next.nightTo = c.nightTo.padStart(5, "0");
-  if (Object.keys(next).length) s.drive = next; else delete s.drive;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = { ...(s.drive ?? {}) };
+    if (typeof c.brief === "boolean") { if (c.brief) delete next.brief; else next.brief = false; }
+    if (typeof c.briefAt === "string" && CLOCK.test(c.briefAt)) next.briefAt = c.briefAt.padStart(5, "0");
+    if (typeof c.briefNews === "boolean") { if (c.briefNews) next.briefNews = true; else delete next.briefNews; }
+    if (typeof c.retro === "boolean") next.retro = c.retro;
+    if (typeof c.debrief === "boolean") next.debrief = c.debrief;
+    if (typeof c.night === "boolean") { if (c.night) next.night = true; else delete next.night; }
+    if (typeof c.nightFrom === "string" && CLOCK.test(c.nightFrom)) next.nightFrom = c.nightFrom.padStart(5, "0");
+    if (typeof c.nightTo === "string" && CLOCK.test(c.nightTo)) next.nightTo = c.nightTo.padStart(5, "0");
+    if (Object.keys(next).length) s.drive = next; else delete s.drive;
+    save(s);
+  });
 }
 
 // A run a restart cut off part-way (queue.service.ts): the outpost picks it up by itself, asks
@@ -405,16 +438,20 @@ export type PickUpMode = (typeof PICKUP_MODES)[number];
 export const isPickUpMode = (v: unknown): v is PickUpMode => (PICKUP_MODES as readonly unknown[]).includes(v);
 export const pickUpMode = (): PickUpMode => { const m = read().pickUp; return isPickUpMode(m) ? m : "on"; };
 export function setPickUpMode(mode: PickUpMode) {
-  const s = load();
-  if (mode === "on") delete s.pickUp; else s.pickUp = mode;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (mode === "on") delete s.pickUp; else s.pickUp = mode;
+    save(s);
+  });
 }
 
 export const prWatchOn = () => read().prWatch !== false;
 export function setPrWatch(on: boolean) {
-  const s = load();
-  if (on) delete s.prWatch; else s.prWatch = false;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) delete s.prWatch; else s.prWatch = false;
+    save(s);
+  });
 }
 
 // The GitHub login this outpost has chosen to work as (github.service.ts), or null when it never chose:
@@ -423,18 +460,22 @@ export function setPrWatch(on: boolean) {
 const GITHUB_LOGIN = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 export const githubLogin = (): string | null => { const l = read().githubLogin; return typeof l === "string" && GITHUB_LOGIN.test(l) ? l : null; };
 export function setGithubLogin(login: string | null) {
-  if (login !== null && !GITHUB_LOGIN.test(login)) throw new Error(`"${login}" isn't a GitHub login.`);
-  const s = load();
-  if (login) s.githubLogin = login; else delete s.githubLogin;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    if (login !== null && !GITHUB_LOGIN.test(login)) throw new Error(`"${login}" isn't a GitHub login.`);
+    const s = load();
+    if (login) s.githubLogin = login; else delete s.githubLogin;
+    save(s);
+  });
 }
 
 export const jiraWrite = (): JiraWrite => own(read().jiraWrite ?? {});
 export function setJiraWrite(w: WriteInput) {
-  const s = load();
-  const next = cleanWrite(w);
-  if (Object.keys(next).length) s.jiraWrite = next; else delete s.jiraWrite;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = cleanWrite(w);
+    if (Object.keys(next).length) s.jiraWrite = next; else delete s.jiraWrite;
+    save(s);
+  });
 }
 
 const STANDUP_PEOPLE_MAX = 200;
@@ -455,43 +496,45 @@ export function standupSettings(): StandupSettings {
   return { boardId, people, hidden };
 }
 export function setStandupSettings(patch: { boardId?: unknown; people?: unknown; hidden?: unknown }): StandupSettings {
-  const s = load();
-  const now = standupSettings();
-  let boardId = now.boardId;
-  if ("boardId" in patch && patch.boardId !== undefined) {
-    if (patch.boardId === null || patch.boardId === "") boardId = null;
-    else if (typeof patch.boardId === "number" && Number.isInteger(patch.boardId) && patch.boardId > 0) boardId = patch.boardId;
-    else throw new Error("Pick a valid Jira board.");
-  }
-  let people = now.people;
-  if ("people" in patch && patch.people !== undefined) {
-    if (!Array.isArray(patch.people)) throw new Error("Send standup people as a list.");
-    const known = new Map(now.people.map((p) => [p.id, p.name]));
-    const seen = new Set<string>();
-    const next: StandupPersonSetting[] = [];
-    for (const item of patch.people) {
-      const id = typeof item === "string" ? oneLine(item, 128) : item && typeof item === "object" ? oneLine((item as { id?: unknown }).id, 128) : "";
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
-      const rawName = item && typeof item === "object" ? oneLine((item as { name?: unknown }).name, 120) : "";
-      next.push({ id, name: rawName || known.get(id) || "" });
-      if (next.length >= STANDUP_PEOPLE_MAX) break;
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const now = standupSettings();
+    let boardId = now.boardId;
+    if ("boardId" in patch && patch.boardId !== undefined) {
+      if (patch.boardId === null || patch.boardId === "") boardId = null;
+      else if (typeof patch.boardId === "number" && Number.isInteger(patch.boardId) && patch.boardId > 0) boardId = patch.boardId;
+      else throw new Error("Pick a valid Jira board.");
     }
-    people = next;
-  }
-  let hidden = now.hidden;
-  if ("hidden" in patch && patch.hidden !== undefined) {
-    if (!Array.isArray(patch.hidden)) throw new Error("Send hidden standup people as a list.");
-    hidden = [...new Set(patch.hidden.map((x) => oneLine(x, 128)).filter(Boolean))].slice(0, STANDUP_PEOPLE_MAX);
-  }
-  const kept: NonNullable<Settings["standup"]> = {
-    ...(boardId !== null ? { boardId } : {}),
-    ...(people.length ? { people } : {}),
-    ...(hidden.length ? { hidden } : {}),
-  };
-  if (Object.keys(kept).length) s.standup = kept; else delete s.standup;
-  save(s);
-  return standupSettings();
+    let people = now.people;
+    if ("people" in patch && patch.people !== undefined) {
+      if (!Array.isArray(patch.people)) throw new Error("Send standup people as a list.");
+      const known = new Map(now.people.map((p) => [p.id, p.name]));
+      const seen = new Set<string>();
+      const next: StandupPersonSetting[] = [];
+      for (const item of patch.people) {
+        const id = typeof item === "string" ? oneLine(item, 128) : item && typeof item === "object" ? oneLine((item as { id?: unknown }).id, 128) : "";
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        const rawName = item && typeof item === "object" ? oneLine((item as { name?: unknown }).name, 120) : "";
+        next.push({ id, name: rawName || known.get(id) || "" });
+        if (next.length >= STANDUP_PEOPLE_MAX) break;
+      }
+      people = next;
+    }
+    let hidden = now.hidden;
+    if ("hidden" in patch && patch.hidden !== undefined) {
+      if (!Array.isArray(patch.hidden)) throw new Error("Send hidden standup people as a list.");
+      hidden = [...new Set(patch.hidden.map((x) => oneLine(x, 128)).filter(Boolean))].slice(0, STANDUP_PEOPLE_MAX);
+    }
+    const kept: NonNullable<Settings["standup"]> = {
+      ...(boardId !== null ? { boardId } : {}),
+      ...(people.length ? { people } : {}),
+      ...(hidden.length ? { hidden } : {}),
+    };
+    if (Object.keys(kept).length) s.standup = kept; else delete s.standup;
+    save(s);
+    return standupSettings();
+  });
 }
 // What you may let the camp write to a ticket tracker (Jira's, and Linear's, are the same shape).
 export type WriteInput = { on?: unknown; startStatus?: unknown; reviewStatus?: unknown; prStatus?: unknown; doneStatus?: unknown; moments?: unknown };
@@ -507,22 +550,26 @@ function cleanWrite(w: WriteInput): JiraWrite {
 
 export const linearWrite = (): JiraWrite => own(read().linearWrite ?? {});
 export function setLinearWrite(w: WriteInput) {
-  const s = load();
-  const next = cleanWrite(w);
-  if (Object.keys(next).length) s.linearWrite = next; else delete s.linearWrite;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = cleanWrite(w);
+    if (Object.keys(next).length) s.linearWrite = next; else delete s.linearWrite;
+    save(s);
+  });
 }
 export const LINEAR_FILTER_DEFAULT: Required<LinearFilter> = { team: "", state: "", assignee: "me", label: "" };
 export const linearFilter = (): Required<LinearFilter> => ({ ...LINEAR_FILTER_DEFAULT, ...own(read().linearFilter ?? {}) });
 export function setLinearFilter(f: { team?: unknown; state?: unknown; assignee?: unknown; label?: unknown }) {
-  const s = load();
-  const next: LinearFilter = {};
-  for (const k of ["team", "state", "assignee", "label"] as const) {
-    const v = oneLine(f[k], 80);
-    if (v && v !== LINEAR_FILTER_DEFAULT[k]) next[k] = v;
-  }
-  if (Object.keys(next).length) s.linearFilter = next; else delete s.linearFilter;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next: LinearFilter = {};
+    for (const k of ["team", "state", "assignee", "label"] as const) {
+      const v = oneLine(f[k], 80);
+      if (v && v !== LINEAR_FILTER_DEFAULT[k]) next[k] = v;
+    }
+    if (Object.keys(next).length) s.linearFilter = next; else delete s.linearFilter;
+    save(s);
+  });
 }
 
 // A runner's settings (acp.provider.ts): off until you switch it on, on its own sign-in unless
@@ -536,13 +583,15 @@ export function runnerSettings(id: string): RunnerSettings {
   return { on: r?.on === true, connect: typeof r?.connect === "string" && r.connect ? r.connect : "signin", auto: Array.isArray(r?.auto) ? r!.auto!.filter((x) => typeof x === "string" && x) : [], held, inFull };
 }
 export function setRunnerSettings(id: string, patch: Partial<RunnerSettings>) {
-  const s = load();
-  const next = { ...runnerSettings(id), ...patch };
-  const kept = { ...(next.on ? { on: true } : {}), ...(next.connect !== "signin" ? { connect: next.connect } : {}), ...(next.auto.length ? { auto: [...new Set(next.auto)].sort() } : {}), ...(Object.keys(next.held).length ? { held: next.held } : {}), ...(Object.keys(next.inFull).length ? { inFull: next.inFull } : {}) };
-  const all = { ...(s.runners ?? {}) };
-  if (Object.keys(kept).length) all[id] = kept; else delete all[id];
-  if (Object.keys(all).length) s.runners = all; else delete s.runners;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = { ...runnerSettings(id), ...patch };
+    const kept = { ...(next.on ? { on: true } : {}), ...(next.connect !== "signin" ? { connect: next.connect } : {}), ...(next.auto.length ? { auto: [...new Set(next.auto)].sort() } : {}), ...(Object.keys(next.held).length ? { held: next.held } : {}), ...(Object.keys(next.inFull).length ? { inFull: next.inFull } : {}) };
+    const all = { ...(s.runners ?? {}) };
+    if (Object.keys(kept).length) all[id] = kept; else delete all[id];
+    if (Object.keys(all).length) s.runners = all; else delete s.runners;
+    save(s);
+  });
 }
 
 // Other providers you've cleared for confidential work. By default a project marked confidential
@@ -551,11 +600,13 @@ export function setRunnerSettings(id: string, patch: Partial<RunnerSettings>) {
 export const providersApproved = (): string[] => own(read().providersApproved ?? []);
 export const providerApproved = (id: string) => providersApproved().includes(id);
 export function setProviderApproved(id: string, on: boolean) {
-  const s = load();
-  const next = new Set(s.providersApproved ?? []);
-  if (on) next.add(id); else next.delete(id);
-  if (next.size) s.providersApproved = [...next].sort(); else delete s.providersApproved;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = new Set(s.providersApproved ?? []);
+    if (on) next.add(id); else next.delete(id);
+    if (next.size) s.providersApproved = [...next].sort(); else delete s.providersApproved;
+    save(s);
+  });
 }
 
 // The camp's own small jobs (naming a conversation, tidying a memory, suggesting what to keep)
@@ -564,26 +615,32 @@ export function setProviderApproved(id: string, on: boolean) {
 export const autoExcluded = (): string[] => (Array.isArray(read().autoExclude) ? read().autoExclude!.filter((x) => typeof x === "string" && x) : []);
 // Take a model out of Auto's choices (on: false), or give it back (on: true).
 export function setAutoExcluded(model: string, on: boolean) {
-  const s = load();
-  const next = new Set(autoExcluded());
-  if (on) next.delete(model); else next.add(model);
-  if (next.size) s.autoExclude = [...next].sort(); else delete s.autoExclude;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = new Set(autoExcluded());
+    if (on) next.delete(model); else next.add(model);
+    if (next.size) s.autoExclude = [...next].sort(); else delete s.autoExclude;
+    save(s);
+  });
 }
 export const smallModel = (): string | null => read().smallModel ?? null;
 export function setSmallModel(model: string | null) {
-  const s = load();
-  if (model) s.smallModel = model; else delete s.smallModel;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (model) s.smallModel = model; else delete s.smallModel;
+    save(s);
+  });
 }
 
 // Finding memory by meaning as well as by words (meaning.service.ts): a small model on this
 // machine. On unless you turn it off.
 export const semanticRecall = (): boolean => read().semanticRecall !== false;
 export function setSemanticRecall(on: boolean) {
-  const s = load();
-  if (on) delete s.semanticRecall; else s.semanticRecall = false;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) delete s.semanticRecall; else s.semanticRecall = false;
+    save(s);
+  });
 }
 
 // Looking after memory. tidy: when a memory or a project's notes near what a prompt can hold,
@@ -596,14 +653,16 @@ export const memoryCare = (): { tidy: boolean; suggest: boolean; auto: AutoSetti
 // How much of memory's upkeep happens on its own (levels.service.ts): off, notes only, or notes and rules (the default: levels 1 and 2 on).
 export const memoryAuto = (): AutoSetting => { const a = read().memoryCare?.auto; return a && AUTO_SETTINGS.includes(a) ? a : "notes+rules"; };
 export function setMemoryCare(c: { tidy?: unknown; suggest?: unknown; auto?: unknown; generalFeedback?: unknown }) {
-  const s = load();
-  const now = memoryCare();
-  const auto = AUTO_SETTINGS.includes(c.auto as AutoSetting) ? c.auto as AutoSetting : now.auto;
-  const next = { tidy: typeof c.tidy === "boolean" ? c.tidy : now.tidy, suggest: typeof c.suggest === "boolean" ? c.suggest : now.suggest,
-    generalFeedback: typeof c.generalFeedback === "boolean" ? c.generalFeedback : now.generalFeedback };
-  const kept = { ...(next.tidy ? {} : { tidy: false }), ...(next.suggest ? { suggest: true } : {}), ...(auto !== "notes+rules" ? { auto } : {}), ...(next.generalFeedback ? {} : { generalFeedback: false }) };
-  if (Object.keys(kept).length) s.memoryCare = kept; else delete s.memoryCare;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const now = memoryCare();
+    const auto = AUTO_SETTINGS.includes(c.auto as AutoSetting) ? c.auto as AutoSetting : now.auto;
+    const next = { tidy: typeof c.tidy === "boolean" ? c.tidy : now.tidy, suggest: typeof c.suggest === "boolean" ? c.suggest : now.suggest,
+      generalFeedback: typeof c.generalFeedback === "boolean" ? c.generalFeedback : now.generalFeedback };
+    const kept = { ...(next.tidy ? {} : { tidy: false }), ...(next.suggest ? { suggest: true } : {}), ...(auto !== "notes+rules" ? { auto } : {}), ...(next.generalFeedback ? {} : { generalFeedback: false }) };
+    if (Object.keys(kept).length) s.memoryCare = kept; else delete s.memoryCare;
+    save(s);
+  });
 }
 
 // The learning loop (review.ts, curator.service.ts).
@@ -633,21 +692,23 @@ export function learning(): Learning {
   };
 }
 export function setLearning(c: { [K in keyof Learning]?: unknown }): Learning {
-  const s = load();
-  const now = learning();
-  const next: Learning = {
-    review: typeof c.review === "boolean" ? c.review : now.review,
-    curator: typeof c.curator === "boolean" ? c.curator : now.curator,
-    every: within(c.every, LEARNING_RANGE.every, now.every),
-    staleDays: within(c.staleDays, LEARNING_RANGE.staleDays, now.staleDays),
-    archiveDays: within(c.archiveDays, LEARNING_RANGE.archiveDays, now.archiveDays),
-    everyDays: within(c.everyDays, LEARNING_RANGE.everyDays, now.everyDays),
-  };
-  // Only what differs from the defaults is written, so a default that changes later reaches you.
-  const kept = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== LEARNING_DEFAULTS[k as keyof Learning]));
-  if (Object.keys(kept).length) s.learning = kept; else delete s.learning;
-  save(s);
-  return learning();
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const now = learning();
+    const next: Learning = {
+      review: typeof c.review === "boolean" ? c.review : now.review,
+      curator: typeof c.curator === "boolean" ? c.curator : now.curator,
+      every: within(c.every, LEARNING_RANGE.every, now.every),
+      staleDays: within(c.staleDays, LEARNING_RANGE.staleDays, now.staleDays),
+      archiveDays: within(c.archiveDays, LEARNING_RANGE.archiveDays, now.archiveDays),
+      everyDays: within(c.everyDays, LEARNING_RANGE.everyDays, now.everyDays),
+    };
+    // Only what differs from the defaults is written, so a default that changes later reaches you.
+    const kept = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== LEARNING_DEFAULTS[k as keyof Learning]));
+    if (Object.keys(kept).length) s.learning = kept; else delete s.learning;
+    save(s);
+    return learning();
+  });
 }
 
 // The terminal's quick actions: chips in the terminal's header that run a command of yours.
@@ -685,70 +746,86 @@ export function cleanTermActions(raw: unknown): TermAction[] {
 }
 export const termActions = (): TermAction[] => { try { return cleanTermActions(read().termActions ?? []); } catch { return []; } };
 export function setTermActions(raw: unknown): TermAction[] {
-  const list = cleanTermActions(raw);
-  const s = load();
-  if (list.length) s.termActions = list; else delete s.termActions;
-  save(s);
-  return list;
+  return changingFile(SETTINGS_PATH, () => {
+    const list = cleanTermActions(raw);
+    const s = load();
+    if (list.length) s.termActions = list; else delete s.termActions;
+    save(s);
+    return list;
+  });
 }
 
 // Skills a crew member always follows: their instructions go into every prompt in full, instead
 // of waiting to be opened when a task seems to match.
 export const alwaysSkills = (): Record<string, string[]> => own(read().alwaysSkills ?? {});
 export function setAlwaysSkills(all: Record<string, string[]>) {
-  const s = load();
-  const clean: Record<string, string[]> = {};
-  for (const [id, list] of Object.entries(all)) if (list.length) clean[id] = [...new Set(list)];
-  if (Object.keys(clean).length) s.alwaysSkills = clean; else delete s.alwaysSkills;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const clean: Record<string, string[]> = {};
+    for (const [id, list] of Object.entries(all)) if (list.length) clean[id] = [...new Set(list)];
+    if (Object.keys(clean).length) s.alwaysSkills = clean; else delete s.alwaysSkills;
+    save(s);
+  });
 }
 
 export const skillCommands = (): Record<string, SkillCommand[]> => own(read().skillCommands ?? {});
 export function setSkillCommands(skill: string, commands: SkillCommand[] | null) {
-  const s = load();
-  const all = { ...(s.skillCommands ?? {}) };
-  if (commands?.length) all[skill] = commands; else delete all[skill];
-  if (Object.keys(all).length) s.skillCommands = all; else delete s.skillCommands;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const all = { ...(s.skillCommands ?? {}) };
+    if (commands?.length) all[skill] = commands; else delete all[skill];
+    if (Object.keys(all).length) s.skillCommands = all; else delete s.skillCommands;
+    save(s);
+  });
 }
 
 export const autoTitlesOn = () => read().autoTitles === true;
 export function setAutoTitles(on: boolean) {
-  const s = load();
-  if (on) s.autoTitles = true;
-  else delete s.autoTitles;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) s.autoTitles = true;
+    else delete s.autoTitles;
+    save(s);
+  });
 }
 export const adhdRepliesOn = () => read().adhdReplies === true;
 export function setAdhdReplies(on: boolean) {
-  const s = load();
-  if (on) s.adhdReplies = true;
-  else delete s.adhdReplies;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) s.adhdReplies = true;
+    else delete s.adhdReplies;
+    save(s);
+  });
 }
 // The camp's own hooks (SessionStart, UserPromptSubmit), as saved: hooks.service.ts says which are kept.
 export const campHooksSaved = (): unknown[] => own(Array.isArray(read().hooks) ? read().hooks! : []);
 export function setCampHooks(hooks: unknown[]) {
-  const s = load();
-  if (hooks.length) s.hooks = hooks;
-  else delete s.hooks;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (hooks.length) s.hooks = hooks;
+    else delete s.hooks;
+    save(s);
+  });
 }
 
 export const selfEditAllowed = () => read().selfEdit === true;
 export function setSelfEdit(on: boolean) {
-  const s = load();
-  if (on) s.selfEdit = true;
-  else delete s.selfEdit;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on) s.selfEdit = true;
+    else delete s.selfEdit;
+    save(s);
+  });
 }
 
 export const phoneSettings = (): PhoneSettings => own(read().phone ?? {});
 export function setPhoneSettings(p: PhoneSettings) {
-  const s = load();
-  if (p.topic || p.server || p.approve) s.phone = p;
-  else delete s.phone;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (p.topic || p.server || p.approve) s.phone = p;
+    else delete s.phone;
+    save(s);
+  });
 }
 
 // The approval level for shell commands, as the settings page shows it:
@@ -767,28 +844,34 @@ export function approvalLevel(): ApprovalLevel {
   return sh.sandbox ? "sandbox" : "safe";
 }
 export function setApprovalLevel(level: ApprovalLevel) {
-  const s = load();
-  const sh: ShellSettings = { ...(s.shell ?? {}) };
-  delete sh.god;
-  if (level === "ask") { sh.autoApprove = false; sh.sandbox = false; }
-  else { delete sh.autoApprove; sh.sandbox = level === "sandbox"; if (level === "god") sh.god = true; }
-  s.shell = sh;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const sh: ShellSettings = { ...(s.shell ?? {}) };
+    delete sh.god;
+    if (level === "ask") { sh.autoApprove = false; sh.sandbox = false; }
+    else { delete sh.autoApprove; sh.sandbox = level === "sandbox"; if (level === "god") sh.god = true; }
+    s.shell = sh;
+    save(s);
+  });
 }
 
 // Your own allow-list (command prefixes that run without asking) and the "Always allow" commands.
 export function setShellReviewer(on: boolean) {
-  const s = load();
-  s.shell = { ...(s.shell ?? {}), reviewer: on };
-  if (!on) delete s.shell.reviewer;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    s.shell = { ...(s.shell ?? {}), reviewer: on };
+    if (!on) delete s.shell.reviewer;
+    save(s);
+  });
 }
 // Approvals in plain words: the smallest model says what a command does, on its card (explain.service.ts).
 export function setPlainApprovals(on: boolean) {
-  const s = load();
-  s.shell = { ...(s.shell ?? {}), explain: on };
-  if (!on) delete s.shell.explain;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    s.shell = { ...(s.shell ?? {}), explain: on };
+    if (!on) delete s.shell.explain;
+    save(s);
+  });
 }
 type ShellLists = { allow?: string[]; exact?: string[]; deny?: string[]; ask?: string[]; allowHosts?: string[] };
 // The lists as they'd be kept. Prefixes are matched against the command with spaces collapsed;
@@ -805,9 +888,11 @@ function cleanShellLists(patch: ShellLists): ShellLists {
   };
 }
 export function setShellLists(patch: ShellLists) {
-  const s = load();
-  s.shell = { ...(s.shell ?? {}), ...cleanShellLists(patch) };
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    s.shell = { ...(s.shell ?? {}), ...cleanShellLists(patch) };
+    save(s);
+  });
 }
 
 // Would a change let the crew's shell do more than it may now? Asked of a request from another
@@ -836,9 +921,11 @@ export function campRuntime(): Runtime {
   return read().runtime ?? "claude-code";
 }
 export function setRuntime(runtime: Runtime) {
-  const s = load();
-  s.runtime = runtime;
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    s.runtime = runtime;
+    save(s);
+  });
 }
 
 export function agentSettings(id: CrewId): AgentSettings {
@@ -847,16 +934,18 @@ export function agentSettings(id: CrewId): AgentSettings {
 
 // Set (or with an empty value, clear) an agent's model/effort/turn-limit override.
 export function setAgentSettings(id: CrewId, patch: { model?: string | null; effort?: Effort | null; maxTurns?: number | null; helpers?: boolean | null }) {
-  const s = load();
-  const next: AgentSettings = { ...(s.agents[id] ?? {}) };
-  if (patch.model !== undefined) patch.model ? (next.model = patch.model) : delete next.model;
-  if (patch.effort !== undefined) patch.effort ? (next.effort = patch.effort) : delete next.effort;
-  if (patch.helpers !== undefined) patch.helpers ? (next.helpers = true) : delete next.helpers;
-  if (patch.maxTurns !== undefined) {
-    if (patch.maxTurns) next.maxTurns = Math.min(TURNS_MAX, Math.max(TURNS_MIN, Math.round(patch.maxTurns)));
-    else delete next.maxTurns;
-  }
-  if (Object.keys(next).length) s.agents[id] = next;
-  else delete s.agents[id];
-  save(s);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next: AgentSettings = { ...(s.agents[id] ?? {}) };
+    if (patch.model !== undefined) patch.model ? (next.model = patch.model) : delete next.model;
+    if (patch.effort !== undefined) patch.effort ? (next.effort = patch.effort) : delete next.effort;
+    if (patch.helpers !== undefined) patch.helpers ? (next.helpers = true) : delete next.helpers;
+    if (patch.maxTurns !== undefined) {
+      if (patch.maxTurns) next.maxTurns = Math.min(TURNS_MAX, Math.max(TURNS_MIN, Math.round(patch.maxTurns)));
+      else delete next.maxTurns;
+    }
+    if (Object.keys(next).length) s.agents[id] = next;
+    else delete s.agents[id];
+    save(s);
+  });
 }

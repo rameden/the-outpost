@@ -56,6 +56,8 @@ test("feedSince keeps the newest when there are more than the limit, is empty wi
 const started: ChildProcess[] = [];
 after(() => { for (const c of started) if (c.exitCode === null) c.kill("SIGKILL"); });
 async function start() {
+  // One server to an outpost: the one the last test started goes first.
+  for (const c of started.splice(0)) if (c.exitCode === null && c.signalCode === null) await new Promise((done) => { c.once("exit", done); c.kill("SIGKILL"); });
   const { child, port } = await startServerOnHeldPort(camp, { ...process.env, CAMP_SIGN_IN_LINK: "1", CAMP_RUNTIME: "api", ANTHROPIC_API_KEY: "test-key-not-real", ANTHROPIC_BASE_URL: "http://127.0.0.1:9" });
   started.push(child);
   let text = "";

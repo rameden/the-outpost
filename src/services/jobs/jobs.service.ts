@@ -10,7 +10,7 @@ import { campMode, type Tool } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
 import { emit } from "../run/events.service.js";
 import { currentProjectId } from "../run/context.service.js";
-import { readJsonFile, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, readJsonFile, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { say } from "../crew/words.service.js";
 import { EFFORTS, TURNS_MAX, TURNS_MIN, type Effort } from "../outposts/settings.service.js";
 import { cronMinGap, cronNext, looksLikeCron, parseCron, validTimeZone, type CronSpec } from "../../utils/cron.js";
@@ -429,8 +429,10 @@ export function scriptApproved(job: Pick<Job, "name" | "script">): boolean {
 }
 // script undefined: the job has none (any more), and its entry is dropped.
 export function approveScript(name: string, script?: string) {
-  const { [name]: _was, ...rest } = approvedScripts();
-  writeJsonAtomic(JOB_SCRIPTS_PATH, script?.trim() ? { ...rest, [name]: scriptHash(script) } : rest);
+  changingFile(JOB_SCRIPTS_PATH, () => { // read and written back under the file's lock, as the jobs are under theirs
+    const { [name]: _was, ...rest } = approvedScripts();
+    writeJsonAtomic(JOB_SCRIPTS_PATH, script?.trim() ? { ...rest, [name]: scriptHash(script) } : rest);
+  });
 }
 
 // The fields a job may carry beyond its name, schedule and task, read from whatever was sent (the

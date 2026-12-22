@@ -40,8 +40,9 @@ import { wikiBodies } from "./wiki.service.js";
 import { fuseRanks, RRF_K, stem } from "./memfit.service.js";
 import { meaningOf, meantText, nearestDocs, recallMost, RECALL_ALONE, semanticOn } from "./meaning.service.js";
 import { w } from "../crew/words.service.js";
-import { appendLine, writeAtomic } from "../../utils/atomic.js";
-import { readFileSync, statSync } from "node:fs";
+import { appendLine } from "../../utils/atomic.js";
+import { halfOver, trimLog } from "../../stores/archive.store.js";
+import { statSync } from "node:fs";
 import { docsOf, indexAvailable, searchDocs, sessionEnds, turnParts, type Doc, type Scope } from "./searchindex.service.js";
 import { campFile } from "../../config/paths.js";
 
@@ -52,9 +53,7 @@ const MISS_MAX_BYTES = 1_000_000;
 export function trimMisses(maxBytes = MISS_MAX_BYTES): boolean {
   try {
     if (statSync(MISS_LOG).size <= maxBytes) return false;
-    const lines = readFileSync(MISS_LOG, "utf8").split("\n").filter(Boolean);
-    writeAtomic(MISS_LOG, lines.slice(-Math.ceil(lines.length / 2)).join("\n") + "\n");
-    return true;
+    return trimLog(MISS_LOG, null, halfOver(maxBytes)); // the older half is let go, under the log's lock
   } catch { return false; }
 }
 

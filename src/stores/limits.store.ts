@@ -4,7 +4,7 @@
 // Kept in camp/limits.json so a restart (or a `watch --once` run) still knows about a pause.
 
 import { statSync } from "node:fs";
-import { readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
+import { changingFile, readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import { emit } from "../services/run/events.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
 import { campFile } from "../config/paths.js";
@@ -89,19 +89,24 @@ export function noteRateLimit(info: { status?: string; resetsAt?: number; rateLi
   const utilization = typeof info.utilization === "number" ? (info.utilization > 1 ? info.utilization / 100 : info.utilization) : undefined;
   // Still running on extra usage: the plan window is full, but work isn't blocked.
   const status = info.status === "rejected" && info.isUsingOverage ? "allowed_warning" : info.status;
-  const s = load();
-  const before = s.limits[type];
-  // Most events say only "allowed", with no figure. The figure we have is kept only while it's
-  // still about the same window, and never a "used up" that the window has since moved past:
-  // otherwise a limit that reset shows as 100% used for the rest of the day.
-  // (The two sources name a window's reset to different precision, so "the same" is within a minute.)
-  const sameWindow = !!before && (resetsAt === undefined || (before.resetsAt !== undefined && Math.abs(before.resetsAt - resetsAt) < 60_000));
-  const kept = sameWindow && !(before!.status === "rejected" && status !== "rejected") ? before!.utilization : undefined;
-  const next: PlanLimit = { type, status, utilization: utilization ?? (status === "rejected" ? 1 : kept), resetsAt: resetsAt ?? before?.resetsAt, seen: Date.now(),
-    ...(utilization === undefined && kept !== undefined && before?.measured ? { measured: before.measured } : {}) };
-  const changed = !before || before.status !== next.status || !sameWindow ||
-    Math.round((before.utilization ?? 0) * 100) !== Math.round((next.utilization ?? 0) * 100);
-  save({ ...s, limits: { ...s.limits, [type]: next } });
+  // Read, changed and saved under the file's lock: a run in another process (the watcher, the
+  // terminal) notes its own limits in the same file, and each would put back what it had read.
+  const changed = changingFile(LIMITS_PATH, () => {
+    const s = load();
+    const before = s.limits[type];
+    // Most events say only "allowed", with no figure. The figure we have is kept only while it's
+    // still about the same window, and never a "used up" that the window has since moved past:
+    // otherwise a limit that reset shows as 100% used for the rest of the day.
+    // (The two sources name a window's reset to different precision, so "the same" is within a minute.)
+    const sameWindow = !!before && (resetsAt === undefined || (before.resetsAt !== undefined && Math.abs(before.resetsAt - resetsAt) < 60_000));
+    const kept = sameWindow && !(before!.status === "rejected" && status !== "rejected") ? before!.utilization : undefined;
+    const next: PlanLimit = { type, status, utilization: utilization ?? (status === "rejected" ? 1 : kept), resetsAt: resetsAt ?? before?.resetsAt, seen: Date.now(),
+      ...(utilization === undefined && kept !== undefined && before?.measured ? { measured: before.measured } : {}) };
+    const changed = !before || before.status !== next.status || !sameWindow ||
+      Math.round((before.utilization ?? 0) * 100) !== Math.round((next.utilization ?? 0) * 100);
+    save({ ...s, limits: { ...s.limits, [type]: next } });
+    return changed;
+  });
   if (changed) emit({ type: "changed", what: "limits" });
 }
 
@@ -109,13 +114,16 @@ export function noteRateLimit(info: { status?: string; resetsAt?: number; rateLi
 function noteCreditEvent(info: { isUsingOverage?: boolean; overageStatus?: string; overageDisabledReason?: string }, resetsAt?: number) {
   const out = info.overageStatus === "rejected" || info.overageDisabledReason === "out_of_credits";
   if (info.isUsingOverage === undefined && !out) return;
-  const s = load();
-  const before = s.credit ?? {};
-  const inUse = !!info.isUsingOverage && !out;
-  const next: Credit = { ...before, inUse, until: inUse ? resetsAt ?? before.until : undefined, out, seen: Date.now() };
-  if (before.inUse === next.inUse && !!before.out === out && before.until === next.until) return;
-  save({ ...s, credit: next });
-  emit({ type: "changed", what: "limits" });
+  const changed = changingFile(LIMITS_PATH, () => {
+    const s = load();
+    const before = s.credit ?? {};
+    const inUse = !!info.isUsingOverage && !out;
+    const next: Credit = { ...before, inUse, until: inUse ? resetsAt ?? before.until : undefined, out, seen: Date.now() };
+    if (before.inUse === next.inUse && !!before.out === out && before.until === next.until) return false;
+    save({ ...s, credit: next });
+    return true;
+  });
+  if (changed) emit({ type: "changed", what: "limits" });
 }
 
 // Extra usage as your plan reports it (Claude Code's usage read): amounts arrive in minor units
@@ -127,10 +135,12 @@ export function noteCredit(extra: ExtraUsage | null | undefined, now = Date.now(
   let digits = 2;
   try { digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { /* unknown code: cents */ }
   const unit = (n: unknown) => typeof n === "number" ? n / 10 ** digits : null;
-  const s = load();
   const limit = unit(extra.monthly_limit), used = unit(extra.used_credits);
   const out = !!extra.is_enabled && limit !== null && used !== null && used >= limit;
-  save({ ...s, credit: { ...s.credit, enabled: !!extra.is_enabled, limit, used, currency, measured: now, out: out || (s.credit?.out && !extra.is_enabled) || undefined } });
+  changingFile(LIMITS_PATH, () => {
+    const s = load();
+    save({ ...s, credit: { ...s.credit, enabled: !!extra.is_enabled, limit, used, currency, measured: now, out: out || (s.credit?.out && !extra.is_enabled) || undefined } });
+  });
   emit({ type: "changed", what: "limits" });
 }
 
@@ -150,19 +160,21 @@ export function creditState(now = Date.now()) {
 export type UsageWindow = { type: string; utilization: number; resetsAt?: number }; // utilization 0–1
 export function noteUsage(windows: UsageWindow[], now = Date.now()) {
   if (!windows.length) return;
-  const s = load();
-  const limits = { ...s.limits };
-  for (const w of windows) {
-    const before = limits[w.type];
-    const u = Math.max(0, Math.min(1, w.utilization));
-    const status: PlanLimit["status"] = before?.status === "rejected" && u >= 1 ? "rejected" : u >= 0.8 ? "allowed_warning" : "allowed";
-    limits[w.type] = { type: w.type, status, utilization: u, resetsAt: w.resetsAt ?? before?.resetsAt, seen: now, measured: now };
-  }
-  // A used-up window with extra usage on means the crew is on credit until it resets; no used-up
-  // window means it isn't on credit any more.
-  const full = windows.filter((w) => w.utilization >= 1);
-  const credit = s.credit && (full.length ? (s.credit.enabled ? { ...s.credit, inUse: true, until: Math.max(...full.map((w) => w.resetsAt ?? 0)) || s.credit.until } : s.credit) : { ...s.credit, inUse: false, until: undefined });
-  save({ ...s, limits, ...(credit ? { credit } : {}) });
+  changingFile(LIMITS_PATH, () => {
+    const s = load();
+    const limits = { ...s.limits };
+    for (const w of windows) {
+      const before = limits[w.type];
+      const u = Math.max(0, Math.min(1, w.utilization));
+      const status: PlanLimit["status"] = before?.status === "rejected" && u >= 1 ? "rejected" : u >= 0.8 ? "allowed_warning" : "allowed";
+      limits[w.type] = { type: w.type, status, utilization: u, resetsAt: w.resetsAt ?? before?.resetsAt, seen: now, measured: now };
+    }
+    // A used-up window with extra usage on means the crew is on credit until it resets; no used-up
+    // window means it isn't on credit any more.
+    const full = windows.filter((w) => w.utilization >= 1);
+    const credit = s.credit && (full.length ? (s.credit.enabled ? { ...s.credit, inUse: true, until: Math.max(...full.map((w) => w.resetsAt ?? 0)) || s.credit.until } : s.credit) : { ...s.credit, inUse: false, until: undefined });
+    save({ ...s, limits, ...(credit ? { credit } : {}) });
+  });
   emit({ type: "changed", what: "limits" });
 }
 // When the figures were last read (0: never).
@@ -193,7 +205,7 @@ export function planUsedUpUntil(now = Date.now()): number | null {
 }
 
 export function resumeNow() {
-  save({ ...load(), resumed: Date.now() });
+  changingFile(LIMITS_PATH, () => save({ ...load(), resumed: Date.now() }));
   emit({ type: "changed", what: "limits" });
 }
 

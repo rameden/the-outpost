@@ -18,7 +18,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { campFile } from "../../config/paths.js";
-import { writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, writeJsonAtomic } from "../../utils/atomic.js";
 
 export const MCP_PINS_PATH = campFile("mcp-pins.json");
 
@@ -120,51 +120,55 @@ export const toolHash = (t: PinnedTool): string =>
 // asking about, and stays unaccepted until it is). The first connect, and a tool that's gone, are
 // written down as they are; so is the view of an unchanged tool whose pin has none yet.
 export function review(name: string, at: string, tools: PinnedTool[], watched: (t: PinnedTool) => boolean = () => true): ToolChange[] {
-  const kept = pinsOf(name, at);
-  const now = new Map(tools.map((t) => [t.name, toolHash(t)]));
-  if (!kept) {
-    writeAll({ ...readAll(), [name]: pinsFor(at, Object.fromEntries(now), Object.fromEntries(tools.map((t) => [t.name, viewOf(t)]))) });
-    return [];
-  }
-  const changes: ToolChange[] = [];
-  const next: Record<string, string> = {};
-  const views: Record<string, ToolView> = {};
-  for (const t of tools) {
-    const was = Object.hasOwn(kept.tools, t.name) ? kept.tools[t.name] : undefined;
-    const seen = viewIn(kept, t.name);
-    if (seen) views[t.name] = seen;
-    if (was !== undefined && was === now.get(t.name)) {
-      next[t.name] = was;
-      if (!seen) views[t.name] = viewOf(t);
-      continue;
+  return changingFile(MCP_PINS_PATH, () => {
+    const kept = pinsOf(name, at);
+    const now = new Map(tools.map((t) => [t.name, toolHash(t)]));
+    if (!kept) {
+      writeAll({ ...readAll(), [name]: pinsFor(at, Object.fromEntries(now), Object.fromEntries(tools.map((t) => [t.name, viewOf(t)]))) });
+      return [];
     }
-    if (watched(t)) changes.push({ name: t.name, change: was === undefined ? "new" : "changed", hash: now.get(t.name)!, ...(was === undefined ? {} : { was: seen ?? null }), now: viewOf(t) });
-    if (was !== undefined) next[t.name] = was; // (kept as it was, until accepted)
-  }
-  const gone = Object.keys(kept.tools).some((n) => !now.has(n));
-  const pins = pinsFor(at, next, views);
-  // (Written when a tool has gone, or an unchanged one's view is new and fits: not on every connect
-  // for one whose view never will.)
-  if (gone || Object.keys(pins.views!).length !== Object.keys(kept.views ?? {}).length) writeAll({ ...readAll(), [name]: pins });
-  return changes.sort((a, b) => a.name.localeCompare(b.name));
+    const changes: ToolChange[] = [];
+    const next: Record<string, string> = {};
+    const views: Record<string, ToolView> = {};
+    for (const t of tools) {
+      const was = Object.hasOwn(kept.tools, t.name) ? kept.tools[t.name] : undefined;
+      const seen = viewIn(kept, t.name);
+      if (seen) views[t.name] = seen;
+      if (was !== undefined && was === now.get(t.name)) {
+        next[t.name] = was;
+        if (!seen) views[t.name] = viewOf(t);
+        continue;
+      }
+      if (watched(t)) changes.push({ name: t.name, change: was === undefined ? "new" : "changed", hash: now.get(t.name)!, ...(was === undefined ? {} : { was: seen ?? null }), now: viewOf(t) });
+      if (was !== undefined) next[t.name] = was; // (kept as it was, until accepted)
+    }
+    const gone = Object.keys(kept.tools).some((n) => !now.has(n));
+    const pins = pinsFor(at, next, views);
+    // (Written when a tool has gone, or an unchanged one's view is new and fits: not on every connect
+    // for one whose view never will.)
+    if (gone || Object.keys(pins.views!).length !== Object.keys(kept.views ?? {}).length) writeAll({ ...readAll(), [name]: pins });
+    return changes.sort((a, b) => a.name.localeCompare(b.name));
+  });
 }
 
 // You looked at what changed and said yes: these tools, as they are now, are what's kept, each one
 // only if it's still what you were shown (its hash then). Gives back the names taken.
 export function accept(name: string, at: string, tools: PinnedTool[], picks: { name: string; hash: string }[]): string[] {
-  const kept = pinsOf(name, at);
-  const next: Record<string, string> = { ...(kept?.tools ?? {}) };
-  const views: Record<string, ToolView> = {};
-  for (const n of Object.keys(next)) { const v = kept && viewIn(kept, n); if (v) views[n] = v; }
-  const yes = new Map(picks.map((p) => [p.name, p.hash]));
-  const taken: string[] = [];
-  for (const t of tools) {
-    const hash = toolHash(t);
-    if (!yes.has(t.name) || yes.get(t.name) !== hash) continue;
-    next[t.name] = hash;
-    views[t.name] = viewOf(t);
-    taken.push(t.name);
-  }
-  writeAll({ ...readAll(), [name]: pinsFor(at, next, views) });
-  return taken;
+  return changingFile(MCP_PINS_PATH, () => {
+    const kept = pinsOf(name, at);
+    const next: Record<string, string> = { ...(kept?.tools ?? {}) };
+    const views: Record<string, ToolView> = {};
+    for (const n of Object.keys(next)) { const v = kept && viewIn(kept, n); if (v) views[n] = v; }
+    const yes = new Map(picks.map((p) => [p.name, p.hash]));
+    const taken: string[] = [];
+    for (const t of tools) {
+      const hash = toolHash(t);
+      if (!yes.has(t.name) || yes.get(t.name) !== hash) continue;
+      next[t.name] = hash;
+      views[t.name] = viewOf(t);
+      taken.push(t.name);
+    }
+    writeAll({ ...readAll(), [name]: pinsFor(at, next, views) });
+    return taken;
+  });
 }

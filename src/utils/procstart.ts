@@ -29,6 +29,21 @@ export function processStart(pid: number): string | null {
   return ps(pid, "lstart");
 }
 
+const alive = (pid: number): boolean => {
+  try { process.kill(pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+  // One that ended and that nobody has collected yet (a container with no init) still has its pid.
+  if (process.platform === "linux") { try { return !/\) [ZX] /.test(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { /* go by the pid */ } }
+  return true;
+};
+
+// Whether the process noted by its pid and its start is still going. (A start that couldn't be
+// read, then or now, leaves the pid to go by.)
+export function stillGoing(p: { pid: number; start: string | null }, startOf = processStart): boolean {
+  if (!alive(p.pid)) return false;
+  const start = startOf(p.pid);
+  return start === null || p.start === null ? alive(p.pid) : start === p.start;
+}
+
 // The program the process is running, by its file name ("node"); null if there's no such process.
 export function processName(pid: number): string | null {
   if (!Number.isInteger(pid) || pid <= 0) return null;

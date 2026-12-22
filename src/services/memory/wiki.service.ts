@@ -9,7 +9,7 @@
 //           Every note records where it came from. A note is a claim, not a fact.
 
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { writeAtomic } from "../../utils/atomic.js";
+import { changingFile, writeAtomic } from "../../utils/atomic.js";
 import { posix } from "node:path";
 import type { Tool } from "../../tools/tools.tool.js";
 import type { Reconciled } from "../run/oplog.service.js";
@@ -199,29 +199,35 @@ export function wikiWrite(sections: WikiSection[]): Tool & { reconcile: (input: 
       const { dir, path, oneLine } = e;
       const entry = `## ${today()}\n\n${e.text}`;
 
-      let next: string, was: string | null = null;
-      if (mode === "replace" || !existsSync(path)) {
-        const title = page.replace(/-/g, " ");
-        next = `---\nsummary: ${oneLine}\nupdated: ${today()}\n---\n\n# ${title}\n\n${entry}`;
-        if (existsSync(path)) {
-          was = readFileSync(path, "utf8");
-          if (was.length >= REPLACE_FLOOR && next.length < was.length * REPLACE_MIN) {
-            return `Replace refused: the new page is under 40% of the old one's size (${next.length.toLocaleString("en-US")} against ${was.length.toLocaleString("en-US")} characters), and 'replace' takes away everything it doesn't repeat. Nothing was changed. ` +
-              "If you meant to add to the page, use 'append'. If most of the page really is wrong or out of date, read it and replace it in steps, each no shorter than 40% of the page before it and each leaving out only what you know no longer holds; a copy of every page replaced is kept.";
+      // The page is read and written back under its lock: two crew members adding to one page from
+      // two processes would otherwise each write back the page as they read it, less the other's entry.
+      const refused = changingFile(path, (): string | null => {
+        let next: string, was: string | null = null;
+        if (mode === "replace" || !existsSync(path)) {
+          const title = page.replace(/-/g, " ");
+          next = `---\nsummary: ${oneLine}\nupdated: ${today()}\n---\n\n# ${title}\n\n${entry}`;
+          if (existsSync(path)) {
+            was = readFileSync(path, "utf8");
+            if (was.length >= REPLACE_FLOOR && next.length < was.length * REPLACE_MIN) {
+              return `Replace refused: the new page is under 40% of the old one's size (${next.length.toLocaleString("en-US")} against ${was.length.toLocaleString("en-US")} characters), and 'replace' takes away everything it doesn't repeat. Nothing was changed. ` +
+                "If you meant to add to the page, use 'append'. If most of the page really is wrong or out of date, read it and replace it in steps, each no shorter than 40% of the page before it and each leaving out only what you know no longer holds; a copy of every page replaced is kept.";
+            }
           }
+        } else {
+          const old = readFileSync(path, "utf8")
+            .replace(/^summary:.*$/m, () => `summary: ${oneLine}`)
+            .replace(/^updated:.*$/m, () => `updated: ${today()}`);
+          // The page as it will be, in one write: a crash between rewriting it and adding the entry
+          // must not leave it cut short, or without what was just written.
+          next = `${old}\n${entry}`;
         }
-      } else {
-        const old = readFileSync(path, "utf8")
-          .replace(/^summary:.*$/m, () => `summary: ${oneLine}`)
-          .replace(/^updated:.*$/m, () => `updated: ${today()}`);
-        // The page as it will be, in one write: a crash between rewriting it and adding the entry
-        // must not leave it cut short, or without what was just written.
-        next = `${old}\n${entry}`;
-      }
-      if (next.length > MAX_PAGE) return `That's over ${MAX_PAGE.toLocaleString("en-US")} characters: split it into pages about one thing each.`;
-      mkdirSync(dir, { recursive: true });
-      if (was !== null && was !== next) backUp(path, was); // the copy is down before the page is replaced
-      writeAtomic(path, next);
+        if (next.length > MAX_PAGE) return `That's over ${MAX_PAGE.toLocaleString("en-US")} characters: split it into pages about one thing each.`;
+        mkdirSync(dir, { recursive: true });
+        if (was !== null && was !== next) backUp(path, was); // the copy is down before the page is replaced
+        writeAtomic(path, next);
+        return null;
+      });
+      if (refused) return refused;
       bustWikiCache();
       emit({ type: "changed", what: "wiki" });
       return `Saved to ${path}.`;

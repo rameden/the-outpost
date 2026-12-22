@@ -14,9 +14,9 @@
 // Recording never throws. No imports from the rest of the camp but atomic.ts, redact.ts and the
 // archive, so the stores that write evidence can use it without cycles.
 
-import { readFileSync, statSync } from "node:fs";
-import { archiveText } from "./archive.store.js";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { statSync } from "node:fs";
+import { halfOver, trimLog } from "./archive.store.js";
+import { appendLine, changingFile, parseJsonl, readJsonl, rewriteLog } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
 import { campFile } from "../config/paths.js";
 
@@ -128,19 +128,14 @@ export function recordEvidence(line: EvidenceLine | null): void {
 
 // Once the file is large, keep its newer half and put the older half in the archive.
 export function trimEvidence(maxBytes = MAX_FILE_BYTES): boolean {
-  try {
-    if (statSync(EVIDENCE_PATH).size <= maxBytes) return false;
-    const lines = readFileSync(EVIDENCE_PATH, "utf8").split("\n").filter(Boolean);
-    const keep = Math.ceil(lines.length / 2);
-    if (keep < lines.length) archiveText("rule-evidence", "rule-evidence", lines.slice(0, lines.length - keep).join("\n") + "\n");
-    writeAtomic(EVIDENCE_PATH, lines.slice(-keep).join("\n") + "\n");
-    return true;
-  } catch { return false; }
+  try { if (statSync(EVIDENCE_PATH).size <= maxBytes) return false; } catch { return false; }
+  return trimLog(EVIDENCE_PATH, "rule-evidence", halfOver(maxBytes));
 }
 
 // ---------- Reading ----------
+const isEvidence = (e: EvidenceLine) => e && typeof e.time === "string" && typeof e.kind === "string";
 export function allEvidence(): EvidenceLine[] {
-  try { return readJsonl<EvidenceLine>(EVIDENCE_PATH).filter((e) => e && typeof e.time === "string" && typeof e.kind === "string"); }
+  try { return readJsonl<EvidenceLine>(EVIDENCE_PATH).filter(isEvidence); }
   catch { return []; }
 }
 
@@ -152,22 +147,35 @@ const SOURCES = { signals: campFile("signals.jsonl"), feedback: campFile("feedba
 const keyOf = (e: EvidenceLine) => `${e.kind}|${e.how}|${e.ref}`;
 export function backfillEvidence(judge?: (text: string) => boolean): Record<EvidenceKind, number> {
   const added: Record<EvidenceKind, number> = { correction: 0, rating: 0, kept: 0 };
-  const have = allEvidence();
-  const seen = new Set(have.map(keyOf));
   const found = [
     ...readJsonl<SignalRecord>(SOURCES.signals).map((s) => fromSignal(s, judge)),
     ...readJsonl<FeedbackRecord>(SOURCES.feedback).map(fromFeedback),
     ...readJsonl<KeptRecord>(SOURCES.kept).map(fromKept),
   ];
-  const fresh: EvidenceLine[] = [];
-  for (const e of found) {
-    if (!e || seen.has(keyOf(e))) continue;
-    seen.add(keyOf(e));
-    fresh.push(e);
-    added[e.kind]++;
-  }
-  if (!fresh.length) return added;
-  const all = [...have, ...fresh].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-  writeAtomic(EVIDENCE_PATH, all.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  // The log as it is when it's merged, under its lock: a line recorded meanwhile is kept, not written over.
+  let there = false;
+  const merged = (text: string): string | null => {
+    there = true;
+    const have = parseJsonl<EvidenceLine>(text).filter(isEvidence);
+    const seen = new Set(have.map(keyOf));
+    const fresh: EvidenceLine[] = [];
+    for (const e of found) {
+      if (!e || seen.has(keyOf(e))) continue;
+      seen.add(keyOf(e));
+      fresh.push(e);
+      added[e.kind]++;
+    }
+    if (!fresh.length) return null;
+    return [...have, ...fresh].sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).map((e) => JSON.stringify(e)).join("\n") + "\n";
+  };
+  rewriteLog(EVIDENCE_PATH, merged);
+  // No log yet: its first lines, still under the lock, so two processes starting together don't
+  // each write them. Whichever comes second finds the log there by then, and merges into it.
+  if (!there) changingFile(EVIDENCE_PATH, () => {
+    rewriteLog(EVIDENCE_PATH, merged);
+    if (there) return;
+    const all = merged("");
+    if (all) appendLine(EVIDENCE_PATH, all.trimEnd());
+  });
   return added;
 }

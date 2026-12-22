@@ -14,7 +14,7 @@ import { currentExpeditionId, currentProjectId } from "../run/context.service.js
 import { emit } from "../run/events.service.js";
 import { logKept, logNear, type KeptHow } from "../../stores/memlog.store.js";
 import type { Tool } from "../../tools/tools.tool.js";
-import { appendLine, makeStateDir, readJsonl, writeAtomic } from "../../utils/atomic.js";
+import { appendLine, changingFile, makeStateDir, readJsonl, writeAtomic } from "../../utils/atomic.js";
 import { PIN, alike, bearing, cleanEntry, clipEntry, fitMemory, parseEntry, tooLong, type Meaning } from "./memfit.service.js";
 import { RULE_MAX } from "../../stores/rules.store.js";
 export { clipEntry };
@@ -22,7 +22,7 @@ import { norm } from "../../stores/memlog.store.js";
 import { logRelevant } from "../../stores/recalllog.store.js";
 import { flat as clip, today } from "../../utils/helpers.js";
 import { noteWritten } from "./searchindex.service.js";
-import { archiveFile, archiveText } from "../../stores/archive.store.js";
+import { archiveFile, newestOver, trimLog } from "../../stores/archive.store.js";
 import { redact, redactJson } from "../../utils/redact.js";
 import { FLAG_SAYS, flagInjection, stripInvisible, type InjectionFlag } from "../../utils/injection.js";
 import { realUnder } from "../../utils/paths.js";
@@ -37,6 +37,10 @@ export const MEMORY_MAX_CHARS = 5000; // characters of memory loaded into a prom
 const MEMORY_NUDGE = 4000;            // past this, the agent is asked to tidy it
 const LEGACY_LEDGER = campFile("ledger.md");
 
+// A crew member's memory is read, changed and written back under its file's lock: the same crew
+// member may be at work in another process (the watcher, the terminal), and you may be editing it
+// in the page, and whichever wrote second would put back what it had read.
+export const changingMemory = <T>(id: CrewId, fn: () => T): T => changingFile(workspace(id).memory, fn);
 export function workspace(id: CrewId) {
   const root = agentDir(id);
   return {
@@ -180,16 +184,22 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
         const flag = flagInjection(String(entry));
         if (flag) return `Rewrite refused: ${FLAG_SAYS[flag]}. Nothing was changed. Memory is a record of what you learned, never instructions to whoever reads it.`;
         const next = redact(stripInvisible(String(entry).trim())); // the whole memory, so no cleanEntry: a credential is taken out here
-        const prior = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8") : "";
-        const priorBody = prior.replace(/^# .*\n+/, "").trim();
-        if (priorBody && next.length < priorBody.length * 0.4) {
-          return `Rewrite refused: the new memory is under 40% of the old size (${next.length} vs ${priorBody.length} characters). Use a tidy proposal, or rewrite in smaller steps that keep what's still true.`;
-        }
-        // Lines whose specifics the new text leaves out go to this memory's archive (rewrite.service.ts).
-        if (prior) backUp(ws.memory, prior);
-        const { lost, missing } = setAsideLost(`agent:${id}`, priorBody, next);
-        writeAtomic(ws.memory, `# ${me.name}'s memory\n\n${next}\n`); // a rewrite replaces everything: never leave it half done
-        noteWritten();
+        // Read and replaced under the memory's lock (changingMemory): a line another process adds meanwhile isn't written over.
+        const done = changingMemory(id, () => {
+          const prior = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8") : "";
+          const priorBody = prior.replace(/^# .*\n+/, "").trim();
+          if (priorBody && next.length < priorBody.length * 0.4) {
+            return `Rewrite refused: the new memory is under 40% of the old size (${next.length} vs ${priorBody.length} characters). Use a tidy proposal, or rewrite in smaller steps that keep what's still true.`;
+          }
+          // Lines whose specifics the new text leaves out go to this memory's archive (rewrite.service.ts).
+          if (prior) backUp(ws.memory, prior);
+          const { lost, missing } = setAsideLost(`agent:${id}`, priorBody, next);
+          writeAtomic(ws.memory, `# ${me.name}'s memory\n\n${next}\n`); // a rewrite replaces everything: never leave it half done
+          noteWritten();
+          return { lost, missing };
+        });
+        if (typeof done === "string") return done;
+        const { lost, missing } = done;
         if (lost.length) said += ` These lines had specifics the new text leaves out (${missing.join(", ")}), so they were moved to your archived notes: the user can restore them, and recall still finds them.\n${lost.map((t) => `- ${t}`).join("\n")}`;
       } else {
         const line = cleanEntry(String(entry).trim().replace(new RegExp(`^${PIN}\\s*`, "u"), ""));
@@ -210,20 +220,24 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
           }
         }
         // Read again here, after the check above waited on the model: the memory may have changed meanwhile.
-        const rows = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8").replace(/\n+$/, "").split("\n") : [`# ${me.name}'s memory`, ""];
-        const isNote = (r: string, text: string) => !!parseEntry(r) && norm(r) === norm(text);
-        // The line this one corrects, taken out first.
-        let replaced = false;
-        if (typeof replaces === "string" && replaces.trim()) {
-          const at = rows.findIndex((r) => isNote(r, replaces));
-          if (at >= 0) { rows.splice(at, 1); replaced = true; }
-        }
-        const already = rows.some((r) => isNote(r, line));
-        // Before it's added: lines already there that seem to say something on the same subject.
-        const near = already ? [] : rows.flatMap((r) => { const e = parseEntry(r); const score = e ? alike(e.text, line) : 0; return e && score >= 0.5 ? [{ text: e.text, score }] : []; })
-          .sort((a, b) => b.score - a.score).slice(0, 2);
-        if (!already) rows.push(`- ${today()} ${line}`);
-        if (!already || replaced) { writeAtomic(ws.memory, rows.join("\n") + "\n"); noteWritten(); }
+        // From this read to the write it's under the memory's lock, so it can't change in another process either.
+        const { already, replaced, near } = changingMemory(id, () => {
+          const rows = existsSync(ws.memory) ? readFileSync(ws.memory, "utf8").replace(/\n+$/, "").split("\n") : [`# ${me.name}'s memory`, ""];
+          const isNote = (r: string, text: string) => !!parseEntry(r) && norm(r) === norm(text);
+          // The line this one corrects, taken out first.
+          let replaced = false;
+          if (typeof replaces === "string" && replaces.trim()) {
+            const at = rows.findIndex((r) => isNote(r, replaces));
+            if (at >= 0) { rows.splice(at, 1); replaced = true; }
+          }
+          const already = rows.some((r) => isNote(r, line));
+          // Before it's added: lines already there that seem to say something on the same subject.
+          const near = already ? [] : rows.flatMap((r) => { const e = parseEntry(r); const score = e ? alike(e.text, line) : 0; return e && score >= 0.5 ? [{ text: e.text, score }] : []; })
+            .sort((a, b) => b.score - a.score).slice(0, 2);
+          if (!already) rows.push(`- ${today()} ${line}`);
+          if (!already || replaced) { writeAtomic(ws.memory, rows.join("\n") + "\n"); noteWritten(); }
+          return { already, replaced, near };
+        });
         if (!already) logKept(`agent:${id}`, line, "remember", currentExpeditionId(), undefined, currentProjectId(), undefined, id);
         said = already ? (replaced ? "The old line is gone; the new one was already in your memory." : "That's already in your memory, word for word: nothing was added.")
           : replaced ? "Remembered, in place of the old line."
@@ -273,19 +287,21 @@ async function proposeRuleFor(id: CrewId, proposeRule: RuleProposer, o: { entry:
 export type Near = (text: string, others: string[]) => Promise<(number | undefined)[]>;
 export const NEAR_AT = 0.58, NEAR_WORDS = 0.5; // by meaning, and by shared words (alike): a line this close says much the same
 export function appendMemory(id: CrewId, entry: string, how: KeptHow = "feedback", run?: string, near?: Near) {
-  ensureWorkspace(id);
-  const path = workspace(id).memory;
-  const line = cleanEntry(entry);
-  if (!line) return; // nothing but a date, or nothing at all: refused
-  const rows = existsSync(path) ? readFileSync(path, "utf8").replace(/\n+$/, "").split("\n") : [`# ${CREW[id].name}'s memory`, ""];
-  const had = rows.flatMap((r) => { const e = parseEntry(r); return e?.text ? [e.text] : []; });
-  rows.push(`- ${today()} ${line}`);
-  writeAtomic(path, rows.join("\n") + "\n");
-  noteWritten();
-  // The project it was kept in: this run's, when it's this run's note (feedback on an earlier run looks it up later).
-  logKept(`agent:${id}`, line, how, run ?? currentExpeditionId(), undefined, !run || run === currentExpeditionId() ? currentProjectId() : undefined, undefined, id);
-  emit({ type: "changed", what: "memory" });
-  void nearLine(`agent:${id}`, line, had, near).catch(() => { /* a missing note of it is no loss */ });
+  return changingMemory(id, () => {
+    ensureWorkspace(id);
+    const path = workspace(id).memory;
+    const line = cleanEntry(entry);
+    if (!line) return; // nothing but a date, or nothing at all: refused
+    const rows = existsSync(path) ? readFileSync(path, "utf8").replace(/\n+$/, "").split("\n") : [`# ${CREW[id].name}'s memory`, ""];
+    const had = rows.flatMap((r) => { const e = parseEntry(r); return e?.text ? [e.text] : []; });
+    rows.push(`- ${today()} ${line}`);
+    writeAtomic(path, rows.join("\n") + "\n");
+    noteWritten();
+    // The project it was kept in: this run's, when it's this run's note (feedback on an earlier run looks it up later).
+    logKept(`agent:${id}`, line, how, run ?? currentExpeditionId(), undefined, !run || run === currentExpeditionId() ? currentProjectId() : undefined, undefined, id);
+    emit({ type: "changed", what: "memory" });
+    void nearLine(`agent:${id}`, line, had, near).catch(() => { /* a missing note of it is no loss */ });
+  });
 }
 // The line already there that the new one comes closest to, logged when it's close enough to be the same lesson again.
 async function nearLine(where: string, line: string, had: string[], near?: Near) {
@@ -389,16 +405,9 @@ function pruneTranscripts(dir: string, id: string) {
   for (const f of files.slice(0, Math.max(0, files.length - TRANSCRIPTS_KEPT))) archiveFile("sessions", join(dir, f), id) ?? rmSync(join(dir, f), { force: true });
 }
 function trimSessionIndex(index: string, id: string) {
-  if (!existsSync(index)) return;
-  try {
-    const st = statSync(index);
-    // Cheap skip: under ~2k lines of ~2k chars each is well below this size.
-    if (st.size < INDEX_KEPT * 400) return;
-    const lines = readFileSync(index, "utf8").split("\n").filter(Boolean);
-    if (lines.length <= INDEX_KEPT) return;
-    archiveText("session-index", id, lines.slice(0, -INDEX_KEPT).join("\n") + "\n");
-    writeAtomic(index, lines.slice(-INDEX_KEPT).join("\n") + "\n");
-  } catch { /* leave the index alone */ }
+  // Cheap skip: under ~2k lines of ~2k chars each is well below this size.
+  try { if (statSync(index).size < INDEX_KEPT * 400) return; } catch { return; /* none: leave it alone */ }
+  trimLog(index, "session-index", newestOver(INDEX_KEPT), { name: id }); // under the index's lock, and only once the older lines are archived
 }
 
 // Read one session's full transcript (only from that agent's own sessions folder).

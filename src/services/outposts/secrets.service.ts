@@ -35,7 +35,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, delimiter, join, resolve } from "node:path";
-import { writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { registerSecret } from "../../utils/redact.js";
 import { campFile } from "../../config/paths.js";
 
@@ -211,12 +211,12 @@ function itemsToChange(): Record<string, Kept> {
   return items;
 }
 const DAMAGED = `${SECRETS_FILE} can't be read (it isn't the JSON it should be)`;
-const removeKept = ({ name }: SecretItem) => {
+const removeKept = ({ name }: SecretItem) => changingFile(SECRETS_FILE, () => {
   const items = itemsToChange();
   if (!(name in items)) return;
   delete items[name];
   keepItems(items);
-};
+});
 
 export function fileStore(): SecretBackend {
   return {
@@ -228,7 +228,7 @@ export function fileStore(): SecretBackend {
       if (typeof kept?.plain === "string" && kept.plain) return { state: "found", value: kept.plain };
       return { state: "missing" };
     },
-    set({ name }, value) { keepItems({ ...itemsToChange(), [name]: { plain: value } }); },
+    set({ name }, value) { changingFile(SECRETS_FILE, () => keepItems({ ...itemsToChange(), [name]: { plain: value } })); },
     remove: removeKept,
   };
 }

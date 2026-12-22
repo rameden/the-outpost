@@ -133,7 +133,7 @@ const localUpdater = (root: string) => {
     // In here process.execPath is Electron, not Node: what the updater runs with it (the desktop
     // build) goes to the node on PATH instead.
     const base = runIn(root);
-    const runner: Run = (cmd, args, t) => base(cmd === process.execPath ? "node" : cmd, args, t);
+    const runner: Run = (cmd, args, t, began) => base(cmd === process.execPath ? "node" : cmd, args, t, began);
     local = { root, up: updater({ root, running: "", canRestart: true, run: runner }) };
   }
   return local.up;
@@ -350,6 +350,9 @@ async function restartOutpost(): Promise<Said> {
   if (state.answering) {
     // The chart notes the outposts it started, so they start again with it; systemd starts it again.
     const res = await chartFetch("/api/restart", true);
+    // An update that isn't finished: asked of systemd instead, it would start new code without its packages.
+    const no = res && !res.ok ? res.body as { error?: string; unfinished?: boolean } | null : null;
+    if (no?.unfinished) return { ok: false, text: no.error ?? "The last update didn't finish: pull again first." };
     if (res?.ok) {
       const others = units.filter((u) => u.role !== "chart" && u.active === "active").map((u) => u.id);
       if (others.length) { const r = await systemctl("restart", others); if (!r.ok) return { ok: false, text: r.out }; }

@@ -10,10 +10,10 @@
 // Recording never throws: a signal that can't be written is lost, and the work goes on.
 // No imports from the heavier parts of the camp, so anything can call it.
 
-import { readFileSync, statSync } from "node:fs";
-import { archiveText } from "./archive.store.js";
+import { statSync } from "node:fs";
+import { halfOver, trimLog } from "./archive.store.js";
 import { fromSignal, recordEvidence } from "./evidence.store.js";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { appendLine, readJsonl } from "../utils/atomic.js";
 import { currentExpeditionId, currentProjectId, currentThread } from "../services/run/context.service.js";
 import { redact } from "../utils/redact.js";
 import { campFile } from "../config/paths.js";
@@ -83,14 +83,8 @@ export function recordSignal(kind: SignalKind, detail?: Record<string, unknown>,
 // Once the file is large, keep its newer half and put the older half in the archive. Returns
 // whether it trimmed.
 export function trimSignals(maxBytes = MAX_FILE_BYTES): boolean {
-  try {
-    if (statSync(SIGNALS_PATH).size <= maxBytes) return false;
-    const lines = readFileSync(SIGNALS_PATH, "utf8").split("\n").filter(Boolean);
-    const keep = Math.ceil(lines.length / 2);
-    if (keep < lines.length) archiveText("signals", "signals", lines.slice(0, lines.length - keep).join("\n") + "\n");
-    writeAtomic(SIGNALS_PATH, lines.slice(-keep).join("\n") + "\n");
-    return true;
-  } catch { return false; }
+  try { if (statSync(SIGNALS_PATH).size <= maxBytes) return false; } catch { return false; }
+  return trimLog(SIGNALS_PATH, "signals", halfOver(maxBytes));
 }
 
 // ---------- Reading ----------
