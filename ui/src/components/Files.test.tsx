@@ -17,7 +17,7 @@ beforeEach(() => {
     gets.push(url);
     const q = new URL(url, "http://camp").searchParams;
     const path = q.get("path");
-    if (q.get("root") && worktreeGone) return new Response(JSON.stringify({ error: "That isn't a worktree of links/demo." }), { status: 400 });
+    if (q.get("root") && worktreeGone) return new Response(JSON.stringify({ error: "That isn't a worktree of links/demo." }), { status: 404 });
     if (url.startsWith("/api/tree/diff")) return new Response(JSON.stringify({ diff: "@@ -1,2 +1,2 @@\n # Demo\n-Hi.\n+Hello.\n", untracked: false }));
     if (url.startsWith("/api/tree/file")) return new Response(JSON.stringify({ path, abs: `/work/demo/${path}`, size: 14, text: "# Demo\nHello.\n" }));
     if (path === "") return new Response(JSON.stringify({
@@ -127,6 +127,25 @@ test("a conversation's worktree is shown with its branch; one that can't be read
   expect(row("demo").textContent).not.toContain("camp/fix");
   fireEvent.click(screen.getByRole("button", { name: "Refresh the files" })); // and back to the worktree
   await tree().findByText(/^Couldn't read this folder/);
+});
+
+test("when git can't say what changed, the tree says so and keeps the marks it had", async () => {
+  const camp = globalThis.fetch;
+  let failing = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const r = await camp(url, init);
+    if (!failing || !url.startsWith("/api/tree?")) return r;
+    const { changed: _, ...rest } = await r.json();
+    return new Response(JSON.stringify({ ...rest, unmarked: "no answer" }));
+  }));
+  show([{ link: "demo" }]);
+  await tree().findByText("README.md");
+  const marked = row("notes").outerHTML;
+  failing = true;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh the files" }));
+  await tree().findByText("Couldn't check what changed here: no answer");
+  expect(row("notes").outerHTML).toBe(marked);
+  expect(tree().getByText("README.md")).toBeTruthy();
 });
 
 test("one failed read keeps the worktree on show, and Save off until a read works: then it writes there", async () => {

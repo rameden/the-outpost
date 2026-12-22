@@ -26,12 +26,12 @@ export function unsaved(file: Unsaved): () => void {
 
 // Do something that takes you away from what's open: at once when everything is saved, else once
 // you've said what becomes of it.
-// inPanel: only a file open in the Files panel (true), or over the page (false), would go; left out, either.
-// stay: you'd rather keep editing.
-export function leave(then: () => void, { inPanel, stay }: { inPanel?: boolean; stay?: () => void } = {}): void {
-  const top = open.filter((f) => inPanel === undefined || f.inPanel === inPanel).at(-1);
+// inPanel: what would go is a file open in the Files panel (true), or one open over the page (false).
+// Going to another page takes neither off it, so that doesn't come through here.
+export function leave(then: () => void, { inPanel }: { inPanel: boolean }): void {
+  const top = open.filter((f) => f.inPanel === inPanel).at(-1);
   if (!top) return then();
-  top.ask((go) => { if (go) leave(then, { inPanel, stay }); else stay?.(); });
+  top.ask((go) => { if (go) leave(then, { inPanel }); });
 }
 
 // Whether a file in the Files panel has changes unsaved, so the panel isn't put away under it.

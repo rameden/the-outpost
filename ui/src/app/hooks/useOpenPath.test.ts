@@ -112,6 +112,16 @@ test("a folder that couldn't be read isn't taken as not having the file: no othe
   expect(said(h.store).join()).toContain("Couldn't read README.md: Failed to fetch");
 });
 
+test("a folder the server couldn't look into stops the search too, and so does a file it won't open", async () => {
+  for (const status of [500, 400]) {
+    const h = setup([{ link: "api", path: "/wt/api" }, { link: "web" }]);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("link=api") ? new Response(JSON.stringify({ error: "Git couldn't say." }), { status }) : new Response("{}")));
+    await open(h, "README.md");
+    expect(h.result.current.opened).toBeNull();
+    expect(said(h.store).join()).toContain("Couldn't read README.md: Git couldn't say.");
+  }
+});
+
 test("opening another file asks about the one open here with changes unsaved; the same file again doesn't", () => {
   const h = setup();
   act(() => h.result.current.openFile({ link: "api" }, "a.ts"));

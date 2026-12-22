@@ -41,8 +41,8 @@ export function useOpenPath(S: CampState | null, store: FeedStore, fileRoots: Fi
     }
     for (const t of tries) {
       try { await api(`/api/tree/file?${treeQuery(t.root.link, t.root.path, t.rel)}`); } catch (e) {
-        if ([400, 404].includes(statusOf(e) ?? 0)) continue; // not there: try the next
-        return tell(store, `Couldn't read ${raw}: ${errorText(e)}`, true); // it may be there: another folder's file of that name isn't the answer
+        if (statusOf(e) === 404) continue; // not there: try the next
+        return tell(store, `Couldn't read ${raw}: ${errorText(e)}`, true); // it may be there, or it is and isn't opened: another folder's file of that name isn't the answer
       }
       return openFile(t.root, t.rel, line);
     }

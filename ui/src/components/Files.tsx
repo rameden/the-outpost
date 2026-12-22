@@ -73,7 +73,7 @@ function remembered(): string[] {
 }
 
 // error: the last read of it failed. What it held when it was last read stays beside that.
-type Folder = { entries?: TreeEntry[]; more?: number; error?: string };
+type Folder = { entries?: TreeEntry[]; more?: number; error?: string; unmarked?: string };
 // A row of the tree that opens something: a linked folder (root), a folder in it, or a file.
 type Item = { kind: "root" | "dir" | "file"; root: FileRoot; rel: string; locked: boolean };
 const MARKS: Record<string, string> = { "•": "Has changes inside", M: "Modified", A: "Added", U: "Untracked", D: "Deleted" };
@@ -118,8 +118,8 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
     try {
       const r = await api<Listing>(`/api/tree?${treeQuery(root.link, root.path, rel)}`);
       if (asks.current.get(key) !== nth) return;
-      setDirs((d) => ({ ...d, [key]: { entries: r.entries, more: r.more } }));
-      if (!rel) setChanged((c) => ({ ...c, [rootKey(root)]: r.changed ?? {} }));
+      setDirs((d) => ({ ...d, [key]: { entries: r.entries, more: r.more, unmarked: r.unmarked } }));
+      if (!rel && !r.unmarked) setChanged((c) => ({ ...c, [rootKey(root)]: r.changed ?? {} })); // git couldn't say: the marks stay as they were
     } catch (e) {
       if (asks.current.get(key) !== nth) return;
       setDirs((d) => ({ ...d, [key]: { ...d[key], error: errorText(e) } }));
@@ -213,6 +213,7 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
         const out: TreeNode[] = [];
         if (f.error) out.push(note(`${here}\nerror`, `Couldn't read this folder: ${f.error}`, "x", true));
         if (f.error && !f.entries) return out;
+        if (f.unmarked) out.push(note(`${here}\nunmarked`, `Couldn't check what changed here: ${f.unmarked}`, "x", true));
         if (!f.entries?.length) out.push(note(`${here}\nempty`, "Empty", "folder"));
         for (const e of f.entries ?? []) {
           const at = join(rel, e.name), key = keyOf(root, at);

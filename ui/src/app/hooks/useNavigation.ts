@@ -1,13 +1,12 @@
 // Where the page is: the Settings section open over it (if any), the conversation or page in the
 // middle, and which of the full-screen views (Orbit, the trail map, the memory map) is over it all.
 
-import { useCallback, useRef, useState, type RefObject } from "react";
+import { useCallback, useState, type RefObject } from "react";
 import { storeGet, storeSet } from "../../services/api.service.ts";
 import type { ComposerHandle } from "../../components/Composer.tsx";
 import { parseView, type View } from "../../feed/conversation.ts";
-import { leave } from "../../stores/unsaved.store.ts";
 import { isSettingsSection, type SettingsSection } from "../../settings/sections.ts";
-import { addressOf, placeAt } from "../../utils/address.ts";
+import { placeAt } from "../../utils/address.ts";
 
 export function useNavigation(composer: RefObject<ComposerHandle | null>) {
   // Settings opens over everything; the last section is remembered. (While it's open, refreshes
@@ -45,21 +44,16 @@ export function useNavigation(composer: RefObject<ComposerHandle | null>) {
   const toggleTrail = useCallback(() => { setOrbit(false); setMapFull(false); setStandup(false); setTrailPick(undefined); setTrail((on) => !on); }, []);
   const closeTrail = useCallback(() => setTrail(false), []);
   // Leaving full screen leaves you on Memory → Map, with the map as you left it.
-  const openMap = useCallback(() => leave(() => { setSettings(null); setOrbit(false); setTrail(false); setStandup(false); setViewState({ kind: "memory", tab: "map" }); storeSet("camp-view", JSON.stringify({ kind: "memory", tab: "map" })); setMapFull(true); }), []);
+  const openMap = useCallback(() => { setSettings(null); setOrbit(false); setTrail(false); setStandup(false); setViewState({ kind: "memory", tab: "map" }); storeSet("camp-view", JSON.stringify({ kind: "memory", tab: "map" })); setMapFull(true); }, []);
   // The Views menu's row: over the page it's on only while Memory → Map is what's under it.
   const mapOpen = mapFull && view.kind === "memory" && view.tab === "map";
   const toggleMap = useCallback(() => { if (mapOpen) setMapFull(false); else openMap(); }, [mapOpen, openMap]);
   const toggleStandup = useCallback(() => { setOrbit(false); setTrail(false); setMapFull(false); setStandup((on) => !on); }, []);
   const closeStandup = useCallback(() => setStandup(false), []);
 
-  // Going to another page asks first about a file with changes unsaved. (Going to the one you're on doesn't.)
-  const here = useRef(view);
-  here.current = view;
+  // Going to another page never asks about a file with changes unsaved: it stays open over the page you
+  // come to (the Files panel is kept for it, usePanels), so nothing is lost.
   const setView = useCallback((v: View) => {
-    const go = () => goTo(v);
-    if (addressOf(v) === addressOf(here.current)) go(); else leave(go);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  function goTo(v: View) {
     setOrbit(false);
     setTrail(false);
     setMapFull(false);
@@ -67,7 +61,7 @@ export function useNavigation(composer: RefObject<ComposerHandle | null>) {
     setViewState(v);
     storeSet("camp-view", JSON.stringify(v));
     if (v.kind !== "memory" && v.kind !== "activity") composer.current?.focus(); // (their tabs keep the focus they were given)
-  }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     settings, setSettings, openSettings, setSection, closeSettings, view, setView,
