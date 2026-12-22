@@ -81,7 +81,7 @@ Answer with JSON only, no prose and no code fence:
 title: under 70 characters. detail: one or two sentences. major: true for a new feature or a large change people will notice; false for fixes and polish. prs: the numbers it covers. Every pull request number appears at least once. Either list may be empty.`;
 
 export type Summarizer = (system: string, prompt: string) => Promise<string>;
-const smallSummarizer: Summarizer = (system, prompt) => askSmall(system, prompt, 2500);
+const smallSummarizer: Summarizer = (system, prompt) => askSmall(system, prompt, 2500, { what: "What's in an update" });
 
 function promptFor(pulls: Merged[]): string {
   return pulls.map((p) => [

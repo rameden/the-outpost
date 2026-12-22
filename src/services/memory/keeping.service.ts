@@ -18,9 +18,9 @@
 //     is dropped, and one that comes close (0.58 to 0.72) is put to you as an update to that note,
 //     a fold, not as another line;
 //   - the levels (levels.service.ts): some changes are made on their own, logged and undoable for 7
-//     days; some wait out 24 hours for your veto; the rest ask. Every producer marks its change with
-//     what it is and whether it passed the lossless check (lossless.service.ts), and the level
-//     table decides;
+//     days; some wait for your veto, 24 hours from when you were first shown them; the rest ask. Every
+//     producer marks its change with what it is and whether it passed the lossless check
+//     (lossless.service.ts), and the level table decides;
 //   - drops: notes a standing rule already says, put to you by the rule engine (rules.service.ts) to take
 //     out, the rule left as it is; a note you keep isn't put to you again;
 //   - rules (rules.store.ts): the standing rules loaded in full ahead of the notes. The crew (remember's propose_rule), the panel (Make a rule, reword, move, retire) and
@@ -55,7 +55,8 @@ import { likenessTo, pairsByMeaning } from "./meaning.service.js";
 import { jsonIn, today } from "../../utils/helpers.js";
 import { headTail } from "../../utils/text.js";
 import { lossless, specificsOf, type LosslessResult } from "./lossless.service.js";
-import { FROM_SAYS, LEVELS, UNDO_DAYS, VETO_HOURS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
+import { FROM_SAYS, LEVELS, UNDO_DAYS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
+import { clockNow, leftOf, rightNow, shownBy, tick, wasShown, type Clock, type Instant, type Waiting } from "./vetoclock.service.js";
 import { changeAuto, loadAuto, type AutoChange, type AutoFile, type NoteDiff } from "../../stores/memauto.store.js";
 import { fixable } from "../../utils/errors.js";
 import { RULE_MAX, RULES_PATH, addRule, capOf, checkPlace, clearReplaced, inOneStep, loadRules, mergeRules, moveRule, putBack, removeRule, rewordRule, ruleById, rulesIn, setNeverAutoRetire, splitRule, unburyRules, type ApprovedBy, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
@@ -341,8 +342,10 @@ export type Proposal =
 export type ArchiveAsk = { row: string; text: string; date?: string; idle: number; why: string; gone?: string[] };
 export type KeepMode = "additive" | "supersede";
 // A change the levels decided on (levels.service.ts): mark is what its producer said of it; hold, for a
-// level-2 change, when it's applied unless you say no first.
-export type Hold = { until: string; why: string };
+// level-2 change, its wait for your no (vetoclock.service.ts): shown, when it was first put where you could
+// see it, which is what its day runs from; until, when it's applied, worked out as it's read and never kept
+// (absent until it's been shown: it isn't applied before).
+export type Hold = { why: string; until?: string } & Waiting;
 export type Gated = { mark?: Mark; level?: Level; levelWhy?: string; hold?: Hold };
 
 // A change to the rules, waiting for your OK (the gate, below). where: the memory the rule's place
@@ -381,7 +384,18 @@ function load(): Proposal[] {
     p.kind === "rule" ? { ...p, before: Array.isArray(p.before) ? p.before : [], after: String(p.after ?? ""), evidence: Array.isArray(p.evidence) ? p.evidence : [], replaces: Array.isArray(p.replaces) ? p.replaces : [] }
     : p.kind === "drop" ? { ...p, notes: Array.isArray(p.notes) ? p.notes : [], rule: p.rule && typeof p.rule === "object" ? p.rule : { id: "", text: "", place: "camp" } }
     : p.kind === "archive" ? { ...p, notes: Array.isArray(p.notes) ? p.notes.filter((n: any) => n && typeof n.row === "string" && typeof n.text === "string") : [] }
-    : p.kind === "keep" ? keepRead(p) : p);
+    : p.kind === "keep" ? keepRead(p) : p).map((p: any) => p.hold ? { ...p, hold: holdRead(p.hold) } : p);
+}
+// A hold as written. One from before the day was counted from its first showing has a time it was to be
+// applied at (until) and no `shown`: it reads as not shown yet.
+function holdRead(h: any): Hold {
+  const s = h.shown, shown = s && typeof s.clock === "string" && Number.isFinite(s.run) && s.run >= 0 ? { clock: s.clock, run: s.run, at: String(s.at ?? ""), by: s.by === "phone" ? "phone" as const : "page" as const } : undefined;
+  return { why: String(h.why ?? ""), ...(shown ? { shown } : {}), ...(shown && Number.isFinite(h.late) && h.late >= 0 ? { late: h.late } : {}) };
+}
+// When a held change is applied, as the clock stood at its last tick (so it reads the same between two).
+function untilOf(h: Hold, clock = clockNow()): string | undefined {
+  const left = leftOf(h, clock);
+  return left && clock ? new Date(clock.wall + left.ms).toISOString() : undefined;
 }
 // A keep as written: a mode it doesn't know, or replaced specifics that aren't a list of words, are left off.
 function keepRead(p: any): Proposal {
@@ -413,7 +427,9 @@ function save(list: Proposal[]) {
 const locked = <T>(fn: () => T): T => changingFile(PROPOSALS, fn);
 // The ones still waiting, for places that still exist.
 export function proposals(): Proposal[] {
-  return load().filter((p) => { try { place(p.where); return true; } catch { return false; } });
+  const clock = clockNow();
+  return load().filter((p) => { try { place(p.where); return true; } catch { return false; } })
+    .map((p) => { const until = p.hold && untilOf(p.hold, clock); return until ? { ...p, hold: { ...p.hold!, until } } : p; });
 }
 const newId = () => randomBytes(5).toString("hex");
 
@@ -552,7 +568,7 @@ function draftFlag(draft: string, sourceLines: string[]): InjectionFlag | null {
 
 // Draft fewer lines to take the place of a group in one place, to wait for your approval. Whether
 // every specific of the group is still in the draft (lossless.service.ts) goes on its card.
-export async function proposeMerge(where: Where, group: string[], ask: Ask = (s, p, max = 600) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined })): Promise<Proposal> {
+export async function proposeMerge(where: Where, group: string[], ask: Ask = (s, p, max = 600) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined, what: "Merging notes" })): Promise<Proposal> {
   const rows = textOf(where).split("\n");
   const named = [...new Map(group.map((l) => [norm(l), l])).values()];
   if (named.length < MERGE_MIN) throw fixable(`Pick at least ${MERGE_MIN} different lines to merge.`);
@@ -612,7 +628,7 @@ type Ask = (system: string, prompt: string, maxTokens?: number) => Promise<strin
 // wrong way round. Once it's short enough to read whole, a tidy brings it back inside.
 // What the draft leaves out is on the proposal: lines that aren't notes (prose), and notes whose
 // specifics it no longer has (lost).
-export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined })): Promise<Proposal> {
+export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined, what: "Tidying notes" })): Promise<Proposal> {
   const before = textOf(where);
   const notesIn = (t: string) => t.split("\n").filter((l) => l.trim().startsWith("-")).length;
   if (notesIn(before) < 4) throw Object.assign(new Error("There's too little there to tidy."), { fixable: true });
@@ -624,7 +640,9 @@ export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) =>
   let from = read, draft: string | null = null;
   const same = await sameNotes(from); // for the first pass: after it, the pairs are merged or were left apart
   for (let pass = 0; pass < (toFit ? TIDY_PASSES : 1); pass++) {
-    const next = cleanTidy(from, await ask(TIDY_RULES + (toFit && from.length > limit ? tidyToFit(from.length, aim) : "") + TIDY_REPLY, `The notes (${nameOf(where)}):\n\n${from}${pass === 0 ? same : ""}`, tidyTokens(from)));
+    const text = await ask(TIDY_RULES + (toFit && from.length > limit ? tidyToFit(from.length, aim) : "") + TIDY_REPLY, `The notes (${nameOf(where)}):\n\n${from}${pass === 0 ? same : ""}`, tidyTokens(from))
+      .catch((e: unknown) => { if (draft) return null; throw e; }); // (a later pass that failed leaves the draft there is)
+    const next = text === null ? null : cleanTidy(from, text);
     if (!next) break; // no shorter this time: the last draft is as far as the model takes it
     draft = from = next;
     if (next.length <= limit) break;
@@ -693,7 +711,7 @@ export function alreadyKept(wheres: Where[], task: string, rules: { agent?: stri
 }
 
 // After a run: what might be worth keeping, to wait for your approval. Returns what it added.
-export async function suggestKeeps(o: { run: string; who: CrewId; project?: string; task: string; reply: string; foldAsk?: Ask }, ask: (system: string, prompt: string) => Promise<string> = (s, p) => askSmall(s, p, 1500, { project: o.project })): Promise<Proposal[]> {
+export async function suggestKeeps(o: { run: string; who: CrewId; project?: string; task: string; reply: string; foldAsk?: Ask }, ask: (system: string, prompt: string) => Promise<string> = (s, p) => askSmall(s, p, 1500, { project: o.project, run: o.run, what: "What to keep from a run" })): Promise<Proposal[]> {
   if (!CREW[o.who] || o.reply.trim().length < 40) return [];
   const inProject = !!o.project && o.project !== GENERAL && !!getProject(o.project);
   const places = { me: `agent:${o.who}`, user: "about", project: inProject ? `project:${o.project}` : `agent:${o.who}` };
@@ -733,7 +751,7 @@ function crewWork(run: string): Map<CrewId, { task: string; result: string }[]> 
 // Each crew member is shown what they'd start a run like this with: their notes fitted to what they
 // were asked (not only the newest), the note about you, and the rules in force for them.
 const CREW_NOTES = 3000, CREW_ABOUT = 1500;
-export async function suggestCrewKeeps(o: { run: string; project?: string; foldAsk?: Ask }, ask: Ask = (s, p) => askSmall(s, p, 1500, { project: o.project })): Promise<Proposal[]> {
+export async function suggestCrewKeeps(o: { run: string; project?: string; foldAsk?: Ask }, ask: Ask = (s, p) => askSmall(s, p, 1500, { project: o.project, run: o.run, what: "What the crew should keep" })): Promise<Proposal[]> {
   const work = crewWork(o.run);
   if (![...work.values()].some((runs) => runs.some((r) => r.result.trim().length >= 40))) return [];
   const inProject = !!o.project && o.project !== GENERAL && !!getProject(o.project);
@@ -824,7 +842,7 @@ export async function updateVerdict(existing: string, incoming: string, ask: Ask
 async function readVerdict(existing: string, incoming: string, ask: Ask): Promise<UpdateVerdict | null> {
   if (!looksLikeUpdate(existing, incoming).update) return "same";
   try {
-    const said = /\b(same|adds|updates)\b/i.exec(await ask(VERDICT_RULES, `The old note:\n${existing}\n\nThe new note:\n${incoming}`, 10))?.[1]?.toLowerCase();
+    const said = /\b(same|adds|updates)\b/i.exec(await ask(VERDICT_RULES, `The old note:\n${existing}\n\nThe new note:\n${incoming}`, 40))?.[1]?.toLowerCase();
     return (said as UpdateVerdict | undefined) ?? null;
   } catch { return null; }
 }
@@ -845,7 +863,7 @@ export const keeper = { proposeRule, proposeKeeps, againstOwn };
 //            npm run typecheck before committing").
 // Reads no files: lines are the memory's notes, as they are now.
 const COVERED_AT = 0.85;
-export async function againstOwn(lines: string[], text: string, near: Near = likenessTo, ask: Ask = (s, p, max = 400) => askSmall(s, p, max)): Promise<{ verdict: "same" | "updates"; line: string } | null> {
+export async function againstOwn(lines: string[], text: string, near: Near = likenessTo, ask: Ask = (s, p, max = 400) => askSmall(s, p, max, { what: "Checking a note against the old ones" })): Promise<{ verdict: "same" | "updates"; line: string } | null> {
   if (!lines.length) return null;
   const scores = await near(text, lines).catch(() => []);
   let best = -1;
@@ -1013,7 +1031,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
     return [{ ...rest, text, ...(updates ? { updates } : {}), ...(why ? { why } : {}), ...(flag ? { flag } : {}) }];
   });
   const near = o.near ?? likenessTo;
-  const ask: Ask = o.ask ?? ((s, p, max = 400) => askSmall(s, p, max));
+  const ask: Ask = o.ask ?? ((s, p, max = 400) => askSmall(s, p, max, { what: "Checking a note against the old ones" }));
   const gone = dismissed();
   const thread = run ? turnOf(run)?.thread : undefined;
   const title = thread ? history().conversations.find((c) => c.id === thread)?.title : undefined;
@@ -1495,7 +1513,7 @@ const RULE_DRAFT =
 
 // A rule drafted from one note, as an add proposal that takes the note's place once approved. The
 // smallest model words it generally; if it can't be asked, or says nothing usable, the note's own words are the draft.
-export async function proposeRuleFromNote(where: Where, line: string, ask: Ask = (s, p, max = 300) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined })): Promise<RuleProposal> {
+export async function proposeRuleFromNote(where: Where, line: string, ask: Ask = (s, p, max = 300) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined, what: "Making a note a rule" })): Promise<RuleProposal> {
   const rows = textOf(where).split("\n");
   const at = noteAt(rows, line);
   if (at < 0) throw fixable("That line is no longer there.");
@@ -1545,7 +1563,8 @@ export function migratePins(): RuleProposal[] {
 // ---------- The levels: what's done on its own ----------
 // levels.service.ts says what level a change gets; this applies it. Level 1 is applied now, with what it
 // took out and put in kept in the log (stores/memauto.store.ts) so it can be undone for 7 days; level 2
-// is held, and applied by applyDue once its 24 hours are up unless you turn it down first (a veto);
+// is held, and applied by applyDue once 24 hours have gone by since you were first shown it, unless you
+// turn it down first (a veto);
 // level 3 waits for you, as every proposal did before.
 
 const DAY = 86_400_000;
@@ -1572,6 +1591,7 @@ export function gateProposal(id: string, mark: Mark, more: Pick<Settle, "install
     // A flagged proposal always waits for you at Level 3, whatever the levels or trust say.
     if ("flag" in p && p.flag) {
       Object.assign(p, { mark, level: 3 as Level, levelWhy: `held for you: ${FLAG_SAYS[p.flag]}` });
+      delete p.hold;
       save(list);
       return 3;
     }
@@ -1579,7 +1599,9 @@ export function gateProposal(id: string, mark: Mark, more: Pick<Settle, "install
     if (p.kind === "rule" && p.skill && p.place.startsWith("project:")) mark = { ...mark, projectSteps: true };
     const { level, why } = decide(mark);
     Object.assign(p, { mark, level, levelWhy: why });
-    if (level === 2) p.hold = { until: new Date(Date.now() + VETO_HOURS * 3_600_000).toISOString(), why };
+    // Its day starts when it's shown to you (markShown), so one that was already waiting out its day keeps where it was.
+    if (level === 2) p.hold = { ...p.hold, why };
+    else delete p.hold;
     save(list);
     if (level !== 1) return level;
     try { applyAuto(id, "auto", why, more); return 1; }
@@ -1894,15 +1916,37 @@ export function raiseBreaker(key: string) {
   emit({ type: "changed", what: "memory" });
 }
 
-// Level-2 changes whose 24 hours are up, applied (each "unvetoed"). One that can't be applied now
-// stays, waiting for you, with the reason on its card. Called every minute (ticks.service.ts), with the
-// forge's installSkill for a rule whose steps go live with it.
-export function applyDue(now = Date.now(), more: Pick<Settle, "installSkill"> = {}): number {
-  // Looked at without the lock first: this is asked every minute, and nearly always nothing is due.
-  if (!load().some((x) => x.hold && Date.parse(x.hold.until) <= now)) return 0;
+// Held changes put where you could see them: drawn on the page while you had it in front of you, or named
+// in a message your phone's service took. Not proof that you read them, only that they were there to be
+// read. Each one's day runs from the first time; one already running is left as it is. Returns how many began.
+export function markShown(ids: string[], by: "page" | "phone", at: Instant = rightNow()): number {
+  const named = new Set(ids);
+  const unshown = (l: Proposal[], c: Clock | null) => l.filter((p) => named.has(p.id) && p.hold && !wasShown(p.hold, c));
+  if (!unshown(load(), clockNow()).length) return 0;
   return locked(() => {
+    const list = load(), clock = tick(at), begun = unshown(list, clock);
+    for (const p of begun) p.hold = { why: p.hold!.why, shown: shownBy(clock, by) };
+    if (begun.length) save(list); // (which tells the page, so it can say when they apply)
+    return begun.length;
+  });
+}
+
+// Level-2 changes whose 24 hours are up, applied (each "unvetoed"). One that can't be applied now
+// stays, waiting for you, with the reason on its card. Called every minute (ticks.service.ts), which is
+// also what counts the day (vetoclock.service.ts), with the forge's installSkill for a rule whose steps
+// go live with it.
+export function applyDue(at: Instant = rightNow(), more: Pick<Settle, "installSkill"> = {}): number {
+  // Looked at without the lock first: this is asked every minute, and nearly always nothing is waiting out its day.
+  if (!load().some((x) => x.hold?.shown)) return 0;
+  return locked(() => {
+    const list = load(), clock = tick(at);
+    const waits = list.flatMap((p) => { const left = p.hold && leftOf(p.hold, clock); return left ? [{ p, left }] : []; });
+    // Its day ended while the outpost was closed: the hour it's given now is kept, so it adds up.
+    const late = waits.filter(({ p, left }) => left.ms > 0 && left.late !== undefined && p.hold!.late !== left.late);
+    for (const { p, left } of late) p.hold!.late = left.late;
+    if (late.length) save(list);
     let n = 0;
-    for (const p of load().filter((x) => x.hold && Date.parse(x.hold.until) <= now)) {
+    for (const { p } of waits.filter(({ left }) => left.ms === 0)) {
       try { applyAuto(p.id, "unvetoed", p.hold!.why, more); n++; }
       catch (e: any) {
         const list = load();
@@ -1946,15 +1990,15 @@ export function fixDates(): AutoChange[] {
 }
 
 // ---------- For the panel and the morning brief ----------
-export type HeldChange = { id: string; where: Where; name: string; says: string; until: string; why: string };
+export type HeldChange = { id: string; where: Where; name: string; says: string; until?: string; why: string }; // until: when it's applied; absent, it hasn't been shown to you yet
 export type AutoState = {
   setting: ReturnType<typeof memoryAuto>;
   changes: AutoChange[];   // the last 7 days of automatic changes, newest first
-  held: HeldChange[];      // level-2 changes waiting out their 24 hours
+  held: HeldChange[];      // level-2 changes waiting out their 24 hours, or to be shown to you
   breakers: { key: string; says: string; since: string }[]; // kinds and sources down a level
   trust: { from: KeepFrom; says: string; rate: number; n: number; earned: boolean }[]; // each source's record
 };
-const held = (): HeldChange[] => load().filter((p) => p.hold).map((p) => ({ id: p.id, where: p.where, name: p.name, says: saysOf(p).replace(/^(Kept|Updated|Merged|Archived)/, (m) => ({ Kept: "Keep", Updated: "Update", Merged: "Merge", Archived: "Archive" }[m] ?? m)), until: p.hold!.until, why: p.hold!.why }));
+const held = (clock = clockNow()): HeldChange[] => load().filter((p) => p.hold).map((p) => ({ id: p.id, where: p.where, name: p.name, says: saysOf(p).replace(/^(Kept|Updated|Merged|Archived)/, (m) => ({ Kept: "Keep", Updated: "Update", Merged: "Merge", Archived: "Archive" }[m] ?? m)), until: untilOf(p.hold!, clock), why: p.hold!.why }));
 const breakerSays = (key: string) => {
   const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
   return kind === "kind" ? `Changes like “${LEVELS[id as AutoKind]?.says ?? id}”` : `Notes from ${FROM_SAYS[id as KeepFrom] ?? id}`;

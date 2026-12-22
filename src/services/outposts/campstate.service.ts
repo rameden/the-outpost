@@ -1,5 +1,6 @@
 // What mission control's panels are sent: the whole state of the camp (GET /api/state) and one
 // crew member in detail (GET /api/agent). The page imports these types (ui/src/types/camp.ts).
+import { priceKnown, STAND_IN_LABEL } from "../run/costs.service.js";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -53,7 +54,7 @@ import { DEFAULT_MODEL, offeredDefault, resolveModel } from "../../providers/mod
 import { claudeLogin } from "../../providers/claude-code.provider.js";
 import { anthropicKeyState, providersState } from "../../providers/providers.provider.js";
 import { runnerHidden } from "../../providers/acp.provider.js";
-import { allQuests, recentQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isSmall, recentQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
 import { pauseState } from "../../stores/pause.store.js";
 import { isMissing, noteUnread, unreadFiles, UnreadableFile } from "../../utils/atomic.js";
@@ -107,13 +108,16 @@ function spending(quests: ReturnType<typeof questTally>) {
   // Learning reviews (learning.service.ts) are logged apart from the runs they looked at, so they're added
   // here: the totals are everything spent, and `reviews` is how much of each was reviews.
   const reviews = { today: 0, week: 0, total: 0, count: 0 };
+  const guessed = { ...quests.guessed, at: STAND_IN_LABEL }; // (how much of it is at the stand-in price)
   for (const r of part(() => learningReviews(), [])) {
     const c = r.costUsd, t = new Date(r.time).getTime();
     total += c; reviews.total += c; reviews.count += r.count ?? 1;
-    if (t >= day.getTime()) { today += c; reviews.today += c; const who = CREW[r.agent as CrewId]?.name; if (who) byAgent[who] = (byAgent[who] ?? 0) + c; }
-    if (now - t < 7 * 86_400_000) { week += c; reviews.week += c; }
+    const guess = r.kind !== "past" && !priceKnown(r.model) ? c : 0; // (the sum of the old ones names no model)
+    guessed.total += guess;
+    if (t >= day.getTime()) { today += c; reviews.today += c; guessed.today += guess; const who = CREW[r.agent as CrewId]?.name; if (who) byAgent[who] = (byAgent[who] ?? 0) + c; }
+    if (now - t < 7 * 86_400_000) { week += c; reviews.week += c; guessed.week += guess; }
   }
-  return { today, week, total, byAgent, reviews };
+  return { today, week, total, byAgent, reviews, small: quests.small, guessed };
 }
 
 // Skills a crew member can use: its own plus the shared ones.
@@ -355,7 +359,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // next: when it next comes due, worked out here so the page needn't know cron. scriptApproved: false means its script won't run until you approve it.
     jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(jobProblem(j) ? { problem: jobProblem(j)! } : {}), ...(j.script ? { scriptApproved: part(() => scriptApproved(j), false) } : {}) })),
     triggers: loadTriggers().map(({ seen, had, tries: _tries, ...t }) => ({ ...t, seen: (seen?.length ?? 0) + Object.keys(had ?? {}).length })),
-    quests: none(() => all.slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
+    quests: none(() => all.slice(-2_000).filter((q) => !isSmall(q)).slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
     spend: spending(tally),
     budgetUsd: budgetUsd() ?? null,
     connectors: full ? await connectorStatus() : (undefined as unknown as Awaited<ReturnType<typeof connectorStatus>>),

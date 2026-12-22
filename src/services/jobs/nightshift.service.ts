@@ -357,7 +357,7 @@ async function chores(o: NightOptions, now: Date, day: string): Promise<NightRec
         tried[p.where] = p.size;
         const project = p.kind === "project" ? p.where.slice("project:".length) : undefined;
         try {
-          await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project })), TIDY_CALLS));
+          await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project, what: "Tidying notes overnight" })), TIDY_CALLS));
           tidied.push(p.where);
         } catch (e) { notes.push(`No shorter version was drafted for ${p.name}: ${errorLine(e)}`); }
       }
@@ -390,7 +390,7 @@ async function chores(o: NightOptions, now: Date, day: string): Promise<NightRec
       if (r.waiting) notes.push(`${plural(r.waiting, "unused note")} ${r.waiting === 1 ? "waits" : "wait"} for the archive another night: ${r.why}.`);
       // The levels wouldn't archive on their own (the setting, the breaker): put to you, one proposal a place.
       const asked = r.proposed.reduce((n, p) => n + p.notes, 0);
-      if (asked) notes.push(`${plural(asked, "unused note")} ${r.proposed.length === 1 ? `in ${nameOf(r.proposed[0].where)}` : `in ${r.proposed.length} places`} put to you for the archive${r.proposed.every((p) => p.level === 2) ? ", archived in 24 hours unless you say no" : ""}.`);
+      if (asked) notes.push(`${plural(asked, "unused note")} ${r.proposed.length === 1 ? `in ${nameOf(r.proposed[0].where)}` : `in ${r.proposed.length} places`} put to you for the archive${r.proposed.every((p) => p.level === 2) ? ", archived 24 hours after you're first shown it unless you say no" : ""}.`);
     } catch (e) { notes.push(`The unused notes couldn't be archived: ${errorLine(e)}`); }
     save("archive", { stale });
   }

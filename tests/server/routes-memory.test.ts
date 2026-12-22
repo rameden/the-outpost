@@ -29,6 +29,7 @@ test("a line forgotten, and a tidy or merge turned down before the model is aske
     ["POST", "/api/memory/tidy", { where: "nope" }, 400, ["error"]],
     ["POST", "/api/memory/merge", { where: "agent:scout", a: "x", b: "y" }, 400, ["error"]],
     ["POST", "/api/memory/proposal", { id: "nope" }, 400, ["error"]],
+    ["POST", "/api/memory/shown", { ids: ["nope"] }, 200, ["begun", "ok"]],
     // A path under /api/memory/ it doesn't know goes on to the last 404.
     ["POST", "/api/memory/nothing", {}, 404, ["error"]],
   ]);

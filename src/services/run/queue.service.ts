@@ -24,7 +24,7 @@ import { afterRun } from "../memory/keeping.service.js";
 import { runFinished } from "../integrations/jiramoments.service.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
-import { allQuests } from "../../stores/questlog.store.js";
+import { allQuests, isSmall } from "../../stores/questlog.store.js";
 import { allTurns, carriedOnBy, cutOffStatus, threadFor, turnOf, turnsOf } from "../../stores/threads.store.js";
 import { followResume, loadQueue, planRestore, RESTARTED, saveQueue, type PickUp, type SavedTrigger, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
 import { failed } from "../../stores/errlog.store.js";
@@ -92,7 +92,7 @@ export function endOf(id: string): number | undefined {
   const known = endedAt.get(id);
   if (known) return known;
   let end = 0;
-  for (const q of allQuests()) if (q.expedition === id) end = Math.max(end, Date.parse(q.time) + (q.seconds || 0) * 1000 || 0);
+  for (const q of allQuests()) if (q.expedition === id && !isSmall(q)) end = Math.max(end, Date.parse(q.time) + (q.seconds || 0) * 1000 || 0);
   return end || undefined;
 }
 // The run a signal recorded here is about (signals.store.ts): its conversation and project and, where

@@ -16,7 +16,7 @@ import { noSuch } from "../services/crew/words.service.js";
 import { writeMemory } from "../services/memory/memory.service.js";
 import { WIKI_DIR, saveWikiPage, removeWikiPage } from "../services/memory/wiki.service.js";
 import { setLearning } from "../services/outposts/settings.service.js";
-import { editLine, forgetLine, proposeMerge, proposeTidy, raiseBreaker, settleProposal, undoChange } from "../services/memory/keeping.service.js";
+import { editLine, forgetLine, markShown, proposeMerge, proposeTidy, raiseBreaker, settleProposal, undoChange } from "../services/memory/keeping.service.js";
 import { installSkill, withdrawSkill } from "../services/skills/forge.service.js";
 import { memoryGraph, memoryWhy } from "../services/memory/memgraph.service.js";
 import { archivedNotes, restoreNote } from "../services/memory/notearchive.service.js";
@@ -109,6 +109,9 @@ export const memoryRoutes: Route[] = [
   // or source the breaker took down a level ({ key }), so it acts on its own again.
   post("/api/memory/auto/undo", { id: text }, ({ res, body }) => send(res, 200, { ok: true, change: undoChange(body.id, { withdrawSkill }) }), { fails: memoryFault }),
   post("/api/memory/auto/raise", { key: text }, ({ res, body }) => { raiseBreaker(body.key); return send(res, 200, { ok: true }); }, { fails: memoryFault }),
+  // { ids }: held changes the page has just drawn in front of you. The 24 hours each waits for your no
+  // run from the first time.
+  post("/api/memory/shown", { ids: strings }, ({ res, body }) => send(res, 200, { ok: true, begun: markShown(body.ids ?? [], "page") }), { fails: memoryFault }),
   // A rule change takes why (your edit of it) and reason (why you turned it down) too; an archive proposal, note (one note's words, to answer it alone).
   // bulk (true only): answered as one of several at one click ("Keep all"), so it doesn't count toward trust.
   post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText, note: optionalText, bulk: isTrue }, ({ res, body }) =>

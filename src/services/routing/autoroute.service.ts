@@ -11,7 +11,7 @@ import { statSync } from "node:fs";
 import { appendLine, changingFile, readJsonl, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { rateOf } from "../run/costs.service.js";
 import { newestOver, trimLog } from "../../stores/archive.store.js";
-import { anthropicKey, providersState } from "../../providers/providers.provider.js";
+import { anthropicKey, providersState, seesByName } from "../../providers/providers.provider.js";
 import { autoExcluded, campRuntime, compactAt, type Effort } from "../outposts/settings.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { verifies } from "../run/oplog.service.js";
@@ -50,12 +50,12 @@ function openTier(id: string): Tier {
 }
 // What each provider's models can take, as far as is known. Anything unknown is assumed missing.
 export const PROVIDER_CAPS: Record<string, { images: (id: string) => boolean; context: number; maxOutput: number; tools?: (id: string) => boolean }> = {
-  deepseek: { images: () => false, context: 128_000, maxOutput: 8_192 },
-  gemini: { images: () => true, context: 1_000_000, maxOutput: 8_192 },
-  groq: { images: (id) => /vision|vl\b|scout|maverick/i.test(id), context: 128_000, maxOutput: 8_192 },
+  deepseek: { images: (id) => seesByName("deepseek", id), context: 128_000, maxOutput: 8_192 },
+  gemini: { images: (id) => seesByName("gemini", id), context: 1_000_000, maxOutput: 8_192 },
+  groq: { images: (id) => seesByName("groq", id), context: 128_000, maxOutput: 8_192 },
   // OpenAI: the 4o models write at most 16k; o1-mini and o3-mini can't be shown images; GPT-6.1 Terra can't call tools here.
-  openai: { images: (id) => !/^o[13]-mini/.test(id), context: 128_000, maxOutput: 16_384 }, // every one of its models calls tools: some only through the Responses API (providers.provider.ts)
-  openrouter: { images: (id) => /vision|vl\b|gpt-4o|gemini|claude/i.test(id), context: 32_000, maxOutput: 8_192 },
+  openai: { images: (id) => seesByName("openai", id), context: 128_000, maxOutput: 16_384 }, // every one of its models calls tools: some only through the Responses API (providers.provider.ts)
+  openrouter: { images: (id) => seesByName("openrouter", id), context: 32_000, maxOutput: 8_192 },
 };
 
 // Every model you can pick, at each effort Auto considers for it.

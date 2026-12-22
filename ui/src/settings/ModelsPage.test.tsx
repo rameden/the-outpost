@@ -32,7 +32,8 @@ const prov = (id: string, name: string, more: Partial<ProviderState> = {}): Prov
 // Click a plan's or key's tile, which opens its panel (and shuts any other).
 const tile = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
 const openTile = (name: string) => fireEvent.click(tile(name));
-const state = (providers: ProviderState[], smallModel: string | null = null) => ({ runtime: "claude-code", providers, settings: { smallModel } }) as unknown as CampState;
+const spend = { guessed: { today: 0, week: 0, total: 0, at: "$10 in / $50 out per million tokens" } };
+const state = (providers: ProviderState[], smallModel: string | null = null) => ({ runtime: "claude-code", providers, settings: { smallModel }, spend }) as unknown as CampState;
 
 test("no plan by default, remotely or when disabled; separate metered label only when enabled", async () => {
   const S = state([prov("openai", "OpenAI")]);
@@ -306,7 +307,7 @@ test("Auto, before anything has run on it, says so", async () => {
 test("Claude models switch one by one; another provider switches as a whole or opens to choose its models", async () => {
   const refresh = vi.fn();
   const S = { runtime: "claude-code", providers: [prov("groq", "Groq", { connected: true, models: 1 }), prov("openrouter", "OpenRouter", { connected: true, models: 1 })],
-    settings: { smallModel: null, autoExclude: ["groq:llama-fast", "deepseek:"] } } as unknown as CampState;
+    settings: { smallModel: null, autoExclude: ["groq:llama-fast", "deepseek:"] }, spend } as unknown as CampState;
   render(<ModelsPage S={S} refresh={refresh} />);
   // A provider that's kept out but lists nothing now is named under Auto, to let back in.
   expect(await screen.findByText(/Also kept out of Auto/)).toBeTruthy();

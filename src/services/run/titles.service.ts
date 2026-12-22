@@ -22,7 +22,7 @@ export async function titleConversation(thread: string, task: string, reply: str
   try {
     if (!autoTitlesOn() || hasTitle(thread)) return null;
     const prompt = `The user asked:\n${task.slice(0, 1200)}\n\nThe answer began:\n${reply.slice(0, 600)}`;
-    const text = await askSmall(SYSTEM, prompt, 40, { project: projectOf(thread).id });
+    const text = await askSmall(SYSTEM, prompt, 60, { project: projectOf(thread).id, run: thread, what: "Naming the conversation" });
     const title = cleanTitle(text);
     return title && autoTitle(thread, title) ? title : null;
   } catch {
