@@ -99,8 +99,8 @@ export function recordSide(s: Omit<SideTurn, "time"> & { time?: string }): SideT
 }
 // Each side turn is written down when it's asked, when it's answered and when it's added, and only
 // the last counts, so once 200 lines count for nothing they're dropped. No side turn is ever let go
-// of: it's part of its conversation, kept as long as threads.jsonl is. (Looked at with the first one a process
-// writes and every 40th after.)
+// of: it's part of its conversation, kept as long as threads.jsonl is. (Looked at with the first one
+// a process writes and every 40th after.)
 const SIDES_LOCK = campFile("sides.lock");
 let sidesSinceCompact = 0;
 export function compactSides(superseded = 200): number {
