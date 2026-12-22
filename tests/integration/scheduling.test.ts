@@ -94,8 +94,8 @@ test("a run stamps its time before the model is called; a claimed run keeps the 
   // Handed out by the scheduler: the stamp is the claim's, and the run doesn't move it again.
   saveJobs([job("digest")]);
   const at = new Date("2026-03-01T10:00:00.000Z");
-  const claimed = claimJob("digest", at)!;
-  await runJob(claimed, undefined, undefined, { claimed: true });
+  const claimed = jobs.claimSlot("digest", at)!;
+  await runJob(claimed.job, undefined, undefined, { claimed: claimed.slot });
   assert.equal(held("digest").lastRun, at.toISOString());
   assert.equal(asked().length, 2);
 });
@@ -149,15 +149,16 @@ test("paused: no job is due, none can be claimed, and none runs, even one you as
 
   resume();
   assert.deepEqual(dueJobs().map((j) => j.name), ["digest"], "resumed: it's due as it was");
-  await runJob(claimJob("digest")!, undefined, undefined, { claimed: true });
+  const claimed = jobs.claimSlot("digest")!;
+  await runJob(claimed.job, undefined, undefined, { claimed: claimed.slot });
   assert.equal(asked().length, 1);
 });
 
 test("paused between the claim and the run: the slot is given back, to run once on resume", async () => {
   saveJobs([job("digest", { lastRun: "2026-03-01T09:00:00.000Z" })]);
-  const claimed = claimJob("digest", new Date("2026-03-01T10:00:00.000Z"))!;
+  const claimed = jobs.claimSlot("digest", new Date("2026-03-01T10:00:00.000Z"))!;
   pause();
-  assert.deepEqual(await outcomes(() => runJob(claimed, undefined, undefined, { claimed: true })), ["failed"]);
+  assert.deepEqual(await outcomes(() => runJob(claimed.job, undefined, undefined, { claimed: claimed.slot })), ["failed"]);
   assert.equal(api.seen.length, 0);
   assert.equal(held("digest").lastRun, "2026-03-01T09:00:00.000Z", "as it was before the claim");
   resume();
@@ -179,7 +180,7 @@ test("a slot whose run the outpost closed under is handed back, once, and says s
   script = () => { markCampClosing(); stop.abort(); return { text: "half a report" }; };
   const said: string[] = [];
   const off = onEvent((e) => { if (e.type === "job" && e.outcome === "failed") said.push(e.text ?? ""); });
-  try { await runJob(claimed, stop.signal, undefined, { claimed: true }); } finally { off(); markCampClosing(false); script = () => ({ text: "NOTHING_NEW" }); }
+  try { await runJob(claimed, stop.signal, undefined, { claimed: slot }); } finally { off(); markCampClosing(false); script = () => ({ text: "NOTHING_NEW" }); }
   assert.equal(said.length, 1);
   assert.match(said[0], /the outpost closed/);
   assert.equal(inbox(), "", "nothing reported, nothing failed");

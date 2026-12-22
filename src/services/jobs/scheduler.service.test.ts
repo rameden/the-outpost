@@ -10,7 +10,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const dir = enterSandbox("schedlock");
 const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_LOCK, runJob, jobRunner, INBOX_PATH } = await import("./scheduler.service.ts");
-const { loadJobs, saveJobs, approveScript, claimJob } = await import("./jobs.service.ts");
+const { loadJobs, saveJobs, approveScript, claimJob, claimSlot } = await import("./jobs.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { markCampClosing } = await import("../run/oplog.service.ts");
 const { processName, processStart } = await import("../../utils/procstart.ts");
@@ -335,4 +335,93 @@ test("a job that keeps one conversation isn't handed an unfinished run as its la
     assert.match(second.brief, /What you reported last time [^\n]*:\nwhat it said last time/, "given the last real report, not the unfinished run's text");
     assert.equal(jobNow(name).lastReport, "the whole report");
   } finally { jobRunner.runExpedition = real; }
+});
+
+// ---------- A run that fails while the plan's limit is in force ----------
+
+const { noteRateLimit, pauseMessage, pausedUntil, resetLimitsForTests } = await import("../../stores/limits.store.ts");
+const { pause, resume } = await import("../../stores/pause.store.ts");
+const inboxText = () => (existsSync(INBOX_PATH) ? readFileSync(INBOX_PATH, "utf8") : "");
+// With the crew on Claude Code (the one a plan's limit holds up), and what a run said when it failed.
+async function onThePlan(fn: (said: string[]) => Promise<void>) {
+  const { CAMP_RUNTIME } = process.env;
+  const real = jobRunner.runExpedition;
+  const said: string[] = [];
+  const off = onEvent((e) => { if (e.type === "job" && e.outcome === "failed") said.push(e.text ?? ""); });
+  process.env.CAMP_RUNTIME = "claude-code";
+  resetLimitsForTests();
+  rmSync(INBOX_PATH, { force: true });
+  try { await fn(said); } finally { off(); jobRunner.runExpedition = real; process.env.CAMP_RUNTIME = CAMP_RUNTIME; resetLimitsForTests(); resume(); saveJobs([]); }
+}
+const useUpThePlan = () => noteRateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: Date.now() + 2 * HOUR });
+const usedUp = () => pauseMessage(pausedUntil()!);
+const every1h = (more = {}) => ({ name: "digest", schedule: "every 1h", task: "Read it.", created: "2026-01-01T00:00:00.000Z", enabled: true, lastRun: "2026-03-01T09:00:00.000Z", ...more });
+
+test("a run the plan's limit stopped gives its slot back and isn't reported as a failure", async () => {
+  for (const how of ["thrown", "in the reply"]) await onThePlan(async (said) => {
+    saveJobs([every1h()]);
+    const claim = claimSlot("digest")!;
+    jobRunner.runExpedition = (async () => {
+      useUpThePlan();
+      if (how === "thrown") throw new Error(usedUp());
+      return { text: `[Failed: ${usedUp()}]`, status: "error", turns: 1 };
+    }) as any;
+    await runJob(claim.job, undefined, undefined, { claimed: claim.slot });
+    assert.equal(jobNow("digest").lastRun, "2026-03-01T09:00:00.000Z", `${how}: due again after the reset`);
+    assert.match(said.join(), /It will run after the reset\./, how);
+    assert.equal(inboxText(), "", how);
+  });
+});
+
+test("a run that failed for a reason of its own while the limit is in force is reported, and its slot is spent", async () => {
+  await onThePlan(async (said) => {
+    saveJobs([every1h()]);
+    const claim = claimSlot("digest")!;
+    jobRunner.runExpedition = (async () => { useUpThePlan(); throw new Error("The wiki's folder is gone."); }) as any;
+    await runJob(claim.job, undefined, undefined, { claimed: claim.slot });
+    assert.match(inboxText(), /digest \(failed\)\n+The wiki's folder is gone\./);
+    assert.equal(jobNow("digest").lastRun, claim.slot.stamp);
+    assert.doesNotMatch(said.join(), /after the reset/);
+  });
+  // A job that is only its script has nothing to do with the plan at all.
+  await onThePlan(async () => {
+    saveJobs([every1h({ script: "echo the disk is full; exit 3", noAgent: true })]);
+    approveScript("digest", "echo the disk is full; exit 3");
+    const claim = claimSlot("digest")!;
+    useUpThePlan();
+    await runJob(claim.job, undefined, undefined, { claimed: claim.slot });
+    assert.match(inboxText(), /digest \(failed\)[\s\S]*the disk is full/);
+    assert.equal(jobNow("digest").lastRun, claim.slot.stamp);
+  });
+});
+
+test("a slot is given back only while the job still carries that claim's stamp", async () => {
+  const newer = "2026-03-01T12:00:00.000Z";
+  const runSince = () => saveJobs(loadJobs().map((j) => ({ ...j, lastRun: newer })));
+  // Paused before it started, and it has run since it was claimed.
+  await onThePlan(async () => {
+    saveJobs([every1h()]);
+    const claim = claimSlot("digest")!;
+    pause();
+    runSince();
+    await runJob(claim.job, undefined, undefined, { claimed: claim.slot });
+    assert.equal(jobNow("digest").lastRun, newer, "paused");
+  });
+  // Out of usage part-way, and it has run since.
+  await onThePlan(async () => {
+    saveJobs([every1h()]);
+    const claim = claimSlot("digest")!;
+    jobRunner.runExpedition = (async () => { useUpThePlan(); runSince(); throw new Error(usedUp()); }) as any;
+    await runJob(claim.job, undefined, undefined, { claimed: claim.slot });
+    assert.equal(jobNow("digest").lastRun, newer, "out of usage");
+  });
+  // "Run now", waiting in the queue with the job as it was: what goes back is what the file said when it started.
+  await onThePlan(async () => {
+    saveJobs([every1h()]);
+    const stale = jobNow("digest");
+    runSince();
+    jobRunner.runExpedition = (async () => { useUpThePlan(); throw new Error(usedUp()); }) as any;
+    await runJob(stale, undefined, undefined, { asked: true });
+    assert.equal(jobNow("digest").lastRun, newer, "asked for");
+  });
 });

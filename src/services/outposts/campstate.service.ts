@@ -28,7 +28,7 @@ import { wikiPages } from "../memory/wiki.service.js";
 import { pendingDetails } from "../skills/forge.service.js";
 import { archivedSkills, lastPass, standings } from "../skills/curator.service.js";
 import { alwaysFor } from "../skills/skillpacks.service.js";
-import { loadJobs, nextRunOf, scriptApproved } from "../jobs/jobs.service.js";
+import { jobProblem, loadJobs, nextRunOf, scriptApproved } from "../jobs/jobs.service.js";
 import { inboxEntries, inboxUnread, schedulerOwner } from "../jobs/scheduler.service.js";
 import { loadTriggers } from "../jobs/triggers.service.js";
 import { GENERAL, history, historyVersion } from "../projects/conversations.service.js";
@@ -335,7 +335,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     settingsTrouble: settingsTrouble(), // why the settings file can't be used, and what's in force meanwhile, or null
     goals: loadGoals(),
     // next: when it next comes due, worked out here so the page needn't know cron. scriptApproved: false means its script won't run until you approve it.
-    jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(j.script ? { scriptApproved: part(() => scriptApproved(j), false) } : {}) })),
+    jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(jobProblem(j) ? { problem: jobProblem(j)! } : {}), ...(j.script ? { scriptApproved: part(() => scriptApproved(j), false) } : {}) })),
     triggers: loadTriggers().map(({ seen, had, tries: _tries, ...t }) => ({ ...t, seen: (seen?.length ?? 0) + Object.keys(had ?? {}).length })),
     quests: none(() => all.slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
     spend: spending(all),

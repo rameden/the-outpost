@@ -20,3 +20,11 @@ test("a job that keeps one conversation opens it; one that starts fresh each run
   expect(open).toHaveBeenCalledWith("run-1");
   expect(screen.getAllByText(/same conversation each run/)).toHaveLength(2);
 });
+
+test("a job whose schedule can't be read, or whose timezone isn't known, says so on its card", () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+  const S = { jobs: [row({ name: "digest", problem: "It has no schedule that can be read." }), row({ name: "fine" })], triggers: [] } as unknown as CampState;
+  render(<Jobs S={S} refresh={() => {}} onOpenConversation={() => {}} />);
+  expect(screen.getAllByText("Something's wrong with this job's schedule.")).toHaveLength(1);
+  expect(screen.getByText("It has no schedule that can be read.")).toBeTruthy();
+});

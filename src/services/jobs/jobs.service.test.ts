@@ -2,7 +2,7 @@
 // otherwise, so every job written before the setting) or the same conversation each run.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -128,4 +128,144 @@ test("saving a watch job by hand keeps how far it has looked, unless what it wat
   assert.equal(held("w").seenUpTo, "2026-12-01T00:00:00.000Z");
   saveJobByHand({ name: "w", schedule: "every 2h", task: "Read the notes, briefly.", watch: ["notes", "docs"] });
   assert.equal(held("w").seenUpTo, undefined, "something new to watch is looked at from the start");
+});
+
+// ---------- A clock put right, and a schedule nobody can read ----------
+
+const { giveBackSlot, isDue, lookedUpTo, nothingChanged, tellJobProblems } = await import("./jobs.service.ts");
+const { dueJobs, INBOX_PATH } = await import("./scheduler.service.ts");
+const { readFileSync } = await import("node:fs");
+const HOUR = 3_600_000;
+const inbox = () => (existsSync(INBOX_PATH) ? readFileSync(INBOX_PATH, "utf8") : "");
+const plain = (name: string, more = {}) => ({ name, schedule: "every 1h", task: "Look around.", created: "2026-01-01T00:00:00.000Z", enabled: true, ...more });
+
+test("a last run in the future (the clock was wrong, and has been put right) doesn't hold a job up until then", (t) => {
+  const now = Date.parse("2026-03-04T10:00:00.000Z"); // a Wednesday
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const ahead = new Date(now + 400 * 24 * HOUR).toISOString();
+  saveJobs([plain("hourly", { lastRun: ahead }), plain("morning", { schedule: "daily 08:00", timezone: "UTC", lastRun: ahead }), plain("made-later", { created: ahead }), plain("steady", { lastRun: new Date(now - 10 * 60_000).toISOString() })]);
+  dueJobs();
+  t.mock.timers.setTime(now + HOUR);
+  assert.ok(dueJobs().some((j) => j.name === "hourly"), "an hour on, the hourly one is due");
+  t.mock.timers.setTime(now + 22 * HOUR);
+  assert.deepEqual(dueJobs().map((j) => j.name).sort(), ["hourly", "made-later", "morning", "steady"], "and the daily one at its next 08:00");
+});
+
+test("a schedule that can't be read, and a time zone nobody knows, are said once where you'd see them", () => {
+  rmSync(INBOX_PATH, { force: true });
+  saveJobs([plain("typo", { schedule: "evry 1h" }), plain("lost", { schedule: "daily 08:00", timezone: "Mars/Olympus" }), plain("off", { schedule: "nonsense", enabled: false }), plain("fine")]);
+  dueJobs(); dueJobs();
+  assert.equal(inbox().match(/evry 1h/g)?.length, 1, "in the inbox, once");
+  assert.equal(inbox().match(/Mars\/Olympus/g)?.length, 1);
+  assert.doesNotMatch(inbox(), /nonsense|fine/);
+  assert.match(describeJobs(), /typo[\s\S]*Can't read schedule 'evry 1h'/);
+  assert.equal(isDue(held("typo")), false);
+});
+
+test("a slot goes back while the clock is behind the date it was stamped with", (t) => {
+  const now = Date.parse("2026-03-04T10:00:00.000Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const before = "2026-03-04T07:00:00.000Z", stamp = new Date(now + 48 * HOUR).toISOString();
+  saveJobs([plain("going", { lastRun: stamp })]);
+  dueJobs();
+  assert.equal(held("going").lastRun, stamp, "the date is left as it is");
+  assert.ok(giveBackSlot({ name: "going", stamp, before }));
+  assert.equal(held("going").lastRun, before);
+});
+
+test("a clock that's briefly behind doesn't make a job that has run today run again", (t) => {
+  const real = Date.parse("2026-03-04T14:00:00.000Z"), ran = "2026-03-04T08:00:30.000Z", made = "2026-03-04T07:30:00.000Z";
+  t.mock.timers.enable({ apis: ["Date"], now: real - 48 * HOUR });
+  const jobs = [
+    plain("morning", { schedule: "daily 08:00", timezone: "UTC", lastRun: ran }), plain("cron", { schedule: "0 8 * * *", timezone: "UTC", lastRun: ran }),
+    plain("half-day", { schedule: "every 12h", lastRun: ran }), plain("new", { created: made }),
+    plain("looks", { schedule: "every 12h", watch: ["notes"], lastRun: ran, seenUpTo: ran }),
+  ];
+  saveJobs(jobs);
+  // A machine that has just started and hasn't been given the time yet: two days behind for four minutes.
+  for (let m = 0; m <= 4; m++) {
+    t.mock.timers.setTime(real - 48 * HOUR + m * 60_000);
+    assert.deepEqual(dueJobs(), [], `${m} minutes in`);
+  }
+  assert.ok(held("morning").ahead?.[ran], "it was noticed");
+  t.mock.timers.setTime(real);
+  assert.deepEqual(dueJobs().map((j) => j.name), ["new"], "only the one that has never run");
+  assert.deepEqual(loadJobs(), jobs, "and nothing is left of it");
+  t.mock.timers.setTime(real + 18 * HOUR + 60_000);
+  assert.deepEqual(dueJobs().map((j) => j.name).sort(), ["cron", "half-day", "looks", "morning", "new"], "the next one is at its usual time");
+});
+
+test("when a date was first seen to be ahead is kept through a restart and an edit, so the wait does run out", (t) => {
+  const now = Date.parse("2026-03-04T10:00:00.000Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  saveJobs([plain("hourly", { lastRun: new Date(now + 400 * 24 * HOUR).toISOString() })]);
+  dueJobs();
+  t.mock.timers.setTime(now + HOUR / 2);
+  saveJobByHand({ name: "hourly", schedule: "every 1h", task: "Look around, briefly." });
+  dueJobs();
+  t.mock.timers.setTime(now + HOUR);
+  assert.deepEqual(dueJobs().map((j) => j.name), ["hourly"]);
+});
+
+test("a watch job that looked while the clock was ahead doesn't miss what changed before that date came round", (t) => {
+  const folder = resolve("watched-late"), file = resolve(folder, "notes.md");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(file, "x");
+  const now = Date.parse("2026-03-04T10:00:00.000Z"), seen = new Date(now + 2 * HOUR).toISOString();
+  t.mock.timers.enable({ apis: ["Date"], now });
+  for (const p of [file, folder]) utimesSync(p, new Date(now - HOUR), new Date(now - HOUR));
+  for (const dates of [{ lastRun: seen, seenUpTo: seen }, { lastRun: seen, lastReportAt: seen }]) { // the second from before seenUpTo was kept
+    t.mock.timers.setTime(now);
+    saveJobs([plain("w", { schedule: "daily 08:00", timezone: "UTC", watch: [folder], lastReport: "all fine", ...dates })]);
+    dueJobs();
+    utimesSync(file, new Date(now + HOUR), new Date(now + HOUR));
+    t.mock.timers.setTime(now + 6 * 60_000);
+    dueJobs();
+    t.mock.timers.setTime(now + 22 * HOUR + 60_000);
+    assert.deepEqual(dueJobs().map((j) => j.name), ["w"]);
+    assert.equal(nothingChanged(held("w"), lookedUpTo(held("w"))), false);
+  }
+});
+
+test("two runs of one job that both hand their slot back leave it due, whichever ends first", () => {
+  const before = "2026-03-04T07:00:00.000Z", one = "2026-03-04T08:00:00.000Z", two = "2026-03-04T09:00:00.000Z";
+  const first = { name: "j", stamp: one, before }, second = { name: "j", stamp: two, before: one };
+  saveJobs([plain("j", { lastRun: two })]);
+  assert.equal(giveBackSlot(first), false, "the later run's stamp stands");
+  assert.equal(held("j").lastRun, two);
+  assert.ok(giveBackSlot(second));
+  assert.equal(held("j").lastRun, before);
+  assert.equal(held("j").handedBack, undefined);
+  saveJobs([plain("j", { lastRun: two })]);
+  assert.ok(giveBackSlot(second)); assert.ok(giveBackSlot(first));
+  assert.equal(held("j").lastRun, before);
+  // The later one ran to its end: the earlier one's slot is not given a second run.
+  saveJobs([plain("j", { lastRun: two })]);
+  giveBackSlot(first);
+  assert.equal(held("j").lastRun, two);
+});
+
+test("a bad schedule that couldn't be put in the inbox is said on a later look, and only once", () => {
+  rmSync(INBOX_PATH, { force: true });
+  mkdirSync(INBOX_PATH); // nothing can be written there, whoever runs this
+  saveJobs([plain("one", { schedule: "evry 2h" }), plain("two", { schedule: "evry 3h" })]);
+  dueJobs();
+  rmSync(INBOX_PATH, { recursive: true });
+  dueJobs(); dueJobs();
+  assert.equal(inbox().match(/'evry 2h'/g)?.length, 1);
+  assert.equal(inbox().match(/'evry 3h'/g)?.length, 1);
+  // One that can't be told doesn't hold up the next.
+  saveJobs([plain("three", { schedule: "evry 4h" }), plain("four", { schedule: "evry 5h" })]);
+  const told: string[] = [];
+  assert.throws(() => tellJobProblems((name) => { if (name === "three") throw new Error("no room"); told.push(name); }), /no room/);
+  tellJobProblems((name) => told.push(name));
+  assert.deepEqual(told, ["four", "three"]);
+});
+
+test("a watch job whose last look is dated well ahead of the clock runs, rather than taking nothing as changed", () => {
+  const folder = resolve("watched-ahead");
+  mkdirSync(folder, { recursive: true });
+  const job = { watch: [folder], lastReport: "all fine" };
+  assert.equal(nothingChanged(job, new Date(Date.now() + 60_000).toISOString()), true, "a minute is two clocks differing");
+  assert.equal(nothingChanged(job, new Date(Date.now() + 48 * HOUR).toISOString()), false);
 });

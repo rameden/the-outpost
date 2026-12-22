@@ -65,6 +65,11 @@ export type Job = {
   // conversation, so what carries over is that conversation, and you can read it and answer in it.
   conversation?: "each" | "same";
   thread?: string;      // with "same": the conversation it continues, set by its first run (scheduler.service.ts)
+  // Kept by the outpost. ahead: dates of this job's that were still to come when they were looked
+  // at, each with when that was first seen (settleClock). handedBack: a slot handed back while a
+  // later run's stamp stood over it (giveBackSlot).
+  ahead?: Record<string, string>;
+  handedBack?: { stamp: string; before?: string };
 };
 
 // Whether a job's runs go on in one conversation. A job that is only its script has no model, so no conversation.
@@ -87,14 +92,27 @@ export function parseSchedule(s: string): Schedule | null {
   return parsed.get(key)!;
 }
 
+const zoneProblem = (zone: unknown) => `Unknown time zone '${zone}'. Use a name like 'Europe/London' or 'America/New_York'.`;
 // Why a schedule can't be used, in words for whoever wrote it. null: it's fine.
 export function scheduleProblem(schedule: string, timezone?: string): string | null {
-  if (timezone !== undefined && !validTimeZone(timezone)) return `Unknown time zone '${timezone}'. Use a name like 'Europe/London' or 'America/New_York'.`;
+  if (timezone !== undefined && !validTimeZone(timezone)) return zoneProblem(timezone);
   if (parseSchedule(schedule)) return null;
   const cron = looksLikeCron(schedule) ? parseCron(schedule) : null;
   if (cron && cronMinGap(cron) < MIN_INTERVAL_MS) return `'${schedule}' would run more often than every 5 minutes, which is the most a job may.`;
   if (cron) return `'${schedule}' never comes round.`;
   return `Can't read schedule '${schedule}'. Use ${SCHEDULE_HELP}.`;
+}
+
+// What's wrong with a job as it's written down, for the owner: it never runs, or (a zone nobody
+// knows) runs by another clock than it says. The form and the crew's tool refuse all of these, so
+// it's a job written into camp/jobs.json by hand, or a zone this machine's Node doesn't have. null: it's fine.
+export function jobProblem(job: Pick<Job, "schedule" | "timezone" | "created" | "lastRun">): string | null {
+  const why = typeof job.schedule === "string" ? scheduleProblem(job.schedule) : "It has no schedule.";
+  if (why) return `${why} Until that's put right, it never runs.`;
+  if (parseSchedule(job.schedule)?.kind === "every") return null; // an interval counts from its last run: no zone, and it can start at once
+  if (!dateOf(job.lastRun) && !dateOf(job.created)) return `There's no date it was made ("created") to count its first run from. Until that's put right, it never runs.`;
+  if (job.timezone && !jobZone(job)) return `${zoneProblem(job.timezone)} Until that's put right, its times are read by this machine's clock.`;
+  return null;
 }
 
 function readSchedule(t: string): Schedule | null {
@@ -128,27 +146,97 @@ export function nextAfter(s: Schedule, after: Date, zone?: string): Date | null 
   return cronNext(spec, after, zone);
 }
 
-const jobZone = (job: Pick<Job, "timezone">) => (job.timezone && validTimeZone(job.timezone) ? job.timezone : undefined);
+const jobZone = (job: Pick<Job, "timezone">) => (typeof job.timezone === "string" && job.timezone && validTimeZone(job.timezone) ? job.timezone : undefined);
 const dateOf = (iso?: string) => { const d = iso ? new Date(iso) : null; return d && Number.isFinite(d.getTime()) ? d : null; };
 
 // When a job next comes due. It follows from the schedule and the last time the job was handed
 // out (lastRun), so there's one fact to keep right, and stamping lastRun is what moves it on.
 // A job on an interval that has never run is due straight away; one set for a time of day waits
 // for its first real slot after it was made. null: no readable schedule, or nothing to count from.
-export function nextRunOf(job: Job): Date | null {
+// A date still to come: either it was written by a clock that was ahead and has been put right, or
+// this clock is behind at the moment (a machine just started, before it has the time) and the date
+// is true. They look the same, so the job counts from when that was first seen (settleClock), for
+// as long as the date is still to come, and nothing starts in the first few minutes of it. The date
+// itself is left as it is: once this clock is right again, it's what the job counts from again.
+export function nextRunOf(job: Job, now = new Date()): Date | null {
   const s = parseSchedule(job.schedule);
   if (!s) return null;
-  const last = dateOf(job.lastRun);
-  if (s.kind === "every") return last ? nextAfter(s, last) : (dateOf(job.created) ?? new Date(0));
-  const since = last ?? dateOf(job.created);
-  return since ? nextAfter(s, since, jobZone(job)) : null;
+  const from = countedFrom(job);
+  const date = dateOf(from);
+  const seen = firstSeenAhead(job, from, now);
+  const at = seen ?? date;
+  const next = s.kind === "every" ? (dateOf(job.lastRun) ? nextAfter(s, at!) : (at ?? new Date(0))) : at && nextAfter(s, at, jobZone(job));
+  return next && seen ? new Date(Math.max(next.getTime(), seen.getTime() + CLOCK_HOLD_MS)) : next;
 }
 
 // A missed run (the watcher was off) fires once when it comes back, not once per miss.
 export function isDue(job: Job, now = new Date()): boolean {
   if (!job.enabled) return false;
-  const next = nextRunOf(job);
+  const next = nextRunOf(job, now);
   return !!next && next.getTime() <= now.getTime();
+}
+
+// Further ahead than two clocks, or one being kept in step, would differ by.
+const aheadOf = (iso: string | undefined, now: Date) => (dateOf(iso)?.getTime() ?? 0) > now.getTime() + MIN_INTERVAL_MS;
+const toCome = (iso: string | undefined, now: Date) => (dateOf(iso)?.getTime() ?? 0) > now.getTime();
+// How long a date has to have been ahead before anything is done about it: time for a machine that
+// has just started to be given the right time.
+const CLOCK_HOLD_MS = 5 * 60_000;
+const countedFrom = (job: Job) => (dateOf(job.lastRun) ? job.lastRun : job.created);
+// Up to when a watch job has looked at what it watches.
+export const lookedUpTo = (job: Pick<Job, "seenUpTo" | "lastReportAt" | "lastRun">) => job.seenUpTo ?? job.lastReportAt ?? job.lastRun;
+const NEVER_LOOKED = new Date(0).toISOString();
+const aheadNotes = (job: Job): Record<string, string> => (job.ahead && typeof job.ahead === "object" && !Array.isArray(job.ahead) ? job.ahead : {});
+// When a date of the job's was first seen to be ahead: now, when nobody has noted it yet. null: it isn't.
+function firstSeenAhead(job: Job, iso: string | undefined, now: Date): Date | null {
+  if (!iso || !toCome(iso, now)) return null;
+  const noted = aheadNotes(job)[iso];
+  if (dateOf(noted) && !aheadOf(noted, now)) return dateOf(noted);
+  return aheadOf(iso, now) ? now : null;
+}
+// Note the jobs' dates that are ahead of the clock, with when that was first seen (nextRunOf), and
+// forget each once it has gone by. How far a watch job has looked is put right as well, once it has
+// stayed ahead: what changed between now and then would pass for looked at when that date had gone
+// by, so it counts as never having looked, and its next run happens.
+export function settleClock(now = new Date()) {
+  if (loadJobs().every((j) => clockNoted(j, now) === j)) return;
+  changingJobs(() => saveJobs(loadJobs().map((j) => clockNoted(j, now))));
+}
+function clockNoted(job: Job, now: Date): Job {
+  const was = aheadNotes(job);
+  const looked = job.watch?.length ? lookedUpTo(job) : undefined;
+  const notes = Object.fromEntries(Object.entries(was).filter(([date, at]) => toCome(date, now) && dateOf(at) && !aheadOf(at, now)));
+  for (const date of [countedFrom(job), looked]) if (date && aheadOf(date, now)) notes[date] ??= now.toISOString();
+  const stayed = !!looked && !!notes[looked] && now.getTime() >= Date.parse(notes[looked]) + CLOCK_HOLD_MS;
+  if (!stayed && JSON.stringify(notes) === JSON.stringify(was)) return job;
+  const { ahead: _was, ...rest } = job;
+  return { ...rest, ...(Object.keys(notes).length ? { ahead: notes } : {}), ...(stayed ? { seenUpTo: NEVER_LOOKED } : {}) };
+}
+
+// Tell the owner of each job with something wrong with it, once. What has been told is kept on disk,
+// by name, so it isn't said again after a restart or by the other process that looks; a job is
+// forgotten once it's put right or switched off, so the same mistake made again is said again. Only
+// what `tell` got through counts as told: one that couldn't be is tried again on the next look, and
+// holds up none of the others. The first such failure is thrown at the end, for the log.
+const JOB_PROBLEMS_PATH = campFile("job-problems.json");
+const toldHere = new Map<string, string>(); // so a file that can't be written doesn't mean telling it on every look
+export function tellJobProblems(tell: (name: string, problem: string) => void) {
+  const held = readJsonOr(JOB_PROBLEMS_PATH, {});
+  const was = new Map<string, unknown>(Object.entries(held && typeof held === "object" ? held : {}));
+  const told = new Map<string, string>();
+  const failures: unknown[] = [];
+  for (const job of loadJobs()) {
+    const problem = job.enabled ? jobProblem(job) : null;
+    if (!problem) continue;
+    if (was.get(job.name) !== problem && toldHere.get(job.name) !== problem) {
+      try { tell(job.name, problem); } catch (e) { failures.push(e); continue; }
+    }
+    told.set(job.name, problem);
+  }
+  toldHere.clear();
+  for (const [name, problem] of told) toldHere.set(name, problem);
+  if (was.size !== told.size || [...told].some(([name, problem]) => was.get(name) !== problem)) writeJsonAtomic(JOB_PROBLEMS_PATH, Object.fromEntries(told));
+  if (failures.length) throw failures[0];
 }
 
 // Hand a due job out to be run, once. The file is read again, the job checked to be still due,
@@ -178,16 +266,22 @@ export function claimSlot(name: string, now = new Date()): { job: Job; slot: Job
 // Hand a slot back: the job's last run goes back to what it was before the claim, so it's due
 // again and runs once. Only while the job still carries this claim's own stamp: a slot handed back
 // already, or a job that has run (or been claimed) since, is left alone, so nothing runs twice.
+// A later run may be handed back in its turn, though, and what it puts back would be this slot's
+// stamp, a run that never counted. So the job remembers what this one would have put back.
 export function giveBackSlot(slot: JobSlot): boolean {
   return changingJobs(() => {
     const jobs = loadJobs();
     const job = jobs.find((j) => j.name === slot.name);
-    if (!job || job.lastRun !== slot.stamp) return false;
-    saveJobs(jobs.map((j) => {
-      if (j.name !== slot.name) return j;
-      const { lastRun: _stamp, ...rest } = j;
-      return slot.before ? { ...rest, lastRun: slot.before } : rest;
-    }));
+    if (!job) return false;
+    const under = job.handedBack;
+    const before = under && under.stamp === slot.before ? under.before : slot.before;
+    const put = (changed: Job) => saveJobs(jobs.map((j) => (j.name === slot.name ? changed : j)));
+    if (job.lastRun !== slot.stamp) {
+      if (job.lastRun !== before && under?.stamp !== slot.stamp) put({ ...job, handedBack: { stamp: slot.stamp, ...(before ? { before } : {}) } });
+      return false;
+    }
+    const { lastRun: _stamp, handedBack: _under, ...rest } = job;
+    put(before ? { ...rest, lastRun: before } : rest);
     return true;
   });
 }
@@ -289,8 +383,9 @@ export function describeJobs(jobs = loadJobs()): string {
       const approved = () => { try { return scriptApproved(j); } catch { return false; } };
       const script = j.script ? `, ${j.noAgent ? "script only" : "script first"}${approved() ? "" : " (not approved yet, so it won't run)"}` : "";
       const context = j.contextFrom?.length ? `, given the latest from ${j.contextFrom.join(", ")}` : "";
+      const problem = jobProblem(j);
       const where = sameConversation(j) ? ", every run in the same conversation" : "";
-      return `- ${j.name} (${j.schedule}${j.timezone ? ` ${j.timezone}` : ""}, ${state}, ${last}${cost ? `, ${cost}` : ""}${watch}${script}${context}${where}): ${j.task}`;
+      return `- ${j.name} (${j.schedule}${j.timezone ? ` ${j.timezone}` : ""}, ${state}, ${last}${cost ? `, ${cost}` : ""}${watch}${script}${context}${where}${problem ? `; it has a problem: ${problem}` : ""}): ${j.task}`;
     })
     .join("\n");
 }
@@ -326,7 +421,7 @@ const watchPath = (p: string) => (p === "~" ? homedir() : p.startsWith("~/") ? j
 export function nothingChanged(job: Pick<Job, "watch" | "lastReport"> & { task?: string }, since?: string): boolean {
   if (!since || !job.lastReport || !job.watch?.length) return false;
   const at = new Date(since).getTime();
-  if (!Number.isFinite(at)) return false;
+  if (!Number.isFinite(at) || aheadOf(since, new Date())) return false; // a date still to come (a clock since put right) says nothing about what's changed
   const budget = { left: WATCH_MAX_ENTRIES };
   for (const p of job.watch) {
     const newest = newestChange(watchPath(p), budget);
@@ -379,6 +474,7 @@ function savedByHand(input: Record<string, unknown>): { job: Job } | { error: st
     created: was?.created ?? new Date().toISOString(), enabled: was?.enabled ?? true,
     ...(was?.lastRun ? { lastRun: was.lastRun } : {}), ...(was?.lastReport ? { lastReport: was.lastReport } : {}), ...(was?.lastReportAt ? { lastReportAt: was.lastReportAt } : {}),
     ...(sameWatch && was?.seenUpTo ? { seenUpTo: was.seenUpTo } : {}),
+    ...(was?.ahead ? { ahead: was.ahead } : {}), ...(was?.handedBack ? { handedBack: was.handedBack } : {}),
     ...(was?.project ? { project: was.project } : typeof input.project === "string" && input.project && input.project !== "general" ? { project: input.project } : {}),
     ...jobCost({ model: input.model ?? was?.model, effort: input.effort ?? was?.effort, maxTurns: input.maxTurns ?? was?.maxTurns }),
     ...watch, ...extras,

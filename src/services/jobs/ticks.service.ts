@@ -25,6 +25,7 @@ import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { trimFeed } from "../../stores/feed.store.js";
 import { failed } from "../../stores/errlog.store.js";
+import { Backoffs } from "../../utils/backoff.js";
 
 const TICK_MS = 30_000;
 // Every tick. Each due job is claimed before it's queued (claimJob stamps its last run, which
@@ -65,7 +66,7 @@ function jobTick() {
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) continue;
       const claim = claimSlot(due.name);
-      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: true, steering }) });
+      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: claim.slot, steering }) });
     }
   } catch (e: any) {
     failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp
@@ -118,10 +119,25 @@ export function startIndexTidy() {
 // makes one small call per project per week, and only proposes: you approve what's kept.
 export const memoryNow = () => { try { return memoryBrief(); } catch { return undefined; } };
 export const waitingOnYou = () => { try { return { memory: proposals().length, skills: pendingDetails().length }; } catch { return { memory: 0, skills: 0 }; } };
+let briefing = false;
 let retroing = false;
 // A ticket's debrief (debrief.ts): one small call when it's done, which only proposes too.
 let debriefing = false;
-const debriefFailed = new Map<string, number>(); // one that couldn't be written is tried again in an hour, not every minute
+// One that couldn't be done is still due on the next tick, a minute later, and a retro or a debrief
+// has been paid for by the time it fails to be written. So each waits before it's tried again: an
+// hour, then twice as long each time, a day at most.
+export const unaskedWaits = new Backoffs(3_600_000, 24 * 3_600_000);
+function putOff(key: string, what: string, e: unknown) {
+  unaskedWaits.failed(key);
+  failed(what, e);
+}
+// The plan's limit running out part-way through a retro or a debrief isn't the work's fault, and
+// neither starts while it's used up: they go on at the reset, with no wait on top. (The brief and
+// the rules report ask no such leave: they're written during a limit too, so they always wait.)
+function putOffAsked(key: string, what: string, e: unknown) {
+  if (pausedUntil()) failed(what, e);
+  else putOff(key, what, e);
+}
 const lessonsLine = (n: number) => (n ? ` ${n} ${n === 1 ? "lesson is" : "lessons are"} waiting for your say in Settings, Memory.` : "");
 let nighting = false;
 export function startUnasked() {
@@ -131,30 +147,49 @@ export function unaskedTick() { // (exported for its test)
   try {
     // Level-2 memory changes whose 24 hours are up, unless you said no (keeping.service.ts). No model, a few file reads.
     try { applyDue(Date.now(), { installSkill }); } catch (e) { failed("memory changes due", e); }
-    if (!isPaused() && briefDue()) void writeBrief({ running: isRunning, waiting: waitingOnYou(), memory: memoryNow(), announce: true }).catch((e) => failed("morning brief", e));
+    const brief = `brief:${date(new Date())}`;
+    if (!briefing && !isPaused() && briefDue() && !unaskedWaits.waiting(brief)) {
+      briefing = true;
+      void writeBrief({ running: isRunning, waiting: waitingOnYou(), memory: memoryNow(), announce: true })
+        .then(() => unaskedWaits.succeeded(brief), (e) => putOff(brief, "morning brief", e)).finally(() => { briefing = false; });
+    }
     if (!retroing && !pausedUntil() && !isPaused()) {
       // (Each of these looks at files of its own: one that can't be read is told of, and the rest still go.)
       let due: ReturnType<typeof retrosDue> = [];
-      try { due = retrosDue(); } catch (e) { failed("retro", e); }
+      const key = (r: { id: string; week: string }) => `retro:${r.id}:${r.week}`;
+      try { due = retrosDue().filter((r) => !unaskedWaits.waiting(key(r))); } catch (e) { failed("retro", e); }
       if (due.length) {
         retroing = true;
-        void (async () => { for (const r of due) await runRetro(r.id, r.week).catch((e) => failed("retro", e)); })().finally(() => { retroing = false; });
+        void (async () => {
+          for (const r of due) {
+            if (pausedUntil() || isPaused()) return; // since the last one: the rest are still due after it
+            await runRetro(r.id, r.week).then(() => unaskedWaits.succeeded(key(r)), (e) => putOffAsked(key(r), "retro", e));
+          }
+        })().finally(() => { retroing = false; });
       }
     }
     // The weekly Rules report, with the retros (no model: a few file reads).
-    try { for (const week of rulesReportsDue()) writeRulesReport(week); } catch (e) { failed("rules report", e); }
+    try {
+      for (const week of rulesReportsDue()) {
+        const key = `rules:${week}`;
+        if (unaskedWaits.waiting(key)) continue;
+        try { writeRulesReport(week); unaskedWaits.succeeded(key); } catch (e) { putOff(key, "rules report", e); }
+      }
+    } catch (e) { failed("rules report", e); }
     if (!debriefing && !pausedUntil() && !isPaused()) {
-      const id = (d: { key: string; tracker?: string }) => `${d.tracker ?? ""}:${d.key}`;
+      const id = (d: { key: string; tracker?: string }) => `debrief:${d.tracker ?? ""}:${d.key}`;
       let due: ReturnType<typeof debriefsDue> = [];
-      try { due = debriefsDue().filter((d) => Date.now() - (debriefFailed.get(id(d)) ?? 0) > 3_600_000); } catch (e) { failed("debriefs", e); }
+      try { due = debriefsDue().filter((d) => !unaskedWaits.waiting(id(d))); } catch (e) { failed("debriefs", e); }
       if (due.length) {
         debriefing = true;
         void (async () => {
           for (const one of due) {
+            if (pausedUntil() || isPaused()) return;
             try {
               const d = await runDebrief(one.key, undefined, undefined, one.tracker);
+              unaskedWaits.succeeded(id(one));
               emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${one.key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
-            } catch (e: any) { debriefFailed.set(id(one), Date.now()); failed(`debrief ${one.key}`, e); }
+            } catch (e: any) { putOffAsked(id(one), `debrief ${one.key}`, e); }
           }
         })().finally(() => { debriefing = false; });
       }
