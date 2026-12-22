@@ -601,7 +601,7 @@ test("DeepSeek: its thinking goes back with every later request, small jobs skip
   const state = await p.connectProvider("deepseek", "good-key-123456");
   assert.deepEqual([state.connected, state.from, state.models, state.keysAt], [true, "camp", 2, "https://platform.deepseek.com/api_keys"]);
   assert.match(state.privacy, /kept in China/);
-  assert.deepEqual(await p.providerModels("deepseek"), [{ id: "deepseek-flash", name: "DeepSeek-V4.1-Flash" }, { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", noImages: true }]);
+  assert.deepEqual(await p.providerModels("deepseek"), [{ id: "deepseek-flash", name: "DeepSeek-V4.1-Flash", images: true }, { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro", noImages: true }]);
   // In the pickers under its own name, each with its listed price.
   assert.deepEqual((await listModels()).models.filter((m) => m.provider === "DeepSeek").map((m) => [m.id, m.price, m.efforts.length]),
     [["deepseek:deepseek-flash", "$0.30 / $1.20", 0], ["deepseek:deepseek-v4-pro", "$1.32 / $3.96", 0]]);
