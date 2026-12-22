@@ -37,6 +37,7 @@ import { posix } from "node:path";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { history } from "../projects/conversations.service.js";
 import { emit } from "../run/events.service.js";
+import { anyKeptFromPhone } from "../integrations/phone.service.js";
 import type { TicketCard } from "../integrations/tracker.service.js";
 import { connectedTrackers } from "../integrations/trackers.service.js";
 import { loadJobs, type Job } from "../jobs/jobs.service.js";
@@ -262,7 +263,11 @@ export function writeBrief(o: { now?: Date; running?: (expedition: string) => bo
     if (o.announce) {
       toInbox(`${dateTime(o.now ?? new Date())} · morning-brief`, briefText(b));
       notify(`${OUTPOST.name}: morning brief`, briefLine(b));
-      emit({ type: "job", name: "morning-brief", outcome: "reported", text: `${briefLine(b)}\n\n${briefText(b)}` });
+      // The brief draws on every project (pull requests, tickets, conversations, jobs) and its
+      // lines don't say which: while any project is marked confidential, a notification that
+      // leaves the outpost carries the counts and not the lines.
+      emit({ type: "job", name: "morning-brief", outcome: "reported", text: `${briefLine(b)}\n\n${briefText(b)}`,
+        away: anyKeptFromPhone() ? `${briefLine(b)}\n\nA project here is marked confidential, so the brief itself stays in ${OUTPOST.name}.` : true });
     }
     return b;
   })().finally(() => { writing = null; }));

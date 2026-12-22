@@ -45,3 +45,18 @@ test("from another machine the topic isn't asked for, nothing can be changed, an
   fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/phone", body: { topic: "", server: "", approve: [] } }));
 });
+
+test("notifications that aren't getting through say so, with why, how many were given up on and how many wait", () => {
+  const failing = { since: new Date(Date.now() - 3_600_000).toISOString(), why: "the ntfy server answered 403 (forbidden)", lost: 2, waiting: 1 };
+  const S = { ...camp({ phone: { ...(on.phone as object), failing } } as unknown as Partial<CampState["settings"]>), here: false } as CampState;
+  render(<Phone S={S} refresh={() => {}} />);
+  expect(screen.getByText("Not getting through")).toBeTruthy();
+  expect(screen.getByText("Notifications aren't reaching your phone.")).toBeTruthy();
+  expect(document.body.textContent).toMatch(/the ntfy server answered 403 \(forbidden\)\. 2 were given up on; the feed names each\. 1 is waiting to be tried again\. Check the topic and the server below/);
+});
+
+test("with nothing failing the status is plain On, and off is Off whatever was failing", () => {
+  render(<Phone S={{ ...camp(on), here: false } as CampState} refresh={() => {}} />);
+  expect(screen.getByText("On")).toBeTruthy();
+  expect(screen.queryByText("Notifications aren't reaching your phone.")).toBeNull();
+});

@@ -1100,7 +1100,7 @@ export async function runExpedition(
   exp.project = opts.project;
   exp.shown = shown;
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
-    ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}) });
+    ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}), ...(opts.by ? { by: opts.by } : {}) });
   for (const text of restored) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `${text}` });
   if (kept) recordTurn({ ...turn, reply: "", status: "running" });
   // What it may pick up from: the run it replies to, and what that one carried if it broke off (runchain.store.ts).
@@ -1424,7 +1424,7 @@ export async function runDirect(
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
   const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(more.workspaces ?? thread?.workspaces, where.scope));
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
-  emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread });
+  emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread, ...(more.by ? { by: more.by } : {}) });
   for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, text: `${text}` });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();

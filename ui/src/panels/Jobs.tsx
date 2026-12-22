@@ -18,6 +18,15 @@ import { w } from "../utils/words.ts";
 import type { Panel } from "./types.ts";
 
 // onOpenConversation: opens the conversation a job's runs all happen in (a job set to "Same conversation each run").
+// What a job's card says while its script has nothing for it. Printing nothing with no skip code
+// is also what a broken script does, so that one says how to check; the skip code is the script saying so.
+function skipsLine(s: { why: string; since: string; times: number }, noAgent: boolean): string {
+  const runs = s.times === 1 ? "on its last run" : `on its last ${s.times} runs (since ${when(s.since)})`;
+  const then = noAgent ? "so there was nothing to report" : "so no model was asked";
+  return s.why === "no output" ? `Its script printed nothing ${runs} and gave no skip code, ${then}. If it should have had something, run the script by hand.`
+    : `Its script said there was nothing to do ${runs} (${s.why}), ${then}.`;
+}
+
 export function Jobs({ S, refresh, onOpenConversation }: Panel & { onOpenConversation?: (id: string) => void }) {
   const act = (name: string, action: string) => (action === "run" ? sendOnce : api)("/api/jobs", { name, action }).then(refresh, (e) => complain(errorText(e)));
   const [editing, setEditing] = useState<string | null>(null); // a job's name, or "" for a new one
@@ -53,6 +62,15 @@ export function Jobs({ S, refresh, onOpenConversation }: Panel & { onOpenConvers
                   <p className="rec-text">{j.task}</p>
                   {j.script && <Disclosure summary="Script" meta={j.skipExit ? `exit ${j.skipExit}: nothing to do` : undefined}><div className="raw-code"><CodeBlock lang="Shell">{j.script}</CodeBlock></div></Disclosure>}
                   {j.problem && <Banner tone="bad" title="Something's wrong with this job's schedule.">{j.problem}</Banner>}
+                  {j.failing && j.failing.times > 0 && (
+                    <Banner tone="bad" title={j.failing.times === 1 ? "Its last run failed." : `Its last ${j.failing.times} runs failed.`}>
+                      {j.failing.times === 1 ? `That was ${when(j.failing.since)}.` : `The first of them was ${when(j.failing.since)}.`} What went wrong each time is in the inbox. While it goes on failing you're notified once a day, not every run.
+                    </Banner>
+                  )}
+                  {j.failing && !(j.failing.times > 0) && (j.failing.bad ?? 0) > 0 && (
+                    <div className="meta">Its last run went well. {j.failing.bad === 1 ? "One run has" : `${j.failing.bad} runs have`} failed since {when(j.failing.first ?? j.failing.since)}: what went wrong is in the inbox.</div>
+                  )}
+                  {j.script && j.scriptSkips && j.scriptSkips.times > 0 && <div className="meta">{skipsLine(j.scriptSkips, !!j.noAgent)}</div>}
                   {j.script && j.scriptApproved === false && (
                     <Banner tone="bad" title="This script won't run." actions={<Button small onClick={() => act(j.name, "approve")}>Approve the script</Button>}>
                       It was added or changed outside this page, so neither it nor the job runs until you approve it as it reads above.

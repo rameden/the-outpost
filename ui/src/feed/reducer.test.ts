@@ -248,6 +248,11 @@ describe("the rest of the feed", () => {
     expect(s.items.map((n) => (n.kind === "sys" ? n.text : n.kind))).toEqual(["exp", 'Scheduled job "digest" is running', '"digest" found nothing new', "Queued (#1)"]);
   });
 
+  test("a job that stayed quiet for a reason says the reason", () => {
+    const s = feedOf([{ type: "job", name: "digest", outcome: "quiet", text: "its script printed nothing and gave no skip code, so no model was asked." }]);
+    expect(s.items.map((n) => (n.kind === "sys" ? n.text : n.kind))).toEqual(['"digest" stayed quiet: its script printed nothing and gave no skip code, so no model was asked.']);
+  });
+
   test("a direct message is one expedition with one quest, and no Quartermaster", () => {
     const s = feedOf([
       start("D", "@scout hello", "direct"),

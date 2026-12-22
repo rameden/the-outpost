@@ -449,7 +449,7 @@ function resolveAsk(s: FeedState, e: EventOf<"answered">) {
 
 const JOB_LINES = {
   running: (e: EventOf<"job">) => `Scheduled job "${e.name}" is running`,
-  quiet: (e: EventOf<"job">) => `"${e.name}" found nothing new`,
+  quiet: (e: EventOf<"job">) => (e.text ? `"${e.name}" stayed quiet: ${e.text}` : `"${e.name}" found nothing new`),
   reported: (e: EventOf<"job">) => `"${e.name}" left a report in the inbox`,
   failed: (e: EventOf<"job">) => `"${e.name}" failed: ${e.text ?? ""}`,
 };

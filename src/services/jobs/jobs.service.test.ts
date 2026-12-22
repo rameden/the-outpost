@@ -269,3 +269,60 @@ test("a watch job whose last look is dated well ahead of the clock runs, rather 
   assert.equal(nothingChanged(job, new Date(Date.now() + 60_000).toISOString()), true, "a minute is two clocks differing");
   assert.equal(nothingChanged(job, new Date(Date.now() + 48 * HOUR).toISOString()), false);
 });
+
+test("U16: why a due job isn't starting, said in the watcher's log, is still said in the feed once the outpost looks", async () => {
+  const { tellWaiting, doneWaiting } = await import("./jobs.service.ts");
+  doneWaiting({ causes: ["pause", "limit"] });
+  const log: string[] = [], feed: string[] = [];
+  const watcher = () => tellWaiting(["digest"], "pause", (name) => log.push(name), false);
+  const outpost = () => tellWaiting(["digest"], "pause", (name) => feed.push(name));
+  watcher(); watcher();
+  assert.deepEqual(log, ["digest"], "once in the watcher's log, however often it looks");
+  outpost(); outpost();
+  assert.deepEqual(feed, ["digest"], "and once in the feed, which hadn't heard");
+  watcher();
+  assert.deepEqual(log, ["digest"], "the watcher doesn't say again what the feed has had");
+  outpost();
+  assert.deepEqual(feed, ["digest"]);
+  // The pause lifts, whoever was told: the next one is said afresh.
+  doneWaiting({ causes: ["pause", "limit"] });
+  watcher();
+  doneWaiting({ causes: ["pause", "limit"] });
+  outpost();
+  assert.deepEqual([log.length, feed.length], [2, 2]);
+  doneWaiting({ causes: ["pause", "limit"] });
+});
+
+// ---------- A failing job is one notification a day (U1) ----------
+test("U1: a daily job that fails every day is told every day, whichever second of the minute its run starts in", async () => {
+  const { ranBadly, toldOnPhone } = await import("./jobs.service.ts");
+  saveJobs([plain("daily", { schedule: "daily 08:00" })]);
+  // Each day's run starts a little sooner than the day before's: where the clock's look fell, a wait behind another run, a restart.
+  const starts = [new Date(2026, 11, 20, 8, 3, 0), new Date(2026, 11, 21, 8, 0, 20), new Date(2026, 11, 22, 8, 0, 5), new Date(2026, 11, 23, 8, 0, 0)];
+  const told = starts.map((at) => { const r = ranBadly("daily", at, true); if (r.phone) toldOnPhone("daily", at); return [r.tell, r.phone]; });
+  assert.deepEqual(told, [[true, true], [true, true], [true, true], [true, true]]);
+  assert.equal(loadJobs()[0].failing?.times, 4);
+});
+
+test("U1: a job that fails every other run, every five minutes for a day, is two notifications and not one a failure", async () => {
+  const { ranBadly, ranWell, toldOnPhone } = await import("./jobs.service.ts");
+  saveJobs([plain("flaky", { schedule: "every 5m" })]);
+  let fails = 0, told = 0, phone = 0, last = { times: 0, bad: 0 };
+  const t0 = new Date(2026, 11, 20, 8, 0, 0).getTime();
+  for (let i = 0; i < 288; i++) {
+    const at = new Date(t0 + i * 5 * 60_000);
+    if (i % 2) { ranWell("flaky", at, {}); continue; }
+    fails++;
+    const r = ranBadly("flaky", at, true);
+    if (r.tell) told++;
+    if (r.phone) { phone++; toldOnPhone("flaky", at); }
+    last = r;
+  }
+  assert.deepEqual({ fails, told, phone }, { fails: 144, told: 2, phone: 2 }, "the first, and one twenty hours on");
+  assert.deepEqual([last.times, last.bad], [1, 144], "each is one failure in a row, and it knows how many there have been");
+  // A day with nothing failing, and a run that ends well: it's over, and the next failure is the first again.
+  ranWell("flaky", new Date(t0 + 3 * 24 * 3_600_000), {});
+  assert.equal(loadJobs()[0].failing, undefined);
+  assert.deepEqual([ranBadly("flaky", new Date(t0 + 3 * 24 * 3_600_000 + 60_000), true).bad], [1]);
+  saveJobs([]);
+});
