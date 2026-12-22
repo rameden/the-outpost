@@ -12,7 +12,7 @@ import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("lsp");
 const lsp = await import("./lsp.service.ts");
-const { listed } = await import("./filelist.service.ts");
+const { listed, setFileListClock } = await import("./filelist.service.ts");
 const { sandboxAvailable } = await import("../run/sandbox.service.ts");
 type Link = import("../projects/links.service.ts").Link;
 
@@ -521,11 +521,13 @@ test("the last words are the line that says what went wrong, else the last lines
   assert.equal(lsp.lastWords("", "it was ended by SIGKILL"), "it was ended by SIGKILL");
 });
 
-test("edit after edit, the folder is listed once; a file an edit makes, or a command, is known at the next", async () => {
+test("edit after edit, the folder is listed once; a file an edit makes, or a command, is known at the next", async (t) => {
   lsp.setLspSeams(patient);
   const files: Record<string, string> = { "a.ts": "export const a = 1;\n", "b.ts": 'import { a } from "./a";\n' };
   for (let i = 0; i < 30; i++) files[`d${i}/x.ts`] = "export {};\n";
   const { link, at } = folder(files);
+  setFileListClock(() => 0); // (nothing gets old here, however slow the machine)
+  t.after(() => setFileListClock());
   const from = { ...listed };
   for (let i = 0; i < 5; i++) await edit(link, at("a.ts"), `export const a = ${i};\n`, 50_000);
   assert.deepEqual([listed.lists - from.lists, listed.folders - from.folders], [1, 31]); // (it was every folder again, for each)

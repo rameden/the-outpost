@@ -25,6 +25,9 @@ type Folder = { moves: number; kept?: Kept; going?: { moves: number; stamp: stri
 const folders = new Map<string, Folder>();
 // How many listings were made and folders read, by git or by the walk (for tests).
 export const listed = { lists: 0, folders: 0 };
+// The clock a kept list's age goes by, for tests to hold still; the real one again without.
+let clock: () => number = Date.now;
+export function setFileListClock(now?: () => number): void { clock = now ?? Date.now; }
 
 export async function filesIn(root: string): Promise<FileList> {
   let f = folders.get(root);
@@ -33,12 +36,12 @@ export async function filesIn(root: string): Promise<FileList> {
     if (folders.size > MAX_FOLDERS) folders.delete(folders.keys().next().value!);
   }
   const stamp = await gitStamp(root);
-  if (f.kept && f.kept.moves === f.moves && f.kept.stamp === stamp && Date.now() - f.kept.at < KEEP_MS) return f.kept.list;
+  if (f.kept && f.kept.moves === f.moves && f.kept.stamp === stamp && clock() - f.kept.at < KEEP_MS) return f.kept.list;
   // One already on its way will do, unless something moved after it began.
   if (f.going?.moves === f.moves && f.going.stamp === stamp) return f.going.done;
   const moves = f.moves;
   const done = (async () => {
-    const at = Date.now();
+    const at = clock();
     const files = await list(root);
     const had = f.kept?.list;
     const same = had && had.files.length === files.length && had.files.every((p, i) => p === files[i]);

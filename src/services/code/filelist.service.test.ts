@@ -8,7 +8,10 @@ import { basename, join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("filelist");
-const { filesIn, filesMoved, listed } = await import("./filelist.service.ts");
+const { filesIn, filesMoved, listed, setFileListClock } = await import("./filelist.service.ts");
+
+let now = 1_000_000;
+setFileListClock(() => now); // (a kept list only gets old when a test says so)
 
 const dirs: string[] = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
@@ -42,6 +45,16 @@ test("moved: listed again; nothing changed, so it's the same list and what's wor
   filesMoved(dir + "-other");
   await filesIn(dir);
   assert.equal(listed.lists, from);
+});
+
+test("a file made by something nobody told of is known once the kept list is old", async () => {
+  const dir = folder("a.ts");
+  assert.deepEqual(await names(dir), ["a.ts"]);
+  writeFileSync(join(dir, "b.ts"), "x\n");
+  now += 9_999;
+  assert.deepEqual(await names(dir), ["a.ts"]);
+  now += 1;
+  assert.deepEqual(await names(dir), ["a.ts", "b.ts"]);
 });
 
 test("one asked for while an older listing is on its way isn't given that one, if files moved since", async () => {
