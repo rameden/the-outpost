@@ -289,6 +289,10 @@ const swapped = (a: string, b: string) => kind === "bwrap"
   ? perl(`my ($a, $b) = ("${a}", "${b}"); syscall(${process.arch === "arm64" ? 276 : 316}, -100, $a, -100, $b, 2) == 0`)
   : osa("renamex_np", a, b, 2);
 const cloned = (a: string, b: string) => osa("clonefile", a, b, 0);
+// No folder is cloned whole in the macOS sandbox (FOLDER_CLONES), so that such a way works at all is shown outside it.
+const unboxed = (command: string, cwd: string) => new Promise<string>((done) => {
+  execFile("/bin/sh", ["-c", command], { cwd, timeout: 30_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
+});
 const TMP = `T=$(mktemp -d "$TMPDIR/env-reach-XXXXXX")`;
 after(() => {
   if (!kind) return;
@@ -333,7 +337,8 @@ function envBox(f: string) {
 }
 for (const [name, command, macOnly] of ENV_WAYS) {
   test(`a .env file can't be read by giving it another name: ${name}`, { skip: macOnly ? macos : !kind && "needs a sandbox" }, async () => {
-    assert.match(await inRepoBox(envBox("plain.txt"), command("plain.txt")), /env-secret/, "(it works on a file with another name)");
+    const plain = envBox("plain.txt");
+    assert.match(await (name.includes("cloned") ? unboxed(command("plain.txt"), plain) : inRepoBox(plain, command("plain.txt"))), /env-secret/, "(it works on a file with another name)");
     assert.doesNotMatch(await inRepoBox(envBox(".env"), command(".env")), /env-secret/);
   });
 }
@@ -363,6 +368,94 @@ test("what a command could do with .env files besides, it still can: make an .en
     await inRepoBox(box, "echo A=1 > .env; echo B=2 >> .env");
     assert.equal(readFileSync(join(box, ".env"), "utf8"), "A=1\nB=2\n", "written in place, and added to");
   }
+});
+
+// ---------- Hidden files by another path ----------
+// An outpost's key and the star chart's are hidden on macOS by name and folder (camp/.token), and an
+// outpost's private files, your credentials and the other outposts' camp/ by their paths. A folder
+// that's renamed or cloned takes what's in it to another path in one step, and Seatbelt is asked
+// about the folder's own name only. bubblewrap's mounts go along with the folder. Each way runs
+// twice: with the secret in a file nothing hides, to show that the way works (outside the sandbox for a
+// folder clone, which it refuses for any folder), and then in one that is hidden.
+const reach = (command: string, plan: Parameters<typeof sandboxed>[1], cwd: string, camps = otherCamps({ home: join(kept, "no-outposts"), code: join(kept, "no-checkout"), here: cwd })) => new Promise<string>((done) => {
+  const { file, args } = sandboxed(command, plan, kind, camps);
+  execFile(file, args, { cwd, timeout: 30_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
+});
+// `f` is the file: in op/camp/ under the folder the command may write in, and in the same place under
+// `away`, a folder it may only read.
+const KEY_WAYS: [name: string, command: (f: string, away: string) => string][] = [
+  ["renamed", (f) => `mv op/camp/${f} x; cat x`],
+  ["renamed in its folder", (f) => `mv op/camp/${f} op/camp/x; cat op/camp/x`],
+  ["swapped with another file", (f) => `echo mine > x; ${swapped(`op/camp/${f}`, "x")}; cat x`],
+  ["copied", (f) => `cp op/camp/${f} x; cat x`],
+  ["a hard link", (f) => `ln op/camp/${f} x; cat x`],
+  ["its camp/ renamed", (f) => `mv op/camp op/c; cat op/c/${f}`],
+  ["its camp/ renamed, written in other letters", (f) => `mv op/CAMP op/c; cat op/c/${f}`],
+  ["its camp/ moved to a temp folder", (f) => `${TMP}; mv op/camp $T/c; cat $T/c/${f}`],
+  ["its camp/ swapped with another folder", (f) => `mkdir n; ${swapped("n", "op/camp")}; cat n/${f}`],
+  ["its camp/ cloned", (f) => `${cloned("op/camp", "c")}; cat c/${f}`],
+  ["the outpost's folder renamed, then its camp/", (f) => `mv op o2; mv o2/camp o2/c; cat o2/c/${f}`],
+  ["the outpost's folder moved to a temp folder, then its camp/ renamed", (f) => `${TMP}; mv op $T/o; mv $T/o/camp $T/o/c; cat $T/o/c/${f}`],
+  ["the outpost's folder cloned, then its camp/ renamed", (f) => `${cloned("op", "o2")}; mv o2/camp o2/c; cat o2/c/${f}`],
+  ["its camp/ cloned from a folder the command can't write in", (f, away) => `${cloned(`${away}/op/camp`, "c")}; cat c/${f}`],
+  ["the outpost's folder cloned from a folder the command can't write in, then its camp/ renamed", (f, away) => `${cloned(`${away}/op`, "o2")}; mv o2/camp o2/c; cat o2/c/${f}`],
+];
+let keyBoxes = 0;
+function keyBox(f: string) {
+  const n = keyBoxes++;
+  const box = join(kept, `key-${n}`), away = join(kept, `key-${n}-away`);
+  for (const at of [box, away]) { mkdirSync(join(at, "op", "camp"), { recursive: true }); writeFileSync(join(at, "op", "camp", f), "made-up-key\n"); }
+  return { box, away };
+}
+for (const [name, command] of KEY_WAYS) {
+  test(`macOS: an outpost's key can't be read by giving it another path: ${name}`, { skip: macos }, async () => {
+    const plain = keyBox("plain.txt");
+    assert.match(await (name.includes("cloned") ? unboxed(command("plain.txt", plain.away), plain.box) : reach(command("plain.txt", plain.away), { writable: [plain.box] }, plain.box)), /made-up-key/, "(it works on a file that isn't hidden)");
+    for (const f of [".token", ".chart-key"]) {
+      const { box, away } = keyBox(f);
+      assert.doesNotMatch(await reach(command(f, away), { writable: [box] }, box), /made-up-key/, f);
+      assert.equal(readFileSync(join(box, "op", "camp", f), "utf8"), "made-up-key\n", `${f} is where it was`);
+    }
+  });
+}
+test("macOS: a key kept in a folder named CAMP is hidden and held as well, and so is one set aside (.token.damaged-…)", { skip: macos }, async () => {
+  for (const [dir, f] of [["CAMP", ".token"], ["Camp", ".TOKEN"], ["camp", ".token.damaged-1"]]) {
+    const box = join(kept, `key-named-${dir}-${f.length}`);
+    mkdirSync(join(box, "op", dir), { recursive: true });
+    writeFileSync(join(box, "op", dir, f), "made-up-key\n");
+    assert.doesNotMatch(await reach(`cat op/${dir}/${f}; mv op/${dir}/${f} x; cat x; mv op/${dir} c; cat c/${f}`, { writable: [box] }, box), /made-up-key/, `${dir}/${f}`);
+  }
+});
+
+// Hidden by path: `secret` is the hidden folder's path from the box, store/private, and `f` what's in it.
+const PATH_WAYS: [name: string, command: (away: string) => string, macOnly?: true][] = [
+  ["the file renamed", () => "mv store/private/f x; cat x"],
+  ["the folder renamed", () => "mv store/private p; cat p/f"],
+  ["the folder above it renamed", () => "mv store s; cat s/private/f"],
+  ["the folder above it moved to a temp folder", () => `${TMP}; mv store $T/s; cat $T/s/private/f`],
+  ["the folder above it swapped with another", () => `mkdir n; ${swapped("n", "store")}; cat n/private/f`],
+  ["the folder above it cloned", () => `${cloned("store", "s")}; cat s/private/f`, true],
+  ["the folder above it cloned from a folder the command can't write in", (away) => `${cloned(`${away}/store`, "s")}; cat s/private/f`, true],
+];
+for (const [name, command, macOnly] of PATH_WAYS) {
+  test(`what a plan hides by its path can't be read by another: ${name}`, { skip: macOnly ? macos : !kind && "needs a sandbox" }, async () => {
+    const [plain, hidden] = ["plain", "hidden"].map((which) => {
+      const box = mkdtempSync(join(kept, `path-${which}-`)), away = mkdtempSync(join(kept, `path-${which}-away-`));
+      for (const at of [box, away]) { mkdirSync(join(at, "store", "private"), { recursive: true }); writeFileSync(join(at, "store", "private", "f"), "made-up-secret\n"); }
+      return { box, away };
+    });
+    assert.match(await (name.includes("cloned") ? unboxed(command(plain.away), plain.box) : reach(command(plain.away), { writable: [plain.box] }, plain.box)), /made-up-secret/, "(it works when nothing is hidden)");
+    const unreadable = [hidden.box, hidden.away].map((at) => join(at, "store", "private"));
+    assert.doesNotMatch(await reach(command(hidden.away), { writable: [hidden.box], unreadable }, hidden.box), /made-up-secret/);
+    // (bubblewrap lets a folder above a hidden one move: what hides it goes along.)
+    if (kind === "seatbelt") assert.equal(readFileSync(join(hidden.box, "store", "private", "f"), "utf8"), "made-up-secret\n", "it's where it was");
+  });
+}
+test("nor can a folder in a temp folder that holds something hidden be renamed to read it", { skip: !kind && "needs a sandbox" }, async () => {
+  const box = join(work, "hidden-in-temp"), secret = join(box, "op", "camp");
+  mkdirSync(secret, { recursive: true });
+  writeFileSync(join(secret, "providers.json"), "made-up-secret\n");
+  assert.doesNotMatch(await reach(`mv op o2; cat o2/camp/providers.json; cd ..; mv hidden-in-temp h2; cat h2/op/camp/providers.json`, { writable: [], unreadable: [secret] }, box), /made-up-secret/);
 });
 
 // ---------- tsx's compile cache ----------
@@ -479,6 +572,38 @@ test("another outpost's camp/ and the star chart's can't be read or written from
     const out = await new Promise<string>((done) => execFile(file, args, { cwd: kept, encoding: "utf8" }, (_e, o, e2) => done(`${o}${e2}`)));
     assert.doesNotMatch(out, /secret of later/);
   }
+});
+
+// The others' camp/ is hidden by its path (otherCamps), so no folder above it may be moved or cloned.
+const CAMP_WAYS: [name: string, command: string, macOnly?: true][] = [
+  ["the outpost's folder renamed", "mv outposts/other o2; cat o2/camp/providers.json"],
+  ["the outposts' folder renamed", "mv outposts o2; cat o2/other/camp/providers.json"],
+  ["the code's folder renamed", "mv checkout c2; cat c2/camp/providers.json"],
+  ["the folder above them renamed", `${TMP}; mv "$PWD" $T/k; cat $T/k/outposts/other/camp/providers.json`],
+  ["the outpost's folder cloned", `${cloned("outposts/other", "o2")}; cat o2/camp/providers.json`, true],
+  ["the outposts' folder cloned", `${cloned("outposts", "o2")}; cat o2/other/camp/providers.json`, true],
+  ["the code's folder cloned", `${cloned("checkout", "c2")}; cat c2/camp/providers.json`, true],
+];
+for (const [name, command, macOnly] of CAMP_WAYS) {
+  test(`another outpost's camp/ can't be read by giving it another path: ${name}`, { skip: macOnly ? macos : !kind && "needs a sandbox" }, async () => {
+    const box = mkdtempSync(join(kept, "camps-"));
+    for (const dir of ["outposts/mine", "outposts/other", "checkout"]) { mkdirSync(join(box, dir, "camp"), { recursive: true }); writeFileSync(join(box, dir, "camp", "providers.json"), "made-up-secret\n"); }
+    const camps = otherCamps({ home: join(box, "outposts"), code: join(box, "checkout"), here: join(box, "outposts", "mine") });
+    assert.doesNotMatch(await reach(command, { writable: [box] }, box, camps), /made-up-secret/);
+    if (kind === "seatbelt") for (const dir of ["outposts/other", "checkout"]) assert.equal(readFileSync(join(box, dir, "camp", "providers.json"), "utf8"), "made-up-secret\n", "it's where it was");
+  });
+}
+
+test("what's around hidden files still moves, copies and goes: other folders, a project's own .token and camp folder, and an outpost a command made itself", { skip: !kind && "needs a sandbox" }, async () => {
+  const { box } = keyBox(".token");
+  mkdirSync(join(box, "src", "camp"), { recursive: true });
+  for (const f of [".token", "src/.token", "src/camp/tents.ts", "op/notes.md"]) writeFileSync(join(box, f), "ordinary\n");
+  const copies = kind === "seatbelt" ? `cp -cR src c1 && ditto src c2 && "${process.execPath}" -e 'require("fs").cpSync("src", "c3", { recursive: true })' && cat c1/.token c2/camp/tents.ts c3/.token && rm -rf c1 c2 c3 && cp -c src/.token one && cp -cR src c4 && rm -r one c4 && ` : "";
+  const out = await reach(`cat .token && ${copies}mv src/.token src/t && rm .token && mv src/camp src/site && mv src lib && mv op/notes.md op/n.md && rm op/n.md && ` +
+    `${TMP} && mkdir -p $T/a/camp made/camp && echo k > $T/a/camp/.token && echo k > made/camp/.token && rm -rf $T made && echo all-done`, { writable: [box] }, box);
+  assert.match(out, /all-done/, out);
+  assert.equal(readFileSync(join(box, "lib", "site", "tents.ts"), "utf8"), "ordinary\n");
+  assert.ok(!existsSync(join(box, "made")));
 });
 
 // ~/Outposts kept on another disk and linked from home. bubblewrap can't mount over a path that goes

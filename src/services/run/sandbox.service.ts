@@ -1,6 +1,6 @@
 // The shell sandbox (macOS and Linux): when it's on, commands the crew runs can't reach the network, can't
 // write outside the folder they're working in (plus temp folders), and can't read your keys or
-// .env files, nor give one another name to read it by (ENV_FILES). Nor can one change what the
+// .env files, nor give one another name or path to read it by (ENV_FILES, hiddenHeldRule). Nor can one change what the
 // outpost reads as settings when it next starts, before any sandbox (its .env and tsconfig.json:
 // startFiles), there or not, nor what it runs from (tsx's compile cache in the temp folder:
 // tsxCaches). Because of those limits they run without asking you first, which is what lets tests
@@ -62,9 +62,8 @@
 //
 // Nor keep a new repository from appearing in the working folder, where there was none. On macOS
 // a folder made in a temp folder, with a repository and a git config of its own in it, can be
-// moved in whole (one rename, or one clone of the folder: the sandbox is asked about the folder's
-// name, not what is in it, and has no rule that tells such a move from making or removing a
-// folder), to a new place or in place of a folder that held no repository. On Linux one made where
+// moved in whole (one rename of the folder: the sandbox is asked about the folder's name, not
+// what is in it, and has no rule that tells such a move from making or removing a folder), to a new place or in place of a folder that held no repository. On Linux one made where
 // there was none is moved aside when the command ends, but only as far as that look reaches
 // (gitLook: a few folders down, outside node_modules and the like). What that config names never runs when the camp runs git there:
 // every git the camp starts switches it off (utils/gitsafe.ts, gitSafeEnv below). Git you run
@@ -143,8 +142,12 @@ export const privateHome = () => PRIVATE_HOME.map((p) => join(HOME, p));
 // outpost, or have the chart sign it in to any of them. A plan hides the private files of the
 // outpost the command runs in (sandboxUnreadable in tools.tool.ts), and otherCamps the whole camp/
 // of the outposts in ~/Outposts and the code's folder; on macOS these two are hidden by name as
-// well, wherever an outpost's folder is (a pattern bubblewrap can't follow).
-export const KEY_FILES = `/${CAMP}/\\.(token|chart-key)(\\.[^/]*)?$`;
+// well, wherever an outpost's folder is (a pattern bubblewrap can't follow), in any case, since a
+// disk that ignores case opens CAMP/.Token for camp/.token. What keeps the name on them is
+// hiddenHeldRule and FOLDER_CLONES.
+const anyCase = (s: string) => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
+const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const KEY_FILES = `/${anyCase(CAMP)}/\\.(${anyCase("token")}|${anyCase("chart-key")})(\\.[^/]*)?$`;
 
 // Every other outpost's camp/ on this machine, and the star chart's: its model keys (providers.json),
 // connector settings, every conversation and run, its browser's cookies, its key. A plan hides
@@ -228,9 +231,6 @@ export const gitFilterOverrides = (dir: string): Promise<GitSetting[]> => gitRep
 // when the command is one that could run them (gitNeedsOverrides).
 export const gitEnvFor = (dir: string, args: string[], o: GitSafe = {}): Promise<NodeJS.ProcessEnv> => gitSafeFor(dir, args, childEnv(), o);
 
-const anyCase = (s: string) => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
-const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 // Git's own config, hooks and submodule repositories, in any repository (nested ones, ones made a
 // moment ago): git runs what they name, and the camp and you run git outside the sandbox. And what
 // says where those are: .git itself (a folder, or in a worktree or submodule the file that points
@@ -248,18 +248,18 @@ const TEMP_DIRS = ["/private/tmp", "/private/var/folders"];
 // itself, and for each repository found in it (the ones bubblewrap pins on Linux, gitIn), the
 // folder it is in and the folders between that and the writable one. By their exact paths, so
 // files and folders inside them are made, renamed and removed as before.
-function heldFolders(plan: SandboxPlan): string[] {
-  const held = new Set<string>();
+function heldFolders(plan: SandboxPlan): { held: string[]; keys: string[] } {
+  const held = new Set<string>(), keys: string[] = [];
   for (const root of [...plan.writable, ...(plan.writableAgain ?? [])]) {
     held.add(root);
     if (basename(root) === ".git") continue; // a worktree's common folder: all of it that matters is refused by name already
-    const { dirs, files } = gitIn(root);
+    const { dirs, files } = gitIn(root, keys); // (the keys in the same walk, for hiddenHeldRule)
     for (const g of [...dirs, ...files]) for (let p = dirname(g); p !== root && within(p, root); p = dirname(p)) held.add(p);
   }
-  return [...held];
+  return { held: [...held], keys };
 }
 // (No rule at all when nothing is writable: a deny with no paths would cover every file.)
-const heldRule = (plan: SandboxPlan) => { const held = heldFolders(plan); return held.length ? `(deny file-write-unlink ${held.map((p) => `(literal ${q(p)})`).join(" ")})` : ""; };
+const heldRule = (held: string[]) => (held.length ? `(deny file-write-unlink ${held.map((p) => `(literal ${q(p)})`).join(" ")})` : "");
 
 // A linked folder's own hook settings: .outpost/ (hooks.json) and Claude Code's .claude/settings.json
 // and settings.local.json (hooks.service.ts, claudehooks.service.ts). The camp runs the hooks they
@@ -348,8 +348,48 @@ function cachesRules(plan: SandboxPlan): string {
 // file a .env that is a symlink leads to. Each can be read by its own name.
 const ENV_FILES = `/\\.${anyCase("env")}[^/]*$`;
 
+// macOS: what else is kept from being read stays at the path it's kept by, too. An outpost's key is
+// hidden by its name and its folder's (KEY_FILES), and your credentials, the plan's own unreadable
+// files and the other outposts' camp/ by their paths, so a rename of one of them, or of any folder
+// above it, would leave it readable. None can be renamed, swapped or removed where the command may
+// write: the hidden things themselves, what's in them, and the folders above them. (Seatbelt asks
+// about the name on the disk, so a path written in other letters is refused as well.)
+//
+// The keys are held one by one, where they are when the command starts (`keys`, from the walk
+// heldFolders makes), and not by a pattern. A pattern would have to refuse removing any .token, or
+// any folder named camp, anywhere: ordinary projects have both, and a test suite that makes an
+// outpost in a temp folder couldn't clear it away. The cost that's left: a command can't move or
+// remove a folder that holds an outpost with a key. What this doesn't reach: a key in an outpost made
+// after the command started, one inside a folder the walk skips (WALK_SKIP) or past its budget, and
+// one in a temp folder, unless that outpost is this one, in ~/Outposts or the code's own.
+function hiddenHeldRule(plan: SandboxPlan, keys: string[], camps: OtherCamps): string {
+  const roots = [...plan.writable, ...(plan.writableAgain ?? []), ...TEMP_DIRS];
+  const bare = (p: string) => p.replace(/\/+$/, "");
+  const whole = [...privateHome(), ...(plan.unreadable ?? [])];
+  const others = [...camps.homes, ...camps.code].map(bare);
+  const above = new Set<string>(others.filter((p) => roots.some((r) => within(p, r))));
+  for (const h of [...whole, ...keys, ...others]) for (let p = dirname(h); p !== dirname(p) && roots.some((r) => within(p, r)); p = dirname(p)) above.add(p);
+  return `(deny file-write-unlink ${[
+    ...whole.map((p) => `(subpath ${q(p)})`),
+    ...[...keys, ...above].map((p) => `(literal ${q(p)})`),
+    // Each outpost's folder in ~/Outposts, by pattern as otherCampsRule has them; a loose file there isn't held.
+    ...camps.homes.map((h) => `(require-all (vnode-type DIRECTORY) (regex ${q(`^${reEscape(bare(h))}/[^/]+$`)}))`),
+  ].join(" ")})`;
+}
+
+// macOS: no folder is cloned whole in one call (clonefile(2) of a folder). Seatbelt asks about the
+// folder's own name only, and only that it can be read, so a clone of a folder above anything hidden,
+// wherever it is, put a readable copy of it in a temp folder: another outpost's camp/ by a clone of
+// the outpost's folder, say. Which folders hold something hidden can't be known (KEY_FILES is hidden
+// anywhere), so it's all of them. A clone of a file is asked about that file and still works, which
+// is what cp -c, ditto and Node's fs.cp do; a tool that clones whole folders and doesn't fall back
+// to copying has to be told to copy. (Asked for only where this macOS has the operation: an unknown
+// one would stop every command from starting.)
+const FOLDER_CLONES = "(if (defined? 'file-clone) (deny file-clone (vnode-type DIRECTORY)))";
+
 export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
+  const { held, keys } = heldFolders(plan);
   return [
     "(version 1)",
     "(allow default)",
@@ -385,15 +425,18 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // folders are left alone: test suites make repositories there, and the camp never runs git there.
     `(deny file-write* (require-all (regex #"${GIT_RUNS}") ${TEMP_DIRS.map((t) => `(require-not (subpath ${q(t)}))`).join(" ")}))`,
     // Nor may the folders the repositories are in be moved away or removed (heldFolders).
-    heldRule(plan),
+    heldRule(held),
     // Nor a .env file's name, which is what keeps it from being read (below).
     `(deny file-write-unlink (regex #"${ENV_FILES}"))`,
+    // Nor the path of anything else that's hidden, nor may a folder be cloned whole, hidden files and all.
+    hiddenHeldRule(plan, keys, camps),
+    FOLDER_CLONES,
     // Nor a linked folder's hook settings (wherever it is, temp folders included).
     hookSettingsRules(plan),
     // Nor tsx's compile cache, which the outpost runs from at its next start (tsxCaches).
     cachesRules(plan),
     // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.
-    `(deny file-read* ${sub([...PRIVATE_HOME.map((p) => join(HOME, p)), ...(plan.unreadable ?? [])])} (regex #"${ENV_FILES}") (regex #"${KEY_FILES}"))`,
+    `(deny file-read* ${sub([...privateHome(), ...(plan.unreadable ?? [])])} (regex #"${ENV_FILES}") (regex #"${KEY_FILES}"))`,
     // Nor anything of another outpost's camp/ or the star chart's.
     otherCampsRule(camps),
   ].filter(Boolean).join("\n");
@@ -526,7 +569,8 @@ const isSubdir = (dir: string, e: Dirent) =>
   e.isDirectory() || (!e.isFile() && !e.isSymbolicLink() && !e.isSocket() && !e.isFIFO() && !e.isBlockDevice() && !e.isCharacterDevice() && isDir(join(dir, e.name)));
 // Names matching `want` under `root`. Breadth-first with a directory budget so deep repositories
 // are covered without hanging on huge or cyclical trees, and shallow entries are always found first.
-function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000): string[] {
+// keys: a list to add the outposts' keys met on the way to (KEY_FILES), as many as `want` may find.
+function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000, keys?: string[]): string[] {
   const out: string[] = [];
   const queue: [dir: string, d: number][] = [[root, 0]];
   let head = 0;
@@ -536,6 +580,7 @@ function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000): s
     dirs++;
     let entries: Dirent[];
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    if (keys && basename(dir).toLowerCase() === CAMP) keys.push(...entries.map((e) => join(dir, e.name)).filter((p) => KEY_FILE.test(p)).slice(0, Math.max(0, 500 - keys.length)));
     for (const e of entries) {
       if (want.test(e.name)) {
         out.push(join(dir, e.name));
@@ -547,11 +592,12 @@ function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000): s
   }
   return out;
 }
+const KEY_FILE = new RegExp(KEY_FILES);
 const envFilesIn = (root: string) => namedIn(root, /^\.env/, 4);
 // The repositories in `root`: their .git folders (`root` itself, when it is one: a worktree's common
 // folder), and the .git files of worktrees and submodules, which say where theirs is.
-function gitIn(root: string): { dirs: string[]; files: string[] } {
-  const found = namedIn(root, /^\.git$/, Infinity);
+function gitIn(root: string, keys?: string[]): { dirs: string[]; files: string[] } {
+  const found = namedIn(root, /^\.git$/, Infinity, undefined, keys);
   const isFile = (p: string) => { try { return lstatSync(p).isFile(); } catch { return false; } };
   return { dirs: [...(basename(root) === ".git" && isDir(root) ? [root] : []), ...found.filter(isDir)], files: found.filter(isFile) };
 }
