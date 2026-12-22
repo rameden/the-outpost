@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 // --- reading one file ---------------------------------------------------------------
 
-type Token = { kind: "word" | "string" | "punct" | "other"; text: string };
+type Token = { kind: "word" | "string" | "punct" | "other"; text: string; template?: string };
 
 /** After one of these words a `/` starts a regular expression, not a division. */
 const REGEX_AFTER_WORD = new Set([
@@ -30,6 +30,8 @@ const REGEX_AFTER_WORD = new Set([
 /** Split source into the tokens that matter here: words, string literals and punctuation.
  *  Comments, template text and regular expressions are skipped, so an `import` written
  *  inside one of them is never mistaken for a real one. */
+const BEFORE_STRING = new Set(["from", "import", "return", "case", "typeof", "in", "of", "else", "default", "throw", "void", "delete", "await", "yield", "instanceof", "extends", "keyof", "do", "as", "is"]);
+
 export function tokenise(text: string): Token[] {
   const out: Token[] = [];
   // One entry per open template literal: the depth of `{` inside its current `${ … }`.
@@ -69,6 +71,9 @@ export function tokenise(text: string): Token[] {
       i = end < 0 ? n : end + 2;
       continue;
     }
+    // An apostrophe right after a name or a `}` is in JSX text ("don't", "{name}'s"): only a keyword
+    // can have a string straight after it. (`case'a'`)
+    if (c === "'" && i > 0 && /[\w$}]/.test(text[i - 1]) && !BEFORE_STRING.has(out[out.length - 1]?.text ?? "")) { i++; continue; }
     if (c === '"' || c === "'") {
       let j = i + 1;
       let value = "";
@@ -80,9 +85,10 @@ export function tokenise(text: string): Token[] {
       continue;
     }
     if (c === "`") {
-      i++;
+      const from = ++i, open = templates.length;
       skipTemplateText();
-      out.push({ kind: "other", text: "`" });
+      // With nothing to fill in, what it says is known: carried beside the kind, since it's no import by itself.
+      out.push({ kind: "other", text: "`", ...(templates.length === open ? { template: text.slice(from, i - 1).replace(/\\(.)/g, "$1") } : {}) });
       continue;
     }
     if (c === "/" && regexAllowed()) {
