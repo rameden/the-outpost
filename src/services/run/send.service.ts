@@ -20,6 +20,7 @@ import { buildRequest, type Attachment } from "./attachments.service.js";
 import { advanceTicket, getTicket, OUTPOST_KEY } from "../projects/tickets.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { fileConversation, projectOf, GENERAL } from "../projects/conversations.service.js";
+import { webAccessOf } from "./webaccess.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "../../stores/signals.store.js";
 import { steer, steeringOver } from "./context.service.js";
@@ -170,8 +171,10 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
   // plan being started): they can add context for its run, or stop it here, with the reason in the feed.
   let hookContext: string | undefined;
   if (!resume && !held && !step) {
+    const carries = carriesOn ?? (body.chat && who && who.id !== "quartermaster" ? latestDirect(who.id) : undefined);
     const said = await campHooksFor("UserPromptSubmit", { prompt: text, session: body.replyTo, ...(body.replyTo ? { run: { expedition: body.replyTo } } : {}) },
-      { who: "Hooks", emoji: "🪝", depth: 0, ...(body.replyTo ? { expeditionId: body.replyTo } : {}) });
+      { who: "Hooks", emoji: "🪝", depth: 0, ...(body.replyTo ? { expeditionId: body.replyTo } : {}) },
+      undefined, webAccessOf(projectOf(carries ? turnOf(carries)?.thread : undefined, body.project).id));
     if (said.blocked) return answer(422, { error: `A hook stopped this message, so it wasn't sent (${said.blocked.command}): ${said.blocked.reason}`, blocked: true });
     hookContext = said.context ?? undefined;
   }

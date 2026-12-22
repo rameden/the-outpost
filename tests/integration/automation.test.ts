@@ -339,9 +339,11 @@ test("the proxy tunnels to allowed hosts only, and remembers the ones it refused
 test("a sandboxed command is pointed at the proxy only when you've allowed hosts", { skip: sandboxKind() !== "seatbelt" }, async () => {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-px-")));
   setShellLists({ allowHosts: [] });
-  assert.equal(await runShell("echo \"[$HTTPS_PROXY]\"", { cwd: dir, sandbox: sandboxPlanFor(dir) }), "[]");
+  const inRun = () => withExpedition({ id: "px" }, () => runShell("echo \"[$HTTPS_PROXY]\"", { cwd: dir, sandbox: sandboxPlanFor(dir) }));
+  assert.equal(await inRun(), "[]");
   setShellLists({ allowHosts: ["registry.npmjs.org"] });
-  assert.match(await runShell("echo \"[$HTTPS_PROXY]\"", { cwd: dir, sandbox: sandboxPlanFor(dir) }), /^\[http:\/\/127\.0\.0\.1:\d+\]$/);
+  assert.equal(await runShell("echo \"[$HTTPS_PROXY]\"", { cwd: dir, sandbox: sandboxPlanFor(dir) }), "[]", "outside a run nothing says whose project it's for");
+  assert.match(await inRun(), /^\[http:\/\/127\.0\.0\.1:\d+\]$/);
   assert.equal(await runShell("echo \"[$HTTPS_PROXY]\"", { cwd: dir }), "[]", "an unsandboxed command isn't changed");
   setShellLists({ allowHosts: [] });
   stopProxy();

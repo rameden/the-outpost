@@ -46,6 +46,7 @@ import { findLink, linkedDisplayPath, loadLinks } from "../projects/links.servic
 import { agreeCommands, projectsHome, startProject } from "../projects/newproject.service.js";
 import { allTurns, attachFolder, recordTurn, setPlanAside, threadFor } from "../../stores/threads.store.js";
 import { GENERAL, getProject, history } from "../projects/conversations.service.js";
+import { isConfidential, webAccess } from "./webaccess.service.js";
 import { proposeSkill, proposeSkillFor, skillCatalog } from "../skills/forge.service.js";
 import { wikiWrite } from "../memory/wiki.service.js";
 import { scheduleJob, listJobs, cancelJob } from "../jobs/jobs.service.js";
@@ -902,7 +903,7 @@ export async function reviewerSpec(exp: Pick<QuestHome, "authors" | "earlier">, 
     if (!codeChanged(exp.earlier).length) return { spec };
     const own = resolveModel(spec);
     const authors = [...(exp.authors ?? [])];
-    const confidential = ["careful", "off"].includes(String(getProject(currentProjectId())?.settings?.web ?? ""));
+    const confidential = isConfidential(webAccess());
     const ledger = currentLedger();
     const budgetLeftUsd = ledger?.budget != null ? ledger.budget - ledger.spent : undefined;
     const choice = chooseReviewer({ on: true, approved: reviewProviders(), own: own.model, ownEffort: own.effort, ownTier: isAutoChoice(own.model) ? null : tierOf(own.model), authors,

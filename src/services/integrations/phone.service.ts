@@ -31,7 +31,8 @@
 import { randomBytes } from "node:crypto";
 import { emit, onEvent, type CampEvent } from "../run/events.service.js";
 import { openAsks, refusedFromAway, type Question } from "../run/ask.service.js";
-import { getProject, history, projectOf } from "../projects/conversations.service.js";
+import { history, projectOf } from "../projects/conversations.service.js";
+import { isConfidential, webAccessOf } from "../run/webaccess.service.js";
 import { loadJobs, TELL_AGAIN_MS, toldOnPhone } from "../jobs/jobs.service.js";
 import { failed } from "../../stores/errlog.store.js";
 import { dateTime } from "../../shared/dates.js";
@@ -255,13 +256,13 @@ function lost(n: Notice, why: string, tried: boolean) {
 
 // Whether nothing of what a job or a run said may leave the outpost for the phone: it's filed
 // under a project marked confidential, the rule a chat app's answers go by (gateway-host.service.ts).
-const hush = (project: { settings?: { web?: string } } | undefined) => project?.settings?.web === "careful" || project?.settings?.web === "off";
+const hush = (project: string | undefined) => isConfidential(webAccessOf(project));
 // (If that can't be read, nothing it said is sent: better a notification that says too little.)
-const hushedRun = (thread: string) => { try { return hush(projectOf(thread)); } catch { return true; } };
+const hushedRun = (thread: string) => { try { return hush(projectOf(thread).id); } catch { return true; } };
 // For whoever sends a `job` event, which says itself what may leave (`away`, events.service.ts):
 // whether a job filed under this project keeps what it says here, and whether any project does.
-export const keptFromPhone = (project: string | undefined): boolean => { try { return hush(getProject(project)); } catch { return true; } };
-export const anyKeptFromPhone = (): boolean => { try { return history().projects.some(hush); } catch { return true; } };
+export const keptFromPhone = (project: string | undefined): boolean => { try { return hush(project); } catch { return true; } };
+export const anyKeptFromPhone = (): boolean => { try { return history().projects.some((p) => hush(p.id)); } catch { return true; } };
 export const KEPT_IN = () => `It's in a project marked confidential, so what it said stays in ${OUTPOST.name}.`;
 // What a job's event may say on the phone. The sender's word comes first: it knew the job's project
 // when the run ended. Without it, the job is looked up as it stands now, and one that isn't there

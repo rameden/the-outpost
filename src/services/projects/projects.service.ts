@@ -12,6 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import { GENERAL, getProject, history, type Project } from "./conversations.service.js";
+import { webAccessOf } from "../run/webaccess.service.js";
 import { changedFiles } from "../run/checkpoints.service.js";
 import { currentProjectId, inScope, leftOutHere, type Workspace } from "../run/context.service.js";
 import { emit } from "../run/events.service.js";
@@ -236,8 +237,8 @@ function projectHeader(p: Project): string {
     (links.length ? ` It is about ${links.map((l) => `links/${l.name}/ (${l.access === "write" ? "you may edit files there" : "read-only"})`).join(" and ")}: unless they say otherwise, that's where the work is.` : "") +
     (left.length ? ` The user left ${left.map((l) => `links/${l}/`).join(" and ")} out of this conversation: nothing from ${left.length === 1 ? "it" : "them"} is part of this conversation. Work without ${left.length === 1 ? "it" : "them"}, and don't ask for ${left.length === 1 ? "it" : "them"} unless the request can't be done otherwise.` : "") +
     (general ? "" : " Other projects' folders aren't part of this conversation.") +
-    (p.settings?.web === "careful" ? "\nThis project is confidential. Never put its name, its code, its internal names, or anything else from its files into a web search or a fetched address: phrase research generically (the library, the error message, the pattern)." : "") +
-    (p.settings?.web === "off" ? "\nWeb search and fetch are turned off for this project, the browser opens only pages on this machine, and a shell command in the sandbox reaches nothing beyond it. Work from the files, and say so if something needs looking up." : "") +
+    (webAccessOf(p.id) === "careful" ? "\nThis project is confidential. Never put its name, its code, its internal names, or anything else from its files into a web search or a fetched address: phrase research generically (the library, the error message, the pattern)." : "") +
+    (webAccessOf(p.id) === "off" ? "\nWeb search and fetch are turned off for this project, the browser opens only pages on this machine, and a shell command in the sandbox reaches nothing beyond it. Work from the files, and say so if something needs looking up." : "") +
     (p.description ? `\n\n### What the user wrote about this project (their own words; keep it in mind for everything here)\n${p.description}` : "") +
     (brief ? `\n\n### Survey of the project (from the ${w("crew")}'s own look through its folders; check the files if it matters)\n${capBrief(brief, BRIEF_MAX)}` : "");
 }

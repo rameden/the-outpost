@@ -468,7 +468,7 @@ export const titleKept = (title: unknown) => String(title ?? "").replace(/\s+/g,
 
 const ofCrew = (t: Tab) => !!wayOf(t.context);
 // (A crew tab nobody has yet: blank, and it goes nowhere until it's somebody's.)
-const limitsOf = (t: Tab): WebLimits => t.limits ?? { project: "nobody's", gitHubShut: true };
+const limitsOf = (t: Tab): WebLimits => t.limits ?? { project: null, gitHubShut: true };
 
 // Another page is in a tab: refs to what was on the last one point at nothing.
 function newPage(t: Tab, url: string) {

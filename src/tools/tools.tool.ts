@@ -21,7 +21,7 @@ import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
 import { SANDBOX_NEEDS, childEnv, gitLook, gitRepoSettingsSync, gitSafeEnv, hiddenFolder, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
-import { OFF_LINE, webOff } from "../services/run/webaccess.service.js";
+import { OFF_LINE, webAccess, webOff, type WebAccess } from "../services/run/webaccess.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
 import { otherCampOf } from "../services/outposts/camps.service.js";
@@ -389,17 +389,20 @@ const SHELL_MAX_BYTES = 2_000_000;
 // the command while it runs (foreground.service.ts), so a run picked up after a kill is told what became of it.
 export type ShellEnv = Record<string, string | undefined>;
 export type ShellExit = { code: number | null; stdout: string; stderr?: string; ended: string | null };
-// noHosts: in the sandbox, not even the hosts you allow (a crew command where Web access is off: webaccess.service.ts).
-export type ShellOpts = { noHosts?: boolean; signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: ShellEnv; input?: string; onExit?: (exit: ShellExit) => void; op?: string };
+// web: the Web access it goes by in the sandbox, where that isn't the run's (webaccess.service.ts). Left
+// out, it's the run's, and with that Off not even the hosts you allow are reached; so is a command
+// started outside any run. Two callers say it: a job's script, which runs before its run does (its
+// project's), and a new worktree's set-up, which has your hosts with Off too (setup.service.ts).
+export type ShellOpts = { web?: WebAccess; signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: ShellEnv; input?: string; onExit?: (exit: ShellExit) => void; op?: string };
 // Starts a command the way every crew command starts: in a process group of its own, with the
 // camp's environment without its secrets, in the sandbox if it's given one. stdin: "pipe" for a
 // command that's written to (a hook's input, a background process), else closed.
-async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPlan; env?: ShellEnv; stdin: "pipe" | "ignore"; proxyTag?: string; noHosts?: boolean }): Promise<ChildProcess> {
+async function spawnShell(command: string, o: { cwd: string; sandbox?: SandboxPlan; env?: ShellEnv; stdin: "pipe" | "ignore"; proxyTag?: string; web?: WebAccess }): Promise<ChildProcess> {
   // Every command gets the camp's environment without its secrets (API keys, tokens: see childEnv
   // in sandbox.service.ts), sandboxed or not. The owner can let a name through with CAMP_SHELL_ENV_ALLOW.
   let env = childEnv(o.env);
   // Sandboxed, with hosts you allow: through the camp's proxy (macOS; see netproxy.service.ts).
-  if (o.sandbox && !o.noHosts && sandboxKind() === "seatbelt" && allowedHosts().length) {
+  if (o.sandbox && (o.web ?? webAccess()) !== "off" && sandboxKind() === "seatbelt" && allowedHosts().length) {
     try { env = { ...env, ...proxyEnv(await ensureProxy(), o.proxyTag) }; } catch { /* no proxy: no network, as before */ }
   }
   const io = { cwd: o.cwd, detached: true, stdio: [o.stdin, "pipe", "pipe"] as ["pipe", "pipe", "pipe"], env };
@@ -443,7 +446,7 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
   if (signal?.aborted) return `Not run: the ${w("expedition")} was stopped.`;
   const look = o.sandbox ? gitLook(o.sandbox) : null;
   let child: ChildProcess;
-  try { child = await spawnShell(command, { cwd, sandbox: o.sandbox, env: o.env, stdin: o.input === undefined ? "ignore" : "pipe", noHosts: o.noHosts }); }
+  try { child = await spawnShell(command, { cwd, sandbox: o.sandbox, env: o.env, stdin: o.input === undefined ? "ignore" : "pipe", web: o.web }); }
   catch (e) { look?.end(); throw e; }
   return new Promise((done) => {
     const stdin = (child as ChildProcess).stdin;
@@ -816,7 +819,7 @@ export function withoutLeadingSleep(command: string): { command: string; skipped
 // bash with background: true, once it's cleared to run: started through the registry
 // (procs.service.ts), with the same sandbox and environment as any command, and stdin left open.
 // Its id goes to the sandbox's proxy, so a host refused for it shows in its output.
-async function startInBackground(command: string, dir: string, o: { sandbox?: SandboxPlan; env: ShellEnv; noHosts?: boolean }, self: string, scope?: ProcScope): Promise<string> {
+async function startInBackground(command: string, dir: string, o: { sandbox?: SandboxPlan; env: ShellEnv }, self: string, scope?: ProcScope): Promise<string> {
   const owner = { expedition: currentExpeditionId(), quest: currentQuestId(), agent: self };
   const r = await startProc({
     command, cwd: dir, owner, scope, signal: currentSignal(),
@@ -827,7 +830,7 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
       // so, and when it ends, and the feed says so.)
       const look = o.sandbox ? gitLook(o.sandbox) : null;
       let child: ChildProcess;
-      try { child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe", proxyTag: id, noHosts: o.noHosts }); }
+      try { child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe", proxyTag: id }); }
       catch (e) { look?.end(); throw e; }
       // (the address bar can suggest a server it starts)
       noteShell(child.pid, command, dir, { expedition: owner.expedition, quest: owner.quest });
@@ -951,9 +954,9 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
       // Linux: a server can't run in the sandbox, where it would have a network of its own that
       // nothing else reaches, so it asks to run outside it (decision 25), saying why.
       const leaves = sandboxOn() && !unsandboxed && mustLeaveSandbox({ background, listens });
-      const noHosts = webOff(); // (the project's Web access)
+      const noHosts = webOff(); // (the project's Web access, which spawnShell goes by; here for what's said of it)
       const start = (o: { sandbox?: SandboxPlan; env: ShellEnv }): Promise<string> =>
-        bg ? startInBackground(String(command), dir, { ...o, noHosts }, self, lasting) : runShell(String(command), { signal, cwd: dir, op: ctx?.opId, ...o, noHosts });
+        bg ? startInBackground(String(command), dir, o, self, lasting) : runShell(String(command), { signal, cwd: dir, op: ctx?.opId, ...o });
       // Looked at right before it starts, however long a card waited: a linked folder that was switched
       // to another branch since this run came to it isn't worked in any more (atwork.service.ts).
       const go = async (o: { sandbox?: SandboxPlan; env: ShellEnv }): Promise<string> => {

@@ -3,11 +3,14 @@
 // browser go by them is in tests/integration/web-off.test.ts and src/services/browser/crewweb.test.ts.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
-enterSandbox("webaccess");
+const camp = join(enterSandbox("webaccess"), "camp");
+writeFileSync(join(camp, "conversations.json"), JSON.stringify({ seenLinks: [], meta: {}, projects: ["Off", "careful", "on", null].map((web) => ({ id: `hand-${web}`, name: `By hand ${web}`, settings: { web } })) }));
 const W = await import("./webaccess.service.ts");
-const { addProject, updateProject } = await import("../projects/conversations.service.ts");
+const { addProject, updateProject, webSetting } = await import("../projects/conversations.service.ts");
 const { withExpedition } = await import("./context.service.ts");
 const { ROSTER } = await import("../../config/roster.ts");
 const { quartermasterSpec } = await import("./quartermaster.service.ts");
@@ -20,10 +23,26 @@ let n = 0;
 const inRun = <T>(o: { project?: string; unattended?: boolean; startedBy?: string }, fn: () => T | Promise<T>) => withExpedition({ id: `r${++n}`, ...o } as Parameters<typeof withExpedition>[0], async () => fn());
 
 test("a project's setting is what's asked, and a project nobody can find counts as Off", async () => {
-  assert.deepEqual([W.webAccess(on), W.webAccess(careful), W.webAccess(off), W.webAccess("gone")], ["on", "careful", "off", "off"]);
+  assert.deepEqual([W.webAccessOf(on), W.webAccessOf(careful), W.webAccessOf(off), W.webAccessOf("gone")], ["on", "careful", "off", "off"]);
   assert.equal(await inRun({ project: off }, () => W.webOff()), true);
   assert.equal(await inRun({ project: careful }, () => W.webOff()), false);
   assert.equal(await inRun({}, () => W.webOff()), false, "a conversation in no project has nothing to turn it off");
+});
+
+test("asked from outside any run, nothing says whose project it's for: Off, for a tool, a command and an address alike", () => {
+  assert.equal(W.webAccess(), "off");
+  assert.equal(W.webOff(), true);
+  assert.match(W.webRefusal("https://example.com/") ?? "opened", /Web access is off/);
+  assert.equal(W.webRefusal("http://localhost:3000/"), null);
+  assert.equal(W.wayFor(), "local");
+});
+
+test("a setting nobody here wrote counts as Off, however near it is to one that's known", () => {
+  for (const raw of ["Off", "OFF", "off ", "none", "no", false, 0, "Careful", {}, ["off"]]) assert.equal(webSetting(raw), "off", JSON.stringify(raw));
+  for (const raw of [undefined, null, "", "on"]) assert.equal(webSetting(raw), undefined, JSON.stringify(raw));
+  assert.equal(webSetting("careful"), "careful");
+  // As it's read from the file, where a hand can have been at it.
+  for (const [id, web] of [["hand-Off", "off"], ["hand-careful", "careful"], ["hand-on", "on"], ["hand-null", "on"]]) assert.equal(W.webAccessOf(id), web, id);
 });
 
 test("every tool the crew has is either classed by how it reaches the network, or known to reach nothing", () => {

@@ -5,6 +5,8 @@
 import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { AsyncResource } from "node:async_hooks";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, whoAsks, type Reply } from "../helpers/fake-api.ts";
@@ -24,7 +26,13 @@ const { useQueryForTests } = await import("../../src/providers/claude-code.provi
 const { serveCampMcp } = await import("../../src/providers/camptools.provider.ts");
 const { sandboxKind } = await import("../../src/services/run/sandbox.service.ts");
 const { setApprovalLevel, setShellLists } = await import("../../src/services/outposts/settings.service.ts");
-const { bashFor, rl } = await import("../../src/tools/tools.tool.ts");
+const { procToolsFor } = await import("../../src/tools/procs.tool.ts");
+const { runHook, campHooksFor } = await import("../../src/services/run/hooks.service.ts");
+const { runJobScript } = await import("../../src/services/jobs/scheduler.service.ts");
+const { approveScript } = await import("../../src/services/jobs/jobs.service.ts");
+const { addLink, setLinkSetup } = await import("../../src/services/projects/links.service.ts");
+const { setUpWorkspaces } = await import("../../src/services/projects/setup.service.ts");
+const { bashFor, runShell, sandboxPlanFor, rl } = await import("../../src/tools/tools.tool.ts");
 after(async () => { useQueryForTests(null); rl.close(); await api.close(); });
 
 const on = addProject("Open work").id, off = addProject("Offline work").id;
@@ -111,13 +119,66 @@ test("a runner: a call for a web tool is answered with the setting", async () =>
 });
 
 // ---------- The shell ----------
-test("a sandboxed command with Off isn't given the way to the hosts you allowed", { skip: sandboxKind() !== "seatbelt" && "allowed hosts are macOS's" }, async () => {
+// The sandbox's way to the hosts you allowed is decided where a command starts, so what runs one
+// without a word about it (a folder's checks, a hook, a job's script) goes by the project too.
+const SHELL = { skip: sandboxKind() !== "seatbelt" && "allowed hosts are macOS's" };
+const PROXY = 'echo "proxy=[$HTTPS_PROXY]"', GIVEN = /proxy=\[http/, NONE = /proxy=\[\]/;
+let sh = 0;
+const inRun = <T>(project: string | undefined, fn: () => Promise<T>) => withExpedition({ id: `sh-${++sh}`, project }, fn);
+async function withHosts(fn: () => Promise<void>) {
   setShellLists({ allowHosts: ["allowed.example.com"] });
   setApprovalLevel("sandbox");
+  try { await fn(); } finally { setShellLists({ allowHosts: [] }); }
+}
+
+test("a sandboxed command with Off isn't given the way to the hosts you allowed", SHELL, () => withHosts(async () => {
   const bash = bashFor("artificer");
-  const say = (project: string, id: string) => withExpedition({ id, project }, async () => String(await bash.run!({ command: 'echo "proxy=[$HTTPS_PROXY]"' })));
-  try {
-    assert.match(await say(on, "sh-on"), /proxy=\[http/);
-    assert.match(await say(off, "sh-off"), /proxy=\[\]/);
-  } finally { setShellLists({ allowHosts: [] }); }
-});
+  const say = (project: string) => inRun(project, async () => String(await bash.run!({ command: PROXY })));
+  assert.match(await say(on), GIVEN);
+  assert.match(await say(off), NONE);
+}));
+
+test("nor is one that says nothing about it: a check, a hook, and anything from outside a run", SHELL, () => withHosts(async () => {
+  const box = { cwd: process.cwd(), sandbox: sandboxPlanFor(process.cwd()) };
+  assert.match(await inRun(on, () => runShell(PROXY, box)), GIVEN);
+  assert.match(await inRun(off, () => runShell(PROXY, box)), NONE);
+  assert.match(await runShell(PROXY, box), NONE, "nothing says whose project it's for");
+  // A repository's hook always runs in the sandbox; exit 2 makes what it said come back.
+  const hook = { event: "PreToolUse" as const, command: `${PROXY} >&2; exit 2`, repo: true as const };
+  const told = (project: string) => inRun(project, async () => JSON.stringify(await runHook(hook, { event: "PreToolUse", tool: "bash", input: {}, files: [], cwd: box.cwd, run: {} } as never, box.cwd)));
+  assert.match(await told(on), GIVEN);
+  assert.match(await told(off), NONE);
+}));
+
+test("the hooks on a message you send run before its run does, and go by the project it's for", SHELL, () => withHosts(async () => {
+  const hook = { event: "UserPromptSubmit" as const, command: PROXY };
+  const said = async (web: "on" | "off") => (await campHooksFor("UserPromptSubmit", { prompt: "hi" }, { who: "Hooks", emoji: "", depth: 0 }, [hook], web)).context ?? "";
+  assert.match(await said("on"), GIVEN);
+  assert.match(await said("off"), NONE);
+}));
+
+test("a background process with Off isn't given it either", SHELL, () => withHosts(async () => {
+  const bash = bashFor("artificer"), wait = procToolsFor("artificer").find((t) => "name" in t.def && t.def.name === "process_wait")!;
+  const said = (project: string) => inRun(project, async () => {
+    const started = String(await bash.run!({ command: PROXY, background: true }));
+    return `${started}\n${await wait.run!({ id: started.match(/\bp\w*\d+\b/)?.[0], timeoutSec: 20 })}`;
+  });
+  assert.match(await said(on), GIVEN);
+  assert.match(await said(off), NONE);
+}));
+
+test("a job's script goes by its project, before any run of it has started, and a failure says why it had no network", SHELL, () => withHosts(async () => {
+  const script = (name: string, project: string, text: string) => { approveScript(name, text); return runJobScript({ name, project, script: text } as never); };
+  assert.match(JSON.stringify(await script("open", on, PROXY)), GIVEN);
+  assert.match(JSON.stringify(await script("shut", off, PROXY)), NONE);
+  assert.match(JSON.stringify(await script("shut-fails", off, "exit 7")), /Web access is off for the job's project/);
+  assert.match(JSON.stringify(await script("open-fails", on, "exit 7")), /only the hosts you allowed/);
+}));
+
+test("setting up a new worktree keeps the hosts you allowed, and is the one that says so", SHELL, () => withHosts(async () => {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-set-up-")));
+  const link = addLink(dir, "write");
+  setLinkSetup(link.name, [`${PROXY}; exit 1`]);
+  const ws = { [link.name]: { link: link.name, path: dir, branch: "b", created: true } };
+  assert.match(await withExpedition({ id: "set-up", project: off, unattended: true }, () => setUpWorkspaces(ws as never, { who: "Camp", emoji: "" })), GIVEN);
+}));

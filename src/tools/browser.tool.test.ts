@@ -163,6 +163,8 @@ after(() => { B.endBrowser(); site.close(); site.closeAllConnections(); own.clos
 
 const kit = (self: string) => Object.fromEntries(browserFor(self).map((t) => [(t.def as { name: string }).name, t.run!]));
 const text = (out: unknown) => (typeof out === "string" ? out : JSON.stringify(out));
+// A test in a run, for the ones that open more than this machine's pages: outside one, nothing else is reached.
+const inARun = (id: string, body: () => Promise<void>) => () => withExpedition({ id }, body);
 const refOf = (tree: string, line: RegExp) => tree.split("\n").find((l) => line.test(l))?.match(/^ref_\d+/)?.[0];
 
 test("the tools are the ones journaled where they change something", () => {
@@ -317,7 +319,7 @@ const until = async <T>(what: string, check: () => T | undefined | false | Promi
 // The title a crew member's page has this moment (Chrome doesn't always say when one changes after the page has loaded).
 const titleNow = async (id = "wizard") => String((await (await B.crewDriver({ id, name: "Wizard" })).send("Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(() => undefined))?.result?.value ?? "");
 
-test("the outpost's own page is never opened by a crew member: asked for, redirected to, or sent to by a page", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+test("the outpost's own page is never opened by a crew member: asked for, redirected to, or sent to by a page", { skip: NO_CHROME, timeout: 90_000 }, inARun("own-page", async () => {
   const was = process.env.CAMP_PORT;
   process.env.CAMP_PORT = String(ownPort); // (what the server goes by: this outpost's own port)
   try {
@@ -406,7 +408,7 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
     assert.equal(existsSync(join(camp, "camp", "browser", "profile", "DevToolsActivePort")), false);
     B.stopBrowser();
   } finally { if (was === undefined) delete process.env.CAMP_PORT; else process.env.CAMP_PORT = was; }
-});
+}));
 
 test("nothing reaches the outpost's own page after its asker has gone: a frame taken away or pointed elsewhere, a tab that closes itself or is closed", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const was = process.env.CAMP_PORT;
@@ -554,7 +556,7 @@ test("a page's dialog never holds a crew member's tools: it's answered as it ope
   B.stopBrowser();
 });
 
-test("a name that leads somewhere the crew is kept out of is refused, whoever asks for it, and one that doesn't is reached at the address it was checked at", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+test("a name that leads somewhere the crew is kept out of is refused, whoever asks for it, and one that doesn't is reached at the address it was checked at", { skip: NO_CHROME, timeout: 90_000 }, inARun("by-name", async () => {
   const { resolver, forgetLookups } = await import("../services/browser/address.service.ts");
   const was = process.env.CAMP_PORT, looked = resolver.lookup;
   process.env.CAMP_PORT = String(ownPort);
@@ -605,7 +607,7 @@ test("a name that leads somewhere the crew is kept out of is refused, whoever as
     assert.equal(asked.filter((h) => h === "rebound.example").length, 1);
     B.stopBrowser();
   } finally { resolver.lookup = looked; forgetLookups(); if (was === undefined) delete process.env.CAMP_PORT; else process.env.CAMP_PORT = was; }
-});
+}));
 
 test("a picture too heavy to show is shown smaller, and one that can't be made light enough is saved and not shown", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const t = kit("wizard");

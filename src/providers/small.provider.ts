@@ -8,7 +8,7 @@ import { listModels } from "./models.provider.js";
 import { coolDown, orRefused, refusedOutright, routingPolicy, snapshot } from "../services/routing/autoroute.service.js";
 import { askClaudeCode, runClaudeCode } from "./claude-code.provider.js";
 import { refusedByAnthropic } from "./anthropic.provider.js";
-import { getProject } from "../services/projects/conversations.service.js";
+import { webAccessOf } from "../services/run/webaccess.service.js";
 import { ProviderError, anthropicKey, maySend, otherModel, providerAsk, providerChat } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
@@ -47,7 +47,7 @@ async function askOn(model: string, system: string, prompt: string, maxTokens: n
 // Empty: nothing can take it right now.
 const SMALL_TIERS = new Set<Tier>(["haiku", "open-strong", "open-fast", "open-unknown"]);
 export async function smallRoutes(system: string, prompt: string, maxTokens: number, project?: string): Promise<Route[]> {
-  const web = String(getProject(project)?.settings?.web ?? "");
+  const web = webAccessOf(project);
   const snap = snapshot((await listModels()).models, { confidential: web === "careful" || web === "off", noRunners: true });
   const seen = new Set<string>();
   snap.routes = snap.routes.filter((r) => SMALL_TIERS.has(r.tier) && !seen.has(r.model) && !!seen.add(r.model)).map((r) => ({ ...r, id: routeId(r.model), effort: undefined }));
@@ -86,6 +86,6 @@ export async function askSmall(system: string, prompt: string, maxTokens = 1500,
     return askOn(SMALL_MODEL, system, prompt, maxTokens, o.signal); // nothing could be chosen: the default, as if Auto were off
   }
   const other = otherModel(chosen ?? undefined);
-  if (other && maySend(other.provider, getProject(o.project)?.settings?.web)) return askOn(chosen!, system, prompt, maxTokens, o.signal);
+  if (other && maySend(other.provider, webAccessOf(o.project))) return askOn(chosen!, system, prompt, maxTokens, o.signal);
   return askOn(other ? SMALL_MODEL : chosen ?? SMALL_MODEL, system, prompt, maxTokens, o.signal);
 }
