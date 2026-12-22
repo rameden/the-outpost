@@ -298,12 +298,19 @@ const SHARED_WAIT_MS = 1_500;
 const NO_LOCK_REST_MS = 10_000;
 const toldNoLock = new Set<string>();
 const noLockUntil = new Map<string, number>();
-export function changingFile<T>(path: string, fn: () => T): T {
-  const key = keyOf(path);
-  if ((noLockUntil.get(key) ?? 0) > performance.now()) return fn();
+export const changingFile = <T>(path: string, fn: () => T): T =>
+  underLockIfHad(lockOf(path), () => fn(), `, so ${path} is being changed without its lock.`, path);
+
+// What changingFile is made of, for a caller with a lock file of its own or one that does less
+// without the lock (lockedappend.ts: the line goes in, the trim waits). fn is told whether the lock
+// is held. without: the rest of what's said, once, when it isn't (after who holds it, or what's
+// wrong with its folder). path: the file it's about, for the tests' seam.
+export function underLockIfHad<T>(lock: string, fn: (had: boolean) => T, without: string, path = lock): T {
+  const key = keyOf(lock);
+  if ((noLockUntil.get(key) ?? 0) > performance.now()) return fn(false);
   let began = false;
   try {
-    const out = withFileLock(lockOf(path), () => { began = true; seam.locked?.(path); return fn(); }, lockWait(path));
+    const out = withFileLock(lock, () => { began = true; seam.locked?.(path); return fn(true); }, lockWait(path));
     toldNoLock.delete(key);
     noLockUntil.delete(key);
     return out;
@@ -312,9 +319,9 @@ export function changingFile<T>(path: string, fn: () => T): T {
     noLockUntil.set(key, performance.now() + NO_LOCK_REST_MS);
     if (!toldNoLock.has(key)) {
       toldNoLock.add(key);
-      console.error(`⚠️  ${err instanceof LockNotTaken ? err.why : reason(err)}, so ${path} is being changed without its lock.`);
+      console.error(`⚠️  ${err instanceof LockNotTaken ? err.why : reason(err)}${without}`);
     }
-    return fn();
+    return fn(false);
   }
 }
 
