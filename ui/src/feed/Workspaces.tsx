@@ -12,13 +12,17 @@ import { w } from "../utils/words.ts";
 import type { Workspaces, WorkspaceStatus } from "../types/camp.ts";
 import { Icon } from "../components/bits.tsx";
 import { Button, Dot, IconButton } from "../parts/parts.tsx";
-import { PrDialog } from "./PrDialog.tsx";
+import { OverlayBoundary } from "../components/ErrorBoundary.tsx";
+import { lazyView } from "../services/build.service.ts";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { ScribeMark } from "./hooks/useScribeDraft.tsx";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { worktreesOpen } from "../stores/prefs.store.ts";
+
+// Fetched when it's opened (from here, or from NextStep.tsx).
+export const PrDialog = lazyView(() => import("./PrDialog.tsx").then((m) => ({ default: m.PrDialog })));
 
 type Workspace = Workspaces[number];
 
@@ -104,8 +108,8 @@ function WorkspaceRow({ w, st, setSt, gone, onRemoved, showBranch, expId }: {
       {note && <span className="ws-note meta">{note}</span>}
       {committing && <CommitDialog w={w} expId={expId} branch={st.branch} changed={st.changed} onClose={() => setCommitting(false)}
         onDone={(commit) => { setCommitting(false); void again(`Committed: ${commit}`); }} />}
-      {pr && <PrDialog w={w} expId={expId} onClose={() => setPr(false)}
-        onDone={(r) => { setPr(false); void again(`${r.updated ? "Pull request updated" : "Pull request"}: ${r.url}${r.jira || r.linear ? ` · ${r.jira ?? r.linear}` : ""}`); }} />}
+      {pr && <OverlayBoundary name="The pull request" onClose={() => setPr(false)}><PrDialog w={w} expId={expId} onClose={() => setPr(false)}
+        onDone={(r) => { setPr(false); void again(`${r.updated ? "Pull request updated" : "Pull request"}: ${r.url}${r.jira || r.linear ? ` · ${r.jira ?? r.linear}` : ""}`); }} /></OverlayBoundary>}
     </div>
   );
 }

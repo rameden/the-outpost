@@ -3,7 +3,8 @@
 // A note that has a checklist opens as one.
 
 import { useEffect, useRef, useState } from "react";
-import { cx, nameNow, youActed } from "../utils/format.ts";
+import { mayTakeKeys } from "../hooks/useKeysHeld.ts";
+import { cx, nameNow } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { NoteChecklist } from "./NoteChecklist.tsx";
 import { checklistOf } from "../../../src/shared/checklist.ts";
@@ -35,7 +36,7 @@ export function NoteEditor({ note, unsaved, failed, retrying = false, nightShift
   const [copied, setCopied] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   // A note just started opens ready to type in (not one that's only come back open with the page).
-  useEffect(() => { if (!note.title && !note.text && youActed()) box.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!note.title && !note.text && mayTakeKeys()) box.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const empty = !note.text.trim();
   const blank = empty && !note.title.trim();
   const noBox = "Open a conversation first: this page has no message box.";

@@ -1,0 +1,49 @@
+/* ---------- The files view (components/FilesView.tsx imports this, so it comes with the view, not in the page's first stylesheet) ----------
+   Every change in one window: the changed files by folder on the left (the catalog's ChangedFiles), the
+   picked file's diff on the right (its Diff), split (old | new) or unified. The button that opens it is in files-view.css. */
+/* (FilesView.tsx keeps the dialog inside a box of its own for its keys, so the layer's own centring misses it) */
+.fv-layer .pc-dialog { margin: auto; }
+
+/* The frame: the catalog's wide Dialog, large and centred, the list and the diff filling its body. */
+.fv-keys { display: contents; }
+.fv-layer .pc-dialog--wide { height: calc(100dvh - 72px); max-height: none; }
+.fv-layer .pc-dialog__title { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; }
+.fv-layer .pc-dialog__title > .icon { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.fv-layer .pc-dialog--wide > .pc-dialog__head { border-bottom: var(--stroke-hair) solid var(--border); }
+.fv-layer .pc-dialog--wide > .pc-dialog__body { padding: 0; gap: 0; overflow: hidden; }
+.fv-meta { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font-size: 13px; color: var(--muted); }
+.fv-meta .ft-branch { max-width: 320px; }
+.fv-bar { display: flex; justify-content: flex-end; padding: 4px 12px; border-bottom: var(--stroke-hair) solid var(--border); }
+
+.fv-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+.fv-empty { flex: 1; display: grid; place-content: center; padding: 24px; }
+
+/* The list: the filter, the kind buttons, the folders, and the commit row at its foot. */
+.fv-list-pane { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface); }
+.fv-filter { flex: none; width: auto; margin: 10px 10px 4px; }
+.fv-kinds { padding: 4px 10px 8px; border-bottom: 1px solid var(--border); }
+.fv-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.fv-root { display: flex; flex-direction: column; gap: 6px; }
+.fv-dir { display: flex; align-items: center; gap: 2px; padding-left: 8px; }
+.fv-check { flex: none; }
+.fv-in { padding-left: 14px; }
+.fv-open { flex: 1; min-width: 0; justify-content: flex-start; }
+.fv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-dir .fv-name { font-weight: 600; }
+.fv-gone { text-decoration: line-through; }
+.fv-open .pc-diffcounts { margin-left: auto; }
+.fv-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 13px; border-top: 1px solid var(--border); }
+.fv-picked { margin-right: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* The diff: the part fills the pane, its lines scrolling under its head. */
+.fv-diff-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.fv-diff-pane > .pc-diff { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; }
+.fv-diff-pane > .pc-diff > :not(header) { flex: 1; min-height: 0; overflow: auto; }
+
+/* Narrow windows: the list over the diff. */
+@media (max-width: 760px) {
+  .fv-layer .pc-dialog--wide { height: 100%; }
+  .fv-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 38%) minmax(0, 1fr); }
+  .fv-list-pane { border-right: 0; border-bottom: 1px solid var(--border); }
+  .fv-meta .ft-branch, .fv-bar .pc-pager__at { display: none; }
+}

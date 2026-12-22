@@ -382,7 +382,8 @@ test("its class names are its own: the page's styles for other things by the sam
   // What only Orbit draws is out of the first stylesheet, in the file the view brings with it; what it shares with the other skies is in.
   expect([first.includes("orbit.css"), first.includes("orbit-view.css")]).toEqual([true, false]);
   // (and the other views' own sheets, which aren't in the first stylesheet either)
-  const elsewhere = [...first.filter((file) => file !== "orbit.css"), "trail-view.css", "browser-panel.css"].map(sheet).join("");
+  const elsewhere = [...first.filter((file) => file !== "orbit.css"), "trail-view.css", "browser-panel.css", "standup-view.css", "settings-view.css", "chatgpt-plan.css",
+    "memory-view.css", "memory-map-view.css", "files-view-dialog.css", "layout-editor.css", "rate.css", "whiteout.css"].map(sheet).join("");
   const taken = [...used].filter((name) => !/^(c|pc)-/.test(name) && name !== "icon" // (the crew's colours, the icons and the Parts Catalog's parts are meant to be shared)
     && new RegExp(`(^|[\\s,>+~])\\.${name.replace(/[^\w-]/g, "\\$&")}(?![\\w-])`, "m").test(elsewhere));
   expect(taken).toEqual([]);

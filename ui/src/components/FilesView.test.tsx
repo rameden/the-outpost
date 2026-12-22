@@ -188,8 +188,8 @@ test("the button on the Changes rail opens it, and focus goes back to the button
   const button = await screen.findByRole("button", { name: "See every change" });
   button.focus();
   fireEvent.click(button);
-  const dialog = screen.getByRole("dialog", { name: "Changes" });
-  expect(dialog.contains(document.activeElement)).toBe(true);
+  const dialog = await screen.findByRole("dialog", { name: "Changes" }); // fetched when it's opened
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
   expect(fileNames(dialog)).toEqual(["app.ts"]);
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Changes" })).toBeNull());

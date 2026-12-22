@@ -2,7 +2,8 @@
 // keeps its line numbers, and a file the camp keeps itself (a crew member's output) opens too.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { FileViewer, frontMatter, isMarkdown } from "./FileViewer.tsx";
+import { FileViewer, frontMatter } from "./FileViewer.tsx";
+import { isMarkdown } from "../utils/filetype.ts";
 
 const gets: string[] = [];
 let text = "";

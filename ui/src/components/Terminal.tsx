@@ -11,7 +11,8 @@ import { Terminal as Xterm, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api, errorText, storeGet, storeSet, termStreamUrl } from "../services/api.service.ts";
-import { cx, youActed } from "../utils/format.ts";
+import { mayTakeKeys } from "../hooks/useKeysHeld.ts";
+import { cx } from "../utils/format.ts";
 import { Banner, Button, Chip, CodeBlock, Confirm, EmptyState, Icon, IconButton, Terminal as TerminalFrame, type TerminalTab } from "../parts/parts.tsx";
 import { Layer } from "./Dialog.tsx";
 import type { TerminalInfo, TermAction } from "../types/camp.ts";
@@ -71,8 +72,8 @@ export const RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 export const RETRY_STEADY_MS = 30_000;
 
 // One session on screen.
-function TerminalView({ id, onExit, onFit, onLink, onRestart }: {
-  id: string; onExit: (code: number) => void; onFit: (fit: Fit) => void; onLink: (link: Link) => void; onRestart: () => void;
+function TerminalView({ id, quiet, onExit, onFit, onLink, onRestart }: {
+  id: string; quiet: { current: boolean }; onExit: (code: number) => void; onFit: (fit: Fit) => void; onLink: (link: Link) => void; onRestart: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const exited = useRef(onExit);
@@ -215,7 +216,8 @@ function TerminalView({ id, onExit, onFit, onLink, onRestart }: {
     const onScheme = () => { term.options.theme = themeNow(); };
     scheme?.addEventListener("change", onScheme);
 
-    if (youActed()) term.focus(); // (not when it's only come back open with the page)
+    if (!quiet.current && mayTakeKeys()) term.focus(); // (not when it's only come back open with the page)
+    else setTimeout(() => { quiet.current = false; }, 0); // only the first terminal the panel opens with keeps quiet
     return () => {
       gone = true; clearTimeout(settle); clearTimeout(waited); clearTimeout(retry); stream?.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme);
       term.dispose();
@@ -272,6 +274,10 @@ const NO_ACTIONS: TermAction[] = [];
 export const TerminalPanel = memo(function TerminalPanel({ project, onHide, ready = true, actions = NO_ACTIONS, onSetUp }: {
   project?: string; onHide: () => void; ready?: boolean; actions?: TermAction[]; onSetUp?: () => void;
 }) {
+  // You went to type somewhere else while the panel was fetched (LazyWait): its first terminal, which
+  // is there only once the camp has said what's open, leaves the keyboard where you took it.
+  const quiet = useRef(false);
+  useEffect(() => { quiet.current = !mayTakeKeys(); }, []);
   const [tabs, setTabs] = useState<TerminalInfo[] | null>(null); // null: still asking the camp what's open
   const [active, setActive] = useState<string | null>(() => storeGet("camp-term-tab"));
   const [error, setError] = useState("");
@@ -435,7 +441,7 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
         {procShown
           ? <ProcOutput key={procShown.id} proc={procShown} onChanged={crew.refresh} />
           : shown
-          ? <TerminalView key={shown.id} id={shown.id} onFit={noteFit} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))}
+          ? <TerminalView key={shown.id} id={shown.id} quiet={quiet} onFit={noteFit} onExit={(code) => setTabs((list) => (list ?? []).map((t) => (t.id === shown.id ? { ...t, exited: code } : t)))}
               onLink={(link) => setCut(link === "live" ? null : { id: shown.id, link })}
               onRestart={() => { const dead = shown.id; setCut(null); setTabs((list) => (list ?? []).filter((t) => t.id !== dead)); void open(); }} />
           : tabs && !error && <div className="term-empty"><EmptyState title="No terminal open" action={<Button small onClick={open}>Open one</Button>} /></div>}
