@@ -133,7 +133,7 @@ const localUpdater = (root: string) => {
     // In here process.execPath is Electron, not Node: what the updater runs with it (the desktop
     // build) goes to the node on PATH instead.
     const base = runIn(root);
-    const runner: Run = (cmd, args, t) => base(cmd === process.execPath ? "node" : cmd, args, t);
+    const runner: Run = (cmd, args, t, began) => base(cmd === process.execPath ? "node" : cmd, args, t, began);
     local = { root, up: updater({ root, running: "", canRestart: true, run: runner }) };
   }
   return local.up;

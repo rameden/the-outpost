@@ -31,6 +31,7 @@ import { dirname, join } from "node:path";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { GIT_LIMITS, GitCut, runGit, runGitSync, type GitCutBy } from "../src/utils/gitrun.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
+import { packagesInDoubt } from "../src/services/outposts/update.service.ts";
 
 // What an outpost runs: this checkout's code, or a branch's.
 export type Code = { branch: string; dir: string; commit: string; subject: string };
@@ -173,7 +174,7 @@ async function moveToNewest(root: string, branch: string, dir: string, say: (s: 
 export async function pullBranch(root: string, rawBranch: string, { home = outpostsHome(), say = (_s: string) => {} } = {}): Promise<Pulled> {
   const branch = checkBranch(root, rawBranch);
   const dir = join(branchesHome(home), branchSlug(branch));
-  await getting.get(dir)?.catch(() => {}); // not while a launch is getting it ready
+  await getting.get(dir)?.code.catch(() => {}); // not while a launch is getting it ready
   const move = moveToNewest(root, branch, dir, say).finally(() => { if (moving.get(dir) === move) moving.delete(dir); });
   moving.set(dir, move); // and a launch waits on it
   await move;
@@ -189,13 +190,17 @@ const lockOf = (dir: string) => {
 const MARK = ".outpost-lock"; // in a worktree's own node_modules: the package-lock.json it was installed from
 
 // Packages for the worktree: the checkout's own, linked, while the lock files agree; else its own,
-// installed once for each lock it has. say: what's being done, for whoever's waiting.
+// installed once for each lock it has. (Not linked while an update of the checkout has yet to put
+// its packages in: they may be half of each.) say: what's being done, for whoever's waiting.
 export async function bringPackages(root: string, dir: string, say: (s: string) => void = () => {}, install = npmCi): Promise<void> {
   const mods = join(dir, "node_modules");
   const lock = lockOf(dir);
   let linked = false, there = false;
   try { const s = lstatSync(mods); there = true; linked = s.isSymbolicLink(); } catch { /* none yet */ }
   if (lock && lock === lockOf(root) && existsSync(join(root, "node_modules"))) {
+    const doubt = packagesInDoubt(root);
+    if (doubt && !linked && there && readMark(mods) === lock) return; // it has its own
+    if (doubt) throw new Error(`This branch runs on the checkout's packages, and an update of Outpost ${doubt === "under way" ? "is under way" : "stopped before they were in: finish it first (Updates, then Update again)"}. Launch it once that's done.`);
     if (linked) return;
     if (there) rmSync(mods, { recursive: true, force: true });
     symlinkSync(join(root, "node_modules"), mods, "dir");
@@ -227,22 +232,42 @@ export type Build = "page" | "server" | "none";
 // with its packages and its build: ready to run. expect: the commit the launch was asked for (a
 // prefix of it); when the worktree is at another, it's said and nothing is installed, built or run.
 // build: the page (as an outpost run from src/ serves it), the server and page (--prod), or none
-// (--dev: Vite serves the page). Two asks for the same branch at once share the one getting ready.
-const getting = new Map<string, Promise<Code>>();
+// (--dev: Vite serves the page). Two asks for the same branch at once share the one getting ready: it's ended
+// when each of them has been (signal), and one that ends while another waits just leaves.
+const getting = new Map<string, { code: Promise<Code>; askers: number; ending: AbortController }>();
 export function prepareBranch(root: string, rawBranch: string, opts: PrepareOptions = {}): Promise<Code> {
   const branch = checkBranch(root, rawBranch);
   const dir = join(branchesHome(opts.home ?? outpostsHome()), branchSlug(branch));
-  const already = getting.get(dir);
-  if (already) return already;
-  const p = getReady(root, branch, dir, opts).finally(() => getting.delete(dir));
-  getting.set(dir, p);
-  return p;
+  return share(dir, (signal) => getReady(root, branch, dir, { ...opts, signal }), opts.signal);
+}
+async function share(dir: string, getReady: (signal: AbortSignal) => Promise<Code>, signal?: AbortSignal): Promise<Code> {
+  signal?.throwIfAborted();
+  let it = getting.get(dir);
+  if (it?.ending.signal.aborted) { // on its way out: this one starts once it has gone
+    await it.code.catch(() => {});
+    return share(dir, getReady, signal);
+  }
+  if (!it) {
+    const ending = new AbortController();
+    it = { ending, askers: 0, code: getReady(ending.signal).finally(() => getting.delete(dir)) };
+    getting.set(dir, it);
+  }
+  it.askers++;
+  let leave = () => {};
+  const left = new Promise<never>((_, fail) => { leave = () => fail(signal!.reason); });
+  signal?.addEventListener("abort", leave, { once: true });
+  try { return await Promise.race([it.code, left]); }
+  catch (e) {
+    // The last one out ends it, and sees it ended.
+    if (signal?.aborted && it.askers === 1) { it.ending.abort(signal.reason); await it.code.catch(() => {}); }
+    throw e;
+  } finally { signal?.removeEventListener("abort", leave); it.askers--; }
 }
 export type PrepareOptions = {
   home?: string; build?: Build; say?: (s: string) => void; pull?: boolean; expect?: string;
   packages?: (root: string, dir: string, say: (s: string) => void, install?: (dir: string) => Promise<void>) => Promise<void>;
   script?: (dir: string, script: string, args?: string[], signal?: AbortSignal) => Promise<void>;
-  // Ends getting it ready early (the star chart closing). An install or a build going is stopped,
+  // Ends getting it ready early (the star chart closing, or Stop on the outpost it's for). An install or a build going is stopped,
   // and is done over the next time; git is let finish, since a worktree cut off part way is no use.
   signal?: AbortSignal;
 };

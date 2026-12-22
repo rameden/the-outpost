@@ -58,6 +58,7 @@ export function refreshedLine(code: UpdateStatus | null): { ok: boolean; text: s
 export function checkoutRefusal(code: UpdateStatus | null): string | null {
   if (!code) return "The checkout can't be read.";
   if (code.branch === "main") return "Already on main.";
+  if (code.underway) return code.unfinished ?? "An update is under way.";
   return null;
 }
 
@@ -65,6 +66,7 @@ export function checkoutRefusal(code: UpdateStatus | null): string | null {
 export function pullRefusal(code: UpdateStatus | null): string | null {
   if (!code) return "The checkout can't be read.";
   if (code.branch !== "main") return `On ${code.branch || "no branch"}: check out main first.`;
+  if (code.underway) return code.unfinished ?? "An update is under way.";
   if (code.blocked && !code.unfinished) return code.blocked; // (what an update left can be finished all the same)
   return null;
 }

@@ -44,6 +44,7 @@ export type HubOutpost = {
   here: boolean;      // this checkout's own outpost
   running: boolean; starting: boolean;
   ours: boolean;      // started from the chart, so the chart can stop it
+  listed?: boolean;   // started again each time the chart starts, until it's stopped here
   crew: number | null; lastActive: number | null; since: number | null;
   address?: string | null; // where it is for this page, when the page came from another machine (over the network; null: nowhere that way)
   branch?: { name: string; commit: string; subject: string } | null; // the branch the chart started it on (scripts/branches.ts); none: this checkout's code
@@ -199,6 +200,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const ids = (outposts ?? []).map((o) => o.id).join("\n");
   const map = useMemo(() => chart(ids ? ids.split("\n") : []), [ids]);
   const sel = outposts?.find((o) => o.id === picked) ?? null;
+  // Started again with the chart, and not up from it now: Stop has nothing to stop, but it can be taken off the list.
+  const onList = !!sel?.listed && !sel.starting && !(sel.ours && sel.running);
   // The code an outpost's panel offers to run it on: what it runs now, at first. It opens on main,
   // with the branches behind Use a feature branch, unless it's running on one already.
   const selCode = sel?.branch?.name ?? "";
@@ -500,6 +503,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
               : "Its team, memory, settings and keys are its own. No other outpost can read them."}</p>
             <Facts items={factsOf(sel)} />
             {sel.running && !sel.ours && <p className="hub-quiet">Started outside the chart, so it's stopped where it was started.</p>}
+            {onList && <p className="hub-quiet">It's on the star chart's list, so the chart starts it again each time it starts itself{sel.running ? "" : ", even when it failed to start the last time"}.</p>}
             {feature ? (<>
               <div className="hub-run-on">
                 <Field label="Feature branch">
@@ -543,7 +547,8 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
                 : runOn !== selCode ? (sel.running ? `Restart on ${runOn || "main"}` : `Launch on ${runOn || "main"}`)
                 : sel.running ? "Enter" : "Launch"}
             </Button>
-            {sel.ours && sel.running && <Button disabled={busy !== null} onClick={() => void stop(sel)}>{busy === "stop" ? "Stopping…" : "Stop"}</Button>}
+            {((sel.ours && sel.running) || sel.starting) && <Button disabled={busy !== null} onClick={() => void stop(sel)}>{busy === "stop" ? "Stopping…" : "Stop"}</Button>}
+            {onList && <Button disabled={busy !== null} onClick={() => void stop(sel)}>{busy === "stop" ? "Taking it off…" : "Don't start it again"}</Button>}
           </footer>
         </aside>
       ) : null}

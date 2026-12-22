@@ -170,9 +170,10 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
     const commits = c.commits.slice(0, shown).map((x) => `<li><span class="mono">${esc(x.sha.slice(0, 7))}</span> ${esc(x.subject)}</li>`).join("");
     const more = c.commits.length > shown ? `<li class="faint">and ${c.behind - shown} more</li>` : "";
     const onMain = c.branch === "main";
+    const canPull = !busy && !c.underway && (!c.blocked || !!c.unfinished);
     const btns = [
-      onMain ? "" : btn("Check out main", "checkout", !busy),
-      onMain && (c.behind || c.unfinished) ? btn(c.unfinished ? "Pull again" : "Pull", "pull", !busy && (!c.blocked || !!c.unfinished)) + btn("Pull and restart", "pull-restart", !busy && (!c.blocked || !!c.unfinished)) : "",
+      onMain ? "" : btn("Check out main", "checkout", !busy && !c.underway),
+      onMain && (c.behind || c.unfinished) ? btn(c.underway ? "Pulling…" : c.unfinished ? "Pull again" : "Pull", "pull", canPull) + btn("Pull and restart", "pull-restart", canPull) : "",
       onMain && !c.behind && !c.unfinished && c.restart ? btn("Restart to run it", "restart", !busy) : "",
       btn("Refresh", "refresh", !busy), // main is looked at every half hour; this looks now
     ].join("");

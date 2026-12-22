@@ -2,14 +2,14 @@
 // by processes that are gone, and a holder that's coming up or closing.
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claimOutpost, holds, readClaim, releaseClaim, tryClaim, type Claim } from "./claim.service.ts";
+import { claimOutpost, holderOf, holds, readClaim, releaseClaim, tryClaim, type Claim } from "./claim.service.ts";
 import { processStart } from "../../utils/procstart.ts";
 
 const AT = { port: 4999, host: "127.0.0.1" };
@@ -142,4 +142,25 @@ test("a claim that can't be made at all doesn't stop the outpost, and says so", 
   assert.equal(said.length, 1);
   releaseClaim(fileIn(dir)); // and letting go of nothing is nothing
   assert.equal(readFileSync(join(dir, "camp"), "utf8"), "not a folder");
+});
+
+test("where a claim can't be written, one that's there still holds the outpost", { skip: process.getuid?.() === 0 && "root writes anywhere" }, async () => {
+  const file = fileIn(outpost());
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  try {
+    write(file, { pid: other.pid!, start: processStart(other.pid!) });
+    chmodSync(join(file, ".."), 0o500);
+    const said: string[] = [];
+    const warn = (s: string) => { said.push(s); };
+    assert.equal(holderOf(file)?.pid, other.pid);
+    assert.deepEqual(await claimOutpost(file, AT, { up: async () => true, warn }).then((r) => [r?.by.pid, r?.up]), [other.pid, true]);
+    assert.deepEqual(await claimOutpost(file, AT, { settleMs: 0, up: async () => false, warn }).then((r) => [r?.by.pid, r?.up]), [other.pid, false]);
+    assert.deepEqual(said, []);
+    // Gone: nobody has it, and the outpost starts without a claim.
+    const gone = once(other, "exit");
+    other.kill("SIGKILL");
+    await gone;
+    assert.equal(await claimOutpost(file, AT, { up: async () => false, warn }), null);
+    assert.equal(said.length, 1);
+  } finally { other.kill("SIGKILL"); chmodSync(join(file, ".."), 0o700); }
 });

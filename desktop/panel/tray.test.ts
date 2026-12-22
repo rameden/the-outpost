@@ -34,3 +34,8 @@ test("dotPixels: a round dot in the colour, on nothing", () => {
 test("the menu offers to pull again after an update that didn't finish", () => {
   assert.ok(labels(trayItems({ ...s, code: { ...s.code!, behind: 0, unfinished: "The last update didn't finish: npm install failed. Update again to finish it, before Outpost restarts." } })).includes("Pull again"));
 });
+
+test("the menu doesn't offer a pull while an update is under way", () => {
+  const items = trayItems({ ...s, code: { ...s.code!, unfinished: "An update is under way.", underway: true } });
+  assert.deepEqual(items.filter((i) => "action" in i && i.action === "pull"), [{ label: "Pulling…", action: "pull", enabled: false }]);
+});

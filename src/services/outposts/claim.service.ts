@@ -20,14 +20,15 @@
 // to see which.
 //
 // If the claim can't be made at all (a full disk, a folder that can't be written), the outpost
-// starts without one, as it did before there were claims, with the port to go by.
+// starts without one, as it did before there were claims, with the port to go by. One that's there
+// already still counts: it can be read where a new one can't be written.
 
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname } from "node:path";
 import { makeStateDir, writeAtomic } from "../../utils/atomic.js";
 import { withFileLock } from "../../utils/filelock.js";
-import { processStart } from "../../utils/procstart.js";
+import { processStart, stillGoing } from "../../utils/procstart.js";
 
 export type Claim = {
   pid: number;
@@ -51,19 +52,16 @@ export function readClaim(file: string): Claim | null {
   } catch { return null; }
 }
 
-const alive = (pid: number): boolean => {
-  try { process.kill(pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
-  // One that ended and that nobody has collected yet (a container with no init) still has its pid.
-  if (process.platform === "linux") { try { return !/\) [ZX] /.test(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { /* go by the pid */ } }
-  return true;
-};
-
 // Whether the process that made this claim is still going. (A start time that can't be read now
 // leaves the pid to go by: better a start that's turned away than two servers.)
 export function holds(c: Claim, file: string, startOf = processStart): boolean {
-  if (c.folder !== folderOf(file) || !alive(c.pid)) return false;
-  const start = startOf(c.pid);
-  return start === null || c.start === null ? alive(c.pid) : start === c.start;
+  return c.folder === folderOf(file) && stillGoing(c, startOf);
+}
+
+// The process that has this outpost, or null: the claim on file, if whoever made it is still going.
+export function holderOf(file: string): Claim | null {
+  const c = readClaim(file);
+  try { return c && holds(c, file) ? c : null; } catch { return null; }
 }
 
 // One try. null: it's ours now. Else whoever has it.
@@ -99,15 +97,21 @@ export async function claimOutpost(file: string, at: { port: number; host: strin
 } = {}): Promise<{ by: Claim; up: boolean } | null> {
   const until = performance.now() + settleMs;
   for (let said = false; ;) {
+    let by: Claim | null;
     try {
-      const by = tryClaim(file, at);
+      by = tryClaim(file, at);
       if (!by) return null;
+    } catch (e) {
+      // No claim can be made just now. Whoever has one holds the outpost all the same.
+      by = holderOf(file);
+      if (by?.pid === process.pid) by = null;
+      // Others at the lock are worth waiting for; a folder that can't be written isn't.
+      if (!by && (!existsSync(lockOf(file)) || performance.now() >= until)) { warn(e instanceof Error ? e.message : String(e)); return null; }
+    }
+    if (by) {
       if (await up(by)) return { by, up: true };
       if (performance.now() >= until) return { by, up: false };
       if (!said) { said = true; waiting(by); }
-    } catch (e) {
-      // Others at the lock are worth waiting for; a folder that can't be written isn't.
-      if (!existsSync(lockOf(file)) || performance.now() >= until) { warn(e instanceof Error ? e.message : String(e)); return null; }
     }
     await new Promise((done) => setTimeout(done, LOOK_MS));
   }

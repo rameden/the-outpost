@@ -86,3 +86,8 @@ test("an update that didn't finish shows on the light before a restart does", ()
   const code = { ...s.code!, behind: 0, commits: [], restart: true, unfinished: "The last update didn't finish: npm install failed. Update again to finish it, before Outpost restarts." };
   assert.deepEqual(lightOf({ ...s, code }), { colour: "amber", line: "The last update didn't finish: pull again" });
 });
+
+test("an update under way is said on the light", () => {
+  const s = demoState();
+  assert.equal(lightOf({ ...s, code: { ...s.code!, unfinished: "An update is under way.", underway: true } }).line, "An update is under way");
+});

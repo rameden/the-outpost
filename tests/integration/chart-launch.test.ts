@@ -13,18 +13,20 @@ import { startHub } from "../../scripts/launch.ts";
 type HubOptions = NonNullable<Parameters<typeof startHub>[0]>;
 type Spawn = NonNullable<HubOptions["spawnIt"]>;
 type Prepare = NonNullable<HubOptions["prepare"]>;
-type How = "up" | "fails" | "stuck" | "missing";
+type How = "up" | "fails" | "stuck" | "deaf" | "missing";
 
 const LINK = "http://localhost:4999/#k=0123abcd";
 const SCRIPT = {
   up: `console.log("Sign in: ${LINK}"); setInterval(() => {}, 1000)`,
   fails: `console.error("no such package"); process.exit(1)`,
   stuck: "setInterval(() => {}, 1000)",
+  deaf: `process.on("SIGTERM", () => {}); console.log("Sign in: ${LINK}"); setInterval(() => {}, 1000)`, // ends only when it's killed
   missing: "",
 };
 
 const held = () => { let open = () => {}; const gate = new Promise<void>((done) => { open = done; }); return { gate, open }; };
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+const until = async (is: () => boolean) => { while (!is()) await new Promise((done) => setTimeout(done, 5)); };
 const alive = (c: ChildProcess) => c.pid !== undefined && c.exitCode === null && c.signalCode === null;
 
 // A chart in a folder of its own with these outposts on it, and what it has started so far.
@@ -57,7 +59,7 @@ function world(names: string[]) {
 }
 const ask = async (hub: ReturnType<typeof startHub>, url: string, path: string, body: object) => {
   const r = await fetch(`${url}${path}`, { method: "POST", headers: { "x-hub-token": hub.key(), "content-type": "application/json" }, body: JSON.stringify(body) });
-  return { status: r.status, body: (await r.json()) as { error?: string; unfinished?: boolean } };
+  return { status: r.status, body: (await r.json()) as { error?: string; unfinished?: boolean; outposts?: Array<{ id: string; listed: boolean; starting: boolean }> } };
 };
 
 test("an outpost asked for twice at once is started once, and both are taken into it", async () => {
@@ -239,4 +241,135 @@ test("the chart doesn't restart onto an update that isn't finished, unless it's 
   assert.equal(restarted, 0);
   assert.equal((await ask(hub, url, "api/restart", { anyway: true })).status, 200);
   await hub.close();
+});
+
+// Stand-ins for getting a branch ready: each says when it has begun, and ends when it's told to or let go.
+function preparing() {
+  const goes: Array<{ aborted: () => boolean; finish: () => void }> = [];
+  const prepare = ((branch: string, _mode: string, _say: unknown, { signal }: { signal: AbortSignal }) => new Promise((ok, no) => {
+    signal.addEventListener("abort", () => no(new Error("stopped")));
+    goes.push({ aborted: () => signal.aborted, finish: () => ok({ branch, dir: ".", commit: "abc", subject: "One" }) });
+  })) as unknown as Prepare;
+  return { goes, prepare };
+}
+const inGit = (root: string) => execFileSync("git", ["-C", root, "init", "--quiet", "-b", "main"]);
+
+test("stopping an outpost ends the branch being got ready for it, and asked for again it has a go of its own", async () => {
+  const w = world(["branchy", "other"]);
+  inGit(w.root);
+  const { goes, prepare } = preparing();
+  const hub = w.chart({ prepare, remember: true });
+  const url = await hub.listen();
+  const first = assert.rejects(hub.launch(w.place("branchy"), "feature"));
+  const other = hub.launch(w.place("other"), "feature");
+  await until(() => goes.length === 2);
+  const stopped = await ask(hub, url, "api/stop", { id: "branchy" });
+  assert.equal(stopped.status, 200);
+  const again = hub.launch(w.place("branchy"), "feature");
+  await first;
+  await until(() => goes.length === 3);
+  assert.deepEqual(goes.map((g) => g.aborted()), [true, false, false], "only the one that was stopped");
+  goes[1].finish(); goes[2].finish();
+  assert.deepEqual(await Promise.all([other, again]), [LINK, LINK]);
+  assert.deepEqual(w.note(), ["branchy", "other"]);
+  await hub.close();
+});
+
+test("stopping an outpost stops every launch asked for until then", async () => {
+  const w = world(["branchy"]);
+  inGit(w.root);
+  const { goes, prepare } = preparing();
+  const hub = w.chart({ prepare });
+  const url = await hub.listen();
+  const both = [assert.rejects(hub.launch(w.place("branchy"), "feature")), assert.rejects(hub.launch(w.place("branchy"), null), /stopped before it was up/)];
+  await until(() => goes.length === 1);
+  await ask(hub, url, "api/stop", { id: "branchy" });
+  await Promise.all(both);
+  assert.equal(w.kids.length, 0);
+  await hub.close();
+});
+
+test("a restart doesn't bring back an outpost that was stopped and hasn't ended yet", async () => {
+  const w = world(["deaf", "kept"]);
+  w.how.set("deaf", "deaf");
+  const hub = w.chart({ remember: true, restart: () => {} });
+  const url = await hub.listen();
+  await hub.launch(w.place("deaf")); await hub.launch(w.place("kept"));
+  assert.deepEqual(w.note(), ["deaf", "kept"]);
+  const stop = ask(hub, url, "api/stop", { id: "deaf" });
+  await until(() => !w.note()!.includes("deaf"));
+  assert.deepEqual(w.running(), ["deaf", "kept"], "still on its way out");
+  assert.equal((await ask(hub, url, "api/restart", {})).status, 200);
+  assert.deepEqual(w.note(), ["kept"]);
+  w.kids[0].child.kill("SIGKILL");
+  await stop;
+  await hub.close();
+  assert.deepEqual(w.note(), ["kept"]);
+});
+
+test("the page is told which outposts are listed, and one can be taken off with its folder gone", async () => {
+  const w = world(["alpha", "beta"]);
+  w.setNote(["alpha", "beta", "away"]);
+  w.how.set("alpha", "fails");
+  const said: string[] = [];
+  const hub = w.chart({ remember: true, log: (s: string) => { said.push(s); } });
+  const url = await hub.listen();
+  assert.deepEqual(await hub.bringBack(), ["beta"]);
+  assert.deepEqual(w.note(), ["alpha", "away", "beta"], "one that isn't there just now is kept for the next time");
+  assert.ok(said.some((s) => /Couldn't start away again/.test(s)));
+  const { status, body } = await ask(hub, url, "api/stop", { id: "away" });
+  assert.equal(status, 200);
+  assert.deepEqual(w.note(), ["alpha", "beta"]);
+  const listed = () => Object.fromEntries((body.outposts ?? []).filter((o) => w.kids.some((k) => k.name === o.id)).map((o) => [o.id, o.listed]));
+  assert.deepEqual(listed(), { alpha: true, beta: true });
+  assert.equal((await ask(hub, url, "api/stop", { id: "away" })).status, 409);
+  await hub.close();
+});
+
+test("with something else on its port, an outpost that's only listed can still be taken off", async () => {
+  const w = world(["taken"]);
+  w.setNote(["taken"]);
+  const hub = w.chart({ remember: true, probe: async () => true });
+  const url = await hub.listen();
+  assert.equal((await ask(hub, url, "api/stop", { id: "taken" })).status, 200);
+  assert.deepEqual(w.note(), []);
+  await hub.close();
+});
+
+test("no outpost is started on this checkout's code until an update's packages are in, and those listed stay listed", async () => {
+  const w = world(["alpha"]);
+  inGit(w.root);
+  const mark = (more: object) => writeFileSync(join(w.root, "camp", ".update-unfinished.json"), JSON.stringify({ from: "abc", electron: "", why: "npm install failed", ...more }));
+  mark({});
+  w.setNote(["alpha"]);
+  const { goes, prepare } = preparing();
+  const hub = w.chart({ remember: true, prepare });
+  assert.deepEqual(await hub.bringBack(), []);
+  assert.deepEqual(w.note(), ["alpha"]);
+  await assert.rejects(hub.launch(w.place("alpha")), /stopped before its packages were in.*Update again/);
+  assert.equal(w.kids.length, 0);
+  // A branch's packages are its own preparation's business.
+  const onBranch = hub.launch(w.place("alpha"), "feature");
+  await until(() => goes.length === 1);
+  goes[0].finish();
+  assert.equal(await onBranch, LINK);
+  await assert.rejects(hub.launch(w.place("alpha"), null), /Update again/);
+  assert.deepEqual(w.running(), ["alpha"], "and what's up isn't stopped for it");
+  mark({ packages: "in" }); // only the desktop build is left
+  assert.equal(await hub.launch(w.place("alpha"), null), LINK);
+  await hub.close();
+});
+
+test("a chart restarted onto an unfinished update all the same starts what it had", async () => {
+  const w = world(["alpha"]);
+  inGit(w.root);
+  writeFileSync(join(w.root, "camp", ".update-unfinished.json"), JSON.stringify({ from: "abc", electron: "", why: "npm install failed" }));
+  w.setNote(["alpha"]);
+  const first = w.chart({ restart: () => {} });
+  const url = await first.listen();
+  assert.equal((await ask(first, url, "api/restart", { anyway: true })).status, 200);
+  await first.close();
+  const next = w.chart();
+  assert.deepEqual(await next.bringBack(), ["alpha"]);
+  await next.close();
 });

@@ -58,3 +58,9 @@ test("an update that didn't finish offers Pull again, and no restart by itself",
   assert.ok(!html.includes("Restart to run it"));
   assert.ok(!html.includes("Restart due"));
 });
+
+test("an update under way can't be pulled over", () => {
+  const html = panelBody({ ...s, code: { ...s.code!, unfinished: "An update is under way.", underway: true } });
+  assert.match(html, /data-act="pull"[^>]*disabled[^>]*>Pulling…</);
+  assert.match(html, /data-act="pull-restart"[^>]*disabled/);
+});

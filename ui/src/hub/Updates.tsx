@@ -20,7 +20,7 @@ export function UpdatesButton({ u, pressed, onClick }: { u: Updates; pressed: bo
     <Button small aria-pressed={pressed} onClick={onClick}
       title={title}>
       Updates
-      {s?.unfinished ? <Pill tone="live">unfinished</Pill> : s?.restart ? <Pill tone="live">restart</Pill> : waiting ? <Count needs>{waiting}</Count> : null}
+      {s?.unfinished ? <Pill tone="live">{s.underway ? "under way" : "unfinished"}</Pill> : s?.restart ? <Pill tone="live">restart</Pill> : waiting ? <Count needs>{waiting}</Count> : null}
     </Button>
   );
 }
@@ -37,7 +37,8 @@ function RestartSays({ u }: { u: Updates }) {
 export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }) {
   const s = u.status;
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
-  const canUpdate = !!s && !s.error && (!!s.unfinished || (!s.blocked && s.behind > 0 && !s.restart));
+  // What an update left can be finished with the repository out of reach, but not while it's still going.
+  const canUpdate = !!s && !s.underway && (!!s.unfinished || (!s.error && !s.blocked && s.behind > 0 && !s.restart));
   return (
     <aside className="hub-panel hub-updates" aria-label="Updates">
       <header>
@@ -78,7 +79,7 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
         {s?.restart && s.canRestart && !s.unfinished ? (
           <Button variant="primary" disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>
         ) : (<>
-          <Button variant="primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" ? "Updating…" : s?.unfinished ? "Update again" : "Update"}</Button>
+          <Button variant="primary" disabled={!canUpdate || u.busy !== null} onClick={() => void u.update()}>{u.busy === "updating" || s?.underway ? "Updating…" : s?.unfinished ? "Update again" : "Update"}</Button>
           {s?.canRestart && !s.unfinished && <Button disabled={u.busy !== null} onClick={() => void u.restart()}>{u.busy === "restarting" ? "Restarting…" : runs ? "Restart anyway" : "Restart"}</Button>}
         </>)}
         <Button disabled={u.busy !== null} onClick={() => void u.check(true)}>{u.busy === "checking" ? "Looking…" : "Look again"}</Button>

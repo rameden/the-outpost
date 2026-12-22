@@ -87,3 +87,8 @@ test("an update that didn't finish is said on a refresh, and can be pulled again
   assert.equal(pullRefusal({ ...code, unfinished: undefined, blocked: "main has commits of its own" }), "main has commits of its own");
   assert.match(askingFor("pull-restart", { ...s, code, outposts: [] }, true)?.detail ?? "", /^Finishes the last update/);
 });
+
+test("a pull waits for an update that's still under way", () => {
+  assert.equal(pullRefusal({ ...s.code!, unfinished: "An update is under way.", underway: true }), "An update is under way.");
+  assert.equal(checkoutRefusal({ ...s.code!, branch: "feature", unfinished: "An update is under way.", underway: true }), "An update is under way.");
+});

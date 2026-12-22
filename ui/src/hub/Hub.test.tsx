@@ -7,6 +7,8 @@ const outpost = (over: Partial<HubOutpost>): HubOutpost => ({
   id: "_here", name: "Mae", port: 4747, dir: "/code/mae", here: true, running: false, starting: false, ours: false, crew: 6, lastActive: Date.now() - 3 * 3_600_000, since: null, ...over,
 });
 
+const AWAY = { clientX: 900, clientY: 600 }; // far from the outpost just picked: two quick clicks in one place launch it
+
 function serve(outposts: HubOutpost[], more: Record<string, (body: any) => { status?: number; json: object }> = {}) {
   const calls: { path: string; body?: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
@@ -517,6 +519,46 @@ describe("the star chart's Updates", () => {
     fireEvent.click(button);
     const panel = await screen.findByRole("complementary", { name: "Updates" });
     expect(await within(panel).findByText(/run npm start again|npm start/)).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
+  });
+
+  it("says when a stopped outpost is on the list to start again, and takes it off", async () => {
+    let listed = true;
+    const now = () => ({ json: { outposts: [outpost({ listed })] } });
+    const calls = serve([], { "/api/outposts": now, "/api/stop": () => { listed = false; return now(); } });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Outpost Mae/ }));
+    expect(await screen.findByText(/on the star chart's list/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Don't start it again" }), AWAY);
+    await waitFor(() => expect(screen.queryByText(/on the star chart's list/)).toBeNull());
+    expect(calls.find((c) => c.path === "/api/stop")?.body).toEqual({ id: "_here" });
+    expect(screen.queryByRole("button", { name: "Don't start it again" })).toBeNull();
+  });
+
+  it("offers Stop for an outpost that's starting, and nothing about the list for one that's up", async () => {
+    const calls = serve([outpost({ starting: true, listed: true }), outpost({ id: "work", name: "Work", running: true, ours: true, listed: true })], { "/api/stop": () => ({ json: { outposts: [outpost({})] } }) });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Outpost Work/ }));
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(screen.queryByText(/on the star chart's list/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Outpost Mae/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }), AWAY);
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/stop")?.body).toEqual({ id: "_here" }));
+  });
+
+  it("lets what an update left be finished offline, but not while an update is still going", async () => {
+    let more: object = { unfinished: "The last update didn't finish: npm install failed.", error: "offline" };
+    const now = () => ({ json: status(more) });
+    serve([outpost({})], { "/api/update": now, "/api/update?fresh=1": now, "/api/quitting": () => ({ json: { stops: [] } }) });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    const again = await within(panel).findByRole("button", { name: "Update again" });
+    await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false));
+    more = { unfinished: "An update is under way.", underway: true };
+    fireEvent.click(within(panel).getByRole("button", { name: "Look again" }));
+    expect(((await within(panel).findByRole("button", { name: "Updating…" })) as HTMLButtonElement).disabled).toBe(true);
     expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
   });
 
