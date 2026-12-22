@@ -97,11 +97,15 @@ export function logQuest(
     ...(result.skills ? { skillUse: result.skills } : {}),
   };
   // Add to the cache so the next read doesn't re-parse the whole file, but only when the cache
-  // matched the file just before this write; otherwise drop it and let the next read rebuild.
-  const stamp = () => { try { const st = statSync(QUEST_LOG_PATH); return `${st.mtimeMs}:${st.size}`; } catch { return null; } };
-  const before = cache && cache.path === process.cwd() + "/" + QUEST_LOG_PATH && cache.key === stamp() ? cache : null;
-  appendLine(QUEST_LOG_PATH, JSON.stringify(entry));
-  const key = stamp();
+  // matched the file just before this write and the file grew by this line alone (another process may
+  // have added one of its own meanwhile); otherwise drop it and let the next read rebuild.
+  const stamp = () => { try { const st = statSync(QUEST_LOG_PATH); return { key: `${st.mtimeMs}:${st.size}`, size: st.size }; } catch { return null; } };
+  const was = stamp();
+  const before = was && cache && cache.path === process.cwd() + "/" + QUEST_LOG_PATH && cache.key === was.key ? cache : null;
+  const line = JSON.stringify(entry);
+  appendLine(QUEST_LOG_PATH, line);
+  const now = stamp();
+  const key = was && now?.size === was.size + Buffer.byteLength(line) + 1 ? now.key : null;
   cache = before && key ? { path: before.path, key, entries: [...before.entries, entry] } : null;
   emit({ type: "changed", what: "log" });
 }

@@ -10,6 +10,8 @@ import { Icon, type IconName } from "./bits.tsx";
 import { Button, Chip, Dialog, Field, Select } from "../parts/parts.tsx";
 import { LayoutFrame } from "./Zones.tsx";
 import { Layer } from "./Dialog.tsx";
+// What only the editor draws, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/layout-editor.css";
 
 const MAP_WIDTH = 596;
 const PART_ICON: Record<Part, IconName> = { chat: "reply", history: "list", roster: "users", files: "folder", notes: "note", terminal: "terminal" };

@@ -3,6 +3,8 @@ import type { PlanIssue, PlanSelection } from "../../../src/shared/chatgpt-plan.
 import { messages } from "../services/chatgpt-plan.service.ts";
 import { Button, Stamp, SettingsActions } from "../parts/parts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
+// Its panel wears Settings' provider box, and the plan pilot shows it with Settings never opened.
+import "../styles/settings-view.css";
 
 export function ManageUsage() {
   return <a className="plan-link" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>;

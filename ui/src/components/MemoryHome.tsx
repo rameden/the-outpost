@@ -13,9 +13,12 @@ import { MemoryRail } from "./MemoryRail.tsx";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { Button, SettingsNote } from "../parts/parts.tsx";
+import { LazyWait } from "./LazyWait.tsx";
 import { ZoneBoundary } from "./ErrorBoundary.tsx";
 import { PageTabs, type PageTab } from "./PageTabs.tsx";
 import { WikiHome } from "./Wiki.tsx";
+// Memory's lines and cards, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/memory-view.css";
 
 // The map is its own script (it brings Orbit's sky with it), fetched the first time the Map view is opened.
 const Constellation = lazyView(() => import("../constellation/Constellation.tsx").then((m) => ({ default: m.Constellation })));
@@ -54,7 +57,8 @@ export function MemoryHome({ S, tab, member, page, setView, refresh, mapFull = f
           <div className="memory-map">
             <SettingsNote>Every remembered line is a star, grouped by where it lives: see what's alike and what gets used, and pin, forget or merge from here.</SettingsNote>
             <ZoneBoundary name="The memory map">
-              <Suspense fallback={<p className="pc-setnote" role="status">Drawing the map…</p>}>
+              {/* Opened full screen, it covers the page: the wait does too. */}
+              <Suspense fallback={mapFull ? <LazyWait onClose={() => onMapFull(false)} /> : <p className="pc-setnote" role="status">Drawing the map…</p>}>
                 <Constellation full={mapFull} onFull={onMapFull} onOpenConversation={onOpenConversation} onOpenMemory={() => setView({ kind: "memory", tab: "member" })} />
               </Suspense>
             </ZoneBoundary>

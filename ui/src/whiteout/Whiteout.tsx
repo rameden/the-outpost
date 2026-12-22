@@ -17,6 +17,8 @@ import { useEffect, useRef, useState } from "react";
 import { cx } from "../utils/format.ts";
 import { Descent } from "./Descent.tsx";
 import { HAZE, type GameProps, type WhiteoutGame } from "./games.ts";
+// What only the game draws, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/whiteout.css";
 
 export function Whiteout({ onClose, paused, onPause, onResume }: { onClose: () => void; paused?: boolean; onPause?: () => void; onResume?: () => void }) {
   const [game, setGame] = useState<WhiteoutGame>("descent");

@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, errorText, treeImageUrl, treePdfUrl, treeQuery, treeVideoUrl } from "../services/api.service.ts";
+import { isMarkdown } from "../utils/filetype.ts";
 import { languageOf, useHighlighter } from "../utils/code.ts";
 import { sideBySide } from "../utils/diff.ts";
 import { DiffTable } from "./DiffTable.tsx";
@@ -29,7 +30,6 @@ import { FileEditor } from "./FileEditor.tsx";
 import { drawn, PagePreview, PdfPreview } from "./PagePreview.tsx";
 
 import { w } from "../utils/words.ts";
-export const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
 // A Markdown file's opening block of "key: value" lines between --- rules (a wiki page's summary
 // and the like): shown as a small table above the page, not as a stray rule and a run-on line.
 export function frontMatter(text: string): { meta: [string, string][]; body: string } {

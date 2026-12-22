@@ -3,7 +3,8 @@
 // perf.ts walks the script; this file is how each step is taken and read.
 
 import type { Browser, Page } from "./chrome.ts";
-import { COMPOSER, INJECT } from "./inject.ts";
+import { INJECT } from "./inject.ts";
+import { COMPOSER } from "./selectors.ts";
 
 const wait = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
@@ -87,10 +88,13 @@ export async function openTab(browser: Browser, storage: Record<string, Record<s
     async focusComposer(): Promise<boolean> {
       return page.eval(`(() => { const c = document.querySelector(${JSON.stringify(COMPOSER)}); if (!c) return false; c.focus(); const s = getSelection(); s.selectAllChildren(c); s.collapseToEnd(); return document.activeElement === c; })()`);
     },
+    // Selected from the page: ⌘A is the menu bar's on a Mac, and sent this way it selects nothing.
     async clearComposer() {
-      await tab.focusComposer();
-      await tab.key("a", { code: "KeyA", modifiers: process.platform === "darwin" ? 4 : 2 });
+      if (!(await tab.focusComposer())) throw new Error(`the message box, ${COMPOSER}, couldn't be focused`);
+      await page.eval(`(getSelection().selectAllChildren(document.querySelector(${JSON.stringify(COMPOSER)})), 1)`);
       await tab.key("Backspace", { code: "Backspace", keyCode: 8 });
+      const left = await page.eval<string>(`document.querySelector(${JSON.stringify(COMPOSER)})?.textContent ?? ""`);
+      if (left.trim()) throw new Error(`the message box, ${COMPOSER}, wasn't cleared (it held "${left.slice(0, 40)}")`);
     },
     async click(x: number, y: number) {
       for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
@@ -134,8 +138,9 @@ export type Window = {
   ms: number; commits: number; rendered: number; walkMs: number;
   mut: { records: number; added: number; removed: number; attrs: number; text: number };
   layouts: number; recalcs: number; layoutMs: number; recalcMs: number; scriptMs: number; taskMs: number;
-  requests: Req[]; sse: Sse[]; heap: number; nodes: number;
+  requests: Req[]; sse: Sse[];
 };
+// What Chrome or React didn't give is NaN here, never 0: put() makes it a failure by name.
 export async function measure(tab: Tab, fn: () => Promise<void>, o: { walk?: boolean } = {}): Promise<Window> {
   await tab.perf(`(P.reset(), P.walk = ${o.walk !== false}, 1)`);
   const m0 = await tab.metrics();
@@ -143,19 +148,22 @@ export async function measure(tab: Tab, fn: () => Promise<void>, o: { walk?: boo
   await fn();
   const ms = Date.now() - t0;
   const m1 = await tab.metrics();
-  const p = await tab.perf<{ commits: number; rendered: number; walkMs: number; mut: Window["mut"] }>("({ commits: P.commits, rendered: P.rendered, walkMs: P.walkMs, mut: P.mut })");
+  const p = await tab.perf<{ commits: number | null; rendered: number | null; walkMs: number; mut: Window["mut"] }>("({ commits: P.injected ? P.commits : null, rendered: P.injected && !P.walkFailed ? P.rendered : null, walkMs: P.walkMs, mut: P.mut })");
   await tab.perf("(P.walk = false, 1)");
-  const d = (k: string) => (m1[k] ?? 0) - (m0[k] ?? 0);
+  const d = (k: string) => m1[k] - m0[k];
   return {
-    ms, commits: p.commits, rendered: p.rendered, walkMs: p.walkMs, mut: p.mut,
+    ms, commits: p.commits ?? NaN, rendered: p.rendered ?? NaN, walkMs: p.walkMs, mut: p.mut,
     layouts: d("LayoutCount"), recalcs: d("RecalcStyleCount"), layoutMs: d("LayoutDuration") * 1000, recalcMs: d("RecalcStyleDuration") * 1000,
     scriptMs: d("ScriptDuration") * 1000, taskMs: d("TaskDuration") * 1000,
-    requests: tab.reqs.slice(r0), sse: tab.sse.slice(s0), heap: m1.JSHeapUsedSize ?? 0, nodes: m1.Nodes ?? 0,
+    requests: tab.reqs.slice(r0), sse: tab.sse.slice(s0),
   };
 }
 
 // The requests a page makes on its own: not the event streams it holds open.
 export const ownRequests = (rs: Req[]) => rs.filter((r) => !r.stream && !/\/(events|stream)$/.test(new URL(r.url).pathname));
+// What requests took on the wire. One still on its way, or that failed, adds nothing; when not one of
+// them says, Chrome didn't tell, and that's NaN. No requests at all is a real 0.
+export const wireBytes = (rs: Pick<Req, "bytes">[]) => (rs.length && rs.every((r) => r.bytes === undefined) ? NaN : rs.reduce((t, r) => t + (r.bytes ?? 0), 0));
 // The same address asked for more than once (the sign-in token in it aside).
 export function duplicates(rs: Req[]): string[] {
   const n = new Map<string, number>();
