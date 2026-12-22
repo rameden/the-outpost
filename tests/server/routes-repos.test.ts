@@ -12,7 +12,7 @@ const s = await startRouteServer(camp);
 test("the repos, and each repo action for a folder that isn't linked", async () => {
   const notLinked = { link: "nope", path: "nope", name: "x" };
   await pins(s, [
-    ["GET", "/api/repos", null, 200, ["repos"]],
+    ["GET", "/api/repos", null, 200, ["repos", "unread"]],
     ["POST", "/api/repo/branch", notLinked, 400, ["error"]],
     ["POST", "/api/repo/commit", notLinked, 400, ["error"]],
     ["POST", "/api/repo/feedback", notLinked, 400, ["error"]],
