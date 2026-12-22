@@ -1,8 +1,9 @@
 // The shell sandbox (macOS and Linux): when it's on, commands the crew runs can't reach the network, can't
 // write outside the folder they're working in (plus temp folders), and can't read your keys or
-// .env files. Nor can one change what the outpost reads as settings when it next starts, before
-// any sandbox (its .env and tsconfig.json: startFiles), there or not, nor what it runs from (tsx's
-// compile cache in the temp folder: tsxCaches). Because of those limits they run without asking you first, which is what lets tests
+// .env files, nor give one another name to read it by (ENV_FILES). Nor can one change what the
+// outpost reads as settings when it next starts, before any sandbox (its .env and tsconfig.json:
+// startFiles), there or not, nor what it runs from (tsx's compile cache in the temp folder:
+// tsxCaches). Because of those limits they run without asking you first, which is what lets tests
 // and type checks run unattended. Anything that needs more (an install, a push) is asked for the
 // usual way and runs outside the sandbox only if you approve it. Nor can a sandboxed command start
 // something that runs outside it: on macOS nothing is opened through LaunchServices (`open` of an
@@ -20,10 +21,12 @@
 // its own network with nothing but its own localhost, so allowed hosts don't apply there yet.
 //
 // Linux differences: .env files are hidden in the folder the command works in (to a few levels
-// deep, outside node_modules and .git) rather than anywhere on disk, and localhost is the
-// sandbox's own: a server you run outside it can't be reached from inside. Nor, the other way,
-// can a server started in it be reached from outside, so a background process that will serve
-// (bash with background: true) asks to run outside the sandbox there (mustLeaveSandbox in tools.tool.ts).
+// deep, outside node_modules and .git) rather than anywhere on disk. Each one hidden is a mount
+// point, so it can't be renamed or removed either, and a folder that's moved takes what hides the
+// .env in it along. Localhost, too, is the sandbox's own: a server you run outside it can't be
+// reached from inside. Nor, the other way, can a server started in it be reached from outside, so
+// a background process that will serve (bash with background: true) asks to run outside the sandbox
+// there (mustLeaveSandbox in tools.tool.ts).
 //
 // Two things it's also used for, whether or not you turned it on, wherever it's available:
 //  - The simple read-only commands that never ask (ls, git status, git diff…) run inside it with
@@ -333,6 +336,18 @@ function cachesRules(plan: SandboxPlan): string {
   ].join("\n");
 }
 
+// macOS: .env and .env.anything, in any case. They're kept from being read by name, so the name has
+// to stay on them: a file renamed to anything else could be read. So none can be renamed, swapped
+// or removed, nor have another file renamed onto it. (Seatbelt asks one question, file-write-unlink,
+// for a rename's source, a file it replaces, both sides of a swap and a removal, so there's no
+// refusing the first without the last.) A hard link and a copy are refused already, as reads.
+// Temp folders aren't left out, as they are for git: a rename, or a clone, of a folder is asked about
+// the folder's own name only, so one with a .env in it can be moved to a temp folder, and only the
+// name still holds there. A new .env.example can be made, and any of them written in place.
+// What a name can't cover: a second hard link to the file made earlier, outside the sandbox, or the
+// file a .env that is a symlink leads to. Each can be read by its own name.
+const ENV_FILES = `/\\.${anyCase("env")}[^/]*$`;
+
 export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
   return [
@@ -371,12 +386,14 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     `(deny file-write* (require-all (regex #"${GIT_RUNS}") ${TEMP_DIRS.map((t) => `(require-not (subpath ${q(t)}))`).join(" ")}))`,
     // Nor may the folders the repositories are in be moved away or removed (heldFolders).
     heldRule(plan),
+    // Nor a .env file's name, which is what keeps it from being read (below).
+    `(deny file-write-unlink (regex #"${ENV_FILES}"))`,
     // Nor a linked folder's hook settings (wherever it is, temp folders included).
     hookSettingsRules(plan),
     // Nor tsx's compile cache, which the outpost runs from at its next start (tsxCaches).
     cachesRules(plan),
     // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.
-    `(deny file-read* ${sub([...PRIVATE_HOME.map((p) => join(HOME, p)), ...(plan.unreadable ?? [])])} (regex #"/\\.env[^/]*$") (regex #"${KEY_FILES}"))`,
+    `(deny file-read* ${sub([...PRIVATE_HOME.map((p) => join(HOME, p)), ...(plan.unreadable ?? [])])} (regex #"${ENV_FILES}") (regex #"${KEY_FILES}"))`,
     // Nor anything of another outpost's camp/ or the star chart's.
     otherCampsRule(camps),
   ].filter(Boolean).join("\n");
