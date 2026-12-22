@@ -80,7 +80,8 @@ export function priceLabel(model: string): string | undefined {
 // listed rate, so budgets still stop a run on it: counting it as free would switch the budget off
 // for exactly the models most likely to be expensive. Only for cost and budgets: the price shown
 // beside a model (priceLabel) stays blank until its real price is listed here. The same goes for
-// a DeepSeek or OpenAI model that isn't listed yet, so a new one may be counted high until it's added. Any other provider's model has no known price.
+// a DeepSeek or OpenAI model that isn't listed yet, so a new one may be counted high until it's added.
+// Any other provider's model has no known price (STAND_IN_RATE, below).
 const FAMILIES = ["fable", "mythos", "opus", "sonnet", "haiku"];
 function estimateRate(model: string): Rate | undefined {
   const family = FAMILIES.find((f) => model.startsWith(`claude-${f}-`));
@@ -89,6 +90,24 @@ function estimateRate(model: string): Rate | undefined {
   return Object.entries(RATES).filter(([id]) => id.startsWith(prefix)).map(([, r]) => r).sort((a, b) => b.input - a.input)[0];
 }
 
+// A model nothing is known about the price of (Gemini's, Groq's, a new maker's) is counted at the
+// dearest price in the table, each part of it. Counted as nothing, a run on one would never reach
+// its budget; counted high, it stops early, and what it's said to have cost is said to be a guess
+// wherever it's shown. So a free tier's use is counted too: nothing here can tell it's free.
+export const STAND_IN_RATE: Rate = Object.values(RATES).reduce<Required<Omit<Rate, "over">>>((top, r) => ({
+  input: Math.max(top.input, r.input), output: Math.max(top.output, r.output), cacheRead: Math.max(top.cacheRead, r.cacheRead ?? r.input * 0.1),
+}), { input: 0, output: 0, cacheRead: 0 });
+export const STAND_IN_LABEL = `$${STAND_IN_RATE.input} in / $${STAND_IN_RATE.output} out per million tokens`;
+
+// OpenRouter's free models say so in their names, and are the only ones free for certain.
+const FREE: Rate = { input: 0, output: 0, cacheRead: 0 };
+const isFree = (model: string) => /^openrouter:.*[:/]free$/.test(model);
+
+// Whether what this model costs is its own price (or its family's dearest, or free), and not the stand-in.
+export const priceKnown = (model: string) => isFree(model) || !!(rateOf(model) ?? estimateRate(model));
+
+const chargedAt = (model: string): Rate => rateOf(model) ?? estimateRate(model) ?? (isFree(model) ? FREE : STAND_IN_RATE);
+
 // searches: the web searches the API ran for it, left out when there were none.
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; searches?: number };
 
@@ -96,6 +115,12 @@ export type Usage = { input: number; output: number; cacheRead: number; cacheWri
 export function usageFrom(u: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; server_tool_use?: { web_search_requests?: number | null } | null }): Usage {
   const searches = u.server_tool_use?.web_search_requests ?? 0;
   return { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, ...(searches > 0 ? { searches } : {}) };
+}
+
+// Two calls' usage together.
+export function addUsage(a: Usage, b: Usage): Usage {
+  const searches = (a.searches ?? 0) + (b.searches ?? 0);
+  return { input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite, ...(searches > 0 ? { searches } : {}) };
 }
 
 // $10 for 1,000 web searches, beside the tokens. (One that failed isn't counted, and a web fetch is free.)
@@ -111,15 +136,13 @@ const tokenCost = (r: Rate, u: Usage) =>
 // What one request cost: whether it's past a price step is told by its own prompt, so this is asked
 // request by request and added up. For tokens already added up, plainCostOf.
 export function costOf(model: string, u: Usage): number {
-  const r = rateOf(model) ?? estimateRate(model);
-  return (r ? tokenCost(rateAt(r, u.input + u.cacheRead + u.cacheWrite), u) : 0) + searchCost(u);
+  return tokenCost(rateAt(chargedAt(model), u.input + u.cacheRead + u.cacheWrite), u) + searchCost(u);
 }
 
 // The same with every token at the model's ordinary price: for the usage of several requests added
 // up, where nothing says how long each prompt was. Low, then, when some were past a price step.
 export function plainCostOf(model: string, u: Usage): number {
-  const r = rateOf(model) ?? estimateRate(model);
-  return (r ? tokenCost(r, u) : 0) + searchCost(u);
+  return tokenCost(chargedAt(model), u) + searchCost(u);
 }
 
 export const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);

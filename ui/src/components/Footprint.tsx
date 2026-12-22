@@ -9,7 +9,8 @@ const SHOWN = 6;
 export const footprintEmpty = (f: Footprint) => !f.worktrees.length && !f.files.length && !f.uploads.length && !f.records;
 
 export function FootprintList({ f }: { f: Footprint }) {
-  if (footprintEmpty(f)) return <p className="meta">It left nothing else behind.</p>;
+  const unsure = f.unsure && <p className="meta">{f.unsure}</p>; // uploads it may have been sent, which stay
+  if (footprintEmpty(f)) return unsure || <p className="meta">It left nothing else behind.</p>;
   const upFiles = f.uploads.reduce((n, u) => n + u.files, 0);
   const upBytes = f.uploads.reduce((n, u) => n + u.bytes, 0);
   return (
@@ -23,6 +24,7 @@ export function FootprintList({ f }: { f: Footprint }) {
         {f.records > 0 && <li>{f.records} {plural(f.records, "record")} of its runs (transcripts and Undo copies)</li>}
       </ul>
       <p className="meta">Deleted for good. A worktree with uncommitted changes is left as it is, and files git tracks stay.</p>
+      {unsure}
     </div>
   );
 }

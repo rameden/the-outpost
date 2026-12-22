@@ -34,7 +34,7 @@ export async function writeUp(from: WriteUpFrom, o: { project?: string; ask?: ty
   const prompt = `<asked>\n${clip(from.asked, 800)}\n</asked>\n\n<notes>\n${from.notes}\n</notes>\n\n<files>\n${files}\n</files>` +
     (from.commits.length ? `\n\n<commits>\n${from.commits.slice(0, 30).join("\n")}\n</commits>` : "");
   try {
-    const out = (await (o.ask ?? askSmall)(SYSTEM, prompt, 900, { project: o.project })).trim().replace(/^```(?:markdown|md)?\n([\s\S]*)\n```$/, "$1").trim();
+    const out = (await (o.ask ?? askSmall)(SYSTEM, prompt, 900, { project: o.project, what: "A pull request's opening" })).trim().replace(/^```(?:markdown|md)?\n([\s\S]*)\n```$/, "$1").trim();
     // An answer far longer than the notes isn't a write-up of them.
     return out && out.length <= from.notes.length * 1.5 + 400 ? out : null;
   } catch { return null; }

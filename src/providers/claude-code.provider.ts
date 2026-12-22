@@ -158,6 +158,8 @@ export type ClaudeCodeRun = CliRun & {
   // called as allowance n (1-based) begins and returns what the model is told; the caller says so
   // in the feed there too. Left out, running out of turns ends the run, as it always did.
   carryOn?: { times: number; next: (n: number) => string };
+  // More for Claude Code's own environment, on top of what the camp always gives it.
+  env?: Record<string, string>;
 };
 
 // Tests swap in a fake `query` (Claude Code itself can't run in the test suite).
@@ -184,7 +186,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   // Stop before the session starts (while the sign-in is checked, or before the run was called):
   // the run ends here. The abort listener below is added only once these awaits are over, and a
   // listener added to a signal already aborted never fires, so each await is followed by a look.
-  const halted = (): CliResult => ({ text: "\n\n[Stopped by the user.]", turns: 0, usage: zero(), costUsd: 0, spentLive: 0, status: "stopped" });
+  const halted = (): CliResult => ({ text: "\n\n[Stopped by the user.]", said: "", turns: 0, usage: zero(), costUsd: 0, spentLive: 0, status: "stopped" });
   if (r.signal?.aborted) return halted();
   let login: LoginStatus;
   try {
@@ -283,7 +285,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     includePartialMessages: true,
     maxTurns: r.maxTurns,
     ...(r.budgetLeftUsd != null ? { maxBudgetUsd: Math.max(0.01, r.budgetLeftUsd) } : {}),
-    env: cliEnv(),
+    env: { ...cliEnv(), ...r.env },
   };
 
   let text = "";
@@ -318,8 +320,8 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     if (r.overBudget?.() && !abort.signal.aborted) { budgetStop = true; abort.abort(); }
   };
   const stopped = (): CliResult => budgetStop
-    ? { ...soFar(), status: "over_budget", text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` }
-    : { ...soFar(), status: "stopped", text: text + "\n\n[Stopped by the user.]" };
+    ? { ...soFar(), status: "over_budget", said: text, text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` }
+    : { ...soFar(), status: "stopped", said: text, text: text + "\n\n[Stopped by the user.]" };
   // The watch for a session gone quiet (QUIET_LIMIT_MS). calls: the tool calls asked for and not
   // yet answered; while there are any, the wait is for a tool (or for you), not for the model.
   let heardAt = Date.now(), wentQuiet = false;
@@ -449,11 +451,11 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   const base = { turns, usage, costUsd: resultMsg.total_cost_usd ?? spentLive, spentLive };
   const end = endOf(resultMsg, endSaw);
   if (end === "done") return { ...base, status: "done", text: (("result" in resultMsg && resultMsg.result) || text).trim() };
-  if (end === "out_of_turns") return { ...base, status: "out_of_turns", text }; // agent.service.ts adds the note
-  if (end === "over_budget") return { ...base, status: "over_budget", text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` };
-  if (end === "refused") return { ...base, status: "refused", text: text + "\n\n[Stopped: the model declined this request.]" };
-  if (end === "cut_off") return { ...base, status: "cut_off", text: text + "\n\n[Stopped: the model reached its token limit before it finished. Reply to carry on from here.]" };
-  if (end === "full") return { ...base, status: "cut_off", text: text + "\n\n[Stopped: the conversation filled the model's context window. Reply to carry on from here.]" };
+  if (end === "out_of_turns") return { ...base, status: "out_of_turns", said: text, text }; // agent.service.ts adds the note
+  if (end === "over_budget") return { ...base, status: "over_budget", said: text, text: text + `\n\n[Stopped: this ${w("expedition")} reached its budget.]` };
+  if (end === "refused") return { ...base, status: "refused", said: text, text: text + "\n\n[Stopped: the model declined this request.]" };
+  if (end === "cut_off") return { ...base, status: "cut_off", said: text, text: text + "\n\n[Stopped: the model reached its token limit before it finished. Reply to carry on from here.]" };
+  if (end === "full") return { ...base, status: "cut_off", said: text, text: text + "\n\n[Stopped: the conversation filled the model's context window. Reply to carry on from here.]" };
   if (end !== "error") throw failure(new Error(`Claude Code stopped for a reason this run doesn't handle (${end.unknown}).`), { ...base, text }, r.model);
   const why = ("errors" in resultMsg ? resultMsg.errors : []).join("; ") || ("result" in resultMsg && resultMsg.result) || resultMsg.subtype;
   throw failure(new Error(`Claude Code stopped with an error: ${why}`), { ...base, text }, r.model);
@@ -523,6 +525,11 @@ export type OneCallResult = { text: string; usage: CliUsage; costUsd: number; wa
 export type OneCallLimit = CliFailure & { limit: number | true };
 const oneLineOf = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 160);
 
+// Claude Code with the model's thinking off, for a model that takes that (small.provider.ts says which).
+export const NO_THINKING_ENV: Record<string, string> = {
+  CLAUDE_CODE_DISABLE_THINKING: "1",
+  CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ thinking: { type: "disabled" } }),
+};
 const ONE_CALL_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   ENABLE_TOOL_SEARCH: "false",
@@ -683,7 +690,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
   return { text, usage, costUsd: costUsd || spent(), warm: !!got };
 }
 
-// A single question with no tools (the eval judge, on the subscription).
+// A single question with no tools (the eval judge, on the subscription). The camp's own small jobs go through small.provider.ts.
 export async function askClaudeCode(system: string, prompt: string, model: string): Promise<{ text: string; costUsd: number }> {
   legacyOnly();
   const r = await runClaudeCode({

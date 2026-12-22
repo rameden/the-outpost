@@ -60,7 +60,7 @@ export async function notesAfterEdits(dir: string, notes: string, edits: HandEdi
   if (!diff.trim()) return stale;
   const cut = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[… the rest of the diff is left out for length]` : diff;
   try {
-    const out = (await (o.ask ?? askSmall)(SYSTEM, `<notes>\n${notes}\n</notes>\n\n<hand-edits>\n${cut}\n</hand-edits>`, 1200, { project: o.project })).trim();
+    const out = (await (o.ask ?? askSmall)(SYSTEM, `<notes>\n${notes}\n</notes>\n\n<hand-edits>\n${cut}\n</hand-edits>`, 1200, { project: o.project, what: "Notes after hand edits" })).trim();
     // An answer far longer than what it was given isn't a rewrite of it.
     return out && out.length <= notes.length * 2 + 600 ? { notes: out, rewritten: true } : stale;
   } catch { return stale; }

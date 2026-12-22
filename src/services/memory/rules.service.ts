@@ -458,7 +458,7 @@ export async function runEngine(o: EngineOptions = {}): Promise<EngineReport> {
   const dry = o.propose === false, proposer = o.propose || keepingProposer;
   let calls = 0;
   // Asked with the project a group touches, so a project you've marked confidential stays on Claude (small.provider.ts).
-  const askFor = (project?: string): Ask => async (s, p, max = 900) => { calls++; return o.ask ? o.ask(s, p, max) : askSmall(s, p, max, { project }); };
+  const askFor = (project?: string): Ask => async (s, p, max = 900) => { calls++; return o.ask ? o.ask(s, p, max) : askSmall(s, p, max, { project, what: "Reading the rules" }); };
   const where = o.where;
   const pieces = (o.pieces ?? livePieces()).filter((p) => !where || inPlace(where, p));
   const rules = o.rules ?? loadRules().rules;

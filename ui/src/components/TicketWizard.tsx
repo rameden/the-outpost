@@ -27,6 +27,7 @@ import { startBrief, ticketBranch } from "./JiraPage.tsx";
 import { STATUS_NAMES, isOutpostKey, useTickets } from "../stores/tickets.store.ts";
 import { useJiraSearch } from "../hooks/useJiraSearch.ts";
 import { useRepos } from "../hooks/useRepos.ts";
+import { useHeldUploads } from "../hooks/useHeldUploads.ts";
 import { w } from "../utils/words.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 export const WIZARD_STEPS = ["Ticket", "Details", "Where", "Who", "Start"] as const;
@@ -104,6 +105,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   // Extra context: files, images (a design, a screenshot) and links (a Figma page) to go with the
   // ticket. They're uploaded as you add them, into one batch the ticket itself joins at the end.
   const [extras, setExtras] = useState<PendingAttachment[]>([]);
+  useHeldUploads(extras.map((a) => a.path));
   const batch = useRef<string | undefined>(undefined);
   const nextKey = useRef(0);
   const [linkTyped, setLinkTyped] = useState("");

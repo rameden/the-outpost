@@ -690,3 +690,77 @@ test("a 429 is asked again when the provider said, as seconds or a date, and not
   await assert.rejects(ask(), (e: any) => e.passing && e.retryAfterMs === 90_000);
   assert.equal(calls, 1);
 });
+
+// ---------- Two calls at one index, a refusal, and pictures from tools ----------
+const streamed = (deltas: any[], finish = "stop"): Handler => (_req, res) => {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.end([...deltas.map((delta) => chatFrame({ choices: [{ delta }] })), chatFrame({ choices: [{ delta: {}, finish_reason: finish }] })].join("") + "data: [DONE]\n\n");
+};
+const TOOLS = [{ name: "read_file", description: "Read", input_schema: { type: "object", properties: {} } }];
+const callsFrom = async (deltas: any[]) => {
+  handle = streamed(deltas, "tool_calls");
+  const r = await p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }], tools: TOOLS });
+  return { stop: r.stop_reason, calls: r.content.filter((b) => b.type === "tool_use").map((b) => [b.name, b.input]) };
+};
+const call = (index: number | undefined, id: string | undefined, name: string | undefined, args: string) =>
+  ({ tool_calls: [{ ...(index === undefined ? {} : { index }), ...(id ? { id } : {}), type: "function", function: { ...(name ? { name } : {}), arguments: args } }] });
+
+test("two tool calls sent under one index are two calls", async () => {
+  const both = { stop: "tool_use", calls: [["read_file", { path: "a" }], ["read_file", { path: "b" }]] };
+  assert.deepEqual(await callsFrom([call(0, "c1", "read_file", '{"path":"a"}'), call(0, "c2", "read_file", '{"path":"b"}')]), both, "whole calls, each with its own id");
+  assert.deepEqual(await callsFrom([call(0, "c1", "read_file", ""), call(0, undefined, undefined, '{"path":'), call(0, undefined, undefined, '"a"}'), call(0, "c2", "read_file", '{"pa'), call(0, undefined, undefined, 'th":"b"}')]), both, "each in pieces");
+  assert.deepEqual(await callsFrom([call(0, undefined, "read_file", '{"path":"a"}'), call(0, undefined, "read_file", '{"path":"b"}')]), both, "with no ids");
+});
+
+test("one tool call sent in pieces stays one call, however its pieces are labelled", async () => {
+  const one = { stop: "tool_use", calls: [["read_file", { path: "a" }]] };
+  assert.deepEqual(await callsFrom([call(0, "c1", "read_file", '{"path":'), call(0, "c1", "read_file", '"a"}')]), one, "its id and name on every piece");
+  assert.deepEqual(await callsFrom([call(0, "c1", "read_file", '{"path":'), call(0, "c9", undefined, '"a"}')]), one, "a new id on a piece that names no tool");
+  assert.deepEqual(await callsFrom([call(0, "c1", "read_file", '{"path":'), call(0, "c2", "read_file", '"a"}')]), one, "a new id on every piece");
+  assert.deepEqual(await callsFrom([call(1, "c2", "read_file", '{"path":"b"}'), call(0, "c1", "read_file", '{"path":"a"}')]),
+    { stop: "tool_use", calls: [["read_file", { path: "a" }], ["read_file", { path: "b" }]] }, "and two at their own indexes keep their order");
+});
+
+test("a refusal sent as one isn't taken for a finished answer", async () => {
+  handle = streamed([{ role: "assistant", content: null }, { refusal: "I can't help " }, { refusal: "with that." }]);
+  const r = await p.providerChat({ provider: "openai", model: "gpt-4o", system: "S", messages: [{ role: "user", content: "go" }] });
+  assert.deepEqual([r.stop_reason, r.content], ["refusal", [{ type: "text", text: "I can't help with that." }]]);
+});
+
+const shot = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } };
+const lookedAt = (content: any) => [
+  { role: "user" as const, content: "How does it look?" },
+  { role: "assistant" as const, content: [{ type: "tool_use", id: "t1", name: "screenshot", input: {} }, { type: "tool_use", id: "t2", name: "read_file", input: {} }] },
+  { role: "user" as const, content: [{ type: "tool_result", tool_use_id: "t1", content }, { type: "tool_result", tool_use_id: "t2", content: "words" }, { type: "text", text: "Carry on." }] },
+];
+
+test("a picture a tool returned is shown to a model that takes pictures, after the results", () => {
+  const out = p.toChatMessages("", lookedAt([{ type: "text", text: "The page." }, shot]), { toolImages: true });
+  assert.deepEqual(out.slice(2).map((m) => m.role), ["tool", "tool", "user"], "no message comes between a reply's results");
+  assert.match(out[2].content, /^The page\.\n\[The image this returned is in the message after the results\.\]$/);
+  assert.equal(out[3].content, "words");
+  assert.match(out[4].content[0].text, /tool call t1\. It's that tool's output, not something the user sent/);
+  assert.deepEqual(out[4].content.slice(1), [{ type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }, { type: "text", text: "Carry on." }]);
+
+  const items = p.toResponsesInput(lookedAt([shot]), { toolImages: true });
+  assert.deepEqual(items.slice(3, 5).map((i) => [i.type, i.call_id]), [["function_call_output", "t1"], ["function_call_output", "t2"]]);
+  assert.deepEqual(items[5].content.slice(1), [{ type: "input_image", image_url: "data:image/png;base64,AAAA" }, { type: "input_text", text: "Carry on." }]);
+});
+
+test("a model that can't be shown a tool's picture, or its PDF, is told so and what to do", () => {
+  for (const out of [p.toChatMessages("", lookedAt([shot]))[2].content, p.toResponsesInput(lookedAt([shot]))[3].output]) assert.match(out, /^\[This returned an image that you can't be shown: ask for what's in it as text/);
+  assert.match(p.toChatMessages("", lookedAt([shot, shot]))[2].content, /returned 2 images that you can't be shown/);
+  assert.match(p.toChatMessages("", lookedAt([{ type: "document", source: {} }]), { toolImages: true })[2].content, /returned a PDF, which can't be shown here/);
+  const linked = p.toChatMessages("", [{ role: "user", content: [{ type: "image", source: { type: "url", url: "https://example.com/a.png" } }] }]);
+  assert.match(linked[0].content, /attached in a way it can't be sent on/, "one given as a link isn't dropped without a word");
+});
+
+test("which of the two it's sent goes by whether the model is known to take pictures", async () => {
+  const sent = async (provider: string, model: string) => {
+    let body: any;
+    handle = (req, res, b) => { body = b; streamed([{ content: "ok" }])(req, res, b); };
+    await p.providerChat({ provider, model, system: "", messages: lookedAt([shot]) });
+    return JSON.stringify(body.messages).includes("image_url");
+  };
+  assert.deepEqual([await sent("openai", "gpt-4o"), await sent("groq", "llama-4-scout"), await sent("groq", "llama-fast"), await sent("openai", "o3-mini")], [true, true, false, false]);
+});

@@ -39,6 +39,9 @@ export type CliResult = {
   // refused: the model declined the request (Claude Code's only: a runner fails the run on one).
   status: "done" | "refused" | "cut_off" | "out_of_turns" | "over_budget" | "stopped";
   text: string;
+  // The model's own words alone, on a run that ended any way but done: text has the camp's line
+  // about the ending after them ("[Stopped: the model declined this request.]").
+  said?: string;
   turns: number;
   usage: CliUsage;
   costUsd: number;

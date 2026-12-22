@@ -5,8 +5,11 @@
 // quests, and a scheduled job's "nobody is at the keyboard" mode stays with that job.
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { priceKnown } from "./costs.service.js";
 
-export type Ledger = { spent: number; budget?: number };
+// unpriced: the models used so far whose price isn't known, so what they spent is counted at the
+// stand-in price (costs.service.ts) and the run says so.
+export type Ledger = { spent: number; budget?: number; unpriced?: string[] };
 // Where an expedition works inside a linked repo: its own worktree and branch instead of the
 // folder that was linked. Keyed by link name; the file tools and the shell follow it.
 // ready: the camp has run the link's setup commands in this (new) worktree, so a follow-up doesn't run them again.
@@ -63,6 +66,12 @@ const store = new AsyncLocalStorage<RunContext>();
 export const currentExpeditionId = () => store.getStore()?.expeditionId;
 export const currentQuestId = () => store.getStore()?.questId;
 export const currentLedger = () => store.getStore()?.ledger;
+// This run is about to ask a model. True the first time it's one with no known price.
+export function noteUnpriced(model: string, ledger = currentLedger()): boolean {
+  if (!ledger || priceKnown(model) || ledger.unpriced?.includes(model)) return false;
+  (ledger.unpriced ??= []).push(model);
+  return true;
+}
 export const currentSignal = () => store.getStore()?.signal;
 
 // The call a piece of work is done for, when a CLI (Claude Code, an ACP runner) asked for it

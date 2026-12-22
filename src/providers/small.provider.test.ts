@@ -19,16 +19,18 @@ chmodSync(fakeClaude, 0o755);
 process.env.CLAUDE_CODE_EXECUTABLE = fakeClaude;
 
 // Another provider that takes the request and never answers it; it notes when the caller hangs up.
-let hungUp = 0, asked = 0;
+// (groqSays: what it streams back instead, for the tests of how a reply ended.)
+let hungUp = 0, asked = 0, groqSays: any[] | null = null, groqBody: any;
 const slow = http.createServer((req, res) => {
   if (req.url === "/models") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ data: [{ id: "llama-fast" }] })); }
   asked++;
+  if (groqSays) { let raw = ""; req.on("data", (c) => (raw += c)); req.on("end", () => { groqBody = JSON.parse(raw); res.writeHead(200, { "content-type": "text/event-stream" }); res.end(groqSays!.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n"); }); return; }
   res.on("close", () => { if (!res.writableEnded) hungUp++; });
 });
 process.env.PROVIDER_BASE_URL_GROQ = await listenLocally(slow);
 delete process.env.GROQ_API_KEY;
 
-const { askSmall, smallHeldUntil, smallModelFor, SMALL_MODEL } = await import("./small.provider.ts");
+const { askSmall, askSmallFully, smallHeldUntil, smallModelFor, SmallJobEnded, thinksHow, SMALL_MODEL, THINKING_ROOM } = await import("./small.provider.ts");
 const { useQueryForTests } = await import("./claude-code.provider.ts");
 const { connectProvider, disconnectProvider } = await import("./providers.provider.ts");
 const { listModels } = await import("./models.provider.ts");
@@ -36,7 +38,7 @@ const { setSmallModel } = await import("../services/outposts/settings.service.ts
 const auto = await import("../services/routing/autoroute.service.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 after(async () => { useQueryForTests(null); rl.close(); await api.close(); slow.closeAllConnections(); slow.close(); });
-beforeEach(() => { api.seen.length = 0; hungUp = 0; asked = 0; script = () => ({ whole: true, text: "a small answer" }); setSmallModel(null); process.env.CAMP_RUNTIME = "api"; auto.setRoutingForTests(null); });
+beforeEach(() => { api.seen.length = 0; hungUp = 0; asked = 0; groqSays = null; script = () => ({ whole: true, text: "a small answer" }); setSmallModel(null); process.env.CAMP_RUNTIME = "api"; auto.setRoutingForTests(null); });
 
 // Stop once the job's request is out (`out` says when); the job then has two seconds to notice
 // (unstopped, each stand-in takes far longer).
@@ -132,4 +134,88 @@ test("what holds small jobs back is a limit on the whole plan, or a weekly one o
   assert.equal(smallHeldUntil(), null);
   noteRateLimit({ status: "rejected", rateLimitType: "seven_day", resetsAt });
   assert.equal(smallHeldUntil(), until, "but not round a limit on the whole plan");
+});
+
+// ---------- How a reply ended ----------
+const { recentQuests } = await import("../stores/questlog.store.ts");
+const { withExpedition, currentLedger } = await import("../services/run/context.service.ts");
+
+// One route's way of ending a reply each way, on: which model, and what it's to say.
+type Ways = Record<"done" | "cut_off" | "refused" | "stopped" | "empty", () => void>;
+const anthropicSays = (text: string, stop: Reply["stop"]) => () => { script = () => ({ whole: true, text, stop, usage: { input_tokens: 1000, output_tokens: 100 } }); };
+const groqStreams = (delta: any, finish: string) => () => { groqSays = [{ choices: [{ delta }] }, { choices: [{ delta: {}, finish_reason: finish }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }]; };
+const planSays = (text: string, stop: string, over: any = {}) => () => useQueryForTests((async function* ({ prompt }: any) {
+  for await (const _first of prompt) break;
+  yield { type: "assistant", message: { content: text ? [{ type: "text", text }] : [], stop_reason: stop, usage: { input_tokens: 1000, output_tokens: 100 } }, parent_tool_use_id: null };
+  yield { type: "result", subtype: "success", is_error: false, result: text, stop_reason: stop, num_turns: 1, total_cost_usd: 0.002, usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...over };
+}) as any);
+const ROUTES: { name: string; on: () => Promise<void>; ways: Ways }[] = [
+  { name: "the Anthropic API", on: async () => {}, ways: {
+    done: anthropicSays("Freeze dates", "end_turn"), cut_off: anthropicSays("Freeze da", "max_tokens"), refused: anthropicSays("I can't help with that", "refusal"),
+    stopped: anthropicSays("Freeze", "something_new"), empty: anthropicSays("  ", "end_turn") } },
+  { name: "another provider", on: async () => { groqSays = [{ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }]; await connectProvider("groq", "good-key-123456"); setSmallModel("groq:llama-fast"); }, ways: {
+    done: groqStreams({ content: "Freeze dates" }, "stop"), cut_off: groqStreams({ content: "Freeze da" }, "length"), refused: groqStreams({ content: "I can't help with that" }, "content_filter"),
+    stopped: groqStreams({ content: "Freeze" }, "SAFETY"), empty: groqStreams({ content: "" }, "stop") } },
+  { name: "a Claude subscription", on: async () => { process.env.CAMP_RUNTIME = "claude-code"; }, ways: {
+    done: planSays("Freeze dates", "end_turn"), cut_off: planSays("Freeze da", "max_tokens"), refused: planSays("I can't help with that", "refusal"),
+    stopped: planSays("Freeze", "end_turn", { subtype: "error_max_turns", is_error: true }), empty: planSays("", "end_turn") } },
+];
+
+for (const route of ROUTES) test(`how a small reply ended is told apart on ${route.name}, and what isn't an answer is never handed on`, async () => {
+  await route.on();
+  try {
+    for (const way of ["done", "cut_off", "refused", "stopped", "empty"] as const) {
+      route.ways[way]();
+      const r = await askSmallFully("Name it.", "x", 40);
+      assert.equal(r.ended, way);
+      assert.equal(r.text, way === "done" ? "Freeze dates" : way === "cut_off" ? "Freeze da" : "", `${way}: the words of a refusal aren't given out as an answer`);
+      assert.ok(r.usage.output >= 100, `${way}: it was paid for all the same`);
+      const line = recentQuests(1)[0];
+      assert.deepEqual([line.kind, line.status, line.usage?.output], ["small", way === "done" || way === "cut_off" || way === "refused" ? way : "error", r.usage.output]);
+      if (way === "done") assert.equal(await askSmall("Name it.", "x", 40), "Freeze dates");
+      else await assert.rejects(askSmall("Name it.", "x", 40), (e: any) => e instanceof SmallJobEnded && e.reply.ended === way && !/can't help/.test(e.message));
+      const withRest = askSmall("Name it.", "x", 40, { ifCut: " [cut short]" });
+      if (way === "cut_off") assert.equal(await withRest, "Freeze da [cut short]");
+      else if (way !== "done") await assert.rejects(withRest, SmallJobEnded);
+      else await withRest;
+    }
+  } finally { useQueryForTests(null); disconnectProvider("groq"); setSmallModel(null); }
+});
+
+test("a small job asks each Claude model not to think, or to think little with room for it", async () => {
+  const sent = async (model: string) => { setSmallModel(model); await askSmall("Name it.", "x", 40); const b = api.seen.at(-1)!.body; return [b.max_tokens, b.thinking, b.output_config]; };
+  assert.deepEqual(await sent("claude-haiku-5-5"), [40, { type: "disabled" }, undefined]);
+  assert.deepEqual(await sent("claude-haiku-4-5-20251001"), [40, { type: "disabled" }, undefined]);
+  assert.deepEqual(await sent("claude-sonnet-5-5"), [40, { type: "between_tools" }, { effort: "low" }]);
+  for (const m of ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-fable-5-2"]) assert.deepEqual(await sent(m), [40 + THINKING_ROOM, undefined, { effort: "low" }], m);
+  assert.equal(thinksHow("claude-something-9"), "always", "one that isn't known is given the room");
+});
+
+test("a model that won't take the thinking setting is asked once more without it; any other refusal of the request isn't", async () => {
+  let n = 0;
+  script = (b) => (n++, b.thinking ? { status: 400, message: "thinking.type: disabled isn't supported on this model" } : { whole: true, text: "Freeze dates" });
+  assert.equal(await askSmall("Name it.", "x", 40), "Freeze dates");
+  assert.deepEqual([n, api.seen.at(-1)!.body.max_tokens], [2, 40 + THINKING_ROOM]);
+  n = 0;
+  script = () => (n++, { status: 400, message: "prompt is too long" });
+  await assert.rejects(askSmall("Name it.", "x", 40), /too long/);
+  assert.equal(n, 1);
+});
+
+test("what a small job costs goes to the run it was asked in, and to nobody when there's none", async () => {
+  script = () => ({ whole: true, text: "ok", usage: { input_tokens: 100_000, output_tokens: 1_000 } });
+  await askSmall("S", "x", 40, { what: "Names a conversation" });
+  const loose = recentQuests(1)[0];
+  assert.deepEqual([loose.expedition, loose.task], [undefined, "Names a conversation"]);
+  assert.ok(loose.costUsd! > 0);
+  await withExpedition({ id: "run-1", budget: 5 } as any, async () => {
+    await askSmall("S", "x", 40);
+    assert.ok(Math.abs(currentLedger()!.spent - loose.costUsd!) < 1e-9, "counted against the run's budget");
+    assert.equal(recentQuests(1)[0].expedition, "run-1", "and on the log under the run");
+  });
+  let told: any;
+  const before = recentQuests(50).length;
+  await askSmall("S", "x", 40, { onSpent: (s) => { told = s; } });
+  assert.equal(told.costUsd, loose.costUsd);
+  assert.equal(recentQuests(50).length, before, "whoever keeps its own record gets no second line");
 });

@@ -8,13 +8,12 @@
 // the crew's answer, or a call of the bug_report tool with its id). If what refers to what can't
 // be worked out, nothing is deleted for its age that time round. Nor is one that was opened in the
 // last day (it may be on the page now), which the store keeps track of.
-import { readFileSync } from "node:fs";
 import { MAX_REPORT_DAYS, type BugReportSummary } from "../../shared/bugreport.js";
 import { date } from "../../shared/dates.js";
-import { FEED_PATH } from "../../stores/feed.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { sweepReports, type ReportLimits, type Swept } from "../../stores/bugreports.store.js";
 import { flatTrim } from "../../utils/helpers.js";
+import { feedReports } from "../outposts/uploadrefs.service.js";
 import { loadTickets } from "../projects/tickets.service.js";
 import { emit } from "../run/events.service.js";
 
@@ -29,8 +28,9 @@ export function referencedReports(): Set<string> {
     named(t.title); named(t.description); t.criteria.forEach(named);
   }
   for (const t of allTurns()) { named(t.task); named(t.reply); }
-  // The feed is where a conversation's tool calls are kept. No feed yet is nothing referred to; one that can't be read isn't.
-  try { named(readFileSync(FEED_PATH, "utf8")); } catch (e: any) { if (e?.code !== "ENOENT") throw e; }
+  // The feed is where a conversation's tool calls are kept, its older lines in the feed's archive.
+  // No feed yet is nothing referred to; one that can't be read, or an archive that can't, isn't: this throws.
+  for (const id of feedReports()) ids.add(id);
   return ids;
 }
 
@@ -51,19 +51,19 @@ export function sweptLine(s: Swept, days = MAX_REPORT_DAYS): string {
 }
 
 // The sweep, with what it's told to hold back, said afterwards. Answers what went.
-export function tidyReports(o: { now?: number; up?: number; limits?: ReportLimits; referenced?: () => Set<string> } = {}): Swept & { unsure?: true } {
+export function tidyReports(o: { now?: number; up?: number; limits?: ReportLimits; referenced?: () => Set<string> } = {}): Swept & { unsure?: string } {
   let keep: (id: string) => boolean;
-  let unsure = false;
+  let unsure: string | undefined;
   try {
     const held = (o.referenced ?? referencedReports)();
     keep = (id) => held.has(id);
-  } catch {
-    unsure = true;
+  } catch (e: any) {
+    unsure = String(e?.message ?? e);
     keep = () => true;
   }
   const swept = sweepReports({ now: o.now, up: o.up, limits: o.limits, keep });
   const line = sweptLine(swept, o.limits?.days);
   if (line) emit({ type: "notice", who: "Housekeeping", emoji: "🧹", depth: 0, text: `${line}` });
   if (swept.old.length) emit({ type: "changed", what: "reports" });
-  return { ...swept, ...(unsure ? { unsure: true as const } : {}) };
+  return { ...swept, ...(unsure ? { unsure } : {}) };
 }

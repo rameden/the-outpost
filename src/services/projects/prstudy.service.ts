@@ -368,7 +368,7 @@ export async function studyPullRequests(projectId: string, deps: StudyDeps = {})
 async function studyOnce(projectId: string, deps: StudyDeps): Promise<StudyResult> {
   const { repo } = await projectRepo(projectId);
   const fetch = deps.fetch ?? ghFetcher;
-  const ask: Ask = deps.ask ?? ((s, p) => askSmall(s, p, 1500, { project: projectId }));
+  const ask: Ask = deps.ask ?? ((s, p) => askSmall(s, p, 1500, { project: projectId, what: "PR study" }));
   const was = studyMark(projectId);
   // A project whose link now points at another repository starts again from the beginning.
   const same = was?.repo.toLowerCase() === repo.toLowerCase();

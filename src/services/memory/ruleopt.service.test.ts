@@ -8,6 +8,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { handClock, HOUR } from "../../../tests/helpers/held-day.ts";
 
 enterSandbox("rule-optimize");
 const O = await import("./ruleopt.service.ts");
@@ -165,7 +166,9 @@ test("a tighten is made on its own and can be undone; a merge waits out the veto
   // The merge, after its 24 hours.
   const [merge] = waiting("rule-merge");
   assert.equal(merge.level, 2);
-  assert.equal(k.applyDue(Date.parse(merge.hold!.until) + 1), 1);
+  const clock = handClock();
+  k.markShown([merge.id], "page", clock.at);
+  assert.equal(clock.open(24 * HOUR, (at) => k.applyDue(at)), 1);
   const file = R.loadRules();
   assert.deepEqual(texts("camp"), [loose.text, "Sign every commit with `git commit -S`"].sort());
   assert.deepEqual(file.archive.map((x) => [x.id, /merged into/.test(x.reason ?? "")]), [[b.id, true]], "the one it absorbed is retired");
@@ -436,7 +439,9 @@ test("a strong rule for a full place comes as a trade with its weakest rule, hel
   assert.equal(r.levels[2], 1);
   const [p] = k.proposals();
   assert.deepEqual([p.kind === "rule" && p.change, p.kind === "rule" && p.rules, p.mark?.kind], ["trade", [full[0].id], "rule-trade"]);
-  k.applyDue(Date.parse(p.hold!.until) + 1);
+  const clock = handClock();
+  k.markShown([p.id], "page", clock.at);
+  clock.open(24 * HOUR, (at) => k.applyDue(at));
   const file = R.loadRules();
   assert.deepEqual([file.rules.length, file.rules.some((x) => x.text === "Never deploy on a Friday"), file.archive.map((x) => x.id)], [R.RULE_CAPS.camp, true, [full[0].id]]);
 });

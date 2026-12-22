@@ -90,9 +90,10 @@ export function parseIdeas(raw: string): Idea[] {
 // Ask for ideas for a project and put them in your notes. replace: the suggestions for it that
 // you never kept are cleared out first (and remembered as passed on, so they don't come back).
 export async function suggestIdeas(p: Project, o: { replace?: boolean; ask?: typeof askSmall; now?: Date } = {}): Promise<{ added: Note[]; cleared: number }> {
+  // Asked first: when no answer comes (or it's refused, or cut off), the ones you have stay.
+  const raw = await (o.ask ?? askSmall)(SYSTEM, ideaFacts(p, o.now), 1800, { project: p.id, what: "Suggesting ideas" });
   let cleared = 0;
   if (o.replace) for (const n of openIdeas(p.id)) { passIdea(n); if (removeNote(n.id)) cleared++; }
-  const raw = await (o.ask ?? askSmall)(SYSTEM, ideaFacts(p, o.now), 1800, { project: p.id });
   const known = [...loadNotes().map((n) => n.title), ...passedIdeas(p.id)];
   const fresh = parseIdeas(raw).filter((i) => !known.some((t) => same(t, i.title)));
   const when = (o.now ?? new Date()).toISOString();

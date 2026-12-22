@@ -10,6 +10,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { handClock, HOUR } from "../../../tests/helpers/held-day.ts";
 
 enterSandbox("rule-engine");
 const E = await import("./rules.service.ts");
@@ -370,11 +371,13 @@ test("each outcome lands at its level: a strong add waits out the veto and is th
   const push = k.proposals().find((p) => p.kind === "rule" && p.after === RULES.push)!;
   const small = k.proposals().find((p) => p.kind === "rule" && p.after === RULES.small)!;
   assert.deepEqual([push.level, push.mark?.evidence, small.level, !!small.hold], [2, { pieces: 5, days: 5, strong: true }, 3, false]);
-  const until = Date.parse(push.hold!.until);
-  assert.ok(Math.abs(until - Date.now() - 24 * 3_600_000) < 60_000, "held for 24 hours");
+  const clock = handClock();
+  k.markShown([push.id], "page", clock.at);
+  const until = Date.parse(k.proposals().find((p) => p.id === push.id)!.hold!.until!);
+  assert.ok(Math.abs(until - clock.at.wall - 24 * 3_600_000) < 60_000, "held for 24 hours");
   assert.equal(R.rulesFor("camp").length, 0, "nothing added yet");
-  assert.equal(k.applyDue(), 0, "not before its 24 hours are up");
-  assert.equal(k.applyDue(until + 1), 1);
+  assert.equal(clock.open(until - clock.at.wall - HOUR, (at) => k.applyDue(at)), 0, "not before its 24 hours are up");
+  assert.equal(clock.open(HOUR, (at) => k.applyDue(at)), 1);
   assert.deepEqual(R.rulesFor("camp").map((x) => x.text), [RULES.push], "added once you didn't say no");
   assert.deepEqual(loadAuto().changes.map((c) => [c.kind, c.level, c.how, c.from]), [["rule-add", 2, "unvetoed", "engine"]]);
   assert.deepEqual(k.proposals().map((p) => p.id), [small.id], "the weaker add still asks");

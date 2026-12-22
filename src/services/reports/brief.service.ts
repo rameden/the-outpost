@@ -217,12 +217,15 @@ export function briefText(b: Brief): string {
   return parts.join("\n\n") || "Nothing is waiting on you, and nothing is in motion."; // (your notes aren't in it: this text leaves the page)
 }
 // The Memory section in words: what changed on its own (undo is on the Memory page), and what applies
-// on its own once its 24 hours are up unless you say no.
+// on its own once 24 hours have gone by since you were first shown it, unless you say no.
 const BRIEF_MEMORY_MOST = 5;
+const heldLine = (h: MemoryBrief["held"][number]) => `- ${h.name}: ${h.says}`;
+// The held changes the text names: the ones you haven't been shown yet first, since nothing starts their day but being shown.
+const heldNamed = (m: MemoryBrief) => [...m.held.filter((h) => !h.until), ...m.held.filter((h) => h.until)].slice(0, BRIEF_MEMORY_MOST);
 export function memoryText(m: MemoryBrief): string {
   const out = ["**Memory**"];
   if (m.changed.length) out.push(`${plural(m.changed.length, "change")} made on ${m.changed.length === 1 ? "its" : "their"} own since yesterday (undo on the Memory page, for 7 days):`, ...m.changed.slice(0, BRIEF_MEMORY_MOST).map((c) => `- ${c.name}: ${c.says}`), ...(m.changed.length > BRIEF_MEMORY_MOST ? [`- and ${m.changed.length - BRIEF_MEMORY_MOST} more`] : []));
-  if (m.held.length) out.push(`${plural(m.held.length, "change")} ${m.held.length === 1 ? "applies" : "apply"} on ${m.held.length === 1 ? "its" : "their"} own after 24 hours unless you say no:`, ...m.held.slice(0, BRIEF_MEMORY_MOST).map((h) => `- ${h.name}: ${h.says}`));
+  if (m.held.length) out.push(`${plural(m.held.length, "change")} ${m.held.length === 1 ? "applies" : "apply"} on ${m.held.length === 1 ? "its" : "their"} own 24 hours after you're first shown ${m.held.length === 1 ? "it" : "them"}, unless you say no on the Memory page:`, ...heldNamed(m).map(heldLine), ...(m.held.length > BRIEF_MEMORY_MOST ? [`- and ${m.held.length - BRIEF_MEMORY_MOST} more`] : []));
   if (m.asks) out.push(`${plural(m.asks, "change")} to memory ${m.asks === 1 ? "waits" : "wait"} for you.`);
   return out.join("\n");
 }
@@ -268,7 +271,8 @@ export function writeBrief(o: { now?: Date; running?: (expedition: string) => bo
       // lines don't say which: while any project is marked confidential, a notification that
       // leaves the outpost carries the counts and not the lines.
       emit({ type: "job", name: "morning-brief", outcome: "reported", text: `${briefLine(b)}\n\n${briefText(b)}`,
-        away: anyKeptFromPhone() ? `${briefLine(b)}\n\nA project here is marked confidential, so the brief itself stays in ${OUTPOST.name}.` : true });
+        away: anyKeptFromPhone() ? `${briefLine(b)}\n\nA project here is marked confidential, so the brief itself stays in ${OUTPOST.name}.` : true,
+        ...(b.memory?.held.length ? { held: heldNamed(b.memory).map((h) => ({ id: h.id, line: heldLine(h) })) } : {}) });
     }
     return b;
   })().finally(() => { writing = null; }));

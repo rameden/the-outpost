@@ -4,39 +4,124 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // Claude subscription, or on the API key. It has no tools and takes one turn.
 
 import Anthropic from "@anthropic-ai/sdk";
+import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/messages";
 import { listModels } from "./models.provider.js";
 import { coolDown, orRefused, refusedOutright, routingPolicy, snapshot } from "../services/routing/autoroute.service.js";
-import { askClaudeCode, runClaudeCode } from "./claude-code.provider.js";
+import { NO_THINKING_ENV, runClaudeCode } from "./claude-code.provider.js";
+import type { CliFailure, CliResult } from "./clirun.provider.js";
 import { refusedByAnthropic } from "./anthropic.provider.js";
 import { getProject } from "../services/projects/conversations.service.js";
-import { ProviderError, anthropicKey, maySend, otherModel, providerAsk, providerChat } from "./providers.provider.js";
+import { ProviderError, anthropicKey, maySend, otherModel, providerChat } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
 import { pausedUntil } from "../stores/limits.store.js";
+import { addUsage, costOf, usageFrom, type Usage } from "../services/run/costs.service.js";
+import { currentLedger, noteUnpriced } from "../services/run/context.service.js";
+import { logSmall } from "../stores/questlog.store.js";
 
 export const SMALL_MODEL = "claude-haiku-5-5";
 // How many models Auto tries for one small job before saying it couldn't be done.
 const AUTO_TRIES = 3;
 
+// How a small job's reply ended. Only "done" is an answer: "cut_off" is the start of one, and the
+// rest are nothing to keep.
+//  cut_off: the cap on the reply was reached, or the model's context window was full
+//  refused: the model declined
+//  stopped: it ended for any other reason, one newer than this code included
+//  empty: it said nothing at all
+export type SmallEnd = "done" | "cut_off" | "refused" | "stopped" | "empty";
+// text: the answer, or for one that was cut off as much of it as there was. What came with any other
+// ending isn't handed on, so a refusal's words can't be kept as if they were the answer.
+export type SmallReply = { text: string; ended: SmallEnd; why?: string; model: string; usage: Usage; costUsd: number };
+
+// A small job that got a reply it can't use. Whoever asked does what it does when no model answers.
+export class SmallJobEnded extends Error {
+  constructor(readonly reply: SmallReply) {
+    super(reply.ended === "refused" ? "The small model declined this request."
+      : reply.ended === "cut_off" ? "The small model's answer was cut off before it was finished."
+      : reply.ended === "empty" ? "The small model answered with nothing."
+      : `The small model stopped before it was finished${reply.why ? ` (${reply.why})` : ""}.`);
+    this.name = "SmallJobEnded";
+  }
+}
+
+// The reason a reply ended, in the Claude API's words (providerChat gives every other provider's in them too).
+function ending(stop: string | null | undefined): SmallEnd {
+  if (stop === "end_turn" || stop === "stop_sequence") return "done";
+  if (stop === "max_tokens" || stop === "model_context_window_exceeded" || stop === "server_timeout") return "cut_off";
+  return stop === "refusal" ? "refused" : "stopped";
+}
+function replyOf(model: string, ended: SmallEnd, why: string | null | undefined, said: string, usage: Usage, costUsd: number): SmallReply {
+  const text = (ended === "done" || ended === "cut_off") && said.trim() ? said : "";
+  const end = text || (ended !== "done" && ended !== "cut_off") ? ended : "empty"; // (a cap used up before a word was written leaves nothing either)
+  return { text, ended: end, ...(end === "stopped" && why ? { why } : {}), model, usage, costUsd };
+}
+// The same, for a small job that makes its own calls (the morning brief's news, which searches the web):
+// from the reason the API gave, and from how a run on your subscription ended.
+export const replyFromApi = (model: string, stop: string | null | undefined, said: string, usage: Usage) => replyOf(model, ending(stop), stop, said, usage, costOf(model, usage));
+export function replyFromPlan(model: string, r: CliResult): SmallReply {
+  const ended = r.status === "done" || r.status === "refused" || r.status === "cut_off" ? r.status : "stopped";
+  return replyOf(model, ended, r.status, r.said ?? r.text, r.usage, r.costUsd);
+}
+
+// ---------- Thinking ----------
+// A small job's cap is tens or hundreds of tokens, and a model's thinking counts against it: left on,
+// it can use the lot before a word is written. What each Claude model takes, from
+// platform.claude.com/docs/en/build-with-claude/thinking and .../effort, read 12/22/2026:
+//  off: thinking can be turned off (the 4.x models, Sonnet 5, Opus 5, Haiku 5.5).
+//  between: Sonnet 5.5 can't be told not to think, only to think between tool calls alone; there are none here.
+//  always: Fable, Mythos, Opus 5.5 and 5.6 and Sonnet 5.6 always think, and refuse a request that says
+//    not to. They're asked for little effort, and given room for the thinking on top of the answer.
+// A Claude model this doesn't know is taken to be one that always thinks: that request suits any
+// model that takes an effort, and the one below is made when it doesn't.
+type Thinks = "off" | "between" | "always";
+export function thinksHow(model: string): Thinks {
+  const id = model.replace(/\[1m\]$/i, "").replace(/-\d{8}$/, "");
+  if (/^claude-sonnet-5-5$/.test(id)) return "between";
+  return /^claude-(3-|(opus|sonnet|haiku)-4(-|$)|(opus|sonnet)-5$|haiku-5-5$)/.test(id) ? "off" : "always";
+}
+export const THINKING_ROOM = 4_000;
+type Shape = Pick<MessageCreateParamsNonStreaming, "max_tokens" | "thinking" | "output_config">;
+function shapeFor(model: string, maxTokens: number): Shape {
+  const how = thinksHow(model);
+  if (how === "off") return { max_tokens: maxTokens, thinking: { type: "disabled" } };
+  if (how === "between") return { max_tokens: maxTokens, thinking: { type: "between_tools" }, output_config: { effort: "low" } };
+  return { max_tokens: maxTokens + THINKING_ROOM, output_config: { effort: "low" } };
+}
+
+async function askApi(model: string, system: string, prompt: string, maxTokens: number, signal?: AbortSignal): Promise<SmallReply> {
+  const send = (shape: Shape) => new Anthropic({ apiKey: anthropicKey() }).messages.create({ model, system, messages: [{ role: "user", content: prompt }], ...shape }, signal ? { signal } : undefined);
+  const r = await send(shapeFor(model, maxTokens)).catch((e: unknown) => {
+    // A model that won't take the setting is asked once more without it, with room for whatever thinking it does.
+    if (e instanceof Anthropic.APIError && e.status === 400 && /thinking|effort|output_config/i.test(e.message)) return send({ max_tokens: maxTokens + THINKING_ROOM });
+    throw e;
+  }).catch((e: unknown) => { throw refusedByAnthropic(e) ?? e; });
+  const usage = usageFrom(r.usage);
+  return replyOf(model, ending(r.stop_reason), r.stop_reason, r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""), usage, costOf(model, usage));
+}
+
+async function askPlan(model: string, system: string, prompt: string, signal: AbortSignal | undefined, spent: (s: Spent) => void): Promise<SmallReply> {
+  // (Claude Code sets no cap of the job's on the reply; thinking off there saves its time and your plan.)
+  const how = thinksHow(model);
+  const r = await runClaudeCode({ model, system, task: prompt, tools: [], maxTurns: 1, messages: [], signal, onDelta: () => {}, onText: () => {}, onTool: () => {},
+    ...(how === "off" ? { env: NO_THINKING_ENV } : { effort: "low" }) })
+    .catch((e: CliFailure) => { if (e?.partial) spent({ model, usage: e.partial.usage, costUsd: e.partial.costUsd }); throw e; });
+  if (signal?.aborted) { // a stopped run comes back as a result
+    spent({ model, usage: r.usage, costUsd: r.costUsd });
+    throw new Error("The small job was stopped.");
+  }
+  return replyFromPlan(model, r);
+}
+
 // One model, asked once: another provider's, or Claude through your subscription or the API key.
 // signal: the request is ended when it fires (the job is no longer waited for), and the ask fails.
-async function askOn(model: string, system: string, prompt: string, maxTokens: number, signal?: AbortSignal): Promise<string> {
+// spent: told what an ask that failed had used, where that's known.
+async function askOn(model: string, system: string, prompt: string, maxTokens: number, signal: AbortSignal | undefined, spent: (s: Spent) => void): Promise<SmallReply> {
   const other = otherModel(model);
-  if (other) {
-    if (!signal) return providerAsk(other, system, prompt, maxTokens);
-    // (providerAsk takes no signal: this is the request it makes, with one.)
-    const r = await providerChat({ ...other, system, messages: [{ role: "user", content: prompt }], maxTokens, quick: true, signal });
-    return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-  }
-  if (campRuntime() === "claude-code") {
-    if (!signal) return (await askClaudeCode(system, prompt, model)).text;
-    // (askClaudeCode takes no signal: this is the run it makes, with one. A stopped run comes back as a result.)
-    const r = await runClaudeCode({ model, system, task: prompt, tools: [], maxTurns: 1, messages: [], signal, onDelta: () => {}, onText: () => {}, onTool: () => {} });
-    if (signal.aborted) throw new Error("The small job was stopped.");
-    return r.text;
-  }
-  const r = await new Anthropic({ apiKey: anthropicKey() }).messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content: prompt }] }, signal ? { signal } : undefined).catch((e) => { throw refusedByAnthropic(e) ?? e; });
-  return r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+  if (!other) return campRuntime() === "claude-code" ? askPlan(model, system, prompt, signal, spent) : askApi(model, system, prompt, maxTokens, signal);
+  const r = await providerChat({ ...other, system, messages: [{ role: "user", content: prompt }], maxTokens, quick: true, signal });
+  const usage = usageFrom(r.usage);
+  return replyOf(model, ending(r.stop_reason), r.stop_reason, r.content.filter((b) => b.type === "text").map((b) => b.text).join(""), usage, costOf(model, usage));
 }
 
 // Auto, for a small job (routing.service.ts): the cheapest model that's connected, allowed this project's
@@ -72,20 +157,61 @@ export function smallModelFor(project?: string): string | undefined {
 // weekly one on the model they go to. For what does its small jobs unasked, and can wait.
 export const smallHeldUntil = (project?: string, now = Date.now()) => pausedUntil(now, smallModelFor(project));
 
-// project: the project the text comes from, if any. A project you've marked confidential (web:
-// careful, or off) isn't sent to another provider unless you've approved that provider for it:
-// otherwise its small jobs stay on Claude whatever you chose.
-// signal: whoever asked has stopped waiting (Stop, while a run's transcript was being summarised):
-// the request is ended and the ask fails. A job stopped that way says nothing about the model it was on.
-export async function askSmall(system: string, prompt: string, maxTokens = 1500, o: { project?: string; signal?: AbortSignal } = {}): Promise<string> {
+// What a small job used, for whoever keeps count of it.
+export type Spent = Pick<SmallReply, "model" | "usage" | "costUsd">;
+export type SmallJob = {
+  // The project the text comes from, if any. A project you've marked confidential (web: careful, or
+  // off) isn't sent to another provider unless you've approved that provider for it: otherwise its
+  // small jobs stay on Claude whatever you chose.
+  project?: string;
+  // Whoever asked has stopped waiting (Stop, while a run's transcript was being summarised): the
+  // request is ended and the ask fails. A job stopped that way says nothing about the model it was on.
+  signal?: AbortSignal;
+  // What the job is, in a few words: its line in the log says it.
+  what?: string;
+  // The run it's for, when it's asked from outside that run (a name for a conversation, once it's going).
+  run?: string;
+  // Whoever asked keeps its own record of what this cost, and the log gets no line of it.
+  onSpent?: (s: Spent) => void;
+};
+
+// For whoever keeps its own record: what the asks of one job came to (Auto may try a second model
+// when the first fails part way), on the model that was asked last. Nothing at all: nothing was used.
+export function spentTally(): { add: (s: Spent) => void; total: () => Spent | null } {
+  const all: Spent[] = [];
+  return {
+    add: (s) => { all.push(s); },
+    total: () => all.length ? all.reduce((a, b) => ({ model: b.model, costUsd: a.costUsd + b.costUsd, usage: addUsage(a.usage, b.usage) })) : null,
+  };
+}
+
+// What a small job used is counted like any other call: against the budget of the run it was asked in,
+// and on the log, under that run and its project. One asked outside any run is on the log under
+// nobody, and still counts in the day's total. (A reply that can't be used has been paid for too.)
+export function countSmall(s: Spent, o: SmallJob, started: Date, ended: SmallEnd | "error") {
+  const ledger = currentLedger();
+  if (ledger) { ledger.spent += s.costUsd; noteUnpriced(s.model, ledger); }
+  if (o.onSpent) return o.onSpent(s);
+  try { logSmall(o.what ?? "A small job", started, { ...s, ended, ...(campRuntime() === "claude-code" && !otherModel(s.model) ? { runtime: "claude-code" as const } : {}) }, o.project, o.run); }
+  catch (e) { console.warn(`A small job's cost couldn't be put on the log: ${(e as Error).message}`); } // its answer is still good
+}
+
+// The reply, however it ended. For most jobs askSmall, below, is the one to use.
+export async function askSmallFully(system: string, prompt: string, maxTokens = 1500, o: SmallJob = {}): Promise<SmallReply> {
   legacyOnly();
+  const on = async (model: string) => {
+    const started = new Date();
+    const r = await askOn(model, system, prompt, maxTokens, o.signal, (s) => countSmall(s, o, started, "error"));
+    countSmall(r, o, started, r.ended);
+    return r;
+  };
   // You can point these at another model (Settings → Models): a free one from a provider you've connected, say, or Auto.
   const chosen = smallModel();
   if (isAutoChoice(chosen)) {
     const routes = await smallRoutes(system, prompt, maxTokens, o.project).catch((): Route[] => []);
     let failed: unknown;
     for (const r of routes) {
-      try { return await askOn(r.model, system, prompt, maxTokens, o.signal); }
+      try { return await on(r.model); }
       catch (e) {
         if (o.signal?.aborted) throw e; // stopped, not failed: the route isn't set aside, and no other is asked
         failed = e;
@@ -96,7 +222,20 @@ export async function askSmall(system: string, prompt: string, maxTokens = 1500,
       }
     }
     if (failed) throw failed;
-    return askOn(SMALL_MODEL, system, prompt, maxTokens, o.signal); // nothing could be chosen: the default, as if Auto were off
+    return on(SMALL_MODEL); // nothing could be chosen: the default, as if Auto were off
   }
-  return askOn(smallModelFor(o.project)!, system, prompt, maxTokens, o.signal);
+  return on(smallModelFor(o.project)!);
+}
+
+// The answer alone. One that didn't finish isn't an answer, so the ask fails with SmallJobEnded and
+// whoever asked falls back on what it does with no model at all.
+// ifCut: for a job where the start of an answer is still worth having (a summary): said after it, so
+// whoever reads it knows there was more.
+export async function askSmall(system: string, prompt: string, maxTokens = 1500, o: SmallJob & { ifCut?: string } = {}): Promise<string> {
+  return answerIn(await askSmallFully(system, prompt, maxTokens, o), o.ifCut);
+}
+export function answerIn(r: SmallReply, ifCut?: string): string {
+  if (r.ended === "done") return r.text;
+  if (r.ended === "cut_off" && ifCut) return `${r.text.trimEnd()}${ifCut}`;
+  throw new SmallJobEnded(r);
 }
