@@ -42,7 +42,7 @@ import { conversationOf, prStates, pulls } from "../projects/pulls.service.js";
 import { RUNS_DIR, flushRuns } from "../../stores/runstore.store.js";
 import { noteWritten } from "../memory/searchindex.service.js";
 import { allTurns, copyTurns, THREADS_PATH, type Turn, turnsOf } from "../../stores/threads.store.js";
-import { uploadBatches } from "./uploads.service.js";
+import { dropUploadsOf } from "./uploads.service.js";
 import { sha256 } from "../../utils/hash.js";
 
 export const INCOMING_DIR = campDir("incoming");
@@ -191,7 +191,7 @@ function check(dir: string): Manifest {
 export type MoveOut = { ok: true; to: Known; finished: boolean } | { ok: false; error: string };
 type MoveOpts = { root?: string; home?: string; busy?: (thread: string, expeditions: string[]) => boolean; from?: string; fail?: (step: "copy" | "hand-over" | "purge") => void };
 
-export function moveOut(thread: string, toId: unknown, o: MoveOpts = {}): MoveOut {
+export async function moveOut(thread: string, toId: unknown, o: MoveOpts = {}): Promise<MoveOut> {
   const why = whyNotMove(thread, o);
   if (why) return { ok: false, error: why };
   const to = outpostsOnMachine(o).find((k) => k.id === toId);
@@ -231,16 +231,20 @@ export function moveOut(thread: string, toId: unknown, o: MoveOpts = {}): MoveOu
   // It's handed over: now take it off here.
   markMoved(thread, to.name);
   let finished = true;
-  try { o.fail?.("purge"); purge(thread, g.batches); } catch (e: any) {
+  const runs = [...new Set(g.turns.map((t) => t.expedition))]; // (nothing here says which were its own, once it's cleared)
+  try { o.fail?.("purge"); purge(thread); } catch (e: any) {
     finished = false; // hidden already; settleHandOvers finishes it
     console.error(`⚠️ moved a conversation to ${to.name}, but couldn't clear it from here yet: ${e?.message ?? e}`);
   }
+  // Its attachments went with it: the ones nothing else here uses go too. Any it can't tell about
+  // stay, as unused uploads (Settings → General says why).
+  if (finished) try { await dropUploadsOf(thread, g.batches, runs); } catch (e: any) { console.error(`⚠️ couldn't clear the attachments of a conversation moved to ${to.name}: ${e?.message ?? e}`); }
   return { ok: true, to, finished };
 }
 
 // Drop a moved conversation's lines from this outpost's files. Its runs go last: while any is left,
 // the move counts as unfinished (and is finished at the next settle).
-function purge(thread: string, batches = new Set<string>()) {
+function purge(thread: string) {
   const ids = new Set(turnsOf(thread).map((t) => t.expedition));
   if (!ids.size) return;
   for (const [path, of] of [[FEED_PATH, feedRun], [FEEDBACK_PATH, feedbackRun]] as const) {
@@ -258,8 +262,6 @@ function purge(thread: string, batches = new Set<string>()) {
     return kept.length !== raw.length ? joined(kept) : null;
   });
   if (cleared) noteWritten();
-  // Attachments nothing else here mentions any more.
-  for (const b of uploadBatches()) if (batches.has(b.name) && !b.inUse) rmSync(join(UPLOADS_DIR, b.name), { recursive: true, force: true });
 }
 
 // ---------- Taking hand-overs in ----------

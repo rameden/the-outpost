@@ -1,4 +1,5 @@
 // Cleaning up the camp: what's found, that nothing goes without your yes, and what's never touched.
+import { gzipSync } from "node:zlib";
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -98,6 +99,9 @@ test("the report lists every step with something to clean, with what's given up,
     recordTurn({ thread: `t${i}`, expedition: `r${i}`, agent: "scout", direct: true, task: `ask ${i}`, reply: "", status: "running" });
     recordTurn({ thread: `t${i}`, expedition: `r${i}`, agent: "scout", direct: true, task: `ask ${i}`, reply: `answer ${i}`, status: "done" });
   }
+  // What those runs were sent is in the feed's archive, where its older lines go: nothing of it is the upload.
+  mkdirSync("camp/archive/feed", { recursive: true });
+  writeFileSync("camp/archive/feed/2026-01.jsonl.gz", gzipSync(["run-busy", ...Array.from({ length: 25 }, (_, i) => `r${i}`)].map((id) => JSON.stringify({ type: "expedition_start", id, expeditionId: id, thread: id }) + "\n").join("")));
   // A memory that's nearly full: mentioned, never cleaned here.
   writeMemory("scribe", Array.from({ length: 50 }, (_, i) => `- 2026-02-01 Lesson ${i} ${"x".repeat(80)}`).join("\n"));
 
@@ -139,7 +143,8 @@ test("each step waits for your yes, shows exactly what goes, and a no leaves eve
   assert.ok(existsSync("camp/uploads/2026-01-02-bbbbbb/old-shot.png"));
   assert.deepEqual(asks.map((a) => a.kind), ["tool"]);
   assert.match(asks[0].title, /^🧹 Clean up: delete 1 uploaded file nothing uses any more\?$/);
-  assert.match(asks[0].body, /camp\/uploads\/2026-01-02-bbbbbb\/ \(1 file, 5 KB/);
+  assert.match(asks[0].body, /2026-01-02-bbbbbb \(1 file, 5 KB/);
+  assert.ok(!/uploads\/2026-01-02-bbbbbb/.test(asks[0].body), "named without its path: a card is kept in the feed, where a path would read as a use of it");
   assert.match(asks[0].body, /Deleted for good/);
   answer = ""; // an empty answer isn't a yes either
   assert.match(await tool({ action: "clean", step: "damaged" }), /declined/);

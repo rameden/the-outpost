@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { normalize, resolve } from "node:path";
 import { realUnder } from "../utils/paths.js";
 import { uploadKeepDays, setUploadKeepDays } from "../services/outposts/settings.service.js";
-import { pruneUploads, uploadsUsage } from "../services/outposts/uploads.service.js";
+import { holdUploads, pruneUploads, uploadsUsage } from "../services/outposts/uploads.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
 import { attachInPlace, imageType, MAX_UPLOAD_BYTES, saveUploadStream, saveZipFolder, tooBigToUpload, UPLOADS_DIR } from "../services/run/attachments.service.js";
 import { fixableOr, refuse, send, MAX_UPLOAD_BODY } from "../utils/http.js";
@@ -19,7 +19,7 @@ function said(header: string | string[] | undefined): string | undefined {
 
 export const uploadsRoutes: Route[] = [
   // Uploads: how much is kept, and how much of it nothing uses any more (?days= how old that must be).
-  get("/api/uploads/usage", ({ res, url }) => send(res, 200, { ...uploadsUsage(Number(url.searchParams.get("days")) || undefined), keepDays: uploadKeepDays() })),
+  get("/api/uploads/usage", async ({ res, url }) => send(res, 200, { ...await uploadsUsage(Number(url.searchParams.get("days")) || undefined), keepDays: uploadKeepDays() })),
 
   // Uploaded images, for thumbnails in the feed and the composer. Images only, from camp/uploads/.
   get("/api/upload", ({ res, url }) => {
@@ -52,7 +52,10 @@ export const uploadsRoutes: Route[] = [
   }, { bodyLimit: MAX_UPLOAD_BODY, fails: fixableOr(500) }),
 
   // { days }: delete uploads nothing uses that are at least that old (a day at the least). For good.
-  post("/api/uploads/clear", { days: sent }, ({ res, body }) => send(res, 200, { ok: true, cleared: pruneUploads(Number(body.days) || undefined) })),
+  post("/api/uploads/clear", { days: sent }, async ({ res, body }) => send(res, 200, { ok: true, cleared: await pruneUploads(Number(body.days) || undefined) })),
+
+  // { batches }: files attached in a page to a message not sent yet: still wanted (holdUploads).
+  post("/api/uploads/hold", { batches: sent }, ({ res, body }) => send(res, 200, { ok: true, held: holdUploads(Array.isArray(body.batches) ? body.batches.slice(0, 500).map(String) : []) })),
 
   // { days: 30 | null }: from now on, delete them by themselves at that age; null stops that.
   post("/api/uploads/keep", { days: sent }, ({ res, body }) => {

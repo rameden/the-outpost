@@ -91,7 +91,9 @@ export type CampEventBody =
   // sends the event, who knows which project it belongs to: true, its text as it is; a string, that
   // and nothing of the text (a project marked confidential). Left out, the phone looks the job up
   // itself and says only that it happened when it can't tell.
-  | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string; notify?: boolean; away?: true | string }
+  // held: the memory changes the text names that wait for your no (the morning brief), each with its line
+  // in the text: one your phone is sent has been shown to you, and its day runs from then (keeping.service.ts).
+  | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string; notify?: boolean; away?: true | string; held?: { id: string; line: string }[] }
   | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" | "side" | "velocity" };
 
 export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you. browser: clicking and typing on a site (browser.tool.ts)

@@ -6,6 +6,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { handClock, HOUR } from "../../../tests/helpers/held-day.ts";
 
 enterSandbox("keeping-levels");
 const { appendMemory, fullMemory, writeMemory, recordSession } = await import("./memory.service.ts");
@@ -26,6 +27,13 @@ after(() => rl.close());
 
 const web = c.addProject({ name: "Web app" });
 const AUTO = "camp/memory-auto.json";
+// Every held change shown to you, then the 24 hours each waits, with the outpost open; how many were applied.
+const shownAndWaited = (more: Parameters<typeof k.applyDue>[1] = {}) => {
+  const clock = handClock();
+  k.markShown(k.autoState().held.map((h) => h.id), "page", clock.at);
+  assert.equal(clock.open(23 * HOUR, (at) => k.applyDue(at, more)), 0, "not before its 24 hours");
+  return clock.open(HOUR, (at) => k.applyDue(at, more));
+};
 const reset = () => {
   writeFileSync(R.RULES_PATH, JSON.stringify({ version: 1, rules: [], archive: [], tombstones: [] }));
   for (const f of ["camp/memory-proposals.json", "camp/memory-dismissed.json"]) writeFileSync(f, "[]");
@@ -229,7 +237,10 @@ test("2c, level 1: a source at 80% keeps on its own; undo takes the line out; tw
 
   const [r] = await k.proposeKeeps([{ where: "agent:scout", text: "Give each table its source line" }], "r3", { from: "review", near: scored({}) });
   assert.equal(r.level, 2, "down a level: it waits out 24 hours for your no");
-  assert.ok(r.hold && Date.parse(r.hold.until) > Date.now() + 23 * 3_600_000);
+  assert.ok(r.hold && !r.hold.until, "and they don't start before you're shown it");
+  k.markShown([r.id], "page");
+  const until = k.proposals().find((p) => p.id === r.id)!.hold!.until!;
+  assert.ok(Date.parse(until) > Date.now() + 23 * 3_600_000);
   assert.ok(!fullMemory("scout").includes("Give each table"));
   k.raiseBreaker("from:review");
   const [s] = await k.proposeKeeps([{ where: "agent:scout", text: "Round figures to two places" }], "r4", { from: "review", near: scored({}) });
@@ -247,8 +258,8 @@ test("2c, level 2: a strong rule waits 24 hours, then applies as unvetoed; a vet
   assert.equal(k.applyDue(), 0, "not before its 24 hours");
   assert.equal(R.loadRules().rules.length, 0);
   assert.equal(k.memoryBrief().held.length, 1);
-  assert.match(memoryText(k.memoryBrief()), /applies on its own after 24 hours unless you say no/);
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000), 1);
+  assert.match(memoryText(k.memoryBrief()), /1 change applies on its own 24 hours after you're first shown it, unless you say no/);
+  assert.equal(shownAndWaited(), 1);
   const [rule] = R.loadRules().rules;
   assert.deepEqual([rule.text, rule.approvedBy], ["Show a message's exact text before it's sent on your behalf", "unvetoed"]);
   const applied = changes().at(-1)!;
@@ -261,7 +272,7 @@ test("2c, level 2: a strong rule waits 24 hours, then applies as unvetoed; a vet
     assert.equal(k.gateProposal(b.id, { kind: "rule-add", lossless: true, evidence: strong, underCap: true, from: "engine" }), 2);
     k.settleProposal(b.id, "dismiss");
   }
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000), 0);
+  assert.equal(shownAndWaited(), 0);
   assert.equal(R.loadRules().rules.length, 1);
   assert.deepEqual(loadAuto().decisions.map((d) => d.by), ["veto", "veto"]);
   assert.ok(loadAuto().breakers.some((b) => b.key === "kind:rule-add"));
@@ -286,7 +297,7 @@ test("2c, level 2 with steps: the held add installs its skill as it applies, und
   };
   const a = held("Re-sign a pushed commit the signed-amend way", "signed-amend");
   assert.deepEqual([pendingSkills(), existsSync("skills/artificer/signed-amend")], [[], false], "nothing goes in while it's held");
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000, { installSkill }), 1);
+  assert.equal(shownAndWaited({ installSkill }), 1);
   const [rule] = R.rulesFor("agent:artificer");
   assert.deepEqual([rule.text, rule.skill, rule.approvedBy], [a.after, "artificer/signed-amend", "unvetoed"]);
   assert.match(readFileSync("skills/artificer/signed-amend/SKILL.md", "utf8"), /--force-with-lease/);
@@ -305,14 +316,14 @@ test("2c, level 2 with steps: the held add installs its skill as it applies, und
   // Due, but its skill's name is taken by then: it isn't applied, and waits for you with why.
   const b = held("Sign pushed commits the sign-pushed way", "sign-pushed");
   installSkill({ owner: "shared", name: "sign-pushed", description: "x", instructions: "Other steps", reason: "x" });
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000, { installSkill }), 0);
+  assert.equal(shownAndWaited({ installSkill }), 0);
   const waiting = k.proposals().find((x) => x.id === b.id)!;
   assert.deepEqual([waiting.level, !!waiting.hold], [3, false]);
   assert.match(waiting.levelWhy!, /couldn't be applied: .*already a skill named shared\/sign-pushed/);
   assert.equal(R.rulesFor("agent:artificer").length, 0);
   // From a caller with no installer, it isn't applied alone either.
   const c2 = held("Sign pushed commits the other-sign way", "other-sign");
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000), 0);
+  assert.equal(shownAndWaited(), 0);
   assert.equal(R.rulesFor("agent:artificer").length, 0);
   assert.ok(!existsSync("skills/artificer/other-sign"));
   assert.equal(k.proposals().find((x) => x.id === c2.id)!.level, 3);
@@ -324,7 +335,7 @@ test("2c, undo takes out only the skill it installed: one changed since is kept,
   const evidence = [1, 2, 3, 4, 5].map((n, i) => ({ kind: i === 0 ? "correction" : "note", time: new Date(Date.now() - n * 86_400_000).toISOString() }));
   const p = k.proposeRule({ change: "add", place: "agent:artificer", text: "Re-sign a pushed commit the signed-amend way", skill: { name: "signed-amend", instructions: "1. Amend.\n2. Push with a lease." }, evidence, by: "engine" });
   k.gateProposal(p.id, { kind: "rule-add", lossless: true, evidence: { pieces: 5, days: 5, strong: true }, underCap: true, from: "engine" }, { installSkill: forge.installSkill });
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000, { installSkill: forge.installSkill }), 1);
+  assert.equal(shownAndWaited({ installSkill: forge.installSkill }), 1);
   const applied = changes().at(-1)!;
   assert.match(applied.skillHash ?? "", /^[0-9a-f]{16}$/);
   // Edited since it went in.
@@ -347,7 +358,7 @@ test("2c, a project's rule with steps always asks: never applied on its own or a
   assert.equal(k.gateProposal(p.id, strong, { installSkill: forge.installSkill }), 3, "however strong, and however trusted the kind");
   const waiting = k.proposals().find((x) => x.id === p.id)!;
   assert.deepEqual([waiting.mark?.projectSteps, !!waiting.hold, waiting.levelWhy], [true, false, "its steps would go live as a skill for everyone, not just this project"]);
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000, { installSkill: forge.installSkill }), 0);
+  assert.equal(shownAndWaited({ installSkill: forge.installSkill }), 0);
   assert.deepEqual([R.loadRules().rules.length, existsSync("skills/shared/deploy-preview")], [0, false]);
   // The same rule without steps is held for its veto (level 1 here, with the trust), as any project rule is.
   const plain = k.proposeRule({ change: "add", place: `project:${web.id}`, text: "Deploy from the release branch", evidence, by: "engine" });
@@ -362,7 +373,7 @@ test("2c, a split held for its veto (its kind earned trust) installs its skill a
   const p = k.proposeRule({ change: "split", rules: [r.id], text: "Cite sources the research-citing way", skill: { name: "research-citing", instructions: "1. Quote.\n2. Link.\n3. Date it." }, by: "engine" });
   assert.equal(k.gateProposal(p.id, { kind: "rule-split", from: "engine" }), 2);
   assert.ok(!existsSync("skills/shared/research-citing"));
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000, { installSkill: forge.installSkill }), 1);
+  assert.equal(shownAndWaited({ installSkill: forge.installSkill }), 1);
   assert.deepEqual(R.rulesFor("camp").map((x) => [x.text, x.skill]), [["Cite sources the research-citing way", "shared/research-citing"]]);
   assert.ok(existsSync("skills/shared/research-citing/SKILL.md"));
   assert.deepEqual(forge.pendingSkills(), []);

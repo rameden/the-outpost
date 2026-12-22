@@ -10,7 +10,7 @@
 // the project's ⋯ menu, filled by dragging a conversation onto one or from the conversation's ⋯ menu.
 
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
+import { api, errorText, SLOW_API_TIMEOUT_MS, storeGet, storeSet } from "../services/api.service.ts";
 import { activityOf, type View } from "../feed/conversation.ts";
 import type { Need } from "../utils/needs.ts";
 import { inboxLabel, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
@@ -325,7 +325,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           <MenuSeparator />
           <MenuItem danger onClick={async () => {
             // What it left behind is listed first, and goes with it; if that can't be read, only the conversation goes.
-            const f = await api<Footprint>(`/api/conversation/footprint?id=${encodeURIComponent(c.id)}`).catch(() => null);
+            const f = await api<Footprint>(`/api/conversation/footprint?id=${encodeURIComponent(c.id)}`, undefined, { timeoutMs: SLOW_API_TIMEOUT_MS }).catch(() => null);
             if (!await ask({ title: `Delete "${c.title}"?`, body: f ? undefined : `The ${w("crew")}'s files and its record in the ${w("camp")} folder stay.`, more: f && <FootprintList f={f} />, action: "Delete", danger: true })) return;
             if (await change({ action: "conversation.remove", id: c.id, clean: !!f && !footprintEmpty(f) }) && selected === c.id) setView({ kind: "new" });
           }}>Delete…</MenuItem>

@@ -91,7 +91,7 @@ test("the other outposts on this machine are offered by id, never this one, and 
   assert.deepEqual(choices.outposts, [{ id: h.CHECKOUT_ID, name: "Mae", running: false }, { id: "hobby", name: "Hobby", running: false }, { id: "work", name: "Work", running: true }]);
   assert.equal(choices.refusal, undefined);
   for (const to of [WORK, "../home/work", "nowhere", undefined]) {
-    const r = h.moveOut("pick", to, where);
+    const r = await h.moveOut("pick", to, where);
     assert.equal(r.ok, false);
     assert.match((r as { error: string }).error, /isn't one on this machine/);
   }
@@ -104,7 +104,7 @@ test("moved to an outpost that isn't running: it waits in its incoming folder an
   const questLog = read("camp/quest-log.jsonl");
   const staying = jsonl("camp/feed.jsonl").filter((e) => (e.expeditionId ?? e.id).startsWith(STAYS));
 
-  const r = h.moveOut("away", "work", where);
+  const r = await h.moveOut("away", "work", where);
   assert.equal(r.ok, true);
   assert.equal(r.ok && r.finished, true);
 
@@ -145,7 +145,7 @@ test("moved to an outpost that's running: it takes it in on its own poll, title 
   renameConversation("live", "The live one");
   const other = child(HOBBY, "poll");
   await other.ready;
-  const r = h.moveOut("live", "hobby", where);
+  const r = await h.moveOut("live", "hobby", where);
   assert.equal(r.ok, true);
   const got = await other.done;
   assert.deepEqual(got.arrived, ["live"]);
@@ -154,11 +154,11 @@ test("moved to an outpost that's running: it takes it in on its own poll, title 
   assert.deepEqual(incoming(HOBBY), []);
 });
 
-test("a copy that fails half-way leaves everything here as it was and nothing behind there", () => {
+test("a copy that fails half-way leaves everything here as it was and nothing behind there", async () => {
   seed("half");
   const before = ["threads.jsonl", "feed.jsonl", "feedback.jsonl", "conversations.json"].map((f) => read(join("camp", f)));
   for (const step of ["copy", "hand-over"] as const) {
-    const r = h.moveOut("half", "work", { ...where, fail: (s) => { if (s === step) throw new Error("the disk filled up"); } });
+    const r = await h.moveOut("half", "work", { ...where, fail: (s) => { if (s === step) throw new Error("the disk filled up"); } });
     assert.equal(r.ok, false);
     assert.match((r as { error: string }).error, /^Nothing was moved: .*the disk filled up/);
     assert.deepEqual(["threads.jsonl", "feed.jsonl", "feedback.jsonl", "conversations.json"].map((f) => read(join("camp", f))), before);
@@ -170,7 +170,7 @@ test("a copy that fails half-way leaves everything here as it was and nothing be
 
 test("if clearing it from here fails after the hand-over, it's hidden at once and cleared on the next poll", async () => {
   const { one } = seed("stuck");
-  const r = h.moveOut("stuck", "work", { ...where, fail: (s) => { if (s === "purge") throw new Error("busy file"); } });
+  const r = await h.moveOut("stuck", "work", { ...where, fail: (s) => { if (s === "purge") throw new Error("busy file"); } });
   assert.equal(r.ok, true);
   assert.equal(r.ok && r.finished, false);
   assert.ok(!listed().includes("stuck"), "it isn't shown in two outposts");
@@ -192,7 +192,7 @@ test("if clearing it from here fails after the hand-over, it's hidden at once an
 
 test("a hand-over taken in twice adds nothing twice, and one that doesn't check out is left where it is", async () => {
   const { one } = seed("twice");
-  assert.equal(h.moveOut("twice", "work", where).ok, true);
+  assert.equal((await h.moveOut("twice", "work", where)).ok, true);
   const keep = join(temp("kept"), "twice");
   cpSync(join(WORK, "camp", "incoming", "twice"), keep, { recursive: true });
   const lines = () => read(join(WORK, "camp", "threads.jsonl")).split("\n").filter((l) => l.includes('"thread":"twice"')).length;
@@ -217,55 +217,55 @@ test("a hand-over taken in twice adds nothing twice, and one that doesn't check 
   rmSync(join(WORK, "camp", "incoming", "broken"), { recursive: true });
 });
 
-test("it isn't moved while it has work in flight, a worktree, an open pull request, or a confidential project", () => {
-  const refused = (thread: string, pattern: RegExp, o: Parameters<typeof h.moveOut>[2] = where) => {
-    const r = h.moveOut(thread, "work", o);
+test("it isn't moved while it has work in flight, a worktree, an open pull request, or a confidential project", async () => {
+  const refused = async (thread: string, pattern: RegExp, o: Parameters<typeof h.moveOut>[2] = where) => {
+    const r = await h.moveOut(thread, "work", o);
     assert.equal(r.ok, false, thread);
     assert.match((r as { error: string }).error, pattern);
     assert.ok(listed().includes(thread), `${thread} stays`);
     assert.ok(!incoming(WORK).includes(thread));
   };
   seed("busy");
-  refused("busy", /work in progress/, { ...where, busy: (t) => t === "busy" });
+  await refused("busy", /work in progress/, { ...where, busy: (t) => t === "busy" });
   assert.equal(h.whyNotMove("busy", { busy: (_t, runs) => runs.includes("busy-e2") })?.startsWith("It has work in progress"), true);
 
   seed("held");
   appendTo("camp/threads.jsonl", [{ thread: "held", expedition: "held-e3", agent: "quartermaster", direct: false, time, task: "Plan it", reply: "Plan ready.", status: "done", parked: { text: "the plan", ask: "ask-1" } }]);
-  refused("held", /plan waiting/);
+  await refused("held", /plan waiting/);
 
   seed("goal");
   writeFileSync("camp/goals.json", JSON.stringify([{ thread: "goal", goal: "Ship it", status: "active", rounds: 1, maxRounds: 10, set: time }]));
-  refused("goal", /goal/);
+  await refused("goal", /goal/);
 
   seed("tree");
   const tree = temp("worktree");
   appendTo("camp/threads.jsonl", [{ thread: "tree", expedition: "tree-e3", agent: "artificer", direct: true, time, task: "Fix it", reply: "Fixed.", status: "done", workspaces: { repo: { link: "repo", path: tree, branch: "fix" } } }]);
-  refused("tree", /worktree/);
+  await refused("tree", /worktree/);
   rmSync(tree, { recursive: true });
   assert.equal(h.whyNotMove("tree"), null, "once the worktree is gone it can go");
 
   seed("pr");
   writeFileSync("camp/prwatch.json", JSON.stringify({ prs: { x: { conversation: "pr", link: "repo", path: "/x", branch: "b", number: 3, url: "https://github.com/o/r/pull/3", title: "t", state: "OPEN", failing: 0, pending: 0, comments: 0, review: null, conflicts: false, checked: time } } }));
-  refused("pr", /open pull request/);
+  await refused("pr", /open pull request/);
 
   seed("secret");
   const p = addProject({ name: "Secret work", settings: { web: "careful" } });
   moveConversation("secret", p.id);
-  refused("secret", /confidential project \("Secret work"\)/);
+  await refused("secret", /confidential project \("Secret work"\)/);
   // "off" is the stricter of the two confidential settings (agent.service.ts), so it stays too.
   seed("sealed");
   const q = addProject({ name: "Sealed work", settings: { web: "off" } });
   moveConversation("sealed", q.id);
-  refused("sealed", /confidential project \("Sealed work"\)/);
+  await refused("sealed", /confidential project \("Sealed work"\)/);
 
   assert.match(h.whyNotMove("nope") ?? "", /no such conversation/);
 
   // One already on its way can't be sent again.
   seed("again");
-  assert.equal(h.moveOut("again", "work", where).ok, true);
+  assert.equal((await h.moveOut("again", "work", where)).ok, true);
   rmSync("camp/conversations.json"); // (as if it were still here)
   seed("again");
-  const r = h.moveOut("again", "work", where);
+  const r = await h.moveOut("again", "work", where);
   assert.match((r as { error: string }).error, /already on its way to Work/);
   assert.ok(listed().includes("again"));
   rmSync(join(WORK, "camp", "incoming", "again"), { recursive: true });

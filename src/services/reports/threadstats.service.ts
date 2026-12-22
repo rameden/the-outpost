@@ -4,7 +4,7 @@
 
 import { subscriptionOf } from "../../shared/runners.js";
 import { existsSync, readFileSync } from "node:fs";
-import { allQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isSmall, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 import { type Turn, turnsOf } from "../../stores/threads.store.js";
 import { measurePart } from "../routing/routing.service.js";
 import { currentName } from "../crew/crew.service.js";
@@ -36,7 +36,7 @@ const tok = (v: unknown) => { const p = measurePart(v); return Math.ceil(p.chars
 // A run's own log line (whoever led it). Lines from before they carried their run's id are found
 // by what they were asked and when they started (a turn keeps the time its run started).
 function leadLine(t: Turn, quests: QuestEntry[]): QuestEntry | undefined {
-  const tagged = quests.find((q) => q.kind !== "quest" && q.expedition === t.expedition);
+  const tagged = quests.find((q) => q.kind !== "quest" && !isSmall(q) && q.expedition === t.expedition);
   if (tagged) return tagged;
   const asked = clip(t.task, 200), started = Date.parse(t.time);
   return quests.find((q) => q.kind === "expedition" && !q.expedition && q.task === asked && Math.abs(Date.parse(q.time) - started) < 60_000);
@@ -108,6 +108,12 @@ export function threadStats(thread: string): ThreadStats {
       if (sub) total.subscription[sub] = (total.subscription[sub] ?? 0) + 1;
       share(crew, currentName(q.character), q); share(models, q.model, q);
       toolCalls(readSession(q.session) ?? [], tools);
+    }
+    // The camp's small jobs for this run: what they cost and read, on a line of their own, and no turns of anyone's.
+    for (const q of quests) if (isSmall(q) && q.expedition === t.expedition) {
+      run.cost += questCost(q); add(run.usage, q.usage);
+      if (q.runtime === "claude-code") total.estimated = true;
+      share(crew, q.character, q); share(models, q.model, q);
     }
     if (!lead) run.seconds = sent.reduce((s, q) => s + q.seconds, 0);
     total.cost += run.cost; total.seconds += run.seconds; total.turns += run.turns; total.quests += sent.length; add(total.usage, run.usage);
