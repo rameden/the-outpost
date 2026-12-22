@@ -99,7 +99,7 @@ function isHarnessCode(abs: string): boolean {
   return HARNESS_FILES.includes(rel) || HARNESS_DIRS.includes(rel.split(sep)[0]);
 }
 // Camp files that can hold tokens (connector env, the phone topic). Nobody's file tools read them.
-const PRIVATE_CAMP_FILES = new Set([
+export const PRIVATE_CAMP_FILES = new Set([
   "mcp.json", "settings.json", "jira.json", "gcal.json", "providers.json", "triggers.json", // jira.json says whose Jira is linked (and, in a link made before secrets.service.ts, its token); gcal.json your Google Calendar link (and, in one written before secrets.service.ts, its secrets); providers.json your other models' keys; triggers.json what starts work on its own
   "mcp-auth.json", // which authorization server each remote MCP server signs you in with, and the scopes granted (the tokens are in the credential store)
   "mcp-pins.json", // each MCP server's tools as you accepted them: a crew member that could write it could accept a changed tool for you
@@ -140,7 +140,7 @@ const PRIVATE_CAMP_FILES = new Set([
 // journal of every side-effecting tool call (oplog.service.ts); foreground/ the commands being
 // waited on (foreground.service.ts); procs/ what every background command printed (procs.service.ts),
 // across runs: a crew member reads its own run's logs there (ownProcLog), and no one else's.
-const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser", "incoming", "ops", "procs", "foreground", "sandbox-looks"]);
+export const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser", "incoming", "ops", "procs", "foreground", "sandbox-looks"]);
 // A private file's other forms are as private as it is: the copy set aside when it couldn't be
 // read (settings.json.damaged-<time>), the temp file a write goes through (….tmp-<pid>-<x>), and
 // the search index's journal and the copy it's rebuilt in (index.db.rebuild.<pid>.<time>-wal).

@@ -28,7 +28,7 @@ export function otherCamps(o: { home?: string; code?: string; here?: string } = 
 
 // What an outpost's camp/ has in it. A project's own folder called camp has none of these, and
 // reads like any other.
-const MARKS = [".token", ".server.json", ".chart-key", "outpost.json", "crew.json", "providers.json"];
+export const MARKS = [".token", ".server.json", ".chart-key", "outpost.json", "crew.json", "providers.json"];
 export function looksLikeCamp(dir: string): boolean {
   if (basename(dir).toLowerCase() !== CAMP) return false;
   try { return readdirSync(dir).some((name) => MARKS.includes(name.toLowerCase())); }

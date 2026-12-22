@@ -25,10 +25,10 @@
 //     (or a tag on it), and shows a folder given its id with the names from there down, so neither
 //     would say it was .env or .ssh/config
 
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { join, normalize, relative, resolve } from "node:path";
 import { secretPath, SECRETS_UNREAD } from "../utils/secretnames.js";
-import { campPath, type Tool } from "./tools.tool.js";
+import { campPath, PRIVATE_CAMP_DIRS, PRIVATE_CAMP_FILES, type Tool } from "./tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { currentSignal } from "../services/run/context.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
@@ -38,7 +38,7 @@ import { gitUnread } from "../utils/gitsafe.js";
 import { w } from "../services/crew/words.service.js";
 import { CAMP, outpostDir } from "../config/paths.js";
 import { inside } from "../utils/paths.js";
-import { campsIn, otherCampOf, otherCamps, otherOutposts } from "../services/outposts/camps.service.js";
+import { campsIn, MARKS, otherCampOf, otherCamps, otherOutposts } from "../services/outposts/camps.service.js";
 
 export const GIT_SUBCOMMANDS = ["status", "diff", "log", "show", "blame"] as const;
 type Sub = (typeof GIT_SUBCOMMANDS)[number];
@@ -50,6 +50,26 @@ const MAX_BYTES = 4_000_000;
 // the outpost's own records (agents' memory and sessions, your settings; gitignored, but just in
 // case), at the top of the repository and in the folder git runs in.
 const EXCLUDES = [...SECRETS_UNREAD, `:(exclude,top,glob,icase)${CAMP}/**`, `:(exclude,top,icase)${CAMP}`, `:(exclude,glob,icase)${CAMP}/**`];
+
+// An outpost's camp/ that was committed and has since gone (or moved) is in the history and nowhere on
+// disk, where what's in it would say what it is. So an outpost's private files are left out by name in
+// any folder called camp, and refusedPath asks no more of one that isn't there.
+// (Functions, not lists: tools.tool.ts loads this file while it is still loading itself.)
+const campFiles = () => [...new Set([...PRIVATE_CAMP_FILES, ...MARKS])].map((f) => f.toLowerCase()); // and each one's other forms: .damaged-…, -wal
+const campDirs = () => [...PRIVATE_CAMP_DIRS, "agents"]; // agents/: their memory and sessions
+const privateInCamps = () => [
+  ...campFiles().map((f) => `:(exclude,top,glob,icase)**/${CAMP}/${f}*`),
+  ...campDirs().map((d) => `:(exclude,top,glob,icase)**/${CAMP}/${d}/**`),
+];
+const namesPrivate = (path: string) => {
+  const parts = normalize(path).toLowerCase().split("/");
+  return parts.some((p, i) => p === CAMP && !!parts[i + 1] && (campDirs().includes(parts[i + 1]) || campFiles().some((f) => parts[i + 1].startsWith(f))));
+};
+// The folder called camp this path is, or is in, as `from` has it.
+const campPart = (from: string, path: string) => {
+  const parts = resolve(from, path).split("/"), i = parts.findIndex((p, n) => n >= from.split("/").length && p.toLowerCase() === CAMP);
+  return i < 0 ? "" : parts.slice(0, i + 1).join("/");
+};
 
 // Where git runs: the folder it's given and the top of the repository, which a path can be told from,
 // and the outposts' camps in that repository (campsUnder), refused however the case of one is written.
@@ -77,6 +97,11 @@ function refusedPath(arg: string, at?: GitPlace): string | null {
       const abs = resolve(from, path);
       if (inOwnCamp(abs)) return `${arg} is the ${w("camp")}'s private record, not part of the project's history.`;
       if (otherCampOf(abs) || at!.camps.some((c) => inside(abs.toLowerCase(), c.toLowerCase()))) return `${arg} is another outpost's own records (its keys, settings and conversations) and is off limits.`;
+    }
+    if (namesPrivate(path)) return `${arg} has the name of an outpost's own records (its keys, settings and conversations) and is off limits.`;
+    if (at) {
+      const camps = [at.dir, at.top].map((from) => campPart(from, path)).filter(Boolean);
+      if (camps.length && !camps.some((c) => existsSync(c))) return `${arg} is in a folder called ${CAMP} that isn't on disk, so whether it was an outpost's own records can't be told, and it's off limits.`;
     }
   }
   return null;
@@ -155,7 +180,7 @@ export function gitArgs(dir: string, sub: Sub, args: string[], camps: string[] =
   const split = args.indexOf("--");
   const flags = split >= 0 ? args.slice(0, split) : args;
   const paths = split >= 0 ? args.slice(split + 1) : [];
-  return [...safety, sub, ...fixed, ...flags, "--", ...paths, ...EXCLUDES, ...camps];
+  return [...safety, sub, ...fixed, ...flags, "--", ...paths, ...EXCLUDES, ...privateInCamps(), ...camps];
 }
 
 // env: the camp's environment without its secrets, plus the settings that keep the repository's

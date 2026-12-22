@@ -13,12 +13,12 @@ enterSandbox("git-secrets");
 
 const box = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-gitforms-")));
 const repo = join(box, "forms");
-for (const d of ["src", ".ssh", "camp", "other/camp", "sub/deep"]) mkdirSync(join(repo, d), { recursive: true });
+for (const d of ["src", ".ssh", "camp", "other/camp", "gone/camp/runs", "gone/camp/agents/scout", "sub/deep"]) mkdirSync(join(repo, d), { recursive: true });
 const git = (...args: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
 const put = (path: string, text: string) => writeFileSync(join(repo, path), text);
 git("init", "-q", "-b", "main");
 const KEPT = ["one", "two", "staged"].map((n) => `kept-${n}`);
-const secrets = [".env", ".ssh/config", "sub/deep/server.key", "camp/providers.json", "other/camp/providers.json"];
+const secrets = [".env", ".ssh/config", "sub/deep/server.key", "camp/providers.json", "other/camp/providers.json", "gone/camp/providers.json", "gone/camp/runs/r1.json", "gone/camp/agents/scout/memory.md", "gone/camp/crew.json"];
 for (const [i, word] of KEPT.entries()) {
   for (const s of secrets) put(s, `KEY=${word}\n`);
   put("src/a.ts", `export const a = ${i};\n`);
@@ -26,6 +26,8 @@ for (const [i, word] of KEPT.entries()) {
   git("add", "-A", "-f");
   if (i < 2) git("commit", "-qm", `change ${i}: a:b`);
 }
+// One that is only in the history: committed, and no longer on disk.
+rmSync(join(repo, "gone"), { recursive: true });
 git("tag", "secret-file", git("rev-parse", "HEAD:.env"));
 git("tag", "-a", "secret-note", "-m", "a tag on a file", git("rev-parse", "HEAD:.env"));
 git("tag", "secret-folder", git("rev-parse", "HEAD:.ssh"));
@@ -50,6 +52,7 @@ const REFUSED: [string, string[], string?][] = [
   ["show", [":0:camp/providers.json"]], ["show", ["HEAD:camp/providers.json"]], ["show", ["HEAD:./camp/providers.json"]], ["show", ["HEAD:CAMP/providers.json"]], ["show", ["HEAD:src/../camp/providers.json"]],
   ["show", [":0:other/camp/providers.json"]], ["show", ["HEAD:other/camp/providers.json"]], ["show", ["HEAD:Other/Camp/providers.json"]], ["show", ["HEAD:./camp/providers.json"], "links/forms/other"],
   ["log", ["-p", "--", "other/camp"]], ["blame", ["other/camp/providers.json"]], ["blame", ["camp/providers.json"]], ["diff", ["HEAD~1:other", "HEAD:other"]],
+  ["show", ["HEAD:gone/camp/providers.json"]], ["show", ["HEAD:gone/camp/crew.json"]], ["show", ["HEAD:gone/Camp/runs/r1.json"]], ["log", ["-p", "--", "gone/camp"]], ["diff", ["HEAD~1:gone/camp", "HEAD:gone/camp"]], ["blame", ["HEAD", "--", "gone/camp/crew.json"]],
   // A file's content or a folder by its own id or a tag, where git never says which file it is.
   ["show", [git("rev-parse", "HEAD:.env")]], ["show", [git("rev-parse", "--short", "HEAD:.env")]], ["show", [git("rev-parse", ":0:.env")]], ["show", ["secret-file"]], ["show", ["secret-note"]], ["show", ["secret-note^{}"]], ["show", ["secret-note^{blob}"]],
   ["show", ["HEAD", "secret-file"]], ["show", ["secret-folder:config"]], ["show", [`${git("rev-parse", "HEAD:.ssh")}:config`]],
