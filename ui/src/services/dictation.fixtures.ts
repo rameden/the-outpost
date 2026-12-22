@@ -108,6 +108,9 @@ export function three(chosen = "gemini", ready: string[] = ["gemini", "elevenlab
 
 // A camp whose chosen provider (Gemini) has words as you speak.
 export const LIVE: ListenState = { ...three(), live: true };
+// The camp's record of who hears can't be read: nobody is chosen, and the three are there to choose from.
+export const UNREAD_WHY = "Dictation is off: camp/listen.json, which says who hears you, is damaged (it isn't whole JSON). Nothing you say is sent anywhere meanwhile. Choose who hears you again in Settings → Voice.";
+export const UNREAD: ListenState = { ...three(), ready: false, engine: "none", provider: "none", providerName: "nobody", reason: UNREAD_WHY, where: "Nothing you say is sent anywhere until someone is chosen to hear it.", live: false, unread: true };
 
 // The model on this machine, as the camp tells of it: three to choose from, none fetched, Moonshine
 // base the one it would use.

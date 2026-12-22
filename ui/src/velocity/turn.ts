@@ -22,7 +22,7 @@
 import { useSyncExternalStore } from "react";
 import { matchVelocity, type VelocityContext } from "../../../src/shared/velocity.ts";
 import { errorText } from "../services/api.service.ts";
-import { agree, cancel as cancelListen, dictation, onDictation, start as listen, stop as stopListen } from "../services/dictation.service.ts";
+import { agree, cancel as cancelListen, dictation, discard, keptClip, onDictation, start as listen, stop as stopListen, tryAgain } from "../services/dictation.service.ts";
 import { askVelocity, cancelVelocity, confirmVelocity, type VelocityPage } from "../services/velocity.service.ts";
 import type { VelocityReadBack, VelocityReply } from "../types/camp.ts";
 import { carryOut, ringOnArrival, ringWhenThere, runCommand, toldLater, type PageHands } from "./actions.ts";
@@ -42,6 +42,7 @@ export type TurnState = {
   problem?: string;                 // why the read-back's last answer didn't go
   noMic?: string;                   // why the microphone can't be used here (kept until a listen works)
   note?: { line: string; act: "agree" | "voice" };   // before it can listen: whose ears (agree), or no speech engine (voice)
+  again?: boolean;                  // what you said couldn't be written down, and its clip is kept: it can be tried again, or discarded
 };
 
 const IDLE: TurnState = { phase: "idle", heard: "" };
@@ -96,8 +97,8 @@ export function hold(by: "key" | "button"): void {
   if (d.velocity && d.state !== "idle") cancelListen(); // the last one's words are still on their way: they're over
   const n = ++listenNo;
   clock = null;
-  set({ phase: "listening", by, heard: "", line: undefined, note: undefined, changing: false });
-  void listen(by, (said) => heardWords(n, said), null, { velocity: true });
+  set({ phase: "listening", by, heard: "", line: undefined, note: undefined, changing: false, again: false });
+  void listen(by, (said) => heardWords(n, said), null, { velocity: true }); // (a clip kept from the hold before is discarded by this one)
 }
 
 // Yes to "your voice goes to …": remembered by dictation, and a listen begins on the Talk
@@ -140,11 +141,26 @@ function onListen() {
     if (st.phase === "working" && st.by === "typed") return;
     const t = d.trouble;
     if (t && (t.what === "refused" || t.what === "insecure" || t.what === "no-mic" || t.what === "unsupported")) return set({ phase: "idle", noMic: t.line });
+    // The clip's request failed: dictation has kept the clip, and the bar offers it again.
+    const k = keptClip(true);
+    if (k) return set({ phase: "error", line: k.line, again: true });
     if (t) return set({ phase: "error", line: t.line });
     if (d.tell) return set({ phase: "idle", note: { line: `${d.where ?? `Your voice goes to ${d.tell} to be turned into text.`} Outpost keeps none of the sound.`, act: "agree" } });
     if (d.setup) return set({ phase: "idle", note: { line: `${d.setup.chosen.reason || `This outpost can't hear you yet: it has no ${d.setup.chosen.name} key.`} Type what you want instead.`, act: "voice" } });
     set({ phase: "idle" });
   });
+}
+// The clip that's kept, sent again: its words take the path they would have the first time.
+export function tryHeardAgain(): void {
+  if (!st.again || !keptClip(true) || dictation().state !== "idle") return;
+  clock = startClock();
+  set({ phase: "working", line: undefined, again: false });
+  void tryAgain(true);
+}
+// The clip that's kept, thrown away, and its line with it.
+export function discardHeard(): void {
+  discard(true);
+  if (st.again) set({ phase: "idle", line: undefined, again: false });
 }
 let unwatch: (() => void) | null = null;
 export function watchHearing(on: boolean): void {
@@ -161,7 +177,8 @@ export function typed(text: string): void {
   drop("redirect");
   ringing?.();
   if (dictation().velocity && dictation().state !== "idle") { listenNo++; cancelListen(); }
-  set({ by: "typed", note: undefined });
+  discard(true); // typed instead: what was said and kept is let go
+  set({ by: "typed", note: undefined, again: false });
   void ask(said, false, startClock());
 }
 
@@ -265,7 +282,8 @@ export function escape(): boolean {
   if (st.phase === "listening" || (st.phase === "working" && !flight && st.by !== "typed")) {
     listenNo++;
     cancelListen();
-    set({ phase: "idle", heard: "" });
+    discard(true); // (a kept clip that was being tried again goes with it: nothing waits unseen)
+    set({ phase: "idle", heard: "", again: false });
     return true;
   }
   if (st.phase === "working" && flight) {
@@ -287,7 +305,7 @@ export function escape(): boolean {
 export function cutIn(): void {
   if (st.phase !== "working") return;
   if (flight) drop("you");
-  else if (dictation().velocity && dictation().state !== "idle") { listenNo++; cancelListen(); }
+  else if (dictation().velocity && dictation().state !== "idle") { listenNo++; cancelListen(); discard(true); }
   else return;
   set({ phase: "idle" });
 }
@@ -297,6 +315,7 @@ export function reset(): void {
   if (flight) drop("esc");
   else if (st.phase === "confirm") void cancelVelocity(st.id).catch(() => {});
   if (dictation().velocity && dictation().state !== "idle") cancelListen();
+  discard(true);
   listenNo++;
   ringing?.();
   ringing = null;
@@ -305,5 +324,9 @@ export function reset(): void {
 }
 
 // Put the line away and go back to waiting (the field is usable in done and error already).
-export const settle = () => { if (st.phase === "done" || st.phase === "error") set({ phase: "idle", line: undefined }); };
+export const settle = () => {
+  if (st.phase !== "done" && st.phase !== "error") return;
+  if (st.again) discard(true); // the line is put away, and the clip it offered with it
+  set({ phase: "idle", line: undefined, again: false });
+};
 export const dismissNote = () => set({ note: undefined });

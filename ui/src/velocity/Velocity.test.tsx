@@ -11,7 +11,7 @@ import { PACK_MARKS } from "../config/marks.tsx";
 import { wearPack } from "../stores/themes.store.ts";
 import type { CampState, VelocityReply } from "../types/camp.ts";
 
-const mic = vi.hoisted(() => ({ now: { state: "idle" } as { state: string; velocity?: boolean; by?: string }, into: null as null | ((s: string) => void), watchers: new Set<() => void>() }));
+const mic = vi.hoisted(() => ({ now: { state: "idle" } as { state: string; velocity?: boolean; by?: string }, into: null as null | ((s: string) => void), watchers: new Set<() => void>(), kept: undefined as undefined | { line: string; seconds: number } }));
 vi.mock("../services/dictation.service.ts", () => {
   const set = (d: typeof mic.now) => { mic.now = d; for (const f of mic.watchers) f(); };
   return {
@@ -21,6 +21,9 @@ vi.mock("../services/dictation.service.ts", () => {
     stop: vi.fn(async () => set({ ...mic.now, state: "sending" })),
     cancel: vi.fn(() => set({ state: "idle", velocity: true })),
     agree: vi.fn(),
+    keptClip: (velocity?: boolean) => (velocity ? mic.kept : undefined),
+    discard: vi.fn((velocity?: boolean) => { if (velocity) mic.kept = undefined; }),
+    tryAgain: vi.fn(async (velocity?: boolean) => { if (velocity) set({ state: "sending", by: "button", velocity: true }); }),
     support: () => null,
     level: () => 0, onLevel: () => () => {},
     heard: () => "", onHeard: () => () => {},
@@ -254,6 +257,37 @@ test("a line back stays a few seconds, then the bar folds back into the button",
     expect(button().getAttribute("aria-pressed")).toBe("false");
     expect(document.activeElement).toBe(button());
   } finally { vi.useRealTimers(); }
+});
+
+test("a clip whose request failed: the bar says why and offers it again or to discard it, and doesn't fold by itself", async () => {
+  vi.useFakeTimers();
+  try {
+    const { tryAgain, discard } = await import("../services/dictation.service.ts");
+    const fail = async () => {
+      act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { ...TALK, bubbles: true, cancelable: true })); });
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ControlLeft", key: "Control", bubbles: true })); });
+      mic.kept = { line: "Gemini didn't answer. Try again.", seconds: 2 };
+      await act(async () => { mic.now = { state: "idle", velocity: true }; for (const f of mic.watchers) f(); await Promise.resolve(); });
+    };
+    show(S(true));
+    await fail();
+    expect(bar()?.getAttribute("data-state")).toBe("error");
+    expect(bar()?.textContent).toContain("Gemini didn't answer. Try again.");
+    // It waits for you: no folding after the few seconds a line gets.
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(bar()).toBeTruthy();
+    expect(mic.kept).toBeTruthy();
+    // Try again: the clip goes again, and the bar is working.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(tryAgain).toHaveBeenCalledWith(true);
+    expect(bar()?.getAttribute("data-state")).toBe("working");
+    // It fails again, and this time it's discarded: the clip is let go and the bar folds.
+    await act(async () => { mic.now = { state: "idle", velocity: true }; for (const f of mic.watchers) f(); await Promise.resolve(); });
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(discard).toHaveBeenCalledWith(true);
+    expect(mic.kept).toBeUndefined();
+    expect(bar()).toBeNull();
+  } finally { vi.useRealTimers(); mic.kept = undefined; }
 });
 
 test("Esc folds a line back at once", () => {

@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DictationSettings } from "./DictationSettings.tsx";
 import { VoicePage } from "./VoicePage.tsx";
-import { LIVE, NO_KEY, READY, WHERE, fakeEar, three } from "../services/dictation.fixtures.ts";
+import { LIVE, NO_KEY, READY, UNREAD, UNREAD_WHY, WHERE, fakeEar, three } from "../services/dictation.fixtures.ts";
 import { DICTATE_DEFAULT, dictateKey, matches } from "../config/shortcuts.ts";
 import { dictateLive, dictateMode } from "../stores/prefs.store.ts";
 import * as bus from "../services/bus.service.ts";
@@ -38,6 +38,23 @@ test("it lists the three providers, each ready or with its reason, and where you
   expect(card("OpenAI").disabled).toBe(true);
   expect(screen.getByText(WHERE.gemini)).toBeTruthy();
   expect(screen.queryByText(WHERE.elevenlabs)).toBeNull();
+});
+
+test("the outpost's record of who hears can't be read: it says so, naming the file, nobody is ticked, and choosing one puts it right", async () => {
+  ear.state = UNREAD;
+  render(<DictationSettings />);
+  await who();
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain("Nobody is chosen to hear you");
+  expect(alert.textContent).toContain(UNREAD_WHY);
+  for (const name of ["Gemini", "ElevenLabs", "OpenAI"]) expect([card(name).checked, card(name).disabled]).toEqual([false, false]);
+  expect(screen.getByText("Nothing you say is sent anywhere until someone is chosen to hear it.")).toBeTruthy();
+  expect(screen.queryByText("Words as you speak")).toBeNull();
+  fireEvent.click(card("OpenAI"));
+  await waitFor(() => expect(card("OpenAI").checked).toBe(true));
+  expect(ear.chosen).toEqual(["openai"]);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(WHERE.openai)).toBeTruthy();
 });
 
 test("choosing a provider tells the outpost, and the line on where your voice goes follows", async () => {

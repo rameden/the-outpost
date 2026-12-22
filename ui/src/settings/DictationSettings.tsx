@@ -69,6 +69,8 @@ export function DictationSettings() {
         Nothing is recorded outside that, and {outpostName()} keeps none of the sound.
       </SettingsNote>
       {error && <Banner tone="bad" title={error} />}
+      {/* The outpost's record of who hears can't be read: nobody does until one is chosen again below. */}
+      {ear?.unread && <Banner tone="bad" title="Nobody is chosen to hear you">{ear.reason}</Banner>}
       {(ear || !error) && (
         <SettingRow wide label="Who hears you" help={machine ? "What turns what you say into text: a speech provider, with a key the outpost holds, or a model on this machine." : "The speech provider that turns what you say into text, with a key the outpost holds."}>
           {!ear ? <Spinner label="Asking the outpost who can hear you…" /> : (

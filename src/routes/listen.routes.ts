@@ -32,9 +32,10 @@ export const listenRoutes: Route[] = [
   // The body is the clip as it is (audio/wav: 16 kHz mono 16-bit PCM). Answers { text }, "" for a
   // clip with nothing said in it. Held in memory for the call and let go: never written anywhere.
   // ?velocity=1: a clip of Velocity's, heard with its words (the crew's names now) as well as dictation's.
+  // ?for=<provider id or "machine">: who the page said would hear it. A 409 when someone else would now: nothing is sent.
   post("/api/listen/clip", async ({ req, res, url }) => {
     if (Number(req.headers["content-length"]) > CLIP_MAX) throw refuse(413, tooLong());
     const clip = await readBytes(req, CLIP_MAX).catch((e) => { throw e?.status === 413 ? refuse(413, tooLong()) : e; });
-    return send(res, 200, await hear(clip, { velocity: url.searchParams.get("velocity") === "1" }));
-  }, { raw: true, fails: (e) => ((e as { tooBig?: unknown } | null)?.tooBig ? 413 : (e as { passing?: unknown } | null)?.passing ? 502 : fixableOr(500)(e)) }),
+    return send(res, 200, await hear(clip, { velocity: url.searchParams.get("velocity") === "1", spokenFor: url.searchParams.get("for") || undefined }));
+  }, { raw: true, fails: (e) => ((e as { tooBig?: unknown } | null)?.tooBig ? 413 : (e as { hearer?: unknown } | null)?.hearer ? 409 : (e as { passing?: unknown } | null)?.passing ? 502 : fixableOr(500)(e)) }),
 ];

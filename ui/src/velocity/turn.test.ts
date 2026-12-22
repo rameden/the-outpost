@@ -15,6 +15,9 @@ const mic = vi.hoisted(() => {
     into: null as null | ((s: string) => void),
     watchers: new Set<() => void>(),
     set(d: D) { m.now = d; for (const f of m.watchers) f(); },
+    // A clip of Velocity's that dictation has kept (its request failed), and what was done with it.
+    kept: undefined as undefined | { line: string; seconds: number },
+    tried: 0,
   };
   return m;
 });
@@ -25,6 +28,9 @@ vi.mock("../services/dictation.service.ts", () => ({
   stop: vi.fn(async () => { mic.set({ ...mic.now, state: "sending" }); }),
   cancel: vi.fn(() => { mic.into = null; mic.set({ state: "idle", velocity: true }); }),
   agree: vi.fn(async (into: (s: string) => void) => { mic.into = into; mic.set({ state: "listening", by: "button", velocity: true }); }),
+  keptClip: (velocity?: boolean) => (velocity ? mic.kept : undefined),
+  discard: vi.fn((velocity?: boolean) => { if (velocity) mic.kept = undefined; }),
+  tryAgain: vi.fn(async (velocity?: boolean) => { if (velocity && mic.kept) { mic.tried++; mic.set({ state: "sending", by: "button", velocity: true }); } }),
 }));
 const server = vi.hoisted(() => ({ ask: vi.fn(), confirm: vi.fn(), cancel: vi.fn() }));
 vi.mock("../services/velocity.service.ts", () => ({
@@ -35,7 +41,8 @@ vi.mock("../services/velocity.service.ts", () => ({
 const rung = vi.hoisted(() => [] as Element[]);
 vi.mock("../parts/parts.tsx", () => ({ ringControl: (el: Element) => { rung.push(el); return () => {}; } }));
 
-import { answer, cutIn, escape, hold, lendHands, letGo, reset, turnNow, typed, watchHearing, type Hands } from "./turn.ts";
+import { answer, cutIn, discardHeard, escape, hold, lendHands, letGo, reset, settle, tryHeardAgain, turnNow, typed, watchHearing, type Hands } from "./turn.ts";
+import { discard as discardKept, start as startListen } from "../services/dictation.service.ts";
 import { forgetTimings, timings } from "./timings.ts";
 import type { Panes } from "./actions.ts";
 
@@ -424,4 +431,81 @@ test("Esc while listening throws the listen away", async () => {
   expect(cancel).toHaveBeenCalled();
   expect(turnNow().phase).toBe("idle");
   expect(escape()).toBe(false); // nothing left: the Esc is the page's
+});
+
+// ---------- A clip whose request failed ----------
+// Dictation keeps the clip (dictation.service.ts); the turn offers it again, and lets it go
+// whenever the ask moves on without it.
+async function heldAndFailed(line = "Gemini didn't answer. Try again.") {
+  hold("key"); letGo();
+  mic.kept = { line, seconds: 2 };
+  mic.set({ state: "idle", velocity: true }); // the listen is over, with no words and no trouble: the clip is kept
+  await frames(1);
+}
+
+test("what you said couldn't be written down: the line says why, and the clip can be tried again", async () => {
+  mic.kept = undefined; mic.tried = 0;
+  await heldAndFailed();
+  expect(turnNow()).toMatchObject({ phase: "error", line: "Gemini didn't answer. Try again.", again: true });
+  // Tried again: working, and the words take the path they would have the first time.
+  tryHeardAgain();
+  expect(turnNow()).toMatchObject({ phase: "working", again: false });
+  expect(mic.tried).toBe(1);
+  mic.kept = undefined;
+  mic.set({ state: "idle", velocity: true });
+  mic.into!("show the terminal");
+  expect(hands.command).toHaveBeenCalledWith("terminal", "");
+  expect(turnNow().phase).toBe("done");
+});
+
+test("tried again and it fails again: it's offered again, with the new line", async () => {
+  mic.kept = undefined; mic.tried = 0;
+  await heldAndFailed();
+  tryHeardAgain();
+  mic.kept = { line: "Gemini says you've hit its rate limit.", seconds: 2 };
+  mic.set({ state: "idle", velocity: true });
+  await frames(1);
+  expect(turnNow()).toMatchObject({ phase: "error", line: "Gemini says you've hit its rate limit.", again: true });
+  expect(hands.command).not.toHaveBeenCalled();
+});
+
+test("a kept clip is let go by Discard, by the line being put away, by typing instead, by Esc while it's tried, and when Velocity goes off", async () => {
+  const gone = () => { expect(mic.kept).toBeUndefined(); expect(turnNow().again).toBeFalsy(); };
+  mic.kept = undefined;
+  await heldAndFailed();
+  discardHeard();
+  gone();
+  expect(turnNow()).toMatchObject({ phase: "idle", line: undefined });
+
+  await heldAndFailed();
+  settle();
+  gone();
+
+  await heldAndFailed();
+  typed("open orbit");
+  gone();
+  expect(hands.command).toHaveBeenCalledWith("orbit", "");
+
+  await heldAndFailed();
+  tryHeardAgain();
+  expect(escape()).toBe(true);
+  gone();
+  expect(turnNow().phase).toBe("idle");
+
+  await heldAndFailed();
+  reset();
+  gone();
+  // Nothing kept: Try again does nothing.
+  tryHeardAgain();
+  expect(turnNow().phase).toBe("idle");
+});
+
+test("a new hold takes a kept clip's place: the line goes, and dictation is asked to listen (which lets the old clip go)", async () => {
+  mic.kept = undefined;
+  await heldAndFailed();
+  vi.mocked(startListen).mockClear();
+  vi.mocked(discardKept).mockClear();
+  hold("key");
+  expect(turnNow()).toMatchObject({ phase: "listening", again: false, line: undefined });
+  expect(startListen).toHaveBeenCalledWith("key", expect.any(Function), null, { velocity: true });
 });
