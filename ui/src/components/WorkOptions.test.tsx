@@ -324,7 +324,7 @@ test("on a reply a folder can be taken out of the conversation, or brought in, a
   cleanup();
   const label = (choice: Record<string, string>) => {
     cleanup();
-    render(<WorkIn repos={[web, api]} plain={["notes"]} choice={choice} setChoice={() => {}} followUp open={false} onOpen={() => {}} without={["notes"]} working={{ web: "camp/w2" }} />);
+    render(<WorkIn repos={[web, api]} plain={["notes"]} choice={choice} followUp open={false} onOpen={() => {}} without={["notes"]} working={{ web: "camp/w2" }} />);
     return screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
   };
   expect(label({})).toEqual(["Folders this conversation works in: 2 of 3"]); // three labels fold into a count
