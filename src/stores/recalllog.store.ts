@@ -18,9 +18,9 @@
 // newest first). It depends only on memlog.store.ts, rules.store.ts, memfit.service.ts and atomic.ts.
 
 import { existsSync, statSync } from "node:fs";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
-import { cutTo, ownCount } from "../utils/carried.js";
-import { archiveText } from "./archive.store.js";
+import { appendLine, readJsonl } from "../utils/atomic.js";
+import { ownCount } from "../utils/carried.js";
+import { carriedOver, trimLog } from "./archive.store.js";
 import { fitMemory, parseEntry, type Meaning } from "../services/memory/memfit.service.js";
 import { aboutRoom, norm, readAbout, type Where } from "./memlog.store.js";
 import { rulesBlock } from "./rules.store.js";
@@ -36,6 +36,8 @@ const SLACK = 500;               // how far past that the file may grow before i
 
 // One (line, run, crew member) is written once. Without a run to go by (the terminal camp), once a day.
 const once = (r: Pick<Recall, "time" | "where" | "key" | "run" | "agent">) => `${r.run ?? `day:${r.time.slice(0, 10)}`}\n${r.where}\n${r.key}${r.agent ? `\n${r.agent}` : ""}`;
+
+const cutRecalls = carriedOver<Recall>((own) => (own > RECALL_MAX + SLACK ? RECALL_MAX : null), (r) => `${r.where}\n${r.key}`, { days: CARRY_DAYS });
 
 type Loaded = { stamp: string; list: Recall[]; seen: Set<string> };
 let cache: Loaded | null = null;
@@ -75,14 +77,14 @@ export function logRecalls(where: Where, lines: { text: string; score?: number }
     }
     if (!fresh.length) return;
     have.list.push(...fresh);
-    if (ownCount(have.list) > RECALL_MAX + SLACK) {
-      const { kept, dropped } = cutTo(have.list, RECALL_MAX, (r) => `${r.where}\n${r.key}`, { days: CARRY_DAYS });
-      archiveText("recall", "recall", dropped.map((r) => JSON.stringify(r)).join("\n") + "\n");
-      have.list = kept;
-      have.seen = new Set(have.list.map(once));
-      writeAtomic(RECALL_LOG, have.list.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    } else appendLine(RECALL_LOG, fresh.map((r) => JSON.stringify(r)).join("\n"));
+    // Added first, in one write; then, past the slack, the oldest make way under the log's lock
+    // (trimLog), from the file as it is then and only once they're in the archive. What's cut is
+    // chosen by carried.ts: the first line the log had and each line's last use stay, marked carried.
+    appendLine(RECALL_LOG, fresh.map((r) => JSON.stringify(r)).join("\n"));
     cache = { stamp: stampOf(), list: have.list, seen: have.seen };
+    // Too big is the log's own lines, here and where it's cut: the carried ones stay through every
+    // cut, and counting them would have the whole log read again at each recall once there are many.
+    if (ownCount(have.list) > RECALL_MAX + SLACK && trimLog(RECALL_LOG, "recall", cutRecalls)) cache = null;
   } catch { cache = null; /* a recall that isn't written down is no loss */ }
 }
 

@@ -40,7 +40,7 @@ import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryS
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { campFile } from "../../config/paths.js";
-import { writeJsonAtomic } from "../../utils/atomic.js";
+import { changingFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { registerSecret } from "../../utils/redact.js";
 import { stripInvisible } from "../../utils/injection.js";
 import { deleteSecret, readSecret, setSecret } from "../outposts/secrets.service.js";
@@ -100,12 +100,14 @@ function kept(name: string, url: string): Kept | undefined {
   return k && typeof k === "object" && k.url === url ? k : undefined;
 }
 function keep(name: string, url: string, change: Partial<Kept>) {
-  const all = readAll(), was = own(all, name);
-  const same = was && typeof was === "object" && was.url === url;
-  if (was && !same) forgetSecrets(name); // signed in at another address: none of that carries over
-  const next: Kept = { ...(same ? was : {}), ...change, url };
-  for (const key of Object.keys(next) as (keyof Kept)[]) if (next[key] === undefined) delete next[key];
-  writeAll({ ...all, [name]: next });
+  return changingFile(MCP_AUTH_PATH, () => {
+    const all = readAll(), was = own(all, name);
+    const same = was && typeof was === "object" && was.url === url;
+    if (was && !same) forgetSecrets(name); // signed in at another address: none of that carries over
+    const next: Kept = { ...(same ? was : {}), ...change, url };
+    for (const key of Object.keys(next) as (keyof Kept)[]) if (next[key] === undefined) delete next[key];
+    writeAll({ ...all, [name]: next });
+  });
 }
 
 // The names a server's secrets go by. A name that isn't already plain gets a few characters of
@@ -471,8 +473,10 @@ export async function signOut(name: string): Promise<void> {
   if (k && typeof k === "object" && typeof k.url === "string") await revoke(name, k).catch(() => { /* signed out here all the same */ });
   forgetSecrets(name);
   held.delete(name);
-  const all = readAll();
-  if (Object.hasOwn(all, name)) { delete all[name]; writeAll(all); }
+  changingFile(MCP_AUTH_PATH, () => {
+    const all = readAll();
+    if (Object.hasOwn(all, name)) { delete all[name]; writeAll(all); }
+  });
 }
 async function revoke(name: string, k: Kept) {
   const where = (k.discovery?.authorizationServerMetadata as { revocation_endpoint?: string } | undefined)?.revocation_endpoint;

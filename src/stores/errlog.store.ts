@@ -12,9 +12,9 @@
 // Nothing here throws: logging an error must never be what breaks the thing that reported it.
 // No imports from the heavier parts of the camp, so anything can call it.
 
-import { readFileSync, statSync } from "node:fs";
-import { archiveText } from "./archive.store.js";
-import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { statSync } from "node:fs";
+import { halfOver, tellTrimTroubleWith, trimLog } from "./archive.store.js";
+import { appendLine, readJsonl } from "../utils/atomic.js";
 import { currentExpeditionId } from "../services/run/context.service.js";
 import { redact, redactDeep } from "../utils/redact.js";
 import { appCommit } from "../services/outposts/version.service.js";
@@ -123,14 +123,8 @@ function write(line: ErrorLine) {
 // Once the file is large, keep its newer half and put the older half in the archive. Returns
 // whether it trimmed.
 export function trimErrors(maxBytes = MAX_FILE_BYTES): boolean {
-  try {
-    if (statSync(ERRORS_PATH).size <= maxBytes) return false;
-    const lines = readFileSync(ERRORS_PATH, "utf8").split("\n").filter(Boolean);
-    const keep = Math.ceil(lines.length / 2);
-    if (keep < lines.length) archiveText("errors", "errors", lines.slice(0, lines.length - keep).join("\n") + "\n");
-    writeAtomic(ERRORS_PATH, lines.slice(-keep).join("\n") + "\n");
-    return true;
-  } catch { return false; }
+  try { if (statSync(ERRORS_PATH).size <= maxBytes) return false; } catch { return false; }
+  return trimLog(ERRORS_PATH, "errors", halfOver(maxBytes));
 }
 
 // Put an error on file. `extra` is anything else worth knowing (which view, which job…).
@@ -171,6 +165,9 @@ export function logError(source: string, err: unknown, extra?: Record<string, un
     write(line);
   } catch { /* never throws */ }
 }
+
+// A log that couldn't be cut back (archive.store.ts, trimLog) is said here, so it's on file too.
+tellTrimTroubleWith((what, err) => failed(what, err));
 
 // Something failed where nobody is waiting for an answer (a timer, a poll, work off the queue):
 // said in the terminal as before, and put on file so it's still there tomorrow.

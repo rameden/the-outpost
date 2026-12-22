@@ -30,6 +30,7 @@ import { logError } from "./stores/errlog.store.js";
 import { startSlackGateway, stopSlackGateway } from "./services/integrations/slack.service.js";
 import { gatewayHost } from "./services/integrations/gateway-host.service.js";
 import { OUTPOST } from "./config/outpost.js";
+import { claimOutpost, releaseClaim } from "./services/outposts/claim.service.js";
 import { openDoor } from "./services/outposts/doors.service.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
 import { isMae, sh } from "./services/jobs/watcher.service.js";
@@ -49,7 +50,7 @@ import { ROUTES } from "./routes/table.js";
 import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
 import { takesSignal } from "./utils/signals.js";
 import { tightenStateFolder } from "./utils/atomic.js";
-import { CAMP, outpostPath } from "./config/paths.js";
+import { CAMP, campFile, outpostPath } from "./config/paths.js";
 import { closePlan } from "./routes/plan-owner.routes.js";
 import { listener } from "./routes/router.js";
 import { ACCESS, HERE, PORT, fromElsewhere, linkAt } from "./services/outposts/here.service.js";
@@ -142,7 +143,10 @@ process.on("exit", () => {
   coolVelocity();
 });
 let closing = false;
+let up = false; // whether this outpost is this process's: its claim and its port are held
 function shutDown(signal: string) {
+  // Stopped before it was up: nothing here is this process's to put away, and the queue on file may be a running outpost's.
+  if (!up) process.exit(0);
   if (closing) process.exit(1); // asked twice: go now
   closing = true;
   stopSlackGateway(); // ahead of the queue: the runs it stops are picked up at the next start, and answered then
@@ -166,7 +170,23 @@ server.on("error", (err: NodeJS.ErrnoException) => {
     : `💥 ${word("Hq")} couldn't start: ${err.message}`);
   process.exit(1);
 });
+// The outpost's folder first, then its port (claim.service.ts): the port alone doesn't keep two servers from one outpost.
+const CLAIM = outpostPath(campFile(".server.json"));
+const other = await claimOutpost(CLAIM, { port: PORT, host: ACCESS.listen === "0.0.0.0" ? "127.0.0.1" : ACCESS.listen }, {
+  warn: (why) => console.error(`⚠️  Starting without a note of which process runs this outpost: ${why}`),
+  waiting: (by) => console.log(`   Another start of Outpost ${OUTPOST.name} is coming up or closing (pid ${by.pid}): waiting to see.`),
+});
+if (other) {
+  console.error(other.up && other.by.port === PORT
+    ? `💥 Port ${PORT} is taken: Outpost ${OUTPOST.name} is already running (pid ${other.by.pid}). Stop it first.`
+    : other.up
+      ? `💥 Outpost ${OUTPOST.name} is already running, on port ${other.by.port} (pid ${other.by.pid}). Stop it first.`
+      : `💥 Outpost ${OUTPOST.name} is held by pid ${other.by.pid}, which is still there but answers nothing on port ${other.by.port}. Stop that process, then start again.`);
+  process.exit(1);
+}
+process.on("exit", () => releaseClaim(CLAIM));
 server.listen(PORT, ACCESS.listen, () => {
+  up = true;
   // This port is this outpost's own page from now until the process ends: other outposts' crews
   // are told so, wherever it is (a port given by CAMP_PORT isn't one its folder says).
   openDoor({ port: PORT, what: "outpost", name: OUTPOST.name });

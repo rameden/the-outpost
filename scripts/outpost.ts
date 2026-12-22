@@ -142,9 +142,9 @@ export function needServerBuild() {
 // A branch's worktree made ready for this way of running: the page built (from src/), the server
 // and the page (prod), or neither (dev, where Vite serves the page).
 // pull: bring in its newest commits first (else it runs what was last pulled); expect: the commit
-// it's to be at (scripts/branches.ts).
-export const prepareFor = (branch: string, mode: RunMode, say?: (s: string) => void, { pull = false, expect = undefined as string | undefined } = {}): Promise<Code> =>
-  prepareBranch(ROOT, branch, { build: mode === "prod" ? "server" : mode === "dev" ? "none" : "page", say, pull, expect });
+// it's to be at (scripts/branches.ts); signal: ends it early.
+export const prepareFor = (branch: string, mode: RunMode, say?: (s: string) => void, { pull = false, expect = undefined as string | undefined, signal = undefined as AbortSignal | undefined } = {}): Promise<Code> =>
+  prepareBranch(ROOT, branch, { build: mode === "prod" ? "server" : mode === "dev" ? "none" : "page", say, pull, expect, signal });
 
 // What running on a branch means, said before anything of it is fetched, installed or run.
 export const BRANCH_WARNING = "This branch's code is untested: it could break this outpost or change its data (its crew, memory, conversations and keys are the real ones), and it runs on this machine as you.";

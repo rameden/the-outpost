@@ -2,11 +2,12 @@
 // stands for GitHub, one clone for the checkout the app runs, and another for whoever merges.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { headNow, runIn, updater, type Run } from "./update.service.ts";
+import { headNow, packagesInDoubt, runIn, updater, type Run } from "./update.service.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const ident = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
@@ -172,4 +173,192 @@ test("an update cut off while main moves, or before it's known what changed, say
   assert.equal(headNow(w.checkout), from);
   await assert.rejects(u(["diff"]).apply(), /couldn't say which files changed, so run npm install/);
   assert.deepEqual(w.ran, [], "nothing was skipped in silence, and nothing guessed");
+});
+
+// npm as told: fails while `fails` is set, and written down either way.
+const npmFails = (w: ReturnType<typeof world>) => {
+  const o = { fails: true };
+  const run: Run = async (cmd, args, ms) => { const r = await w.run(cmd, args, ms); return cmd === "npm" && o.fails ? { ok: false, out: "npm error network" } : r; };
+  return { o, run };
+};
+const leftFile = (w: ReturnType<typeof world>) => join(w.checkout, "camp", ".update-unfinished.json");
+
+test("an install that failed is known until one works, across a restart of the chart, and updating again tries it again", async () => {
+  const w = world();
+  const old = headNow(w.checkout);
+  w.commit("package.json", "{}\n", "Bumps a package");
+  const npm = npmFails(w);
+  const chart = (running = old) => updater({ root: w.checkout, running, canRestart: true, run: npm.run });
+  const u = chart();
+  await assert.rejects(u.apply(), /Moved main forward 1 commit.* But npm install failed.*Update again/s);
+  assert.match((await u.status()).unfinished ?? "", /didn't finish: npm install failed/);
+  assert.ok(await u.unfinished());
+  await assert.rejects(u.apply(), /^Error: npm install failed/);
+  assert.equal(w.ran.length, 2);
+
+  // More merged meanwhile, none of it packages: they're still owed.
+  w.commit("src/a.ts", "a\n", "Adds a");
+  await assert.rejects(u.apply(), /npm install failed/);
+
+  // The chart started again on the new commit all the same.
+  const again = chart(headNow(w.checkout));
+  const s = await again.status();
+  assert.equal(s.behind, 0);
+  assert.ok(s.unfinished);
+  npm.o.fails = false;
+  const r = await again.apply();
+  assert.deepEqual(r.did, ["Installed packages: package.json changed."]);
+  assert.equal(r.status.unfinished, undefined);
+  assert.equal(r.status.restart, true, "it started without them");
+  assert.equal(await again.unfinished(), undefined);
+  assert.equal(w.ran.length, 4);
+  assert.deepEqual((await again.apply()).did, ["Already up to date."]);
+  assert.equal(w.ran.length, 4);
+});
+
+// An npm held at its install until it's let go.
+const heldNpm = (w: ReturnType<typeof world>) => {
+  let begun = () => {}, letGo = () => {};
+  const installing = new Promise<void>((done) => { begun = done; });
+  const go = new Promise<void>((done) => { letGo = done; });
+  const run: Run = async (cmd, args, ms, began) => { if (cmd === "npm") { begun(); await go; } return w.run(cmd, args, ms, began); };
+  return { run, installing, letGo };
+};
+const DEAD = { pid: spawnSync(process.execPath, ["-e", ""]).pid, start: "before" };
+
+test("an install another updater is at is under way there too: no second one, and its note stays its own", async () => {
+  const w = world();
+  const running = headNow(w.checkout);
+  w.commit("package.json", "{}\n", "Bumps a package");
+  const npm = heldNpm(w);
+  const first = updater({ root: w.checkout, running, canRestart: true, run: npm.run });
+  const second = updater({ root: w.checkout, running, canRestart: true, run: w.run });
+  const done = first.apply();
+  await npm.installing;
+  for (const u of [first, second]) {
+    const s = await u.status();
+    assert.equal(s.unfinished, "An update is under way.");
+    assert.equal(s.underway, true);
+    assert.ok(await u.unfinished());
+  }
+  assert.equal(packagesInDoubt(w.checkout), "under way");
+  await assert.rejects(second.apply(), /under way already \(process \d+\)/);
+  assert.deepEqual(w.ran, [], "nothing was started over it");
+  assert.ok(existsSync(leftFile(w)));
+  npm.letGo();
+  assert.equal((await done).status.unfinished, undefined, "what it answers itself is that it's done");
+  assert.deepEqual(w.ran, ["npm install --no-audit --no-fund"]);
+  assert.equal(await second.unfinished(), undefined);
+  assert.equal(packagesInDoubt(w.checkout), null);
+});
+
+test("an update that finds the note is somebody else's now leaves it", async () => {
+  const w = world();
+  w.commit("package.json", "{}\n", "Bumps a package");
+  const npm = heldNpm(w);
+  const done = updater({ root: w.checkout, running: "", canRestart: true, run: npm.run }).apply();
+  await npm.installing;
+  const theirs = JSON.stringify({ from: "", electron: "", why: "theirs", by: { ...DEAD, token: "theirs" } });
+  writeFileSync(leftFile(w), theirs);
+  npm.letGo();
+  await done;
+  assert.equal(readFileSync(leftFile(w), "utf8"), theirs);
+});
+
+test("an install that outlives the chart that started it is waited for, and what was cut off is finished by the next", async () => {
+  const w = world();
+  const running = headNow(w.checkout);
+  w.commit("package.json", "{}\n", "Bumps a package");
+  const left = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  try {
+    let begun = () => {};
+    const installing = new Promise<void>((done) => { begun = done; });
+    void updater({ root: w.checkout, running, canRestart: true, run: (cmd, args, ms, began) => (cmd === "npm" ? (began?.(left.pid!), begun(), new Promise(() => {})) : w.run(cmd, args, ms)) }).apply();
+    await installing;
+    // The chart is killed: its own process is gone, and the npm it started isn't.
+    const note = JSON.parse(readFileSync(leftFile(w), "utf8"));
+    assert.equal(note.child.pid, left.pid);
+    writeFileSync(leftFile(w), JSON.stringify({ ...note, by: { ...DEAD, token: note.by.token } }));
+    const next = updater({ root: w.checkout, running, canRestart: true, run: w.run });
+    assert.equal((await next.status()).underway, true);
+    await assert.rejects(next.apply(), new RegExp(`process ${left.pid}`));
+    const gone = once(left, "exit");
+    left.kill("SIGKILL");
+    await gone;
+    const s = await next.status();
+    assert.match(s.unfinished ?? "", /cut off partway/);
+    assert.equal(s.underway, undefined);
+    await next.apply();
+    assert.deepEqual(w.ran, ["npm install --no-audit --no-fund"]);
+    assert.equal(existsSync(leftFile(w)), false);
+  } finally { left.kill("SIGKILL"); }
+});
+
+test("a command's pid is told as it starts", async () => {
+  let pid = 0;
+  const r = await runIn(tmpdir())(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], 30_000, (p) => { pid = p; });
+  assert.equal(r.out, String(pid));
+});
+
+test("an update that's still looking for what's new is under way already", async () => {
+  const w = world();
+  let begun = () => {}, letGo = () => {};
+  const fetching = new Promise<void>((done) => { begun = done; }), go = new Promise<void>((done) => { letGo = done; });
+  const u = updater({ root: w.checkout, running: "", canRestart: true, run: async (cmd, args, ms) => { if (args[0] === "fetch") { begun(); await go; } return w.run(cmd, args, ms); } });
+  assert.equal(await u.unfinished(), undefined);
+  const done = u.apply();
+  await fetching;
+  assert.equal(await u.unfinished(), "An update is under way.");
+  letGo();
+  await done;
+  assert.equal(await u.unfinished(), undefined);
+});
+
+test("with no network, what an update left is finished, and main stays where it is", async () => {
+  const w = world();
+  w.commit("package.json", "{}\n", "Bumps a package");
+  const npm = npmFails(w);
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: npm.run });
+  await assert.rejects(u.apply(), /npm install failed/);
+  w.commit("src/a.ts", "a\n", "Adds a");
+  await u.status(true); // known to be there, and then out of reach
+  const at = headNow(w.checkout);
+  renameSync(w.origin, `${w.origin}.gone`);
+  npm.o.fails = false;
+  const r = await u.apply();
+  assert.deepEqual(r.did, ["Installed packages: package.json changed.", "Couldn't reach origin/main to look for anything newer."]);
+  assert.equal(headNow(w.checkout), at);
+  assert.equal(r.status.unfinished, undefined);
+  assert.equal(await u.unfinished(), undefined);
+  await assert.rejects(u.apply(), /Couldn't reach origin\/main/, "with nothing left, there's nothing to do offline");
+});
+
+test("a shell that didn't build, and a diff that never came, are tried again too", async () => {
+  const w = world();
+  mkdirSync(join(w.checkout, "desktop", "dist"), { recursive: true });
+  writeFileSync(join(w.checkout, "desktop", "dist", "main.cjs"), "");
+  const running = headNow(w.checkout);
+  w.commit("desktop/menu.ts", "//\n", "Changes a menu");
+  const u = (run: Run) => updater({ root: w.checkout, running, canRestart: true, run });
+  await assert.rejects(u(cutAt(w.run, ["diff"])).apply(), /couldn't say which files changed/);
+  await assert.rejects(u((cmd, args, ms) => (cmd === process.execPath ? Promise.resolve({ ok: false, out: "broken" }) : w.run(cmd, args, ms))).apply(), /shell didn't build/);
+  assert.equal(packagesInDoubt(w.checkout), null, "the packages are in: only the shell is owed");
+  assert.deepEqual((await u(w.run).apply()).did, ["Built the desktop app's shell again."]);
+  assert.equal(existsSync(leftFile(w)), false);
+});
+
+test("an update git refused leaves nothing to finish, and a damaged note of one does everything over", async () => {
+  const w = world();
+  w.commit("README.md", "two\n", "Changes the readme");
+  writeFileSync(join(w.checkout, "README.md"), "my edit\n");
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: w.run });
+  await assert.rejects(u.apply(), /Git wouldn't move main forward/);
+  assert.equal((await u.status()).unfinished, undefined);
+  git(w.checkout, "checkout", "--quiet", "--", "README.md");
+  mkdirSync(join(w.checkout, "camp"), { recursive: true });
+  writeFileSync(leftFile(w), "{ half");
+  assert.ok((await u.status()).unfinished);
+  await u.apply();
+  assert.deepEqual(w.ran, ["npm install --no-audit --no-fund"]);
+  assert.equal((await u.status()).unfinished, undefined);
 });

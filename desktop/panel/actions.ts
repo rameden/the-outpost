@@ -49,6 +49,7 @@ export function doingLine(a: Action): string {
 export function refreshedLine(code: UpdateStatus | null): { ok: boolean; text: string } {
   if (!code) return { ok: false, text: "The checkout can't be read." };
   if (code.error) return { ok: false, text: `Couldn't fetch ${code.upstream || "main"}: ${code.error}` };
+  if (code.unfinished) return { ok: false, text: code.unfinished };
   if (!code.behind) return { ok: true, text: `Up to date with ${code.upstream || "main"}.` };
   return { ok: true, text: `${code.behind} new ${code.behind === 1 ? "commit" : "commits"} on ${code.upstream || "main"}.` };
 }
@@ -57,6 +58,7 @@ export function refreshedLine(code: UpdateStatus | null): { ok: boolean; text: s
 export function checkoutRefusal(code: UpdateStatus | null): string | null {
   if (!code) return "The checkout can't be read.";
   if (code.branch === "main") return "Already on main.";
+  if (code.underway) return code.unfinished ?? "An update is under way.";
   return null;
 }
 
@@ -64,7 +66,8 @@ export function checkoutRefusal(code: UpdateStatus | null): string | null {
 export function pullRefusal(code: UpdateStatus | null): string | null {
   if (!code) return "The checkout can't be read.";
   if (code.branch !== "main") return `On ${code.branch || "no branch"}: check out main first.`;
-  if (code.blocked) return code.blocked;
+  if (code.underway) return code.unfinished ?? "An update is under way.";
+  if (code.blocked && !code.unfinished) return code.blocked; // (what an update left can be finished all the same)
   return null;
 }
 
@@ -109,7 +112,7 @@ export function askingFor(a: Action, s: PanelState, kiosk: boolean): Asking | nu
     case "restart": return cut(cutRestart, "Restart Outpost", { message: "Restart Outpost?", detail: "The star chart is back in about 15 seconds, with the outposts it had started." });
     case "pull-restart": {
       const n = s.code?.behind ?? 0;
-      return cut(cutRestart, "Pull and restart", { message: "Pull and restart?", detail: `Pulls ${plural(n, "commit")} into main, then restarts Outpost to run ${n === 1 ? "it" : "them"}.` });
+      return cut(cutRestart, "Pull and restart", { message: "Pull and restart?", detail: n ? `Pulls ${plural(n, "commit")} into main, then restarts Outpost to run ${n === 1 ? "it" : "them"}.` : "Finishes the last update, then restarts Outpost to run it." });
     }
     case "checkout":
       return kiosk ? { action: a, message: "Check out main?", detail: `The checkout goes from ${s.code?.branch || "where it is"} to main. Outpost runs what it runs now until it's restarted.`, go: "Check out main" } : null;

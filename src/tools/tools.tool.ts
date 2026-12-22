@@ -106,6 +106,8 @@ const PRIVATE_CAMP_FILES = new Set([
   ".env.secrets.json", // where secrets.service.ts keeps a token on a machine with no credential store of its own (its .env name already hides it; this says so twice)
   ".token", // mission control's access token: with it, a command could drive the camp as you
   ".chart-key", // the star chart's key, for when it's reached from another machine: with it, a page could start outposts and sign in to them
+  ".server.json", // which process is this outpost's server (claim.service.ts): one written by hand could keep the outpost from starting, or let two servers have it
+  ".update-unfinished.json", // what an update has left to do (update.service.ts): taken away by hand, new code would start without its packages
   // The camp's own records of every conversation: what you asked, what each agent answered (other
   // agents' private work included), what was kept in memory, and how you rated it.
   "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "memory-log.jsonl", "feedback.jsonl", "limits.json",

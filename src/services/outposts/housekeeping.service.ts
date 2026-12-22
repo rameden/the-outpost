@@ -285,7 +285,11 @@ export async function clean(step: Step, now = Date.now()): Promise<string> {
   }
   if (step === "feed") {
     const before = largeFeed();
-    if (!before || !trimFeed(FEED_LARGE)) return "The feed file is small enough: nothing was trimmed.";
+    if (!before) return "The feed file is small enough: nothing was trimmed.";
+    // You asked: tried now, whatever a trim the outpost made itself ran into a moment ago. Not
+    // trimmed means its older lines couldn't be archived (or another process is at the file), and
+    // nothing is dropped that isn't in the archive.
+    if (!trimFeed(FEED_LARGE, true)) return "The feed file wasn't trimmed: its older lines couldn't be put in the archive just now, so they're kept where they are.";
     return `Trimmed the feed file from ${size(before.bytes)} to ${size(statSync(FEED_PATH).size)}.`;
   }
   const dropped = compactThreads();
