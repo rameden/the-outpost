@@ -54,6 +54,7 @@ import { NOTES_MAX, leftOutBlock, projectNotesBlock, projectRememberFor, project
 import { keeper } from "../memory/keeping.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
+import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, isConfidential, webAccess } from "./webaccess.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
@@ -157,11 +158,10 @@ export function crewSetup(spec: AgentSpec): string {
   const runsOn = choice.kind === "auto"
     ? `${autoLabel(choice.preference)} (picks the model and effort run by run)`
     : `${modelName(model)}, ${effort ? `${effort} effort` : "the model's default effort"}`;
-  const web = getProject(currentProjectId())?.settings?.web;
-  const webOff = web === "off";
-  const tools = offeredNow(spec.tools).map((t) => ("name" in t.def ? t.def.name : "")).filter((n) => n && !(webOff && (n === "web_search" || n === "web_fetch")));
+  const web = webAccess();
+  const tools = offeredNow(spec.tools).map((t) => ("name" in t.def ? t.def.name : "")).filter((n) => n && !(web === "off" && goneWhenOff(n)));
   const skills = skillNames(spec.skillDirs);
-  const connectors = connectorsFor(spec.id, web); // (a confidential project leaves remote ones out)
+  const connectors = connectorsFor(spec.id, web, gitHubShut()); // (less the ones a confidential project, or a trigger's run, leaves out)
   return [
     `runs on ${runsOn}`,
     `${resolveTurns(spec)} turns per run`,
@@ -457,9 +457,9 @@ export async function runAgent(
   // In a project, the crew can keep notes about it; a project can also turn the web tools off.
   const project = getProject(currentProjectId());
   const inProject = !!project && project.id !== "general";
-  const webOff = project?.settings?.web === "off";
-  // (MCP connectors too: a confidential project leaves remote ones out, mcp.service.ts allowedIn.)
-  const isWeb = (t: Tool) => "name" in t.def && (t.def.name === "web_search" || t.def.name === "web_fetch");
+  const web = webAccess(); // (what each setting leaves of the web: webaccess.service.ts)
+  // (MCP connectors too: the ones a confidential project leaves out are said in mcp.service.ts, allowedIn.)
+  const isWeb = (t: Tool) => "name" in t.def && goneWhenOff(t.def.name);
   // A task in a conversation can be picked up again (after a dropped connection, a crash, a switch
   // of model): what its tools changed is journaled so it's never done twice (oplog.service.ts).
   const thread = currentThread();
@@ -477,8 +477,12 @@ export async function runAgent(
     notice(`${spec.name} used its ${maxTurns} turns and is carrying on, ${carried} of ${extensions}.`);
     return carryOnNote(carried, extensions, maxTurns);
   };
+  // The API runs web search and fetch itself, so what a run may not read there goes with the tool.
+  const leaveOut = blockedDomains();
+  const leavingOut = (t: Tool): Tool => (isWeb(t) && !t.run && leaveOut.length ? { ...t, def: { ...t.def, blocked_domains: leaveOut } as Tool["def"] } : t);
   // (Only the tools it can use here, decided now for the whole run: tools.tool.ts offeredNow.)
-  const tools = [...offeredNow(spec.tools).filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf && !spec.kitOnly ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain || spec.kitOnly ? [] : await mcpToolsFor(spec.id, project?.settings?.web, {
+  const tools = [...offeredNow(spec.tools).filter((t) => !(web === "off" && isWeb(t))).map(leavingOut), ...(inProject && !opts.plain && !opts.leaf && !spec.kitOnly ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain || spec.kitOnly ? [] : await mcpToolsFor(spec.id, web, {
+    gitHubShut: gitHubShut(),
     signal: currentSignal(),
     late: (server) => notice(`${server} isn't answering, so ${spec.name} is starting without its tools. It's still being tried: the next run has them if it answers.`),
     without: (server, why) => without.push(`- ${server}: ${why}`),
@@ -613,7 +617,7 @@ export async function runAgent(
   sizer.setMessages(messages);
   const syncSize = () => sizer.setFixed(systemFor(model), defs);
   const reqTokens = () => { syncSize(); return sizer.tokens(); };
-  const confidential = ["careful", "off"].includes(String(getProject(currentProjectId())?.settings?.web ?? ""));
+  const confidential = isConfidential(webAccess());
   let router: TaskRouter | null = null;
   const pinnedChecks = new Verification(); // a pinned model's run: whether it checked its own work (Auto's router keeps its own)
   let compactedAt = 0; // the size it was left at last time, so a transcript that can't shrink isn't tried every turn
@@ -924,7 +928,7 @@ export async function runAgent(
       const use = runnerUse(m);
       return {
         runtime: use.metered ? "api" : use.runner,
-        barred: () => (maySend(use.runner, getProject(currentProjectId())?.settings?.web) ? null
+        barred: () => (maySend(use.runner, webAccess()) ? null
           : `${spec.name} is set to run on ${use.name} (${m}), but this project is marked confidential, so nothing from it is sent to another provider. Put ${spec.name} back on a Claude model for this project (the project's settings → Models).`),
         run: (run) => runAcp({ ...run, runner: use.runner, connect: use.connect, key: use.key, model: use.model, pricedAs: use.pricedAs }),
         setAside: (err) => {
@@ -940,7 +944,7 @@ export async function runAgent(
       return {
         runtime: "claude-code",
         run: (run) => runClaudeCode({
-          ...run, effort,
+          ...run, effort, webCall: cliWebCall,
           onReply: (reply) => ccReplies.set(reply.id, reply),
           // Out of turns, it carries on in the same session, so what it has read is still in context.
           // (What's left of them: a run taken over part-way may have used some on the API loop.)
@@ -963,7 +967,7 @@ export async function runAgent(
       // A project you've marked confidential (web: careful, or off) keeps its files with Claude:
       // another provider would be sent the prompt, and with it whatever the crew reads there.
       // The exception is a provider you've approved for confidential work (Settings → Models).
-      if (!maySend(other.provider, getProject(currentProjectId())?.settings?.web)) {
+      if (!maySend(other.provider, webAccess())) {
         throw new Error(`${spec.name} is set to run on ${other.name} (${other.model}), but this project is marked confidential, so nothing from it is sent to another provider. ` +
           `If ${other.name} is approved for this work, say so under Settings → Models. Otherwise put ${spec.name} back on a Claude model for this project (the project's settings → Models).`);
       }

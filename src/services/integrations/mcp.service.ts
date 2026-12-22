@@ -47,9 +47,13 @@
 //    would let the crew call it without asking you each time is called out on its own.
 //  - A remote server's input schemas are bounded like its descriptions (schemaFor): the text in
 //    them cut short, and a tool whose schema is still too long left out, saying why on its card.
-//  - In a confidential project (its web setting): with the web off, no remote server is used; when
-//    careful, only one whose entry says "confidentialOk": true. A local server is used in either.
-//    A server left out is left out quietly (serversFor).
+//  - In a confidential project (its web setting): with the web off, no remote server is used, and
+//    a local one only when its entry says "noWeb": true. (The camp starts it outside the sandbox,
+//    with this machine's whole network: a fetch server, a browser or a bridge to a remote server
+//    reads the web from here like any other.) When careful, a remote one only when its entry says
+//    "confidentialOk": true, and local ones as ever. A server left out is left out quietly (serversFor).
+//  - A run a trigger started with nobody watching isn't given one that's known to read GitHub
+//    (readsGitHub), where anyone can write (webaccess.service.ts).
 //  - A server you sign in to that answers 403 insufficient_scope wants more than you granted: its
 //    status becomes "signin" until you sign in again, which then asks for both (mcpauth.service.ts).
 
@@ -65,7 +69,9 @@ import { randomBytes } from "node:crypto";
 import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { campMode, refuse } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
-import { currentSignal } from "../run/context.service.js";
+import { currentSignal, inRun } from "../run/context.service.js";
+import { underGitHub, webAccess } from "../run/webaccess.service.js";
+import { webSetting } from "../projects/conversations.service.js";
 import { emit } from "../run/events.service.js";
 import { childEnv } from "../run/sandbox.service.js";
 import { campFile } from "../../config/paths.js";
@@ -99,6 +105,7 @@ type SharedConfig = {
   callMinutes?: number;       // optional: how long a tool call may go without a word from it (10 when unset)
   description?: string;
   confidentialOk?: boolean;   // a remote server you trust with a confidential project's work (one whose web setting is "careful")
+  noWeb?: boolean;            // a local server you vouch for as not using the web: used in a project whose web access is off
 };
 // A server the camp starts.
 type LocalConfig = SharedConfig & { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
@@ -130,6 +137,7 @@ export type ConnectorStatus = {
   auth?: "oauth" | "none"; signedIn?: boolean; expiresAt?: number; scope?: string;
   wantsScope?: string; // the scopes the next sign-in asks for, when the server said it needs more than were granted
   confidentialOk?: boolean; // a remote server: used in a confidential project whose web setting is careful
+  noWeb?: boolean; // a local server: used in a project whose web access is off
   changes?: HeldTool[]; // tools held back until you accept them: new, or changed since you did
   cut?: CutList[]; // lists that weren't read to their end, so some of what it has isn't here
   refused?: { name: string; why: string }[]; // tools left out because what they'd put in a prompt is too long
@@ -232,27 +240,39 @@ function headersOf(cfg: RemoteConfig): Record<string, string> {
   return out;
 }
 
-// A project's web setting ("careful" or "off" for a confidential one; anything else isn't).
+// A project's web setting ("careful" or "off" for a confidential one; none, or "on", for any other).
 export type WebSetting = string | undefined;
-// Is a server used in a project with this web setting? A local server always is: it runs here.
-// A remote one sends what the crew asks it to another site, so with the web off it isn't, and
-// when careful only if its entry says you trust it with that ("confidentialOk": true).
-export function allowedIn(cfg: Pick<ServerConfig, "confidentialOk"> & { url?: unknown }, web: WebSetting): boolean {
-  if (typeof cfg.url !== "string") return true;
-  if (web === "off") return false;
-  if (web === "careful") return cfg.confidentialOk === true;
-  return true;
+// Is a server used in a project with this web setting? (See the rules at the top.) Off: nothing
+// about a local server says whether it reads the web, so it's taken to until its entry says it doesn't.
+// Careful: a remote one sends what the crew asks it to another site, so only one you trust with that.
+export function allowedIn(cfg: Pick<ServerConfig, "confidentialOk" | "noWeb"> & { url?: unknown }, web: WebSetting): boolean {
+  const setting = webSetting(web), local = typeof cfg.url !== "string";
+  if (setting === undefined) return true;
+  return setting === "off" ? local && cfg.noWeb === true : local || cfg.confidentialOk === true;
+}
+// Whether a server is known to read GitHub: it's reached there, or its name, its command or what
+// it's started with says GitHub. (A folder named GitHub on the way to its script says nothing.)
+// Another that can fetch any page can't be told from one that can't: docs/safety.md says so.
+export function readsGitHub(name: string, cfg: { url?: unknown; command?: unknown; args?: unknown; env?: unknown }): boolean {
+  if (typeof cfg.url === "string") {
+    let host = "";
+    try { host = new URL(cfg.url).hostname.toLowerCase().replace(/\.$/, ""); } catch { /* it can't be connected to either */ }
+    if (underGitHub(host) || /(^|\.)githubcopilot\.com$/.test(host)) return true;
+  }
+  const said = [name, cfg.command, ...(Array.isArray(cfg.args) ? cfg.args : []), ...(cfg.env && typeof cfg.env === "object" ? Object.entries(cfg.env).flat() : []), cfg.url];
+  return said.map((s) => String(s ?? "")).some((s) => /github/i.test(s.includes("://") ? s : s.replace(/(?<=^|\/)github(?=\/)/gi, "")));
 }
 // The servers a crew member is given (camp/mcp.json's "agents") that are used in a project with
-// this web setting. Every list of a crew member's servers comes from here.
-function serversFor(agentId: string, web: WebSetting): [string, ServerConfig][] {
-  return Object.entries(loadConfig()).filter(([, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId) && allowedIn(cfg, web));
+// this web setting, by a run that may read GitHub or one that may not. Every list of a crew
+// member's servers comes from here.
+function serversFor(agentId: string, web: WebSetting, gitHubShut = false): [string, ServerConfig][] {
+  return Object.entries(loadConfig()).filter(([name, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId) && allowedIn(cfg, web) && !(gitHubShut && readsGitHub(name, cfg)));
 }
 
 // See the rules at the top: your "readTools", then the server's own annotations, then the name.
 // The connectors (camp/mcp.json) a crew member is given, by server name. Read from the config
 // alone, so asking connects to nothing.
-export const connectorsFor = (agentId: string, web?: WebSetting): string[] => serversFor(agentId, web).map(([server]) => server);
+export const connectorsFor = (agentId: string, web?: WebSetting, gitHubShut = false): string[] => serversFor(agentId, web, gitHubShut).map(([server]) => server);
 
 // What was wrong with a connector when it was last tried, for the Quartermaster's list of who has
 // what: undefined when it's connected, or nothing is known. Asking connects to nothing.
@@ -665,7 +685,7 @@ function describe(name: string, cfg: ServerConfig, state: ConnectorStatus["state
   return {
     name, agents: Array.isArray(cfg.agents) ? cfg.agents : [], allowWrite: !!cfg.allowWrite, description: cfg.description,
     kind: remote ? "remote" : "local", host: hostOf(cfg), state, error, ...(remote ? authStatus(name, cfg) : {}),
-    ...(remote ? { confidentialOk: cfg.confidentialOk === true } : {}),
+    ...(remote ? { confidentialOk: cfg.confidentialOk === true } : { noWeb: cfg.noWeb === true }),
     ...(changes.length ? { changes: changes.map((c) => held(c, tools, cfg)) } : {}),
     ...(refused.length ? { refused } : {}),
     tools: offered(cfg, tools, new Set(changes.map((x) => x.name))).map((t) => ({ name: t.name, write: !isReadOnly(t, cfg) })),
@@ -740,10 +760,10 @@ function describedBy(cfg: ServerConfig, t: McpTool): string {
 // Servers are connected side by side. One that isn't there in time is left out, and `late` is told
 // its name; it goes on connecting for whoever asks next. without: told of every one left out, that
 // one or one that failed, and why in a few words for the model. signal: the run's Stop, which ends the wait.
-// looking: it's a page that shows them, not a run (see inTime).
-export async function mcpToolsFor(agentId: string, web?: WebSetting, o: { signal?: AbortSignal; late?: (server: string) => void; without?: (server: string, why: string) => void; looking?: boolean } = {}): Promise<Tool[]> {
+// looking: it's a page that shows them, not a run (see inTime). gitHubShut: the run's (webaccess.service.ts).
+export async function mcpToolsFor(agentId: string, web?: WebSetting, o: { signal?: AbortSignal; late?: (server: string) => void; without?: (server: string, why: string) => void; looking?: boolean; gitHubShut?: boolean } = {}): Promise<Tool[]> {
   const out: Tool[] = [];
-  const given = await Promise.all(serversFor(agentId, web).map(async ([server, cfg]) => {
+  const given = await Promise.all(serversFor(agentId, web, o.gitHubShut).map(async ([server, cfg]) => {
     const p = getConnection(server, cfg);
     return { server, cfg, p, there: await inTime(server, p, !o.looking, o.signal) };
   }));
@@ -770,6 +790,8 @@ export async function mcpToolsFor(agentId: string, web?: WebSetting, o: { signal
           input_schema: { type: "object", ...(schemaFor(cfg, t) as { schema: object }).schema } as any,
         },
         run: async (input, ctx) => {
+          // (The project's web access may have changed since the run began.)
+          if (inRun() && !allowedIn(cfg, webAccess())) return refuse(ctx, `Not run: this project's web access was limited since this run began, and ${server} isn't used in one like it.`);
           if (write) {
             if (campMode.unattended) return refuse(ctx, `Not run: ${t.name} makes changes, and nobody is here to approve it.`);
             const ok = await ask({ kind: "tool", title: `🔌 Allow ${server} → ${t.name}?`, body: JSON.stringify(input, null, 2) });

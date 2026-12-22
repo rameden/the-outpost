@@ -295,6 +295,9 @@ export function Connectors({ S, refresh }: Panel) {
                     {remote && <div className="meta">{c.confidentialOk
                       ? <>Used in confidential projects set to careful (<code>"confidentialOk": true</code>), not in ones with the web off.</>
                       : <>Not used in confidential projects: what the {w("crew")} sends it leaves this machine. Add <code>"confidentialOk": true</code> to its entry to allow it in ones set to careful.</>}</div>}
+                    {!remote && <div className="meta">{c.noWeb
+                      ? <>Used in projects with the web off too: its entry says it doesn't use the web (<code>"noWeb": true</code>).</>
+                      : <>Not used in projects with the web off: it runs outside the sandbox, so nothing here stops it reading the web. Add <code>"noWeb": true</code> to its entry if it doesn't use it.</>}</div>}
                     {oauth && <div className="meta">Signs you in with OAuth · {c.signedIn ? "signed in" : "not signed in"}{c.signedIn && c.scope ? <> · allowed: <code>{c.scope}</code></> : null}</div>}
                     {wantsSignIn
                       ? <div className="meta" role="status">{c.wantsScope !== undefined ? <>It needs more access than you granted{c.wantsScope ? <>: signing in again asks for <code>{c.wantsScope}</code></> : null}.</> : c.signedIn ? "The sign-in has run out and couldn't be renewed." : "You haven't signed in to it yet."} Until you sign in, the {w("crew")} works without its tools. Signing in happens in a browser on the {w("camp")}'s own machine.</div>

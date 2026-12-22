@@ -17,7 +17,7 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Options, SDKMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import type { HookCallback, Options, SDKMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import type { Tool } from "../tools/tools.tool.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
 import { campMcp, NOT_RUN_STOPPED, SIDE_BY_SIDE } from "./camptools.provider.js";
@@ -143,6 +143,49 @@ function campServer(tools: Tool[], inContext: <R>(fn: () => R) => R, note: () =>
 }
 export { SIDE_BY_SIDE };
 
+// ---------- What a session may call ----------
+// Every call is looked at in a PreToolUse hook. Claude Code asks canUseTool only about a call that
+// nothing before it settled, and it settles some alone: it fetches from a list of documentation
+// sites of its own (GitHub's pages among them) without asking. A hook is shown every call, whatever
+// the permission mode, and what it refuses stays refused. canUseTool then answers for what the hook
+// let by: the camp's tools and the web tools the run was given, and no other.
+//
+// The permission mode is said, so one set in your own Claude Code isn't taken up. The web tools a
+// session isn't given are named as disallowed too, which takes them out of what the model is shown.
+type Judged = { refuse: string } | { input: Record<string, unknown> };
+const WEB_TOOLS = Object.values(BUILTIN_FOR);
+function gate(ours: string[], judge: (name: string, input: Record<string, unknown>) => Judged): Pick<Options, "permissionMode" | "disallowedTools" | "hooks" | "canUseTool"> {
+  const look = (name: string, input: Record<string, unknown>): Judged => {
+    // A hook that throws lets the call go ahead, so what goes wrong here is a refusal. (The SDK has
+    // onFailure: "block" for that, but refuses to start a Claude Code too old to know of it.)
+    try {
+      const j = judge(name, input);
+      if ("refuse" in j || name.startsWith(MCP_PREFIX) || ours.includes(name)) return j;
+      return { refuse: `That tool isn't available in the ${w("camp")}. Use the ${w("camp")}'s own tools (mcp__camp__…).` };
+    } catch (e: any) {
+      return { refuse: `Not run: the ${w("camp")} couldn't check this call (${e?.message ?? e}).` };
+    }
+  };
+  const before: HookCallback = async (call) => {
+    if (call.hook_event_name !== "PreToolUse") return {};
+    // (Claude Code's own look-up of the tools it holds back from the prompt: it reads nothing but their definitions.)
+    if (call.tool_name === "ToolSearch") return {};
+    const input = (call.tool_input ?? {}) as Record<string, unknown>;
+    const j = look(call.tool_name, input);
+    if ("refuse" in j) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: j.refuse } };
+    return j.input === input ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: j.input } };
+  };
+  return {
+    permissionMode: "default",
+    disallowedTools: WEB_TOOLS.filter((t) => !ours.includes(t)),
+    hooks: { PreToolUse: [{ hooks: [before] }] },
+    canUseTool: async (name, input) => {
+      const j = look(name, input);
+      return "refuse" in j ? { behavior: "deny", message: j.refuse } : { behavior: "allow", updatedInput: j.input };
+    },
+  };
+}
+
 // ---------- One run ----------
 // A CLI run (clirun.provider.ts), with what only Claude Code takes.
 export type ClaudeCodeRun = CliRun & {
@@ -153,6 +196,9 @@ export type ClaudeCodeRun = CliRun & {
   // A narrower door: called with each tool's full name before it runs; a string refuses it with that message.
   // (A learning review keeps the run's whole tool list, so the prompt matches, and answers only its own few.)
   mayUse?: (name: string) => string | null;
+  // Claude Code runs web search and fetch itself: each call is shown here before it goes, to be
+  // refused or sent on with what it may ask for (webaccess.service.ts cliWebCall).
+  webCall?: (name: string, input: Record<string, unknown>) => { refuse: string } | { input: Record<string, unknown> };
   // A run that uses all maxTurns without finishing may carry on in the same session, with what it
   // has read and done still in its context, up to `times` more allowances of maxTurns. next(n) is
   // called as allowance n (1-based) begins and returns what the model is told; the caller says so
@@ -272,13 +318,10 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     systemPrompt: r.system,
     tools: builtins,                                  // only web search/fetch, if any
     mcpServers: { camp: campServer(r.tools, inRun, turnNote, r.spillAs, () => abort.signal.aborted, over.signal) },
-    canUseTool: async (name, input) => {
+    ...gate(builtins, (name, input) => {
       const refused = r.mayUse?.(name);
-      if (refused) return { behavior: "deny", message: refused };
-      return name.startsWith(MCP_PREFIX) || builtins.includes(name)
-        ? { behavior: "allow", updatedInput: input }
-        : { behavior: "deny", message: `That tool isn't available in the ${w("camp")}. Use the ${w("camp")}'s own tools (mcp__camp__…).` };
-    },
+      return refused ? { refuse: refused } : inContext(() => r.webCall?.(name, input)) ?? { input };
+    }),
     settingSources: [],
     strictMcpConfig: true,
     persistSession: false,
@@ -551,9 +594,7 @@ function oneCallOptions(o: OneCall, turn: () => (<R>(fn: () => R) => R) | null, 
     systemPrompt: o.system,
     tools: [],
     mcpServers: { camp: campServer(o.tools, (fn) => (turn() ?? ((f) => f()))(fn)) },
-    canUseTool: async (name, input) => name.startsWith(MCP_PREFIX)
-      ? { behavior: "allow", updatedInput: input }
-      : { behavior: "deny", message: `That tool isn't available in the ${w("camp")}.` },
+    ...gate([], (_, input) => ({ input })),
     settingSources: [],
     strictMcpConfig: true,
     persistSession: false,
@@ -739,7 +780,7 @@ export function refreshPlanUsage(force = false): Promise<boolean> {
       async function* idle(): AsyncGenerator<SDKUserMessage> { await held; }
       const q = query({
         prompt: idle(),
-        options: { abortController: abort, cwd: process.cwd(), ...claudeStart().sdk, tools: [], settingSources: [], strictMcpConfig: true, persistSession: false, env: cliEnv() },
+        options: { abortController: abort, cwd: process.cwd(), ...claudeStart().sdk, tools: [], ...gate([], (_, input) => ({ input })), settingSources: [], strictMcpConfig: true, persistSession: false, env: cliEnv() },
       });
       const drain = (async () => { try { for await (const _ of q) { /* nothing is sent, so nothing arrives */ } } catch { /* closed */ } })();
       try {
@@ -748,7 +789,7 @@ export function refreshPlanUsage(force = false): Promise<boolean> {
         if (typeof ask !== "function") return false;
         const u: any = await Promise.race([
           ask.call(q, { skipBehaviors: true }),
-          new Promise<never>((_, no) => setTimeout(() => no(new Error("timed out")), 20_000)),
+          new Promise<never>((_, no) => setTimeout(() => no(new Error("timed out")), 20_000).unref()),
         ]);
         const windows = u?.rate_limits_available ? usageWindows(u.rate_limits) : [];
         // Credit first: noteUsage decides from it whether a used-up window means "on credit".
@@ -787,13 +828,13 @@ export async function claudeCodeModels(): Promise<ClaudeCodeModel[] | null> {
     async function* idle(): AsyncGenerator<SDKUserMessage> { await held; }
     const q = query({
       prompt: idle(),
-      options: { abortController: abort, cwd: process.cwd(), ...claudeStart().sdk, tools: [], settingSources: [], strictMcpConfig: true, persistSession: false, env: cliEnv() },
+      options: { abortController: abort, cwd: process.cwd(), ...claudeStart().sdk, tools: [], ...gate([], (_, input) => ({ input })), settingSources: [], strictMcpConfig: true, persistSession: false, env: cliEnv() },
     });
     const drain = (async () => { try { for await (const _ of q) { /* nothing is sent, so nothing arrives */ } } catch { /* closed */ } })();
     try {
       const list = await Promise.race([
         q.supportedModels(),
-        new Promise<never>((_, no) => setTimeout(() => no(new Error("timed out")), 30_000)),
+        new Promise<never>((_, no) => setTimeout(() => no(new Error("timed out")), 30_000).unref()),
       ]);
       const models = list
         .map((m) => ({ id: m.resolvedModel ?? m.value, name: prettyModel(m.resolvedModel ?? m.value), efforts: m.supportsEffort === false ? [] : (m.supportedEffortLevels ?? []) }))

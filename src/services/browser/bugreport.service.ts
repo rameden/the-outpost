@@ -7,6 +7,7 @@
 
 import { errorLine, failedRequest, IN_READING, IN_TICKET, stepLine, type BugReport, type BugTicketDraft, type ReportConsoleLine, type ReportOrigin, type ReportRequest, type ReportStep } from "../../shared/bugreport.js";
 import { date } from "../../shared/dates.js";
+import { maskUrl } from "../../shared/masking.js";
 import { clip, flatTrim } from "../../utils/helpers.js";
 import { playwrightLocator } from "./locators.service.js";
 export { stepLine } from "../../shared/bugreport.js";
@@ -21,7 +22,7 @@ const hostAndPath = (url: string) => { try { const u = new URL(url); return `${u
 
 // The step that had just been done when something happened `at` ms in.
 export const stepBefore = (report: BugReport, at: number): number => report.steps.filter((s) => s.at <= at && s.kind !== "note").at(-1)?.n ?? 0;
-const pathOf = (url: string) => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
+const pathOf = (address: string) => { const url = maskUrl(address); try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
 const answer = (r: ReportRequest) => (r.status ? `${r.status}${r.statusText ? ` ${r.statusText}` : ""}` : r.error || "no answer");
 export const requestLine = (r: ReportRequest) => `${r.method} ${pathOf(r.url)} → ${answer(r)}`;
 
