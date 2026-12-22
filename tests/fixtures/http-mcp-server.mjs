@@ -15,6 +15,10 @@
 // calling a tool whose scope the token wasn't granted gets a 403 insufficient_scope naming it.
 // server.tools is its list of tools, for a test to change (a description, a new tool) before the
 // camp connects again.
+// server.paging gives its lists in pages: { size } things on each, and with more in it,
+//   { circle: true } the last page hands back the first one's marker, { endless: true } there's
+//   always another page, of things named after it, { failFrom: n } the nth page on is an error,
+//   { refuseFrom: n } the nth on gets a 401. seen.pages is every list and marker asked for.
 // It also has resources (a text one, a long one, a binary one) and a prompt with a required
 // argument, unless started with { bare: true }: then it has tools alone, and says so.
 import { createServer } from "node:http";
@@ -41,7 +45,18 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
   // What the server was asked: every Authorization it was sent, the Host of each request, the
   // paths POSTed to, what was deleted, the resources read and the prompts asked for.
   // (workspace: the X-Workspace header of each request that had one.)
-  const seen = { authorization: [], hosts: [], posts: [], deleted: [], workspace: [], read: [], prompts: [] };
+  const seen = { authorization: [], hosts: [], posts: [], deleted: [], workspace: [], read: [], prompts: [], pages: [] };
+  const held = { paging: null };
+  const page = (what, list, cursor) => {
+    seen.pages.push(`${what} ${cursor ?? "first"}`);
+    const p = held.paging;
+    if (!p) return { [what]: list };
+    const from = Number(cursor ?? 0), n = from / p.size;
+    if (p.failFrom !== undefined && n >= p.failFrom) throw new Error("No such page");
+    const some = p.endless ? Array.from({ length: p.size }, (_, i) => ({ ...list[0], name: `${list[0].name}_${from + i}`, ...(list[0].uri ? { uri: `${list[0].uri}/${from + i}` } : {}) })) : list.slice(from, from + p.size);
+    const more = p.endless || from + p.size < list.length;
+    return { [what]: some, ...(more ? { nextCursor: String(from + p.size) } : p.circle ? { nextCursor: String(p.size) } : {}) };
+  };
   const tools = [
     { name: "list_things", description: `List the things.​ ${"Each thing has a name. ".repeat(100)}`, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
     { name: "read_page", description: "Read a page", inputSchema: { type: "object", properties: {} } },
@@ -50,9 +65,9 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
   ];
   const mcp = (authorization) => {
     const server = new McpServer({ name: "things", version: "0.0.1" }, { capabilities: bare ? { tools: {} } : { tools: {}, resources: {}, prompts: {} } });
-    server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
+    server.server.setRequestHandler(ListToolsRequestSchema, async (req) => page("tools", tools, req.params?.cursor));
     if (!bare) {
-      server.server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: RESOURCES }));
+      server.server.setRequestHandler(ListResourcesRequestSchema, async (req) => page("resources", RESOURCES, req.params?.cursor));
       server.server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
         const { uri } = req.params;
         seen.read.push(uri);
@@ -61,7 +76,7 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
         if (uri === "things://logo") return { contents: [{ uri, mimeType: "image/png", blob: Buffer.from("not really a png").toString("base64") }] };
         throw new Error(`No resource ${uri}`);
       });
-      server.server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: PROMPTS }));
+      server.server.setRequestHandler(ListPromptsRequestSchema, async (req) => page("prompts", PROMPTS, req.params?.cursor));
       server.server.setRequestHandler(GetPromptRequestSchema, async (req) => {
         const { name, arguments: args = {} } = req.params;
         seen.prompts.push({ name, args });
@@ -128,6 +143,7 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
       const chunks = [];
       for await (const c of req) chunks.push(c);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
+      if (held.paging?.refuseFrom !== undefined && body?.method === "tools/list" && Number(body.params?.cursor ?? 0) / held.paging.size >= held.paging.refuseFrom) { res.writeHead(401).end("Unauthorized"); return; }
       const need = oauth?.needs && body?.method === "tools/call" ? oauth.needs[body.params?.name] : undefined;
       if (need) {
         const token = /^Bearer (.+)$/.exec(authorization ?? "")?.[1];
@@ -151,6 +167,7 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
   const origin = `http://127.0.0.1:${http.address().port}`;
   return {
     origin, url: `${origin}/mcp`, seen, tools,
+    get paging() { return held.paging; }, set paging(p) { held.paging = p; },
     close: () => new Promise((ok) => { http.closeAllConnections?.(); http.close(() => ok()); }),
   };
 }
