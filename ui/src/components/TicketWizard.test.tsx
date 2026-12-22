@@ -13,9 +13,9 @@ const DETAIL = { key: "MP-544", summary: "Open button on file citations", type: 
 const mae = (key: string, title: string, status: string, more: object = {}) => ({ key, title, status, criteria: [], labels: [], description: "", created: "2026-11-10T09:00:00.000Z", updated: "2026-11-10T09:00:00.000Z", ...more });
 const MAE = [mae("MAE-3", "Tidy the settings page", "todo", { priority: "high", criteria: ["Every page has a heading"], description: "The pages drifted." }), mae("MAE-1", "Old work", "done")];
 const calls: { url: string; body?: any }[] = [];
-let refuse = false;
+let refuse = false, noRepos = false;
 beforeEach(() => {
-  calls.length = 0; refuse = false;
+  calls.length = 0; refuse = false; noRepos = false;
   localStorage.clear();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     // An upload's body is the file itself, its name and batch in headers: read here as the { name, batch } the rest of this file asks about.
@@ -26,6 +26,7 @@ beforeEach(() => {
     const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
     if (u.pathname === "/api/jira/issues") return json({ issues: ISSUES.filter((i) => !u.searchParams.get("q") || i.summary.toLowerCase().includes(u.searchParams.get("q")!)) });
     if (u.pathname === "/api/jira/ticket") return json({ ...DETAIL, key: u.searchParams.get("key") });
+    if (u.pathname === "/api/repos" && noRepos) return json({ error: "git didn't answer" }, 503);
     if (u.pathname === "/api/repos") return json({ repos: [{ link: "web", access: "write", branch: "main", worktrees: [], branches: [] }, { link: "docs", access: "read", branch: "main", worktrees: [], branches: [] }] });
     if (u.pathname === "/api/upload") return body.name === "huge.bin" ? json({ error: "That file couldn't be saved." }, 400) : json({ name: body.name, path: `camp/uploads/b7/${body.name}`, batch: "b7" });
     if (u.pathname === "/api/tickets") return json({ tickets: MAE });
@@ -41,6 +42,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const S = {
+  links: [{ name: "web", path: "/w/web", access: "write" }, { name: "docs", path: "/w/docs", access: "read" }],
   characters: [{ id: "quartermaster", name: "Quartermaster", emoji: "🎒", role: "Plans" }, { id: "scout", name: "Scout", emoji: "🔭", role: "Researches." }, { id: "artificer", name: "Artificer", emoji: "🔧", role: "Builds." }],
   history: { projects: [{ id: "general", name: "General" }, { id: "p1", name: "Web app", links: ["web"] }, { id: "p2", name: "Docs", links: ["docs"], settings: { review: "on" } }, { id: "p3", name: "Both", links: ["web", "docs"] }], conversations: [] },
   settings: { reviewChanges: false, jiraWrite: { on: true, startStatus: "In Progress", prStatus: "" } },
@@ -319,7 +321,9 @@ test("a Mae ticket is picked up the same way: its own details, and it moves alon
   fireEvent.click(within(dialog).getByRole("option", { name: /MAE-3/ }));
   expect((within(dialog).getByLabelText("Criterion 1") as HTMLInputElement).value).toBe("Every page has a heading");
   expect(dialog.textContent).toContain("Your ticket · To do · high");
-  next("Where"); next("Who"); next("Start");
+  next("Where");
+  await within(dialog).findByLabelText("Branch"); // the folders have been read
+  next("Who"); next("Start");
   const summary = dialog.querySelector(".pc-facts")!.textContent!;
   expect(summary).toContain("moves to In progress as the work starts, and to Done when its pull request merges");
   expect(summary).not.toContain("a comment says");
@@ -330,4 +334,21 @@ test("a Mae ticket is picked up the same way: its own details, and it moves alon
   expect(sent.ticket).toBe("MAE-3");
   expect("jira" in sent).toBe(false);
   expect(sent.text).toContain("Work on MAE-3: Tidy the settings page");
+});
+
+test("folders that couldn't be read: it says so and goes no further until they are, then the branch is there", async () => {
+  noRepos = true;
+  render(<TicketWizard S={S} start={{ key: "MP-544", summary: "Open button on file citations" }} onClose={() => {}} onStarted={() => {}} />);
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket: MP-544" });
+  await within(dialog).findByLabelText("Criterion 1");
+  next("Where");
+  expect(await within(dialog).findByText(/The list of your folders couldn't be read/)).toBeTruthy();
+  expect(dialog.textContent).not.toContain("is a git repository");
+  expect((within(dialog).getByRole("button", { name: "Next: Who" }) as HTMLButtonElement).disabled).toBe(true);
+  noRepos = false;
+  fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+  expect(await within(dialog).findByLabelText("Branch")).toBeTruthy();
+  next("Who"); next("Start");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
+  await waitFor(() => expect(calls.find((c) => c.url === "/api/send")?.body.workspaces).toEqual({ web: { mode: "new", branch: "MP-544-open-button-on-file-citations" } }));
 });

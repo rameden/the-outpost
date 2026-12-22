@@ -28,7 +28,7 @@ const { addLink } = await import("../projects/links.service.ts");
 const { setAsker } = await import("./ask.service.ts");
 const { onEvent } = await import("./events.service.ts");
 const { carriedOnBy, recordTurn, turnOf } = await import("../../stores/threads.store.ts");
-const { addProject, conversationEvents, forkConversation } = await import("../projects/conversations.service.ts");
+const { addProject, conversationEvents, forkConversation, updateProject } = await import("../projects/conversations.service.ts");
 const { pause, resume: unpause } = await import("../../stores/pause.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 
@@ -218,4 +218,20 @@ test("a project that works in worktrees: a folder git gives no answer about fail
     }
     assert.equal(q.queuedWork().length + q.runningWork().size, before);
   } finally { hung.off(); restore(); }
+});
+
+test("a project that starts in a new worktree works in your checkout when it's asked for by its path", async () => {
+  script = () => ({ text: "ok" });
+  const project = addProject({ name: "Trees", links: [link] }).id;
+  updateProject(project, { settings: { workIn: "worktree" } });
+  const trees = () => execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" }).match(/^worktree /gm)!.length;
+  const before = trees();
+  const mine = await say({ text: "Artificer, look at app.ts", project, workspaces: { [link]: { mode: "existing", path: repo } } });
+  assert.equal(mine.status, 200);
+  await ended(idOf(mine));
+  assert.equal(trees(), before);
+  // Nothing said: the project's own way.
+  const its = await say({ text: "Artificer, look at app.ts again", project });
+  await ended(idOf(its));
+  assert.equal(trees(), before + 1);
 });
