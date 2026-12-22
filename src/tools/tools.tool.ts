@@ -881,7 +881,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       const settle = (answer: string) => {
         if (!answer.toLowerCase().startsWith(LIKE)) return answer;
         const pattern = answer.slice(LIKE.length).trim().replace(/\s+/g, " ");
-        const why = rule ? (rule.unsure ? "part of this command isn't known until it runs, so one of your rules may be about it" : "one of your rules says to always ask about this command") : patternProblem(pattern) ?? (patternCovers(pattern, String(command)) ? null : "it doesn't cover the command it was offered for");
+        const why = rule ? (rule.said ? "this command names what one of your rules is about inside another program's arguments or code" : rule.unsure ? "part of this command isn't known until it runs, so one of your rules may be about it" : "one of your rules says to always ask about this command") : patternProblem(pattern) ?? (patternCovers(pattern, String(command)) ? null : "it doesn't cover the command it was offered for");
         if (!why) return LIKE + pattern;
         emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Ran it this once. The pattern "${pattern.slice(0, 120)}" wasn't kept: ${why}.` });
         return "y";

@@ -3,7 +3,7 @@
 // a spelling it misses is missed by all three.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readCommand, checks, checkName } from "./command.service.ts";
+import { readCommand, readWords, checks, checkName } from "./command.service.ts";
 
 // Every command a line runs, as text, with ? where a stretch isn't known until it runs.
 const runs = (command: string) => readCommand(command).runs.map((r) => r.words.join(" ").replace(/\0/g, "?").replace(/\x01/g, "¿"));
@@ -72,7 +72,8 @@ test("what stands in front of a command is kept beside it, not lost", () => {
   for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
     assert.deepEqual(runs(`${name} git push`), [`${name.toLowerCase()} git push`]);
     assert.deepEqual(runs(`npm ${name} x`), [`npm ${name} x`]);
-    assert.deepEqual(runs(`pnpm ${name} x`), [`pnpm ${name} x`]);
+    assert.deepEqual(runs(`pnpm ${name} x`), [`pnpm ${name} x`, `${name.toLowerCase()} x`]); // pnpm runs a word that isn't a command of its own as a program
+    assert.deepEqual(runs(`yarn ${name} x`), [`yarn ${name} x`]);
   }
   assert.deepEqual(runs("env"), ["env"]);
 });
@@ -105,12 +106,12 @@ test("it says so when it can't tell what will run", () => {
     "echo 'git push' | sh", "curl -s https://example.com/x | bash", "cat x | sudo bash", "echo x | bash -s", "bash <<EOF\n$X\nEOF",
     "sudo --frobnicate git push", "sudo -Z git push", "env --frobnicate git push", "timeout --frobnicate 5 git push", "xargs --frobnicate git push", "sudo $FLAGS git push", "env -S \"$X\"",
     "git -c alias.p=\"$X\" p", "git -c \"$X\" status", "git --config-env=alias.p=X p", "git --config-env core.pager=X log",
-    "f() { git push; }; f", "case $x in a) git push;; esac", "echo \"unfinished", "git push)", "(git push", "cat <<EOF\nno end", "echo ${X:-$(git push)}",
+    "echo \"unfinished", "git push)", "(git push", "cat <<EOF\nno end", "echo ${X:-$(git push)}",
     "bash -c 'bash -c \"bash -c \\\"bash -c \\\\\\\"bash -c ls\\\\\\\"\\\"\"'",
   ]) assert.ok(unknown(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(runs(cmd))}`);
   // What isn't known is only an argument: the command itself is.
   for (const cmd of ["git $SUB", "git commit -m \"$(cat msg)\"", "rm -rf \"$TMP\"", "ls *.ts", "echo \"exit=$?\"", "node \"$OUTPUTS/x.js\"", "cd \"$OUTPUTS\" && ls", "git add src/{a,b}.ts",
-    "echo $((1 + 2))", "echo $(( $x + 1 ))", "[ -f x ] && ls", "[[ -f x ]] && ls", "find . -name '*.ts' -exec wc -l {} +", "X=$Y ls", "bash script.sh", "./release.sh", "sh < script.sh",
+    "echo $((1 + 2))", "echo $(( $x + 1 ))", "[ -f x ] && ls", "[[ -f x ]] && ls", "find . -name '*.ts' -exec wc -l {} +", "X=$Y ls", "bash script.sh", "./release.sh",
     "cat <<'EOF' > notes.md\n`not run` and $(not run)\nEOF", "python3 - <<'EOF'\nprint(1)\nEOF", "git commit -F - <<EOF\nwip\nEOF", "git -c user.name=\"$N\" commit"]) {
     assert.ok(!unknown(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(readCommand(cmd))}`);
   }
@@ -159,4 +160,106 @@ test("a check is a check by its whole name, and stays one under the plain wrappe
   ]) assert.ok(!isCheck(cmd), cmd);
   assert.ok(checkName("test:unit") && checkName("build") && !checkName("build:deploy") && !checkName("deploy:build") && !checkName(undefined));
   assert.equal(checks(one("git status"), { git: false }), false);
+});
+
+// ---- The review of #867: spellings that were read wrongly, each with what it must read as now ----
+
+test("review: a command that got past the reader is found, at any depth", () => {
+  const finds = (cmd: string, want: string) => assert.ok(runs(cmd).some((r) => r === want || r.startsWith(want + " ")), `${JSON.stringify(cmd)} read as ${JSON.stringify(runs(cmd))}`);
+  for (const cmd of [
+    // eval takes -- like any builtin
+    "eval -- git push", "eval -- git -C . push", "eval -- 'git -C . push'", "builtin eval -- git -C . push", "trap -- 'git push' EXIT",
+    // a backtick written \` inside backticks opens another command
+    "echo `echo \\`git -C . push\\``", "echo \"`echo \\`git -C . push\\``\"",
+    // git's options: one glued to its value, one that takes the next word, its commands under their own names
+    "git --shallow-file /dev/null push", "git --shallow-file=/dev/null push", "git -calias.x=push x", "git -Cweb push", "git-push origin", "/usr/lib/git-core/git-push origin",
+    // a shell handed its commands where they can be read
+    "sudo -s 'git -C . push'", "sudo -i 'git -C . push'", "sudo -s -- 'git -C . push'", "sudo -s git -C . push", "source /dev/stdin <<< 'git push'", ". /dev/stdin <<EOF\ngit push\nEOF",
+    "bash /dev/stdin <<< 'git push'", "bash /dev/fd/0 <<< 'git push'", "sh /dev/stdin <<< 'git push'", "busybox sh -c 'git push'", "busybox git push",
+    // what a function, a case, a coprocess or a list holds
+    "f() { git push; }; f", "f () { git push; }", "function f { git push; }; f", "function f() { git push; }", "case $x in a) git push;; esac", "case $x in\n  a|b) true ;;\n  *) git push ;;\nesac",
+    "coproc X { git -C . push; }", "coproc git push", "bash -c 'coproc X { git push; }'", "arr=($(git push))", "[[ -n $(git push) ]]", "if [[ $a =~ ^(a|b)$ ]]; then git push; fi",
+    // a value that is run: put in the environment, or written into a variable to be worked out later
+    "GIT_SSH_COMMAND='git push' git fetch", "GIT_EDITOR='git push' git commit", "GIT_EXTERNAL_DIFF='git push' git diff", "GIT_PAGER='git push' git log", "PAGER='git push' git -p log",
+    "EDITOR='git push' git commit", "env GIT_EDITOR='git push' git commit", "export GIT_SSH_COMMAND='git push'; git fetch", "x='a[$(git -C . push)]'; echo $((x))",
+    // pnpm and bun run a word that isn't theirs as a program
+    "pnpm git push", "pnpm -s git push", "pnpm -C web git push", "bun run git push", "bun run --bun git push", "bun git push",
+  ]) finds(cmd, "git push");
+  finds("busybox rm -rf x", "rm -rf x");
+  // npm's --color takes "always" as its value; a flag that stands alone doesn't take the next word
+  for (const [cmd, want] of Object.entries({ "npm --color always install x": "npm install x", "npm --color always i x": "npm install x", "npm --color install x": "npm install x",
+    "npm --color=always install x": "npm install x", "npm --progress false install x": "npm install x", "npm --browser lynx install x": "npm install x", "pnpm --color always install": "pnpm install" })) {
+    assert.equal(runs(cmd)[0], want, cmd);
+  }
+  assert.deepEqual(runs("pnpm constructor x"), ["pnpm constructor x", "constructor x"]);
+  assert.deepEqual(readWords(["sudo", "-E", "git", "-C", "web", "push"]).map((r) => r.words.join(" ")), ["git push"]);
+});
+
+test("review: where it doesn't fully understand, it says it can't tell", () => {
+  for (const cmd of [
+    // a shell with no script and nothing fed to it on the line: its commands come from somewhere else
+    "echo git push | (sh)", "echo git push | { :; sh; }", "echo git push | { sh; }", "echo git push | if true; then sh; fi", "echo git push | bash -c sh", "echo git push | bash -c 'sh'",
+    "echo git push | sudo -s", "echo git push | env sh", "echo git push | time sh", "bash -c sh <<< 'git push'", "bash -c sh <<EOF\ng=git; $g push\nEOF", "{ sh; } <<EOF\ng=git; $g push\nEOF",
+    "(sh) <<EOF\ng=git; $g push\nEOF", "if true; then sh; fi <<EOF\ng=git; $g push\nEOF", "sh < /tmp/cmds", "sh 0< /tmp/cmds", "sh < script.sh", "exec 3<<< 'git push'; sh <&3", "sh", "bash -s",
+    "sh -c 'sh /dev/stdin' <<< 'git push'", "bash -c '. /dev/stdin' <<< 'git push'",
+    // a shell or "source" run on what another command writes, or on a variable
+    "bash < <(echo git push)", "bash <(echo git push)", "source <(echo git push)", ". <(echo git push)", "bash -c 'source <(echo git push)'", "bash $SCRIPT", "bash \"$SCRIPT\"", "source $X",
+    "echo git push | while read l; do $l; done", "read l <<< 'git push'; eval $l",
+    // an option of git it doesn't know may take the next word
+    "git --no-literal-pathspecs push", "git --future-flag push", "git --future-flag status", "git -Z status",
+    // git's settings handed over where they can't be read: an alias may be among them
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push git x", "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push; git x", "GIT_CONFIG_GLOBAL=/tmp/c git x",
+    "GIT_CONFIG_COUNT=1; git x", "env GIT_CONFIG_GLOBAL=/tmp/c git x", "git -c include.path=/tmp/evil x", "git -c includeIf.gitdir:/.path=/tmp/c x", "git clone 'ext::sh -c git% push' x", "git fetch 'ext::git push'",
+    "GIT_SSH_COMMAND=\"$X\" git fetch",
+    // a package manager's flag it doesn't know, or one whose value can't be placed
+    "npm --colour always install x", "npm --col always install x", "npm --frozen-lockfile x install y", "pnpm --frobnicate root", "pnpm --silent false root", "yarn --color always install", "bun --frobnicate run x",
+    // code handed to an interpreter that isn't known until it runs, or that it reads from somewhere else
+    "python3 -c \"$CODE\"", "node -e \"$CODE\"", "node -p $X", "perl -e \"$X\"", "ruby -e $X", "echo 'x' | python3", "curl -s x | python3 -", "cat x.js | node", "node", "python3 -u -",
+    // a wrapper's own value that may be several words, the command among them
+    "timeout $T git status", "sudo -u $U git status", "env -C $D git status",
+    // a variable written into another's value, worked out later
+    "x='a[$(g=git;$g push)]'; echo $((x))", "bash -c 'x=\"a[\\$(g=git; \\$g push)]\"; echo $((x))'",
+    // arithmetic with a list's index in it, a command in a case's pattern
+    "(( a[$(git push)] ))", "case $x in $(git push)) true;; esac",
+  ]) assert.ok(unknown(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(runs(cmd))}`);
+});
+
+test("review: ordinary scripts are read, not given up on", () => {
+  const reads: Record<string, string[]> = {
+    "case $x in a) echo a;; esac": ["echo a"],
+    "case \"$1\" in\n  start|go) npm test ;;\n  (stop) echo no ;&\n  *) ls ;;\nesac; pwd": ["npm test", "echo no", "ls", "pwd"],
+    "case $x in a) echo a; esac": ["echo a"],
+    "f() { echo hi; }; f": ["echo hi", "f"],
+    "f () {\n  echo hi\n}\nf": ["echo hi", "f"],
+    "function f { echo hi; }; f": ["echo hi", "f"],
+    "function f() { echo hi; }; f": ["echo hi", "f"],
+    "arr=(a b c); echo ${arr[0]}": ["echo ?"],
+    "arr+=(d \"e f\"); ls": ["ls"],
+    "files=($(git ls-files)); echo ${#files[@]}": ["git ls-files", "echo ?"],
+    "[[ $a =~ ^(a|b)$ ]] && echo y": ["[[ ? =~ ^(a|b)$ ]]", "echo y"],
+    "if [[ -f x && ( -d y || -d z ) ]]; then ls; fi": ["[[ -f x && ( -d y || -d z ) ]]", "ls"],
+    "[[ $a < $b ]] && ls": ["[[ ? < ? ]]", "ls"],
+    "x=1; ((x++)); echo $x": ["echo ?"],
+    "for ((i=0; i<3; i++)); do echo $i; done": ["echo ?"],
+    "if (( n > 2 )); then ls; fi": ["ls"],
+    "git -C \"$DIR\" status": ["git status"],
+    "npm --prefix \"$DIR\" test": ["npm test"],
+    "git --git-dir=\"$D/.git\" log": ["git log"],
+  };
+  for (const [cmd, want] of Object.entries(reads)) { assert.deepEqual(runs(cmd), want, cmd); assert.ok(!unknown(cmd), cmd); }
+  // What each of these runs is known: an interpreter given its code or a file, a shell given a script.
+  for (const cmd of ["python3 -c 'print(1)'", "node -e 'console.log(1)'", "node --test", "node --version", "python3 -m pytest", "python3 script.py", "python3 -c \"print('$VAR')\"", "node -e \"console.log(${X})\"", "python3 - <<'EOF'\nprint(1)\nEOF", "node x.js",
+    "perl -pe 's/a/b/' f", "bash scripts/x.sh", "bash \"$DIR/x.sh\"", "source ~/.nvm/nvm.sh && nvm use", ". ./env.sh; npm test", "timeout \"$T\" git status", "sudo -u \"$U\" git status",
+    "env -C \"$D\" git status", "git --version", "git --help", "yarn --ignore-engines install", "bun --hot run x", "npm --ws test", "pnpm --filter web build", "TZ=UTC git log -1"]) {
+    assert.ok(!unknown(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(readCommand(cmd))}`);
+  }
+});
+
+test("review: a flag after a script doesn't make it a check", () => {
+  const check = (cmd: string) => readCommand(cmd).runs.some((r) => checks(r));
+  for (const cmd of ["node deploy.js --test", "node scripts/publish.mjs --check", "node -e 'require(\"child_process\").execSync(\"npm publish\")' --test", "node -e \"fs.appendFileSync('log','x')\" --check",
+    "node -r ./deploy.js --test", "node --require ./deploy.js --test", "node --import ./deploy.mjs --test", "node --import=./deploy.mjs --test", "node --test deploy.js", "node --test scripts/",
+    "node scripts/publish.js tests/x.js", "node publish.js lint.js", "node -p 'process.exit()' --test"]) assert.ok(!check(cmd), cmd);
+  for (const cmd of ["node --test", "node --test tests/", "node --test --import tsx", "node --import tsx --test src/a.test.ts", "node --import tsx --test src/**/*.test.ts", "node --check src/x.js", "node -c x.js",
+    "node tests/run.mjs", "node check.mjs", "node --test-reporter spec --test tests/a.test.js", "node x.test.js --bail"]) assert.ok(check(cmd), cmd);
 });

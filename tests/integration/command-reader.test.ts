@@ -38,7 +38,9 @@ test("SAF-4: a Never run rule holds at every level, however the command is spell
   lists({ deny: ["git tag*"] });
   for (const level of ["safe", "god"] as const) {
     S.setApprovalLevel(level);
-    for (const command of ["git tag one", "git -C . tag two", "if true; then git tag three; fi", "sudo -n git tag four", "/usr/bin/env git tag five", "sh -c 'git --no-pager tag six'"]) {
+    for (const command of ["git tag one", "git -C . tag two", "if true; then git tag three; fi", "sudo -n git tag four", "/usr/bin/env git tag five", "sh -c 'git --no-pager tag six'",
+      // from the review of the reader: eval with --, a backtick inside backticks, a function, a case, a value git runs
+      "eval -- git -C . tag r1", "echo `echo \\`git -C . tag r2\\``", "f() { git -C . tag r3; }; f", "case x in x) git -C . tag r4;; esac", "GIT_EDITOR='git -C . tag r5' git commit --allow-empty"]) {
       const r = await run(command);
       assert.match(r.out, /^Not run: the user's rules don't allow commands like this \("git tag\*"\)/, `${level}: ${command}`);
       assert.equal(r.asked, 0, `${level}: no card for a command that never runs: ${command}`);
@@ -50,6 +52,17 @@ test("SAF-4: a Never run rule holds at every level, however the command is spell
   assert.equal(hidden.asked, 1);
   assert.match(hidden.card, /isn't known until it runs, so it can't be checked against your rule "git tag\*"/);
   assert.match(hidden.out, /declined/);
+  assert.equal(git("tag"), "");
+  // The same for a shell handed its commands down a pipe, and for the command named inside another program's code.
+  for (const [command, note] of [
+    ["echo 'git -C . tag eight' | (sh)", /isn't known until it runs/],
+    ["python3 -c 'import os; os.system(\"git tag nine\")'", /names what your rule "git tag\*" is about inside another program's arguments or code/],
+  ] as const) {
+    const r = await run(command);
+    assert.equal(r.asked, 1, command);
+    assert.match(r.card, note, command);
+    assert.match(r.out, /declined/, command);
+  }
   assert.equal(git("tag"), "");
   // And what no rule could be about still runs with no card there.
   const free = await run("git status --short");

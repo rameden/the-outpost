@@ -772,6 +772,21 @@ test("RUN-5: only a real check counts as putting the work to the test", () => {
     "git status", "echo \"npm test\"", "echo npm test", "sudo npm test", "$RUNNER test", "npm --version false run test:deploy", "ls"]) assert.equal(verifies(command), false, command);
 });
 
+test("RUN-5 (review): a flag after a script doesn't make it a check, and code on the line is never one", () => {
+  for (const command of ["node deploy.js --test", "node scripts/publish.mjs --check", "node -e 'require(\"child_process\").execSync(\"npm publish\")' --test", "node -e \"fs.appendFileSync('log','x')\" --check",
+    "node -r ./deploy.js --test", "node --import ./deploy.mjs --test", "node --test deploy.js", "node scripts/publish.js tests/x.js", "node publish.js lint.js",
+    "GIT_EXTERNAL_DIFF=./deploy.sh git diff", "GIT_PAGER=./deploy.sh git log", "EDITOR=./deploy.sh npm test",
+    // On purpose: a script's name that goes on past a check's with a word that isn't a part of the project or a kind of run.
+    "npm run test:watch", "npm run test:run", "npm run test:update", "npm run build:deploy"]) {
+    assert.equal(journals("bash", { command }), true, command);
+    assert.equal(verifies(command), false, command);
+  }
+  for (const command of ["node --test", "node --test tests/", "node --import tsx --test src/a.test.ts", "node --test --import tsx", "node tests/run.mjs", "node --check src/x.js", "npm run test:unit", "npm run build:ui"]) {
+    assert.equal(journals("bash", { command }), false, command);
+    assert.equal(verifies(command), true, command);
+  }
+});
+
 test("the same call made twice on purpose in one run runs twice; picked up, both are reused in order and a third runs", async () => {
   const out = outside("bash");
   const one = new OpJournal("t-twice-on-purpose:artificer", "e1:q1:artificer:1", undefined, "e1");

@@ -28,7 +28,7 @@ import { appendLine, readJsonl, readJsonOr, writeAtomic, writeJsonAtomic } from 
 import { sha256 } from "../../utils/hash.js";
 import { archiveFile } from "../../stores/archive.store.js";
 import { autoApproval } from "./shell.service.js";
-import { readCommand, checks, PLAIN_THROUGH, type Ran } from "./command.service.js";
+import { readCommand, checks, PLAIN_THROUGH, ENV_RUNS, type Ran } from "./command.service.js";
 import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { oncePerCamp } from "../../utils/throttle.js";
@@ -76,6 +76,7 @@ function runKind(run: Ran): Kind {
   if (run.appends || run.fed || run.unknown || run.through.some((t) => !PLAIN_THROUGH.has(t))) return "other";
   if (run.options.some(([flag]) => !WHERE.test(flag.replace(/=.*/, "")))) return "other"; // git -c x=y …, npm --version false …
   if (run.path) return "other"; // a program given as a path is whatever is at that path
+  if (run.assigns.some((a) => ENV_RUNS.test(a))) return "other"; // GIT_EXTERNAL_DIFF=./x git diff runs ./x
   const [cmd, ...args] = run.words;
   if (!cmd) return "neutral";
   if (checks(run)) return "check";
@@ -94,7 +95,7 @@ function branchLists(args: string[]): boolean {
 // is whether the work holds up. Looking at git isn't one. Any part of the line may be it
 // (cd ui && npm test), under nothing but the plain wrappers.
 export const verifies = (command: string) => readCommand(command).runs.some((run) =>
-  !run.inner && !run.unknown && !run.path && run.through.every((t) => PLAIN_THROUGH.has(t)) && run.options.every(([flag]) => WHERE.test(flag.replace(/=.*/, ""))) && checks(run, { git: false }));
+  !run.inner && !run.unknown && !run.path && !run.assigns.some((a) => ENV_RUNS.test(a)) && run.through.every((t) => PLAIN_THROUGH.has(t)) && run.options.every(([flag]) => WHERE.test(flag.replace(/=.*/, ""))) && checks(run, { git: false }));
 export function journals(tool: string, input: any): boolean {
   // Filing or changing an Outpost ticket (tickets.service.ts) is a change; listing or reading them isn't.
   if (tool === "tickets") return input?.action === "create" || input?.action === "update";
