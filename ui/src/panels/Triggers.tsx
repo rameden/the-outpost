@@ -51,7 +51,7 @@ export function Triggers({ S, refresh }: Panel) {
                   </Banner> : null}
                   {t.outside?.length ? <Banner title="From outside the repository, so not acted on:"
                     actions={<Button small onClick={() => act(t.name, "clear")}>Clear</Button>}>
-                    <ul>{t.outside.map((o) => <li key={o.id}><a href={o.url} target="_blank" rel="noreferrer">{o.what === "issue" ? `Issue ${o.on}` : `A comment on ${o.on}`}</a> by {o.who}{o.at ? `, ${when(o.at)}` : ""}</li>)}</ul>
+                    <ul>{t.outside.map((o) => <li key={o.id}><a href={o.url} target="_blank" rel="noreferrer">{o.what === "issue" ? `Issue ${o.on}` : o.n && o.n > 1 ? `${o.n} comments on ${o.on}` : `A comment on ${o.on}`}</a>{o.n && o.n > 1 ? ", the latest" : ""} by {o.who}{o.at ? `, ${when(o.at)}` : ""}</li>)}</ul>
                   </Banner> : null}
                   <p className="rec-text">{t.task}</p>
                 </PlateBody>

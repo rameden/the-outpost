@@ -349,7 +349,7 @@ let pulls: any[] = [];
 const board2 = {
   ...sources,
   jiraTickets: async () => { if (jiraDown) throw new Error("Jira didn't answer"); return { more: tickets.length > jiraRoom, items: tickets.slice(0, jiraRoom).map((k) => ({ id: k.id, title: k.id, url: `https://x.atlassian.net/browse/${k.id}`, body: "", jira: k.id, ...(k.updated ? { updated: k.updated } : {}), ...(k.created ? { created: k.created } : {}) })) }; },
-  githubPulls: async (_link: string, describe: boolean, since?: (n: number) => string | undefined) => ({ items: pullItems(pulls, describe, since), there: pulls.map((p) => p.number) }),
+  githubPulls: async (_link: string, describe: boolean, since?: (n: number) => string | undefined) => ({ items: pullItems(pulls, describe, since), there: pulls.map((p) => p.number), cut: pulls.filter((p) => p.cut).map((p) => p.number) }),
 };
 const jira = (more: Record<string, unknown> = {}) => { tickets = []; jiraDown = false; jiraRoom = Infinity; saveTriggers([{ name: "tickets", kind: "jira", task: "Fix it.", enabled: true, created: day(1), primed: true, seen: [], ...more } as any]); };
 const look = async (hand?: (i: { id: string }) => Promise<unknown>) => (await pollTrigger(kept(), board2, hand)).map((i) => i.id);
@@ -467,6 +467,7 @@ test("F2: what arrives after a trigger is made but before its first good look st
 
 // The id a pull request's feedback has now: its number, and the mark of what its own people said.
 const { membersOnly } = await import("../projects/pulls.service.ts");
+// (Worked out by the code under test: the test of a check's failure below has the ids written out.)
 const marked = (n: number) => `#${n}@${membersOnly(pulls.find((p) => p.number === n)).mark}`;
 
 // A pull request as pulls.service.ts reads it: what's waiting (said), and the latest of what others said (heard).
@@ -521,7 +522,7 @@ test("a comment from outside the repository starts nothing and is named once; a 
     pulls = [read(strangers)];
     assert.equal(pulls[0].said.length, 3, "you still see them on the pull request");
     for (let i = 0; i < 3; i++) assert.deepEqual(await look(async () => {}), [], "nothing starts");
-    assert.deepEqual(kept().outside?.map((o) => [o.on, o.who]).sort(), [["#7", "fork"], ["#7", "mallory"], ["#7", "trent"]], "no association at all is an outsider too");
+    assert.deepEqual(kept().outside?.map((o) => [o.on, o.who, o.n]), [["#7", "fork", 3]], "no association at all is an outsider too");
     assert.equal(notices.filter((t) => /didn't act on/.test(t)).length, 1, notices.join("\n"));
 
     pulls = [read([...strangers, from("ana", 2000, "Rename the button.", "COLLABORATOR")])];
@@ -538,6 +539,55 @@ test("a comment from outside the repository starts nothing and is named once; a 
     clearGaveUp("my-prs");
     assert.equal(kept().outside, undefined);
   } finally { off(); saveTriggers([]); }
+});
+
+test("however many comments strangers leave, the feed says so once a day for each pull request, with a count", async () => {
+  const { onEvent } = await import("../run/events.service.ts");
+  const repo = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "outpost-flood-"));
+  const notices: string[] = [];
+  const off = onEvent((e) => { if (e.type === "notice") notices.push(e.text); });
+  const ago = (key: string) => saveTriggers([{ ...kept(), told: { ...kept().told, [key]: { ...kept().told![key], at: new Date(Date.now() - 25 * 3_600_000).toISOString() } } }]);
+  try {
+    saveTriggers([{ name: "my-prs", kind: "github-pr", task: "Address it.", enabled: true, created: day(1), link: addLink(repo, "read").name, primed: true, seen: [] } as any]);
+    pulls = [pull()];
+    await look(async () => {});
+    const noise: ReturnType<typeof said>[] = [];
+    const more = () => { noise.push(said(`s${noise.length}`, new Date(Date.now() + 1000 * (noise.length + 1)).toISOString(), "Hi", "comment", false)); pulls = [pull({ said: [...noise], heard: [...noise] })]; };
+    for (let i = 0; i < 30; i++) { more(); assert.deepEqual(await look(async () => {}), []); }
+    assert.equal(notices.length, 1, notices.join("\n"));
+    assert.match(notices[0], /a comment on #7 by s0:.*collaborator/);
+    assert.deepEqual(kept().outside?.map((o) => [o.on, o.who, o.n]), [["#7", "s29", 30]], "one line on the card");
+    ago("#7");
+    await look(async () => {});
+    assert.equal(notices.length, 2);
+    assert.match(notices[1], /29 comments on #7:/, "what came since is said the next day");
+    ago("#7");
+    await look(async () => {});
+    assert.equal(notices.length, 2, "and nothing when nothing came");
+    // One with more on it than could be read is said once a day too.
+    pulls = [pull({ said: [...noise], heard: [...noise], cut: true })];
+    await look(async () => {}); await look(async () => {});
+    assert.equal(notices.length, 3);
+    assert.match(notices[2], /more comments on #7 than the trigger my-prs could read, so a colleague's may be among/);
+  } finally { off(); saveTriggers([]); }
+});
+
+test("an issue you opened is yours where you only contribute, and nobody's when GitHub won't say who you are", async () => {
+  const fs = await import("node:fs"), { join } = await import("node:path");
+  const dir = fs.mkdtempSync(join((await import("node:os")).tmpdir(), "outpost-login-"));
+  const issue = (number: number, login: string) => ({ number, title: "t", html_url: `https://github.com/acme/web/issues/${number}`, body: "", created_at: day(2), updated_at: day(2), user: { login }, author_association: "CONTRIBUTOR" });
+  const gh = join(dir, "gh");
+  fs.writeFileSync(gh, `#!/bin/sh\ncase "$*" in "api user"*) [ -f "${dir}/me" ] && cat "${dir}/me" || exit 1;; *) cat "${dir}/issues";; esac\n`, { mode: 0o755 });
+  fs.writeFileSync(join(dir, "issues"), JSON.stringify([issue(1, "Ryley"), issue(2, "mallory")]));
+  const was = process.env.CAMP_GH;
+  process.env.CAMP_GH = gh;
+  const { defaultSources } = await import("./triggers.service.ts");
+  const outside = async () => (await defaultSources.githubIssues(dir, "crew")).items.map((i) => [i.id, i.outside]);
+  try {
+    assert.deepEqual(await outside(), [["#1", "Ryley"], ["#2", "mallory"]]);
+    fs.writeFileSync(join(dir, "me"), "ryley\n");
+    assert.deepEqual(await outside(), [["#1", undefined], ["#2", "mallory"]]);
+  } finally { if (was === undefined) delete process.env.CAMP_GH; else process.env.CAMP_GH = was; }
 });
 
 test("an issue from outside the repository starts nothing, whatever its label, and is on the card once", async () => {
@@ -704,7 +754,7 @@ test("DAT11: checks that failed while a pull request was out of view start work 
   pulls = [];
   assert.deepEqual(await go(), []);
   pulls = [seven({ failing: ["test"], failedAt: soon(-1000), mark: "m1" })];
-  assert.deepEqual(await go(), [marked(7)]);
+  assert.deepEqual(await go(), ["#7@f8db649779"]);
   assert.deepEqual(kept().checks, { 7: ["aaa111aaa111:test"] });
   // Gone and back with the same check failing: its mark moved because a comment was resolved, and nothing is new.
   pulls = []; await go();
@@ -714,10 +764,10 @@ test("DAT11: checks that failed while a pull request was out of view start work 
   // Back with another one failing, and then with the same ones on a new commit.
   pulls = []; await go();
   pulls = [seven({ failing: ["test", "lint"], mark: "m3" })];
-  assert.deepEqual(await go(), [marked(7)]);
+  assert.deepEqual(await go(), ["#7@9f08331b95"]);
   pulls = []; await go();
   pulls = [seven({ head: "bbb222bbb222bbb", failing: ["test"], mark: "m4" })];
-  assert.deepEqual(await go(), [marked(7)]);
+  assert.deepEqual(await go(), ["#7@f256458fc0"]);
   // Passing in view, so the next failure on it is new.
   pulls = [seven({ head: "bbb222bbb222bbb" })]; await go();
   assert.deepEqual(kept().checks, {});

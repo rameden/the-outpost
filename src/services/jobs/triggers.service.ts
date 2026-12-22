@@ -60,7 +60,8 @@ const MAX_THERE = 300;  // github-pr: the pull requests one trigger remembers ha
 const MAX_HAD = 2000;   // linear: the issues one trigger remembers having started or passed over
 export const MAX_TRIES = 3; // how often an item that can't be started is tried (once a look) before it's given up on
 const MAX_GAVE_UP = 5;      // the items given up on that a trigger's card keeps until you clear them
-const MAX_OUTSIDE = 5;      // the issues and comments from outside the repository it keeps, likewise
+const MAX_OUTSIDE = 5;      // the issues from outside the repository it keeps, likewise, and the pull requests with comments from there
+const TELL_EVERY_MS = 24 * 60 * 60_000; // how often it says so in the feed, for one pull request and for its issues
 const NO_NAME = "someone GitHub doesn't name";
 const READ_MARGIN_MS = 2 * 60_000; // github-pr: how far before a look its read of your pull requests may be (freshPulls's age, and then some)
 const MAX_STARTS_PER_POLL = 3; // a burst of new items starts a few, and the rest wait for the next poll
@@ -95,22 +96,24 @@ export type Trigger = {
   tries?: Record<string, number>; // the items waiting that couldn't be started, and how often that was tried (linear: by Linear's id)
   startError?: string;   // while an item that couldn't be started is still to be tried again: "Couldn't start APP-1 (try 1 of 3): …"
   gaveUp?: GaveUp[];     // the latest few items it gave up on, newest first: kept on its card until you clear them or turn it back on
-  outside?: Outside[];   // the latest few issues and comments from outside the repository that it didn't act on, newest first: on its card until you clear them or turn it back on
+  outside?: Outside[];   // the latest few issues, and pull requests with comments, from outside the repository that it didn't act on: on its card until you clear them or turn it back on
+  told?: Record<string, { at: string; more: number }>; // per pull request (and "issues"): when the feed last said so, and how many more have come since (see tellOutside)
   lastPoll?: string;
   lastGood?: string;     // github-issue, jira: the last look that could read its source, kept while they fail before `whole` is known (see pollFailed)
   lastError?: string;    // its source couldn't be read on the last look (cleared by the next good one)
 };
 // An item a trigger tried MAX_TRIES times to start, and then stopped trying: when, and why.
 export type GaveUp = { id: string; title: string; url: string; at: string; why: string };
-// One a stranger wrote, which wasn't acted on: which issue or pull request (#12), who, and when that was said.
-export type Outside = { id: string; on: string; what: "issue" | "comment"; who: string; url: string; at: string };
+// What strangers wrote, which wasn't acted on: an issue, or the comments on one pull request (n of
+// them), with which one (#12), and who wrote the latest and when.
+export type Outside = { id: string; on: string; what: "issue" | "comment"; who: string; url: string; at: string; n?: number };
 // pr: the pull request an item is about (github-pr). continues: the run to reply to, when a
 // conversation already worked on it. describe: it's new commits, for the Scribe to describe.
 // checks: those that fail, each with the commit it failed on; failedAt: when the last of them did.
 // uid: the source's own id for it, which stays when what it's called changes (linear: an issue
 // moved to another team gets a new identifier). updated, created: when it last changed and was made.
 // outside: who wrote it, for an issue or a comment by someone who isn't the repository's owner, a
-// member or a collaborator. It never starts work: it's told to you once, and counts as seen.
+// member or a collaborator. It never starts work: it's told to you, and counts as seen.
 export type TriggerItem = { id: string; title: string; url: string; body: string; outside?: string; jira?: string; linear?: string; uid?: string; updated?: string; created?: string;
   pr?: { number: number; branch: string; checks?: string[]; failedAt?: string; continues?: string; describe?: boolean } };
 
@@ -170,8 +173,9 @@ export function cleanTrigger(raw: any): Trigger | { error: string } {
 
 // ---------- Reading the sources ----------
 // What a look read. more: there was more than could be read. there: every pull request that was
-// there, by number, with something waiting on it or not (github-pr).
-export type Found = { items: TriggerItem[]; more?: boolean; there?: number[] };
+// there, by number, with something waiting on it or not (github-pr). cut: those with more said on
+// them than could be read.
+export type Found = { items: TriggerItem[]; more?: boolean; there?: number[]; cut?: number[] };
 export type Sources = {
   // The newest made first.
   githubIssues: (repoDir: string, label: string) => Promise<Found>;
@@ -183,6 +187,14 @@ export type Sources = {
   linearIssues: (filter?: LinearFilter, since?: string) => Promise<{ items: TriggerItem[]; more: boolean }>;
   linearText: (key: string) => Promise<string>;
 };
+// Your GitHub login, asked for at most every ten minutes; "" when GitHub won't say, and then nothing is taken for yours.
+let mine = { login: "", at: 0 };
+async function myLogin(): Promise<string> {
+  if (mine.login && Date.now() - mine.at < 10 * 60_000) return mine.login;
+  const login = await gh(["api", "user", "--jq", ".login"]).then((s) => s.trim().toLowerCase(), () => "");
+  mine = { login: /^[\w-]{1,40}$/.test(login) ? login : "", at: Date.now() };
+  return mine.login;
+}
 export const defaultSources: Sources = {
   async githubIssues(repoDir, label) {
     // Asked of GitHub's API, since `gh issue list` can't say how an issue's author stands to the
@@ -199,6 +211,11 @@ export const defaultSources: Sources = {
       });
       more = list.length >= PER_PAGE;
     }
+    // Yours are yours, in a repository where you only contribute too.
+    if ([...found.values()].some((i) => i.outside)) {
+      const me = await myLogin();
+      for (const i of found.values()) if (me && i.outside?.toLowerCase() === me) delete i.outside;
+    }
     return { more, items: [...found.values()] };
   },
   // Your open pull requests in that repository with something waiting: one item per pull request
@@ -212,7 +229,7 @@ export const defaultSources: Sources = {
     if (read.pulls.some((p) => [...p.said, ...(p.heard ?? [])].some((s) => s.member === undefined))) read = await checkPulls();
     if (read.error) throw new Error(read.error);
     const here = read.pulls.filter((p) => p.link === link);
-    return { items: pullItems(here, describe, since), there: here.map((p) => p.number) };
+    return { items: pullItems(here, describe, since), there: here.map((p) => p.number), cut: here.filter((p) => p.state === "OPEN" && p.cut).map((p) => p.number) };
   },
   async jiraTickets(jql) {
     const read = await pulledTickets(jql, MAX_TICKETS);
@@ -324,17 +341,47 @@ function giveUp(t: Trigger, item: TriggerItem, why: string): GaveUp[] {
   const was = loadTriggers().find((x) => x.name === t.name)?.gaveUp ?? []; // as it is now: you may have cleared it during this look
   return [{ id: item.id, title: item.title.slice(0, 120), url: item.url, at: new Date().toISOString(), why }, ...was.filter((g) => g.id !== item.id)].slice(0, MAX_GAVE_UP);
 }
-// Issues and comments by people outside the repository, which weren't acted on: one notice for the
-// look, and each kept on the trigger's card until you clear it. What they wrote isn't repeated.
+// Issues and comments by people outside the repository, which weren't acted on. What they wrote isn't
+// repeated. On the trigger's card they stay until you clear them, a pull request's comments as one
+// line with a count. The feed says so once a day for a pull request and once for the issues, however
+// many come: what came in between is counted (told) and said the next day.
 const outsideOf = (i: TriggerItem): Outside => ({ id: i.id, on: i.id.split("~")[0], what: i.id.includes("~") ? "comment" : "issue", who: i.outside!, url: i.url, at: i.updated ?? i.created ?? "" });
-function tellOutside(t: Trigger, items: TriggerItem[]) {
-  const list = items.map(outsideOf), one = list.length === 1;
-  const named = list.slice(0, MAX_OUTSIDE).map((o) => `${o.what === "issue" ? `issue ${o.on}` : `a comment on ${o.on}`} by ${o.who}`).join(", ") + (list.length > MAX_OUTSIDE ? `, and ${list.length - MAX_OUTSIDE} more` : "");
-  try { emit({ type: "notice", who: "Triggers", emoji: "⚑", depth: 0, text: `The trigger ${t.name} didn't act on ${named}: ${one ? "it's from someone" : "they're from people"} outside the repository, and only its owner, members and collaborators can start work here. Read ${one ? "it" : "them"} on GitHub, and ask for the work yourself if you want it.` }); }
-  catch (e) { failed(`trigger ${t.name} notice`, e); }
+const names = (list: string[]) => { const who = [...new Set(list)]; return who.slice(0, 3).join(", ") + (who.length > 3 ? ` and ${who.length - 3} more` : ""); };
+const COLLEAGUE = "If one of them is a colleague, GitHub doesn't show them as one: add them to the repository as a collaborator, or see Safety in the docs.";
+// cut: the pull requests with more said on them than could be read. Returns what's kept of what was told.
+function tellOutside(t: Trigger, items: TriggerItem[], cut: number[], now = Date.now()): Trigger["told"] {
+  const told: NonNullable<Trigger["told"]> = {}, says: string[] = [], missed: string[] = [];
+  const due = (key: string) => { const at = Date.parse(t.told?.[key]?.at ?? ""); return !(at <= now && now - at < TELL_EVERY_MS); };
+  const by = new Map<string, Outside[]>(Object.keys(t.told ?? {}).map((k) => [k, []]));
+  for (const o of items.map(outsideOf)) { const key = o.what === "issue" ? "issues" : o.on; by.set(key, [...(by.get(key) ?? []), o]); }
+  for (const n of cut) by.set(`#${n} cut`, []);
+  for (const [key, list] of by) {
+    const was = t.told?.[key], n = (was?.more ?? 0) + list.length;
+    if (key.endsWith(" cut")) {
+      if (!due(key)) told[key] = was!;
+      else if (cut.includes(parseInt(key.slice(1)))) { missed.push(key.split(" ")[0]); told[key] = { at: new Date(now).toISOString(), more: 0 }; }
+    } else if (!due(key)) told[key] = { at: was!.at, more: n };
+    else if (n) {
+      const who = list.length ? `${n > list.length ? ", the latest" : ""} by ${names(list.map((o) => o.who))}` : "";
+      says.push(key === "issues" ? (n === 1 && list.length ? `issue ${list[0].on}${who}` : `${n} issue${n === 1 ? "" : "s"}${who}`) : `${n === 1 ? "a comment" : `${n} comments`} on ${key}${who}`);
+      told[key] = { at: new Date(now).toISOString(), more: 0 };
+    }
+  }
+  const tell = (text: string) => { try { emit({ type: "notice", who: "Triggers", emoji: "⚑", depth: 0, text }); } catch (e) { failed(`trigger ${t.name} notice`, e); } };
+  if (says.length) tell(`The trigger ${t.name} didn't act on ${says.join(", ")}: only the repository's owner, members and collaborators can start work here. Read what they wrote on GitHub, and ask for the work yourself if you want it. ${COLLEAGUE} More of the same is counted on the trigger's card and said here once a day.`);
+  if (missed.length) tell(`There are more comments on ${missed.join(", ")} than the trigger ${t.name} could read, so a colleague's may be among those it missed. Look at ${missed.length === 1 ? "it" : "them"} on GitHub.`);
+  return Object.keys(told).length ? told : undefined;
 }
-const outsideList = (t: Trigger, items: TriggerItem[]): Outside[] =>
-  [...items.map(outsideOf).sort((a, b) => b.at.localeCompare(a.at)), ...(loadTriggers().find((x) => x.name === t.name)?.outside ?? []).filter((o) => !items.some((i) => i.id === o.id))].slice(0, MAX_OUTSIDE);
+function outsideList(t: Trigger, items: TriggerItem[]): Outside[] {
+  const out = new Map<string, Outside>();
+  for (const o of [...(loadTriggers().find((x) => x.name === t.name)?.outside ?? []), ...items.map(outsideOf)]) {
+    const key = o.what === "issue" ? o.id : o.on, had = out.get(key);
+    out.set(key, !had || o.what === "issue" ? o : { ...(o.at > had.at ? o : had), n: (had.n ?? 1) + (o.n ?? 1) });
+  }
+  const newest = [...out.values()].sort((a, b) => b.at.localeCompare(a.at));
+  // (Each kind has its own room, so a flood of one can't push the other off.)
+  return newest.filter((o, _, all) => all.filter((x) => x.what === o.what).indexOf(o) < MAX_OUTSIDE);
+}
 // What the card says of items still being tried: this look's latest failure, or, when this look
 // didn't try them again (no room), the line it had.
 const stillStarting = (t: Trigger, line: string | undefined, tries: Record<string, number>) => line ?? (Object.keys(tries).length ? t.startError : undefined);
@@ -548,9 +595,8 @@ export async function pollTrigger(t: Trigger, sources: Sources = defaultSources,
   items.filter((i) => noted.includes(i.id)).forEach(dealt);
   // Noted (and primed) before anything is handed on, so a stop part-way doesn't start what was already there.
   update(t.name, { seen: keptSeen(nowSeen, present), primed: true, lastPoll: now, waiting: stillWaiting(startable), ...(watch ? { watching: watch } : {}),
-    ...(outside.length ? { outside: outsideList(t, outside) } : {}),
+    ...(outside.length ? { outside: outsideList(t, outside) } : {}), told: tellOutside(t, outside, read.cut ?? []),
     ...(t.kind === "github-pr" ? {} : { whole: !read.more, lastGood: undefined, floor: !read.more ? undefined : t.kind === "github-issue" ? oldestMade(items) ?? now : now }) });
-  if (outside.length) tellOutside(t, outside);
   const tried = (i: TriggerItem) => t.tries?.[i.id] ?? 0;
   const started: TriggerItem[] = [], tries: Record<string, number> = {}, waiting = new Set<TriggerItem>(startable);
   let startError: string | undefined, attempts = 0;
@@ -621,7 +667,7 @@ export function setTriggerEnabled(name: string, enabled: boolean): boolean {
   // Turned back on: what arrived while it was off is noted, not started.
   // Turned back on, it watches from now: what changes after this starts work on its first good look.
   // And what it gave up on before is cleared: you've seen it, and it starts afresh.
-  saveTriggers(list.map((t) => (t.name === name ? { ...t, enabled, ...(enabled ? { primed: false, since: new Date().toISOString(), waiting: undefined, gaveUp: undefined, outside: undefined } : {}) } : t)));
+  saveTriggers(list.map((t) => (t.name === name ? { ...t, enabled, ...(enabled ? { primed: false, since: new Date().toISOString(), waiting: undefined, gaveUp: undefined, outside: undefined, told: undefined } : {}) } : t)));
   return true;
 }
 

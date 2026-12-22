@@ -410,21 +410,27 @@ export type Pull = {
   heard: Said[];            // the latest of everything other people said, resolved or not, each cut short (the retro reads these)
   rounds: number;           // rounds of review: feedback, then a push, is one round
   pushed?: string;          // when its latest commit was made
+  cut?: true;               // more was said on it than could be read (pageBack): a reviewer's words may be among what's missing
   mark: string;             // changes when there's new feedback or newly failing checks; empty when nothing waits on you
 };
 export type Pulls = { fetched: string; login: string; pulls: Pull[]; error?: string };
 
 // ---------- Reading ----------
+const PERSON = "author { login __typename } authorAssociation";
+const PAGE = "pageInfo { hasPreviousPage startCursor }";
+const COMMENTS = `${PAGE} nodes { ${PERSON} createdAt body }`;
+const REVIEWS = `${PAGE} nodes { ${PERSON} submittedAt state body }`;
+const THREADS = `${PAGE} nodes { id isResolved path line comments(last: 6) { ${COMMENTS} } }`;
 const QUERY = `query($q: String!) {
   viewer { login }
   search(type: ISSUE, first: ${MAX_PULLS}, query: $q) {
     nodes {
       ... on PullRequest {
-        number title url state isDraft createdAt mergedAt headRefName headRefOid reviewDecision mergeable
+        id number title url state isDraft createdAt mergedAt headRefName headRefOid reviewDecision mergeable
         repository { nameWithOwner }
-        comments(last: 40) { nodes { author { login __typename } authorAssociation createdAt body } }
-        reviews(last: 40) { nodes { author { login __typename } authorAssociation submittedAt state body } }
-        reviewThreads(last: 60) { nodes { isResolved path line comments(last: 6) { nodes { author { login __typename } authorAssociation createdAt body } } } }
+        comments(last: 40) { ${COMMENTS} }
+        reviews(last: 40) { ${REVIEWS} }
+        reviewThreads(last: 60) { ${THREADS} }
         commits(last: 60) { nodes { commit { committedDate } } }
         latest: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 60) { nodes { __typename ... on CheckRun { name conclusion status completedAt } ... on StatusContext { context state createdAt } } } } } } }
       }
@@ -460,6 +466,40 @@ export function retryAtOf(headers: string, now: number): number | undefined {
   if (after) return now + after;
   const reset = Number(h("x-ratelimit-reset"));
   return h("x-ratelimit-remaining") === "0" && reset > 0 ? reset * 1000 : undefined;
+}
+
+// Only the latest of what was said comes with the list, and anyone can comment on a public pull
+// request: enough comments from strangers would push a reviewer's out of view. So an open one with more
+// is read further back: its comments and reviews to `stop` (the last push, or what the last read had,
+// whichever is older), and every thread nobody has resolved to its start, since all of that waits on you.
+// Bounded, for one pull request and for the whole read (left): what's still missing then is said (cut).
+const MAX_BACK = 5, MAX_BACK_ALL = 20, BACK = 100;
+async function pageBack(n: any, stop: string, fetcher: Fetcher, left: { n: number }) {
+  const more = (c: any) => c?.pageInfo?.hasPreviousPage === true && !!c.pageInfo.startCursor;
+  const upTo = (c: any, at: string) => more(c) && String((c.nodes ?? []).find((x: any) => x?.[at])?.[at] ?? "~") > stop; // (a review you haven't sent has no time)
+  const args = (c: any) => `(last: ${BACK}, before: ${JSON.stringify(String(c.pageInfo.startCursor))})`;
+  const add = (to: any, page: any) => { to.nodes = [...(page.nodes ?? []), ...(to.nodes ?? [])]; to.pageInfo = page.pageInfo; };
+  for (let round = 0; ; round++) {
+    const own = [
+      ...(upTo(n.comments, "createdAt") ? [{ key: "comments", ask: `comments${args(n.comments)} { ${COMMENTS} }` }] : []),
+      ...(upTo(n.reviews, "submittedAt") ? [{ key: "reviews", ask: `reviews${args(n.reviews)} { ${REVIEWS} }` }] : []),
+      ...(more(n.reviewThreads) ? [{ key: "reviewThreads", ask: `reviewThreads${args(n.reviewThreads)} { ${THREADS} }` }] : []),
+    ];
+    const threads = ((n.reviewThreads?.nodes ?? []) as any[]).filter((t) => !t.isResolved && t.id && more(t.comments)).slice(0, BACK);
+    if (!own.length && !threads.length) return;
+    if (round >= MAX_BACK || left.n <= 0 || !n.id) { n.cut = true; return; }
+    left.n--;
+    try {
+      const { data } = await fetcher(`query($q: ID!) {
+  pr: node(id: $q) { ... on PullRequest { id ${own.map((o) => o.ask).join("\n")} } }
+  ${threads.map((t, i) => `t${i}: node(id: ${JSON.stringify(String(t.id))}) { ... on PullRequestReviewThread { comments${args(t.comments)} { ${COMMENTS} } } }`).join("\n  ")}
+}`, String(n.id));
+      // An answer with a part missing is one that couldn't be read, never the end of what was said.
+      if (own.some((o) => !data?.pr?.[o.key]?.pageInfo) || threads.some((_, i) => !data?.[`t${i}`]?.comments?.pageInfo)) { n.cut = true; return; }
+      for (const o of own) add(n[o.key], data.pr[o.key]);
+      threads.forEach((t, i) => add(t.comments, data[`t${i}`].comments));
+    } catch { n.cut = true; return; }
+  }
 }
 
 // "owner/name" from a remote's address (https or ssh), or nothing if it isn't on github.com.
@@ -538,7 +578,7 @@ export function readPull(n: any, me: string, link: string): Pull {
     review: reviewOf(n.reviewDecision),
     conflicts: n.mergeable === "CONFLICTING",
     failing, ...(failedAt ? { failedAt } : {}), pending, said, unresolved: threads.filter((t) => !t.isResolved && lines(t).length).length, earlier: everything.length - said.length,
-    heard: heard.map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, ...(pushed ? { pushed } : {}), mark,
+    heard: heard.map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, ...(pushed ? { pushed } : {}), ...(n.cut === true ? { cut: true as const } : {}), mark,
   };
 }
 
@@ -570,8 +610,11 @@ export function checkPulls(fetcher: Fetcher = ghFetcher, now = new Date()): Prom
       const data = await fetcher(QUERY, `is:pr author:@me ${[...repos.keys()].map((r) => `repo:${r}`).join(" ")} updated:>=${since} sort:updated-desc`);
       if (data?.errors?.length && !data?.data?.search) throw new Error(String(data.errors[0]?.message ?? "GitHub refused the request.").slice(0, 300));
       const me = String(data?.data?.viewer?.login ?? "");
-      const list = ((data?.data?.search?.nodes ?? []) as any[]).filter((n) => n?.url && repos.has(String(n.repository?.nameWithOwner ?? "").toLowerCase()))
-        .map((n) => readPull(n, me, repos.get(n.repository.nameWithOwner.toLowerCase())!));
+      const nodes = ((data?.data?.search?.nodes ?? []) as any[]).filter((n) => n?.url && repos.has(String(n.repository?.nameWithOwner ?? "").toLowerCase()));
+      const dayAgo = (at: string | number) => new Date(new Date(at).getTime() - 86_400_000).toISOString(); // (a day's margin: a trigger may look less often than this reads)
+      const last = [dayAgo(now.getTime()), ...(before.fetched ? [dayAgo(before.fetched)] : [])].sort()[0], left = { n: MAX_BACK_ALL };
+      for (const n of nodes) if (n.state === "OPEN") await pageBack(n, [last, String(((n.commits?.nodes ?? []) as any[]).map((c) => String(c.commit?.committedDate ?? "")).sort().at(-1) ?? "")].sort()[0], fetcher, left);
+      const list = nodes.map((n) => readPull(n, me, repos.get(n.repository.nameWithOwner.toLowerCase())!));
       pullsBackoff.succeeded();
       return savePulls({ fetched: now.toISOString(), login: me, pulls: list }, before);
     } catch (e: any) {
