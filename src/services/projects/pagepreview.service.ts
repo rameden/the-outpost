@@ -15,19 +15,31 @@
 // Pictures, styles, fonts and scripts from the web load as they would there too.
 //
 // Since a page's scripts can learn its name and could send it on, a name opens nothing to anyone
-// else: it answers only the address that held it (this machine's own addresses counted as one).
+// else: it answers only the address that held it (this machine's own addresses counted as one,
+// and someone who came through a proxy on this machine counted as whoever the proxy says they are).
 
 import { randomBytes } from "node:crypto";
+import { relayed } from "../outposts/access.service.js";
 
 const KEEP_MS = 10 * 60_000;
 const MAX_HELD = 24;
 export type HeldPage = { text: string; root: string; path: string };
 const held = new Map<string, HeldPage & { at: number; by: string }>();
 
-// Who's asking, by address: this machine's own (IPv4, IPv6 or IPv4 written as IPv6) as one.
-export function askerOf(address: string | undefined): string {
+// Who's asking, by address: this machine's own (IPv4, IPv6 or IPv4 written as IPv6) as one. A
+// proxy on this machine connects from here whoever its visitor is, so a request that came through
+// one (its headers say so, or it asks for a name of the proxy's) is the visitor's the proxy names.
+// Every header that names one counts, whole: one a visitor made up can then only make them someone
+// else again. Null when it came through a proxy that names nobody: its visitors can't be told apart.
+type Headers = Record<string, string | string[] | undefined>;
+const NAMES_VISITOR = ["cf-connecting-ip", "x-forwarded-for", "x-real-ip", "forwarded"];
+export function askerOf(address: string | undefined, headers: Headers = {}, proxied: string[] = []): string | null {
   const a = (address ?? "").replace(/^::ffff:/, "");
-  return a === "::1" || a.startsWith("127.") ? "loopback" : a;
+  const from = a === "::1" || a.startsWith("127.") ? "loopback" : a;
+  const host = String(headers.host ?? "").toLowerCase().replace(/:443$/, "");
+  if (!relayed(headers) && !proxied.some((n) => n.replace(/:443$/, "") === host)) return from;
+  const said = NAMES_VISITOR.flatMap((h) => { const v = String(headers[h] ?? "").trim(); return v ? [`${h}=${v}`] : []; });
+  return said.length ? [from, ...said].join(" ") : null;
 }
 
 // Hold a page's text, with the folder it's in and its path there; answer the name it's held under.

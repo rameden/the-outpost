@@ -53,6 +53,8 @@ const site = http.createServer((req, res) => {
   const u = new URL(req.url!, "http://x");
   // What a dev server keeps open to its page: an event stream here, and a WebSocket (below).
   if (u.pathname === "/stream") { res.writeHead(200, { "content-type": "text/event-stream" }); res.flushHeaders(); setTimeout(() => res.write("data: streamed\n\n"), 50); return; }
+  // A page signed in to by its address, which says that address again wherever a page can.
+  if (u.pathname === "/callback") { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<title>Signed in</title><button>Next</button><script>console.error("went to " + location.href); fetch("/missing?session=sess-4417&page=2")</script>`); }
   if (u.pathname === "/missing") { res.writeHead(404); return res.end(); }
   if (u.pathname === "/locked") { res.writeHead(401, { "content-type": "text/html" }); return res.end(); }
   // Eight alerts as it opens: more than are kept.
@@ -161,6 +163,8 @@ after(() => { B.endBrowser(); site.close(); site.closeAllConnections(); own.clos
 
 const kit = (self: string) => Object.fromEntries(browserFor(self).map((t) => [(t.def as { name: string }).name, t.run!]));
 const text = (out: unknown) => (typeof out === "string" ? out : JSON.stringify(out));
+// A test in a run, for the ones that open more than this machine's pages: outside one, nothing else is reached.
+const inARun = (id: string, body: () => Promise<void>) => () => withExpedition({ id }, body);
 const refOf = (tree: string, line: RegExp) => tree.split("\n").find((l) => line.test(l))?.match(/^ref_\d+/)?.[0];
 
 test("the tools are the ones journaled where they change something", () => {
@@ -225,6 +229,27 @@ test("a crew member reads, types and clicks in their own tab, on a local page", 
   assert.match(text(await t.browser_open({ url: `${at}/` })), /^The user has taken over/);
   B.giveBack();
   assert.match(text(await t.browser_read({})), /Paid/);
+  B.stopBrowser();
+});
+
+test("an address's secrets stay on its page: your own tab is named by its site alone, a member's own with the values masked", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  const at = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
+  const secret = /code-9921|tok-3310|sess-4417/;
+  const url = `${at}/callback?code=code-9921&page=2#access_token=tok-3310`;
+  await B.openTab(url);
+  await withExpedition({ id: "addresses" }, async () => {
+    const t = kit("wizard");
+    const seen = text(await t.browser_tabs({}));
+    assert.ok(seen.includes(`the user's (showing): <page url="${at}"/>`), seen);
+    assert.doesNotMatch(seen, /page=2|code=|callback|title=/, "nothing of the path, the query or the title: a title is a mail's subject as often as a site's name");
+    const said = [text(await t.browser_open({ url })), text(await t.browser_tabs({})), text(await t.browser_read({ mode: "tree" }))];
+    await new Promise((r) => setTimeout(r, 300));
+    said.push(text(await t.browser_console({ level: "error" })), text(await t.browser_network({})));
+    for (const s of [seen, ...said]) assert.doesNotMatch(s, secret);
+    assert.match(said[0], /page=2/, "their own page's address keeps what isn't secret");
+    assert.match(said[3], /went to http[^ ]*\/callback\?/);
+    assert.match(said[4], /\/missing\?session=[^&]*&page=2 → 404/);
+  });
   B.stopBrowser();
 });
 
@@ -294,7 +319,7 @@ const until = async <T>(what: string, check: () => T | undefined | false | Promi
 // The title a crew member's page has this moment (Chrome doesn't always say when one changes after the page has loaded).
 const titleNow = async (id = "wizard") => String((await (await B.crewDriver({ id, name: "Wizard" })).send("Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(() => undefined))?.result?.value ?? "");
 
-test("the outpost's own page is never opened by a crew member: asked for, redirected to, or sent to by a page", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+test("the outpost's own page is never opened by a crew member: asked for, redirected to, or sent to by a page", { skip: NO_CHROME, timeout: 90_000 }, inARun("own-page", async () => {
   const was = process.env.CAMP_PORT;
   process.env.CAMP_PORT = String(ownPort); // (what the server goes by: this outpost's own port)
   try {
@@ -383,7 +408,7 @@ test("the outpost's own page is never opened by a crew member: asked for, redire
     assert.equal(existsSync(join(camp, "camp", "browser", "profile", "DevToolsActivePort")), false);
     B.stopBrowser();
   } finally { if (was === undefined) delete process.env.CAMP_PORT; else process.env.CAMP_PORT = was; }
-});
+}));
 
 test("nothing reaches the outpost's own page after its asker has gone: a frame taken away or pointed elsewhere, a tab that closes itself or is closed", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const was = process.env.CAMP_PORT;
@@ -531,7 +556,7 @@ test("a page's dialog never holds a crew member's tools: it's answered as it ope
   B.stopBrowser();
 });
 
-test("a name that leads somewhere the crew is kept out of is refused, whoever asks for it, and one that doesn't is reached at the address it was checked at", { skip: NO_CHROME, timeout: 90_000 }, async () => {
+test("a name that leads somewhere the crew is kept out of is refused, whoever asks for it, and one that doesn't is reached at the address it was checked at", { skip: NO_CHROME, timeout: 90_000 }, inARun("by-name", async () => {
   const { resolver, forgetLookups } = await import("../services/browser/address.service.ts");
   const was = process.env.CAMP_PORT, looked = resolver.lookup;
   process.env.CAMP_PORT = String(ownPort);
@@ -582,7 +607,7 @@ test("a name that leads somewhere the crew is kept out of is refused, whoever as
     assert.equal(asked.filter((h) => h === "rebound.example").length, 1);
     B.stopBrowser();
   } finally { resolver.lookup = looked; forgetLookups(); if (was === undefined) delete process.env.CAMP_PORT; else process.env.CAMP_PORT = was; }
-});
+}));
 
 test("a picture too heavy to show is shown smaller, and one that can't be made light enough is saved and not shown", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const t = kit("wizard");

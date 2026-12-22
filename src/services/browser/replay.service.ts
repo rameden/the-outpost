@@ -55,6 +55,8 @@
 
 import type { BrowserCrew } from "../../shared/browser.js";
 import type { BugReport, StepLocator } from "../../shared/bugreport.js";
+import { maskCards, maskText, maskUrl } from "../../shared/masking.js";
+import { redact } from "../../utils/redact.js";
 import { BrowserHeld, crewDriver, crewLogs, crewOpen, crewPage, crewSpot, sensitiveField, tabDriver, type CrewAim, type FieldInfo } from "./browser.service.js";
 import { failuresOf, requestLine, stepLine } from "./bugreport.service.js";
 import { actExpression, focusInFrameExpression, sayLocator, setFocusedExpression } from "./locators.service.js";
@@ -163,7 +165,8 @@ const metrics = (v: { width: number; height: number; scale: number }) => ({ widt
 
 const MODS: Record<string, number> = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 const samePage = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname.replace(/\/$/, "") === y.pathname.replace(/\/$/, ""); } catch { return a === b; } };
-const pathOf = (url: string) => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
+// (Masked as the recording was, which is also what makes the two compare.)
+const pathOf = (address: string) => { const url = maskUrl(address); try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
 
 export type ReplayOptions = {
   from?: number; until?: number; gate?: ReplayGate; outside?: OutsideGate;
@@ -607,11 +610,11 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
   try {
     const logs = await within(5000, crewLogs(who));
     if (!logs) throw new Error("the tab didn't answer");
-    out.url = logs.tab.url;
+    out.url = maskUrl(logs.tab.url);
     const was = failuresOf(report);
     const bare = (method: string, url: string, status?: number, error?: string) => `${method} ${pathOf(url)} → ${status || error || "no answer"}`;
     const nowFailed = new Set(logs.failed.filter((f) => f.at >= began && !/\/favicon\.ico(\?|$)/.test(f.url)).map((f) => bare(f.method, f.url, f.status, f.error)));
-    const nowErrors = logs.console.filter((l) => l.at >= began && l.level === "error" && !/^Failed to load resource:/.test(l.text)).map((l) => l.text);
+    const nowErrors = logs.console.filter((l) => l.at >= began && l.level === "error" && !/^Failed to load resource:/.test(l.text)).map((l) => redact(maskCards(maskText(l.text))));
     const seen = new Set<string>();
     for (const r of was.requests) {
       const key = bare(r.method, r.url, r.status, r.error);

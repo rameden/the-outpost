@@ -51,10 +51,12 @@ export async function setUpWorkspaces(workspaces: Record<string, Workspace> | un
       notes.push(`Setup of the new worktree for links/${w.link} wasn't run. ${NO_BOX}\nNot run:\n${commands.map((c) => `⊘ ${c}`).join("\n")}`);
       continue;
     }
+    // (web "on": with the project's Web access Off it still has the hosts you allowed. It installs
+    // packages, which is no use without them; the commands are yours, and the crew hasn't started.)
     for (const command of commands) {
       if (currentSignal()?.aborted) break;
       emit({ type: "tool", ...who, depth: 0, tool: "setup", input: `${command}  (new worktree of links/${w.link})` });
-      const out = await runShell(command, { signal: currentSignal(), cwd: w.path, timeoutMs: SETUP_TIMEOUT_MS, ...(boxed ? { sandbox: sandboxPlanFor(w.path) } : {}) });
+      const out = await runShell(command, { signal: currentSignal(), cwd: w.path, timeoutMs: SETUP_TIMEOUT_MS, ...(boxed ? { sandbox: sandboxPlanFor(w.path), web: "on" as const } : {}) });
       const failed = failedOut(out);
       emit({ type: "notice", ...who, depth: 0, text: `${failed ? "✗" : "✓"} setup: ${command}${failed && boxed ? " (it ran in the sandbox: nobody is watching this run)" : ""}` });
       lines.push(failed ? `✗ ${command}\n${boxed ? `(${BOXED})\n` : ""}${out.length > TAIL ? "…" + out.slice(-TAIL) : out}` : `✓ ${command}`);
