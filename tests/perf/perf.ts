@@ -130,6 +130,13 @@ async function openPage(tab: Tab, url: string, label: string, o: { cold: boolean
     coverage = { js, css };
   }
   await tab.settle(1000, 20_000);
+  // Chrome tells of a paint a little after it's on screen, so a page usable at its first one can be
+  // read before it's told: those two are read again now that it's settled. Still none is a failure.
+  if (p.fcp === null || p.lcp === null) {
+    await tab.when("window.__perf.fcp !== null && window.__perf.lcp !== null", 5000);
+    const late = await tab.perf<{ fcp: number | null; lcp: number | null }>("({ fcp: P.fcp, lcp: P.lcp })");
+    p.fcp ??= late.fcp; p.lcp ??= late.lcp;
+  }
   const m1 = await tab.metrics();
   const reqs = tab.reqs.slice(r0);
   const before = ownRequests(reqs.filter((r) => r.wall <= p.origin + usable));
