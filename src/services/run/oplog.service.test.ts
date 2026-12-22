@@ -6,7 +6,7 @@ import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("oplog");
-const { OpJournal, journaled, journals, markCampClosing, campClosing, pruneJournals, endRunsOf, OPS_DIR, JOURNAL_KEEP_DAYS, upTime } = await import("./oplog.service.ts");
+const { OpJournal, journaled, journals, verifies, markCampClosing, campClosing, pruneJournals, endRunsOf, OPS_DIR, JOURNAL_KEEP_DAYS, upTime } = await import("./oplog.service.ts");
 const { runShell, rl } = await import("../../tools/tools.tool.ts");
 after(() => { markCampClosing(false); rl.close(); });
 // The outpost-closing flag is put back after every test: left set by one that failed part-way, every
@@ -738,6 +738,75 @@ test("O1: a command made only of checks and what changes nothing is still run af
   }
   // With no check in it, a command is journaled as it always was, even if nothing in it changes anything.
   for (const command of ["cd ui && ls", "echo hi | wc -c"]) assert.equal(journals("bash", { command }), true, command);
+});
+
+// RUN-5: a check was known by how its name starts, so "build:deploy" passed for "build" and
+// "publish-latest.mjs" for a test (it has "test" in it). Such a command wasn't journaled, and a run
+// picked up after a crash would send it out again.
+test("RUN-5: a script, a target or a file that only starts or sounds like a check is journaled", () => {
+  for (const command of [
+    // the audit's list
+    "npm run build:deploy", "npm run test-and-publish", "npm run build-and-release", "make check-release", "make test-deploy", "node scripts/publish-latest.mjs", "node scripts/checkout-order.js",
+    "node scripts/send-test-email.js", "node inspect.js", "pytest --deploy", "node ./latest/post.js", "npm run lint:fix",
+    // its neighbours: other names, other package managers, other ways to make a check act
+    "npm run test:update", "npm run db:migrate", "npm run build_deploy", "npm run build.deploy", "npm run check:fix", "npm run lint-staged", "npm run testing", "npm run builder", "pnpm build:publish",
+    "pnpm run lint:fix", "yarn test:snapshots", "yarn build:release", "bun run build:deploy", "npm run-script build:deploy", "npm --prefix ui run build:deploy", "cd ui && npm run build:deploy",
+    "npm run build:deploy 2>&1 | tail -20", "bash -c 'npm run build:deploy'", "npm run build && npm run build:deploy", "make test deploy", "make deploy test", "make check-and-push",
+    "node contest.js", "node protest/run.js", "node attest.mjs", "node scripts/spectacle.js", "node scripts/latest.js", "npm test -- -u", "npm test -- --updateSnapshot", "npm run test -- --deploy",
+    "npx eslint --fix src", "eslint --fix .", "jest -u", "vitest --update", "go test -update ./...", "node --test --test-update-snapshots",
+    // a check the reader can't vouch for: under sudo, by a path, with options it doesn't know, or not known until it runs
+    "sudo npm test", "./node_modules/.bin/tsc --noEmit", "/usr/local/bin/npm test", "npm --version false run marker", "npm --frobnicate test", "git -c core.pager=less log", "$RUNNER test",
+    "npm run $SCRIPT", "eval npm test", "npm test | xargs -n1 echo",
+  ]) assert.equal(journals("bash", { command }), true, command);
+  // The checks themselves are still run afresh: whole names, the parts of a project, the plain wrappers.
+  for (const command of ["npm run build", "npm run test:unit", "npm run test:e2e", "npm run build:ui", "npm run lint:css", "npm run typecheck:server", "npm t", "pnpm --filter web test", "yarn build",
+    "bun run lint", "make test", "make -j4 check lint", "node --test", "node --test src/a.test.ts", "node tests/run.mjs", "node scripts/check.mjs", "go test ./... -run TestX -count=1",
+    "cargo build --release", "pytest -q tests/test_deploy.py", "time -p npm test", "nice -n 5 npm test", "timeout 600 npm test", "nohup npm test", "bash -lc 'cd ui && npm test'",
+    "CI=1 npm run test:unit 2>&1 | tail -40", "npx tsc --noEmit -p ui", "npx vitest run src/deploy.test.ts"]) assert.equal(journals("bash", { command }), false, command);
+});
+
+test("RUN-5: only a real check counts as putting the work to the test", () => {
+  for (const command of ["npm test", "cd ui && npm test", "npm run test:unit 2>&1 | tail -40", "bash -c 'npm run typecheck'", "npx tsc --noEmit", "CI=1 timeout 600 pytest -q", "npm test && git push",
+    "make test", "node --test"]) assert.equal(verifies(command), true, command);
+  for (const command of ["npm run build:deploy", "npm run lint:fix", "npm run test-and-publish", "node scripts/publish-latest.mjs", "node inspect.js", "make check-release", "pytest --deploy",
+    "git status", "echo \"npm test\"", "echo npm test", "sudo npm test", "$RUNNER test", "npm --version false run test:deploy", "ls"]) assert.equal(verifies(command), false, command);
+});
+
+test("RUN-5 (review): a flag after a script doesn't make it a check, and code on the line is never one", () => {
+  for (const command of ["node deploy.js --test", "node scripts/publish.mjs --check", "node -e 'require(\"child_process\").execSync(\"npm publish\")' --test", "node -e \"fs.appendFileSync('log','x')\" --check",
+    "node -r ./deploy.js --test", "node --import ./deploy.mjs --test", "node --test deploy.js", "node scripts/publish.js tests/x.js", "node publish.js lint.js",
+    "GIT_EXTERNAL_DIFF=./deploy.sh git diff", "GIT_PAGER=./deploy.sh git log", "EDITOR=./deploy.sh npm test",
+    // On purpose: a script's name that goes on past a check's with a word that isn't a part of the project or a kind of run.
+    "npm run test:watch", "npm run test:run", "npm run test:update", "npm run build:deploy",
+    // As before this change: make's checks are test, check and lint, and "make build" is journaled.
+    "make build", "make typecheck", "make build test"]) {
+    assert.equal(journals("bash", { command }), true, command);
+    assert.equal(verifies(command), false, command);
+  }
+  for (const command of ["node --test", "node --test tests/", "node --import tsx --test src/a.test.ts", "node --test --import tsx", "node tests/run.mjs", "node --check src/x.js", "npm run test:unit", "npm run build:ui"]) {
+    assert.equal(journals("bash", { command }), false, command);
+    assert.equal(verifies(command), true, command);
+  }
+});
+
+test("RUN-5 (second review): a check that loads or runs a file of the caller's choosing is journaled", () => {
+  for (const command of ["go test -exec ./deploy.sh ./...", "npx mocha --require ./deploy.js", "npx tsx --test --import ./deploy.ts tests/a.test.ts", "node --test --test-reporter ./r.js tests/",
+    "node --test --test-reporter=./r.js tests/", "make test SHELL=./x.sh", "make test DEPLOY=1", "NODE_OPTIONS=--require=./deploy.js npm test", "PATH=./evil:$PATH npm test", "env PATH=./evil npm test",
+    "node lint/../deploy.js", "node test/../scripts/publish.mjs", "cargo build --config build.rustc-wrapper=./x", "pytest -p deployplugin", "npx jest --globalSetup=./deploy.js", "npm test -- --require ./deploy.js",
+    // a name the line gives to something else isn't the check of that name
+    "npm() { ./deploy.sh; }; npm test", "alias npm=./deploy.sh\nnpm test",
+    // printing a version or writing a config isn't putting the work to the test
+    "npx tsc --version", "npx tsc --init"]) {
+    assert.equal(journals("bash", { command }), true, command);
+    assert.equal(verifies(command), false, command);
+  }
+  // Still run afresh: a module or a built-in named, a place to look or to write, the plain wrappers, a harmless value in front.
+  for (const command of ["go test ./...", "go test -v ./... -run TestX -count=1", "npx tsc --noEmit -p tsconfig.json", "npm test -- --reporter=dot", "npx mocha --require ts-node/register", "node --import tsx --test tests/a.test.ts",
+    "npx tsx --test tests/a.test.ts", "npx vitest run --coverage src/x.test.tsx", "pytest -x tests/test_a.py", "make -j4 test", "make -C ui test", "NODE_ENV=test npm test", "timeout 600 npm test", "npm t", "npm run-script build",
+    "pnpm --filter web build", "cd ui && npm run build 2>&1 | tail -40"]) {
+    assert.equal(journals("bash", { command }), false, command);
+    assert.equal(verifies(command), true, command);
+  }
 });
 
 test("the same call made twice on purpose in one run runs twice; picked up, both are reused in order and a third runs", async () => {
