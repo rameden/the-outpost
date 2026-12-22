@@ -35,7 +35,7 @@ import { oncePerCamp } from "../../utils/throttle.js";
 import { campDir } from "../../config/paths.js";
 import { failed } from "../../stores/errlog.store.js";
 import { mayHaveActed } from "../../tools/outcome.js";
-import { currentSignal, runsBeside, type Work } from "./context.service.js";
+import { currentSignal, isUnattended, runsBeside, wouldHaveAsked, type Work } from "./context.service.js";
 
 export const OPS_DIR = campDir("ops");
 // The tools whose calls change something outside the conversation. tickets, calendar and wiki_write
@@ -631,6 +631,7 @@ export function journaled(t: Tool & { reconcile?: (input: any, op: string) => Pr
         else if (!cutOff() && said !== "unknown" && (said === "not_done" || failedCleanly(name, err))) record(() => j.done(op, name, `Error: ${err?.stderr || err?.message || err}`, true));
         throw err;
       }
+      if (refused && isUnattended()) wouldHaveAsked(name === "bash" ? "shell" : "tool", name === "bash" ? String(input?.command ?? "") : `${name} ${JSON.stringify(input ?? {})}`);
       if (refused) record(() => j.notRun(op, name));
       else if (cutOff() || said === "unknown") { /* left as started with no outcome */ }
       else if (said === "not_done") record(() => j.done(op, name, out, true));

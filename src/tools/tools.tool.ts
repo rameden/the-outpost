@@ -175,6 +175,10 @@ const PRIVATE_CAMP_FILES = new Set([
   "job-scripts.json", // which job scripts you approved (jobs.service.ts): only your say-so writes it, so nothing else can make a script run
   "PAUSE", // the switch that stops new work (pause.store.ts): yours to lift, not a running agent's
   "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.store.ts, signals.store.ts)
+  // Pull requests as last read (pulls.service.ts, teampulls.service.ts), with what anyone at all wrote on
+  // them, and the briefs waiting their turn (queuefile.store.ts): read from here, a run nobody is
+  // watching would be handed the outsiders' words that were kept out of its brief.
+  "pulls.json", "team-pulls.json", "queue.json",
   "pr-study.json", // reviewers' words on each project's merged pull requests, kept between studies (prstudy.service.ts)
   // The search index (searchindex.service.ts) holds the text of the records above, every agent's
   // sessions and memory: reading it would get round the rest of this list. With its WAL beside it.
@@ -1042,8 +1046,8 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
         // says: what you allowed was a command, not whatever a run nobody watches has made of
         // the files it reads. That goes for one you approved for an imported skill too. (On a
         // machine with no sandbox nothing you allowed gets this far in such a run: approvalOf.)
-        // (Held to the same: a new worktree's setup commands and a job's script. Not at this
-        // commit: the folder's checks and the camp's own hooks, which go by sandboxOn().)
+        // (Held to the same: the folder's checks and the camp's own hooks, a new worktree's
+        // setup commands and a job's script.)
         // The sandbox is planned for the folder the approval was read for (ranIn, or where it
         // starts when only an every-folder line covers a command whose folder can't be told).
         if (!unwatched) return go({ env });

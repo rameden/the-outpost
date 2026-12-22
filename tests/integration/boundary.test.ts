@@ -162,7 +162,7 @@ test("on a disk that ignores case, CAMP/Providers.json is still camp/providers.j
 
 // ---------- 2. The camp's own records ----------
 test("the access token, the feed, the conversations and the checkpoints are private; the crew list isn't", () => {
-  const files = [".token", "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "memory-log.jsonl", "feedback.jsonl", "limits.json", "providers.json", "settings.json", "pr-study.json"];
+  const files = [".token", "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "memory-log.jsonl", "feedback.jsonl", "limits.json", "providers.json", "settings.json", "pr-study.json", "pulls.json", "team-pulls.json", "queue.json"];
   for (const name of files) assert.match(why(`camp/${name}`, "read"), /off limits/, name);
   assert.match(why("camp/checkpoints/exp-1/files/a.txt", "read"), /off limits/);
   assert.match(why("camp/checkpoints", "read"), /off limits/);
@@ -193,7 +193,7 @@ test("the search index, the side conversations, restored notes, handed-over conv
   }
   // uploads/ and the rest stay as they were.
   assert.equal(why("camp/uploads/a.png", "read"), "");
-  assert.equal(why("camp/queue.json", "read"), "");
+  assert.equal(why("camp/jobs.json", "read"), "");
 });
 
 test("a background command's log is read by its own run (or, outside a run, by whoever started it), and by no one else", async () => {

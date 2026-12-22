@@ -30,6 +30,7 @@ export type Steering = { messages: Said[]; waiters: Set<() => void>; holds?: Map
 // scope: the linked folders this run may see and use (by name). Undefined means all of them (the
 // terminal camp, and jobs that don't belong to a project); mission control always sets it.
 type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; signal?: AbortSignal; unattended?: boolean;
+  headless?: Headless;  // a run from the command line with nobody at the keyboard (headless.ts): unattended as well
   workspaces?: Record<string, Workspace>; steering?: Steering; project?: string; scope?: string[];
   without?: string[];   // folders the user left out of this conversation, or took out of it part-way
   model?: string;       // the model you picked for this conversation: whoever you're talking to answers on it (the quests they send keep their own)
@@ -100,6 +101,10 @@ export const isUnattended = () => store.getStore()?.unattended ?? false;
 // runs in the sandbox (verify.service.ts, hooks.service.ts), and whose words the crew is handed
 // (prtool.tool.ts). isUnattended is for the rest: whether to ask, or refuse at once.
 export const maybeUnattended = () => { const c = store.getStore(); return !c || !!c.unattended; };
+// What a headless run would have asked for, had somebody been there: it lists each one as declined.
+export type Headless = { declined: (kind: "shell" | "tool" | "question", body: string) => void };
+export const isHeadless = () => !!store.getStore()?.headless;
+export const wouldHaveAsked = (kind: "shell" | "tool" | "question", body: string) => store.getStore()?.headless?.declined(kind, body);
 // One key per running agent: its quest, else its expedition. Used to tell quests apart when they touch the same file.
 export const currentRunKey = () => store.getStore()?.questId ?? store.getStore()?.expeditionId ?? "solo";
 
@@ -134,7 +139,7 @@ export const inSideRun = () => store.getStore()?.side ?? false;
 // A run that wasn't a message of yours: its crew's runs overtake nothing in the journal (oplog.service.ts).
 export const runsBeside = () => store.getStore()?.beside ?? false;
 
-export type ExpeditionOpts = { id?: string; budget?: number; signal?: AbortSignal; unattended?: boolean;
+export type ExpeditionOpts = { id?: string; budget?: number; signal?: AbortSignal; unattended?: boolean; headless?: Headless;
   workspaces?: Record<string, Workspace>; steering?: Steering; project?: string; scope?: string[]; without?: string[]; model?: string; thread?: string; replyTo?: string; carries?: string[]; outside?: string[]; side?: boolean; beside?: boolean };
 
 export const newSteering = (): Steering => ({ messages: [], waiters: new Set() });
@@ -263,7 +268,7 @@ export const onRunStart = (fn: () => void) => { atStart = fn; };
 
 // A new expedition: fresh tally, optional budget in dollars, stop signal, and unattended mode.
 export function withExpedition<T>(opts: ExpeditionOpts, fn: () => Promise<T>): Promise<T> {
-  const ctx: RunContext = { ledger: { spent: 0, budget: opts.budget }, expeditionId: opts.id, signal: opts.signal, unattended: opts.unattended,
+  const ctx: RunContext = { ledger: { spent: 0, budget: opts.budget }, expeditionId: opts.id, signal: opts.signal, unattended: opts.unattended, ...(opts.headless ? { headless: opts.headless } : {}),
     workspaces: opts.workspaces, steering: opts.steering, project: opts.project, scope: opts.scope, without: opts.without, model: opts.model, thread: opts.thread, replyTo: opts.replyTo, ...(opts.carries ? { carries: opts.carries } : {}), outside: opts.outside, ...(opts.side ? { side: true } : {}), ...(opts.beside ? { beside: true } : {}), folders: new Map() };
   return store.run(ctx, async () => {
     if (!opts.side) going.add(ctx);

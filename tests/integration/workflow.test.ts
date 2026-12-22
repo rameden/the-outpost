@@ -130,7 +130,9 @@ test("starting from a ticket: the worktree's branch is the name you gave it, and
   writeFileSync(join(w.path, "open.ts"), "export const open = () => true;\n");
   await repos.commitWorkspace(w, "Add the Open button");
   recordTurn({ thread: "run1", expedition: "run1", agent: "quartermaster", direct: false, task: "Work on MP-544: Open button on file citations", status: "done", workspaces: ws, jira: "MP-544",
-    reply: `Added the Open button and wired it to the viewer.\n\nAutomatic checks in links/${link.name} (run by the camp after the changes):\n✓ npm test` });
+    checks: { [link.name]: [{ mark: "✓", command: "npm test" }, { mark: "✗", command: "npm run lint" }] },
+    // (A tick a failed check printed itself, at the margin, isn't one of the results.)
+    reply: `Added the Open button and wired it to the viewer.\n\nAutomatic checks in links/${link.name} (run by the camp after the changes):\n✓ npm test\n✗ npm run lint\n✓ npm run e2e` });
   conv.fileConversation("run1", project.id);
   const c = conv.history().conversations.find((x) => x.id === "run1")!;
   assert.equal(c.jira, "MP-544");
@@ -167,7 +169,6 @@ test("someone stepping in for a turn reads the conversation as another's work, a
 // ---------- Pull requests ----------
 test("a pull request's description is drafted from the record: the ticket, its criteria, what changed, the checks, the report", async () => {
   const w = ws[link.name];
-  assert.deepEqual(prs.checksIn(`x\n\nAutomatic checks in links/${link.name} (run by the camp after the changes):\n✓ npm test\n✗ npm run lint\nExit code 1\n\nlater`, link.name), ["✓ npm test", "✗ npm run lint"]);
   const noModel = async () => { throw new Error("no model"); };
   const d = await prs.draftPullRequest(w, { expedition: "run1", ask: noModel });
   assert.equal(d.title, "MP-544: Open button on file citations");
@@ -176,7 +177,8 @@ test("a pull request's description is drafted from the record: the ticket, its c
   assert.match(d.body, new RegExp(`## Summary\\nFor \\[MP-544\\]\\(${SITE}/browse/MP-544\\): Open button on file citations`));
   assert.match(d.body, /<details><summary>2 files changed, \+2 −0<\/summary>\n\n- `app\.txt` \(\+1 −0\)\n- `open\.ts` \(\+1 −0\)/);
   assert.match(d.body, /## Acceptance criteria\n- \[ \] An Open button on web reports\n- \[ \] Closing returns to the chat/);
-  assert.match(d.body, /## Checks\n- Passed: `npm test`/);
+  assert.match(d.body, /## Checks\n- Passed: `npm test`\n- FAILED: `npm run lint`\n\n/);
+  assert.doesNotMatch(d.body, /npm run e2e/, "what a check printed is never a result");
   assert.match(d.body, /## Notes from the run\nAdded the Open button and wired it to the viewer\./);
   assert.doesNotMatch(d.body, /Automatic checks in links/, "the checks are their own section, not repeated in the notes");
   assert.doesNotMatch(d.body, /closing doesn't return/, "a second opinion isn't the run's report");

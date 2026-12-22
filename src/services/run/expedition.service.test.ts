@@ -28,7 +28,7 @@ function everyField(thread: string, id: string): Required<Expedition> {
     turned: new Set([() => {}]), before: new Set([1]) };
   return { planApproved: true, job: "nightly", parked: { text: "1. later", ask: "ask-1" }, thread, id, project: "proj", shown: "fix the parser",
     board, reviewed: true, authors: new Set(["claude-opus-5-5"]), full: true, earlier: ["run-0"],
-    unchecked: new Map([["/work/repo", ["npm test"]]]), out: 1, linked: ["/work/other"],
+    unchecked: new Map([["/work/repo", ["npm test"]]]), checks: new Map([["repo", [{ mark: "✓", command: "npm test" }]]]), out: 1, linked: ["/work/other"],
     sessions: new Map([[1, { who: "scout", name: ROSTER.scout!.name, carried: { messages: TRANSCRIPT as any }, file }],
       [2, { who: "artificer", name: ROSTER.artificer!.name, carried: {} }]]), // step 2's transcript was never kept (no file)
     widened: true, named: { id: "wizard", name: ROSTER.wizard!.name }, unlinkedTold: new Set(["owner/repo"]),
@@ -80,6 +80,7 @@ const NOT_CARRIED: Record<string, string> = {
   project: "the new run's own (where the reply is filed)",
   shown: "the new run's own message",
   parked: "a plan you approved to start later is kept with the conversation's turn (recordTurn), and that run sent nobody",
+  checks: "what each folder's checks said is kept with the conversation's turn (recordTurn): the run that picks it up runs them again on what it changes, and has nothing to say of the rest",
   out: "nothing is out when a run is picked up: what was out when it broke off is not done, and is sent again",
   linked: "folders the run linked itself are kept with the conversation's turn (linkedHere), and come back as the reply's links",
   widened: "advice, once per run: the run that picks a plan up may send one long chain back to be made wider once more",

@@ -380,7 +380,8 @@ export function check(dir: string): Report {
   const outcome = (c: any) => { const e = endOf(c); return e ? `${e.status}${e.status === "done" ? "" : `: ${e.text.slice(0, 120)}`}` : "its run isn't in the feed"; };
   const repoOfLink = (link: string) => `${ghEvents.find((e) => e.repo)?.repo?.split("/")[0] ?? "soak"}/${link}`;
   // The first time GitHub answered the outpost's read for this kind of trigger after `t`: the trigger's first look notes what's there then, and starts nothing.
-  const firstGood = (kind: "issue" | "api", t: number) => calls.filter((c) => c.args?.[0] === kind && c.code === 0 && ms(c.at) >= t).map((c) => ms(c.at)).sort((a, b) => a - b)[0] ?? Infinity;
+  const asks = (c: any) => c.args?.[0] === "issue" || (c.args?.[0] === "api" && /\/issues\?/.test(String(c.args[1]))) ? "issue" : c.args?.[0]; // (an older record has `gh issue list`)
+  const firstGood = (kind: "issue" | "api", t: number) => calls.filter((c) => asks(c) === kind && c.code === 0 && ms(c.at) >= t).map((c) => ms(c.at)).sort((a, b) => a - b)[0] ?? Infinity;
   if (!records && triggers.length) missing.push("Triggers: the outpost keeps what each trigger has seen (triggers.json seen, at most 500 item ids) and its last error, but not when it saw each item, which run an item started, nor any poll but the last. Whether every event started a run, once, can't be told from camp/ alone: it needs GitHub's side (what was there when) and the runs' briefs.");
   for (const t of triggers) {
     const name = String(t.name);
@@ -453,7 +454,7 @@ export function check(dir: string): Report {
         if (ms(e.at) < made) { row("triggers", name, runs.length ? "fail" : "ok", `issue ${item} (${e.token}) was labelled before the trigger was made: ${runs.length ? `but it started ${runs.length} run${runs.length === 1 ? "" : "s"}` : "noted, not started"}`); continue; }
         if (runs.length > 1) { row("twice", name, "fail", `issue ${item} (${e.token}) started ${runs.length} runs`, runs.map((c) => `started ${c.at}: ${outcome(c)}`)); continue; }
         if (ms(e.at) < primedAt && !runs.length) { row("triggers", name, "fail", `${label}: after the trigger was made but before its first look at GitHub that worked (${iso(primedAt)}), which notes what's there and starts nothing: swallowed, with no line saying so`); continue; }
-        const answered = calls.some((c) => c.args?.[0] === "issue" && c.code === 0 && ms(c.at) > ms(e.at) && (c.items ?? []).some((x: any) => x.issue === `${repo}#${e.number}`));
+        const answered = calls.some((c) => asks(c) === "issue" && c.code === 0 && ms(c.at) > ms(e.at) && (c.items ?? []).some((x: any) => x.issue === `${repo}#${e.number}`));
         // Shown but not in seen: waiting its turn (a poll starts at most three), not lost.
         if (!runs.length && answered && !seen.includes(`#${e.number}`)) { row("triggers", name, "pending", waitingTry(`#${e.number}`) ? `${label}: GitHub showed it, and starting it failed ${tries[waitingTry(`#${e.number}`)!]} time(s): it's tried again on the next look` : `${label}: GitHub showed it, and it waits for a later poll (each starts at most three)`); continue; }
         judge(label, runs, e, seen.includes(`#${e.number}`) ? "no run started, yet the trigger has it as seen (so it never will)" : "pending");

@@ -664,10 +664,9 @@ export type Approval = { by: "builtin" } | { by: "yours"; scope: "folder" | "eve
 // it runs is the folder's code, which that run may just have changed. On a machine with no
 // sandbox, then, nothing you allowed applies to such a run: approvalOf says so, and coveredBy is
 // the same answer without that, for saying why a command wasn't run.
-// (What the outpost runs by itself in such a run: a new worktree's setup commands and a job's
-// script are held to the same, in setup.service.ts and scheduler.service.ts. The folder's checks
-// and the camp's own hooks are not at this commit: verify.service.ts and hooks.service.ts put
-// them in the sandbox only where sandboxOn() says so, which at the Ask and Safe levels it doesn't.)
+// (What the outpost runs by itself in such a run is held to the same: the folder's checks and
+// the camp's own hooks in verify.service.ts and hooks.service.ts, a new worktree's setup commands
+// in setup.service.ts and a job's script in scheduler.service.ts. All of them ask maybeUnattended.)
 export function approvalOf(command: string, o: AutoOpts = {}): Approval | null {
   const a = coveredBy(command, o);
   return a?.by === "yours" && maybeUnattended() && !(o.sandbox ?? sandboxAvailable()) ? null : a;

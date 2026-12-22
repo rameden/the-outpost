@@ -33,7 +33,7 @@ const who = (login: string) => ({ login, __typename: "User" });
 const answer = { data: { viewer: { login: "you" }, search: { nodes: [{
   number: 7, title: "Open button", url: "https://github.com/acme/web/pull/7", state: "OPEN", isDraft: false, createdAt: ago(28), mergedAt: null, headRefName: "open-button", headRefOid: "a".repeat(40),
   reviewDecision: "CHANGES_REQUESTED", mergeable: "MERGEABLE", repository: { nameWithOwner: "acme/web" }, comments: { nodes: [] }, reviews: { nodes: [] },
-  reviewThreads: { nodes: [{ isResolved: false, path: "card.tsx", line: 12, comments: { nodes: [{ author: who("ana"), createdAt: ago(2), body: "This id changes on every read." }] } }] },
+  reviewThreads: { nodes: [{ isResolved: false, path: "card.tsx", line: 12, comments: { nodes: [{ author: who("ana"), authorAssociation: "MEMBER", createdAt: ago(2), body: "This id changes on every read." }] } }] },
   commits: { nodes: [{ commit: { committedDate: ago(29), statusCheckRollup: null } }] },
 }] } } };
 writeFileSync(join(camp, "gh-answer.json"), JSON.stringify(answer));

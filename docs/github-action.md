@@ -51,7 +51,8 @@ Notes:
   Add `--approve-plan` (and link the folder with `"access": "write"`) to let the crew make changes.
   Then open a pull request from the result in a later step.
 - Shell commands aren't approved in a headless run. Only your allow list (`"shell": {"allow": [...]}`
-  in `camp/settings.json`) and the sandbox (macOS, or Linux with bubblewrap) let commands run.
+  in `camp/settings.json`) and the sandbox (macOS, or Linux with bubblewrap) let commands run. The folder's checks and hooks run only in the
+  sandbox there: on a Linux runner without bubblewrap they're skipped, and the report says so.
 - The issue's text goes in through the environment, never pasted into the script, so it can't
   change the command. The prompt also tells the crew it's someone else's words.
 - The JSON has `id`, `status`, `text`, `costUsd`, `changed`, `worktrees` and `declined`. The exit code is 0

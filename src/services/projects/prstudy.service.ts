@@ -34,6 +34,7 @@
 import { changingFile, readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { GENERAL, getProject } from "./conversations.service.js";
 import { findLink } from "./links.service.js";
+import { isReviewer } from "../integrations/github.service.js";
 import { ghFetcher, repoOf, type Fetcher } from "./pulls.service.js";
 import { askGit } from "./repos.service.js";
 import { projectNotes } from "./projects.service.js";
@@ -109,10 +110,8 @@ export const COUNT_QUERY = `query($q: String!) { search(type: ISSUE, first: 1, q
 // A bot, or a service that comments like one.
 const BOT_LOGIN = /(\[bot\]|-bot|^bot-|^(dependabot|renovate|github-actions|codecov|sonarcloud|vercel|netlify|coderabbitai|copilot|changeset-bot|mergify|snyk-bot|socket-security|linear|stale|imgbot)$)/i;
 export const isBot = (a: any): boolean => !a?.login || a.__typename === "Bot" || BOT_LOGIN.test(String(a.login));
-// The project's own reviewers: whoever owns the repository, its organisation's members, and the
-// collaborators given access to it. A contributor, a first-timer or anyone else isn't.
-const REVIEWERS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-export const isReviewer = (association: unknown): boolean => REVIEWERS.has(String(association ?? "").toUpperCase());
+// The project's own reviewers (github.service.ts has the one rule).
+export { isReviewer };
 
 // What a comment says, without quoted text, HTML comments or the markup around a suggestion.
 const plain = (body: string) => body

@@ -56,7 +56,7 @@ test("a Stop hook that blocks sends the crew member back with its reason, and th
   setLinkHooks(link.name, [{ event: "Stop", command: hook(`if (readFileSync(call.files[0], "utf8") !== "v2") { process.stderr.write("the file should say v2"); process.exit(2); }`) }]);
   const out = await quest();
   assert.equal(out.sent, 2);
-  assert.match(out.fixes[1]!, /✗ hook: node .*\nthe file should say v2/);
+  assert.match(out.fixes[1]!, /✗ hook: node .*\n  the file should say v2/);
   assert.match(out.checks, /^✓ hook: node /m);
   assert.equal(checksFailed(out.checks), false);
   assert.deepEqual(runs(), ["Stop false", "Stop true"], "the second run knows it was sent back (stop_hook_active)");

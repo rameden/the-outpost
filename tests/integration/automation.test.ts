@@ -51,6 +51,23 @@ test("headless: with --approve-plan it runs to the end; nothing else is approved
   assert.deepEqual(r.changed, []);
 });
 
+test("headless: it's unattended, so god mode is the sandbox and the crew isn't left to ask", async () => {
+  const { isUnattended } = await import("../../src/services/run/context.service.ts");
+  const { godOn } = await import("../../src/tools/tools.tool.ts");
+  const { onEvent } = await import("../../src/services/run/events.service.ts");
+  const { approvalLevel, setApprovalLevel } = await import("../../src/services/outposts/settings.service.ts");
+  const before = approvalLevel();
+  setApprovalLevel("god");
+  const seen: boolean[][] = [];
+  const off = onEvent((e) => { if (e.type === "tool") seen.push([isUnattended(), godOn()]); }); // (called as the tool is, inside the run)
+  script = planThenScout;
+  try {
+    await runHeadless({ task: "Look something up", json: true, approvePlan: true, worktrees: [], quiet: true });
+    await runHeadless({ task: "Look something up", json: true, approvePlan: false, worktrees: [], quiet: true, agent: "artificer" });
+  } finally { off(); setApprovalLevel(before); }
+  assert.ok(seen.length >= 3 && seen.every(([alone, god]) => alone && !god), JSON.stringify(seen));
+});
+
 test("headless: without --approve-plan the plan is declined, and the run ends with no one sent", async () => {
   script = planThenScout;
   const r = await runHeadless({ task: "What would you do?", json: false, approvePlan: false, worktrees: [], quiet: true });
