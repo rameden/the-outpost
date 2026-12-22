@@ -214,3 +214,13 @@ test("an item from outside the repository is refused here too, whoever hands it 
   await assert.rejects(async () => startFromTrigger({ name: "issues", kind: "github-issue", task: "x", enabled: true, created: new Date().toISOString() } as any,
     { id: "#9", title: "x", url: "https://github.com/acme/web/issues/9", body: "x", outside: "mallory" }), /outside/);
 });
+
+test("so is a ticket that isn't yours or your listed people's alone, one nobody is named for included", async () => {
+  const { startFromTrigger } = await import("./trigger-work.service.ts");
+  const t = { name: "tickets", kind: "jira", task: "x", enabled: true, created: new Date().toISOString() } as any;
+  await assert.rejects(async () => startFromTrigger(t, { id: "APP-2", title: "x", url: "", body: "", jira: "APP-2", outside: "Dana Smith", why: "Dana Smith created it" }),
+    /APP-2 isn't yours or your listed people's alone \(Dana Smith created it\), so it doesn't start work by itself/);
+  await assert.rejects(async () => startFromTrigger({ ...t, kind: "linear" }, { id: "ENG-7", title: "x", url: "", body: "", linear: "ENG-7", outside: "", why: "it came to match with no change on record" }),
+    /doesn't start work by itself/);
+  assert.equal((await import("../run/queue.service.ts")).queuedWork().length, 0);
+});

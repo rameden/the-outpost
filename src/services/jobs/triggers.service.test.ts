@@ -43,8 +43,13 @@ let board: Issue[] = [];
 let cut = 0;
 let duringRead: (() => void) | null = null; // something that happens in Linear while a look is reading it
 const asked: (string | undefined)[] = [];
+// Whose each ticket is, as the stand-in tracker tells it (ticketpeople.service.ts), and what was asked of it.
+const theirs: Record<string, import("../integrations/ticketpeople.service.ts").Standing> = {};
+const stood: { key: string; since?: string }[] = [];
 const sources = {
   githubIssues: async () => ({ items: [] }), githubPulls: async () => ({ items: [] }), jiraTickets: async () => ({ items: [] }), jiraText: async () => "", linearText: async () => "",
+  // (Every ticket here is your own unless a test says otherwise: `theirs` names the ones that aren't.)
+  ticketStanding: async (_kind: string, key: string, since?: string) => { stood.push({ key, since }); return theirs[key] ?? { counts: true as const }; },
   linearIssues: async (_filter: unknown, since?: string) => {
     asked.push(since);
     const hits = board.filter((i) => !since || i.updated >= since).sort((a, b) => b.updated.localeCompare(a.updated));
@@ -804,4 +809,162 @@ test("DAT11: a trigger kept from before whose source fails first still starts wh
   assert.deepEqual(await pollTrigger(kept(), failing, async () => {}), []);
   assert.deepEqual(await peek(), ["#61"], "#5 was there, out of its sight");
   saveTriggers([]);
+});
+
+// ---------- Whose ticket it is (ticketpeople.service.ts) ----------
+// Jira and Linear as stand-ins say whose each ticket is (`theirs`: the ones that aren't yours or
+// your listed people's alone, each with why). The rule itself, and what a tracker's own records come
+// to, are tested with each tracker's service.
+const outsider = (who: string, why: "creator" | "editor" | "changer" = "creator", what?: string) => ({ counts: false as const, why, who, whoId: `id-${who.toLowerCase()}`, ...(what ? { what } : {}) });
+const forget = () => { for (const k of Object.keys(theirs)) delete theirs[k]; stood.length = 0; };
+const noticed = async () => {
+  const { onEvent } = await import("../run/events.service.ts");
+  const notices: string[] = [];
+  return { notices, off: onEvent((e) => { if (e.type === "notice") notices.push(e.text); }) };
+};
+
+test("a Jira ticket starts work only when it's yours or your listed people's; any other is left alone, on the card, and said once", async () => {
+  forget();
+  const { notices, off } = await noticed();
+  const handed: string[] = [];
+  try {
+    jira();
+    await look();
+    const before = kept().goodAt;
+    assert.ok(before, "it keeps when it last read Jira");
+    theirs["APP-2"] = outsider("Dana Smith");
+    theirs["APP-3"] = outsider("Eve", "editor");
+    tickets = [{ id: "APP-1", created: soon(), updated: soon() }, { id: "APP-2", created: soon(), updated: soon() }, { id: "APP-3", created: soon(), updated: soon() }];
+    assert.deepEqual(await look(async (i) => { handed.push(i.id); }), ["APP-1"]);
+    assert.deepEqual(handed, ["APP-1"], "only yours was handed on");
+    assert.deepEqual(stood.map((s) => [s.key, s.since]), [["APP-1", before], ["APP-2", before], ["APP-3", before]], "each asked about from the look before: whoever changed it since made it match");
+    assert.deepEqual(kept().outside?.map((o) => [o.what, o.on, o.who, o.whoId, o.why]).sort(), [
+      ["ticket", "APP-2", "Dana Smith", "id-dana smith", "Dana Smith created it"],
+      ["ticket", "APP-3", "Eve", "id-eve", "Eve edited its title or description"],
+    ]);
+    assert.equal(notices.length, 1, notices.join("\n"));
+    assert.match(notices[0], /The trigger tickets left 2 tickets alone, the latest APP-3: Eve edited its title or description\. Only tickets that you and the people you've listed for Jira wrote start work by themselves\. If they should count, add them under Settings → Connectors → Jira → Whose tickets count/);
+    assert.doesNotMatch(notices[0], /Ticket APP|title of/, "who and why, never what the ticket says");
+    // Left alone counts as seen: it isn't asked about or said again.
+    stood.length = 0;
+    assert.deepEqual(await look(async (i) => { handed.push(i.id); }), []);
+    assert.deepEqual(stood, []);
+    assert.equal(notices.length, 1);
+
+    // However many more come, the feed says so once a day, with a count; the card keeps the latest few.
+    for (let n = 10; n < 40; n++) { theirs[`APP-${n}`] = outsider(`P${n}`); tickets.push({ id: `APP-${n}`, created: soon(), updated: soon() }); }
+    await look(async (i) => { handed.push(i.id); }); await look(async (i) => { handed.push(i.id); });
+    assert.deepEqual(handed, ["APP-1"]);
+    assert.equal(notices.length, 1, "not again the same day");
+    assert.equal(kept().told?.tickets.more, 30);
+    assert.equal(kept().outside?.length, 5);
+    saveTriggers([{ ...kept(), told: { tickets: { ...kept().told!.tickets, at: new Date(Date.now() - 25 * 3_600_000).toISOString() } } }]);
+    await look();
+    assert.equal(notices.length, 2);
+    assert.match(notices[1], /left 30 more tickets alone\. .*If whoever wrote them should count, add them under Settings → Connectors → Jira/);
+    saveTriggers([{ ...kept(), told: { tickets: { ...kept().told!.tickets, at: new Date(Date.now() - 25 * 3_600_000).toISOString() } } }]);
+    await look();
+    assert.equal(notices.length, 2, "and nothing when nothing came");
+  } finally { off(); forget(); saveTriggers([]); }
+});
+
+test("a ticket that came to match with nobody to answer for it, or changed by someone unlisted, doesn't start", async () => {
+  forget();
+  const { notices, off } = await noticed();
+  try {
+    jira();
+    await look();
+    theirs["APP-7"] = { counts: false, why: "nobody" };
+    theirs["APP-8"] = outsider("Sam", "changer", "assignee");
+    tickets = [{ id: "APP-7", created: OLD, updated: soon() }, { id: "APP-8", created: OLD, updated: soon() }];
+    assert.deepEqual(await look(async () => {}), []);
+    assert.deepEqual(kept().outside?.map((o) => [o.on, o.who, o.why]).sort(), [
+      ["APP-7", "", "it came to match with no change on record, so Jira doesn't say who made it match"],
+      ["APP-8", "Sam", "Sam changed it (assignee) as it came to match"],
+    ]);
+    assert.equal(notices.length, 1);
+    // Nobody to add for the first of them, so the line doesn't offer to.
+    saveTriggers([{ ...kept(), told: undefined, outside: undefined }]);
+    theirs["APP-9"] = { counts: false, why: "nobody" };
+    tickets.push({ id: "APP-9", created: OLD, updated: soon() });
+    await look(async () => {});
+    assert.match(notices[1], /left APP-9 alone: it came to match with no change on record.* Ask for this one yourself if you want the work/);
+    assert.doesNotMatch(notices[1], /add them under/);
+  } finally { off(); forget(); saveTriggers([]); }
+});
+
+test("whose a ticket is can't be read: it's tried again, then given up on, and never started unread", async () => {
+  forget();
+  const handed: string[] = [];
+  try {
+    jira();
+    await look();
+    tickets = [{ id: "APP-1", created: soon(), updated: soon() }];
+    const down = { ...board2, ticketStanding: async () => { throw new Error("Jira's history couldn't be read"); } };
+    for (let n = 1; n <= 3; n++) {
+      assert.deepEqual(await pollTrigger(kept(), down, async (i) => { handed.push(i.id); }), []);
+      if (n < 3) assert.match(kept().startError ?? "", new RegExp(`Couldn't start APP-1 \\(try ${n} of 3\\): Jira's history couldn't be read`));
+    }
+    assert.equal(handed.length, 0);
+    assert.deepEqual(kept().gaveUp?.map((g) => g.id), ["APP-1"]);
+    // A stand-in from before this was asked says nothing of whose it is: nothing starts.
+    jira();
+    await look();
+    tickets = [{ id: "APP-2", created: soon(), updated: soon() }];
+    const { ticketStanding: _none, ...silent } = board2;
+    assert.deepEqual(await pollTrigger(kept(), silent as typeof board2, async (i) => { handed.push(i.id); }), []);
+    assert.deepEqual(handed, []);
+  } finally { forget(); saveTriggers([]); }
+});
+
+test("a ticket that waits its turn is asked about from the look before it was first found", async () => {
+  forget();
+  try {
+    jira();
+    await look();
+    const before = kept().goodAt;
+    tickets = [1, 2, 3, 4, 5].map((n) => ({ id: `APP-${n}`, created: soon(), updated: soon() }));
+    assert.equal((await look(async () => {})).length, 3, "a few at a time");
+    assert.deepEqual(Object.keys(kept().from ?? {}).sort(), ["APP-4", "APP-5"]);
+    stood.length = 0;
+    assert.equal((await look(async () => {})).length, 2);
+    assert.deepEqual(stood.map((s) => s.since), [before, before], "not from the look that found it, by when it would seem nobody had changed it");
+    assert.equal(kept().from, undefined);
+    // One kept from before this version has only its last look to go by.
+    jira({ lastPoll: day(3) });
+    tickets = [{ id: "APP-9", created: soon(), updated: soon() }];
+    stood.length = 0;
+    await look(async () => {});
+    assert.deepEqual(stood.map((s) => s.since), [day(3)]);
+  } finally { forget(); saveTriggers([]); }
+});
+
+test("a Linear issue starts work only when it's yours or your listed people's, and one left alone isn't started later", async () => {
+  forget();
+  const { notices, off } = await noticed();
+  const handed: string[] = [];
+  try {
+    make("mine");
+    board = [issue("ENG-1", OLD, day(1))];
+    await poll();
+    const before = kept().goodAt;
+    assert.ok(before);
+    theirs["ENG-3"] = outsider("Sam", "changer", "assignee");
+    board.push(issue("ENG-2", OLD, day(2)), issue("ENG-3", OLD, day(2)));
+    assert.deepEqual(await poll(async (i) => { handed.push(i.id); }), ["ENG-2"]);
+    assert.deepEqual(stood.map((s) => [s.key, s.since]), [["ENG-2", before], ["ENG-3", before]]);
+    assert.deepEqual(kept().outside?.map((o) => [o.what, o.on, o.whoId, o.why]), [["ticket", "ENG-3", "id-sam", "Sam changed it (assignee) as it came to match"]]);
+    assert.match(notices[0], /The trigger mine left ENG-3 alone: Sam changed it \(assignee\) as it came to match\. Only issues that you and the people you've listed for Linear wrote start work by themselves\. If they should count, add them under Settings → Connectors → Linear → Whose issues count/);
+    // It counts as had: touched again, with Sam listed by then, it still doesn't start by itself.
+    delete theirs["ENG-3"];
+    touch("ENG-3", 4);
+    assert.deepEqual(await poll(async (i) => { handed.push(i.id); }), []);
+    assert.deepEqual(handed, ["ENG-2"]);
+    // A trigger kept from before this version asks from its cursor.
+    make("older", { primed: true, watching: watching({ kind: "linear" } as any), cursor: day(5), had: {} });
+    board = [issue("ENG-9", OLD, day(6))];
+    stood.length = 0;
+    await poll(async () => {});
+    assert.deepEqual(stood.map((s) => s.since), [day(5)]);
+  } finally { off(); forget(); saveTriggers([]); }
 });
