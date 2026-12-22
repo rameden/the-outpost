@@ -341,7 +341,7 @@ export const POLICY: Policy = {
 // ---------- What's known about each route right now ----------
 // refused: the provider turned the request down outright (a key it doesn't take, a spent balance), so
 // what ends it is you putting it right, not the time passing.
-export type Health = { cooldownUntil?: number; reason?: string; refused?: true; provider?: string }; // provider: whose model it is, on a model that was refused
+export type Health = { cooldownUntil?: number; reason?: string; refused?: true; provider?: string; plan?: true }; // provider: whose model it is, on a model that was refused; plan: a weekly limit your plan has on this one model
 // route id → family → outcomes. n: tasks; ok: how many succeeded (a part for a run nobody checked);
 // expected: how many the prior said would, at each task's own difficulty. A record from before
 // `expected` was kept is read as if its tasks were as hard as the one being estimated.

@@ -114,6 +114,13 @@ export function offeredDefault(model: string): string {
   return !listed(model) && listed(older) ? older : model;
 }
 
+// Which model a crew member's work in a project runs on, as it's set now: what the run itself was
+// given (a conversation's or a job's own model), else the project's, else your override from mission
+// control, else the code default. For what has to know before the run starts (whether a limit of your
+// plan holds that model back); the run works out the same through resolveModel.
+export const modelFor = (spec: Pick<AgentSpec, "id" | "model">, o: { project?: string | null; run?: string } = {}): string =>
+  o.run ?? getProject(o.project ?? undefined)?.settings?.agents?.[spec.id]?.model ?? agentSettings(spec.id).model ?? offeredDefault(spec.model ?? DEFAULT_MODEL);
+
 // What this agent actually runs on: what this one run was given (a scheduled job's own settings),
 // else your override from mission control, else the code default.
 // An effort level the model doesn't support is dropped rather than sent (it would be a 400).
@@ -121,7 +128,7 @@ export function resolveModel(spec: Pick<AgentSpec, "id" | "model" | "effort" | "
   const s = agentSettings(spec.id);
   // A project can put a crew member on a different model for its own conversations.
   const here = getProject(currentProjectId())?.settings?.agents?.[spec.id];
-  const model = spec.forRun?.model ?? here?.model ?? s.model ?? offeredDefault(spec.model ?? DEFAULT_MODEL);
+  const model = modelFor(spec, { project: currentProjectId(), run: spec.forRun?.model });
   let effort = spec.forRun?.effort ?? (here?.model ? (here.effort as Effort | undefined) : undefined) ?? s.effort ?? spec.effort;
   if (isAutoChoice(model)) return { model }; // Auto chooses the effort along with the model, task by task
   if (runnerModel(model)) return { model };  // a runner's CLI has no effort level the camp can set

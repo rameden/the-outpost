@@ -63,7 +63,7 @@ import { memoryOverview, nameOf, proposals, proposeTidy } from "../memory/keepin
 import { pausedUntil } from "../../stores/limits.store.js";
 import { norm } from "../../stores/memlog.store.js";
 import { drive, type Drive } from "../outposts/settings.service.js";
-import { askSmall } from "../../providers/small.provider.js";
+import { askSmall, smallHeldUntil } from "../../providers/small.provider.js";
 import { uncheckNightly } from "../../stores/notes.store.js";
 import { ENGINE_CALLS, NIGHT_MOST } from "../memory/rules.service.js";
 import { runRuleEngine, type RuleEngineOptions } from "../memory/ruleopt.service.js";
@@ -342,7 +342,10 @@ async function chores(o: NightOptions, now: Date, day: string): Promise<NightRec
   // which hands back nothing once the night's calls are spent: the draft so far is what's proposed.
   let calls = record.calls;
   const counted = (ask: Ask, most = MAX_CALLS): Ask => async (system, prompt, max) => { if (calls >= most) return ""; calls++; return ask(system, prompt, max); };
-  const paused = o.paused === undefined ? pausedUntil() : o.paused;
+  // The whole plan's limit, or a weekly one on the model a place's tidy would go to: a night held up
+  // by that still does what needs no model.
+  const paused = (project?: string) => (o.paused === undefined ? smallHeldUntil(project) : o.paused);
+  const projectIn = (p: { kind: string; where: string }) => (p.kind === "project" ? p.where.slice("project:".length) : undefined);
   const tidied: string[] = [], tried: Record<string, number> = {};
   if (!done.has("tidies")) {
     try {
@@ -351,11 +354,12 @@ async function chores(o: NightOptions, now: Date, day: string): Promise<NightRec
       const full = memoryOverview()
         .filter((p) => p.size > p.limit * TIDY_AT && p.lines.length >= 4 && !waiting.has(p.where) && lastTried(p.where) !== p.size)
         .sort((a, b) => b.size / b.limit - a.size / a.limit).slice(0, MAX_TIDIES);
-      if (full.length && paused) notes.push(`Your usage limit was used up, so no shorter version was drafted for ${full.map((p) => p.name).join(", ")}.`);
-      else for (const p of full) {
+      const held = full.filter((p) => paused(projectIn(p)));
+      if (held.length) notes.push(`Your usage limit was used up, so no shorter version was drafted for ${held.map((p) => p.name).join(", ")}.`);
+      for (const p of full.filter((x) => !held.includes(x))) {
         if (calls >= TIDY_CALLS) { notes.push(`${p.name} wasn't looked at: the night's ${TIDY_CALLS} model calls for tidying were used up. It comes up again another night.`); continue; }
         tried[p.where] = p.size;
-        const project = p.kind === "project" ? p.where.slice("project:".length) : undefined;
+        const project = projectIn(p);
         try {
           await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project })), TIDY_CALLS));
           tidied.push(p.where);
@@ -371,7 +375,7 @@ async function chores(o: NightOptions, now: Date, day: string): Promise<NightRec
     let rules: NightRecord["rules"];
     if (o.engine !== false) {
       try {
-        const r = await runRuleEngine({ ...(o.engine || {}), ...(o.ask ? { ask: o.ask } : {}), calls: paused ? 0 : ENGINE_CALLS, most: NIGHT_MOST });
+        const r = await runRuleEngine({ ...(o.engine || {}), ...(o.ask ? { ask: o.ask } : {}), calls: paused() ? 0 : ENGINE_CALLS, most: NIGHT_MOST });
         calls += r.calls;
         if (r.ids.length || r.expiry.expired) rules = { ids: r.ids, ...r.find.proposed, levels: r.levels, shaped: r.shape.ids.length, expired: r.expiry.expired };
       } catch (e) { notes.push(`The rule engine couldn't look for rules: ${errorLine(e)}`); }

@@ -9,11 +9,11 @@ import { readMemory, recentSessions } from "./services/memory/memory.service.js"
 import { buildRequest } from "./services/run/attachments.service.js";
 import { addLink, loadLinks, removeLink } from "./services/projects/links.service.js";
 import { resolveTurns } from "./services/run/agent.service.js";
-import { listModels, resolveModel } from "./providers/models.provider.js";
+import { listModels, modelFor, resolveModel } from "./providers/models.provider.js";
 import { isAutoChoice } from "./services/routing/routing.service.js";
 import { adhdRepliesOn, setAdhdReplies, agentSettings, setAgentSettings, budgetUsd, setBudgetUsd, campRuntime, setRuntime, TURNS_MIN, TURNS_MAX, type Effort } from "./services/outposts/settings.service.js";
 import { claudeLogin } from "./providers/claude-code.provider.js";
-import { ROSTER } from "./config/roster.js";
+import { ROSTER, specOf } from "./config/roster.js";
 import { CAMP, outpostPath } from "./config/paths.js";
 import { tightenStateFolder } from "./utils/atomic.js";
 import { QM_DEFAULTS } from "./services/run/quartermaster.service.js";
@@ -343,11 +343,15 @@ async function handle(input: string) {
 // A request: to one crew member (@name …), else the Quartermaster. replyTo continues that conversation.
 async function send(text: string, replyTo?: string) {
   if (isPaused()) return console.log(`⏸  ${pausedNote()} Type /resume to carry on.`);
-  const paused = pausedUntil();
-  if (paused && campRuntime() === "claude-code") console.log(`⏸  ${pauseMessage(paused)} (Trying anyway.)`);
+  const direct = text.match(/^@(\w+)\s+([\s\S]+)$/);
+  // (With the model it goes to: a weekly limit on that one alone is worth saying too.)
+  const to = direct ? findCrew(direct[1])?.id : "quartermaster";
+  const spec = to === "quartermaster" ? { id: to, ...QM_DEFAULTS } : to && specOf(to);
+  const model = spec ? modelFor(spec, { project: inProject }) : undefined;
+  const paused = pausedUntil(Date.now(), model);
+  if (paused && campRuntime() === "claude-code") console.log(`⏸  ${pauseMessage(paused, model)} (Trying anyway.)`);
 
   // @path/to/file anywhere in the message attaches that file (images and PDFs are shown to the agent).
-  const direct = text.match(/^@(\w+)\s+([\s\S]+)$/);
   if (direct && findCrew(direct[1])) {
     const { content, attached } = buildRequest(direct[2]);
     if (attached.length) console.log(`📎 Attached: ${attached.map((a) => a.path ?? a.url).join(", ")}`);

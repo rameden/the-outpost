@@ -50,6 +50,7 @@ import { allTurns } from "../../stores/threads.store.js";
 import { dayOf } from "../../utils/helpers.js";
 import { gatherNews, type NewsItem } from "./briefnews.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
+import { SMALL_MODEL } from "../../providers/small.provider.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { namesKey, quietFor, waitsOnOthers } from "../../shared/ticketstate.js";
 import { calendarConnected, weekEvents, type WeekEvent } from "../integrations/gcal.service.js";
@@ -286,7 +287,7 @@ async function briefNews(now: Date, d: Drive, read: ((since: string, seen: strin
   if (!d.briefNews) return null;
   const today = readBrief(dayOf(now));
   if (today?.news) return today.news;
-  if (!read && pausedUntil(now.getTime())) { notes.push("AI news was skipped: your plan's usage limit is used up for now."); return null; }
+  if (!read && pausedUntil(now.getTime(), SMALL_MODEL)) { notes.push("AI news was skipped: your plan's usage limit is used up for now."); return null; }
   const past = briefDays(NEWS_SEEN_DAYS).map(readBrief).filter((b): b is Brief => !!b);
   const seen = past.flatMap((b) => (b.news ?? []).map((x) => x.url));
   const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();

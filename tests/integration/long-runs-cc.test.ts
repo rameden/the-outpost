@@ -91,3 +91,28 @@ test("on Claude Code, a run that broke off leaves its transcript, and the reply 
   assert.match(events.filter((e) => e.type === "notice").map((e) => e.text).join("\n"), /Picked up from the saved transcript/);
   assert.equal(existsSync(file), false, "the file goes once the run is done");
 });
+
+test("under Auto, a run moved off a model at its weekly limit says which, until when, and what it's on instead, and only in a notice", async () => {
+  const { noteRateLimit, resetLimitsForTests, LIMITS_PATH } = await import("../../src/stores/limits.store.ts");
+  const { rmSync } = await import("node:fs");
+  const clear = () => { rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests(); };
+  const auto = async (id: string) => {
+    events.length = 0;
+    useQueryForTests(fakeSession([], "Done.") as any);
+    const r = await withExpedition({ id, thread: `t-${id}`, model: "auto:balanced" }, () => runAgent(specWith([]) as any, "Rename the helper in utils", { plain: true }));
+    assert.equal(r.status, "done", r.text);
+    return { r, held: events.filter((e) => e.type === "notice" && /weekly .* limit is used up/.test(e.text)).map((e) => e.text) };
+  };
+  const usual = await auto("held-usual");
+  assert.deepEqual(usual.held, []);
+  const family = usual.r.model!.match(/^claude-([a-z]+)-/)![1];
+  const name = family[0].toUpperCase() + family.slice(1);
+  try {
+    noteRateLimit({ status: "rejected", rateLimitType: `model:${name}`, resetsAt: Math.floor(Date.now() / 1000) + 24 * 3600 });
+    const moved = await auto("held-moved");
+    assert.ok(!moved.r.model!.includes(family), moved.r.model);
+    assert.equal(moved.held.length, 1);
+    assert.match(moved.held[0], new RegExp(`weekly ${name} limit is used up\\. It resets .+\\. This runs on ${moved.r.model} instead\\.$`));
+    assert.equal(moved.r.text, "Done.");
+  } finally { clear(); }
+});

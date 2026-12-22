@@ -6,7 +6,7 @@ import { loadNotes, saveNote, removeNote, patchNote } from "../stores/notes.stor
 import { noteName, parseTicket, ticketRequest } from "../services/projects/ticket.service.js";
 import { passIdea } from "../services/projects/ideas.service.js";
 import { renameConversation, fileConversation, getProject } from "../services/projects/conversations.service.js";
-import { enqueue, queuedWork } from "../services/run/queue.service.js";
+import { enqueue, ledBy, queuedWork } from "../services/run/queue.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
 import { drive } from "../services/outposts/settings.service.js";
@@ -44,7 +44,7 @@ export const notesRoutes: Route[] = [
     const found = getProject(String(body.project ?? note.idea?.project ?? ""));
     const p = found && found.id !== "general" ? found : undefined;
     const name = noteName(note);
-    const w = enqueue({ label: "@scout", task: `Ticket: ${name}`, run: async (signal, id, steering) => {
+    const w = enqueue({ label: "@scout", task: `Ticket: ${name}`, model: ledBy("scout", p?.id), run: async (signal, id, steering) => {
       let ticket: ReturnType<typeof parseTicket> = null;
       try {
         const r = await runDirect("scout", ticketRequest(note, p), "direct", undefined, signal, id, undefined, { steering, ...(p ? { project: p.id } : {}), links: [] });

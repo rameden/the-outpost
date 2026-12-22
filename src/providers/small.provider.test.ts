@@ -28,7 +28,7 @@ const slow = http.createServer((req, res) => {
 process.env.PROVIDER_BASE_URL_GROQ = await listenLocally(slow);
 delete process.env.GROQ_API_KEY;
 
-const { askSmall, SMALL_MODEL } = await import("./small.provider.ts");
+const { askSmall, smallHeldUntil, smallModelFor, SMALL_MODEL } = await import("./small.provider.ts");
 const { useQueryForTests } = await import("./claude-code.provider.ts");
 const { connectProvider, disconnectProvider } = await import("./providers.provider.ts");
 const { listModels } = await import("./models.provider.ts");
@@ -114,4 +114,22 @@ test("a small job's refused key sets the provider aside as refused, which no run
   const health = (await healthNow());
   assert.equal(health["provider:anthropic"], undefined);
   assert.ok(Object.values(health).some((h) => h.reason === "failed a small job"));
+});
+
+test("what holds small jobs back is a limit on the whole plan, or a weekly one on the model they go to", async (t) => {
+  const { noteRateLimit, resetLimitsForTests } = await import("../stores/limits.store.ts");
+  t.after(() => resetLimitsForTests());
+  process.env.CAMP_RUNTIME = "claude-code";
+  const resetsAt = Math.floor(Date.now() / 1000) + 24 * 3600, until = resetsAt * 1000;
+  noteRateLimit({ status: "rejected", rateLimitType: "seven_day_sonnet", resetsAt });
+  assert.equal(smallModelFor(), SMALL_MODEL);
+  assert.equal(smallHeldUntil(), null);
+  setSmallModel("claude-sonnet-5-5");
+  assert.equal(smallModelFor(), "claude-sonnet-5-5");
+  assert.equal(smallHeldUntil(), until);
+  setSmallModel("auto");
+  assert.equal(smallModelFor(), undefined, "Auto sends each where there's room");
+  assert.equal(smallHeldUntil(), null);
+  noteRateLimit({ status: "rejected", rateLimitType: "seven_day", resetsAt });
+  assert.equal(smallHeldUntil(), until, "but not round a limit on the whole plan");
 });

@@ -7,7 +7,7 @@ import { campClosing } from "../run/oplog.service.js";
 import { commandsLeft, sweepForeground } from "../run/foreground.service.js";
 import { describeLeft, stillLeft, sweepOrphans } from "../run/procs.service.js";
 import { claimSlot, isDue, loadJobs } from "./jobs.service.js";
-import { cutOffHere, dueJobs, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
+import { cutOffHere, dueJobs, jobModel, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
 import { IDLE_FOR, lastAsked, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
@@ -16,7 +16,7 @@ import { freshPulls } from "../projects/pulls.service.js";
 import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { markClosedTickets } from "../projects/donechats.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
-import { debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
+import { debriefProject, debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
 import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
 import { checkpointIndex, flushIndex } from "../memory/searchindex.service.js";
 import { installSkill, pendingDetails } from "../skills/forge.service.js";
@@ -27,6 +27,7 @@ import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { trimFeed } from "../../stores/feed.store.js";
 import { failed } from "../../stores/errlog.store.js";
+import { smallHeldUntil } from "../../providers/small.provider.js";
 import { Backoffs } from "../../utils/backoff.js";
 
 const TICK_MS = 30_000;
@@ -102,7 +103,7 @@ export function jobTick() { // (exported for its test)
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) { sayStillGoing(due.name); continue; }
       const claim = claimSlot(due.name);
-      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: claim.slot, steering }) });
+      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, model: () => jobModel(claim.job), run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: claim.slot, steering }) });
     }
   } catch (e: any) {
     failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp
@@ -197,10 +198,11 @@ function putOff(key: string, what: string, e: unknown) {
   failed(what, e);
 }
 // The plan's limit running out part-way through a retro or a debrief isn't the work's fault, and
-// neither starts while it's used up: they go on at the reset, with no wait on top. (The brief and
+// neither starts while it's used up: they go on at the reset, with no wait on top. The same for a
+// weekly limit on the one model small jobs go to (small.provider.ts: smallHeldUntil). (The brief and
 // the rules report ask no such leave: they're written during a limit too, so they always wait.)
-function putOffAsked(key: string, what: string, e: unknown) {
-  if (pausedUntil()) failed(what, e);
+function putOffAsked(key: string, what: string, e: unknown, project?: string) {
+  if (smallHeldUntil(project)) failed(what, e);
   else putOff(key, what, e);
 }
 const lessonsLine = (n: number) => (n ? ` ${n} ${n === 1 ? "lesson is" : "lessons are"} waiting for your say in Settings, Memory.` : "");
@@ -222,13 +224,14 @@ export function unaskedTick() { // (exported for its test)
       // (Each of these looks at files of its own: one that can't be read is told of, and the rest still go.)
       let due: ReturnType<typeof retrosDue> = [];
       const key = (r: { id: string; week: string }) => `retro:${r.id}:${r.week}`;
-      try { due = retrosDue().filter((r) => !unaskedWaits.waiting(key(r))); } catch (e) { failed("retro", e); }
+      try { due = retrosDue().filter((r) => !unaskedWaits.waiting(key(r)) && !smallHeldUntil(r.id)); } catch (e) { failed("retro", e); }
       if (due.length) {
         retroing = true;
         void (async () => {
           for (const r of due) {
             if (pausedUntil() || isPaused()) return; // since the last one: the rest are still due after it
-            await runRetro(r.id, r.week).then(() => unaskedWaits.succeeded(key(r)), (e) => putOffAsked(key(r), "retro", e));
+            if (smallHeldUntil(r.id)) continue; // (another project's may go to a model that isn't held)
+            await runRetro(r.id, r.week).then(() => unaskedWaits.succeeded(key(r)), (e) => putOffAsked(key(r), "retro", e, r.id));
           }
         })().finally(() => { retroing = false; });
       }
@@ -244,17 +247,18 @@ export function unaskedTick() { // (exported for its test)
     if (!debriefing && !pausedUntil() && !isPaused()) {
       const id = (d: { key: string; tracker?: string }) => `debrief:${d.tracker ?? ""}:${d.key}`;
       let due: ReturnType<typeof debriefsDue> = [];
-      try { due = debriefsDue().filter((d) => !unaskedWaits.waiting(id(d))); } catch (e) { failed("debriefs", e); }
+      try { due = debriefsDue().filter((d) => !unaskedWaits.waiting(id(d)) && !smallHeldUntil(debriefProject(d))); } catch (e) { failed("debriefs", e); }
       if (due.length) {
         debriefing = true;
         void (async () => {
           for (const one of due) {
             if (pausedUntil() || isPaused()) return;
+            if (smallHeldUntil(debriefProject(one))) continue;
             try {
               const d = await runDebrief(one.key, undefined, undefined, one.tracker);
               unaskedWaits.succeeded(id(one));
               emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${one.key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
-            } catch (e: any) { putOffAsked(id(one), `debrief ${one.key}`, e); }
+            } catch (e: any) { putOffAsked(id(one), `debrief ${one.key}`, e, debriefProject(one)); }
           }
         })().finally(() => { debriefing = false; });
       }

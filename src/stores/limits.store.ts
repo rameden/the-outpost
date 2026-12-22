@@ -85,12 +85,21 @@ export const limitLabel = (type: string) => LABELS[type] ?? (type.startsWith("mo
 const oneModels = (type: string): string | null =>
   type === "seven_day_opus" ? "opus" : type === "seven_day_sonnet" ? "sonnet" : type.startsWith("model:") ? type.slice(6).trim().toLowerCase() || null : null;
 // Whether a limit stands in the way of work on this model; with no model, of work on any at all.
-// (A model named with where it's from, "copilot:claude-…", isn't on the Claude plan. A limit names
-// its model as a person would, "Fable" or "Opus 5.5", and a model's id has dashes there.)
+// (A model named with where it's from, "copilot:claude-…", isn't on the Claude plan, and Auto picks
+// one there's room on. A limit names its model as a person would, "Fable" or "Opus 5.5", and a
+// model's id has dashes there.)
 function holds(type: string, model?: string): boolean {
-  const name = oneModels(type);
-  if (name === null) return true;
-  return !!model && !model.includes(":") && model.toLowerCase().includes(name.replace(/[\s.]+/g, "-"));
+  const name = oneModels(type)?.replace(/[\s.]+/g, "-");
+  if (name === undefined) return true;
+  if (model === undefined) return false;
+  const on = model.trim().toLowerCase().replace(/\[1m\]$/, "");
+  // Which model Claude Code's own default is isn't known here, so any one model's limit may be its.
+  if (!on || on === "default") return true;
+  if (on === "auto" || on.includes(":")) return false;
+  // Opus while it plans, Sonnet after: a run needs both.
+  if (on === "opusplan") return /^(opus|sonnet)(-|$)/.test(name);
+  // An alias ("opus") is whichever version Claude Code takes it for, so a limit on one version may be its too.
+  return on.includes(name) || name.startsWith(`${on}-`);
 }
 
 // From Claude Code's rate_limit_event. Times may arrive in seconds; utilization as 0–1 or 0–100.

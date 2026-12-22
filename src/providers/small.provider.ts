@@ -12,6 +12,7 @@ import { getProject } from "../services/projects/conversations.service.js";
 import { ProviderError, anthropicKey, maySend, otherModel, providerAsk, providerChat } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
+import { pausedUntil } from "../stores/limits.store.js";
 
 export const SMALL_MODEL = "claude-haiku-5-5";
 // How many models Auto tries for one small job before saying it couldn't be done.
@@ -59,6 +60,18 @@ export async function smallRoutes(system: string, prompt: string, maxTokens: num
   return d.kind === "selected" ? [d.primary, ...d.fallbacks].slice(0, AUTO_TRIES) : [];
 }
 
+// The model a small job for this project goes to, as Settings → Models has it. Under Auto there's none
+// to name: it goes to whichever can take it.
+export function smallModelFor(project?: string): string | undefined {
+  const chosen = smallModel();
+  if (isAutoChoice(chosen)) return undefined;
+  const other = otherModel(chosen ?? undefined);
+  return other && !maySend(other.provider, getProject(project)?.settings?.web) ? SMALL_MODEL : chosen ?? SMALL_MODEL;
+}
+// Until when your plan holds small jobs back (null: they can go): a limit on the whole plan, or a
+// weekly one on the model they go to. For what does its small jobs unasked, and can wait.
+export const smallHeldUntil = (project?: string, now = Date.now()) => pausedUntil(now, smallModelFor(project));
+
 // project: the project the text comes from, if any. A project you've marked confidential (web:
 // careful, or off) isn't sent to another provider unless you've approved that provider for it:
 // otherwise its small jobs stay on Claude whatever you chose.
@@ -85,7 +98,5 @@ export async function askSmall(system: string, prompt: string, maxTokens = 1500,
     if (failed) throw failed;
     return askOn(SMALL_MODEL, system, prompt, maxTokens, o.signal); // nothing could be chosen: the default, as if Auto were off
   }
-  const other = otherModel(chosen ?? undefined);
-  if (other && maySend(other.provider, getProject(o.project)?.settings?.web)) return askOn(chosen!, system, prompt, maxTokens, o.signal);
-  return askOn(other ? SMALL_MODEL : chosen ?? SMALL_MODEL, system, prompt, maxTokens, o.signal);
+  return askOn(smallModelFor(o.project)!, system, prompt, maxTokens, o.signal);
 }

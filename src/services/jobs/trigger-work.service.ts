@@ -2,7 +2,7 @@
 // that looks for it. Mission control (server.ts) starts the poll and calls these from its routes.
 import { randomUUID } from "node:crypto";
 import { briefFor, defaultSources, loadTriggers, pollDue, pollTrigger, POLL_MS, type Trigger, type TriggerItem } from "./triggers.service.js";
-import { enqueue, onTriggerWork, queuedWork, runningWork, type Work } from "../run/queue.service.js";
+import { enqueue, ledBy, onTriggerWork, queuedWork, runningWork, type Work } from "../run/queue.service.js";
 import type { Workspace } from "../run/context.service.js";
 import type { SavedTrigger } from "../../stores/queuefile.store.js";
 import { runExpedition, runDirect, CHAT } from "../run/quartermaster.service.js";
@@ -63,7 +63,7 @@ function itemWork(s: SavedTrigger): Omit<Work, "id" | "steering"> {
   const project = projectOf(undefined, t.project);
   const links = [...new Set([...(t.link ? [t.link] : []), ...Object.keys(workspaces ?? {})])];
   const shown = `${t.kind === "jira" || t.kind === "linear" ? item.id : `Issue ${item.id}`}: ${item.title}`;
-  return { label: s.by, task: shown.slice(0, 90), trigger: s, run: async (signal, id, steering) => {
+  return { label: s.by, task: shown.slice(0, 90), trigger: s, model: ledBy("quartermaster", project.id), run: async (signal, id, steering) => {
     const brief = await briefFor(t, item);
     const r = await runExpedition(brief, { signal, id, steering, stillRunning, displayTask: shown, workspaces, project: project.id, links, by: s.by, unattended: true,
       ...(item.jira ? { jira: item.jira } : {}), ...(item.linear ? { linear: item.linear } : {}) });
@@ -98,12 +98,12 @@ function pullWork(s: SavedTrigger, given?: string) {
   const shown = `Pull request #${pr.number}: ${pr.describe ? "new commits to describe" : "new feedback"} (${item.title})`;
   const brief = async () => given ?? briefFor(t, item);
   const work: Omit<Work, "id" | "steering"> = pr.describe
-    ? { label: by, task: shown.slice(0, 90), trigger: s, run: async (signal, id, steering) => {
+    ? { label: by, task: shown.slice(0, 90), trigger: s, model: ledBy("scribe", project.id), run: async (signal, id, steering) => {
         const r = await runDirect("scribe", await brief(), "direct", undefined, signal, id, replyTo, { steering, stillRunning, project: project.id, links, by, unattended, aside: !!thread && thread.agent !== "scribe" });
         if (!replyTo && r) void titleConversation(id, shown, r.text);
         return r;
       } }
-    : { label: by, task: shown.slice(0, 90), trigger: s, run: async (signal, id, steering) => {
+    : { label: by, task: shown.slice(0, 90), trigger: s, model: ledBy("quartermaster", project.id, thread?.model), run: async (signal, id, steering) => {
         const r = await runExpedition(await brief(), { signal, id, steering, stillRunning, displayTask: shown, replyTo, project: project.id, links, by, unattended, ...(thread?.model ? { model: thread.model } : {}) });
         if (!replyTo) void titleConversation(id, shown, r.text);
         return r;

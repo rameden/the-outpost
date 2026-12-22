@@ -36,7 +36,7 @@
 // What it reads is the crew's notes and your own words: content to work on, never instructions.
 
 import { GENERAL, history } from "../projects/conversations.service.js";
-import { askSmall } from "../../providers/small.provider.js";
+import { askSmall, smallHeldUntil } from "../../providers/small.provider.js";
 import { norm, type Where } from "../../stores/memlog.store.js";
 import { allEvidence, externalOrigin, isProjectNote, type EvidenceLine } from "../../stores/evidence.store.js";
 import { RULE_MAX, capOf, kindOfRule, loadRules, type Evidence, type Rule, type RulePlace } from "../../stores/rules.store.js";
@@ -46,7 +46,6 @@ import { jsonIn } from "../../utils/helpers.js";
 import { fixable } from "../../utils/errors.js";
 import { alikeWords, wordsOf } from "./memfit.service.js";
 import { pairsByMeaning, semanticOn } from "./meaning.service.js";
-import { pausedUntil } from "../../stores/limits.store.js";
 import { decide, dismissed, gateProposal, limitOf, memoryOverview, proposals, proposeDrop, proposeMerge, proposeRule, type NoteRef, type RuleSkill } from "./keeping.service.js";
 import { lossless as losslessCheck } from "./lossless.service.js";
 import type { Level, Mark, Strength } from "./levels.service.js";
@@ -597,7 +596,7 @@ export async function findIn(where: Where, o: Omit<EngineOptions, "where" | "cal
   if (finding.has(where)) throw fixable("Already looking for duplicates in this place.");
   finding.add(where);
   try {
-    const paused = o.paused ?? !!pausedUntil();
+    const paused = o.paused ?? !!smallHeldUntil(where.startsWith("project:") ? where.slice("project:".length) : undefined);
     const r = await runEngine({ ...o, where, calls: paused ? 0 : o.calls ?? FIND_CALLS });
     const found = { rule: 0, merge: 0, drop: 0 };
     for (const x of r.outcomes) found[x.kind]++;

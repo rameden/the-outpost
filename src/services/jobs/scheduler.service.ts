@@ -19,7 +19,7 @@ import { turnsOf } from "../../stores/threads.store.js";
 import { emit } from "../run/events.service.js";
 import { campClosing } from "../run/oplog.service.js";
 import { pauseMessage, pausedUntil, saysUsedUp } from "../../stores/limits.store.js";
-import { agentSettings } from "../outposts/settings.service.js";
+import { modelFor } from "../../providers/models.provider.js";
 import { failed } from "../../stores/errlog.store.js";
 import { isPaused, pausedNote } from "../../stores/pause.store.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -579,9 +579,9 @@ function skipLine(job: Job, why: string, skips?: Job["scriptSkips"]): string {
 // The model a job's run is on, as runExpedition works it out (resolveModel), and until when a limit
 // of your plan holds it: one on the whole plan, or that model's own weekly one. A job that asks no
 // model has only the first to wait for.
-function jobModel(job: Job): string | undefined {
+export function jobModel(job: Job): string | undefined {
   if (job.noAgent) return undefined;
-  return job.model ?? getProject(job.project)?.settings?.agents?.quartermaster?.model ?? agentSettings("quartermaster").model ?? JOB_DEFAULTS.model;
+  return modelFor({ id: "quartermaster", model: JOB_DEFAULTS.model }, { project: job.project, run: job.model });
 }
 const limitOn = (job: Job) => pausedUntil(Date.now(), jobModel(job));
 

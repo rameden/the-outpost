@@ -633,6 +633,8 @@ export async function runAgent(
       const refused = router!.refusalToTell();
       if (d.kind === "selected") {
         if (refused) notice(`${refused} ${d.primary.model} carries on.`);
+        const held = router!.heldToTell();
+        if (held) notice(`${held} This runs on ${d.primary.model} instead.`);
         if (d.primary.id !== before) { applyRoute(d.primary); announce(d, !first); }
         else if (trigger === "scope_change" || trigger === "repeated_failure") announce(d, false);
         return null;

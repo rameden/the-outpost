@@ -73,10 +73,10 @@ test("a weekly limit on one model holds that model's work and nothing else", (t)
   onThePlan(t);
   const until = NOW + 5 * DAY;
   for (const [type, its, others] of [
-    ["seven_day_opus", ["claude-opus-5-5", "claude-opus-5-6[1m]", "opus"], [SONNET, "claude-haiku-5-5"]],
-    ["seven_day_sonnet", [SONNET, "Sonnet"], [OPUS, "claude-fable-5-2"]],
-    ["model:Fable", ["claude-fable-5-2"], [OPUS, SONNET]],
-    ["model:Opus 5.5", [OPUS], ["claude-opus-5-6", SONNET]],
+    ["seven_day_opus", ["claude-opus-5-5", "claude-opus-5-6[1m]", "opus", "opusplan", "default", ""], [SONNET, "claude-haiku-5-5", "auto", undefined]],
+    ["seven_day_sonnet", [SONNET, "Sonnet", "opusplan", "default", ""], [OPUS, "claude-fable-5-2", "auto", undefined]],
+    ["model:Fable", ["claude-fable-5-2", "fable", "default"], [OPUS, SONNET, "opusplan"]],
+    ["model:Opus 5.5", [OPUS, "opus", "opusplan"], ["claude-opus-5-6", SONNET, "sonnet"]],
   ] as const) {
     rmSync(L.LIMITS_PATH, { force: true });
     L.resetLimitsForTests();
