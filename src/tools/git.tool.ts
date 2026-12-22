@@ -289,7 +289,7 @@ export function gitFor(self: string): Tool {
         "{subcommand: \"diff\", args: [\"HEAD\"]} (everything uncommitted), {subcommand: \"log\", args: [\"--oneline\", \"-n\", \"10\"]}, " +
         "{subcommand: \"show\", args: [\"--stat\", \"HEAD\"]}, {subcommand: \"diff\", args: [\"main...HEAD\", \"--\", \"src/app.tsx\"]}, " +
         "{subcommand: \"blame\", args: [\"-L\", \"10,40\", \"src/app.tsx\"]}. Paths are relative to the repository. " +
-        "It can't change anything. Secret files (.env, keys) are left out, and named under the answer."; },
+        "It can't change anything. Secret files (.env, keys) are left out and named."; },
       input_schema: {
         type: "object",
         properties: {
