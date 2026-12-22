@@ -135,6 +135,8 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     ticket: () => setWizard({}),
     // The message box reads what's typed after /goal itself (goal.ts): from the palette, it starts there.
     goal: (arg) => composer.current?.setText(`/goal ${arg}`),
+    // So does /parallel: the names and the brief are typed there (parallel.ts).
+    parallel: (arg) => composer.current?.setText(`/parallel ${arg}`),
     pause: (arg) => void pauseAll(true, arg.trim()),
     resume: () => void pauseAll(false),
     adhd: (arg) => adhd(arg),

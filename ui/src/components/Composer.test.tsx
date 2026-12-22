@@ -410,3 +410,146 @@ test("@ never offers Velocity's crew member: nobody sends them a quest", async (
   const list = await screen.findByRole("listbox", { name: "Files and crew" });
   expect([...list.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual([expect.stringContaining("Quartermaster"), expect.stringContaining("Scout")]);
 });
+
+// ---------- /parallel: one brief for several of the crew ----------
+
+const crewed = { ...S, characters: [
+  { id: "quartermaster", name: "Quartermaster", emoji: "🧭" },
+  { id: "scout", name: "Scout", emoji: "🏹" },
+  { id: "artificer", name: "Artificer", emoji: "🔧" },
+  { id: "wizard", name: "Wizard", emoji: "🪄" },
+] } as unknown as CampState;
+
+test("/parallel sends the brief as the message, with the seats beside it", async () => {
+  const { write, submit, container } = setup(undefined, "new:", crewed);
+  write("/parallel @artificer @wizard @scout is the importer safe to ship?");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(1));
+  // Never "@artificer …": a message that starts with a name is for that one member alone.
+  expect(sends[0].text).toBe("is the importer safe to ship?");
+  expect(sends[0].panel).toEqual([{ name: "artificer" }, { name: "wizard" }, { name: "scout" }]);
+  expect(sends[0].goal).toBeUndefined();
+  await land(0);
+  await waitFor(() => expect(container.querySelector(".mi")!.textContent).toBe(""));
+  // An ordinary message has no panel.
+  write("Ship it");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(2));
+  expect("panel" in sends[1]).toBe(false);
+  await land(1);
+});
+
+test("/parallel puts one member on several models: a seat each, with its model", async () => {
+  const { write, submit } = setup(undefined, "new:", crewed);
+  write("/parallel @wizard:claude-opus-5-6 @wizard:gpt-6.2-sol @artificer review this");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(1));
+  expect(sends[0].text).toBe("review this");
+  expect(sends[0].panel).toEqual([{ name: "wizard", model: "claude-opus-5-6" }, { name: "wizard", model: "gpt-6.2-sol" }, { name: "artificer" }]);
+  await land(0);
+  // One member alone is enough when they're on two models.
+  write("/parallel @wizard:claude-opus-5-6 @wizard:gpt-6.2-sol review this");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(2));
+  expect(sends[1].panel).toEqual([{ name: "wizard", model: "claude-opus-5-6" }, { name: "wizard", model: "gpt-6.2-sol" }]);
+  await land(1);
+});
+
+test("/parallel with fewer than two seats, or no brief, isn't sent: the box says what's missing", async () => {
+  const { write, submit, container } = setup(undefined, "new:", crewed);
+  for (const line of ["/parallel", "/parallel is the importer safe?", "/parallel @scout is the importer safe?", "/parallel @scout @scout is the importer safe?", "/parallel @wizard:gpt-6.2-sol @wizard:gpt-6.2-sol is the importer safe?"]) {
+    write(line);
+    submit();
+    expect(await screen.findByText(/\/parallel is for at least two of the crew/)).toBeTruthy();
+    expect(container.querySelector(".mi")!.textContent).toBe(line); // still there, to add a seat to
+    write(""); // typing clears what was said
+  }
+  write("/parallel @scout @wizard");
+  submit();
+  expect(await screen.findByText("Say what they're to review, after the names.")).toBeTruthy();
+  expect(sends.length).toBe(0);
+});
+
+test("a /parallel the outpost can't use: what it answers is shown, and the line is still there", async () => {
+  const { write, submit, container, onSent } = setup(undefined, "new:", crewed);
+  write("/parallel @scout @nobody is the importer safe?");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(1));
+  await act(async () => { landing[0](new Response(JSON.stringify({ error: "Nobody here goes by @nobody." }), { status: 400 })); });
+  expect(await screen.findByText("Nobody here goes by @nobody.")).toBeTruthy();
+  expect(container.querySelector(".mi")!.textContent).toBe("/parallel @scout @nobody is the importer safe?");
+  expect(onSent).not.toHaveBeenCalled();
+});
+
+test("while a run works, a /parallel waits its turn: it's never said into the run, whatever the menu is on", async () => {
+  const { write, submit } = setup({ replyTo: "run-1", live: "run-1", placeholder: "Reply…" }, "c:a", working);
+  fireEvent.click(menuBtn());
+  fireEvent.click(pickOf("Steer"));
+  write("/parallel @scout @wizard @src/importer.ts is it safe?");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(1));
+  expect(steers).toEqual([]);
+  expect(sends[0]).toMatchObject({ text: "@src/importer.ts is it safe?", panel: [{ name: "scout" }, { name: "wizard" }], after: "run-1" });
+  await land(0);
+});
+
+test("@ among /parallel's seats offers who can take the brief: anyone but the lead", async () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  const { write, container } = setup(undefined, "new:", crewed);
+  const box = container.querySelector<HTMLElement>(".mi")!;
+  const type = (data: string) => act(() => { box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true })); });
+  write("/parallel @scout ");
+  act(() => { box.focus(); getSelection()!.selectAllChildren(box); getSelection()!.collapseToEnd(); }); // the cursor after what was typed
+  type("@");
+  const list = await screen.findByRole("listbox", { name: "Files and crew" });
+  const rows = () => [...list.querySelectorAll("[role=option]")].map((o) => o.textContent);
+  // The Scout is offered again: the same member on another model is a seat of their own.
+  expect(rows()).toEqual([expect.stringContaining("Scout"), expect.stringContaining("Artificer"), expect.stringContaining("Wizard")]);
+  expect(rows()[0]).toContain("add to the review");
+  expect(rows()[0]).not.toContain("talk directly");
+  fireEvent.mouseDown(list.querySelectorAll("[role=option]")[2]);
+  await waitFor(() => expect(box.textContent).toBe("/parallel @scout @wizard "));
+  // Once the brief has started, an @ is a file's, as anywhere else in a message.
+  type("compare with ");
+  type("@");
+  await new Promise((r) => setTimeout(r, 150));
+  expect(box.textContent).toBe("/parallel @scout @wizard compare with @");
+  expect(screen.queryByRole("listbox", { name: "Files and crew" })).toBeNull();
+});
+
+test("after a seat's colon the list offers the models the picker has, and a pick goes in as the model's id", async () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  const models = [
+    { id: "claude-opus-5-6", name: "Claude Opus 5.6", efforts: [] },
+    { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", efforts: [] },
+    { id: "openai:gpt-6.2-sol", name: "GPT-6.2 Sol", efforts: [], provider: "OpenAI" },
+  ];
+  const asked: string[] = [];
+  const others = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(((url: string, init?: RequestInit) => {
+    if (url !== "/api/models") return others(url, init);
+    asked.push(url);
+    return Promise.resolve(new Response(JSON.stringify({ live: true, models })));
+  }) as typeof fetch);
+  const { write, submit, container } = setup(undefined, "new:", crewed);
+  const box = container.querySelector<HTMLElement>(".mi")!;
+  const type = (data: string) => act(() => { box.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true })); });
+  write("/parallel @wizard:claude-opus-5-6 @wizard");
+  act(() => { box.focus(); getSelection()!.selectAllChildren(box); getSelection()!.collapseToEnd(); });
+  type(":");
+  const list = await screen.findByRole("listbox", { name: "Models" });
+  const rows = () => [...list.querySelectorAll("[role=option]")].map((o) => o.textContent);
+  await waitFor(() => expect(rows().length).toBe(3));
+  expect(rows()[2]).toContain("OpenAI");
+  expect(rows()[2]).toContain("openai:gpt-6.2-sol");
+  type("gpt");
+  await waitFor(() => expect(rows().length).toBe(1));
+  fireEvent.mouseDown(list.querySelectorAll("[role=option]")[0]);
+  await waitFor(() => expect(box.textContent).toBe("/parallel @wizard:claude-opus-5-6 @wizard:openai:gpt-6.2-sol "));
+  expect(asked.length).toBe(1); // the list the model picker loaded: nothing asked for twice
+  type("review this");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(1));
+  expect(sends[0]).toMatchObject({ text: "review this", panel: [{ name: "wizard", model: "claude-opus-5-6" }, { name: "wizard", model: "openai:gpt-6.2-sol" }] });
+  await land(0);
+});
