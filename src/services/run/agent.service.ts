@@ -40,7 +40,7 @@ import { leftBy } from "./kept.service.js";
 import { claiming } from "../projects/folderclaims.service.js";
 import { hooked, preCompactHooks, stopBrief, stopHooksFor } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
-import { compact, spillToolResults, tokensOf } from "./compaction.service.js";
+import { SUMMARY_CUT, compact, spillToolResults, tokensOf } from "./compaction.service.js";
 import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
@@ -739,7 +739,7 @@ export async function runAgent(
     if (signal?.aborted) return true;
     const done = await compact(messages, {
       limit: msgLimit, keep, spillAs: spec.id, signal,
-      summarise: async (system, prompt, asking) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project, signal: asking }),
+      summarise: async (system, prompt, asking) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project, signal: asking, what: "Summarising a long run", ifCut: SUMMARY_CUT }),
     }).catch(() => null);
     if (signal?.aborted) return true;
     if (done) {

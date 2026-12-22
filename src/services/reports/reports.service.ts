@@ -559,7 +559,7 @@ async function draftFromRepeats(project: Project, week: string, ask: (system: st
 }
 
 // Hold one project's retro for a week, and keep a note of it. ask: the model call (swapped out in tests).
-export async function runRetro(id: string, week = weekOf(), ask: (system: string, prompt: string) => Promise<string> = (s, p) => askSmall(s, p, 1500, { project: id })): Promise<Retro> {
+export async function runRetro(id: string, week = weekOf(), ask: (system: string, prompt: string) => Promise<string> = (s, p) => askSmall(s, p, 2500, { project: id, what: "A week's retro" })): Promise<Retro> {
   const project = getProject(id);
   if (!project || id === GENERAL || !SAFE_ID.test(id)) throw new Error("A retro is held for a project.");
   const f = retroFacts(project, week);
@@ -880,7 +880,7 @@ export async function runDebrief(key: string, ask?: (system: string, prompt: str
   const places = [...new Set([whereOf("quartermaster"), whereOf("project")])];
   // The notes about this ticket's work (not the newest 3,000 characters), and the rules in force.
   const known = alreadyKept(places, `${t.title}\n${f.facts}`, { agent: "quartermaster", project: inProject ? t.project : null });
-  const call = ask ?? ((s: string, p: string) => askSmall(s, p, 2000, { project: inProject ? t.project : undefined }));
+  const call = ask ?? ((s: string, p: string) => askSmall(s, p, 3000, { project: inProject ? t.project : undefined, what: "A ticket's debrief" }));
   const read = parseDebrief(await call(system(), `${f.facts}\n\nAlready in the notes:\n${known}`));
   const proposed = (await proposeKeeps(read.lessons.map((l) => ({ where: whereOf(l.for), text: l.text })), f.last, { from: "debrief" }))
     .flatMap((p) => (p.kind === "keep" ? [{ where: p.where, name: p.name, text: p.text }] : []));

@@ -98,6 +98,12 @@ export function usageFrom(u: { input_tokens?: number | null; output_tokens?: num
   return { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, ...(searches > 0 ? { searches } : {}) };
 }
 
+// Two calls' usage together.
+export function addUsage(a: Usage, b: Usage): Usage {
+  const searches = (a.searches ?? 0) + (b.searches ?? 0);
+  return { input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite, ...(searches > 0 ? { searches } : {}) };
+}
+
 // $10 for 1,000 web searches, beside the tokens. (One that failed isn't counted, and a web fetch is free.)
 const SEARCH_USD = 0.01;
 export const searchCost = (u: Pick<Usage, "searches">) => (u.searches ?? 0) * SEARCH_USD;

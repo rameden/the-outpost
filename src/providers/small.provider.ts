@@ -8,13 +8,13 @@ import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resource
 import { listModels } from "./models.provider.js";
 import { coolDown, orRefused, refusedOutright, routingPolicy, snapshot } from "../services/routing/autoroute.service.js";
 import { NO_THINKING_ENV, runClaudeCode } from "./claude-code.provider.js";
-import type { CliFailure } from "./clirun.provider.js";
+import type { CliFailure, CliResult } from "./clirun.provider.js";
 import { refusedByAnthropic } from "./anthropic.provider.js";
 import { getProject } from "../services/projects/conversations.service.js";
 import { ProviderError, anthropicKey, maySend, otherModel, providerChat } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
-import { costOf, usageFrom, type Usage } from "../services/run/costs.service.js";
+import { addUsage, costOf, usageFrom, type Usage } from "../services/run/costs.service.js";
 import { currentLedger } from "../services/run/context.service.js";
 import { logSmall } from "../stores/questlog.store.js";
 
@@ -54,6 +54,13 @@ function replyOf(model: string, ended: SmallEnd, why: string | null | undefined,
   const text = (ended === "done" || ended === "cut_off") && said.trim() ? said : "";
   const end = text || (ended !== "done" && ended !== "cut_off") ? ended : "empty"; // (a cap used up before a word was written leaves nothing either)
   return { text, ended: end, ...(end === "stopped" && why ? { why } : {}), model, usage, costUsd };
+}
+// The same, for a small job that makes its own calls (the morning brief's news, which searches the web):
+// from the reason the API gave, and from how a run on your subscription ended.
+export const replyFromApi = (model: string, stop: string | null | undefined, said: string, usage: Usage) => replyOf(model, ending(stop), stop, said, usage, costOf(model, usage));
+export function replyFromPlan(model: string, r: CliResult): SmallReply {
+  const ended = r.status === "done" || r.status === "refused" || r.status === "cut_off" ? r.status : "stopped";
+  return replyOf(model, ended, r.status, r.said ?? r.text, r.usage, r.costUsd);
 }
 
 // ---------- Thinking ----------
@@ -102,8 +109,7 @@ async function askPlan(model: string, system: string, prompt: string, signal: Ab
     spent({ model, usage: r.usage, costUsd: r.costUsd });
     throw new Error("The small job was stopped.");
   }
-  const ended = r.status === "done" || r.status === "refused" || r.status === "cut_off" ? r.status : "stopped";
-  return replyOf(model, ended, r.status, r.said ?? r.text, r.usage, r.costUsd);
+  return replyFromPlan(model, r);
 }
 
 // One model, asked once: another provider's, or Claude through your subscription or the API key.
@@ -156,10 +162,20 @@ export type SmallJob = {
   onSpent?: (s: Spent) => void;
 };
 
+// For whoever keeps its own record: what the asks of one job came to (Auto may try a second model
+// when the first fails part way), on the model that was asked last. Nothing at all: nothing was used.
+export function spentTally(): { add: (s: Spent) => void; total: () => Spent | null } {
+  const all: Spent[] = [];
+  return {
+    add: (s) => { all.push(s); },
+    total: () => all.length ? all.reduce((a, b) => ({ model: b.model, costUsd: a.costUsd + b.costUsd, usage: addUsage(a.usage, b.usage) })) : null,
+  };
+}
+
 // What a small job used is counted like any other call: against the budget of the run it was asked in,
 // and on the log, under that run and its project. One asked outside any run is on the log under
 // nobody, and still counts in the day's total. (A reply that can't be used has been paid for too.)
-function count(s: Spent, o: SmallJob, started: Date, ended: SmallEnd | "error") {
+export function countSmall(s: Spent, o: SmallJob, started: Date, ended: SmallEnd | "error") {
   const ledger = currentLedger();
   if (ledger) ledger.spent += s.costUsd;
   if (o.onSpent) return o.onSpent(s);
@@ -172,8 +188,8 @@ export async function askSmallFully(system: string, prompt: string, maxTokens = 
   legacyOnly();
   const on = async (model: string) => {
     const started = new Date();
-    const r = await askOn(model, system, prompt, maxTokens, o.signal, (s) => count(s, o, started, "error"));
-    count(r, o, started, r.ended);
+    const r = await askOn(model, system, prompt, maxTokens, o.signal, (s) => countSmall(s, o, started, "error"));
+    countSmall(r, o, started, r.ended);
     return r;
   };
   // You can point these at another model (Settings → Models): a free one from a provider you've connected, say, or Auto.
@@ -205,8 +221,10 @@ export async function askSmallFully(system: string, prompt: string, maxTokens = 
 // ifCut: for a job where the start of an answer is still worth having (a summary): said after it, so
 // whoever reads it knows there was more.
 export async function askSmall(system: string, prompt: string, maxTokens = 1500, o: SmallJob & { ifCut?: string } = {}): Promise<string> {
-  const r = await askSmallFully(system, prompt, maxTokens, o);
+  return answerIn(await askSmallFully(system, prompt, maxTokens, o), o.ifCut);
+}
+export function answerIn(r: SmallReply, ifCut?: string): string {
   if (r.ended === "done") return r.text;
-  if (r.ended === "cut_off" && o.ifCut) return `${r.text.trimEnd()}${o.ifCut}`;
+  if (r.ended === "cut_off" && ifCut) return `${r.text.trimEnd()}${ifCut}`;
   throw new SmallJobEnded(r);
 }
