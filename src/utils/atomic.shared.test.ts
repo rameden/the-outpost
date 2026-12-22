@@ -21,7 +21,7 @@ const linesOf = (path: string) => readFileSync(path, "utf8").split("\n").filter(
 // test knows it's there) and, given `wait`, stays until that file exists; it gives up after 30 s, so
 // a test that goes wrong fails instead of hanging.
 //   append: appendLine for each of `lines`. Gates: opened, appended (the seam's points).
-//   rewrite: rewriteLog, dropping the lines that start with `drop`. Gates: read, replaced.
+//   rewrite: rewriteLog, dropping the lines that start with `drop`. Gates: read, copied, replaced, carried.
 //   change: changingFile on a JSON list, adding `add` to it. Gate: in (after its read, before its write).
 // Either of the last two has the gate `waiting` as well: the lock is another's, and it's about to
 // wait for it. It waits for as long as that takes (30 s, not the second and a half a server waits),
@@ -42,7 +42,7 @@ const gate = (name) => () => {
     Atomics.wait(nap, 0, 0, 2);
   }
 };
-setSharedFileSeamForTests({ opened: gate("opened"), appended: gate("appended"), read: gate("read"), replaced: gate("replaced"), waiting: gate("waiting"), wait: 30000 });
+setSharedFileSeamForTests({ opened: gate("opened"), appended: gate("appended"), read: gate("read"), copied: gate("copied"), replaced: gate("replaced"), carried: gate("carried"), waiting: gate("waiting"), wait: 30000 });
 if (part.do === "append") for (const line of part.lines) appendLine(part.path, line);
 if (part.do === "rewrite") {
   rewriteLog(part.path, (text) => text.split("\\n").filter((l) => l && !l.startsWith(part.drop)).join("\\n") + "\\n");
@@ -83,6 +83,44 @@ test("a line appended after a rewrite has read the log, and before it replaces i
   open(at("go"));
   await rewrite.done;
   assert.deepEqual(linesOf(log), ["keep-1", "keep-2", "new-1", "new-2", "new-3"], "what was added meanwhile is in the new file, once, after what was kept");
+});
+
+// More than a little: forty lines of 4 KB with one of 150 KB among them, 310 KB in all. (Carried
+// over 64 KB at a time, as it once was, a line was cut at a piece's end; the next append by anyone
+// closed the cut-off half as a line of its own, and neither half was the line any more.)
+const many = (tag: string) => [
+  ...Array.from({ length: 20 }, (_, i) => `${tag}-${i}-${"a".repeat(4_000)}`),
+  `${tag}-long-${"b".repeat(150_000)}`,
+  ...Array.from({ length: 20 }, (_, i) => `${tag}-${i + 20}-${"c".repeat(4_000)}`),
+];
+
+test("far more than a line or two appended between a rewrite's read and its rename is carried over whole, in order", async () => {
+  const { log, at } = place();
+  writeFileSync(log, ["old-1", "keep-1", "old-2", "keep-2", ""].join("\n"));
+  const rewrite = start({ path: log, do: "rewrite", drop: "old-", gates: { read: { mark: at("read"), wait: at("go") } } });
+  await rewrite.reached(at("read"));
+  const added = many("new");
+  for (const line of added) appendLine(log, line);
+  open(at("go"));
+  await rewrite.done;
+  assert.deepEqual(linesOf(log), ["keep-1", "keep-2", ...added]);
+});
+
+test("what lands in the old file just before the rename is carried in one piece: another process's append can't land inside it", async () => {
+  const { log, at } = place();
+  writeFileSync(log, ["old-1", "keep-1", ""].join("\n"));
+  // The rewrite has its new file written, with all the old one had, and hasn't renamed it. Then it
+  // stops again each time it has added something to the new file that the old one gained late.
+  const rewrite = start({ path: log, do: "rewrite", drop: "old-", gates: { copied: { mark: at("copied"), wait: at("rename") }, carried: { mark: at("carried"), wait: at("on") } } });
+  await rewrite.reached(at("copied"));
+  const late = many("late");
+  for (const line of late) appendLine(log, line); // into the old file: the rename hasn't happened
+  open(at("rename"));
+  await rewrite.reached(at("carried")); // the new file is in place, and something was carried
+  appendLine(log, "live-1"); // someone appending to the new file, in the middle of the carrying if it's in pieces
+  open(at("on"));
+  await rewrite.done;
+  assert.deepEqual(linesOf(log), ["keep-1", ...late, "live-1"], "every line whole and once, the carried ones together");
 });
 
 test("a line written to the old file after the rewrite replaced it is carried over, and not put down twice", async () => {
@@ -176,12 +214,13 @@ test("a lock held by a process that stays put: a change is made anyway and said 
     assert.equal(waits, 1, "the next change doesn't wait for it again: one wait, not one per change");
     assert.equal(readFileSync(file, "utf8"), "[1,2]");
     assert.equal(said.filter((s) => s.includes("list.json")).length, 1, `said once, not at every change: ${said.join(" | ")}`);
-    assert.match(said[0], /held by pid \d+.*is being changed without it/);
+    assert.match(said[0], /list\.json\.lock is held by pid \d+, so .*list\.json is being changed without its lock\.$/);
+    assert.doesNotMatch(said[0], /not saved|Try again/, "the change was made: it doesn't say it wasn't");
     assert.equal(readFileSync(lockOf(file), "utf8"), `${process.ppid} someone-else\n`, "the holder's lock is left alone");
 
     writeFileSync(log, "a\nb\n");
     writeFileSync(lockOf(log), `${process.ppid} someone-else\n`);
-    assert.throws(() => rewriteLog(log, () => "b\n"), /is held by pid/);
+    assert.throws(() => rewriteLog(log, () => "b\n"), /log\.jsonl\.lock is held by pid \d+, so .*log\.jsonl wasn't rewritten: it's as it was\.$/);
     assert.deepEqual(linesOf(log), ["a", "b"], "left whole");
   } finally { console.error = realError; setSharedFileSeamForTests(null); }
 });

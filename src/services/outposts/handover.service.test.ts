@@ -175,6 +175,15 @@ test("if clearing it from here fails after the hand-over, it's hidden at once an
   assert.equal(r.ok && r.finished, false);
   assert.ok(!listed().includes("stuck"), "it isn't shown in two outposts");
   assert.ok(read("camp/threads.jsonl").includes(one), "nothing is lost meanwhile");
+  // While another process is at the feed (its lock is this test's parent's, which stays put), a poll
+  // doesn't fail: it leaves the conversation for the next one, with every line where it was.
+  writeFileSync("camp/feed.jsonl.lock", `${process.ppid} someone-else\n`);
+  const realError = console.error;
+  const said: string[] = [];
+  console.error = (...a: unknown[]) => { said.push(a.join(" ")); };
+  try { assert.deepEqual(h.settleHandOvers().finished, []); } finally { console.error = realError; rmSync("camp/feed.jsonl.lock", { force: true }); }
+  assert.match(said.join("\n"), /couldn't be cleared from here yet: .*feed\.jsonl\.lock is held by pid/);
+  assert.ok(read("camp/threads.jsonl").includes(one) && read("camp/feed.jsonl").includes("stuck-e"));
   assert.deepEqual(h.settleHandOvers().finished, ["stuck"]);
   assert.ok(!read("camp/threads.jsonl").includes("stuck") && !read("camp/feed.jsonl").includes("stuck-e"));
   assert.deepEqual(h.settleHandOvers().finished, []);

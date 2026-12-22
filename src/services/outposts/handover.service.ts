@@ -270,7 +270,13 @@ export type Settled = { arrived: string[]; waiting: string[]; finished: string[]
 export function settleHandOvers(): Settled {
   const done: Settled = { arrived: [], waiting: [], finished: [] };
   const left = new Set(allTurns().map((t) => t.thread));
-  for (const thread of movedAway()) if (left.has(thread)) { purge(thread); done.finished.push(thread); }
+  for (const thread of movedAway()) {
+    if (!left.has(thread)) continue;
+    // One that can't be cleared just now (another process is at one of its logs, or a file can't
+    // be written) is left for the next look: it mustn't keep the others, or what has arrived, waiting.
+    try { purge(thread); done.finished.push(thread); }
+    catch (e: any) { console.error(`⚠️ a conversation that was moved away couldn't be cleared from here yet: ${e?.message ?? e}`); }
+  }
 
   let names: string[] = [];
   try { names = readdirSync(INCOMING_DIR).filter((n) => !n.startsWith(".")); } catch { return done; }

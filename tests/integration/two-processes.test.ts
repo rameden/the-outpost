@@ -5,7 +5,7 @@
 // Nothing here passes or fails on how long anything takes.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { gunzipSync } from "node:zlib";
 import { join, resolve } from "node:path";
@@ -203,4 +203,15 @@ test("two processes each changing a setting: neither puts the other's back", asy
   const s = JSON.parse(readFileSync(SETTINGS_PATH, "utf8"));
   assert.equal(s.budgetUsd, 12);
   assert.equal(s.parallel, 5);
+});
+
+test("two processes filling in the rules' evidence when there's no log yet: its first lines are written once", async () => {
+  const { EVIDENCE_PATH } = await import("../../src/stores/evidence.store.ts");
+  rmSync(EVIDENCE_PATH, { force: true });
+  assert.ok(linesOf(memlog.MEMLOG_PATH).length > 0, "there are kept notes to take evidence from");
+  const fill = { mod: "stores/evidence.store.ts", fn: "backfillEvidence", calls: [[]] };
+  await takeTurns("rule-evidence.jsonl", fill, fill);
+  const lines = linesOf(EVIDENCE_PATH);
+  assert.ok(lines.length > 0);
+  assert.equal(new Set(lines).size, lines.length, "no line twice");
 });

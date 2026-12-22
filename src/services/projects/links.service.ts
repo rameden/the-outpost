@@ -160,20 +160,20 @@ export function countFiles(root: string, cap = 50_000): number {
 // home folder (/root). There, and only there, these may be linked too; credential folders still can't.
 const benchLinkable = (real: string) => [canon(HOME), "/root"].includes(real);
 export function addLink(rawPath: string, access: LinkAccess = "read", campRoot = process.cwd(), opts: { bench?: boolean } = {}): Link {
-  return changingFile(LINKS_PATH, () => {
-    const expanded = rawPath.trim().replace(/^['"]|['"]$/g, "").replace(/^~(?=$|[\\/])/, HOME);
-    if (!isAbsolute(expanded)) throw new Error("Use the folder's full path, e.g. /Users/you/Projects/site (in Finder: right-click, hold Option, Copy as Pathname).");
-    if (!existsSync(expanded)) throw new Error(`There's no folder at ${expanded}.`);
-    const real = canon(expanded); // (the real path, so it matches what git says)
-    if (!statSync(real).isDirectory()) throw new Error(`${expanded} is a file, not a folder. Attach files with Files… instead.`);
-    if (!(opts.bench && benchLinkable(real)) && unlinkable(real, canon(HOME))) {
-      throw new Error(`For safety, ${real} can't be linked (system, home, or credential folder). Link a specific project folder instead.`);
-    }
-    if (inside(real, canon(campRoot))) throw new Error("That folder is already inside the outpost's folder; reference it with @path instead.");
+  const expanded = rawPath.trim().replace(/^['"]|['"]$/g, "").replace(/^~(?=$|[\\/])/, HOME);
+  if (!isAbsolute(expanded)) throw new Error("Use the folder's full path, e.g. /Users/you/Projects/site (in Finder: right-click, hold Option, Copy as Pathname).");
+  if (!existsSync(expanded)) throw new Error(`There's no folder at ${expanded}.`);
+  const real = canon(expanded); // (the real path, so it matches what git says)
+  if (!statSync(real).isDirectory()) throw new Error(`${expanded} is a file, not a folder. Attach files with Files… instead.`);
+  if (!(opts.bench && benchLinkable(real)) && unlinkable(real, canon(HOME))) {
+    throw new Error(`For safety, ${real} can't be linked (system, home, or credential folder). Link a specific project folder instead.`);
+  }
+  if (inside(real, canon(campRoot))) throw new Error("That folder is already inside the outpost's folder; reference it with @path instead.");
 
+  const files = countFiles(real); // (a walk of up to 50,000 files: before the lock, not under it)
+  return changingFile(LINKS_PATH, () => {
     const links = loadLinks();
     const existing = links.find((l) => l.path === real);
-    const files = countFiles(real);
     if (existing) {
       existing.access = access;
       existing.files = files;

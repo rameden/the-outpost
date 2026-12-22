@@ -43,14 +43,16 @@ const DEDUPE_MS = 5000;
 // has redacted the credential in it, and the same note with or without one is one note.
 export const norm = (text: string) => redact(stripInvisible(text)).replace(/^-\s*(\d{4}-\d{2}-\d{2}\s+)?(📌\s*)?/u, "").replace(/\s+/g, " ").trim().toLowerCase();
 
-let cache: { key: string; lines: KeptLine[] } | null = null;
-const stampOf = () => { const st = statSync(MEMLOG_PATH); return `${process.cwd()}|${st.mtimeMs}:${st.size}`; };
+// The log as last read, with the file's stamp and size then. size: so a line this process adds can
+// be added to what's held without reading the file again, when the file grew by just that line.
+let cache: { key: string; size: number; lines: KeptLine[] } | null = null;
+const stamp = (st: { mtimeMs: number; size: number }) => `${process.cwd()}|${st.mtimeMs}:${st.size}`;
 function all(): KeptLine[] {
   if (!existsSync(MEMLOG_PATH)) { cache = null; return []; }
-  const key = stampOf();
+  const st = statSync(MEMLOG_PATH), key = stamp(st);
   if (cache?.key === key) return cache.lines;
   const lines = readJsonl<KeptLine>(MEMLOG_PATH);
-  cache = { key, lines };
+  cache = { key, size: st.size, lines };
   return lines;
 }
 
@@ -135,49 +137,62 @@ const cutKept = (max: number, slack: number): Cut => (lines) => {
 export function logKept(where: Where, text: string, how: KeptHow, run?: string, source?: KeptSource, project?: string, from?: string, agent?: string) {
   try {
     const line: KeptLine = { time: new Date().toISOString(), where, text: redact(stripInvisible(text).replace(/\s+/g, " ").trim()).slice(0, 600), how, ...(run ? { run } : {}), ...(source ? { source } : {}), ...(project ? { project } : {}), ...(from ? { from } : {}), ...(agent ? { agent } : {}) };
-    const list = all().slice();
     const sameRecent = (prev: KeptLine | undefined) => !!prev
       && prev.where === line.where
       && norm(prev.text) === norm(line.text)
       && prev.how === line.how
       && (prev.run ?? "") === (line.run ?? "")
       && Math.abs(Date.parse(line.time) - Date.parse(prev.time)) < DEDUPE_MS;
-    if (sameRecent(list.at(-1))) {
-      // An immediate follow-up for the same keep (e.g. keeping.service.ts enriching an external
-      // keep with source/from right after addLine): merge provenance onto the one entry instead
-      // of writing a duplicate row. Emit evidence only if it upgraded to external so rules.service.ts
-      // marks the kept piece external. The log's last line is changed under its lock and from the
-      // file as it is then: if another process has added a line since, this one is added after it.
+    // An immediate follow-up for the same keep (e.g. keeping.service.ts enriching an external keep
+    // with source/from right after addLine): merge provenance onto the one entry instead of writing
+    // a duplicate row. Emit evidence only if it upgraded to external so rules.service.ts marks the
+    // kept piece external. Looked for among the last few lines as this process last read them, and
+    // then changed under the log's lock, from the file as it is then: another process may have
+    // added lines after it since, and it's still that keep's line that is merged, where it stands.
+    if (all().slice(-MERGE_LOOK).some(sameRecent)) {
       let was: KeptLine | null = null, merged: KeptLine | null = null;
       try {
         rewriteLog(MEMLOG_PATH, (text) => {
           const rows = text.split("\n").filter(Boolean);
-          let prev: KeptLine | undefined;
-          try { prev = JSON.parse(rows.at(-1) ?? ""); } catch { /* a torn line */ }
-          if (!prev || typeof prev !== "object" || !sameRecent(prev)) return null;
-          was = prev;
-          merged = { ...prev, ...line };
-          return [...rows.slice(0, -1), JSON.stringify(merged)].join("\n") + "\n";
+          for (let at = rows.length - 1; at >= Math.max(0, rows.length - MERGE_LOOK); at--) {
+            let prev: KeptLine | undefined;
+            try { prev = JSON.parse(rows[at]); } catch { continue; /* a torn line */ }
+            if (!prev || typeof prev !== "object" || !sameRecent(prev)) continue;
+            was = prev;
+            merged = { ...prev, ...line };
+            rows[at] = JSON.stringify(merged);
+            return rows.join("\n") + "\n";
+          }
+          return null;
         });
-      } catch { was = merged = null; /* the lock couldn't be had: a line of its own, below */ }
+      } catch { was = merged = null; /* the lock couldn't be had: a line of its own, below, as before there was a lock */ }
       cache = null;
       if (was && merged) {
         if (externalOrigin(merged) && !externalOrigin(was)) recordEvidence(fromKept(merged));
         return;
       }
     }
-    addToLog(list, line);
+    addToLog(line);
     recordEvidence(fromKept(line)); // every note kept is evidence for the rules (evidence.store.ts)
   } catch { cache = null; /* a missing origin is no loss */ }
 }
+const MERGE_LOOK = 20; // how far back from the end a keep's own line is looked for: other processes' lines can have come after it
 
-// One more line at the end of the log (list: the log as it is, which this changes), archiving the
-// oldest once it's past MEMLOG_MAX + MEMLOG_SLACK.
-function addToLog(list: KeptLine[], line: KeptLine) {
-  const current = cache?.lines === list || cache === null; // (list is a copy of what all() gave: see below)
-  list.push(line);
-  appendLine(MEMLOG_PATH, JSON.stringify(line)); // added first, in one write: then the oldest make way, under the log's lock
-  cache = current ? { key: stampOf(), lines: list } : null;
+// One more line at the end of the log, archiving the oldest once it's past MEMLOG_MAX + MEMLOG_SLACK.
+// What this process holds of the log is kept, with the line added, only when the file has grown by
+// exactly this line since it was read: then nobody else has written to it. Otherwise it's let go,
+// and the next reader takes the file as it is, another process's lines included.
+function addToLog(line: KeptLine) {
+  const had = cache;
+  const text = JSON.stringify(line);
+  appendLine(MEMLOG_PATH, text); // added first, in one write: then the oldest make way, under the log's lock
+  cache = null;
+  if (had) {
+    try {
+      const st = statSync(MEMLOG_PATH);
+      if (st.size === had.size + Buffer.byteLength(text) + 1) cache = { key: stamp(st), size: st.size, lines: [...had.lines, line] };
+    } catch { /* read again next time */ }
+  }
   trimMemoryLog(MEMLOG_MAX, MEMLOG_SLACK);
 }
 
@@ -190,7 +205,8 @@ export function carryOrigin(where: Where, from: string, to: string) {
     const was = originsOf(where).get(norm(from));
     const text = redact(stripInvisible(to).replace(/\s+/g, " ").trim()).slice(0, 600);
     if (!was || !text || norm(text) === norm(was.text)) return;
-    addToLog(all().slice(), { ...was, text });
+    all(); // (so what's held is the log as it is now, for addToLog to add to)
+    addToLog({ ...was, text });
   } catch { cache = null; /* a missing origin is no loss */ }
 }
 

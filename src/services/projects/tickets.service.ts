@@ -102,8 +102,8 @@ function moved(t: OutpostTicket, now: string, was?: OutpostTicket): OutpostTicke
 
 // New tickets, filed together under the next keys (one write: a batch drafted from a plan lands whole or not at all).
 export function createTickets(inputs: Input[]): OutpostTicket[] {
+  if (!inputs.length) return [];
   return changingFile(TICKETS_PATH, () => {
-    if (!inputs.length) return [];
     const k = kept();
     if (k.tickets.length + inputs.length > MAX_TICKETS) throw fixable(`That's more than ${MAX_TICKETS} tickets: delete some that are done first.`);
     const now = new Date().toISOString();

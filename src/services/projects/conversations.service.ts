@@ -633,34 +633,36 @@ export function conversationEvents(thread: string, feedbackOf?: (expedition: str
 // newest first, so the files are as they were right after the run you picked.
 export type Fork = { thread: string; expedition: string; restored: string[]; skipped: string[] };
 export function forkConversation(expedition: string, opts: { rewind?: boolean; running?: (expedition: string) => boolean } = {}): Fork | { error: string } {
-  return changingFile(CONVERSATIONS_PATH, () => {
-    const run = turnOf(expedition);
-    if (!run) return { error: "There's no record of that run." };
-    const mine = turnsOf(run.thread);
-    const hit = mine.find((t) => t.expedition === expedition) ?? run;
-    if (hit.status === "running") return { error: "That run hasn't finished yet." };
-    const upTo = mine.slice(0, mine.indexOf(hit) + 1);
-    const later = mine.slice(mine.indexOf(hit) + 1);
-    if (opts.rewind && later.some((t) => t.status === "running" || opts.running?.(t.expedition))) return { error: "A later run in this conversation is still going. Stop it first." };
-    const restored: string[] = [], skipped: string[] = [];
-    if (opts.rewind) for (const t of [...later].reverse()) {
-      const r = undoCheckpoint(t.expedition);
-      restored.push(...r.restored.filter((p) => !restored.includes(p)));
-      skipped.push(...r.skipped.filter((p) => !skipped.includes(p)));
-    }
-    const thread = randomBytes(8).toString("hex");
-    const tag = randomBytes(4).toString("hex");
-    const copyId = (id: string) => `${id.slice(0, 60)}-f${tag}`;
-    // (A run taken up by one that isn't copied is there to resume in the copy.)
-    const copies = upTo.map(({ carriedOnBy: by, ...t }) => ({ ...t, thread, expedition: copyId(t.expedition), ...(by && upTo.some((u) => u.expedition === by) ? { carriedOnBy: copyId(by) } : {}) }));
-    copyTurns(copies);
+  const run = turnOf(expedition);
+  if (!run) return { error: "There's no record of that run." };
+  const mine = turnsOf(run.thread);
+  const hit = mine.find((t) => t.expedition === expedition) ?? run;
+  if (hit.status === "running") return { error: "That run hasn't finished yet." };
+  const upTo = mine.slice(0, mine.indexOf(hit) + 1);
+  const later = mine.slice(mine.indexOf(hit) + 1);
+  if (opts.rewind && later.some((t) => t.status === "running" || opts.running?.(t.expedition))) return { error: "A later run in this conversation is still going. Stop it first." };
+  const restored: string[] = [], skipped: string[] = [];
+  if (opts.rewind) for (const t of [...later].reverse()) {
+    const r = undoCheckpoint(t.expedition);
+    restored.push(...r.restored.filter((p) => !restored.includes(p)));
+    skipped.push(...r.skipped.filter((p) => !skipped.includes(p)));
+  }
+  const thread = randomBytes(8).toString("hex");
+  const tag = randomBytes(4).toString("hex");
+  const copyId = (id: string) => `${id.slice(0, 60)}-f${tag}`;
+  // (A run taken up by one that isn't copied is there to resume in the copy.)
+  const copies = upTo.map(({ carriedOnBy: by, ...t }) => ({ ...t, thread, expedition: copyId(t.expedition), ...(by && upTo.some((u) => u.expedition === by) ? { carriedOnBy: copyId(by) } : {}) }));
+  copyTurns(copies);
+  // Only this is under the file's lock: the checkpoints rewound and the runs copied above are
+  // other files, and can take a while.
+  changingFile(CONVERSATIONS_PATH, () => {
     const s = load();
     const meta = s.meta[hit.thread] ?? {};
     const title = `${meta.title || titleOf(mine[0].task)}`.replace(/ \(fork\)$/, "") + " (fork)";
     s.meta[thread] = { ...(meta.project ? { project: meta.project } : {}), title, titled: true };
     save(s);
-    return { thread, expedition: copies[copies.length - 1].expedition, restored, skipped };
   });
+  return { thread, expedition: copies[copies.length - 1].expedition, restored, skipped };
 }
 
 // A short stamp that changes whenever history() could answer differently: the record of runs,

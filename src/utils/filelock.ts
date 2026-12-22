@@ -37,6 +37,14 @@ const SWEEP_MS = 60_000; // stray temp files are looked for at most this often, 
 // What can't come right while we wait: there's no use trying again for five seconds.
 const LASTING = new Set(["EACCES", "EPERM", "EROFS", "ENOSPC", "EDQUOT", "ENOTDIR"]);
 
+// The lock couldn't be taken. Its message is the jobs' ("…: a change to the file was not saved"),
+// which is what happened there. `why` is its first half alone (who holds it, or what's wrong with
+// the folder), for a caller that goes on to do something else about it and says so itself.
+const LOST = "a change to the file was not saved.";
+export class LockNotTaken extends Error {
+  get why(): string { return this.message.split(`: ${LOST}`)[0]; }
+}
+
 const held = new Set<string>();
 const swept = new Map<string, number>();
 const nap = new Int32Array(new SharedArrayBuffer(4));
@@ -59,7 +67,7 @@ export function withFileLock<T>(lock: string, fn: () => T, opts: { wait?: number
 // (A folder made for the lock is a state folder, and private like the rest: atomic.ts, makeStateDir.)
 function take(lock: string, wait: number, waiting?: () => void): string {
   const mine = `${process.pid} ${randomUUID()}\n`;
-  try { mkdirSync(dirname(lock), { recursive: true, mode: 0o700 }); } catch (e) { throw new Error(cantMake(lock, e)); }
+  try { mkdirSync(dirname(lock), { recursive: true, mode: 0o700 }); } catch (e) { throw new LockNotTaken(cantMake(lock, e)); }
   const until = performance.now() + wait; // not the wall clock, which can jump
   let seen = null as { raw: string; since: number } | null;
   let why = "";
@@ -67,23 +75,23 @@ function take(lock: string, wait: number, waiting?: () => void): string {
     const got = create(lock, mine);
     if (got.made) { sweep(lock); return mine; }
     if (got.error) {
-      if (LASTING.has(got.error.code ?? "")) throw new Error(cantMake(lock, got.error));
+      if (LASTING.has(got.error.code ?? "")) throw new LockNotTaken(cantMake(lock, got.error));
       if (got.error.code === "ENOENT") { try { mkdirSync(dirname(lock), { recursive: true, mode: 0o700 }); } catch { /* said below if it lasts */ } }
       why = cantMake(lock, got.error);
     } else {
       const raw = read(lock);
       if (raw === null) {
-        why = `${lock} is there but can't be read: a change to the file was not saved.`; // or let go just now
+        why = `${lock} is there but can't be read: ${LOST}`; // or let go just now
       } else {
         if (seen?.raw !== raw) seen = { raw, since: performance.now() };
         if (stale(raw, got.age, performance.now() - seen.since)) {
           const failed = removeStale(lock, raw);
-          if (failed && LASTING.has(failed.code ?? "")) throw new Error(cantMake(lock, failed));
+          if (failed && LASTING.has(failed.code ?? "")) throw new LockNotTaken(cantMake(lock, failed));
         }
-        why = `${lock} is held by ${holder(raw)}: a change to the file was not saved. Try again.`;
+        why = `${lock} is held by ${holder(raw)}: ${LOST} Try again.`;
       }
     }
-    if (performance.now() > until) throw new Error(why);
+    if (performance.now() > until) throw new LockNotTaken(why);
     if (waiting) { const tell = waiting; waiting = undefined; tell(); }
     sleep(2 + Math.random() * 3);
   }
@@ -191,7 +199,7 @@ function sweep(lock: string) {
 
 function cantMake(lock: string, e: unknown): string {
   const code = (e as NodeJS.ErrnoException)?.code ?? "";
-  const lost = "a change to the file was not saved.";
+  const lost = LOST;
   if (code === "EACCES" || code === "EPERM" || code === "EROFS") return `${dirname(lock)} can't be written (${code}), so ${basename(lock)} couldn't be taken: ${lost}`;
   if (code === "ENOSPC" || code === "EDQUOT") return `The disk is full (${code}), so ${lock} couldn't be taken: ${lost}`;
   if (code === "EMFILE" || code === "ENFILE") return `Too many files are open (${code}), so ${lock} couldn't be taken: ${lost}`;

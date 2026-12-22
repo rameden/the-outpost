@@ -16,7 +16,7 @@
 
 import { statSync } from "node:fs";
 import { halfOver, trimLog } from "./archive.store.js";
-import { appendLine, parseJsonl, readJsonl, rewriteLog } from "../utils/atomic.js";
+import { appendLine, changingFile, parseJsonl, readJsonl, rewriteLog } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
 import { campFile } from "../config/paths.js";
 
@@ -169,6 +169,13 @@ export function backfillEvidence(judge?: (text: string) => boolean): Record<Evid
     return [...have, ...fresh].sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).map((e) => JSON.stringify(e)).join("\n") + "\n";
   };
   rewriteLog(EVIDENCE_PATH, merged);
-  if (!there) { const all = merged(""); if (all) appendLine(EVIDENCE_PATH, all.trimEnd()); } // no log yet: its first lines
+  // No log yet: its first lines, still under the lock, so two processes starting together don't
+  // each write them. Whichever comes second finds the log there by then, and merges into it.
+  if (!there) changingFile(EVIDENCE_PATH, () => {
+    rewriteLog(EVIDENCE_PATH, merged);
+    if (there) return;
+    const all = merged("");
+    if (all) appendLine(EVIDENCE_PATH, all.trimEnd());
+  });
   return added;
 }

@@ -29,7 +29,7 @@
 
 import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { withFileLock } from "./filelock.js";
+import { LockNotTaken, withFileLock } from "./filelock.js";
 
 export const PRIVATE_FILE = 0o600;
 export const PRIVATE_DIR = 0o700;
@@ -248,6 +248,9 @@ function sameFile(fd: number, path: string): boolean {
   } catch { return false; }
 }
 // Whether the log has these lines, whole and together (a rewrite carries what it missed over as it was written).
+// It goes by the bytes: a log that already held the very same line, written earlier, counts as
+// having it, and the late one isn't written again. That needs two lines alike to the byte, time
+// stamp included, one of them written across a rewrite; what's lost then is a line the log has.
 function holdsLine(path: string, line: string): boolean {
   let all: Buffer;
   try { all = readFileSync(path); } catch { return false; }
@@ -272,8 +275,11 @@ function endsLine(path: string): string {
 export const lockOf = (path: string): string => `${path}.lock`;
 
 // How long a change waits for another process to be done with the file. A change takes milliseconds
-// and the largest rewrite (a 50 MB feed) about a second, so a holder that takes longer than this is
-// stuck or stopped, and these changes are made on the server's event loop: it isn't held for longer.
+// and nearly every rewrite well under a second, and these changes are made on the server's event
+// loop, which isn't held for longer than this. The one holder that can outlast it is a trim of a
+// feed of tens of megabytes (its archive is redacted and gzipped under the lock: 0.7 to 2.2 s
+// measured at 41 MB with another process appending). A process that meets one carries on as it
+// would with any lock it can't have: a trim is skipped, a change is made without it.
 const SHARED_WAIT_MS = 1_500;
 
 // Read, change and write one file (fn does all three) with no other process changing it in between.
@@ -306,7 +312,7 @@ export function changingFile<T>(path: string, fn: () => T): T {
     noLockUntil.set(key, performance.now() + NO_LOCK_REST_MS);
     if (!toldNoLock.has(key)) {
       toldNoLock.add(key);
-      console.error(`⚠️  ${reason(err)} ${path} is being changed without it.`);
+      console.error(`⚠️  ${err instanceof LockNotTaken ? err.why : reason(err)}, so ${path} is being changed without its lock.`);
     }
     return fn();
   }
@@ -318,49 +324,108 @@ export function changingFile<T>(path: string, fn: () => T): T {
 // log is then as it was, and a caller that trims just tries again later.
 //
 // The lock keeps two rewrites apart. Appends take none, so one can land after the read: it is in the
-// old file, which the rename is about to replace. The old file is kept open across the rename, and
-// whatever was added to it since the read is added to the new one, until nothing more is there. After
-// the rename nobody new can open the old file, and an append that had it open already and writes
-// later sees for itself that the file was replaced (appendLine). `change` should take no lock.
+// old file, which the rename is about to replace. So the old file is kept open, and what was added
+// to it since the read is put after the new text (replaceCarrying). After the rename nobody new can
+// open the old file, and an append that had it open already and writes later sees for itself that
+// the file was replaced (appendLine). `change` should take no lock.
 export function rewriteLog(path: string, change: (text: string) => string | null): boolean {
-  return withFileLock(lockOf(path), () => {
-    let fd: number;
-    try { fd = openSync(path, "r"); } catch (err) { if (isMissing(err)) return false; throw new UnreadableFile(path, err); }
-    try {
-      let was: Buffer;
-      try { was = readFileSync(fd); } catch (err) { throw new UnreadableFile(path, err); }
-      const next = change(was.toString("utf8"));
-      if (next === null) return false;
-      seam.read?.(path);
-      writeAtomic(path, next);
-      seam.replaced?.(path);
-      carryOver(fd, was.length, path, next.length > 0 && !next.endsWith("\n"));
-      return true;
-    } finally { closeSync(fd); }
-  }, lockWait(path));
+  try {
+    return withFileLock(lockOf(path), () => {
+      let old: number;
+      try { old = openSync(path, "r"); } catch (err) { if (isMissing(err)) return false; throw new UnreadableFile(path, err); }
+      try {
+        let was: Buffer;
+        try { was = readFileSync(old); } catch (err) { throw new UnreadableFile(path, err); }
+        const next = change(was.toString("utf8"));
+        if (next === null) return false;
+        seam.read?.(path);
+        replaceCarrying(path, old, was.length, next);
+        return true;
+      } finally { closeSync(old); }
+    }, lockWait(path));
+  } catch (err) {
+    if (err instanceof LockNotTaken) throw new Error(`${err.why}, so ${path} wasn't rewritten: it's as it was.`, { cause: err });
+    throw err;
+  }
 }
 
-// What was added to the old file (open as fd) past `from`, added to the new one as it was written.
-function carryOver(fd: number, from: number, path: string, open: boolean) {
-  const chunk = Buffer.alloc(64 * 1024);
-  for (;;) {
-    const n = readSync(fd, chunk, 0, chunk.length, from);
-    if (n <= 0) return;
-    appendFileSync(path, open ? Buffer.concat([Buffer.from("\n"), chunk.subarray(0, n)]) : chunk.subarray(0, n), { mode: PRIVATE_FILE });
-    open = false;
-    from += n;
+// Put `next` in place of the log at `path`, with everything that was added to the old file (open as
+// `old`) past `from` after it, as it was written.
+//
+// Most of that is put into the new file before it's renamed into place, while nobody else can see
+// it: the new text is written and synced, then whatever the old file has gained is added, looked
+// for again, and so on until a look finds nothing. Only then the rename. What lands in the old
+// file between that last look and the rename (microseconds) is added to the new file afterwards,
+// where others are appending by now. Each such addition is everything the old file has gained, read
+// to its size as it is and put down in one write: an append is one write of whole lines, so what's
+// read is whole lines, and nothing another process appends can land inside it. (Carried in pieces,
+// a line cut at a piece's end was closed off by the next process's append and lost.)
+//
+// Two things this leaves, both needing a line to land in those microseconds before the rename:
+// - Such a line ends up after any line another append put in the new file in the microseconds after
+//   the rename, though it was written first. Readers that take a key's last line (threads.store.ts)
+//   could then take the older one. It would take one run's two lines written either side of the
+//   rename, both within those few system calls, and a run's lines come from one process, an append
+//   at a time. Going by each line's own time instead would be the worse trade: a clock set back
+//   between a run's start and its end is likelier than that, and would leave the run looking unended.
+// - If this process is killed right after the rename, before that line is carried, the line is gone:
+//   its writer has returned. (Before the rename nothing is lost by a kill: the old file is the log.)
+function replaceCarrying(path: string, old: number, from: number, next: string) {
+  mustHaveRead(path);
+  makeStateDir(dirname(path));
+  // What the old file has gained since the last look, whole, or null.
+  const gained = (): Buffer | null => {
+    const size = fstatSync(old).size;
+    if (size <= from) return null;
+    const buf = Buffer.alloc(size - from);
+    let got = 0;
+    for (let n = 1; got < buf.length && n > 0; got += n) n = readSync(old, buf, got, buf.length - got, from + got);
+    from += got;
+    return got ? buf.subarray(0, got) : null;
+  };
+  // (The first of it starts a line of its own, if the new text doesn't end one.)
+  let open = next.length > 0 && !next.endsWith("\n");
+  const closed = (more: Buffer) => { const out = open ? Buffer.concat([Buffer.from("\n"), more]) : more; open = false; return out; };
+
+  const tmp = `${path}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+  let fd: number | undefined;
+  try {
+    fd = openSync(tmp, "w", PRIVATE_FILE);
+    writeAll(fd, next);
+    fsyncSync(fd); // the new text is down for good; what's carried is as safe as any appended line
+    // (A few looks at most: appends that never pause would keep this going, and the carry after the rename takes the rest.)
+    for (let look = 0; look < 20; look++) {
+      const more = gained();
+      if (!more) break;
+      writeAll(fd, closed(more));
+    }
+    closeSync(fd);
+    fd = undefined;
+    seam.copied?.(path);
+    renameSync(tmp, path);
+  } catch (err) {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* already closed */ }
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+  seam.replaced?.(path);
+  for (let more = gained(); more; more = gained()) {
+    appendFileSync(path, closed(more), { mode: PRIVATE_FILE });
+    seam.carried?.(path);
   }
 }
 
 // For tests of two processes at one file: each is called at its point, so a test can hold a process
 // there while the other acts. opened: an append has the file open and hasn't written. appended: it
 // has written and hasn't looked at what's at the path. read: a rewrite has read the file and made
-// the new text. replaced: it has renamed the new file into place and hasn't carried anything over.
+// the new text. copied: the new file is written, with all the old one had gained at the last look,
+// and isn't renamed yet. replaced: it has renamed the new file into place and hasn't looked at the
+// old one again. carried: it has just added to the new file something the old one gained late.
 // locked: a change has the file's lock and hasn't read anything under it. waiting: the lock is
 // another process's, and this one is about to wait for it. wait: how long it waits, in place of
 // SHARED_WAIT_MS, so a test's second process waits for as long as the first is held.
 type Point = (path: string) => void;
-type Seam = { opened?: Point; appended?: Point; read?: Point; replaced?: Point; locked?: Point; waiting?: Point; wait?: number };
+type Seam = { opened?: Point; appended?: Point; read?: Point; copied?: Point; replaced?: Point; carried?: Point; locked?: Point; waiting?: Point; wait?: number };
 let seam: Seam = {};
 const lockWait = (path: string) => ({ wait: seam.wait ?? SHARED_WAIT_MS, waiting: seam.waiting && (() => seam.waiting?.(path)) });
 export function setSharedFileSeamForTests(s: Seam | null) { seam = s ?? {}; }

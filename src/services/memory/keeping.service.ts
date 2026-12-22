@@ -1750,8 +1750,8 @@ function logShelved(where: Where, row: string, moved: { at: number; text: string
 // (the night shift: notearchive.service.ts), and gated: held for your veto at level 2, asking at 3.
 // Notes already in a waiting proposal are left out (dueNotes does that). Null when there's nothing to put.
 export function proposeArchive(where: Where, notes: ArchiveAsk[]): (Proposal & { kind: "archive" }) | null {
+  if (!notes.length) return null;
   return locked(() => {
-    if (!notes.length) return null;
     const p: Proposal & { kind: "archive" } = { id: newId(), kind: "archive", where, name: nameOf(where), created: new Date().toISOString(),
       notes: notes.map((n) => ({ row: n.row.trim(), text: n.text, ...(n.date ? { date: n.date } : {}), idle: n.idle, why: n.why, ...(n.gone?.length ? { gone: n.gone } : {}) })) };
     save([...load(), p]);
@@ -1898,6 +1898,8 @@ export function raiseBreaker(key: string) {
 // stays, waiting for you, with the reason on its card. Called every minute (ticks.service.ts), with the
 // forge's installSkill for a rule whose steps go live with it.
 export function applyDue(now = Date.now(), more: Pick<Settle, "installSkill"> = {}): number {
+  // Looked at without the lock first: this is asked every minute, and nearly always nothing is due.
+  if (!load().some((x) => x.hold && Date.parse(x.hold.until) <= now)) return 0;
   return locked(() => {
     let n = 0;
     for (const p of load().filter((x) => x.hold && Date.parse(x.hold.until) <= now)) {

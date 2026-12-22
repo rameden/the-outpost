@@ -90,8 +90,8 @@ export function noteSkillUse(key: string, how: "read" | "always", now = Date.now
 }
 // Several at once (a run's always-on skills): one write.
 export function noteSkillsInlined(keys: string[], now = Date.now()) {
+  if (!keys.length) return;
   return changingFile(USAGE_PATH, () => {
-    if (!keys.length) return;
     try {
       const f = load();
       for (const key of keys) {
@@ -319,9 +319,13 @@ export function curatorDue(now: number, o: { on: boolean; busy: boolean; asked: 
 // Called from the server's minute tick. The first time it's ever asked it only notes the time, so
 // a camp that has just been updated waits one full interval before its first look.
 export function curatorTick(now: number, o: { busy: boolean; asked: number; idleFor: number }): CuratorPass | null {
+  const cfg = learning();
+  if (!cfg.curator) return null;
+  // Looked at without the lock first: this is asked every minute, and nearly always there's nothing
+  // to do. What's done is decided again under it, from the file as it is then.
+  const seen = load();
+  if (seen.lastPass && !curatorDue(now, { on: true, ...o, last: at(seen.lastPass), everyDays: cfg.everyDays })) return null;
   return changingFile(USAGE_PATH, () => {
-    const cfg = learning();
-    if (!cfg.curator) return null;
     const f = load();
     if (!f.lastPass) { f.lastPass = new Date(now).toISOString(); save(f); return null; }
     if (!curatorDue(now, { on: true, ...o, last: at(f.lastPass), everyDays: cfg.everyDays })) return null;
