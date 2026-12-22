@@ -270,8 +270,16 @@ function kept(): Kept {
   // A part that's left out is the default (a file from before there was a machine has only the
   // provider). A part that's there and isn't known (another version's provider or model, a typo)
   // is not: guessing who was meant is how sound would go where it wasn't sent.
+  // A file that names neither a provider nor an engine says nothing of who hears, so it isn't the
+  // default either: with a model in it, it leans to this machine (nothing is sent anywhere); with
+  // none, nobody. And "a provider" with none named is nobody, not Gemini.
   const o = k as Record<string, unknown>;
   const has = (part: string) => o[part] !== undefined && o[part] !== null;
+  if (!has("provider") && !has("engine")) {
+    if (isMachineModel(o.model)) return { ...NOTHING_CHOSEN, engine: "machine", model: o.model };
+    if (!has("model")) return { ...NOTHING_CHOSEN, unread: off("doesn't hold a choice", CHOOSE_AGAIN) };
+  }
+  if (!has("provider") && o.engine === "provider") return { ...NOTHING_CHOSEN, unread: off("doesn't say which provider hears you", CHOOSE_AGAIN) };
   if (has("provider") && !isSpeechId(o.provider)) return { ...NOTHING_CHOSEN, unread: off(`names a provider this version of Outpost doesn't know (${quoted(o.provider)})`, CHOOSE_AGAIN) };
   if (has("engine") && o.engine !== "provider" && o.engine !== "machine") return { ...NOTHING_CHOSEN, unread: off(`names a way of hearing this version of Outpost doesn't know (${quoted(o.engine)})`, CHOOSE_AGAIN) };
   if (has("model") && !isMachineModel(o.model)) return { ...NOTHING_CHOSEN, unread: off(`names an on-machine model this version of Outpost doesn't know (${quoted(o.model)})`, CHOOSE_AGAIN) };
@@ -335,8 +343,21 @@ export function chooseListener(provider: unknown, more: { engine?: unknown; mode
   writeJsonAtomic(LISTEN_PATH, next);
   // Settings was touched: a model that wouldn't start a moment ago is tried again by the next clip.
   tryMachineAgain();
+  for (const fn of [...choiceWatch]) { try { fn(); } catch { /* a watcher's trouble isn't the choice's */ } }
   return listenState();
 }
+// Told each time someone is chosen to hear (the live ear ends a listen that was for someone else).
+const choiceWatch = new Set<() => void>();
+export function onListenerChosen(fn: () => void): () => void { choiceWatch.add(fn); return () => { choiceWatch.delete(fn); }; }
+
+// Who would hear sound right now, as one word: a provider's id, "machine", or "none" when the
+// choice can't be read. Read from the file each time: it may have changed under us.
+export type Hearer = SpeechId | "machine" | "none";
+export function hearerNow(): Hearer {
+  const k = kept();
+  return k.unread ? "none" : k.engine === "machine" ? "machine" : k.provider;
+}
+const hearerName = (h: string) => (h === "machine" ? "this machine" : h === "none" ? "nobody" : isSpeechId(h) ? SPEECH[h].name : `"${h.slice(0, 40)}"`);
 export type ListenState = ReturnType<typeof listenState>;
 
 // Fetch an on-machine model (the one chosen, unless another is named), only when the person asks.
@@ -380,13 +401,19 @@ function nothingSaid(s: { pcm16: boolean; data: Buffer }): boolean {
 
 // A clip's words. An empty or silent clip is "" and isn't sent anywhere. velocity: a clip of
 // Velocity's, heard with its words as well as dictation's (wordsFor).
-export async function hear(clip: Buffer, o: { velocity?: boolean } = {}): Promise<{ text: string }> {
+// spokenFor: who the page had said would hear when the microphone opened (a provider's id, or
+// "machine"). If someone else would hear it now (the choice changed while you spoke, or since a
+// clip was kept to try again), it goes to nobody: the page asks first, and sends it again as
+// spoken for whoever you then agree to.
+export async function hear(clip: Buffer, o: { velocity?: boolean; spokenFor?: string } = {}): Promise<{ text: string }> {
   if (clip.length > CLIP_MAX) throw Object.assign(new ProviderError(tooLong()), { tooBig: true });
   const samples = samplesOf(clip);
   if (!samples || nothingSaid(samples)) return { text: "" };
   const k = kept();
   // Who hears isn't known: the clip goes nowhere, not to the default and not to the machine.
   if (k.unread) throw new ProviderError(k.unread);
+  const now = k.engine === "machine" ? "machine" : k.provider;
+  if (o.spokenFor && o.spokenFor !== now) throw Object.assign(new ProviderError(`That was said for ${hearerName(o.spokenFor)} to hear, and ${hearerName(now)} hears now, so it wasn't sent.`), { status: 409, hearer: now });
   const words = wordsFor(o);
   if (k.engine === "machine") {
     // The model reads plain 16-bit sound, as the page records it, at any rate (it resamples).

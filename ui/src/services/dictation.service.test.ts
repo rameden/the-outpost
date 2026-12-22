@@ -2,7 +2,7 @@
 // listen from the press to the words, against a stand-in microphone and a stand-in ear.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MAX_SECONDS, PIECE, RATE, TROUBLE_MS, agree, cancel, onDictation, chooseProvider, chosenOf, dictation, discard, dismiss, fit, keptClip, tryAgain, forgetDictation, heard as wordsSoFar, keyPlace, level, levelOf, listenState, pcm, pieces, providersOf, refusedLine, resample, secretField, start, stop, switchTo, switchToMachine, wav, whereOf } from "./dictation.service.ts";
-import { LIVE, NO_KEY, READY, WHERE, fakeEar, fakeMic, machine, three, withMachine, type FakeMic } from "./dictation.fixtures.ts";
+import { LIVE, MACHINE_WHERE, MODELS, NO_KEY, READY, UNREAD, WHERE, fakeEar, fakeMic, machine, three, withMachine, type FakeMic } from "./dictation.fixtures.ts";
 import { setDictateKey } from "../config/shortcuts.ts";
 import { dictateLive } from "../stores/prefs.store.ts";
 import { player } from "./readaloud.service.ts";
@@ -489,7 +489,6 @@ test("a clip whose request fails is kept, with what went wrong, until it's tried
   // Tried again once the camp can hear: the words go where the listen would have put them, and it's let go.
   ear.status = 200; ear.text = "twenty seconds of speech";
   const trying = tryAgain();
-  expect(dictation()).toEqual({ state: "sending", by: "button" });
   expect(keptClip()?.trying).toBe(true);
   await trying;
   expect(into).toHaveBeenCalledExactlyOnceWith("twenty seconds of speech");
@@ -597,9 +596,8 @@ test("Velocity's hold-a-key path keeps its clip too, apart from the box's: tried
   // Tried again: sent as a clip of Velocity's, its words to Velocity.
   ear.status = 200; ear.text = "open the terminal";
   const trying = tryAgain(true);
-  expect(dictation()).toEqual({ state: "sending", by: "button", velocity: true });
   await trying;
-  expect(ear.clips.at(-1)!.url).toBe("/api/listen/clip?velocity=1");
+  expect(ear.clips.at(-1)!.url).toBe("/api/listen/clip?velocity=1&for=gemini");
   expect(heardBy).toHaveBeenCalledExactlyOnceWith("open the terminal");
   expect(keptClip(true)).toBeUndefined();
   expect(into).not.toHaveBeenCalled();
@@ -615,6 +613,212 @@ test("Velocity's hold-a-key path keeps its clip too, apart from the box's: tried
   expect(keptClip(true)).toBeUndefined();
   await heard();
   cancel();
+});
+
+// ---------- A kept clip, and who would hear it now ----------
+const ON_MACHINE = withMachine(three(), machine({ ready: true, reason: undefined, state: "idle", models: MODELS.map((m) => ({ ...m, fetched: true })) }), true);
+
+test("a clip said for this machine isn't sent to a provider chosen since: Try again asks first, with where your voice would go", async () => {
+  localStorage.setItem("camp-dictation-told", "this machine");
+  ear.state = ON_MACHINE;
+  ear.status = 502; ear.error = "The on-machine model stopped while it was listening. Try again: it starts afresh.";
+  await say(3);
+  expect(ear.clips.map((c) => c.url)).toEqual(["/api/listen/clip?for=machine"]);
+  expect(keptClip()).toEqual({ line: ear.error, seconds: 3 });
+  // The choice becomes Gemini (Settings, another window, or the file removed so the default steps in), and it could hear.
+  ear.state = three("gemini");
+  ear.status = 200; ear.text = "heard by Google";
+  await tryAgain();
+  expect(ear.clips).toHaveLength(1); // nothing more was sent
+  expect(into).not.toHaveBeenCalled();
+  expect(keptClip()).toEqual({ line: ear.error, seconds: 3, ask: { id: "gemini", name: "Gemini", where: WHERE.gemini } });
+  expect(dictation()).toEqual({ state: "idle" });
+  // Pressing Try again any number of times is no yes.
+  await tryAgain();
+  await tryAgain();
+  expect(ear.clips).toHaveLength(1);
+  // A yes to someone who is no longer the one chosen is no yes either: asked again, for the new one.
+  ear.state = three("openai");
+  await tryAgain(false, { agree: true });
+  expect(ear.clips).toHaveLength(1);
+  expect(keptClip()?.ask).toEqual({ id: "openai", name: "OpenAI", where: WHERE.openai });
+  // Yes to the one named: sent, as spoken for them, and they're who you've been told of.
+  await tryAgain(false, { agree: true });
+  expect(ear.clips.map((c) => c.url)).toEqual(["/api/listen/clip?for=machine", "/api/listen/clip?for=openai"]);
+  expect(into).toHaveBeenCalledExactlyOnceWith("heard by Google");
+  expect(keptClip()).toBeUndefined();
+  expect(localStorage.getItem("camp-dictation-told")).toBe("OpenAI");
+});
+
+test("a kept clip goes again without asking when the one it was said for still hears; back with them after a change, the same", async () => {
+  ear.state = three("openai");
+  localStorage.setItem("camp-dictation-told", "OpenAI");
+  ear.status = 502; ear.error = "OpenAI couldn't hear that clip.";
+  await say(1);
+  ear.state = three("gemini");
+  await tryAgain();
+  expect(keptClip()?.ask?.id).toBe("gemini");
+  ear.state = three("openai");
+  ear.status = 200;
+  await tryAgain();
+  expect(ear.clips.map((c) => c.url)).toEqual(["/api/listen/clip?for=openai", "/api/listen/clip?for=openai"]);
+  expect(into).toHaveBeenCalledOnce();
+});
+
+test("a kept clip isn't sent while nobody can hear: the choice unreadable, or the chosen one not ready", async () => {
+  ear.status = 502; ear.error = "Gemini didn't answer.";
+  await say(1);
+  ear.status = 200;
+  for (const state of [UNREAD, NO_KEY]) {
+    ear.state = state;
+    await tryAgain();
+    expect(ear.clips).toHaveLength(1);
+    expect(keptClip()).toEqual({ line: state.reason, seconds: 1 });
+  }
+  // And when the camp can't be asked who hears, it isn't sent on a guess.
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => (url === "/api/listen/state" ? Promise.reject(new TypeError("Failed to fetch")) : real(url, init))));
+  await tryAgain();
+  expect(ear.clips).toHaveLength(1);
+  expect(keptClip()?.seconds).toBe(1);
+  vi.stubGlobal("fetch", real);
+  ear.state = READY;
+  await tryAgain();
+  expect(into).toHaveBeenCalledOnce();
+});
+
+test("the camp turns down a clip said for someone who no longer hears (the choice changed while you spoke): it's kept, and trying again asks", async () => {
+  void start("button", into);
+  await heard();
+  mic.speak(2);
+  // Changed between the microphone opening and the clip going: the camp answers 409 and sends it to nobody.
+  ear.state = three("openai");
+  ear.status = 409; ear.error = "That was said for Gemini to hear, and OpenAI hears now, so it wasn't sent.";
+  await stop();
+  expect(ear.clips.map((c) => c.url)).toEqual(["/api/listen/clip?for=gemini"]);
+  expect(keptClip()).toEqual({ line: ear.error, seconds: 2 });
+  ear.status = 200;
+  await tryAgain();
+  expect(ear.clips).toHaveLength(1);
+  expect(keptClip()?.ask?.id).toBe("openai");
+});
+
+test("a live listen says who it's for when it starts, and its sound kept after a failure is asked about like any kept clip", async () => {
+  ear.state = LIVE;
+  void start("key", into);
+  await heard();
+  mic.speak(0.5);
+  await sounded();
+  expect(ear.live.started).toEqual([{ for: "gemini" }]);
+  ear.live.words("ship it");
+  await vi.waitFor(() => expect(wordsSoFar()).toBe("ship it"));
+  ear.live.failed("Who hears you changed while you were speaking, so Gemini was sent no more of it.", 409);
+  await vi.waitFor(() => expect(keptClip()).toBeTruthy());
+  ear.state = ON_MACHINE;
+  await tryAgain();
+  expect(ear.clips).toEqual([]);
+  expect(keptClip()?.ask).toEqual({ id: "machine", name: "this machine", where: MACHINE_WHERE });
+  await tryAgain(false, { agree: true });
+  expect(ear.clips.map((c) => c.url)).toEqual(["/api/listen/clip?for=machine"]);
+});
+
+test("Velocity's kept clip, with someone else hearing now, is let go with a line: a command is said again, not sent on", async () => {
+  const heardBy = vi.fn();
+  ear.status = 502; ear.error = "Gemini didn't answer.";
+  void start("key", heardBy, null, { velocity: true });
+  await heard();
+  mic.speak(1);
+  await stop();
+  ear.state = three("openai");
+  ear.status = 200;
+  await tryAgain(true);
+  expect(ear.clips).toHaveLength(1);
+  expect(keptClip(true)).toBeUndefined();
+  expect(dictation()).toEqual({ state: "idle", velocity: true, trouble: { what: "failed", line: "Who hears you changed since you said that, so it wasn't sent. Say it again." } });
+  expect(heardBy).not.toHaveBeenCalled();
+});
+
+// ---------- Nothing opens the microphone for a box that isn't on screen ----------
+// The camp's answer to a choice, held until the test lets it go.
+function holdChoice() {
+  const real = globalThis.fetch;
+  let go!: () => void;
+  const held = new Promise<void>((ok) => { go = ok; });
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => { if (url === "/api/listen/set" || url === "/api/listen/fetch") await held; return real(url, init); }));
+  return go;
+}
+
+test("a provider switched to in the setup, answered after you've left: the choice stands, and no microphone opens", async () => {
+  ear.state = three("gemini", ["elevenlabs", "openai"]);
+  localStorage.setItem("camp-dictation-told", "OpenAI"); // (already said yes to OpenAI: nothing else would stand in the way)
+  let onScreen = true;
+  const here = () => onScreen;
+  await start("button", into, null, { here });
+  expect(dictation().setup).toBeTruthy();
+  await vi.waitFor(() => expect(mic.live()).toBe(false)); // (the press's own microphone, let go when the setup came up)
+  const opened = mic.opened();
+  const answer = holdChoice();
+  const switching = switchTo("openai", into, null, here);
+  onScreen = false; // to Projects, say, before the camp answers
+  answer();
+  await switching;
+  await settle();
+  expect(ear.chosen).toEqual(["openai"]);
+  expect([dictation().state, mic.opened(), mic.live()]).toEqual(["idle", opened, false]);
+  // Still on screen, the same switch goes on to listen.
+  onScreen = true;
+  ear.state = three("gemini", ["elevenlabs", "openai"]);
+  await start("button", into, null, { here });
+  await switchTo("openai", into, null, here);
+  await heard();
+  expect(mic.live()).toBe(true);
+});
+
+test("this machine switched to in the setup, answered after you've left: no microphone opens", async () => {
+  ear.state = withMachine(three("gemini", ["openai"]), machine({ ready: true, reason: undefined, state: "idle", models: MODELS.map((m) => ({ ...m, fetched: true })) }));
+  localStorage.setItem("camp-dictation-told", "this machine");
+  let onScreen = true;
+  const here = () => onScreen;
+  await start("button", into, null, { here });
+  await vi.waitFor(() => expect(mic.live()).toBe(false));
+  const opened = mic.opened();
+  const answer = holdChoice();
+  const switching = switchToMachine(into, null, here);
+  onScreen = false;
+  answer();
+  expect(await switching).toBe("");
+  await settle();
+  expect([dictation().state, mic.opened(), mic.live()]).toEqual(["idle", opened, false]);
+});
+
+test("a yes to who hears you, and a press, each open nothing once the box is off screen; one that leaves while the microphone opens lets it go", async () => {
+  let onScreen = false;
+  const here = () => onScreen;
+  // A press that arrives for a box that's gone.
+  await start("button", into, null, { here });
+  expect([dictation().state, mic.opened(), ear.asked]).toEqual(["idle", 0, 0]);
+  // A yes given as you leave.
+  localStorage.removeItem("camp-dictation-told");
+  onScreen = true;
+  await start("button", into, null, { here });
+  expect(dictation().tell).toBe("Gemini");
+  onScreen = false;
+  await agree(into, null, here);
+  expect([dictation().state, mic.opened()]).toEqual(["idle", 0]);
+  // Left while the browser's prompt is up: the microphone it then gives is let go, and nothing listens.
+  onScreen = true;
+  localStorage.setItem("camp-dictation-told", "Gemini");
+  forgetDictation();
+  localStorage.setItem("camp-dictation-told", "Gemini");
+  mic.hold();
+  const starting = start("button", into, null, { here });
+  await vi.waitFor(() => expect(mic.getUserMedia).toHaveBeenCalled());
+  onScreen = false;
+  mic.allow();
+  await starting;
+  await settle();
+  expect([dictation().state, mic.live()]).toEqual(["idle", false]);
+  expect(ear.clips).toEqual([]);
 });
 
 // ---------- The page hidden or closed ----------
@@ -758,7 +962,8 @@ test("a listen for Velocity says so to the camp, clip and live; dictation's own 
   await heard();
   mic.speak(1);
   await stop();
-  expect(ear.clips.map((c) => c.url)).toEqual(["/api/listen/clip?velocity=1", "/api/listen/clip"]);
+  // (Each also says who it was spoken for: the provider the camp named when the microphone opened.)
+  expect(ear.clips.map((c) => c.url)).toEqual(["/api/listen/clip?velocity=1&for=gemini", "/api/listen/clip?for=gemini"]);
   // Live: { velocity: true } in the start's body on Velocity's, an empty body on dictation's.
   ear.state = LIVE;
   void start("key", into, null, { velocity: true });
@@ -769,7 +974,7 @@ test("a listen for Velocity says so to the camp, clip and live; dictation's own 
   await heard();
   await vi.waitFor(() => expect(ear.live.starts).toBe(2));
   await stop();
-  expect(ear.live.started).toEqual([{ velocity: true }, {}]);
+  expect(ear.live.started).toEqual([{ velocity: true, for: "gemini" }, { for: "gemini" }]);
 });
 
 test("a listen of Velocity's is marked as Velocity's in every state, so the message box draws none of it", async () => {

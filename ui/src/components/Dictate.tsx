@@ -138,9 +138,6 @@ export function placeGone(key: string | undefined, S: CampState | null | undefin
   if (key.startsWith("p:")) return !S.history?.projects?.some((p) => p.id === key.slice(2));
   return false;
 }
-// The most a draft holds (Composer.tsx keeps the same).
-const DRAFT_MOST = 20_000;
-
 // box: the message box the words go into. where: the place the box is showing.
 // What comes back is for Composer.tsx to place: keyDown (true: the key was dictation's), the mic
 // button for the box's foot, the waveform for the foot's gap beside it, what goes under the box
@@ -172,24 +169,34 @@ export function useDictate(box: RefObject<MessageInputHandle | null>, where: Dic
     // You've moved on. The box in front of you is another conversation's: nothing is typed into
     // it and the keyboard stays where it is.
     if (placeGone(spoken, now.S)) return tell({ what: "elsewhere", line: "Your words were dropped. The conversation you said them in is gone." });
-    const name = `camp-draft:${spoken}`, draft = storeGet(name) ?? "";
-    storeSet(name, (draft + fit(draft, said, "")).slice(0, DRAFT_MOST));
+    // All of them, whatever the draft already held: nothing that was said is cut. If the browser
+    // won't keep the draft (its store is full, or it's a private window), they're shown instead.
+    const name = `camp-draft:${spoken}`, draft = storeGet(name) ?? "", whole = draft + fit(draft, said, "");
+    storeSet(name, whole);
+    if (storeGet(name) !== whole) return tell({ what: "elsewhere", line: `Your words couldn't be put in the draft where you said them. Here they are: ${said}`, keep: true });
     tell({ what: "elsewhere", line: "Your words are in the draft where you said them. Go back there to find them in the message box." });
   };
   // Where words spoken now will go: here, as it is at this moment.
   const into = () => { const spoken = here.current.draftKey; return (said: string) => land(spoken, said); };
+  // Whether the box is on screen at the place it's at now, asked later: the microphone opens for
+  // nothing else (a press, a yes or a switch may be answered after you've left).
+  const onScreen = () => { const spoken = here.current.draftKey; return () => !!box.current && here.current.draftKey === spoken && !here.current.hidden; };
   const begin = (by: "key" | "tap" | "button") => {
     const el = box.current;
     at.current = el ? [el.selectionStart, el.selectionEnd] : null;
-    void start(by, into(), el?.el);
+    void start(by, into(), el?.el, { here: onScreen() });
   };
 
   // Leaving: another conversation, a page with no message box, or the box going away for good.
   // The box's own listen ends as letting go ends it (the microphone is off before anything else
   // happens); Velocity's isn't the box's to end.
+  // What could start a listen later goes too: who hears you waiting for a yes, the setup, and a
+  // switch or a download begun from it (each gives up once its note is put away).
   useEffect(() => () => {
     const now = dictation();
-    if (!now.velocity && (now.state === "listening" || now.state === "asking")) void stop();
+    if (now.velocity) return;
+    if (now.state === "listening" || now.state === "asking") void stop();
+    else if (now.tell || now.setup) dismiss();
   }, [where.draftKey, !!where.hidden]);
 
   // A live listen's words so far, dimmed in the box where they'll land: at the cursor, or where
@@ -276,11 +283,11 @@ export function useDictate(box: RefObject<MessageInputHandle | null>, where: Dic
   const note = d.tell ? (
     <div className="composer-note" role="status">
       {d.where ?? `Your voice goes to ${d.tell} to be turned into text.`} Outpost keeps none of the sound.{" "}
-      <LinkButton inherit icon={false} onClick={() => void agree(into(), box.current?.el)}>Use the microphone</LinkButton>{" "}
+      <LinkButton inherit icon={false} onClick={() => void agree(into(), box.current?.el, onScreen())}>Use the microphone</LinkButton>{" "}
       <LinkButton inherit icon={false} onClick={dismiss}>Not now</LinkButton>
     </div>
   ) : d.setup ? (
-    <SetupNote setup={d.setup} onUse={(id) => switchTo(id, into(), box.current?.el)} onMachine={() => switchToMachine(into(), box.current?.el)} />
+    <SetupNote setup={d.setup} onUse={(id) => switchTo(id, into(), box.current?.el, onScreen())} onMachine={() => switchToMachine(into(), box.current?.el, onScreen())} />
   ) : null;
 
   // What went wrong, floating over the box: its first sentence, then the rest. It goes when it's
@@ -291,19 +298,32 @@ export function useDictate(box: RefObject<MessageInputHandle | null>, where: Dic
   const line = kept?.line ?? d.trouble?.line ?? "", cut = line.search(/[.!?]\s/) + 1;
   const what = cut ? line.slice(0, cut) : line, more = cut ? line.slice(cut).trim() : "";
   const length = kept ? (kept.seconds < 60 ? `${kept.seconds} s` : `${Math.floor(kept.seconds / 60)} min ${kept.seconds % 60} s`) : "";
-  const problem = kept ? (
+  // Someone else would hear a kept clip now than when it was said: it's asked first, with the
+  // line on where your voice would go, as before any first listen with them.
+  const keptNote = kept ? `What you said (${length}) is kept until you ${kept.ask ? "send it" : "try again"} or discard it.` : "";
+  const problem = kept?.ask ? (
+    <div className="composer-snack">
+      <Toast tone="bad" title={`${kept.ask.name === "this machine" ? "This machine" : kept.ask.name} would hear this now.`} onClose={() => discard()}
+        action={<>
+          <Button small variant="primary" disabled={kept.trying || all.state !== "idle"} onClick={() => void tryAgain(false, { agree: true })}>{kept.trying ? "Sending…" : `Send to ${kept.ask.name}`}</Button>
+          <Button small variant="quiet" onClick={() => discard()}>Discard</Button>
+        </>}>
+        You said it when someone else was chosen to hear you. {kept.ask.where} {keptNote}
+      </Toast>
+    </div>
+  ) : kept ? (
     <div className="composer-snack">
       <Toast tone="bad" title={what} onClose={() => discard()}
         action={<>
           <Button small variant="primary" disabled={kept.trying || all.state !== "idle"} onClick={() => void tryAgain()}>{kept.trying ? "Trying again…" : "Try again"}</Button>
           <Button small variant="quiet" onClick={() => discard()}>Discard</Button>
         </>}>
-        {more} What you said ({length}) is kept until you try again or discard it.
+        {more} {keptNote}
       </Toast>
     </div>
   ) : d.trouble ? (
     <div className="composer-snack">
-      <Toast tone={d.trouble.what === "nothing" || d.trouble.what === "elsewhere" ? "info" : "bad"} title={what} life={TROUBLE_MS} onClose={dismiss}>{more}</Toast>
+      <Toast tone={d.trouble.what === "nothing" || d.trouble.what === "elsewhere" ? "info" : "bad"} title={what} life={d.trouble.keep ? 24 * 3600_000 : TROUBLE_MS} onClose={dismiss}>{more}</Toast>
     </div>
   ) : null;
 

@@ -331,6 +331,17 @@ await new Promise<void>((ok) => googleStandIn.listen(0, "127.0.0.1", ok));
 after(() => { googleStandIn.closeAllConnections(); googleStandIn.close(); });
 const asRoot = process.getuid?.() === 0;
 
+test("a clip said for this machine is heard by it, and one said for a provider isn't: no model is started for it", async () => {
+  chooseListener(undefined, { engine: "machine", model: "moonshine-base" });
+  await fetched();
+  assert.deepEqual(await hear(wav(1), { spokenFor: "machine" }), { text: "the worktree is ready" });
+  await m.shutMachine();
+  await assert.rejects(hear(wav(1), { spokenFor: "gemini" }), /That was said for Gemini to hear, and this machine hears now, so it wasn't sent\./);
+  const res = await fetch(`${base}/api/listen/clip?for=openai`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "audio/wav" }, body: new Uint8Array(wav(1)) });
+  assert.equal(res.status, 409);
+  assert.equal(m.machinePid(), undefined);
+});
+
 test("this machine chosen and the choice can't be read: the clip goes nowhere, not to Google and not to the model", async (t) => {
   process.env.GEMINI_SPEECH_BASE_URL = `http://127.0.0.1:${(googleStandIn.address() as { port: number }).port}`;
   process.env.GEMINI_API_KEY = "test-not-a-key";
@@ -429,6 +440,8 @@ test("the idle timer a dead helper left doesn't end the next one while it loads"
   assert.equal(listenState().machine.state, "idle");
 });
 
+// (A guard, not a proof of the fix: it passes on the code from before too, where an idle end
+// after loading was never held against the model. It's here so that stays true.)
 test("an idle helper is ended and nothing is held against the model: the next clip starts it again", async () => {
   models = [standIn("moonshine-base", SLOW(200)), standIn("parakeet", PARAKEET_FILES)];
   await use({ idleMs: 100 });
@@ -474,6 +487,9 @@ test("a start that really failed is held for a short while, says what failed, an
   assert.equal(listenState().ready, true);
 });
 
+// The second clip's failure must not push the pause out again: with a pause of 400 ms set by the
+// first, the model is tried again 400 ms after the start failed, not 400 ms after the last clip to
+// hear of it. (Both being told is a guard: that held before too.)
 test("two clips waiting on one start that fails: both are told, and the pause is set once", async () => {
   models = [standIn("moonshine-base", { ...MOONSHINE_FILES, "tokens.txt": "loads in 200 ms, and then won't load" }), standIn("parakeet", PARAKEET_FILES)];
   await use();

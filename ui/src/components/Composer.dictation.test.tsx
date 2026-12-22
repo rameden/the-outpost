@@ -874,3 +874,139 @@ test("the outpost's record of who hears can't be read: no microphone is opened a
     forgetDictation();
   }
 });
+
+// ---------- Nothing listens once you've left ----------
+// The camp's answer to a choice or a download, held until the test lets it go.
+function holdChoice() {
+  const real = globalThis.fetch;
+  let go!: () => void;
+  const held = new Promise<void>((ok) => { go = ok; });
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => { if (url === "/api/listen/set" || url === "/api/listen/fetch") await held; return real(url, init); }));
+  return go;
+}
+const AWAY: [string, (p: ReturnType<typeof place>) => void][] = [
+  ["Projects", (p) => p.go({ hidden: true, draftKey: "projects" })],
+  ["another conversation", (p) => p.go({ draftKey: "c:B" })],
+  ["the box put away", (p) => p.go({ hidden: true })],
+];
+for (const [where, leave] of AWAY) {
+  test(`"Use OpenAI" in the setup, then ${where} before the camp answers: the microphone never opens, and the setup is put away`, async () => {
+    ear.state = three("gemini", ["elevenlabs", "openai"]);
+    localStorage.setItem("camp-dictation-told", "OpenAI"); // already said yes to OpenAI, so nothing else stands in the way
+    const p = place();
+    fireEvent.click(p.talk());
+    await screen.findByRole("group", { name: "Set up dictation" });
+    await waitFor(() => expect(mic.live()).toBe(false));
+    const opened = mic.opened();
+    const answer = holdChoice();
+    fireEvent.click(screen.getByRole("button", { name: "Use OpenAI" }));
+    leave(p);
+    expect(screen.queryByRole("group", { name: "Set up dictation" })).toBeNull();
+    await act(async () => { answer(); await new Promise((r) => setTimeout(r, 40)); });
+    expect([dictation().state, mic.opened(), mic.live()]).toEqual(["idle", opened, false]);
+    expect(p.view.container.querySelector(".pc-composer__listening")?.textContent ?? "").not.toContain("Listening");
+  });
+}
+
+test("the line on who hears you, left unanswered, is put away when you leave, and a yes can't follow you", async () => {
+  localStorage.removeItem("camp-dictation-told");
+  const p = place();
+  fireEvent.click(p.talk());
+  await screen.findByRole("button", { name: "Use the microphone" });
+  p.go({ draftKey: "c:B" });
+  expect(screen.queryByRole("button", { name: "Use the microphone" })).toBeNull();
+  await p.pause();
+  expect([dictation().state, mic.opened()]).toEqual(["idle", 0]);
+});
+
+test("this machine chosen in the setup with its model to fetch, then away: nothing listens when the download is answered", async () => {
+  ear.state = withMachine(three("gemini", []), machine());
+  const p = place();
+  fireEvent.click(p.talk());
+  await screen.findByRole("group", { name: "Set up dictation" });
+  const answer = holdChoice();
+  fireEvent.click(screen.getByRole("button", { name: /^Download Moonshine base/ }));
+  p.go({ hidden: true, draftKey: "projects" });
+  await act(async () => { answer(); await new Promise((r) => setTimeout(r, 40)); });
+  expect([dictation().state, mic.live()]).toEqual(["idle", false]);
+});
+
+// ---------- A kept clip that someone else would hear now ----------
+test("Try again on a clip said for another listener asks first, with where your voice would go; yes sends it, and it can be discarded instead", async () => {
+  const ON_MACHINE = withMachine(three(), machine({ ready: true, reason: undefined, state: "idle" }), true);
+  for (const answer of ["Send to Gemini", "Discard"]) {
+    localStorage.setItem("camp-dictation-told", "this machine");
+    ear.state = ON_MACHINE;
+    ear.status = 502; ear.error = "The on-machine model stopped while it was listening.";
+    const p = place();
+    fireEvent.click(p.talk());
+    await p.listening();
+    act(() => mic.speak(2));
+    fireEvent.click(p.talk());
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" })); // still this machine: sent again, and it fails again
+    await waitFor(() => expect(ear.clips).toHaveLength(2));
+    // Gemini is chosen since (or the file was removed, and the default stepped in).
+    ear.state = three("gemini");
+    ear.status = 200; ear.text = "heard by Google";
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    const snack = await screen.findByRole("alert");
+    await waitFor(() => expect(snack.textContent).toContain("Gemini would hear this now."));
+    expect(snack.textContent).toContain("You said it when someone else was chosen to hear you.");
+    expect(snack.textContent).toContain(WHERE.gemini);
+    expect(ear.clips).toHaveLength(2);
+    expect(p.box.textContent).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: answer }));
+    if (answer === "Discard") {
+      expect(keptClip()).toBeUndefined();
+      await p.pause();
+      expect(ear.clips).toHaveLength(2);
+    } else {
+      await waitFor(() => expect(p.box.textContent).toBe("heard by Google"));
+      expect(ear.clips.at(-1)!.url).toBe("/api/listen/clip?for=gemini");
+    }
+    cleanup();
+    forgetDictation();
+    ear.clips.length = 0;
+    localStorage.removeItem("camp-draft:c:A");
+  }
+});
+
+// ---------- Nothing that was said is cut ----------
+test("words for a draft that's already long are added whole: the draft isn't trimmed to make room", async () => {
+  const long = "x".repeat(19_990);
+  localStorage.setItem("camp-draft:c:A", long);
+  ear.text = "these words run past twenty thousand characters";
+  ear.wait();
+  const p = place();
+  await waitFor(() => expect(p.box.textContent).toBe(long));
+  fireEvent.click(p.talk());
+  await p.listening();
+  act(() => mic.speak(1));
+  p.go({ draftKey: "c:B" });
+  await act(async () => { ear.land(); await new Promise((r) => setTimeout(r, 20)); });
+  expect(draftOf("c:A")).toBe(`${long} these words run past twenty thousand characters`);
+  // Back there, the box holds all of it.
+  p.go({ draftKey: "c:A" });
+  await waitFor(() => expect(p.box.textContent).toBe(`${long} these words run past twenty thousand characters`));
+});
+
+test("a browser that won't keep the draft: the words are shown in the line instead, and it stays until closed", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  ear.text = "kept in sight";
+  ear.wait();
+  const p = place();
+  fireEvent.click(p.talk());
+  await vi.waitFor(() => expect(dictation().state).toBe("listening"));
+  act(() => mic.speak(1));
+  p.go({ draftKey: "c:B" });
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  const set = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) { if (k === "camp-draft:c:A") throw new DOMException("full", "QuotaExceededError"); return set.call(this, k, v); });
+  await act(async () => { ear.land(); await vi.advanceTimersByTimeAsync(50); });
+  full.mockRestore();
+  const snack = p.view.container.querySelector(".composer-snack")!;
+  expect(snack.textContent).toContain("Your words couldn't be put in the draft where you said them.");
+  expect(snack.textContent).toContain("Here they are: kept in sight");
+  await act(async () => { await vi.advanceTimersByTimeAsync(TROUBLE_MS * 6); });
+  expect(p.view.container.querySelector(".composer-snack")?.textContent).toContain("kept in sight");
+});

@@ -366,6 +366,69 @@ test("a choice that can't be read is put right by choosing again, and a choice h
   assert.equal(seen.at(-1)!.who, "elevenlabs");
 });
 
+test("a file with neither a provider nor an engine isn't the default: nobody hears, or with a model in it, this machine", async () => {
+  useKeys(ALL);
+  for (const [text, why] of [["{}", /doesn't hold a choice/], ['{"provider":null,"engine":null}', /doesn't hold a choice/], ['{"engine":"provider"}', /doesn't say which provider hears you/], ['{"engine":"provider","model":"moonshine-base"}', /doesn't say which provider/]] as const) {
+    writeFileSync(LISTEN_PATH, text);
+    const s = listenState();
+    assert.deepEqual([s.ready, s.engine, s.provider, s.unread], [false, "none", "none", true], text);
+    assert.match(s.reason!, why, text);
+    await assert.rejects(hear(wav(1)), why, text);
+  }
+  // A model alone leans to this machine, never to a provider. (No model can run in this test, so it isn't ready: and nothing is sent.)
+  for (const text of ['{"model":"moonshine-base"}', '{"engine":null,"model":"moonshine-base"}', '{"provider":null,"model":"moonshine-tiny"}']) {
+    writeFileSync(LISTEN_PATH, text);
+    const s = listenState();
+    assert.deepEqual([s.engine, s.provider, s.ready, s.unread], ["machine", "machine", false, undefined], text);
+    await assert.rejects(hear(wav(1)), Error, text);
+  }
+  assert.equal(seen.length, 0, "no provider was asked");
+  // What Outpost itself has written still reads as it did: a provider alone, an engine alone, all three.
+  writeFileSync(LISTEN_PATH, '{"provider":"openai"}');
+  assert.deepEqual([listenState().provider, listenState().ready], ["openai", true]);
+  writeFileSync(LISTEN_PATH, '{"engine":"machine"}');
+  assert.equal(listenState().engine, "machine");
+  writeFileSync(LISTEN_PATH, '{"provider":"elevenlabs","engine":"provider","model":"parakeet"}');
+  assert.deepEqual([listenState().provider, listenState().ready], ["elevenlabs", true]);
+});
+
+test("a clip says who it was spoken for, and goes to nobody else", async () => {
+  useKeys(ALL);
+  const heardBy = { gemini: words("Heard."), elevenlabs: scribed("Heard."), openai: transcribed("Heard.") };
+  for (const chosen of ["gemini", "elevenlabs", "openai"] as const) {
+    chooseListener(chosen);
+    answer = heardBy[chosen];
+    for (const spokenFor of ["gemini", "elevenlabs", "openai", "machine", "none", "whisper"]) {
+      seen.length = 0;
+      for (const query of ["", "&velocity=1"]) {
+        const res = await post(wav(1), {}, `?for=${spokenFor}${query}`);
+        if (spokenFor === chosen) {
+          assert.deepEqual([res.status, await res.json()], [200, { text: "Heard." }]);
+        } else {
+          assert.equal(res.status, 409, `${spokenFor} → ${chosen}`);
+          assert.match((await res.json()).error, /^That was said for .+ to hear, and .+ hears now, so it wasn't sent\.$/);
+        }
+      }
+      assert.equal(seen.length, spokenFor === chosen ? 2 : 0, `${spokenFor} → ${chosen}`);
+      if (spokenFor !== chosen) await assert.rejects(hear(wav(1), { spokenFor }), /hears now, so it wasn't sent/);
+    }
+  }
+  // Said for a provider, with this machine chosen since: not sent, and no model is asked for.
+  chooseListener("machine");
+  seen.length = 0;
+  await assert.rejects(hear(wav(1), { spokenFor: "gemini" }), /That was said for Gemini to hear, and this machine hears now/);
+  // Said for this machine, and the file was removed since: the default would be Gemini, and it isn't sent there.
+  rmSync(LISTEN_PATH);
+  await assert.rejects(hear(wav(1), { spokenFor: "machine" }), /That was said for this machine to hear, and Gemini hears now/);
+  assert.equal((await post(wav(1), {}, "?for=machine")).status, 409);
+  assert.equal(seen.length, 0);
+  // A page from before this says nothing of who, and is heard as it was.
+  answer = words("As before.");
+  assert.deepEqual(await hear(wav(1)), { text: "As before." });
+  // Silence is still nothing sent and no error, whoever it was for.
+  assert.deepEqual(await hear(wav(1, false), { spokenFor: "machine" }), { text: "" });
+});
+
 test("a choice that can't be opened isn't saved over, and is the choice again once it opens", { skip: asRoot }, async (t) => {
   useKeys(ALL);
   chooseListener("openai");

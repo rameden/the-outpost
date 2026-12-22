@@ -23,7 +23,7 @@
 import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { ProviderError, providerKey } from "../../providers/providers.provider.js";
-import { listenState, wordsFor, type ListenState, type SpeechId } from "./listen.service.js";
+import { hearerNow, listenState, onListenerChosen, wordsFor, type ListenState, type SpeechId } from "./listen.service.js";
 
 // ---------- What a listen may be ----------
 // The sound: 16 kHz, mono, 16-bit, so 32,000 bytes a second.
@@ -52,6 +52,8 @@ const T = {
   maxBytes: LIVE_MAX_SECONDS * BYTES_A_SECOND,
   // How long a listen that's over is remembered, so a stop or a stream that comes late is answered.
   forgetMs: 60_000,
+  // How often, at most, a listen that's taking sound looks at who is chosen to hear (camp/listen.json).
+  hearerCheckMs: 250,
 };
 const TIMINGS = { ...T };
 export function setLiveTimingsForTests(t: Partial<typeof T> | null) { Object.assign(T, TIMINGS, t ?? {}); }
@@ -348,9 +350,26 @@ function watchQuiet(l: Listen) {
   l.quiet.unref();
 }
 
+// A listen is for the provider that was chosen when it started. Once someone else is chosen (or
+// the choice can't be read any more), no more of its sound goes to that provider: the listen
+// fails with a line saying so, and the page keeps what was said (it has all of the sound).
+// Looked at when a choice is made here, and as sound comes in, since the file can change under us.
+let hearerSeen = { at: -Infinity, who: "" as string };
+function stillHears(l: Listen): boolean {
+  const now = performance.now();
+  if (now - hearerSeen.at >= T.hearerCheckMs) hearerSeen = { at: now, who: hearerNow() };
+  return hearerSeen.who === l.provider;
+}
+const moved = (l: Listen) => new ProviderError(`Who hears you changed while you were speaking, so ${l.speech.name} was sent no more of it.`, { status: 409 });
+onListenerChosen(() => {
+  hearerSeen = { at: -Infinity, who: "" };
+  for (const l of [...listens.values()]) if (!l.over && !stillHears(l)) fail(l, moved(l));
+});
+
 // One piece of sound, in its turn.
 function take(l: Listen, pcm: Buffer) {
   if (l.over || l.soundEnded || !pcm.length) return;
+  if (!stillHears(l)) return fail(l, moved(l));
   const room = T.maxBytes - l.heard;
   const part = pcm.length > room ? pcm.subarray(0, room - (room % 2)) : pcm;
   if (part.length) {
@@ -421,13 +440,15 @@ function stop(l: Listen, pieces: number | null): Promise<{ text: string }> {
 // Start a listen with the chosen provider. Throws a line a person can read when there are no live
 // words to be had (no live service, no key) or too many are listening. velocity: a listen of
 // Velocity's, sent its words as well as dictation's (wordsFor in listen.service.ts).
-export function startListening(o: { velocity?: boolean } = {}) {
+// spokenFor: who the page said would hear (a provider's id): a listen for anyone else isn't started.
+export function startListening(o: { velocity?: boolean; spokenFor?: string } = {}) {
   const state = listenState();
   // Who hears isn't known (camp/listen.json can't be read): its line says so and names the file.
   if (state.unread) throw new ProviderError(state.reason ?? "Dictation is off: who hears you couldn't be read.");
   const hearer = liveFor(state);
   if (!hearer) throw new ProviderError(`${state.engine === "machine" ? "The model on this machine" : state.providerName} has no live words in Outpost yet. Dictation with it sends a clip when you let go.`);
   const { speech } = hearer;
+  if (o.spokenFor && o.spokenFor !== hearer.id) throw new ProviderError(`${speech.name} hears now, and that isn't who this was to be said to, so no listen was started.`, { status: 409 });
   const key = speech.key();
   if (!key) throw new ProviderError(state.reason ?? `Connect a ${speech.name} key to dictate with ${speech.name}.`);
   if ([...listens.values()].filter((x) => !x.over).length >= AT_ONCE) throw refused("busy", `${AT_ONCE} are listening at once already, which is the most. Stop one and try again.`);
