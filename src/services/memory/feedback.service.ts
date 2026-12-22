@@ -15,7 +15,7 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
-import { withFileLock } from "../../utils/filelock.js";
+import { appendLocked } from "../../utils/lockedappend.js";
 import { failed } from "../../stores/errlog.store.js";
 import { GENERAL, getProject, history, historyVersion, projectOf } from "../projects/conversations.service.js";
 import { CREW } from "../crew/crew.service.js";
@@ -181,10 +181,9 @@ export function skipRating(expedition: string, now = Date.now()): void {
   const turn = turnOf(expedition);
   if (!turn) throw new Error("That run isn't on record, so there's nothing to skip.");
   if (skippedRuns().has(expedition)) return;
-  withFileLock(SKIPPED_LOCK, () => {
-    appendLine(SKIPPED_PATH, JSON.stringify({ time: new Date(now).toISOString(), expedition }));
-    try { trimSkipped(now); } catch (e) { failed("trimming the skipped runs", e); }
-  });
+  appendLocked(SKIPPED_LOCK,
+    () => appendLine(SKIPPED_PATH, JSON.stringify({ time: new Date(now).toISOString(), expedition })),
+    () => { try { trimSkipped(now); } catch (e) { failed("trimming the skipped runs", e); } });
   emit({ type: "changed", what: "unrated" });
 }
 // The turns still to rate, newest first (the rules above).

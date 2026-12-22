@@ -11,6 +11,7 @@ import { expeditionDigest } from "./feed.store.js";
 import { changedFiles } from "../services/run/checkpoints.service.js";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
 import { withFileLock } from "../utils/filelock.js";
+import { appendLocked } from "../utils/lockedappend.js";
 import { w } from "../services/crew/words.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
 import { campFile } from "../config/paths.js";
@@ -92,9 +93,9 @@ function allSides(): Map<string, SideTurn[]> {
 export const sideTurns = (thread: string): SideTurn[] => allSides().get(thread) ?? [];
 export function recordSide(s: Omit<SideTurn, "time"> & { time?: string }): SideTurn {
   const row: SideTurn = { ...s, time: s.time ?? new Date().toISOString() };
-  withFileLock(SIDES_LOCK, () => appendLine(SIDES_PATH, JSON.stringify(row)));
-  sideCache = null;
-  if (sidesSinceCompact++ % 40 === 0) try { compactSides(); } catch { /* leave the file alone */ }
+  appendLocked(SIDES_LOCK,
+    () => { appendLine(SIDES_PATH, JSON.stringify(row)); sideCache = null; },
+    () => { if (sidesSinceCompact++ % 40 === 0) try { compactSides(); } catch { /* leave the file alone */ } });
   return row;
 }
 // Each side turn is written down when it's asked, when it's answered and when it's added, and only

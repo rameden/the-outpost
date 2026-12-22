@@ -19,7 +19,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
-import { withFileLock } from "../../utils/filelock.js";
+import { appendLocked } from "../../utils/lockedappend.js";
 import { archiveText } from "../../stores/archive.store.js";
 import { failed } from "../../stores/errlog.store.js";
 import { emit } from "../run/events.service.js";
@@ -266,12 +266,11 @@ export type ReviewEntry = {
 };
 export function logReview(e: ReviewEntry) {
   try {
-    withFileLock(REVIEW_LOCK, () => {
-      appendLine(REVIEW_LOG, JSON.stringify(e));
-      try { trimReviews(); } catch (err) { failed("trimming the review log", err); }
-    });
+    appendLocked(REVIEW_LOCK,
+      () => appendLine(REVIEW_LOG, JSON.stringify(e)),
+      () => { try { trimReviews(); } catch (err) { failed("trimming the review log", err); } });
     emit({ type: "changed", what: "log" });
-  } catch { /* the review still happened */ }
+  } catch (err) { failed("logging what a review cost", err); } // the review still happened
 }
 // Usage reads the whole log each time it's shown: the latest reviews one by one, and what every
 // review has ever cost. So the newest REVIEW_KEEP stay as they are, with any from the last eight days
@@ -282,11 +281,11 @@ const REVIEW_LOCK = campFile("review-log.lock");
 function trimReviews(now = Date.now()) {
   const all = reviews(), most = all.length - REVIEW_KEEP;
   if (most < REVIEW_SLACK) return;
-  const recent = all.findIndex((r) => !(now - Date.parse(r.time) > 8 * 86_400_000));
+  const recent = all.findIndex((r) => now - Date.parse(r.time) <= 8 * 86_400_000); // (a time that can't be read isn't recent)
   const old = all.slice(0, recent < 0 ? most : Math.min(most, recent));
   if (old.length < REVIEW_SLACK) return;
   if (!archiveText("review-log", "review-log", old.map((r) => JSON.stringify(r)).join("\n") + "\n")) return;
-  const past: ReviewEntry = { time: old.at(-1)!.time, kind: "past", count: old.reduce((n, r) => n + (r.count ?? 1), 0), costUsd: old.reduce((n, r) => n + r.costUsd, 0),
+  const past: ReviewEntry = { time: (old.filter((r) => !Number.isNaN(Date.parse(r.time))).at(-1) ?? old.at(-1)!).time, kind: "past", count: old.reduce((n, r) => n + (r.count ?? 1), 0), costUsd: old.reduce((n, r) => n + r.costUsd, 0),
     agent: "", model: "", runtime: "api", turns: 0, usage: zeroUsage(), memory: 0, skills: 0, refused: 0 };
   writeAtomic(REVIEW_LOG, [past, ...all.slice(old.length)].map((r) => JSON.stringify(r)).join("\n") + "\n");
 }

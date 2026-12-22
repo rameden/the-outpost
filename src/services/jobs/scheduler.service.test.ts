@@ -463,3 +463,26 @@ test("an inbox whose older entries can't be archived keeps them, and the new ent
     assert.equal(inboxEntries(1)[0].heading, "The new one");
   } finally { rmSync(ARCHIVE_DIR, { force: true }); rmSync(INBOX_PATH, { force: true }); }
 });
+
+test("a cut of the inbox never falls inside a report's code block", () => {
+  rmSync(ARCHIVE_DIR, { recursive: true, force: true });
+  rmSync(INBOX_PATH, { force: true });
+  const most = INBOX_KEEP + INBOX_SLACK;
+  const report = (i: number) => `\n## Entry ${i}\n\n\`\`\`md\n## In the code ${i}\n\`\`\`\n\nEnd ${i}\n`;
+  writeFileSync(INBOX_PATH, Array.from({ length: most }, (_, i) => report(i + 1)).join(""));
+  toInbox("The new one", "~~~\nleft open");
+  const text = readFileSync(INBOX_PATH, "utf8");
+  assert.ok(text.startsWith(`\n## Entry ${INBOX_SLACK + 2}\n`), text.slice(0, 40));
+  assert.equal(text.match(/^## (Entry|The new)/gm)!.length, INBOX_KEEP);
+  assert.match(text, /~~~\nleft open\n~~~\n$/, "one it left open is closed, or it would hide the entries after it");
+  rmSync(INBOX_PATH, { force: true });
+});
+
+test("a finished job's report is in the inbox, and the job isn't failed, when another process holds the inbox's lock", async () => {
+  watchJob("w-held");
+  setScript("w-held", "echo the kiln is at 900");
+  writeFileSync("camp/inbox.lock", `${process.ppid} someone-else\n`);
+  try { assert.equal(await pass("w-held"), "reported"); } finally { rmSync("camp/inbox.lock", { force: true }); }
+  assert.match(inboxEntries(1)[0].body, /the kiln is at 900/);
+  rmSync(INBOX_PATH, { force: true });
+});

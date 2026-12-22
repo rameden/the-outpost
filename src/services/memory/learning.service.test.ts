@@ -534,3 +534,19 @@ test("this week's reviews are never folded into the one line, nor any that can't
   assert.equal(L.reviews().length, most + 1);
   rmSync(ARCHIVE_DIR, { force: true });
 });
+
+test("a review whose time can't be read doesn't stop the older ones being folded", () => {
+  putLog([{ ...spent(30), time: "?" }, ...Array.from({ length: most }, () => spent(30))]);
+  L.logReview(spent(0));
+  assert.equal(L.reviews().length, L.REVIEW_KEEP + 1);
+  assert.ok(Date.parse(L.reviews()[0].time) > 0, "and the line they became has a time");
+  assert.deepEqual(sums(), [most + 2, (most + 2) / 2]);
+});
+
+test("what a review cost is written down when another process holds the log's lock", () => {
+  putLog([spent(1)]);
+  const lock = L.REVIEW_LOG.replace(/[^/]+$/, "review-log.lock");
+  writeFileSync(lock, `${process.ppid} someone-else\n`);
+  try { L.logReview(spent(0)); } finally { rmSync(lock, { force: true }); }
+  assert.deepEqual(sums(), [2, 1]);
+});

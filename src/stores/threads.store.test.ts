@@ -1,7 +1,7 @@
 // The record of every run: nothing written before is lost when a run is added or the file is tidied.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("threads");
@@ -259,4 +259,11 @@ test("side questions: the lines that no longer count are dropped, and no questio
   assert.deepEqual([0, 1, 2].map((t) => sideTurns(`t${t}`)), before, "and they read as they did");
   assert.ok(sideTurns("t0").every((s) => s.time === old && s.status === "done"), "asked when they were asked");
   assert.equal(compactSides(1), 0, "nothing left to drop");
+});
+
+test("a side question's answer is written down when another process holds the lock", () => {
+  writeFileSync("camp/sides.lock", `${process.ppid} someone-else\n`);
+  try { recordSide({ id: "held", thread: "t-held", question: "Q", answer: "A", status: "done" }); }
+  finally { rmSync("camp/sides.lock", { force: true }); }
+  assert.deepEqual(sideTurns("t-held").map((s) => s.answer), ["A"]);
 });
