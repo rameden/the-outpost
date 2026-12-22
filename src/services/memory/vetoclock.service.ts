@@ -5,7 +5,8 @@
 // The wall clock alone can't count it: set forward, it would end the day at once. So the time that has
 // gone by is added up here, a tick at a time (every minute, while a change is waiting out its day), and
 // each tick adds only what two clocks agree on: the wall's, and how long the machine has been up, which
-// setting the wall clock doesn't move. Where they differ, the shorter counts. So:
+// setting the wall clock doesn't move (macOS works it out from when it started, and moves that along with
+// the clock). Where they differ, the shorter counts. So:
 //
 //   - the clock set forward adds nothing; set back, it costs the one tick that saw it;
 //   - time the outpost was closed counts while the machine stayed up. After a restart of the machine only
