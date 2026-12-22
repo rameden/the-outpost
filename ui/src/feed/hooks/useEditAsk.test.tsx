@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { hear, type Ask } from "../../services/bus.service.ts";
-import { resendPlan, useEditAsk } from "./useEditAsk.tsx";
+import { forgetEditForks, resendPlan, useEditAsk } from "./useEditAsk.tsx";
 import { Resend, type ResendFrom } from "../context/Resend.tsx";
 import type { ExpNode } from "../reducer.ts";
 
@@ -21,7 +21,7 @@ beforeEach(() => {
     return Promise.resolve(new Response(JSON.stringify(r)));
   }));
 });
-afterEach(() => { unhear(); cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { unhear(); cleanup(); vi.unstubAllGlobals(); forgetEditForks(); });
 
 const run = (expId: string, more: Partial<ExpNode> = {}): ExpNode => ({ kind: "exp", id: `n-${expId}`, expId, task: `Asked in ${expId}`, source: "user", followUp: false,
   attachments: [], time: "", nodes: [], end: { status: "done", seconds: 1, changed: 0, workspaces: {} as any }, ...more });
@@ -88,6 +88,44 @@ test("the first message has nothing before it: it starts a new conversation in t
   fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", metaKey: true });
   await waitFor(() => expect(calls).toEqual([{ path: "/api/send", body: { text: "Asked in r1", attachments: [], project: "p1" } }]));
   expect(heard).toContainEqual({ do: "open-conversation", id: "t-fresh" });
+});
+
+test("a send that fails after the copy was made: the next try goes into the same copy, not a new one each time", async () => {
+  const keys: (string | undefined)[] = [];
+  let sends = 0;
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    calls.push({ path: url, body });
+    keys.push((init?.headers as Record<string, string>)["x-idempotency-key"]);
+    if (url === "/api/fork") return Promise.resolve(new Response(JSON.stringify({ ok: true, thread: "t-copy", expedition: `fork-${calls.filter((c) => c.path === "/api/fork").length}`, restored: [], skipped: [] })));
+    // The first send gets no answer; the second is turned down; the third goes.
+    sends++;
+    if (sends === 1) return Promise.reject(new TypeError("Failed to fetch"));
+    if (sends === 2) return Promise.resolve(new Response(JSON.stringify({ error: "Everything is paused." }), { status: 409 }));
+    return Promise.resolve(new Response(JSON.stringify({ ok: true, id: "new", position: 0, attached: 0, thread: "t-copy" })));
+  }));
+  draw(run("r2"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Your message, changed" }), { target: { value: "Asked better" } });
+  const send = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); }); };
+  await send();
+  expect((await screen.findByRole("alert")).textContent).toContain("Failed to fetch");
+  await send();
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Everything is paused."));
+  await send();
+  await waitFor(() => expect(heard).toContainEqual({ do: "open-conversation", id: "t-copy" }));
+  expect(calls.map((c) => c.path)).toEqual(["/api/fork", "/api/send", "/api/send", "/api/send"]);
+  expect(calls.slice(1).map((c) => c.body.replyTo)).toEqual(["fork-1", "fork-1", "fork-1"]);
+  // The try that got no answer and the one after it are one attempt to the camp; the one after a refusal is new.
+  expect(keys[2]).toBe(keys[1]);
+  expect(keys[3]).not.toBe(keys[2]);
+
+  // Sent: the next edit of the same message is a new copy.
+  cleanup();
+  draw(run("r2"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await send();
+  await waitFor(() => expect(calls.filter((c) => c.path === "/api/fork")).toHaveLength(2));
 });
 
 test("Esc or Cancel leaves it as it was", () => {

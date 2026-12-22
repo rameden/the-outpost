@@ -29,6 +29,8 @@ export function PullRequests({ store, setView }: { store: FeedStore; setView: (v
   const [read, setRead] = useState<OpenPulls | null>(kept);
   const [note, setNote] = useState("");
   const [checking, setChecking] = useState(false);
+  // (Try again asks the camp again when it was the camp that didn't answer, and has the camp ask
+  // GitHub now when it was GitHub that couldn't be read.)
   // A read that failed is tried again by itself, a little later each time, not left until the
   // five-minute look: the panel would say "Asking GitHub…" beside the error until then.
   const fails = useRef(0);
@@ -66,7 +68,7 @@ export function PullRequests({ store, setView }: { store: FeedStore; setView: (v
         </>}
         {" "}<Button small variant="quiet" icon="refresh" onClick={() => void load(true)} disabled={checking}>{checking ? "Checking…" : "Refresh"}</Button>
       </p>
-      {(note || read?.error) && <Banner tone="bad" title="GitHub couldn't be read:" actions={<Button small disabled={checking} onClick={() => void load(!!read)}>Try again</Button>}>{note || read?.error}</Banner>}
+      {(note || read?.error) && <Banner tone="bad" title="GitHub couldn't be read:" actions={<Button small disabled={checking} onClick={() => void load(!note)}>Try again</Button>}>{note || read?.error}</Banner>}
       <h3 className="pulls-head">Yours</h3>
       {read && !pulls.length ? <EmptyState title="Nothing open">Pull requests you open in a linked repository show here, with their checks and reviews.</EmptyState> : (
         <ul className="list">

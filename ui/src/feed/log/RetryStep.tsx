@@ -8,7 +8,7 @@ import { useContext, useState } from "react";
 import { Button } from "../../parts/parts.tsx";
 import { complain } from "../../components/StatusLine.tsx";
 import { errorText } from "../../services/api.service.ts";
-import { sendOnce } from "../../services/sendonce.service.ts";
+import { CAMP_SAYS, sendOnce } from "../../services/sendonce.service.ts";
 import { crewName, leadName } from "../../utils/format.ts";
 import { RunOf } from "../context/RunOf.tsx";
 import type { QuestNode } from "../reducer.ts";
@@ -27,7 +27,7 @@ export function RetryStep({ quest }: { quest: QuestNode }) {
   async function retry() {
     setSending(true);
     try {
-      if (live) await sendOnce("/api/retry-step", { id: run!.expId, step: n });
+      if (live) await sendOnce("/api/retry-step", { id: run!.expId, step: n }, CAMP_SAYS);
       else await sendOnce("/api/send", { text: `Step ${n} came back unfinished. Send ${who} out on it again, with the same brief.`, replyTo: run!.expId });
       setSent(true);
     } catch (e) {

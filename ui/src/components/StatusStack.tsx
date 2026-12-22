@@ -7,7 +7,7 @@
 
 import { useMemo, useState } from "react";
 import { api, errorText, refused, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { findNodes, stepState, type ExpNode, type PlanNode } from "../feed/reducer.ts";
 import { StatusStack as StatusStackPart, type Crew as PartCrew } from "../parts/parts.tsx";
@@ -81,8 +81,8 @@ export function StatusStack({ S, store, anchor, live, draftKey, refresh }: {
       onCancel={(i) => setErrors((e) => ({ ...e, [queue[i].id]: "" }))}
       // Said to the working run now, and so no longer waiting behind it.
       // One step at the camp (said, and off the queue), so a press that got no answer can't be said twice.
-      onSteer={(i) => void act(queue[i], () => sendOnce("/api/queue/steer", { id: queue[i].id, run: live }))}
-      onRemove={(i) => void act(queue[i], () => sendOnce("/api/stop", { id: queue[i].id }))}
-      onRelease={(i) => void act(queue[i], () => sendOnce("/api/queue/release", { id: queue[i].id }))} />
+      onSteer={(i) => void act(queue[i], () => sendOnce("/api/queue/steer", { id: queue[i].id, run: live }, CAMP_SAYS))}
+      onRemove={(i) => void act(queue[i], () => sendOnce("/api/stop", { id: queue[i].id }, CAMP_SAYS))}
+      onRelease={(i) => void act(queue[i], () => sendOnce("/api/queue/release", { id: queue[i].id }, CAMP_SAYS))} />
   );
 }

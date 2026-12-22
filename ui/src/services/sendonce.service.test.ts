@@ -1,7 +1,7 @@
 // sendOnce: one key for one attempt, kept until it's answered, so a second press is the same
 // attempt and not a second piece of work.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MaybeSent, SURE_FOR_MS, sendOnce } from "./sendonce.service.ts";
+import { CAMP_SAYS, MaybeSent, SURE_FOR_MS, sendOnce } from "./sendonce.service.ts";
 
 type Call = { path: string; body: unknown; key: string | undefined; answer: (r: Response) => void; fail: (e: Error) => void };
 let calls: Call[] = [];
@@ -124,4 +124,16 @@ test("a refused choice leaves the slot free for another", async () => {
   await expect(a).rejects.toThrow("No.");
   void sendOnce("/api/send", { text: "B", replyTo: "e1" }, { slot: "choices:e1" });
   expect(calls).toHaveLength(2);
+});
+
+test("what the camp itself refuses twice (a card's answer, a Resume, a Stop) is sent however late, as a new attempt", async () => {
+  const first = sendOnce("/api/answer", { id: "q1", answer: "y" }, CAMP_SAYS);
+  calls[0].fail(dropped());
+  await expect(first).rejects.toThrow();
+  await vi.advanceTimersByTimeAsync(SURE_FOR_MS + 1000);
+  const late = sendOnce("/api/answer", { id: "q1", answer: "y" }, CAMP_SAYS);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].key).not.toBe(calls[0].key);
+  calls[1].answer(json({ error: "That question was already answered" }, 404));
+  await expect(late).rejects.toThrow("already answered");
 });

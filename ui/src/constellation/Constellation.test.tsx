@@ -510,3 +510,17 @@ test("opened over the page from elsewhere: Tab stays inside the map, and focus g
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(opener);
 });
+
+test("a line's history that couldn't be read says so, with a way to try again, and isn't said to be empty", async () => {
+  let fail = true;
+  answer = (path) => (path.startsWith("/api/memory/why") && fail ? new Response(JSON.stringify({ error: "The camp isn't answering." }), { status: 500 }) : undefined);
+  open();
+  fireEvent.click(await star(/^Use British spelling Scribe/));
+  const panel = within(screen.getByRole("complementary", { name: "The line you picked" }));
+  await waitFor(() => expect(panel.getByRole("alert").textContent).toMatch(/^When it was used couldn't be read: The camp isn't answering\./));
+  expect(panel.queryByText(/Nothing on record yet/)).toBeNull();
+  fail = false;
+  fireEvent.click(panel.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(panel.getByText("Found with recall")).toBeTruthy());
+  expect(panel.queryByRole("alert")).toBeNull();
+});

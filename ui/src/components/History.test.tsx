@@ -646,3 +646,40 @@ test("a project's folders hold the conversations filed in them; new ones are nam
   await vi.waitFor(() => expect(posts.length).toBe(1));
   expect(posts[0].body).toEqual({ action: "category.add", id: "p1", name: "R&D" });
 });
+
+test("a project page that couldn't be read says so in place of its notes, with no Edit, and reads again by itself", async () => {
+  let fail = true;
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    asked.push(String(path));
+    if (String(path).startsWith("/api/project?") && !fail) return new Response(JSON.stringify(PAGE), { status: 200 });
+    return new Response(JSON.stringify({ error: "The camp isn't answering." }), { status: 500 });
+  }));
+  render(<ProjectPage S={S} store={createFeedStore()} project={HISTORY.projects[1]} setView={() => {}} refresh={() => {}} patch={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  // Not "nothing yet": an Edit from there would save over notes that are really there.
+  expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(Array(2).fill("This couldn't be read: The camp isn't answering. Try again"));
+  expect(screen.queryByText(/Not surveyed yet/)).toBeNull();
+  const edits = () => screen.getAllByRole("button", { name: "Edit" }).length; // the project's own Edit is always there
+  expect(edits()).toBe(1);
+  const reads = () => asked.filter((p) => p.startsWith("/api/project?")).length;
+  expect(reads()).toBe(1);
+
+  fail = false;
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(reads()).toBe(2);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(/Tests live next to the code/)).toBeTruthy();
+  expect(screen.getByText(/Not surveyed yet/)).toBeTruthy();
+  expect(edits()).toBe(3);
+});
+
+test("a search that didn't come back says so, and isn't said to have found nothing", async () => {
+  vi.useRealTimers();
+  setup();
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "The camp isn't answering." }), { status: 500 })));
+  fireEvent.change(screen.getByRole("textbox", { name: "Search conversations" }), { target: { value: "guard" } });
+  await vi.waitFor(() => expect(screen.getByText(`The search for "guard" didn't come back.`)).toBeTruthy());
+  expect(screen.getByText(/The camp isn't answering\. Change what you typed to look again\./)).toBeTruthy();
+  expect(screen.queryByText(/Nothing mentions/)).toBeNull();
+});

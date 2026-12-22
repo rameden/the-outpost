@@ -37,7 +37,13 @@ export interface SendOpts {
   // What this is one of, where only one of several sends may be done (a pick among choices): a
   // different send for the same slot, after one that got no answer, is asked about first.
   slot?: string;
+  // "send": the camp itself turns a repeat of this down (a card already answered, a run already
+  // resumed or stopped, a message already off the queue), so a try long after one that got no
+  // answer is simply sent, and the camp says what became of the first.
+  late?: "send";
 }
+// For those sends, in one word at the call.
+export const CAMP_SAYS: SendOpts = { late: "send" };
 
 const settled = (what: string, a: Attempt) => {
   if (attempts.get(what) === a) attempts.delete(what);
@@ -52,7 +58,8 @@ export function sendOnce<T = unknown>(path: string, body: object = {}, opts: Sen
   let a = attempts.get(what);
   if (a?.lost !== undefined && now - a.lost > SURE_FOR_MS) {
     settled(what, a);
-    return Promise.reject(new MaybeSent(MAYBE));
+    if (opts.late !== "send") return Promise.reject(new MaybeSent(MAYBE));
+    a = undefined;
   }
   const other = opts.slot ? slots.get(opts.slot) : undefined;
   if (other && other !== what) {

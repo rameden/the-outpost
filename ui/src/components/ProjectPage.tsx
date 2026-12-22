@@ -3,7 +3,8 @@
 // worktrees and files its conversations have touched, its scheduled jobs, and every conversation
 // filed under it. Sending from here starts a new conversation in the project.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRead } from "../hooks/useRead.ts";
 import { api, errorText } from "../services/api.service.ts";
 import { sendOnce } from "../services/sendonce.service.ts";
 import { activityOf, type View } from "../feed/conversation.ts";
@@ -51,14 +52,16 @@ function Folder({ S, name, refresh }: { S: CampState; name: string; refresh: () 
 }
 
 // Text the crew keeps (or you edit by hand): shown formatted, with an Edit that turns it into a box.
-function Editable({ label, hint, text, empty, onSave }: { label: string; hint: string; text: string; empty: React.ReactNode; onSave: (text: string) => Promise<void> }) {
+// unread: the text hasn't been read from the camp (yet, or the read failed): said in its place, and
+// there's no Edit, since the box would open empty over what's really there and Save would replace it.
+function Editable({ label, hint, text, empty, onSave, unread }: { label: string; hint: string; text: string; empty: React.ReactNode; onSave: (text: string) => Promise<void>; unread?: React.ReactNode }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <section className="proj-about">
       <div className="proj-section-head">
         <div className="section-label">{label}</div>
         {draft === null
-          ? <LinkButton icon={false} onClick={() => setDraft(text)}>Edit</LinkButton>
+          ? !unread && <LinkButton icon={false} onClick={() => setDraft(text)}>Edit</LinkButton>
           : <span className="proj-edit-actions">
               <LinkButton icon={false} onClick={() => setDraft(null)}>Cancel</LinkButton>
               <Button small variant="primary" onClick={async () => { try { await onSave(draft); setDraft(null); } catch (e) { complain(errorText(e)); } }}>Save</Button>
@@ -66,6 +69,7 @@ function Editable({ label, hint, text, empty, onSave }: { label: string; hint: s
       </div>
       {draft !== null
         ? <><TextArea className="proj-edit" aria-label={label} value={draft} onChange={(ev) => setDraft(ev.target.value)} /><div className="pc-hint">{hint}</div></>
+        : unread ? <div className="meta">{unread}</div>
         : text ? <Markdown text={text} /> : <div className="meta">{empty}</div>}
     </section>
   );
@@ -78,7 +82,13 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
   const activity = useFeed(store, activityOf);
   const list = doneLast(ofProject(S, project.id));
   const general = project.id === "general";
-  const [page, setPage] = useState<ProjectPageData | null>(null);
+  // What the camp keeps about the project. A read that fails says so and is tried again; what was
+  // read before stays on the page meanwhile, and "nothing yet" is only said of a read that came back.
+  const read = useRead(() => api<ProjectPageData>(`/api/project?id=${encodeURIComponent(project.id)}`), [project.id]);
+  const page = read.value;
+  const unread = page ? undefined
+    : read.error ? <span role="alert">This couldn't be read: {read.error} <LinkButton icon={false} inherit onClick={read.again}>Try again</LinkButton></span>
+    : "Reading…";
   const [surveying, setSurveying] = useState(false);
   // Reloaded when anything about the project's conversations changes (a run ends, a note is saved).
   const stamp = `${list.length}:${list[0]?.updated ?? ""}:${list[0]?.status ?? ""}`;
@@ -86,11 +96,15 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
   // Worktrees whose pull request is merged: no "Pull request…" for those. There's no strip under a
   // title here to offer "Remove the worktree", so the box keeps that one.
   const mergedWork = useMemo(() => ({ paths: new Set((S.prs ?? []).filter((p) => p.state === "MERGED").map((p) => p.path)), strip: false }), [S.prs]);
+  const readAgain = read.again;
+  const seen = useRef(`${project.id}\u0000${stamp}\u0000${saves}`);
   useEffect(() => {
-    let current = true;
-    api<ProjectPageData>(`/api/project?id=${encodeURIComponent(project.id)}`).then((p) => { if (current) setPage(p); }, () => { if (current) setPage(null); });
-    return () => { current = false; };
-  }, [project.id, stamp, saves]);
+    const now = `${project.id}\u0000${stamp}\u0000${saves}`;
+    if (seen.current === now) return; // (the first read, and a move to another project, are the hook's own)
+    const moved = !seen.current.startsWith(`${project.id}\u0000`);
+    seen.current = now;
+    if (!moved) readAgain();
+  }, [project.id, stamp, saves, readAgain]);
 
   const save = (action: "project.notes" | "project.brief", body: object) => async (text: string) => {
     const r = await api<{ history: History }>("/api/history", { action, id: project.id, ...body, [action === "project.notes" ? "notes" : "brief"]: text });
@@ -166,12 +180,12 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
       </section>
 
       {!general && hasFolders && (
-        <Editable label="Survey of the project" text={page?.brief ?? ""} onSave={save("project.brief", {})}
+        <Editable label="Survey of the project" text={page?.brief ?? ""} unread={unread} onSave={save("project.brief", {})}
           hint={`Markdown. The ${w("crew")} sees this in every conversation in the project.`}
           empty={<>Not surveyed yet. <LinkButton icon={false} inherit disabled={surveying} onClick={() => setAskSurvey(true)}>Survey this project</LinkButton> and the {nameNow("Scout")} will write up its stack, layout, and commands, so the {w("crew")} stops rediscovering them.</>} />
       )}
       {!general && (
-        <Editable label={`What the ${w("crew")} has learned here`} text={page?.notes ?? ""} onSave={save("project.notes", {})}
+        <Editable label={`What the ${w("crew")} has learned here`} text={page?.notes ?? ""} unread={unread} onSave={save("project.notes", {})}
           hint={`One lesson per line. The ${w("crew")} adds to this with project_remember; it's loaded only in this project.`}
           empty={`Nothing yet. As the ${w("crew")} works here they keep what's worth remembering about this project: its layout, the commands that work, how you like things done.`} />
       )}

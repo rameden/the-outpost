@@ -8,7 +8,7 @@
 
 import { useState } from "react";
 import { errorText } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { plural } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 import { Banner, Button, WaitingList, WaitingRow } from "../parts/parts.tsx";
@@ -26,7 +26,7 @@ export function Chained({ S, onOpen, refresh }: { S: CampState; onOpen: (id: str
   const all = [...S.running, ...S.queued];
   const act = async (path: string, id: string) => {
     setBusy(id); setError("");
-    try { await sendOnce(path, { id }); refresh(); } catch (e) { setError(errorText(e)); }
+    try { await sendOnce(path, { id }, CAMP_SAYS); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   return (

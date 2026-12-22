@@ -6,10 +6,10 @@
 // it's pressed again (ui/src/services/sendonce.service.ts counts on it). The time counts from when
 // the work was answered, not from when it was asked, and again from each repeat: a page that
 // keeps trying keeps being told.
-export const REMEMBERED_MS = 15 * 60_000;
-
 import type http from "node:http";
 import { send } from "./http.js";
+
+export const REMEMBERED_MS = 15 * 60_000;
 
 export type Answer = { status: number; body: unknown };
 type Seen = { at: number; answer: Promise<Answer>; via: string; done: boolean };

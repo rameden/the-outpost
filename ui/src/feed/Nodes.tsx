@@ -5,7 +5,7 @@
 
 import { memo, useContext, useState, type ReactNode } from "react";
 import { errorText, refused, statusOf } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { say } from "../services/bus.service.ts";
 import { AttachmentChip } from "../components/AttachmentChip.tsx";
 import { autoName, clock, crewName, cx, handlesNow, leadName, nameNow, plural, shortModel, shown, spaced } from "../utils/format.ts";
@@ -162,7 +162,7 @@ function NextStepButton({ next }: { next: NextStepOffer }) {
   if (state === "gone") return null;
   async function send() {
     setState("sending");
-    try { await sendOnce("/api/send", { next: next.id }); setState("gone"); }
+    try { await sendOnce("/api/send", { next: next.id }, CAMP_SAYS); setState("gone"); }
     catch (e) {
       // Only the camp's refusal says it's gone (it was sent already, or the conversation has moved
       // on). With no answer it may not have been taken: the button stays, and pressing it again is
@@ -205,7 +205,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
   // Stop just this expedition (its id goes along), leaving the others running.
   async function stopIt() {
     setStop("stopping");
-    try { await sendOnce("/api/stop", { id: exp.expId }); }
+    try { await sendOnce("/api/stop", { id: exp.expId }, CAMP_SAYS); }
     catch (e) {
       // 409: there was nothing left to stop, so it has finished and its ending is on the way. Any
       // other failure and it's still running: Stop comes back, and says it didn't work.
@@ -217,7 +217,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
   // Cut off, stopped, failed, or out of turns: start again from what it had done.
   async function resume() {
     setResuming(true);
-    try { await sendOnce("/api/send", { resume: exp.expId }); } catch (e) { setResuming(false); complain(errorText(e)); }
+    try { await sendOnce("/api/send", { resume: exp.expId }, CAMP_SAYS); } catch (e) { setResuming(false); complain(errorText(e)); }
   }
 
   return (

@@ -46,6 +46,30 @@ test("two running expeditions show as two cards, each with its own words", () =>
   expect(within(card("Research memory")).queryByText(/Plan for/)).toBeNull();
 });
 
+test("a Stop that fails puts Stop back and says it didn't work; only the camp saying nothing is running takes it away", async () => {
+  const { hear } = await import("../services/bus.service.ts");
+  const told: string[] = [];
+  const off = hear((ask) => { if (ask.do === "tell") told.push(ask.text); });
+  twoExpeditions();
+  // No answer at all: the run is still going, so its Stop is still there to press.
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+  await act(async () => { fireEvent.click(within(card("Write the changelog")).getByRole("button", { name: "Stop" })); });
+  expect(within(card("Write the changelog")).getByRole("button", { name: "Stop" })).toHaveProperty("disabled", false);
+  expect(told).toEqual(["That didn't stop it: Failed to fetch"]);
+  // A fault at the camp: the same.
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "It broke." }), { status: 500 })));
+  await act(async () => { fireEvent.click(within(card("Write the changelog")).getByRole("button", { name: "Stop" })); });
+  expect(within(card("Write the changelog")).getByRole("button", { name: "Stop" })).toHaveProperty("disabled", false);
+  expect(told.at(-1)).toBe("That didn't stop it: It broke.");
+  // 409: it had finished already, so there's nothing to stop and nothing to say.
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Nothing is running" }), { status: 409 })));
+  await act(async () => { fireEvent.click(within(card("Write the changelog")).getByRole("button", { name: "Stop" })); });
+  expect(within(card("Write the changelog")).queryByRole("button", { name: /Stop/ })).toBeNull();
+  expect(told).toHaveLength(2);
+  expect(within(card("Research memory")).getByRole("button", { name: "Stop" })).toBeTruthy();
+  off();
+});
+
 test("Stop posts that expedition's id, and only that card stops", async () => {
   const store = twoExpeditions();
   await act(async () => { fireEvent.click(within(card("Write the changelog")).getByRole("button", { name: "Stop" })); });

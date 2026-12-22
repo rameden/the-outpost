@@ -5,7 +5,7 @@
 
 import { useContext, useState, type KeyboardEvent } from "react";
 import { Resend } from "../context/Resend.tsx";
-import { errorText, refused } from "../../services/api.service.ts";
+import { errorText, statusOf } from "../../services/api.service.ts";
 import { sendOnce } from "../../services/sendonce.service.ts";
 import { say } from "../../services/bus.service.ts";
 import { Confirm } from "../../components/Confirm.tsx";
@@ -63,8 +63,8 @@ export function useEditAsk(exp: ExpNode) {
           const r = await sendOnce<SendResult>("/api/send", { text: said, attachments, replyTo: f.expedition });
           thread = r.thread;
         } catch (e) {
-          // A copy from an earlier try that the camp now turns down (it was deleted meanwhile, say) isn't tried a third time.
-          if (had && refused(e)) forks.delete(slot);
+          // A copy from an earlier try that the camp no longer has (it was deleted meanwhile) isn't tried again.
+          if (had && statusOf(e) === 404) forks.delete(slot);
           throw e;
         }
         forks.delete(slot);
