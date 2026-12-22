@@ -218,8 +218,8 @@ test("paused: triggers aren't polled and nothing is marked as seen", async () =>
   const { pollTrigger, saveTriggers, loadTriggers } = await import("../../src/services/jobs/triggers.service.ts");
   let polled = 0;
   const sources = {
-    githubIssues: async () => [], githubPulls: async () => [], jiraText: async () => "", linearIssues: async () => ({ items: [], more: false }), linearText: async () => "",
-    jiraTickets: async () => { polled++; return [{ id: "T-2", title: "new one", url: "https://example.com/T-2", body: "" }]; },
+    githubIssues: async () => ({ items: [] }), githubPulls: async () => ({ items: [] }), jiraText: async () => "", linearIssues: async () => ({ items: [], more: false }), linearText: async () => "",
+    jiraTickets: async () => { polled++; return { items: [{ id: "T-2", title: "new one", url: "https://example.com/T-2", body: "" }] }; },
   };
   const trigger = { name: "tickets", kind: "jira" as const, task: "Look at it", enabled: true, created: new Date().toISOString(), seen: ["T-1"], primed: true };
   saveTriggers([trigger]);

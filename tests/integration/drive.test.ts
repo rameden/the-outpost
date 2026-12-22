@@ -155,7 +155,7 @@ test("new feedback starts work once; a new pull request's description is left al
   const made = T.cleanTrigger({ name: "my-prs", kind: "github-pr", link: link.name, describe: true }) as any;
   T.saveTriggers([made]);
   let list = [P.readPull(reviewed(), "ryley", link.name)];
-  const sources = { ...T.defaultSources, githubPulls: async (l: string, describe: boolean) => { assert.equal(l, link.name); return T.pullItems(list, describe); } };
+  const sources = { ...T.defaultSources, githubPulls: async (l: string, describe: boolean) => { assert.equal(l, link.name); return { items: T.pullItems(list, describe) }; } };
   const current = () => T.loadTriggers()[0];
   const ids = async () => (await T.pollTrigger(current(), sources)).map((i) => i.id.replace(/@.*/, "@…"));
   assert.deepEqual(await ids(), [], "the first look only notes what's there");

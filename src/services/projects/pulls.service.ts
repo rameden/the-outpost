@@ -348,6 +348,7 @@ export type Pull = {
   earlier: number;          // things said before your last push that aren't repeated in `said`
   heard: Said[];            // the latest of everything other people said, resolved or not, each cut short (the retro reads these)
   rounds: number;           // rounds of review: feedback, then a push, is one round
+  pushed?: string;          // when its latest commit was made
   mark: string;             // changes when there's new feedback or newly failing checks; empty when nothing waits on you
 };
 export type Pulls = { fetched: string; login: string; pulls: Pull[]; error?: string };
@@ -461,7 +462,7 @@ export function readPull(n: any, me: string, link: string): Pull {
     review: reviewOf(n.reviewDecision),
     conflicts: n.mergeable === "CONFLICTING",
     failing, pending, said, unresolved: threads.filter((t) => !t.isResolved && lines(t).length).length, earlier: everything.length - said.length,
-    heard: [...everything].sort((a, b) => a.when.localeCompare(b.when)).slice(-HEARD).map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, mark,
+    heard: [...everything].sort((a, b) => a.when.localeCompare(b.when)).slice(-HEARD).map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, ...(pushed ? { pushed } : {}), mark,
   };
 }
 
