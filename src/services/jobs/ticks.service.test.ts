@@ -2,7 +2,7 @@
 // last try for the night in the inbox too, not only in errors.jsonl.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("ticks");
@@ -10,7 +10,7 @@ const T = await import("./ticks.service.ts");
 const N = await import("./nightshift.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { INBOX_PATH, cutOffHere } = await import("./scheduler.service.ts");
-const { setDrive } = await import("../outposts/settings.service.ts");
+const { setDrive, setUploadKeepDays } = await import("../outposts/settings.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
 after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
@@ -36,6 +36,33 @@ test("a night shift that couldn't finish says so on the page, and in the inbox o
   assert.ok(notices.every((t) => t.startsWith("The night shift couldn't finish")));
   assert.match(notices.at(-1)!, /waits for the next night/);
   assert.ok(existsSync(INBOX_PATH) && /## Night shift didn't finish/.test(readFileSync(INBOX_PATH, "utf8")), "the last one is in the inbox");
+});
+
+test("a clean-up that can't tell what's safe to delete says so in the feed once, with the file and why, and again only when it's news", async () => {
+  const { saveUpload } = await import("../run/attachments.service.ts");
+  const batch = "2026-01-01-abcdef", then = new Date(Date.now() - 400 * 86_400_000);
+  const { path } = saveUpload({ name: "a.png", data: "eA==", batch });
+  utimesSync(path, then, then); utimesSync(`camp/uploads/${batch}`, then, then);
+  setUploadKeepDays(30);
+  const notices: string[] = [];
+  const off = onEvent((e) => { if (e.type === "notice" && e.who === "Housekeeping") notices.push(e.text); });
+  const archive = "camp/archive/feed/2026.jsonl.gz";
+  mkdirSync("camp/archive/feed", { recursive: true });
+  const twice = async () => { for (let i = 0; i < 2; i++) { await T.tidyUploads(); await T.tidyOldReports(); } return notices.splice(0); };
+  try {
+    writeFileSync(archive, "half");
+    const said = await twice();
+    assert.equal(said.length, 2, "once for the uploads and once for the reports");
+    assert.match(said[0], /^Unused uploads weren't all cleared\. .*camp\/archive\/feed\/2026\.jsonl\.gz can't be read right: /);
+    assert.match(said[1], /^Couldn't work out which bug reports are still referred to.*camp\/archive\/feed\/2026\.jsonl\.gz can't be read right: /);
+    assert.ok(existsSync(path));
+    rmSync(archive);
+    utimesSync(path, new Date(), new Date()); // (kept for another day, to be asked about again)
+    assert.deepEqual(await twice(), [], "put right: nothing to say");
+    utimesSync(path, then, then); utimesSync(`camp/uploads/${batch}`, then, then);
+    writeFileSync(archive, "half");
+    assert.equal((await twice()).length, 2, "and the same trouble again is news");
+  } finally { off(); rmSync(archive, { force: true }); setUploadKeepDays(null); }
 });
 
 // ---------- Unasked work that keeps failing ----------
@@ -170,7 +197,6 @@ const { SCHEDULER_LOCK, releaseScheduler } = await import("./scheduler.service.t
 const { markCampClosing } = await import("../run/oplog.service.ts");
 const { enqueue } = await import("../run/queue.service.ts");
 const { processStart } = await import("../../utils/procstart.ts");
-const { rmSync } = await import("node:fs");
 const dueJob = (name: string) => ({ name, schedule: "every 1h", task: "Read it.", created: "2026-01-01T00:00:00.000Z", enabled: true, lastRun: "2026-03-01T09:00:00.000Z" });
 // What the feed gets while `fn` runs: a job's own lines (how a run ended, or a notice under its name), and the other notices.
 function fedBy(fn: () => void): { jobs: { name: string; outcome: string; text: string }[]; notices: string[] } {
