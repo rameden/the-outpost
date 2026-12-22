@@ -1,6 +1,6 @@
 import { kTok, money, plural, shortModel, when } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
-import { Disclosure, Pill, Plate, PlateBody } from "../parts/parts.tsx";
+import { Disclosure, Pill, Plate, PlateBody, SpecTable } from "../parts/parts.tsx";
 
 // Usage: what the learning reviews cost, apart from the runs they looked at.
 export function ReviewSpend({ S }: { S: CampState }) {
@@ -28,6 +28,20 @@ export function ReviewSpend({ S }: { S: CampState }) {
           );
         })}
       </ul>
+    </Disclosure>
+  );
+}
+
+// Usage: what the camp's own small jobs cost (naming a conversation, tidying notes, the brief), by what each was.
+export function SmallSpend({ S }: { S: CampState }) {
+  const r = S.spend.small;
+  if (!r?.count) return null;
+  return (
+    <Disclosure summary={<>Small jobs: <b>{money(r.today)}</b> today, <b>{money(r.week)}</b> in the last 7 days, <b>{money(r.total)}</b> in all ({r.count} {plural(r.count, "job")}). Counted in the totals above.</>}>
+      {r.jobs.length ? (
+        <SpecTable columns={[{ key: "what", label: "In the last 7 days", rowHead: true }, { key: "count", label: "Times", num: true }, { key: "cost", label: "Cost", num: true }]}
+          rows={r.jobs.map((j) => ({ what: j.what, count: j.count, cost: money(j.cost) }))} />
+      ) : <div className="meta">None in the last 7 days.</div>}
     </Disclosure>
   );
 }

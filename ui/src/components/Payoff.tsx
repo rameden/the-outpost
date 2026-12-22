@@ -10,6 +10,7 @@ import type { Payoff } from "../types/camp.ts";
 import { SpecTable } from "../parts/parts.tsx";
 
 import { a as an } from "../utils/words.ts";
+const SMALL = "Small jobs";
 // One line per thing, in plain words: what it was used for, what came of it, what it used.
 export function payoffRows(p: Payoff): { what: string; came: string; cost: number | null }[] {
   const rows: { what: string; came: string; cost: number | null }[] = [];
@@ -25,6 +26,7 @@ export function payoffRows(p: Payoff): { what: string; came: string; cost: numbe
   if (p.fixups) rows.push({ what: "Failed checks sent back", came: `${p.fixups} ${plural(p.fixups, "time")} ${an("crew")} member was sent back to fix what its change broke`, cost: u.fixup.cost });
   if (u.feedback.runs || p.prs.feedbackRounds) rows.push({ what: "Pull request feedback", came: `${p.prs.feedbackRounds} ${plural(p.prs.feedbackRounds, "round")} brought in and answered`, cost: u.feedback.cost });
   if (u.chronicle.runs) rows.push({ what: "Chronicles", came: `${u.chronicle.runs} written`, cost: u.chronicle.cost });
+  if (u.small?.runs) rows.push({ what: SMALL, came: `${u.small.runs} done: titles, descriptions, notes and the like`, cost: u.small.cost });
   if (p.prs.seen) {
     const h = p.prs.medianHoursToPr;
     const took = h === null ? "" : h < 1 ? ", typically under an hour from the first message to the pull request" : h < 48 ? `, typically about ${Math.round(h)} ${plural(Math.round(h), "hour")} from the first message to the pull request` : `, typically about ${Math.round(h / 24)} days from the first message to the pull request`;
@@ -43,7 +45,7 @@ export function PayoffSection({ project, reloadKey, estimated }: { project: { id
   }, [project.id, reloadKey]);
   if (!p?.usage) return null;
   const rows = payoffRows(p);
-  if (rows.length < 2) return null; // only the work itself: nothing to weigh yet
+  if (rows.filter((r) => r.what !== SMALL).length < 2) return null; // only the work itself: nothing to weigh yet
   return (
     <section>
       <div className="section-label">Is it paying off? · last {p.days} days</div>

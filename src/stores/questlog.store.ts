@@ -55,7 +55,8 @@ export type QuestEntry = {
 
 // A line that is the crew's work: every one but a Velocity turn, which works the app, and a small job
 // of the camp's own. Those two are counted only for what they cost. What counts runs (the weekly review, the reports, the log read out) asks this.
-export const isWork = (q: Pick<QuestEntry, "kind">): boolean => q.kind !== "velocity" && q.kind !== "small";
+export const isWork = (q: Pick<QuestEntry, "kind">): boolean => q.kind !== "velocity" && !isSmall(q);
+export const isSmall = (q: Pick<QuestEntry, "kind">): boolean => q.kind === "small";
 
 // What a quest cost: Claude Code's own figure when it ran on the subscription (an estimate at API
 // prices, not a bill) and the run's own when it kept one, otherwise computed from tokens and the model's price.
@@ -165,9 +166,9 @@ export function formatQuests(entries = recentQuests()): string {
 
 // The quests an expedition sent out, in the order they set out (one sent back to fix a failed check is a line of its own).
 export const questsOf = (expedition: string) => allQuests().filter((q) => q.expedition === expedition && q.kind === "quest");
-// What an expedition's quests cost, from their log lines (the Quartermaster's own run is logged
-// outside the expedition, so whoever has its result adds that).
-export const questsCostOf = (expedition: string) => questsOf(expedition).reduce((sum, q) => sum + questCost(q), 0);
+// What an expedition's quests cost, and the camp's small jobs done for it, from their log lines (the
+// Quartermaster's own run is logged outside the expedition, so whoever has its result adds that).
+export const questsCostOf = (expedition: string) => allQuests().filter((q) => q.expedition === expedition && (q.kind === "quest" || isSmall(q))).reduce((sum, q) => sum + questCost(q), 0);
 
 // When each expedition that went well finished (its start plus how long it took), oldest first,
 // for those that finished at or after `since` (ms). The page carves Halloween's pumpkins from these.

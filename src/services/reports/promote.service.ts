@@ -28,7 +28,7 @@ import type { CampEvent } from "../run/events.service.js";
 import { feedEventsOf } from "../../stores/feed.store.js";
 import { feedbackFor } from "../memory/feedback.service.js";
 import { secretPath } from "../../utils/secretnames.js";
-import { allQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isSmall, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 import { redact, redactDeep } from "../../utils/redact.js";
 import { SIGNALS_PATH } from "../../stores/signals.store.js";
 import { allTurns } from "../../stores/threads.store.js";
@@ -312,7 +312,8 @@ export async function promoteRun(expedition: string, opts: { expect?: string } =
   const events = feedEventsOf([expedition]);
   const start = eventsOf(events, "expedition_start")[0];
   const end = eventsOf(events, "expedition_end").at(-1);
-  const log = allQuests().filter((q) => q.expedition === expedition);
+  const onLog = allQuests().filter((q) => q.expedition === expedition);
+  const log = onLog.filter((q) => !isSmall(q)); // (the camp's small jobs for it add to its cost, and aren't part of the run)
   if (!turn && !start && !log.length) {
     throw new Error(`No run with the id ${expedition} is on record here (it isn't in the conversations, the feed or the ${w("log")}), so there is nothing to make an eval from.`);
   }
@@ -352,7 +353,7 @@ export async function promoteRun(expedition: string, opts: { expect?: string } =
     status,
     turns: log.reduce((s, q) => s + (q.turns ?? 0), 0),
     seconds,
-    costUsd: money(log.reduce((s, q) => s + questCost(q), 0)),
+    costUsd: money(onLog.reduce((s, q) => s + questCost(q), 0)),
     models: [...new Set(log.map((q) => q.model).filter(Boolean))],
     ...(commit ? { commit } : {}),
     ...(stamped?.prompt ? { prompt: stamped.prompt } : {}), ...(stamped?.tools ? { tools: stamped.tools } : {}), ...(stamped?.skills ? { skills: stamped.skills } : {}),

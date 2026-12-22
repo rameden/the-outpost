@@ -22,7 +22,7 @@ import { TRACKERS, trackerNamed } from "../integrations/trackers.service.js";
 import { alreadyKept, proposeKeeps } from "../memory/keeping.service.js";
 import { PROJECTS_DIR } from "../projects/projects.service.js";
 import { conversationOf, prStates, pulls as knownPulls, type Pull } from "../projects/pulls.service.js";
-import { isWork, questCost, recentQuests, type QuestEntry } from "../../stores/questlog.store.js";
+import { isSmall, isWork, questCost, recentQuests, type QuestEntry } from "../../stores/questlog.store.js";
 import { ROSTER } from "../../config/roster.js";
 import { drive } from "../outposts/settings.service.js";
 import { allSignals, sendsFindingsBack, signalsBegan } from "../../stores/signals.store.js";
@@ -108,7 +108,7 @@ export function weekFacts(project: Project, week = weekOf()): { week: string; co
   if (!blocks.length) return { week, conversations: 0, facts: "" };
   const quests = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.project === project.id && inWeek(q.time));
   const by = new Map<string, { n: number; ok: number }>();
-  for (const q of quests) { const who = currentName(q.character), b = by.get(who) ?? { n: 0, ok: 0 }; b.n++; if (q.status === "done") b.ok++; by.set(who, b); }
+  for (const q of quests) if (isWork(q)) { const who = currentName(q.character), b = by.get(who) ?? { n: 0, ok: 0 }; b.n++; if (q.status === "done") b.ok++; by.set(who, b); }
   const cost = quests.reduce((s, q) => s + questCost(q), 0);
   const facts = [
     `Project: ${project.name}`,
@@ -236,10 +236,10 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
   const rounds = turns.filter((t) => spentOn(t.task) === "feedback").length;
 
   // Where the usage went, from the quest log (every model call is logged once).
-  const usage: Record<Spent, { runs: number; cost: number }> = { work: { runs: 0, cost: 0 }, review: { runs: 0, cost: 0 }, opinion: { runs: 0, cost: 0 }, fixup: { runs: 0, cost: 0 }, feedback: { runs: 0, cost: 0 }, chronicle: { runs: 0, cost: 0 } };
+  const usage: Record<Spent | "small", { runs: number; cost: number }> = { small: { runs: 0, cost: 0 }, work: { runs: 0, cost: 0 }, review: { runs: 0, cost: 0 }, opinion: { runs: 0, cost: 0 }, fixup: { runs: 0, cost: 0 }, feedback: { runs: 0, cost: 0 }, chronicle: { runs: 0, cost: 0 } };
   for (const q of recentQuests(Number.MAX_SAFE_INTEGER)) {
     if (q.project !== id || !recent(q.time)) continue;
-    const u = usage[spentOn(q.task)];
+    const u = usage[isSmall(q) ? "small" : spentOn(q.task)];
     u.runs++; u.cost += questCost(q);
   }
   const total = Object.values(usage).reduce((s, u) => s + u.cost, 0);
@@ -247,7 +247,7 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
   // Sent back after a failed check: each time on record, and from before that, each fix-up in
   // the quest log (told by its brief). What they used is the quest log's either way (above).
   const fixups = backs.filter((s) => s.detail?.why === "checks" && s.project === id && recent(s.time)).length +
-    recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.project === id && recent(q.time) && !onRecord(q.time) && spentOn(q.task) === "fixup").length;
+    recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.project === id && recent(q.time) && !onRecord(q.time) && !isSmall(q) && spentOn(q.task) === "fixup").length;
 
   const rated = allFeedback().filter((f) => turns.some((t) => t.expedition === f.expedition));
   return {

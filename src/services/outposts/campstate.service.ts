@@ -52,7 +52,7 @@ import { DEFAULT_MODEL, offeredDefault, resolveModel } from "../../providers/mod
 import { claudeLogin } from "../../providers/claude-code.provider.js";
 import { anthropicKeyState, providersState } from "../../providers/providers.provider.js";
 import { runnerHidden } from "../../providers/acp.provider.js";
-import { allQuests, recentQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isSmall, recentQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
 import { pauseState } from "../../stores/pause.store.js";
 import { isMissing, noteUnread, unreadFiles, UnreadableFile } from "../../utils/atomic.js";
@@ -112,7 +112,7 @@ function spending(quests: ReturnType<typeof questTally>) {
     if (t >= day.getTime()) { today += c; reviews.today += c; const who = CREW[r.agent as CrewId]?.name; if (who) byAgent[who] = (byAgent[who] ?? 0) + c; }
     if (now - t < 7 * 86_400_000) { week += c; reviews.week += c; }
   }
-  return { today, week, total, byAgent, reviews };
+  return { today, week, total, byAgent, reviews, small: quests.small };
 }
 
 // Skills a crew member can use: its own plus the shared ones.
@@ -354,7 +354,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // next: when it next comes due, worked out here so the page needn't know cron. scriptApproved: false means its script won't run until you approve it.
     jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(jobProblem(j) ? { problem: jobProblem(j)! } : {}), ...(j.script ? { scriptApproved: part(() => scriptApproved(j), false) } : {}) })),
     triggers: loadTriggers().map(({ seen, had, tries: _tries, ...t }) => ({ ...t, seen: (seen?.length ?? 0) + Object.keys(had ?? {}).length })),
-    quests: none(() => all.slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
+    quests: none(() => all.slice(-2_000).filter((q) => !isSmall(q)).slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
     spend: spending(tally),
     budgetUsd: budgetUsd() ?? null,
     connectors: full ? await connectorStatus() : (undefined as unknown as Awaited<ReturnType<typeof connectorStatus>>),
