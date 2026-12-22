@@ -32,6 +32,7 @@ import { runGitSync } from "../../utils/gitrun.js";
 import { inside } from "../../utils/paths.js";
 import { canon } from "../../utils/platform.js";
 import { linkRoot, loadLinks, type Link } from "../projects/links.service.js";
+import { readCommand } from "./command.service.js";
 import { currentFolders, inScope, onRunStart, runsGoing, type RunGoing } from "./context.service.js";
 import { emit } from "./events.service.js";
 
@@ -165,9 +166,16 @@ function leftOn(places: Place[], by: { command: string; who: string }, me: Runni
     if (was !== undefined && !says) emit({ type: "notice", who: by.who, emoji: "⚠️", depth: 1, text: `${capital(p.shown)} went from ${was || "no branch"} to ${now.branch || "no branch"} while a command of this work was running there. What this work commits there from now on is ${onBranch(now.branch)}.` });
   }
 }
-// Whether a command says that it may leave the folder on another branch than it found it on.
-const MOVES = /\b(switch|checkout|co|sw|branch|rebase|bisect|pull|symbolic-ref|worktree|init|clone|stash|flow|gh|hub|jj|gt)\b/;
-export const movesBranch = (command: string) => /\b(git|gh|hub|jj|gt)\b/.test(command) && MOVES.test(command);
+// Whether a command says that it may leave the folder on another branch than it found it on: what it
+// runs, as command.service.ts reads it (a commit whose message has "switch" in it isn't a switch).
+// Where that can't tell, the words in it decide, as naming one is what's asked here.
+const MOVES = /\b(switch|checkout|co|sw|branch|rebase|bisect|pull|symbolic-ref|worktree|init|clone|stash|flow)\b/;
+const MOVERS = /^(gh|hub|jj|gt)$/;
+export function movesBranch(command: string): boolean {
+  const { runs, unreadable } = readCommand(command);
+  if (unreadable || runs.some((r) => r.unknown)) return /\b(gh|hub|jj|gt)\b/.test(command) || (/\bgit\b/.test(command) && MOVES.test(command));
+  return runs.some(({ words: [program = "", sub = ""] }) => MOVERS.test(program) || (program === "git" && MOVES.test(sub)));
+}
 
 // The runs going that work in this folder: one of their worktrees, a linked folder they may use, or
 // a repository they've come to.

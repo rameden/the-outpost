@@ -27,7 +27,7 @@ import { emit } from "./events.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { bringIntoScope, hold, inScope, steer, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, currentClaims, currentWorkspaces, stopsWithCall, withExpedition, withQuest, withQuestFolders, type FolderClaims, type Steering, type Work, type Workspace } from "./context.service.js";
+import { bringIntoScope, hold, inScope, steer, steeringOver, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, currentClaims, currentWorkspaces, stopsWithCall, withExpedition, withQuest, withQuestFolders, type FolderClaims, type Steering, type Work, type Workspace } from "./context.service.js";
 import { noChecksNote } from "../projects/verify.service.js";
 import { folderHolder, foldersToLock, lockFolders, tryLockFolder } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
@@ -36,6 +36,7 @@ import { adhdRepliesOn, agentSettings, budgetUsd, questLimit, reviewOtherProvide
 
 // On a run's start, when ADHD-style replies are on: the page badges its answer ADHD'ed.
 const adhdStamp = () => (adhdRepliesOn() ? { adhd: true } : {});
+import { isGitCut } from "../../utils/gitrun.js";
 import { changedFiles, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
 import { stopLeftBehind } from "../browser/devservers.service.js";
 import { stopProcs } from "./procs.service.js";
@@ -54,7 +55,7 @@ import { housekeeping } from "../outposts/housekeeping.service.js";
 import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, straight, widenNote, type PlanStepLine } from "./plans.service.js";
 import { boardTurned, finishedBefore, goesNow, handOn, REPORT_HAND_ON, shortened, takeTurn } from "./planboard.service.js";
 import { boardLeftBy } from "../../stores/planboard.store.js";
-import { backWith, boardsFor, keepBoard, pickUp, planEvent, standPlan, type Expedition, type QuestHome } from "./expedition.service.js";
+import { backWith, boardsFor, keepBoard, pickUp, planEvent, standPlan, type Expedition, type QuestHome, type Reentry } from "./expedition.service.js";
 import { carryOn, followed } from "../../stores/runchain.store.js";
 import { LEFT_BY_FAILURE, closeRun, leftBy, replyingTo } from "./kept.service.js";
 import { sha256 } from "../../utils/hash.js";
@@ -521,6 +522,11 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     // anyone else's repository, and not by a helper, whose sender is still working there).
     const ours = (link: string) => !sender && !!findLink(link)?.campMade;
     const before = new Map<string, string>();  // the folders it holds that are the outpost's own, as they were when it took them
+    const unlooked = new Map<string, string>(); // and those git gave no answer about then, with why: what it changed there can't be told
+    const lookAt = async (f: { key: string; root: string }) => {
+      try { before.set(f.key, await workingTree(f.root)); unlooked.delete(f.key); }
+      catch (e: any) { if (git.has(f.key) || isGitCut(e)) unlooked.set(f.key, e.message); }
+    };
     // A helper takes its folders before it starts, all at once, holding none while it waits: they're
     // its sender's, which it shares with the sender's other helpers only. Any other quest takes each
     // as it first changes something there (claims, below), and nothing before it starts.
@@ -610,8 +616,16 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     const commitHere = async (): Promise<string> => {
       const notes: string[] = [];
       for (const f of folders.filter((f) => held.has(f.key))) {
+        // No answer from git, now or when it took the folder, isn't "nothing changed": it's said.
+        let why = unlooked.get(f.key);
         const was = before.get(f.key);
-        if (!was || (await workingTree(f.root).catch(() => was)) === was) continue;
+        if (!why && !was) continue;
+        try { if (!why && (await workingTree(f.root)) === was) continue; }
+        catch (e: any) { why = e.message; }
+        if (why) {
+          emit({ type: "notice", ...me, depth, text: `Whatever ${spec.name} changed in links/${f.name} is in the folder, and not committed: ${why}` });
+          continue;
+        }
         const commit = await commitFolder(f.root, spec.name, briefLine(brief)).catch(() => null);
         if (commit) notes.push(`(${spec.name}'s changes in links/${f.name} are committed there: ${commit.slice(0, 10)}.)`);
       }
@@ -659,7 +673,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         }
         emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
       }
-      for (const f of folders) if (held.has(f.key) && ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
+      for (const f of folders) if (held.has(f.key) && ours(f.name)) await lookAt(f);
       // Where it works in the linked folders: the run's own places, and its worktrees. One object for
       // the whole quest, so a folder it moves into a worktree of part-way is where every call after works.
       const view: Record<string, Workspace> = { ...currentWorkspaces(), ...own };
@@ -692,7 +706,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
           if (free) {
             held.add(f.key);
             frees.push(free);
-            if (ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
+            if (ours(f.name)) await lookAt(f);
             continue;
           }
           const holder = folderHolder(f.key) ?? "someone else";
@@ -725,7 +739,9 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       // One run of this work and its checks, in its own folders. Each starts from what the last left (carried).
       const go = (first: string) => withQuest(questId, () => withQuestFolders(view, claims, () => questWithChecks(spec, questId,
         (task) => runAgent(runSpec, task ?? first, { depth, source: "brief", extraSystem, leaf: !!sender, carried }),
-        (r, task, from) => logQuest("quest", spec.name, task ?? first, from, r, exp.job))), false, depth, work);
+        (r, task, from) => logQuest("quest", spec.name, task ?? first, from, r, exp.job))), false, depth, work,
+        // (A next step sent straight to them, with no turn of the Quartermaster's: what you say to the run is theirs to read.)
+        !sender && !!exp.carrying);
       await withQuest(questId, () => withQuestFolders(view, claims, async () => {
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
         extraSystem = [trees.length ? treeBrief(trees, backIn) : "", ...notBack, setup].filter(Boolean).join("\n\n") || undefined;
@@ -1093,7 +1109,7 @@ export async function runExpedition(
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
     const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, async () => {
       // The way back into this run for a step the user sends again from the page (retryStep).
-      exp.reentry = { enter: AsyncLocalStorage.snapshot(), steering: opts.steering, sent: new Map(), again: new Set() };
+      const re: Reentry = exp.reentry = { enter: AsyncLocalStorage.snapshot(), steering: opts.steering, sent: new Map(), again: new Set(), out: new Set(), late: [] };
       liveRuns.set(id, exp);
       // A worktree the camp just made gets its setup (installs…) before anyone works in it.
       const setup = await setUpWorkspaces(workspaces, { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji });
@@ -1107,24 +1123,34 @@ export async function runExpedition(
       const reviewOn = (opts.review ?? reviewsHere(where.project)) && !opts.job;
       // An offered step sent with its button goes straight out; only if it couldn't be does the Quartermaster take the turn.
       const carried = opts.nextStep ? await carryOut(exp, opts.nextStep) : undefined;
-      const result = carried && "status" in carried ? carried : await runAgent(buildQuartermaster(exp, cost, forRun), task, {
-        source: opts.source ?? (opts.job ? "job" : "user"),
-        extraSystem:
-          `## Skill catalog (every live skill in the ${w("camp")}, by owner)\nWho has which skill decides who gets the work, and every brief names the skills that fit it ` +
-          `(see Dispatch). A skill under shared/ is everyone's. It's also what to check before proposing a skill, so you don't propose one twice.\n${skillCatalog()}` +
-          (reviewOn ? `\n\n${say(REVIEW_RULE)}` : "") +
-          (setup ? `\n\n${setup}\nMention a failed setup in your briefs: the ${w("crew")}'s checks and tests may fail because of it.` : "") +
-          (restored.length ? `\n\n${restoredNote(restored)}` : "") +
-          (opening ? `\n\n${opening}` : "") +
-          (opts.extraSystem ? `\n\n${opts.extraSystem}` : "") +
-          (exp.named ? `\n\n${namedNote(exp.named.name)}` : "") +
-          (carried && "notSent" in carried ? `\n\n${notSentNote(carried.notSent)}` : "") +
-          (opts.approvedPlan ? `\n\n${heldPlanNote(opts.approvedPlan.text, held.length >= 2, held.some((s) => s.after?.length))}` : "") +
-          (thread ? `\n\n${thread.history}` : ""),
-      });
+      let result: AgentResult;
+      try {
+        result = carried && "status" in carried ? carried : await runAgent(buildQuartermaster(exp, cost, forRun), task, {
+          source: opts.source ?? (opts.job ? "job" : "user"),
+          extraSystem:
+            `## Skill catalog (every live skill in the ${w("camp")}, by owner)\nWho has which skill decides who gets the work, and every brief names the skills that fit it ` +
+            `(see Dispatch). A skill under shared/ is everyone's. It's also what to check before proposing a skill, so you don't propose one twice.\n${skillCatalog()}` +
+            (reviewOn ? `\n\n${say(REVIEW_RULE)}` : "") +
+            (setup ? `\n\n${setup}\nMention a failed setup in your briefs: the ${w("crew")}'s checks and tests may fail because of it.` : "") +
+            (restored.length ? `\n\n${restoredNote(restored)}` : "") +
+            (opening ? `\n\n${opening}` : "") +
+            (opts.extraSystem ? `\n\n${opts.extraSystem}` : "") +
+            (exp.named ? `\n\n${namedNote(exp.named.name)}` : "") +
+            (carried && "notSent" in carried ? `\n\n${notSentNote(carried.notSent)}` : "") +
+            (opts.approvedPlan ? `\n\n${heldPlanNote(opts.approvedPlan.text, held.length >= 2, held.some((s) => s.after?.length))}` : "") +
+            (thread ? `\n\n${thread.history}` : ""),
+        });
+      } finally {
+        // Whoever led the run has finished: nothing can be sent again in it from here (retryStep).
+        // A step sent again that is still out (they ran out of turns or failed while it was) is
+        // waited for, so the run never ends with someone of it still working.
+        re.closed = true;
+        if (opts.steering) opts.steering.over = true;
+        await Promise.allSettled([...re.out]);
+      }
       // What the camp adds under the summary itself, whatever the Quartermaster wrote: the review
       // that had to run before this could go out, and the folders whose changes nothing checked.
-      const added = [reviewOn ? await reviewBeforeReport(exp, result, shown) : "", uncheckedNote(exp, result)].filter(Boolean).join("\n\n");
+      const added = [lateNote(re.late), reviewOn ? await reviewBeforeReport(exp, result, shown) : "", uncheckedNote(exp, result)].filter(Boolean).join("\n\n");
       if (!added) return result;
       emit({ type: "text", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: added });
       return { ...result, text: result.text ? `${result.text}\n\n${added}` : added };
@@ -1175,25 +1201,39 @@ export function retryStep(run: string, n: number): { ok: true; who: string } | {
   if (!spec) return { ok: false, why: `Nobody named ${sent.who} is on the roster now.` };
   if (exp.parked) return { ok: false, why: `This ${w("expedition")} is set to start later, not now.` };
   const steering = re.steering;
+  // Whoever leads the run has had their last look (the closing review is running, its changes are
+  // being sealed), or it has nobody who could wait for the step: sent now, it would go out with
+  // nobody waiting for it, and come back after the run had ended.
+  if (re.closed || steeringOver(steering)) return { ok: false, why: `This ${w("expedition")} is finishing up, so step ${n} can't be sent again in it. Reply to it to carry it on.` };
   re.again.add(n);
   if (steering) hold(steering, "quartermaster", 1);
   emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: run, text: `Step ${n} sent again, as you asked: ${spec.name} goes back out with the same brief.` });
-  const tell = (text: string) => { if (steering) steer(steering, text, "quartermaster"); };
-  void re.enter(async () => {
+  // (Once nobody is left to tell, what came back goes under the run's reply instead: lateNote.)
+  const tell = (text: string, short: string) => { if (re.closed || steeringOver(steering)) re.late.push(short); else steer(steering!, text, "quartermaster"); };
+  const out: Promise<void> = re.enter(async () => {
     try {
       const said = await makeDispatch(exp).run!({ adventurer: spec.id, brief: sent.task, step: n, again: true, ...(sent.size ? { size: sent.size } : {}) });
+      const came = typeof said === "string" ? said : JSON.stringify(said);
       tell(`Step ${n} of the plan came back unfinished, so I sent it again from its row on the page: ${spec.name} went back out with the brief you gave them. ` +
-        `What came of it:\n${typeof said === "string" ? said : JSON.stringify(said)}\n\n` +
-        `Carry on with the plan from here. A step that comes after step ${n} and wasn't sent (or was refused while it was unfinished) can go out now.`);
+        `What came of it:\n${came}\n\n` +
+        `Carry on with the plan from here. A step that comes after step ${n} and wasn't sent (or was refused while it was unfinished) can go out now.`,
+        `Step ${n}, which you sent again: ${spec.name} came back after the summary above was written.\n${came}`);
     } catch (err: any) {
-      tell(`Step ${n} of the plan came back unfinished, so I sent it again from its row on the page, but ${spec.name} failed again: ${err?.message ?? err}. Decide what to do about it.`);
+      tell(`Step ${n} of the plan came back unfinished, so I sent it again from its row on the page, but ${spec.name} failed again: ${err?.message ?? err}. Decide what to do about it.`,
+        `Step ${n}, which you sent again: ${spec.name} failed again (${err?.message ?? err}).`);
     } finally {
       re.again.delete(n);
       if (steering) hold(steering, "quartermaster", -1);
     }
   });
+  re.out.add(out);
+  void out.finally(() => re.out.delete(out));
   return { ok: true, who: spec.id };
 }
+
+// What came back from steps sent again after whoever led the run had finished: said under the
+// run's reply, since nobody was left to read it and carry the plan on.
+const lateNote = (late: string[]) => (late.length ? `## Sent again\n${late.join("\n\n")}\n\nNothing after ${late.length === 1 ? "that step" : "those steps"} was sent: reply to carry the plan on.` : "");
 
 // An offered next step the user sent with its button: it goes to whoever it was for, as briefed,
 // and their report is the answer, with no turn of the Quartermaster's before or after. Sent as a

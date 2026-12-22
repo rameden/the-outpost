@@ -210,6 +210,15 @@ test("what you say to a run that's going, and stopping it, are on record; a mess
   assert.ok(Number.isInteger(stop.detail.secondsIn) && stop.detail.secondsIn >= 0 && stop.detail.secondsIn < 60);
   await finished(run4);
   await finished(run5);
+  // What was said to the run and never read (its model hadn't answered when Stop came) isn't
+  // dropped: they wait behind the stopped run as replies, in a line: the first held, as one queued
+  // behind it would be, and the second behind the first.
+  const waiting = (await state()).queued;
+  assert.deepEqual(waiting.map((q: { text?: string; task?: string }) => String(q.text ?? q.task).slice(0, 14)), ["Also check the", "Fix these revi"]);
+  assert.deepEqual(waiting.map((q: { held?: string; after?: string }) => [q.held ?? null, q.after]), [["stopped", run4], [null, waiting[0].id]], "held with the run you stopped, one after the other");
+  // You take them off, as you would ones you no longer want.
+  for (const q of waiting) assert.equal((await post("/api/stop", { id: q.id })).status, 200);
+  assert.equal((await state()).queued.length, 0);
   assert.equal(signals().filter((x) => x.kind === "plan_rejected" || x.kind === "plan_edited").length, 0);
   assert.ok(!errors().some((e) => e.expedition === run4), "stopping a run isn't an error");
 

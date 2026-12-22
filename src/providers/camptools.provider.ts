@@ -107,7 +107,8 @@ export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campL
     try { out = await o.inContext(() => askingFor(cut, () => handler(input))); }
     catch (err: any) { return broke(`Error: ${err?.stderr || err?.message || err}`); }
     o.after?.(call, out, undefined, gone());
-    const extra = o.note?.() ?? null;
+    // (Nobody is waiting for this result any more: nothing rides along with it, to be counted as read.)
+    const extra = gone() ? null : o.note?.() ?? null;
     return { content: [...toMcpContent(o.spillAs ? spillOutput(out, o.spillAs) : clipOutput(out)), ...(extra ? [{ type: "text" as const, text: extra }] : [])] };
   };
   const inLine = async (name: string, input: unknown, gone: () => boolean, cut: AbortSignal, me?: Holder): Promise<Answer> => {

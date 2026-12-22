@@ -28,7 +28,7 @@ import { campGitEnv, SECRETS_OUT } from "../run/checkpoints.service.js";
 import { gitTop } from "./questtrees.service.js";
 import { OUTPOST, outpostsHome, outpostSlug } from "../../config/outpost.js";
 import { canon } from "../../utils/platform.js";
-import { autoApproval, shellRule } from "../run/shell.service.js";
+import { autoApproval, shellRule, ruleWhy } from "../run/shell.service.js";
 import { campMode, godOn, sandboxOn } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
 import { CREW } from "../crew/crew.service.js";
@@ -199,7 +199,7 @@ export async function agreeCommands(link: Link, want: { checks?: unknown[]; setu
     const body = [`links/${link.name}/ (${link.path})`, ...asked.map((x) => (x.field === "verify"
       ? `\nChecks: run after each change there${sandboxOn() ? ", inside the sandbox" : ""}:`
       : `\nSetup: run in each new worktree made there, before anyone works in it, outside the sandbox (installs need the network):`) +
-      x.list.map((c) => `\n  ${c}${shellRule(c) ? `  (your rule "${shellRule(c)!.rule}" says to ask about this)` : ""}`).join("")),
+      x.list.map((c) => `\n  ${c}${shellRule(c) ? `  (${ruleWhy(shellRule(c)!)})` : ""}`).join("")),
       `\nFrom now on the ${w("camp")} runs these by itself, without asking you each time. You can change them on the project's page.`].join("\n");
     const ok = (await ask({ kind: "shell", standing: `Commands the ${w("camp")} runs by itself are kept`, title: `📁 The ${CREW.quartermaster.name} wants commands for the new project that the ${w("camp")} will run by itself:`, body })).toLowerCase();
     if (!["y", "yes", "a", "always"].includes(ok)) {

@@ -22,7 +22,8 @@ import { loadLinks } from "../projects/links.service.js";
 import { fileConversation, projectOf, GENERAL } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
 import { noteFollowup, recordSignal, sendsFindingsBack, signalText } from "../../stores/signals.store.js";
-import { steer } from "./context.service.js";
+import { steer, steeringOver } from "./context.service.js";
+import { campClosing } from "./oplog.service.js";
 import { answerAsk, isWaiting, openAsks, refusedFromAway, wasWithdrawn } from "./ask.service.js";
 import { onlyHere } from "../outposts/here.service.js";
 import { refuse } from "../../utils/http.js";
@@ -32,7 +33,7 @@ import { campHooksFor } from "./hooks.service.js";
 import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
-import { aboutWork, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy, type Work } from "./queue.service.js";
+import { aboutWork, carryOver, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy, threadGoing, type Work } from "./queue.service.js";
 
 export interface Answer { status: number; body: unknown }
 const answer = (status: number, body: unknown): Answer => ({ status, body });
@@ -134,7 +135,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
     const check = stepToSend(allTurns(), id, (s) => stepSent(s) || queuedWork().some((q) => q.request?.step?.id === s));
     if (!check.ok) return answer(check.status, { error: check.error });
     const from = turnOf(check.expedition);
-    if (from && threadBusy(from.thread)) return answer(409, { error: "Something else is going in this conversation, so this wasn't sent. Reply instead, or send it once that's done." });
+    if (from && threadGoing(from.thread)) return answer(409, { error: "Something else is going in this conversation, so this wasn't sent. Reply instead, or send it once that's done." });
     step = check.step;
     carriesOn = check.expedition;
     text ||= step.label;
@@ -300,17 +301,29 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
 // member does the same thing through the same code when you ask by voice (velocity.tool.ts). Each
 // refuses with the line the page shows.
 
-// Say something to a running expedition. The agents working in it see it on their next step.
-export function steerRun(id: string, text: string): { id: string } {
+// Say something to a running expedition. The agents working in it see it on their next step, and
+// whoever leads it reads it for the run. What it can no longer read is never taken and dropped:
+//   - the run is stopping (you pressed Stop, a card lapsed, the outpost is closing): refused, with why;
+//   - whoever leads it has had their last look (the closing review is running, its changes are being
+//     sealed): carried to the next turn, as a reply waiting behind the run (queue.service.ts,
+//     carryOver), and answered as carried;
+//   - said in time and still not read when the run ends (it ran out of turns, failed, was stopped
+//     first): carried the same way as the run ends.
+export function steerRun(id: string, text: string): { id: string; carried?: true } {
   const w = runningWork().get(id);
   const said = text.trim();
   if (!w) throw refuse(409, `That ${word("expedition")} isn't running any more. Use Reply to follow up.`);
   if (!said) throw refuse(400, "Nothing to send");
-  steer(w.steering, said.slice(0, 8000));
+  if (campClosing()) throw refuse(409, `The ${word("camp")} is closing, so this wasn't said. Send it again once it's back up.`);
+  if (w.controller?.signal.aborted) throw refuse(409, `That ${word("expedition")} is stopping, so it reads nothing more. Use Reply to follow up.`);
+  const words = said.slice(0, 8000);
+  const late = steeringOver(w.steering);
+  if (late && !carryOver(w.id, words)) throw refuse(409, `That ${word("expedition")} is finishing up, so it reads nothing more. Send this as a new message.`);
+  if (!late) steer(w.steering, words);
   recordSignal("steered", { text: signalText(said) }, aboutWork(w)); // on record (signals.store.ts)
   if (sendsFindingsBack(said)) recordSignal("sent_back", { why: "review", how: "steered" }, aboutWork(w)); // the page's Fix on a review's findings, said to a run that's still going
-  emit({ type: "steer", id: w.id, text: said.slice(0, 8000), expeditionId: w.id });
-  return { id: w.id };
+  if (!late) emit({ type: "steer", id: w.id, text: words, expeditionId: w.id });
+  return { id: w.id, ...(late ? { carried: true as const } : {}) };
 }
 
 // Stop one run, or with no id everything that's running. Answers what was stopped, by label.

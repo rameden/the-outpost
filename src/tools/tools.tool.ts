@@ -12,7 +12,7 @@ import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, 
 import { currentExpeditionId, currentOutside, currentQuestId, currentSignal, currentWorkspaces, isUnattended } from "../services/run/context.service.js";
 import { atWorkIn, placesOf, stopIfMoved } from "../services/run/atwork.service.js";
 import { emit } from "../services/run/events.service.js";
-import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
+import { autoApproval, approvalNow, shellRule, ruleNote, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
 import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isClaudeSettings, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
 import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
@@ -849,7 +849,8 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       // And this crew member's outputs folder, wherever the command runs: a spike or a script
       // made there is work the run did too (a gitignored folder no repository's snapshot covers).
       await snapshotFolderBeforeShell(outputs, outputsDir(self), called());
-      // Your rules first: a denied command never runs; an "ask" one always waits for you.
+      // Your rules first: a denied command never runs; an "ask" one always waits for you. So does one
+      // a rule could be about that can't be read in full (rule.unsure): it is never run as if no rule stood.
       const rule = shellRule(String(command));
       if (rule?.verdict === "deny") return refuse(ctx, `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`);
       // Simple, read-only commands (ls, git status…) run without asking; see shell.service.ts.
@@ -895,7 +896,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         }
         note = `\n\nReviewer: ${review.reason}`;
       }
-      if (rule) note = `\n\nYour rule "${rule.rule}" says to always ask about this.`;
+      if (rule) note = `\n\n${ruleNote(rule)}`;
       if (leaves) note += `\n\n${LISTEN_WHY}`;
       // A pattern to offer with "Always allow commands like this" (none for a command one of your rules asks about, or one too risky to generalise).
       const like = rule ? null : proposePattern(String(command));
@@ -904,7 +905,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       const settle = (answer: string) => {
         if (!answer.toLowerCase().startsWith(LIKE)) return answer;
         const pattern = answer.slice(LIKE.length).trim().replace(/\s+/g, " ");
-        const why = rule ? "one of your rules says to always ask about this command" : patternProblem(pattern) ?? (patternCovers(pattern, String(command)) ? null : "it doesn't cover the command it was offered for");
+        const why = rule ? (rule.said ? "this command names what one of your rules is about inside another program's arguments or code" : rule.unsure ? "part of this command isn't known until it runs, so one of your rules may be about it" : "one of your rules says to always ask about this command") : patternProblem(pattern) ?? (patternCovers(pattern, String(command)) ? null : "it doesn't cover the command it was offered for");
         if (!why) return LIKE + pattern;
         emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Ran it this once. The pattern "${pattern.slice(0, 120)}" wasn't kept: ${why}.` });
         return "y";

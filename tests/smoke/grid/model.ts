@@ -97,7 +97,7 @@ const bare = (name: unknown) => String(name).replace(/^mcp__camp__/, "");
 const systemText = (body: any): string => (Array.isArray(body.system) ? body.system.map((b: any) => b?.text ?? "").join("\n\n") : String(body.system ?? ""));
 // Who is asking. Claude Code puts lines of its own ahead of the camp's prompt, so the whole of it is read.
 export const whoAsks = (body: any): string => systemText(body).match(/You are the (\w+)/)?.[1] ?? "?";
-const said = (body: any): string => body.messages.filter((m: any) => m.role === "user").flatMap(blocksOf).map((b: any) => (b.type === "text" ? String(b.text) : "")).join("\n");
+export const said = (body: any): string => body.messages.filter((m: any) => m.role === "user").flatMap(blocksOf).map((b: any) => (b.type === "text" ? String(b.text) : "")).join("\n");
 // The cell a request belongs to, and its variant: the mark the task and both briefs open with.
 // A run resumed after Stop is told only to pick up where it left off: its conversation so far is in
 // its prompt (after the digests of other conversations, which carry other cells' marks), so there
@@ -215,6 +215,20 @@ const opens = (body: any): boolean => {
   return last.includes(OPENER) && !/GRID-CELL\[/.test(last);
 };
 
+// ---------- Something said to a run, and a goal ----------
+// What a "said" cell says to the run while it is going. Read by the run, it changes nothing the
+// job does. Come back as a message of its own (nobody had read it when the run was cut off), it is
+// answered in a line.
+export const saying = (cell: string) => `GRID-SAID[${cell}] Nothing to change in the job. If this reaches you as a message of its own, answer with one line: ${heard(cell)}`;
+export const heard = (cell: string) => `GRID-HEARD ${cell}`;
+const saidAlone = (body: any): string | null => (/GRID-CELL\[/.test(said(body)) ? null : /GRID-SAID\[([\w-]+)\]/.exec(said(body))?.[1] ?? null);
+// The goal a "goal" cell sets on its conversation, and the judge who is asked about it after each
+// run (goals.service.ts): reached once the job's last line is the latest reply.
+export const goal = (cell: string) => `GRID-GOAL[${cell}] The job this conversation was given is finished.`;
+export const judges = (body: any): boolean => /You judge whether a standing goal has been reached/.test(systemText(body));
+// Whether a request's messages carry some words (what was said, a goal).
+export const carries = (body: any, words: string): boolean => JSON.stringify(body.messages).includes(JSON.stringify(words).slice(1, -1));
+
 // The "folder" cell's crew: a Quartermaster with one step to send, whoever writes the file, and the helper.
 function folderCrew(body: any, who: string, cell: string, variant: "holder" | "other" | "helper"): Reply {
   if (variant === "helper") return { text: "REPORT: GRID-HELPER-DONE. Looked; nothing to add." };
@@ -247,6 +261,9 @@ function folderCrew(body: any, who: string, cell: string, variant: "holder" | "o
 
 export function decide(body: any): Reply {
   if (opens(body)) return { text: "ok" };
+  if (judges(body)) return { text: JSON.stringify({ verdict: /GRID-DONE/.test(said(body).split("Latest reply:").pop() ?? "") ? "done" : "continue", reason: "GRID-JUDGED" }) };
+  const alone = saidAlone(body);
+  if (alone) return { text: heard(alone) };
   const who = whoAsks(body), at = cellOf(body);
   if (!at) return { text: "ok" };
   if (at.variant === "holder" || at.variant === "other" || at.variant === "helper") return folderCrew(body, who, at.cell, at.variant);

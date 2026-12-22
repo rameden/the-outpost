@@ -61,7 +61,7 @@ const calledOf = (m: Pick<Member, "name" | "called">) => m.called ?? `the ${m.na
 // What the tools do things with: the page's own routes' code, given by the turn.
 export type Hands = {
   send(o: { text: string; replyTo?: string; project?: string }): Promise<{ ok: true; run: string; thread: string; isNew: boolean } | { ok: false; why: string }>;
-  steer(run: string, text: string): void;      // throws with the line to show
+  steer(run: string, text: string): { carried?: boolean } | void; // throws with the line to show. carried: the run reads nothing more, so it waits behind it as a reply
   stop(run?: string): string[];                // throws when nothing is running
   answer(card: string, said: string): void;    // throws when the card no longer waits
   files(name: string): string[];               // files found by name, best first
@@ -285,9 +285,10 @@ async function sendNow(hands: Hands, p: Pick<Pending, "words" | "to" | "replyTo"
 }
 function steerNow(hands: Hands, p: Pick<Pending, "words" | "run">): Outcome {
   const tool = "app_ask_crew";
-  try { hands.steer(String(p.run), p.words); }
+  let carried = false;
+  try { carried = !!hands.steer(String(p.run), p.words)?.carried; }
   catch (e: any) { return said(oneLine(`Not said: ${e?.message ?? e}`), tool); }
-  return { status: "done", tool, line: "Told the work that's going.", did: { what: "steered", run: p.run }, actions: [] };
+  return { status: "done", tool, line: carried ? "Too late for that work to read, so it goes next, as a reply." : "Told the work that's going.", did: { what: "steered", run: p.run }, actions: [] };
 }
 
 // The run meant: the one named, the one going in the conversation showing, or the only one going.

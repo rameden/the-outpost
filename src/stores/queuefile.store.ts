@@ -77,9 +77,12 @@ export type SavedTrigger = { trigger: Pick<Trigger, "name" | "kind" | "task"> & 
 // many times in a row that work has now been picked up. resumedAt: when it last started (or, until
 // it has, when it was put in the queue). restored: how many messages of the cut-off run's
 // transcript were kept, for the feed to say.
+// unread: what you said to this run while it was going that whoever leads it hadn't read yet
+// (context.service.ts, listener), oldest first. A restart puts each in the queue as a reply behind
+// the run (queue.service.ts, restoreQueue), so it is read in the next turn and not lost.
 export type SavedWork = { id: string; label: string; task?: string; after?: string; held?: string; thread?: string; request?: SentRequest; trigger?: SavedTrigger;
   job?: { name: string; stamp: string; before?: string };
-  stopped?: boolean; lapsed?: boolean; resumedFrom?: number; resumedAt?: number; restored?: number };
+  stopped?: boolean; lapsed?: boolean; resumedFrom?: number; resumedAt?: number; restored?: number; unread?: string[] };
 export type SavedQueue = { queued: SavedWork[]; running: SavedWork[] };
 
 const EMPTY: SavedQueue = { queued: [], running: [] };

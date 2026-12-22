@@ -39,7 +39,7 @@ import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
 import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { w } from "../services/crew/words.service.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
-import { holding, steerChanges, steersSince } from "../services/run/context.service.js";
+import { listener, steerChanges } from "../services/run/context.service.js";
 import { zeroUsage as zero } from "../utils/usage.js";
 import { RUNNER_NAMES, type RunnerId } from "../shared/runners.js";
 import { serveCampMcp, STDIO_BRIDGE, type CampCall, type CampMcpHttp } from "./camptools.provider.js";
@@ -502,7 +502,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
   let inFlight = 0;
   let prompts = 0;
   let noted = 0;
-  let seenSteer = r.steering?.messages.length ?? 0;
+  const said = r.said ?? listener(r.steering, r.who, false, () => !!r.signal?.aborted); // how this run takes what's said to it
   type Ended = "turns" | "budget" | "own_tool" | "quiet" | null;
   let ended = null as Ended;
   const why = (): Ended => ended; // (read through a call: it's set from handlers the compiler can't follow)
@@ -651,10 +651,16 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       },
       note: () => {
         const notes: string[] = [];
-        const s = r.steering;
-        const fresh = steersSince(s, seenSteer, r.who);
-        seenSteer = fresh.seen;
-        if (fresh.texts.length) notes.push(steerNote(fresh.texts));
+        // (Not counted as answered here: calls asked for together are answered one by one, so a
+        // later one's result says nothing about whether the model has read an earlier one's. The
+        // end of its turn does.)
+        const fresh = said.take();
+        if (fresh.length) {
+          notes.push(steerNote(fresh));
+          // (In the transcript too, which the tool's result went into without it: a run that picks this one up reads it there.)
+          r.messages.push({ role: "user", content: notes[0] });
+          r.onMessage?.();
+        }
         const left = r.maxTurns - served;
         if (r.maxTurns >= 6 && left !== noted) { const n = wrapUpNote(left); if (n) { noted = left; notes.push(n); } }
         return notes.join("\n\n") || null;
@@ -717,6 +723,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       if (r.signal?.aborted) break;
       prompts++;
       const res: any = await conn.request("session/prompt", { sessionId, prompt });
+      if (res?.stopReason === "end_turn") said.heard(); // (what it was told before or during this turn, it has answered; a turn cut short may not have read its last result)
       flushText();
       roundTrip();
       const ru = res?.usage;
@@ -735,13 +742,15 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       if (res?.stopReason !== "end_turn") throw new Error(`${cfg.name} stopped for a reason this run doesn't handle (${res?.stopReason == null ? "none given" : `"${String(res.stopReason).slice(0, 60)}"`}), so the run was ended rather than reported as done.`);
       if (r.overBudget?.()) { ended = "budget"; break; }
       // Something you said while it worked that no tool result carried: it gets a turn of its own.
-      const s = r.steering;
-      let fresh = steersSince(s, seenSteer, r.who);
-      // Something is out that will answer this run when it's back (a plan step sent again from the page): it waits for that.
-      while (!fresh.texts.length && holding(s, r.who) && !r.signal?.aborted) { await steerChanges(s!, r.signal); fresh = steersSince(s, seenSteer, r.who); }
-      seenSteer = fresh.seen;
-      if (!fresh.texts.length) break;
-      prompt = [{ type: "text", text: steerNote(fresh.texts) }];
+      // Something is out that will answer this run when it's back (a plan step sent again from the
+      // page): it waits for that. Then the last look ends the looking (listener), in one breath.
+      let fresh = said.take();
+      while (!fresh.length && !said.last() && !r.signal?.aborted) { await steerChanges(r.steering!, r.signal); fresh = said.take(); }
+      if (!fresh.length) break;
+      const note = steerNote(fresh);
+      r.messages.push({ role: "user", content: note });
+      r.onMessage?.();
+      prompt = [{ type: "text", text: note }];
     }
     const last = judge(status === "done" && !ended && !r.signal?.aborted);
     for (const what of last.strays) r.onStray?.(what, "failed");

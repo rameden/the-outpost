@@ -23,6 +23,10 @@
 // drives, your clicks and keys on their tab wait for you to take over; once you have, their tools
 // are told you have the page until you give it back.
 //
+// A crew tab is a run's, not a crew member's: one member can have several runs going at once (two
+// conversations, a job and a reply), and each has a tab, element refs, a driver and a hold of its
+// own. Nothing one run does reaches another's tab.
+//
 // The crew's tabs are in a browser context of their own (Chrome's word for a separate set of
 // cookies and storage), yours in Chrome's default one: nothing you sign in to in a tab of yours can
 // be read from a tab of theirs. A tab keeps its side for good. Taking a crew member's tab over
@@ -44,13 +48,15 @@ import { sensitiveField, type FieldInfo } from "../../shared/reportbuild.js";
 import type { ServerResponse } from "node:http";
 import type { BrowserLookback, BrowserRecording } from "../../shared/bugreport.js";
 import { BROWSER_REQUESTS_MAX, BROWSER_SIZES, BROWSER_TEXT_MAX, originShown, type BrowserDialog, type BrowserConsoleLine, type BrowserEvaluate, type BrowserRequest, type BrowserRequestDetails, type BrowserResponseBody, type BrowserCrew, type BrowserDriver, type BrowserEmulation, type BrowserFrame, type BrowserInput, type BrowserScreenshot, type BrowserState, type BrowserTab, type BrowserText } from "../../shared/browser.js";
-import { refuse } from "../../utils/http.js";
+import { refuse, Refusal } from "../../utils/http.js";
 import { endOnSignals } from "../../utils/signals.js";
+import { currentCallGone, currentQuestId, currentRunKey, currentSignal, currentThread, currentWork } from "../run/context.service.js";
 import { shownBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
 import { crewRefusal, crewRefusalAt, toAddress } from "./address.service.js";
 import { startCrewProxy, type CrewProxy } from "./crewproxy.service.js";
+import { calledIt, FIELD_INFO, labelOf, landing, siteOf, type Far, type Landing, type LandingFrame, type Send } from "./landing.service.js";
 import { apiLine, bodyOf, describe, exceptionLine, keptLine, logLine, Requests, type BrowserFailedRequest } from "./devtools.service.js";
 export type { BrowserFailedRequest } from "./devtools.service.js";
 
@@ -72,9 +78,11 @@ const FRAME_PIXELS = 4_000_000;
 const CAST_RETRY_MS = 250;
 const CAST_TRIES = 20;
 const TITLE_MAX = 200;
-// A page can open tabs of its own (a link with a target, window.open): a crew member's stay
-// theirs, up to this many, and there are never more than this many tabs in all. One over is closed.
+// A page can open tabs of its own (a link with a target, window.open): a run's stay its own, up to
+// this many. One over is closed. As many tabs of runs that have ended are kept for each crew
+// member, for the next run in the same conversation to go on in (crewDone).
 const CREW_TABS = 4;
+// And the crew has never more than this many in all. To make room, the oldest of the ended runs' is closed.
 let MAX_TABS = 30;
 const TURNED_MS = 5000;
 
@@ -94,6 +102,14 @@ type Tab = BrowserTab & {
   emulation: BrowserEmulation;
   spare?: boolean; // the blank tab Chrome starts with, used for the first tab you open
   refs: Map<string, number>; // the crew's element refs from its last read of the page, to backend node ids
+  page: number; // counts the pages there have been in it (newPage): what was decided on one isn't done on another
+  at?: string; // the address of the page that's really in it, from Chrome's own events (url is where it's going, once it's been sent)
+  run?: string; // a crew tab: the run it's of (runOf)
+  thread?: string; // and the conversation that run is in
+  work?: string; // and what the run was for, the same when it's picked up after a break as another run (workNow)
+  labels?: Map<string, string>; // what each of its refs was called when it was read
+  from?: string; // whose it is while it's blank: the last site it was at, or else that of the page that opened it ("?": there's no telling)
+  left?: number; // its run has ended: when, as a count (crewDone)
   net: Requests; // its last requests, oldest first
   historyAsks?: number; // how many times its history has been asked for (historyChanged)
   line?: Promise<unknown>; // its pictures and input, waiting their turn (sendInTurn)
@@ -111,7 +127,7 @@ type Tab = BrowserTab & {
   going?: boolean; // its own session has been sent all it's set up with, so its page may run (attach)
 };
 // What Chrome says of a tab (Target.TargetInfo), as far as it's used here.
-type TargetInfo = { targetId: string; url: string; title: string; browserContextId?: string; openerId?: string };
+type TargetInfo = { targetId: string; url: string; title: string; browserContextId?: string; openerId?: string; openerFrameId?: string };
 // A dialog a crew member's page put up, and how it was answered for them.
 // A dialog a crew member's page put up and how it was answered for them; url, title: the tab that asked, as it was then.
 export type BrowserDialogSaid = BrowserDialog & { answered: "ok" | "cancel"; url: string; title: string };
@@ -128,8 +144,9 @@ let starting: Promise<Chrome> | null = null;
 let userAgent = "";
 const tabs = new Map<string, Tab>();
 let front: string | undefined;
-let driver: BrowserDriver = { kind: "you" };
-let held: (BrowserCrew & { tab: string }) | undefined; // you took the page from them
+// The runs acting on their tabs just now, the last to act last; and the ones you took the page from. By run (runOf).
+const drives = new Map<string, { who: BrowserCrew; tab: string; timer: NodeJS.Timeout }>();
+const taken = new Map<string, BrowserCrew & { tab: string }>();
 const watchers = new Set<Watcher>();
 let viewport: Viewport = { width: 1280, height: 800, scale: 1 }; // the last size the panel asked for: new tabs open at it
 let idle: NodeJS.Timeout | null = null;
@@ -164,15 +181,29 @@ export const browserAvailable = (): boolean => "path" in chromeFound();
 const publicTab = (t: Tab): BrowserTab => ({ id: t.id, url: t.url, title: t.title, loading: t.loading, canGoBack: t.canGoBack, canGoForward: t.canGoForward, ...(t.crew ? { crew: { ...t.crew } } : {}), emulation: { ...t.emulation },
   ...(t.dialog ? { dialog: { ...t.dialog } } : {}), ...(t.crashed ? { crashed: true } : {}), ...(t.answered && t.answered >= 400 ? { status: t.answered } : {}) });
 
+// The page shows one driver and one hold: the ones of the tab in front, so what it says and offers
+// is about what you're looking at; else the last there was. (A hold on one run's tab isn't said
+// over another run's: you'd be told you have a page you don't.)
+const driveOf = (tab: string | undefined) => [...drives.values()].find((d) => d.tab === tab);
+function driverShown(): BrowserDriver {
+  const d = driveOf(front) ?? [...drives.values()].at(-1);
+  return d ? { kind: "crew", tab: d.tab, ...d.who } : { kind: "you" };
+}
+function heldShown() {
+  const run = front ? tabs.get(front)?.run : undefined;
+  return run ? taken.get(run) : [...taken.values()].at(-1);
+}
+
 export function browserState(): BrowserState {
   const f = chromeFound();
+  const held = heldShown();
   return {
     available: "path" in f,
     ...("reason" in f ? { reason: f.reason } : {}),
     running: !!chrome,
     tabs: [...tabs.values()].filter((t) => !t.spare).map(publicTab),
     ...(front ? { front } : {}),
-    driver,
+    driver: driverShown(),
     ...(held ? { held: { ...held } } : {}),
     bookmarks: shownBookmarks(),
     ...(recording ? { recording: { ...recording } } : {}),
@@ -189,7 +220,6 @@ export function browserState(): BrowserState {
 // minutes' buffer puts its page script in here, so a new tab's first page is heard too); the tab
 // waits for it, up to READY_TAP_MS. crew: it was opened as a crew member's.
 
-type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
 const READY_TAP_MS = 3000;
 export type BrowserTap = {
   ready?: (tab: string, send: Send, crew: boolean) => Promise<void> | void;
@@ -303,12 +333,18 @@ async function start(path: string): Promise<Chrome> {
   cdp.on("Page.frameStartedLoading", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) setLoading(t, true); });
   cdp.on("Page.frameStoppedLoading", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) setLoading(t, false); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) void historyChanged(t); });
-  cdp.on("Page.navigatedWithinDocument", ({ frameId }, s) => { const t = bySession(s); if (t && frameId === t.id) void historyChanged(t); });
+  cdp.on("Page.navigatedWithinDocument", ({ frameId, url }, s) => {
+    const t = bySession(s);
+    if (!t || frameId !== t.id) return;
+    // (An app that goes from page to page without loading one: a new page as much as any. A jump to a heading isn't.)
+    if (routeOf(String(url)) !== routeOf(t.at ?? "")) newPage(t, String(url)); else t.at = String(url);
+    void historyChanged(t);
+  });
   cdp.on("Runtime.consoleAPICalled", (p, s) => { const t = bySession(s); if (t) consoleLine(t, apiLine(p)); });
   cdp.on("Runtime.exceptionThrown", ({ exceptionDetails }, s) => { const t = bySession(s); if (t) consoleLine(t, exceptionLine(exceptionDetails)); });
   cdp.on("Runtime.bindingCalled", ({ name, payload }, s) => { const t = bySession(s); if (t) tapped("binding", t.id, String(name), String(payload ?? "")); });
   cdp.on("Log.entryAdded", ({ entry }, s) => { const t = bySession(s); if (t) consoleLine(t, logLine(entry)); });
-  cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) t.refs.clear(); }); // (a new page: the old refs point at nothing)
+  cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) newPage(t, (frame.unreachableUrl || frame.url) + (frame.urlFragment ?? "")); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) pageCommitted(t); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId) pageAnswered(t, frame.loaderId); });
   cdp.on("Page.frameNavigated", ({ frame }, s) => { const t = bySession(s); if (t && !frame.parentId && typeof frame.url === "string") landed(t, frame.url); });
@@ -374,8 +410,10 @@ function gone() {
   for (const id of tabs.keys()) tapped("closed", id);
   tabs.clear();
   front = undefined;
-  driver = { kind: "you" };
-  held = undefined;
+  for (const d of drives.values()) clearTimeout(d.timer);
+  drives.clear();
+  taken.clear();
+  tabMaking.clear();
   for (const w of watchers) if (!w.follows) w.tab = undefined;
   idleCheck(); // (with no Chrome: stops the timers)
   stateChanged();
@@ -421,6 +459,18 @@ export const titleKept = (title: unknown) => String(title ?? "").replace(/\s+/g,
 
 const ofCrew = (t: Tab) => !!crewContext && t.context === crewContext;
 
+// Another page is in a tab: refs to what was on the last one point at nothing.
+function newPage(t: Tab, url: string) {
+  t.page++;
+  t.at = url;
+  t.refs.clear(); t.labels?.clear();
+  // (Blank after this, it's still that site's: the site can go on writing into it.)
+  const site = siteOf({ url }, "");
+  if (site) t.from = site;
+}
+// An address without the heading it's scrolled to. (Some apps keep their pages after the #: #/settings, #!settings.)
+const routeOf = (url: string) => url.replace(/#(?![/!]).*$/, "");
+
 // Chrome says a tab is there. One we asked for (openTab, crewOpen) is simply taken in. One a page
 // opened is its opener's: a crew member's tab's is theirs too (and the one they're on from now, so
 // a click on a link that opens a tab takes them with it), a tab of yours' is yours. A page can't
@@ -429,15 +479,19 @@ function created(c: Chrome, info: TargetInfo) {
   if (tabs.has(info.targetId)) return;
   const close = () => closeUnopened(c, info.targetId);
   const opener = info.openerId ? tabs.get(info.openerId) : undefined;
-  const count = (mine: (t: Tab) => boolean) => [...tabs.values()].filter((t) => !t.spare && mine(t)).length;
   if (crewContext && info.browserContextId === crewContext) {
     const whose = opener?.crew;
     // (Nobody's: opened from a crew tab that has closed since. Nobody could use it.)
     if (!whose) { if (!crewMaking) close(); else adopt(info); return; }
-    if (count((t) => t.crew?.id === whose.id) >= CREW_TABS || count(ofCrew) >= MAX_TABS) return close();
+    const run = opener!.run;
+    if (tabsOf(run).length >= CREW_TABS || !roomForTab()) return close();
     const t = adopt(info);
     t.crew = { ...whose };
-    if (driver.kind === "crew" && driver.id === whose.id) { const was = driver.tab; driver = { ...driver, tab: t.id }; released(was); }
+    t.run = run; t.thread = opener!.thread; t.work = opener!.work; t.left = opener!.left;
+    // (Opened by a frame in it, which may be another site's: not the page's own word for whose it is.)
+    t.from = info.openerFrameId && info.openerFrameId !== opener!.id ? "?" : siteOf({ url: opener!.at ?? opener!.url }, opener!.from ?? "about:blank");
+    const d = run ? drives.get(run) : undefined;
+    if (d) { const was = d.tab; d.tab = t.id; released(was); }
     if (front === opener!.id) { front = t.id; for (const w of watchers) if (w.follows) w.tab = front; void castWhatIsWatched(); }
     stateChanged();
     return;
@@ -450,7 +504,7 @@ function adopt(info: TargetInfo, spare = false): Tab {
   const existing = tabs.get(info.targetId);
   if (existing) return existing;
   const t: Tab = { id: info.targetId, url: info.url, title: titleKept(info.title), loading: false, ...(info.browserContextId ? { context: info.browserContextId } : {}), canGoBack: false, canGoForward: false, console: [], casting: false, castTries: 0, viewport: { ...viewport }, panel: { ...viewport }, emulation: { size: "fit", scheme: "auto" }, ready: Promise.resolve(),
-    refs: new Map(), net: new Requests(info.targetId), netAt: new Map(), ...(spare ? { spare } : {}) };
+    refs: new Map(), page: 0, net: new Requests(info.targetId), netAt: new Map(), ...(spare ? { spare } : {}) };
   tabs.set(t.id, t);
   t.ready = attach(t).catch((e) => {
     console.error(`browser: couldn't attach to a tab: ${e instanceof Error ? e.message : e}`);
@@ -519,8 +573,8 @@ function dropTab(id: string) {
   tabs.delete(id);
   tapped("closed", id);
   if (front === id) front = [...tabs.values()].filter((x) => !x.spare).at(-1)?.id;
-  if (driver.kind === "crew" && driver.tab === id) driver = { kind: "you" };
-  if (held?.tab === id) held = undefined;
+  for (const [run, d] of drives) if (d.tab === id) { clearTimeout(d.timer); drives.delete(run); }
+  for (const [run, h] of taken) if (h.tab === id) { taken.delete(run); dialogsBack(run); }
   for (const w of watchers) {
     if (w.follows) w.tab = front;
     else if (w.tab === id) w.tab = undefined;
@@ -681,7 +735,7 @@ function dialogOpened(c: Chrome, t: Tab, p: { type?: string; message?: string; d
   const from = dialogFrom(p.url);
   const d: BrowserDialog = { type, message: String(p.message ?? "").slice(0, DIALOG_MAX), ...(type === "prompt" && p.defaultPrompt ? { value: String(p.defaultPrompt).slice(0, DIALOG_MAX) } : {}), ...(from ? { from } : {}) };
   const answer = (accept: boolean) => void c.cdp.send("Page.handleJavaScriptDialog", { accept }, t.session).catch(() => {});
-  if ((t.crew || ofCrew(t)) && !(held && t.crew?.id === held.id)) return answer(answeredFor(t, d));
+  if ((t.crew || ofCrew(t)) && !(t.run && taken.has(t.run))) return answer(answeredFor(t, d));
   if (type === "beforeunload") return answer(true);
   t.dialog = d;
   for (const told of t.asked ?? []) told();
@@ -699,9 +753,9 @@ function answeredFor(t: Tab, d: BrowserDialog): boolean {
 }
 // The page goes back to a crew member (giveBack, or their run ended): a dialog left open on a tab
 // of theirs while you had it is answered as theirs are, so nothing of theirs waits on it.
-function dialogsBack(id: string) {
+function dialogsBack(run: string) {
   for (const t of tabs.values()) {
-    if (t.crew?.id !== id || !t.dialog) continue;
+    if (t.run !== run || !t.dialog) continue;
     const accept = answeredFor(t, t.dialog);
     delete t.dialog;
     if (chrome && t.session) void chrome.cdp.send("Page.handleJavaScriptDialog", { accept }, t.session).catch(() => {});
@@ -731,14 +785,13 @@ function notWhileDialog(t: Tab) {
   if (t.dialog) throw refuse(409, "The page is showing a dialog and waits for its answer. Answer it, or send the tab somewhere else.");
 }
 
-// The dialogs a crew member's pages put up since they were last told, oldest first, and how many
+// The dialogs this run's pages put up since it was last told, oldest first, and how many
 // more there were before those (a page can put up any number: the last few of each tab are kept).
 // Asking takes them.
 export function crewDialogs(id: string): { said: BrowserDialogSaid[]; more: number } {
   const said: BrowserDialogSaid[] = [];
   let more = 0;
-  for (const t of tabs.values()) {
-    if (t.crew?.id !== id) continue;
+  for (const t of tabsOf(runOf(id))) {
     if (t.said) { said.push(...t.said); delete t.said; }
     if (t.saidMore) { more += t.saidMore; delete t.saidMore; }
   }
@@ -1016,7 +1069,7 @@ export async function resizeTab(id: unknown, width: unknown, height: unknown, sc
   const { t, send } = await sessionOf(id);
   viewport = v;
   t.panel = v;
-  if (driver.kind === "crew" && driver.tab === t.id) {
+  if (driveOf(t.id)) {
     const now = viewportOf(v, t.emulation.size);
     t.resizeHeld = now.width !== t.viewport.width || now.height !== t.viewport.height || now.scale !== t.viewport.scale;
     // (The screencast started again still sends a frame at once: a panel that has just opened gets its picture.)
@@ -1588,14 +1641,29 @@ export const failedOf = (id: string): BrowserFailedRequest[] => tabs.get(id)?.ne
 
 // ---- the crew ----
 //
-// A crew member browses in a tab of their own, never the one you're on. The first time they open
-// it, it comes to the front, so the panel shows what they're doing. While they act, the state's
-// driver names them, until 30 seconds after their last call or their run ends (crewDone); your
-// own clicks and keys on their tab meanwhile are turned down until you take over. Taking over
-// (takeOver) makes their next browser call fail with BrowserHeld, until you give it back.
+// Each run of a crew member browses in a tab of its own, never the one you're on, and never one
+// another run of theirs is in. The first time it opens it, it comes to the front (unless you've
+// taken the page that's there), so the panel shows what they're doing. While they act, the state's
+// driver names them, until 30 seconds after their last call or the run ends (crewDone); your
+// own clicks and keys on that tab meanwhile are turned down until you take over. Taking over
+// (takeOver) makes that run's next browser call fail with BrowserHeld, until you give it back.
+//
+// What becomes of a run's tab: it stays when the run ends or is stopped, so you can look at what
+// was left. The member's next run in the same conversation goes on in it (claimed), with no refs,
+// and one that's picked up again goes on in its own, not in one another of theirs left since; a
+// run in another conversation gets one of its own. A restart takes every tab with it, and a run
+// picked up after one opens another.
 
-let driving: NodeJS.Timeout | null = null;
-// The crew members whose run has used the browser and hasn't ended: when each last did.
+// The run a crew member's call is part of: theirs, and which. Read only in the run itself, never in
+// an event of Chrome's or a timer, which know nothing of it.
+const runOf = (id: string) => `${id}\n${currentRunKey()}`;
+const tabsOf = (run: string | undefined) => (run ? [...tabs.values()].filter((t) => t.run === run) : []);
+const crewIs = (who: BrowserCrew): BrowserCrew => ({ id: who.id, name: who.name, ...(who.emoji ? { emoji: who.emoji } : {}) });
+
+// The run, or this call of it, has been stopped: nothing more is done for it.
+const stopped = () => !!currentSignal()?.aborted || !!currentCallGone()?.aborted;
+
+// The runs that have used the browser and haven't ended: when each last did.
 const working = new Map<string, number>();
 // And how many of each one's calls are on their way to their tab: begun, and not yet there or failed.
 const reaching = new Map<string, number>();
@@ -1610,111 +1678,231 @@ function atWork(): boolean {
 // it's no time since their last call: the wait for a run that never says it ended (WORK_MS) counts
 // from when the call reached their tab or failed, which is when the call's `there()` is called.
 // (A call that fails after this holds it no longer than one that doesn't: until their run ends.)
-function atWorkFrom(who: BrowserCrew): () => void {
-  working.set(who.id, Date.now());
-  reaching.set(who.id, (reaching.get(who.id) ?? 0) + 1);
+function atWorkFrom(run: string): () => void {
+  working.set(run, Date.now());
+  reaching.set(run, (reaching.get(run) ?? 0) + 1);
   let done = false;
   return () => {
     if (done) return;
     done = true;
-    const left = (reaching.get(who.id) ?? 1) - 1;
-    if (left > 0) reaching.set(who.id, left); else reaching.delete(who.id);
-    if (working.has(who.id)) working.set(who.id, Date.now()); // (not if their run ended meanwhile, or Chrome went)
+    const left = (reaching.get(run) ?? 1) - 1;
+    if (left > 0) reaching.set(run, left); else reaching.delete(run);
+    if (working.has(run)) working.set(run, Date.now()); // (not if their run ended meanwhile, or Chrome went)
   };
 }
 
 // Thrown to a crew member's browser tool while you have their page.
 export class BrowserHeld extends Error {
-  constructor(name: string) { super(`The user has taken over the browser from ${name}.`); }
+  constructor(name: string, readonly did = false) { super(`The user has taken over the browser from ${name}.`); }
+  done?: string; // did: what of it was done, where that can be said
 }
+// Thrown when what a call was for isn't there to be done any more: the page went elsewhere, what it
+// was to act on changed, or the run was stopped. did: part of it had been done already.
+export class BrowserMoved extends Error {
+  constructor(why: string, readonly did = false) { super(why); }
+  done?: string;
+}
+const STOPPED = "This task was stopped.";
 
 function notWhileDriven(t: Tab) {
-  if (driver.kind === "crew" && driver.tab === t.id) throw refuse(409, `${driver.name} is using this page. Take over to use it yourself.`);
+  const d = driveOf(t.id);
+  if (d) throw refuse(409, `${d.who.name} is using this page. Take over to use it yourself.`);
 }
 
-// A crew member acts on their tab: the driver is them for the next while. Not while you have it.
-function drive(who: BrowserCrew, tab: string) {
-  if (held?.id === who.id) throw new BrowserHeld(who.name);
-  const was = driver;
-  driver = { kind: "crew", tab, id: who.id, name: who.name, ...(who.emoji ? { emoji: who.emoji } : {}) };
-  if (driving) clearTimeout(driving);
-  driving = setTimeout(() => { driving = null; if (driver.kind === "crew" && driver.id === who.id) { const was = driver.tab; driver = { kind: "you" }; released(was); stateChanged(); } }, DRIVE_MS);
-  driving.unref();
-  working.set(who.id, Date.now());
+// A run acts on its tab: the driver of it is them for the next while. Not while you have it.
+function drive(who: BrowserCrew, t: Tab) {
+  const run = runOf(who.id);
+  if (taken.has(run)) throw new BrowserHeld(who.name);
+  if (stopped()) throw new BrowserMoved(STOPPED);
+  const shown = JSON.stringify(driverShown()), was = drives.get(run);
+  if (was) clearTimeout(was.timer);
+  drives.delete(run); // (so it's the last of them)
+  const d = { who: crewIs(who), tab: t.id, timer: setTimeout(() => { if (drives.get(run) === d) stopDriving(run); }, DRIVE_MS) };
+  d.timer.unref();
+  drives.set(run, d);
+  if (was && was.tab !== t.id) released(was.tab);
+  working.set(run, Date.now());
   idleCheck(); // (they're using it: it isn't idle)
-  if (was.kind !== "crew" || was.id !== who.id || was.tab !== tab) stateChanged();
+  if (JSON.stringify(driverShown()) !== shown) stateChanged();
+}
+function stopDriving(run: string): boolean {
+  const d = drives.get(run);
+  if (!d) return false;
+  clearTimeout(d.timer);
+  drives.delete(run);
+  released(d.tab);
+  stateChanged();
+  return true;
 }
 
-// You take the page from the crew member using it, or from the one whose tab `tab` is.
+// You take the page from the run using it (the one the state names), or from the one whose tab `tab` is.
 export function takeOver(tab?: unknown): BrowserState {
-  let from: BrowserCrew & { tab: string };
+  let t: Tab | undefined;
   if (tab !== undefined && tab !== null && tab !== "") {
-    const t = tabOf(tab);
+    t = tabOf(tab);
     if (!t.crew) throw refuse(400, "That tab is yours already.");
-    from = { ...t.crew, tab: t.id };
-  } else if (driver.kind === "crew") {
-    from = { id: driver.id, name: driver.name, ...(driver.emoji ? { emoji: driver.emoji } : {}), tab: driver.tab };
-  } else throw refuse(409, "Nobody else is using the browser: it's yours already.");
-  held = from;
-  const was = driver.kind === "crew" ? driver.tab : undefined;
-  driver = { kind: "you" };
-  if (was) released(was);
-  if (driving) { clearTimeout(driving); driving = null; }
+  } else {
+    const d = driverShown();
+    t = d.kind === "crew" ? tabs.get(d.tab) : undefined;
+  }
+  if (!t?.crew || !t.run) throw refuse(409, "Nobody else is using the browser: it's yours already.");
+  taken.delete(t.run);
+  taken.set(t.run, { ...t.crew, tab: t.id });
+  stopDriving(t.run);
   stateChanged();
   return browserState();
 }
 
-// And give it back: their browser tools work again.
-export function giveBack(): BrowserState {
-  if (held) { const { id } = held; held = undefined; dialogsBack(id); stateChanged(); }
+// And give it back (tab: the one you took; none, the one the state names): that run's browser tools work again.
+export function giveBack(tab?: unknown): BrowserState {
+  const named = typeof tab === "string" && tab ? tab : (heldShown() ?? [...taken.values()].at(-1))?.tab;
+  const run = named ? tabs.get(named)?.run : undefined;
+  if (run && taken.delete(run)) { dialogsBack(run); stateChanged(); }
   return browserState();
 }
 
-// How many runs each crew member has going. One member can have two at once (two threads, a job
-// and a reply), and what a run's end lets go of is the member's, not the run's: the hold on the
-// browser, who's driving, what's been taken over. So it's let go when their last run ends.
+// The runs going. (Counted: a run's own number could be begun again before its last end is said.)
 const runs = new Map<string, number>();
+let ended = 0;
 // A crew member's run begins. (Said by the agent for every run, whether or not it comes to use the browser.)
-export function crewBegan(id: string): void { runs.set(id, (runs.get(id) ?? 0) + 1); }
-
-// A crew member's run has ended: if it was their only one, they're not driving, and there's nothing to give back to them.
-export function crewDone(id: string): void {
-  const left = (runs.get(id) ?? 1) - 1;
-  if (left > 0) return void runs.set(id, left); // (another of theirs is still going, and may be the one in the browser)
-  runs.delete(id);
-  if (working.delete(id)) idleCheck(); // (the wait before an idle stop starts now)
-  let changed = false;
-  if (driver.kind === "crew" && driver.id === id) { const was = driver.tab; driver = { kind: "you" }; released(was); changed = true; }
-  if (held?.id === id) { held = undefined; dialogsBack(id); changed = true; }
-  if (changed) stateChanged();
+export function crewBegan(id: string): void {
+  const run = runOf(id);
+  runs.set(run, (runs.get(run) ?? 0) + 1);
+  for (const t of tabsOf(run)) delete t.left; // (picked up again: its tab is its own still)
 }
 
-// Their tab, if they have one open (none: they haven't opened a page yet, or Chrome restarted). The
-// newest, when a page they were on opened another (created): closing that one puts them back on the last.
-const crewTabOf = (id: string) => [...tabs.values()].filter((t) => t.crew?.id === id).at(-1);
+// And has ended, or been stopped: it isn't driving, and there's nothing to give back to it. Its
+// tab stays (see above). The member's other runs go on as they were.
+export function crewDone(id: string): void {
+  const run = runOf(id), left = (runs.get(run) ?? 1) - 1;
+  if (left > 0) return void runs.set(run, left);
+  runs.delete(run);
+  if (working.delete(run)) idleCheck(); // (the wait before an idle stop starts now)
+  stopDriving(run);
+  if (taken.delete(run)) { dialogsBack(run); stateChanged(); }
+  leave(run);
+  // (The tabs of runs that have ended are kept, the last few.)
+  const over = [...tabs.values()].filter((t) => t.crew?.id === id && t.left !== undefined).length - CREW_TABS;
+  for (const t of leftTabs().filter((t) => t.crew?.id === id).slice(0, Math.max(0, over))) closeLeft(t);
+}
+function leave(run: string) { for (const t of tabsOf(run)) t.left ??= ++ended; }
 
-// The page a crew member's tab is on now, if they have one.
-// Which tab a crew member acts in now (a Chrome target id: a new Chrome, or a tab made again, has another).
+// The tabs of runs that have ended that may be closed for want of room, the longest left first:
+// none you're looking at or have taken over.
+const leftTabs = () => [...tabs.values()].filter((t) => t.left !== undefined && t.id !== front && !(t.run && taken.has(t.run)) && !watching(t.id)).sort((a, b) => a.left! - b.left!);
+function closeLeft(t: Tab) {
+  void chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {});
+  dropTab(t.id);
+}
+// Whether the crew may have one more tab, once any that can be closed for it have been.
+function roomForTab(): boolean {
+  const full = () => [...tabs.values()].filter((t) => t.crew).length + crewMaking >= MAX_TABS;
+  while (full()) { const [oldest] = leftTabs(); if (!oldest) return false; closeLeft(oldest); }
+  return true;
+}
+
+// The tab this run of a crew member is in, if it has one open (none: it hasn't opened a page yet, or
+// Chrome restarted): its own, the newest when a page it was on opened another (created; closing
+// that one puts it back on the last), or the one their last run in the same conversation left.
+// Never one of a run that's going. This only looks: it's made this run's by claimed.
+//
+// Several runs of theirs may have left one there. A run that's picked up again is another run to
+// look at, but it's for the same work: it gets the tab that was left at it, or if that has gone
+// since, none, and not a tab it never saw. Where the work doesn't tell two runs' tabs apart, it's
+// none too: it opens the page again, in a tab of its own, and those aren't gone on in any more.
+const workNow = () => { const w = currentWork(); return w ? JSON.stringify([w.key, w.brief ?? ""]) : currentQuestId() ? "quest" : "lead"; };
+const tabbed = new Set<string>(); // the work that has had a tab, by member and conversation
+const workKey = (id: string, thread: string | undefined, work: string | undefined) => `${id}\n${thread ?? ""}\n${work ?? ""}`;
+function crewTabOf(id: string): Tab | undefined {
+  const own = tabsOf(runOf(id)).at(-1), thread = currentThread();
+  if (own || !thread) return own;
+  const left = [...tabs.values()].filter((t) => t.crew?.id === id && t.left !== undefined && t.thread === thread);
+  left.sort((a, b) => a.left! - b.left!);
+  const work = workNow(), same = left.filter((t) => t.work === work);
+  const its = same.length ? same : tabbed.has(workKey(id, thread, work)) ? [] : left;
+  return its.every((t) => t.run === its[0].run) ? its.at(-1) : undefined;
+}
+function forWork(t: Tab, id: string, thread: string | undefined, work: string) {
+  t.thread = thread; t.work = work;
+  if (tabbed.size > 1000) tabbed.clear();
+  tabbed.add(workKey(id, thread, work));
+}
+// And taken for this run, with whatever else the run that left it had open. What that run read and
+// was still to be told isn't this one's.
+function claimed(who: BrowserCrew): Tab | undefined {
+  const run = runOf(who.id), t = crewTabOf(who.id);
+  if (taken.has(run) || (t?.run && taken.has(t.run))) throw new BrowserHeld(who.name);
+  if (stopped()) throw new BrowserMoved(STOPPED);
+  if (!t) return undefined;
+  for (const x of tabsOf(t.run)) {
+    if (x.run !== run) { x.refs.clear(); x.labels?.clear(); delete x.said; delete x.saidMore; }
+    x.run = run; forWork(x, who.id, currentThread(), workNow());
+    delete x.left;
+  }
+  return t;
+}
+
+// Which tab a run acts in now (a Chrome target id: a new Chrome, or a tab made again, has another).
 export const crewTabId = (id: string): string | undefined => crewTabOf(id)?.id;
+// The page it's on, if it has one.
 export const crewPage = (id: string): BrowserTab | undefined => { const t = crewTabOf(id); return t ? publicTab(t) : undefined; };
+// Whether a tab is this run's to act in, and whether you've taken this run's from it.
+export const crewOwns = (id: string, tab: string): boolean => { const t = tabs.get(tab), own = crewTabOf(id); return !!t && !!own && t.run === own.run; };
+export const crewHeld = (id: string): boolean => { const run = crewTabOf(id)?.run ?? runOf(id); return taken.has(run); };
 
-// The tab a crew member acts on, made theirs: it's driven by them from now. Throws BrowserHeld
-// while you have it, and a refusal when they have no page open.
-async function crewSession(who: BrowserCrew) {
-  if (held?.id === who.id) throw new BrowserHeld(who.name);
-  const t = crewTabOf(who.id);
+// Where a run is as it decides to do something: the tab, which of its pages, and that page's
+// address as Chrome has it. on: what it's about to act on (crewAim): the site the page counts as,
+// the frames inside it that it's in, and, when someone is asked about it first, which element and
+// what that's called. Given with what's then done, which isn't done if any of it has changed.
+export type CrewSpot = { tab: string; page: number; url: string; site: string; on?: { site: string; frames: LandingFrame[]; node?: number; label?: string } };
+export const crewSpot = (id: string): CrewSpot | undefined => { const t = crewTabOf(id); return t ? { tab: t.id, page: t.page, url: t.at ?? t.url, site: siteOf({ url: t.at ?? t.url }, t.from ?? t.at ?? t.url) } : undefined; };
+
+const GONE = "The page changed before it could be done.";
+// What puts something into a page. (The rest of Input lets go of a button or a key, which is never kept back.)
+const PUTS = new Set(["mouseMoved", "mousePressed", "mouseWheel", "keyDown", "rawKeyDown", "char"]);
+
+// The tab this run acts on, made its own: it's driven by them from now. Throws BrowserHeld while
+// you have it, and a refusal when it has no page open. What it sends into the page is looked at
+// again as it goes: the run still going, the tab still its own and not taken over, and the page
+// the one there was at the start (spot: when it was decided). check: anything else, as a reason why not.
+async function crewSession(who: BrowserCrew, spot?: CrewSpot, check?: () => string | undefined) {
+  const run = runOf(who.id);
+  const t = claimed(who);
   if (!t) throw refuse(404, "You have no page open: open one with browser_open first.");
+  if (spot && (spot.tab !== t.id || spot.page !== t.page)) throw new BrowserMoved(GONE);
   if (t.crashed) throw refuse(409, "The page in your tab crashed. Open it again, or another, with browser_open.");
-  const there = atWorkFrom(who);
-  let s;
+  const there = atWorkFrom(run);
+  let s: Awaited<ReturnType<typeof sessionOf>>;
   try {
     s = await sessionOf(t.id);
-    drive(who, t.id);
+    drive(who, t);
   } finally { there(); }
   // Turned back since their last call (a page sent the tab on by itself), or somewhere it shouldn't be now.
   if (!t.refused) landed(t, t.url);
   if (t.refused) throw refuse(403, turnedBack(t));
-  return s;
+  let page: number | undefined = spot?.page ?? t.page, loader = t.loader, did = false;
+  const still = () => {
+    if (stopped()) throw new BrowserMoved(STOPPED, did);
+    if (taken.has(run)) throw new BrowserHeld(who.name, did);
+    if (tabs.get(t.id) !== t || t.run !== run) throw new BrowserMoved("The tab was closed before it could be done.", did);
+    // (Once something has been put in, the page may well have changed its own address for it, as a
+    // search box does: what follows, the Enter, is for the same document.)
+    if (t.loader !== loader || (!did && page !== undefined && t.page !== page)) throw new BrowserMoved(did ? "The page changed partway." : GONE, did);
+    const no = check?.();
+    if (no) throw new BrowserMoved(no, did);
+  };
+  still();
+  const send: Send = async (method, params = {}) => {
+    if (method !== "Input.insertText" && !(method.startsWith("Input.") && PUTS.has(String(params.type)))) return s.send(method, params);
+    while (t.line) await t.line; // (behind a picture being taken: looked at once it's really going)
+    still();
+    if (params.type !== "mouseMoved") did = true;
+    return s.send(method, params);
+  };
+  // (For what goes on over several pages, a replay: what's done next is for the page that's there now.)
+  // (By document alone: its thing has just been looked for in this one, and an app may well set its own address as it starts.)
+  const here = () => { page = undefined; loader = t.loader; did = false; };
+  return { t, send, still, here };
 }
 
 // The browser context the crew's tabs are in, made when the first of them is opened. It goes when
@@ -1756,42 +1944,61 @@ async function crewContextOf(c: Chrome): Promise<string> {
   return making.id;
 }
 
-// The crew member's tab, made (and brought to the front) if they have none, or if the one they had crashed.
+// This run's tab, made (and brought to the front) if it has none, or if the one it had crashed.
+const tabMaking = new Map<string, Promise<Tab>>(); // (two pages opened at once are in one tab, as they'd be a moment later)
 async function crewTabMade(who: BrowserCrew): Promise<Tab> {
-  let t = crewTabOf(who.id);
+  let t = claimed(who);
   // (A tab whose page crashed is closed, and they get a new one: Chrome doesn't always take a crashed one somewhere new.)
-  if (t?.crashed) { await chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {}); dropTab(t.id); t = crewTabOf(who.id); }
-  if (!t) {
-    const c = await ensureChrome();
-    crewMaking++;
-    try {
-      const browserContextId = await crewContextOf(c);
-      const { targetId } = await c.cdp.send("Target.createTarget", { url: "about:blank", browserContextId });
-      t = tabs.get(targetId) ?? adopt({ targetId, url: "about:blank", title: "", browserContextId });
-      delete t.spare;
-      t.crew = { id: who.id, name: who.name, ...(who.emoji ? { emoji: who.emoji } : {}) };
-    } finally {
-      crewMaking--;
-      // (A tab a crew page opened while this one was being made, whose opener has closed: nobody's, so closed.)
-      if (!crewMaking) for (const x of [...tabs.values()]) if (ofCrew(x) && !x.crew) void c.cdp.send("Target.closeTarget", { targetId: x.id }).catch(() => {});
-    }
-    await t.ready;
+  while (t?.crashed) { await chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {}); dropTab(t.id); t = claimed(who); }
+  if (t) return t;
+  const run = runOf(who.id);
+  let making = tabMaking.get(run);
+  if (!making) {
+    const m = making = newCrewTab(who, run, currentThread(), workNow()).finally(() => { if (tabMaking.get(run) === m) tabMaking.delete(run); });
+    tabMaking.set(run, making);
+  }
+  return making;
+}
+async function newCrewTab(who: BrowserCrew, run: string, thread: string | undefined, work: string): Promise<Tab> {
+  const going = runs.has(run);
+  const c = await ensureChrome();
+  if (!roomForTab()) throw refuse(409, `There are already ${MAX_TABS} tabs open for tasks in the browser, which is as many as it holds. Try again when one of them has finished.`);
+  let t: Tab;
+  crewMaking++;
+  try {
+    const browserContextId = await crewContextOf(c);
+    const { targetId } = await c.cdp.send("Target.createTarget", { url: "about:blank", browserContextId });
+    t = tabs.get(targetId) ?? adopt({ targetId, url: "about:blank", title: "", browserContextId });
+    delete t.spare;
+    t.crew = crewIs(who);
+    for (const x of tabs.values()) if (x.crew?.id === who.id && x.left !== undefined && x.run !== run && x.thread === thread && x.work === work) delete x.thread;
+    t.run = run; forWork(t, who.id, thread, work);
+    if (going && !runs.has(run)) leave(run); // (it ended meanwhile)
+  } finally {
+    crewMaking--;
+    // (A tab a crew page opened while this one was being made, whose opener has closed: nobody's, so closed.)
+    if (!crewMaking) for (const x of [...tabs.values()]) if (ofCrew(x) && !x.crew) void c.cdp.send("Target.closeTarget", { targetId: x.id }).catch(() => {});
+  }
+  await t.ready;
+  // (Not over a page you've taken: your next click would be on another one.)
+  const mine = front ? tabs.get(front)?.run : undefined;
+  if (!(mine && taken.has(mine))) {
     front = t.id;
     for (const w of watchers) if (w.follows) w.tab = front;
     await c.cdp.send("Target.activateTarget", { targetId: t.id }).catch(() => {}); // (as frontTab does: the tab in front is Chrome's active one)
     await castWhatIsWatched();
-    stateChanged();
   }
+  stateChanged();
   return t;
 }
 
 // Open a page in a crew member's tab (made the first time, and brought to the front then), and
 // wait for it to load, up to `wait` ms. An address it can't go to is refused as the panel's is.
 export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000): Promise<{ tab: BrowserTab; loaded: boolean; failed?: string }> {
-  if (held?.id === who.id) throw new BrowserHeld(who.name);
+  claimed(who); // (not while you have it, nor once it's stopped)
   const address = toAddress(String(typed ?? ""));
   if (!address) throw refuse(400, "Not an address: give a web address such as http://localhost:5173 or https://example.com.");
-  const there = atWorkFrom(who);
+  const there = atWorkFrom(runOf(who.id));
   let t: Tab;
   let send: Awaited<ReturnType<typeof sessionOf>>["send"];
   try {
@@ -1799,7 +2006,7 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
     if (no) throw refuse(403, no);
     t = await crewTabMade(who);
     ({ send } = await sessionOf(t.id));
-    drive(who, t.id);
+    drive(who, t);
   } finally { there(); }
   delete t.refused; // (of wherever it was before: they're going somewhere new)
   const nav = await send("Page.navigate", { url: address }).catch((e) => { stillGoing(e); return undefined; });
@@ -1820,10 +2027,10 @@ export async function crewOpen(who: BrowserCrew, typed: unknown, wait = 10_000):
 type Acted = { tab: BrowserTab; moved: boolean; opened?: boolean; refused?: string };
 async function acted(who: BrowserCrew, t: Tab, before: string): Promise<Acted> {
   const refused = t.refused ? turnedBack(t) : undefined;
-  const now = crewTabOf(who.id);
+  const run = runOf(who.id), now = tabsOf(run).at(-1);
   if (now && now !== t) {
     const s = await sessionOf(now.id).catch(() => null);
-    if (s && held?.id !== who.id) { drive(who, now.id); await settled(s.send, 5000); }
+    if (s && !taken.has(run) && !stopped()) { drive(who, now); await settled(s.send, 5000); }
     const late = now.refused ? turnedBack(now) : refused;
     return { tab: tabNow(now.id) ?? publicTab(now), moved: true, opened: true, ...(late ? { refused: late } : {}) };
   }
@@ -1850,12 +2057,17 @@ const tabNow = (id: string) => { const t = tabs.get(id); return t ? publicTab(t)
 // A crew member's own tab to act on step by step, for replaying a bug report (replay.service.ts):
 // the same clicks, keys and waiting as their browser tools use, and the same rules (it's theirs
 // to drive, not while you've taken it over).
-export async function crewDriver(who: BrowserCrew) {
-  const { t, send } = await crewSession(who);
+// check: asked again straight before each click and key, for a reason not to.
+export async function crewDriver(who: BrowserCrew, check?: () => string | undefined) {
+  const { t, send, here } = await crewSession(who, undefined, check);
   return {
     send,
     tab: () => tabNow(t.id) ?? publicTab(t),
-    clickAt: (x: number, y: number) => clickAtPoint(send, x, y),
+    here, // the page there is now is the one the next click or key is for
+    // (sure: looked at once the mouse is there, straight before the button goes down: it throws if it isn't to.)
+    clickAt: (x: number, y: number, sure?: () => Promise<void>) => clickAtPoint(send, x, y, sure),
+    // Where a click at a point, or a key, would land: whose page, and what's there.
+    lands: (at: { x?: number; y?: number }) => lands(t, send, at),
     press: (key: string, modifiers: number, code?: string) => pressKey(send, key, modifiers, code),
     settle: (ms = 5000, pause = 300) => settled(send, ms, pause),
   };
@@ -1870,7 +2082,9 @@ export async function crewText(who: BrowserCrew): Promise<{ tab: BrowserTab; tex
 
 // What can be acted on, and the headings between: one line each, in the page's order, the ones
 // that can be acted on with a ref (ref_12) that crewClick and crewType take. Refs last until the
-// next read or the next page.
+// next read or the next page, and a number is never given twice: one from another page, or another
+// run's, is nothing here rather than something else.
+let lastRef = 0;
 const ACTIONABLE = new Set(["button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "slider", "spinbutton",
   "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "listbox", "treeitem", "ListBoxOption", "TextField"]);
 const SHOWN = new Set(["heading", "img", "image", "dialog", "alert", "alertdialog", "navigation", "main", "form"]);
@@ -1878,12 +2092,18 @@ type AxNode = { nodeId: string; ignored?: boolean; role?: { value?: string }; na
   properties?: { name: string; value?: { value?: unknown } }[]; childIds?: string[]; parentId?: string; backendDOMNodeId?: number };
 export async function crewTree(who: BrowserCrew): Promise<{ tab: BrowserTab; lines: string[] }> {
   const { t, send } = await crewSession(who);
-  const { nodes } = (await send("Accessibility.getFullAXTree")) as { nodes: AxNode[] };
-  return { tab: publicTab(t), lines: treeLines(nodes, t) };
+  for (let tries = 1; ; tries++) {
+    const page = t.page;
+    const { nodes } = (await send("Accessibility.getFullAXTree")) as { nodes: AxNode[] };
+    // (The page went elsewhere as it was read: these are the last one's.)
+    if (t.page === page) return { tab: publicTab(t), lines: treeLines(nodes, t, () => ++lastRef) };
+    if (tries === 3) throw refuse(409, "The page kept changing while it was being read. Read it again in a moment.");
+  }
 }
 
-export function treeLines(nodes: AxNode[], t: { refs: Map<string, number> }): string[] {
+export function treeLines(nodes: AxNode[], t: { refs: Map<string, number>; labels?: Map<string, string> }, number?: () => number): string[] {
   t.refs.clear();
+  const labels = (t.labels = new Map<string, string>());
   const byId = new Map(nodes.map((n) => [n.nodeId, n]));
   const root = nodes.find((n) => !n.parentId) ?? nodes[0];
   const lines: string[] = [];
@@ -1897,8 +2117,9 @@ export function treeLines(nodes: AxNode[], t: { refs: Map<string, number> }): st
       const props = Object.fromEntries((n.properties ?? []).map((p) => [p.name, p.value?.value]));
       let line = role;
       if (ACTIONABLE.has(role) && n.backendDOMNodeId) {
-        const ref = `ref_${next++}`;
+        const ref = `ref_${number ? number() : next++}`;
         t.refs.set(ref, n.backendDOMNodeId);
+        labels.set(ref, calledIt(role, name));
         line = `${ref} ${role}`;
       }
       if (role === "heading" && props.level) line += ` (h${props.level})`;
@@ -1918,21 +2139,71 @@ export function treeLines(nodes: AxNode[], t: { refs: Map<string, number> }): st
 }
 
 // A ref from the last read, as a handle on its element.
-async function element(t: Tab, send: (m: string, p?: Record<string, unknown>) => Promise<any>, ref: string): Promise<string> {
+function nodeOf(t: Tab, ref: string): number {
   const node = t.refs.get(ref);
   if (!node) throw refuse(404, `There's no ${ref} on this page now: read the page again (browser_read with mode "tree") for fresh refs.`);
+  return node;
+}
+async function element(t: Tab, send: Send, ref: string): Promise<string> {
+  const node = nodeOf(t, ref);
   try { return (await send("DOM.resolveNode", { backendNodeId: node })).object.objectId as string; }
   catch { throw refuse(404, `${ref} has gone from the page: read it again for fresh refs.`); }
 }
 
-// What sort of field an element is, to keep the crew out of passwords and card details, and away
-// from choosing files.
-const FIELD_INFO = `function () {
-  let e = this; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
-  if (!e || !e.tagName) return null;
-  return { tag: e.tagName.toLowerCase(), type: (e.getAttribute("type") || "").toLowerCase(), auto: (e.getAttribute("autocomplete") || "").toLowerCase(),
-    name: (e.getAttribute("name") || "") + " " + (e.id || ""), editable: !!(e.isContentEditable || (/^(input|textarea|select)$/i.test(e.tagName) && !e.disabled && !e.readOnly)) };
-}`;
+// What a call would act on: the element a ref names, the one at a point, or the one with the keyboard.
+export type CrewAim = { ref?: string; x?: number; y?: number };
+
+// A session with a frame of another site, which is in a process of its own, for as long as it's looked at.
+const farFrame: Far = async (frameId) => {
+  const c = chrome;
+  const sessionId = (await c?.cdp.send("Target.attachToTarget", { targetId: frameId, flatten: true }).catch(() => null))?.sessionId as string | undefined;
+  if (!c || !sessionId) return null;
+  return { send: (method, params = {}) => c.cdp.send(method, params, sessionId), done: () => void c.cdp.send("Target.detachFromTarget", { sessionId }).catch(() => {}) };
+};
+async function lands(t: Tab, send: Send, at: { x?: number; y?: number }, of?: number): Promise<Landing> {
+  const l = await landing(send, farFrame, at, { ...(of ? { of } : {}), ...(t.from ? { from: t.from } : {}) });
+  if (l.site === "?") throw refuse(409, "This tab was opened blank by a frame in another page, so there's no telling whose it is. Nothing was done: open the page you need with browser_open.");
+  return l;
+}
+
+// The element a ref names is still what it was called when it was read: a page can make another
+// thing of it since, and the crew member goes by what they read.
+async function sameRef(t: Tab, send: Send, ref: string): Promise<{ node: number; label: string }> {
+  const node = nodeOf(t, ref), was = t.labels?.get(ref), label = await labelOf(send, node);
+  if (was !== undefined && label !== was) throw new BrowserMoved(label ? `${ref} was ${was} when you read the page, and it's ${label} now.` : `${ref} was ${was} when you read the page, and it isn't now.`);
+  return { node, label };
+}
+
+// Before it's decided whether a call may be done: where it is, and what it would act on. The frames
+// are looked at again straight before it's done, and once someone has been asked, so is the rest.
+export async function crewAim(who: BrowserCrew, spot: CrewSpot, at: CrewAim): Promise<CrewSpot> {
+  const { t, send } = await crewSession(who, spot);
+  if (at.ref) {
+    // (A ref is of the page itself, never of something in a frame: crewClick and crewType hold it to that.)
+    const on = await sameRef(t, send, at.ref);
+    return { ...spot, on: { ...on, site: (await topSite(t, send)), frames: [] } };
+  }
+  const { site, frames, node, label } = await lands(t, send, at);
+  return { ...spot, on: { site, frames, node, label } };
+}
+// What the page in a tab counts as, whatever is acted on in it.
+async function topSite(t: Tab, send: Send): Promise<string> {
+  const site = siteOf((await send("Page.getFrameTree")).frameTree.frame, t.from ?? t.at ?? t.url);
+  if (site === "?") await lands(t, send, { x: 0, y: 0 }); // (says why not)
+  return site;
+}
+
+const CHANGED = "What it was to act on changed before it could be done.";
+const FRAMED = "What's in the frame there changed before it could be done.";
+const sameFrames = (a: LandingFrame[], b: LandingFrame[]) => a.length === b.length && a.every((f, i) => f.id === b[i].id && f.loader === b[i].loader && f.url === b[i].url);
+// Where a click or a key would land now is where it was when it was decided.
+function sameAim(spot: CrewSpot | undefined, now: Landing) {
+  if (!spot?.on) return;
+  if (now.site !== spot.on.site) throw new BrowserMoved(CHANGED);
+  if (!sameFrames(now.frames, spot.on.frames)) throw new BrowserMoved(now.frames.length || spot.on.frames.length ? FRAMED : CHANGED);
+  if (spot.on.node !== undefined && (now.node !== spot.on.node || now.label !== spot.on.label)) throw new BrowserMoved(CHANGED);
+}
+
 // (The rule itself is shared with the recorder extension: src/shared/reportbuild.ts.)
 export { sensitiveField, type FieldInfo };
 async function fieldOf(send: (m: string, p?: Record<string, unknown>) => Promise<any>, objectId?: string): Promise<FieldInfo | null> {
@@ -1943,66 +2214,113 @@ async function fieldOf(send: (m: string, p?: Record<string, unknown>) => Promise
   return (r?.result?.value as FieldInfo | null) ?? null;
 }
 
-async function clickAtPoint(send: (m: string, p?: Record<string, unknown>) => Promise<any>, x: number, y: number) {
+// sure: looked at with the mouse there already, straight before the button goes down. A page may put
+// something else under the mouse as it arrives. It throws if the click isn't to be done.
+async function clickAtPoint(send: Send, x: number, y: number, sure?: () => Promise<void>) {
   await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0, clickCount: 0, modifiers: 0 });
+  await sure?.();
   await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1, modifiers: 0 });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1, modifiers: 0 });
 }
 
 // Click an element by its ref (scrolled into view, clicked in its middle), or a point in CSS
 // pixels of the visible area. Answers with the tab as it is afterwards, and whether it went
-// somewhere else.
-export async function crewClick(who: BrowserCrew, at: { ref?: string; x?: number; y?: number }): Promise<Acted> {
-  const { t, send } = await crewSession(who);
+// somewhere else. A ref's click lands on that element or in it, or isn't done.
+// spot: where it was decided (crewSpot, crewAim): done there, on the same page, or not at all.
+export async function crewClick(who: BrowserCrew, at: CrewAim, spot?: CrewSpot): Promise<Acted> {
+  const { t, send } = await crewSession(who, spot);
   const before = t.url;
-  let x: number, y: number;
   if (at.ref) {
-    const id = await element(t, send, at.ref);
+    const ref = at.ref, id = await element(t, send, ref);
     const f = await fieldOf(send, id).catch(() => null);
     if (f?.tag === "input" && f.type === "file") throw refuse(403, "That's a file input: choosing a file for a page is left to the user.");
+    const middle = async () => {
+      const { quads } = await send("DOM.getContentQuads", { objectId: id }).catch(() => ({ quads: [] }));
+      const q: number[] | undefined = quads?.find((q: number[]) => q.length >= 8);
+      if (!q) await sameRef(t, send, ref); // (gone since it was read, say)
+      if (!q) throw refuse(409, `${ref} isn't showing on the page (hidden, or no size), so it can't be clicked.`);
+      return { x: (q[0] + q[2] + q[4] + q[6]) / 4, y: (q[1] + q[3] + q[5] + q[7]) / 4 };
+    };
+    await sameRef(t, send, ref);
     await send("DOM.scrollIntoViewIfNeeded", { objectId: id }).catch(() => {});
-    const { quads } = await send("DOM.getContentQuads", { objectId: id }).catch(() => ({ quads: [] }));
-    const q: number[] | undefined = quads?.find((q: number[]) => q.length >= 8);
-    if (!q) throw refuse(409, `${at.ref} isn't showing on the page (hidden, or no size), so it can't be clicked.`);
-    x = (q[0] + q[2] + q[4] + q[6]) / 4; y = (q[1] + q[3] + q[5] + q[7]) / 4;
-  } else if (finite(at.x) && finite(at.y)) { x = at.x!; y = at.y!; }
-  else throw refuse(400, "Say what to click: a ref from browser_read, or x and y.");
-  await clickAtPoint(send, x, y);
+    let p = await middle();
+    // (Showing, but under a bar that stays at the top of the page, say: into the middle with it.)
+    if (!(await lands(t, send, p, nodeOf(t, ref))).inside) {
+      await send("Runtime.callFunctionOn", { objectId: id, functionDeclaration: "function () { this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); }" }).catch(() => {});
+      p = await middle();
+    }
+    await clickAtPoint(send, p.x, p.y, async () => {
+      const { node, label } = await sameRef(t, send, ref);
+      const now = await lands(t, send, p, node);
+      if (!now.inside) throw new BrowserMoved(`${ref} is covered: a click there would land on ${now.frames.length ? `a frame from ${originOf(now.frames.at(-1)!.site)}` : now.label || "something else"}.`);
+      sameAim(spot?.on && { ...spot, on: { ...spot.on, node: undefined } }, now);
+      if (spot?.on?.node !== undefined && (node !== spot.on.node || label !== spot.on.label)) throw new BrowserMoved(CHANGED);
+    });
+  } else if (finite(at.x) && finite(at.y)) {
+    const p = { x: at.x!, y: at.y! };
+    await clickAtPoint(send, p.x, p.y, async () => { if (spot?.on) sameAim(spot, await lands(t, send, p)); });
+  } else throw refuse(400, "Say what to click: a ref from browser_read, or x and y.");
   await settled(send, 5000, 300);
   return acted(who, t, before);
 }
+const originOf = (url: string) => { try { return new URL(url).origin; } catch { return "another page"; } };
 
 // Type text into a field: the one a ref names (focused first), or the one that has focus. Never a
-// password or card details. With submit, Enter after it.
-export async function crewType(who: BrowserCrew, text: string, o: { ref?: string; submit?: boolean } = {}): Promise<Acted> {
-  const { t, send } = await crewSession(who);
+// password or card details, nor a field in a frame. With submit, Enter after it. The text goes
+// where the keyboard is, and a page can move that as a field gets it: so it's the keyboard's place
+// that's looked at, straight before the text goes in, and again before Enter.
+export async function crewType(who: BrowserCrew, text: string, o: { ref?: string; submit?: boolean } = {}, spot?: CrewSpot): Promise<Acted> {
+  const { t, send, still } = await crewSession(who, spot);
   const before = t.url;
-  let id: string | undefined;
   if (o.ref) {
-    id = await element(t, send, o.ref);
+    const id = await element(t, send, o.ref);
+    await sameRef(t, send, o.ref);
     await send("DOM.scrollIntoViewIfNeeded", { objectId: id }).catch(() => {});
+    still();
     await send("DOM.focus", { objectId: id }).catch(() => { throw refuse(409, `${o.ref} can't take focus, so it can't be typed into.`); });
   }
-  const f = await fieldOf(send, undefined);
-  if (!f?.editable) throw refuse(409, o.ref ? `${o.ref} doesn't take text.` : "Nothing that takes text has focus: give the ref of a text field.");
-  const no = sensitiveField(f);
+  const now = await lands(t, send, {}, o.ref ? nodeOf(t, o.ref) : undefined);
+  if (o.ref) await sameRef(t, send, o.ref);
+  if (o.ref && !now.inside) {
+    // (Nothing in it took the keyboard, or something else has it.)
+    if (!now.field?.editable) throw refuse(409, `${o.ref} doesn't take text.`);
+    throw new BrowserMoved(`${o.ref} didn't keep the keyboard: the page moved it to ${now.label || "another field"}, so the text would have gone in there.`);
+  }
+  if (now.frames.length || !now.field?.editable) throw refuse(409, o.ref ? `${o.ref} doesn't take text.` : "Nothing that takes text has focus: give the ref of a text field.");
+  const no = sensitiveField(now.field);
   if (no) throw refuse(403, `That's ${no}: passwords and card details are left to the user to type. Ask them to.`);
+  sameAim(o.ref && spot?.on ? { ...spot, on: { ...spot.on, node: undefined } } : spot, now);
   if (text) await send("Input.insertText", { text: text.slice(0, 20_000) });
-  if (o.submit) { await pressKey(send, "Enter", 0); await settled(send, 5000, 300); }
+  if (o.submit) {
+    try {
+      const then = await lands(t, send, {});
+      if (then.node !== now.node || then.frames.length) throw new BrowserMoved("The page moved the keyboard somewhere else.", !!text);
+      still();
+    } catch (e) {
+      const why = text && e instanceof Refusal ? new BrowserMoved("There was no telling where it would have gone.", true) : e;
+      if (text && (why instanceof BrowserHeld || why instanceof BrowserMoved)) why.done = "The text went in, but Enter wasn't pressed.";
+      throw why;
+    }
+    await pressKey(send, "Enter", 0);
+    await settled(send, 5000, 300);
+  }
   return acted(who, t, before);
 }
 
 // Press one key (Enter, Tab, Escape, an arrow, a letter…), with modifiers held.
-export async function crewKey(who: BrowserCrew, key: string, modifiers: string[] = []): Promise<Acted> {
-  const { t, send } = await crewSession(who);
+export async function crewKey(who: BrowserCrew, key: string, modifiers: string[] = [], spot?: CrewSpot): Promise<Acted> {
+  const { t, send } = await crewSession(who, spot);
   const k = keyNamed(key);
   if (!k) throw refuse(400, `"${key}" isn't a key: use a name like Enter, Tab, Escape, Backspace, ArrowDown, PageDown, or one character.`);
   const mods = modifiers.reduce((m, name) => m | (({ alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, shift: 8 } as Record<string, number>)[name.toLowerCase()] ?? 0), 0);
+  // (Where the keyboard is, into any frame it's in: a password field there is one all the same.)
+  const now = await lands(t, send, {});
   if (k.key.length === 1 && !(mods & 6)) {
-    const no = sensitiveField(await fieldOf(send, undefined).catch(() => null));
+    const no = sensitiveField(now.field);
     if (no) throw refuse(403, `That's ${no}: passwords and card details are left to the user to type. Ask them to.`);
   }
   const before = t.url;
+  sameAim(spot, now);
   await pressKey(send, k.key, mods, k.code);
   if (k.key === "Enter") await settled(send, 5000, 300);
   return acted(who, t, before);

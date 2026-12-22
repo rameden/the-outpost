@@ -108,8 +108,9 @@ test("the folders a command works in: where it runs, and those it names", () => 
 });
 
 test("which commands may leave a folder on another branch", () => {
-  for (const c of ["git switch x", "git checkout -b x", "git -C links/app checkout x", "gh pr checkout 4", "git pull", "git add . && git rebase main"]) assert.ok(A.movesBranch(c), c);
-  for (const c of ["git commit -m x", "git add -A", "npm test", "make checkout", "git push"]) assert.ok(!A.movesBranch(c), c);
+  for (const c of ["git switch x", "git checkout -b x", "git -C links/app checkout x", "gh pr checkout 4", "git pull", "git add . && git rebase main",
+    "sh -c 'git switch x'", "sudo -E git --no-pager checkout x", "for b in x y; do git switch $b; done", "git switch 'x"]) assert.ok(A.movesBranch(c), c);
+  for (const c of ["git commit -m x", "git commit -m 'switch to the new pull'", "echo git checkout x", "git log --grep=rebase", "git add -A", "npm test", "make checkout", "git push"]) assert.ok(!A.movesBranch(c), c);
 });
 
 test("a folder switched under a run gets no commit and no edit from it, and is worked in again once it's back", async () => {

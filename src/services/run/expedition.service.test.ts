@@ -35,7 +35,7 @@ function everyField(thread: string, id: string): Required<Expedition> {
     carrying: false, next: { id: "next-1", who: "warden", brief: "Post the review.", label: "Post" },
     choices: { id: "choices-1", kind: "choice", choices: [] },
     sentBack: { who: "scout", name: ROSTER.scout!.name, emoji: "🔭", status: "done", text: "Read it" },
-    reentry: { enter: (fn) => fn(), sent: new Map([[1, { who: "scout", task: "Read the code" }]]), again: new Set([1]) } };
+    reentry: { enter: (fn) => fn(), sent: new Map([[1, { who: "scout", task: "Read the code" }]]), again: new Set([1]), out: new Set(), late: [] } };
 }
 // The run that takes it up, as runExpedition builds it before the pick-up: plans need a yes, it has
 // its own id, it's in the same conversation, and the message that started it named nobody.

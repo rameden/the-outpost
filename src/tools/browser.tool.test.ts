@@ -234,10 +234,11 @@ test("on a site that isn't local, acting is asked once per site per task, and re
   setAsker(async (q) => { asked.push(q.title); assert.equal(q.kind, "browser"); return answer; });
   const t = kit("wizard");
   // (.invalid never resolves: Chrome shows its error page, at that address, with nothing sent anywhere.)
-  await t.browser_open({ url: "http://shop.invalid/" });
-  assert.match(text(await t.browser_read({})), /<page url="http:\/\/shop\.invalid\/"/, "looking is free anywhere");
+  const open = () => t.browser_open({ url: "http://shop.invalid/" }); // (each task's own tab)
 
   await withExpedition({ id: "one" }, async () => {
+    await open();
+    assert.match(text(await t.browser_read({})), /<page url="http:\/\/shop\.invalid\/"/, "looking is free anywhere");
     assert.match(text(await t.browser_click({ x: 10, y: 10 })), /^The user allowed clicking and typing on shop\.invalid for this task\. Clicked at 10, 10\./, "told it was asked, and allowed");
     assert.match(text(await t.browser_key({ key: "Tab" })), /^Pressed Tab\./);
   });
@@ -246,17 +247,19 @@ test("on a site that isn't local, acting is asked once per site per task, and re
 
   answer = "n";
   await withExpedition({ id: "two" }, async () => {
+    await open();
     assert.match(text(await t.browser_click({ x: 10, y: 10 })), /^The user didn't allow clicking and typing on shop\.invalid/);
   });
   assert.equal(asked.length, 2, "a new task asks again");
 
   await withExpedition({ id: "three", unattended: true }, async () => {
+    await open();
     assert.match(text(await t.browser_type({ text: "hi" })), /^Not done: shop\.invalid isn't a local page, and this run was started by a scheduled job or a trigger/);
   });
   assert.equal(asked.length, 2, "nobody is asked in a scheduled job");
 
-  await t.browser_open({ url: `${at}/` });
   await withExpedition({ id: "four", unattended: true }, async () => {
+    await t.browser_open({ url: `${at}/` });
     assert.match(text(await t.browser_key({ key: "Tab" })), /^Pressed Tab\./, "a local page is free, even unattended");
   });
   assert.equal(asked.length, 2);
@@ -266,7 +269,8 @@ test("on a site that isn't local, acting is asked once per site per task, and re
 test("a click, a key or typing refused before it was done (declined, its card down as the outpost closed, nobody to approve it) is on record as not run, and asked again on the pick-up", { skip: NO_CHROME, timeout: 90_000 }, async () => {
   const { refusedThenPickedUp, REFUSALS } = await import("../../tests/helpers/refusals.ts");
   const t = kit("scout");
-  await t.browser_open({ url: "http://shop.invalid/" });
+  // (The two runs the check makes, each in a tab of its own.)
+  for (const id of ["e1", "e2"]) await withExpedition({ id }, () => Promise.resolve(t.browser_open({ url: "http://shop.invalid/" })));
   const tools = browserFor("scout");
   const named = (name: string) => tools.find((x) => (x.def as { name: string }).name === name)!;
   for (const [name, input] of [["browser_click", { x: 10, y: 10 }], ["browser_type", { text: "refused" }], ["browser_key", { key: "Tab" }]] as const) {
