@@ -17,7 +17,7 @@
 // chaining or redirection, nothing outside the camp, nothing near a secret.
 
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, posix, resolve, sep } from "node:path";
 import { readArchive as readZip, type ArchiveLimits, type Entry } from "../../utils/zip.js";
 import { emit } from "../run/events.service.js";
@@ -269,7 +269,9 @@ export function saveSkillFile(owner: string, name: string, path: string, text: u
   }
   mkdirSync(dirname(file), { recursive: true });
   // (Written whole beside it and swapped in, so a script keeps the mode it has.)
-  writeAtomic(file, body, { mode: existsSync(file) ? statSync(file).mode & 0o777 : 0o644 });
+  const had = existsSync(file) ? statSync(file).mode & 0o777 : null;
+  writeAtomic(file, body, { mode: had ?? 0o644 });
+  if (had !== null) chmodSync(file, had); // (a new file's mode is cut by the umask)
   // Pinned to the file as it was: pin it to the file as it is now.
   const key = `${owner}/${name}`;
   const mine = skillCommands()[key] ?? [];

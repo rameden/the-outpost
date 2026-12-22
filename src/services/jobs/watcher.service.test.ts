@@ -125,22 +125,25 @@ test("a sign-in code is printed for a terminal or for what says it reads the lin
 
 test("the watch's log is moved aside once it's big, and only the last one is kept", () => {
   const log = join(scratch("log"), "watch.log");
+  // As a run whose output is that file (launchd's), or this one, whose output isn't.
+  const rotate = (path: string) => { const fd = openSync(path, "a"); try { return rotateWatchLog(path, 100, fd); } finally { closeSync(fd); } };
   assert.equal(rotateWatchLog(log, 100), false, "none yet");
   writeFileSync(log, "a".repeat(100));
-  assert.equal(rotateWatchLog(log, 100), false, "not over the limit");
+  assert.equal(rotate(log), false, "not over the limit");
   writeFileSync(log, "b".repeat(101));
-  assert.equal(rotateWatchLog(log, 100), true);
+  assert.equal(rotateWatchLog(log, 100), false, "a run in a terminal leaves it");
+  assert.equal(rotate(log), true);
   assert.ok(!existsSync(log), "the next run starts a new one");
   assert.equal(readFileSync(`${log}.1`, "utf8"), "b".repeat(101));
   writeFileSync(log, "c".repeat(101));
-  assert.equal(rotateWatchLog(log, 100), true);
+  assert.equal(rotate(log), true);
   assert.equal(readFileSync(`${log}.1`, "utf8"), "c".repeat(101), "the one before is let go");
   assert.deepEqual(readdirSync(dirname(log)), ["watch.log.1"]);
   // One that can't be moved never stops the watch.
   const stuck = join(scratch("stuck"), "watch.log");
   writeFileSync(stuck, "d".repeat(101));
   mkdirSync(join(`${stuck}.1`, "in the way"), { recursive: true });
-  assert.equal(rotateWatchLog(stuck, 100), false);
+  assert.equal(rotate(stuck), false);
   assert.equal(readFileSync(stuck, "utf8"), "d".repeat(101));
 });
 

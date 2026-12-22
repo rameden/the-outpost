@@ -44,10 +44,12 @@ export const watchLog = (dir: string) => join(resolve(dir), campFile("watch.log"
 // so nothing else limits it. Each watch looks at it as it starts: past WATCH_LOG_MAX it becomes
 // watch.log.1, in place of the one before, and the next run starts a new one. So there's at most
 // the last two, with the outpost open or closed. The run that moved it still writes to the old one.
+// Only a run whose own output (`out`) is the log moves it: one you started in a terminal leaves it be.
 export const WATCH_LOG_MAX = 1_000_000;
-export function rotateWatchLog(log: string, max = WATCH_LOG_MAX): boolean {
+export function rotateWatchLog(log: string, max = WATCH_LOG_MAX, out = 1): boolean {
   try {
-    if (statSync(log).size <= max) return false;
+    const mine = fstatSync(out), st = statSync(log);
+    if (mine.ino !== st.ino || mine.dev !== st.dev || st.size <= max) return false;
     renameSync(log, `${log}.1`);
     return true;
   } catch { return false; } // none yet, or it can't be moved: the watch runs all the same

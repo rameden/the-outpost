@@ -182,12 +182,12 @@ test("an installed skill can be edited from the page: its instructions, its othe
   assert.equal(isAutoApproved("npm run lint"), true);
 
   // Swapped in whole, never written over in place, and a script that can be run still can.
-  chmodSync("skills/scribe/pdf-tables/scripts/extract.py", 0o755);
+  chmodSync("skills/scribe/pdf-tables/scripts/extract.py", 0o775); // (more than a new file gets under the usual umask)
   const before = statSync("skills/scribe/pdf-tables/scripts/extract.py");
   packs.saveSkillFile("scribe", "pdf-tables", "scripts/extract.py", edited);
   const after = statSync("skills/scribe/pdf-tables/scripts/extract.py");
   assert.notEqual(after.ino, before.ino);
-  assert.equal(after.mode & 0o777, 0o755);
+  assert.equal(after.mode & 0o777, 0o775);
 
   // A new file, in a folder that isn't there yet; not over one that is.
   const added = packs.saveSkillFile("scribe", "pdf-tables", "examples/sample.md", "# A sample\n", true);
