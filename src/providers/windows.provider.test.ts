@@ -29,20 +29,21 @@ test("a model that isn't in the table has no window", () => {
     assert.equal(contextWindow(id), undefined, String(id));
 });
 
-test("a Claude run is made smaller at 220,000 tokens, whatever its window; Haiku 5.5 sooner, under its price step", () => {
+test("a Claude run is made smaller at 220,000 tokens, whatever its window; Haiku 5.5 at 100,000, where its price step is", () => {
   for (const id of ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-opus-5-6[1m]", " Claude-Opus-5-5 ", "claude-next-9"])
     assert.equal(compactsAt(id), 220_000, id);
-  for (const id of ["claude-haiku-5-5", "claude-haiku-5-5-20261015", "claude-haiku-5-5[1m]"]) assert.equal(compactsAt(id), 80_000, id);
+  for (const id of ["claude-haiku-5-5", "claude-haiku-5-5-20261015", "claude-haiku-5-5[1m]"]) assert.equal(compactsAt(id), 100_000, id);
   for (const id of ["deepseek:deepseek-flash", "openai:gpt-6.2-sol", "codex:gpt-5", "", undefined, null]) assert.equal(compactsAt(id), undefined, String(id));
 });
 
 test("a run's messages keep room of their own, however big its system prompt and tools are, and the point follows the provider's count", () => {
   const haiku = "claude-haiku-5-5";
-  assert.equal(compactionPoint(haiku), 80_000);
-  assert.equal(compactionPoint(haiku, 40_000), 80_000);
-  assert.equal(compactionPoint(haiku, 60_000), 100_000, "at the step, not past it");
+  assert.equal(compactionPoint(haiku), 100_000);
+  assert.equal(compactionPoint(haiku, 40_000), 100_000);
+  assert.equal(compactionPoint(haiku, 60_000), 100_000, "the most that fits beside 40,000 of messages");
   assert.equal(compactionPoint(haiku, 85_000), 125_000, "past the step rather than cut to nothing");
-  assert.equal(compactionPoint(haiku, 10_000, 1.25), 64_000, "80,000 as the provider counts them");
+  assert.equal(compactionPoint(haiku, 10_000, 1.25), 80_000, "100,000 as the provider counts them");
+  assert.equal(compactionPoint(haiku, 45_000, 1.25), 85_000, "the messages' room is kept there too");
   assert.equal(compactionPoint("claude-opus-5-6", 60_000), 220_000);
   assert.equal(compactionPoint("openai:gpt-6.2-sol", 60_000), undefined);
 });

@@ -361,15 +361,16 @@ test("Auto's estimate of a task has the price step in it, for the requests that 
 
 test("Haiku 5.5's estimate stops growing where its run is made smaller, unless nothing makes it smaller", () => {
   const over = { tokens: 100_000, input: 0.5, output: 2.5 };
-  const usdOf = (caps: object, fixedTokens?: number) => {
+  const usdOf = (caps: object, fixedTokens?: number, requestTokens = 90_000) => {
     const haiku = claude("claude-haiku-5-5", "haiku", undefined, { input: 0.1, output: 0.5, over });
     const route = { ...haiku, caps: { ...haiku.caps, ...caps } };
-    const d = selectRoute(profileTask({ text: "Build the page and test it", requestTokens: 90_000, ...(fixedTokens != null ? { fixedTokens } : {}) }), fresh, snap([route]));
+    const d = selectRoute(profileTask({ text: "Build the page and test it", requestTokens, ...(fixedTokens != null ? { fixedTokens } : {}) }), fresh, snap([route]));
     assert.ok(d.kind === "selected");
     return d.estimates[0].attemptUsd;
   };
   const grows = usdOf({}), kept = usdOf({ compactShare: 0.7 });
   assert.ok(kept < grows / 1.8, `${kept} against ${grows}`);
+  assert.ok(kept > usdOf({ compactShare: 0.7 }, undefined, 80_000), "it still grows from 80,000 to 100,000");
   assert.ok(usdOf({ compactShare: 0.7 }, 85_000) > kept, "with 85,000 tokens of system prompt and tools it does go past the step");
 });
 

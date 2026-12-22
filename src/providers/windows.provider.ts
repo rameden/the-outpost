@@ -30,9 +30,9 @@ const WINDOWS: Record<string, number> = {
 // Where a run on a Claude model is made smaller (decided 12/21/2026).
 const COMPACTS_AT = 220_000;
 // Haiku 5.5 costs five times as much for a request with over 100,000 prompt tokens
-// (costs.service.ts), so a run on it is made smaller before that. A request's size is an estimate
-// from its length, which can come out low, so this leaves a fifth of it spare.
-const COMPACTS_SOONER: Record<string, number> = { "claude-haiku-5-5": 80_000 };
+// (costs.service.ts), so a run on it is made smaller there (the owner's number). Nothing is kept
+// spare: a request's size is an estimate, and one that comes out low can still pass the step.
+const COMPACTS_SOONER: Record<string, number> = { "claude-haiku-5-5": 100_000 };
 
 const plain = (model: string) => model.trim().toLowerCase().replace(/\[1m\]$/, "").replace(/-\d{8}$/, "");
 
@@ -56,8 +56,8 @@ export function compactsAt(model: string | undefined | null): number | undefined
 
 // The least a run's messages are given, however much of the point above its system prompt and tools
 // take up. With less, a run with a large system prompt would be summarised every few turns down to
-// next to nothing, which costs more than the dearer price it avoids. At this much, a Haiku 5.5 run
-// stays under its price step with up to 60,000 tokens of system prompt and tools.
+// next to nothing, which costs more than the dearer price it avoids. On Haiku 5.5 this takes
+// over once the system prompt and tools are past 60,000 tokens: the point then moves past the price step.
 const MESSAGES_AT_LEAST = 40_000;
 
 // The same point for one run, in the tokens its own size is estimated in.

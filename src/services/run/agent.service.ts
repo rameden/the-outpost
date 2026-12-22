@@ -88,7 +88,7 @@ let contextForTests: number | null = null;
 export const setContextForTests = (tokens: number | null) => { contextForTests = tokens; };
 const CONTEXT_ELSEWHERE: Record<string, number> = { deepseek: 128_000, gemini: 1_000_000, groq: 128_000, openai: 128_000, openrouter: 32_000 }; // as autoroute.service.ts has them
 
-// Long quests: once a prompt passes 120k tokens (80k on Haiku 5.5, whose price goes up past 100k),
+// Long quests: once a prompt passes 120k tokens (100k on Haiku 5.5, whose price goes up past that),
 // the API clears the oldest tool results (keeping the 8 most recent) so the run doesn't run out of
 // context. clear_at_least stops one-tool-per-turn clears that thrash the prompt cache. Plans and
 // memory writes are never cleared; old dispatch reports may be cleared once past the keep window

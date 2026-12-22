@@ -411,11 +411,19 @@ test("a Claude run on a 1M model isn't made smaller at 140k tokens, and is at 22
   assert.equal(notices().match(/made smaller/g)?.length, 1);
 });
 
-test("a Haiku 5.5 run is made smaller before its prompts reach the dearer price", async () => {
-  const r = await withExpedition({ id: "hk1", thread: "t-hk1" }, () => runAgent(specWith([readsALot()], "claude-haiku-5-5") as any, "Read them", { plain: true }));
+test("a Haiku 5.5 run is made smaller at 100k tokens, where its price goes up, and not before", async () => {
+  let step = 0;
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    return ++step <= 14 ? { tools: [{ name: "read_file", input: { path: `t${step}.ts` } }] } : { text: "Read them all." };
+  };
+  const reader = readerTool((i) => `FILE ${i.path}\n` + "z".repeat(40_000));
+  const r = await withExpedition({ id: "hk1", thread: "t-hk1" }, () => runAgent(specWith([reader], "claude-haiku-5-5") as any, "Read them", { plain: true }));
   assert.equal(r.status, "done");
   const sizes = mainRequests().map((s) => reqSizeOf(s.body));
-  assert.ok(sizes[1] > 45_000 && Math.max(...sizes) < 80_000, sizes.join(", "));
+  assert.ok(Math.max(...sizes) > 85_000 && Math.max(...sizes) < 100_000, sizes.join(", "));
+  assert.match(notices(), /made smaller/);
+  assert.equal(mainRequests()[0].body.context_management.edits[0].trigger.value, 100_000, "the API's own clearing starts there too");
 });
 
 test("220k only makes a run smaller: a prompt past it that can't be is sent, not refused, and with compactAt off nothing is touched", async () => {
@@ -504,5 +512,5 @@ test("where the provider counts more tokens than estimated, a Haiku 5.5 run is m
   const r = await withExpedition({ id: "real1", thread: "t-real1" }, () => runAgent(specWith([readerTool((i) => `FILE ${i.path}\n` + "z".repeat(40_000))], HAIKU) as any, "Read them", { plain: true }));
   assert.equal(r.status, "done");
   const sizes = mainRequests().map((s) => real(s.body));
-  assert.ok(Math.max(...sizes) > 60_000 && Math.max(...sizes) < 82_000, sizes.join(", "));
+  assert.ok(Math.max(...sizes) > 85_000 && Math.max(...sizes) <= 100_000, sizes.join(", "));
 });

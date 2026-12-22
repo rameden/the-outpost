@@ -12,7 +12,7 @@ import { currentPlan } from "../chatgpt/scope.service.js";
 //      summary is put together from the transcript itself, so the run never waits on it.
 //
 // Beside the API's own clearing (agent.service.ts, contextManagement): that drops old tool results on the
-// server from 120k tokens on (80k on Haiku 5.5), and step 1 does the same to the copy kept here, so the two agree.
+// server from 120k tokens on (100k on Haiku 5.5), and step 1 does the same to the copy kept here, so the two agree.
 // What neither clears (the model's own words, the inputs of its calls) is what step 2 is for.
 // The system prompt isn't touched, so its two cache breakpoints hold; the conversation's cache is
 // rewritten once per compaction, and builds turn by turn again after it.
