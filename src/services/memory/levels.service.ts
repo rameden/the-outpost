@@ -3,7 +3,8 @@
 // Each kind of change to memory gets a level, set by how many prompts it reaches and whether it can be
 // undone without loss:
 //   1  automatic: applied at once, logged with its before and after, undoable in one click for 7 days
-//   2  automatic unless you say no: shown in the morning brief, applied after 24 hours unless you veto it
+//   2  automatic unless you say no: shown on the page and in the morning brief, and applied 24 hours after you were first
+//      shown it (vetoclock.service.ts) unless you veto it
 //   3  always asks you: it waits in the Inbox until you approve it
 //
 // This file is only the decisions, with no files and no camp: what level a change gets, given the

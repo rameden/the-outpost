@@ -45,8 +45,8 @@ test("what a conversation left is listed, and goes only once it's deleted", asyn
   writeFileSync("camp/runs/run-a_scribe.json", "{}");
   writeFileSync("camp/ops/run-a_scribe.jsonl", "");
   for (const b of ["batch-only", "batch-shared"]) { mkdirSync(`camp/uploads/${b}`, { recursive: true }); writeFileSync(`camp/uploads/${b}/a.png`, "png"); }
-  appendFileSync("camp/feed.jsonl", JSON.stringify({ type: "start", expeditionId: "run-a", task: "see camp/uploads/batch-only/a.png and camp/uploads/batch-shared/a.png" }) + "\n");
-  appendFileSync("camp/feed.jsonl", JSON.stringify({ type: "start", expeditionId: "run-b", task: "see camp/uploads/batch-shared/a.png" }) + "\n");
+  appendFileSync("camp/feed.jsonl", JSON.stringify({ type: "expedition_start", id: "run-a", expeditionId: "run-a", task: "see camp/uploads/batch-only/a.png and camp/uploads/batch-shared/a.png" }) + "\n");
+  appendFileSync("camp/feed.jsonl", JSON.stringify({ type: "expedition_start", id: "run-b", expeditionId: "run-b", task: "see camp/uploads/batch-shared/a.png" }) + "\n");
 
   const f = await footprintOf("t1");
   assert.deepEqual(f.files.map((x) => x.abs).sort(), [output, untracked].sort(), "the committed file is the project's now");

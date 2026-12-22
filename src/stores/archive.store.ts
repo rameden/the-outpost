@@ -2,8 +2,10 @@
 // cut in half when it gets big, a crew member keeps its newest few hundred transcripts, long tool
 // output is swept after a week. All of that used to be deleted; now it is gzipped into
 // camp/archive/<kind>/ first, so a run from months ago can still be read back, replayed or
-// learned from. Nothing here is read by the running camp: it's cold storage, and it only grows
-// (archiveSize says how big it is; delete what you don't want by hand).
+// learned from. It's cold storage, and it only grows (archiveSize says how big it is; delete what
+// you don't want by hand). The clean-ups read it, to know what an old run still refers to: with the
+// feed's gone, uploads from the conversations it covered are kept, since nothing says whose they are
+// (uploadrefs.service.ts).
 //
 // Nothing in here throws. A log that's cut back goes through trimLog, which drops nothing
 // until its archive is down: if the archive can't be written the lines stay in the log, it says so

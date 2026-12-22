@@ -19,6 +19,7 @@ import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
 import { WorkIn } from "./WorkIn.tsx";
 import { LEFT_OUT, USED, chosenWorkspaces, goneFrom, leftOut, outsideChoice, outsidePick, replyPick, usedIn, type WorkChoice } from "../utils/workIn.ts";
 import { useRepos } from "../hooks/useRepos.ts";
+import { useHeldUploads } from "../hooks/useHeldUploads.ts";
 import { Icon } from "./bits.tsx";
 import { Banner, Button, Composer as ComposerBox, Input, LinkButton, Menu, MenuItem, MenuLabel, Popover, SuggestList, type Crew } from "../parts/parts.tsx";
 import { cx, handleOf, LEAD, leadName, takesQuests } from "../utils/format.ts";
@@ -140,6 +141,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   here.current = hidden ? null : place;
   const [kept, setKept] = useState<Record<string, PendingAttachment[]>>({}); // each place's attachments
   const pending = kept[place] ?? NONE;
+  useHeldUploads(Object.values(kept).flat().map((a) => a.path));
   const setPending = (fn: (list: PendingAttachment[]) => PendingAttachment[], at = place) => setKept((all) => ({ ...all, [at]: fn(all[at] ?? NONE) }));
   const everywhere = (fn: (list: PendingAttachment[]) => PendingAttachment[]) => setKept((all) => Object.fromEntries(Object.entries(all).map(([at, list]) => [at, fn(list)])));
   if (lastPlace === NOWHERE && place !== NOWHERE && kept[NOWHERE]) setKept(({ [NOWHERE]: waiting, ...all }) => ({ ...all, [place]: [...(all[place] ?? NONE), ...waiting] }));

@@ -1,11 +1,15 @@
 // What memory's upkeep did on its own (the levels: keeping.service.ts, levels.service.ts), at the top of
 // the Memory page: the last 7 days of automatic changes, each with an undo; the changes waiting out
-// their 24 hours, each with a way to stop it or apply it now; and the kinds and sources that are
-// asking again since you undid or vetoed two of theirs, each with a way to let it act again.
-// HoldNote is the line a waiting card carries when the levels decided on it.
+// their 24 hours (from when you were first shown them), each with a way to stop it or apply it now; and
+// the kinds and sources that are asking again since you undid or vetoed two of theirs, each with a way
+// to let it act again.
+// HoldNote is the line a waiting card carries when the levels decided on it, and HeldLine a held
+// change in a list: what it is (children) and when it applies. Having either on screen, the whole of it,
+// is what starts its 24 hours.
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { useShownHeld } from "../hooks/useShownHeld.ts";
 import type { CampState, Proposal } from "../types/camp.ts";
 import { Banner, Button, SettingsNote, SettingsSub } from "../parts/parts.tsx";
 import { dateTime, timeOfDay } from "../utils/format.ts";
@@ -14,8 +18,16 @@ type Auto = NonNullable<CampState["memoryAuto"]>;
 // "today, 3:40 PM", or the date and time (month first).
 const when = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? `today, ${timeOfDay(iso)}` : dateTime(iso));
 
+const appliesWhen = (until?: string) => (until ? when(until) : "24 hours after you're first shown it,");
+
+export function HeldLine({ id, until, says, className, children }: { id: string; until?: string; says: string; className?: string; children: ReactNode }) {
+  const line = useShownHeld<HTMLSpanElement>(id, !until);
+  return <span className={className} ref={line}>{children} <span className="meta">{`${says} ${appliesWhen(until)} unless you say no`}</span></span>;
+}
+
 export function HoldNote({ p }: { p: Proposal }) {
-  if (p.hold) return <p className="mem-wait-note upkeep-hold">Applies on its own {when(p.hold.until)} unless you turn it down ({p.hold.why}).</p>;
+  const line = useShownHeld<HTMLParagraphElement>(p.id, !!p.hold && !p.hold.until);
+  if (p.hold) return <p className="mem-wait-note upkeep-hold" ref={line}>Applies on its own {appliesWhen(p.hold.until)} unless you turn it down ({p.hold.why}).</p>;
   if (p.mark && p.level === 3 && p.levelWhy) return <p className="mem-wait-note">Put to you because {p.levelWhy}.</p>;
   return null;
 }
@@ -48,7 +60,7 @@ export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => voi
         <ul className="upkeep-list" aria-label="Waiting out its 24 hours">
           {auto.held.map((h) => (
             <li key={h.id}>
-              <span>{h.says} <span className="meta">· {h.name} · applies {when(h.until)} unless you say no</span></span>
+              <HeldLine id={h.id} until={h.until} says={`· ${h.name} · applies`}>{h.says}</HeldLine>
               <span className="upkeep-acts">
                 <Button small disabled={!!busy} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "dismiss" })}>Stop it</Button>
                 <Button variant="quiet" small disabled={!!busy} onClick={() => void act(h.id, "/api/memory/proposal", { id: h.id, action: "approve" })}>Apply now</Button>

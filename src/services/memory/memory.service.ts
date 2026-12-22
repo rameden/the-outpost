@@ -176,7 +176,7 @@ export function rememberTool(id: CrewId, keeper: Keeper = {}): Tool {
         if (!added.length) return "That's already in the note about the user, or already waiting for them. Nothing was added.";
         const level = (added[0] as { level?: number }).level;
         return level === 1 ? `Noted about the user: the whole ${w("crew")} will start with it. (The user lets these be kept on their own, and can undo it.)`
-          : level === 2 ? "Put to the user: it goes in the note about the user unless they say no within a day. It is NOT there yet."
+          : level === 2 ? "Put to the user: it goes in the note about the user unless they say no within a day of being shown it. It is NOT there yet."
           : "Put to the user: it waits for them to approve it before it goes in the note about the user. It is NOT there yet, so don't count on it in this session.";
       }
       let said = "Memory rewritten.";
