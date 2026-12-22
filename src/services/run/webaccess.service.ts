@@ -42,8 +42,11 @@ export const isConfidential = (web: WebAccess | undefined) => web === "careful" 
 //   service: talks to one service you connected (GitHub, Jira, a calendar…), not to the web. Off leaves it.
 //   provider: sends its prompt to a model provider. As with any other model: not from a confidential project
 //            (careful or Off) unless you approved that provider for it (providers.provider.ts maySend).
-// MCP connectors have names of their own and a rule of their own (mcp.service.ts allowedIn): remote
-// ones are left out of an Off project, and of a careful one unless you said otherwise.
+// The git tool isn't here: it reads the repository on this machine (status, diff, log, show, blame).
+// A git command that goes out (fetch, push, clone) is one of bash's, so it's held as a shell is.
+// MCP connectors have names of their own and a rule of their own (mcp.service.ts allowedIn): in an
+// Off project remote ones are left out, and a local one too unless its entry says "noWeb", since it
+// runs outside the sandbox. A careful one leaves out remote ones that aren't marked "confidentialOk".
 export type Reach = "web" | "browser" | "shell" | "service" | "provider";
 export const REACH: Record<string, Reach> = {
   web_search: "web", web_fetch: "web",
@@ -51,7 +54,7 @@ export const REACH: Record<string, Reach> = {
   browser_screenshot: "browser", browser_console: "browser", browser_network: "browser", browser_tabs: "browser",
   bug_report_replay: "browser",
   bash: "shell",
-  git: "service", pull_request: "service", post_review: "service", study_pull_requests: "service", describe_pull_request: "service",
+  pull_request: "service", post_review: "service", study_pull_requests: "service", describe_pull_request: "service",
   jira: "service", linear: "service", figma: "service", figma_comment: "service", calendar: "service",
   generate_image: "provider",
 };

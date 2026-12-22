@@ -173,7 +173,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
                 </Select>
               </SettingRow>
             )}
-            <SettingRow label="Web access" help={web === "careful" ? `This is an instruction to the ${w("crew")}, not a filter: nothing checks what they search for.` : web === "off" ? `The ${w("crew")} can't search or fetch, their browser opens only pages on this machine, and a sandboxed command reaches no other host.` : "Confidential keeps this project's names and code out of searches."}>
+            <SettingRow label="Web access" help={web === "careful" ? `This is an instruction to the ${w("crew")}, not a filter: nothing checks what they search for.` : web === "off" ? `The ${w("crew")} can't search or fetch, their browser opens only pages on this machine, a sandboxed command reaches no other host, and MCP servers are left out unless marked noWeb.` : "Confidential keeps this project's names and code out of searches."}>
               <Select aria-label="Web access" value={web} onChange={(ev) => setWeb(ev.target.value as "" | "careful" | "off")}>
                 <option value="">On</option>
                 <option value="careful">On, confidential</option>

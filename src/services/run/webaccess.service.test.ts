@@ -46,7 +46,7 @@ test("a setting nobody here wrote counts as Off, however near it is to one that'
 });
 
 test("every tool the crew has is either classed by how it reaches the network, or known to reach nothing", () => {
-  const LOCAL = ["read_file", "view_file", "list_dir", "glob", "grep", "outline", "symbols", "find_references", "diagnostics", "write_file", "edit_file",
+  const LOCAL = ["read_file", "view_file", "list_dir", "glob", "grep", "git", "outline", "symbols", "find_references", "diagnostics", "write_file", "edit_file",
     "recall", "remember", "wiki_write", "process_input", "process_list", "process_output", "process_stop", "process_wait", "bug_report", "bug_report_test"];
   const kit = new Set(Object.values(ROSTER).flatMap((s) => s.tools).flatMap((t) => ("name" in t.def ? [String((t.def as { name: string }).name)] : [])));
   const unknown = [...kit].filter((name) => !W.REACH[name] && !LOCAL.includes(name));
