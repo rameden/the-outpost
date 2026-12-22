@@ -669,3 +669,12 @@ test("one call that ends with no total from Claude Code is costed reply by reply
   assert.equal(r.usage.cacheRead, 120_000);
   assert.ok(Math.abs(r.costUsd - 2 * (60_000 * 0.01 + 1_000 * 0.5) / 1e6) < 1e-9, `${r.costUsd}`);
 });
+
+test("what a reply is priced by: the model asked for, else the one that answered, else the subscription's own default", async () => {
+  const { pricedBy } = await import("./claude-code.provider.ts");
+  const { costOf, STAND_IN_RATE } = await import("../services/run/costs.service.ts");
+  assert.equal(pricedBy("claude-opus-5-6", "claude-haiku-5-5"), "claude-opus-5-6");
+  assert.equal(pricedBy("", "claude-haiku-5-5"), "claude-haiku-5-5");
+  const million = { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 };
+  assert.ok(costOf(pricedBy(""), million) < STAND_IN_RATE.input, "with neither known, not the price of a model nobody's heard of");
+});

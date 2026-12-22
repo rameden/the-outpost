@@ -16,10 +16,10 @@ const P: Payoff = {
 
 test("each line says what was used, what came of it, and what it cost", () => {
   expect(payoffRows(P)).toEqual([
-    { what: "The work itself", came: "12 runs across 4 conversations", cost: 6 },
-    { what: "Reviews you asked for", came: "3 reviews: 5 findings (2 must fix), sent back to be fixed 2 times; 1 found nothing", cost: 2 },
-    { what: "Second opinions", came: "1 asked for", cost: 0.5 },
-    { what: "Failed checks sent back", came: "2 times a crew member was sent back to fix what its change broke", cost: 1.5 },
+    { what: "The work itself", came: "12 runs across 4 conversations", cost: 6, guessed: 0 },
+    { what: "Reviews you asked for", came: "3 reviews: 5 findings (2 must fix), sent back to be fixed 2 times; 1 found nothing", cost: 2, guessed: 0 },
+    { what: "Second opinions", came: "1 asked for", cost: 0.5, guessed: 0 },
+    { what: "Failed checks sent back", came: "2 times a crew member was sent back to fix what its change broke", cost: 1.5, guessed: 0 },
     { what: "Pull requests", came: "3 opened, 2 merged, 1 still open, typically about 5 hours from the first message to the pull request", cost: null },
     { what: "Your ratings", came: "6 good, 1 not what you wanted", cost: null },
   ]);
@@ -39,4 +39,12 @@ test("the section shows the lines and the share that went on checking; with only
     usage: { ...P.usage, review: none, opinion: none, fixup: none } };
   rerender(<PayoffSection project={{ id: "p1" }} reloadKey="2" estimated />);
   await waitFor(() => expect(container.textContent).toBe(""));
+});
+
+test("a line and the total each say when they hold a guess", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ...P, guessed: 1.5, usage: { ...P.usage, review: { runs: 3, cost: 2, guessed: 1.5 } } }))));
+  render(<PayoffSection project={{ id: "p1" }} reloadKey="1" estimated />);
+  expect((await screen.findByRole("row", { name: /Reviews you asked for/ })).textContent).toContain("$2.00 (part guess)");
+  expect(screen.getByRole("row", { name: /The work itself/ }).textContent).not.toMatch(/guess/);
+  expect(screen.getByText(/The total includes a guess: \$1\.50 on a model whose price isn't known/)).toBeTruthy();
 });

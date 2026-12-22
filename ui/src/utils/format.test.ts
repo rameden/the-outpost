@@ -2,7 +2,7 @@
 // called them when a line of history was written.
 import { beforeEach, expect, test } from "vitest";
 import { PACKS } from "../../../src/shared/packs.ts";
-import { briefFrom, calledEver, cClass, clock, crewId, crewName, dayLabel, handlesNow, isLead, leadName, nameNow, namesNow, setCrewColors, shown, takesQuests, when } from "./format.ts";
+import { briefFrom, calledEver, cClass, clock, crewId, crewName, dayLabel, guessLine, handlesNow, isLead, leadName, moneySaid, moneyShort, nameNow, namesNow, setCrewColors, shown, takesQuests, when } from "./format.ts";
 import { setWords } from "./words.ts";
 
 const crewOf = (pack: string) => {
@@ -162,4 +162,11 @@ test("the Outrider has a colour of their own under every pack's name for them, a
   // With Velocity off they're not in the crew, and history that names them keeps its colour.
   setCrewColors(crewOf("guild"), PACKS);
   expect([cClass("Outrider"), cClass("Elf")]).toEqual(["c-outrider", "c-outrider"]);
+});
+
+test("an amount with a guess in it says so: in words where there's room, shortly where there isn't, and not at all when there's none", () => {
+  expect([moneySaid(4), moneyShort(4), guessLine(0), guessLine(undefined)]).toEqual(["$4.00", "$4.00", "", ""]);
+  expect(moneySaid(4, 1.5)).toBe("$4.00 (includes a guess: $1.50 on a model whose price isn't known)");
+  expect([moneyShort(4, 1.5), moneyShort(1.5, 1.5)]).toEqual(["$4.00 (part guess)", "$1.50 (a guess)"]);
+  expect(guessLine(1.5)).toBe("It includes a guess: $1.50 on a model whose price isn't known.");
 });
