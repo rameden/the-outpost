@@ -99,7 +99,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
 
   const ok = status === "done";
   if (!ws && (running || ok)) return null; // nothing to step through
-  if (ws && st && !st.exists) return null;   // the worktree is gone
+  if (ws && st && !st.exists && pr?.state !== "OPEN") return null; // the worktree is gone (an open pull request from it goes on)
   // On its row in Files while the crew works, the strip under the title says so, once: a row stays
   // only to offer its pull request's feedback, which goes to the crew as they work.
   const feedbackOnly = !!compact && running;
@@ -130,7 +130,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
     st && (st.ahead ?? 0) > 0 && !pr?.elsewhere ? "push" : null,
     st && st.commits > 0 && !st.changed && pr?.state !== "MERGED" && !pr?.elsewhere ? "pr" : null,
     pr?.state === "OPEN" && hasFeedback(pr) ? "feedback" : null,
-    ws.created && !running && st ? "remove" : null,
+    ws.created && !running && st?.exists ? "remove" : null,
   ] : []).filter((a): a is Action => !!a && a !== next && (!feedbackOnly || a === "feedback"));
 
   async function act(a: Action) {
@@ -194,12 +194,25 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
 // several, it's about the one that most wants something from you (feedback, then uncommitted
 // changes, then commits to push or open a pull request for), named; the others are each on their
 // row in Files (FilesPanel's rootExtra, a compact NextStep).
+// A pull request the conversation has moved on from (its worktree isn't one of these any more) is
+// still watched: it gets a line of its own here while there's something new on it.
 const URGENCY: Stage[] = ["feedback", "failed", "changes", "unpushed", "committed", "open", "working", "merged", "closed", "clean"];
 type Status = WorkspaceStatus | null;
-export function WorkStrip({ worktrees, prs, running, status, title, ticket, lastRun, refresh = 0, onChanged, onShowRepos }: {
+export function WorkStrip({ conversation, ...o }: Strip & { conversation?: string }) {
+  const past = o.prs.filter((p) => conversation && p.conversation === conversation && p.state === "OPEN" && p.attention && !o.worktrees.some((w) => w.path === p.path));
+  return (
+    <>
+      <LeadStrip {...o} />
+      {past.map((p) => <NextStep key={p.url} compact ws={{ link: p.link, path: p.path, branch: p.branch }} pr={p} repo={p.link} running={o.running} status="done"
+        title={o.title} ticket={o.ticket} lastRun={o.lastRun} refresh={o.refresh} onChanged={o.onChanged} />)}
+    </>
+  );
+}
+type Strip = {
   worktrees: Place[]; prs: Pr[]; running: boolean; status: string; title: string; ticket?: string; lastRun?: string;
   refresh?: number; onChanged?: () => void; onShowRepos: () => void;
-}) {
+};
+function LeadStrip({ worktrees, prs, running, status, title, ticket, lastRun, refresh = 0, onChanged, onShowRepos }: Strip) {
   const [sts, setSts] = useState<Record<string, Status>>({});
   const many = worktrees.length > 1;
   const stamp = `${worktrees.map((w) => w.path).join(",")}|${running}|${status}|${prs.map((p) => p.checked).join(",")}|${refresh}`;
@@ -218,7 +231,7 @@ export function WorkStrip({ worktrees, prs, running, status, title, ticket, last
   const common = { running, status, title, ticket, lastRun, refresh, onChanged };
   if (!worktrees.length) return <NextStep {...common} />;
   if (!many) return <NextStep ws={worktrees[0]} pr={prOf(worktrees[0])} {...common} />;
-  const here = worktrees.filter((w) => sts[w.path]?.exists !== false);
+  const here = worktrees.filter((w) => sts[w.path]?.exists !== false || prOf(w)?.state === "OPEN");
   if (!here.length) return null;
   // One git gave no answer about (null) comes just ahead of one that's known to have nothing in it.
   const rank = (w: Place) => {
