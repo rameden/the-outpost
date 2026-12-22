@@ -162,7 +162,7 @@ export async function judgeGoal(goal: string, reply: string, o: { ask?: typeof a
   const said = reply.trim();
   const shown = said.length > REPLY_MAX_CHARS ? `[earlier part cut]\n${said.slice(-REPLY_MAX_CHARS)}` : said;
   try {
-    const raw = await (o.ask ?? askSmall)(JUDGE_SYSTEM, `Goal:\n${goal}\n\nLatest reply:\n${shown || "(nothing was said)"}`, 200, o.project ? { project: o.project } : {});
+    const raw = await (o.ask ?? askSmall)(JUDGE_SYSTEM, `Goal:\n${goal}\n\nLatest reply:\n${shown || "(nothing was said)"}`, 200, { ...(o.project ? { project: o.project } : {}), what: "Checking a goal" });
     const read = parseVerdict(raw);
     if (read) return read;
     return { verdict: "continue", reason: "The judge's answer couldn't be read.", missed: true };

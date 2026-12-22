@@ -40,6 +40,7 @@ import { phoneSettings } from "../outposts/settings.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { w } from "../crew/words.service.js";
+import { markShown } from "../memory/keeping.service.js";
 import { noteAsked } from "../jobs/nightshift.service.js";
 import { askEnd, type AskEnd } from "../../shared/askend.js";
 
@@ -108,6 +109,8 @@ export function parseReply(message: string, nonce = NONCE): { askId: string; ans
 // time-out, a 5xx, or a 429 or 408 (come back later). Any other 4xx is the server refusing it as it
 // is (the topic, who may publish to it, its size), and it would refuse it again. after: how long
 // the server asked to be left alone, in ms.
+const MESSAGE_MOST = 1500; // characters of a notification: the rest is cut off
+const cutMessage = (m: string) => m.replace(/\s+\n/g, "\n").slice(0, MESSAGE_MOST);
 type Sent = { ok: true } | { ok: false; again: boolean; why: string; after?: number };
 async function publish(cfg: Config, n: Notice): Promise<Sent> {
   let res: Response;
@@ -115,7 +118,7 @@ async function publish(cfg: Config, n: Notice): Promise<Sent> {
     res = await fetch(cfg.server, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ topic: cfg.topic, title: n.title, message: n.message.replace(/\s+\n/g, "\n").slice(0, 1500), ...n.extra }),
+      body: JSON.stringify({ topic: cfg.topic, title: n.title, message: cutMessage(n.message), ...n.extra }),
       signal: AbortSignal.timeout(15_000),
       redirect: "manual", // followed, a POST can come back as a GET of some page that answers 200: nothing was published
     });
@@ -276,6 +279,20 @@ function jobSays(e: Extract<CampEvent, { type: "job" }>, kept: string): string {
   return keptFromPhone(job.project) ? `${kept} ${KEPT_IN()}` : e.text || kept;
 }
 
+// The held memory changes a report's notification really names: those whose whole line is in what's
+// sent, not in the part that's cut off, nor in a brief whose lines stay in the outpost.
+function heldIn(e: Extract<CampEvent, { type: "job" }>, message: string): string[] {
+  const sent = `${cutMessage(message)}\n`, out: string[] = [];
+  let from = 0;
+  for (const h of e.held ?? []) {
+    const line = cutMessage(`${h.line}\n`), i = sent.indexOf(line, from);
+    if (i < 0) continue;
+    out.push(h.id);
+    from = i + line.length;
+  }
+  return out;
+}
+
 const ASK_TITLES: Record<string, string> = { plan: "Plan to approve", shell: "Shell command waiting", job: "New scheduled job", tool: "Connector call waiting" };
 const askTitle = (kind: string) => (kind === "question" ? `The ${CREW.quartermaster.name} has a question` : ASK_TITLES[kind] ?? "Decision needed");
 
@@ -319,7 +336,10 @@ function onCampEvent(e: CampEvent, { started, notified, pressed, triggers, out }
       if (was && !taken && got) out.send({ title: was.title, message: `${ENDED[askEnd(e)]()}\n\n${was.body}`, extra: { sequence_id: e.id, priority: 2 } }, { after: e.id, quiet: true });
     });
   } else if (e.type === "job" && e.outcome === "reported") {
-    out.send({ title: `${OUTPOST.name}: ${e.name}`, message: jobSays(e, "It left a report."), extra: { tags: ["incoming_envelope"] } });
+    const message = jobSays(e, "It left a report."), named = heldIn(e, message);
+    out.send({ title: `${OUTPOST.name}: ${e.name}`, message, extra: { tags: ["incoming_envelope"] } }, named.length ? { then: (got) => {
+      if (got) try { markShown(named, "phone"); } catch (err) { failed("memory changes shown", err); }
+    } } : {});
   } else if (e.type === "job" && e.outcome === "failed" && e.notify) {
     // (Only a failure the scheduler marks: the first of a job's, then one a day while it keeps
     // failing. The day starts when ntfy has taken it: one it never took leaves the phone untold.)

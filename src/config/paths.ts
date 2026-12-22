@@ -64,7 +64,7 @@ export const CAMP_FILES = [
   "feed.jsonl", "threads.jsonl", "sides.jsonl", "sides.lock", "quest-log.jsonl", "conversations.json", "queue.json", "goals.json", "errors.jsonl",
   "limits.json", "adhd-versions.json", "notes.json", "notes-restored.json", "tickets.json", "ideas-passed.json",
   // memory, recall and rules
-  "memory-log.jsonl", "memory-near.jsonl", "memory-auto.json", "memory-proposals.json", "memory-dismissed.json",
+  "memory-log.jsonl", "memory-near.jsonl", "memory-auto.json", "memory-proposals.json", "memory-clock.json", "memory-dismissed.json",
   "ledger.md", "index.db", "vectors.bin", "recall-log.jsonl", "recall-misses.jsonl", "review-log.jsonl", "review-log.lock",
   "rules.json", "rule-engine.json", "rule-evidence.jsonl", "rule-health.jsonl", "signals.jsonl", "feedback.jsonl", "rate-skipped.jsonl", "rate-skipped.lock",
   // the crew, skills and models

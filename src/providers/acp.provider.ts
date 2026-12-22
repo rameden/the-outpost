@@ -34,7 +34,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
-import { costOf, plainCostOf } from "../services/run/costs.service.js";
+import { costOf, plainCostOf, priceKnown } from "../services/run/costs.service.js";
 import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
 import { SETTINGS_PATH, runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { changingFile } from "../utils/atomic.js";
@@ -485,10 +485,10 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
   if (metered && !cfg.key?.kinds.includes(r.connect as any)) throw new Error(`${cfg.name} can't be run on a ${r.connect} key.`);
   if (metered && !r.key) throw new Error(`${cfg.name} is set to run on your ${r.connect} key, and there isn't one connected (Settings → Models).`);
   // On a key every request is paid for, and the budget is what stops a run. A model the camp can
-  // put no price on (not listed, and not of a family whose dearest rate can stand in) would be
-  // counted as free, and no budget would ever stop it.
+  // put no price on (not listed, and not of a family whose dearest rate can stand in) isn't run on
+  // one: what its CLI spent is known only roughly, so a guess at the price on top would say little.
   const price = metered ? r.pricedAs ?? r.model : "";
-  if (metered && !(costOf(price, { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 }) > 0)) {
+  if (metered && !priceKnown(price)) {
     throw new Error(`${cfg.name} would run ${r.model} on your ${r.connect} key, and ${w("camp")} has no price for that model: what it spent couldn't be counted, and a budget would never stop it. Pick a model with a price, or connect ${cfg.name} with its own sign-in.`);
   }
   const pre = await preflight(cfg, r.connect);

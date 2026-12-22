@@ -22,12 +22,12 @@ import { allQuests } from "../../stores/questlog.store.js";
 import { readTrace } from "../../stores/trace.store.js";
 import { noteRuleVerdicts, toolSummary, type RunIds } from "./rulehealth.service.js";
 import { logReview, ruleVerdicts } from "./learning.service.js";
-import { SMALL_MODEL, askSmall } from "../../providers/small.provider.js";
+import { SMALL_MODEL, askSmall, spentTally, type Spent } from "../../providers/small.provider.js";
 import { costOf } from "../run/costs.service.js";
 import { campRuntime } from "../outposts/settings.service.js";
 
 export const SAMPLE = 0.15;
-export const CHECK_REPLY_TOKENS = 300;
+export const CHECK_REPLY_TOKENS = 600;
 export const CHECK_CAPS = { task: 1500, summary: 2500, reply: 1000, rule: 300, rules: 40 } as const;
 const REMEMBERED = 100;  // runs kept in mind for a correction or a thumbs-down after they end
 const CHECKED = 1000;    // run ids kept in mind as checked
@@ -94,12 +94,13 @@ export async function maybeCheckRules(run: CheckRun, rules: readonly CheckRule[]
   catch { /* no file yet */ }
   const prompt = checkPrompt(run, rules);
   let text = "", error: string | undefined;
+  const used = spentTally();
   try {
-    const asking = ask ?? ((s: string, p: string, max: number) => askSmall(s, p, max, { project: run.project }));
+    const asking = ask ?? ((s: string, p: string, max: number) => askSmall(s, p, max, { project: run.project, onSpent: used.add }));
     text = String(await asking(SYSTEM, prompt, CHECK_REPLY_TOKENS) ?? "");
   } catch (e: any) { error = String(e?.message ?? e).slice(0, 200); checked.delete(key); }
   const lines = error ? [] : verdictsOf(text, rules, run, o.now);
-  logCheck(run, prompt, text, why, lines.length, error, o.now);
+  logCheck(run, prompt, text, why, lines.length, error, ask ? null : used.total() ?? NOTHING_SPENT, o.now);
   return error ? null : lines;
 }
 
@@ -111,13 +112,16 @@ function verdictsOf(text: string, rules: readonly CheckRule[], run: RunIds, now 
 }
 
 // One line in the learning reviews' log, so the check's cost is counted in Usage with theirs. The
-// small model's reply comes back as text only, so its tokens are counted from the characters sent
-// and received (four to a token) and priced as the smallest Claude model.
-function logCheck(run: RunIds, prompt: string, reply: string, why: CheckWhy, verdicts: number, error: string | undefined, now = Date.now()) {
+// small model says what it used (spent), a reply it couldn't finish or declined included, and that's
+// what's logged, so it isn't on the quest log as well. For a stand-in that says nothing of it (null),
+// tokens are counted from the characters sent and received, four to a token.
+const NOTHING_SPENT: Spent = { model: SMALL_MODEL, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, costUsd: 0 };
+function logCheck(run: RunIds, prompt: string, reply: string, why: CheckWhy, verdicts: number, error: string | undefined, spent: Spent | null, now = Date.now()) {
   try {
-    const usage = { input: Math.ceil((SYSTEM.length + prompt.length) / 4), output: Math.ceil(reply.length / 4), cacheRead: 0, cacheWrite: 0 };
-    logReview({ time: new Date(now).toISOString(), kind: "rules", why, agent: run.agent ?? "", model: SMALL_MODEL, runtime: campRuntime() === "claude-code" ? "claude-code" : "api",
-      run: run.run, ...(run.project ? { project: run.project } : {}), turns: 1, usage, costUsd: costOf(SMALL_MODEL, usage),
+    const guessed = { input: Math.ceil((SYSTEM.length + prompt.length) / 4), output: Math.ceil(reply.length / 4), cacheRead: 0, cacheWrite: 0 };
+    const { model, usage, costUsd } = spent ?? { model: SMALL_MODEL, usage: guessed, costUsd: costOf(SMALL_MODEL, guessed) };
+    logReview({ time: new Date(now).toISOString(), kind: "rules", why, agent: run.agent ?? "", model, runtime: campRuntime() === "claude-code" ? "claude-code" : "api",
+      run: run.run, ...(run.project ? { project: run.project } : {}), turns: 1, usage, costUsd,
       memory: 0, skills: 0, refused: 0, verdicts, ...(error ? { error } : {}) });
   } catch { /* the check still happened */ }
 }

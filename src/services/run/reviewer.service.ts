@@ -14,7 +14,7 @@
 // What it's shown is the command, where it runs, and who's asking. The command was written by a
 // crew member who may have read something hostile, so the prompt treats it as data.
 
-import { askSmall } from "../../providers/small.provider.js";
+import { SmallJobEnded, askSmall } from "../../providers/small.provider.js";
 import { shellSettings } from "../outposts/settings.service.js";
 import { jsonIn } from "../../utils/helpers.js";
 import { readCommand, holed, type Ran } from "./command.service.js";
@@ -74,8 +74,9 @@ export async function reviewCommand(command: string, where: string, who: string,
   if (neverCleared(command)) return { cleared: false, reason: "The reviewer never clears commands like this one (it could reach outside this machine or be hard to undo)." };
   let raw = "";
   try {
-    raw = await ask(SYSTEM, `Who wants to run it: the ${who}\nWhere: ${where || "the camp folder"}\nThe command, between the markers:\n<<<\n${command}\n>>>`, 200);
+    raw = await ask(SYSTEM, `Who wants to run it: the ${who}\nWhere: ${where || "the camp folder"}\nThe command, between the markers:\n<<<\n${command}\n>>>`, 200, { what: "Reviewing a command" });
   } catch (e: any) {
+    if (e instanceof SmallJobEnded) return { cleared: false, reason: `The reviewer gave no verdict. ${e.message}` };
     return { cleared: false, reason: `The reviewer couldn't be reached (${String(e?.message ?? e).slice(0, 120)}).` };
   }
   const v = jsonIn(raw, "{") as { verdict?: unknown; reason?: unknown } | undefined;

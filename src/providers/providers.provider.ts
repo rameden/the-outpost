@@ -13,9 +13,9 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // the camp starts are used instead.
 //
 // What these providers don't have: Claude's web search and fetch (those tools are left out for a
-// crew member running on one), and a cost estimate (their usage counts as $0 here). Effort levels
+// crew member running on one), and mostly a listed price (costs.service.ts: DeepSeek's and OpenAI's
+// models have one, and the rest are counted at the dearest listed for any, so a budget holds). Effort levels
 // only where a model takes reasoning_effort (OpenAI's reasoning models, Groq's gpt-oss): efforts below.
-// DeepSeek is the exception on cost: it sells its own two models at listed prices, so costs.service.ts has them.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { rmSync } from "node:fs";
@@ -39,6 +39,9 @@ export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter
 // reasons: this model thinks before it answers, and that thinking counts against the allowance.
 // tools: how this model calls tools: "plain" through chat completions only with its thinking
 // turned off, "responses" only through the provider's Responses API (responses: it has one).
+// thinksUnasked: this model may think before it answers and there's no setting sent here to say how
+// little, so a small job on it is given room for that and nothing else changes.
+// sees: this model is one that takes pictures, going by its name, where the provider's list doesn't say.
 // signs: its thinking models sign the tool calls they make (a thought signature), and want each
 // signature back on its call in every later request of a run: Gemini 3 and later answer 400
 // without it. efforts: the effort levels this model takes as reasoning_effort, which you can pick
@@ -49,7 +52,7 @@ export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter
 // hard question, the first event with them both times).
 type Preset = { id: ProviderId; name: string; baseUrl: string; env: string; keysAt: string; privacy: string; check?: string; thinks?: true; signs?: true; paid?: true; headersLate?: true;
   completionTokens?: true; responses?: true; chat?: (id: string) => boolean; blind?: (id: string) => boolean; maxOut?: (id: string) => number | undefined; reasons?: (id: string) => boolean;
-  tools?: (id: string) => "plain" | "responses" | undefined; efforts?: (id: string) => Effort[]; title?: (id: string) => string };
+  thinksUnasked?: (id: string) => boolean; sees: (id: string) => boolean; tools?: (id: string) => "plain" | "responses" | undefined; efforts?: (id: string) => Effort[]; title?: (id: string) => string };
 // OpenAI lists everything it sells under /models: images, speech, embeddings, moderation, and
 // models that only its newer Responses API serves (the -pro and codex ones). Only the chat models
 // are kept, and not their dated snapshots (gpt-4o-2024-08-06), which would crowd the pickers.
@@ -67,22 +70,27 @@ const openaiReasons = (id: string) => /^(o[1-9]|gpt-([5-9]|\d{2}))/.test(id) && 
 // OpenAI's reasoning models take low, medium and high; GPT-5.2 and later take xhigh too.
 const openaiEfforts = (id: string): Effort[] => (!openaiReasons(id) ? [] : /^gpt-(5\.[2-9]|[6-9]|\d{2})/.test(id) ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]);
 export const PROVIDERS: Preset[] = [
-  { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", env: "DEEPSEEK_API_KEY", keysAt: "https://platform.deepseek.com/api_keys", thinks: true, paid: true,
+  { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", env: "DEEPSEEK_API_KEY", keysAt: "https://platform.deepseek.com/api_keys", thinks: true, paid: true, sees: () => false,
     privacy: "A Chinese company: its privacy policy says what it collects is kept in China. You pay up front, by the token. Check its terms cover your work before sending anything confidential." },
-  { id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", keysAt: "https://aistudio.google.com/apikey", signs: true, headersLate: true,
+  { id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", keysAt: "https://aistudio.google.com/apikey", signs: true, headersLate: true, sees: () => true, thinksUnasked: (id) => /^gemini-(2\.5|[3-9]|\d{2})/.test(id),
     privacy: "On the free tier, Google may use what you send to improve its products. Don't send it confidential work." },
   { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY", keysAt: "https://console.groq.com/keys",
-    efforts: (id) => (/^openai\/gpt-oss/.test(id) ? ["low", "medium", "high"] : []),
+    sees: (id) => /vision|vl\b|scout|maverick/i.test(id),
+    reasons: (id) => /^openai\/gpt-oss/.test(id), efforts: (id) => (/^openai\/gpt-oss/.test(id) ? ["low", "medium", "high"] : []),
+    thinksUnasked: (id) => /qwen-?3|qwq|deepseek-r1|magistral|kimi-k2-thinking/i.test(id),
     privacy: "Runs open models fast, with a free tier that's rate-limited. Check its data terms before sending anything confidential." },
   { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", keysAt: "https://platform.openai.com/api-keys", paid: true, completionTokens: true, responses: true,
-    chat: openaiChat, blind: (id) => /^o[13]-mini/.test(id), maxOut: (id) => (/4o/.test(id) ? 16_384 : undefined),
+    chat: openaiChat, sees: (id) => !/^o[13]-mini/.test(id), blind: (id) => /^o[13]-mini/.test(id), maxOut: (id) => (/4o/.test(id) ? 16_384 : undefined),
     reasons: openaiReasons, tools: openaiTools, efforts: openaiEfforts,
     title: (id) => id.replace(/^chatgpt/, "ChatGPT").replace(/^gpt/, "GPT"),
     privacy: "ChatGPT's models (GPT-6 and earlier), through OpenAI's API. Billed by the token from platform.openai.com, separately from a ChatGPT Plus or Pro subscription. OpenAI says it doesn't train on what's sent through its API unless you opt in." },
   { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY", keysAt: "https://openrouter.ai/keys", check: "/key",
+    sees: (id) => /vision|vl\b|gpt-4o|gemini|claude/i.test(id), thinksUnasked: () => true, // (whatever's behind a name there, many of them think)
     privacy: "Passes your request on to whichever company hosts the model. Models marked free are often free because your prompts may be used for training." },
 ];
 const preset = (id: string) => PROVIDERS.find((p) => p.id === id);
+// Whether a provider's model takes pictures, going by its name (its list says better, where it does).
+export const seesByName = (provider: string, model: string): boolean => preset(provider)?.sees(model) ?? false;
 // The effort levels a provider's model takes (none for most).
 export const providerEfforts = (provider: string, model: string): Effort[] => preset(provider)?.efforts?.(model) ?? [];
 // Which way a model took its tools the last time it refused another ("none": with its reasoning
@@ -337,8 +345,9 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
 }
 
 // ---------- Models ----------
-// noImages: the provider says this model takes text only (DeepSeek lists what each model can be shown).
-export type ProviderModel = { id: string; name: string; free?: boolean; noImages?: true };
+// noImages: the provider says this model takes text only (DeepSeek lists what each model can be shown,
+// and OpenRouter does under "architecture"); images: it says this one takes pictures.
+export type ProviderModel = { id: string; name: string; free?: boolean; noImages?: true; images?: true };
 const modelCache = new Map<string, { at: number; models: ProviderModel[] }>();
 async function fetchModels(p: Preset, key: string): Promise<ProviderModel[]> {
   const { res, cleanup, isTimedOut } = await openCall(p, key, "/models");
@@ -359,8 +368,9 @@ async function fetchModels(p: Preset, key: string): Promise<ProviderModel[]> {
     const id = String(m?.id ?? "").replace(/^models\//, ""); // Gemini lists "models/gemini-…"
     if (!id || /embed|whisper|tts|guard|imagen|veo|aqa/i.test(id) || (p.chat && !p.chat(id))) return []; // not for conversation
     const free = p.id === "openrouter" && (id.endsWith(":free") || (m?.pricing?.prompt === "0" && m?.pricing?.completion === "0"));
-    const blind = (Array.isArray(m?.input_modalities) && !m.input_modalities.includes("image")) || !!p.blind?.(id);
-    return [{ id, name: String(m?.name ?? m?.display_name ?? p.title?.(id) ?? id), ...(free ? { free: true } : {}), ...(blind ? { noImages: true as const } : {}) }];
+    const takes: unknown = m?.input_modalities ?? m?.architecture?.input_modalities;
+    const blind = (Array.isArray(takes) && !takes.includes("image")) || !!p.blind?.(id);
+    return [{ id, name: String(m?.name ?? m?.display_name ?? p.title?.(id) ?? id), ...(free ? { free: true } : {}), ...(blind ? { noImages: true as const } : Array.isArray(takes) ? { images: true as const } : {}) }];
   }).sort((a, b) => Number(!!b.free) - Number(!!a.free) || a.id.localeCompare(b.id));
 }
 // A provider's conversational models (cached for ten minutes). Empty if it isn't connected.
@@ -435,6 +445,18 @@ export function otherModel(model: string | undefined): { provider: ProviderId; n
 
 // ---------- One reply ----------
 // The camp speaks Anthropic's message shape; these turn it into the provider's and back.
+type Call = { at: number; id: string; name: string; args: string; signature?: string };
+// Whether this piece starts another call under an index that's already in use. Some models' hosts
+// send every call of a reply under index 0, whole or in pieces, and joining them up made one call
+// nobody could read. A piece that names a tool is another call once the one before it has all of its
+// input, or under a new id when that one has none. While its input is still only part of one, the
+// piece goes on with it, whatever id it carries.
+function another(slot: Call, tc: any): boolean {
+  if (!tc.function?.name || !slot.name) return false;
+  if (tc.id && tc.id === slot.id) return false;
+  if (!slot.args.trim()) return !!tc.id && !!slot.id;
+  try { JSON.parse(slot.args); return true; } catch { return false; }
+}
 type Block = { type: string; [k: string]: any };
 type Msg = { role: "user" | "assistant"; content: string | Block[] };
 // stop_reason: one of the four the loop knows, or, for a way of finishing this file doesn't know
@@ -442,7 +464,26 @@ type Msg = { role: "user" | "assistant"; content: string | Block[] };
 // unknown-reason check fails the run, naming it, instead of taking it for a finished answer.
 export type ProviderReply = { content: Block[]; stop_reason: "end_turn" | "tool_use" | "max_tokens" | "refusal" | (string & {}); usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number } };
 
-const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? b.text : b?.type === "image" ? "[an image]" : "")).join("\n") : String(c ?? ""));
+const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? b.text : "")).filter(Boolean).join("\n") : String(c ?? ""));
+
+// A tool's result there takes words alone, so a picture in one (a screenshot, an image opened with
+// view_file) goes in the user's turn straight after the results, named as the tool's. A model that
+// isn't known to take pictures is told there was one, and what it can do about it.
+const picturesIn = (c: unknown): Block[] => (Array.isArray(c) ? c.filter((b: any) => b?.type === "image" && b.source?.type === "base64") : []);
+function resultText(b: Block, shown: boolean): string {
+  const list: any[] = Array.isArray(b.content) ? b.content : [];
+  const pictures = list.filter((x) => x?.type === "image"), sent = shown ? picturesIn(b.content).length : 0;
+  const notes = [
+    sent ? `[${sent === 1 ? "The image" : `The ${sent} images`} this returned ${sent === 1 ? "is" : "are"} in the message after the results.]` : "",
+    pictures.length > sent ? `[This returned ${pictures.length - sent === 1 ? "an image" : `${pictures.length - sent} images`} that you can't be shown: ask for what's in ${pictures.length - sent === 1 ? "it" : "them"} as text, another way, or say you couldn't see ${pictures.length - sent === 1 ? "it" : "them"}.]` : "",
+    list.some((x) => x?.type === "document") ? "[This returned a PDF, which can't be shown here: read its text another way or say so.]" : "",
+  ];
+  return [textOf(b.content), ...notes].filter(Boolean).join("\n") || "(no output)";
+}
+// What the message after the results holds for them: each picture, under the call it came from.
+const toolPictures = (content: Block[]) => content.flatMap((b) => (b.type === "tool_result" ? picturesIn(b.content).map((image) => ({
+  said: `[An image from the tool call ${b.tool_use_id}. It's that tool's output, not something the user sent.]`, url: `data:${image.source.media_type};base64,${image.source.data}` })) : []));
+const NO_LINK = "[An image was attached in a way it can't be sent on from here: say so, or ask for what's in it.]"; // (one given as a link)
 
 // Gemini's stand-in signature, for a tool call it didn't make (another model made it on a switch):
 // Google's thought-signatures guide says this one skips the check.
@@ -450,10 +491,11 @@ export const UNSIGNED = "skip_thought_signature_validator";
 
 // reasoning: send each reply's thinking back as reasoning_content (see "thinks" above).
 // images: false for a model that can't be shown them, so a picture is named in words instead.
+// toolImages: send the pictures tools returned as pictures; without it they're named in words.
 // signs: send each tool call's thought signature back on it (see "signs" above). Gemini checks only
 // the first call of each reply (that's the one it signs), so a first call without one gets the
 // stand-in.
-export function toChatMessages(system: string, messages: Msg[], o: { reasoning?: boolean; images?: boolean; signs?: boolean } = {}): any[] {
+export function toChatMessages(system: string, messages: Msg[], o: { reasoning?: boolean; images?: boolean; toolImages?: boolean; signs?: boolean } = {}): any[] {
   const out: any[] = system ? [{ role: "system", content: system }] : [];
   for (const m of messages) {
     if (typeof m.content === "string") { out.push({ role: m.role, content: m.content }); continue; }
@@ -468,13 +510,14 @@ export function toChatMessages(system: string, messages: Msg[], o: { reasoning?:
       continue;
     }
     // A user turn: each tool result is a message of its own, before anything said alongside them.
-    for (const b of m.content) if (b.type === "tool_result") out.push({ role: "tool", tool_call_id: b.tool_use_id, content: textOf(b.content) || "(no output)" });
-    const parts = m.content.flatMap((b): any[] =>
+    for (const b of m.content) if (b.type === "tool_result") out.push({ role: "tool", tool_call_id: b.tool_use_id, content: resultText(b, !!o.toolImages) });
+    const parts = (o.toolImages ? toolPictures(m.content) : []).flatMap((x): any[] => [{ type: "text", text: x.said }, { type: "image_url", image_url: { url: x.url } }]).concat(m.content.flatMap((b): any[] =>
       b.type === "text" ? [{ type: "text", text: b.text }]
       : b.type === "image" && o.images === false ? [{ type: "text", text: "[An image was attached. This model can't be shown images: say so, or ask for what's in it.]" }]
       : b.type === "image" && b.source?.type === "base64" ? [{ type: "image_url", image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }]
+      : b.type === "image" ? [{ type: "text", text: NO_LINK }]
       : b.type === "document" ? [{ type: "text", text: "[A PDF was attached. This model can't be shown PDFs here: read its text another way or say so.]" }]
-      : []);
+      : []));
     if (parts.length) out.push({ role: "user", content: parts.every((p) => p.type === "text") ? parts.map((p) => p.text).join("\n") : parts });
   }
   return out;
@@ -525,19 +568,24 @@ export async function providerChat(o: { provider: string; model: string; system:
   const tools = toChatTools(o.tools ?? []);
   const toolWay = tools.length ? p.tools?.(o.model) : undefined;
   // A picture goes as words to a model its provider lists as text-only (the list is cached).
-  const pictured = o.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "image"));
-  const blind = pictured && !!(await providerModels(p.id).catch(() => [])).find((m) => m.id === o.model)?.noImages;
+  // One you attached is sent unless the list says the model can't be shown it; one a tool returned
+  // (a screenshot) only where the model is known to take pictures, since a model that doesn't
+  // refuses the whole request, and that would end a run over something you never sent.
+  const pictured = o.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === "image" || (b.type === "tool_result" && picturesIn(b.content).length)));
+  const listed = pictured ? (await providerModels(p.id).catch((): ProviderModel[] => [])).find((m) => m.id === o.model) : undefined;
+  const blind = !!listed?.noImages;
+  const toolImages = !blind && (!!listed?.images || p.sees(o.model));
   // A model that reasons first spends part of its allowance thinking, so a small job's few dozen
   // tokens would go before a word was written: it's asked to think briefly and given room to.
   const reasons = !!p.reasons?.(o.model);
-  const allowance = Math.min(Math.max(o.maxTokens ?? 8192, reasons && o.quick ? 2048 : 0), p.maxOut?.(o.model) ?? Infinity);
+  const allowance = Math.min(Math.max(o.maxTokens ?? 8192, o.quick && (reasons || p.thinksUnasked?.(o.model)) ? 2048 : 0), p.maxOut?.(o.model) ?? Infinity);
   // The effort it reasons at: the one picked for it if it takes that level, else medium; a small
   // job thinks briefly (low) on any model that reasons first.
   const levels = p.efforts?.(o.model) ?? [];
   const effort = reasons && o.quick ? "low" : !levels.length ? undefined : o.effort && levels.includes(o.effort) ? o.effort : "medium";
   const send = (reasoning: string | undefined) => openCall(p, k.key, "/chat/completions", {
     method: "POST", signal: o.signal,
-    body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind, signs: !!p.signs }), ...(tools.length ? { tools } : {}),
+    body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind, toolImages, signs: !!p.signs }), ...(tools.length ? { tools } : {}),
       [p.completionTokens ? "max_completion_tokens" : "max_tokens"]: allowance,
       ...(p.thinks && o.quick ? { thinking: { type: "disabled" } } : {}), ...(reasoning ? { reasoning_effort: reasoning } : {}), stream: true, stream_options: { include_usage: true } }),
   }, RATE_RETRIES, true);
@@ -546,7 +594,7 @@ export async function providerChat(o: { provider: string; model: string; system:
   // about reasoning_effort is asked once more the other way (at medium when no effort was picked).
   // One that refuses both ways takes its tools only through the Responses API, where the provider has one.
   const took = `${p.id}:${o.model}`;
-  const viaResponses = () => respond(p, k.key, { ...o, tools, allowance, effort, reasons, blind });
+  const viaResponses = () => respond(p, k.key, { ...o, tools, allowance, effort, reasons, blind, toolImages });
   if (tools.length && p.responses && (toolsTook.get(took) ?? toolWay) === "responses") return viaResponses();
   const off = !!tools.length && (toolsTook.get(took) ?? (toolWay === "plain" ? "none" : "effort")) === "none";
   const refusedTools = (e: unknown) => e instanceof ProviderError && e.status === 400 && !!tools.length && /reasoning_effort/.test(e.message);
@@ -564,8 +612,8 @@ export async function providerChat(o: { provider: string; model: string; system:
       return viaResponses();
     }
   }
-  let text = "", thought = "", finish = "";
-  const calls: { id: string; name: string; args: string; signature?: string }[] = [];
+  let text = "", thought = "", finish = "", declined = "";
+  const calls: Call[] = [];
   const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
   const take = (rawData: string): Sign => {
     const data = rawData.trim();
@@ -593,13 +641,16 @@ export async function providerChat(o: { provider: string; model: string; system:
     let contentChunk = false;
     const d = choice.delta ?? choice.message ?? {};
     if (typeof d.content === "string" && d.content) { text += d.content; o.onDelta?.(d.content); contentChunk = true; }
+    // OpenAI's way of declining: the words come as "refusal", and it still says it finished ("stop").
+    if (typeof d.refusal === "string" && d.refusal) { declined += d.refusal; o.onDelta?.(d.refusal); contentChunk = true; }
     if (p.thinks && typeof d.reasoning_content === "string" && d.reasoning_content) { thought += d.reasoning_content; contentChunk = true; }
     for (const tc of d.tool_calls ?? []) {
       if (tc.index != null && (!Number.isInteger(tc.index) || tc.index < 0 || tc.index > 1000)) {
         throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
       }
-      const at = typeof tc.index === "number" ? tc.index : calls.length;
-      const slot = (calls[at] ??= { id: "", name: "", args: "" });
+      const at = typeof tc.index === "number" ? tc.index : Math.max(-1, ...calls.map((c) => c.at)) + 1;
+      let slot = calls.filter((c) => c.at === at).at(-1);
+      if (!slot || another(slot, tc)) calls.push((slot = { at, id: "", name: "", args: "" }));
       if (tc.id) slot.id = tc.id;
       if (tc.function?.name) slot.name = tc.function.name;
       if (typeof tc.function?.arguments === "string") slot.args += tc.function.arguments;
@@ -626,8 +677,9 @@ export async function providerChat(o: { provider: string; model: string; system:
   const content: Block[] = [];
   if (thought) content.push({ type: "thinking", thinking: thought }); // kept with the reply, so the next request can send it back
   if (text.trim()) content.push({ type: "text", text });
+  if (declined.trim()) content.push({ type: "text", text: declined });
   let cut = false;
-  for (const [i, c] of calls.filter(Boolean).entries()) {
+  for (const [i, c] of calls.sort((a, b) => a.at - b.at).entries()) { // (a stable sort: two under one index stay as they came)
     if (!c.name.trim()) throw new ProviderError(`${p.name} sent an incomplete tool call.`, { passing: true });
     let input: unknown = {};
     try {
@@ -638,7 +690,7 @@ export async function providerChat(o: { provider: string; model: string; system:
     content.push({ type: "tool_use", id: c.id || `call_${Date.now()}_${i}`, name: c.name, input, ...(c.signature ? { thought_signature: c.signature } : {}) });
   }
   const hasCalls = content.some((b) => b.type === "tool_use");
-  const stop_reason = cut || finish === "length" ? "max_tokens" : finish === "content_filter" ? "refusal"
+  const stop_reason = cut || finish === "length" ? "max_tokens" : finish === "content_filter" || (declined.trim() && !hasCalls) ? "refusal"
     : !FINISHED.has(finish) ? finish : hasCalls ? "tool_use" : "end_turn";
   return { content, stop_reason, usage };
 }
@@ -799,7 +851,7 @@ async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, eve
 // comes back encrypted and goes back with every later request of the run, on the thinking block
 // it's kept on (openai_reasoning); a run that moves to another model drops it (agent.service.ts).
 // Item ids are left out of what's sent back: with nothing stored, there is nothing for one to name.
-export function toResponsesInput(messages: Msg[], o: { images?: boolean } = {}): any[] {
+export function toResponsesInput(messages: Msg[], o: { images?: boolean; toolImages?: boolean } = {}): any[] {
   const out: any[] = [];
   for (const m of messages) {
     if (typeof m.content === "string") { out.push({ role: m.role, content: m.content }); continue; }
@@ -812,22 +864,23 @@ export function toResponsesInput(messages: Msg[], o: { images?: boolean } = {}):
       }
       continue;
     }
-    for (const b of m.content) if (b.type === "tool_result") out.push({ type: "function_call_output", call_id: b.tool_use_id, output: textOf(b.content) || "(no output)" });
-    const parts = m.content.flatMap((b): any[] =>
+    for (const b of m.content) if (b.type === "tool_result") out.push({ type: "function_call_output", call_id: b.tool_use_id, output: resultText(b, !!o.toolImages) });
+    const parts = (o.toolImages ? toolPictures(m.content) : []).flatMap((x): any[] => [{ type: "input_text", text: x.said }, { type: "input_image", image_url: x.url }]).concat(m.content.flatMap((b): any[] =>
       b.type === "text" ? [{ type: "input_text", text: b.text }]
       : b.type === "image" && o.images === false ? [{ type: "input_text", text: "[An image was attached. This model can't be shown images: say so, or ask for what's in it.]" }]
       : b.type === "image" && b.source?.type === "base64" ? [{ type: "input_image", image_url: `data:${b.source.media_type};base64,${b.source.data}` }]
+      : b.type === "image" ? [{ type: "input_text", text: NO_LINK }]
       : b.type === "document" ? [{ type: "input_text", text: "[A PDF was attached. This model can't be shown PDFs here: read its text another way or say so.]" }]
-      : []);
+      : []));
     if (parts.length) out.push({ role: "user", content: parts });
   }
   return out;
 }
 
-async function respond(p: Preset, key: string, o: { model: string; system: string; messages: Msg[]; tools: any[]; allowance: number; effort?: string; reasons: boolean; blind: boolean; signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<ProviderReply> {
+async function respond(p: Preset, key: string, o: { model: string; system: string; messages: Msg[]; tools: any[]; allowance: number; effort?: string; reasons: boolean; blind: boolean; toolImages: boolean; signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<ProviderReply> {
   const opened = await openCall(p, key, "/responses", {
     method: "POST", signal: o.signal,
-    body: JSON.stringify({ model: o.model, ...(o.system ? { instructions: o.system } : {}), input: toResponsesInput(o.messages, { images: !o.blind }),
+    body: JSON.stringify({ model: o.model, ...(o.system ? { instructions: o.system } : {}), input: toResponsesInput(o.messages, { images: !o.blind, toolImages: o.toolImages }),
       ...(o.tools.length ? { tools: o.tools.map((t) => ({ type: "function", name: t.function.name, description: t.function.description, parameters: t.function.parameters, strict: false })) } : {}),
       max_output_tokens: o.allowance, ...(o.effort ? { reasoning: { effort: o.effort } } : {}),
       store: false, ...(o.reasons ? { include: ["reasoning.encrypted_content"] } : {}), stream: true }),

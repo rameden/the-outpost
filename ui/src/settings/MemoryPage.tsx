@@ -86,7 +86,7 @@ export function MemoryPage({ S, refresh }: { S: CampState; refresh: () => void }
             <span className="pc-hint">A thumbs-up, a thumbs-down or a note you give outside a project is usually about how a {w("crew")} member works, so their prompts in projects carry it too. Off, each project keeps to its own feedback; a new outpost starts with it off. Notes you chose to keep are in their memory either way.</span>
             <Field label="Changes made on their own" hint={<>
               Some upkeep is safe to do without you: dropping a note that's already kept, putting a date right, merging notes when nothing specific is lost, tightening a rule's words. Those happen on their own,
-              and each can be undone for 7 days at the top of the Memory page. A strong new rule waits 24 hours for your no, in the morning brief. Anything that widens what every prompt carries still asks.
+              and each can be undone for 7 days at the top of the Memory page. A strong new rule waits 24 hours for your no, counted from when you're first shown it: on the page, or in the morning brief on your phone. Anything that widens what every prompt carries still asks.
               Undo or turn down two of one kind in a week and that kind asks again until you say otherwise; a source whose notes you keep 4 times in 5 has its notes kept on its own. At most 20 changes in a day.
             </>}>
               <Select aria-label="Changes made on their own" value={care.auto ?? "notes+rules"} onChange={(ev) => setCare({ auto: ev.target.value })}>

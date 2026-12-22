@@ -58,7 +58,7 @@ export async function startFakeApi(respond: (body: any) => Reply | Promise<Reply
       if (r.whole) {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({ id: `msg_${++n}`, type: "message", role: "assistant", model: r.model ?? "fake", content: [{ type: "text", text: r.text ?? "" }],
-          stop_reason: "end_turn", stop_sequence: null, usage: r.usage ?? { input_tokens: 100, output_tokens: 20 } }));
+          stop_reason: r.stop === undefined ? "end_turn" : r.stop, stop_sequence: null, usage: r.usage ?? { input_tokens: 100, output_tokens: 20 } }));
       }
       res.writeHead(200, { "content-type": "text/event-stream" });
       const send = (event: string, data: object) => res.write(`event: ${event}\ndata: ${JSON.stringify({ type: event, ...data })}\n\n`);

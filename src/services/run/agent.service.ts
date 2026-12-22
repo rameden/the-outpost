@@ -32,7 +32,7 @@ import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient, refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { compactionPoint, contextWindow } from "../../providers/windows.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
-import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, isHeadless, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
+import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, isHeadless, noteUnpriced, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
@@ -40,12 +40,12 @@ import { leftBy } from "./kept.service.js";
 import { claiming } from "../projects/folderclaims.service.js";
 import { hooked, preCompactHooks, stopBrief, stopHooksFor } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
-import { compact, spillToolResults, tokensOf } from "./compaction.service.js";
+import { SUMMARY_CUT, compact, spillToolResults, tokensOf } from "./compaction.service.js";
 import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
 import { allQuests } from "../../stores/questlog.store.js";
-import { rateOf, costOf, plainCostOf, searchCost, usageFrom, usd } from "./costs.service.js";
+import { rateOf, costOf, plainCostOf, searchCost, STAND_IN_LABEL, usageFrom, usd } from "./costs.service.js";
 import { connectorTrouble, connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { codeMapForRun } from "../code/repomap.service.js";
@@ -591,7 +591,11 @@ export async function runAgent(
       `Its last steps:\n${calls.slice(-12).map((c) => `- ${c}`).join("\n")}\nBrief the next run with this so it doesn't repeat finished work.]`;
   };
 
-  const budgetNote = () => `\n\n[Stopped: this ${w("expedition")} reached its ${usd(ledger?.budget ?? 0)} budget.]`;
+  const budgetNote = () => `\n\n[Stopped: this ${w("expedition")} reached its ${usd(ledger?.budget ?? 0)} budget.${ledger?.unpriced?.length ? ` The price of ${ledger.unpriced.map((m) => m.slice(m.indexOf(":") + 1)).join(" and ")} isn't known, so its use was counted at ${STAND_IN_LABEL}, the dearest price listed: it may have cost less. Raise the budget in Settings → Limits & budget${currentProjectId() ? ", or in the project's settings" : ""}, or pick a model with a price.` : ""}]`;
+  // Said before the first request, so a budget that runs out early on a model with no price is no surprise.
+  const sayUnpriced = (m: string) => {
+    if (noteUnpriced(m, ledger) && ledger?.budget) emit({ type: "notice", ...me, text: `The price of ${m.slice(m.indexOf(":") + 1)} isn't known, so its use counts towards the ${usd(ledger.budget)} budget at ${STAND_IN_LABEL}, the dearest price listed.` });
+  };
   const signal = currentSignal(); // set when the user can press Stop
   const stoppedNote = "\n\n[Stopped by the user.]";
   // A stopped run says what it had done too, so whoever picks it up doesn't start over.
@@ -743,7 +747,7 @@ export async function runAgent(
     if (signal?.aborted) return true;
     const done = await compact(messages, {
       limit: msgLimit, keep, spillAs: spec.id, signal,
-      summarise: async (system, prompt, asking) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project, signal: asking }),
+      summarise: async (system, prompt, asking) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project, signal: asking, what: "Summarising a long run", ifCut: SUMMARY_CUT }),
     }).catch(() => null);
     if (signal?.aborted) return true;
     if (done) {
@@ -1016,6 +1020,7 @@ export async function runAgent(
           if (cli.runtime === "claude-code") codeReviewer?.note(apiCalls);
           apiCalls = 0;
         }
+        if (cli.runtime === "claude-code") sayUnpriced(model); // (a runner on a key takes only a model with a price, and on its own sign-in costs nothing)
         saveRun();
         try {
           const r = await cli.run({
@@ -1115,6 +1120,7 @@ export async function runAgent(
           continue;
         }
         route = servedBy();
+        sayUnpriced(model);
         const outgoing = router || restored || prior ? transcript.forRoute(messages, model) : messages;
         try {
           resp = await send(outgoing, (delta) => emit({ type: "text_delta", ...me, delta }));

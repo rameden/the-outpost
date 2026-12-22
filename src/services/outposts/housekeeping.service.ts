@@ -36,7 +36,7 @@ import { wouldHaveAsked } from "../run/context.service.js";
 import { canon } from "../../utils/platform.js";
 import { ignoredFiles, nameFiles } from "../../utils/ignoredfiles.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
-import { pruneUploads, uploadBatches, MIN_AGE_DAYS } from "./uploads.service.js";
+import { pruneUploads, uploadBatches, whyUnsure, MIN_AGE_DAYS } from "./uploads.service.js";
 import { a as aWord, say, w as word } from "../crew/words.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 import { campDir, campFile } from "../../config/paths.js";
@@ -60,9 +60,7 @@ const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const few = (items: string[], max = 12) => (items.length > max ? [...items.slice(0, max), `…and ${items.length - max} more`] : items);
 
 // ---------- Uploads ----------
-function unusedUploads(now: number) {
-  return uploadBatches().filter((b) => !b.inUse && now - b.modified >= MIN_AGE_DAYS * DAY);
-}
+const unusedUploads = async (now: number) => (await uploadBatches()).filter((b) => !b.inUse && now - b.modified >= MIN_AGE_DAYS * DAY);
 
 // ---------- Worktrees the camp made that nothing is using ----------
 // The camp makes worktrees in two places beside a linked repo: <repo>-camp/ (a conversation's own)
@@ -210,11 +208,12 @@ export async function findings(only?: Step, now = Date.now()): Promise<Finding[]
   const out: Finding[] = [];
   const want = (s: Step) => !only || only === s;
   if (want("uploads")) {
-    const u = unusedUploads(now);
+    const u = await unusedUploads(now);
     if (u.length) out.push({ step: "uploads", title: `delete ${u.reduce((n, b) => n + b.files, 0)} uploaded file${u.reduce((n, b) => n + b.files, 0) === 1 ? "" : "s"} nothing uses any more`,
       count: u.reduce((n, b) => n + b.files, 0), bytes: u.reduce((n, b) => n + b.bytes, 0),
-      items: few(u.map((b) => `${campDir("uploads", b.name)}/ (${b.files} file${b.files === 1 ? "" : "s"}, ${size(b.bytes)}, last touched ${day(b.modified)})`)),
-      lost: "Deleted for good. No conversation in your history, pinned reference or wiki page refers to these, and each is at least a day old." });
+      // (By name, without the folder: this list ends up in the conversation, where a path would count as using them.)
+      items: few(u.map((b) => `${b.name} (${b.files} file${b.files === 1 ? "" : "s"}, ${size(b.bytes)}, last touched ${day(b.modified)})`)),
+      lost: "Deleted for good. Nothing the outpost keeps, its archive included, refers to these, and each is at least a day old." });
   }
   if (want("worktrees")) {
     const w = (await unusedWorktrees(now)).spare;
@@ -253,6 +252,8 @@ export async function findings(only?: Step, now = Date.now()): Promise<Finding[]
 // Things worth knowing that this doesn't clean (they have their own place and their own approval).
 export async function notes(now = Date.now()): Promise<string[]> {
   const out: string[] = [];
+  const unsure = whyUnsure((await uploadBatches()).filter((b) => now - b.modified >= MIN_AGE_DAYS * DAY));
+  if (unsure) out.push(unsure);
   const { held: all } = await unusedWorktrees(now);
   const held = all.filter((h) => !h.files), ignored = all.filter((h) => h.files);
   if (held.length) out.push(`${held.length} worktree${held.length === 1 ? "" : "s"} the ${word("camp")} made ${held.length === 1 ? "has" : "have"} uncommitted work and nothing has happened there for ${IDLE_DAYS}+ days (about ${size(held.reduce((n, h) => n + h.bytes, 0))}), so ${held.length === 1 ? "it's" : "they're"} left alone: ` +
@@ -266,7 +267,7 @@ export async function notes(now = Date.now()): Promise<string[]> {
 
 // ---------- Doing one step ----------
 export async function clean(step: Step, now = Date.now()): Promise<string> {
-  if (step === "uploads") { const g = pruneUploads(MIN_AGE_DAYS, now); return `Deleted ${g.files} uploaded file${g.files === 1 ? "" : "s"} (${size(g.bytes)}).`; }
+  if (step === "uploads") { const g = await pruneUploads(MIN_AGE_DAYS, now); return `Deleted ${g.files} uploaded file${g.files === 1 ? "" : "s"} (${size(g.bytes)}).${g.unsure ? ` ${g.unsure}` : ""}`; }
   if (step === "worktrees") {
     const done: string[] = [], failed: string[] = [];
     const spare = (await unusedWorktrees(now)).spare;
@@ -322,7 +323,7 @@ export const housekeeping: Tool = {
     if (action === "report") {
       const found = await findings();
       const more = await notes();
-      if (!found.length) return "Nothing to clean up: no unused uploads, unused worktrees, damaged copies or leftovers, and the feed and conversation record are a sensible size." + (more.length ? `\n\nWorth knowing:\n${more.map((n) => `- ${n}`).join("\n")}` : "");
+      if (!found.length) return "Nothing to clean up: no uploads it can tell are unused, no unused worktrees, damaged copies or leftovers, and the feed and conversation record are a sensible size." + (more.length ? `\n\nWorth knowing:\n${more.map((n) => `- ${n}`).join("\n")}` : "");
       return `${found.length} thing${found.length === 1 ? "" : "s"} could be cleaned up (nothing has been changed):\n\n${found.map(describe).join("\n\n")}` +
         (more.length ? `\n\nWorth knowing (not part of this clean-up):\n${more.map((n) => `- ${n}`).join("\n")}` : "") +
         `\n\nTo clean one, call housekeeping with action "clean" and its step. The user approves each one.`;

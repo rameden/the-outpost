@@ -164,7 +164,7 @@ export const projectsRoutes: Route[] = [
   post("/api/conversation/move-outpost", { id: text, to: sent }, async ({ res, body }) => {
     const id = body.id;
     const runs = new Set(history().conversations.find((c) => c.id === id)?.expeditions ?? []);
-    const moved = moveOut(id, body.to, { busy: busyToMove });
+    const moved = await moveOut(id, body.to, { busy: busyToMove });
     if (!moved.ok) throw refuse(409, moved.error);
     // Its events leave this outpost's live feed too.
     forgetRuns(runs);

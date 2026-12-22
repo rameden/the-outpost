@@ -687,3 +687,40 @@ test("U18: a server that sends the notification on to another address hasn't tak
   jobFailed("after-redirect");
   await until("they get through again", () => published.some((n) => n.title.endsWith(": after-redirect failed")) && !phoneStatus().failing);
 });
+
+// ---------- Held memory changes the morning brief names ----------
+// A held change's 24 hours start when the phone is shown it: its whole line is in the message ntfy took.
+const keeping = await import("../memory/keeping.service.ts");
+const heldChange = (text: string) => {
+  const evidence = [1, 2, 3, 4, 5].map((n) => ({ kind: n === 1 ? "correction" : "note", time: new Date(Date.now() - n * 86_400_000).toISOString() }));
+  const p = keeping.proposeRule({ change: "add", place: "camp", text, evidence, by: "engine" });
+  assert.equal(keeping.gateProposal(p.id, { kind: "rule-add", lossless: true, evidence: { pieces: 5, days: 5, strong: true }, underCap: true, from: "engine" }), 2);
+  return { id: p.id, line: `- The crew: Add the rule "${text}"` };
+};
+const isShown = (id: string) => !!keeping.proposals().find((p) => p.id === id)?.hold?.until;
+
+test("the brief on the phone shows a held change once ntfy has taken it, and only one whose whole line is in it", async () => {
+  await bridgeWith({ retryMs: [5, 5], reconnectMs: 5 });
+  const [seen, cut] = [heldChange("Quote the failing line of a log"), heldChange("Give prices with their currency")];
+  const from = published.length;
+  const text = `Good morning.\n${seen.line}\n${"x".repeat(1400)}\n${cut.line}`; // past what a message carries before the second line ends
+  emit({ type: "job", name: "morning-brief", outcome: "reported", text, away: true, held: [seen, cut] });
+  const [n] = await sentSince(from, 1);
+  assert.ok(n.message.includes(seen.line) && !n.message.includes(cut.line));
+  await until("the first marked shown", () => isShown(seen.id));
+  assert.equal(isShown(cut.id), false, "cut off, so not shown");
+});
+
+test("a brief whose lines stay in the outpost, or that ntfy never took, shows no held change", async () => {
+  const [sealed, never, last] = [heldChange("Name the reviewer in a handover"), heldChange("Keep a changelog entry to one line"), heldChange("Put units on every measurement")];
+  const from = published.length, no = refused.length;
+  emit({ type: "job", name: "morning-brief", outcome: "reported", text: `Good morning.\n${sealed.line}`, away: "1 thing waiting on you.", held: [sealed] });
+  await sentSince(from, 1);
+  refusals.push(403);
+  emit({ type: "job", name: "morning-brief", outcome: "reported", text: `Good morning.\n${never.line}`, away: true, held: [never] });
+  await until("ntfy refusing it", () => refused.length > no);
+  // One that gets through after them: once it's marked, the two before it have been dealt with.
+  emit({ type: "job", name: "morning-brief", outcome: "reported", text: `Good morning.\n${last.line}`, away: true, held: [last] });
+  await until("the last marked shown", () => isShown(last.id));
+  assert.deepEqual([isShown(sealed.id), isShown(never.id)], [false, false]);
+});

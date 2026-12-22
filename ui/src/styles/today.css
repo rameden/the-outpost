@@ -51,6 +51,7 @@
 .home-line + .home-line { border-top: var(--stroke-hair) solid var(--border); }
 .home-line-text { display: grid; gap: 1px; flex: 1; min-width: 0; }
 .home-line-text .meta { margin: 0; }
+.home-line-whole .home-line-title { overflow: visible; white-space: normal; overflow-wrap: anywhere; } /* a change waiting for your no: all of it has to be there to be seen */
 /* Your week (WeekCalendar.tsx), as the catalog's WeekCalendar card draws it: one frame with square corners, a top bar
    with the week's name and the pager, then seven columns split by hairlines. Today is tinted, its date underlined.
    On a phone, one day under another. */

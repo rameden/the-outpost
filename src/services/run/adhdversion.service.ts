@@ -74,7 +74,7 @@ export async function adhdVersion(reply: string, o: { project?: string; to?: Sty
   const had = load()[key];
   if (had?.text && !unchanged(had.text, text)) return { text: had.text, kept: true };
   const ask = async (again: boolean) =>
-    (await write(SYSTEM[to] + (again ? AGAIN : ""), `The reply to rewrite:\n<reply>\n${text}\n</reply>`, MAX_OUT, { project: o.project })).trim();
+    (await write(SYSTEM[to] + (again ? AGAIN : ""), `The reply to rewrite:\n<reply>\n${text}\n</reply>`, MAX_OUT, { project: o.project, what: "Rewriting a reply" })).trim();
   let out = await ask(false);
   if (!out) throw new Error("The rewrite came back empty. Try again.");
   if (unchanged(out, text)) out = await ask(true);

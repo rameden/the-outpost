@@ -591,7 +591,7 @@ export async function runRuleEngine(o: RuleEngineOptions = {}): Promise<NightRul
 
   const shape: ShapeReport = { items: 0, direct: 0, asked: 0, calls: 0, failed: 0, lossy: 0, skipped: 0, waiting: 0, held: 0, outcomes: [], proposed: {}, levels: { 1: 0, 2: 0, 3: 0 }, ids: [] };
   const { rules, busy, ctx } = view();
-  const ask = (project?: string): Ask => async (s, p, max = 1500) => { calls++; shape.calls++; return o.ask ? o.ask(s, p, max) : askSmall(s, p, max, { project }); };
+  const ask = (project?: string): Ask => async (s, p, max = 1500) => { calls++; shape.calls++; return o.ask ? o.ask(s, p, max) : askSmall(s, p, max, { project, what: "Improving the rules" }); };
 
   // Retirements with no model first, so what they retire isn't also optimized.
   const quiet = findQuiet(rules, ctx, o.gone);

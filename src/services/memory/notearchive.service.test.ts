@@ -5,6 +5,7 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { handClock, HOUR } from "../../../tests/helpers/held-day.ts";
 
 enterSandbox("notearchive");
 const A = await import("./notearchive.service.ts");
@@ -254,10 +255,12 @@ test("held back by the breaker: level 2, archived after its 24 hours unless you 
   const r = A.archiveDue(NOW);
   assert.deepEqual([r.archived, r.proposed.map((p) => p.level)], [[], [2]]);
   const [p] = archiveAsks();
-  assert.ok(p.hold && Date.parse(p.hold.until) > Date.now() + 23 * 3_600_000);
+  const clock = handClock();
+  k.markShown([p.id], "page", clock.at);
+  assert.ok(p.hold && Date.parse(archiveAsks()[0].hold!.until!) > clock.at.wall + 23 * 3_600_000);
   assert.match(k.autoState().held[0].says, /^Archive 2 unused notes$/);
-  assert.equal(k.applyDue(Date.now()), 0, "not before its 24 hours");
-  assert.equal(k.applyDue(Date.now() + 25 * 3_600_000), 1);
+  assert.equal(clock.open(23 * HOUR, (at) => k.applyDue(at)), 0, "not before its 24 hours");
+  assert.equal(clock.open(HOUR, (at) => k.applyDue(at)), 1);
   assert.equal(fullMemory("scout"), `- ${ago(5)} Netting keeps the birds off`);
   const changes = loadAuto().changes;
   assert.deepEqual(changes.map((x) => [x.kind, x.level, x.how]), [["note-archive", 2, "unvetoed"], ["note-archive", 2, "unvetoed"]]);

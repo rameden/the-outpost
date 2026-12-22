@@ -20,7 +20,7 @@ import { loadJobs } from "../jobs/jobs.service.js";
 import { loadLinks } from "./links.service.js";
 import { logKept, norm, type KeptHow } from "../../stores/memlog.store.js";
 import { currentExpeditionId } from "../run/context.service.js";
-import { questCost, recentQuests } from "../../stores/questlog.store.js";
+import { isSmall, questCost, recentQuests } from "../../stores/questlog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { campPath, type Tool } from "../../tools/tools.tool.js";
 import { changingFile, writeAtomic } from "../../utils/atomic.js";
@@ -319,11 +319,12 @@ export function projectPage(id: string): ProjectPageData | null {
   const titles = new Map(mine.map((c) => [c.id, c.title]));
   const runs = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.project === id);
   const weekAgo = Date.now() - 7 * 86_400_000;
+  const worked = runs.filter((q) => !isSmall(q)); // (a small job of the camp's own counts for its cost alone)
   const usage = {
-    runs: runs.length,
+    runs: worked.length,
     cost: runs.reduce((s, q) => s + questCost(q), 0),
     week: runs.filter((q) => new Date(q.time).getTime() > weekAgo).reduce((s, q) => s + questCost(q), 0),
-    lastRun: runs.at(-1)?.time ?? null,
+    lastRun: worked.at(-1)?.time ?? null,
   };
   const turns = allTurns().filter((t) => titles.has(t.thread)).reverse();
   const seen = new Set<string>();
