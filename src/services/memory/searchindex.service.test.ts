@@ -377,6 +377,8 @@ test("layout 1 -> 2 migrates in place: drops tool/assistant rows, preserves prun
   inspect.exec("INSERT INTO docs_fts(docs_fts) VALUES('integrity-check')");
   inspect.exec("INSERT INTO docs_tri(docs_tri) VALUES('integrity-check')");
   assert.equal((inspect.prepare("PRAGMA integrity_check").get() as any).integrity_check, "ok");
+  // An index made by older code has the index a run is looked up by, so it needs no new layout for that.
+  assert.match((inspect.prepare("EXPLAIN QUERY PLAN SELECT id, seq, time FROM docs WHERE ref = ? AND ref <> '' AND kind = 'turn'").get() as any).detail, /USING INDEX docs_ref/);
   const sizeAfter = statSync(ix.INDEX_PATH).size;
   inspect.close();
   assert.ok(sizeAfter < sizeBefore * 0.5, `DB shrank substantially (${sizeBefore} -> ${sizeAfter})`);

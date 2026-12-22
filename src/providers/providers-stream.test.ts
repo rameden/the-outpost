@@ -255,6 +255,57 @@ test("R5: connect timeout still fires when a live caller AbortSignal is passed",
   }
 });
 
+// Gemini sends nothing back on a streamed call, headers included, until the reply's first words
+// are ready: its thinking is spent before the headers, so they get the wait a first word gets.
+const asGemini = async (run: () => Promise<void>) => {
+  process.env.PROVIDER_BASE_URL_GEMINI = base;
+  process.env.GEMINI_API_KEY = "good-key-123456";
+  try { await run(); } finally {
+    delete process.env.PROVIDER_BASE_URL_GEMINI;
+    delete process.env.GEMINI_API_KEY;
+  }
+};
+
+test("a provider that holds its headers until the reply starts gets the first-word wait for them", async () => {
+  p.setStreamLimitsForTests({ connectMs: 60, firstContentMs: 2000, idleMs: 200 });
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  handle = (_req, res) => {
+    timers.push(setTimeout(() => { // headers and the first words together, well past connectMs
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(chatFrame({ choices: [{ delta: { content: "thought it through" } }] }) + chatFrame({ choices: [{ delta: {}, finish_reason: "stop" }] }) + "data: [DONE]\n\n");
+    }, 200));
+  };
+  try {
+    await asGemini(async () => {
+      const r = await p.providerChat({ provider: "gemini", model: "gemini-thinker", system: "S", messages: [{ role: "user", content: "go" }] });
+      assert.deepEqual(r.content, [{ type: "text", text: "thought it through" }]);
+    });
+    // One that sends its headers at once is still held to the short wait.
+    await assert.rejects(
+      p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }] }),
+      (e: any) => e instanceof p.ProviderError && /didn't answer within 0\.06 seconds/.test(e.message) && e.passing === true,
+    );
+  } finally {
+    for (const t of timers) clearTimeout(t);
+  }
+});
+
+test("a provider that holds its headers and never starts is given up on after the first-word wait", async () => {
+  p.setStreamLimitsForTests({ connectMs: 20, firstContentMs: 90, idleMs: 200 });
+  const pending: http.ServerResponse[] = [];
+  handle = (_req, res) => { pending.push(res); }; // never sends headers
+  const startedAt = Date.now();
+  try {
+    await asGemini(() => assert.rejects(
+      p.providerChat({ provider: "gemini", model: "gemini-thinker", system: "S", messages: [{ role: "user", content: "go" }] }),
+      (e: any) => e instanceof p.ProviderError && /didn't start replying within 0\.09 seconds/.test(e.message) && e.passing === true,
+    ));
+    assert.ok(Date.now() - startedAt >= 80, "waited past connectMs for the headers");
+  } finally {
+    for (const r of pending) r.destroy();
+  }
+});
+
 test("R5: stalled stream body hits idle timeout, aborts request signal, cancels stream, and unlocks body", async (t) => {
   p.setStreamLimitsForTests({ connectMs: 200, idleMs: 60 });
   const caller = new AbortController();
