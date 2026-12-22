@@ -6,30 +6,22 @@
 //
 // An outpost's server is found by the port it's set to and by the claim it holds on its folder
 // (running.service.ts), so one that isn't listening yet, or listens on another port, is stopped too.
+// Only what can be shown to be Outpost's is stopped: another program on one of those ports is named
+// and left running.
 //
 // Each gets SIGTERM first, which they all take as a clean shut-down (the desktop app quits without
 // asking, the chart stops the outposts it started); what is still there after a while gets SIGKILL.
-// An outpost kept alive by a launchd job (KeepAlive) or a systemd user service (Restart=always) comes
-// back: that is said at the end.
-import { spawnSync } from "node:child_process";
+// What a launchd job (KeepAlive) or a systemd user service (Restart=always) keeps running comes back:
+// that is said at the end.
 import { HUB_PORT } from "../src/services/outposts/hub.service.ts";
-import { serversRunning } from "../src/services/outposts/running.service.ts";
+import { appsAmong, jobsRunning, look, serversAmong } from "../src/services/outposts/running.service.ts";
 import { outposts } from "./outpost.ts";
 
 const dryRun = process.argv.includes("--dry-run");
 const WAIT_MS = 10_000;
 const APP_WAIT_MS = 25_000; // the app gives its chart 20s to stop its outposts (STOP_WAIT, desktop/main.ts)
 
-const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { encoding: "utf8" }).stdout ?? "";
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-
-// The desktop app's main process: Outpost.app in /Applications, or the copy in desktop/dist.
-function desktopApps(): number[] {
-  return run("ps", ["-axo", "pid=,command="]).split("\n")
-    .map((line) => line.trim().match(/^(\d+)\s+(.*)$/))
-    .filter((m): m is RegExpMatchArray => !!m && /\/Contents\/MacOS\/Outpost$/.test(m[2]))
-    .map((m) => Number(m[1]));
-}
 
 async function stop(targets: Map<number, string>, waitMs: number) {
   for (const [pid, what] of targets) {
@@ -48,16 +40,17 @@ async function stop(targets: Map<number, string>, waitMs: number) {
 
 // The desktop app goes first: it stops the chart it started, which stops its outposts, in order.
 // Then whatever is still running (a chart or outpost started elsewhere) is stopped directly.
-const apps = new Map(desktopApps().map((pid) => [pid, "the desktop app"] as [number, string]));
+const apps = new Map(appsAmong(look()).map((pid) => [pid, "the desktop app"] as [number, string]));
 await stop(apps, APP_WAIT_MS);
-const rest = serversRunning(Number(process.env.HUB_PORT ?? HUB_PORT), outposts());
+const seen = look();
+const { found: rest, left } = serversAmong(seen, Number(process.env.HUB_PORT ?? HUB_PORT), outposts());
 await stop(rest, WAIT_MS);
-if (!apps.size && !rest.size) console.log("No Outpost is running.");
+if (!seen.listeners) console.log("Note: neither lsof nor ss is here to say what listens on a port, so only outposts that hold a claim on their folder could be found. A star chart, if one is running, is still running: stop it where it was started, or install lsof and run this again.");
+if (!apps.size && !rest.size) console.log(seen.listeners && !left.length ? "No Outpost is running." : "Nothing that could be shown to be Outpost's was found.");
 else if (!dryRun) console.log("Stopped.");
+for (const { pid, port, command } of left) console.log(`Note: pid ${pid} is on port ${port}, which is one of Outpost's, but couldn't be shown to be Outpost's, so it was left running${command ? `: ${command.slice(0, 200)}` : "."}`);
 
-// launchd jobs that start an outpost again as soon as it stops (the remote-access ones).
-const jobs = run("launchctl", ["list"]).split("\n").map((l) => l.split("\t")[2]?.trim()).filter((l): l is string => !!l && /outpostmae\.camp|outpost\.camp/i.test(l));
-for (const job of jobs) console.log(`Note: the launchd job ${job} is loaded and will start its outpost again. To stop it: launchctl bootout gui/$(id -u)/${job}`);
-// Their Linux twins: systemd user services (scripts/keep/service.sh).
-const units = run("systemctl", ["--user", "list-units", "--type=service", "--state=active,activating", "--no-legend", "--plain"]).split("\n").map((l) => l.trim().split(/\s+/)[0]).filter((u): u is string => !!u && /outpostmae\.camp|outpost\.camp/i.test(u));
-for (const unit of units) console.log(`Note: the systemd service ${unit} is running and will start its outpost again. To stop it: systemctl --user stop ${unit}`);
+// Jobs that start the chart or an outpost again as soon as it stops (scripts/keep/).
+const jobs = jobsRunning();
+for (const { job, keeps } of jobs.launchd) console.log(`Note: the launchd job ${job} is loaded and will start ${keeps} again. To stop it: launchctl bootout gui/$(id -u)/${job}`);
+for (const { job, keeps } of jobs.systemd) console.log(`Note: the systemd service ${job} is running and will start ${keeps} again. To stop it: systemctl --user stop ${job}`);

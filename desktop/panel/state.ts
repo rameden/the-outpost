@@ -10,14 +10,15 @@
 //
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/state.test.ts).
 
+import { CAMP_ROLE, JOB_PREFIX } from "../../src/config/jobnames.ts";
 import type { UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import type { Asking } from "./actions.ts";
 
 // The jobs are <LABEL>.<role>.service: chart (scripts/keep/keep.sh), and any other. Outposts are
 // started by the star chart and nothing else, so a camp job (one outpost run as a job of its own,
 // from before the chart started them) isn't shown: the panel never offers to start one.
-export const LABEL = "app.outpostmae";
-const NOT_SHOWN = /(^|\.)camp$/;
+export const LABEL = JOB_PREFIX;
+const NOT_SHOWN = new RegExp(`(^|\\.)${CAMP_ROLE}$`);
 
 export type Unit = {
   id: string;           // app.outpostmae.chart.service

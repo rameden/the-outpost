@@ -29,7 +29,7 @@ DIR="${OUTPOST_JOBS_DIR:-$HOME/.outpost-jobs}"
 IS_CHART=1   # the job is the chart's, which finds the outposts where this shell does (OUTPOSTS_DIR)
 source "$(dirname "$0")/service.sh"   # job_put, job_remove, job_restart, job_loaded, job_state, listening, lasting_bin, KEEP_AWAKE
 HUB_PORT="${HUB_PORT:-4700}"
-LABEL_CHART=app.outpostmae.chart
+LABEL_CHART=app.outpostmae.chart   # src/config/jobnames.ts has it too, for npm run stop
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 
