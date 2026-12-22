@@ -54,7 +54,7 @@ import { NOTES_MAX, leftOutBlock, projectNotesBlock, projectRememberFor, project
 import { keeper } from "../memory/keeping.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
-import { blockedDomains, cliWebCall, goneWhenOff, webAccess } from "./webaccess.service.js";
+import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, isConfidential, webAccess } from "./webaccess.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
@@ -161,7 +161,7 @@ export function crewSetup(spec: AgentSpec): string {
   const web = webAccess();
   const tools = offeredNow(spec.tools).map((t) => ("name" in t.def ? t.def.name : "")).filter((n) => n && !(web === "off" && goneWhenOff(n)));
   const skills = skillNames(spec.skillDirs);
-  const connectors = connectorsFor(spec.id, web); // (a confidential project leaves remote ones out)
+  const connectors = connectorsFor(spec.id, web, gitHubShut()); // (less the ones a confidential project, or a trigger's run, leaves out)
   return [
     `runs on ${runsOn}`,
     `${resolveTurns(spec)} turns per run`,
@@ -458,7 +458,7 @@ export async function runAgent(
   const project = getProject(currentProjectId());
   const inProject = !!project && project.id !== "general";
   const web = webAccess(); // (what each setting leaves of the web: webaccess.service.ts)
-  // (MCP connectors too: a confidential project leaves remote ones out, mcp.service.ts allowedIn.)
+  // (MCP connectors too: the ones a confidential project leaves out are said in mcp.service.ts, allowedIn.)
   const isWeb = (t: Tool) => "name" in t.def && goneWhenOff(t.def.name);
   // A task in a conversation can be picked up again (after a dropped connection, a crash, a switch
   // of model): what its tools changed is journaled so it's never done twice (oplog.service.ts).
@@ -482,6 +482,7 @@ export async function runAgent(
   const leavingOut = (t: Tool): Tool => (isWeb(t) && !t.run && leaveOut.length ? { ...t, def: { ...t.def, blocked_domains: leaveOut } as Tool["def"] } : t);
   // (Only the tools it can use here, decided now for the whole run: tools.tool.ts offeredNow.)
   const tools = [...offeredNow(spec.tools).filter((t) => !(web === "off" && isWeb(t))).map(leavingOut), ...(inProject && !opts.plain && !opts.leaf && !spec.kitOnly ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain || spec.kitOnly ? [] : await mcpToolsFor(spec.id, web, {
+    gitHubShut: gitHubShut(),
     signal: currentSignal(),
     late: (server) => notice(`${server} isn't answering, so ${spec.name} is starting without its tools. It's still being tried: the next run has them if it answers.`),
     without: (server, why) => without.push(`- ${server}: ${why}`),
@@ -612,7 +613,7 @@ export async function runAgent(
   sizer.setMessages(messages);
   const syncSize = () => sizer.setFixed(systemFor(model), defs);
   const reqTokens = () => { syncSize(); return sizer.tokens(); };
-  const confidential = ["careful", "off"].includes(webAccess());
+  const confidential = isConfidential(webAccess());
   let router: TaskRouter | null = null;
   const pinnedChecks = new Verification(); // a pinned model's run: whether it checked its own work (Auto's router keeps its own)
   let compactedAt = 0; // the size it was left at last time, so a transcript that can't shrink isn't tried every turn

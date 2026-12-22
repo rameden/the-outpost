@@ -78,17 +78,23 @@ const withChanges = () => ({
     { name: "github", kind: "remote", host: "mcp.example.com", agents: [], allowWrite: false, state: "connected", confidentialOk: false,
       changes: [{ name: "get_secrets", change: "new" }, { name: "read_page", change: "changed", asksNoMore: true }], tools: [{ name: "list_issues", write: false }] },
     { name: "docs", kind: "remote", host: "docs.example.com", agents: [], allowWrite: false, state: "connected", confidentialOk: true, tools: [] },
-    { name: "notes", kind: "local", agents: [], allowWrite: false, state: "connected", tools: [] },
+    { name: "notes", kind: "local", agents: [], allowWrite: false, state: "connected", noWeb: false, tools: [] },
     { name: "wiki", kind: "remote", host: "wiki.example.com", auth: "oauth", signedIn: true, scope: "read", wantsScope: "read admin", agents: [], allowWrite: false, state: "signin", confidentialOk: false, tools: [] },
   ],
 }) as unknown as CampState;
 
-test("a remote server says plainly whether it's used in confidential projects; a local one says nothing", () => {
+test("a remote server says plainly whether it's used in confidential projects; a local one whether it's used with the web off", () => {
   show("connectors", withChanges());
   const cards = plates();
   expect(cards[0].textContent).toContain("Not used in confidential projects");
   expect(cards[1].textContent).toContain("Used in confidential projects set to careful");
   expect(cards[2].textContent).not.toContain("confidential");
+  expect(cards[2].textContent).toContain("Not used in projects with the web off");
+  cleanup();
+  const vouched = withChanges();
+  vouched.connectors![2].noWeb = true;
+  show("connectors", vouched);
+  expect(plates()[2].textContent).toContain("Used in projects with the web off too");
 });
 
 test("tools that changed are flagged and held back, and Review changes opens the look before accepting", async () => {
