@@ -13,6 +13,7 @@ import { RETRY_GIVEN_UP_MS, type TagRow } from "../stores/codetags.store.js";
 import { importersOf, LANGS, langOf as serverLangOf, lspDiagnostics, lspNav, lspOn, NAMES, type Diag, type Lang, type Nav, type Place } from "../services/code/lsp.service.js";
 import { findLink, type Link } from "../services/projects/links.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
+import { campCheck } from "../services/code/filelist.service.js";
 import { answered, runGitSync } from "../utils/gitrun.js";
 
 const SKIP_DIRS = new Set(SKIP);
@@ -653,7 +654,8 @@ export async function changedUnder(dir: string, since = "HEAD"): Promise<string[
   const git = (args: string[]) => (gitIn(dir, args, env) ?? "").split("\0").filter(Boolean);
   const diff = since === "HEAD" ? ["diff", "--name-only", "-z", "--relative", "HEAD"] : ["diff", "--name-only", "-z", "--relative", "--diff-filter=ACMR", since];
   const files = [...git([...diff, "--", "."]), ...git(["ls-files", "-z", "--others", "--exclude-standard", "--", "."])];
-  return [...new Set(files.map((f) => join(dir, f)))].filter((f) => { try { return statSync(f).isFile(); } catch { return false; } });
+  const inCamp = campCheck(); // (where a symlink leads as well: the errors in a file quote it)
+  return [...new Set(files.map((f) => join(dir, f)))].filter((f) => { try { return !inCamp(f) && !inCamp(realpathSync.native(f)) && statSync(f).isFile(); } catch { return false; } });
 }
 
 const diagLine = (shown: string, d: Diag, lang: Lang) => `${shown}:${d.line}:${d.col}: ${d.message}${d.code ? ` (${lang === "typescript" && /^\d+$/.test(d.code) ? `TS${d.code}` : d.code})` : ""}`;

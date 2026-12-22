@@ -92,7 +92,9 @@ export function unlinkable(real: string, home: string): boolean {
   const same = (a: string, b: string) => p.relative(a, b) === "";
   const within = (child: string, parent: string) => { const rel = p.relative(parent, child); return rel === "" || (!rel.startsWith(".." + p.sep) && rel !== ".." && !p.isAbsolute(rel)); };
   const j = (...parts: string[]) => p.join(home, ...parts);
-  const everywhere = [j(".ssh"), j(".aws"), j(".gnupg"), j(".config"), j(".kube"), j(".docker"), j(".claude"), j(".hermes")];
+  const everywhere = [j(".ssh"), j(".aws"), j(".gnupg"), j(".config"), j(".kube"), j(".docker"), j(".claude"), j(".hermes"),
+    // The other coding CLIs' and clouds' folders: hidden whole from sandboxed commands (PRIVATE_HOME in sandbox.service.ts).
+    j(".codex"), j(".copilot"), j(".gemini"), j(".grok"), j(".cursor"), j(".azure"), j(".oci"), j(".terraform.d")];
   if (p.parse(real).root === real || same(real, home) || same(real, p.dirname(home))) return true;
   if (["/Users", "/home", "/Volumes"].some((f) => same(real, f))) return true;
   return ["/etc", "/private/etc", "/var/db", "/private/var/db", "/var/root", "/private/var/root", "/var/log", "/private/var/log",

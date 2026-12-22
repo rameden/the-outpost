@@ -39,14 +39,15 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { childEnv, sandboxed, sandboxKind, type SandboxKind, type SandboxPlan } from "../run/sandbox.service.js";
 import { linkRoot, type Link, type LinkLsp, type LspFound } from "../projects/links.service.js";
 import { inside } from "../../utils/paths.js";
-import { filesIn, filesMoved, type FileList } from "./filelist.service.js";
+import { CAMP, outpostDir } from "../../config/paths.js";
+import { campCheck, filesIn, filesMoved, type FileList } from "./filelist.service.js";
 
 export type Lang = "typescript" | "python" | "go" | "rust";
 export const LANGS: Lang[] = ["typescript", "python", "go", "rust"];
@@ -334,6 +335,14 @@ export function lspTryAgain(link: string): void {
   missingAt.clear();
 }
 
+// A server's sandbox: read-only, but for its caches (and temp, which every sandboxed command has).
+// .env files in the folder are covered over, as they are for the crew's commands.
+// This outpost's whole camp/ is hidden, not the list of its private files a command's plan has
+// (sandboxUnreadable in tools.tool.ts): a server works for no one crew member or run, outlives
+// the run that started it, and has no use for anything there.
+export const serverPlan = (root: string, caches: string[]): SandboxPlan =>
+  ({ writable: caches.filter((c) => existsSync(c)).map(realOf), unreadable: [join(realOf(outpostDir()), CAMP)], envRoots: [root] });
+
 class Server {
   readonly proc: ChildProcess;
   readonly rpc: Rpc;
@@ -369,10 +378,7 @@ class Server {
     if (kind) {
       const caches = SPECS[lang].caches();
       for (const c of caches) { try { mkdirSync(c, { recursive: true }); } catch { /* left out */ } }
-      // Read-only, but for its caches (and temp, which every sandboxed command has). .env files in
-      // the folder are covered over, as they are for the crew's commands.
-      const plan: SandboxPlan = { writable: caches.filter((c) => existsSync(c)).map(realOf), envRoots: [root] };
-      const { file, args } = sandboxed(`exec ${[found.bin, ...found.args].map(shq).join(" ")}`, plan, kind);
+      const { file, args } = sandboxed(`exec ${[found.bin, ...found.args].map(shq).join(" ")}`, serverPlan(root, caches), kind);
       this.proc = spawn(file, args, opts);
     } else {
       this.proc = spawn(found.bin, found.args, opts);
@@ -1007,7 +1013,11 @@ export async function importersOf(abs: string, root: string, budgetMs = 300): Pr
   const until = Date.now() + budgetMs;
   let looked = 0;
   const enough = () => out.length >= MAX_IMPORTERS || (looked >= MIN_READ && Date.now() > until);
-  const look = async (some: string[]) => {
+  const inCamp = campCheck();
+  const look = async (batch: string[]) => {
+    // (A file in the project can be a symlink into an outpost's camp/: its text isn't read, nor handed to a server.)
+    const camps = await Promise.all(batch.map(async (f) => inCamp(await realpath(f).catch(() => f))));
+    const some = batch.filter((_, i) => !camps[i]);
     const texts = await Promise.all(some.map(async (f) => {
       if (same(f) || !test) return null;
       try { return (await stat(f)).size > 512 * 1024 ? null : await readFile(f, "utf8"); } catch { return null; }

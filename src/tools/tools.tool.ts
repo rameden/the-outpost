@@ -15,14 +15,17 @@ import { emit } from "../services/run/events.service.js";
 import { approvalOf, coveredBy, approvalNow, shellRule, ruleNote, proposePattern, patternProblem, patternCovers, placeOf, gitIn } from "../services/run/shell.service.js";
 import { gitHooksDirSync } from "../utils/gitsafe.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
-import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isClaudeSettings, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
+import { resolveLinked, linkedDisplayPath, inside, isClaudeSettings, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
 import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
-import { SANDBOX_NEEDS, childEnv, gitLook, gitRepoSettingsSync, gitSafeEnv, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
+import { SANDBOX_NEEDS, childEnv, gitLook, gitRepoSettingsSync, gitSafeEnv, hiddenFolder, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
+import { otherCampOf } from "../services/outposts/camps.service.js";
+import { PRIVATE_CAMP_DIRS, PRIVATE_CAMP_FILES, privateName } from "../services/outposts/privatecamp.service.js";
+import { secretPath } from "../utils/secretnames.js";
 import { watchMemory } from "../services/run/memlimit.service.js";
 import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
@@ -155,57 +158,6 @@ function ownCodeRefusal(path: string, self?: string): string {
   return `${path} is in the folder the ${w("camp")}'s own code runs from, which is read-only to the ${w("crew")}. Work in a linked folder or your outputs folder` +
     (self ? ` (${outputsDir(self)}/)` : "") + `. The user can let the ${w("crew")} change the ${w("camp")}'s own code in Settings → Approvals ("selfEdit": true in ${campFile("settings.json")}).`;
 }
-// Camp files that can hold tokens (connector env, the phone topic). Nobody's file tools read them.
-const PRIVATE_CAMP_FILES = new Set([
-  "mcp.json", "settings.json", "jira.json", "gcal.json", "providers.json", "triggers.json", // jira.json says whose Jira is linked (and, in a link made before secrets.service.ts, its token); gcal.json your Google Calendar link (and, in one written before secrets.service.ts, its secrets); providers.json your other models' keys; triggers.json what starts work on its own
-  "mcp-auth.json", // which authorization server each remote MCP server signs you in with, and the scopes granted (the tokens are in the credential store)
-  "mcp-pins.json", // each MCP server's tools as you accepted them: a crew member that could write it could accept a changed tool for you
-  "linear.json", "figma.json", // who's linked to Linear and to Figma: their name, email and organisation (the key and token are in the credential store)
-  "slack.json", "gateway.json", "gateway-runs.json", // slack.json says who may talk to your Slack app (and, in one written before its tokens went to secrets.service.ts, the tokens); gateway.json which Slack thread is which conversation, and gateway-runs.json where each answer still owed goes
-  ".env.secrets.json", // where secrets.service.ts keeps a token on a machine with no credential store of its own (its .env name already hides it; this says so twice)
-  ".token", // mission control's access token: with it, a command could drive the camp as you
-  ".chart-key", // the star chart's key, for when it's reached from another machine: with it, a page could start outposts and sign in to them
-  ".server.json", // which process is this outpost's server (claim.service.ts): one written by hand could keep the outpost from starting, or let two servers have it
-  ".update-unfinished.json", // what an update has left to do (update.service.ts): taken away by hand, new code would start without its packages
-  // The camp's own records of every conversation: what you asked, what each agent answered (other
-  // agents' private work included), what was kept in memory, and how you rated it.
-  "feed.jsonl", "threads.jsonl", "quest-log.jsonl", "conversations.json", "memory-log.jsonl", "feedback.jsonl", "limits.json",
-  "notes.json", // your own notes (notes.store.ts): the crew sees one only when you put it in a message
-  "tickets.json", // Outpost tickets (tickets.service.ts): the crew reads and files them through its `tickets` tool, which checks what it writes
-  "job-scripts.json", // which job scripts you approved (jobs.service.ts): only your say-so writes it, so nothing else can make a script run
-  "PAUSE", // the switch that stops new work (pause.store.ts): yours to lift, not a running agent's
-  "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.store.ts, signals.store.ts)
-  // Pull requests as last read (pulls.service.ts, teampulls.service.ts), with what anyone at all wrote on
-  // them, and the briefs waiting their turn (queuefile.store.ts): read from here, a run nobody is
-  // watching would be handed the outsiders' words that were kept out of its brief.
-  "pulls.json", "team-pulls.json", "queue.json",
-  "pr-study.json", // reviewers' words on each project's merged pull requests, kept between studies (prstudy.service.ts)
-  // The search index (searchindex.service.ts) holds the text of the records above, every agent's
-  // sessions and memory: reading it would get round the rest of this list. With its WAL beside it.
-  "index.db", "index.db-wal", "index.db-shm",
-  "sides.jsonl", // the /btw side conversations (threads.store.ts), as private as threads.jsonl
-  "notes-restored.json", // your notes as they came back out of the archive (notearchive.store.ts)
-]);
-// And whole folders: checkpoints/ keeps copies of files as they were before each change, from every
-// conversation and project, whatever this one may see.
-// briefs/ holds each morning's brief, which quotes your own notes (brief.service.ts).
-// runs/ holds the transcript of every task that's under way (runstore.store.ts), private work included.
-// traces/ and blobs/ hold what every run was sent and answered (trace.store.ts); archive/ what the
-// records above let go of (archive.store.ts); evals/ cases made from real runs (promote.service.ts); reviews/ the
-// weekly count of them all (weekly.service.ts). Each spans every project, a confidential one included.
-// bugreports/ holds what pages said and sent while you recorded (bugreports.store.ts): the crew reads one through bug_report.
-// browser/ is the in-app browser's own Chrome profile (chrome.service.ts), with the cookies of whatever
-// you signed in to there, and your bookmarks: the crew use the browser through its tools, and their
-// pictures of it go to their own outputs.
-// incoming/ holds conversations handed over from another outpost (handover.service.ts); ops/ the
-// journal of every side-effecting tool call (oplog.service.ts); foreground/ the commands being
-// waited on (foreground.service.ts); procs/ what every background command printed (procs.service.ts),
-// across runs: a crew member reads its own run's logs there (ownProcLog), and no one else's.
-const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser", "incoming", "ops", "procs", "foreground", "sandbox-looks"]);
-// A private file's other forms are as private as it is: the copy set aside when it couldn't be
-// read (settings.json.damaged-<time>), the temp file a write goes through (….tmp-<pid>-<x>), and
-// the search index's journal and the copy it's rebuilt in (index.db.rebuild.<pid>.<time>-wal).
-const privateName = (name: string) => PRIVATE_CAMP_FILES.has(name.replace(/-(wal|shm|journal)$/, "").replace(/\.(damaged-[\w-]+|tmp-\d+-[a-z0-9]+|rebuild\.\d+\.\d+)$/, ""));
 // A background command's log (camp/procs/<run>/<id>.log) that the reader may see, as the process
 // tools see its process (procs.tool.ts): one of this run's, or outside a run one of its own.
 function ownProcLog(rel: string, self?: string): boolean {
@@ -267,9 +219,10 @@ function attachedOutside(abs: string): string | undefined {
   const given = currentOutside();
   if (!given.length || inside(abs, CAMP_ROOT)) return undefined;
   const real = realTarget(abs);
+  if (otherCampOf(real)) return undefined; // (an attached folder can have another outpost in it)
   for (const g of given) {
     if (real === g) return real;
-    if (inside(real, g) && !relative(g, real).split(sep).some((seg) => SECRET_NAME.test(seg))) return real;
+    if (inside(real, g) && !secretPath(relative(g, real))) return real;
   }
   return undefined;
 }
@@ -285,7 +238,9 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   const top = parts[0];
   if (top.startsWith(".env")) throw new Error(`${path} holds secrets and is off limits.`);
   // The same secret names that are off limits in linked folders, at any depth (sub/.env, id_rsa, *.pem…).
-  if (parts.some((seg) => SECRET_NAME.test(seg))) throw new Error(`${path} looks like a secret (keys, .env, credentials) and is off limits.`);
+  if (secretPath(rel)) throw new Error(`${path} looks like a secret (keys, .env, credentials) and is off limits.`);
+  // A copy of a camp/ in here (camp.bak/, notes/camp/) holds the same keys and conversations.
+  if (otherCampOf(abs)) throw new Error(`${path} is in a copy of an outpost's ${CAMP}/ folder (its keys, settings and conversations) and is off limits.`);
   if (top === CAMP && parts.length === 2 && privateName(parts[1])) {
     throw new Error(`${path} holds the user's private ${w("camp")} configuration and is off limits.`);
   }
@@ -610,12 +565,13 @@ export function strayWorkspacePath(command: string, startDir: string): boolean {
 //
 // self: the agent whose command it is. Its own outputs folder stays writable though the rest of
 // camp/ is read-only, as it is for its file tools.
+const givenFolders = () => [...new Set([realCamp(), ...loadLinks().flatMap((l) => [l.path, linkRoot(l)]).map(realOf)])];
 export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   const gitAt = (args: string[]) => {
     try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 }).trim(); } catch { return ""; }
   };
   const camp = realCamp();
-  const given = [camp, ...loadLinks().flatMap((l) => [l.path, linkRoot(l)]).map(realOf)];
+  const given = givenFolders();
   const allowed = (p: string) => given.some((g) => inside(p, g));
   const here = realOf(dir);
   const said = gitAt(["rev-parse", "--show-toplevel"]);
@@ -663,7 +619,7 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   // And the outpost's own folder, which the file tools hold to the same: with "selfEdit" on in an
   // outpost that runs in the code's folder, that folder is writable, these two aside.
   const hookRoots = [...new Set([camp, ...loadLinks().map((l) => realOf(l.path))])].filter((p) => writable.some((w) => inside(p, w)));
-  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), ...(hookRoots.length ? { hookRoots } : {}), ...(startFiles.length ? { startFiles } : {}) };
+  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), readable: given, ...(root ? {} : { envRoots: [here] }), ...(hookRoots.length ? { hookRoots } : {}), ...(startFiles.length ? { startFiles } : {}) };
 }
 
 // What the outpost in `camp` reads as settings when it next starts, before any sandbox: its .env
@@ -681,11 +637,11 @@ function startFilesFor(camp: string): string[] {
 // writable but temp folders, and the same private files can't be read. So if a repository's
 // config makes "git diff" run a program, that program runs in here and can't change anything.
 export function readOnlyPlanFor(dir: string, self?: string): SandboxPlan {
-  return { writable: [], unreadable: sandboxUnreadable(self), envRoots: [realOf(dir)] };
+  return { writable: [], unreadable: sandboxUnreadable(self), readable: givenFolders(), envRoots: [realOf(dir)] };
 }
 
 // The camp files no sandboxed command reads: the same ones the file tools refuse (PRIVATE_CAMP_FILES
-// and PRIVATE_CAMP_DIRS above), and the agents' workspaces. A command an agent runs (`self`) reads
+// and PRIVATE_CAMP_DIRS in privatecamp.service.ts), and the agents' workspaces. A command an agent runs (`self`) reads
 // what that agent's file tools read there: all of its own workspace, and the others' outputs.
 // Their memory, sessions and anything else of theirs stay hidden. With no agent, all of it is.
 function sandboxUnreadable(self?: string): string[] {
@@ -950,6 +906,7 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
         "In a command, name your outputs folder \"$OUTPUTS\" (e.g. npm test > \"$OUTPUTS/test.log\") and the outpost's folder \"$OUTPOST\": " +
         "both are absolute, so they mean the same folder wherever the command runs, while camp/… would mean a folder inside the project. " +
         "Don't sleep to wait for something running in the background; check on it with a quick command, and say what you're waiting for. " +
+        (process.platform === "linux" ? "In the sandbox /tmp is each command's own and empty when it starts; write to $TMPDIR what a later command needs. " : "") +
         "To start a dev server or a watcher, use background: true rather than & or nohup: it returns at once with an id, and process_output, " +
         "process_wait, process_input and process_stop work with it from there.",
       input_schema: {
@@ -1022,8 +979,15 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
       // Nobody may be here: an unattended run, and a call from outside any run, where nothing
       // says (maybeUnattended). What you allowed then runs in the sandbox or not at all.
       const unwatched = maybeUnattended();
+      // The sandbox hides the folders sign-ins are kept in, so a command can't work inside one.
+      const outOfReach = (at: string): string | null => {
+        const hidden = [dir, startDir, at].find((d) => hiddenFolder(d));
+        return hidden === undefined ? null : refuse(ctx, `Not run: for safety, commands in the sandbox can't work in ${displayPath(hidden)} (it's in a credential folder, which is hidden from them). Work in a specific project folder instead, or say what you needed there.`);
+      };
       // What the sandbox answers with when a command it ran failed: which hosts it was kept from, and how to ask to leave it.
       const inSandbox = async (at = startDir): Promise<string> => {
+        const no = outOfReach(at);
+        if (no) return no;
         const from = Date.now();
         const out = await go({ sandbox: sandboxPlanFor(at, self), env });
         if (!/^(Exit code|Couldn't run)/.test(out)) return out;
@@ -1078,6 +1042,8 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
         return start({ env: { ...env, ...safe } });
       }
       if (auto === "builtin" && !unsandboxed) {
+        const no = outOfReach(ranIn ?? dir);
+        if (no) return no;
         const out = await start({ sandbox: readOnlyPlanFor(dir, self), env: { ...env, GIT_OPTIONAL_LOCKS: "0" } });
         return /^(Exit code|Couldn't run)/.test(out) && SANDBOX_STOPPED.test(out) ? out + READ_ONLY_HINT : out;
       }

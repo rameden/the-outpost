@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
@@ -133,6 +133,10 @@ test("diagnostics' changed files: uncommitted only by default; with base, the wh
   writeFileSync("brepo/new.ts", "export const n = 1;\n");
   assert.deepEqual(names(await changedUnder("brepo")), ["b.ts", "new.ts"]);
   assert.deepEqual(names(await changedUnder("brepo", at!)), ["a.ts", "b.ts", "new.ts"]);
+  // Nor a new symlink into an outpost's camp/, this one's here: the errors in a file quote it.
+  mkdirSync("camp", { recursive: true }); writeFileSync("camp/kept.ts", "x\n");
+  symlinkSync(resolve("camp/kept.ts"), "brepo/link.ts");
+  assert.deepEqual(names(await changedUnder("brepo")), ["b.ts", "new.ts"]);
   assert.equal(forkPoint("brepo", git("rev-parse", "main")), at); // a sha works too
 
   // A base git doesn't know, or one that would be read as an option, never gets that far.

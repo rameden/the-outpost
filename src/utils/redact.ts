@@ -18,7 +18,10 @@
 // Safe to run over a line of JSON: no pattern can match across a string's closing quote, and
 // what's put in its place needs no escaping.
 //
-// No imports from the rest of the camp, so anything can use it without import cycles.
+// Nothing imported from the rest of the camp but the list of secret names (which imports nothing), so
+// anything can use it without import cycles.
+
+import { passwordIn, secretVar } from "./secretnames.js";
 
 // Patterns in the shape of a credential.
 // `keep` is what stays in front of the redacted part ($1: the scheme and user of a URL, the word Bearer).
@@ -144,14 +147,15 @@ export function registerSecret(value: string | undefined | null, kind = "secret"
 // Keys in the environment: a variable whose name says it's a credential and whose value looks
 // like one (not a path, a URL or a sentence). Looked at again now and then: settings can add keys
 // while the camp runs.
-const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
 const SCAN_EVERY = 30_000;
 let scanned = -Infinity;
 function scanEnv(now: number) {
   if (now - scanned < SCAN_EVERY) return;
   scanned = now;
   for (const [name, value] of Object.entries(process.env)) {
-    if (!value || !SECRET_NAME.test(name)) continue;
+    if (!value) continue;
+    registerSecret(passwordIn(value), "secret"); // DATABASE_URL and the like: the password in the address
+    if (!secretVar(name)) continue;
     if (value.length < 16 || /\s/.test(value) || /^(\/|~|\.|[a-z]+:\/\/)/i.test(value)) continue;
     registerSecret(value, "secret");
   }

@@ -15,7 +15,7 @@
 //   text      anything; given as the next argument it still gets the path checks, in case git
 //             reads it as a revision or path instead
 //   path      a path: inside the repository and not a secret, like a bare path
-//   range     -L's "<start>,<end>:<file>": the file part is checked as a path
+//   range     -L's "<start>,<end>:<file>": what follows each colon is checked as a path
 //   format    --format and --pretty: a built-in name, or a format of its own, never %G (signature
 //             checks run gpg) and never a name the repository's config defines (pretty.<name>)
 // Short flags without values can be run together (-sb); a run with any other letter in it is refused.
@@ -77,7 +77,7 @@ const DANGEROUS = ["--output", "--no-index", "--ext-diff", "--textconv", "--cont
 const HINTS: Record<GitSub, string> = {
   status: "--short, -b, --porcelain, --untracked-files=all",
   diff: "--stat, --name-only, --cached, -U5, -w, -M",
-  log: "--oneline, -n 10, --stat, -p, --since=<date>, --author=<name>, --grep=<text>, -S <text>, -L <start>,<end>:<file>, --format=<format>",
+  log: "--oneline, -n 10, --stat, -p, --since=<date>, --author=<name>, --grep=<text>, -S <text>, -L <start>,<end>:<file>, --follow -- <file>, --format=<format>",
   show: "--stat, --name-only, -p, --format=<format>",
   blame: "-L <start>,<end>, -w, -C, -M, -e, --date=<format>",
 };
@@ -108,7 +108,11 @@ export function refusedGitArgs(sub: GitSub, args: string[], checkPath: (value: s
       return null;
     }
     if (kind === "path") return checkPath(v);
-    if (kind === "range") return v.includes(":") ? checkPath(v.slice(v.lastIndexOf(":") + 1)) : null;
+    // The range can have colons in it (/std::string/) and so can the file's name, so what follows each is taken for the file.
+    if (kind === "range") {
+      for (let i = v.indexOf(":"); i >= 0; i = v.indexOf(":", i + 1)) { const rest = v.slice(i + 1); const no = rest.startsWith(":") ? null : checkPath(rest); if (no) return no; }
+      return null;
+    }
     return separate ? checkPath(v) : null;
   };
 
@@ -152,6 +156,58 @@ export function refusedGitArgs(sub: GitSub, args: string[], checkPath: (value: s
     for (const ch of a.slice(1)) if (!s.letters.has(ch)) return why(sub, `-${ch}`);
   }
   return null;
+}
+
+// A line of history (-L) or a file's own (--follow): git takes no excludes beside either, so the git
+// tool runs them another way, which only holds with these flags (a rename git finds by other rules
+// would lead to a file nobody checked).
+const TRACED = new Set(words(`-L --follow -p -u --patch -s --no-patch --stat --shortstat --numstat --oneline --format --pretty --date
+  --abbrev-commit --no-decorate --no-color -n --max-count --since --until --after --before --author --committer --grep -i -E -F --no-merges --first-parent`));
+export type Traced = { by: "-L" | "--follow"; no?: string };
+export function tracedLog(args: string[]): Traced | null {
+  const { flags, revs, paths, rest } = splitGitArgs("log", args);
+  const has = (name: string) => flags.some((f) => f.name === name);
+  const by = has("-L") ? "-L" : has("--follow") ? "--follow" : null;
+  if (!by) return null;
+  const odd = has("-L") && has("--follow") ? "--follow" : flags.find((f) => !TRACED.has(f.name) && !/^\d$/.test(f.name[1]))?.name;
+  if (odd) return { by, no: `${by} doesn't go with ${odd} here. It takes -p, --stat, -n, --oneline, --format, --since, --author, --grep and the like.` };
+  if (by === "-L" && (rest || paths.length)) return { by, no: "-L names its file itself (-L <start>,<end>:<file>), so it takes no path after --." };
+  if (by === "--follow" && (paths.length !== 1 || /[*?[\\]|^:/.test(paths[0]))) return { by, no: `--follow takes exactly one file, after --, with no wildcard: ["--follow", "--", "src/app.ts"]${revs.length && !paths.length ? ` (${revs.at(-1)} came before it)` : ""}.` };
+  return { by };
+}
+
+// Arguments already allowed (refusedGitArgs), taken apart: each flag by its name with the arguments it
+// is written in (letters run together are parted), what isn't a flag, and what follows "--".
+type Flag = { name: string; args: string[] };
+export function splitGitArgs(sub: GitSub, args: string[]): { flags: Flag[]; revs: string[]; paths: string[]; rest: boolean; order: (Flag | string)[] } {
+  const s = SPECS[sub], order: (Flag | string)[] = [];
+  const end = args.indexOf("--") < 0 ? args.length : args.indexOf("--");
+  for (let i = 0; i < end; i++) {
+    const a = args[i];
+    if (!a.startsWith("-")) { order.push(a); continue; }
+    const long = a.startsWith("--"), name = long ? a.split("=")[0] : s.bool.has(a) ? a : a.slice(0, 2);
+    const attached = long ? a.includes("=") : a.length > 2;
+    if (s.value.has(name)) order.push({ name, args: attached ? [a] : [a, args[++i]] });
+    else if (long || s.bool.has(a) || s.optional.has(name) || /^-\d/.test(a)) order.push({ name, args: [a] });
+    else for (const ch of a.slice(1)) order.push({ name: `-${ch}`, args: [`-${ch}`] });
+  }
+  return { flags: order.filter((o) => typeof o !== "string"), revs: order.filter((o) => typeof o === "string"), paths: args.slice(end + 1), rest: end < args.length, order };
+}
+
+// Which commits and files were asked about, without how they're shown: for listing the names of what
+// was left out of an answer. A search of the files' own words (-S, -G) isn't kept, since which names
+// it left would tell what is in them; `searching` keeps it, for a run that leaves those files out.
+const ASKED = new Set(words(`--cached --staged --merge-base --all --not --branches --tags --remotes --glob --exclude --no-walk --ancestry-path
+  --merges --no-merges --first-parent --min-parents --max-parents --no-min-parents --no-max-parents -m -c --cc --diff-merges
+  -n --max-count --skip --since --until --after --before --author --committer --grep --all-match --invert-grep
+  -i --regexp-ignore-case -E --extended-regexp -F --fixed-strings -P --perl-regexp --topo-order --date-order --author-date-order
+  --untracked-files -u --ignored`));
+const SEARCH = new Set(words("-S -G --pickaxe-regex --pickaxe-all --find-object --diff-filter"));
+export function gitAsked(sub: GitSub, args: string[], searching = false): { asked: string[]; paths: string[]; counted: boolean } {
+  const { order, paths } = splitGitArgs(sub, args);
+  const counts = (o: Flag | string) => typeof o !== "string" && (/^-\d$/.test(o.name) || ["-n", "--max-count", "--skip"].includes(o.name));
+  const kept = order.filter((o) => typeof o === "string" || counts(o) || ASKED.has(o.name) || (searching && SEARCH.has(o.name)));
+  return { asked: kept.flatMap((o) => (typeof o === "string" ? [o] : o.args)), paths, counted: kept.some(counts) };
 }
 
 // For tests: every flag name allowed for a subcommand.
