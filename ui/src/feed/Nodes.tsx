@@ -3,7 +3,7 @@
 // Nodes, so the tree goes as deep as the quests do. That's why the run's card and the quest's block
 // are in this file too: each draws the other, and in files of their own they'd import in a circle.
 
-import { memo, useContext, useState, type ReactNode } from "react";
+import { memo, useCallback, useContext, useState, type ReactNode } from "react";
 import { errorText, refused, statusOf } from "../services/api.service.ts";
 import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { say } from "../services/bus.service.ts";
@@ -46,9 +46,12 @@ export type OnReply = (expId: string, task: string) => void;
 // its rows, and whatever the log has no form of its own for comes back to NodeView. A row is shut
 // until you open it, and an open one keeps to its last few calls, with a line that opens the rest.
 // live: the run or quest these are in is still going, so the newest stretch says what it's doing right now.
-export const Nodes = ({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) => (
-  <Log nodes={nodes} live={live} view={(n) => <NodeView node={n} onReply={onReply} />} />
-);
+// Drawn again only when the items change, and then only the items that did: an item that hasn't
+// changed is the same object (reducer.ts), and `view` is the same function from one draw to the next.
+export const Nodes = memo(function Nodes({ nodes, onReply, live }: { nodes: FeedNode[]; onReply: OnReply; live?: boolean }) {
+  return <Log nodes={nodes} live={live} view={useView(onReply)} />;
+});
+const useView = (onReply: OnReply) => useCallback((n: FeedNode) => <NodeView node={n} onReply={onReply} />, [onReply]);
 
 // A message: what a crew member said. The run's answer may be shown in another version instead:
 // its ADHD one, or the regular one of an answer written ADHD-style (AdhdVersion.tsx).
@@ -104,6 +107,7 @@ const procsWord = (n: number) => (n === 1 ? "process" : "processes");
 function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
   const going = quest.procs?.filter((p) => p.state !== "exited").length ?? 0;
   const over = (quest.procs?.length ?? 0) - going;
+  const view = useView(onReply);
   return (
     <LogRow quest={quest}
       trees={<>
@@ -111,7 +115,7 @@ function QuestCard({ quest, onReply }: { quest: QuestNode; onReply: OnReply }) {
         {going > 0 && <QuestTag going title={`${going === 1 ? "A background process it started is" : `${going} background processes it started are`} still going. Open the row for ${going === 1 ? "its" : "their"} output, or to stop ${going === 1 ? "it" : "them"}.`}>{going} {procsWord(going)} running</QuestTag>}
         {over > 0 && <QuestTag title={`${over === 1 ? "A background process it started has" : `${over} background processes it started have`} ended. Open the row for ${over === 1 ? "its" : "their"} output.`}>{over} ended {procsWord(over)}</QuestTag>}
       </>}
-      procs={quest.procs && quest.procs.length > 0 && <ProcChips procs={quest.procs} />} view={(n) => <NodeView node={n} onReply={onReply} />} />
+      procs={quest.procs && quest.procs.length > 0 && <ProcChips procs={quest.procs} />} view={view} />
   );
 }
 
@@ -127,8 +131,6 @@ const LONG_ASK = { chars: 900, lines: 14 };
 function Ask({ exp }: { exp: ExpNode }) {
   const [whole, setWhole] = useState(false);
   const long = exp.task.length > LONG_ASK.chars || exp.task.split("\n").length > LONG_ASK.lines;
-  // In a conversation, a message you sent can be changed and sent again (hooks/useEditAsk.tsx).
-  const edit = useEditAsk(exp);
   return (
     <div className="exp-ask">
       {exp.attachments.length > 0 && <div className="exp-atts">{exp.attachments.map((a, i) => <AttachmentChip key={i} a={a} big />)}</div>}
@@ -144,10 +146,20 @@ function Ask({ exp }: { exp: ExpNode }) {
         </Bubble>
       </div>
       {long && <LinkButton icon={false} aria-expanded={whole} onClick={() => setWhole((v) => !v)}>{whole ? "Show less" : "Show all of it"}</LinkButton>}
-      {edit.editor}
-      {edit.button && <div className="ask-meta">{edit.button}</div>}
+      <EditAsk exp={exp} />
     </div>
   );
+}
+
+// In a conversation, a message you sent can be changed and sent again (hooks/useEditAsk.tsx). On its
+// own, so that a run starting or ending, which takes every Edit away or gives it back, draws the
+// buttons again and not the messages.
+function EditAsk({ exp }: { exp: ExpNode }) {
+  const edit = useEditAsk(exp);
+  return <>
+    {edit.editor}
+    {edit.button && <div className="ask-meta">{edit.button}</div>}
+  </>;
 }
 
 const took = (s: number) => s < 90 ? `${s}s` : `${Math.round(s / 60)} min`;
@@ -179,14 +191,15 @@ function NextStepButton({ next }: { next: NextStepOffer }) {
   );
 }
 
-// A scheduled job has nobody to talk to, and says so.
-function RunFoot({ stop, job }: { stop: ReactNode; job: boolean }) {
+// A scheduled job has nobody to talk to, and says so. Whether the message box has this run's Stop is
+// read here and not in the card, so that a run starting doesn't draw every card in the conversation.
+function RunFoot({ expId, stop, job }: { expId: string; stop: ReactNode; job: boolean }) {
+  if (useContext(StopInBox) === expId) return null;
   return <div className="run-stop">{job && <span className="steer-note">A scheduled job is running.</span>}{stop}</div>;
 }
 
 function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
   const [stop, setStop] = useState<"idle" | "stopping" | "gone">("idle");
-  const stopInBox = useContext(StopInBox) === exp.expId;
   const [showChanges, setShowChanges] = useState(false);
   const [resuming, setResuming] = useState(false);
   const end = exp.end;
@@ -273,7 +286,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
       </div>
       {exp.thread && <SideNotes thread={exp.thread} after={exp.expId} />}
       {!end && exp.thread && exp.source !== "job" && <AskOnSide thread={exp.thread} />}
-      {!end && !stopInBox && <RunFoot job={exp.source === "job"} stop={stop !== "gone" && (
+      {!end && <RunFoot expId={exp.expId} job={exp.source === "job"} stop={stop !== "gone" && (
         <SendButton round stopping={stop === "stopping"} onStop={stopIt} words={wordsNow()} />
       )} />}
     </article>
