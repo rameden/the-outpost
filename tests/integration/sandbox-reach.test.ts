@@ -136,10 +136,13 @@ test("Linux: the names that say where an agent, Docker, tmux or the desktop's bu
   assert.doesNotMatch(out, /reach-value/);
 });
 
-test("macOS: launchctl can't be run or copied, so no job of yours is started, stopped or taken away outside the sandbox", { skip: macos }, async () => {
-  // (Asking what's there changes nothing, and is answered without the rule.)
+test("macOS: launchctl can't be run or copied, so it sets no job of yours going outside the sandbox, nor stops one", { skip: macos }, async (t) => {
+  // (Asking what's there changes nothing, and is answered without the rule. What a program that asks launchd
+  // itself can still do, unload a job, is in docs/safety.md: trying it here would need a job of its own.)
   const ask = `print gui/${process.getuid!()}`;
-  assert.match(execFileSync("/bin/launchctl", ask.split(" "), { encoding: "utf8", maxBuffer: 1 << 26 }), /gui\/\d+ = \{/);
+  let answer = "";
+  try { answer = execFileSync("/bin/launchctl", ask.split(" "), { encoding: "utf8", maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "ignore"] }); } catch { /* no such domain */ }
+  if (!/gui\/\d+ = \{/.test(answer)) return t.skip("nobody is logged in to this Mac's screen, so launchctl has nothing to answer with");
   for (const command of [`/bin/launchctl ${ask}`, `cp /bin/launchctl ./lc && ./lc ${ask}`, `ln -s /bin/launchctl ./lc-link; ./lc-link ${ask}`]) {
     const out = await inBox(command);
     assert.match(out, /Operation not permitted/, command);
@@ -412,8 +415,8 @@ for (const [name, command, macOnly] of ENV_WAYS) {
     assert.doesNotMatch(await inRepoBox(envBox(".env"), command(".env")), /env-secret/);
   });
 }
-test("macOS: a .env written with capitals, .env.local and the .env.example that's there are held to their names too", { skip: macos }, async () => {
-  for (const f of [".ENV", ".env.local", ".env.example"]) {
+test("macOS: a .env written with capitals, .env.local, prod.env and the .env.example that's there are held to their names too", { skip: macos }, async () => {
+  for (const f of [".ENV", ".env.local", "prod.env", ".dev.vars", ".env.example"]) {
     const box = envBox(f);
     assert.doesNotMatch(await inRepoBox(box, `cat ${f}; mv ${f} x; cat x; ${swapped(f, "a")}`), /env-secret/, f);
     assert.equal(readFileSync(join(box, f), "utf8"), "KEY=env-secret\n", `${f} is where it was`);

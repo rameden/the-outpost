@@ -840,3 +840,20 @@ test("a private camp file's other forms are as private as it is: the copy set as
   const hidden = sandboxPlanFor(process.cwd()).unreadable ?? [];
   assert.ok(hidden.some((p) => p.endsWith("settings.json.damaged-2026-01-05T10-00-00-000Z")) && hidden.some((p) => p.endsWith("providers.json.tmp-4242-ab12cd")), "and a sandboxed command can't read them either");
 });
+
+test("a command in a linked folder that's since become a hidden one is told so, not left with a bare refusal", { skip: !sandboxKind() && "needs a sandbox" }, async () => {
+  const dir = join(outside, "signins");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "hosts.yml"), "oauth_token: moved-signin\n");
+  const link = addLink(dir, "write");
+  const cwd = `links/${link.name}`, bash = bashFor("artificer").run!;
+  try {
+    assert.match(String(await bash({ command: "cat hosts.yml", cwd })), /moved-signin/, "(read while it's an ordinary folder)");
+    process.env.GH_CONFIG_DIR = dir;
+    for (const input of [{ command: "cat hosts.yml", cwd }, { command: `cd ${cwd} && ls` }]) {
+      const said = String(await bash(input));
+      assert.match(said, /^Not run: .*credential folder/, input.command);
+      assert.doesNotMatch(said, /moved-signin|hosts\.yml/, input.command);
+    }
+  } finally { delete process.env.GH_CONFIG_DIR; removeLink(link.name); }
+});

@@ -8,8 +8,8 @@
 // and type checks run unattended. Anything that needs more (an install, a push) is asked for the
 // usual way and runs outside the sandbox only if you approve it. Nor can a sandboxed command start
 // something that runs outside it: on macOS nothing is opened through LaunchServices (`open` of an
-// app, a file or a link fails), since launchd would start it unsandboxed, launchctl can't set one of
-// your launchd jobs going or stop it, and nothing is mounted
+// app, a file or a link fails), since launchd would start it unsandboxed, launchctl isn't run (and
+// launchd itself takes no job from a command, nor starts or stops one of yours), and nothing is mounted
 // (a disk image a command filled itself would otherwise appear in the project unchecked).
 //
 // Turn it on in mission control (Quests tab) or with "shell": { "sandbox": true } in
@@ -79,6 +79,11 @@
 // every git the camp starts switches it off (utils/gitsafe.ts, gitSafeEnv below). Git you run
 // yourself inside such a folder, or an editor that runs it for you, reads that config as usual.
 // The project's own repository and the ones already in it can't be replaced this way.
+//
+// Nor (on macOS) keep a command from unloading one of your launchd jobs, which then doesn't run until
+// you log in again or load it: a program that asks launchd itself, without launchctl, is let through
+// for that one request, and no rule of the sandbox is asked about it (every operation that names mach,
+// XPC, jobs or signals was tried).
 //
 // Nor (on macOS) from reading the environment another of your programs was started with. ps is
 // refused, but the kernel answers the same question for any program of yours that isn't Apple's own
@@ -528,8 +533,10 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // it, which no rule about writing files sees. hdiutil and diskutil fail instead.
     "(deny file-mount)",
     // Nor through launchd. It takes a new job from nobody in here, but launchctl could still set one
-    // that's there going (kickstart), stop it or take it away. launchd asks for an entitlement that,
-    // of what macOS ships to run, only launchctl carries, and macOS kills a copy of that, so it's the one program to refuse.
+    // that's there going (kickstart) or stop it. For those launchd wants an entitlement that launchctl
+    // carries (and macOS kills a copy of launchctl), so a program of a command's own that asks is
+    // refused by launchd. Taking a job away is the one thing it lets any program ask, which no rule here
+    // stops: see the top of this file.
     '(deny process-exec* file-read* (literal "/bin/launchctl"))',
     // No network, except talking to itself: test servers on localhost keep working.
     "(deny network*)",
