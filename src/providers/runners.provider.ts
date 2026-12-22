@@ -57,7 +57,7 @@ export async function runnerState(id: RunnerId, force = false): Promise<RunnerSt
   // What trying it used goes in the log as a run's use does: on a key it is money spent.
   if (force && set.on && test?.spent) {
     logQuest("job", cfg.name, `Check of ${cfg.name}'s tools (Settings → Models → Check again)`, started,
-      { text: test.text, status: test.spent.status, turns: test.spent.turns, usage: test.spent.usage, model: test.spent.model, runtime: test.spent.metered ? "api" : id, costUsd: test.spent.costUsd }, "runner check");
+      { text: test.text, status: test.spent.status, turns: test.spent.turns, usage: test.spent.usage, model: test.spent.model, runtime: test.spent.metered ? "api" : id, costUsd: test.spent.costUsd, guessedUsd: test.spent.guessedUsd }, "runner check");
   }
   // One rule, and one place it is kept (heldBackFor, reportsInFull), for the pickers here and for a
   // run (runAcp): it isn't offered or run until a check has passed on this way of connecting, and

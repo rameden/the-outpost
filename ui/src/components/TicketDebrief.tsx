@@ -1,7 +1,8 @@
+import { guessNote } from "../../../src/shared/guess.ts";
 import { useEffect, useRef, useState } from "react";
 import { tryAgainIn } from "../hooks/useRead.ts";
 import { errorText } from "../services/api.service.ts";
-import { when } from "../utils/format.ts";
+import { when, money } from "../utils/format.ts";
 import { holdDebrief, loadDebrief, type Debrief } from "../stores/tickets.store.ts";
 import { ReadAloud } from "./ReadAloud.tsx";
 import { Banner, Button, Spinner } from "../parts/parts.tsx";
@@ -14,7 +15,7 @@ export function debriefSpeech(d: Debrief): string {
   const say = (x: string) => (/[.!?]$/.test(x.trim()) ? x.trim() : `${x.trim()}.`);
   const list = (title: string, items: string[]) => (items.length ? [`${title}:`, ...items.map(say)] : []);
   return [
-    `How the ${w("crew")} did. ${n(d.runs, w("expedition"))} and ${n(d.quests, w("quest"))}, costing $${d.cost.toFixed(2)}.`,
+    `How the ${w("crew")} did. ${n(d.runs, w("expedition"))} and ${n(d.quests, w("quest"))}, costing $${d.cost.toFixed(2)}${d.guessed ? `, which ${guessNote(money(d.guessed))}` : ""}.`,
     ...list("Went well", d.well),
     ...list("Could have gone better", d.better),
     ...(!d.well.length && !d.better.length ? ["Nothing stood out either way."] : []),
@@ -65,7 +66,7 @@ export function TicketDebrief({ ticketKey, stamp, tracker }: { ticketKey: string
         : unknown ? <p className="pc-ticket__none" role="alert">Whether this has a debrief couldn't be read: {unread} <Button small variant="quiet" onClick={() => setAgain((n) => n + 1)}>Try again</Button></p>
         : !d ? <p className="pc-ticket__none">Not debriefed yet. The {w("camp")} does it within a couple of minutes of {tracked ? "the ticket's pull request merging" : "a ticket being done"}, if debriefs are on (Settings).</p> : (
         <>
-          <p className="pc-ticket__from">{n(d.runs, w("expedition"))} ({d.asks} typed by you) and {n(d.quests, w("quest"))}, costing ${d.cost.toFixed(2)}. Read {when(d.written)}.</p>
+          <p className="pc-ticket__from">{n(d.runs, w("expedition"))} ({d.asks} typed by you) and {n(d.quests, w("quest"))}, costing ${d.cost.toFixed(2)}{d.guessed ? ` (${guessNote(money(d.guessed))})` : ""}. Read {when(d.written)}.</p>
           {d.well.length > 0 || d.better.length > 0 || d.proposed.length > 0 ? (
             <dl>
               {d.well.length > 0 && <><dt>Went well</dt><dd><ul>{d.well.map((x, i) => <li key={i}>{x}</li>)}</ul></dd></>}

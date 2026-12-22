@@ -125,8 +125,12 @@ export const strongEnough = (s?: Strength) => !!s && s.pieces >= STRONG_PIECES &
 
 // The level a change gets, and why: a clause that ends "Put to you because …" on a card that asks, and
 // sits in brackets after "Applies on its own … unless you turn it down" on one that waits.
-// tripped: the breaker keys that are down; recent: automatic changes made in the last 24 hours.
-export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Decision[]; tripped: Set<string>; recent: number }): { level: Level; why: string } {
+// tripped: the breaker keys that are down; recent: automatic changes made in the last 24 hours, with the
+// held ones that you've been shown and that are waiting out their day (soon: how many of recent those are),
+// since they'll be made within it. unseen: held ones you haven't been shown. Those aren't changes made, and
+// can wait for good, so they never use up the day's limit; as many again may wait, and past that a change
+// that would join them is put to you instead.
+export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Decision[]; tripped: Set<string>; recent: number; soon?: number; unseen?: number }): { level: Level; why: string } {
   const row = LEVELS[mark.kind];
   if (!row) return { level: 3, why: "it isn't a change the levels know" };
   if (row.lossless && mark.lossless !== true) return { level: 3, why: "the lossless check didn't pass" };
@@ -155,6 +159,7 @@ export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Deci
   else if (level > 1 && trust(ctx.decisions, (d) => d.kind === mark.kind).earned) { level = (level - 1) as Level; why = "you approve most changes like it"; }
   if (breakerKeys(mark.kind, mark.from).some((key) => ctx.tripped.has(key))) { level = Math.min(3, level + 1) as Level; why = "you undid or turned down two like it this week"; }
   if (level < 3 && (ctx.setting === "off" || (ctx.setting === "notes" && row.area === "rules"))) return { level: 3, why: ctx.setting === "off" ? "changes on their own are off in Settings → Memory" : "Settings → Memory lets only notes change on their own" };
-  if (level < 3 && ctx.recent >= AUTO_MAX) return { level: 3, why: `there have been ${AUTO_MAX} automatic changes in the last day` };
+  if (level < 3 && ctx.recent >= AUTO_MAX) return { level: 3, why: ctx.soon ? `the last day's automatic changes and the ones waiting out their 24 hours come to ${ctx.recent}, and ${AUTO_MAX} is the most in a day` : `there have been ${AUTO_MAX} automatic changes in the last day` };
+  if (level === 2 && (ctx.unseen ?? 0) >= AUTO_MAX) return { level: 3, why: `${ctx.unseen} changes are already waiting for you to see them` };
   return { level, why };
 }

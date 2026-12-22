@@ -30,6 +30,7 @@ import { oneLine } from "../../utils/text.js";
 import { errorLine } from "../../utils/errors.js";
 import { flagInjection, stripInvisible } from "../../utils/injection.js";
 import { zeroUsage } from "../../utils/usage.js";
+import { guessed } from "../run/costs.service.js";
 import { wordsOf } from "./memfit.service.js";
 import type { QuestEntry } from "../../stores/questlog.store.js";
 import { noteRuleVerdicts } from "./rulehealth.service.js";
@@ -258,7 +259,8 @@ export function skillBlocks(text: string): { owner: string; name: string; descri
 // ---------- The log ----------
 export type ReviewEntry = {
   time: string; agent: string; model: string; runtime: "api" | "claude-code"; run?: string; project?: string;
-  turns: number; usage: Usage; costUsd: number; memory: number; skills: number; refused: number; error?: string;
+  turns: number; usage: Usage; costUsd: number; guessedUsd?: number; memory: number; // guessedUsd: how much of it was at the stand-in price (costs.service.ts)
+  skills: number; refused: number; error?: string;
   // The light rules check (rulecheck.service.ts) is logged here too, so Usage counts it: kind "rules",
   // why it ran (correction, down, sample) and how many verdicts it gave. Auto-rate's reviews too, kind "rate" (autorate.service.ts).
   kind?: "rules" | "rate" | "past"; why?: string; verdicts?: number;
@@ -286,6 +288,7 @@ function trimReviews(now = Date.now()) {
   if (old.length < REVIEW_SLACK) return;
   if (!archiveText("review-log", "review-log", old.map((r) => JSON.stringify(r)).join("\n") + "\n")) return;
   const past: ReviewEntry = { time: (old.filter((r) => !Number.isNaN(Date.parse(r.time))).at(-1) ?? old.at(-1)!).time, kind: "past", count: old.reduce((n, r) => n + (r.count ?? 1), 0), costUsd: old.reduce((n, r) => n + r.costUsd, 0),
+    ...guessed(old.reduce((n, r) => n + (r.guessedUsd ?? 0), 0)),
     agent: "", model: "", runtime: "api", turns: 0, usage: zeroUsage(), memory: 0, skills: 0, refused: 0 };
   writeAtomic(REVIEW_LOG, [past, ...all.slice(old.length)].map((r) => JSON.stringify(r)).join("\n") + "\n");
 }
@@ -294,7 +297,7 @@ export function reviews(): ReviewEntry[] {
 }
 
 // ---------- One review, on the run's own request ----------
-export type ReviewReply = { content: any[]; stop_reason: string | null; usage: Usage; costUsd: number };
+export type ReviewReply = { content: any[]; stop_reason: string | null; usage: Usage; costUsd: number; guessedUsd?: number };
 export type ReviewRun = ReviewScope & {
   model: string;
   // Send the run's own request with these messages in place of the live ones.
@@ -317,7 +320,7 @@ export const reviewNotice = (scope: ReviewScope, out: ReviewOutcome) => {
 export async function runReview(r: ReviewRun, snapshot: Message[], already: string[] = []): Promise<ReviewResult> {
   const out = emptyOutcome();
   const usage = zero();
-  let costUsd = 0, turns = 0, error: string | undefined;
+  let costUsd = 0, guessedUsd = 0, turns = 0, error: string | undefined;
   const messages = withPrompt(snapshot, reviewPrompt(r, already));
   try {
     while (turns < MAX_REVIEW_TURNS) {
@@ -325,6 +328,7 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
       const reply = await r.ask(messages);
       turns++;
       costUsd += reply.costUsd;
+      guessedUsd += reply.guessedUsd ?? 0;
       r.spend?.(reply.costUsd);
       for (const k of Object.keys(usage) as (keyof Usage)[]) usage[k] += reply.usage[k] || 0;
       for (const b of reply.content) {
@@ -345,7 +349,7 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
     if (!r.signal?.aborted) error = errorLine(e);
   }
   const entry: ReviewEntry = { time: new Date().toISOString(), agent: r.agent, model: r.model, runtime: "api", ...(r.run ? { run: r.run } : {}), ...(r.project ? { project: r.project } : {}),
-    turns, usage, costUsd, memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) };
+    turns, usage, costUsd, ...guessed(guessedUsd), memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) };
   if (turns) logReview(entry);
   reviewNotice(r, out);
   return { ...entry, proposed: [...out.memory, ...out.skills.map((s) => `skill ${s}`)] };

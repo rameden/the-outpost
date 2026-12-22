@@ -47,7 +47,7 @@ export async function listModels(): Promise<{ models: ModelInfo[]; live: boolean
     try {
       // OpenRouter lists hundreds: only its free ones are offered here.
       return (await providerModels(p.id)).filter((m) => p.id !== "openrouter" || m.free).map((m) => {
-        const id = `${p.id}:${m.id}`, price = priceLabel(id); // a price is known for DeepSeek's own models and OpenAI's only
+        const id = `${p.id}:${m.id}`, price = priceLabel(id); // listed for DeepSeek's own models and OpenAI's, or one you've set
         return { id, name: m.name, efforts: providerEfforts(p.id, m.id), provider: p.name, ...(m.free ? { free: true as const, price: "free" } : price ? { price } : {}) };
       });
     } catch { return []; /* it can't be reached just now: its models are left off the list */ }

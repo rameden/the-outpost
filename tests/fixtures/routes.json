@@ -213,6 +213,7 @@
   {"method":"POST","path":"/api/providers/connect","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/providers/disconnect","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/providers/guide","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/providers/price","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/providers/small","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/pulls","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/pulls/address","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

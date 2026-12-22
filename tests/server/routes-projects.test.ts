@@ -19,7 +19,7 @@ test("a project: made, its notes, its page, its payoff and chronicle, a survey a
     ["POST", "/api/history", { action: "project.rename", id: "nope", name: "x" }, 404, ["error"]],
     ["POST", "/api/history", { action: "project.notes", id: raw, notes: "n" }, 200, ["history", "ok"]],
     ["GET", `/api/project?id=${id}`, null, 200, ["brief", "changed", "jobs", "notes", "usage", "workspaces"]],
-    ["GET", `/api/project/payoff?id=${id}`, null, 200, ["checkingShare", "conversations", "days", "fixups", "opinions", "prs", "ratings", "reviews", "total", "usage"]],
+    ["GET", `/api/project/payoff?id=${id}`, null, 200, ["checkingShare", "conversations", "days", "fixups", "guessed", "opinions", "prs", "ratings", "reviews", "total", "usage"]],
     ["GET", `/api/project/chronicle?id=${id}`, null, 200, ["open", "weeks"]],
     ["POST", "/api/project/chronicle", { id: raw }, 400, ["error"]],
     ["POST", "/api/project/survey", { id: raw }, 400, ["error"]],

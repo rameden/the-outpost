@@ -34,27 +34,28 @@ export function ArchiveCard({ p, refresh }: { p: ArchiveProposal; refresh: () =>
         </>}>
         <PlateBody>
           <div className="mem-card">
-            <p className="pc-meta">in {p.name}</p>
-            <p className="mem-wait-note">Archived, {n === 1 ? "it leaves" : "they leave"} the prompt but recall still finds {n === 1 ? "it" : "them"}, and each can be restored from Memory. A note you keep isn't put to you again until it has gone unused as long again.</p>
-            <ul className="mem-lines mem-ask" aria-label="Notes to archive">
-              {p.notes.map((x) => (
-                <li key={x.row}>
-                  <div>
-                    <span>{x.text}</span>
-                    <small>
-                      <span>unused {x.idle + since} days</span>
-                      {x.date && <time dateTime={x.date}>{dayOrText(x.date)}</time>}
-                      {!!x.gone?.length && <span>names {x.gone.length === 1 ? "a path that is" : "paths that are"} gone: {x.gone.map((g, i) => <span key={g}>{i ? ", " : ""}<code>{g}</code></span>)}</span>}
-                    </small>
-                  </div>
-                  <span className="mem-ask-acts">
-                    <Button variant="quiet" small aria-label={`Archive: ${x.text}`} disabled={!!busy} onClick={() => settle("approve", x.text)}>Archive</Button>
-                    <Button variant="quiet" small aria-label={`Keep: ${x.text}`} disabled={!!busy} onClick={() => settle("dismiss", x.text)}>Keep</Button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <HoldNote p={p} />
+            <HoldNote p={p}>
+              <p className="pc-meta">in {p.name}</p>
+              <p className="mem-wait-note">Archived, {n === 1 ? "it leaves" : "they leave"} the prompt but recall still finds {n === 1 ? "it" : "them"}, and each can be restored from Memory. A note you keep isn't put to you again until it has gone unused as long again.</p>
+              <ul className="mem-lines mem-ask" aria-label="Notes to archive">
+                {p.notes.map((x) => (
+                  <li key={x.row}>
+                    <div>
+                      <span>{x.text}</span>
+                      <small>
+                        <span>unused {x.idle + since} days</span>
+                        {x.date && <time dateTime={x.date}>{dayOrText(x.date)}</time>}
+                        {!!x.gone?.length && <span>names {x.gone.length === 1 ? "a path that is" : "paths that are"} gone: {x.gone.map((g, i) => <span key={g}>{i ? ", " : ""}<code>{g}</code></span>)}</span>}
+                      </small>
+                    </div>
+                    <span className="mem-ask-acts">
+                      <Button variant="quiet" small aria-label={`Archive: ${x.text}`} disabled={!!busy} onClick={() => settle("approve", x.text)}>Archive</Button>
+                      <Button variant="quiet" small aria-label={`Keep: ${x.text}`} disabled={!!busy} onClick={() => settle("dismiss", x.text)}>Keep</Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </HoldNote>
             {error && <Banner tone="bad" title={error} />}
           </div>
         </PlateBody>

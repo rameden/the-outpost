@@ -258,7 +258,7 @@ test("held back by the breaker: level 2, archived after its 24 hours unless you 
   const clock = handClock();
   k.markShown([p.id], "page", clock.at);
   assert.ok(p.hold && Date.parse(archiveAsks()[0].hold!.until!) > clock.at.wall + 23 * 3_600_000);
-  assert.match(k.autoState().held[0].says, /^Archive 2 unused notes$/);
+  assert.match(k.autoState().held[0].says, /^Archive 2 unused notes: "Water the tomatoes at dawn", "Mulch keeps the beds damp"$/);
   assert.equal(clock.open(23 * HOUR, (at) => k.applyDue(at)), 0, "not before its 24 hours");
   assert.equal(clock.open(HOUR, (at) => k.applyDue(at)), 1);
   assert.equal(fullMemory("scout"), `- ${ago(5)} Netting keeps the birds off`);

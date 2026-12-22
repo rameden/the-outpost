@@ -15,6 +15,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../utils/format.ts";
+import { useCovers } from "../hooks/useModal.ts";
 import { Descent } from "./Descent.tsx";
 import { HAZE, type GameProps, type WhiteoutGame } from "./games.ts";
 // What only the game draws, out of the page's first stylesheet (styles/index.css says why).
@@ -26,6 +27,7 @@ export function Whiteout({ onClose, paused, onPause, onResume }: { onClose: () =
   const props: GameProps = { paused: paused ?? own, onPause: onPause ?? (() => setOwn(true)), onResume: onResume ?? (() => setOwn(false)), onClose, onGame: setGame };
   const now = useRef(props);
   now.current = props;
+  useCovers(!props.paused); // what's under the haze isn't in front of you
 
   // P and Esc, while a game is running (paused, they're the page's).
   useEffect(() => {

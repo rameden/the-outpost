@@ -14,7 +14,7 @@ process.env.ANTHROPIC_API_KEY = "test-key";
 process.env.CAMP_RUNTIME = "api";
 
 const { questTally } = await import("../../src/services/outposts/questtally.service.ts");
-const { allQuests, isWork, questsCostOf, questsOf, questCost } = await import("../../src/stores/questlog.store.ts");
+const { allQuests, isWork, questsSpendOf, questsOf, questCost } = await import("../../src/stores/questlog.store.ts");
 const { threadStats } = await import("../../src/services/reports/threadstats.service.ts");
 const { capturedCase, promoteRun } = await import("../../src/services/reports/promote.service.ts");
 const { weeklyReview, renderWeeklyReview } = await import("../../src/services/reports/weekly.service.ts");
@@ -56,7 +56,7 @@ test("the outpost's totals count them, and say how much of the total they were",
 });
 
 test("a run's own total has the small jobs done for it, and its quests are the crew's alone", () => {
-  near(questsCostOf("r1"), 2.75, "the run");
+  near(questsSpendOf("r1").usd, 2.75, "the run");
   assert.deepEqual(questsOf("r1").map((q) => q.character), ["Scout"]);
 });
 
@@ -108,6 +108,6 @@ for (const [name, reply] of Object.entries({ "finished": { whole: true, text: "A
     assert.equal(isWork(rows[0]), false);
     assert.ok(questCost(rows[0]) > 0, "it cost something");
     near(spent, questCost(rows[0]), "the budget moved by what the log says");
-    near(questsCostOf(`led-${name}`), spent, "the run's total");
+    near(questsSpendOf(`led-${name}`).usd, spent, "the run's total");
   });
 }
