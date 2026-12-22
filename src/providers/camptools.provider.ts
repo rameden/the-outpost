@@ -226,8 +226,9 @@ export async function serveCampMcp(tools: Tool[], o: CampMcpOptions): Promise<Ca
 // Nothing waits here for the line before it: which calls run together and which take turns is
 // decided by the server (campMcp, above), and a call asked again while the first is still running
 // has to reach the server to be given the first one's answer.
+// It is run as it stands, with nothing to import, so it carries its own readLines (utils/lines.ts):
+// a line ends at "\n" alone, since a message may hold U+2028 or U+2029.
 export const STDIO_BRIDGE = [
-  "const rl=require('node:readline').createInterface({input:process.stdin});",
   "const u=process.env.OUTPOST_MCP_URL,t=process.env.OUTPOST_MCP_TOKEN,open=new Set();",
   "const out=(s)=>{s=s.trim();if(s)process.stdout.write(s.replace(/\\n/g,' ')+'\\n');};",
   "const pass=async(l)=>{try{",
@@ -235,6 +236,8 @@ export const STDIO_BRIDGE = [
   "if(!(r.headers.get('content-type')||'').includes('text/event-stream')){out(await r.text());return;}",
   "let b='';const d=new TextDecoder();for await(const c of r.body){b+=d.decode(c,{stream:true});for(let i;(i=b.indexOf('\\n'))>=0;b=b.slice(i+1)){const e=b.slice(0,i);if(e.startsWith('data:'))out(e.slice(5));}}",
   "}catch(e){try{const m=JSON.parse(l);if(m&&m.id!==undefined)out(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32000,message:String(e&&e.message||e)}}));}catch{}}};",
-  "rl.on('line',(l)=>{if(!l.trim())return;const p=pass(l);open.add(p);p.finally(()=>open.delete(p));});",
-  "rl.on('close',()=>Promise.allSettled([...open]).then(()=>process.exit(0)));",
+  "const line=(l)=>{if(!l.trim())return;const p=pass(l);open.add(p);p.finally(()=>open.delete(p));};",
+  "let held=[];process.stdin.setEncoding('utf8');",
+  "process.stdin.on('data',(s)=>{let from=0;for(let i;(i=s.indexOf('\\n',from))>=0;from=i+1){held.push(s.slice(from,i));const l=held.join('');held=[];line(l);}if(from<s.length)held.push(s.slice(from));});",
+  "process.stdin.on('end',()=>{line(held.join(''));Promise.allSettled([...open]).then(()=>process.exit(0));});",
 ].join("");

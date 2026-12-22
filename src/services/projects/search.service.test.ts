@@ -27,6 +27,9 @@ mkdirSync(join(repo, "dist"));
 writeFileSync(join(repo, "dist", "bundle.js"), "NEEDLE in build output\n");
 writeFileSync(join(repo, ".gitignore"), "dist/\n");
 writeFileSync(join(repo, ".env.local"), "NEEDLE=secret\n");
+const odd = "odd.txt", oddLine = "const SEPARATED = 'one\u2028two\u2029three\rtail';";
+writeFileSync(join(repo, odd), `first\n${oddLine}\nlast\n`);
+writeFileSync(join(repo, "odd\u2028name.md"), "");
 execFileSync("git", ["init", "-q"], { cwd: repo });
 
 const { globFor, grepFor, outlineFor, outlineOf } = await import("../../tools/codetools.tool.ts");
@@ -78,6 +81,13 @@ for (const withRg of engines) {
     const many = await grep({ pattern: "export const", path: L });
     assert.equal(many.split("\n").length, 201);
     assert.match(many, /stopped at 200 matches/);
+  });
+
+  test(`${name}: a line holding U+2028, U+2029 or a lone \\r is one line`, async () => {
+    useRipgrepForTests(withRg);
+    assert.equal(await grep({ pattern: "SEPARATED", path: L }), `${L}/${odd}:2: ${oddLine}`);
+    assert.equal(await grep({ pattern: "tail", path: L, glob: "*.txt" }), `${L}/${odd}:2: ${oddLine}`, "found by what comes after them");
+    if (withRg) assert.ok((await glob(`${L}/*.md`)).includes(`${L}/odd\u2028name.md`), "and so is a file's name");
   });
 
   test(`${name}: a pattern only JavaScript's regex syntax takes still works, and a broken one says so`, async () => {

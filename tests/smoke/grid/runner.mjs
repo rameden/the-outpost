@@ -16,7 +16,7 @@
 // (SIGTERM still does): a real CLI busy on a reply goes on. The kill cells play that one, so their
 // check that no CLI outlives a killed outpost can fail.
 import { appendFileSync, existsSync } from "node:fs";
-import { createInterface } from "node:readline";
+import { readLines } from "../../../src/utils/lines.ts";
 
 const argv = process.argv.slice(2);
 const FLAGS = ["--acp", "--available-tools", "--deny-tool", "--disable-builtin-mcps", "--allow-tool"];
@@ -126,7 +126,7 @@ async function prompt(id, text) {
   }
 }
 
-createInterface({ input: process.stdin }).on("line", async (line) => {
+readLines(process.stdin, async (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.id !== undefined && !m.method) return; // an answer to something it asked: it asks nothing

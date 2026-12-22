@@ -50,7 +50,7 @@
 // names of a few environment variables, requests), a JSON line each.
 import { appendFileSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+import { readLines } from "../../src/utils/lines.ts";
 
 const cfg = JSON.parse(process.env.FAKE_ACP || "{}");
 const argv = process.argv.slice(2);
@@ -97,7 +97,7 @@ async function mcpCall(method, params, signal) {
   }
   if (!bridge) {
     bridge = spawn(mcp.command, mcp.args, { env: { ...process.env, ...Object.fromEntries((mcp.env ?? []).map((e) => [e.name, e.value])) }, stdio: ["pipe", "pipe", "inherit"] });
-    createInterface({ input: bridge.stdout }).on("line", (l) => { const m = JSON.parse(l); if (m.id === undefined) return heard(m); bridgeWaiting.get(m.id)?.(m.result); bridgeWaiting.delete(m.id); });
+    readLines(bridge.stdout, (l) => { const m = JSON.parse(l); if (m.id === undefined) return heard(m); bridgeWaiting.get(m.id)?.(m.result); bridgeWaiting.delete(m.id); });
   }
   return new Promise((ok, no) => {
     bridgeWaiting.set(body.id, ok);
@@ -188,7 +188,7 @@ async function prompt(id, text) {
 
 if (cfg.stubborn) process.on("SIGTERM", () => {});
 if (cfg.helper) log({ helper: spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" }).pid });
-createInterface({ input: process.stdin }).on("line", async (line) => {
+readLines(process.stdin, async (line) => {
   const m = JSON.parse(line);
   if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m.result); waiting.delete(m.id); return; }
   log({ got: m.method, params: m.method === "session/prompt" ? { prompt: m.params.prompt.map((b) => b.type === "text" ? b.text.slice(0, 4000) : `[${b.type}]`) } : m.params });
