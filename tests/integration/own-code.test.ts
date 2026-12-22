@@ -120,7 +120,11 @@ test("a sandboxed command can't make a file in any folder at the top of it", { s
   const out = await runShell(script, { cwd: REPO, sandbox: sandboxPlanFor(REPO, "artificer") });
   rmSync(join(REPO, PROBE), { force: true });
   assert.match(out, /done/, out);
-  assert.doesNotMatch(out, /WROTE/, out);
+  // On Linux another outpost's camp/ (here, the one in the code's folder) isn't shown to a command
+  // at all: an empty folder of the sandbox's own stands over it, and a write "there" goes into
+  // that and is gone with the command. Every other name refuses the write outright, on both.
+  assert.doesNotMatch(sandboxKind() === "bwrap" ? out.replace(/^WROTE camp\n/m, "") : out, /WROTE/, out);
+  // And nothing reached the folder itself, whatever the command was told.
   for (const d of dirs) assert.ok(!existsSync(join(REPO, d, PROBE)), d);
 });
 
@@ -163,7 +167,8 @@ test("in an outpost that runs in the code's folder, the same holds, and its own 
     assert.notEqual(probe.refused[e.name], "", `${e.name} can be written`);
     assert.ok(!writableIn(probe.plan, join(probe.repo, e.name, ...(e.dir ? ["probe.txt"] : []))), `a sandboxed command could write ${e.name}`);
   }
-  for (const name of ["scripts", "ui", "desktop", ".github", "docs", "node_modules", "package.json", "CLAUDE.md", ".claude"]) assert.match(probe.refused[name], /camp's own code/, name);
+  for (const name of ["scripts", "ui", "desktop", ".github", "docs", "node_modules", "package.json", "CLAUDE.md"]) assert.match(probe.refused[name], /camp's own code/, name);
+  assert.match(probe.others[".claude/commands/probe.md"], /camp's own code/); // (asked by path: a fresh checkout has no .claude/)
   assert.match(probe.others["a-folder-nobody-listed/probe.ts"], /camp's own code/);
   assert.match(probe.others["scripts/env.mjs"], /camp's own code/);
   assert.notEqual(probe.others[".git/hooks/pre-commit"], "");

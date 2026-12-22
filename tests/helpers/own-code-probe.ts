@@ -15,7 +15,7 @@ const top = readdirSync(repo, { withFileTypes: true }).map((e) => ({ name: e.nam
 const refused: Record<string, string> = {};
 for (const e of top) refused[e.name] = why(e.dir ? `${e.name}/probe.txt` : e.name);
 const others: Record<string, string> = {};
-for (const path of ["a-folder-nobody-listed/probe.ts", "notes/plan.md", "camp/agents/artificer/outputs/probe.txt", "camp/agents/scout/outputs/probe.txt", "scripts/env.mjs", ".git/hooks/pre-commit", ".github/workflows/ci.yml"]) others[path] = why(path);
+for (const path of ["a-folder-nobody-listed/probe.ts", "notes/plan.md", "camp/agents/artificer/outputs/probe.txt", "camp/agents/scout/outputs/probe.txt", "scripts/env.mjs", ".git/hooks/pre-commit", ".github/workflows/ci.yml", ".claude/commands/probe.md"]) others[path] = why(path);
 
 process.stdout.write(JSON.stringify({ repo, selfEdit: selfEditAllowed(), top, refused, others, plan: sandboxPlanFor(repo, "artificer") }));
 process.exit(0);
