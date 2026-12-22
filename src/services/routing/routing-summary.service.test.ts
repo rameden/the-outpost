@@ -81,6 +81,14 @@ test("re-pricing works the fresh and cached input back from the logged cost", ()
   assert.equal(repriced({ route: "localhost:mystery-1", usd: 0, input: 1000, output: 10 }, fable), null);
 });
 
+test("re-pricing leaves a price step's extra out of the token split, and carries the web searches over as they are", () => {
+  const haiku = rateOf("claude-haiku-5-5")!, fable = rateOf("claude-fable-5-2")!;
+  // One request of 10k fresh and 140k cached in, 1k out, past Haiku's step, with two web searches.
+  const ordinary = (10_000 * 0.1 + 140_000 * 0.01 + 1_000 * 0.5) / 1e6, dear = (10_000 * 0.5 + 140_000 * 0.05 + 1_000 * 2.5) / 1e6;
+  const use = { route: "claude-haiku-5-5@default", usd: dear + 0.02, input: 150_000, output: 1_000, stepUsd: dear - ordinary, searchUsd: 0.02 };
+  near(repriced(use, fable, haiku)!, (10_000 * fable.input + 140_000 * fable.cacheRead! + 1_000 * fable.output) / 1e6 + 0.02);
+});
+
 test("scripted runs count only when asked for; an empty log says so", () => {
   const all = summariseRouting(records(), { includeFixtures: true });
   assert.equal(all.runs, 14);

@@ -6,7 +6,7 @@ import { subscriptionOf, type RunnerId } from "../shared/runners.js";
 import { existsSync, statSync } from "node:fs";
 import type { AgentResult, RunSkills } from "../services/run/agent.service.js";
 import { emit } from "../services/run/events.service.js";
-import { costOf, usd } from "../services/run/costs.service.js";
+import { plainCostOf, usd } from "../services/run/costs.service.js";
 import { currentExpeditionId, currentProjectId } from "../services/run/context.service.js";
 import { appendLine, readJsonl } from "../utils/atomic.js";
 import { flat as clip } from "../utils/helpers.js";
@@ -57,9 +57,9 @@ export type QuestEntry = {
 export const isWork = (q: Pick<QuestEntry, "kind">): boolean => q.kind !== "velocity";
 
 // What a quest cost: Claude Code's own figure when it ran on the subscription (an estimate at API
-// prices, not a bill), otherwise computed from tokens and the model's price.
+// prices, not a bill) and the run's own when it kept one, otherwise computed from tokens and the model's price.
 export function questCost(q: Pick<QuestEntry, "model" | "usage" | "costUsd">): number {
-  return q.costUsd ?? costOf(q.model, q.usage);
+  return q.costUsd ?? plainCostOf(q.model, q.usage);
 }
 
 

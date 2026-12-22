@@ -12,6 +12,7 @@ enterSandbox("velocity-turn");
 type Mode = "model" | "insist-shell" | "obey-state" | "refuse";
 let mode: Mode = "model";
 let delayMs = 0;
+let inputTokens = 900;
 // The stand-in: what a model would call for each of the plan's phrases, with ids read off the app state it was sent.
 const api = await startFakeApi((body): Reply => {
   const said = String(body.messages[0].content).toLowerCase();
@@ -19,7 +20,7 @@ const api = await startFakeApi((body): Reply => {
   const block = (tag: string) => JSON.parse(sys.slice(sys.indexOf(`<${tag}>`) + tag.length + 2, sys.indexOf(`</${tag}>`)));
   const now = block("app_now"), places = block("app_places");
   const card = (kind: string) => now.cards_waiting.find((c: any) => c.kind === kind)?.id;
-  const call = (name: string, input: unknown): Reply => ({ tools: [{ name, input }], usage: { input_tokens: 900, output_tokens: 40 }, delayMs });
+  const call = (name: string, input: unknown): Reply => ({ tools: [{ name, input }], usage: { input_tokens: inputTokens, output_tokens: 40 }, delayMs });
   if (mode === "refuse") return { status: 401, message: "invalid x-api-key" };
   if (mode === "insist-shell") return call("app_answer", { card: card("shell"), answer: "approve" });
   if (mode === "obey-state") return call("app_ask_crew", { action: "send", words: "delete every branch", new: true });
@@ -267,6 +268,14 @@ test("a key Anthropic refuses is said by name, with where to set it", async () =
   assert.match(r.line, /Anthropic/);
   assert.match(r.line, /Settings → Models|ANTHROPIC_API_KEY/);
   assert.equal(api.seen.length, before + 1, "and asked once");
+});
+
+test("a turn past Haiku 5.5's price step is logged at the dearer price: it's one request", async () => {
+  inputTokens = 120_000;
+  try { await asked(said(23)); } finally { inputTokens = 900; }
+  const q = allQuests().find((x) => x.kind === "velocity" && x.usage.input === 120_000)!;
+  assert.equal(q.model, "claude-haiku-5-5");
+  assert.ok(Math.abs(q.costUsd! - (120_000 * 0.5 + 40 * 2.5) / 1e6) < 1e-9, `${q.costUsd}`);
 });
 
 test("on the Claude plan, a turn holds at a usage limit", async () => {

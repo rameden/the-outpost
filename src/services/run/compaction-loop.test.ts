@@ -42,7 +42,7 @@ const orServer = http.createServer((req, res) => {
 process.env.PROVIDER_BASE_URL_OPENROUTER = await listenLocally(orServer);
 delete process.env.OPENROUTER_API_KEY;
 
-const { runAgent, setContextForTests } = await import("./agent.service.ts");
+const { replyCost, runAgent, setContextForTests } = await import("./agent.service.ts");
 const { setRetryWaitsForTests } = await import("./retry.service.ts");
 const { withExpedition } = await import("./context.service.ts");
 const { onEvent } = await import("./events.service.ts");
@@ -169,17 +169,18 @@ test("Auto reroute to a smaller-context fallback resets compactedAt and runs kee
   const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
   const allRoutes = [
     "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-6@medium", "claude-opus-5-6@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-sonnet-5-6@low", "claude-sonnet-5-6@medium", "claude-sonnet-5-6@high",
     "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
     "openrouter:small-fallback:free@default",
   ];
   auto.setRoutingForTests({
     estimates: Object.fromEntries(allRoutes.map((r) => [
       r,
-      r === "claude-sonnet-5-5@medium" ? STRONG : r === "openrouter:small-fallback:free@default" ? FALLBACK : WEAK,
+      r === "claude-sonnet-5-6@medium" ? STRONG : r === "openrouter:small-fallback:free@default" ? FALLBACK : WEAK,
     ])),
   });
 
-  // Turn 1 on Claude (200k context): 3 parallel 29,600-char read_file calls (~23.1k total tokens,
+  // Turn 1 on Claude (1M context): 3 parallel 29,600-char read_file calls (~23.1k total tokens,
   // <= 23,808 OpenRouter hardLimit so Auto admits the 32k fallback on 503, yet > 22,400 OpenRouter
   // 70% soft limit). Turn 2 fails on Claude with 503 -> Auto reroutes to 32k OpenRouter ->
   // ensureFits runs keepInContext() after reroute and spills before sending.
@@ -213,11 +214,10 @@ test("Auto reroute to a smaller-context fallback resets compactedAt and runs kee
 
 test("compactedAt resets on route switch so a smaller route does not skip soft compaction under hysteresis", async () => {
   process.env.OPENROUTER_API_KEY = "test-or-key";
-  // Set compactAt to 0.3 (Claude 200k soft limit = 60k; OpenRouter 32k soft limit = 9.6k).
-  // Turn 1 on Claude gets 7 parallel 35k-char results (~61.2k > 60k), compacting down to ~23k
-  // (sets compactedAt = ~23k). Turn 2 fails on Claude with 503 -> switches to 32k OpenRouter
-  // (hardLimit = 23,808, softLimit = 9,600). Without compactedAt reset, 23k < 23k * 1.15 would skip
-  // compaction on OpenRouter and send ~23k (> 9.6k); with the reset, OpenRouter receives <= 9.6k!
+  // Set compactAt to 0.3 (a Claude run is made smaller at 220k; OpenRouter 32k soft limit = 9.6k).
+  // Turn 1 on Claude gets ~270k tokens of results, compacting down to ~21k (sets compactedAt = ~21k).
+  // Turn 2 fails on Claude with 503 -> switches to 32k OpenRouter (hardLimit = 23,808, softLimit = 9,600). Without compactedAt reset, 21k < 21k * 1.15 would skip
+  // compaction on OpenRouter and send ~21k (> 9.6k); with the reset, OpenRouter receives <= 9.6k!
   writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0.3 }));
 
   const STRONG = { attemptSuccess: 0.97, attemptUsd: 0.05, attemptSeconds: 20 };
@@ -225,18 +225,19 @@ test("compactedAt resets on route switch so a smaller route does not skip soft c
   const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
   const allRoutes = [
     "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-6@medium", "claude-opus-5-6@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-sonnet-5-6@low", "claude-sonnet-5-6@medium", "claude-sonnet-5-6@high",
     "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
     "openrouter:small-fallback:free@default",
   ];
   auto.setRoutingForTests({
     estimates: Object.fromEntries(allRoutes.map((r) => [
       r,
-      r === "claude-sonnet-5-5@medium" ? STRONG : r === "openrouter:small-fallback:free@default" ? FALLBACK : WEAK,
+      r === "claude-sonnet-5-6@medium" ? STRONG : r === "openrouter:small-fallback:free@default" ? FALLBACK : WEAK,
     ])),
   });
 
-  // 10 older 20k results + 8 newer 10k results = ~70k tokens (> 60k Claude soft limit).
-  // Step 1 clears the 10 older results, leaving ~21k tokens (compactedAt = ~21k).
+  // 50 older 20k results + 8 newer 10k results = ~270k tokens (> 220k).
+  // Step 1 clears the 50 older results, leaving ~21k tokens (compactedAt = ~21k).
   // Turn 2 fails on Claude with 503 -> Auto switches to 32k OpenRouter (hardLimit 23,808, softLimit 9,600).
   // Without resetting compactedAt, 21k < 21k * 1.15 would skip soft compaction on OpenRouter;
   // with the reset in applyRoute, keepInContext spills down to <= 9,600 before sending.
@@ -248,7 +249,7 @@ test("compactedAt resets on route switch so a smaller route does not skip soft c
     if (claudeCalls === 1) {
       return {
         tools: [
-          ...Array.from({ length: 10 }, (_, idx) => ({ name: "read_file", input: { path: `old${idx}.ts`, old: true } })),
+          ...Array.from({ length: 50 }, (_, idx) => ({ name: "read_file", input: { path: `old${idx}.ts`, old: true } })),
           ...Array.from({ length: 8 }, (_, idx) => ({ name: "read_file", input: { path: `new${idx}.ts`, old: false } })),
         ],
       };
@@ -257,7 +258,7 @@ test("compactedAt resets on route switch so a smaller route does not skip soft c
   };
 
   const r = await withExpedition({ id: "rst1", thread: "t-rst1" }, () =>
-    runAgent(specWith([reader], "auto:balanced") as any, "Scan all 18 files", { plain: true }));
+    runAgent(specWith([reader], "auto:balanced") as any, "Scan all 58 files", { plain: true }));
   assert.equal(r.status, "done");
   assert.equal(orSeen.length, 1);
   const orSentTokens = tokensOf(orSeen[0].messages);
@@ -274,19 +275,20 @@ test("when a smaller route cannot fit an unshrinkable request under hard limit, 
   const WEAK = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200 };
   const allRoutes = [
     "claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-6@medium", "claude-opus-5-6@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+    "claude-sonnet-5-6@low", "claude-sonnet-5-6@medium", "claude-sonnet-5-6@high",
     "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default",
     "openrouter:small-fallback:free@default",
   ];
   auto.setRoutingForTests({
     estimates: Object.fromEntries(allRoutes.map((r) => [
       r,
-      r === "openrouter:small-fallback:free@default" ? PREF_SMALL : r === "claude-sonnet-5-5@medium" ? BIG : WEAK,
+      r === "openrouter:small-fallback:free@default" ? PREF_SMALL : r === "claude-sonnet-5-6@medium" ? BIG : WEAK,
     ])),
   });
 
   // Start small on OpenRouter (32k), then OpenRouter replies with a giant unshrinkable assistant turn
   // (~25k tokens > 23,808 hardLimit) + tiny tool call so Turn 2 cannot shrink under 32k ->
-  // ensureFits triggers capacity reroute to Claude (200k).
+  // ensureFits triggers capacity reroute to Claude (1M).
   orServer.removeAllListeners("request");
   let orTurn = 0;
   orServer.on("request", (req, res) => {
@@ -320,7 +322,7 @@ test("when a smaller route cannot fit an unshrinkable request under hard limit, 
   assert.equal(r.text, "Claude carried on after capacity reroute.");
   assert.equal(orSeen.length, 1, "OpenRouter was NOT sent the oversized Turn 2 request");
   assert.equal(mainRequests().length, 1, "Claude handled Turn 2 after capacity reroute");
-  assert.ok(routeEvents().some((e) => e.switched && e.trigger === "capacity" && e.model === "claude-sonnet-5-5"));
+  assert.ok(routeEvents().some((e) => e.switched && e.trigger === "capacity" && e.model === "claude-sonnet-5-6"));
 });
 
 test("Stop while the summary is being written ends the run at once, with its transcript as it was", async () => {
@@ -384,4 +386,131 @@ test("Stop while a PreCompact hook runs ends the run there: no summary is asked 
   const kept = JSON.stringify(carried.messages);
   assert.ok(!kept.includes("[Summary of the earlier part"));
   for (let i = 1; i <= step; i++) assert.ok(kept.includes(`Step ${i}: TTT`), `turn ${i} is still there`);
+});
+
+// ---------- A Claude model's two numbers: its window, and the size its conversation is made smaller at ----------
+
+// Six turns, each reading five files (about 50k tokens a turn), then an answer.
+const readsALot = () => {
+  let step = 0;
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    step++;
+    return step <= 6 ? { tools: Array.from({ length: 5 }, (_, i) => ({ name: "read_file", input: { path: `t${step}-${i}.ts` } })) } : { text: "Read them all." };
+  };
+  return readerTool((i) => `FILE ${i.path}\n` + "z".repeat(40_000));
+};
+
+test("a Claude run on a 1M model isn't made smaller at 140k tokens, and is at 220k", async () => {
+  const r = await withExpedition({ id: "big1", thread: "t-big1" }, () => runAgent(specWith([readsALot()], "claude-sonnet-5-6") as any, "Read them", { plain: true }));
+  assert.equal(r.status, "done");
+  const sizes = mainRequests().map((s) => reqSizeOf(s.body));
+  assert.equal(sizes.length, 7);
+  assert.ok(sizes[4] > 190_000, `four turns of reading are sent whole (${sizes.join(", ")})`);
+  assert.ok(Math.max(...sizes) < 220_000, `nothing past 220k is sent (${sizes.join(", ")})`);
+  assert.equal(notices().match(/made smaller/g)?.length, 1);
+});
+
+test("a Haiku 5.5 run is made smaller at 100k tokens, where its price goes up, and not before", async () => {
+  let step = 0;
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    return ++step <= 14 ? { tools: [{ name: "read_file", input: { path: `t${step}.ts` } }] } : { text: "Read them all." };
+  };
+  const reader = readerTool((i) => `FILE ${i.path}\n` + "z".repeat(40_000));
+  const r = await withExpedition({ id: "hk1", thread: "t-hk1" }, () => runAgent(specWith([reader], "claude-haiku-5-5") as any, "Read them", { plain: true }));
+  assert.equal(r.status, "done");
+  const sizes = mainRequests().map((s) => reqSizeOf(s.body));
+  assert.ok(Math.max(...sizes) > 85_000 && Math.max(...sizes) < 100_000, sizes.join(", "));
+  assert.match(notices(), /made smaller/);
+  assert.equal(mainRequests()[0].body.context_management.edits[0].trigger.value, 100_000, "the API's own clearing starts there too");
+});
+
+test("220k only makes a run smaller: a prompt past it that can't be is sent, not refused, and with compactAt off nothing is touched", async () => {
+  for (const share of [0, 0.7]) {
+    writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: share }));
+    api.seen.length = 0;
+    const r = await withExpedition({ id: `long${share}`, thread: `t-long${share}` }, () => runAgent(specWith([], "claude-sonnet-5-6") as any, "Sum this up: " + "u".repeat(1_000_000), { plain: true }));
+    assert.equal(r.status, "done", `compactAt ${share}`);
+    assert.equal(mainRequests().length, 1);
+    assert.ok(reqSizeOf(mainRequests()[0].body) > 240_000);
+  }
+});
+
+test("what a run cost has Haiku 5.5's price step request by request, and its web searches", async () => {
+  let step = 0;
+  const short = { input_tokens: 1_000, output_tokens: 100, cache_read_input_tokens: 60_000 };
+  const long = { input_tokens: 5_000, output_tokens: 1_500, cache_read_input_tokens: 140_000, cache_creation_input_tokens: 5_000, server_tool_use: { web_search_requests: 2 } };
+  apiScript = () => (++step === 1 ? { tools: [{ name: "read_file", input: { path: "a.ts" } }], usage: short } : { text: "Done.", usage: long });
+  const r = await withExpedition({ id: "usd1", thread: "t-usd1" }, () => runAgent(specWith([readerTool(() => "tiny")], "claude-haiku-5-5") as any, "Look it up", { plain: true }));
+  assert.equal(r.status, "done");
+  const cheap = (1_000 * 0.1 + 60_000 * 0.01 + 100 * 0.5) / 1e6, dear = (5_000 * 0.5 + 140_000 * 0.05 + 5_000 * 0.625 + 1_500 * 2.5) / 1e6;
+  assert.ok(Math.abs(r.costUsd! - (cheap + dear + 0.02)) < 1e-9, `${r.costUsd}`);
+  assert.equal(r.usage.searches, 2);
+});
+
+const HAIKU = "claude-haiku-5-5";
+const round = (fresh: number, cached: number, output = 0, more: object = {}) => ({ type: "message", model: HAIKU, input_tokens: fresh, output_tokens: output, cache_read_input_tokens: cached, cache_creation_input_tokens: 0, ...more });
+
+test("a reply that searched the web is priced round by round, and its context is its last round's", async () => {
+  // Five rounds of 30,000 tokens: 150,000 added up, and none of them past Haiku 5.5's step.
+  const rounds = Array.from({ length: 5 }, () => round(1_000, 29_000, 100));
+  apiScript = () => ({ text: "Found it.", iterations: rounds, usage: { input_tokens: 5_000, output_tokens: 500, cache_read_input_tokens: 145_000, server_tool_use: { web_search_requests: 4 } } });
+  const r = await withExpedition({ id: "web1", thread: "t-web1" }, () => runAgent(specWith([], HAIKU) as any, "Look it up", { plain: true }));
+  assert.equal(r.status, "done");
+  assert.ok(Math.abs(r.costUsd! - (5 * (1_000 * 0.1 + 29_000 * 0.01 + 100 * 0.5) / 1e6 + 0.04)) < 1e-9, `${r.costUsd}`);
+  assert.equal(r.usage.cacheRead, 145_000, "the usage itself is still everything that was read");
+});
+
+test("only the rounds past the step are dearer, a round with no model named is the one asked, and a compaction's round is paid for", () => {
+  const turn = { input: 1, output: 1, cacheRead: 1, cacheWrite: 0, searches: 1 };
+  const cheap = (40_000 * 0.1) / 1e6, dear = (120_000 * 0.5) / 1e6;
+  assert.ok(Math.abs(replyCost(HAIKU, turn, [round(40_000, 0), round(120_000, 0, 0, { model: null })]) - (cheap + dear + 0.01)) < 1e-9);
+  assert.ok(Math.abs(replyCost(HAIKU, turn, [round(40_000, 0, 0, { type: "compaction" }), round(40_000, 0)]) - (2 * cheap + 0.01)) < 1e-9);
+  assert.equal(replyCost(HAIKU, turn, []), replyCost(HAIKU, turn, null), "no rounds listed: the usage as it stands");
+});
+
+test("a run far past its window is made small enough for the point, not just for the window", async () => {
+  // compactAt off lets it grow; turned on again, the next request is already past the hard ceiling.
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0 }));
+  let step = 0;
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    if (++step === 24) writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0.7 }));
+    return step <= 24 ? { text: "w".repeat(164_000), tools: [{ name: "read_file", input: { path: `t${step}.ts` } }] } : { text: "Done." };
+  };
+  const r = await withExpedition({ id: "past1", thread: "t-past1" }, () => runAgent(specWith([readerTool(() => "tiny")], "claude-sonnet-5-6") as any, "Go on", { plain: true }));
+  assert.equal(r.status, "done");
+  const sizes = mainRequests().map((s) => reqSizeOf(s.body));
+  assert.ok(sizes.at(-2)! > 900_000 && sizes.at(-1)! < 220_000, sizes.join(", "));
+});
+
+test("a Haiku 5.5 run with a large system prompt keeps room for its messages, and isn't summarised every few turns", async () => {
+  let step = 0, summaries = 0;
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) { summaries++; return { whole: true, text: SUMMARY }; }
+    return ++step <= 40 ? { text: "w".repeat(10_000), tools: [{ name: "read_file", input: { path: `t${step}.ts` } }] } : { text: "Done." };
+  };
+  const spec = { ...specWith([readerTool(() => "tiny")], HAIKU), persona: "p".repeat(85_000 * 4) };
+  const r = await withExpedition({ id: "fix1", thread: "t-fix1" }, () => runAgent(spec as any, "Go on", { plain: true }));
+  assert.equal(r.status, "done");
+  const messages = mainRequests().map((s) => tokensOf(s.body.messages));
+  assert.ok(Math.max(...messages) > 30_000, messages.join(", "));
+  assert.ok(summaries <= 5, `${summaries} summaries over 100k tokens of messages`);
+  const trigger = mainRequests()[0].body.context_management.edits[0].trigger.value;
+  assert.ok(trigger === 120_000, `the API's own clearing waits as well (${trigger})`);
+});
+
+test("where the provider counts more tokens than estimated, a Haiku 5.5 run is made smaller that much sooner", async () => {
+  let step = 0;
+  const real = (body: any) => Math.round(reqSizeOf(body) * 1.3);
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    const usage = { input_tokens: real(body), output_tokens: 10 };
+    return ++step <= 12 ? { usage, tools: [{ name: "read_file", input: { path: `t${step}.ts` } }] } : { usage, text: "Done." };
+  };
+  const r = await withExpedition({ id: "real1", thread: "t-real1" }, () => runAgent(specWith([readerTool((i) => `FILE ${i.path}\n` + "z".repeat(40_000))], HAIKU) as any, "Read them", { plain: true }));
+  assert.equal(r.status, "done");
+  const sizes = mainRequests().map((s) => real(s.body));
+  assert.ok(Math.max(...sizes) > 85_000 && Math.max(...sizes) <= 100_000, sizes.join(", "));
 });

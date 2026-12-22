@@ -17,7 +17,7 @@ chmodSync(fakeClaude, 0o755);
 process.env.CLAUDE_CODE_EXECUTABLE = fakeClaude;
 writeFileSync(".env", "SECRET=nope\n");
 
-const { useQueryForTests } = await import("./claude-code.provider.ts");
+const { oneCall, useQueryForTests } = await import("./claude-code.provider.ts");
 const { runDirect, runExpedition } = await import("../services/run/quartermaster.service.ts");
 const { onEvent } = await import("../services/run/events.service.ts");
 const { setBudgetUsd } = await import("../services/outposts/settings.service.ts");
@@ -660,4 +660,12 @@ test("a refused or cut-off session ends the crew member's run that way, saying s
   assert.equal(cut?.status, "cut_off");
   assert.match(cut!.text, /part of the answer[\s\S]*\[Stopped: the model reached its token limit/);
   assert.doesNotMatch(cut!.text, /API Error/, "the made-up error message isn't the answer");
+});
+
+test("one call that ends with no total from Claude Code is costed reply by reply, not as one long prompt", async () => {
+  const reply = (id: string) => ({ type: "assistant", parent_tool_use_id: null, message: { id, content: [{ type: "text", text: id }], usage: { input_tokens: 0, output_tokens: 1_000, cache_read_input_tokens: 60_000, cache_creation_input_tokens: 0 } } });
+  useQueryForTests((async function* () { yield reply("one"); yield reply("two"); }) as any);
+  const r = await oneCall({ model: "claude-haiku-5-5", system: "s", tools: [], task: "t", signal: new AbortController().signal, inContext: (fn) => fn(), onTool: () => {} });
+  assert.equal(r.usage.cacheRead, 120_000);
+  assert.ok(Math.abs(r.costUsd - 2 * (60_000 * 0.01 + 1_000 * 0.5) / 1e6) < 1e-9, `${r.costUsd}`);
 });

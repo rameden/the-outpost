@@ -34,7 +34,7 @@ import { createInterface } from "node:readline";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
-import { costOf } from "../services/run/costs.service.js";
+import { costOf, plainCostOf } from "../services/run/costs.service.js";
 import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
 import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { w } from "../services/crew/words.service.js";
@@ -526,7 +526,8 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
     if (metered) spend(costOf(price, u));
   };
   const usage = () => (reported ? real : est);
-  const costNow = () => (!metered ? 0 : reported ? costOf(price, real) : spentLive);
+  // (What a CLI reports is a whole turn's requests added up, so a price step can't be told from it.)
+  const costNow = () => (!metered ? 0 : reported ? plainCostOf(price, real) : spentLive);
   const soFar = () => ({ text: text || pendingText.trim(), turns: served + prompts, usage: { ...usage() }, costUsd: costNow(), spentLive, metered });
   const flushText = () => {
     const t = pendingText.trim();

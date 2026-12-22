@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { rateOf } from "../src/services/run/costs.service.ts";
+import { contextWindow } from "../src/providers/windows.provider.ts";
 import { POLICY, profileTask, routeId, selectRoute, type CandidateSnapshot, type Policy, type Route, type SessionState, type Tier } from "../src/services/routing/routing.service.ts";
 import { ROUTING_CASES, SIZE_TOKENS, type RoutingCase, type RoutingKind, type Stakes } from "./routing-cases.ts";
 
@@ -24,7 +25,7 @@ const RANK: Partial<Record<Tier, number>> = { haiku: 0, sonnet: 1, opus: 2, fron
 export function evalRoutes(policy: Policy = POLICY): Route[] {
   return MODELS.flatMap(([model, tier]) => (policy.effortsByTier[tier] ?? [undefined]).map((effort): Route => ({
     id: routeId(model, effort), model, provider: "anthropic", effort, tier, price: rateOf(model) ?? null,
-    caps: { images: true, tools: true, serverTools: true, contextTokens: 200_000, maxOutput: 32_000, managesContext: true },
+    caps: { images: true, tools: true, serverTools: true, contextTokens: contextWindow(model) ?? 200_000, maxOutput: 32_000, managesContext: true },
   })));
 }
 
