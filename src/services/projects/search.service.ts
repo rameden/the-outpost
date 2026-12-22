@@ -84,12 +84,19 @@ export async function listFiles(dir: string): Promise<FileList> {
   return listWithoutRipgrep(dir);
 }
 
+// On a Mac a name with its accents apart opens the same file as the composed one, and git can list both: as it
+// was added, and as an untracked file. (On Linux they can be two files.)
+function oncePerName(files: string[]): string[] {
+  const seen = new Set<string>();
+  return files.filter((f) => { const name = f.normalize("NFC"); return !seen.has(name) && !!seen.add(name); });
+}
+
 function listWithoutRipgrep(dir: string): FileList {
   if (!inCamp(dir)) {
     try { // a repository knows its own files, minus what it ignores
       const out = execFileSync("git", ["ls-files", "-z", "-co", "--exclude-standard"], { cwd: dir, encoding: "utf8", maxBuffer: 200_000_000, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 15_000 });
       const files = out.split("\0").filter((f) => f && !/(^|\/)(\.env[^/]*|\.DS_Store)$/.test(f) && !f.split("/").includes("node_modules"));
-      return { files, truncated: false };
+      return { files: process.platform === "darwin" ? oncePerName(files) : files, truncated: false };
     } catch { /* not a repository, or git took too long: walk it */ }
   }
   const files: string[] = [];

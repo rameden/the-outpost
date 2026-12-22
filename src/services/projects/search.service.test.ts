@@ -139,6 +139,18 @@ for (const withRg of engines) {
   });
 }
 
+for (const withRg of engines) test(`${withRg ? "ripgrep" : "built-in"}: a file git lists under both forms of its name is found once on a Mac`, { skip: process.platform !== "darwin" }, async () => {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-forms-")));
+  writeFileSync(join(dir, "re\u0301.md"), "TREASURE\n");
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["-c", "core.precomposeunicode=false", "add", "-A"], { cwd: dir });
+  execFileSync("git", ["config", "core.precomposeunicode", "true"], { cwd: dir });
+  assert.equal(execFileSync("git", ["ls-files", "-z", "-co"], { cwd: dir, encoding: "utf8" }).split("\0").filter(Boolean).length, 2, "git lists it twice");
+  useRipgrepForTests(withRg);
+  assert.equal((await listFiles(dir)).files.length, 1);
+  assert.equal((await searchText(dir, { pattern: "TREASURE", limit: 50, accept: () => true, globToRegex })).matches.length, 1);
+});
+
 test("outline: a file's declarations with line numbers, without reading it all", async () => {
   const source = [
     'import React from "react";',

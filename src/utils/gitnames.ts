@@ -21,12 +21,13 @@ export function diffNames(part: string): [string, string] | null {
   return m && [gitName(m[1]).slice(2), gitName(m[2]).slice(2)];
 }
 
-/** A diff whose --- and +++ lines carry the names as they are (git also ends one that has a space in it with a tab). */
+/** A diff whose ---, +++ and "Binary files" lines carry the names as they are (git also ends one that has a space in it with a tab). */
 export function plainHeaders(diff: string): string {
   let header = false; // only there: a removed line of text may start with "-- " too
   return diff.split("\n").map((line) => {
     if (line.startsWith("diff --git ")) header = true;
     else if (line.startsWith("@@")) header = false;
+    if (header && line.startsWith("Binary files ")) return line.replace(new RegExp(QUOTED, "g"), (name) => gitName(name));
     return header && /^(---|\+\+\+) /.test(line) ? line.slice(0, 4) + gitName(line.slice(4).replace(/\t$/, "")) : line;
   }).join("\n");
 }

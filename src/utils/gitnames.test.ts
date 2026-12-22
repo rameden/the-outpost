@@ -28,4 +28,6 @@ test("a diff's headers give the names, and its text is left as it is", () => {
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
   writeFileSync(join(dir, "plain.md"), "");
   assert.ok(plainHeaders(git("diff")).includes('\n--- "text"\n'), "a removed line that looks like a header");
+  writeFileSync(join(dir, "caf\u00e9.md"), "\0");
+  assert.ok(plainHeaders(git("-c", "core.quotePath=true", "diff", "--src-prefix=a/", "--dst-prefix=b/")).includes("\nBinary files a/caf\u00e9.md and b/caf\u00e9.md differ\n"));
 });
