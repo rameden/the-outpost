@@ -6319,6 +6319,38 @@ function AskPlanRows({ body }: { body: string }) {
   );
 }
 
+/** App patch (parts-sync.ts). The command or call an approval is for. A long one shows its first 300px (--ask-clip), with a button under it that says how long it is and shows the rest, or puts it away again. */
+function AskCommand({ body, noun }: { body: string; noun: string }) {
+  const [all, setAll] = React.useState(false);
+  const [long, setLong] = React.useState(false);
+  const wrap = React.useRef<HTMLDivElement>(null);
+  const box = React.useRef<HTMLDivElement>(null);
+  const id = React.useId();
+  // Measured, not counted: one line can wrap to twenty. Again when its width changes, or a fold it's in opens. Shown whole, it stays long, so it can be put away.
+  React.useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || all) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    watch?.observe(el);
+    return () => watch?.disconnect();
+  }, [body, all]);
+  // Put away from its far end, its start would be left above the window: it comes back into view.
+  const flip = () => { setAll(!all); if (all) requestAnimationFrame(() => wrap.current?.scrollIntoView?.({ block: "nearest" })); };
+  const lines = body.trimEnd().split("\n").length;
+  return (
+    <div className="pc-ask__cmd" ref={wrap} data-clipped={(long && !all) || undefined}>
+      <div className={cx("pc-ask__body pc-ask__body--cmd", !all && "pc-ask__body--clip")} id={id} ref={box}>{body}</div>
+      {long && (
+        <button type="button" className="pc-more__btn" aria-expanded={all} aria-controls={id} onClick={flip}>
+          {all ? "Show less" : `Show the whole ${noun}${lines > 1 ? ` (${lines} lines)` : ""}`}<Icon name={all ? "chevronUp" : "chevron"} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** An approval card: a plan, a shell command, a connector call, a question, or a review or pull request description to put on GitHub as the person. A 2px accent edge on the accent tint, lifted, until it's answered; then a quiet record. */
 export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {
   const pw = packWords(words);
@@ -6356,7 +6388,7 @@ export function AskCard({ kind, title, body, plain, note, like, outcome, held, o
               <dl>{plain.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
             </div>
           )}
-          <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>
+          {cmd ? <AskCommand body={body} noun={kind === "tool" ? "call" : "command"} /> : <div className="pc-ask__body">{body}</div>}
         </Disclosure>
       </div>
     );
@@ -6377,7 +6409,8 @@ export function AskCard({ kind, title, body, plain, note, like, outcome, held, o
         </div>
       )}
       {written ? <Disclosure summary="The plan as it was written"><div className="pc-ask__body">{body}</div></Disclosure>
-        : kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}
+        : kind === "plan" ? <AskPlanRows body={body} />
+        : cmd ? <AskCommand body={body} noun={kind === "tool" ? "call" : "command"} /> : <div className="pc-ask__body">{body}</div>}
       {resolved ? (
         <>
           <div className="pc-ask__outcome">{outcome}</div>
