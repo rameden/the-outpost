@@ -9,6 +9,7 @@ import { StandupConflict, assignStandupTicket, loadStandup, saveStandupSettings,
 import { checkLinear, connectLinear, disconnectLinear, linearTeams, pulledIssues, saveLinearFilter } from "../services/integrations/linear.service.js";
 import { uploadSaver, type TicketTracker } from "../services/integrations/tracker.service.js";
 import { TRACKERS, trackerNamed } from "../services/integrations/trackers.service.js";
+import { PeopleError, addPerson, peopleOf, removePerson } from "../services/integrations/ticketpeople.service.js";
 import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
 import { acceptTools as acceptMcpTools, reconnect as reconnectMcp, toolChanges as mcpToolChanges } from "../services/integrations/mcp.service.js";
@@ -23,7 +24,7 @@ const standupAssignOnce = createOnce();
 
 // What Jira, Google Calendar and Slack's services throw: something you can put right is a 400,
 // anything else is the other side's fault (502); Slack's set-up says its own status.
-const trackerFault = (t: TicketTracker) => (e: unknown) => (t.fixable(e) ? 400 : 502);
+const trackerFault = (t: TicketTracker) => (e: unknown) => (e instanceof PeopleError ? e.status : t.fixable(e) ? 400 : 502);
 const jiraFault = trackerFault(trackerNamed("jira")), linearFault = trackerFault(trackerNamed("linear"));
 const figmaFault = (e: unknown) => (e instanceof FigmaError && e.fixable ? 400 : 502);
 const calendarFault = (e: unknown) => (e instanceof CalendarError && e.fixable ? 400 : 502);
@@ -59,6 +60,17 @@ const ticketRoutes = (t: TicketTracker): Route[] => {
       const ticket = await t.read(body.key, save);
       return send(res, 200, { ...attachTicket(ticket.key, `${t.note}\n\n${ticket.text}\n`, save.batch), summary: ticket.summary, url: ticket.url, images: ticket.images });
     }, { fails }),
+    // Whose tickets count when nobody is watching (ticketpeople.service.ts): the list you keep, your own
+    // account there, and people of the tracker's own to add (?q= part of a name). The list comes even
+    // when the tracker can't be asked for the other two.
+    get(`${at}/people`, async ({ res, url }) => {
+      const [me, found] = await Promise.all([t.me().catch(() => null), t.people(url.searchParams.get("q") ?? "").then((list) => ({ list }), (e: any) => ({ list: [], problem: String(e?.message ?? e).slice(0, 300) }))]);
+      return send(res, 200, { people: peopleOf(t.id), me, found: found.list, ...("problem" in found ? { problem: found.problem } : {}) });
+    }, { fails }),
+    // Add someone ({ add: { id, name } }: on this machine only, since it lets what they write start
+    // work by itself) or take someone off ({ remove: id }: from anywhere).
+    post(`${at}/people`, { add: sent, remove: sent }, ({ req, res, body }) =>
+      send(res, 200, { people: body.add ? addPerson(t.id, body.add, { here: fromHere(req) }) : removePerson(t.id, body.remove) }), { fails }),
     // What the camp may write to it ({ on, startStatus, reviewStatus, prStatus, doneStatus }): nothing unless on.
     post(`${at}/write`, whole, ({ res, body }) => send(res, 200, t.saveWriteSettings(body))),
   ];

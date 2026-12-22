@@ -10,6 +10,7 @@
 import { OUTPOST } from "../../config/outpost.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import type { WriteInput } from "../outposts/settings.service.js";
+import type { Person, Standing } from "./ticketpeople.service.js";
 
 export type TrackerId = "jira" | "linear";
 
@@ -34,6 +35,11 @@ export type TicketPull = { tickets: TicketCard[]; more: boolean };
 // save: put one image somewhere the crew can open it, and say where (a path). Without it, no
 // image is downloaded and the text only says what's there.
 export type SaveImage = (name: string, bytes: Buffer) => string;
+// Whose words a read hands over (ticketpeople.service.ts). "everyone": you brought the ticket to the
+// crew, so all of it, with the people who aren't on your list marked. "counted": nobody is watching,
+// so only what you and the people on your list wrote; a ticket that isn't theirs alone comes back
+// as its key and why, with no summary.
+export type Whose = "everyone" | "counted";
 export type ReadTicket = { key: string; summary: string; url: string; text: string; images: { name: string; path: string }[] };
 
 // The ticket a conversation is working on, by the tracker it's in: at most one of these is set.
@@ -70,7 +76,12 @@ export interface TicketTracker {
   detail(key: string): Promise<TicketDetail>;                // one ticket in full, for the page
   closed(key: string): Promise<boolean>;                     // is it done (or cancelled) now? One light read, for the done-chat watch
   image(key: string, id: string): Promise<{ type: string; bytes: Buffer }>; // one of that ticket's images, for the page
-  read(key: string, save?: SaveImage): Promise<ReadTicket>;  // one ticket as text, for the crew
+  read(key: string, save?: SaveImage, whose?: Whose): Promise<ReadTicket>;  // one ticket as text, for the crew
+  // Whether a ticket is yours or your listed people's alone (ticketpeople.service.ts). since: asked by
+  // a trigger, when it last looked: whoever changed the ticket after that must count too.
+  standing(key: string, window?: { since: string | undefined }): Promise<Standing>;
+  me(): Promise<Person | null>;                              // your own account there, which always counts; null when it won't say
+  people(query: string): Promise<Person[]>;                  // people to offer for that list: its own, by its own ids
   tool(): Tool;                        // the crew's own tool for it (read-only)
   writeSettings(): WriteBack;          // what it may write, and when
   saveWriteSettings(input: WriteInput): WriteBack;

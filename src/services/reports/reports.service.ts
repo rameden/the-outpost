@@ -757,6 +757,10 @@ type Detail = (key: string) => Promise<{ summary: string; criteria: string[] }>;
 const fromTracker = (tracker: Tracker): Detail => async (key) => {
   const t = trackerNamed(tracker);
   if (!t.connected()) throw new Error(`${t.name} isn't connected.`);
+  // The title and the criteria are whoever wrote the ticket's words, and a debrief is written with
+  // nobody reading them first: only a ticket that's yours or your listed people's alone gives them
+  // (ticketpeople.service.ts). Any other is told from the conversation's own title, without criteria.
+  if (!(await t.standing(key)).counts) throw new Error(`${key} isn't yours or your listed people's alone.`);
   return t.detail(key);
 };
 const sourceOf = (key: string, tracker?: Tracker): Source => tracker ?? (OUTPOST_KEY.test(key) && getTicket(key) ? "outpost" : "jira");

@@ -68,6 +68,7 @@ type Settings = {
   standup?: { boardId?: number; people?: StandupPersonSetting[]; hidden?: string[] }; // Standup view: Jira board, saved route order, hidden people (standup.service.ts)
   linearFilter?: LinearFilter; // which Linear issues are pulled in (linear.service.ts); yours and not done unless set
   linearWrite?: JiraWrite; // what the camp may write to Linear (linear.service.ts): the same moments as Jira's; nothing unless "on"
+  ticketPeople?: { jira?: TicketPerson[]; linear?: TicketPerson[] }; // whose tickets and comments count when nobody is watching, per tracker, beside your own (ticketpeople.service.ts); nobody's unless listed
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
   smallModel?: string;                      // what does the camp's own small jobs (titles, tidying a memory, suggestions): a Claude model, or "<provider>:<model>", or "auto"
   memoryCare?: { tidy?: boolean; suggest?: boolean; auto?: AutoSetting; generalFeedback?: boolean }; // looking after what the crew remembers (see keeping.service.ts; auto: levels.service.ts; generalFeedback: feedback.service.ts)
@@ -575,6 +576,33 @@ export function setLinearWrite(w: WriteInput) {
     const next = cleanWrite(w);
     if (Object.keys(next).length) s.linearWrite = next; else delete s.linearWrite;
     save(s);
+  });
+}
+// The people whose tickets and comments count in work nobody is watching, per tracker, by the
+// tracker's own id for each (a name can be changed by its owner; the id can't) with the name they
+// were added under. Your own account always counts and isn't kept here. What's kept is only ever
+// what you put there: ticketpeople.service.ts is the rule that reads it.
+export type TicketPerson = { id: string; name: string };
+export const TICKET_PEOPLE_MAX = 200;
+const cleanPeople = (list: unknown): TicketPerson[] => {
+  const out = new Map<string, TicketPerson>();
+  for (const p of Array.isArray(list) ? list : []) {
+    const id = oneLine((p as { id?: unknown })?.id, 128);
+    if (!id || out.has(id)) continue;
+    out.set(id, { id, name: oneLine((p as { name?: unknown })?.name, 120) || id });
+    if (out.size >= TICKET_PEOPLE_MAX) break;
+  }
+  return [...out.values()];
+};
+export const ticketPeople = (tracker: "jira" | "linear"): TicketPerson[] => cleanPeople(read().ticketPeople?.[tracker]);
+export function setTicketPeople(tracker: "jira" | "linear", people: unknown): TicketPerson[] {
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = cleanPeople(people), all = { ...(s.ticketPeople ?? {}) };
+    if (next.length) all[tracker] = next; else delete all[tracker];
+    if (Object.keys(all).length) s.ticketPeople = all; else delete s.ticketPeople;
+    save(s);
+    return next;
   });
 }
 export const LINEAR_FILTER_DEFAULT: Required<LinearFilter> = { team: "", state: "", assignee: "me", label: "" };

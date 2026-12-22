@@ -43,8 +43,13 @@ let board: Issue[] = [];
 let cut = 0;
 let duringRead: (() => void) | null = null; // something that happens in Linear while a look is reading it
 const asked: (string | undefined)[] = [];
+// Whose each ticket is, as the stand-in tracker tells it (ticketpeople.service.ts), and what was asked of it.
+const theirs: Record<string, import("../integrations/ticketpeople.service.ts").Standing> = {};
+const stood: { key: string; since?: string }[] = [];
 const sources = {
   githubIssues: async () => ({ items: [] }), githubPulls: async () => ({ items: [] }), jiraTickets: async () => ({ items: [] }), jiraText: async () => "", linearText: async () => "",
+  // (Every ticket here is your own unless a test says otherwise: `theirs` names the ones that aren't.)
+  ticketStanding: async (_kind: string, key: string, since?: string) => { stood.push({ key, since }); return theirs[key] ?? { counts: true as const }; },
   linearIssues: async (_filter: unknown, since?: string) => {
     asked.push(since);
     const hits = board.filter((i) => !since || i.updated >= since).sort((a, b) => b.updated.localeCompare(a.updated));

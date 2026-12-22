@@ -9,6 +9,7 @@ import { ask } from "./Confirm.tsx";
 import { say } from "../services/bus.service.ts";
 import { JiraStandupBoard } from "./JiraStandupBoard.tsx";
 import { JiraWriteBack } from "./JiraWriteBack.tsx";
+import { TicketPeople } from "./TicketPeople.tsx";
 
 import { w as word } from "../utils/words.ts";
 
@@ -56,6 +57,7 @@ export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => vo
               : j.tokenPlace && <div className="meta">The API token is kept in {tokenHome(j)}.</div>)}
             {error && <Banner tone="bad" title={error} />}
             <div className="meta">Which tickets are pulled in is set on the Tickets page. <Button small variant="quiet" onClick={() => say({ do: "command", name: "tickets" })}>Open Tickets</Button></div>
+            <TicketPeople S={S} tracker="jira" refresh={refresh} />
             <JiraStandupBoard S={S} refresh={refresh} />
             <JiraWriteBack S={S} refresh={refresh} />
           </PlateBody>
