@@ -21,7 +21,8 @@
 // \xNN, and the command then needs bash or zsh (Curl.bash).
 
 import type { BrowserRequestDetails } from "../../../src/shared/browser.ts";
-import { credentialName, MASKED } from "../../../src/shared/reportbuild.ts";
+import { MASKED, trimAddress } from "../../../src/shared/masking.ts";
+import { credentialName, requestWord, wholeParam } from "../../../src/utils/secretnames.ts";
 import { isSecretHeader } from "./devtools.ts";
 
 // ---- what signs a request in ----
@@ -40,13 +41,12 @@ const header = (h: Record<string, string> | undefined, name: string) => {
 // session's id, a signature, an auth value, secrets in the plural, and "tokens", "code" or "key" as
 // the whole name (max_tokens and prompt_tokens are counts, as an API names them). A CORS header
 // (Access-Control-Allow-Credentials) only says whether credentials may be sent.
-const REQUEST_WORD = /^(session|sess|sid|sessid|auth|jwt|hmac|sig|signature|secrets|csrf|xsrf)$/;
 const wordsOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 export const secretName = (name: string): boolean => {
   let n = name;
   try { n = decodeURIComponent(name); } catch { /* as it is */ }
   if (/^access-control-/i.test(n)) return false;
-  return credentialName(n) || wordsOf(n).some((w) => REQUEST_WORD.test(w)) || /^(code|key|tokens)$/i.test(n);
+  return credentialName(n) || requestWord(n) || /^(code|key|tokens)$/i.test(n);
 };
 
 // A name that's a secret's but for what makes it read as a count: a plural (refresh_tokens,
@@ -79,23 +79,10 @@ const ADDRESS_HEADERS = new Set(["location", "referer", "content-location"]);
 const secretPair = (p: string) => { const i = p.indexOf("="); return i > 0 && secretField(p.slice(0, i), p.slice(i + 1)); };
 const secretPairs = (pairs: string) => pairs.split("&").some(secretPair);
 const maskPairs = (pairs: string) => pairs.split("&").map((p) => (secretPair(p) ? `${p.slice(0, p.indexOf("="))}=${MASKED}` : p)).join("&");
-// An address's parameters, in its query and in a fragment that carries them (#access_token=…, where
-// a sign-in hands a token back, or a hash router's #/callback?code=…).
-function paramsOf(url: string): { at: number; pairs: string }[] {
-  const out: { at: number; pairs: string }[] = [];
-  const hash = url.indexOf("#");
-  const before = hash < 0 ? url : url.slice(0, hash);
-  const q = before.indexOf("?");
-  if (q >= 0) out.push({ at: q + 1, pairs: before.slice(q + 1) });
-  if (hash >= 0) {
-    const fragment = url.slice(hash + 1), fq = fragment.indexOf("?");
-    if (fq >= 0) out.push({ at: hash + 1 + fq + 1, pairs: fragment.slice(fq + 1) });
-    else if (fragment.includes("=")) out.push({ at: hash + 1, pairs: fragment });
-  }
-  return out;
-}
-const secretAddress = (url: string) => paramsOf(url).some((p) => secretPairs(p.pairs));
-const maskAddress = (url: string) => paramsOf(url).reverse().reduce((u, p) => u.slice(0, p.at) + maskPairs(p.pairs) + u.slice(p.at + p.pairs.length), url);
+// An address goes through the one function everything else does (src/shared/masking.ts), with this
+// file's own judge of a name, which leaves a count alone.
+const maskAddress = (url: string) => trimAddress(url, { keep: "names", secret: (name, value) => secretField(name, value) || wholeParam(name) });
+const secretAddress = (url: string) => maskAddress(url) !== url;
 
 // A body's own shape: JSON, a posted form, or neither (whose keys and tokens can't be looked for).
 // One that starts as JSON does and doesn't parse is neither, whatever else it looks like.
