@@ -4,12 +4,13 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const dir = enterSandbox("schedlock");
-const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_LOCK, runJob, jobRunner, INBOX_PATH } = await import("./scheduler.service.ts");
+const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_LOCK, runJob, jobRunner, INBOX_PATH, INBOX_KEEP, INBOX_SLACK, inboxEntries, toInbox } = await import("./scheduler.service.ts");
 const { loadJobs, saveJobs, approveScript, claimJob, claimSlot } = await import("./jobs.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { markCampClosing } = await import("../run/oplog.service.ts");
@@ -424,4 +425,41 @@ test("a slot is given back only while the job still carries that claim's stamp",
     await runJob(stale, undefined, undefined, { asked: true });
     assert.equal(jobNow("digest").lastRun, newer, "asked for");
   });
+});
+
+// ---------- The inbox's length ----------
+
+const { ARCHIVE_DIR } = await import("../../stores/archive.store.ts");
+const many = (n: number) => Array.from({ length: n }, (_, i) => `\n## Entry ${i + 1}\n\nBody ${i + 1}\n\n### A part of it\n`).join("");
+const archived = () => (existsSync(`${ARCHIVE_DIR}/inbox`) ? readdirSync(`${ARCHIVE_DIR}/inbox`, { recursive: true }).map(String).filter((f) => f.endsWith(".gz")) : []);
+
+test("a long inbox keeps its newest entries, and the older ones go to the archive", () => {
+  rmSync(ARCHIVE_DIR, { recursive: true, force: true });
+  const most = INBOX_KEEP + INBOX_SLACK;
+  writeFileSync(INBOX_PATH, many(most - 1));
+  toInbox(`Entry ${most}`, "Body");
+  assert.equal(inboxEntries(5000).length, most, "not over yet");
+  assert.deepEqual(archived(), []);
+  toInbox(`Entry ${most + 1}`, "Body");
+  const left = inboxEntries(5000);
+  assert.equal(left.length, INBOX_KEEP);
+  assert.equal(left[0].heading, `Entry ${most + 1}`);
+  assert.equal(left.at(-1)!.heading, `Entry ${INBOX_SLACK + 2}`);
+  assert.match(left.at(-1)!.body, /Body \d+\n\n### A part of it/);
+  const [file, ...more] = archived();
+  assert.deepEqual(more, []);
+  const gone = gunzipSync(readFileSync(`${ARCHIVE_DIR}/inbox/${file}`)).toString("utf8");
+  assert.equal(gone.match(/^## /gm)!.length, INBOX_SLACK + 1);
+  assert.ok(gone.includes("## Entry 1\n") && gone.includes(`## Entry ${INBOX_SLACK + 1}\n`));
+});
+
+test("an inbox whose older entries can't be archived keeps them, and the new entry", () => {
+  rmSync(ARCHIVE_DIR, { recursive: true, force: true });
+  writeFileSync(ARCHIVE_DIR, "in the way");
+  try {
+    writeFileSync(INBOX_PATH, many(INBOX_KEEP + INBOX_SLACK));
+    toInbox("The new one", "Body");
+    assert.equal(inboxEntries(5000).length, INBOX_KEEP + INBOX_SLACK + 1);
+    assert.equal(inboxEntries(1)[0].heading, "The new one");
+  } finally { rmSync(ARCHIVE_DIR, { force: true }); rmSync(INBOX_PATH, { force: true }); }
 });

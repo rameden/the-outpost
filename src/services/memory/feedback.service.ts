@@ -14,7 +14,9 @@
 //   - A thumbs-down has the run's rules checked by the small model, if they haven't been (rulecheck.service.ts).
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { appendLine } from "../../utils/atomic.js";
+import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
+import { withFileLock } from "../../utils/filelock.js";
+import { failed } from "../../stores/errlog.store.js";
 import { GENERAL, getProject, history, historyVersion, projectOf } from "../projects/conversations.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { emit } from "../run/events.service.js";
@@ -164,13 +166,25 @@ function skippedRuns(): Set<string> {
   skippedCache = { key, ids };
   return ids;
 }
+// A skip only matters while its run could still be on the list, which is UNRATED_DAYS from when it
+// ran. So once the oldest skip is 60 days old, those past 30 days are dropped: the list never sees
+// those runs again. They're only ids, so nothing goes to the archive.
+const SKIPPED_LOCK = campFile("rate-skipped.lock");
+function trimSkipped(now: number) {
+  const all = readJsonl<{ time: string; expedition: string }>(SKIPPED_PATH);
+  const past = (days: number) => (s: { time: string }) => now - Date.parse(s?.time) > days * 86_400_000;
+  if (all.some(past(60))) writeAtomic(SKIPPED_PATH, all.filter((s) => s && !past(30)(s)).map((s) => JSON.stringify(s)).join("\n") + "\n");
+}
 // Skip a run on the Rate page: it was neither good nor bad, so it leaves the list (and the
 // header's count) without a thumb. It can still be rated under the answer later.
-export function skipRating(expedition: string): void {
+export function skipRating(expedition: string, now = Date.now()): void {
   const turn = turnOf(expedition);
   if (!turn) throw new Error("That run isn't on record, so there's nothing to skip.");
   if (skippedRuns().has(expedition)) return;
-  appendLine(SKIPPED_PATH, JSON.stringify({ time: new Date().toISOString(), expedition }));
+  withFileLock(SKIPPED_LOCK, () => {
+    appendLine(SKIPPED_PATH, JSON.stringify({ time: new Date(now).toISOString(), expedition }));
+    try { trimSkipped(now); } catch (e) { failed("trimming the skipped runs", e); }
+  });
   emit({ type: "changed", what: "unrated" });
 }
 // The turns still to rate, newest first (the rules above).

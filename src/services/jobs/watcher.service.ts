@@ -14,7 +14,7 @@
 // orphan its watcher. Mae's earlier label (app.mae.watch) and the app's older names still count
 // as Mae's watcher, and installing Mae's replaces them.
 
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync } from "node:fs";
 import { escapeMarkup as xml } from "../../utils/text.js";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -39,6 +39,36 @@ export function watchLabel(dir: string, root = CODE_ROOT): string {
 export const watchLabels = (dir: string, root = CODE_ROOT) => [watchLabel(dir, root), ...(isMae(dir, root) ? OLD_MAE_LABELS : [])];
 
 export const watchLog = (dir: string) => join(resolve(dir), campFile("watch.log"));
+
+// The log is launchd's to write (it opens it for each run and hands it to the watch as its output),
+// so nothing else limits it. Each watch looks at it as it starts: past WATCH_LOG_MAX it becomes
+// watch.log.1, in place of the one before, and the next run starts a new one. So there's at most
+// the last two, with the outpost open or closed. The run that moved it still writes to the old one.
+export const WATCH_LOG_MAX = 1_000_000;
+export function rotateWatchLog(log: string, max = WATCH_LOG_MAX): boolean {
+  try {
+    if (statSync(log).size <= max) return false;
+    renameSync(log, `${log}.1`);
+    return true;
+  } catch { return false; } // none yet, or it can't be moved: the watch runs all the same
+}
+
+// Is this line the last thing the log says? launchd starts a new watch every minute, so "standing
+// by" would be written every minute the outpost is open. Only when `out` (this run's output) is
+// the log: a terminal, or cron's mail, hasn't been told.
+export function logSaysLast(line: string, log: string, out = 1): boolean {
+  let fd: number | undefined;
+  try {
+    const mine = fstatSync(out), st = statSync(log);
+    if (mine.ino !== st.ino || mine.dev !== st.dev) return false;
+    const want = Buffer.from(`${line}\n`);
+    const from = Math.max(0, st.size - want.length - 1); // and the newline before it, unless it's the first line
+    const tail = Buffer.alloc(st.size - from);
+    fd = openSync(log, "r");
+    readSync(fd, tail, 0, tail.length, from);
+    return from === 0 ? tail.equals(want) || tail.equals(Buffer.from(`\n${line}\n`)) : tail.equals(Buffer.from(`\n${line}\n`));
+  } catch { return false; } finally { if (fd !== undefined) closeSync(fd); }
+}
 
 // Where launchd agents for this user live. CAMP_LAUNCH_AGENTS points it elsewhere (the tests do).
 export const launchAgentsDir = (env: NodeJS.ProcessEnv = process.env) => env.CAMP_LAUNCH_AGENTS || join(homedir(), "Library", "LaunchAgents");

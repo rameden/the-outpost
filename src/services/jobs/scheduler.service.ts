@@ -9,7 +9,9 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
 import type { AgentResult } from "../run/agent.service.js";
-import { makeStateDir, PRIVATE_FILE, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
+import { makeStateDir, PRIVATE_FILE, readJsonOr, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
+import { withFileLock } from "../../utils/filelock.js";
+import { archiveText } from "../../stores/archive.store.js";
 import { changingJobs, giveBackSlot, lookedUpTo, settleClock, tellJobProblems, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
 import { turnsOf } from "../../stores/threads.store.js";
@@ -293,9 +295,25 @@ export function underEntry(body: string): string {
   return lines.map((line, i) => (levels[i] === null ? line : `${"#".repeat(Math.min(6, levels[i]! + 3 - top))}${line.slice(levels[i]!)}`)).join("\n");
 }
 
+// The inbox keeps its newest INBOX_KEEP entries (the page shows 30); once there are INBOX_SLACK more,
+// the older ones go to the archive, and only once they're in it. Under the lock toInbox appends
+// under, since the watcher and the server both write here.
+export const INBOX_KEEP = 500, INBOX_SLACK = 100;
+const INBOX_LOCK = campFile("inbox.lock");
+function trimInbox() {
+  const text = readFileSync(INBOX_PATH, "utf8");
+  const starts = [...text.matchAll(/^## /gm)].map((m) => m.index);
+  if (starts.length <= INBOX_KEEP + INBOX_SLACK) return;
+  const at = starts[starts.length - INBOX_KEEP];
+  if (archiveText("inbox", "inbox", text.slice(0, at), "md")) writeAtomic(INBOX_PATH, `\n${text.slice(at)}`);
+}
+
 export function toInbox(heading: string, body: string) {
   makeStateDir(campDir());
-  appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${underEntry(body)}\n`, { mode: PRIVATE_FILE });
+  withFileLock(INBOX_LOCK, () => {
+    appendFileSync(INBOX_PATH, `\n## ${heading}\n\n${underEntry(body)}\n`, { mode: PRIVATE_FILE });
+    try { trimInbox(); } catch (e) { failed("trimming the inbox", e); } // the entry is in, all the same
+  });
   emit({ type: "changed", what: "inbox" });
 }
 
@@ -510,7 +528,7 @@ export function dueJobs(): Job[] {
 }
 
 // The inbox as separate entries, newest first.
-// (Parsed once and kept until the file changes: the page asks for this on every refresh, and the file only grows.)
+// (Parsed once and kept until the file changes: the page asks for this on every refresh, and the file can be long.)
 let inboxCache: { key: string; all: { heading: string; body: string }[] } | null = null;
 export function inboxEntries(limit = 30): { heading: string; body: string; seen: boolean }[] {
   if (!existsSync(INBOX_PATH)) return [];
@@ -532,8 +550,8 @@ export function inboxEntries(limit = 30): { heading: string; body: string; seen:
 }
 
 // What you've marked as read, by heading (each one carries when it was written and by which job).
-// Kept apart from the inbox itself, which only ever grows. Read entries stay in the inbox; they
-// just stop counting towards the badge.
+// Kept apart from the inbox itself, which is only added to. Read entries stay in the inbox until
+// they're among its oldest (trimInbox); they just stop counting towards the badge.
 export const INBOX_SEEN_PATH = campFile("inbox-seen.json");
 function seenHeadings(): Set<string> {
   try {

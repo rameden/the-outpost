@@ -16,6 +16,7 @@ import { say, w } from "./services/crew/words.service.js";
 import { claimSlot, loadJobs } from "./services/jobs/jobs.service.js";
 import { isPaused, pausedNote } from "./stores/pause.store.js";
 import { claimScheduler, dropWatchSlot, dueJobs, handBackLeftSlot, holderText, keepWatchSlot, runJob, schedulerOwner } from "./services/jobs/scheduler.service.js";
+import { logSaysLast, rotateWatchLog, watchLog } from "./services/jobs/watcher.service.js";
 import { failed } from "./stores/errlog.store.js";
 
 const TICK_MS = 30_000;
@@ -28,7 +29,8 @@ async function runDue() {
     if (!standingBy) {
       const held = schedulerOwner();
       const who = held?.owner === "ui" ? w("Hq") : "Another watcher";
-      console.log(`⏸  ${who} is running the scheduled jobs${held ? ` (${holderText(held)} holds camp/scheduler.lock)` : ""}; standing by.`);
+      const line = `⏸  ${who} is running the scheduled jobs${held ? ` (${holderText(held)} holds camp/scheduler.lock)` : ""}; standing by.`;
+      if (!logSaysLast(line, watchLog(process.cwd()))) console.log(line);
     }
     standingBy = true;
     return;
@@ -48,6 +50,7 @@ async function runDue() {
 }
 
 async function main() {
+  rotateWatchLog(watchLog(process.cwd()));
   const args = process.argv.slice(2);
   const runIdx = args.indexOf("--run");
   if (runIdx >= 0) {

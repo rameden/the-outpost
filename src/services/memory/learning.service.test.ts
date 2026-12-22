@@ -4,7 +4,7 @@
 // cache) which never touches the run and never applies anything.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, type Reply } from "../../../tests/helpers/fake-api.ts";
 
@@ -494,4 +494,43 @@ test("reviewTool flags hidden characters (even past 400 chars) and injection phr
   } finally {
     setMemoryCare({ auto: "off" });
   }
+});
+
+// ---------- The log's length ----------
+const { ARCHIVE_DIR } = await import("../../stores/archive.store.ts");
+const spent = (daysAgo: number, costUsd = 0.5): any => ({ time: new Date(Date.now() - daysAgo * 86_400_000).toISOString(), agent: "scout", model: "m", runtime: "api", turns: 1, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, costUsd, memory: 0, skills: 0, refused: 0 });
+const putLog = (rows: any[]) => writeFileSync(L.REVIEW_LOG, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+const sums = () => { const all = L.reviews(); return [all.reduce((n, r) => n + (r.count ?? 1), 0), all.reduce((n, r) => n + r.costUsd, 0)]; };
+const most = L.REVIEW_KEEP + L.REVIEW_SLACK;
+
+test("a long review log is cut to its newest, and what all of them cost still adds up", async () => {
+  rmSync(ARCHIVE_DIR, { recursive: true, force: true });
+  putLog(Array.from({ length: most - 1 }, () => spent(30)));
+  L.logReview(spent(0));
+  assert.equal(L.reviews().length, L.REVIEW_KEEP + 1);
+  assert.deepEqual([L.reviews()[0].kind, L.reviews()[0].count], ["past", L.REVIEW_SLACK]);
+  assert.deepEqual(sums(), [most, most / 2]);
+  assert.equal(readdirSync(`${ARCHIVE_DIR}/review-log`, { recursive: true }).filter((f) => String(f).endsWith(".gz")).length, 1);
+  // Usage's totals count what the line stands for, and its list doesn't show it as a review.
+  const { state } = await import("../outposts/campstate.service.ts");
+  const s = await state(true, undefined, true, null);
+  assert.deepEqual([s.spend.reviews.count, s.spend.reviews.total, s.spend.reviews.today], [most, most / 2, 0.5]);
+  assert.ok(s.reviews.every((r) => r.kind !== "past"));
+  // Cut a second time: the line it left is counted in the next one.
+  putLog([...L.reviews(), ...Array.from({ length: L.REVIEW_SLACK - 2 }, () => spent(20))]);
+  L.logReview(spent(0));
+  assert.equal(L.reviews().filter((r) => r.kind === "past").length, 1);
+  assert.deepEqual(sums(), [most + L.REVIEW_SLACK - 1, (most + L.REVIEW_SLACK - 1) / 2]);
+});
+
+test("this week's reviews are never folded into the one line, nor any that can't be archived", () => {
+  putLog(Array.from({ length: most + 100 }, (_, i) => spent(i < 50 ? 30 : 3)));
+  L.logReview(spent(0));
+  assert.equal(L.reviews().length, most + 101);
+  rmSync(ARCHIVE_DIR, { recursive: true, force: true });
+  writeFileSync(ARCHIVE_DIR, "in the way");
+  putLog(Array.from({ length: most }, () => spent(30)));
+  L.logReview(spent(0));
+  assert.equal(L.reviews().length, most + 1);
+  rmSync(ARCHIVE_DIR, { force: true });
 });

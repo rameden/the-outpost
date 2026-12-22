@@ -4,13 +4,14 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox, REPO } from "../tests/helpers/sandbox.ts";
 
 const dir = enterSandbox("watch");
 const { loadJobs, saveJobs, approveScript, isDue } = await import("./services/jobs/jobs.service.ts");
 const { claimScheduler, releaseScheduler, handBackLeftSlot, inboxEntries, SCHEDULER_LOCK, WATCH_SLOT } = await import("./services/jobs/scheduler.service.ts");
+const { watchLog, WATCH_LOG_MAX } = await import("./services/jobs/watcher.service.ts");
 const { rl } = await import("./tools/tools.tool.ts");
 
 const children: ChildProcess[] = [];
@@ -83,5 +84,31 @@ test("mission control hands back a slot a dead watcher left, once, and leaves a 
   assert.equal(cutOff("slow2"), 1);
   assert.ok(isDue(loadJobs().find((j) => j.name === "slow2")!), "due again, for the next tick to run");
   assert.ok(!existsSync(WATCH_SLOT));
+  releaseScheduler();
+});
+
+test("a watch started every minute says once in its log that it's standing by, and moves a big log aside", { timeout: 120_000 }, async () => {
+  rmSync(SCHEDULER_LOCK, { force: true });
+  assert.ok(claimScheduler("ui")); // the outpost is open: this process
+  const log = watchLog(dir);
+  // As launchd does it: the log opened afresh for each run, to add to.
+  const minute = async () => {
+    const fd = openSync(log, "a");
+    const c = spawn(process.execPath, ["--import", "tsx", join(REPO, "src/watch.ts"), "--once"], { cwd: dir, detached: true, stdio: ["ignore", fd, fd] });
+    closeSync(fd);
+    children.push(c);
+    await exited(c);
+  };
+  const said = (path: string) => readFileSync(path, "utf8").split("\n").filter((l) => l.endsWith("standing by.")).length;
+  rmSync(log, { force: true });
+  await minute(); await minute(); await minute();
+  assert.equal(said(log), 1);
+
+  writeFileSync(log, "x".repeat(WATCH_LOG_MAX) + "\n");
+  await minute(); // moves it, and still writes to the one it was given
+  assert.equal(said(`${log}.1`), 1);
+  await minute(); await minute();
+  assert.equal(said(log), 1);
+  assert.ok(statSync(log).size < 1000);
   releaseScheduler();
 });

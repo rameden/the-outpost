@@ -1,6 +1,7 @@
 // The header's "to rate" count: which finished runs still have no thumb.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../helpers/sandbox.ts";
 
 enterSandbox("unrated");
@@ -112,4 +113,19 @@ test("a skipped run leaves the list and the count for good, with no rating eithe
   fb.skipRating("skip-1"); // skipping again changes nothing
   assert.equal(unrated().count, before - 1);
   assert.throws(() => fb.skipRating("no-such-run"), /isn't on record/);
+});
+
+test("skips of runs too old for the list are let go, and a skip that still counts never is", () => {
+  const skips = () => readFileSync(fb.SKIPPED_PATH, "utf8").trim().split("\n").map((l) => JSON.parse(l).expedition);
+  const skip = (id: string, days: number) => JSON.stringify({ time: new Date(Date.now() - days * DAY).toISOString(), expedition: id });
+  past("late", 13);
+  past("now", 1);
+  writeFileSync(fb.SKIPPED_PATH, [skip("ancient", 59), skip("month", 31), skip("late", 0)].join("\n") + "\n");
+  fb.skipRating("now");
+  assert.deepEqual(skips(), ["ancient", "month", "late", "now"], "left alone until the oldest is two months old");
+  past("more", 1);
+  writeFileSync(fb.SKIPPED_PATH, [skip("ancient", 61), skip("month", 31), skip("fresh", 29), skip("late", 0)].join("\n") + "\n");
+  fb.skipRating("more");
+  assert.deepEqual(skips(), ["fresh", "late", "more"]);
+  assert.ok(!fb.unratedList().some((r) => r.expedition === "late" || r.expedition === "more"), "still off the list");
 });
