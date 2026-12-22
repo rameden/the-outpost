@@ -14,7 +14,7 @@ const FILES: Record<string, unknown> = {
   "limits.json": {}, "velocity.json": {}, "crew.json": [], "packs.json": [], "links.json": [], "goals.json": [], "triggers.json": [],
   "queue.json": [], "providers.json": {}, "conversations.json": { current: "default", list: [] }, "notes.json": [], "tickets.json": [], "listen.json": {}, "voice.json": {},
   "memory-proposals.json": [], "memory-dismissed.json": [], "memory-auto.json": {}, "rules.json": { version: 1, rules: [], archive: [], tombstones: [] },
-  "job-scripts.json": {}, "browser/bookmarks.json": [], "skills-passed.json": [], "ideas-passed.json": [], "jira-moments.json": {}, "gateway.json": {},
+  "job-scripts.json": {}, "browser/bookmarks.json": [], "skills-passed.json": [], "ideas-passed.json": [], "jira-moments.json": {}, "gateway.json": {}, "gateway-runs.json": {},
 };
 // The logs and the inbox: a line each, torn, so it counts for nothing once it can be read.
 const TORN = "{\"torn\n";

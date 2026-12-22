@@ -74,7 +74,7 @@ export const CAMP_FILES = [
   // projects and pull requests
   "links.json", "pulls.json", "prwatch.json", "team-pulls.json", "pr-study.json",
   // connectors
-  "mcp.json", "mcp-auth.json", "mcp-pins.json", "gateway.json", "jira.json", "jira-moments.json", "linear.json", "slack.json", "gcal.json", "figma.json", "voice.json", "listen.json",
+  "mcp.json", "mcp-auth.json", "mcp-pins.json", "gateway.json", "gateway-runs.json", "jira.json", "jira-moments.json", "linear.json", "slack.json", "gcal.json", "figma.json", "voice.json", "listen.json",
   // Velocity: whether it's on, and how it's set (velocity.store.ts)
   "velocity.json",
   // the app itself (only the code's own camp/ keeps this one: releases.service.ts)

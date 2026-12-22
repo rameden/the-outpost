@@ -392,6 +392,7 @@ export function applySlack() {
       const changed = st.state !== live.state || st.error !== live.error;
       live = st;
       if (changed) emit({ type: "changed", what: "connectors" });
+      if (st.state === "connected") gateway.catchUp(); // what ended while it wasn't
     },
   });
   const gateway = new Gateway({
