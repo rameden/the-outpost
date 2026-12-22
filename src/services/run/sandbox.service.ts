@@ -350,16 +350,22 @@ function cachesRules(plan: SandboxPlan): string {
 }
 
 // macOS: .env and .env.anything, in any case. They're kept from being read by name, so the name has
-// to stay on them: a file renamed to anything else could be read. So none can be renamed, swapped
-// or removed, nor have another file renamed onto it. (Seatbelt asks one question, file-write-unlink,
-// for a rename's source, a file it replaces, both sides of a swap and a removal, so there's no
-// refusing the first without the last.) A hard link and a copy are refused already, as reads.
-// Temp folders aren't left out, as they are for git: a rename, or a clone, of a folder is asked about
-// the folder's own name only, so one with a .env in it can be moved to a temp folder, and only the
-// name still holds there. A new .env.example can be made, and any of them written in place.
+// to stay on them: a file renamed to anything else could be read. So none can be renamed or swapped,
+// nor have another file renamed onto it. Seatbelt asks one question, file-write-unlink, for a
+// rename's source, a file it replaces, both sides of a swap and a removal, so the rule can't refuse
+// the first without the last. What it can go by is the program asking: the system's rm only ever
+// removes, and macOS (with SIP on) lets nothing be loaded into it, so rm still may (REMOVERS: rm -rf node_modules,
+// or a build folder, with a dependency's .env in it), and any other program (npm ci, node's rmSync)
+// is refused. A hard link and a copy are refused already, as reads.
+// No folder is left out, not temp ones as they are for git, nor node_modules: a rename, or a clone,
+// of a folder is asked about the folder's own name only, so one with a .env in it can be moved
+// into any that was, and the file renamed there. A new .env.example can be made, and any of them
+// written in place.
 // What a name can't cover: a second hard link to the file made earlier, outside the sandbox, or the
 // file a .env that is a symlink leads to. Each can be read by its own name.
 const ENV_FILES = `/\\.${anyCase("env")}[^/]*$`;
+// (rm and unlink are one file with two names, and the system may know it by either.)
+const REMOVERS = ["/bin/rm", "/bin/unlink"];
 
 // macOS: what else is kept from being read stays at the path it's kept by, too. An outpost's key is
 // hidden by its name and its folder's (KEY_FILES), and your credentials, the plan's own unreadable
@@ -372,7 +378,9 @@ const ENV_FILES = `/\\.${anyCase("env")}[^/]*$`;
 // from the walk heldFolders makes), and not by a pattern for any folder. That would have to refuse
 // removing any .token, or any folder named camp, anywhere: ordinary projects have both, and a test
 // suite that makes an outpost in a temp folder couldn't clear it away. The cost that's left: a command
-// can't move or remove a folder that holds an outpost with a key. What this doesn't reach: a key in an
+// can't move or remove a folder that holds an outpost with a key, and that goes for rm as well, which
+// may remove a .env (REMOVERS): clearing an outpost away with its key isn't everyday work, as clearing
+// node_modules is, so it's asked for outside the sandbox. What this doesn't reach: a key in an
 // outpost made after the command started, one inside a folder the walk skips (WALK_SKIP) or past its
 // limits (10,000 folders, and 500 camp/ folders with a key in them, those nearest the top first), and
 // one in a temp folder, unless that outpost is this one, in ~/Outposts or the code's own.
@@ -441,8 +449,8 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     `(deny file-write* (require-all (regex #"${GIT_RUNS}") ${TEMP_DIRS.map((t) => `(require-not (subpath ${q(t)}))`).join(" ")}))`,
     // Nor may the folders the repositories are in be moved away or removed (heldFolders).
     heldRule(held),
-    // Nor a .env file's name, which is what keeps it from being read (below).
-    `(deny file-write-unlink (regex #"${ENV_FILES}"))`,
+    // Nor a .env file's name, which is what keeps it from being read (below): only rm may remove one.
+    `(deny file-write-unlink (require-all (regex #"${ENV_FILES}") ${REMOVERS.map((p) => `(require-not (process-path ${q(p)}))`).join(" ")}))`,
     // Nor the path of anything else that's hidden, nor may a folder be cloned whole, hidden files and all.
     hiddenHeldRule(plan, whole, keys, camps),
     FOLDER_CLONES,

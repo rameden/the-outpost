@@ -276,11 +276,12 @@ test("sandboxProfile: no write to a tsx cache, in any case, nor to the one in an
 });
 
 // Every way of giving one another name is tried for real in tests/integration/sandbox-reach.test.ts.
-test("sandboxProfile: a .env file, in any case and in temp folders too, can't be renamed, swapped or removed, so the name it's hidden by stays on it; others can", () => {
+test("sandboxProfile: a .env file, in any case and in temp folders too, can't be renamed or swapped, nor removed but by rm, so the name it's hidden by stays on it; others can", () => {
   const lines = sandboxProfile({ writable: ["/work/p"], writableAgain: ["/work/p/out"] }, { homes: [], code: [], own: "" }).split("\n");
   const rule = lines.find((l) => l.startsWith("(deny file-write-unlink ") && l.includes("[eE][nN][vV]"));
   assert.ok(rule, "the rule");
   const re = new RegExp(/\(regex #"([^"]+)"\)/.exec(rule!)![1]);
+  assert.deepEqual([...rule!.matchAll(/\(require-not \(process-path "([^"]+)"\)\)/g)].map((m) => m[1]), ["/bin/rm", "/bin/unlink"], "the system's rm, and no other program");
   for (const yes of ["/work/p/.env", "/work/p/a/.env.local", "/work/p/.ENV", "/private/tmp/x/.env", "/private/var/folders/ab/cd/T/s/.env"]) assert.ok(re.test(yes), yes);
   for (const no of ["/work/p/sub.env", "/work/p/env", "/work/p/.venv", "/work/p/.git/env", "/work/p/.env.d/file"]) assert.ok(!re.test(no), no);
   assert.ok(lines.indexOf(rule!) > Math.max(...lines.map((l, i) => (l.startsWith("(allow file-write*") ? i : -1))), "after every allow, so it wins");
@@ -297,6 +298,7 @@ test("sandboxProfile: a hidden path, an outpost's key and every folder above the
   const line = held({ writable: [root], unreadable: [join(root, "store/private")] });
   for (const p of ["", "op", "op/camp", "store", "outposts", "code"]) assert.ok(line.includes(`(literal "${join(root, p)}")`), p || "the folder itself");
   const names = [...line.matchAll(/\(regex "(\^[^"]*tT[^"]*)"\)/g)].map((m) => new RegExp(m[1].replace(/\\\\/g, "\\")));
+  assert.ok(!line.includes("process-path"), "for every program, rm too");
   assert.equal(names.length, 1, "one rule for the one camp/ with keys in it");
   for (const p of ["op/camp/.token", "op/camp/.chart-key.tmp-1"]) assert.ok(names[0].test(join(root, p)), p);
   for (const p of ["op/camp/crew.json", "src/.token", "op/camp/.token/x"]) assert.ok(!names[0].test(join(root, p)), p);
