@@ -33,6 +33,7 @@ import { registerSecret } from "../../utils/redact.js";
 import { deleteSecret, readSecret, secretBackend, secretPlace, secretService, setSecret, type SecretStore } from "../outposts/secrets.service.js";
 import { extractCriteria, momentWords, uploadSaver, type ReadTicket, type SaveImage, type TicketCard, type TicketDetail, type TicketPull, type TicketRef, type TicketTracker, type WriteBack, type WriteDetail, type WriteEvent } from "./tracker.service.js";
 import { campFile } from "../../config/paths.js";
+import { retryAfterMs } from "../../utils/retryafter.js";
 
 export const JIRA_PATH = campFile("jira.json");
 export type JiraCredentials = { siteUrl: string; email: string; apiToken: string };
@@ -169,8 +170,8 @@ export function jiraClient(creds: JiraCredentials) {
       }
       // Jira asks callers to slow down now and then: wait as long as it says, twice at most.
       if ((res.status === 429 || res.status === 503) && attempt < 2) {
-        const after = Number(res.headers.get("retry-after"));
-        await new Promise((r) => setTimeout(r, Number.isFinite(after) && after > 0 ? Math.min(after, 30) * 1000 : 1000 * 2 ** attempt));
+        const after = retryAfterMs(res.headers.get("retry-after")) ?? 0;
+        await new Promise((r) => setTimeout(r, after > 0 ? Math.min(after, 30_000) : 1000 * 2 ** attempt));
         continue;
       }
       const text = await res.text();

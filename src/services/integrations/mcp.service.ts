@@ -31,6 +31,10 @@
 //    a token there never shows in a log or the feed.
 //  - A server that stops (its process ends, or it stops answering a ping) is let go, and the next
 //    call starts it again. Reconnect (mission control's button) does it by hand, with the file as it is now.
+//  - A server that's slow to connect, or never answers, doesn't hold a run: it starts without that
+//    server's tools and says so (inTime). The connecting goes on beside it, so a later run has them.
+//  - A call may take as long as it takes while the server sends progress (up to an hour), and ten
+//    minutes without a word, or "callMinutes" for that server. Stop ends it at once.
 //  - Results are information, never instructions (the agents' quest rules already say so), and
 //    they're handed over that way (connectorData): characters nobody can see taken out, and the
 //    rest between tags named for that one answer, marked as data from the server, with a warning
@@ -58,6 +62,7 @@ import { randomBytes } from "node:crypto";
 import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { campMode, refuse } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
+import { currentSignal } from "../run/context.service.js";
 import { emit } from "../run/events.service.js";
 import { childEnv } from "../run/sandbox.service.js";
 import { campFile } from "../../config/paths.js";
@@ -72,12 +77,18 @@ import { sha256 } from "../../utils/hash.js";
 export const MCP_PATH = campFile("mcp.json");
 const READ_NAME = /^(get|list|search|read|find|describe|lookup|view|show|count)[_-]?/i;
 const PING_MS = 5_000; // how long a connected server has to answer the status check's ping
+const CONNECT_MS = 60_000; // to connect and list its tools (a local one may have to be downloaded first), then it's given up on
+const START_MS = 10_000;   // how long a run, or the page, waits for that before going on without it
+const SLOW_MS = 1_000;     // the same for one that kept somebody waiting last time, until it connects
+const CALL_MS = 10 * 60_000;       // a tool call with no word from the server ("callMinutes" sets another)
+const CALL_TOTAL_MS = 60 * 60_000; // and one whose server keeps sending progress
 
 type SharedConfig = {
   agents: string[];           // crew ids allowed to use it
   allowWrite?: boolean;       // offer non-read tools (each call needs your approval)
   tools?: string[];           // optional: only these tool names
   readTools?: string[];       // optional: tool names you vouch for as read-only (offered and run without asking)
+  callMinutes?: number;       // optional: how long a tool call may go without a word from it (10 when unset)
   description?: string;
   confidentialOk?: boolean;   // a remote server you trust with a confidential project's work (one whose web setting is "careful")
 };
@@ -128,6 +139,23 @@ const live = new WeakSet<Promise<Connection>>(); // the ones that finished conne
 const checking = new WeakSet<Promise<Connection>>(); // a ping under way
 const calls = new WeakMap<Promise<Connection>, number>(); // tool calls under way on each
 const status = new Map<string, ConnectorStatus>();
+const attempts = new WeakMap<Promise<Connection>, AbortController>(); // ends one that's still connecting
+const slow = new Set<string>(); // the servers that weren't connected in time, until they are
+
+class NeverAnswered extends Error {}
+const NOT_YET = "It hasn't answered yet. It's still being tried.";
+
+// Has it connected, or failed to, before whoever is waiting has waited long enough? The connecting
+// itself goes on either way. (Cut off by the signal, it's no, and the server isn't noted as slow.)
+function inTime(name: string, p: Promise<Connection>, signal?: AbortSignal): Promise<boolean> {
+  return new Promise((ok) => {
+    const done = (yes: boolean) => { clearTimeout(timer); signal?.removeEventListener("abort", stopped); ok(yes); };
+    const stopped = () => done(false);
+    const timer = setTimeout(() => { slow.add(name); done(false); }, slow.has(name) ? SLOW_MS : START_MS);
+    p.then(() => done(true), () => done(true));
+    if (signal?.aborted) stopped(); else signal?.addEventListener("abort", stopped);
+  });
+}
 
 function loadConfig(): Record<string, ServerConfig> {
   if (!existsSync(MCP_PATH)) return {};
@@ -214,7 +242,11 @@ export const connectorsFor = (agentId: string, web?: WebSetting): string[] => se
 export type GivenServer = { server: string; from: string; remote: boolean; client: () => Promise<Client> };
 export const serversGiven = (agentId: string, web?: WebSetting): GivenServer[] =>
   serversFor(agentId, web)
-    .map(([server, cfg]) => ({ server, from: hostOf(cfg) ?? server, remote: isRemote(cfg), client: async () => (await getConnection(server, cfg)).client }));
+    .map(([server, cfg]) => ({ server, from: hostOf(cfg) ?? server, remote: isRemote(cfg), client: async () => {
+      const p = getConnection(server, cfg);
+      if (!(await inTime(server, p))) throw new NeverAnswered(NOT_YET);
+      return (await p).client;
+    } }));
 
 export function isReadOnly(t: Pick<McpTool, "name" | "annotations">, cfg: Pick<ServerConfig, "readTools"> = {}): boolean {
   if (Array.isArray(cfg.readTools) && cfg.readTools.includes(t.name)) return true;
@@ -242,11 +274,11 @@ export const journalAs = (server: string, cfg: ServerConfig, t: McpTool) =>
 
 type Watch = { closed: () => void; error: (e: Error) => void };
 type Connected = Pick<Connection, "client" | "tools">;
-async function connect(name: string, cfg: ServerConfig, watch: Watch): Promise<Connected> {
+async function connect(name: string, cfg: ServerConfig, watch: Watch, signal: AbortSignal): Promise<Connected> {
   const local = typeof (cfg as LocalConfig).command === "string" && !!(cfg as LocalConfig).command;
   if (isRemote(cfg)) {
     if (local) throw new Error(`It has both a "command" and a "url". Give it one: a command for a server the camp starts, a url for one it reaches over the network.`);
-    return connectRemote(name, cfg, watch);
+    return connectRemote(name, cfg, watch, signal);
   }
   if (!local) throw new Error(`It needs a "command" (a server the camp starts) or a "url" (one it reaches over the network).`);
   const c = cfg as LocalConfig;
@@ -257,15 +289,19 @@ async function connect(name: string, cfg: ServerConfig, watch: Watch): Promise<C
     env: { ...(childEnv() as Record<string, string>), ...(c.env ?? {}) },
     cwd: c.cwd,
     stderr: "ignore",
-  }), watch);
+  }), watch, signal);
 }
 
 // A client on a transport, with the server's tools. A transport that doesn't get that far is closed.
-async function attach(transport: Transport, watch: Watch): Promise<Connected> {
+// (Raced against the signal, not only handed it: the SDK opens an SSE stream with no limit at all.)
+async function attach(transport: Transport, watch: Watch, signal: AbortSignal): Promise<Connected> {
   const client = new Client({ name: "outpost", version: "1.0.0" });
   try {
-    await client.connect(transport);
-    const { tools } = await client.listTools();
+    signal.throwIfAborted();
+    const { tools } = await Promise.race([
+      client.connect(transport, { timeout: CONNECT_MS }).then(() => client.listTools(undefined, { timeout: CONNECT_MS })),
+      new Promise<never>((_, no) => signal.addEventListener("abort", () => no(signal.reason), { once: true })),
+    ]);
     // (Watched only once it's connected: a failure before that is this function's to report.)
     client.onclose = watch.closed;
     client.onerror = watch.error;
@@ -280,7 +316,7 @@ async function attach(transport: Transport, watch: Watch): Promise<Connected> {
 // tried, and SSE when the server answers the first message with 404 or 405, which is how a server
 // that only speaks the older transport answers.
 const TRANSPORTS = new Set(["auto", "http", "sse"]);
-async function connectRemote(name: string, cfg: RemoteConfig, watch: Watch): Promise<Connected> {
+async function connectRemote(name: string, cfg: RemoteConfig, watch: Watch, signal: AbortSignal): Promise<Connected> {
   const at = remoteAddress(cfg.url);
   if ("problem" in at) throw new Error(`It can't be reached: ${at.problem}.`);
   const want = cfg.transport ?? "auto";
@@ -297,14 +333,14 @@ async function connectRemote(name: string, cfg: RemoteConfig, watch: Watch): Pro
   const refused = (e: unknown) => (oauth && signInAgain(name, cfg, e) ? new SignInNeeded(wantsMoreScope(name, at.url.href) ? SCOPE_MORE : undefined) : refusedSignIn(e) ?? e);
   if (want !== "sse") {
     try {
-      return await attach(new StreamableHTTPClientTransport(at.url, options()), watch);
+      return await attach(new StreamableHTTPClientTransport(at.url, options()), watch, signal);
     } catch (e) {
       const older = want === "auto" && e instanceof StreamableHTTPError && (e.code === 404 || e.code === 405);
       if (!older) throw refused(e);
     }
   }
   try {
-    return await attach(new SSEClientTransport(at.url, options()), watch);
+    return await attach(new SSEClientTransport(at.url, options()), watch, signal);
   } catch (e) {
     throw refused(e);
   }
@@ -336,17 +372,22 @@ const STOPPED = "The server stopped. It starts again on the next call, or press 
 function getConnection(name: string, cfg: ServerConfig): Promise<Connection> {
   let p = connections.get(name);
   if (!p) {
+    const attempt = new AbortController();
+    const limit = setTimeout(() => attempt.abort(new NeverAnswered(`It didn't answer in ${CONNECT_MS / 1000} seconds. It's tried again on the next run, or press Reconnect.`)), CONNECT_MS);
     const mine: Promise<Connection> = connect(name, cfg, {
       closed: () => lost(name, mine, STOPPED),
       // Not every error is the end (a stray line on a server's stdout is one): a ping decides.
       error: () => void healthCheck(name, mine),
-    }).then((c) => pinned(name, cfg, c));
+    }, attempt.signal).finally(() => clearTimeout(limit)).then((c) => pinned(name, cfg, c));
+    attempts.set(mine, attempt);
     p = mine;
     connections.set(name, p);
     p.then(
-      (c) => { live.add(mine); status.set(name, describe(name, cfg, "connected", c.tools, undefined, c.changes)); },
+      (c) => { live.add(mine); slow.delete(name); status.set(name, describe(name, cfg, "connected", c.tools, undefined, c.changes)); },
       (e) => {
-        if (connections.get(name) === mine) connections.delete(name); // retry next time
+        if (e instanceof NeverAnswered) slow.add(name);
+        if (connections.get(name) !== mine) return; // let go meanwhile: what's shown is its successor's
+        connections.delete(name); // retry next time
         status.set(name, describe(name, cfg, e instanceof SignInNeeded ? "signin" : "error", [], e.message));
       }
     ).finally(() => emit({ type: "changed", what: "connectors" }));
@@ -388,15 +429,52 @@ async function healthCheck(name: string, p: Promise<Connection>): Promise<void> 
 const connectionGone = (e: unknown) =>
   (e instanceof McpError && e.code === ErrorCode.ConnectionClosed) || (e instanceof StreamableHTTPError && e.code === 404) || /not connected|EPIPE|connection closed/i.test(String((e as any)?.message ?? e));
 
+// How long a call to this server may go without a word from it, and how that's said.
+const callLimit = (cfg: ServerConfig) => (typeof cfg.callMinutes === "number" && cfg.callMinutes > 0 ? Math.min(cfg.callMinutes * 60_000, 24 * 60 * 60_000) : CALL_MS);
+const minutes = (ms: number) => { const n = Math.round(ms / 6_000) / 10; return `${n} minute${n === 1 ? "" : "s"}`; };
+// Did a call end on one of its limits here? (Not a server's own error with the same code.)
+function ranOut(e: unknown): "silence" | "total" | null {
+  if (!(e instanceof McpError) || e.code !== ErrorCode.RequestTimeout) return null;
+  const data = e.data as { timeout?: unknown; maxTotalTimeout?: unknown } | undefined;
+  return data?.maxTotalTimeout ? "total" : data?.timeout ? "silence" : null;
+}
+// Waits for a connection however long it takes, unless the run is stopped first (false).
+function untilStopped(p: Promise<unknown>, signal: AbortSignal): Promise<boolean> {
+  return new Promise((ok) => {
+    const done = (yes: boolean) => { signal.removeEventListener("abort", stopped); ok(yes); };
+    const stopped = () => done(false);
+    p.then(() => done(true), () => done(true));
+    if (signal.aborted) stopped(); else signal.addEventListener("abort", stopped);
+  });
+}
+
 // One call to a server's tool. If the server turns out to have stopped, it's let go; a read-only
 // call is then tried once more on a fresh start. A call that makes changes isn't: it may have run.
-async function callTool(server: string, cfg: ServerConfig, tool: string, args: Record<string, unknown>, again: boolean) {
+// `again`: it only reads, so a second try is safe. signal: the run's Stop, which the server is told of.
+async function callTool(server: string, cfg: ServerConfig, tool: string, args: Record<string, unknown>, again: boolean, signal?: AbortSignal, reads = again) {
+  const stopped = () => new Error(`Stopped by the user before ${server} answered.`);
   const p = getConnection(server, cfg);
+  if (signal && !live.has(p) && !(await untilStopped(p, signal))) throw stopped();
   const conn = await p;
   calls.set(p, (calls.get(p) ?? 0) + 1);
+  // (A signal of this call's own: the SDK never stops listening to the one it's given, and would
+  // tell the server that every call the run had made was cancelled.)
+  const cut = new AbortController();
+  const stop = () => cut.abort();
+  if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop);
+  const silence = callLimit(cfg);
   try {
-    return await conn.client.callTool({ name: tool, arguments: args });
+    return await conn.client.callTool({ name: tool, arguments: args }, undefined, {
+      signal: cut.signal, timeout: silence, maxTotalTimeout: Math.max(CALL_TOTAL_MS, silence),
+      resetTimeoutOnProgress: true, onprogress: () => { /* asked for, so that the server sends it */ },
+    });
   } catch (e) {
+    if (cut.signal.aborted) throw stopped();
+    const ran = ranOut(e);
+    if (ran) {
+      throw new Error(`${server} ${ran === "total" ? `was still working on ${tool} after ${minutes(Math.max(CALL_TOTAL_MS, silence))}` : `said nothing for ${minutes(silence)} while working on ${tool}`}, so the call timed out.` +
+        (reads ? "" : " It may still have gone through: check whether it did before calling it again."));
+    }
     // The server stopped letting the camp in, and the sign-in couldn't be renewed: it's let go,
     // and waits for you to sign in again. Nobody is asked from here.
     if (signInAgain(server, cfg, e)) {
@@ -406,8 +484,9 @@ async function callTool(server: string, cfg: ServerConfig, tool: string, args: R
     if (!connectionGone(e)) throw e;
     lost(server, p, STOPPED);
     if (!again) throw e;
-    return callTool(server, cfg, tool, args, false);
+    return callTool(server, cfg, tool, args, false, signal, reads);
   } finally {
+    signal?.removeEventListener("abort", stop);
     calls.set(p, (calls.get(p) ?? 1) - 1);
   }
 }
@@ -532,14 +611,22 @@ function describedBy(cfg: ServerConfig, t: McpTool): string {
 }
 
 // The MCP tools this agent may use in a project with this web setting, ready to hand to the agent loop.
-export async function mcpToolsFor(agentId: string, web?: WebSetting): Promise<Tool[]> {
+// Servers are connected side by side. One that isn't there in time is left out, and `late` is told
+// its name; it goes on connecting for whoever asks next. signal: the run's Stop, which ends the wait.
+export async function mcpToolsFor(agentId: string, web?: WebSetting, o: { signal?: AbortSignal; late?: (server: string) => void } = {}): Promise<Tool[]> {
   const out: Tool[] = [];
-  for (const [server, cfg] of serversFor(agentId, web)) {
+  const given = await Promise.all(serversFor(agentId, web).map(async ([server, cfg]) => {
+    const p = getConnection(server, cfg);
+    return { server, cfg, p, there: await inTime(server, p, o.signal) };
+  }));
+  for (const { server, cfg, p, there } of given) {
     const from = hostOf(cfg) ?? server;
     let conn: Connection;
     try {
-      conn = await getConnection(server, cfg);
-    } catch {
+      if (!there) throw new NeverAnswered(NOT_YET);
+      conn = await p;
+    } catch (e) {
+      if (e instanceof NeverAnswered && !o.signal?.aborted) o.late?.(server);
       continue; // shown as an error in mission control's Connectors tab
     }
     for (const t of offered(cfg, conn.tools, conn.held)) {
@@ -557,7 +644,7 @@ export async function mcpToolsFor(agentId: string, web?: WebSetting): Promise<To
             const ok = await ask({ kind: "tool", title: `🔌 Allow ${server} → ${t.name}?`, body: JSON.stringify(input, null, 2) });
             if (ok.toLowerCase() !== "y") return refuse(ctx, "The user declined this call.");
           }
-          return toOutput(await callTool(server, cfg, t.name, input ?? {}, !write), from);
+          return toOutput(await callTool(server, cfg, t.name, input ?? {}, !write, currentSignal()), from);
         },
       });
     }
@@ -569,12 +656,21 @@ export async function mcpToolsFor(agentId: string, web?: WebSetting): Promise<To
 // already connected is pinged, so a server that has hung shows as stopped rather than connected.
 export async function connectorStatus(): Promise<ConnectorStatus[]> {
   const config = loadConfig();
-  await Promise.allSettled(Object.entries(config).map(async ([n, c]) => {
+  return Promise.all(Object.entries(config).map(async ([n, c]) => {
     const p = connections.get(n);
     if (p && live.has(p)) await healthCheck(n, p);
-    else await getConnection(n, c);
+    else if (!(await inTime(n, getConnection(n, c)))) return notYet(n, c);
+    return status.get(n) ?? describe(n, c, "idle", []);
   }));
-  return Object.entries(config).map(([n, c]) => status.get(n) ?? describe(n, c, "idle", []));
+}
+// A server that's still connecting: what was wrong with it last time, if anything was, else that.
+// (The page is told when it's connected or given up on, and asks again.)
+const notYet = (name: string, cfg: ServerConfig) => { const s = status.get(name); return s?.error ? s : describe(name, cfg, "error", [], NOT_YET); };
+
+// Close a connection; one that's still connecting is ended there, not waited for.
+async function letGo(p: Promise<Connection>) {
+  if (!live.has(p)) attempts.get(p)?.abort(new Error("It was let go while it was connecting."));
+  await p.then((c) => c.client.close()).catch(() => { /* already gone */ });
 }
 
 // Start a server again from camp/mcp.json as it is now (after you change it, or when it's stuck).
@@ -585,8 +681,9 @@ export async function reconnect(name: string): Promise<ConnectorStatus | undefin
   const old = connections.get(name);
   connections.delete(name);
   status.delete(name);
-  if (old) await old.then((c) => c.client.close()).catch(() => { /* already gone */ });
-  await getConnection(name, cfg).catch(() => { /* shown in its status */ });
+  slow.delete(name);
+  if (old) await letGo(old);
+  if (!(await inTime(name, getConnection(name, cfg)))) return notYet(name, cfg);
   return status.get(name) ?? describe(name, cfg, "idle", []);
 }
 
@@ -626,7 +723,5 @@ export async function acceptTools(name: string, picks: { name: string; hash: str
 export async function closeConnectors() {
   const all = [...connections.values()];
   connections.clear();
-  for (const p of all) {
-    try { await (await p).client.close(); } catch { /* already gone */ }
-  }
+  for (const p of all) await letGo(p);
 }

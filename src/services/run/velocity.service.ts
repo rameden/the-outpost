@@ -35,7 +35,7 @@ import { SPOKEN_YES, TALK_KEY, keepVelocity, velocityOn, velocitySettings, type 
 import { CREW, calledNow, outriderNow, seatOutrider, takesQuests, type Identity } from "../crew/crew.service.js";
 import { listModels } from "../../providers/models.provider.js";
 import { SMALL_MODEL } from "../../providers/small.provider.js";
-import { anthropicClient } from "../../providers/anthropic.provider.js";
+import { anthropicClient, refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { anthropicKey, otherModel } from "../../providers/providers.provider.js";
 import { oneCall, spareKey, startSpare, type OneCall, type OneCallLimit, type OneCallResult, type Spare } from "../../providers/claude-code.provider.js";
 import { OUTRIDER_SPEC } from "../../config/roster.js";
@@ -215,6 +215,8 @@ async function pickOnApi(model: string, sys: ReturnType<typeof velocityPrompt>, 
   let msg: Anthropic.Message;
   try { msg = await request(!unforced.has(model)); }
   catch (e) {
+    const refused = refusedByAnthropic(e); // the key, or the balance: nothing another way of asking changes
+    if (refused) throw refused;
     if (!(e instanceof Anthropic.BadRequestError) || unforced.has(model) || signal.aborted) throw e;
     unforced.add(model);
     msg = await request(false);

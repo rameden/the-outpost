@@ -16,7 +16,7 @@ import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider }
 import { connectVoice, disconnectVoice, listVoices, setVoice, speak } from "../services/integrations/voice.service.js";
 import { writeModelGuide } from "../services/routing/modelguide.service.js";
 import { isAutoChoice, POLICY } from "../services/routing/routing.service.js";
-import { routingReport } from "../services/routing/autoroute.service.js";
+import { routingReport, takesAgain } from "../services/routing/autoroute.service.js";
 import { OUTPOST, describeOutpost, renameOutpost } from "../config/outpost.js";
 import { drain } from "../services/run/queue.service.js";
 import { questLimitChanged } from "../services/run/questslots.service.js";
@@ -41,6 +41,7 @@ export const settingsRoutes: Route[] = [
     if ((body.import === true || body.key !== null) && !fromHere(req)) throw refuse(403, onlyHere("An Anthropic key is set", "From here you can remove the saved one."));
     const key = body.import === true ? process.env.ANTHROPIC_API_KEY : body.key;
     const anthropic = await setAnthropicKey(key).catch((error) => { throw refuse(400, error instanceof Error ? error.message : "Couldn't update the Anthropic key."); });
+    if (body.key !== null) takesAgain("anthropic");
     return send(res, 200, { ok: true, anthropic });
   }),
 
@@ -219,6 +220,7 @@ export const settingsRoutes: Route[] = [
   post("/api/providers/connect", { id: text, key: sent }, async ({ req, res, body }) => {
     if (!fromHere(req)) throw refuse(403, onlyHere("A provider's key is kept", "From here you can disconnect one."));
     const provider = await connectProvider(body.id, body.key);
+    takesAgain(body.id); // (a refusal of the key before this one says nothing about it)
     void writeModelGuide().catch(() => {});
     return send(res, 200, { ok: true, provider });
   }, { fails: fixableOr(500) }),

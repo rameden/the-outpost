@@ -14,6 +14,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { runClaudeCode } from "../../providers/claude-code.provider.js";
+import { refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { anthropicKey } from "../../providers/providers.provider.js";
 import { campRuntime } from "../outposts/settings.service.js";
 import { SMALL_MODEL } from "../../providers/small.provider.js";
@@ -80,7 +81,7 @@ async function askWithWeb(prompt: string): Promise<string> {
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
   let text = "";
   for (let i = 0; i < 4; i++) { // a long search can pause the turn; carry it on a few times
-    const r = await client.messages.create({ model: SMALL_MODEL, max_tokens: 3000, system: SYSTEM, tools, messages });
+    const r = await client.messages.create({ model: SMALL_MODEL, max_tokens: 3000, system: SYSTEM, tools, messages }).catch((e) => { throw refusedByAnthropic(e) ?? e; });
     text = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     if (r.stop_reason !== "pause_turn") break;
     messages.push({ role: "assistant", content: r.content });

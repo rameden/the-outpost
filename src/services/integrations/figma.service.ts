@@ -30,6 +30,7 @@ import { nodeId, parseFigmaLink } from "../../utils/figmalinks.js";
 import { readCapped } from "../../utils/capped.js";
 import { existsSync, readFileSync } from "node:fs";
 import { campFile } from "../../config/paths.js";
+import { retryAfterMs } from "../../utils/retryafter.js";
 
 export const FIGMA_PATH = campFile("figma.json");
 const API = "https://api.figma.com";
@@ -120,14 +121,14 @@ export function figmaClient(token: string) {
       // out, twice at most. A longer one (a plan's monthly allowance can mean hours or days) is
       // said at once, with how long, rather than holding the crew up for nothing.
       if (res.status === 429) {
-        const after = Number(res.headers.get("retry-after"));
-        if (Number.isFinite(after) && after > LONGEST_WAIT_S) {
+        const after = (retryAfterMs(res.headers.get("retry-after")) ?? 0) / 1000;
+        if (after > LONGEST_WAIT_S) {
           await res.body?.cancel().catch(() => {});
           throw new FigmaError(`Figma has had too many requests from this token, and asks to wait ${waitWords(after)} before the next one.`, 429);
         }
         if (attempt < 2) {
           await res.body?.cancel().catch(() => {});
-          await wait(Number.isFinite(after) && after > 0 ? after * 1000 : 2000 * 2 ** attempt);
+          await wait(after > 0 ? after * 1000 : 2000 * 2 ** attempt);
           continue;
         }
       }

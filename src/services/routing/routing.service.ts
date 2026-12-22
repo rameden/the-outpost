@@ -334,7 +334,9 @@ export const POLICY: Policy = {
 };
 
 // ---------- What's known about each route right now ----------
-export type Health = { cooldownUntil?: number; reason?: string };
+// refused: the provider turned the request down outright (a key it doesn't take, a spent balance), so
+// what ends it is you putting it right, not the time passing.
+export type Health = { cooldownUntil?: number; reason?: string; refused?: true };
 // route id → family → outcomes. n: tasks; ok: how many succeeded (a part for a run nobody checked);
 // expected: how many the prior said would, at each task's own difficulty. A record from before
 // `expected` was kept is read as if its tasks were as hard as the one being estimated.
@@ -596,7 +598,8 @@ function unavailableReason(p: TaskProfile, s: CandidateSnapshot, exclusions: Exc
   const reasons = [...new Set(exclusions.map((e) => e.reason.replace(/ for \d+s$/, "")))];
   if (exclusions.every((e) => /context/.test(e.reason))) return { reason: `The request is larger than any available model's context. Start a new conversation or attach less.` };
   if (s.budgetLeftUsd != null && s.budgetLeftUsd <= 0) return { reason: "The budget for this run is spent." };
-  return { reason: `No model can take ${needsPhrase(p)} right now (${reasons.join("; ")}).` };
+  const none = reasons.length > 0 && reasons.every((r) => r === "not connected");
+  return { reason: `No model can take ${needsPhrase(p)} right now (${reasons.join("; ")}).${none ? " Connect Anthropic or another provider under Settings → Models." : ""}` };
 }
 
 export function selectRoute(profile: TaskProfile, session: SessionState, snapshot: CandidateSnapshot, policy: Policy = POLICY, mode: AutoPreference = "balanced"): Decision {

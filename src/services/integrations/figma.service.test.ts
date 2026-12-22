@@ -36,7 +36,7 @@ const TALL = { id: "20:1", name: "Landing", type: "FRAME", absoluteBoundingBox: 
 const ICON = { id: "20:2", name: "Icon", type: "FRAME", absoluteBoundingBox: { x: 0, y: 0, width: 24, height: 24 } };
 const TALL2 = { id: "20:3", name: "Pricing", type: "FRAME", absoluteBoundingBox: { x: 0, y: 0, width: 1200, height: 4800 } };
 const SHAPES: Record<string, unknown> = { "12:345": FRAME, "20:1": TALL, "20:2": ICON, "20:3": TALL2 };
-let version = "v1", longWait = 0, tallPng = 0, failScale = "";
+let version = "v1", longWait: number | string = 0, tallPng = 0, failScale = "";
 const png = (w: number, h: number) => { const b = Buffer.alloc(33); b.writeUInt32BE(0x89504e47, 0); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
 type Seen = { url: string; method: string; token: string; body?: any };
 const seen: Seen[] = [];
@@ -233,6 +233,10 @@ test("a long wait asked by Figma is said at once, with how long", async () => {
   assert.match(out.at(-1).text, /\[12:345\]: not rendered \(Figma has had too many requests from this token, and asks to wait about 4 hours/);
   assert.equal(waited, 0, "nothing was waited out");
   assert.equal(seen.filter((s) => s.url.includes("/v1/images/")).length, 1, "asked once");
+  longWait = new Date(Date.now() + 4 * 3_600_000).toUTCString(); // the header's other form: a date
+  const dated = await f.figmaTool().run!({ action: "render", file_key: FILE, node_ids: ["12:345"], scale: 1 }) as any[];
+  assert.match(dated.at(-1).text, /asks to wait about 4 hours/);
+  assert.equal(waited, 0);
   f.useFigmaWait(async () => {});
   longWait = 0;
   assert.equal(f.waitWords(30), "30 seconds");

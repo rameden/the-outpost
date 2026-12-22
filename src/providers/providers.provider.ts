@@ -25,6 +25,7 @@ import { mustHaveRead, readJsonFile, readJsonOr, writeJsonAtomic } from "../util
 import { fileStamp } from "../utils/helpers.js";
 import { campFile } from "../config/paths.js";
 import { registerSecret } from "../utils/redact.js";
+import { retryAfterMs } from "../utils/retryafter.js";
 
 export const PROVIDERS_PATH = campFile("providers.json");
 export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter";
@@ -96,11 +97,13 @@ export class ProviderError extends Error {
   passing = false;
   status?: number;
   retryAfterMs?: number;
-  constructor(message: string, o: { passing?: boolean; status?: number; retryAfterMs?: number } = {}) {
+  account?: true; // the key or the balance is what's wrong: every model of this provider's would say the same
+  constructor(message: string, o: { passing?: boolean; status?: number; retryAfterMs?: number; account?: boolean } = {}) {
     super(message);
     if (o.passing) this.passing = true;
     if (o.status != null) this.status = o.status;
     if (o.retryAfterMs != null) this.retryAfterMs = o.retryAfterMs;
+    if (o.account) this.account = true;
   }
 }
 
@@ -142,6 +145,15 @@ function keyOf(p: Preset): { key: string; from: "env" | "camp" } | null {
   if (env) return { key: env, from: "env" };
   const kept = load()[p.id]?.key;
   return kept ? { key: kept, from: "camp" } : null;
+}
+
+// A key the camp holds that its provider refused, in words that say which key and where it's put
+// right. from "env": the outpost reads that variable as it starts, so it's changed there.
+const ended = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+export function keyRefused(name: string, said: string, o: { from: "env" | "camp"; variable: string; savedWins?: boolean }): string {
+  const where = o.from === "camp" ? "Set a new one under Settings → Models."
+    : `It comes from ${o.variable} in the environment this outpost was started in: change it there and start the outpost again${o.savedWins ? ", or set one under Settings → Models" : ""}.`;
+  return `${name} didn't accept your API key${said ? `: ${ended(said)}` : "."} ${where}`;
 }
 
 // A connected provider's key (yours from the environment first), for the camp's own calls beyond chat (imagegen.tool.ts).
@@ -212,6 +224,11 @@ const waitFor = (ms: number, signal?: AbortSignal | null) => new Promise<void>((
   signal?.addEventListener("abort", stop, { once: true });
 });
 
+// A 429 that says the account's credit is gone, not that it's asking too fast. OpenAI puts it in both code and type.
+const SPENT = /^(insufficient_quota|billing_hard_limit_reached)$/;
+const quotaSpent = (body: string): boolean => { try { const e = JSON.parse(body)?.error; return [e?.code, e?.type].some((x) => SPENT.test(String(x ?? ""))); } catch { return false; } };
+const flagged = (body: string): boolean => { try { return Array.isArray(JSON.parse(body)?.error?.metadata?.reasons); } catch { return false; } };
+
 type OpenedCall = {
   res: Response;
   controller: AbortController;
@@ -260,28 +277,29 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
     if (stream) clearConnect();
     return { res, controller, cleanup, isTimedOut: () => timedOut };
   }
-  if (res.status === 429 && retries > 0) {
-    const after = Number(res.headers.get("retry-after"));
-    if (Number.isFinite(after) && after >= 0 && after * 1000 <= RATE_WAIT_MAX_MS) {
-      try { await res.body?.cancel().catch(() => {}); } finally { cleanup(); }
-      await waitFor(Math.max(250, after * 1000), caller);
-      return openCall(p, key, path, init, retries - 1, stream);
-    }
-  }
   let body = "";
   try { body = await res.text().catch(() => ""); } finally { cleanup(); }
-  const afterS = Number(res.headers.get("retry-after"));
-  const passing = { passing: res.status === 429 || res.status === 408 || res.status >= 500, status: res.status, ...(Number.isFinite(afterS) && afterS >= 0 && res.headers.has("retry-after") ? { retryAfterMs: afterS * 1000 } : {}) };
+  if (caller?.aborted) throw abortError();
+  // OpenAI says there's no credit left with a 429 as well (insufficient_quota): waiting won't fix that one.
+  const spent = res.status === 429 && quotaSpent(body);
+  const after = retryAfterMs(res.headers.get("retry-after"));
+  if (res.status === 429 && !spent && retries > 0 && (after ?? 0) <= RATE_WAIT_MAX_MS) {
+    await waitFor(Math.max(250, after ?? 0), caller);
+    return openCall(p, key, path, init, retries - 1, stream);
+  }
+  const passing = { passing: res.status === 429 || res.status === 408 || res.status >= 500, status: res.status, ...(after != null ? { retryAfterMs: after } : {}) };
   let said = "";
   try { const j = JSON.parse(body); said = String((Array.isArray(j) ? j[0] : j)?.error?.message ?? j?.message ?? ""); } catch { said = body.slice(0, 200); }
   // Gemini answers a bad key with 400 ("Please pass a valid API key"), not 401.
-  if (res.status === 401 || res.status === 403 || (res.status === 400 && /api key/i.test(said))) throw new ProviderError(`${p.name} didn't accept that key${said ? `: ${said}` : "."}`);
+  // (A 403 that gives reasons is OpenRouter's moderation turning down what was asked, not the key.)
+  if (res.status === 401 || (res.status === 403 && !flagged(body)) || (res.status === 400 && /api key/i.test(said))) {
+    const held = keyOf(p);
+    // The key the camp works with, or one you've just typed to connect with (its field is in front of you).
+    throw new ProviderError(held?.key === key ? keyRefused(p.name, said, { from: held.from, variable: p.env }) : `${p.name} didn't accept that key${said ? `: ${said}` : "."}`, { status: res.status, account: true });
+  }
   // DeepSeek is paid for up front: 402 means the balance is spent.
-  if (res.status === 402) throw new ProviderError(`${p.name} says your balance has run out${said ? `: ${said}` : "."} Top up with ${p.name}, then try again.`);
-  // OpenAI says the same with 429 and insufficient_quota: no credit left, which waiting won't fix.
-  let code = "";
-  try { code = String(JSON.parse(body)?.error?.code ?? ""); } catch {}
-  if (res.status === 429 && code === "insufficient_quota") throw new ProviderError(`${p.name} says your account has no credit left${said ? `: ${said}` : "."} Add credit with ${p.name}, then try again.`, { status: 429 });
+  if (res.status === 402) throw new ProviderError(`${p.name} says your balance has run out${said ? `: ${said}` : "."} Top up with ${p.name}, then try again.`, { status: 402, account: true });
+  if (spent) throw new ProviderError(`${p.name} says your account has no credit left${said ? `: ${said}` : "."} Add credit with ${p.name}, then try again.`, { status: 429, account: true });
   if (res.status === 429) throw new ProviderError(`${p.name} says you've hit its rate limit${said ? `: ${said}` : "."} ${p.paid ? "It allows only so many requests at once." : "Free tiers allow only so many requests a minute."}`, passing);
   throw new ProviderError(`${p.name} answered ${res.status}${said ? `: ${said}` : "."}`, passing);
 }
@@ -452,12 +470,13 @@ export function toChatTools(defs: any[]): any[] {
 // content_filter are mapped on their own; anything else isn't taken for a finished reply.
 const FINISHED = new Set(["stop", "tool_calls", "function_call"]);
 const STREAM_REFUSED = /content[_ ]?(filter|policy|management)|moderation|flagged|refusal|safety|prohibited|blocked|context[_ ]?length|too (long|many tokens)|maximum context|invalid[_ ]request|insufficient_quota|billing|credit|\b(400|401|402|403|404|413|422)\b|PERMISSION_DENIED|INVALID_ARGUMENT|FAILED_PRECONDITION|NOT_FOUND/i;
+const STREAM_ACCOUNT = /insufficient_quota|billing|credit|\b40[12]\b/i; // of those, the ones about the key or the balance
 export function streamError(name: string, error: unknown): ProviderError {
   const e: any = typeof error === "object" && error ? error : { message: error };
   const said = String(e.message ?? "").trim() || "the reply failed";
   if (/tool_use_failed/.test(String(e.code ?? ""))) return new ProviderError(`${name} wrote a tool call it couldn't parse: ${said}`, { passing: true }); // a fresh try usually writes it right (Groq's own app asks again)
   const marks = [e.code, e.type, e.status, e.metadata?.error_type].filter((x) => x != null && x !== "").map(String).join(" ");
-  if (STREAM_REFUSED.test(marks) || (!marks && STREAM_REFUSED.test(said))) return new ProviderError(`${name} stopped its reply part-way and won't take it as it is: ${said}`);
+  if (STREAM_REFUSED.test(marks) || (!marks && STREAM_REFUSED.test(said))) return new ProviderError(`${name} stopped its reply part-way and won't take it as it is: ${said}`, { account: STREAM_ACCOUNT.test(marks) });
   // Anything else (a server error, an overload, a dropped upstream, or one it didn't label) passes.
   const busy = /\b429\b|rate[_ ]?limit|RESOURCE_EXHAUSTED/i.test(marks);
   return new ProviderError(`${name} broke off its reply part-way${busy ? " (rate limited)" : ""}: ${said}`, { passing: true, ...(/^\d{3}$/.test(String(e.code ?? "")) ? { status: Number(e.code) } : {}) });
@@ -470,7 +489,7 @@ export async function providerChat(o: { provider: string; model: string; system:
   legacyOnly();
   const p = preset(o.provider);
   const k = p && keyOf(p);
-  if (!p || !k) throw new ProviderError(`${p?.name ?? o.provider} isn't connected. Add its key under Settings → Models.`);
+  if (!p || !k) throw new ProviderError(`${p?.name ?? o.provider} isn't connected. Add its key under Settings → Models.`, { account: true });
   const tools = toChatTools(o.tools ?? []);
   const toolWay = tools.length ? p.tools?.(o.model) : undefined;
   // A picture goes as words to a model its provider lists as text-only (the list is cached).
@@ -516,7 +535,7 @@ export async function providerChat(o: { provider: string; model: string; system:
   let text = "", thought = "", finish = "";
   const calls: { id: string; name: string; args: string; signature?: string }[] = [];
   const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
-  const take = (rawData: string): boolean => {
+  const take = (rawData: string): Sign => {
     const data = rawData.trim();
     if (!data || data === "[DONE]") return false;
     let j: any;
@@ -558,7 +577,8 @@ export async function providerChat(o: { provider: string; model: string; system:
       contentChunk = true;
     }
     if (choice.finish_reason) { finish = choice.finish_reason; contentChunk = true; }
-    return contentChunk;
+    // Its reasoning, from a provider that streams it (OpenRouter, Groq): not kept, but a sign that it's at work.
+    return contentChunk || (d.reasoning || d.reasoning_content || d.reasoning_details?.length ? "thinking" : false);
   };
   await eachEvent(p, opened, take, o.signal);
   // DeepSeek's two ways of saying it gave up part-way: neither is a finished reply.
@@ -593,14 +613,18 @@ export async function providerChat(o: { provider: string; model: string; system:
 
 // A streamed reply, assembled into complete server-sent events (multiline `data:` lines joined by
 // `\n`, comments starting with `:` and unknown SSE fields ignored per spec, bounded event/line
-// bytes, long pre-content deadline for reasoning models then resettable idle deadline between
-// chunks, and guaranteed cancel + lock release on any early exit).
-async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, event: string) => boolean | void, signal?: AbortSignal) {
+// bytes, long pre-content deadline for reasoning models, started again by each piece of reasoning
+// they show, then resettable idle deadline between chunks, and guaranteed cancel + lock release on
+// any early exit).
+// What an event was: part of the reply (true), the model thinking on the way to it, or neither.
+type Sign = boolean | "thinking";
+async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, event: string) => Sign, signal?: AbortSignal) {
   const firstContentMs = streamLimitsForTests?.firstContentMs ?? STREAM_FIRST_CONTENT_MS;
   const idleMs = streamLimitsForTests?.idleMs ?? STREAM_IDLE_TIMEOUT_MS;
   const maxEventBytes = streamLimitsForTests?.maxEventBytes ?? MAX_SSE_EVENT_BYTES;
-  const firstDeadline = Date.now() + firstContentMs;
-  let gotContent = false;
+  let firstDeadline = Date.now() + firstContentMs;
+  let gotContent = false, thinking = false;
+  const noWords = () => new ProviderError(thinking ? `${p.name} went quiet for ${firstContentMs / 1000} seconds while it was thinking.` : `${p.name} didn't start replying within ${firstContentMs / 1000} seconds.`, { passing: true });
   const { res, controller, cleanup } = opened;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let finished = false;
@@ -624,7 +648,9 @@ async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, eve
       dataLines = [];
       eventName = "";
       eventBytes = 0;
-      if (take(data, name)) gotContent = true;
+      const sign = take(data, name);
+      if (sign === "thinking") { thinking = true; firstDeadline = Date.now() + firstContentMs; }
+      else if (sign) gotContent = true;
     };
 
     const consumeLine = (line: string) => {
@@ -668,7 +694,7 @@ async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, eve
       if (signal?.aborted) return Promise.reject(abortError());
       const waitMs = gotContent ? idleMs : firstDeadline - Date.now();
       if (waitMs <= 0) {
-        return Promise.reject(new ProviderError(`${p.name} didn't start replying within ${firstContentMs / 1000} seconds.`, { passing: true }));
+        return Promise.reject(noWords());
       }
       return new Promise((resolve, reject) => {
         let settled = false;
@@ -681,12 +707,7 @@ async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, eve
         };
         const onAbort = () => settle(() => reject(abortError()));
         const idleTimer = setTimeout(() => settle(() => {
-          reject(new ProviderError(
-            gotContent
-              ? `${p.name} stopped answering part-way through the reply.`
-              : `${p.name} didn't start replying within ${firstContentMs / 1000} seconds.`,
-            { passing: true },
-          ));
+          reject(gotContent ? new ProviderError(`${p.name} stopped answering part-way through the reply.`, { passing: true }) : noWords());
         }), waitMs);
         signal?.addEventListener("abort", onAbort, { once: true });
         reader!.read().then(
@@ -779,7 +800,7 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
   const items: any[] = [];
   let streamed = "", status = "", why = "";
   const usage: ProviderReply["usage"] = { input_tokens: 0, output_tokens: 0 };
-  await eachEvent(p, opened, (rawData): boolean => {
+  await eachEvent(p, opened, (rawData): Sign => {
     const data = rawData.trim();
     if (!data || data === "[DONE]") return false;
     let j: any;
@@ -801,7 +822,7 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
         }
         if (j.item) {
           items[typeof j.output_index === "number" ? j.output_index : items.length] = j.item;
-          return j.item.type !== "reasoning";
+          return j.item.type !== "reasoning" || "thinking";
         }
         return false;
       case "response.completed": case "response.incomplete": {
@@ -818,7 +839,7 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
       case "response.failed": throw streamError(p.name, j.response?.error ?? { message: "the reply failed" });
       case "error": throw streamError(p.name, j.error ?? j);
     }
-    return false;
+    return /^response\.reasoning.*\.delta$/.test(String(j.type)) ? "thinking" : false;
   }, o.signal);
   // A stream that ended without saying how it finished was cut off: none of it is used.
   if (!status) throw new ProviderError(`${p.name}'s reply was cut off part-way.`, { passing: true });

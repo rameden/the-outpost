@@ -25,14 +25,15 @@ import { adhdRepliesOn, agentSettings, campRuntime, compactAt, DEFAULT_TURNS, TU
 import { runClaudeCode } from "../../providers/claude-code.provider.js";
 import { NOT_RUN_STOPPED } from "../../providers/camptools.provider.js";
 import type { CliFailure, CliResult, CliRun } from "../../providers/clirun.provider.js";
+import { retryAfterMs } from "../../utils/retryafter.js";
 import { ProviderError, maySend, otherModel, providerChat } from "../../providers/providers.provider.js";
 import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../providers/acp.provider.js";
 import { runnerUse } from "../../providers/runners.provider.js";
-import { anthropicClient } from "../../providers/anthropic.provider.js";
+import { anthropicClient, refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
 import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
-import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, coolDown, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
+import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
 import { leftBy } from "./kept.service.js";
 import { claiming } from "../projects/folderclaims.service.js";
@@ -448,7 +449,10 @@ export async function runAgent(
     return carryOnNote(carried, extensions, maxTurns);
   };
   // (Only the tools it can use here, decided now for the whole run: tools.tool.ts offeredNow.)
-  const tools = [...offeredNow(spec.tools).filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id, project?.settings?.web))]
+  const tools = [...offeredNow(spec.tools).filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id, project?.settings?.web, {
+    signal: currentSignal(),
+    late: (server) => notice(`${server} isn't answering, so ${spec.name} is starting without its tools. It's still being tried: the next run has them if it answers.`),
+  }))]
     .map((t) => announcingFiles(t, spec.id, me))
     .map((t) => noticingSkills(t, skillsRead))
     .map((t) => hooked(t, me, spec.id)) // a linked folder's hooks: inside the journal, so a reused result doesn't run them again
@@ -591,16 +595,21 @@ export async function runAgent(
       const before = router!.route?.id;
       const size = reqTokens();
       const d = first ? router!.decide(trigger, size, 0, evidence, incumbent) : router!.decide(trigger, size, size, evidence);
+      const refused = router!.refusalToTell();
       if (d.kind === "selected") {
+        if (refused) notice(`${refused} ${d.primary.model} carries on.`);
         if (d.primary.id !== before) { applyRoute(d.primary); announce(d, !first); }
         else if (trigger === "scope_change" || trigger === "repeated_failure") announce(d, false);
         return null;
       }
       if (d.retryAfterMs != null && d.retryAfterMs <= router!.waitLeft()) {
-        notice(`${d.reason}`);
+        notice([refused, d.reason].filter(Boolean).join(" "));
         if (!(await pause(d.retryAfterMs, signal))) return finish("stopped", stoppedWithHandoff());
         continue;
       }
+      // A provider that refused is why there's nothing left: its own words come first, since they say what to put right.
+      const why = router!.refusalWords();
+      if (why) throw new ProviderError(`${why} ${d.retryAfterMs != null ? `Auto couldn't carry on: ${d.reason}` : "Auto had no other model to turn to."}`);
       throw new Error(`Auto couldn't ${first ? "pick a model" : "carry on"}: ${d.reason}`);
     }
   };
@@ -743,8 +752,7 @@ export async function runAgent(
   const retryAfterOf = (err: any): number | undefined => {
     if (err instanceof ProviderError) return err.retryAfterMs;
     const h = err?.headers;
-    const v = Number(typeof h?.get === "function" ? h.get("retry-after") : h?.["retry-after"]);
-    return Number.isFinite(v) && v >= 0 && (typeof h?.get === "function" ? h.get("retry-after") : h?.["retry-after"]) != null ? v * 1000 : undefined;
+    return retryAfterMs(typeof h?.get === "function" ? h.get("retry-after") : h?.["retry-after"]);
   };
   const pinnedHint = ` Pick Auto for this conversation (beside the message box) or for the ${w("crew")} member to let another model carry on.`;
 
@@ -879,8 +887,9 @@ export async function runAgent(
         run: (run) => runAcp({ ...run, runner: use.runner, connect: use.connect, key: use.key, model: use.model, pricedAs: use.pricedAs }),
         setAside: (err) => {
           forgetRunnerProbes();
-          coolDown(`provider:${use.runner}`, 10 * 60_000, "its CLI couldn't be started");
-          return reroute("provider_unavailable", `${use.name} couldn't be used (${String(err?.message ?? err).slice(0, 160)})`);
+          const said = String(err?.message ?? err);
+          router!.refused(use.runner, `${use.name} couldn't be used: ${said.slice(0, 400)}`);
+          return reroute("provider_unavailable", `${use.name} couldn't be used (${said.slice(0, 160)})`);
         },
       };
     }
@@ -1069,13 +1078,14 @@ export async function runAgent(
           resp = await send(outgoing, (delta) => emit({ type: "text_delta", ...me, delta }));
           got = true;
           hears.heard(); // (whatever was said and taken before this request, the model has now answered)
-        } catch (err: any) {
+        } catch (raw: any) {
           if (signal?.aborted) return finish("stopped", stoppedWithHandoff()); // Stop cut the reply off mid-stream
+          const err: any = (other ? null : refusedByAnthropic(raw)) ?? raw;
           const passing = err instanceof ProviderError ? err.passing : isPassingFailure(err);
           if (router && (passing || err instanceof ProviderError)) {
-            // A provider that refused outright (a spent balance, a key it no longer takes) is set aside for longer.
+            // A provider that refused outright (a spent balance, a key it no longer takes) isn't asked again in this task.
             const next = err instanceof ProviderError && !err.passing
-              ? (coolDown(`provider:${otherModel(model)?.provider ?? "anthropic"}`, 10 * 60_000, "refused"), { do: "switch" as const, evidence: `${model} couldn't be used (${String(err.message).slice(0, 100)})` })
+              ? (router.refused(otherModel(model)?.provider ?? "anthropic", err.message), { do: "switch" as const, evidence: `${model} couldn't be used (${String(err.message).slice(0, 100)})` })
               : router.failed(retryAfterOf(err), retryWaits);
             if (next.do === "give_up") { err.message = `${err.message} (Auto ${next.why}.)`; throw err; }
             if (next.do === "wait") {
