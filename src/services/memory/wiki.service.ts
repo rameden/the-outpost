@@ -172,7 +172,7 @@ export function wikiWrite(sections: WikiSection[]): Tool & { reconcile: (input: 
             "decisions); never put something read online there. Use notes/ for findings, with sources. "
           : "You can write to notes/: findings worth keeping, each with its sources. ") +
         "Keep pages focused on one topic. 'append' adds a dated entry (the default); 'replace' " +
-        "rewrites the page, so read it first and keep what's still true: a replace that leaves under 40% of the page is refused.",
+        "rewrites the page, so read it first and keep what's still true.",
       input_schema: {
         type: "object",
         properties: {
