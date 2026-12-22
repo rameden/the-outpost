@@ -95,5 +95,5 @@ export async function warmLsp(name: string, first?: string, ms = 30_000): Promis
   const by = Date.now() + ms;
   while (!lsp.lspServers().some((s) => s.up && s.root === realpathSync.native(link.path)) && Date.now() < by) await new Promise((r) => setTimeout(r, 25));
   if (!lsp.lspServers().some((s) => s.up)) throw new Error(`--lsp on: the language server for links/${name} didn't start${said.length ? `: ${said.join(" ")}` : ""}`);
-  await lsp.lspBeforeEdit(link, [files[0]])?.after([files[0]], Math.max(0, by - Date.now()));
+  await (await lsp.lspBeforeEdit(link, [files[0]]))?.after([files[0]], Math.max(0, by - Date.now()));
 }

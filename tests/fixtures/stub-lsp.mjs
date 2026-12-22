@@ -8,6 +8,8 @@
 // "start <pid>" to STUB_LSP_LOG, if set, when it starts, and "init <initializationOptions>".
 // With STUB_LSP_ASK_CONFIG=<section> it asks for that section's settings once initialized, and logs
 // "config <answer>".
+// STUB_LSP_DIE=start: it says why on stderr and exits before it answers; =open: once a file is
+// opened (it had come up by then).
 // Navigation, by rule (so it differs from finding names): references to a word are the word, in
 // every .ts/.js/.py file under the root, and in a file that imports it `as` another name, that name;
 // its definition is the first line that declares it (function/class/const/let/type/interface/def);
@@ -19,6 +21,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const delay = Number(process.env.STUB_LSP_DELAY_MS ?? 10);
 const importerDelay = Number(process.env.STUB_LSP_IMPORTER_DELAY_MS ?? 0);
 if (process.env.STUB_LSP_LOG) appendFileSync(process.env.STUB_LSP_LOG, `start ${process.pid}\n`);
+const die = () => { process.stderr.write("stub: loading\nFATAL ERROR: the stub ran out of memory\n    at stub (stub.mjs:1:1)\n"); process.exit(134); };
+if (process.env.STUB_LSP_DIE === "start") die();
 const docs = new Map(); // uri → { version, text }
 let buf = Buffer.alloc(0);
 let root = "";
@@ -134,6 +138,7 @@ function handle(msg) {
   }
   if (method === "shutdown") return send({ id, result: null });
   if (method === "exit") process.exit(0);
+  if (method === "textDocument/didOpen" && process.env.STUB_LSP_DIE === "open") die();
   if (method === "textDocument/didOpen") { docs.set(params.textDocument.uri, { version: params.textDocument.version, text: params.textDocument.text }); publishAll(); }
   if (method === "textDocument/didChange") { docs.set(params.textDocument.uri, { version: params.textDocument.version, text: params.contentChanges.at(-1).text }); publishAll(); }
   if (method === "textDocument/didClose") docs.delete(params.textDocument.uri);
