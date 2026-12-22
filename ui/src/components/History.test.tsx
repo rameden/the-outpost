@@ -219,6 +219,48 @@ test("while the camp's search index is being built, a search says some may be mi
   } finally { vi.useRealTimers(); }
 });
 
+test("while the index couldn't be built, a search says why and that some may be missing, and asks again until it can", async () => {
+  setup();
+  vi.useFakeTimers();
+  const trouble = "The search index couldn't be built (the disk is full).";
+  const answers = [{ results: [], trouble }, { results: [{ id: "c2", snippet: "…the flaky guard…" }] }];
+  const asked = vi.fn(async (_path: string) => new Response(JSON.stringify(answers[asked.mock.calls.length - 1])));
+  vi.stubGlobal("fetch", asked);
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    fireEvent.change(screen.getByRole("textbox", { name: "Search conversations" }), { target: { value: "guard" } });
+    await pass(200);
+    expect(screen.getByText('Nothing yet mentions "guard".')).toBeTruthy();
+    expect(screen.getByText(/exactly these words.*the disk is full/)).toBeTruthy();
+    await pass(10_000);
+    expect(screen.getByText(/the flaky guard/)).toBeTruthy();
+    expect(screen.queryByText(/the disk is full/)).toBeNull();
+    await pass(60_000);
+    expect(asked).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+test("looking again that fails keeps what was found, says so, and tries again", async () => {
+  setup();
+  vi.useFakeTimers();
+  const hit = { id: "c2", snippet: "…the flaky guard…" };
+  const answers: [object, number][] = [[{ results: [hit], building: true }, 200], [{ error: "The camp isn't answering." }, 500], [{ results: [hit] }, 200]];
+  const asked = vi.fn(async (_path: string) => { const [body, status] = answers[asked.mock.calls.length - 1]!; return new Response(JSON.stringify(body), { status }); });
+  vi.stubGlobal("fetch", asked);
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    fireEvent.change(screen.getByRole("textbox", { name: "Search conversations" }), { target: { value: "guard" } });
+    await pass(200);
+    await pass(2000);
+    expect(screen.getByText(/the flaky guard/)).toBeTruthy();
+    expect(screen.getByText(/Looking again failed: The camp isn't answering\./)).toBeTruthy();
+    await pass(10_000);
+    expect(screen.getByText(/the flaky guard/)).toBeTruthy();
+    expect(screen.queryByText(/Looking again failed/)).toBeNull();
+    expect(asked).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
+});
+
 test("the sidebar is composed as the catalog's NavList card: a bordered New conversation over the places, a section head for each project, a square count and how long ago on a row", () => {
   const { send } = setup({ kind: "conversation", id: "c2" });
   const nav = screen.getByRole("navigation");
@@ -702,6 +744,6 @@ test("a search that didn't come back says so, and isn't said to have found nothi
   fireEvent.change(screen.getByRole("textbox", { name: "Search conversations" }), { target: { value: "guard" } });
   await act(async () => { await vi.advanceTimersByTimeAsync(200); }); // (it asks a moment after you stop typing)
   expect(screen.getByText(`The search for "guard" didn't come back.`)).toBeTruthy();
-  expect(screen.getByText(/The camp isn't answering\. Change what you typed to look again\./)).toBeTruthy();
+  expect(screen.getByText(/The camp isn't answering\. This looks again by itself\./)).toBeTruthy();
   expect(screen.queryByText(/Nothing mentions/)).toBeNull();
 });

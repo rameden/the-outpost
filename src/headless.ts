@@ -189,6 +189,10 @@ async function main() {
     process.stdout.write(r.text.trim() + "\n");
     if (r.declined.length) process.stderr.write(`\nDeclined (nobody here to approve): ${r.declined.map((d) => `${d.kind}: ${d.body.split("\n")[0]}`).join("; ")}\n`);
   }
+  // The answer is out. An index a search in this run started building is finished first, or no run shorter
+  // than the build would ever leave one (Ctrl+C goes without it).
+  const { finishIndex } = await import("./services/memory/searchindex.service.js");
+  await finishIndex(controller.signal);
   rl.close();
   process.exit(exitCode(r.status));
 }

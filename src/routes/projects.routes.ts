@@ -14,7 +14,7 @@ import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.
 import { CLAUDE_SETTINGS_PATH, claudeHooksOf } from "../services/run/claudehooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
-import { indexBuilding } from "../services/memory/searchindex.service.js";
+import { indexBuilding, indexTrouble } from "../services/memory/searchindex.service.js";
 import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
 import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
@@ -87,7 +87,9 @@ export const projectsRoutes: Route[] = [
   get("/api/history/search", ({ res, url }) => {
     const results = searchConversations(String(url.searchParams.get("q") ?? ""));
     // building: these are from reading the runs as they are, so ones that hold the words in another order may be missing.
-    return send(res, 200, { results, ...(indexBuilding() ? { building: true } : {}) });
+    // trouble: so are these, because the index couldn't be built or used, and why.
+    const trouble = indexTrouble();
+    return send(res, 200, { results, ...(indexBuilding() ? { building: true } : trouble ? { trouble } : {}) });
   }),
 
   get("/api/conversation", ({ res, url }) => {

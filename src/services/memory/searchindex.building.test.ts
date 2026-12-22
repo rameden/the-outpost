@@ -6,13 +6,18 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("searchindex-building");
 const ix = await import("./searchindex.service.ts");
 const { recordTurn } = await import("../../stores/threads.store.ts");
 const { projectsRoutes } = await import("../../routes/projects.routes.ts");
+const { recallTool } = await import("./recall.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 const said = mock.method(console, "error", () => {});
 
@@ -38,6 +43,8 @@ const server = http.createServer((req, res) => {
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const ask = async (path: string) => (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`)).text();
 const found = async (q: string) => { const a = JSON.parse(await ask(`/api/history/search?q=${encodeURIComponent(q)}`)); return { ids: a.results.map((r: any) => r.id), building: a.building }; };
+const trouble = async (q: string): Promise<string | undefined> => JSON.parse(await ask(`/api/history/search?q=${encodeURIComponent(q)}`)).trouble;
+const recall = async (input: object) => String(await recallTool("quartermaster").run!(input as any));
 
 afterEach(() => { ix.holdRebuild(); none(); said.mock.resetCalls(); });
 after(() => { server.close(); server.closeAllConnections(); rl.close(); });
@@ -121,4 +128,149 @@ test("one that appears while a build is going isn't replaced by it, and a build 
   rmSync(ix.INDEX_PATH);
   assert.deepEqual(await found("kiln shelves"), { ids: ["t7"], building: undefined }, "it rests first");
   assert.equal(ix.indexBuilding(), false);
+});
+
+test("a build that failed is said with every answer made without it, with why, until one works", async () => {
+  const now = Date.now();
+  ix.holdRebuild(() => Promise.reject(new Error("the shelf gave way")));
+  await found("kiln shelves");
+  assert.equal(await ix.indexBuilt(), false);
+  // The words in another order aren't found without the index: the answer mustn't pass for all there is.
+  assert.deepEqual(await found("shelves kiln"), { ids: [], building: undefined });
+  assert.match((await trouble("shelves kiln"))!, /couldn't be built \(the shelf gave way\)/);
+  assert.match(await recall({ query: "zeppelins" }), /may not be everything.*the shelf gave way/);
+  assert.match(await recall({ read: "conversation:t7" }), /needs the search index.*the shelf gave way/);
+  ix.holdRebuild();
+  const clock = mock.method(Date, "now", () => now + 5 * 60_000); // (after its rest)
+  try {
+    assert.equal((await found("shelves kiln")).building, true, "a later search tries again");
+    assert.equal(await trouble("shelves kiln"), undefined, "building isn't trouble");
+    assert.equal(await ix.indexBuilt(), true);
+    assert.deepEqual((await found("shelves kiln")).ids, ["t7"]);
+    assert.equal(await trouble("shelves kiln"), undefined);
+  } finally { clock.mock.restore(); }
+});
+
+test("an index that can't be used is said too, with what to do", async () => {
+  const other = new DatabaseSync(ix.INDEX_PATH);
+  other.exec("CREATE TABLE theirs(x); PRAGMA user_version = 99;");
+  other.close();
+  assert.match((await trouble("kiln shelves"))!, /couldn't be used \(.*newer version/);
+});
+
+test("what recall says while the index is built: it may not be everything, and a whole record has to wait", async () => {
+  const g = gate();
+  assert.match(await recall({ query: "kiln shelves" }), /still being built, so this may not be everything/);
+  await g.atGate;
+  assert.match(await recall({ query: "zeppelins" }), /^Nothing in your past work.*still being built/);
+  assert.match(await recall({ read: "conversation:t7" }), /still being built\. Search with a query instead/);
+  const done = ix.indexBuilt();
+  g.open();
+  await done;
+  assert.doesNotMatch(await recall({ query: "kiln shelves" }), /still being built/);
+});
+
+test("finishing the index waits for a build that's going, unless it's told to stop; then nothing is left of it", async () => {
+  const g = gate();
+  await found("kiln shelves");
+  await g.atGate;
+  let finished = false;
+  const finishing = ix.finishIndex().then(() => { finished = true; });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(finished, false);
+  g.open();
+  await finishing;
+  assert.ok(existsSync(ix.INDEX_PATH), "the next run has it");
+  none();
+  const held = gate(), stop = new AbortController();
+  await found("kiln shelves");
+  await held.atGate;
+  const stopped = ix.finishIndex(stop.signal);
+  stop.abort();
+  await stopped;
+  held.open();
+  assert.deepEqual([existsSync(ix.INDEX_PATH), leftovers()], [false, []]);
+});
+
+test("a camp with 128 KB in it is indexed by its first search; a byte more, and it's in the background", async () => {
+  const home = process.cwd();
+  const line = JSON.stringify({ time: "2026-01-02T00:00:00.000Z", thread: "a", expedition: "a", agent: "quartermaster", direct: false, status: "done", task: "Kiln", reply: "" });
+  try {
+    for (const over of [0, 1]) {
+      process.chdir(mkdtempSync(join(home, "size-")));
+      mkdirSync("camp");
+      const size = 128 * 1024 + over;
+      writeFileSync("camp/threads.jsonl", `${line.replace('"reply":""', `"reply":"${"x".repeat(size - line.length - 1)}"`)}\n`);
+      assert.equal(statSync("camp/threads.jsonl").size, size);
+      await found("kiln");
+      assert.deepEqual([ix.indexBuilding(), existsSync(ix.INDEX_PATH)], over ? [true, false] : [false, true]);
+      ix.closeIndex();
+    }
+  } finally { process.chdir(home); }
+});
+
+// Another process on this camp, as a terminal beside the server is. Its build is held until "open".
+const OTHER = `
+import { createInterface } from "node:readline";
+import { statSync } from "node:fs";
+const ix = await import(process.env.IX), { searchConversations } = await import(process.env.CONV);
+let open; const gate = new Promise((r) => (open = r));
+ix.holdRebuild(() => gate);
+const say = (x) => console.log("@" + JSON.stringify(x));
+const does = {
+  search: () => { searchConversations("kiln shelves"); return ix.indexBuilding(); },
+  open: async () => { const done = ix.indexBuilt(); open(); return done; },
+  file: () => { ix.indexStats(); return statSync(ix.INDEX_PATH).ino; },
+  rebuild: () => ix.rebuildIndex(),
+};
+say("ready");
+for await (const line of createInterface({ input: process.stdin })) say(await does[line]());
+process.exit(0);
+`;
+
+test("two processes on one camp end up on one index, and what either indexes is in the file", async () => {
+  writeFileSync("other.mjs", OTHER);
+  const url = (f: string) => pathToFileURL(join(REPO, f)).href;
+  const child = spawn(process.execPath, ["--import", "tsx", "other.mjs"], { stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, IX: url("src/services/memory/searchindex.service.ts"), CONV: url("src/services/projects/conversations.service.ts") } });
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const next = async (): Promise<any> => {
+    for (;;) {
+      const { value, done } = await lines.next();
+      if (done) assert.fail(`the other process ended: ${err}`);
+      if (value.startsWith("@")) return JSON.parse(value.slice(1));
+    }
+  };
+  const tell = (what: string) => { child.stdin.write(`${what}\n`); return next(); };
+  // What's in the file at the index's path, whichever file this process has open.
+  const inFile = (word: string) => {
+    const db = new DatabaseSync(ix.INDEX_PATH);
+    try { return (db.prepare("SELECT count(*) AS n FROM docs WHERE text LIKE ?").get(`%${word}%`) as { n: number }).n > 0; } finally { db.close(); }
+  };
+  const say = (word: string) => recordTurn({ thread: word, expedition: word, agent: "quartermaster", direct: false, status: "done", task: `About ${word}`, reply: "Yes." });
+  try {
+    assert.equal(await next(), "ready");
+    assert.equal(await tell("search"), true, "the other's build is going, and held");
+    await found("kiln shelves");
+    assert.equal(await ix.indexBuilt(), true);
+    const first = statSync(ix.INDEX_PATH).ino;
+    assert.equal(await tell("open"), true);
+    assert.equal(statSync(ix.INDEX_PATH).ino, first, "the one that was there first stays");
+    assert.equal(await tell("file"), first, "and the other uses it");
+    assert.deepEqual(leftovers(), []);
+    say("zebra");
+    assert.deepEqual((await found("zebra")).ids, ["zebra"]);
+    assert.ok(inFile("zebra"));
+    // One that's asked for does replace it: this process has the old file open, and moves to the new one.
+    assert.ok((await tell("rebuild")) > 0);
+    assert.notEqual(statSync(ix.INDEX_PATH).ino, first);
+    say("okapi");
+    assert.deepEqual((await found("okapi")).ids, ["okapi"]);
+    assert.ok(inFile("okapi"));
+  } finally {
+    const ended = new Promise((r) => child.once("exit", r));
+    if (child.exitCode === null) { child.kill(); await ended; }
+  }
 });
