@@ -238,10 +238,14 @@ test("review: ordinary scripts are read, not given up on", () => {
     "files=($(git ls-files)); echo ${#files[@]}": ["git ls-files", "echo ?"],
     "[[ $a =~ ^(a|b)$ ]] && echo y": ["[[ ? =~ ^(a|b)$ ]]", "echo y"],
     "if [[ -f x && ( -d y || -d z ) ]]; then ls; fi": ["[[ -f x && ( -d y || -d z ) ]]", "ls"],
-    "[[ $a < $b ]] && ls": ["[[ ? < ? ]]", "ls"],
-    "x=1; ((x++)); echo $x": ["echo ?"],
     "for ((i=0; i<3; i++)); do echo $i; done": ["echo ?"],
-    "if (( n > 2 )); then ls; fi": ["ls"],
+    // Read both ways: after bash's reading comes what a POSIX sh would run, where [[ is a program
+    // (so "<" is a redirect and "&&" ends the command) and (( )) is two subshells.
+    "[[ $a < $b ]] && ls": ["[[ ? < ? ]]", "ls", "[[ ? ]]"],
+    "[[ -f x && -d y ]] && ls": ["[[ -f x && -d y ]]", "ls", "[[ -f x", "-d y ]]"],
+    "x=1; ((x++)); echo $x": ["echo ?", "x++"],
+    "if (( n > 2 )); then ls; fi": ["ls", "n"],
+    "npm test &> out.log": ["npm test"],
     "git -C \"$DIR\" status": ["git status"],
     "npm --prefix \"$DIR\" test": ["npm test"],
     "git --git-dir=\"$D/.git\" log": ["git log"],
@@ -262,4 +266,91 @@ test("review: a flag after a script doesn't make it a check", () => {
     "node scripts/publish.js tests/x.js", "node publish.js lint.js", "node -p 'process.exit()' --test"]) assert.ok(!check(cmd), cmd);
   for (const cmd of ["node --test", "node --test tests/", "node --test --import tsx", "node --import tsx --test src/a.test.ts", "node --import tsx --test src/**/*.test.ts", "node --check src/x.js", "node -c x.js",
     "node tests/run.mjs", "node check.mjs", "node --test-reporter spec --test tests/a.test.js", "node x.test.js --bail"]) assert.ok(check(cmd), cmd);
+});
+
+// ---- The second review of #867 ----
+const pushes = (cmd: string) => runs(cmd).some((r) => r === "git push" || r.startsWith("git push "));
+test("second review: a keyword counts only bare and where a command starts, and nothing left open is read", () => {
+  // In quotes or after a backslash it is a program of that name; the commands after it are still found.
+  for (const cmd of ["'[[' x || git -C . push", "\\[[ x || git -C . push", "\\case x in || (git -C . push)", "'case' x in; git -C . push", "ca\"se\" x in; git -C . push", "'if' x; git -C . push",
+    "\"[[\" x && git -C . push", "'[[' x ]] || git -C . push",
+    // where no command can start, [[ and case are words like any other
+    "echo [[ x || git -C . push", "X=1 [[ x || git -C . push ]]", "echo case x in; git -C . push",
+    // ${ } closes where the shell closes it, and a case pattern may be quoted either way
+    "echo ${a:-\"}\"} ; git -C . push #\"", "echo ${a:-'}'} ; git -C . push #'", "echo ${a:-${b:-\"}\"}} ; git -C . push", "case x in \"a)\") echo b;; x) git -C . push;; esac #\"",
+    "case x in 'a)') git -C . push;; esac", "case x in a\\)) git -C . push;; esac", "case x in ${y:-\")\"}) git -C . push;; esac",
+    // "]]" ends the test even with what ends the command right after it
+    "[[ x ]]&& git -C . push", "([[ x ]]); git -C . push", "[[ x ]]; git -C . push",
+  ]) assert.ok(pushes(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(runs(cmd))}`);
+  // Left open, or more than it follows: it can't be read, and says so.
+  for (const cmd of ["case x in a) echo", "case x in", "[[ x", "[[ x ; git push", "[[ x\ngit push", "echo \"${a:-\"}\"}\" ; git push #\"", "echo ${a:-$(git push)}", "echo ${a", "echo $'a\\' ; git push #'",
+    "case x in $(git push)) ls;; esac", "case x in a) ls;; esac)", "$(case x in a) ls)", "echo \"${a:-'}'}\" x"]) assert.equal(readCommand(cmd).unreadable, true, cmd);
+  // The shell's own words written in quotes are not dropped as if they were its own.
+  assert.deepEqual(runs("'for' x; ls"), ["for x", "ls"]);
+  assert.deepEqual(runs("'{' ls"), ["{ ls"]);
+  assert.deepEqual(runs("\\done; ls"), ["done", "ls"]);
+  assert.deepEqual(runs("for x in a; do ls; done"), ["ls"]);
+});
+
+test("second review: what bash and a POSIX sh take differently is read both ways", () => {
+  // /bin/sh is dash on Debian and Ubuntu: (( )) is two subshells, [[ a command, &> an "&" and a ">".
+  for (const cmd of ["((git -C . push))", "(( git -C . push ))", "[[ x || git -C . push origin HEAD || ]]", "if [[ x || git -C . push ]]; then :; fi", "echo hi &>/dev/null git -C . push", "echo hi &>> log git -C . push",
+    "sh -c '((git -C . push))'", "dash -c '[[ x || git -C . push || ]]'", "eval '((git -C . push))'", "echo `((git -C . push))`"]) assert.ok(pushes(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(runs(cmd))}`);
+  // Text for a shell known to be bash (or zsh, or ksh) is read that shell's way alone.
+  assert.deepEqual(runs("bash -c '((git -C . push))'"), []);
+  assert.deepEqual(runs("bash -c '[[ x || git -C . push || ]]'"), ["[[ x || git -C . push || ]]"]);
+  assert.deepEqual(runs("zsh -c 'echo hi &>/dev/null git push'"), ["echo hi git push"]);
+  // A line a POSIX sh refuses outright runs nothing there, so only bash's reading stands.
+  assert.deepEqual(runs("[[ $a =~ ^(a|b)$ ]] && echo y"), ["[[ ? =~ ^(a|b)$ ]]", "echo y"]);
+  assert.deepEqual(runs("for ((i=0; i<3; i++)); do ((n+=i)); done"), []);
+  assert.deepEqual(runs("ls\n[[ x =~ (a|b) ]] || pwd"), ["ls", "[[ x =~ (a|b) ]]", "pwd"]);
+});
+
+test("second review: a shell, an interpreter or a remote shell that reads from stdin, and a name the line gives out", () => {
+  for (const cmd of ["echo x | sh -", "echo x | bash -", "sh -x -", "bash -", "sh -c 'sh -' <<< 'git -C . push'", "echo x | csh", "echo x | tcsh -s",
+    "echo x | su", "echo x | su - deploy", "echo x | sudo su", "cat f | ssh host", "ssh host < f", "ssh -p 22 me@host < f", "while read l; do ssh host; done < f", "(ssh host) < f", "x=$(ssh host)",
+    "echo x | python3 - a", "echo x | python3 -v", "echo x | python3 -", "echo x | tsx", "echo x | npx tsx", "echo x | deno run -", "echo x | bun run -", "echo x | pypy3", "echo x | node -",
+    "alias g=\"$X\"\ng push", "alias g='a; b'\ng", "hash -p \"$P\" g; g push",
+    "git -c help.autocorrect=immediate psuh", "git -c help.autocorrect psuh", "git -c x.y=z status", "git -c core.hooksPath=/x commit", "git --config-env=x.y=ENVV status", "pnpm -- install", "bun -- install"]) assert.ok(unknown(cmd), cmd);
+  for (const cmd of ["sh - script.sh", "ssh host ls", "ssh -T git@github.com", "ssh nuc", "ssh -N -L 8080:localhost:80 host < /dev/null", "su", "su -c 'ls' deploy", "python3 -V", "node -v", "perl -v", "python3 -m http.server",
+    "git -c user.name=x -c user.email=y commit -m z", "git -c color.ui=always status", "git -c core.quotepath=off -c advice.detachedHead=false status", "git -c help.autocorrect=0 status", "git -c help.autocorrect=never st",
+    "git -c core.pager=cat log", "git -c \"url.https://x:$T@github.com/.insteadOf=https://github.com/\" fetch", "npm -- root", "alias ll='ls -la'\nll src", "f() { echo hi; }; f"]) assert.ok(!unknown(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(readCommand(cmd))}`);
+  // An alias, a hashed name and a function are followed to what they stand for.
+  for (const cmd of ["alias g=git\ng -C . push", "alias g=git; g -C . push", "alias g='git -C .'\ng push", "alias g='git '\nalias p=push\ng p", "alias a=b\nalias b='git push'\na", "hash -p /usr/bin/git g; g -C . push",
+    "sh -c 'alias g=git\ng push'", "eval 'alias g=git'; g push"]) assert.ok(pushes(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(runs(cmd))}`);
+  const call = readCommand("npm() { ./deploy.sh; }; npm test").runs.find((r) => r.words[0] === "npm")!;
+  assert.equal(call.calls, true, "a function's name is not the program of that name");
+  assert.equal(checks(call), false);
+  assert.equal(readCommand("alias ls='rm -rf'\nls build").runs.some((r) => r.words.join(" ") === "rm -rf build"), true);
+  // npm takes the word after "--" as its command, and npx a package at a version under its own name.
+  assert.deepEqual(runs("npm -- install x"), ["npm install x"]);
+  assert.deepEqual(runs("npm --silent -- i x"), ["npm install x"]);
+  assert.ok(runs("npx npm@10 install x").includes("npm install x"));
+  // The shell works these words out, and runs the $( ) written into them.
+  for (const cmd of ["[[ 'a[$(git -C . push)]' -eq 0 ]]", "read 'a[$(git -C . push)]' <<< 1", "test -v 'a[$(git -C . push)]'", "printf -v 'a[$(git -C . push)]' x", "let 'a[$(git -C . push)]'", "unset 'a[`git -C . push`]'",
+    "export 'a[$(git -C . push)]'", "x='a[$(git -C . push)]'"]) assert.ok(pushes(cmd), `${JSON.stringify(cmd)} read as ${JSON.stringify(runs(cmd))}`);
+  assert.ok(!unknown("[[ 'a[$(date)]' -eq 0 ]]"));
+  // git's settings whose value it runs.
+  for (const cmd of ["git -c trailer.x.cmd='git -C . push' interpret-trailers --trailer x:1", "git -c interactive.diffFilter='git -C . push' add -p", "git -c core.alternateRefsCommand='git -C . push' fetch",
+    "git -c sendemail.tocmd='git -C . push' send-email x", "git -c browser.x.cmd='git -C . push' help -w log"]) assert.ok(pushes(cmd), cmd);
+});
+
+test("second review: a check that loads or runs a file of the caller's choosing isn't one", () => {
+  const check = (cmd: string) => { const r = readCommand(cmd).runs.filter((run) => !run.inner); return r.length > 0 && r.every((run) => !run.unknown && checks(run)); };
+  for (const cmd of ["go test -exec ./deploy.sh ./...", "go test -exec deploy ./...", "go vet -vettool=./x ./...", "go build -toolexec ./x ./...", "npx mocha --require ./deploy.js", "npx mocha -r ./deploy.js",
+    "npx tsx --test --import ./deploy.ts tests/a.test.ts", "npx tsx --test -r ./x.js tests/a.test.ts", "npx tsx scripts/x.ts", "node --test --test-reporter ./r.js tests/", "node --test --test-reporter=./r.js tests/",
+    "node --env-file=.env.prod tests/run.mjs", "node --run deploy", "make test SHELL=./x.sh", "make test DEPLOY=1", "make -f rel.mk test", "make test --eval='$(shell ./x.sh)'", "make test -o deploy",
+    "NODE_OPTIONS=--require=./deploy.js npm test", "NODE_OPTIONS='--require ./deploy.js' npm test", "PATH=./evil:$PATH npm test", "env PATH=./evil npm test", "RUSTC_WRAPPER=./x cargo test", "CC=./x make test",
+    "npx jest --globalSetup=./deploy.js", "npx jest --config ./jest.deploy.js", "npx eslint -c ./x.js .", "npx eslint -f ./fmt.js .", "pytest -p deployplugin", "pytest -c ./x.ini", "cargo build --config build.rustc-wrapper=./x",
+    "cargo test --config 'build.rustc-wrapper=\"x\"'", "npm test -- --require ./deploy.js", "npm test -- --reporter ./r.js",
+    // a path that climbs out of the tests, a folder that only starts like one
+    "node lint/../deploy.js", "node test/../scripts/publish.mjs", "node tests/../deploy.js", "node lint/deploy.js", "node scripts/lint.mjs",
+    // printing a version or writing a config isn't putting the work to the test
+    "npx tsc --version", "npx tsc --init", "npx tsc -v", "npx tsc --build --clean", "npx eslint --help", "tsc --version", "npx jest --version"]) assert.equal(check(cmd), false, cmd);
+  // Still checks: a module or a built-in named, a place to look or write, a test file as a positional.
+  for (const cmd of ["go test ./...", "go test -v ./... -run TestX -count=1", "go test -coverprofile=./c.out ./...", "npx tsc --noEmit -p tsconfig.json", "npx tsc --noEmit -p ./ui", "tsc -p .", "npm test -- --reporter=dot",
+    "npm test -- --grep foo", "npx mocha --require ts-node/register", "npx mocha --reporter dot", "node --import tsx --test tests/a.test.ts", "node -r ts-node/register tests/run.ts", "node --test tests/",
+    "npx tsx --test tests/a.test.ts", "npx vitest run --coverage src/x.test.tsx", "npx jest --ci tests/a.test.ts", "npx eslint --quiet src/a.ts", "pytest -x tests/test_a.py", "pytest -v", "pytest --junitxml=./out.xml",
+    "make test", "make -j4 test", "make -j 4 check lint", "make -C ui test", "make -k test", "NODE_ENV=test npm test", "CI=1 npm run build", "NODE_ENV=test FORCE_COLOR=0 npx vitest run", "cargo test --release",
+    "node --check deploy.js", "node tests/run.mjs", "node check.mjs", "npm run build -- --mode production"]) assert.equal(check(cmd), true, cmd);
 });

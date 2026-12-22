@@ -17,11 +17,28 @@
 //     (npm i is npm install)
 //   - a value in front that gets run (EDITOR='…', GIT_SSH_COMMAND='…') is read as a command too
 //
+// A shell's own words count only bare and where a command starts: '[[', \case and "if" in quotes are
+// programs of that name, and the line after them is still read. A [[ ]], a case or a ${ } left open
+// at the end, or a quote the reader can't follow inside ${ }, makes the whole line unreadable.
+//
+// Which shell will run the line isn't known here (/bin/sh is bash on macOS, dash on Debian and
+// Ubuntu), so what bash and a POSIX sh take differently is read both ways and both readings are
+// returned: "[[ x || git push ]]" is one test in bash and, in dash, a program called [[ and then
+// git push; "((git push))" is arithmetic in bash and two subshells in dash; "echo hi &>f git push"
+// is one echo in bash and an echo in the background, then git push, in dash. A line a POSIX sh
+// refuses outright adds nothing. Text for a shell named as bash, zsh or ksh is read that way only.
+//
+// A name the line itself gives out is followed where it's used later: an alias or a "hash -p"
+// entry to what it stands for, a function to its body (already read where it's written); a use of
+// such a name has "calls" set, so nothing takes "npm test" for the check when npm is a function.
+//
 // What it can't know, it says: a command that is a variable or comes out of another command, text
 // handed to eval or sh -c that isn't known until it runs, a shell or an interpreter that reads its
-// commands from somewhere the line doesn't show (a pipe, a file on stdin, <( )), an option of git,
-// a wrapper or a package manager it doesn't know (it may take the next word, or not), git's
-// settings handed over in the environment or from a file, a line it can't parse. Callers treat
+// commands from somewhere the line doesn't show (a pipe, a file on stdin, <( ); "sh -", su and
+// ssh with no command are shells like that), an option of git, a wrapper or a package manager it
+// doesn't know (it may take the next word, or not), git's settings handed over in the environment
+// or from a file, a "git -c" setting that isn't on the list of ones known to run nothing, an alias
+// whose value isn't plain words, a line it can't parse. Callers treat
 // that as a reason to ask, never as safe: a confident wrong reading is the worst it can give. A
 // word whose text isn't known until the line runs has HOLE where that text goes, or QHOLE when
 // that text is inside double quotes: "$X" is one word whatever X holds, where a bare $X may turn
@@ -64,25 +81,49 @@ export type Ran = {
   feeds?: string;
   // Why it can't be told what this runs. Never safe: ask.
   unknown?: string;
+  // Its name is one the line itself gives to something else (a function, an alias, hash -p): what
+  // runs is that, which is listed too where it can be followed.
+  calls?: true;
 };
 // sets: NAME=value that stands alone in the line, with no command after it.
 export type Reading = { runs: Ran[]; unreadable?: true; sets?: string[] };
 
 // ---------- The parts of a line ----------
-type Meta = { fed?: { text: string; literal: boolean } };
-type Raw = { words: string[]; appends: boolean; piped: boolean; meta: Meta };
+// reads: it takes its input from a file (< file). within: it stands inside a group, a subshell or a
+// loop, whose own input (a pipe, a file, a here-document) is its input too.
+type Meta = { fed?: { text: string; literal: boolean }; reads?: true };
+// bare: for each word, whether it was written with no quote, backslash or $ in it. Only such a word
+// can be one of the shell's own (if, case, [[, {): '[[' and \case are programs of that name.
+// from: the part whose output is piped into this one.
+type Raw = { words: string[]; bare: boolean[]; appends: boolean; piped: boolean; within: boolean; meta: Meta; from?: Raw };
+// bashOnly: the line has something that means one thing to bash and another to a POSIX sh.
+// stopped: read as a POSIX sh, the line is refused part-way (a syntax error): nothing after that runs.
+// defs: the functions it defines.
+type Parsed = { parts: Raw[]; bashOnly: boolean; stopped: boolean; defs: string[] };
+class Refused extends Error {}
 // Arithmetic: numbers, names and operators only, so nothing in it is run. (No [ ]: a list's index is
 // worked out as arithmetic of its own, and may hold a command.)
 const ARITH = /^[\w\s+\-*/%<>=!&|^~?:,.]*$/;
 const ARITH_COMMAND = /^[\w\s+\-*/%<>=!&|^~?:,.;]*$/; // (( … )) and for (( ; ; ))
+// Words that open and close something that holds commands.
+const OPENS = new Set(["if", "while", "until", "for", "select", "case"]);
+const CLOSES = new Set(["fi", "done", "esac"]);
 
 // null when the line can't be read with confidence: an unclosed quote or bracket, a here-document
-// with no end, a ${ } with a command in it, ( in the middle of a word, a command in a case pattern.
-function parse(src: string): Raw[] | null {
+// with no end, a case or a [[ that isn't closed, a ${ } with a command or a quote within a quote in
+// it, a command in a case pattern, $'…' with \' in it (bash and sh end it at different places).
+// posix: read it as a POSIX sh does (dash, which is /bin/sh on Debian and Ubuntu), where [[ is a
+// command like any other, (( is two subshells and &> is "&" then ">".
+function parse(src: string, posix = false): Parsed | null {
   const parts: Raw[] = [];
+  const defs: string[] = [];
+  let bashOnly = false;
   let i = 0;
+  let level = 0; // how many ( ) and $( ) deep
+  let mark = 0; // how many parts there were when the line being read began: a POSIX sh that refuses a line runs none of it
   let docs: { delim: string; strip: boolean; literal: boolean; meta: Meta }[] = []; // here-documents whose text starts on the next line
   const fail = (): never => { throw new SyntaxError("unreadable"); };
+  const refuse = (): never => { throw new Refused(); };
   // i is on the newline that ends a line with << on it: the text of each here-document follows, up to its closing word.
   const bodies = (): void => {
     const waiting = docs;
@@ -105,7 +146,7 @@ function parse(src: string): Raw[] | null {
       const back = i;
       for (let j = start; j < end; j++) {
         if (src[j] === "\\") { j++; continue; }
-        if (src[j] === "$" && src[j + 1] === "(") { i = j + 2; read(")"); if (i >= end) fail(); j = i; }
+        if (src[j] === "$" && src[j + 1] === "(") { i = j + 2; level++; read(")"); level--; if (i >= end) fail(); j = i; }
         else if (src[j] === "`") { i = j; ticks(false); if (i >= end) fail(); j = i; }
       }
       i = back;
@@ -122,64 +163,98 @@ function parse(src: string): Raw[] | null {
       text += src[j];
     }
     if (j >= src.length) fail();
-    const found = parse(text);
+    const found = parse(text, posix);
     if (!found) fail();
-    parts.push(...found!);
+    for (const p of found!.parts) p.within = true;
+    parts.push(...found!.parts); defs.push(...found!.defs); bashOnly ||= found!.bashOnly;
     i = j;
+  };
+  // at is on the $ of a ${: where the } that closes it is. Quoted text inside is passed over, as
+  // every shell does (${a:-"}"}); a command inside, or a quote inside one that is itself in quotes,
+  // is more than this follows.
+  const closing = (at: number, quoted: boolean): number => {
+    for (let j = at + 2; j < src.length; j++) {
+      const d = src[j];
+      if (d === "}") return j;
+      if (d === "\\") j++;
+      else if (d === "`" || (d === "$" && (src[j + 1] === "(" || src[j + 1] === "'"))) fail();
+      else if (d === "$" && src[j + 1] === "{") j = closing(j, quoted);
+      else if (d === "'" || d === '"') {
+        if (quoted) fail();
+        if (d === "'") { j = src.indexOf("'", j + 1); if (j < 0) fail(); continue; }
+        for (j++; j < src.length && src[j] !== '"'; j++) {
+          if (src[j] === "\\") j++;
+          else if (src[j] === "`" || (src[j] === "$" && (src[j + 1] === "(" || src[j + 1] === "{"))) fail();
+        }
+        if (j >= src.length) fail();
+      }
+    }
+    return fail();
   };
   // Reads from i up to `closer` (")"; the end of the line when there's none), leaving i on it.
   // quiet: the words are a list's values (name=(a b c)), so only a command inside one of them is run.
   const read = (closer?: string, quiet = false): void => {
-    let words: string[] = [], word: string | null = null, appends = false, piped = false, meta: Meta = {};
+    let words: string[] = [], bare: boolean[] = [], word: string | null = null, appends = false, piped = false, meta: Meta = {};
+    let plain = true; // the word being read has no quote, backslash or $ in it so far
+    let from: Raw | undefined; // the part whose output the next one is piped
     let cond = false; // inside [[ … ]], where ( ) | & < > are part of the test
     let cases = 0, pattern = false; // case … esac that are open, and whether a pattern comes next
-    let target: "over" | "append" | "text" | null = null; // what the word after a redirect is
+    let open = 0; // { }, if … fi, loops and cases that are open
+    let group = false; // a ( … ) has just closed: only a redirect or one of the shell's own words may follow it
+    let target: "over" | "append" | "text" | "in" | null = null; // what the word after a redirect is
+    // The words in front are the shell's own (if, then, !…), so the next one stands where a command does.
+    const front = (n: number) => words.slice(0, n).every((w, k) => bare[k] && BEFORE.has(w));
+    const add = (text: string, written = false) => { word = (word ?? "") + text; if (!written) plain = false; };
     const endWord = () => {
       if (word === null) return;
       if (target === "append") appends ||= word !== "/dev/null";
       else if (target === "text") meta.fed = { text: word, literal: true };
+      else if (target === "in") meta.reads = true;
       else if (target === null) {
-        words.push(word);
-        const front = (n: number) => words.slice(0, n).every((w) => BEFORE.has(w));
-        if (word === "[[" && front(words.length - 1)) cond = true;
-        else if (word === "]]") cond = false;
-        else if (word === "in" && words.length >= 3 && words[words.length - 3] === "case" && front(words.length - 3)) { words = []; cases++; pattern = true; } // case X in: patterns follow
-        else if (word === "esac" && words.length === 1 && cases) cases--;
+        if (group && posix && !(plain && (BEFORE.has(word) || CLAUSE.has(word)))) refuse(); // ( … ) ]]
+        words.push(word); bare.push(plain);
+        const n = words.length;
+        if (plain) {
+          if (word === "[[" && !posix && front(n - 1)) { cond = true; bashOnly = true; }
+          else if (word === "]]" && cond) cond = false;
+          else if (word === "in" && n >= 3 && words[n - 3] === "case" && bare[n - 3] && front(n - 3)) { words = []; bare = []; cases++; pattern = true; } // case X in: patterns follow
+          else if (word === "esac" && n === 1 && cases) cases--;
+          if (front(n - 1)) { if (OPENS.has(word)) open++; else if (CLOSES.has(word) && open) open--; }
+        }
       }
-      target = null; word = null;
+      target = null; word = null; plain = true;
     };
     const endPart = (pipe = false) => {
       endWord();
+      if (cond) fail(); // a [[ that isn't closed before its command ends
       if (target === "append") appends = true; // >> with nothing after it
-      if (!quiet && (words.length || appends)) parts.push({ words, appends, piped, meta });
-      words = []; appends = false; target = null; piped = pipe; meta = {};
+      let made: Raw | undefined;
+      if (!quiet && (words.length || appends)) parts.push(made = { words, bare, appends, piped, within: level > 0 || open > 0, meta, ...(from ? { from } : {}) });
+      from = pipe ? made : undefined;
+      words = []; bare = []; appends = false; target = null; piped = pipe; meta = {}; group = false;
     };
-    const inner = (skip: number, close: string, quoted = false) => { i += skip; read(close); word = (word ?? "") + (quoted ? QHOLE : HOLE); };
-    const tick = (quoted = false) => { ticks(quoted); word = (word ?? "") + (quoted ? QHOLE : HOLE); };
+    const inner = (skip: number, close: string, quoted = false) => { i += skip; level++; read(close); level--; add(quoted ? QHOLE : HOLE); };
+    const tick = (quoted = false) => { ticks(quoted); add(quoted ? QHOLE : HOLE); };
     const dollar = (quoted: boolean) => { // at a $: a command, arithmetic, a ${ }, a $'…' or a variable
       const n = src[i + 1], hole = quoted ? QHOLE : HOLE;
       if (n === "(") {
         if (src[i + 2] === "(") {
           const end = src.indexOf("))", i);
-          if (end > 0 && ARITH.test(src.slice(i + 3, end).replace(/\$\{?\w+\}?/g, "0"))) { word = (word ?? "") + hole; i = end + 1; return; }
+          if (end > 0 && ARITH.test(src.slice(i + 3, end).replace(/\$\{?\w+\}?/g, "0"))) { add(hole); i = end + 1; return; }
         }
         return inner(2, ")", quoted);
       }
-      if (n === "{") {
-        const end = src.indexOf("}", i);
-        if (end < 0 || /\$\(|`/.test(src.slice(i, end))) fail();
-        word = (word ?? "") + hole; i = end; return;
-      }
+      if (n === "{") { const end = closing(i, quoted); add(hole); i = end; return; }
       if (!quoted && n === "'") { // $'…': text with \n and the like written out
         let j = i + 2;
-        for (; j < src.length && src[j] !== "'"; j++) if (src[j] === "\\") j++;
+        for (; j < src.length && src[j] !== "'"; j++) if (src[j] === "\\") { if (src[j + 1] === "'") fail(); j++; } // \' goes on in bash and ends it in sh
         if (j >= src.length) fail();
-        word = (word ?? "") + HOLE; i = j; return;
+        add(HOLE); i = j; return;
       }
-      if (!quoted && n === '"') return; // $"…" is "…"
+      if (!quoted && n === '"') { plain = false; return; } // $"…" is "…"
       const name = src.slice(i + 1).match(/^([A-Za-z_]\w*|[0-9?$!#@*-])/)?.[0];
-      if (!name) { word = (word ?? "") + "$"; return; }
-      word = (word ?? "") + hole; i += name.length;
+      if (!name) { add("$"); return; }
+      add(hole); i += name.length;
     };
     const hereDoc = (at: number): number => { // at what follows <<: its closing word, quoted or not
       let j = at, strip = false, delim = "", literal = false;
@@ -208,73 +283,105 @@ function parse(src: string): Raw[] | null {
             const d = src[j];
             if (d === "\\") j++;
             else if (d === "'") { j = src.indexOf("'", j + 1); if (j < 0) fail(); }
-            else if (d === "`" || (d === "$" && src[j + 1] === "(") || d === "\n" || d === ";") fail(); // a command in a pattern, or no ")" on this line
+            else if (d === '"') {
+              for (j++; j < src.length && src[j] !== '"'; j++) {
+                if (src[j] === "\\") j++;
+                else if (src[j] === "`" || (src[j] === "$" && (src[j + 1] === "(" || src[j + 1] === "{"))) fail();
+              }
+              if (j >= src.length) fail();
+            }
+            else if (d === "$" && src[j + 1] === "{") j = closing(j, false);
+            // a command in a pattern, no ")" on this line, or something a pattern doesn't hold
+            else if (d === "`" || (d === "$" && (src[j + 1] === "(" || src[j + 1] === "'")) || "\n;(&<>".includes(d)) fail();
           }
           if (j >= src.length) fail();
           i = j;
           continue;
         }
       }
-      if (closer && c === closer && !cond) { endPart(); return; }
+      if (cond && plain && word === "]]" && ")|&<>".includes(c)) endWord(); // ]] with what ends the command right after it
+      if (closer && c === closer && !cond) { endPart(); if (cases) fail(); return; }
       if (c === "'") {
         const end = src.indexOf("'", i + 1);
         if (end < 0) fail();
-        word = (word ?? "") + src.slice(i + 1, end); i = end;
+        add(src.slice(i + 1, end)); i = end;
       } else if (c === '"') {
-        word ??= "";
+        add("");
         for (i++; src[i] !== '"'; i++) {
           if (i >= src.length) fail();
           const d = src[i];
-          if (d === "\\") { i++; if (src[i] !== "\n") word += "$`\"\\".includes(src[i]) ? src[i] : "\\" + src[i]; }
+          if (d === "\\") { i++; if (src[i] !== "\n") add("$`\"\\".includes(src[i]) ? src[i] : "\\" + src[i]); }
           else if (d === "$") dollar(true);
           else if (d === "`") tick(true);
-          else word += d;
+          else add(d);
         }
-      } else if (c === "\\") { i++; if (i < src.length && src[i] !== "\n") word = (word ?? "") + src[i]; }
-      else if (c === "$") dollar(false);
+      } else if (c === "\\") { i++; plain = false; if (i < src.length && src[i] !== "\n") add(src[i]); }
+      else if (c === "$") { plain = false; dollar(false); }
       else if (c === "`") tick();
-      else if (cond && "()|&<>".includes(c)) word = (word ?? "") + c;
+      else if (cond && "()|&<>".includes(c)) add(c);
       else if (c === "#" && word === null) { while (i + 1 < src.length && src[i + 1] !== "\n") i++; }
       else if (c === " " || c === "\t") endWord();
       else if (c === ";" && cases && (next === ";" || next === "&")) { endPart(); i++; if (src[i + 1] === "&") i++; pattern = true; } // ;; ;& ;;&: the next pattern
       else if (c === ";") endPart();
-      else if (c === "\n") { endPart(); if (docs.length) bodies(); }
-      else if (c === "&" && next === ">") { endWord(); i += src[i + 2] === ">" ? 2 : 1; target = src[i] === ">" && src[i - 1] === ">" ? "append" : "over"; } // &> and &>>
+      else if (c === "\n") { endPart(); if (docs.length) bodies(); if (!level && !open && !cases) mark = parts.length; }
+      // &> and &>>: to bash, both outputs into a file. (To a POSIX sh, "&" and then ">": the branch below.)
+      else if (c === "&" && next === ">" && !posix) { bashOnly = true; endWord(); i += src[i + 2] === ">" ? 2 : 1; target = src[i] === ">" && src[i - 1] === ">" ? "append" : "over"; }
       else if (c === "&" || c === "|") { endPart(c === "|" && next !== "|"); if (next === c || (c === "|" && next === "&")) i++; }
       else if ((c === "<" || c === ">") && next === "(") inner(2, ")"); // <( ) and >( ) run what's inside
       else if (c === "<" || c === ">") {
-        if (word !== null && /^\d+$/.test(word)) word = null; else endWord(); // 2>…: the descriptor
+        if (word !== null && plain && /^\d+$/.test(word)) { word = null; plain = true; } else endWord(); // 2>…: the descriptor
         if (c === "<" && next === "<") {
           if (src[i + 2] === "<") { i += 2; target = "text"; } // <<< word
           else i = hereDoc(i + 2);
         } else if (c === "<" && next === ">") { i++; target = "append"; } // <> writes into it without emptying it first
         else if (c === ">" && next === ">") { i++; target = "append"; }
-        else { if (next === "&" || next === "|") i++; target = "over"; } // < file, <&0, > file, >| file, 2>&1, >&file
+        else if (c === "<" && next !== "&") target = "in"; // < file
+        else { if (next === "&" || next === "|") i++; target = "over"; } // <&0, > file, >| file, 2>&1, >&file
       } else if (c === "(") {
         const empty = src.slice(i, i + 12).match(/^\([ \t]*\)/);
         if (empty && (word !== null ? !words.length || (words.length === 1 && words[0] === "function") : words.length === 1 || (words.length === 2 && words[0] === "function"))) {
           // name() { … }: a function being defined. What it holds is read as commands of this line.
-          word = null; words = []; i += empty[0].length - 1;
-        } else if (word !== null && /^[A-Za-z_]\w*\+?=$/.test(word)) { i++; read(")", true); word += HOLE; } // name=(a b c)
-        else if (word !== null) fail();
-        else if (next === "(" && (!words.length || words.every((w) => w === "for" || BEFORE.has(w)))) { // (( … )): arithmetic
+          defs.push(word ?? words[words.length - 1]);
+          word = null; plain = true; words = []; bare = []; i += empty[0].length - 1;
+        } else if (word !== null && !posix && /^[A-Za-z_]\w*\+?=$/.test(word)) { i++; level++; read(")", true); level--; add(HOLE); } // name=(a b c)
+        else if (word !== null) posix ? refuse() : fail(); // ( in the middle of a word: no POSIX sh takes it
+        else if (next === "(" && !posix && (!words.length || words.every((w, k) => bare[k] && (w === "for" || BEFORE.has(w))))) { // (( … )): arithmetic, to bash
           const end = src.indexOf("))", i);
           if (end < 0 || !ARITH_COMMAND.test(src.slice(i + 2, end).replace(/\$\{?\w+\}?/g, "0"))) fail();
+          bashOnly = true;
           i = end + 1;
-        } else { endPart(); i++; read(")", quiet); }
+        } else if (posix && words.length && words[words.length - 1] === "for" && bare[words.length - 1]) refuse(); // for ((…)): not a POSIX sh's
+        else if (posix && !front(words.length)) refuse(); // ( after a command's words: no POSIX sh takes it ([[ x =~ (a|b) ]])
+        else { endPart(); i++; level++; read(")", quiet); level--; group = true; }
       }
       else if (c === ")") fail(); // one that closes nothing
-      else if ((c === "{" || c === "}") && word === null && !words.length && (c === "}" || /\s/.test(next ?? " "))) { /* { …; } groups */ }
+      else if ((c === "{" || c === "}") && word === null && !words.length && (c === "}" || /\s/.test(next ?? " "))) { if (c === "{") open++; else if (open) open--; } // { …; } groups
       // What the shell fills in from the folder's file names, or spreads out ({a,b}), isn't known here.
-      else if (c === "*" || c === "?") word = (word ?? "") + HOLE;
-      else if (c === "[" && !((word === null || word === "[") && (next === undefined || /[\s[]/.test(next)))) word = (word ?? "") + HOLE; // not the [ and [[ commands
-      else if (c === "{" && next !== "}" && !(word === null && /\s/.test(next ?? " "))) word = (word ?? "") + HOLE; // {} is find's and xargs's own; a { alone opens a group (then { …; })
-      else word = (word ?? "") + c;
+      else if (c === "*" || c === "?") add(HOLE);
+      else if (c === "[" && !((word === null || word === "[") && (next === undefined || /[\s[]/.test(next)))) add(HOLE); // not the [ and [[ commands
+      else if (c === "{" && next !== "}" && !(word === null && /\s/.test(next ?? " "))) add(HOLE); // {} is find's and xargs's own; a { alone opens a group (then { …; })
+      else add(c, true);
     }
     if (closer) fail();
     endPart();
+    if (cases) fail(); // a case with no esac
   };
-  try { read(); if (docs.length) fail(); return parts; } catch { return null; }
+  try { read(); if (docs.length) fail(); return { parts, bashOnly, stopped: false, defs }; }
+  catch (e) { return e instanceof Refused ? { parts: parts.slice(0, mark), bashOnly, stopped: true, defs } : null; }
+}
+
+// The line as each kind of shell would take it. Commands run through /bin/sh, which is bash on a
+// Mac and dash on Debian and Ubuntu, and three things mean something else to each: [[ … ]] (to dash
+// a command called [[, so a || or && inside it starts a new command), (( … )) (to dash two ( ), with
+// commands in them) and &> (to dash "&", then ">"). A line with one of those is read both ways, and
+// what either would run is listed. bash: the text is for a shell known to be bash (bash -c '…').
+function partsOf(src: string, bash = false): { parts: Raw[]; defs: string[] } | null {
+  const a = parse(src);
+  if (!a || bash || !a.bashOnly) return a;
+  const b = parse(src, true);
+  if (!b) return null;
+  const seen = new Set(a.parts.map((p) => JSON.stringify(p)));
+  return { parts: [...a.parts, ...b.parts.filter((p) => !seen.has(JSON.stringify(p)))], defs: [...a.defs, ...b.defs] };
 }
 
 // ---------- What each part runs ----------
@@ -316,7 +423,9 @@ const WRAPPERS: Record<string, Spec> = {
   chronic: { bare: "ve" },
   watch: { bare: "bcdegtpxrw", valued: "nq", long: ["beep", "color", "differences", "errexit", "chgexit", "no-title", "precise", "exec", "no-rerun", "no-wrap"], longValued: ["interval", "equexit"] },
   flock: { bare: "senuxo", valued: "wE", long: ["shared", "exclusive", "nonblock", "unlock", "close", "verbose"], longValued: ["timeout", "conflict-exit-code"], skip: 1 },
+  xcrun: { bare: "vlnk", long: ["verbose", "log", "no-cache", "kill-cache", "run"], longValued: ["sdk", "toolchain"] },
 };
+for (const gnu of ["env", "nice", "nohup", "time"]) WRAPPERS["g" + gnu] = WRAPPERS[gnu]; // GNU's, as Homebrew names them
 // The command line left once a wrapper's own flags are off. null: a flag it doesn't know, so where
 // the command starts can't be told.
 function afterFlags(args: string[], spec: Spec): string[] | null {
@@ -367,7 +476,9 @@ function afterFlags(args: string[], spec: Spec): string[] | null {
 // env -S "git push": the text is the start of the command line. Only plain words are followed.
 const splitString = (text: string): string[] | null => (/[\0\x01'"\\$#`]/.test(text) || !text.trim() ? null : text.trim().split(/\s+/));
 
-const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish"]);
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh", "mksh", "rbash", "yash"]);
+// The ones that read [[ ]], (( )) and &> as bash does.
+const BASH_LIKE = /^(bash|rbash|zsh|ksh|mksh)$/;
 // git's global options: the ones that take the next word, and the ones that stand alone.
 const GIT_VALUED = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source", "--shallow-file"]);
 const GIT_VALUED_EQ = /^--(git-dir|work-tree|namespace|exec-path|super-prefix|config-env|attr-source|list-cmds|shallow-file)=/;
@@ -382,7 +493,16 @@ const GIT_ENV_SETTINGS = /^GIT_CONFIG(_|=)/;
 // Names in the environment whose value is run as a command, by git or by whatever pages or edits.
 export const ENV_RUNS = /^(GIT_(SSH_COMMAND|EDITOR|SEQUENCE_EDITOR|PAGER|EXTERNAL_DIFF|ASKPASS|SSH|PROXY_COMMAND)|EDITOR|VISUAL|PAGER|MANPAGER)=/;
 // Settings whose value git runs as a command.
-const GIT_RUNS = /^(core\.(editor|pager|sshcommand|fsmonitor|askpass|gitproxy)|sequence\.editor|diff\.external|pager\..+|credential\.helper|credential\..+\.helper|gpg\.program|gpg\..+\.program|(difftool|mergetool)\..+\.cmd|filter\..+\.(clean|smudge|process)|diff\..+\.(textconv|command)|merge\..+\.driver|uploadpack\.packobjectshook|sendemail\.(smtpserver|sendmailcmd)|remote\..+\.(uploadpack|receivepack))$/;
+const GIT_RUNS = /^(core\.(editor|pager|sshcommand|fsmonitor|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|pager\..+|credential\.helper|credential\..+\.helper|gpg\.program|gpg\..+\.program|gpg\.ssh\.defaultkeycommand|(difftool|mergetool)\..+\.cmd|filter\..+\.(clean|smudge|process)|diff\..+\.(textconv|command)|merge\..+\.driver|uploadpack\.packobjectshook|sendemail\.(smtpserver|sendmailcmd|tocmd|cccmd|headercmd)|remote\..+\.(uploadpack|receivepack)|interactive\.difffilter|trailer\..+\.(cmd|command)|(browser|man)\..+\.cmd|web\.browser|submodule\..+\.update)$/;
+// Settings known to only set something. Any other one given on the line may be one git runs (there
+// are more of those than any list holds), so what the line runs can't be told.
+const GIT_SETS = new RegExp("^(" + ["user\\.\\w+", "author\\.\\w+", "committer\\.\\w+", "color\\..+", "column\\..+", "advice\\..+", "init\\.defaultbranch", "safe\\.\\w+", "gc\\.\\w+", "pack\\.\\w+", "index\\.\\w+",
+  "feature\\.\\w+", "status\\.\\w+", "log\\.\\w+", "format\\.\\w+", "blame\\.\\w+", "grep\\.\\w+", "apply\\.\\w+", "am\\.\\w+", "checkout\\.\\w+", "clean\\.\\w+", "clone\\.\\w+", "stash\\.\\w+", "tag\\.\\w+",
+  "transfer\\.\\w+", "versionsort\\.\\w+", "worktree\\.\\w+", "fetch\\.\\w+", "pull\\.\\w+", "push\\.\\w+", "rebase\\.\\w+", "merge\\.\\w+", "diff\\.\\w+", "commit\\.\\w+", "branch\\..+", "rerere\\.\\w+",
+  "maintenance\\.\\w+", "fsck\\.\\w+", "receive\\.\\w+", "protocol\\.[\\w.]+", "http\\..+", "i18n\\.\\w+", "interactive\\.singlekey", "credential\\.(usehttppath|username|interactive)", "gpg\\.(format|mintrustlevel)",
+  "submodule\\.(recurse|fetchjobs|active)", "url\\.(https?|ssh|git):\\/\\/.*\\.(insteadof|pushinsteadof)",
+  "core\\.(quotepath|autocrlf|eol|safecrlf|filemode|ignorecase|symlinks|longpaths|abbrev|precomposeunicode|untrackedcache|preloadindex|whitespace|compression|loosecompression|bare|logallrefupdates|commentchar|trustctime|checkstat|protecthfs|protectntfs|bigfilethreshold|sparsecheckout|sparsecheckoutcone|commitgraph|multipackindex|splitindex|excludesfile|attributesfile|worktree|fsync|fsyncmethod|deltabasecachelimit|packedgitlimit)",
+].join("|") + ")$");
 
 const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "bun"]);
 const PACKAGE_RUNNERS = new Set(["npx", "pnpx", "bunx"]);
@@ -445,41 +565,66 @@ function pmCommand(pm: string, sub: string): string {
   return meant.size === 1 ? [...meant][0] : sub;
 }
 
-type Ctx = { through: string[]; layers: string[][]; assigns: string[]; appends: boolean; piped: boolean; text?: { text: string; literal: boolean }; inner?: true; fed?: true; depth: number; sets: string[] };
+// text: what this command is fed here (a here-document, a here-string). heard: what's piped to it
+// that the line itself spells out (echo '…' | this). reads, within: its input comes from a file, or
+// from whatever the group, loop or shell around it is given. bash: the text being read is for a
+// shell known to be bash. bare: which of the part's words were written bare. sets, defs, aliases:
+// what the whole line sets, the functions it defines and the names it gives (alias, hash -p).
+type Ctx = { through: string[]; layers: string[][]; assigns: string[]; appends: boolean; piped: boolean; text?: { text: string; literal: boolean }; heard?: string; reads?: boolean; within?: boolean; bash?: boolean;
+  bare?: boolean[]; inner?: true; fed?: true; depth: number; sets: string[]; defs: string[]; aliases: [string, string][] };
 // A place commands are read from that isn't a file of its own: whatever this command is fed.
 const STDIN = /^\/(dev\/(stdin|fd\/\d+)|proc\/self\/fd\/\d+)$/;
 // A word that is nothing but text not known until the line runs: a variable, $( ), <( ).
 const allHole = (word: string) => /^[\0\x01]+$/.test(word);
 // Programs that run code written in their own language, and the flag that hands it to them on the line.
-const INTERPRETERS: [RegExp, RegExp][] = [
-  [/^python[\d.]*$/, /^-[A-Za-z]*c$/],
-  [/^(node|nodejs)$/, /^(-[A-Za-z]*[ep]|--eval|--print)$/],
-  [/^perl[\d.]*$/, /^-[A-Za-z0-9]*[eE]$/],
-  [/^ruby[\d.]*$/, /^-[A-Za-z]*e$/],
-  [/^php[\d.]*$/, /^-r$/],
-  [/^(lua|rscript|osascript)$/, /^-e$/],
-  [/^(expect|tclsh)$/, /^-c$/],
+// The third: its flags that print something and run no code (each has its own: -v is node's version and python's "say more").
+const INTERPRETERS: [RegExp, RegExp, RegExp][] = [
+  [/^(python|pypy)[\d.]*$/, /^-[A-Za-z]*c$/, /^-V+$/],
+  [/^(node|nodejs)$/, /^(-[A-Za-z]*[ep]|--eval|--print)$/, /^(-v|--v8-options|--completion-bash)$/],
+  [/^(tsx|ts-node)$/, /^(-e|--eval|-p|--print)$/, /^-v$/],
+  [/^perl[\d.]*$/, /^-[A-Za-z0-9]*[eE]$/, /^-[vV]$/],
+  [/^ruby[\d.]*$/, /^-[A-Za-z]*e$/, /^-v$/],
+  [/^php[\d.]*$/, /^-r$/, /^-[vim]$/],
+  [/^(lua|rscript|osascript)$/, /^-e$/, /^-v$/],
+  [/^(expect|tclsh)$/, /^-c$/, /^-v$/],
 ];
+// The shell's own commands that work a word out as arithmetic, or as a name with an index: a $( )
+// written into one as text ('a[$(…)]') is run when they do.
+const WORKS_OUT = new Set(["[[", "[", "test", "read", "printf", "let", "unset", "mapfile", "readarray", "wait", "getopts"]);
 
 function unwrap(words: string[], c: Ctx, out: Ran[]): void {
-  let w = words;
+  let w = words, k = 0;
+  // A word is the shell's own (if, {, done) only when it was written bare: 'if' and \done are programs of that name.
+  const bare = c.bare;
+  if (bare) c = { ...c, bare: undefined };
+  const shells = () => bare?.[k] ?? true;
+  const drop = (n: number) => { w = w.slice(n); k += n; };
   for (;;) {
-    if (BEFORE.has(w[0])) w = w.slice(1);
+    if (BEFORE.has(w[0]) && shells()) drop(1);
     // "function f {": what a function holds is read as commands of this line (the parser does the same for f() { … }).
-    else if (w[0] === "function" && w.length > 1) w = w.slice(w[2] === "()" ? 3 : 2);
-    else if (w[0] === "coproc") w = w.slice(w[2] === "{" ? 3 : 1); // coproc NAME { …; }, coproc command
+    else if (w[0] === "function" && shells() && w.length > 1) { c.defs.push(w[1]); drop(w[2] === "()" ? 3 : 2); }
+    else if (w[0] === "coproc" && shells()) drop(w[2] === "{" ? 3 : 1); // coproc NAME { …; }, coproc command
     else break;
   }
-  if (!w.length || CLAUSE.has(w[0])) return;
+  if (!w.length || (CLAUSE.has(w[0]) && shells())) return;
   const assigns = [...c.assigns];
   while (w.length && ASSIGN.test(w[0])) { assigns.push(w[0]); w = w.slice(1); }
   const blank = (unknown: string): Ran => ({ words: [], written: [], layers: c.layers, through: c.through, options: [], assigns, appends: false, ...(c.inner ? { inner: true as const } : {}), unknown });
   // EDITOR='…' git commit, GIT_SSH_COMMAND='…' git fetch: the value is a command that gets run.
+  // Text with $( ) or ` ` written into it ('a[$(…)]'), where the shell will work it out: what's inside those is run then.
+  const worksOut = (list: string[], how: string) => {
+    for (const text of list) {
+      if (!/\$\(|`/.test(text)) continue;
+      const found = c.depth > DEPTH ? null : partsOf(text, c.bash);
+      if (!found) { out.push(blank("text the shell works out that can't be read")); continue; }
+      for (const part of found.parts) if (part.within) readPart(part, { ...c, through: [...c.through, how], layers: [...c.layers, w], inner: true, depth: c.depth + 1 }, out);
+    }
+  };
   const valuesRun = (list: string[]) => {
     for (const a of list) {
       const value = a.slice(a.indexOf("=") + 1);
       // A value with $( ) or ` ` written into it as text (x='a[$(…)]') is a command waiting to be worked out: (( x )) and eval do that.
-      if (!ENV_RUNS.test(a) && !/\$\(|`/.test(value)) continue;
+      if (!ENV_RUNS.test(a)) { worksOut([value], "env"); continue; }
       if (holed(value)) out.push(blank("a command put in the environment that isn't known until it runs"));
       else if (value.trim()) readInto(value, { ...c, through: [...c.through, "env"], layers: [...c.layers, w], inner: true, depth: c.depth + 1 }, out);
     }
@@ -492,10 +637,13 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
   }
   const own = assigns.slice(c.assigns.length);
   c = { ...c, assigns };
+  const feeds = [c.text?.text, c.heard].filter(Boolean).join("\n");
   const emit = (more: Partial<Ran> = {}) => {
     out.push({ words: w, written: w, layers: c.layers, through: c.through, options: [], assigns: c.assigns, appends: c.appends, ...(c.inner ? { inner: true as const } : {}), ...(c.fed ? { fed: true as const } : {}),
-      ...(c.text ? { feeds: c.text.text } : {}), ...more });
+      ...(feeds ? { feeds } : {}), ...more });
   };
+  // Its input isn't the line's own to see: a pipe, a file, or whatever the group, loop or shell around it is given.
+  const fedUnseen = c.piped || c.reads || c.within;
   const cmd = w[0], args = w.slice(1);
   if (c.depth <= DEPTH) valuesRun(own);
   // "$OUTPUTS/run.sh": the folder isn't known, but in quotes the word is one path, and the program is the name it ends in.
@@ -535,15 +683,25 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
   }
   if (name === "su") {
     const k = args.findIndex((a) => a === "-c" || a === "--command" || a.startsWith("--command="));
-    if (k < 0) return emit(base);
-    const text = args[k].startsWith("--command=") ? args[k].slice(10) : args[k + 1];
-    return text === undefined ? emit(base) : code(text, name);
+    const text = k < 0 ? undefined : args[k].startsWith("--command=") ? args[k].slice(10) : args[k + 1];
+    if (text !== undefined) return code(text, name, { bash: false });
+    // No command: a shell, and what it's fed are its commands.
+    if (c.text) return code(c.text.text, name, { bash: false });
+    return fedUnseen ? emit({ ...base, unknown: "a shell that reads its commands from somewhere this can't see" }) : emit(base);
+  }
+  if (name === "ssh") {
+    // ssh host, with no command: a shell on the other machine, and what it's fed are its commands.
+    // (With a command, or fed a here-document, the rules look through those words.)
+    const rest = afterFlags(args, { bare: "46AaCfGgKkMNnqsTtVvXxYy", valued: "BbcDEeFIiJLlmOoPpQRSWw" });
+    const noShell = args.some((a) => /^-[46AaCfgKkMnqsTtvXxYy]*[NVG]/.test(a) || /^-[QOW]/.test(a));
+    if (rest && rest.length <= 1 && !noShell && !c.text && fedUnseen) return emit({ ...base, unknown: "a shell on another machine that reads its commands from somewhere this can't see" });
+    return emit(base);
   }
   if (SHELLS.has(name)) {
     let i = 0, runsText = false, fromStdin = false;
     for (; i < args.length; i++) {
       const a = args[i];
-      if (a === "--") { i++; break; }
+      if (a === "--" || a === "-") { i++; break; } // "sh -" ends the flags as "--" does, and reads its commands from stdin
       if (a.startsWith("-") && holed(a)) return emit({ ...base, unknown: "a flag of the shell that isn't known until it runs" });
       if (/^--(rcfile|init-file)$/.test(a)) { i++; continue; }
       if (a.startsWith("--")) continue;
@@ -552,11 +710,12 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
       if (a[0] === "-" && a.includes("s")) fromStdin = true; // -s: its commands come from stdin, and the words after are theirs
       if (/[oO]$/.test(a)) i++; // -o pipefail, -O extglob
     }
-    if (runsText) return args[i] === undefined ? emit(base) : code(args[i], "sh");
+    const bash = BASH_LIKE.test(name);
+    if (runsText) return args[i] === undefined ? emit(base) : code(args[i], "sh", { bash });
     const script = fromStdin ? undefined : args[i];
     if (script !== undefined && allHole(script)) return emit({ ...base, unknown: "a shell run on something that isn't known until it runs" }); // bash <(…), bash $X
     if (script !== undefined && !STDIN.test(script)) return emit(base); // a script: what's in it is out of sight
-    if (c.text) return code(c.text.text, "sh"); // sh <<'EOF' … EOF
+    if (c.text) return code(c.text.text, "sh", { bash }); // sh <<'EOF' … EOF
     // No script and nothing fed to it here: its commands come down a pipe, from a file put on its
     // stdin, or from whatever the group or shell around it was fed.
     return emit({ ...base, unknown: "a shell that reads its commands from somewhere this can't see" });
@@ -567,15 +726,17 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
     if (script !== undefined && STDIN.test(script)) return c.text ? code(c.text.text, "sh") : emit({ ...base, unknown: "it reads commands from somewhere this can't see" });
     return emit(base); // a script
   }
+  // deno run -: its code comes from stdin.
+  if (name === "deno" && args.includes("-") && !c.text) return emit({ ...base, unknown: "it reads its code from somewhere this can't see" });
   const interpreter = INTERPRETERS.find(([who]) => who.test(name));
   if (interpreter) {
     if (args.some((a) => a.startsWith("-") && holed(a))) return emit({ ...base, unknown: "a flag that isn't known until it runs" });
     const k = args.findIndex((a) => interpreter[1].test(a));
-    const first = args.findIndex((a) => !a.startsWith("-"));
+    const first = args.findIndex((a) => !a.startsWith("-") || a === "-");
     // Code on the line: all of it a variable, none of it can be read. (With only part of it one, the rules look through the rest.)
     if (k >= 0 && (first < 0 || k < first)) return args[k + 1] !== undefined && allHole(args[k + 1]) ? emit({ ...base, unknown: "code that isn't known until it runs" }) : emit(base);
     // No file to run: its code comes from stdin. Fed here, the rules look through that text; otherwise it's out of sight.
-    if ((first < 0 || STDIN.test(args[first]) || allHole(args[first])) && !c.text && !args.some((a) => /^(--version|-V|--help|-h|-v)$/.test(a) || /^-[A-Za-z]*m$/.test(a) || /^--(test|check|run)\b/.test(a))) {
+    if ((first < 0 || args[first] === "-" || STDIN.test(args[first]) || allHole(args[first])) && !c.text && !args.some((a) => /^(--version|--help|-h)$/.test(a) || interpreter[2].test(a) || /^-[A-Za-z]*m$/.test(a) || /^--(test|check|run)\b/.test(a))) {
       return emit({ ...base, unknown: "it reads its code from somewhere this can't see" });
     }
     return emit(base);
@@ -590,8 +751,13 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
   }
   if (name === "alias") { // alias gp='git push': a later line may run it under that name
     emit(base);
-    for (const a of args) { const eq = a.indexOf("="); if (eq > 0 && !a.startsWith("-")) code(a.slice(eq + 1), name, { inner: true }); }
+    for (const a of args) { const eq = a.indexOf("="); if (eq > 0 && !a.startsWith("-")) { c.aliases.push([a.slice(0, eq), a.slice(eq + 1)]); code(a.slice(eq + 1), name, { inner: true }); } }
     return;
+  }
+  if (name === "hash") { // hash -p /usr/bin/git g: g is that program from here on
+    const p = args.findIndex((a) => /^-[lrdt]*p$/.test(a));
+    if (p >= 0 && args[p + 1] !== undefined) for (const given of args.slice(p + 2)) if (!given.startsWith("-")) c.aliases.push([given, holed(args[p + 1]) ? HOLE : args[p + 1].replace(/[^\w@%+=:,./-]/g, "\\$&")]);
+    return emit(base);
   }
   if (name === "trap") {
     const a = args[0] === "--" ? args.slice(1) : args;
@@ -654,10 +820,16 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
     for (const { text: s, env } of settings) {
       const eq = s.indexOf("=");
       const key = (eq < 0 ? s : s.slice(0, eq)).toLowerCase(), value = eq < 0 ? "" : s.slice(eq + 1);
-      if (holed(key)) return emit({ ...git, unknown: "git is given a setting that isn't known until it runs" });
+      if (holed(key) && !GIT_SETS.test(key)) return emit({ ...git, unknown: "git is given a setting that isn't known until it runs" });
       if (GIT_BRINGS.test(key)) return emit({ ...git, unknown: "git is given settings from a file, which may name what this runs" });
       const alias = key.startsWith("alias.");
-      if (!alias && !GIT_RUNS.test(key)) continue;
+      if (!alias && !GIT_RUNS.test(key)) {
+        // help.autocorrect: git runs the command it takes a mistyped one for ("git psuh"), so the word after git isn't what runs.
+        if (key === "help.autocorrect" ? env || eq < 0 || !/^(0|false|off|no|never|show)$/i.test(value) : !GIT_SETS.test(key)) {
+          return emit({ ...git, unknown: key === "help.autocorrect" ? "git is told to run what it takes a mistyped command for" : "git is given a setting the reader doesn't know, which may be one it runs" });
+        }
+        continue;
+      }
       if (env || holed(value)) return emit({ ...git, unknown: "git is given a command to run that isn't known until it runs" });
       if (alias && !value.startsWith("!")) runs.push(() => unwrap(["git", ...value.trim().split(/\s+/)], under("git", { inner: true }), out));
       else runs.push(() => readInto(value.replace(/^!/, ""), under("git", { inner: true }), out));
@@ -694,11 +866,14 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
       }
       lost = true; options.push([a]); // a flag it doesn't know may or may not take the next word
     }
+    // "--" ends the options, and npm takes the word after it as its command (npm -- install x). What the others make of it isn't known.
+    if (args[i] === "--") { i++; if (!npm) lost = true; }
     const sub = args[i];
-    if (sub === undefined || sub === "--") return emit(base); // npm --version: nothing was in front of anything
+    if (sub === undefined) return emit(base); // npm --version: nothing was in front of anything
     const real = pmCommand(name, sub), after = args.slice(i + 1);
     const pm: Partial<Ran> = { ...base, words: [name, real, ...after], options };
     if (lost) return emit({ ...pm, unknown: `a flag of ${name} the reader doesn't know, before its command` });
+    if (name === "bun" && real === "run" && after.includes("-") && !c.text) return emit({ ...pm, unknown: "it reads its code from somewhere this can't see" });
     emit(pm);
     // npm exec, pnpm exec, yarn exec, pnpm dlx, bun x: the next words are a command, or -c's text is.
     if (["exec", "x", "dlx"].includes(real)) return runner(after);
@@ -721,9 +896,11 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
     const given = args.filter((a) => ASSIGN.test(a));
     if (given.some((a) => GIT_ENV_SETTINGS.test(a))) return emit({ ...base, unknown: "git's settings are set here in a way that can't be read" });
     emit(base);
-    return valuesRun(given);
+    valuesRun(given);
+    return worksOut(args.filter((a) => !ASSIGN.test(a)), name);
   }
   emit(base);
+  if (WORKS_OUT.has(name)) worksOut(args, name);
 
   function runner(a: string[]): void {
     let i = 0;
@@ -735,28 +912,83 @@ function unwrap(words: string[], c: Ctx, out: Ran[]): void {
       if (x.startsWith("--call=")) return code(x.slice(7), name, { inner: true });
       if (/^(-p|--package|--node-options|--shell|--script-shell|-w|--workspace|--prefix|-C|--dir|--filter|-F)$/.test(x)) i++;
     }
-    if (i < a.length) unwrap(a.slice(i), under(name, { inner: true }), out);
+    // npx npm@10 install x: the package at that version, run under its own name.
+    if (i < a.length) unwrap([a[i].replace(/^([^@/\0\x01]+)@[^/]*$/, "$1"), ...a.slice(i + 1)], under(name, { inner: true }), out);
   }
 }
 
 function readInto(text: string, c: Ctx, out: Ran[]): void {
-  const parts = c.depth > DEPTH ? null : parse(text);
-  if (!parts) return void out.push({ words: [], written: [], layers: c.layers, through: c.through, options: [], assigns: [], appends: false, ...(c.inner ? { inner: true as const } : {}), unknown: "text it runs that can't be read" });
-  for (const part of parts) readPart(part, c, out);
+  const found = c.depth > DEPTH ? null : partsOf(text, c.bash);
+  if (!found) return void out.push({ words: [], written: [], layers: c.layers, through: c.through, options: [], assigns: [], appends: false, ...(c.inner ? { inner: true as const } : {}), unknown: "text it runs that can't be read" });
+  c.defs.push(...found.defs);
+  for (const part of found.parts) readPart(part, c, out);
+}
+// What a part is piped that the line itself spells out: the words of an echo or printf earlier in
+// the pipe, and any here-document fed in on the way (cat <<EOF | ssh host). The rules look through it
+// for a command, as they do a here-document; it is never taken for exactly what arrives.
+function heard(part: Raw): string {
+  const texts: string[] = [];
+  for (let p = part.from, n = 0; p && n < 20; p = p.from, n++) {
+    if (p.meta.fed) texts.unshift(p.meta.fed.text);
+    if (p.words[0] === "echo" || p.words[0] === "printf") texts.unshift(p.words.slice(1).join(" ").replace(/\\[abfnrtv0]/g, " "));
+  }
+  return texts.join("\n");
 }
 function readPart(part: Raw, c: Ctx, out: Ran[]): void {
   const before = out.length;
   const fed = part.meta.fed;
-  unwrap(part.words, { ...c, appends: part.appends, piped: part.piped, text: fed, assigns: [], ...(fed || c.fed ? { fed: true as const } : {}) }, out);
+  unwrap(part.words, { ...c, appends: part.appends, piped: part.piped, text: fed, heard: heard(part) || undefined, reads: !!part.meta.reads, within: part.within || c.depth > 0, bare: part.bare, assigns: [],
+    ...(fed || c.fed ? { fed: true as const } : {}) }, out);
   // A part that runs nothing but adds to a file (>> log, X=1 >> log) is still there for the journal.
   if (part.appends && out.length === before) out.push({ words: [], written: [], layers: c.layers, through: c.through, options: [], assigns: [], appends: true, ...(c.inner ? { inner: true as const } : {}) });
 }
+
+// A name the line gives to something else and then uses (alias g=git, then "g push"; hash -p
+// /usr/bin/git g; f() { … }, then "f"): what runs under it is that, not a program of that name. A
+// function's body is read where it's defined. An alias or a hashed name is followed to what it
+// stands for when that is plain words, and otherwise what it runs can't be told.
+function followNames(runs: Ran[], c: Ctx): void {
+  if (!c.defs.length && !c.aliases.length) return;
+  const fns = new Set(c.defs), given = new Set(c.aliases.map(([name]) => name));
+  // Every reading of the words once the names in front are filled in; null when one can't be followed.
+  const follow = (words: string[], used: Set<string>, depth: number): string[][] | null => {
+    const name = words[0];
+    if (name === undefined || !given.has(name) || used.has(name)) return [words];
+    if (depth > 4) return null;
+    const out: string[][] = [];
+    for (const [, value] of c.aliases.filter(([n]) => n === name)) {
+      if (holed(value)) return null;
+      const found = parse(value);
+      if (!found || found.stopped || found.bashOnly || found.parts.length > 1) return null;
+      const part = found.parts[0];
+      if (part && (part.appends || part.meta.fed || part.from)) return null;
+      // A value that ends in a space has the next word looked up as a name too.
+      const rests = /[ \t]$/.test(value) && words.length > 1 ? follow(words.slice(1), new Set(), depth + 1) : [words.slice(1)];
+      if (!rests) return null;
+      for (const rest of rests) { const more = follow([...(part?.words ?? []), ...rest], new Set([...used, name]), depth + 1); if (!more) return null; out.push(...more); }
+    }
+    return out;
+  };
+  for (const run of runs.slice()) {
+    const name = run.written[0];
+    if (name === undefined || run.calls) continue;
+    if (fns.has(name)) run.calls = true;
+    if (!given.has(name)) continue;
+    run.calls = true;
+    const at = { ...c, through: run.through, layers: run.layers, assigns: [], appends: run.appends, piped: false, depth: Math.max(1, run.through.length), ...(run.inner ? { inner: true as const } : {}) };
+    const meant = follow(run.written, new Set(), 0);
+    if (!meant) runs.push({ words: [], written: run.written, layers: run.layers, through: run.through, options: [], assigns: run.assigns, appends: false, ...(run.inner ? { inner: true as const } : {}), calls: true,
+      unknown: "it runs a name the line gives to something else, which can't be followed" });
+    else for (const words of meant) { const from = runs.length; unwrap(words, at, runs); for (const made of runs.slice(from)) made.calls = true; }
+  }
+}
+const start = (sets: string[] = []): Ctx => ({ through: [], layers: [], assigns: [], appends: false, piped: false, depth: 0, sets, defs: [], aliases: [] });
 
 // What a list of words runs when they stand as a command: for words found inside another program's
 // arguments or code (ssh host git push), which may or may not be run as one.
 export function readWords(words: string[]): Ran[] {
   const out: Ran[] = [];
-  try { unwrap(words, { through: [], layers: [], assigns: [], appends: false, piped: false, depth: 1, sets: [] }, out); } catch { return []; }
+  try { unwrap(words, { ...start(), depth: 1 }, out); } catch { return []; }
   return out;
 }
 
@@ -765,11 +997,16 @@ export function readCommand(command: string): Reading {
   if (last?.command === command) return last.reading;
   let reading: Reading;
   try {
-    const parts = parse(command);
+    const found = partsOf(command);
     const runs: Ran[] = [];
     const sets: string[] = [];
-    if (parts) for (const part of parts) readPart(part, { through: [], layers: [], assigns: [], appends: false, piped: false, depth: 0, sets }, runs);
-    reading = parts ? { runs, ...(sets.length ? { sets } : {}) } : { runs, unreadable: true };
+    if (found) {
+      const c = start(sets);
+      c.defs.push(...found.defs);
+      for (const part of found.parts) readPart(part, c, runs);
+      followNames(runs, c);
+    }
+    reading = found ? { runs, ...(sets.length ? { sets } : {}) } : { runs, unreadable: true };
   } catch { reading = { runs: [], unreadable: true }; } // a line that breaks the reader is one it can't read
   last = { command, reading };
   return reading;
@@ -790,38 +1027,96 @@ export function checkName(name: string | undefined): boolean {
   const [first, ...rest] = name.toLowerCase().split(/[:_.-]/);
   return CHECK_NAMES.has(first) && rest.every((p) => CHECK_PARTS.has(p));
 }
-// A flag that has a check change something: --fix, --write, -u (snapshots), a project's own --deploy.
-const ACTS = /deploy|publish|release|push|migrat|upload|send|notify|email|install|write|fix|update|delete|remove|drop|seed|commit/i;
-const calm = (args: string[]) => !args.some((a) => a.startsWith("-") && (ACTS.test(a) || a === "-u"));
-// A file node is handed that is a test by where it is or what it's called, whole names only:
-// tests/run.mjs, check.mjs, x.test.ts. Not publish-latest.mjs, checkout-order.js or inspect.js.
-const TEST_FILE = /(^|\/)(tests?|specs?|__tests__|checks?|typecheck|lint)(\/|\.[cm]?[jt]sx?$)|\.(test|spec)\.[cm]?[jt]sx?$/;
+// A flag that has a check change something: --fix, --write, -u (snapshots), --init, a project's own --deploy.
+const ACTS = /deploy|publish|release|push|migrat|upload|send|notify|email|install|write|fix|update|delete|remove|drop|seed|commit|init|clean/i;
+// A flag that hands a check a program to run, whatever its value (go test -exec, cargo's rustc-wrapper).
+const RUNS_GIVEN = /^--?(exec|toolexec|vettool|[\w-]*wrapper|[\w-]*(command|cmd|shell|hook))$/i;
+// Flags that have a check load something first or instead: a file to require, a reporter, a setup
+// file, a config. With a module's or a built-in's name they're part of the check (--require
+// ts-node/register, --reporter dot); with a path they run a file of the caller's choosing.
+const LOADS = /^--?(require|import|loader|experimental-loader|reporter|reporters|test-reporter|global-?setup|global-?teardown|setup-?files|setup-?files-?after-?env|file|config|config-file|format|rulesdir|plugin|resolve-plugins-relative-to|parser|transform|resolver|runner|test-?runner|preset|env|environment|test-?environment|makefile|overlay|modfile)$/i;
+const loads = (flag: string) => /^-[rRcf]$/.test(flag) || LOADS.test(flag);
+// Flags whose value is a place to look or to write, not something to load.
+const WHERE_FLAG = /^--?(project|cwd|dir|root|root-?dir|out-?dir|out-?file|output|output-?file|prefix|workspace|filter|coverage-?directory|cache-?location|cache-?dir|manifest-path|target-dir|base-?url|tsconfig|ts-?build-?info-?file|junitxml|coverprofile|test-?path-?pattern|test-?name-?pattern|ignore-?path|ext)$/i;
+const where = (flag: string) => /^-[pCwFo]$/.test(flag) || WHERE_FLAG.test(flag);
+// A value that names a file by where it is, or isn't known until the line runs.
+const PATH_LIKE = /^(\.{0,2}\/|~)|[\0\x01]|\.([cm]?[jt]sx?|sh|bash|py|rb|pl|mk)$/;
+// A file that is a test by where it is or what it's called, whole names only: tests/run.mjs,
+// check.mjs, x.test.ts. Not publish-latest.mjs, checkout-order.js or inspect.js, and not a path
+// that climbs out of where it started (tests/../deploy.js).
+const TEST_FILE = /(^|\/)(tests?|specs?|__tests__|checks?)(\/|\.[cm]?[jt]sx?$)|\.(test|spec)\.[cm]?[jt]sx?$/;
+const testFile = (f: string) => TEST_FILE.test(f) && !/(^|\/)\.\.(\/|$)/.test(f);
+// Nothing among a check's own arguments has it do something else: change files, print its version
+// instead of checking (that isn't the work put to the test), run a program it's handed, or load a
+// file from outside the tests.
+function calm(args: string[]): boolean {
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (!a.startsWith("-") || a === "-" || a === "--") continue;
+    if (ACTS.test(a) || a === "-u" || a === "--version" || a === "--help") return false;
+    const eq = a.indexOf("=");
+    const flag = eq < 0 ? a : a.slice(0, eq);
+    if (RUNS_GIVEN.test(flag)) return false;
+    const next = args[k + 1];
+    const value = eq >= 0 ? a.slice(eq + 1) : loads(flag) && next !== undefined && !next.startsWith("-") ? next : undefined;
+    if (value === undefined || where(flag)) continue;
+    if (value.split("=").some((v) => PATH_LIKE.test(v) && !testFile(v))) return false;
+  }
+  return true;
+}
+// Values put in front of a check that have it load or run something else: another PATH, node's or
+// python's own options, a compiler or a shell to use.
+const SPOILS = /^(PATH|NODE_OPTIONS|NODE_PATH|BASH_ENV|ENV|SHELL|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|PYTHONSTARTUP|PYTHONPATH|PYTEST_ADDOPTS|PYTEST_PLUGINS|RUSTC|RUSTC_WRAPPER|RUSTFLAGS|CARGO_\w+|GOFLAGS|MAKEFLAGS|MAKEFILES|CC|CXX|PERL5OPT|RUBYOPT|JAVA_TOOL_OPTIONS|TS_NODE_\w+|npm_config_\w+)=/i;
+// node with these arguments: a check? node's own flags come before the file it runs; what follows
+// the file is that script's business, and doesn't make it a check (node deploy.js --test). --check
+// only parses the file. --test runs the files it's given, so they must be tests. Code on the line
+// (-e), a file of this folder loaded first (-r ./x.js, --test-reporter ./r.js) or another
+// environment read in (--env-file) is something that isn't the check.
+const NODE_VALUED = /^(-r|--require|--import|--loader|--experimental-loader|--conditions|-C|--env-file|--test-reporter|--test-reporter-destination|--test-name-pattern|--test-concurrency|--test-shard|--test-timeout|--watch-path)$/;
+function nodeChecks(a: string[], needsTest = false): boolean {
+  const at = a.findIndex((x, n) => !x.startsWith("-") && !NODE_VALUED.test(a[n - 1] ?? ""));
+  const own = at < 0 ? a : a.slice(0, at), files = (at < 0 ? [] : a.slice(at)).filter((x) => !x.startsWith("-"));
+  if (!calm(own) || !calm(files.length ? a.slice(at) : [])) return false;
+  if (own.some((x, n) => /^(-[A-Za-z]*[ep]|--eval|--print|--run)$/.test(x) || /^--env-file/.test(x) || /^--(require|import|loader|experimental-loader|test-reporter)=/.test(x) && PATH_LIKE.test(x.slice(x.indexOf("=") + 1))
+    || (/^(-r|--require|--import|--loader|--experimental-loader|--test-reporter)$/.test(own[n - 1] ?? "") && PATH_LIKE.test(x)))) return false;
+  const test = own.some((x) => x === "--test" || x.startsWith("--test="));
+  if (!needsTest && (own.includes("--check") || own.includes("-c"))) return true;
+  if (test) return files.every((f) => testFile(f) || holed(f) && /\.(test|spec)\.[cm]?[jt]sx?$/.test(f) || /(^|\/)(tests?|specs?|__tests__)\/?$/.test(f));
+  return !needsTest && files.length > 0 && testFile(files[0]);
+}
+// make's own flags that only change how much it does at once or says.
+const MAKE_FLAG = /^(-j\d*|--jobs(=\d+)?|-k|--keep-going|-s|--silent|--quiet|-B|--always-make|-w|--print-directory|--no-print-directory|-i|--ignore-errors|-O\w*|--output-sync(=\w+)?)$/;
 // "verifying" leaves git's reads out: looking at git isn't putting the work to the test.
 export function checks(run: Ran, o: { git?: boolean } = {}): boolean {
   const [cmd, ...a] = run.path ? [run.path, ...run.words.slice(1)] : run.words; // a program given as a path is whatever is at that path
-  if (!cmd) return false;
+  if (!cmd || run.calls || run.assigns.some((x) => SPOILS.test(x) || ENV_RUNS.test(x))) return false;
   if (PACKAGE_MANAGERS.has(cmd)) {
     const named = a[0] === "run" ? 1 : 0;
     return checkName(a[named]) && calm(a.slice(named + 1));
   }
-  if (cmd === "npx") return /^(tsc|eslint|jest|vitest|mocha)$/.test(a[0] ?? "") ? calm(a.slice(1)) : a[0] === "tsx" && a[1] === "--test" && calm(a.slice(2));
-  if (/^(tsc|eslint|pytest|jest|vitest|mocha)$/.test(cmd)) return calm(a);
-  if (cmd === "go") return /^(test|vet|build)$/.test(a[0] ?? "") && calm(a.slice(1));
-  if (cmd === "cargo") return /^(test|check|build|clippy)$/.test(a[0] ?? "") && calm(a.slice(1).filter((x) => x !== "--release"));
-  // make's checks are test, check and lint, as they always were: "make build" makes things, and is journaled.
-  if (cmd === "make") { const targets = a.filter((x) => !x.startsWith("-") && !x.includes("=")); return targets.length > 0 && targets.every((t) => checkName(t) && /^(test|check|lint)([:_.-]|$)/i.test(t)) && calm(a); }
-  if (cmd === "node") {
-    // node's own flags come before the file it runs; what follows the file is that script's business,
-    // and doesn't make it a check (node deploy.js --test). --check only parses the file. --test runs
-    // the files it's given, so they must be tests. Code on the line (-e) or a file of this folder
-    // loaded first (-r ./x.js) is something run that isn't the check.
-    const at = a.findIndex((x, n) => !x.startsWith("-") && !/^(-r|--require|--import|--loader|--experimental-loader|--conditions|-C|--env-file|--test-reporter|--test-reporter-destination|--test-name-pattern|--test-concurrency|--test-shard|--test-timeout|--watch-path)$/.test(a[n - 1] ?? ""));
-    const own = at < 0 ? a : a.slice(0, at), files = (at < 0 ? [] : a.slice(at)).filter((x) => !x.startsWith("-"));
-    if (!calm(a) || own.some((x, n) => /^(-[A-Za-z]*[ep]|--eval|--print)$/.test(x) || (/^(-r|--require|--import|--loader|--experimental-loader)$/.test(own[n - 1] ?? "") && /^[./~]|[\0\x01]/.test(x)) || /^--(require|import|loader|experimental-loader)=[./~]/.test(x))) return false;
-    if (own.includes("--check") || own.includes("-c")) return true;
-    if (own.some((x) => x === "--test" || x.startsWith("--test="))) return files.every((f) => TEST_FILE.test(f) || holed(f) && /\.(test|spec)\.[cm]?[jt]sx?$/.test(f) || /(^|\/)(tests?|specs?|__tests__)\/?$/.test(f));
-    return files.length > 0 && TEST_FILE.test(files[0]);
+  if (cmd === "npx") {
+    if (a[0] === "tsx") return nodeChecks(a.slice(1), true); // npx tsx --test …: node's flags, node's rules
+    return /^(tsc|eslint|jest|vitest|mocha)$/.test(a[0] ?? "") && calm(a.slice(1)) && !a.slice(1).some((x) => /^-[vV]$/.test(x));
   }
+  if (/^(tsc|eslint|jest|vitest|mocha)$/.test(cmd)) return calm(a) && !a.some((x) => /^-[vV]$/.test(x));
+  if (cmd === "pytest") return calm(a) && !a.some((x) => /^(-p|-V|-c|--pyargs|--rootdir|--confcutdir)/.test(x)); // -p loads a plugin by name
+  if (cmd === "go") return /^(test|vet|build)$/.test(a[0] ?? "") && calm(a.slice(1));
+  if (cmd === "cargo") return /^(test|check|build|clippy)$/.test(a[0] ?? "") && calm(a.slice(1).filter((x) => x !== "--release")) && !a.some((x) => x === "--config" || x.startsWith("--config=")); // --config can name a program to build with
+  // make's checks are test, check and lint, as they always were: "make build" makes things, and is
+  // journaled. A variable set on the line (SHELL=./x.sh, DEPLOY=1) or another makefile changes what
+  // the target does, so only its plain flags and -C keep it a check.
+  if (cmd === "make") {
+    const targets: string[] = [];
+    for (let k = 0; k < a.length; k++) {
+      if (a[k] === "-C" || a[k] === "--directory") { k++; continue; }
+      if (a[k] === "-j" && /^\d+$/.test(a[k + 1] ?? "")) { k++; continue; }
+      if (a[k].startsWith("--directory=") || MAKE_FLAG.test(a[k])) continue;
+      if (a[k].startsWith("-") || a[k].includes("=")) return false;
+      targets.push(a[k]);
+    }
+    return targets.length > 0 && targets.every((t) => checkName(t) && /^(test|check|lint)([:_.-]|$)/i.test(t));
+  }
+  if (cmd === "node") return nodeChecks(a);
   if (cmd === "git") return o.git !== false && /^(status|diff|log|show)$/.test(a[0] ?? "");
   return false;
 }

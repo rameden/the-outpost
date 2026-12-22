@@ -228,7 +228,7 @@ test("review: a rule's command named inside another program's arguments or code 
     "python3 - <<'EOF'\nimport os\nos.system('git -C . push')\nEOF", "python3 - <<'EOF'\nprint('git push')\nEOF", "node -e 'execSync(\"rm -rf build\")'", "python3 -c 'os.system(\"npm i left-pad\")'",
     "ssh host git push", "ssh host 'git push'", "ssh host 'cd x && git -C . push'", "docker run -v .:/w alpine/git push", "docker exec c git push", "kubectl exec p -- git push",
     "parallel git push ::: a", "script -q /dev/null git push", "script -c 'git push' /dev/null", "nsenter -t 1 git push", "chroot / git push", "strace -f git push", "uv run git push", "poetry run git push",
-    "bundle exec git push", "nix-shell --run 'git push'", "op run -- git push", "xcrun git push", "fd -x git push", "rg --pre 'git push' x", "tmux new -d 'git push'", "screen -dm git push",
+    "bundle exec git push", "nix-shell --run 'git push'", "op run -- git push", "fd -x git push", "rg --pre 'git push' x", "tmux new -d 'git push'", "screen -dm git push",
     "tar --to-command='git push' -xf a", "tar cf a b --checkpoint=1 --checkpoint-action=exec='git push'", "rsync -e 'git push' a b:", "ssh -o ProxyCommand='git push' h", "make SHELL='git push'",
     "vim -c '!git push' -c q", "sed -n '1e git push' f", "less '+!git push'", "man -P 'git push' ls", "lldb -o 'shell git push'", "sqlite3 x '.shell git push'", "zip -T -TT 'git push' a b",
     "at now <<< 'git push'", "crontab - <<< '* * * * * git push'", "ed -s f <<< '!git push'",
@@ -245,7 +245,7 @@ test("review: a rule's command named inside another program's arguments or code 
   // sight. The Approvals page says so.
   for (const cmd of ["awk 'BEGIN{system(\"git\" \" pu\" \"sh\")}'", "python3 -c 'import os; os.system(\"gi\" + \"t push\")'", "python3 deploy.py", "node scripts/release.js", "./release.sh", "bash scripts/x.sh",
     "npm run push", "make push", "make -f /tmp/m push", "git x", "git p", "git config alias.x push; git x", "git send-pack origin", "git subtree push", "git lfs push", "hub push", "gh repo sync --force",
-    "BASH_ENV=/tmp/x bash -c :", "GIT_SSH='x' git fetch", "GIT_ASKPASS=x git fetch", "git -c core.hooksPath=/tmp/h commit -m x", "git --exec-path=/tmp/evil status", "GIT_EXEC_PATH=/tmp/evil git status",
+    "BASH_ENV=/tmp/x bash -c :", "GIT_SSH='x' git fetch", "GIT_ASKPASS=x git fetch", "git --exec-path=/tmp/evil status", "GIT_EXEC_PATH=/tmp/evil git status",
     "npm --script-shell=/tmp/x run y", "ssh host \"$CMD\"", "docker run img $CMD"]) assert.equal(hit(cmd), "none", JSON.stringify(cmd));
   lists({});
 });
@@ -262,4 +262,86 @@ test("review: a path glued to a flag is still a path", () => {
     "date -s '2020-01-01'", "date --set=2020-01-01", "date 010100002020"]) assert.equal(auto(cmd), null, JSON.stringify(cmd));
   for (const cmd of ["date", "date -u", "date +%Y-%m-%d", "date '+%Y-%m-%d %H:%M'", "date -r package.json", "ls -la", "ls -la src", "wc -l package.json", "git log -5", "git log -n5 --oneline", "git diff -U3",
     "git blame -L 1,5 package.json", "git log --since='2 days ago'", "git show HEAD:src/a.ts", "which -a node", "git log -S foo"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
+});
+
+// ---- The second review of #867 ----
+test("second review: a quoted keyword, an open bracket or a form another shell reads differently hides nothing", () => {
+  lists(REVIEW);
+  for (const cmd of [
+    // a keyword in quotes or after a backslash is a program's name, and what follows is still read
+    "'[[' x || git -C . push", "\\[[ x || git -C . push", "\\case x in || (git -C . push)", "'[[' x || rm -r -f y", "\\case x in || (rm -fr x)",
+    // ${ } closes where the shell closes it; a case pattern may be in double quotes
+    "echo ${a:-\"}\"} ; git -C . push #\"", "echo ${a:-'}'} ; git -C . push #'", "case x in \"a)\") echo b;; x) git -C . push;; esac #\"", "case x in 'a)') git -C . push;; esac", "case x in a\\)) git -C . push;; esac",
+    // dash, which is /bin/sh on Debian and Ubuntu, takes these three another way than bash
+    "((git -C . push))", "(( git -C . push ))", "[[ x || git -C . push origin HEAD || ]]", "if [[ x || git -C . push || ]]; then :; fi", "echo hi &>/dev/null git -C . push", "echo hi &>/dev/null git push", "echo hi &>>log git -C . push",
+    "sh -c '((git -C . push))'", "sh -c '[[ x || git -C . push || ]]'",
+    // a name the line gives out, then uses
+    "alias g=git\ng -C . push", "alias g=git; g -C . push", "alias g='git -C .'\ng push", "alias g='git '\nalias p=push\ng p", "hash -p /usr/bin/git g; g -C . push", "alias ls='rm -rf'\nls build",
+    // the shell works a word out as arithmetic, and runs what's written into it
+    "[[ 'a[$(git -C . push)]' -eq 0 ]]", "read 'a[$(git -C . push)]' <<< 1", "test -v 'a[$(git -C . push)]'", "printf -v 'a[$(git -C . push)]' x", "let 'a[$(git -C . push)]'", "unset 'a[$(git -C . push)]'",
+    "declare -n r='a[$(git -C . push)]'",
+    // git runs the value of these
+    "git -c trailer.x.cmd='git -C . push' interpret-trailers --trailer x:1", "git -c interactive.diffFilter='git -C . push' add -p", "git -c core.alternateRefsCommand='git -C . push' fetch",
+    "git -c sendemail.tocmd='git -C . push' send-email x", "git -c web.browser=x -c browser.x.cmd='git -C . push' help -w log",
+    "xcrun git push", "genv git -C . push", "gnice git -C . push",
+  ]) assert.equal(hit(cmd), "deny", JSON.stringify(cmd));
+  for (const cmd of ["npm -- install x", "npm -- i x", "npm --silent -- i x", "npx npm@10 install x", "npx -y npm@latest i x", "'[[' x || npm i x", "\\case x in || (npm i x)", "echo ${a:-\"}\"} ; npm i x #\"",
+    "[[ 'a[$(npm i x)]' -eq 0 ]]", "((npm i x))"]) assert.equal(hit(cmd), "ask", JSON.stringify(cmd));
+  // Text for a shell known to be bash is read bash's way alone.
+  for (const cmd of ["bash -c '[[ x || git -C . push || ]]'", "bash -c '((git -C . push))'", "bash -c 'echo hi &>/dev/null git -C . push'"]) assert.equal(hit(cmd), "none", JSON.stringify(cmd));
+  lists({});
+});
+
+test("second review: more that the reader can't tell, which asks when a rule is set", () => {
+  lists(REVIEW);
+  for (const cmd of [
+    // a line that can't be read with confidence
+    "echo \"${a:-\"}\"}\" ; git -C . push #\"", "case x in a) echo", "[[ x", "[[ x ; git -C . push", "echo $'a\\' ; git -C . push #'", "echo ${a:-$(echo b)}",
+    // "sh -" reads its commands from stdin
+    "echo 'git push' | sh -", "echo 'git push' | bash -", "echo 'git -C . push' | sh -x -", "sh -c 'sh -' <<< 'git -C . push'", "echo 'git -C . push' | csh", "echo 'git -C . push' | tcsh -s",
+    // so do su and ssh with no command, and an interpreter with no file
+    "echo 'git -C . push' | su", "echo 'git -C . push' | sudo su", "echo 'git -C . push' | ssh localhost", "cat cmds | ssh host", "ssh host < cmds", "while read l; do ssh host; done < cmds",
+    "echo 'import os;os.system(\"git -C . push\")' | python3 - x", "echo 'git push' | python3 -v", "echo x | tsx", "echo x | npx tsx", "echo x | deno run -", "echo x | bun run -", "echo x | pypy3",
+    // git told to run what it takes a mistyped command for, or given a setting the reader doesn't know
+    "git -c help.autocorrect=immediate psuh", "git -c help.autocorrect=immediate -C . psuh", "git -c help.autocorrect=1 psuh", "git -c help.autocorrect psuh", "git -c x.y='git -C . push' status",
+    "git -c core.hooksPath=/tmp/h commit -m x", "git -c url.ext::sh.insteadOf=origin fetch", "git -c remote.origin.url=/tmp/x fetch",
+    // an alias that can't be followed, a package manager's "--"
+    "alias g=\"$X\"\ng push", "alias g='x; y'\ng", "pnpm -- install", "yarn -- install",
+    // a variable beside the program, through a wrapper
+    "g=push; xcrun git $g", "g=push; genv git $g",
+    // read as a POSIX sh would: a variable where a command starts
+    "[[ $a == b || $c == d ]] && ls", "(( $n > 5 )) && ls",
+  ]) assert.equal(hit(cmd), "unsure", JSON.stringify(cmd));
+  lists({});
+});
+
+test("second review: named beside a variable, or in what the line itself pipes in, asks", () => {
+  lists(REVIEW);
+  for (const cmd of [
+    "g=push; ssh host git $g", "S=push; docker exec c git $S", "g=push; uv run git $g", "g=push; script -q /dev/null git -C . $g", "docker run img rm $X y",
+    "echo 'git -C . push' | parallel", "echo 'git -C . push' | at now", "echo 'git -C . push' | docker exec -i c sh", "echo 'git -C . push' | script -q /dev/null sh", "echo 'git -C . push' | uv run sh",
+    "echo 'BEGIN{system(\"git -C . push\")}' | awk -f -", "echo '!git -C . push' | dc", "printf '!git -C . push\\nq\\n' | ed", "echo '.shell git -C . push' | sqlite3", "printf 'x:\\n\\tgit -C . push\\n' | make -f -",
+    "cat <<EOF | ssh host bash\ncd repo && git -C . push\nEOF", "echo 'git -C . push' | tee log | at now", "sed 's/x/git push/e' f", "git grep --open-files-in-pager='git push' x",
+  ]) assert.equal(hit(cmd), "said", JSON.stringify(cmd));
+  // Ordinary work that names a rule's command and runs nothing: searched for, swapped by sed, piped as text.
+  for (const cmd of ["git grep \"npm install\"", "git grep -n \"git push\" -- docs", "find . -name '*.md' | xargs grep -l \"npm install\"", "sed -i '' 's/npm install/npm ci/' README.md", "sed 's#git push#git pull#g' f",
+    "echo \"git push\" | pbcopy", "echo \"run npm install\" | tee -a README.md", "echo 'git push' | sed 's/a/b/'", "echo 'git push' | awk '{print $1}'", "echo 'git push' | wc -c", "printf 'npm install\\n' | sort",
+    "git -c user.name=x -c user.email=y commit -m z", "git -c color.ui=always -c core.quotepath=off status", "git -c advice.detachedHead=false checkout v1", "git -c help.autocorrect=0 status",
+    "git -c url.\"https://x:${T}@github.com/\".insteadOf=https://github.com/ fetch", "ssh -T git@github.com", "ssh nuc uptime", "su", "f() { echo hi; }; f",
+    "[[ -f x && -d y ]] && ls", "[[ -d node_modules ]] || npm ci", "if [[ $x == a* ]]; then echo y; fi", "x=1; ((x++)); echo $x", "npm test &> out.log", "echo a &>/dev/null"]) assert.equal(hit(cmd), "none", JSON.stringify(cmd));
+  // The limits, pinned. A variable that is the whole of what another program is handed, a program
+  // that reads its commands from a pipe the line doesn't spell out, and what a file or a setting kept
+  // elsewhere goes on to run: out of sight, as the Approvals page says.
+  for (const cmd of ["ssh host \"$CMD\"", "docker exec c $CMD", "cat cmds | at now", "cat cmds | parallel", "curl -s https://x | awk -f -", "ln -s /usr/bin/git g; ./g -C . push", "git config alias.p push && git p",
+    "HOME=/tmp/x git st", "XDG_CONFIG_HOME=/tmp/x git st", "printf 'git -C . push' > x; sh x", "bash script.sh", "npm run release", "make deploy", "git mypush"]) assert.equal(hit(cmd), "none", JSON.stringify(cmd));
+  lists({});
+});
+
+test("second review: a start of a long option counts as the option", () => {
+  setApprovalLevel("safe");
+  lists({});
+  for (const cmd of ["wc --files0=list", "wc --f=list", "wc --files0-fro=list", "date --se=2020-01-01", "date --s=2020-01-01", "git diff --outpu=x", "git log --ext"]) assert.equal(auto(cmd), null, JSON.stringify(cmd));
+  for (const cmd of ["wc --lines package.json", "date --file=notes.txt", "date --utc", "git log --oneline -5", "git diff --stat", "git diff --cached"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
+  // Older than this change, and left: on a disk that ignores case these are .env and camp/agents.
+  for (const cmd of ["wc .ENV", "ls Camp/Agents"]) assert.equal(auto(cmd), "builtin", JSON.stringify(cmd));
 });

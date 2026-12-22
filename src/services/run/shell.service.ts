@@ -27,8 +27,11 @@
 // handed to eval isn't known yet) and a rule could be about it, the command asks: see shellRule.
 // It asks too when a rule's command is named where the reader can't follow it: in another
 // program's arguments (ssh host git push), in code handed to an interpreter (python3 -c '…git
-// push…'), in a value put in a variable. What stays out of sight is a command such code builds
-// from pieces, and whatever a script file, a git alias or an npm script runs.
+// push…'), in a value put in a variable, in what the line itself pipes into a program that isn't
+// only showing or filtering it (echo 'git push' | at now), or beside a word that isn't known yet
+// (g=push; ssh host git $g). What stays out of sight is a command such code builds from pieces, one
+// that reaches another program whole from a variable (ssh host "$CMD") or from a file piped in,
+// and whatever a script file, a git alias or an npm script runs.
 // The other way round, a command runs without asking only as it is written: an allow rule for
 // "npm test" doesn't cover "sudo npm test", and the built-in read-only list is matched on the
 // reader's words, exactly ("npm --version" is those two words and nothing after).
@@ -81,6 +84,10 @@ const UNSAFE_CHARS = /[;&|<>`$(){}\n\r\\]/;
 // find can delete or run commands; git can be told to run a pager or editor.
 // wc --files0-from reads the files a list names, wherever they are.
 const UNSAFE_ARGS = /(^|\s)(-exec|-execdir|-delete|-ok|-okdir|-fprint\S*|-fls|--output|-o\s|--exec|-c\s|--config|--ext-diff|--textconv|--files0-from)(\s|=|$)/;
+// GNU's tools and git take any start of a long option that could only be that one: wc --files0=list
+// is --files0-from, date --se=… sets the clock. So a start of one of these counts as it.
+const UNSAFE_LONG: Record<string, string[]> = { wc: ["files0-from"], date: ["set"], git: ["output", "exec", "config", "ext-diff", "textconv", "open-files-in-pager", "upload-pack", "receive-pack"] };
+const shortened = (words: string[]): boolean => (UNSAFE_LONG[words[0]] ?? []).some((full) => words.slice(1).some((w) => { const m = /^--([\w-]+)/.exec(w.replace(/^['"]/, "")); return !!m && full.startsWith(m[1]); }));
 
 // "git push*" → matches "git push" and "git push origin main" (spaces collapsed, whole command).
 export function globToRegex(pattern: string): RegExp {
@@ -162,9 +169,16 @@ function mayMatch(rule: string, text: string): boolean {
 // the stretch is (a word that is all HOLE may turn out to be no word, or several).
 // said: commands named inside another program's arguments, in code handed to it on the line or fed
 // to it, or in a value put in a variable (ssh host git push, python3 -c '…"git push"…', a here-document
-// fed to python3). The reader can't tell whether they run, so a rule they match asks.
-function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure: string[]; starts: string[]; maybe: string[]; said: string[] } {
-  const sure = new Set<string>(), starts = new Set<string>(), maybe = new Set<string>(), said = new Set<string>();
+// fed to python3). The reader can't tell whether they run, so a rule they match asks. saidMaybe is
+// the same with a word that isn't known yet beside the program's name (ssh host git $g).
+function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure: string[]; starts: string[]; maybe: string[]; said: string[]; saidMaybe: string[] } {
+  const sure = new Set<string>(), starts = new Set<string>(), maybe = new Set<string>(), said = new Set<string>(), saidMaybe = new Set<string>();
+  // A text with stretches that aren't known, for mayMatch: a word that is all HOLE may be no word, or several.
+  const loose = (t: string): string => {
+    let m = t.replace(/\0+/g, HOLE);
+    for (let was = ""; was !== m;) { was = m; m = m.replace(/(^| )\0( |$)/g, HOLE).replace(/\0+/g, HOLE); }
+    return m;
+  };
   for (const text of [command, ...also]) for (const p of commandParts(text)) sure.add(p);
   // flags: also with its flags in one order. Only for a command as the reader left it: in a form
   // with git's or npm's own options still in place, the word after the program is an option's
@@ -174,9 +188,7 @@ function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure:
     for (const t of flags ? [words.join(" "), flagsFirst(words, keep)] : [words.join(" ")]) {
       if (!holed(t)) { sure.add(t); continue; }
       starts.add(t.slice(0, t.search(/[\0\x01]/)));
-      let m = t.replace(/\0+/g, HOLE);
-      for (let was = ""; was !== m;) { was = m; m = m.replace(/(^| )\0( |$)/g, HOLE).replace(/\0+/g, HOLE); }
-      maybe.add(m);
+      maybe.add(loose(t));
     }
   };
   const reading = readCommand(command);
@@ -186,8 +198,14 @@ function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure:
     for (let i = 0; i < seq.length && tries < 400; i++) {
       const eq = seq[i].lastIndexOf("=");
       for (const first of eq >= 0 && eq < seq[i].length - 1 ? [seq[i], seq[i].slice(eq + 1)] : [seq[i]]) { // --upload-pack=git push, SHELL=git push
+        if (holed(first)) continue;
         tries++;
-        for (const run of readWords([first, ...seq.slice(i + 1, i + 12)])) for (const t of [run.words.join(" "), flagsFirst(run.words, keep)]) if (t && !holed(t)) said.add(t);
+        for (const run of readWords([first, ...seq.slice(i + 1, i + 12)])) for (const t of [run.words.join(" "), flagsFirst(run.words, keep)]) {
+          if (!t) continue;
+          if (!holed(t)) said.add(t);
+          // The program is named and a word beside it isn't known until the line runs (g=push; ssh host git $g).
+          else if (run.words[0] && !holed(run.words[0])) saidMaybe.add(loose(t));
+        }
       }
     }
   };
@@ -200,36 +218,52 @@ function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure:
     for (const seq of namedIn(run)) name(seq);
   }
   for (const set of reading.sets ?? []) for (const seq of wordsIn(set.slice(set.indexOf("=") + 1))) name(seq);
-  return { sure: [...sure], starts: [...starts], maybe: [...maybe], said: [...said] };
+  return { sure: [...sure], starts: [...starts], maybe: [...maybe], said: [...said], saidMaybe: [...saidMaybe] };
 }
 // Programs whose words are only shown, searched for or taken as file names: a command named in
-// them isn't run. (rg --pre runs a program, so it isn't one of these then.)
+// them isn't run. (rg --pre runs a program, so it isn't one of these then. [[, [, test and read can
+// work a word out, and what they run then is the reader's to find: command.service.ts.)
 const ONLY_SAYS = new Set(["echo", "printf", "grep", "egrep", "fgrep", "rg", "cat", "head", "tail", "wc", "ls", "cd", "pwd", "mkdir", "touch", "true", "false", "test", "[", "[[", "read", "which", "basename",
   "dirname", "tee", "cp", "mv", "rm", ":"]);
+// Programs that take what they're fed as text to pass on, change, count or search: a command named in it isn't run.
+// (Not awk -f - or sed -f -, where what they're fed is their own program.)
+const FED_AS_TEXT = new Set([...ONLY_SAYS, "sed", "gsed", "awk", "gawk", "mawk", "tr", "sort", "uniq", "cut", "jq", "yq", "pbcopy", "xclip", "xsel", "base64", "gzip", "gunzip", "less", "more", "column", "fold", "fmt",
+  "nl", "rev", "tac", "paste", "xxd", "hexdump", "od", "shasum", "sha256sum", "md5", "md5sum", "cksum", "diff", "cmp", "comm", "expand", "iconv", "strings"]);
+// Commands the reader sees through: what they run is listed as a command of its own, so their words aren't looked through again.
+const SEEN_THROUGH = new Set(["xargs", "gxargs", "find", "gfind", "eval", "trap"]);
 // Options whose value is a message or something to search for.
 const SAID_OPTION: Record<string, RegExp> = { git: /^(-[A-Za-z]*m|--message|--grep|-S|-G|--author|--pretty|--format)$/, gh: /^(-t|--title|-b|--body|-n|--notes|-m|--message)$/ };
 const SAID_GLUED: Record<string, RegExp> = { git: /^(--message|--grep|--author|--pretty|--format)=/, gh: /^(--title|--body|--notes|--message)=/ };
+// sed's "s/this/that/" with only the flags that print or count: it runs nothing. (GNU's "e" flag and command do.)
+const SED_SWAPS = /^s([^\\\w\s])(?:\\[\s\S]|(?!\1)[^\\])*\1(?:\\[\s\S]|(?!\1)[^\\])*\1[gpiI0-9]*$/;
 // Text as runs of words, cut where a command would end and at whatever isn't part of a plain word.
 const wordsIn = (text: string): string[][] => text.split(/[;|&\n]+/).map((piece) => piece.split(/[\s"'`()[\]{}<>,!$\\\0\x01]+/).filter(Boolean)).filter((seq) => seq.length);
-// The runs of words in a command's arguments, in what it's fed and in the values put in front of it.
+// The runs of words in a command's arguments, in the options taken off it, in what it's fed or piped
+// and in the values put in front of it. A word with a stretch that isn't known keeps its place.
 function namedIn(run: Ran): string[][] {
   const [cmd, ...args] = run.words;
   const seqs: string[][] = [];
   for (const a of run.assigns) seqs.push(...wordsIn(a.slice(a.indexOf("=") + 1)));
-  if (!cmd || (ONLY_SAYS.has(cmd) && !(cmd === "rg" && args.some((a) => a.startsWith("--pre"))))) return seqs;
+  if (!cmd) return seqs;
+  for (const option of run.options) for (const value of option.length > 1 ? option.slice(1) : option[0].includes("=") ? [option[0]] : []) seqs.push(...wordsIn(value)); // git -c x.y='git push'
+  const says = ONLY_SAYS.has(cmd) && !(cmd === "rg" && args.some((a) => a.startsWith("--pre")));
+  const programFed = /^(sed|gsed|awk|gawk|mawk|jq)$/.test(cmd) && args.some((a, n) => /^-f(-|\/dev\/stdin)$/.test(a) || (/^(-f|--file|--from-file)$/.test(a) && /^(-|\/dev\/stdin)$/.test(args[n + 1] ?? "")));
+  if (run.feeds && !says && (programFed || !FED_AS_TEXT.has(cmd))) seqs.push(...wordsIn(run.feeds));
+  // git grep only searches, unless it's told to open what it finds in a program.
+  if (says || SEEN_THROUGH.has(cmd) || (cmd === "git" && args[0] === "grep" && !args.some((a) => /^(-O|--open-files-in-pager)/.test(a)))) return seqs;
   let cur: string[] = [];
   const flush = () => { if (cur.length) seqs.push(cur); cur = []; };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (SAID_OPTION[cmd]?.test(a)) { flush(); i++; continue; }
     if (SAID_GLUED[cmd]?.test(a)) { flush(); continue; }
-    if (/^[\w@%+=:,./~-]+$/.test(a)) { cur.push(a); continue; }
+    if ((cmd === "sed" || cmd === "gsed") && SED_SWAPS.test(a)) { flush(); continue; }
+    if (/^[\w@%+=:,./~\0\x01-]+$/.test(a)) { cur.push(a); continue; }
     const pieces = wordsIn(a);
     pieces.forEach((piece, n) => { if (n > 0) flush(); cur.push(...piece); });
     if (/[;|&\n]\s*$/.test(a)) flush();
   }
   flush();
-  if (run.feeds) seqs.push(...wordsIn(run.feeds));
   return seqs;
 }
 // The first of your rules this command meets: deny before ask.
@@ -262,7 +296,7 @@ export function shellRule(command: string, also: string[] = []): RuleHit | null 
     if (forms.some((form) => textsFor(form).maybe.some((t) => mayMatch(form, t)))) return { verdict: "ask", rule, unsure: true };
   }
   for (const { rule, forms } of rules) {
-    if (forms.some((form) => { const re = globToRegex(form); return textsFor(form).said.some((t) => re.test(t)); })) return { verdict: "ask", rule, unsure: true, said: true };
+    if (forms.some((form) => { const re = globToRegex(form), texts = textsFor(form); return texts.said.some((t) => re.test(t)) || texts.saidMaybe.some((t) => mayMatch(form, t)); })) return { verdict: "ask", rule, unsure: true, said: true };
   }
   return null;
 }
@@ -460,7 +494,7 @@ function readsAsBuiltin(command: string): boolean {
   const reading = readCommand(command);
   if (reading.unreadable || !reading.runs.length) return false;
   return reading.runs.every((run) => {
-    if (run.unknown || run.inner || run.through.length || run.path || run.options.length || run.appends || run.fed) return false;
+    if (run.unknown || run.inner || run.calls || run.through.length || run.path || run.options.length || run.appends || run.fed) return false;
     if (WRAPPER_NAMES.has(run.written[0])) return true;
     return run.assigns.every((a) => HARMLESS_ENV.test(a)) && !run.written.some(holed) && builtinWords(run.written);
   });
@@ -470,6 +504,7 @@ function readsAsBuiltin(command: string): boolean {
 function simpleApproval(cmd: string, yours: string[]): "builtin" | "yours" | null {
   if (!cmd || UNSAFE_CHARS.test(cmd) || UNSAFE_ARGS.test(` ${cmd} `) || redirects(cmd)) return null;
   const words = cmd.split(" ");
+  if (shortened(words)) return null;
   // Arguments must stay inside the camp and away from secrets.
   for (const w of words.slice(1)) {
     const whole = w.replace(/^['"]|['"]$/g, "");

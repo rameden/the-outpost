@@ -789,6 +789,26 @@ test("RUN-5 (review): a flag after a script doesn't make it a check, and code on
   }
 });
 
+test("RUN-5 (second review): a check that loads or runs a file of the caller's choosing is journaled", () => {
+  for (const command of ["go test -exec ./deploy.sh ./...", "npx mocha --require ./deploy.js", "npx tsx --test --import ./deploy.ts tests/a.test.ts", "node --test --test-reporter ./r.js tests/",
+    "node --test --test-reporter=./r.js tests/", "make test SHELL=./x.sh", "make test DEPLOY=1", "NODE_OPTIONS=--require=./deploy.js npm test", "PATH=./evil:$PATH npm test", "env PATH=./evil npm test",
+    "node lint/../deploy.js", "node test/../scripts/publish.mjs", "cargo build --config build.rustc-wrapper=./x", "pytest -p deployplugin", "npx jest --globalSetup=./deploy.js", "npm test -- --require ./deploy.js",
+    // a name the line gives to something else isn't the check of that name
+    "npm() { ./deploy.sh; }; npm test", "alias npm=./deploy.sh\nnpm test",
+    // printing a version or writing a config isn't putting the work to the test
+    "npx tsc --version", "npx tsc --init"]) {
+    assert.equal(journals("bash", { command }), true, command);
+    assert.equal(verifies(command), false, command);
+  }
+  // Still run afresh: a module or a built-in named, a place to look or to write, the plain wrappers, a harmless value in front.
+  for (const command of ["go test ./...", "go test -v ./... -run TestX -count=1", "npx tsc --noEmit -p tsconfig.json", "npm test -- --reporter=dot", "npx mocha --require ts-node/register", "node --import tsx --test tests/a.test.ts",
+    "npx tsx --test tests/a.test.ts", "npx vitest run --coverage src/x.test.tsx", "pytest -x tests/test_a.py", "make -j4 test", "make -C ui test", "NODE_ENV=test npm test", "timeout 600 npm test", "npm t", "npm run-script build",
+    "pnpm --filter web build", "cd ui && npm run build 2>&1 | tail -40"]) {
+    assert.equal(journals("bash", { command }), false, command);
+    assert.equal(verifies(command), true, command);
+  }
+});
+
 test("the same call made twice on purpose in one run runs twice; picked up, both are reused in order and a third runs", async () => {
   const out = outside("bash");
   const one = new OpJournal("t-twice-on-purpose:artificer", "e1:q1:artificer:1", undefined, "e1");
