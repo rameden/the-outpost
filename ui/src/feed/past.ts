@@ -6,7 +6,7 @@
 // Most of what's held is one unbroken stretch that ends at the conversation's newest run (the
 // tail). An earlier run that's still going or waiting on you comes with the newest part however
 // old it is: it's held apart, above the line that says how many runs aren't shown, until Load
-// older reaches it.
+// older reaches it. What the page shows of all this, with the live feed's runs, is pageOf below.
 //
 // A camp from before parts answers with every event and says nothing of runs: that reads as the
 // whole conversation, with nothing older to load.
@@ -20,9 +20,11 @@ export const PAST_RUNS = 30; // runs asked for at a time: the newest when a conv
 // one didn't come with it.
 export type PartRun = { id: string; at: number; prev?: string };
 // What the camp answers. runs, total and inRepo come with a part only.
-// inRepo: one of the conversation's runs, sent or not, worked in a worktree (see worksInRepo in reducer.ts).
+// inRepo: one of the conversation's runs, sent or not, had a repository to work in (src/shared/inrepo.ts).
 export type PartAnswer = { events?: CampEvent[]; runs?: PartRun[]; total?: number; inRepo?: boolean };
-export type HeldRun = PartRun & { events: CampEvent[] };
+// started: when it began, as its first event says (ms).
+export type HeldRun = PartRun & { events: CampEvent[]; started?: number };
+export const startOf = (time: string | undefined): number | undefined => { const at = Date.parse(time ?? ""); return Number.isNaN(at) ? undefined : at; };
 // runs: oldest first. total: how many runs the conversation has, as last heard.
 export type Held = { runs: HeldRun[]; total: number; inRepo: boolean };
 
@@ -39,7 +41,7 @@ export function heldFrom(answer: PartAnswer): Held {
     if (list) list.push(e); else byRun.set(id, [e]);
   }
   const listed = answer.runs ?? [...byRun.keys()].map((id, at) => ({ id, at }));
-  const runs = listed.map((r) => ({ ...r, events: byRun.get(r.id) ?? [] })).sort((a, b) => a.at - b.at);
+  const runs = listed.map((r) => { const events = byRun.get(r.id) ?? []; return { ...r, events, started: startOf(events[0]?.time) }; }).sort((a, b) => a.at - b.at);
   return { runs, total: answer.total ?? runs.length, inRepo: !!answer.inRepo };
 }
 
@@ -50,31 +52,66 @@ export function tailStart(runs: readonly PartRun[]): number {
   return Math.max(0, i);
 }
 
-// What isn't on the page: the run to ask before, and how many runs are older than the tail and not
-// held. Null: the tail reaches the conversation's first run (or nothing is held).
-export function olderOf(held: Held | null): { before: string; runs: number } | null {
-  if (!held?.runs.length) return null;
+// ---------- What's on the page ----------
+// The one account of the runs on the page, which the cards, the line that says how many runs
+// aren't shown, and Edit all go by. It's worked out from what's held and what the live feed has of
+// the conversation, since the two are filled apart: the live feed can hold runs the held part
+// doesn't reach back to (the camp replays its last events to a page that connects, and a tab kept
+// open keeps the runs it saw).
+//
+// What's held says where each of its runs sits. A live run that isn't held sits before or after the
+// tail: after it when it began after the tail's newest run did (it started since the read), and
+// before it otherwise, since the tail has no holes. (Where the starts don't say, by where the live
+// feed has it: after every run of the tail, or not.) One that's older and finished is left out
+// while there are older runs to load: where it sits among them isn't known, and Load older brings
+// it with its place. One that's older and still going is shown above the line.
+//
+// prev: the run before it in the conversation. Null: the camp said it's the first. Undefined: the
+// page can't say (nothing has been read yet, or the run is older than what's held), and nothing
+// may be forked from a guess. skipped: the runs between it and the run shown before it that aren't
+// on the page.
+export type PageRun = { id: string; prev: string | null | undefined; skipped: number };
+export type Page = {
+  runs: PageRun[];  // oldest first
+  above: number;    // how many of them go above the line: older than the runs not shown
+  older: { before: string; runs: number } | null; // the runs not shown: how many, and the run to ask before
+};
+export type LiveRun = { id: string; ended: boolean; started?: number };
+export function pageOf(held: Held | null, live: readonly LiveRun[]): Page {
+  // Nothing read yet (or the read failed): the live runs as they come, the first of them after who knows what.
+  if (!held) return { runs: live.map((r, i) => ({ id: r.id, prev: i > 0 ? live[i - 1].id : undefined, skipped: 0 })), above: 0, older: null };
   const from = tailStart(held.runs);
-  const first = held.runs[from];
-  return first.at > 0 ? { before: first.id, runs: first.at - from } : null;
-}
-
-// The runs held apart from the tail (see the top of this file).
-export function apartOf(held: Held | null): ReadonlySet<string> {
-  return new Set(held ? held.runs.slice(0, tailStart(held.runs)).map((r) => r.id) : []);
-}
-
-// For a run whose own predecessor isn't held: the run before it (what a changed message is forked
-// from), and how many runs lie between it and the held run before it.
-export type Gap = { run: string; skipped: number };
-export function gapsOf(held: Held | null): ReadonlyMap<string, Gap> {
-  const out = new Map<string, Gap>();
-  held?.runs.forEach((r, i) => {
-    const before = i > 0 ? held.runs[i - 1].at : -1;
-    if (r.prev && r.at - before > 1) out.set(r.id, { run: r.prev, skipped: r.at - before - 1 });
+  const first = held.runs[from] as HeldRun | undefined;
+  const more = !!first && first.at > 0;
+  const isHeld = new Set(held.runs.map((r) => r.id));
+  const inTail = new Set(held.runs.slice(from).map((r) => r.id));
+  let lastOfTail = -1;
+  live.forEach((r, i) => { if (inTail.has(r.id)) lastOfTail = i; });
+  const newest = held.runs[held.runs.length - 1]?.started;
+  const since = (r: LiveRun, i: number) => (r.started !== undefined && newest !== undefined && r.started !== newest ? r.started > newest : i > lastOfTail);
+  const runs: PageRun[] = [];
+  const place = (r: HeldRun, i: number): PageRun => {
+    const before = i > 0 ? held.runs[i - 1] : undefined;
+    return { id: r.id, prev: r.at === 0 ? null : before?.at === r.at - 1 ? before.id : r.prev, skipped: r.at - (before?.at ?? -1) - 1 };
+  };
+  held.runs.slice(0, from).forEach((r, i) => runs.push(place(r, i)));
+  live.forEach((r, i) => {
+    if (!isHeld.has(r.id) && !since(r, i) && !(more && r.ended)) runs.push({ id: r.id, prev: undefined, skipped: 0 });
   });
-  return out;
+  const above = runs.length;
+  held.runs.slice(from).forEach((r, i) => runs.push(place(r, from + i)));
+  live.forEach((r, i) => {
+    if (isHeld.has(r.id) || !since(r, i)) return;
+    // The first run since the read follows the newest one read; with none read, the camp had none.
+    runs.push({ id: r.id, prev: runs.length > above ? runs[runs.length - 1].id : above ? undefined : null, skipped: 0 });
+  });
+  const unshown = more ? first!.at - above : 0;
+  return { runs, above, older: unshown > 0 ? { before: first!.id, runs: unshown } : null };
 }
+
+// The runs older than the tail, going by what's held alone: how many, and the run to ask before.
+// Null: the tail reaches the conversation's first run (or nothing is held).
+export const olderOf = (held: Held | null): Page["older"] => pageOf(held, []).older;
 
 const ended = (r: HeldRun) => r.events.some((e) => e.type === "expedition_end");
 
@@ -101,12 +138,11 @@ export function joinNewest(have: Held | null, fresh: Held): Held {
 // A page of older runs, joined on: the runs just before `before`, the run that was asked before.
 // Null: it doesn't fit what's held any more (what's held was read again while the page was on its
 // way, or the conversation's runs have moved), so the conversation has to be read again. A page
-// with nothing in it changes nothing.
+// with nothing in it doesn't fit either: it was asked for because there were runs before `before`.
 export function joinOlder(have: Held, page: Held, before: string): Held | null {
   const first = have.runs[tailStart(have.runs)];
-  if (!first || first.id !== before) return null;
-  if (!page.runs.length) return have;
   const last = page.runs[page.runs.length - 1];
+  if (!first || first.id !== before || !last) return null;
   if (last.at !== first.at - 1 || (first.prev !== undefined && first.prev !== last.id)) return null;
   // A run held apart that the page reaches is in the page now; one older still stays apart.
   const sent = new Set(page.runs.map((r) => r.id));

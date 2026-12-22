@@ -63,4 +63,6 @@ test("before alone is a part too; a run the conversation doesn't have is a 404; 
   assert.deepEqual([nobody.status, nobody.json], [200, { events: [], runs: [], total: 0, inRepo: false }]);
   const odd = await s.get("/api/conversation?id=long&last=banana");
   assert.equal(odd.json.runs.length, 31, "a size that isn't a number is the usual one");
+  const under = await s.get("/api/conversation?id=long&last=-5");
+  assert.deepEqual(under.json.runs.map((x: { id: string }) => x.id), odd.json.runs.map((x: { id: string }) => x.id), "and so is one under one");
 });

@@ -343,7 +343,8 @@ test("a part is cut on run boundaries: the newest runs, then the ones before a r
   assert.deepEqual(c.partOf([], { last: 30 }), []);
   assert.equal(c.partOf(all, {})!.length, c.PART_RUNS, "the usual size when none is asked for");
   assert.equal(c.partOf(turns(500), { last: 100_000 })!.length, c.PART_RUNS_MOST, "and never more than the most a page may ask for");
-  assert.equal(c.partOf(all, { last: -4 })!.length, 1);
+  for (const odd of [-4, 0, 0.5, Number.NaN]) assert.equal(c.partOf(all, { last: odd })!.length, c.PART_RUNS, `a size that's no size (${odd}) is the usual one`);
+  assert.equal(c.partOf(all, { last: 1 })!.length, 1);
 });
 
 test("a run that's going or waiting on you comes with the newest part, however old; a page before a run has only the runs before it", () => {
@@ -381,7 +382,7 @@ test("a 5,000-run conversation sends a bounded part: thirty runs' events, where 
   assert.deepEqual(runsOf(part.events), part.runs.map((r) => r.id), "whole runs, in order, and no others");
   assert.equal(part.events.length, 1 + 30 * 3, "the running one's start, and three events for each of the thirty");
   assert.ok(JSON.stringify(part).length * 100 < JSON.stringify({ events: whole }).length, "under a hundredth of the whole answer");
-  assert.equal(part.inRepo, false, "none of its runs worked in a worktree");
+  assert.equal(part.inRepo, false, "none of its runs had a repository to work in");
   // Going back: each page ends where the one after it began, down to the first run.
   const older = c.conversationPart("big", { last: 30, before: "big4970" })!;
   assert.deepEqual(older.runs.map((r) => r.at), Array.from({ length: 30 }, (_, i) => 4940 + i));
@@ -401,11 +402,45 @@ test("a part's runs read the same as they do in the whole conversation, from the
   turn("mix", "mix2", "Third", "Three.");
   ev(101, "mix1", { type: "expedition_start", id: "mix1", task: "Second", source: "user", thread: "mix", replyTo: "mix0" });
   ev(102, "mix1", { type: "tool", who: "Quartermaster", emoji: "🧭", depth: 0, tool: "read_file", input: "{}" });
-  ev(103, "mix1", { type: "expedition_end", id: "mix1", status: "done", text: "Two." });
+  ev(103, "mix1", { type: "expedition_end", id: "mix1", status: "done", text: "Two.", workspaces: [{ link: linkName, path: "/tmp/w", branch: "b", changed: 1, commits: 1 }] });
   const whole = c.conversationEvents("mix");
   const part = c.conversationPart("mix", { last: 2 })!;
   assert.deepEqual(part.events, whole.filter((e) => e.expeditionId !== "mix0"));
   assert.deepEqual(part.runs, [{ id: "mix1", at: 1, prev: "mix0" }, { id: "mix2", at: 2 }]);
   assert.equal(part.inRepo, true, "a run of it worked in a worktree");
   assert.deepEqual(c.conversationPart("mix", { last: 2, before: "mix1" })!.events, whole.filter((e) => e.expeditionId === "mix0"));
+});
+
+// The page's own rule (shared/inrepo.ts, worksInRepo in the page's reducer), for the runs a part leaves out.
+test("a part says whether any run of the conversation had a repository to work in, by the page's rule, sent or not", () => {
+  let seq = 500;
+  const ev = (id: string, body: object) => saveToFeed({ time: new Date().toISOString(), seq: ++seq, expeditionId: id, ...body } as any);
+  const run = (thread: string, i: number, more: { end?: object; tool?: string; record?: object } = {}) => {
+    const id = `${thread}${i}`;
+    turn(thread, id, `Ask ${i}`, `Answer ${i}.`, "done", more.record ?? {});
+    if (!more.end && !more.tool) return; // from the record alone
+    ev(id, { type: "expedition_start", id, task: `Ask ${i}`, source: "user", thread });
+    if (more.tool) ev(id, { type: "tool", who: "Scout", emoji: "", depth: 1, tool: more.tool, input: "{}" });
+    ev(id, { type: "expedition_end", id, status: "done", text: "", ...more.end });
+  };
+  const worktree = [{ link: linkName, path: "/tmp/w", branch: "b", changed: 1, commits: 1 }];
+  const said = (thread: string) => { const part = c.conversationPart(thread, { last: 2 })!; assert.equal(part.runs.length, 2); return part.inRepo; };
+  // Each conversation's telling run is its first, four runs back from a part of two.
+  const conversation = (thread: string, first: Parameters<typeof run>[2]) => { run(thread, 0, first); for (let i = 1; i < 5; i++) run(thread, i, { end: {} }); };
+  conversation("remote", { end: { repo: true } });
+  assert.equal(said("remote"), true, "a repository with a remote and no worktree");
+  conversation("pr", { tool: "pull_request" });
+  assert.equal(said("pr"), true, "a run that only read a pull request");
+  conversation("plain", { end: { repo: false, workspaces: worktree } });
+  assert.equal(said("plain"), false, "a worktree with nowhere to push to: the run's own word wins");
+  conversation("before", { end: { workspaces: worktree } });
+  assert.equal(said("before"), true, "a run from before that was noted, by its worktree");
+  conversation("record", { record: { workspaces: { [linkName]: { path: "/tmp/w", branch: "b" } } } });
+  assert.equal(said("record"), false, "a worktree on the record alone: the page, sent that run, would have nothing to go by either");
+  conversation("tools", { tool: "read_file" });
+  assert.equal(said("tools"), false);
+  // An answer is kept by how much the feed holds of the run: more recorded of it is read again.
+  ev("tools0", { type: "tool", who: "Scout", emoji: "", depth: 1, tool: "pull_request", input: "{}" });
+  assert.equal(said("tools"), true, "the same run, once it has read a pull request");
+  assert.equal(said("plain"), false, "and what's kept for another conversation still stands");
 });

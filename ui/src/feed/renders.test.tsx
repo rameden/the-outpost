@@ -70,7 +70,9 @@ const camp = {
 };
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  // A fixed clock, two hours on from the events (at, above): a row's "2h 0m" doesn't turn over between
+  // one draw and the next. (Under an hour on, it would count seconds, and turn over on every draw.)
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 20, 11, 0, 50) });
   localStorage.clear();
   history.replaceState(null, "", "/c/c1");
   vi.stubGlobal("fetch", vi.fn((path: string) => {

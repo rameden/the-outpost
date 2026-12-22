@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, statusOf } from "../services/api.service.ts";
 import type { CampEvent } from "../types/camp.ts";
 import { applyEvent, emptyFeed, type ExpNode, type FeedNode, type FeedState } from "./reducer.ts";
-import { apartOf, cardsOf, gapsOf, heldFrom, joinNewest, joinOlder, olderOf, PAST_RUNS, type Gap, type Held, type PartAnswer } from "./past.ts";
+import { cardsOf, heldFrom, joinNewest, joinOlder, olderOf, pageOf, PAST_RUNS, startOf, type Held, type Page, type PartAnswer } from "./past.ts";
 
 // What the middle of the page shows: Today (your brief, and where things stand), everything, a
 // blank page for a new conversation (optionally filed under a project), one conversation, one
@@ -75,29 +75,32 @@ export function cardsFrom(events: CampEvent[]): FeedNode[] {
 //
 // A long conversation is read a part at a time (past.ts): its newest runs when it opens, and the
 // runs before those as you ask for them. Opening it again starts from the newest part; reading it
-// afresh keeps the older runs you'd loaded where it can.
+// afresh keeps the older runs you'd loaded where it can. When an older page doesn't fit what's
+// held (the conversation's runs have moved), the conversation is read again from its newest runs.
 export type PastState = "loading" | "loaded" | "failed" | "gone";
-// The runs before the ones on the page: how many, how reading more is going, and the way to ask.
-// load(before): `before` is called just ahead of the cards changing, so whoever draws them can
-// note where the reader is and keep them there.
-export type OlderRuns = { runs: number; state: "idle" | "loading" | "failed"; load: (before?: () => void) => void };
+// Reading the runs before the ones held: how it's going, and the way to ask. load(ahead): `ahead`
+// is called just before the cards change, so whoever draws them can note where the reader is and
+// keep them there. (How many runs aren't shown is the page's to say: pageFor, below.)
+export type MoreRuns = { state: "idle" | "loading" | "failed"; load: (ahead?: () => void) => void };
 export type Past = {
   items: FeedNode[]; state: PastState; error?: string; retry: () => void;
-  older?: OlderRuns;                  // none: everything from the conversation's first run is here
-  apart?: ReadonlySet<string>;        // runs read apart from the rest: older than the ones not shown (past.ts)
-  gaps?: ReadonlyMap<string, Gap>;    // for a run whose predecessor isn't here: the run before it
-  inRepo?: boolean;                   // one of its runs, here or not, worked in a worktree
+  held?: Held | null;   // what `items` were made from (past.ts). Null: nothing has been read
+  more?: MoreRuns;      // none: what's held reaches the conversation's first run
+  inRepo?: boolean;     // one of its runs, here or not, had a repository to work in (worksInRepo in reducer.ts)
 };
 export const PAST_BACKOFF_MS = [1000, 2000, 4000]; // the waits before each try after the first
 const transient = (e: unknown) => { const s = statusOf(e); return s === undefined || s === 0 || s === 408 || s === 429 || s >= 500; };
 const partUrl = (thread: string, before?: string) =>
   `/api/conversation?id=${encodeURIComponent(thread)}&last=${PAST_RUNS}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
-type Read = { thread: string; key: string; held: Held | null; items: FeedNode[]; state: PastState; error?: string };
+// over: what's held doesn't fit the conversation any more and it's being read again from its newest
+// runs. The cards stay, with what they were made from, until the new answer is in.
+type Read = { thread: string; key: string; held: Held | null; items: FeedNode[]; state: PastState; error?: string; over?: boolean };
 export function usePast(thread: string | null, again = 0): Past {
   const [read, setRead] = useState<Read | null>(null);
   const [tries, setTries] = useState(0); // bumped by Try again: reads the conversation afresh
-  const [more, setMore] = useState<{ thread: string; state: OlderRuns["state"] } | null>(null); // how Load older is going
-  const asking = useRef<string | null>(null); // the conversation an older page is being read for
+  // How Load older is going, by conversation: one's page may be on its way when another's is asked for.
+  const [more, setMore] = useState<Readonly<Record<string, MoreRuns["state"]>>>({});
+  const asking = useRef(new Set<string>()); // the conversations an older page is being read for
   const latest = useRef({ read, thread }); // what's held and the conversation on screen, as of the last draw
   latest.current = { read, thread };
   const key = `${tries}:${again}`;
@@ -109,9 +112,10 @@ export function usePast(thread: string | null, again = 0): Past {
       api<PartAnswer>(partUrl(thread))
         .then((r) => {
           if (!current) return;
+          if (!asking.current.has(thread)) setMore((was) => { if (!(thread in was)) return was; const { [thread]: _, ...rest } = was; return rest; }); // an older page that failed before this read is old news
           setRead((was) => {
             const mine = was?.thread === thread ? was : null;
-            const held = joinNewest(mine?.held ?? null, heldFrom(r));
+            const held = joinNewest(mine && !mine.over ? mine.held : null, heldFrom(r));
             return { thread, key, held, items: cardsOf(held, mine?.items), state: "loaded" };
           });
         })
@@ -130,70 +134,92 @@ export function usePast(thread: string | null, again = 0): Past {
   const mine = read && read.thread === thread ? read : null;
   const fresh = mine?.key === key;
   const held = mine?.held ?? null;
-  const before = useMemo(() => olderOf(held), [held]);
-  // What's held doesn't fit the conversation any more: it's let go (the cards stay until the new
-  // answer is in) and the conversation is read again from its newest runs.
+  const cursor = mine?.over ? undefined : olderOf(held)?.before;
   const startOver = useCallback((of: string) => {
-    setRead((cur) => (cur?.thread === of && cur.held ? { ...cur, held: null } : cur));
+    setRead((cur) => (cur?.thread === of && cur.held ? { ...cur, over: true } : cur));
     setTries((n) => n + 1);
   }, []);
+  const went = useCallback((of: string, state: MoreRuns["state"]) => setMore((was) => {
+    if ((was[of] ?? "idle") === state) return was;
+    const { [of]: _, ...rest } = was;
+    return state === "idle" ? rest : { ...rest, [of]: state };
+  }), []);
   const load = useCallback((ahead?: () => void) => {
-    if (!thread || !before || asking.current === thread) return;
-    const cursor = before.before;
-    asking.current = thread;
-    setMore({ thread, state: "loading" });
+    if (!thread || !cursor || asking.current.has(thread)) return;
+    asking.current.add(thread);
+    went(thread, "loading");
     api<PartAnswer>(partUrl(thread, cursor))
       .then((r) => {
-        setMore({ thread, state: "idle" });
+        went(thread, "idle");
         const page = heldFrom(r);
-        // Joined on what's held now: the cards only change when the page fits and brings something.
+        // Joined on what's held now: the cards only change when the page fits.
         const { read: was, thread: shown } = latest.current;
-        if (was?.thread !== thread || !was.held) return; // you've left, or it's being read again
+        if (was?.thread !== thread || !was.held || was.over) return; // you've left, or it's being read again
         const joined = joinOlder(was.held, page, cursor);
         if (!joined) return startOver(thread);
-        if (joined === was.held) return;
         if (shown === thread) ahead?.();
         setRead((cur) => (cur === was ? { ...was, held: joined, items: cardsOf(joined, was.items) } : cur));
       })
       .catch((e: unknown) => {
         // The run asked before isn't in the conversation any more (the camp filed it elsewhere).
-        if (statusOf(e) === 404) { setMore({ thread, state: "idle" }); startOver(thread); return; }
-        setMore({ thread, state: "failed" });
+        if (statusOf(e) === 404) { went(thread, "idle"); startOver(thread); return; }
+        went(thread, "failed");
       })
-      .finally(() => { if (asking.current === thread) asking.current = null; });
-  }, [thread, before, startOver]);
-  const moreState = more?.thread === thread ? more.state : "idle";
-  const older = useMemo<OlderRuns | undefined>(() => (before ? { runs: before.runs, state: moreState, load } : undefined), [before, moreState, load]);
-  const apart = useMemo(() => apartOf(held), [held]);
-  const gaps = useMemo(() => gapsOf(held), [held]);
-  return useMemo(() => ({ items: mine?.items ?? NONE, state: fresh ? mine!.state : "loading", error: fresh ? mine!.error : undefined, retry, older, apart, gaps, inRepo: !!held?.inRepo }),
-    [mine, fresh, retry, older, apart, gaps, held]);
+      .finally(() => { asking.current.delete(thread); });
+  }, [thread, cursor, startOver, went]);
+  const moreState = mine?.over ? "loading" : (thread && more[thread]) || "idle";
+  const older = useMemo<MoreRuns | undefined>(() => (cursor || mine?.over ? { state: moreState, load } : undefined), [cursor, mine?.over, moreState, load]);
+  return useMemo(() => ({ items: mine?.items ?? NONE, state: fresh ? mine!.state : "loading", error: fresh ? mine!.error : undefined, retry, held, more: older, inRepo: !!held?.inRepo }),
+    [mine, fresh, retry, older, held]);
 }
 const NONE: FeedNode[] = [];
 
 const isRun = (n: FeedNode): n is ExpNode => n.kind === "exp";
 
-// The cards to show: a conversation's earlier runs from history, then whatever of it is in the
-// live feed (a run that's in both is shown live, since that copy keeps updating).
+// The cards to show: a conversation's earlier runs from history, with whatever of it is in the live
+// feed (a run that's in both is shown live, since that copy keeps updating), in the order and with
+// the places past.ts's pageOf gives them. above, older and runs are that account, for the cards
+// that are here.
+//
+// held: what `past` was made from. Null: nothing has been read. Left out (by a caller that knows
+// nothing of parts): `past` is the whole conversation up to the live runs.
 //
 // The live feed is a new list every time anything streams in, in any conversation. A card nothing
 // happened to keeps its identity, though, so when this conversation's cards are the very same ones
-// as last time the very same list is handed back: the page showing it isn't worked out again (and
+// as last time the very same answer is handed back: the page showing it isn't worked out again (and
 // doesn't say "New messages") because a reply is coming in somewhere else.
-const lastCards = new Map<string, { past: FeedNode[]; mine: FeedNode[]; out: FeedNode[] }>();
+export type OnPage = Page & { items: FeedNode[] };
+const lastPages = new Map<string, { past: FeedNode[]; held: Held | null | undefined; mine: ExpNode[]; out: OnPage }>();
 const sameCards = (a: FeedNode[], b: FeedNode[]) => a.length === b.length && a.every((n, i) => n === b[i]);
-export function cardsFor(view: View, live: FeedNode[], past: FeedNode[]): FeedNode[] {
+const wholeOf = (past: FeedNode[]): Held => {
+  const runs = past.filter(isRun).map((n, at) => ({ id: n.expId, at, events: [], started: startOf(n.time) }));
+  return { runs, total: runs.length, inRepo: false };
+};
+export function pageFor(thread: string, live: FeedNode[], past: FeedNode[], held?: Held | null): OnPage {
+  const mine = live.filter((n): n is ExpNode => isRun(n) && n.thread === thread);
+  const last = lastPages.get(thread);
+  if (last && last.past === past && last.held === held && sameCards(last.mine, mine)) return last.out;
+  const page = pageOf(held !== undefined ? held : past.length ? wholeOf(past) : null, mine.map((n) => ({ id: n.expId, ended: !!n.end, started: startOf(n.time) })));
+  const card = new Map<string, ExpNode>();
+  for (const n of past) if (isRun(n)) card.set(n.expId, n);
+  for (const n of mine) card.set(n.expId, n);
+  const out: OnPage = { items: [], runs: [], above: 0, older: page.older };
+  page.runs.forEach((r, i) => {
+    const n = card.get(r.id);
+    if (!n) return; // held, with nothing recorded of it to draw
+    if (i < page.above) out.above++;
+    out.runs.push(r);
+    out.items.push(n);
+  });
+  lastPages.delete(thread); // kept newest last, and only a few: one per conversation on screen is all that's needed
+  lastPages.set(thread, { past, held, mine, out });
+  if (lastPages.size > 8) lastPages.delete(lastPages.keys().next().value!);
+  return out;
+}
+export function cardsFor(view: View, live: FeedNode[], past: FeedNode[], held?: Held | null): FeedNode[] {
   if (view.kind === "all") return live;
   if (view.kind !== "conversation") return NONE;
-  const mine = live.filter((n) => isRun(n) && n.thread === view.id);
-  const last = lastCards.get(view.id);
-  if (last && last.past === past && sameCards(last.mine, mine)) return last.out;
-  const have = new Set(mine.map((n) => (n as ExpNode).expId));
-  const out = [...past.filter((n) => isRun(n) && !have.has(n.expId)), ...mine];
-  lastCards.delete(view.id); // kept newest last, and only a few: one per conversation on screen is all that's needed
-  lastCards.set(view.id, { past, mine, out });
-  if (lastCards.size > 8) lastCards.delete(lastCards.keys().next().value!);
-  return out;
+  return pageFor(view.id, live, past, held).items;
 }
 
 // The newest run of a conversation that's in the live feed (what a reply should follow).

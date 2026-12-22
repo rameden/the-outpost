@@ -20,7 +20,8 @@ import { randomBytes } from "node:crypto";
 import { CREW, type CrewId } from "../crew/crew.service.js";
 import type { CampEvent } from "../run/events.service.js";
 import { emit } from "../run/events.service.js";
-import { feedBytesOf, feedEventsOf } from "../../stores/feed.store.js";
+import { feedEventsOf, feedSizes } from "../../stores/feed.store.js";
+import { ranInRepo } from "../../shared/inrepo.js";
 import { loadLinks, LINKS_PATH } from "./links.service.js";
 import { allTurns, copyTurns, foldersOf, THREADS_PATH, type Turn, turnOf, turnsByThread, turnsOf } from "../../stores/threads.store.js";
 import { allQuests, type QuestEntry } from "../../stores/questlog.store.js";
@@ -645,8 +646,9 @@ export const PART_BYTES = 1_000_000;
 // at: where the run sits in the conversation (0: its first). prev: the run before it, when that one
 // isn't in this part (the page needs it to fork from, for a changed message sent again).
 export type PartRun = { id: string; at: number; prev?: string };
-// inRepo: one of the conversation's runs, in this part or not, worked in a worktree (the page asks
-// whether there could be a pull request to post on, and can't tell from the runs it holds alone).
+// inRepo: one of the conversation's runs, in this part or not, had a repository to work in (the
+// page asks whether there could be a pull request to post on, and can't tell from the runs it
+// holds alone). The rule is the page's own: shared/inrepo.ts.
 export type ConversationPart = { events: CampEvent[]; runs: PartRun[]; total: number; inRepo: boolean };
 
 // Is this run waiting on you, or still going?
@@ -659,7 +661,8 @@ function waitsOnYou(t: Turn, started: ReadonlySet<string>): boolean {
 export function partOf(turns: readonly Turn[], opts: { last?: number; before?: string }, bytesOf: (expedition: string) => number = () => 0, maxBytes = PART_BYTES): number[] | undefined {
   const end = opts.before === undefined ? turns.length : turns.findIndex((t) => t.expedition === opts.before);
   if (end < 0) return undefined;
-  const most = Math.min(PART_RUNS_MOST, Math.max(1, Math.floor(opts.last ?? PART_RUNS) || PART_RUNS));
+  const asked = Math.floor(opts.last ?? PART_RUNS);
+  const most = asked >= 1 ? Math.min(PART_RUNS_MOST, asked) : PART_RUNS; // (a size that's no size is the usual one)
   let from = end, bytes = 0;
   while (from > 0 && end - from < most && (from === end || bytes < maxBytes)) bytes += bytesOf(turns[--from].expedition);
   const at: number[] = [];
@@ -671,19 +674,55 @@ export function partOf(turns: readonly Turn[], opts: { last?: number; before?: s
   return at;
 }
 
+// Whether one of these runs had a repository to work in, going by what the feed recorded of each as
+// the page would be sent it (a run the feed has no start for is sent from the record alone, which
+// says nothing of this). A run's answer is kept by how much the feed holds of it, which changes
+// only when more is recorded of it: a long conversation's feed is read for this once, a stretch at
+// a time from its newest run and no further than the first run that says yes, not every time the
+// conversation is opened.
+const IN_REPO_KEPT = 20_000;   // runs whose answer is kept (the oldest kept go first)
+const IN_REPO_STRETCH = 200;   // runs read at a time
+const inRepoKept = new Map<string, { bytes: number; yes: boolean }>();
+function anyRanInRepo(turns: readonly Turn[], bytesOf: (expedition: string) => number): boolean {
+  const unread: { id: string; bytes: number }[] = [];
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const id = turns[i].expedition, bytes = bytesOf(id);
+    if (!bytes) continue;
+    const kept = inRepoKept.get(id);
+    if (kept?.bytes !== bytes) unread.push({ id, bytes });
+    else if (kept.yes) return true;
+  }
+  for (let from = 0; from < unread.length; from += IN_REPO_STRETCH) {
+    const stretch = unread.slice(from, from + IN_REPO_STRETCH);
+    const byRun = new Map<string, CampEvent[]>(stretch.map((r) => [r.id, []]));
+    for (const e of feedEventsOf(byRun.keys())) byRun.get(e.expeditionId!)?.push(e);
+    let yes = false;
+    for (const r of stretch) {
+      const recorded = byRun.get(r.id)!;
+      const said = recorded.some((e) => e.type === "expedition_start") && ranInRepo(recorded);
+      inRepoKept.delete(r.id);
+      inRepoKept.set(r.id, { bytes: r.bytes, yes: said });
+      yes ||= said;
+    }
+    while (inRepoKept.size > IN_REPO_KEPT) inRepoKept.delete(inRepoKept.keys().next().value!);
+    if (yes) return true;
+  }
+  return false;
+}
+
 // A part of a conversation ({ last } runs from its end, or the { last } before the run `before`).
 // Undefined: `before` names a run it doesn't have.
 export function conversationPart(thread: string, opts: { last?: number; before?: string }, feedbackOf?: FeedbackOf): ConversationPart | undefined {
   const turns = turnsOf(thread);
-  const sizes = feedBytesOf(turns.map((t) => t.expedition));
-  const at = partOf(turns, opts, (id) => sizes.get(id) ?? 0);
+  const bytesOf = feedSizes();
+  const at = partOf(turns, opts, bytesOf);
   if (!at) return undefined;
   const here = new Set(at);
   return {
     events: eventsOfTurns(thread, at.map((i) => turns[i]), feedbackOf),
     runs: at.map((i) => ({ id: turns[i].expedition, at: i, ...(i > 0 && !here.has(i - 1) ? { prev: turns[i - 1].expedition } : {}) })),
     total: turns.length,
-    inRepo: turns.some((t) => !!t.workspaces && Object.keys(t.workspaces).length > 0),
+    inRepo: anyRanInRepo(turns, bytesOf),
   };
 }
 

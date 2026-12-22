@@ -30,12 +30,19 @@ function Harness({ exp }: { exp: ExpNode }) {
   const { button, editor } = useEditAsk(exp);
   return <div>{editor}{button}</div>;
 }
-const draw = (exp: ExpNode, from: ResendFrom | null = { runs: ["r1", "r2", "r3"], project: "p1", busy: false }) =>
+// A whole conversation of three: the first has nothing before it, each of the others the one above.
+const three = [{ id: "r1", prev: null, skipped: 0 }, { id: "r2", prev: "r1", skipped: 0 }, { id: "r3", prev: "r2", skipped: 0 }];
+const draw = (exp: ExpNode, from: ResendFrom | null = { runs: three, project: "p1", busy: false }) =>
   render(<Resend.Provider value={from}><Harness exp={exp} /></Resend.Provider>);
 
 test("resendPlan: the run before, and how many come after", () => {
-  expect(resendPlan(["r1", "r2", "r3"], "r2")).toEqual({ before: "r1", later: 1 });
-  expect(resendPlan(["r1", "r2", "r3"], "r1")).toEqual({ before: null, later: 2 });
+  expect(resendPlan(three, "r2")).toEqual({ before: "r1", later: 1 });
+  expect(resendPlan(three, "r1")).toEqual({ before: null, later: 2 });
+  expect(resendPlan(three, "not-here")).toEqual({ before: undefined, later: 0 });
+  // A long conversation, read a part at a time: the run before isn't always the one above, and runs lie between.
+  const part = [{ id: "r40", prev: "r39", skipped: 40 }, { id: "r170", prev: "r169", skipped: 129 }, { id: "r171", prev: "r170", skipped: 0 }];
+  expect(resendPlan(part, "r40")).toEqual({ before: "r39", later: 131 });
+  expect(resendPlan(part, "r170")).toEqual({ before: "r169", later: 1 });
 });
 
 test("Edit is there for a finished message of yours in a conversation, and nowhere else", () => {
@@ -48,7 +55,11 @@ test("Edit is there for a finished message of yours in a conversation, and nowhe
   draw(run("r2", { source: "job", job: "nightly" }));
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   cleanup();
-  draw(run("r2"), { runs: ["r1", "r2", "r3"], busy: true }); // a run in the conversation is still going
+  draw(run("r2"), { runs: three, busy: true }); // a run in the conversation is still going
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  cleanup();
+  // The page can't say which run comes before it: nothing is forked from a guess, and it isn't taken for the first message.
+  draw(run("r2"), { runs: [{ id: "r2", prev: undefined, skipped: 0 }, three[2]], busy: false });
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
 });
 

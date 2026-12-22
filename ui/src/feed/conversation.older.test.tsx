@@ -16,13 +16,18 @@ type Answer = { status: number; body: unknown };
 let camp: Record<string, { total: number; shape?: Shape }>;
 let reply: ((url: string) => Answer | undefined | Promise<Answer | undefined>) | null; // a test's own answer for a request (nothing: the camp's), which it may hold back
 const asked: string[] = [];
+const posted: { path: string; body: Record<string, unknown> }[] = []; // what the page sent the camp to do
 let bytes = 0; // what the camp sent, in all
 beforeEach(() => {
-  asked.length = 0; bytes = 0; reply = null; camp = {};
+  asked.length = 0; posted.length = 0; bytes = 0; reply = null; camp = {};
   vi.useFakeTimers();
   // What the page's request helper reads of an answer, with no stream to wait on.
   const answered = (status: number, text: string) => ({ status, ok: status < 400, statusText: "", text: async () => text });
-  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: { method?: string; body?: string }) => {
+    if (init?.method === "POST") { // a changed message sent again: the copy that's made, then the send into it
+      posted.push({ path, body: JSON.parse(init.body ?? "{}") });
+      return answered(200, JSON.stringify(path === "/api/fork" ? { ok: true, thread: "copy", expedition: "copy-run", restored: [], skipped: [] } : { thread: "copy" }));
+    }
     if (!path.startsWith("/api/conversation?")) return answered(200, JSON.stringify({ side: [] })); // (the side notes ask for theirs)
     asked.push(path);
     const id = new URL(path, "http://x").searchParams.get("id")!;
@@ -79,7 +84,8 @@ test("Load older reads the page before, says it's loading, and adds each run onc
   fireEvent.click(older());
   await settle();
   expect(older().textContent).toBe("Loading…");
-  expect((older() as HTMLButtonElement).disabled).toBe(true);
+  expect(older().getAttribute("aria-disabled")).toBe("true");
+  expect((older() as HTMLButtonElement).disabled).toBe(false); // said, not made so: a disabled button drops the keyboard's focus
   fireEvent.click(older()); // pressed again while it's reading: nothing more is asked
   await settle();
   expect(asked).toHaveLength(2);
@@ -89,6 +95,7 @@ test("Load older reads the page before, says it's loading, and adds each run onc
   expect(rows()).toEqual(span(2, 12));
   expect(line()).toContain("2 earlier runs aren't shown.");
   expect(older().textContent).toBe("Load older");
+  expect(older().hasAttribute("aria-disabled")).toBe(false);
 
   reply = null;
   fireEvent.click(older());
@@ -235,17 +242,206 @@ test("live events sit right with a part: a new run goes on the end, a run in bot
   expect(screen.getByText("A late word in run 3")).toBeTruthy();
 });
 
-test("a run of an older page that the live feed holds too is shown once (live, where the live feed has it)", async () => {
+test("a run of an older page that the live feed holds too is left out until its page is read, then shown once, live, in its place", async () => {
   camp.c1 = { total: 12, shape: FIVE };
   const store = createFeedStore();
   await live(store, runEvents(4, { thread: "c1" })); // seen live before the conversation was opened
   render(<Probe thread="c1" store={store} />);
   await settle();
+  expect(rows()).toEqual(span(7, 12)); // not on the end, as if it were the newest
+  expect(line()).toContain("7 earlier runs aren't shown.");
   fireEvent.click(older());
   await settle();
-  const all = rows();
-  expect(new Set(all).size).toBe(all.length);
-  expect([...all].sort()).toEqual(span(2, 12).sort());
+  expect(rows()).toEqual(span(2, 12));
+});
+
+// The live feed is filled apart from the part that's read: the camp replays its last events to a
+// page that connects, and a tab kept open keeps the runs it saw. So it can hold runs older than the
+// part reaches back to. The page says and does everything by one account of which runs are on it.
+const editOn = (id: string) => {
+  const card = document.querySelector<HTMLElement>(`article.exp[data-id="${id}"]`)!;
+  return { card, button: [...card.querySelectorAll("button")].find((b) => b.textContent === "Edit") };
+};
+
+test("thin runs: the live feed holds the whole conversation and the part its newest five: the line counts what isn't on the page, and each Load older shows", async () => {
+  camp.c1 = { total: 12, shape: FIVE };
+  const store = createFeedStore();
+  for (let i = 0; i < 12; i++) await live(store, runEvents(i, { thread: "c1" }));
+  render(<Probe thread="c1" store={store} />);
+  await settle();
+  expect(rows()).toEqual(span(7, 12));
+  expect(line()).toContain("7 earlier runs aren't shown.");
+  fireEvent.click(older());
+  await settle();
+  expect(rows()).toEqual(span(2, 12));
+  expect(line()).toContain("2 earlier runs aren't shown.");
+  fireEvent.click(older());
+  await settle();
+  expect(rows()).toEqual(span(0, 12));
+  expect(document.querySelector(".feed-older")).toBeNull();
+  expect(asked).toHaveLength(3);
+});
+
+test("heavy runs: the live feed reaches further back than the part: Edit on the oldest run shown forks from the run before it, and is never taken for the first message", async () => {
+  camp.c1 = { total: 5000, shape: FIVE };
+  const store = createFeedStore();
+  for (let i = 4992; i < 5000; i++) await live(store, runEvents(i, { thread: "c1" }));
+  render(<Probe thread="c1" store={store} />);
+  await settle();
+  expect(rows()).toEqual(span(4995, 5000));
+  expect(line()).toContain("4,995 earlier runs aren't shown.");
+  const oldest = editOn("r4995");
+  fireEvent.click(oldest.button!);
+  await settle();
+  expect(oldest.card.querySelector(".ask-editor-note")!.textContent).toContain("a copy of this one up to the message before");
+  expect(oldest.card.querySelector(".ask-editor-files")!.textContent).toContain("this run and the 4 after it");
+  fireEvent.click(within(oldest.card).getByRole("button", { name: "Send" }));
+  await settle();
+  expect(posted.map((p) => [p.path, p.body.id ?? p.body.replyTo])).toEqual([["/api/fork", "r4994"], ["/api/send", "copy-run"]]);
+  // Its page read, the runs the live feed had are in their places, and the same holds one page up.
+  posted.length = 0;
+  fireEvent.click(older());
+  await settle();
+  expect(rows()).toEqual(span(4990, 5000));
+  const live92 = editOn("r4992");
+  fireEvent.click(live92.button!);
+  await settle();
+  expect(live92.card.querySelector(".ask-editor-files")!.textContent).toContain("this run and the 7 after it");
+  fireEvent.click(within(live92.card).getByRole("button", { name: "Send" }));
+  await settle();
+  expect(posted[0]).toEqual({ path: "/api/fork", body: { id: "r4991", rewind: false } });
+});
+
+test("a tab kept open through more runs than a part holds, another conversation opened and this one come back to", async () => {
+  camp.c1 = { total: 2 };
+  camp.c2 = { total: 1 };
+  const store = createFeedStore();
+  const { rerender } = render(<Probe thread="c1" store={store} />);
+  await settle();
+  for (let i = 2; i < 12; i++) await live(store, runEvents(i, { thread: "c1" }));
+  expect(rows()).toEqual(span(0, 12)); // read whole when it was two runs, and the ten since came in live
+  expect(document.querySelector(".feed-older")).toBeNull();
+  const first = editOn("r0");
+  fireEvent.click(first.button!);
+  await settle();
+  expect(first.card.querySelector(".ask-editor-note")!.textContent).toContain("This is the first message"); // the camp said so: it was read from the start
+  camp.c1 = { total: 12, shape: FIVE };
+  rerender(<Probe thread="c2" store={store} />);
+  await settle();
+  rerender(<Probe thread="c1" store={store} />);
+  await settle();
+  expect(rows()).toEqual(span(7, 12)); // the newest part; the live feed still has all twelve
+  expect(line()).toContain("7 earlier runs aren't shown.");
+  const oldest = editOn("r7");
+  fireEvent.click(oldest.button!);
+  await settle();
+  expect(oldest.card.querySelector(".ask-editor-note")!.textContent).toContain("a copy of this one up to the message before");
+  fireEvent.click(within(oldest.card).getByRole("button", { name: "Send" }));
+  await settle();
+  expect(posted[0]).toEqual({ path: "/api/fork", body: { id: "r6", rewind: false } });
+  fireEvent.click(older());
+  await settle();
+  expect(rows()).toEqual(span(2, 12));
+});
+
+test("until the conversation has been read, a live run isn't taken for its first message: Edit isn't offered where the run before isn't known", async () => {
+  camp.c1 = { total: 12, shape: FIVE };
+  const store = createFeedStore();
+  for (const i of [10, 11]) await live(store, runEvents(i, { thread: "c1" }));
+  let letGo!: () => void;
+  reply = () => new Promise<undefined>((r) => { letGo = () => r(undefined); });
+  render(<Probe thread="c1" store={store} />);
+  await settle();
+  expect(rows()).toEqual(span(10, 12)); // the read hasn't answered: what the live feed has
+  expect(editOn("r10").button).toBeUndefined();
+  expect(editOn("r11").button).toBeTruthy(); // it follows the one above it
+  letGo();
+  await settle();
+  expect(rows()).toEqual(span(7, 12));
+  expect(editOn("r10").button).toBeTruthy();
+  expect(editOn("r7").button).toBeTruthy(); // the camp named the run before it
+});
+
+test("an older page with nothing in it, where the page believed there were runs: the conversation is read again, not asked the same thing for good", async () => {
+  camp.c1 = { total: 12, shape: FIVE };
+  render(<Probe thread="c1" store={createFeedStore()} />);
+  await settle();
+  camp.c1 = { total: 5, shape: FIVE }; // the runs before have gone (the camp filed them elsewhere)
+  reply = (url) => (params(url).before ? { status: 200, body: { events: [], runs: [], total: 5, inRepo: false } } : undefined);
+  fireEvent.click(older());
+  await settle();
+  expect(asked.map((u) => params(u).before)).toEqual([undefined, "r7", undefined]);
+  expect(rows()).toEqual(span(0, 5));
+  expect(document.querySelector(".feed-older")).toBeNull();
+});
+
+test("how a load is going is each conversation's own: one's page answering doesn't free the other's control", async () => {
+  camp.c1 = { total: 12, shape: FIVE }; camp.c2 = { total: 12, shape: FIVE };
+  const store = createFeedStore();
+  const held: Record<string, () => void> = {};
+  reply = (url) => (params(url).before ? new Promise<undefined>((r) => { held[params(url).id] = () => r(undefined); }) : undefined);
+  const { rerender } = render(<Probe thread="c1" store={store} />);
+  await settle();
+  fireEvent.click(older());
+  await settle();
+  rerender(<Probe thread="c2" store={store} />);
+  await settle();
+  fireEvent.click(older());
+  await settle();
+  expect(older().textContent).toBe("Loading…");
+  held.c1();
+  await settle();
+  expect([older().textContent, older().getAttribute("aria-disabled")]).toEqual(["Loading…", "true"]); // its own page is still on its way
+  held.c2();
+  await settle();
+  expect(rows()).toEqual(span(2, 12));
+  expect(older().textContent).toBe("Load older");
+  rerender(<Probe thread="c1" store={store} />);
+  await settle();
+  expect(older().textContent).toBe("Load older"); // and the first one's has been let go of
+});
+
+// ---------- With the keyboard, and read aloud ----------
+test("the control keeps the focus through a load; when the last runs are in and the line goes, focus is on the first run they brought", async () => {
+  camp.c1 = { total: 12, shape: FIVE };
+  render(<Probe thread="c1" store={createFeedStore()} />);
+  await settle();
+  let letGo!: () => void;
+  reply = (url) => (params(url).before ? new Promise<undefined>((r) => { letGo = () => r(undefined); }) : undefined);
+  const control = older();
+  control.focus();
+  fireEvent.click(control);
+  await settle();
+  expect(document.activeElement).toBe(control); // loading: said to be disabled, still the same button
+  letGo();
+  await settle();
+  expect(rows()).toEqual(span(2, 12));
+  expect(document.activeElement).toBe(older());
+  reply = null;
+  fireEvent.click(older());
+  await settle();
+  expect(document.querySelector(".feed-older")).toBeNull();
+  expect((document.activeElement as HTMLElement).dataset.id).toBe("r0");
+});
+
+test("older runs going in aren't read out one by one: the thread is quiet while they do, and one line says what was loaded", async () => {
+  camp.c1 = { total: 12, shape: FIVE };
+  render(<Probe thread="c1" store={createFeedStore()} />);
+  await settle();
+  const feed = document.getElementById("feed")!;
+  const told = () => screen.getByRole("status").textContent;
+  expect([feed.getAttribute("aria-live"), feed.hasAttribute("aria-busy"), told()]).toEqual(["polite", false, ""]);
+  fireEvent.click(older());
+  await settle();
+  expect(rows()).toEqual(span(2, 12));
+  expect([feed.getAttribute("aria-live"), feed.getAttribute("aria-busy")]).toEqual(["off", "true"]);
+  expect(told()).toBe("5 earlier runs loaded. 2 more aren't shown.");
+  expect(feed.contains(screen.getByRole("status"))).toBe(false); // said outside the thread, which is quiet
+  await settle(1500);
+  expect([feed.getAttribute("aria-live"), feed.hasAttribute("aria-busy")]).toEqual(["polite", false]); // the answer being written is read out again
+  fireEvent.click(older());
+  await settle();
+  expect(told()).toBe("2 earlier runs loaded. That's the start of the conversation.");
 });
 
 test("a second window on the same conversation: each reads its own part, and both end with the same rows after the same events", async () => {
@@ -276,6 +472,22 @@ test("a question waiting in a run far older than the newest part is on the page,
   const order = [...feed.querySelectorAll("article.exp, .feed-older")].map((el) => (el.classList.contains("feed-older") ? "line" : el.getAttribute("data-id")));
   expect(order.slice(0, 3)).toEqual(["r12", "line", "r4995"]);
   expect(line()).toContain("4,994 earlier runs aren't shown."); // 4,995 before the newest five, and one of them is here
+});
+
+test("an old run that's still going is in the live feed too (the stream sends it whole): it's drawn from there, once, above the line", async () => {
+  const shape = { ...FIVE, open: [12] };
+  camp.c1 = { total: 5000, shape };
+  const store = createFeedStore();
+  await live(store, runEvents(12, { thread: "c1", ...shape }));
+  render(<Probe thread="c1" store={store} />);
+  await settle();
+  const order = () => [...document.getElementById("feed")!.querySelectorAll("article.exp, .feed-older")].map((el) => (el.classList.contains("feed-older") ? "line" : el.getAttribute("data-id")));
+  expect(order()).toEqual(["r12", "line", ...span(4995, 5000)]);
+  expect(line()).toContain("4,994 earlier runs aren't shown.");
+  // What it says next comes in on the stream, into the card that's there.
+  await live(store, [{ ...runEvents(12, { thread: "c1" })[1], text: "Still at it" } as CampEvent]);
+  expect(within(document.querySelector<HTMLElement>('article.exp[data-id="r12"]')!).getByText("Still at it")).toBeTruthy();
+  expect(order()).toEqual(["r12", "line", ...span(4995, 5000)]);
 });
 
 // ---------- The reader's place ----------
