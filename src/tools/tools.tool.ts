@@ -18,7 +18,7 @@ import { resolveLinked, linkedDisplayPath, inside, isClaudeSettings, isSymlink, 
 import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
-import { childEnv, gitLook, gitSafeEnv, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
+import { childEnv, gitLook, gitSafeEnv, hiddenFolder, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
@@ -180,6 +180,8 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   if (top.startsWith(".env")) throw new Error(`${path} holds secrets and is off limits.`);
   // The same secret names that are off limits in linked folders, at any depth (sub/.env, id_rsa, *.pem…).
   if (secretPath(rel)) throw new Error(`${path} looks like a secret (keys, .env, credentials) and is off limits.`);
+  // A copy of a camp/ in here (camp.bak/, notes/camp/) holds the same keys and conversations.
+  if (otherCampOf(abs)) throw new Error(`${path} is in a copy of an outpost's ${CAMP}/ folder (its keys, settings and conversations) and is off limits.`);
   if (top === CAMP && parts.length === 2 && privateName(parts[1])) {
     throw new Error(`${path} holds the user's private ${w("camp")} configuration and is off limits.`);
   }
@@ -824,6 +826,9 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       };
       const auto = autoApproval(String(command), { cdOk });
       if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return auto === "builtin" ? start({ env }) : go({ env });
+      if (!unsandboxed && (auto === "builtin" || (sandboxOn() && !godOn() && !rule && !leaves)) && hiddenFolder(startDir)) {
+        return refuse(ctx, `Not run: for safety, commands in the sandbox can't work in ${displayPath(startDir)} (it's in a credential folder, which is hidden from them). Work in a specific project folder instead, or say what you needed there.`);
+      }
       // The built-in ones are read-only by definition, so where there is a sandbox they run in it
       // with nothing writable: "git diff" in a folder whose git config names a program to run
       // (diff.external, a filter, fsmonitor) can't be used to get out of the sandbox. Git is told

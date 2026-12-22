@@ -8,24 +8,17 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("gitlook");
 // (Every import before the first test: a test file that awaits an import after a test is
 // registered can be ended by --test-force-exit, as CI runs it, before its later tests finish.)
-const { GIT_LOOKS_DIR, GIT_WATCH_MS, asideName, bwrapArgs, gitLook, gitMarks, movedAsideNote, plantedGit, resetGitLooksForTests, sandboxKind, sandboxProfile, sandboxTemp, socketsIn, sweepGitLooks, touchGitLooks, tsxCaches, watchGitLook } = await import("./sandbox.service.ts");
+const { GIT_LOOKS_DIR, GIT_WATCH_MS, asideName, bwrapArgs, gitLook, gitMarks, movedAsideNote, movedPrivate, plantedGit, resetGitLooksForTests, sandboxKind, sandboxProfile, sandboxTemp, socketsIn, sweepGitLooks, touchGitLooks, tsxCaches, watchGitLook } = await import("./sandbox.service.ts");
 const { CAMP_ROOT, rl, runShell, sandboxPlanFor } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-gitlook-")));
 after(() => rmSync(work, { recursive: true, force: true }));
-// And one outside the temp folders, which the Linux sandbox covers whole (node_modules/.cache is ignored
-// by git, and where tools keep throwaway files).
-const cache = fileURLToPath(new URL("../../../node_modules/.cache/", import.meta.url));
-mkdirSync(cache, { recursive: true });
-const away = realpathSync.native(mkdtempSync(join(cache, "outpost-sandbox-")));
-after(() => rmSync(away, { recursive: true, force: true }));
 let n = 0;
 // A project with a repository, a nested one, and a worktree's folder in its .git.
 function project(at = work) {
@@ -258,55 +251,46 @@ test("bwrapArgs: a tsx cache in a writable folder is made, bound read-only over 
   assert.deepEqual(args.slice(-6), ["--setenv", "TMPDIR", sandboxTemp(), "/bin/sh", "-c", "true"]);
 });
 
-// The folders that hold sockets, on any system: XDG_RUNTIME_DIR is one, so a folder made here stands for /run.
-const under = (runtime: string, run: () => void) => {
-  const before = process.env.XDG_RUNTIME_DIR;
-  process.env.XDG_RUNTIME_DIR = runtime;
-  try { run(); } finally { if (before === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = before; }
-};
+// (The covered folders are named by each test, so one made here stands for /run.)
 const noCamps = { homes: [], code: [], own: "" };
 const finder = (args: string[]) => (...seq: string[]) => args.findIndex((_, i) => seq.every((s, j) => args[i + j] === s));
 
 test("bwrapArgs: /tmp and the folders where programs keep their sockets are the command's own, and only what the plan names is put back in them", () => {
-  const run = project(away);
+  const run = project();
   for (const d of ["disk/mine", "disk/read", "disk/given", "other"]) mkdirSync(join(run, d), { recursive: true });
   const mine = join(run, "disk", "mine"), read = join(run, "disk", "read"), given = join(run, "disk", "given");
-  under(run, () => {
-    const at = finder(bwrapArgs({ writable: [mine], unreadable: [], envRoots: [read], readable: [given, run, mine] }, "true", noCamps, { sockets: [], path: "" }));
-    const cover = at("--tmpfs", run);
-    assert.ok(cover > 0 && at("--tmpfs", realpathSync.native("/tmp")) > 0 && at("--tmpfs", realpathSync.native("/var/tmp")) > 0);
-    assert.equal(at("--bind", "/tmp", "/tmp"), -1);
-    assert.ok(at("--bind", mine, mine) > cover, "the project, writable");
-    assert.ok(at("--ro-bind", read, read) > cover && at("--ro-bind", given, given) > cover, "what it reads, read-only");
-    assert.equal(at("--ro-bind", mine, mine), -1);
-    assert.equal(at("--ro-bind", run, run), -1, "never the whole of a covered folder");
-    assert.ok(at("--bind", sandboxTemp(), sandboxTemp()) > at("--tmpfs", realpathSync.native("/tmp")), "the sandbox's own temp folder outlives the command");
-  });
+  const at = finder(bwrapArgs({ writable: [mine], unreadable: [], envRoots: [read], readable: [given, run, mine] }, "true", noCamps, { covers: [run], sockets: [], path: "" }));
+  const cover = at("--tmpfs", run);
+  assert.ok(cover > 0);
+  assert.ok(at("--bind", mine, mine) > cover, "the project, writable");
+  assert.ok(at("--ro-bind", read, read) > cover && at("--ro-bind", given, given) > cover, "what it reads, read-only");
+  assert.equal(at("--ro-bind", mine, mine), -1);
+  assert.equal(at("--ro-bind", run, run), -1, "never the whole of a covered folder");
+  const usual = finder(bwrapArgs({ writable: [], unreadable: [] }, "true", noCamps, { sockets: [], path: "" }));
+  assert.ok(usual("--tmpfs", realpathSync.native("/tmp")) > 0 && usual("--tmpfs", realpathSync.native("/var/tmp")) > 0);
+  assert.equal(usual("--bind", "/tmp", "/tmp"), -1);
+  assert.ok(usual("--bind", sandboxTemp(), sandboxTemp()) > usual("--tmpfs", realpathSync.native("/tmp")), "the sandbox's own temp folder outlives the command");
 });
 
 test("bwrapArgs: a socket open anywhere else is covered, one in a covered folder only where that part of it is put back", () => {
-  const run = project(away), home = project(away), mine = join(run, "mine");
+  const run = project(), home = project(), mine = join(run, "mine");
   mkdirSync(mine);
   const [inHome, inMine, inRun] = [join(home, "docker.sock"), join(mine, "agent.sock"), join(run, "bus2")];
   for (const p of [inHome, inMine, inRun]) writeFileSync(p, "");
-  under(run, () => {
-    const at = finder(bwrapArgs({ writable: [mine], unreadable: [] }, "true", noCamps, { sockets: [inHome, inMine, inRun, join(home, "gone.sock")], path: "" }));
-    assert.ok(at("--ro-bind", "/dev/null", inHome) > 0);
-    assert.ok(at("--ro-bind", "/dev/null", inMine) > at("--bind", mine, mine));
-    assert.equal(at("--ro-bind", "/dev/null", inRun), -1);
-    assert.equal(at("--ro-bind", "/dev/null", join(home, "gone.sock")), -1, "one that's gone can't be mounted over");
-  });
+  const at = finder(bwrapArgs({ writable: [mine], unreadable: [] }, "true", noCamps, { covers: [run], sockets: [inHome, inMine, inRun, join(home, "gone.sock")], path: "" }));
+  assert.ok(at("--ro-bind", "/dev/null", inHome) > 0);
+  assert.ok(at("--ro-bind", "/dev/null", inMine) > at("--bind", mine, mine));
+  assert.equal(at("--ro-bind", "/dev/null", inRun), -1);
+  assert.equal(at("--ro-bind", "/dev/null", join(home, "gone.sock")), -1, "one that's gone can't be mounted over");
 });
 
 test("bwrapArgs: a project in a covered folder gets the repository and the packages above it back too, read-only, and nothing else there", () => {
-  const run = project(away), mono = join(run, "disk", "mono"), mine = join(mono, "packages", "mine"), apart = join(run, "apart", "deep", "read");
+  const run = project(), mono = join(run, "disk", "mono"), mine = join(mono, "packages", "mine"), apart = join(run, "apart", "deep", "read");
   for (const d of [join(mono, ".git"), mine, apart, join(run, "apart", "node_modules", "typescript"), join(run, "node_modules")]) mkdirSync(d, { recursive: true });
-  under(run, () => {
-    const at = finder(bwrapArgs({ writable: [mine], unreadable: [], envRoots: [apart] }, "true", noCamps, { sockets: [], path: "" }));
-    assert.ok(at("--ro-bind", mono, mono) > at("--tmpfs", run) && at("--bind", mine, mine) > at("--ro-bind", mono, mono), "the repository, with the project writable in it");
-    assert.ok(at("--ro-bind", join(run, "apart", "node_modules"), join(run, "apart", "node_modules")) > 0, "packages installed above");
-    for (const no of [run, join(run, "disk"), join(run, "apart"), join(run, "node_modules")]) assert.equal(at("--ro-bind", no, no), -1, no);
-  });
+  const at = finder(bwrapArgs({ writable: [mine], unreadable: [], envRoots: [apart] }, "true", noCamps, { covers: [run], sockets: [], path: "" }));
+  assert.ok(at("--ro-bind", mono, mono) > at("--tmpfs", run) && at("--bind", mine, mine) > at("--ro-bind", mono, mono), "the repository, with the project writable in it");
+  assert.ok(at("--ro-bind", join(run, "apart", "node_modules"), join(run, "apart", "node_modules")) > 0, "packages installed above");
+  for (const no of [run, join(run, "disk"), join(run, "apart"), join(run, "node_modules")]) assert.equal(at("--ro-bind", no, no), -1, no);
 });
 
 test("socketsIn: the sockets with a path, as Linux lists them, once each", () => {
@@ -327,26 +311,71 @@ test("bwrapArgs: the names that say where a socket is are unset", () => {
 });
 
 test("bwrapArgs: programs PATH finds in a covered folder are put back: a link as the link it is, a folder read-only", () => {
-  const run = project(away), store = project(away);
+  const run = project(), store = project();
   mkdirSync(join(store, "sw", "bin"), { recursive: true });
   mkdirSync(join(run, "shells", "1", "bin"), { recursive: true });
   symlinkSync(store, join(run, "current"));
   const plain = join(run, "shells", "1", "bin");
-  under(run, () => {
-    const at = finder(bwrapArgs({ writable: [], unreadable: [] }, "true", noCamps, { sockets: [], path: [join(run, "current", "sw", "bin"), plain, run, join(run, "gone"), "bin", ""].join(":") }));
-    const cover = at("--tmpfs", run);
-    assert.ok(at("--symlink", store, join(run, "current")) > cover);
-    assert.ok(at("--ro-bind", plain, plain) > cover);
-    assert.equal(at("--ro-bind", run, run), -1);
-  });
+  const at = finder(bwrapArgs({ writable: [], unreadable: [] }, "true", noCamps, { covers: [run], sockets: [], path: [join(run, "current", "sw", "bin"), plain, run, join(run, "gone"), "bin", ""].join(":") }));
+  const cover = at("--tmpfs", run);
+  assert.ok(at("--symlink", store, join(run, "current")) > cover);
+  assert.ok(at("--ro-bind", plain, plain) > cover);
+  assert.equal(at("--ro-bind", run, run), -1);
 });
 
 test("bwrapArgs: this outpost's own .env files are covered wherever the command runs", () => {
-  const own = project(away), mine = project(away);
-  for (const f of [".env", ".env.local", "app.ts"]) writeFileSync(join(own, f), "x");
-  const at = finder(bwrapArgs({ writable: [mine], unreadable: [] }, "true", { ...noCamps, own }, { sockets: [], path: "" }));
-  for (const f of [".env", ".env.local"]) assert.ok(at("--ro-bind", "/dev/null", join(own, f)) > 0, f);
+  const own = project(), mine = project();
+  for (const f of [".env", ".env.local", "prod.env", ".dev.vars", "app.ts"]) writeFileSync(join(own, f), "x");
+  const at = finder(bwrapArgs({ writable: [mine], unreadable: [] }, "true", { ...noCamps, own }, { covers: [], sockets: [], path: "" }));
+  for (const f of [".env", ".env.local", "prod.env", ".dev.vars"]) assert.ok(at("--ro-bind", "/dev/null", join(own, f)) > 0, f);
   assert.equal(at("--ro-bind", "/dev/null", join(own, "app.ts")), -1);
+});
+
+test("bwrapArgs: a covered folder has a size, and the sockets that look up names are put back in it", () => {
+  const run = project(), nss = join(run, "nscd", "socket");
+  mkdirSync(join(run, "nscd")); writeFileSync(nss, "");
+  const args = bwrapArgs({ writable: [], unreadable: [] }, "true", noCamps, { covers: [run], sockets: [nss], names: [nss, join(run, "gone")], path: "", tmpBytes: 4096 });
+  const at = finder(args);
+  assert.ok(at("--size", "4096", "--tmpfs", run) > 0);
+  assert.ok(at("--ro-bind", nss, nss) > at("--tmpfs", run));
+  assert.equal(at("--ro-bind", "/dev/null", nss), -1, "and not covered after all");
+  assert.equal(at("--ro-bind", join(run, "gone"), join(run, "gone")), -1);
+});
+
+test("bwrapArgs: above a project in a covered folder, a workspace with no repository and a .venv are put back too", () => {
+  const run = project(), shop = join(run, "disk", "shop"), mine = join(shop, "packages", "mine"), py = join(run, "py", "app");
+  for (const d of [mine, py, join(run, "py", ".venv")]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(shop, "package.json"), "{}");
+  const at = finder(bwrapArgs({ writable: [mine, py], unreadable: [] }, "true", noCamps, { covers: [run], sockets: [], path: "" }));
+  assert.ok(at("--ro-bind", shop, shop) > 0 && at("--ro-bind", join(run, "py", ".venv"), join(run, "py", ".venv")) > 0);
+  assert.equal(at("--ro-bind", join(run, "py"), join(run, "py")), -1);
+});
+
+test("bwrapArgs: another outpost's camp is covered in a folder that's only linked, as in the one worked in, however deep in that", () => {
+  const mine = project(), linked = project();
+  const camps = [join(linked, "fork/camp"), join(mine, "a/b/c/d/e/f/camp"), join(linked, "camp.bak")];
+  for (const c of camps) { mkdirSync(c, { recursive: true }); writeFileSync(join(c, "providers.json"), "{}"); writeFileSync(join(c, "crew.json"), "[]"); }
+  mkdirSync(join(linked, "site/camp"), { recursive: true });
+  const args = bwrapArgs({ writable: [mine], unreadable: [], readable: [linked] }, "true", noCamps, { covers: [], sockets: [], path: "" });
+  for (const c of camps) assert.ok(finder(args)("--tmpfs", c) > 0, c);
+  assert.ok(!args.includes(join(linked, "site/camp")), "a project's own folder of that name");
+});
+
+test("movedPrivate: a sign-in moved by a variable the outpost was started with is hidden where it is, never a folder that holds your home or the outpost", () => {
+  const at = project(), xdg = join(at, "xdg"), kube = join(at, "kube.yml");
+  const env = { XDG_CONFIG_HOME: xdg, CLAUDE_CONFIG_DIR: join(at, "claude"), CODEX_HOME: "relative", KUBECONFIG: `${kube}:${join(at, "two")}`, AWS_SHARED_CREDENTIALS_FILE: join(at, "aws"), GNUPGHOME: homedir(), DOCKER_CONFIG: "/" };
+  const got = movedPrivate(env);
+  for (const p of [join(xdg, "gh"), join(at, "claude"), kube, join(at, "two"), join(at, "aws")]) assert.ok(got.includes(p), p);
+  for (const p of [xdg, "relative", homedir(), "/"]) assert.ok(!got.includes(p), p);
+});
+
+test("sandboxProfile: ~/.claude.json and any copy of it are hidden by name; no text in the profile is longer than macOS takes", () => {
+  const text = sandboxProfile({ writable: ["/work/p"], unreadable: [], readable: ["/work/q"] }, noCamps);
+  const names = [...text.matchAll(/\(regex #?"([^"]+)"\)/g)].map((m) => m[1]).filter((r) => r.includes("[cC][lL][aA][uU][dD][eE]")).map((r) => new RegExp(r.replace(/\\\\/g, "\\")));
+  const hides = (p: string) => names.some((r) => r.test(p));
+  for (const yes of [".claude.json", ".claude.json.backup.1766", ".Claude.JSON"]) assert.ok(hides(join(homedir(), yes)), yes);
+  for (const no of [".claude.jsonl", "x/.claude.json", ".claude-json"]) assert.ok(!hides(join(homedir(), no)), no);
+  for (const [, literal] of text.matchAll(/"([^"]*)"/g)) assert.ok(literal.length < 1000, literal.slice(0, 80));
 });
 
 test("sandboxTemp: a folder of the sandbox's own beside the outpost's temp folder, not the outpost's, and tsxCaches names tsx's in each temp folder", () => {
@@ -380,8 +409,8 @@ test("sandboxProfile: a .env file, in any case and in temp folders too, can't be
   assert.ok(rule, "the rule");
   const re = new RegExp(/\(regex #"([^"]+)"\)/.exec(rule!)![1]);
   assert.deepEqual([...rule!.matchAll(/\(require-not \(process-path "([^"]+)"\)\)/g)].map((m) => m[1]), ["/bin/rm", "/bin/unlink"], "the system's rm, and no other program");
-  for (const yes of ["/work/p/.env", "/work/p/a/.env.local", "/work/p/.ENV", "/private/tmp/x/.env", "/private/var/folders/ab/cd/T/s/.env"]) assert.ok(re.test(yes), yes);
-  for (const no of ["/work/p/sub.env", "/work/p/env", "/work/p/.venv", "/work/p/.git/env", "/work/p/.env.d/file"]) assert.ok(!re.test(no), no);
+  for (const yes of ["/work/p/.env", "/work/p/a/.env.local", "/work/p/.ENV", "/private/tmp/x/.env", "/private/var/folders/ab/cd/T/s/.env", "/work/p/prod.env", "/work/p/.dev.vars"]) assert.ok(re.test(yes), yes);
+  for (const no of ["/work/p/app.env.ts", "/work/p/env", "/work/p/.venv", "/work/p/.git/env", "/work/p/.env.d/file"]) assert.ok(!re.test(no), no);
   assert.ok(lines.indexOf(rule!) > Math.max(...lines.map((l, i) => (l.startsWith("(allow file-write*") ? i : -1))), "after every allow, so it wins");
   assert.ok(lines.find((l) => l.startsWith("(deny file-read* "))!.includes(re.source.replace(/\\\//g, "/")), "the names that can't be read are the ones that can't be renamed");
 });

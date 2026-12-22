@@ -9,7 +9,11 @@
 // Outposts live in ~/Outposts/<name>/ (outpostsHome()), in the code's own folder, whose camp/ is the
 // star chart's too (scripts/launch.ts), and in the worktrees kept in ~/Outposts/.branches. Those are
 // known by place, so one made later is covered as well. One kept anywhere else (another checkout of
-// the code, linked) is known by what is in its camp/.
+// the code, linked) is known by what is in its camp/, and so is a copy of a camp/ (camp.bak,
+// "camp copy", camp-2026-12-01), this outpost's own included.
+//
+// What isn't known: a camp/ with none of the MARKS in it, a copy under a name that doesn't start with
+// camp, and one file copied, or hard-linked, somewhere else by itself.
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { CAMP, CODE_ROOT, outpostDir } from "../../config/paths.js";
@@ -29,8 +33,10 @@ export function otherCamps(o: { home?: string; code?: string; here?: string } = 
 // What an outpost's camp/ has in it. A project's own folder called camp has none of these, and
 // reads like any other.
 export const MARKS = [".token", ".server.json", ".chart-key", "outpost.json", "crew.json", "providers.json"];
+// camp, and what a copy of it is called: camp and something that isn't a letter. Not campaign.
+export const campName = (name: string) => /^camp(?![a-z])/i.test(name);
 export function looksLikeCamp(dir: string): boolean {
-  if (basename(dir).toLowerCase() !== CAMP) return false;
+  if (!campName(basename(dir))) return false;
   try { return readdirSync(dir).some((name) => MARKS.includes(name.toLowerCase())); }
   // Not there (or a file) is not a camp. There and not ours to list: taken for one.
   catch (e: any) { return e?.code !== "ENOENT" && e?.code !== "ENOTDIR"; }
@@ -41,13 +47,15 @@ export function looksLikeCamp(dir: string): boolean {
 export function otherCampOf(path: string, camps?: OtherCamps): string | undefined {
   const parts = resolve(path).split("/");
   for (let i = 1; i < parts.length; i++) {
-    if (parts[i].toLowerCase() !== CAMP) continue;
+    if (!campName(parts[i])) continue;
+    const itself = parts[i].toLowerCase() === CAMP; // and not a copy
     const dir = parts.slice(0, i + 1).join("/");
     const outpost = dirname(dir);
-    if (!camps && outpost === outpostDir()) continue; // this outpost's own, as nearly every path asked about is
+    if (itself && !camps && outpost === outpostDir()) continue; // this outpost's own, as nearly every path asked about is
     const c = (camps ??= otherCamps());
     const at = real(outpost);
-    if (at === c.own) continue;
+    if (itself && at === c.own) continue;
+    if (!itself && at === c.own) { if (looksLikeCamp(dir)) return dir; continue; }
     const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(); // a disk that ignores case opens either
     const inHome = [outpost, at].some((o) => c.homes.some((h) => same(dirname(o), h) || same(dirname(o), join(h, ".branches"))));
     if (inHome || [outpost, at].some((o) => c.code.some((root) => same(o, root))) || looksLikeCamp(dir)) return dir;
@@ -55,23 +63,24 @@ export function otherCampOf(path: string, camps?: OtherCamps): string | undefine
   return undefined;
 }
 
-// The other outposts' camps in a folder: at its top, and in what it holds, a few folders down (the
-// worktrees in a checkout's .claude/worktrees). For what can't ask about each path as it comes: the
-// shell sandbox and git, which are told the places before they start.
+// The other outposts' camps in a folder, or in several: at its top, and in what it holds, a few folders
+// down (the worktrees in a checkout's .claude/worktrees). For what can't ask about each path as it
+// comes: the shell sandbox and git, which are told the places before they start. Four folders down,
+// and at most 4,000 folders looked in (`most`), so a command doesn't wait on it: docs/safety.md says so.
 const DEEP = 4, MOST_FOLDERS = 4000;
-export function campsIn(root: string, camps: OtherCamps = otherCamps()): string[] {
+export function campsIn(root: string | string[], camps: OtherCamps = otherCamps(), most = MOST_FOLDERS): string[] {
   const found: string[] = [];
   let seen = 0;
   // Level by level, so where a folder is too big to look all through, the nearest are the ones found.
-  for (let level = [root], depth = 1; level.length && depth <= DEEP; depth++) {
+  for (let level = [root].flat(), depth = 1; level.length && depth <= DEEP; depth++) {
     const next: string[] = [];
     for (const dir of level) {
-      if (++seen > MOST_FOLDERS) return found;
+      if (++seen > most) return found;
       let names: string[];
       try { names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { continue; }
       for (const name of names) {
         const path = join(dir, name);
-        if (name.toLowerCase() === CAMP) { if (otherCampOf(path, camps)) { found.push(path); continue; } if (real(dir) === camps.own) continue; }
+        if (campName(name)) { if (otherCampOf(path, camps)) { found.push(path); continue; } if (name.toLowerCase() === CAMP && real(dir) === camps.own) continue; }
         if (name !== "node_modules" && name !== ".git") next.push(path);
       }
     }

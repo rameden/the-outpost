@@ -102,12 +102,14 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, type Dirent } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, totalmem } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { CAMP, campDir, outpostPath } from "../../config/paths.js";
 import { writeAtomic } from "../../utils/atomic.js";
+import { memoryLimit } from "./memlimit.service.js";
 import { processStart } from "../../utils/procstart.js";
-import { campsIn, otherCamps, otherOutposts, type OtherCamps } from "../outposts/camps.service.js";
+import { campName, campsIn, looksLikeCamp, otherCampOf, otherCamps, otherOutposts, type OtherCamps } from "../outposts/camps.service.js";
+import { PRIVATE_CAMP_DIRS, PRIVATE_CAMP_FILES } from "../outposts/privatecamp.service.js";
 import { passwordIn, secretVar } from "../../utils/secretnames.js";
 import { gitRepoOverrides, gitRepoOverridesSync, gitSafe, gitSafeFor, type GitSafe, type GitSetting } from "../../utils/gitsafe.js";
 
@@ -162,13 +164,35 @@ const PRIVATE_HOME = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".netrc", ".
   ...["Library/Application Support/Outpost", ".config/Outpost"].flatMap((app) => ["Local Storage", "Session Storage", "IndexedDB", "Cookies"].map((kept) => `${app}/${kept}`)),
   // What you've typed at a prompt, which now and then includes a pasted key.
   ".zsh_history", ".bash_history", ".zsh_sessions", ".node_repl_history", ".python_history", ".psql_history", ".mysql_history"];
+// Where some of them are when they've been moved, by the variables that say so in the environment the
+// outpost was started with. One that a command's own shell start files set isn't known here.
+// (A folder that holds your home folder, or the outpost's own, can't be hidden: left out.)
+export function movedPrivate(env: NodeJS.ProcessEnv = process.env): string[] {
+  const at = (name: string, ...inside: string[]) => { const v = env[name]; return v && isAbsolute(v) ? (inside.length ? inside.map((p) => join(v, p)) : [join(v)]) : []; };
+  const under = (name: string, usual: string) => at(name, ...PRIVATE_HOME.filter((p) => p.startsWith(usual)).map((p) => p.slice(usual.length)));
+  const keep = [HOME, outpostPath()].map((p) => realPath(p) ?? p);
+  return [
+    ...(env.XDG_CONFIG_HOME ? under("XDG_CONFIG_HOME", ".config/") : []), ...(env.XDG_DATA_HOME ? under("XDG_DATA_HOME", ".local/share/") : []),
+    ...["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GNUPGHOME", "DOCKER_CONFIG", "GH_CONFIG_DIR", "GLAB_CONFIG_DIR", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR",
+      "PGPASSFILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "NPM_CONFIG_USERCONFIG", "npm_config_userconfig", "NETRC", "GOOGLE_APPLICATION_CREDENTIALS", "HISTFILE"].flatMap((name) => at(name)),
+    ...at("CARGO_HOME", "credentials", "credentials.toml"),
+    ...(env.KUBECONFIG ?? "").split(":").filter((p) => isAbsolute(p)).map((p) => join(p)),
+  ].filter((p) => { const real = realPath(p) ?? p; return !keep.some((k) => within(k, real)); });
+}
 // The same, as full paths: what is never attached by its path either (attachments.service.ts).
 // With them, the copies of ~/.claude.json that Claude Code leaves beside it (.claude.json.backup.<time>):
-// each holds the same sign-in and connector keys.
+// each holds the same sign-in and connector keys. These are the ones there now; one it makes while a
+// command runs is hidden by name on macOS (CLAUDE_JSON), and can be read on Linux.
 export function privateHome(): string[] {
   let copies: string[] = [];
   try { copies = readdirSync(HOME).filter((name) => /^\.claude\.json./i.test(name)); } catch { /* a home that can't be listed: the names above */ }
-  return [...PRIVATE_HOME, ...copies].map((p) => join(HOME, p));
+  return [...new Set([...[...PRIVATE_HOME, ...copies].map((p) => join(HOME, p)), ...movedPrivate()])];
+}
+// A folder no command in the sandbox can work in, since it's in one of those: linked before it was
+// hidden, say. (Linking one now is refused: unlinkable in platform.ts.)
+export function hiddenFolder(dir: string): boolean {
+  const real = realPath(dir) ?? dir;
+  return privateHome().some((p) => within(real, realPath(p) ?? p));
 }
 // Where a path really is, past any link on the way (a ~/.ssh kept in a dotfiles folder, say). Of one
 // that isn't there yet, the folder it would be in. Not a path that leads to /dev: a history file
@@ -205,8 +229,27 @@ export const KEY_FILES = `/${anyCase(CAMP)}/${KEY_NAME}`;
 // (on Linux, every one there when the command starts). Their .env files are hidden with every other
 // .env on macOS; on Linux the ones at the top of each outpost's folder are covered here.
 // Where they are is services/outposts/camps.service.ts, which the file tools and git go by too; one
-// kept elsewhere, in a folder the plan works in, is found there by what is in it (campsIn).
-const campsHere = (plan: SandboxPlan, camps: OtherCamps) => [...new Set([...plan.writable, ...(plan.envRoots ?? [])])].flatMap((root) => campsIn(root, camps));
+// kept elsewhere is found by what is in it, before the command starts: in the folders it works in and in
+// every linked one (campsIn: four folders down, 4,000 folders in all), and as far down as the walk for
+// repositories goes in the ones it may write (`deep`: gitIn, 10,000 folders each).
+function campsHere(plan: SandboxPlan, camps: OtherCamps, deep: string[]): string[] {
+  const roots = [...new Set([...plan.writable, ...(plan.envRoots ?? []), ...(plan.readable ?? [])])];
+  return [...new Set([...campsIn(roots, camps), ...deep.filter((dir) => looksLikeCamp(dir) && otherCampOf(dir, camps))])];
+}
+// macOS: the private files of an outpost kept anywhere else (not linked, or past those limits), by their
+// names in a folder called camp or like a copy of one. Not in the folders the command works in, where a
+// project may have a camp/settings.json of its own, nor in temp folders, where test suites make outposts.
+// (Several patterns, since macOS refuses a whole profile over one string longer than about a thousand
+// characters, and any-case spelling makes four of each letter.)
+const CAMP_PRIVATE = [...groups([...PRIVATE_CAMP_FILES], 10).map((names) => `(${names})([.-][^/]*)?$`), ...groups([...PRIVATE_CAMP_DIRS], 10).map((names) => `(${names})(/|$)`)]
+  .map((names) => `/${anyCase(CAMP)}([^a-zA-Z/][^/]*)?/${names}`);
+function groups(names: string[], size: number): string[] {
+  return Array.from({ length: Math.ceil(names.length / size) }, (_, i) => names.slice(i * size, (i + 1) * size).map((n) => anyCase(reEscape(n))).join("|"));
+}
+const campNamesRule = (plan: SandboxPlan, c: OtherCamps) => `(deny file-read* (require-all (require-any ${CAMP_PRIVATE.map((r) => `(regex ${q(r)})`).join(" ")}) ${
+  [...new Set([...(c.own ? [join(c.own, CAMP)] : []), ...plan.writable, ...(plan.envRoots ?? []), ...TEMP_DIRS])].map((p) => `(require-not (subpath ${q(p)}))`).join(" ")}))`;
+// macOS: ~/.claude.json and every copy of it, whenever it was made.
+const CLAUDE_JSON = [...new Set([HOME, realPath(HOME) ?? HOME])].map((h) => `(regex ${q(`^${reEscape(h)}/\\.${anyCase("claude")}\\.${anyCase("json")}(\\..*)?$`)})`).join(" ");
 // found: the ones campsHere found, wherever they are.
 function otherCampsRule(c: OtherCamps, found: string[]): string {
   const ownCamp = `(require-not (subpath ${q(join(c.own, CAMP))}))`;
@@ -217,7 +260,7 @@ function otherCampsRule(c: OtherCamps, found: string[]): string {
   return `(deny file-read* file-write* ${rules.join(" ")})`;
 }
 function otherCampPaths(c: OtherCamps): string[] {
-  return otherOutposts(c).flatMap((dir) => [join(dir, CAMP), ...namedIn(dir, /^\.env/, 0)]);
+  return otherOutposts(c).flatMap((dir) => [join(dir, CAMP), ...namedIn(dir, ENV_NAME, 0)]);
 }
 
 export { otherCamps };
@@ -312,15 +355,15 @@ const TEMP_DIRS = ["/private/tmp", "/private/var/folders"];
 // itself, and for each repository found in it (the ones bubblewrap pins on Linux, gitIn), the
 // folder it is in and the folders between that and the writable one. By their exact paths, so
 // files and folders inside them are made, renamed and removed as before.
-function heldFolders(plan: SandboxPlan): { held: string[]; keys: string[] } {
-  const held = new Set<string>(), keys: string[] = [];
+function heldFolders(plan: SandboxPlan): { held: string[]; keys: string[]; deep: string[] } {
+  const held = new Set<string>(), camps: string[] = [];
   for (const root of [...plan.writable, ...(plan.writableAgain ?? [])]) {
     held.add(root);
     if (basename(root) === ".git") continue; // a worktree's common folder: all of it that matters is refused by name already
-    const { dirs, files } = gitIn(root, keys); // (the keys in the same walk, for hiddenHeldRule)
+    const { dirs, files } = gitIn(root, camps); // (the camps in the same walk, for hiddenHeldRule and campsHere)
     for (const g of [...dirs, ...files]) for (let p = dirname(g); p !== root && within(p, root); p = dirname(p)) held.add(p);
   }
-  return { held: [...held], keys };
+  return { held: [...held], keys: camps.filter(hasKey), deep: camps };
 }
 // (No rule at all when nothing is writable: a deny with no paths would cover every file.)
 const heldRule = (held: string[]) => (held.length ? `(deny file-write-unlink ${held.map((p) => `(literal ${q(p)})`).join(" ")})` : "");
@@ -414,7 +457,9 @@ function cachesRules(plan: SandboxPlan): string {
 // written in place.
 // What a name can't cover: a second hard link to the file made earlier, outside the sandbox, or the
 // file a .env that is a symlink leads to. Each can be read by its own name.
-const ENV_FILES = `/\\.${anyCase("env")}[^/]*$`;
+// prod.env and .dev.vars are the same kind of file, and go by the same rule.
+const ENV_FILES = `/(\\.${anyCase("env")}[^/]*|[^/]*\\.${anyCase("env")}|\\.${anyCase("dev")}\\.${anyCase("vars")})$`;
+const ENV_NAME = new RegExp(`^${ENV_FILES.slice(1)}`);
 // (rm and unlink are one file with two names, and the system may know it by either.)
 const REMOVERS = ["/bin/rm", "/bin/unlink"];
 
@@ -443,6 +488,7 @@ function hiddenHeldRule(plan: SandboxPlan, whole: string[], keys: string[], camp
   for (const h of [...whole, ...keys.map((camp) => join(camp, ".token")), ...others]) for (let p = dirname(h); p !== dirname(p) && roots.some((r) => within(p, r)); p = dirname(p)) above.add(p);
   return `(deny file-write-unlink ${[
     ...whole.map((p) => `(subpath ${q(p)})`),
+    CLAUDE_JSON,
     ...[...above].map((p) => `(literal ${q(p)})`),
     ...keys.map((camp) => `(regex ${q(`^${reEscape(camp)}/${KEY_NAME}`)})`),
     // Each outpost's folder in ~/Outposts, by pattern as otherCampsRule has them; a loose file there isn't held.
@@ -462,8 +508,8 @@ const FOLDER_CLONES = "(if (defined? 'file-clone) (deny file-clone (vnode-type D
 
 export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
-  const { held, keys } = heldFolders(plan);
-  const found = campsHere(plan, camps);
+  const { held, keys, deep } = heldFolders(plan);
+  const found = campsHere(plan, camps, deep);
   const whole = [...hiddenWhole(plan), ...found];
   return [
     "(version 1)",
@@ -515,9 +561,10 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // Nor tsx's compile cache, which the outpost runs from at its next start (tsxCaches).
     cachesRules(plan),
     // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.
-    `(deny file-read* ${sub(whole)} (regex #"${ENV_FILES}") (regex #"${KEY_FILES}"))`,
+    `(deny file-read* ${sub(whole)} ${CLAUDE_JSON} (regex #"${ENV_FILES}") (regex #"${KEY_FILES}"))`,
     // Nor anything of another outpost's camp/ or the star chart's.
     otherCampsRule(camps, found),
+    campNamesRule(plan, camps),
   ].filter(Boolean).join("\n");
 }
 
@@ -563,6 +610,11 @@ export function socketsIn(list: string): string[] {
   return [...new Set(list.split("\n").map((l) => /^\S+: (?:\S+ +){5}\d+ (\/.*)$/.exec(l)?.[1]).filter((p): p is string => !!p))];
 }
 const openSockets = () => { try { return socketsIn(readFileSync("/proc/net/unix", "utf8")); } catch { return []; } };
+// Of those, the ones that only answer which accounts the machine has, for one whose own account isn't in
+// /etc/passwd (a directory's, a systemd-homed one, NixOS's): without them whoami, ssh and node's
+// os.userInfo() fail there. They stay as they are, or are put back where their folder is covered. Not
+// winbind's, which signs you in as well as naming you.
+export const NAME_SOCKETS = ["/var/lib/sss/pipes/nss", "/run/nscd/socket", "/run/systemd/userdb/io.systemd.Multiplexer"];
 // What tells a program where such a socket is. The sockets are out of reach whatever these say: without
 // them a program says there's no agent, no Docker, rather than failing on an address.
 const SOCKET_ENV = ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "DOCKER_HOST", "CONTAINER_HOST", "TMUX", "TMUX_PANE", "STY",
@@ -588,13 +640,14 @@ function programsUnder(covers: string[], path: string): [at: string, args: strin
   return [...out];
 }
 
-// What a folder in a covered one needs of those above it, up to the cover: the repository it's part of
-// (its .git, the settings its files extend) and the packages installed above it (node_modules), which
-// programs look for there. Put back read-only with it; the rest of the covered folder stays unseen.
+// What a folder in a covered one needs of those above it, up to the cover: the repository or workspace it's
+// part of (its .git or package list, the settings its files extend) and the packages installed above it
+// (node_modules, a Python .venv), which programs look for there. Put back read-only with it; the rest of the covered folder stays unseen.
+const WORKSPACE = [".git", "package.json", "pnpm-workspace.yaml", "Cargo.toml", "go.work", "pyproject.toml"];
 function neededAbove(p: string, covers: string[]): string[] {
   const cover = covers.find((c) => p !== c && within(p, c));
   const out: string[] = [];
-  if (cover) for (let dir = dirname(p); dir !== cover; dir = dirname(dir)) out.push(...(existsSync(join(dir, ".git")) ? [dir] : []), ...(isDir(join(dir, "node_modules")) ? [join(dir, "node_modules")] : []));
+  if (cover) for (let dir = dirname(p); dir !== cover; dir = dirname(dir)) out.push(...(WORKSPACE.some((name) => existsSync(join(dir, name))) ? [dir] : []), ...["node_modules", ".venv"].map((name) => join(dir, name)).filter(isDir));
   return out;
 }
 
@@ -603,10 +656,21 @@ function neededAbove(p: string, covers: string[]): string[] {
 // /tmp in here doesn't) bound back writable, the read-only ones inside them bound read-only again,
 // and what mustn't be read covered over.
 // --unshare-net: no network but its own localhost. --die-with-parent: Stop ends it.
-// `on`: the machine's open sockets and PATH, named only by tests.
-export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps = otherCamps(), on: { sockets?: string[]; path?: string } = {}): string[] {
+// `on`: the machine's open sockets, PATH, name sockets, covered folders and their size, named only by tests.
+//
+// A covered folder is kept in memory, which the watch on a command's memory (memlimit.service.ts) doesn't
+// count, and could grow to half the machine's each. So each has a size, a quarter of what a command may
+// hold: a build that fills /tmp is told the disk is full. Only where this bubblewrap can (an older one has no --size).
+let bwrapSizes: boolean | undefined;
+function tmpBytes(): number | undefined {
+  if (!bwrapPath) return undefined;
+  try { bwrapSizes ??= /--size\b/.test(execFileSync(bwrapPath, ["--help"], { encoding: "utf8", timeout: 5000 })); } catch { bwrapSizes = false; }
+  return bwrapSizes ? Math.floor((memoryLimit() ?? totalmem()) / 4) : undefined;
+}
+export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps = otherCamps(), on: { sockets?: string[]; path?: string; names?: string[]; covers?: string[]; tmpBytes?: number } = { tmpBytes: tmpBytes() }): string[] {
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--new-session"];
-  const covers = socketFolders();
+  const covers = on.covers ?? socketFolders();
+  const names = (on.names ?? NAME_SOCKETS).map(realPath).filter((p) => p !== undefined);
   const temp = sandboxTemp();
   const writable = plan.writable.filter((p) => existsSync(p));
   const readOnly = (plan.readOnly ?? []).filter((p) => existsSync(p));
@@ -634,8 +698,9 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   // folder holding it swapped for one with a .git of its own. Their files are as writable as
   // before (commits, branches, stashes, gc); config and the rest are bound read-only.
   const pinDown = (root: string, to: string) => { for (let p = to; p !== root && within(p, root); p = dirname(p)) bind(p); };
+  const deep: string[] = []; // the camps in the same walk, for campsHere
   for (const root of [...plan.writable, ...again]) {
-    const { dirs, files } = gitIn(root);
+    const { dirs, files } = gitIn(root, deep);
     for (const g of dirs) {
       pinDown(root, g);
       for (const part of ["config", "config.worktree", "commondir", "hooks", "modules"]) if (existsSync(join(g, part))) bind(join(g, part), true);
@@ -681,7 +746,8 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   const shown = [...binds.keys(), temp];
   const programs = programsUnder(covers, on.path ?? process.env.PATH ?? "").filter(([at]) => !shown.some((p) => within(at, p) || within(p, at)));
   const mounts: [at: string, args: string[]][] = [
-    ...covers.map((c): [string, string[]] => [c, ["--tmpfs", c]]),
+    ...covers.map((c): [string, string[]] => [c, [...(on.tmpBytes ? ["--size", String(on.tmpBytes)] : []), "--tmpfs", c]]),
+    ...names.filter((p) => covers.some((c) => within(p, c)) && existsSync(p)).map((p): [string, string[]] => [p, ["--ro-bind", p, p]]),
     ...programs,
     ...(binds.has(temp) ? [] : [[temp, ["--bind", temp, temp]] as [string, string[]]]),
     ...[...binds].map(([p, rw]): [string, string[]] => [p, [rw ? "--bind" : "--ro-bind", p, p]]),
@@ -701,10 +767,10 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   };
   // Sockets first: some are in the folders below, which are covered whole after them.
   const reachable = (p: string) => nearest(covers, p) <= nearest([...shown, ...programs.map(([at]) => at)], p);
-  for (const p of (on.sockets ?? openSockets()).map(realPath)) if (p && (nearest(covers, p) < 0 || reachable(p))) hide(p);
-  for (const p of [...privateHome(), ...plan.unreadable, ...busSockets(), ...otherCampPaths(camps), ...campsHere(plan, camps)]) hide(p);
+  for (const p of (on.sockets ?? openSockets()).map(realPath)) if (p && !names.includes(p) && (nearest(covers, p) < 0 || reachable(p))) hide(p);
+  for (const p of [...privateHome(), ...plan.unreadable, ...busSockets(), ...otherCampPaths(camps), ...campsHere(plan, camps, deep)]) hide(p);
   for (const root of plan.envRoots ?? plan.writable) for (const env of envFilesIn(root)) hide(env);
-  for (const env of namedIn(camps.own, /^\.env/, 0)) hide(env); // this outpost's own (its model keys), wherever the command runs
+  for (const env of namedIn(camps.own, ENV_NAME, 0)) hide(env); // this outpost's own (its model keys), wherever the command runs
   return [...args, ...SOCKET_ENV.flatMap((name) => ["--unsetenv", name]), "--setenv", "TMPDIR", temp, "/bin/sh", "-c", command];
 }
 const within = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith("/") ? dir : dir + "/");
@@ -724,23 +790,24 @@ const isSubdir = (dir: string, e: Dirent) =>
   e.isDirectory() || (!e.isFile() && !e.isSymbolicLink() && !e.isSocket() && !e.isFIFO() && !e.isBlockDevice() && !e.isCharacterDevice() && isDir(join(dir, e.name)));
 // Names matching `want` under `root`. Breadth-first with a directory budget so deep repositories
 // are covered without hanging on huge or cyclical trees, and shallow entries are always found first.
-// At most 500 matches. keys: a list to add the camp/ folders with an outpost's key in them (KEY_FILES)
-// to, 500 at most as well; the walk goes on for them when it has all the matches it may return.
-function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000, keys?: string[]): string[] {
+// At most 500 matches. camps: a list to add the folders to that are called camp, or like a copy of one,
+// and have something of an outpost's in them (looksLikeCamp), 500 at most as well; the walk goes on for
+// them when it has all the matches it may return.
+function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000, camps?: string[]): string[] {
   const out: string[] = [];
   const queue: [dir: string, d: number][] = [[root, 0]];
   let head = 0;
   let dirs = 0;
-  while (head < queue.length && dirs < maxDirs && (keys || out.length < 500)) {
+  while (head < queue.length && dirs < maxDirs && (camps || out.length < 500)) {
     const [dir, d] = queue[head++];
     dirs++;
     let entries: Dirent[];
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
-    if (keys && keys.length < 500 && basename(dir).toLowerCase() === CAMP && entries.some((e) => KEY_FILE.test(join(dir, e.name)))) keys.push(dir);
+    if (camps && camps.length < 500 && (looksLikeCamp(dir) || (campName(basename(dir)) && hasKey(dir)))) camps.push(dir);
     for (const e of entries) {
       if (want.test(e.name)) {
         if (out.length < 500) out.push(join(dir, e.name));
-        else if (!keys) break;
+        else if (!camps) break;
         continue;
       }
       if (d < depth && !WALK_SKIP.has(e.name) && isSubdir(dir, e)) queue.push([join(dir, e.name), d + 1]);
@@ -748,12 +815,13 @@ function namedIn(root: string, want: RegExp, depth: number, maxDirs = 10_000, ke
   }
   return out;
 }
-const KEY_FILE = new RegExp(KEY_FILES);
-const envFilesIn = (root: string) => namedIn(root, /^\.env/, 4);
+const KEY_FILE = new RegExp(`^${KEY_NAME}`);
+const hasKey = (camp: string) => { try { return readdirSync(camp).some((name) => KEY_FILE.test(name)); } catch { return false; } };
+const envFilesIn = (root: string) => namedIn(root, ENV_NAME, 4);
 // The repositories in `root`: their .git folders (`root` itself, when it is one: a worktree's common
 // folder), and the .git files of worktrees and submodules, which say where theirs is.
-function gitIn(root: string, keys?: string[]): { dirs: string[]; files: string[] } {
-  const found = namedIn(root, /^\.git$/, Infinity, undefined, keys);
+function gitIn(root: string, camps?: string[]): { dirs: string[]; files: string[] } {
+  const found = namedIn(root, /^\.git$/, Infinity, undefined, camps);
   const isFile = (p: string) => { try { return lstatSync(p).isFile(); } catch { return false; } };
   return { dirs: [...(basename(root) === ".git" && isDir(root) ? [root] : []), ...found.filter(isDir)], files: found.filter(isFile) };
 }

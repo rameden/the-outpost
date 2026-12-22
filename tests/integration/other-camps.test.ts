@@ -5,7 +5,7 @@
 // Beside them, a project's own folder that happens to be called camp, which reads like any other.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -42,7 +42,7 @@ const { repoGuidance } = await import("../../src/services/projects/guidance.serv
 const { mapOf } = await import("../../src/services/code/repomap.service.ts");
 const { sandboxKind, sandboxed } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
-const { readFileFor, writeFileFor, rl } = await import("../../src/tools/tools.tool.ts");
+const { readFileFor, sandboxPlanFor, writeFileFor, rl } = await import("../../src/tools/tools.tool.ts");
 const { changedUnder, editFileFor, findReferencesFor, grepFor, listDirFor, outlineFor, symbolsFor } = await import("../../src/tools/codetools.tool.ts");
 after(() => { rl.close(); rmSync(box, { recursive: true, force: true }); });
 const link = `links/${addLink(root, "write").name}`;
@@ -152,6 +152,28 @@ test("a command in the sandbox can't read or write them", { skip: sandboxKind() 
     assert.ok(!existsSync(join(root, c, "new.json")));
   }
   assert.match(run("cat site/camp/feed.ts"), /ourFeed/);
+});
+
+test("nor from a project worked in while the folder that holds them is only linked, nor a copy of one, nor one deep down", { skip: sandboxKind() ? false : "needs a sandbox" }, () => {
+  const mine = join(box, "mine");
+  const camps = [join(root, "checkout/camp"), join(root, "camp.bak"), join(mine, "1/2/3/4/5/6/camp")];
+  for (const c of camps) { put(join(c, "crew.json"), "[]"); put(join(c, "providers.json"), `{"key":"${WORD}"}\n`); }
+  put(join(mine, "ours.txt"), "ours\n");
+  put(join(root, "site/ours.txt"), "ours\n");
+  addLink(mine, "write");
+  const { file, args } = sandboxed([...camps.map((c) => `cat '${c}/providers.json'`), `cat '${mine}/ours.txt' '${root}/site/ours.txt'`].join("; "), sandboxPlanFor(mine, "artificer"), sandboxKind()!);
+  const r = spawnSync(file, args, { cwd: mine, encoding: "utf8" });
+  assert.equal(r.stdout, "ours\nours\n", r.stderr);
+  rmSync(join(root, "camp.bak"), { recursive: true });
+});
+
+test("a copy of a camp is refused by the file tools too, under any name that starts with camp", async () => {
+  for (const name of ["camp.bak", "camp-2026-12-01", "camp copy"]) {
+    put(join(root, name, "crew.json"), "[]"); put(join(root, name, "providers.json"), WORD);
+    assert.match(await said(() => readFileFor("artificer").run!({ path: `${link}/${name}/providers.json` })), OFF, name);
+    assert.doesNotMatch(await said(() => grepFor("artificer").run!({ pattern: WORD, path: link })), new RegExp(name), name);
+    rmSync(join(root, name), { recursive: true });
+  }
 });
 
 test("this outpost's own camp, in a linked folder, goes by its own rules and not these", async () => {
