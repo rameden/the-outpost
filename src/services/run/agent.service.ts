@@ -214,6 +214,10 @@ export type AgentSpec = {
   // A map of the linked folders' code in the prompt, ranked for the task (repomap.service.ts):
   // true, or "changed" to start from the files changed on the branch (the Warden's review).
   codeMap?: boolean | "changed";
+  // Its tools are its whole kit: nothing is added to them where it runs. Not dispatch_helper for
+  // someone whose helpers are on, not project_remember in a project, not their connectors. For a
+  // run that has to be exactly what it was handed: a panel quest, which only reads (panel.service.ts).
+  kitOnly?: boolean;
 };
 
 export type Usage = {
@@ -474,7 +478,7 @@ export async function runAgent(
     return carryOnNote(carried, extensions, maxTurns);
   };
   // (Only the tools it can use here, decided now for the whole run: tools.tool.ts offeredNow.)
-  const tools = [...offeredNow(spec.tools).filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain ? [] : await mcpToolsFor(spec.id, project?.settings?.web, {
+  const tools = [...offeredNow(spec.tools).filter((t) => !(webOff && isWeb(t))), ...(inProject && !opts.plain && !opts.leaf && !spec.kitOnly ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain || spec.kitOnly ? [] : await mcpToolsFor(spec.id, project?.settings?.web, {
     signal: currentSignal(),
     late: (server) => notice(`${server} isn't answering, so ${spec.name} is starting without its tools. It's still being tried: the next run has them if it answers.`),
     without: (server, why) => without.push(`- ${server}: ${why}`),

@@ -18,6 +18,7 @@ import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import type { Attachment } from "../services/run/attachments.service.js";
 import type { Workspace } from "../services/run/context.service.js";
 import type { Trigger, TriggerItem } from "../services/jobs/triggers.service.js";
+import type { Panel } from "../services/run/panel.service.js";
 import { campFile } from "../config/paths.js";
 
 export const QUEUE_PATH = campFile("queue.json");
@@ -36,6 +37,8 @@ export const RESTARTED = "restarted";
 // stopped is carried on only by one (kept.service.ts). by, unattended: what started the run it
 // resumes, when that wasn't you typing, and that nobody was there for it (a trigger, a scheduled
 // job): a Resume carries that on (send.service.ts), so it is kept here and on the run's turn.
+// panel: the message goes to several of the crew at once, each reading alone, and the Quartermaster
+// compares their reports (panel.service.ts): who, and on a Resume the brief they were first sent.
 export type SentRequest = {
   kind: "chat" | "direct" | "expedition";
   to?: string;
@@ -58,6 +61,7 @@ export type SentRequest = {
   editable: boolean;
   goal?: { thread: string; set: string };
   hookContext?: string; // what the camp's UserPromptSubmit hooks gave for this message (hooks.service.ts), for its run's system prompt
+  panel?: Panel;
 };
 
 // A trigger's run (trigger-work.service.ts), as asked for: the trigger as it was (without what it

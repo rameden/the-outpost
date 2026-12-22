@@ -20,6 +20,9 @@ export type CampEventBody =
       adhd?: boolean; // ADHD-style replies were on when it started (Settings → General): its answer shows an ADHD'ed badge
       lead?: string; // what whoever plans it is called (the theme pack's name for the Quartermaster)
       thread?: string; // the conversation it belongs to (its first run's id); jobs have none
+      // A panel (panel.service.ts): who the brief goes to, in the order they were named, so the page can
+      // lay them out before their quests start. model: the one each is set to (none under Auto).
+      panel?: { members: { id: string; who: string; emoji: string; model?: string }[] };
       attachments?: { kind: string; name: string; path?: string; url?: string }[] }
   // changed: files its file tools changed. workspaces: the worktrees it worked in, and where each stands.
   // repo: it had a linked git repository with a remote to work in (so there can be a pull request for what it did).
@@ -47,7 +50,8 @@ export type CampEventBody =
   // brief: the quest in a line (how its brief opens), so two quests by the same crew member can be told apart
   // step: the numbered step of the approved plan this quest carries out, when the Quartermaster said
   // helperOf: this is a helper, sent by the quest with that id (a crew member allowed to send its own), not by whoever leads.
-  | { type: "dispatch"; who: string; emoji: string; questId?: string; brief?: string; step?: number; helperOf?: string }
+  // model: the model they are set to, which the quest runs on (none under Auto, whose choice is said as it's made).
+  | { type: "dispatch"; who: string; emoji: string; questId?: string; brief?: string; step?: number; helperOf?: string; model?: string }
   // Where a quest that writes alongside another works: its own worktree of a linked folder, on its
   // own branch. working: it is there now. merged: its changes are back in the folder (the branch
   // is gone). kept: they weren't brought back, and are on the branch (reason says why).

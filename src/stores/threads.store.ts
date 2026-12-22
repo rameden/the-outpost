@@ -67,7 +67,11 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // the camp ran them (verify.service.ts). A pull request's description lists these.
   checks?: Record<string, CheckRan[]>;
   // choices: what was offered at the end of this run for the user to pick from with a button (choices.service.ts).
-  choices?: ChoicesOffer };
+  choices?: ChoicesOffer;
+  // panel: this run sent one brief to several of the crew at once and compared their reports
+  // (panel.service.ts): who (their ids, in the order named) and the brief. Its Resume reads them
+  // back from here, so it comes back as a panel and sends the same brief.
+  panel?: { members: string[]; brief: string } };
 
 // ---------- Side questions (services/run/side.service.ts) ----------
 // A question asked on the side of a conversation, and its answer. They're kept with the

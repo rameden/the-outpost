@@ -31,6 +31,7 @@ import { oneTicket } from "../integrations/trackers.service.js";
 import { writeBackTo } from "../integrations/writeback.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.service.js";
+import { pickPanel, type Panel } from "./panel.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
 import { aboutWork, carryOver, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy, threadGoing, type Work } from "./queue.service.js";
@@ -44,7 +45,7 @@ export const SENT = {
   planSelection: sent, policy: sent, providerPolicy: sent, provider: sent, registrationRef: sent,
   text: textOf, attachments: sent, resume: optionalText, start: optionalText, next: optionalText, replyTo: optionalText,
   aside: isTrue, brief: sent, chat: sent, project: sent, jira: optionalText, linear: optionalText, ticket: optionalText,
-  after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent,
+  after: optionalText, workspaces: sent, use: strings, without: strings, model: sent, review: sent, goal: sent, panel: strings,
 };
 export type Sent = Body<typeof SENT>;
 
@@ -98,8 +99,11 @@ export async function resumeCutOff(id: string, o: { said?: Sent; auto?: number }
   // (Without its turn on record there's no conversation to carry on: it would start a new one.)
   if (o.auto && !turnOf(id)) return answer(404, { error: "That run's conversation isn't on record." });
   const said = o.said ?? NOTHING_SAID;
+  // A panel comes back as one (panel.service.ts): the same crew members (those still with the crew),
+  // sent the brief they had. It's read from the run's turn, since nothing sent with a Resume says it.
+  const was = turnOf(id)?.panel;
   resuming.add(id);
-  try { return await send({ ...said, resume: id, text: said.text.trim() || PICK_UP }, o.auto); }
+  try { return await send({ ...said, resume: id, text: said.text.trim() || PICK_UP, panel: was?.members.filter((m) => findCrew(m)) }, o.auto, was?.brief); }
   finally { resuming.delete(id); }
 }
 onPickUp(async (id, times) => {
@@ -108,7 +112,8 @@ onPickUp(async (id, times) => {
   return a.status === 200 ? undefined : String((a.body as { error?: unknown }).error ?? a.status);
 });
 
-async function send(body: Sent, auto?: number): Promise<Answer> {
+// panelBrief: on the Resume of a panel, the brief it was first sent with.
+async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Answer> {
   let text = body.text.trim();
   const attachments: Attachment[] = Array.isArray(body.attachments) ? body.attachments.slice(0, 30) : [];
   const resume = body.resume;
@@ -145,7 +150,18 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   if (body.aside && isAsideBrief(brief) && /^@\w+$/.test(text)) text = `${text} ${ASIDE_BRIEFS[brief]}`;
   if (!text && attachments.length === 0) return answer(400, { error: "Empty request" });
   if (!text) text = "Take a look at what I attached.";
-  const direct = text.match(/^@(\w+)\s+([\s\S]+)$/) ?? (attachments.length ? text.match(/^@(\w+)$/) : null);
+  // { panel: ["artificer", "wizard", …] }: the message is a brief for each of them at once, every one
+  // reading alone, and the Quartermaster compares their reports (/parallel: panel.service.ts). The
+  // names come as they were typed, beside the text and not in it. It is always the crew's work: not
+  // a message to whoever the text begins with, and not a plain chat.
+  let panel: Panel | undefined;
+  if (body.panel?.length) {
+    if (held || step) return answer(400, { error: `A panel can't be sent with a plan to start or a next step. Send it as a message of its own.` });
+    const picked = pickPanel(body.panel);
+    if ("error" in picked) return answer(400, { error: picked.error });
+    panel = { members: picked.members, ...(panelBrief ? { brief: panelBrief } : {}), ...(picked.notes.length ? { notes: picked.notes } : {}) };
+  }
+  const direct = panel ? null : text.match(/^@(\w+)\s+([\s\S]+)$/) ?? (attachments.length ? text.match(/^@(\w+)$/) : null);
   let who = direct ? findCrew(direct[1]) : undefined;
   if (direct && !who) return answer(400, { error: `No ${word("crew")} member named "${direct[1]}"` });
   // The camp's UserPromptSubmit hooks (hooks.service.ts), on a message you wrote (not a resume or a
@@ -169,15 +185,17 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   // In a plain chat (which has no crew), "@scribe" anywhere in the message hands it to them,
   // not only at the start. In a chat that's going, they step in for the turn and read it.
   const inChat = thread ? thread.agent === CHAT : projectOf(undefined, body.project).id === GENERAL;
-  const handOff = !direct && inChat ? mentionedCrew(text) : undefined;
+  const handOff = !direct && !panel && inChat ? mentionedCrew(text) : undefined;
   if (handOff) who = handOff;
   // { aside: true }: someone else steps into the conversation for this one turn (a second
   // opinion, a review): it reads the conversation, and the conversation stays who it was with.
   const aside = (body.aside || !!handOff) && !!thread && !!who && who.id !== "quartermaster";
   // "@quartermaster" in a plain chat that's going puts the crew on that conversation: he takes it
   // over from there, reading what was said, rather than starting a conversation of his own.
-  const takeOver = !!thread && thread.agent === CHAT && who?.id === "quartermaster";
+  // A panel sent in one does the same: it is the crew's work from there.
+  const takeOver = !!thread && thread.agent === CHAT && (who?.id === "quartermaster" || !!panel);
   if (!thread || (who && who.id !== thread.agent && !aside && !takeOver)) replyTo = undefined; // addressed to someone else: a fresh start
+  if (panel && thread?.direct) replyTo = undefined; // (so is a panel sent where you were talking to one of them)
   // { jira: "APP-123" } or { linear: "ENG-12" }: the ticket a new conversation is working on, in its
   // tracker; a reply keeps its conversation's. (A conversation works on one ticket: Jira's wins if both are sent.)
   const { jira, linear } = replyTo ? { jira: thread?.jira, linear: thread?.linear } : oneTicket({ jira: body.jira, linear: body.linear });
@@ -248,7 +266,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   // A plain chat: outside any project, a message with no @ goes to a model and nobody else (no
   // Quartermaster, no plan, no quests). A reply in one stays one. Asking for a worktree, or
   // starting from a ticket, is asking for work to be done, so that still goes to the crew.
-  const plain = !who && !aside && !jira && !linear && !ticket && !workspaces && (replyTo ? thread?.agent === CHAT : project.id === GENERAL);
+  const plain = !who && !aside && !panel && !jira && !linear && !ticket && !workspaces && (replyTo ? thread?.agent === CHAT : project.id === GENERAL);
   // What was asked, kept with the work (and on disk while it waits) so a restart can start it.
   // While it waits it can be reworded: not a plan, a resume or someone stepping in.
   const request: SentRequest = {
@@ -257,6 +275,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
     text, attachments, ...(replyTo ? { replyTo } : {}), ...(resumes ? { resume: true } : {}), ...(startedUnattended(by) ? { by, unattended: true } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
     isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
     ...(held ? { plan: held } : {}), ...(step ? { step } : {}), ...(aside ? { aside } : {}), editable: !held && !step && !resume && !aside, ...(hookContext ? { hookContext } : {}),
+    ...(panel ? { panel } : {}),
   };
   const w = enqueue({ ...sentWork(request, built), ...(resume && auto ? { resumedFrom: auto, resumedAt: Date.now(), restored: keptMessages(thread ? pickUpFrom(thread.thread, resume) : resume) } : {}) });
   if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
