@@ -341,6 +341,14 @@ test("bwrapArgs: programs PATH finds in a covered folder are put back: a link as
   });
 });
 
+test("bwrapArgs: this outpost's own .env files are covered wherever the command runs", () => {
+  const own = project(away), mine = project(away);
+  for (const f of [".env", ".env.local", "app.ts"]) writeFileSync(join(own, f), "x");
+  const at = finder(bwrapArgs({ writable: [mine], unreadable: [] }, "true", { ...noCamps, own }, { sockets: [], path: "" }));
+  for (const f of [".env", ".env.local"]) assert.ok(at("--ro-bind", "/dev/null", join(own, f)) > 0, f);
+  assert.equal(at("--ro-bind", "/dev/null", join(own, "app.ts")), -1);
+});
+
 test("sandboxTemp: a folder of the sandbox's own beside the outpost's temp folder, not the outpost's, and tsxCaches names tsx's in each temp folder", () => {
   const box = sandboxTemp();
   assert.ok(statSync(box).isDirectory());

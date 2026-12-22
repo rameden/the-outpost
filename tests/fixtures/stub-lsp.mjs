@@ -2,6 +2,8 @@
 // finds "errors" by rule, so no real one has to be installed.
 // - A line with ERR(message) is an error there; WARN(message) a warning.
 // - A line that imports "./x" is an error if x (open, or else on disk) has a line with BREAK(message).
+// - A line with READ(path) is an error that says what the server could read there: "read <path>: <its
+//   first line, or the names in it>", or "couldn't read <path>".
 // After any change it publishes every open file, after STUB_LSP_DELAY_MS (default 10); a file that
 // imports another, STUB_LSP_IMPORTER_DELAY_MS later than that (default 0), as a slow project-wide
 // check would. It appends
@@ -94,6 +96,11 @@ function diagnose(uri) {
   const out = [];
   textOf(uri).split("\n").forEach((line, i) => {
     for (const [, kind, message] of line.matchAll(/\b(ERR|WARN)\(([^)]*)\)/g)) out.push({ range: { start: { line: i, character: line.indexOf(kind) }, end: { line: i, character: line.length } }, severity: kind === "ERR" ? 1 : 2, message, code: 1000 });
+    for (const [, path] of line.matchAll(/\bREAD\(([^)]*)\)/g)) {
+      let message = `couldn't read ${path}`;
+      try { message = `read ${path}: ${statSync(path).isDirectory() ? readdirSync(path).join(" ") || "(nothing)" : readFileSync(path, "utf8").split("\n")[0] || "(nothing)"}`; } catch { /* as it says */ }
+      out.push({ range: { start: { line: i, character: 0 }, end: { line: i, character: line.length } }, severity: 1, message, code: 3000 });
+    }
     const imp = /from\s+["'](\.{1,2}\/[^"']+)["']/.exec(line);
     if (imp) {
       const target = pathToFileURL(resolve(dirname(fileURLToPath(uri)), imp[1])).href;

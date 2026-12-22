@@ -689,6 +689,7 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   for (const p of (on.sockets ?? openSockets()).map(realPath)) if (p && (nearest(covers, p) < 0 || reachable(p))) hide(p);
   for (const p of [...privateHome(), ...plan.unreadable, ...busSockets(), ...otherCampPaths(camps), ...campsHere(plan, camps)]) hide(p);
   for (const root of plan.envRoots ?? plan.writable) for (const env of envFilesIn(root)) hide(env);
+  for (const env of namedIn(camps.own, /^\.env/, 0)) hide(env); // this outpost's own (its model keys), wherever the command runs
   return [...args, ...SOCKET_ENV.flatMap((name) => ["--unsetenv", name]), "--setenv", "TMPDIR", temp, "/bin/sh", "-c", command];
 }
 const within = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith("/") ? dir : dir + "/");
