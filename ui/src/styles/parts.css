@@ -1802,6 +1802,10 @@ button.pc-workcard__fold:focus-visible { outline: var(--stroke-mark) solid var(-
 .pc-ask__tickets { flex: none; }
 .pc-ask__body { background: var(--surface); border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-xs); padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .pc-ask__body--cmd { font: 400 13px/1.55 var(--font-mono); }
+.pc-ask__cmd { min-width: 0; }
+.pc-ask__body--clip { box-sizing: border-box; max-height: var(--ask-clip, 300px); overflow: hidden; }
+.pc-ask__cmd[data-clipped] > .pc-ask__body { -webkit-mask: linear-gradient(#000 calc(100% - 48px), transparent); mask: linear-gradient(#000 calc(100% - 48px), transparent); }
+.pc-ask__cmd > .pc-more__btn { color: var(--accent-deep); }
 .pc-ask__plain { background: var(--surface); border: var(--stroke-hair) solid var(--border-strong); border-radius: var(--radius-xs); padding: 10px 12px; font-size: 14px; }
 .pc-ask__plain-head { margin-bottom: 6px; }
 .pc-ask__plain dl { margin: 0; display: grid; gap: 5px; }
