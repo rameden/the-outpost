@@ -4,7 +4,9 @@
 // again keeps its card: the second asking waits for the first, and the yes reaches it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fake, start, tool, sleep } from "../../tests/helpers/acp-runner.ts";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { dir, fake, logged, setCampProgressForTests, start, tool, sleep } from "../../tests/helpers/acp-runner.ts";
 
 const { ask, askOnThePage, openAsks, answerAsk, wasWithdrawn } = await import("../services/run/ask.service.ts");
 const { withExpedition } = await import("../services/run/context.service.ts");
@@ -15,11 +17,15 @@ const events: any[] = [];
 onEvent((e) => events.push(e));
 const ran: string[] = [];
 const bash = tool("bash", async ({ command }: any) => ((await ask({ kind: "shell", title: "Run it?", body: command })) === "y" ? (ran.push(command), `ran ${command}`) : "declined"));
-const until = async (what: () => boolean) => { for (let i = 0; i < 300 && !what(); i++) await sleep(10); assert.ok(what()); };
+const until = async (what: () => boolean) => { for (let i = 0; i < 3000 && !what(); i++) await sleep(10); assert.ok(what()); };
+// The runner goes on past its first asking once this file is there, and it's put there as the card
+// goes up: how long the runner and its bridge take to start decides nothing.
+const UP = join(dir, "card-up");
+onEvent((e) => { if (e.type === "ask") writeFileSync(UP, ""); });
 const cardFor = (command: string) => events.find((e) => e.type === "ask" && e.body === command);
-function go(steps: any[], http: boolean, signal?: AbortSignal) {
-  ran.length = 0; events.length = 0;
-  fake({ http, steps });
+function go(steps: any[], http: boolean, signal?: AbortSignal, progress = false) {
+  ran.length = 0; events.length = 0; rmSync(UP, { force: true });
+  fake({ http, progress, steps });
   const p = withExpedition({ id: `acp-${Math.random()}`, signal }, () => start({ tools: [bash], signal }).p);
   let status = "running";
   p.then((r) => { status = r.status; }, (e) => { status = `failed: ${e.message}`; });
@@ -38,8 +44,8 @@ async function withdrawn(command: string) {
   assert.ok(!ran.includes(command), `${command} didn't run`);
 }
 // The runner sends `touch c` and doesn't wait for its answer: what comes next is up to the test.
-const asked = (command = "touch c") => ({ script: [["ask", "k", "bash", { command }], ["wait", 300]] });
-const dropped = (command = "touch c") => ({ script: [["ask", "k", "bash", { command }], ["wait", 300], ["drop", "k"], ["wait", 100]] });
+const asked = (command = "touch c") => ({ script: [["ask", "k", "bash", { command }], ["wait", UP]] });
+const dropped = (command = "touch c") => ({ script: [["ask", "k", "bash", { command }], ["wait", UP], ["drop", "k"], ["wait", 100]] });
 
 for (const http of [true, false]) {
   const by = http ? "over HTTP" : "through the stdio bridge";
@@ -71,8 +77,10 @@ for (const http of [true, false]) {
   });
 
   test(`the runner gives up on the call and asks it again (${by}): the card stays, and the yes reaches the second asking`, async () => {
-    const r = go([{ tool: { name: "bash", args: { command: "deploy" } }, giveUp: 300 }, { say: " Done." }], http);
-    await sleep(700);
+    const r = go([{ tool: { name: "bash", args: { command: "deploy" } }, giveUp: UP }, { say: " Done." }], http, undefined, true);
+    // The camp tells each asking it holds that it's still going: once the second is told, it waits on the first.
+    setCampProgressForTests(20);
+    await until(() => JSON.stringify(logged()).includes("p-t2"));
     assert.equal(r.status(), "running");
     assert.deepEqual(openAsks().map((q) => q.body), ["deploy"], "one card, still up");
     assert.equal(answerAsk(openAsks()[0].id, "y"), true);
@@ -102,7 +110,7 @@ test("a card on a runner that nobody answers lapses: it comes down as lapsed, an
   mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
   try {
     let p!: Promise<{ status: string }>;
-    ran.length = 0; events.length = 0;
+    ran.length = 0; events.length = 0; rmSync(UP, { force: true });
     fake({ http: true, steps: [asked(), { wait: 5000 }] });
     enqueue({ label: "acp-lapse", run: (signal, id) => (p = withExpedition({ id, signal }, () => start({ tools: [bash], signal }).p)) });
     await until(() => openAsks().length === 1);
