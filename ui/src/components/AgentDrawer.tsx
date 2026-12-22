@@ -11,7 +11,7 @@ import { api, errorText, outputUrl } from "../services/api.service.ts";
 import { sendOnce } from "../services/sendonce.service.ts";
 import { liveEnd, liveKey, type CrewStatus } from "../feed/reducer.ts";
 import { useFeed, type FeedStore, type RunEvent } from "../feed/store.ts";
-import { cClass, clock, dayLabel, isImagePath, kTok, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../utils/format.ts";
+import { cClass, clock, dayLabel, isImagePath, kTok, leadName, plural, shortModel, spaced, stripFrontmatter, took, when, moneySaid, moneyShort } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { AgentDetail, CampEvent, CampState, SendResult, Transcript, TranscriptPart } from "../types/camp.ts";
 import type { OpenPicker } from "./Crew.tsx";
@@ -178,7 +178,7 @@ function Run({ a, q }: { a: AgentDetail; q: AgentDetail["runs"][number] }) {
         <time>{when(q.time)}</time>
       </div>
       <div className="agent-run__meta">
-        <b>{costWords(q.runtime, money(q.cost))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(u.input + u.cacheRead + u.cacheWrite)} in · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
+        <b>{costWords(q.runtime, moneySaid(q.cost, q.guessedUsd))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(u.input + u.cacheRead + u.cacheWrite)} in · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
       </div>
       <Clamp><b>Asked</b> {q.task}</Clamp>
       <Clamp><b>Result</b> {q.result}</Clamp>
@@ -365,7 +365,7 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
           status: st.status, statusLine: status,
           model: `${shortModel(a.model)} · ${a.effort}`, modelCustom: a.overridden, onModel: (button) => { if (character) onOpenPicker(character, button); },
           level: `Lv ${Math.floor(a.xp / 50) + 1} · ${a.xp} XP`,
-          runs: a.stats.runs, done: a.stats.successRate ?? undefined, cost: money(a.stats.cost),
+          runs: a.stats.runs, done: a.stats.successRate ?? undefined, cost: moneyShort(a.stats.cost, a.stats.guessed),
         } : {})}
         tabs={a ? <Tabs label={`${name}'s page`} tabs={TABS.map(([id, label]) => ({ id, label, ...(id === "runs" && a.stats.runs > 0 ? { count: a.stats.runs } : {}) }))} value={tab} onChange={(t) => setTab(t as AgentTab)} /> : undefined}
         foot={tab === "chat" ? (

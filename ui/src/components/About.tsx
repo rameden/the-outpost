@@ -2,7 +2,7 @@
 // tools, skills and workspace. The About tab of their page (AgentDrawer.tsx), and the member's
 // info in Settings.
 
-import { money, took, when } from "../utils/format.ts";
+import { money, took, when, guessLine } from "../utils/format.ts";
 import type { AgentDetail } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { Facts, Pill, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
@@ -14,7 +14,7 @@ export function About({ a }: { a: AgentDetail }) {
       <StatRow label="Their runs">
         <Stat label="Runs" value={s.runs} />
         <Stat label="Finished" value={s.successRate != null ? `${s.successRate}%` : "–"} />
-        <Stat label="Spent" value={money(s.cost)} />
+        <Stat label="Spent" value={money(s.cost)} foot={guessLine(s.guessed) || undefined} />
         <Stat label="Average run" value={s.avgSeconds != null ? took(s.avgSeconds) : "–"} />
       </StatRow>
       <Facts items={[

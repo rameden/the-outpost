@@ -34,6 +34,7 @@ import { cx } from "../utils/format.ts";
 import { cap, w } from "../utils/words.ts";
 import { GameBar, PausedPill } from "../components/GameBar.tsx";
 import { usePause } from "../hooks/usePause.ts";
+import { useCovers } from "../hooks/useModal.ts";
 import { MODES, type GameProps, type Mode } from "./modes.ts";
 import { Sortie } from "./Sortie.tsx";
 import { lookOf, skinFor, type Look } from "./skins.ts";
@@ -71,6 +72,7 @@ export function Barnstorm({ onClose, paused, onPause, onResume }: { onClose: () 
   const [mode, setMode] = useState<Mode>("wreck");
   const [own, setOwn] = useState(false);
   const game: GameProps = { paused: paused ?? own, onPause: onPause ?? (() => setOwn(true)), onResume: onResume ?? (() => setOwn(false)), onClose, onMode: setMode };
+  useCovers(!game.paused); // what's under it isn't in front of you
   return mode === "sortie" ? <Sortie {...game} /> : <WreckThePage {...game} />;
 }
 

@@ -111,3 +111,8 @@ test("ships hold along the rim a few degrees apart, centred on the same place ho
   expect((four[0] + four[3]) / 2).toBe(215);
   expect(shipAt(0, SHIPS + 10)).toBe(shipAt(0, SHIPS)); // no more than the ones drawn are spread
 });
+
+test("a crew member's share of the day says when part of it is a guess", () => {
+  expect(spendLine({ cost: 2, share: 0.5, guessed: 0.5 })).toMatch(/^\$2\.00 \(part guess\) · 50% of/);
+  expect(spendLine({ cost: 2, share: 0.5 })).toMatch(/^\$2\.00 · 50% of/);
+});

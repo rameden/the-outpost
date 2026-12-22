@@ -45,6 +45,7 @@ export type CliResult = {
   turns: number;
   usage: CliUsage;
   costUsd: number;
+  guessedUsd?: number;             // how much of costUsd was counted at the stand-in price (costs.service.ts)
   spentLive: number;               // how much of costUsd was already reported through onSpend
   // What only a runner says of its run. usageEstimated: its CLI reported no token counts, so
   // these are worked out from the text. metered: on an API key (costUsd is what it cost); false:
@@ -55,4 +56,4 @@ export type CliResult = {
 
 // A run that failed part-way still used tokens: the error carries what it had spent.
 // ownTool: a runner was ended for using a tool of its own, and this is what the tool said it was.
-export type CliFailure = Error & { partial?: Pick<CliResult, "text" | "turns" | "usage" | "costUsd" | "spentLive" | "metered">; ownTool?: string };
+export type CliFailure = Error & { partial?: Pick<CliResult, "text" | "turns" | "usage" | "costUsd" | "guessedUsd" | "spentLive" | "metered">; ownTool?: string };

@@ -30,7 +30,7 @@ const slow = http.createServer((req, res) => {
 process.env.PROVIDER_BASE_URL_GROQ = await listenLocally(slow);
 delete process.env.GROQ_API_KEY;
 
-const { askSmall, askSmallFully, SmallJobEnded, thinksHow, SMALL_MODEL, THINKING_ROOM } = await import("./small.provider.ts");
+const { askSmall, askSmallFully, smallRoutes, SmallJobEnded, thinksHow, SMALL_MODEL, THINKING_ROOM } = await import("./small.provider.ts");
 const { useQueryForTests } = await import("./claude-code.provider.ts");
 const { connectProvider, disconnectProvider } = await import("./providers.provider.ts");
 const { listModels } = await import("./models.provider.ts");
@@ -200,4 +200,43 @@ test("what a small job costs goes to the run it was asked in, and to nobody when
   await askSmall("S", "x", 40, { onSpent: (s) => { told = s; } });
   assert.equal(told.costUsd, loose.costUsd);
   assert.equal(recentQuests(50).length, before, "whoever keeps its own record gets no second line");
+});
+
+// ---------- Auto: the next route on a reply that's no answer ----------
+test("on Auto, a reply that was refused or came back empty goes to the next route, once; one cut off is kept", async () => {
+  const claude = ROUTES.find((r) => r.name === "the Anthropic API")!.ways, groq = ROUTES.find((r) => r.name === "another provider")!.ways;
+  try {
+    await ROUTES.find((r) => r.name === "another provider")!.on();
+    auto.resetHealthForTests();
+    setSmallModel("auto:economy");
+    const routes = (await smallRoutes("Name it.", "The words", 40)).map((r) => r.model);
+    assert.equal(routes.length, 2, JSON.stringify(routes));
+    // Which of the two comes first is the router's to say: each is told how to end by its place.
+    const place = (n: number) => (/^claude-/.test(routes[n]) ? claude : groq);
+    const ask = async (first: keyof Ways, second: keyof Ways) => {
+      place(0)[first](); place(1)[second]();
+      api.seen.length = 0; groqBody = undefined;
+      const r = await askSmallFully("Name it.", "The words", 40);
+      return [r.ended, r.model === routes[0] ? "first" : "second", api.seen.length + (groqBody ? 1 : 0)];
+    };
+    assert.deepEqual(await ask("refused", "done"), ["done", "second", 2]);
+    assert.deepEqual(await ask("empty", "done"), ["done", "second", 2]);
+    assert.deepEqual(await ask("done", "done"), ["done", "first", 1]);
+    assert.deepEqual(await ask("cut_off", "done"), ["cut_off", "first", 1], "it has text to use, and another model would be held to the same cap");
+    const both = await ask("refused", "refused");
+    assert.deepEqual([both[0], both[2]], ["refused", 2], "two in a row is the answer: whoever asked falls back");
+  } finally { disconnectProvider("groq"); setSmallModel(null); auto.resetHealthForTests(); }
+});
+
+test("on Auto, a refusal is still what's said when the next route can't be reached", async () => {
+  const other = ROUTES.find((r) => r.name === "another provider")!;
+  try {
+    await other.on();
+    auto.resetHealthForTests();
+    setSmallModel("auto:economy");
+    const claudeFirst = /^claude-/.test((await smallRoutes("Name it.", "The words", 40))[0].model);
+    if (claudeFirst) { anthropicSays("No.", "refusal")(); groqSays = [{ error: { message: "no such model", code: 400 } }]; }
+    else { other.ways.refused(); script = () => ({ status: 400, message: "no" }); }
+    assert.equal((await askSmallFully("Name it.", "The words", 40)).ended, "refused");
+  } finally { disconnectProvider("groq"); setSmallModel(null); auto.resetHealthForTests(); }
 });

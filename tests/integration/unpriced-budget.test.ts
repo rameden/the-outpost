@@ -33,7 +33,7 @@ const base = await listenLocally(server);
 for (const id of ["GROQ", "OPENROUTER"]) { process.env[`PROVIDER_BASE_URL_${id}`] = base; process.env[`${id}_API_KEY`] = "good-key-123456"; }
 
 const { runDirect } = await import("../../src/services/run/quartermaster.service.ts");
-const { setAgentSettings, setBudgetUsd, setSmallModel } = await import("../../src/services/outposts/settings.service.ts");
+const { setAgentSettings, setBudgetUsd, setModelPrice, setSmallModel } = await import("../../src/services/outposts/settings.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { allQuests } = await import("../../src/stores/questlog.store.ts");
 const { questTally } = await import("../../src/services/outposts/questtally.service.ts");
@@ -53,8 +53,8 @@ test("a run on a model with no known price stops at its budget, and says what it
   const r = (await runDirect("scout", "Read the notes"))!;
   assert.equal(r.status, "over_budget");
   assert.equal(asked, 2, "stopped once the budget was reached");
-  assert.match(r.text, /reached its \$1\.00 budget\. The price of llama-fast isn't known, so its use was counted at \$10 in \/ \$50 out per million tokens.*Settings → Limits & budget/s);
-  assert.deepEqual(notices(), ["The price of llama-fast isn't known, so its use counts towards the $1.00 budget at $10 in / $50 out per million tokens, the dearest price listed."], "said once, at the start");
+  assert.match(r.text, /reached its \$1\.00 budget\. The price of llama-fast isn't known, so its use was counted at \$10 in \/ \$50 out per million tokens.*Settings → Limits & budget.*Settings → Models → Prices you've set/s);
+  assert.deepEqual(notices(), ["The price of llama-fast isn't known, so its use counts towards the $1.00 budget at $10 in / $50 out per million tokens, the dearest price listed. Say what it costs, or that it's free, in Settings → Models → Prices you've set."], "said once, at the start");
   const cost = allQuests().filter((q) => q.model === "groq:llama-fast").reduce((n, q) => n + (q.costUsd ?? 0), 0);
   assert.ok(Math.abs(cost - 1) < 1e-9, `logged as ${cost}, not as nothing`);
   const t = questTally(allQuests());
@@ -77,6 +77,21 @@ test("one of OpenRouter's free models costs nothing, so a budget doesn't stop it
   assert.equal(r.status, "done");
   assert.deepEqual(notices(), []);
   assert.equal(questTally(allQuests()).guessed.total, before, "and none of it is a guess");
+});
+
+test("a model you've said is free, or the price of, is counted at that, and nothing is said", async () => {
+  setAgentSettings("scout", { model: "groq:llama-fast" });
+  setBudgetUsd(1);
+  const before = questTally(allQuests()).guessed.total;
+  setModelPrice("groq:", { input: 0, output: 0 });
+  assert.equal((await runDirect("scout", "Read the notes"))!.status, "done");
+  asked = 0;
+  setModelPrice("groq:llama-fast", { input: 5, output: 50 }); // $0.30 a reply
+  assert.equal((await runDirect("scout", "Read the notes"))!.status, "over_budget");
+  assert.equal(asked, 4);
+  assert.deepEqual(notices(), []);
+  assert.equal(questTally(allQuests()).guessed.total, before);
+  setModelPrice("groq:llama-fast", null); setModelPrice("groq:", null);
 });
 
 test("a small job on such a model takes from the budget of the run it's asked in, and marks it", async () => {

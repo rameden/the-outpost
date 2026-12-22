@@ -546,10 +546,10 @@ test("is it paying off: what the checking found and used, counted from the recor
   assert.deepEqual(p.reviews, { asked: 2, findings: 2, blockers: 1, sentBack: 1, clean: 1 });
   assert.equal(p.opinions, 1, "the second opinion from earlier in the conversation");
   assert.equal(p.fixups, 1);
-  assert.deepEqual(p.usage.work, { runs: 1, cost: 6 });
-  assert.deepEqual(p.usage.review, { runs: 2, cost: 2 });
-  assert.deepEqual(p.usage.opinion, { runs: 1, cost: 0.5 });
-  assert.deepEqual(p.usage.fixup, { runs: 1, cost: 1.5 });
+  assert.deepEqual(p.usage.work, { runs: 1, cost: 6, guessed: 0 });
+  assert.deepEqual(p.usage.review, { runs: 2, cost: 2, guessed: 0 });
+  assert.deepEqual(p.usage.opinion, { runs: 1, cost: 0.5, guessed: 0 });
+  assert.deepEqual(p.usage.fixup, { runs: 1, cost: 1.5, guessed: 0 });
   assert.equal(p.total, 10);
   assert.equal(p.checkingShare, 40, "reviews, second opinions and fix-ups, as a share of everything");
   assert.deepEqual({ ...p.prs, medianHoursToPr: null }, { seen: 1, merged: 1, open: 0, feedbackRounds: 1, medianHoursToPr: null });

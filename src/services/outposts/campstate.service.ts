@@ -1,12 +1,12 @@
 // What mission control's panels are sent: the whole state of the camp (GET /api/state) and one
 // crew member in detail (GET /api/agent). The page imports these types (ui/src/types/camp.ts).
-import { priceKnown, STAND_IN_LABEL } from "../run/costs.service.js";
+import { STAND_IN_LABEL } from "../run/costs.service.js";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
-import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
+import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, modelPrices, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { questTally } from "./questtally.service.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -34,6 +34,7 @@ import { alwaysFor } from "../skills/skillpacks.service.js";
 import { jobProblem, loadJobs, nextRunOf, scriptApproved } from "../jobs/jobs.service.js";
 import { inboxEntries, inboxUnread, schedulerOwner } from "../jobs/scheduler.service.js";
 import { loadTriggers } from "../jobs/triggers.service.js";
+import { peopleOf } from "../integrations/ticketpeople.service.js";
 import { GENERAL, history, historyVersion } from "../projects/conversations.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { campHooks, repoHooksOf } from "../run/hooks.service.js";
@@ -53,7 +54,7 @@ import { DEFAULT_MODEL, offeredDefault, resolveModel } from "../../providers/mod
 import { claudeLogin } from "../../providers/claude-code.provider.js";
 import { anthropicKeyState, providersState } from "../../providers/providers.provider.js";
 import { runnerHidden } from "../../providers/acp.provider.js";
-import { allQuests, isSmall, recentQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isSmall, recentQuests, questCost, spendOf, type QuestEntry } from "../../stores/questlog.store.js";
 import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
 import { pauseState } from "../../stores/pause.store.js";
 import { isMissing, noteUnread, unreadFiles, UnreadableFile } from "../../utils/atomic.js";
@@ -107,13 +108,13 @@ function spending(quests: ReturnType<typeof questTally>) {
   // Learning reviews (learning.service.ts) are logged apart from the runs they looked at, so they're added
   // here: the totals are everything spent, and `reviews` is how much of each was reviews.
   const reviews = { today: 0, week: 0, total: 0, count: 0 };
-  const guessed = { ...quests.guessed, at: STAND_IN_LABEL }; // (how much of it is at the stand-in price)
+  const guessed = { ...quests.guessed, byAgent: { ...quests.guessed.byAgent }, at: STAND_IN_LABEL }; // (how much of it is at the stand-in price)
   for (const r of part(() => learningReviews(), [])) {
     const c = r.costUsd, t = new Date(r.time).getTime();
     total += c; reviews.total += c; reviews.count += r.count ?? 1;
-    const guess = r.kind !== "past" && !priceKnown(r.model) ? c : 0; // (the sum of the old ones names no model)
+    const guess = r.guessedUsd ?? 0;
     guessed.total += guess;
-    if (t >= day.getTime()) { today += c; reviews.today += c; guessed.today += guess; const who = CREW[r.agent as CrewId]?.name; if (who) byAgent[who] = (byAgent[who] ?? 0) + c; }
+    if (t >= day.getTime()) { today += c; reviews.today += c; guessed.today += guess; const who = CREW[r.agent as CrewId]?.name; if (who) { byAgent[who] = (byAgent[who] ?? 0) + c; if (guess) guessed.byAgent[who] = (guessed.byAgent[who] ?? 0) + guess; } }
     if (now - t < 7 * 86_400_000) { week += c; reviews.week += c; guessed.week += guess; }
   }
   return { today, week, total, byAgent, reviews, small: quests.small, guessed };
@@ -162,7 +163,7 @@ export async function agentDetail(id: CrewId) {
   const { model, effort } = resolveModel({ id, model: spec.model, effort: spec.effort });
   const runs = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => currentName(q.character) === c.name).reverse();
   const done = runs.filter((r) => r.status === "done").length;
-  const costs = runs.map((r) => questCost(r));
+  const spent = spendOf(runs);
   ensureWorkspace(id);
   const memoryFile = workspace(id).memory;
   const mcp = takesQuests(id) ? await mcpToolsFor(id, undefined, { looking: true }) : []; // Velocity's crew member works the app, and no connector
@@ -186,11 +187,11 @@ export async function agentDetail(id: CrewId) {
       runs: runs.length,
       done,
       successRate: runs.length ? Math.round((100 * done) / runs.length) : null,
-      cost: costs.reduce((a, b) => a + b, 0),
+      cost: spent.usd, guessed: spent.guessed, // guessed: how much of it is on a model whose price wasn't known
       avgSeconds: runs.length ? Math.round(runs.reduce((s, r) => s + r.seconds, 0) / runs.length) : null,
       lastActive: runs[0]?.time ?? null,
     },
-    runs: linked.slice(0, 100).map((r, i) => ({ ...r, cost: costs[i] })),
+    runs: linked.slice(0, 100).map((r) => ({ ...r, cost: questCost(r) })),
     sessions: recentSessions(id, 60),
     memory: existsSync(memoryFile) ? readFileSync(memoryFile, "utf8").replace(/^# .*\n+/, "") : "",
     outputs: listOutputs(id),
@@ -323,6 +324,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       learning: learning(), // the learning review and the skills curator (Settings → Skills)
       smallModel: smallModel(),
       autoExclude: autoExcluded(), // models Auto never picks
+      modelPrices: modelPrices(), // what you've said other providers' models cost (costs.service.ts)
       jiraWrite: writeBackSettings(),
       standup: standupSettings(),
       linearWrite: linearWriteSettings(),
@@ -372,6 +374,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     historyVersion: historyNow, // (read after `history`, which may change it)
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)
     linear: linearStatus(), // the same for Linear (never the key)
+    ticketPeople: { jira: peopleOf("jira"), linear: peopleOf("linear") }, // whose tickets count when nobody is watching, per tracker, beside your own (ticketpeople.service.ts)
     figma: figmaStatus(),   // and for Figma (never the token)
     slack: slackStatus(), // whether Slack is on, who may use it, and whether it's connected (never a token)
     gcal: calendarStatus(), // whether your Google Calendar is linked, as whom, and whether the crew may add events (never a token)

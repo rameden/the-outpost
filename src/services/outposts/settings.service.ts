@@ -11,6 +11,7 @@ import { DEFAULT_PACK, isPack } from "../../shared/packs.js";
 import { oneLine } from "../../utils/text.js";
 import { AUTO_SETTINGS, type AutoSetting } from "../memory/levels.service.js";
 import { campFile } from "../../config/paths.js";
+import { pricesFrom } from "../run/costs.service.js";
 
 export const SETTINGS_PATH = campFile("settings.json");
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -68,6 +69,7 @@ type Settings = {
   standup?: { boardId?: number; people?: StandupPersonSetting[]; hidden?: string[] }; // Standup view: Jira board, saved route order, hidden people (standup.service.ts)
   linearFilter?: LinearFilter; // which Linear issues are pulled in (linear.service.ts); yours and not done unless set
   linearWrite?: JiraWrite; // what the camp may write to Linear (linear.service.ts): the same moments as Jira's; nothing unless "on"
+  ticketPeople?: { jira?: TicketPerson[]; linear?: TicketPerson[] }; // whose tickets and comments count when nobody is watching, per tracker, beside your own (ticketpeople.service.ts); nobody's unless listed
   providersApproved?: string[];             // other providers you've said may be sent confidential projects' work (approved where you work, say)
   smallModel?: string;                      // what does the camp's own small jobs (titles, tidying a memory, suggestions): a Claude model, or "<provider>:<model>", or "auto"
   memoryCare?: { tidy?: boolean; suggest?: boolean; auto?: AutoSetting; generalFeedback?: boolean }; // looking after what the crew remembers (see keeping.service.ts; auto: levels.service.ts; generalFeedback: feedback.service.ts)
@@ -84,6 +86,7 @@ type Settings = {
   // inFull: by way of connecting, whether the last check that passed found its reports of the camp's tools carrying the tool's name and input (reportsInFull).
   runners?: Record<string, { on?: boolean; connect?: string; auto?: string[]; held?: Record<string, string>; inFull?: Record<string, boolean> }>;
   autoExclude?: string[];  // models (or id prefixes, like "openrouter:") Auto never picks (routing.service.ts); set in Settings → Models, or by hand
+  modelPrices?: Record<string, ModelPrice>; // what another provider's model costs you, by id ("groq:kimi-k3") or for all of a provider's ("groq:"); 0 and 0 is free (costs.service.ts)
   processes?: { perRun?: number; perCamp?: number }; // the crew's background processes (procs.service.ts): how many one run, and the whole outpost, may have running
 };
 // Writing to Jira is off unless you turn it on. With it on, the camp comments on a ticket when
@@ -577,6 +580,34 @@ export function setLinearWrite(w: WriteInput) {
     save(s);
   });
 }
+// The people whose tickets and comments count in work nobody is watching, per tracker, by the
+// tracker's own id for each (a name can be changed by its owner; the id can't) with the name they
+// were added under. Your own account always counts and isn't kept here. What's kept is only ever
+// what you put there: ticketpeople.service.ts is the rule that reads it.
+export type TicketPerson = { id: string; name: string; email?: string; kind?: "app" | "customer" | "guest" };
+export const TICKET_PEOPLE_MAX = 200;
+const cleanPeople = (list: unknown): TicketPerson[] => {
+  const out = new Map<string, TicketPerson>();
+  for (const p of Array.isArray(list) ? list : []) {
+    const id = oneLine((p as { id?: unknown })?.id, 128);
+    if (!id || out.has(id)) continue;
+    const sent = (p as { email?: unknown })?.email, email = typeof sent === "string" && sent.includes("@") ? oneLine(sent, 200) : "", kind = (p as { kind?: unknown })?.kind;
+    out.set(id, { id, name: oneLine((p as { name?: unknown })?.name, 120) || id, ...(email ? { email } : {}), ...(kind === "app" || kind === "customer" || kind === "guest" ? { kind } : {}) });
+    if (out.size >= TICKET_PEOPLE_MAX) break;
+  }
+  return [...out.values()];
+};
+export const ticketPeople = (tracker: "jira" | "linear"): TicketPerson[] => cleanPeople(read().ticketPeople?.[tracker]);
+export function setTicketPeople(tracker: "jira" | "linear", people: unknown): TicketPerson[] {
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = cleanPeople(people), all = { ...(s.ticketPeople ?? {}) };
+    if (next.length) all[tracker] = next; else delete all[tracker];
+    if (Object.keys(all).length) s.ticketPeople = all; else delete s.ticketPeople;
+    save(s);
+    return next;
+  });
+}
 export const LINEAR_FILTER_DEFAULT: Required<LinearFilter> = { team: "", state: "", assignee: "me", label: "" };
 export const linearFilter = (): Required<LinearFilter> => ({ ...LINEAR_FILTER_DEFAULT, ...own(read().linearFilter ?? {}) });
 export function setLinearFilter(f: { team?: unknown; state?: unknown; assignee?: unknown; label?: unknown }) {
@@ -640,6 +671,32 @@ export function setAutoExcluded(model: string, on: boolean) {
     const next = new Set(autoExcluded());
     if (on) next.delete(model); else next.add(model);
     if (next.size) s.autoExclude = [...next].sort(); else delete s.autoExclude;
+    save(s);
+  });
+}
+
+// What other providers' models cost you, in dollars per million tokens, for the ones no price is
+// listed for (costs.service.ts) or where yours is another: a free tier is 0 and 0. Counted from the
+// next request on; what's already in the log keeps what it cost then. One that can't be read as a
+// price is left out, so its model goes on being counted at the stand-in, never as free.
+export type ModelPrice = { input: number; output: number };
+export const PRICE_MAX = 10_000;
+const isPrice = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= PRICE_MAX;
+export function modelPrices(): Record<string, ModelPrice> {
+  const all = read().modelPrices;
+  if (!all || typeof all !== "object" || Array.isArray(all)) return {};
+  return Object.fromEntries(Object.entries(all).filter(([id, p]) => id.indexOf(":") > 0 && isPrice(p?.input) && isPrice(p?.output)).map(([id, p]) => [id, { input: p.input, output: p.output }]));
+}
+pricesFrom(modelPrices);
+// Null takes the price back out.
+export function setModelPrice(id: string, price: { input: unknown; output: unknown } | null) {
+  if (id.indexOf(":") < 1) throw new Error("Only another provider's model takes a price: Claude's are listed already.");
+  if (price && !(isPrice(price.input) && isPrice(price.output))) throw new Error(`A price is two numbers from 0 to ${PRICE_MAX}: dollars per million tokens in, and out.`);
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    const next = modelPrices();
+    if (price) next[id] = { input: price.input as number, output: price.output as number }; else delete next[id];
+    if (Object.keys(next).length) s.modelPrices = next; else delete s.modelPrices;
     save(s);
   });
 }

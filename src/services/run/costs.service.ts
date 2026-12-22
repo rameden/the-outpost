@@ -64,14 +64,35 @@ const RATES: Record<string, Rate> = {
 
 // Dated ids (claude-haiku-4-5-20251001) share their family's price, and so does Claude Code's 1M mark
 // (claude-opus-5-6[1m]): the long context costs nothing extra.
-export function rateOf(model: string): Rate | undefined {
-  const id = model.replace(/\[1m\]$/i, "");
+const plainId = (model: string) => model.replace(/\[1m\]$/i, "");
+function listedRate(model: string): Rate | undefined {
+  const id = plainId(model);
   return RATES[id] ?? RATES[id.replace(/-\d{8}$/, "")];
+}
+
+// The prices you've set for other providers' models (Settings → Models), by model ("groq:kimi-k3")
+// or for every model a provider has ("groq:"). The settings hand them over as they load
+// (settings.service.ts): this file is under them and can't ask. Nothing of a price you set is said
+// about its cache, so what's read from it is counted like any other input.
+let pricesYouSet: () => Record<string, { input: number; output: number }> = () => ({});
+export function pricesFrom(read: typeof pricesYouSet) { pricesYouSet = read; }
+function setRate(key: string): Rate | undefined {
+  const all = pricesYouSet();
+  const r = Object.hasOwn(all, key) ? all[key] : undefined;
+  return r && { input: r.input, output: r.output, cacheRead: r.input };
+}
+
+// A model's own price: the one you set for it, else the listed one, else the one you set for its provider.
+export function rateOf(model: string): Rate | undefined {
+  const provider = model.slice(0, model.indexOf(":") + 1); // "" for Claude's, whose prices are the listed ones
+  if (!provider) return listedRate(model);
+  return setRate(model) ?? listedRate(model) ?? setRate(provider);
 }
 
 export function priceLabel(model: string): string | undefined {
   const r = rateOf(model);
   if (!r) return undefined;
+  if (!r.input && !r.output) return "free";
   const f = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
   return `${f(r.input)} / ${f(r.output)}`;
 }
@@ -82,29 +103,50 @@ export function priceLabel(model: string): string | undefined {
 // beside a model (priceLabel) stays blank until its real price is listed here. The same goes for
 // a DeepSeek or OpenAI model that isn't listed yet, so a new one may be counted high until it's added.
 // Any other provider's model has no known price (STAND_IN_RATE, below).
-const FAMILIES = ["fable", "mythos", "opus", "sonnet", "haiku"];
+const dearestOf = (prefix: string): Rate | undefined =>
+  Object.entries(RATES).filter(([id]) => id.startsWith(prefix)).map(([, r]) => r).sort((a, b) => b.input - a.input)[0];
+// The family is read from a Claude id however it's written: claude-opus-5-9, claude-3-5-haiku-20241022,
+// and Claude Code's own short names (opus, sonnet[1m], opusplan).
+const FAMILY = /^(?:claude-)?(?:\d[\d.-]*-)?(fable|mythos|opus|sonnet|haiku)(?:plan)?(?![a-z:/])/i;
 function estimateRate(model: string): Rate | undefined {
-  const family = FAMILIES.find((f) => model.startsWith(`claude-${f}-`));
-  const prefix = family ? `claude-${family}-` : model.startsWith("deepseek:") ? "deepseek:" : model.startsWith("openai:") ? "openai:" : null;
-  if (!prefix) return undefined;
-  return Object.entries(RATES).filter(([id]) => id.startsWith(prefix)).map(([, r]) => r).sort((a, b) => b.input - a.input)[0];
+  const family = FAMILY.exec(plainId(model))?.[1].toLowerCase();
+  if (family) return dearestOf(`claude-${family}-`);
+  return model.startsWith("deepseek:") ? dearestOf("deepseek:") : model.startsWith("openai:") ? dearestOf("openai:") : undefined;
 }
 
 // A model nothing is known about the price of (Gemini's, Groq's, a new maker's) is counted at the
 // dearest price in the table, each part of it. Counted as nothing, a run on one would never reach
 // its budget; counted high, it stops early, and what it's said to have cost is said to be a guess
-// wherever it's shown. So a free tier's use is counted too: nothing here can tell it's free.
+// wherever it's shown. A free tier's use is counted too, until you say it's free (pricesYouSet): whether
+// your key is on one is between you and the provider, and nothing it answers says so.
 export const STAND_IN_RATE: Rate = Object.values(RATES).reduce<Required<Omit<Rate, "over">>>((top, r) => ({
   input: Math.max(top.input, r.input), output: Math.max(top.output, r.output), cacheRead: Math.max(top.cacheRead, r.cacheRead ?? r.input * 0.1),
 }), { input: 0, output: 0, cacheRead: 0 });
 export const STAND_IN_LABEL = `$${STAND_IN_RATE.input} in / $${STAND_IN_RATE.output} out per million tokens`;
 
-// OpenRouter's free models say so in their names, and are the only ones free for certain.
+// A model its provider marks as free: OpenRouter's say so in their names, or are listed there at
+// nothing in and nothing out (providers.provider.ts hands those over each time it reads the list).
 const FREE: Rate = { input: 0, output: 0, cacheRead: 0 };
-const isFree = (model: string) => /^openrouter:.*[:/]free$/.test(model);
+const listedFree = new Map<string, Set<string>>(); // provider → its models marked free, as last listed
+export function noteFree(provider: string, ids: string[]) { listedFree.set(provider, new Set(ids)); }
+const isFree = (model: string) => /^openrouter:.*[:/]free$/.test(model) || !!listedFree.get(model.slice(0, model.indexOf(":")))?.has(model.slice(model.indexOf(":") + 1));
+
+// Where to say what a model costs, for whatever says its price isn't known.
+export const SET_PRICE = "Say what it costs, or that it's free, in Settings → Models → Prices you've set.";
 
 // Whether what this model costs is its own price (or its family's dearest, or free), and not the stand-in.
 export const priceKnown = (model: string) => isFree(model) || !!(rateOf(model) ?? estimateRate(model));
+
+// How much of what this model was counted at is a guess: all of it at the stand-in, none of it otherwise.
+// It's worked out as the money is counted and kept beside it (guessedUsd, on every log line), since the
+// model may have a price by the time somebody reads the line.
+export const guessOf = (model: string, usd: number): number => (priceKnown(model) ? 0 : usd);
+// A cost as a record keeps it: the money, and the part of it that's a guess when there is one.
+export const guessed = (usd: number | undefined): { guessedUsd?: number } => (usd && usd > 0 ? { guessedUsd: usd } : {});
+export const counted = (model: string, usd: number): { costUsd: number; guessedUsd?: number } => ({ costUsd: usd, ...guessed(guessOf(model, usd)) });
+// What a run came to, as a record keeps it: its own figures when it has them, else worked out from its tokens.
+export const costKept = (r: { model: string; usage: Usage; costUsd?: number; guessedUsd?: number }) =>
+  (r.costUsd != null ? { costUsd: r.costUsd, ...guessed(r.guessedUsd) } : counted(r.model, plainCostOf(r.model, r.usage)));
 
 const chargedAt = (model: string): Rate => rateOf(model) ?? estimateRate(model) ?? (isFree(model) ? FREE : STAND_IN_RATE);
 
@@ -143,6 +185,15 @@ export function costOf(model: string, u: Usage): number {
 // up, where nothing says how long each prompt was. Low, then, when some were past a price step.
 export function plainCostOf(model: string, u: Usage): number {
   return tokenCost(chargedAt(model), u) + searchCost(u);
+}
+
+// What a line in the quest log cost when it was written without its cost, by an outpost from before
+// a model with no listed price was counted at the stand-in. What it showed then is what it still
+// shows: a Claude, DeepSeek or OpenAI model's price, and nothing for the rest. New lines keep their own.
+export function oldCostOf(model: string, u: Usage): number {
+  const family = /^claude-(fable|mythos|opus|sonnet|haiku)-/.test(model) || /^(deepseek|openai):/.test(model);
+  const r = listedRate(model) ?? (family ? estimateRate(model) : undefined);
+  return (r ? tokenCost(r, u) : 0) + searchCost(u);
 }
 
 export const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);

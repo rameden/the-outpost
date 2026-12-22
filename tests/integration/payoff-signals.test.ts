@@ -82,7 +82,7 @@ test("once it's recorded, what's on record is what's counted; runs from before t
   const p = projectPayoff(project.id, 30, now)!;
   assert.deepEqual(p.reviews, { asked: 5, findings: 5, blockers: 0, sentBack: 2, clean: 0 }, "the old one by its wording, the new one by what's on record");
   assert.equal(p.fixups, 3, "one from before recording, two on record");
-  assert.deepEqual(p.usage.fixup, { runs: 2, cost: 2 }, "what they used is still the quest log's");
+  assert.deepEqual(p.usage.fixup, { runs: 2, cost: 2, guessed: 0 }, "what they used is still the quest log's");
 
   // Only what's in the window: looked at over half a day, none of it is.
   const today = projectPayoff(project.id, 0.5, now)!;

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { REPO, enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("settings");
-const { SETTINGS_PATH, approvalLevel, autoExcluded, budgetUsd, memoryCare, setBudgetUsd, setFixAttempts, setMemoryCare, settingsTrouble } = await import("./settings.service.ts");
+const { SETTINGS_PATH, approvalLevel, autoExcluded, budgetUsd, memoryCare, modelPrices, setBudgetUsd, setModelPrice, setFixAttempts, setMemoryCare, settingsTrouble } = await import("./settings.service.ts");
 const { shellRule } = await import("../run/shell.service.ts");
 
 const onDisk = () => JSON.parse(readFileSync(SETTINGS_PATH, "utf8"));
@@ -132,4 +132,19 @@ test("started on settings that can't be read: every command asks, and a save is 
     chmodSync(SETTINGS_PATH, 0o600);
     assert.match(readFileSync(SETTINGS_PATH, "utf8"), /git push\*/, `${how}: your rules are still in the file`);
   }
+});
+
+test("a model's price is kept, taken back, and one that can't be read is left out rather than free", () => {
+  rmSync(SETTINGS_PATH, { force: true });
+  setModelPrice("groq:kimi", { input: 1.5, output: 3 });
+  setModelPrice("gemini:", { input: 0, output: 0 });
+  assert.deepEqual(modelPrices(), { "groq:kimi": { input: 1.5, output: 3 }, "gemini:": { input: 0, output: 0 } });
+  for (const bad of [{ input: -1, output: 1 }, { input: 1, output: NaN }, { input: 1, output: Infinity }, { input: "0", output: 0 }, { input: 1, output: 1e9 }]) assert.throws(() => setModelPrice("groq:kimi", bad), /two numbers/);
+  assert.throws(() => setModelPrice("claude-opus-5-5", { input: 0, output: 0 }), /Claude's are listed/);
+  setModelPrice("groq:kimi", null);
+  assert.deepEqual(onDisk().modelPrices, { "gemini:": { input: 0, output: 0 } });
+  put(JSON.stringify({ ...onDisk(), modelPrices: { "gemini:": { input: null, output: 0 }, "groq:": { input: 0 }, "groq:a": null, "groq:b": { input: 2, output: 4 } } }));
+  assert.deepEqual(modelPrices(), { "groq:b": { input: 2, output: 4 } });
+  put(JSON.stringify({ ...onDisk(), modelPrices: "free" }));
+  assert.deepEqual(modelPrices(), {});
 });

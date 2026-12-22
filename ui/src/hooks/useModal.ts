@@ -22,6 +22,26 @@ const open: HTMLElement[] = [];
 // Each open overlay's way to learn where it now sits, told whenever one opens or closes.
 const watchers = new Set<() => void>();
 const moved = () => watchers.forEach((w) => w());
+// What covers the page without being an overlay with the keyboard in it: a game's haze (useCovers).
+const covers = new Set<object>();
+
+// Whether `el` is in front, as far as the app knows: in the top overlay, or on the page with none open,
+// and with no game over it. A view under another stays drawn and laid out, so where it is on the screen
+// doesn't say this. `onFront` tells when the answer may have changed.
+export const inFront = (el: Element) => !covers.size && (!open.length || open[open.length - 1].contains(el));
+export function onFront(tell: () => void): () => void {
+  watchers.add(tell);
+  return () => { watchers.delete(tell); };
+}
+export function useCovers(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const me = {};
+    covers.add(me);
+    moved();
+    return () => { covers.delete(me); moved(); };
+  }, [active]);
+}
 
 // What Tab can land on: not disabled, not hidden, and (where the browser can say) drawn at all,
 // so a button that CSS hides in this layout isn't taken for the last one.

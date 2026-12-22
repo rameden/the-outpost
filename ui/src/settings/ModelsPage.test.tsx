@@ -354,3 +354,27 @@ test("with CAMP_RUNTIME set for the server, the panel says why it can't be switc
   expect(screen.getByText(/CAMP_RUNTIME=api is set for this server/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Run the crew on/ })).toBeNull();
 });
+
+test("a model's price: said for one or a whole provider, free with its own button, and forgotten", async () => {
+  const at = "$10 in / $50 out per million tokens";
+  const priced = (modelPrices: object, smallModel: string | null = null) => ({ ...state([prov("groq", "Groq", { connected: true, models: 1 })], smallModel), settings: { smallModel, modelPrices } }) as unknown as CampState;
+  const view = render(<ModelsPage S={priced({}, "groq:llama-fast")} refresh={vi.fn()} />);
+  expect(await screen.findByText(new RegExp(`No price is known for Llama Fast, so each small job counts towards a budget at .*${at.slice(1, 6)}`))).toBeTruthy();
+  const pick = async (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name: /^Model to price:/ }));
+    fireEvent.click(await within(screen.getByRole("dialog", { name: "Model to price" })).findByText(name));
+  };
+  // Empty boxes aren't a price of nothing.
+  await pick("Every Groq model");
+  fireEvent.click(screen.getByRole("button", { name: "Save the price" }));
+  expect(await screen.findByText("Give both prices, or press It's free.")).toBeTruthy();
+  expect(posts).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "It's free" }));
+  await waitFor(() => expect(posts).toEqual([{ path: "/api/providers/price", body: { model: "groq:", input: 0, output: 0 } }]));
+  posts.length = 0;
+  view.rerender(<ModelsPage S={priced({ "groq:": { input: 0, output: 0 }, "groq:llama-fast": { input: 0.5, output: 2 } })} refresh={vi.fn()} />);
+  expect(screen.getByText(/Every Groq model: free/)).toBeTruthy();
+  expect(await screen.findByText(/Llama Fast: \$0\.5 in \/ \$2 out/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Forget the price of Every Groq model" }));
+  await waitFor(() => expect(posts).toEqual([{ path: "/api/providers/price", body: { model: "groq:", input: null, output: null } }]));
+});

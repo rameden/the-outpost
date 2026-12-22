@@ -8,13 +8,12 @@
 // about with the clock set back, since a row that had left a window may be in it again.
 import { createHash } from "node:crypto";
 import { currentName } from "../crew/crew.service.js";
-import { priceKnown } from "../run/costs.service.js";
 import { expeditionsFinished, isSmall, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 
 const WEEK_MS = 7 * 86_400_000;
 const FORTNIGHT_MS = 14 * 86_400_000;
 
-type Row = { t: number; cost: number; character: string; small?: string; guessed?: true }; // small: which of the camp's own small jobs it was; guessed: its model's price isn't known (costs.service.ts)
+type Row = { t: number; cost: number; character: string; small?: string; guessed?: number }; // small: which of the camp's own small jobs it was; guessed: how much of it is on a model whose price wasn't known (costs.service.ts)
 type Tally = {
   rows: number; first?: QuestEntry; last?: QuestEntry; // what's been counted: how many, and the rows at either end
   at: number;                                          // when it was last asked for
@@ -38,8 +37,8 @@ function broughtUpTo(all: readonly QuestEntry[], now: number): Tally {
   if (all.length > t.rows) for (const q of all.slice(t.rows)) {
     const cost = questCost(q), at = new Date(q.time).getTime();
     t.total += cost;
-    const guessed = cost > 0 && !priceKnown(q.model); // (a runner on its own sign-in costs nothing, whatever its model)
-    if (guessed) t.guessed += cost;
+    const guessed = q.guessedUsd ?? 0; // (as it was counted: the model may have a price by now)
+    t.guessed += guessed;
     const small = isSmall(q); // (nobody's work, so no XP in it)
     if (small) { t.small.total += cost; t.small.count++; }
     else if (q.status === "done") t.done.set(q.character, (t.done.get(q.character) ?? 0) + 1);
@@ -59,20 +58,21 @@ export function questTally(all: readonly QuestEntry[], now = Date.now()) {
   // Added up afresh from the few rows they cover: taking away what has left would drift.
   let today = 0, week = 0;
   const byAgent: Record<string, number> = {}; // today's, by whose calls they were (Orbit's gauge on each planet)
-  const small = { today: 0, week: 0, ...t.small }, jobs = new Map<string, { what: string; count: number; cost: number }>();
-  const guessed = { today: 0, week: 0, total: t.guessed };
+  const small = { today: 0, week: 0, ...t.small }, jobs = new Map<string, { what: string; count: number; cost: number; guessed: number }>();
+  const guessedBy: Record<string, number> = {};
+  const guessed = { today: 0, week: 0, total: t.guessed, byAgent: guessedBy }; // byAgent: today's, as below
   for (const r of t.week) {
     week += r.cost;
-    if (r.guessed) { guessed.week += r.cost; if (r.t >= day) guessed.today += r.cost; }
+    if (r.guessed) { guessed.week += r.guessed; if (r.t >= day) guessed.today += r.guessed; }
     if (r.small != null) {
       small.week += r.cost;
-      const j = jobs.get(r.small) ?? { what: r.small, count: 0, cost: 0 };
-      j.count++; j.cost += r.cost; jobs.set(r.small, j);
+      const j = jobs.get(r.small) ?? { what: r.small, count: 0, cost: 0, guessed: 0 };
+      j.count++; j.cost += r.cost; j.guessed += r.guessed ?? 0; jobs.set(r.small, j);
     }
     if (r.t < day) continue;
     today += r.cost;
     if (r.small != null) { small.today += r.cost; continue; }
-    if (r.character) { const who = currentName(r.character); byAgent[who] = (byAgent[who] ?? 0) + r.cost; }
+    if (r.character) { const who = currentName(r.character); byAgent[who] = (byAgent[who] ?? 0) + r.cost; if (r.guessed) guessedBy[who] = (guessedBy[who] ?? 0) + r.guessed; }
   }
   // The log keeps the name of the day, so whose it is now is asked each time: a theme or a rename changes it.
   const xp: Record<string, number> = {};

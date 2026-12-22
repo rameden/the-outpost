@@ -13,14 +13,14 @@ import { zeroUsage } from "../../utils/usage.js";
 import { bareToolName as bare } from "../../utils/messages.js";
 
 type Usage = QuestEntry["usage"];
-export type StatsRun = { id: string; task: string; time: string; status: string; by: string; cost: number; seconds: number; turns: number; usage: Usage; quests: number; model?: string };
-export type StatsShare = { name: string; cost: number; tokens: number; runs: number };
+export type StatsRun = { id: string; task: string; time: string; status: string; by: string; cost: number; guessed: number; seconds: number; turns: number; usage: Usage; quests: number; model?: string };
+export type StatsShare = { name: string; cost: number; guessed: number; tokens: number; runs: number }; // guessed: how much of the cost is on a model whose price wasn't known
 // setup: the system prompt, crew notes, memory, skills and tool definitions. They aren't saved with the
 // transcript, so it is estimated from what the run was billed for each call (see setupOf).
 export type ContextPart = { key: "setup" | "request" | "you" | "replies" | "calls" | "results"; tokens: number };
 export type ThreadStats = {
   runs: StatsRun[];
-  total: { cost: number; seconds: number; turns: number; usage: Usage; runs: number; quests: number; estimated: boolean; subscription: Record<string, number> }; // subscription: runs on a runner's own sign-in, by its name (no dollar cost, so not in cost)
+  total: { cost: number; guessed: number; seconds: number; turns: number; usage: Usage; runs: number; quests: number; estimated: boolean; subscription: Record<string, number> }; // subscription: runs on a runner's own sign-in, by its name (no dollar cost, so not in cost)
   crew: StatsShare[];   // by crew member, most expensive first
   models: StatsShare[]; // by model, the same
   tools: { name: string; calls: number }[]; // every tool call in the conversation's transcripts, most used first
@@ -89,20 +89,20 @@ export function threadStats(thread: string): ThreadStats {
   const turns = turnsOf(thread);
   const quests = allQuests();
   const runs: StatsRun[] = [];
-  const total = { cost: 0, seconds: 0, turns: 0, usage: zero(), runs: turns.length, quests: 0, estimated: false, subscription: {} as Record<string, number> };
+  const total = { cost: 0, guessed: 0, seconds: 0, turns: 0, usage: zero(), runs: turns.length, quests: 0, estimated: false, subscription: {} as Record<string, number> };
   const crew = new Map<string, StatsShare>(), models = new Map<string, StatsShare>(), tools = new Map<string, number>();
   const share = (m: Map<string, StatsShare>, name: string, q: QuestEntry) => {
-    const s = m.get(name) ?? { name, cost: 0, tokens: 0, runs: 0 };
-    s.cost += questCost(q); s.tokens += tokensIn(q.usage); s.runs++; m.set(name, s);
+    const s = m.get(name) ?? { name, cost: 0, guessed: 0, tokens: 0, runs: 0 };
+    s.cost += questCost(q); s.guessed += q.guessedUsd ?? 0; s.tokens += tokensIn(q.usage); s.runs++; m.set(name, s);
   };
   let latest: { run: string; lead: QuestEntry } | null = null;
   for (const t of turns) {
     const lead = leadLine(t, quests);
     const sent = quests.filter((q) => q.kind === "quest" && q.expedition === t.expedition);
     const lines = lead ? [lead, ...sent] : sent;
-    const run: StatsRun = { id: t.expedition, task: t.task, time: t.time, status: t.status, by: currentName(lead?.character ?? t.agent), cost: 0, seconds: lead?.seconds ?? 0, turns: 0, usage: zero(), quests: sent.length, model: lead?.model };
+    const run: StatsRun = { id: t.expedition, task: t.task, time: t.time, status: t.status, by: currentName(lead?.character ?? t.agent), cost: 0, guessed: 0, seconds: lead?.seconds ?? 0, turns: 0, usage: zero(), quests: sent.length, model: lead?.model };
     for (const q of lines) {
-      run.cost += questCost(q); run.turns += q.turns; add(run.usage, q.usage);
+      run.cost += questCost(q); run.guessed += q.guessedUsd ?? 0; run.turns += q.turns; add(run.usage, q.usage);
       if (q.runtime === "claude-code") total.estimated = true;
       const sub = subscriptionOf(q.runtime);
       if (sub) total.subscription[sub] = (total.subscription[sub] ?? 0) + 1;
@@ -111,12 +111,12 @@ export function threadStats(thread: string): ThreadStats {
     }
     // The camp's small jobs for this run: what they cost and read, on a line of their own, and no turns of anyone's.
     for (const q of quests) if (isSmall(q) && q.expedition === t.expedition) {
-      run.cost += questCost(q); add(run.usage, q.usage);
+      run.cost += questCost(q); run.guessed += q.guessedUsd ?? 0; add(run.usage, q.usage);
       if (q.runtime === "claude-code") total.estimated = true;
       share(crew, q.character, q); share(models, q.model, q);
     }
     if (!lead) run.seconds = sent.reduce((s, q) => s + q.seconds, 0);
-    total.cost += run.cost; total.seconds += run.seconds; total.turns += run.turns; total.quests += sent.length; add(total.usage, run.usage);
+    total.cost += run.cost; total.guessed += run.guessed; total.seconds += run.seconds; total.turns += run.turns; total.quests += sent.length; add(total.usage, run.usage);
     if (lead?.session) latest = { run: t.expedition, lead };
     runs.push(run);
   }

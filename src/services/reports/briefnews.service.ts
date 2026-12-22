@@ -18,7 +18,7 @@ import type { CliFailure } from "../../providers/clirun.provider.js";
 import { refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { anthropicKey } from "../../providers/providers.provider.js";
 import { campRuntime } from "../outposts/settings.service.js";
-import { SMALL_MODEL, answerIn, countSmall, replyFromApi, replyFromPlan, type SmallReply } from "../../providers/small.provider.js";
+import { SMALL_MODEL, answerIn, askShaped, countSmall, replyFromApi, replyFromPlan, thinksHow, type SmallReply } from "../../providers/small.provider.js";
 import { webFetch, webSearch } from "../../tools/tools.tool.js";
 import { addUsage, costOf, usageFrom, type Usage } from "../run/costs.service.js";
 import { flatTrim } from "../../utils/helpers.js";
@@ -71,15 +71,16 @@ const norm = (url: string) => url.trim().replace(/[#?].*$/, "").replace(/\/+$/, 
 
 // One search-and-summarize turn with web search, through your subscription or the API key.
 // Its reply is held to what every small job's is (small.provider.ts): one that was declined, cut off or
-// empty is no news, and what it cost is on the log either way. Thinking is off, since the cap covers it too.
+// empty is no news, and what it cost is on the log either way. Thinking is off where the model lets it
+// be, since the cap covers it too, and has room of its own where it doesn't.
 export async function askWithWeb(prompt: string): Promise<string> {
   const job = { what: "AI news for the morning brief" }, started = new Date();
   const answer = (r: SmallReply) => { countSmall(r, job, started, r.ended); return answerIn(r); };
   if (campRuntime() === "claude-code") {
     const r = await runClaudeCode({
       model: SMALL_MODEL, system: SYSTEM, task: prompt, tools: [webSearch, webFetch], maxTurns: 10, messages: [],
-      onDelta: () => {}, onText: () => {}, onTool: () => {}, env: NO_THINKING_ENV,
-    }).catch((e: CliFailure) => { if (e?.partial) countSmall({ model: SMALL_MODEL, usage: e.partial.usage, costUsd: e.partial.costUsd }, job, started, "error"); throw e; });
+      onDelta: () => {}, onText: () => {}, onTool: () => {}, ...(thinksHow(SMALL_MODEL) === "off" ? { env: NO_THINKING_ENV } : { effort: "low" }),
+    }).catch((e: CliFailure) => { if (e?.partial) countSmall({ model: SMALL_MODEL, usage: e.partial.usage, costUsd: e.partial.costUsd, guessedUsd: e.partial.guessedUsd }, job, started, "error"); throw e; });
     return answer(replyFromPlan(SMALL_MODEL, r));
   }
   const client = new Anthropic({ apiKey: anthropicKey() });
@@ -88,7 +89,7 @@ export async function askWithWeb(prompt: string): Promise<string> {
   let text = "", stop: string | null = null;
   let usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   for (let i = 0; i < 4; i++) { // a long search can pause the turn; carry it on a few times
-    const r = await client.messages.create({ model: SMALL_MODEL, max_tokens: 3000, thinking: { type: "disabled" }, system: SYSTEM, tools, messages }).catch((e) => {
+    const r = await askShaped(SMALL_MODEL, 3000, (shape) => client.messages.create({ model: SMALL_MODEL, system: SYSTEM, tools, messages, ...shape })).catch((e) => {
       if (i > 0) countSmall({ model: SMALL_MODEL, usage, costUsd: costOf(SMALL_MODEL, usage) }, job, started, "error"); // the turns before it were paid for
       throw refusedByAnthropic(e) ?? e;
     });

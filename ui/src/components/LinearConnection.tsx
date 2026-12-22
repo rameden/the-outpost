@@ -8,6 +8,7 @@ import type { CampState, LinearPull, LinearStatus } from "../types/camp.ts";
 import { Banner, Button, Field, Input, Plate, PlateBody, Select, SettingsNote, SettingsSub, Stamp } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import { JiraWriteBack } from "./JiraWriteBack.tsx";
+import { TicketPeople } from "./TicketPeople.tsx";
 
 import { w as word } from "../utils/words.ts";
 
@@ -134,6 +135,7 @@ export function LinearConnection({ S, refresh }: { S: CampState; refresh: () => 
             {checked && !error && <div className="meta" role="status">{checked}</div>}
             {error && <Banner tone="bad" title={error} />}
             <LinearFilter kept={l.filter} refresh={refresh} />
+            <TicketPeople S={S} tracker="linear" refresh={refresh} />
             <JiraWriteBack S={S} refresh={refresh} tracker="linear" />
           </PlateBody>
         </Plate>

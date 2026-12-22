@@ -48,3 +48,17 @@ test("what came from outside the repository is listed on the trigger, with who w
   screen.getByText(/, the latest by trent/);
   screen.getByRole("button", { name: "Clear" });
 });
+
+test("a ticket a trigger left alone is listed with why, and says where to add whoever wrote it", () => {
+  const t = { ...trigger(), kind: "jira", outside: [
+    { id: "APP-2", on: "APP-2", what: "ticket", who: "Dana Smith", whoId: "dana-9", why: "Dana Smith created it", url: "https://x.atlassian.net/browse/APP-2", at: "2026-12-16T09:00:00.000Z" },
+    { id: "APP-3", on: "APP-3", what: "ticket", who: "", why: "it came to match with no change on record, so Jira doesn't say who made it match", url: "https://x.atlassian.net/browse/APP-3", at: "2026-12-16T09:05:00.000Z" }] };
+  render(<Triggers S={S(t as ReturnType<typeof trigger>)} refresh={() => {}} />);
+  screen.getByText("Left alone, since only what you and the people you've listed for Jira wrote starts work:");
+  expect(screen.getByRole("link", { name: "APP-2" }).getAttribute("href")).toBe("https://x.atlassian.net/browse/APP-2");
+  screen.getByText(/: Dana Smith created it, /);
+  screen.getByText(/: it came to match with no change on record, so Jira doesn't say who made it match, /);
+  screen.getByText(/Ask for one yourself if you want the work\. To have someone's count from now on, add them under Connectors → Jira → Whose tickets count\./);
+  screen.getByRole("button", { name: "Clear" });
+  expect(screen.queryByText(/From outside the repository/)).toBeNull();
+});

@@ -8,7 +8,7 @@ import { api, errorText } from "../services/api.service.ts";
 import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { Clamp } from "../components/bits.tsx";
 import { Banner, BillOfMaterials, Button, EmptyState, Gauge, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
-import { autoName, cash, cClass, kTok, money, nameNow, plural, resetIn, shortModel, spaced, timeOfDay, took, when } from "../utils/format.ts";
+import { autoName, cash, cClass, kTok, money, plural, resetIn, shortModel, spaced, timeOfDay, took, when, moneySaid } from "../utils/format.ts";
 import { MarkdownLine } from "../components/Markdown.tsx";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
@@ -119,7 +119,7 @@ export function Usage({ S, refresh, onOpenSettings }: { S: CampState; refresh: (
                     stamp={<Stamp tone={q.status === "done" ? "done" : "fail"}>{spaced(q.status)}</Stamp>}>
                     <PlateBody>
                       <div className="meta">
-                        <b>{costWords(q.runtime, money(q.cost))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
+                        <b>{costWords(q.runtime, moneySaid(q.cost, q.guessedUsd))}</b> · {took(q.seconds)} · {q.turns} {plural(q.turns, "turn")} · {kTok(total)} in ({cached}% cached) · {kTok(u.output)} out · {shortModel(q.model)} · {q.effort ?? "default"}
                       </div>
                       {q.route && <Clamp><b>{autoName(q.route.choice)}</b> {q.route.steps.map((st) => `${shortModel(st.model)}${st.effort ? ` · ${st.effort}` : ""}: ${st.reason}`).join(" → ")}</Clamp>}
                       <Clamp><b>Asked</b> <MarkdownLine text={q.task} /></Clamp>

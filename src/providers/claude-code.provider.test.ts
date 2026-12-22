@@ -699,7 +699,16 @@ test("a refused or cut-off session ends the crew member's run that way, saying s
 test("one call that ends with no total from Claude Code is costed reply by reply, not as one long prompt", async () => {
   const reply = (id: string) => ({ type: "assistant", parent_tool_use_id: null, message: { id, content: [{ type: "text", text: id }], usage: { input_tokens: 0, output_tokens: 1_000, cache_read_input_tokens: 60_000, cache_creation_input_tokens: 0 } } });
   useQueryForTests((async function* () { yield reply("one"); yield reply("two"); }) as any);
-  const r = await oneCall({ model: "claude-haiku-5-5", system: "s", tools: [], task: "t", signal: new AbortController().signal, inContext: (fn) => fn(), onTool: () => {} });
+  const r = await oneCall({ model: "claude-haiku-5-5", system: "s", tools: [], thinkingOff: true, task: "t", signal: new AbortController().signal, inContext: (fn) => fn(), onTool: () => {} });
   assert.equal(r.usage.cacheRead, 120_000);
   assert.ok(Math.abs(r.costUsd - 2 * (60_000 * 0.01 + 1_000 * 0.5) / 1e6) < 1e-9, `${r.costUsd}`);
+});
+
+test("what a reply is priced by: the model asked for, else the one that answered, else the subscription's own default", async () => {
+  const { pricedBy } = await import("./claude-code.provider.ts");
+  const { costOf, STAND_IN_RATE } = await import("../services/run/costs.service.ts");
+  assert.equal(pricedBy("claude-opus-5-6", "claude-haiku-5-5"), "claude-opus-5-6");
+  assert.equal(pricedBy("", "claude-haiku-5-5"), "claude-haiku-5-5");
+  const million = { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 };
+  assert.ok(costOf(pricedBy(""), million) < STAND_IN_RATE.input, "with neither known, not the price of a model nobody's heard of");
 });

@@ -107,3 +107,22 @@ test("the morning brief says on its event what a phone may be sent: all of it, o
   assert.equal(kept.away.includes("Payroll") || kept.away.includes("example.com"), false, "and none of its lines");
   assert.match(kept.text, /Payroll export/, "the page's own copy is whole");
 });
+
+test("the search is asked with thinking off, and once more with room for it by a model that won't take that", async () => {
+  const { startFakeApi } = await import("../../../tests/helpers/fake-api.ts");
+  const { THINKING_ROOM } = await import("../../providers/small.provider.ts");
+  const was = { url: process.env.ANTHROPIC_BASE_URL, key: process.env.ANTHROPIC_API_KEY, runtime: process.env.CAMP_RUNTIME };
+  let takesIt = true;
+  const api = await startFakeApi((b) => (b.thinking && !takesIt ? { status: 400, message: "thinking.type: disabled isn't supported on this model" } : { whole: true, text: "[]" }));
+  Object.assign(process.env, { ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "test-key", CAMP_RUNTIME: "api" });
+  try {
+    assert.equal(await N.askWithWeb("Anything new?"), "[]");
+    assert.deepEqual(api.seen.map((s) => [s.body.max_tokens, s.body.thinking]), [[3000, { type: "disabled" }]]);
+    takesIt = false; api.seen.length = 0;
+    assert.equal(await N.askWithWeb("Anything new?"), "[]");
+    assert.deepEqual(api.seen.map((s) => [s.body.max_tokens, s.body.thinking]), [[3000, { type: "disabled" }], [3000 + THINKING_ROOM, undefined]]);
+  } finally {
+    for (const [k, v] of [["ANTHROPIC_BASE_URL", was.url], ["ANTHROPIC_API_KEY", was.key], ["CAMP_RUNTIME", was.runtime]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    await api.close();
+  }
+});
