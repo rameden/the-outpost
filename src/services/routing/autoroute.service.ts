@@ -106,6 +106,31 @@ export function coolDown(key: string, ms: number, reason: string, now = clock())
   const was = health.get(key)?.cooldownUntil ?? 0;
   health.set(key, { cooldownUntil: Math.max(was, until), reason });
 }
+// A provider that refused outright, or a runner whose CLI couldn't be started: other tasks try the
+// others first for a while. Nobody waits for it (see TaskRouter.decide): time isn't what brings it back.
+// model: only this one of the provider's was refused (there's no such model).
+const REFUSED_MS = 10 * 60_000;
+export function refusedOutright(provider: string, reason = "refused", model?: string) {
+  const key = model ? `model:${model}` : `provider:${provider}`;
+  coolDown(key, REFUSED_MS, reason);
+  health.set(key, { ...health.get(key), refused: true, ...(model ? { provider } : {}) });
+}
+// It answered (that model did), or you've connected it again (any of them may): it's a choice like any other.
+export function takesAgain(provider: string, model?: string) {
+  for (const [key, h] of health) if (h.refused && (key === `provider:${provider}` || (h.provider === provider && (!model || key === `model:${model}`)))) health.delete(key);
+}
+// The longest a route is set aside on a provider's word ("Retry-After"): past that it's asked again,
+// so one wild answer can't take a model away for as long as the outpost runs.
+const COOL_MAX_MS = 60 * 60_000;
+// Nothing else can take it: a provider something else was refused by is asked after all. It says no at
+// once if nothing has changed, and in its own words, where waiting would tell you nothing; and you
+// may have put the key or the balance right since.
+export function orRefused(snap: CandidateSnapshot, select: () => Decision): Decision {
+  const d = select();
+  if (d.kind === "selected" || !Object.values(snap.health).some((h) => h.refused)) return d;
+  snap.health = Object.fromEntries(Object.entries(snap.health).filter(([, h]) => !h.refused));
+  return select();
+}
 function healthNow(): Record<string, Health> {
   const out: Record<string, Health> = Object.fromEntries(health);
   // On your subscription the plan's limit is the provider's cooldown.
@@ -349,6 +374,7 @@ const RISK_LINES = 5; // the failure lines kept as evidence of a risk: the first
 const HAND_OVER = new Set(["dispatch", "dispatch_helper", "submit_plan"]);
 const WORKING_TURNS = 3;
 
+const MODELS_ASKED = 3; // of one provider, when each refuses the task
 export class TaskRouter {
   readonly mode: AutoPreference;
   route: Route | null = null;
@@ -403,12 +429,39 @@ export class TaskRouter {
     this.profile = profileTask({ ...this.o.profile, requestTokens, managedTokens: this.managed(requestTokens), evidence: this.evidence, repeatedFailures: n >= routingPolicy().repeatFailureThreshold ? n : 0, working: this.working });
   }
 
+  // What refused this task outright, in its own words, by provider or by model. It isn't asked again in this task.
+  private refusals = new Map<string, string>();
+  private modelsRefused = new Map<string, Set<string>>(); // by provider
+  private unsaid: string[] = [];
+  refused(provider: string, why: string) {
+    const words = /[.!?]$/.test(why) ? why : `${why}.`;
+    this.refusals.set(provider, words);
+    this.unsaid.push(words);
+    refusedOutright(provider);
+  }
+  // One model wouldn't take it: no such model, one the key may not use, or a request it won't have.
+  // The provider's others may. After three, it's what is asked and not who: the rest aren't tried.
+  // gone: there's no such model, whatever is asked, so other tasks try others first too. (A 403 doesn't
+  // say which it is: a model the key may not use, or a request that was flagged.)
+  refusedModel(provider: string, model: string, why: string, gone: boolean) {
+    const words = /[.!?]$/.test(why) ? why : `${why}.`;
+    const models = this.modelsRefused.get(provider) ?? new Set();
+    this.modelsRefused.set(provider, models.add(model));
+    this.refusals.set(models.size >= MODELS_ASKED ? provider : model, words);
+    this.unsaid.push(words);
+    if (gone) refusedOutright(provider, "refused", model);
+  }
+  // Told once in the conversation, as the task goes on without it; and in full when it can't go on.
+  refusalToTell(): string { return this.unsaid.splice(0).join(" "); }
+  refusalWords(): string { return [...new Set(this.refusals.values())].join(" "); }
+
   // Choose (or keep) a route. historyTokens: what a new route would have to read again.
   decide(trigger: Trigger, requestTokens: number, historyTokens: number, evidence?: string, incumbent = this.route?.id): Decision {
     this.sent = requestTokens;
     this.reprofile(requestTokens);
     const snap = snapshot(this.o.models, { confidential: this.o.confidential, budgetLeftUsd: this.o.budgetLeft(), noRunners: !!this.route });
-    const d = selectRoute(this.profile, { trigger, incumbent, historyTokens, repeatedFailures: incumbent === this.route?.id ? this.repeated : 0, penalties: this.penalties, evidence, deadlineAt: this.deadlineAt }, snap, routingPolicy(), this.mode);
+    if (this.refusals.size) snap.unavailable = { ...snap.unavailable, ...Object.fromEntries([...this.refusals.keys()].map((p) => [p, "refused this task"])) };
+    const d = orRefused(snap, () => selectRoute(this.profile, { trigger, incumbent, historyTokens, repeatedFailures: incumbent === this.route?.id ? this.repeated : 0, penalties: this.penalties, evidence, deadlineAt: this.deadlineAt }, snap, routingPolicy(), this.mode));
     logDecision(d, { task: this.o.task, run: this.o.run, agent: this.o.agent, mode: autoMode(this.mode), profile: this.profile, candidates: snap.routes.map((r) => r.id) });
     if (d.kind === "selected") {
       this.chosen.set(d.primary.id, { route: d.primary, difficulty: this.profile.difficulty });
@@ -441,7 +494,9 @@ export class TaskRouter {
     const size = carried(r, { requestTokens, managedTokens: this.managed(requestTokens) });
     if (size + r.caps.maxOutput > r.caps.contextTokens) return { trigger: "capacity", evidence: `the conversation (~${Math.round(size / 1000)}k tokens) outgrew ${r.model}'s ${Math.round(r.caps.contextTokens / 1000)}k context` };
     const h = healthNow();
-    const until = Math.max(h[r.id]?.cooldownUntil ?? 0, h[`provider:${r.provider}`]?.cooldownUntil ?? 0);
+    const provider = h[`provider:${r.provider}`];
+    // (Refused another task: this one is told so itself, if it's still so, when it next asks.)
+    const until = Math.max(h[r.id]?.cooldownUntil ?? 0, provider?.refused ? 0 : provider?.cooldownUntil ?? 0);
     if (until > clock()) return { trigger: "provider_unavailable", evidence: `${r.model} is cooling down` };
     return null;
   }
@@ -487,7 +542,7 @@ export class TaskRouter {
     const left = this.waitLeft();
     const r = this.route!;
     if (this.routeAttempts > policy.retriesPerRoute || (retryAfterMs != null && retryAfterMs > left) || (retryAfterMs != null && retryAfterMs > policy.cooldownMs)) {
-      coolDown(r.id, retryAfterMs ?? policy.cooldownMs, "unavailable");
+      coolDown(r.id, Math.min(retryAfterMs ?? policy.cooldownMs, COOL_MAX_MS), "unavailable");
       return { do: "switch", evidence: `${r.model} was unavailable${retryAfterMs != null ? ` (asked to wait ${Math.ceil(retryAfterMs / 1000)}s)` : ` after ${this.routeAttempts} tries`}` };
     }
     const ms = retryAfterMs ?? waits[Math.min(this.routeAttempts - 1, waits.length - 1)] ?? 0;
@@ -501,6 +556,7 @@ export class TaskRouter {
     if (beside.stepUsd) u.stepUsd = (u.stepUsd ?? 0) + beside.stepUsd;
     if (beside.searchUsd) u.searchUsd = (u.searchUsd ?? 0) + beside.searchUsd;
     this.use.set(route.id, u);
+    takesAgain(route.provider, route.model);
     // A reply arrived: whatever outage there was is over, and the route's failures were passing ones.
     this.waitingSince = null;
     this.routeAttempts = 0;

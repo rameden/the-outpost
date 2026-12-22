@@ -51,7 +51,7 @@ export async function startFakeApi(respond: (body: any) => Reply | Promise<Reply
       if (r.delayMs) await new Promise((ok) => setTimeout(ok, r.delayMs));
       if (res.destroyed) return; // the client gave up (Stop)
       if (r.status) {
-        const type = r.status === 529 ? "overloaded_error" : r.status === 429 ? "rate_limit_error" : r.status === 400 ? "invalid_request_error" : "api_error";
+        const type = r.status === 529 ? "overloaded_error" : r.status === 429 ? "rate_limit_error" : r.status === 400 ? "invalid_request_error" : r.status === 401 ? "authentication_error" : "api_error";
         res.writeHead(r.status, { "content-type": "application/json", ...(r.retryAfter != null ? { "retry-after": String(r.retryAfter) } : {}) });
         return res.end(JSON.stringify({ type: "error", error: { type, message: r.message ?? `fake ${type}` } }));
       }

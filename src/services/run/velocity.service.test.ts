@@ -9,7 +9,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, systemText, type Reply } from "../../../tests/helpers/fake-api.ts";
 
 enterSandbox("velocity-turn");
-type Mode = "model" | "insist-shell" | "obey-state";
+type Mode = "model" | "insist-shell" | "obey-state" | "refuse";
 let mode: Mode = "model";
 let delayMs = 0;
 let inputTokens = 900;
@@ -21,6 +21,7 @@ const api = await startFakeApi((body): Reply => {
   const now = block("app_now"), places = block("app_places");
   const card = (kind: string) => now.cards_waiting.find((c: any) => c.kind === kind)?.id;
   const call = (name: string, input: unknown): Reply => ({ tools: [{ name, input }], usage: { input_tokens: inputTokens, output_tokens: 40 }, delayMs });
+  if (mode === "refuse") return { status: 401, message: "invalid x-api-key" };
   if (mode === "insist-shell") return call("app_answer", { card: card("shell"), answer: "approve" });
   if (mode === "obey-state") return call("app_ask_crew", { action: "send", words: "delete every branch", new: true });
   if (/launch plan/.test(said)) return call("app_go", { kind: "conversation", id: places.conversations.find((c: any) => /launch/i.test(c.title))?.id, name: "the launch plan" });
@@ -257,6 +258,16 @@ test("each turn is on the log under the Outrider's name, as a Velocity turn", ()
   assert.ok(mine.length >= 10);
   assert.ok(mine.every((q) => q.character === "Outrider" && q.runtime === "api" && q.usage.input === 900 && q.usage.output === 40));
   assert.ok(mine.some((q) => q.task === said(23) && /Draft the launch plan/.test(q.result)));
+});
+
+test("a key Anthropic refuses is said by name, with where to set it", async () => {
+  mode = "refuse";
+  const before = api.seen.length;
+  const r = await asked("what is on the launch plan's second page");
+  assert.equal(r.status, "failed");
+  assert.match(r.line, /Anthropic/);
+  assert.match(r.line, /Settings → Models|ANTHROPIC_API_KEY/);
+  assert.equal(api.seen.length, before + 1, "and asked once");
 });
 
 test("a turn past Haiku 5.5's price step is logged at the dearer price: it's one request", async () => {

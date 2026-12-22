@@ -132,6 +132,8 @@ test("GitHub's rate-limit reset is read from the answer's headers", () => {
   assert.equal(P.retryAtOf(`HTTP/2.0 200 OK\nX-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: ${reset}\n`, now), reset * 1000);
   assert.equal(P.retryAtOf(`HTTP/2.0 200 OK\nX-Ratelimit-Remaining: 4000\nX-Ratelimit-Reset: ${reset}\n`, now), undefined, "only once it's used up");
   assert.equal(P.retryAtOf("HTTP/2.0 403 Forbidden\r\nRetry-After: 60\r\n", now), now + 60_000, "a secondary limit says how many seconds");
+  const at = Math.ceil(now / 1000) * 1000 + 60_000;
+  assert.equal(P.retryAtOf(`HTTP/2.0 403 Forbidden\r\nRetry-After: ${new Date(at).toUTCString()}\r\nX-Other: 1\r\n`, now), at, "or the date to come back at");
   assert.equal(P.retryAtOf("", now), undefined);
   const { headers, body } = P.splitIncluded(`HTTP/2.0 200 OK\r\nX-Ratelimit-Remaining: 1\r\n\r\n{"data":{}}`);
   assert.match(headers, /Remaining: 1/);

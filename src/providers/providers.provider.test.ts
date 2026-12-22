@@ -454,13 +454,14 @@ test("under Auto, a reply that breaks off part-way is asked of the same model ag
     assert.equal(autoroute.snapshot([], { confidential: false }).health["provider:groq"], undefined, "Groq isn't set aside");
     assert.equal(claude.seen.filter((s) => s.body?.messages).length, 0);
 
-    // A refusal part-way: that model won't take it as it is, so Auto moves on (and sets the provider aside, as for any refusal).
+    // A refusal part-way: that model won't take it as it is, so Auto moves on. It was about this request, so other tasks may still ask it.
     say = () => ({ text: "Sure", broke: { code: 403, message: "Your input was flagged" } });
     const r2 = await withExpedition({ id: "midauto2", thread: "midauto2", model: "auto:balanced" }, () => runAgent(spec as any, "Summarise the notes", { plain: true }));
     assert.equal(r2.status, "done");
     assert.notEqual(r2.model, "groq:llama-fast");
     assert.equal(r2.route!.steps.at(-1)!.trigger, "provider_unavailable");
-    assert.equal(autoroute.snapshot([], { confidential: false }).health["provider:groq"]?.reason, "refused");
+    const { health } = autoroute.snapshot([], { confidential: false });
+    assert.deepEqual([health["provider:groq"], health["model:groq:llama-fast"]], [undefined, undefined]);
   } finally {
     autoroute.setRoutingForTests(null);
     setRetryWaitsForTests([]);
@@ -970,4 +971,12 @@ test("a keys file that can't be read is no keys, with the file as it was kept be
   assert.equal(readdirSync("camp").filter((f) => f.startsWith("providers.json.damaged-")).length, 1, "once, not on every read");
   rmSync(p.PROVIDERS_PATH);
   rmSync(`camp/${kept[0]}`);
+});
+
+test("a 403 is taken for the key's only when it says the key is bad", async () => {
+  const { saysBadKey } = await import("./providers.provider.ts");
+  for (const said of ["Your API key was reported as leaked. Please use another API key.", "This API key has been disabled.", "Incorrect API key provided: sk-1234", "The access token expired.", "Invalid credentials"]) assert.ok(saysBadKey(said), said);
+  for (const mark of ["invalid_api_key", "api_key_expired", "API_KEY_INVALID"]) assert.ok(saysBadKey("No.", [mark]), mark);
+  for (const said of ["", "Forbidden", "The model is blocked at the project level", "Country, region, or territory not supported", "Your API key does not have permission to use the specified resource.",
+    "Key limit exceeded (total limit).", "Your input was flagged", "Your API key's project has the model gpt-6.2-sol disabled.", "This request was blocked by your workspace's guardrail."]) assert.ok(!saysBadKey(said, ["403", "permission_denied"]), said);
 });

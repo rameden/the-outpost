@@ -30,7 +30,7 @@ delete process.env.GROQ_API_KEY;
 
 const { askSmall, SMALL_MODEL } = await import("./small.provider.ts");
 const { useQueryForTests } = await import("./claude-code.provider.ts");
-const { connectProvider } = await import("./providers.provider.ts");
+const { connectProvider, disconnectProvider } = await import("./providers.provider.ts");
 const { listModels } = await import("./models.provider.ts");
 const { setSmallModel } = await import("../services/outposts/settings.service.ts");
 const auto = await import("../services/routing/autoroute.service.ts");
@@ -96,4 +96,22 @@ test("on a Claude subscription, Stop ends the Claude Code run a small job is", a
     assert.equal(aborted, true, "the run itself was told");
     assert.equal(api.seen.length, 0, "and nothing went to the API");
   } finally { useQueryForTests(null); }
+});
+
+test("a small job's refused key sets the provider aside as refused, which no run waits out; another failure only its route", async () => {
+  process.env.CAMP_RUNTIME = "api";
+  disconnectProvider("groq");
+  auto.resetHealthForTests();
+  setSmallModel("auto:economy");
+  const healthNow = async () => auto.snapshot((await listModels()).models, { confidential: false }).health;
+  script = () => ({ status: 401, message: "invalid x-api-key" });
+  await askSmall("Be brief.", "Name this", 50).catch(() => {});
+  const refused = (await healthNow())["provider:anthropic"];
+  assert.equal(refused?.refused, true, JSON.stringify(refused));
+  auto.resetHealthForTests();
+  script = () => ({ status: 400, message: "no" });
+  await askSmall("Be brief.", "Name this", 50).catch(() => {});
+  const health = (await healthNow());
+  assert.equal(health["provider:anthropic"], undefined);
+  assert.ok(Object.values(health).some((h) => h.reason === "failed a small job"));
 });

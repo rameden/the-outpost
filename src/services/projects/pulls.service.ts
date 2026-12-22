@@ -28,6 +28,7 @@ import { clip } from "../../utils/helpers.js";
 import { plural } from "../../utils/text.js";
 import { commitStart } from "../../shared/drafts.js";
 import { campFile } from "../../config/paths.js";
+import { retryAfterMs } from "../../utils/retryafter.js";
 import { Backoff } from "../../utils/backoff.js";
 
 // ---------- Shared ----------
@@ -455,11 +456,11 @@ export function splitIncluded(out: string): { headers: string; body: string } {
   return m ? { headers: out.slice(0, m.index), body: out.slice(m.index + m[0].length) } : { headers: out, body: "" };
 }
 // When GitHub said to come back (epoch ms), from an answer's headers: Retry-After (a secondary
-// limit, in seconds), or the rate limit's reset once none of it is left.
+// limit, in seconds or as a date), or the rate limit's reset once none of it is left.
 export function retryAtOf(headers: string, now: number): number | undefined {
   const h = (name: string) => new RegExp(`^${name}:\\s*(\\S+)`, "im").exec(headers)?.[1];
-  const after = Number(h("retry-after"));
-  if (after > 0) return now + after * 1000;
+  const after = retryAfterMs(/^retry-after:[ \t]*(.+)$/im.exec(headers)?.[1], now);
+  if (after) return now + after;
   const reset = Number(h("x-ratelimit-reset"));
   return h("x-ratelimit-remaining") === "0" && reset > 0 ? reset * 1000 : undefined;
 }

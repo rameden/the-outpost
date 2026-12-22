@@ -34,6 +34,7 @@ import { secretBackend, secretPlace } from "../outposts/secrets.service.js";
 import { secretGroup } from "./secretgroup.service.js";
 import { Gateway, fileStore, type Host, type Inbound, type Place, type Rules, type ThreadStore } from "./gateway.service.js";
 import { campFile } from "../../config/paths.js";
+import { retryAfterMs } from "../../utils/retryafter.js";
 
 export const SLACK_PATH = campFile("slack.json");
 export const SLACK_LIMIT = 3900; // Slack shows up to about 4,000 characters of a message well
@@ -251,7 +252,7 @@ export class SlackSocket {
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(15_000),
       });
-      if (res.status === 429 && attempt < 2) { await this.sleep(Math.min(30, Number(res.headers.get("retry-after")) || 1) * 1000); continue; }
+      if (res.status === 429 && attempt < 2) { await this.sleep(Math.min(30_000, retryAfterMs(res.headers.get("retry-after")) || 1000)); continue; }
       const data: any = await res.json().catch(() => ({}));
       if (!data?.ok) throw new SlackApiError(String(data?.error ?? `http_${res.status}`), method);
       return data;

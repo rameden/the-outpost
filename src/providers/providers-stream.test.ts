@@ -553,3 +553,89 @@ test("R5: long pre-content thinking pause survives past idleMs, then idleMs appl
   assert.equal(bodyRef!.locked, false);
 });
 
+
+// A clock of the test's own: nothing below waits for real. `settle` lets what's ready run.
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((ok) => setImmediate(ok)); };
+const sse = (into: (c: ReadableStreamDefaultController<Uint8Array>) => void) =>
+  new Response(new ReadableStream<Uint8Array>({ start: into }), { status: 200, headers: { "content-type": "text/event-stream" } });
+const MINUTE = 60_000;
+
+test("a model that reasons for longer than the wait for a first word isn't cut off while it streams its reasoning", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 22) });
+  let out!: ReadableStreamDefaultController<Uint8Array>;
+  t.mock.method(globalThis, "fetch", async () => sse((c) => { out = c; }));
+  const send = async (o: object) => { out.enqueue(new TextEncoder().encode(chatFrame(o))); await settle(); };
+  const pass = async (ms: number) => { t.mock.timers.tick(ms); await settle(); };
+  const openai = { provider: "openai", model: "gpt-6.2-sol", system: "S", messages: [{ role: "user" as const, content: "think" }], tools: [{ name: "read_file", input_schema: {} }] };
+  const groq = { provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user" as const, content: "think" }] };
+  const words = { choices: [{ delta: { content: "ok" } }] }, end = { choices: [{ delta: {}, finish_reason: "stop" }] };
+
+  // Each way a provider streams it: OpenRouter's two, Groq's, and one that isn't asked to send it back.
+  for (const delta of [{ content: "", reasoning: "hm" }, { reasoning_details: [{ type: "reasoning.text", text: "hm" }] }, { reasoning_content: "hm" }]) {
+    const asked = p.providerChat(groq);
+    await settle();
+    for (let i = 0; i < 4; i++) { await pass(4 * MINUTE); await send({ choices: [{ delta }] }); }
+    await send(words); await send(end); out.close();
+    assert.deepEqual((await asked).content, [{ type: "text", text: "ok" }], JSON.stringify(delta));
+  }
+
+  // OpenAI's Responses API says it in events of its own.
+  const asked = p.providerChat(openai);
+  await settle();
+  await pass(4 * MINUTE); await send({ type: "response.reasoning_summary_text.delta", delta: "hm" });
+  await pass(4 * MINUTE); await send({ type: "response.output_item.done", output_index: 0, item: { type: "reasoning", summary: [] } });
+  await pass(4 * MINUTE); await send({ type: "response.output_item.done", output_index: 1, item: { type: "message", content: [{ type: "output_text", text: "ok" }] } });
+  await send({ type: "response.completed", response: { status: "completed", usage: {} } }); out.close();
+  assert.equal((await asked).stop_reason, "end_turn");
+
+  // One that goes quiet part-way through its thinking is still given up on, and an empty chunk isn't thinking.
+  const quiet = assert.rejects(p.providerChat(groq), (e: any) => /went quiet for 300 seconds while it was thinking/.test(e.message) && e.passing);
+  await settle();
+  await pass(4 * MINUTE); await send({ choices: [{ delta: { reasoning: "hm" } }] });
+  await pass(5 * MINUTE); await quiet;
+  const silent = assert.rejects(p.providerChat(groq), (e: any) => /didn't start replying within 300 seconds/.test(e.message) && e.passing);
+  await settle();
+  await pass(4 * MINUTE); await send({ choices: [{ delta: { role: "assistant", content: "", reasoning: "" } }] });
+  await pass(MINUTE); await silent;
+
+  // Nor may it think for ever: the whole of it has a limit, and the same model isn't asked to start over.
+  const endless = assert.rejects(p.providerChat(groq), (e: any) => /still thinking after 30 minutes, with nothing written/.test(e.message) && !e.passing && !e.account);
+  await settle();
+  for (let i = 0; i < 7; i++) { await pass(4 * MINUTE); await send({ choices: [{ delta: { reasoning: "hm" } }] }); }
+  await pass(2 * MINUTE); await endless;
+});
+
+test("a 429 is asked again when the provider said, as seconds or a date, and not at all when the credit is spent", async (t) => {
+  const now = Date.UTC(2026, 11, 22);
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
+  let calls = 0, refuse: () => Response | null = () => null;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return refuse() ?? sse((c) => { for (const o of [{ choices: [{ delta: { content: "ok" } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }]) c.enqueue(new TextEncoder().encode(chatFrame(o))); c.close(); });
+  });
+  const no = (error: object, after?: string, listed = false) => new Response(JSON.stringify(listed ? [{ error }] : { error }), { status: 429, headers: { "content-type": "application/json", ...(after ? { "retry-after": after } : {}) } });
+  const ask = () => p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }] });
+
+  // Spent: said once, whichever field says so, and even with a Retry-After on it.
+  for (const error of [{ message: "You exceeded your current quota.", code: "insufficient_quota" }, { message: "You exceeded your current quota.", type: "insufficient_quota", code: null }]) for (const listed of [false, true]) { // (Gemini puts its error in a list)
+    calls = 0; refuse = () => no(error, "1", listed);
+    await assert.rejects(ask(), (e: any) => /no credit left: You exceeded your current quota/.test(e.message) && !e.passing && e.account === true);
+    assert.equal(calls, 1);
+  }
+
+  // Too fast: asked again once the time it named has passed, and no sooner.
+  for (const after of ["20", new Date(now + 20_000).toUTCString()]) {
+    calls = 0; t.mock.timers.setTime(now); refuse = () => (calls === 1 ? no({ message: "slow down" }, after) : null);
+    const asked = ask();
+    await settle(); t.mock.timers.tick(19_000); await settle();
+    assert.equal(calls, 1, after);
+    t.mock.timers.tick(1_000);
+    assert.deepEqual((await asked).content, [{ type: "text", text: "ok" }]);
+    assert.equal(calls, 2, after);
+  }
+
+  // Longer than it's worth holding on for: said at once, with how long, for the run to decide.
+  calls = 0; t.mock.timers.setTime(now); refuse = () => no({ message: "slow down" }, new Date(now + 90_000).toUTCString());
+  await assert.rejects(ask(), (e: any) => e.passing && e.retryAfterMs === 90_000);
+  assert.equal(calls, 1);
+});

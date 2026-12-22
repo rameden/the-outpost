@@ -5,10 +5,11 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 
 import Anthropic from "@anthropic-ai/sdk";
 import { listModels } from "./models.provider.js";
-import { coolDown, routingPolicy, snapshot } from "../services/routing/autoroute.service.js";
+import { coolDown, orRefused, refusedOutright, routingPolicy, snapshot } from "../services/routing/autoroute.service.js";
 import { askClaudeCode, runClaudeCode } from "./claude-code.provider.js";
+import { refusedByAnthropic } from "./anthropic.provider.js";
 import { getProject } from "../services/projects/conversations.service.js";
-import { anthropicKey, maySend, otherModel, providerAsk, providerChat } from "./providers.provider.js";
+import { ProviderError, anthropicKey, maySend, otherModel, providerAsk, providerChat } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
 
@@ -33,7 +34,7 @@ async function askOn(model: string, system: string, prompt: string, maxTokens: n
     if (signal.aborted) throw new Error("The small job was stopped.");
     return r.text;
   }
-  const r = await new Anthropic({ apiKey: anthropicKey() }).messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content: prompt }] }, signal ? { signal } : undefined);
+  const r = await new Anthropic({ apiKey: anthropicKey() }).messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content: prompt }] }, signal ? { signal } : undefined).catch((e) => { throw refusedByAnthropic(e) ?? e; });
   return r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
 
@@ -54,7 +55,7 @@ export async function smallRoutes(system: string, prompt: string, maxTokens: num
     family: "chat", scope: "symbol", consequence: "cosmetic", difficulty: 0.1, followUp: false, signals: ["small job"],
     needs: { images: false, tools: false, serverTools: false, structured: false, requestTokens: Math.ceil((system.length + prompt.length) / 3) + maxTokens },
   };
-  const d = selectRoute(profile, { trigger: "new_task", historyTokens: 0, repeatedFailures: 0 }, snap, routingPolicy(), "economy");
+  const d = orRefused(snap, () => selectRoute(profile, { trigger: "new_task", historyTokens: 0, repeatedFailures: 0 }, snap, routingPolicy(), "economy"));
   return d.kind === "selected" ? [d.primary, ...d.fallbacks].slice(0, AUTO_TRIES) : [];
 }
 
@@ -74,7 +75,11 @@ export async function askSmall(system: string, prompt: string, maxTokens = 1500,
       try { return await askOn(r.model, system, prompt, maxTokens, o.signal); }
       catch (e) {
         if (o.signal?.aborted) throw e; // stopped, not failed: the route isn't set aside, and no other is asked
-        failed = e; coolDown(r.id, routingPolicy().cooldownMs, "failed a small job"); // set aside for a minute, and the next one's asked
+        failed = e;
+        // Its key or its balance is what's wrong: that's the provider's, whatever the job. Anything else
+        // sets the route aside for a minute. Either way the next one's asked.
+        if (e instanceof ProviderError && e.account) refusedOutright(r.provider);
+        else coolDown(r.id, routingPolicy().cooldownMs, "failed a small job");
       }
     }
     if (failed) throw failed;
