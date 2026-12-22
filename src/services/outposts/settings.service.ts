@@ -234,7 +234,8 @@ export function setUploadKeepDays(days: number | null) {
 export const refusalFallbackOn = () => read().refusalFallback !== false;
 // The share of the model's context a run may fill before its transcript is compacted
 // (compaction.service.ts). "compactAt": 0 turns it off; anything else is held between 0.3 and 0.95.
-// On a Claude model a run is compacted at 220,000 tokens at the latest (80,000 on Haiku 5.5): of a 1M
+// On a Claude model a run is compacted at 220,000 tokens at the latest (80,000 on Haiku 5.5, or later with a
+// very large system prompt: compactionPoint in windows.provider.ts): of a 1M
 // context even the smallest share is more than that, so there the share only says whether it's done.
 export const DEFAULT_COMPACT_AT = 0.7;
 export function compactAt(): number {

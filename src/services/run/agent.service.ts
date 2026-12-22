@@ -29,7 +29,7 @@ import { ProviderError, maySend, otherModel, providerChat } from "../../provider
 import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../providers/acp.provider.js";
 import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
-import { compactsAt, contextWindow } from "../../providers/windows.provider.js";
+import { compactionPoint, contextWindow } from "../../providers/windows.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
 import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
@@ -44,7 +44,7 @@ import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
 import { allQuests } from "../../stores/questlog.store.js";
-import { costOf, plainCostOf, searchCost, usageFrom, usd } from "./costs.service.js";
+import { rateOf, costOf, plainCostOf, searchCost, usageFrom, usd } from "./costs.service.js";
 import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { codeMapForRun } from "../code/repomap.service.js";
@@ -93,28 +93,38 @@ const CONTEXT_ELSEWHERE: Record<string, number> = { deepseek: 128_000, gemini: 1
 // context. clear_at_least stops one-tool-per-turn clears that thrash the prompt cache. Plans and
 // memory writes are never cleared; old dispatch reports may be cleared once past the keep window
 // (they're still in the quest log / session).
-const contextManagement = (model: string): Anthropic.Beta.BetaContextManagementConfig => ({
+// fixed: the system prompt and the tools, in estimated tokens.
+const contextManagement = (model: string, fixed: number): Anthropic.Beta.BetaContextManagementConfig => ({
   edits: [{
     type: "clear_tool_uses_20250919",
-    trigger: { type: "input_tokens", value: Math.min(120_000, compactsAt(model) ?? Infinity) },
+    trigger: { type: "input_tokens", value: Math.min(120_000, compactionPoint(model, fixed) ?? Infinity) },
     keep: { type: "tool_uses", value: 8 },
     clear_at_least: { type: "input_tokens", value: 20_000 },
     exclude_tools: ["submit_plan", "remember"],
   }],
 });
 
-// What one reply cost. Usually the model asked, at its rate. When a fallback served it, each
-// attempt is listed with the model that made it, and is costed at that model's rate. The web searches
-// are counted once, for the whole reply.
-export function replyCost(model: string, turn: Usage, iterations: unknown): number {
-  const list = Array.isArray(iterations) ? iterations : [];
-  if (!list.some((i: any) => i?.type === "fallback_message")) return costOf(model, turn);
-  return list.reduce((sum: number, i: any) => sum + (typeof i?.model === "string" ? costOf(i.model, { ...usageFrom(i), searches: 0 }) : 0), searchCost(turn));
+// The requests inside one reply. Usually it's one, the usage as it stands. When the API ran tools of
+// its own (a web search), it read the prompt again for each round and the usage adds the rounds up;
+// when a fallback served the reply, the usage is the last attempt's alone. Either way each is listed
+// in usage.iterations, with the model that answered it (none named, or one with no known price: the one asked).
+type OneRequest = { type: string; model: string; usage: Usage };
+export function requestsIn(model: string, turn: Usage, iterations: unknown): OneRequest[] {
+  const list = (Array.isArray(iterations) ? iterations : []).filter((i: any) => i && typeof i === "object");
+  if (!list.length) return [{ type: "message", model, usage: { ...turn, searches: 0 } }];
+  return list.map((i: any) => ({ type: String(i.type), model: typeof i.model === "string" && rateOf(i.model) ? i.model : model, usage: { ...usageFrom(i), searches: 0 } }));
 }
+const answers = (requests: OneRequest[]) => requests.filter((r) => r.type === "message" || r.type === "fallback_message"); // (not a compaction's, or an advisor's)
 
-// How much of a reply's cost was for a prompt past the model's price step (none after a fallback,
+// What one reply cost: each request in it at its model's rate for a prompt of its length, and the
+// web searches, counted once for the whole reply.
+export const replyCost = (model: string, turn: Usage, iterations: unknown): number =>
+  requestsIn(model, turn, iterations).reduce((sum, r) => sum + costOf(r.model, r.usage), searchCost(turn));
+
+// How much of a reply's cost was for prompts past the model's price step (none after a fallback,
 // whose attempts each have a model of their own).
-const pastStep = (model: string, turn: Usage, cost: number) => (cost === costOf(model, turn) ? cost - plainCostOf(model, turn) : 0);
+const pastStep = (requests: OneRequest[]) =>
+  (requests.some((r) => r.type === "fallback_message") ? 0 : requests.reduce((sum, r) => sum + costOf(r.model, r.usage) - plainCostOf(r.model, r.usage), 0));
 
 // How many turns this agent gets per run: what this one run was given, else your override, else
 // the code default, else 20.
@@ -585,7 +595,10 @@ export async function runAgent(
   let router: TaskRouter | null = null;
   const pinnedChecks = new Verification(); // a pinned model's run: whether it checked its own work (Auto's router keeps its own)
   let compactedAt = 0; // the size it was left at last time, so a transcript that can't shrink isn't tried every turn
-  const applyRoute = (r: Route) => { model = r.model; effort = r.effort; other = otherModel(model); defs = defsFor(model); compactedAt = 0; syncSize(); };
+  // How many tokens the provider counts for each one estimated, from the last reply. Only ever more than
+  // one: it can count fewer because it cleared old tool results, which says nothing about the estimate.
+  let counted = 1;
+  const applyRoute = (r: Route) => { const was = model; model = r.model; effort = r.effort; other = otherModel(model); defs = defsFor(model); compactedAt = 0; if (r.model !== was) counted = 1; syncSize(); };
   const announce = (d: Extract<Decision, { kind: "selected" }>, switched: boolean) =>
     emit({ type: "route", ...me, model: d.primary.model, ...(d.primary.effort ? { effort: d.primary.effort } : {}), choice: autoMode(router!.mode), trigger: d.trigger, reason: d.reason, switched });
   // Look again (a trigger fired, or the route can't take the next request). Waits, cancellably,
@@ -618,7 +631,7 @@ export async function runAgent(
     router = new TaskRouter({
       mode: choice.preference, task: `${thread ?? currentExpeditionId() ?? "solo"}:${spec.id}`, run: runId, agent: spec.id, models, confidential,
       budgetLeft: () => (ledger?.budget != null ? ledger.budget - ledger.spent : undefined),
-      profile: { text, context: opts.extraSystem, role: spec.id, mentions: othersMentioned(text, spec.id), hasImages: Array.isArray(task) && task.some((b: any) => b?.type === "image"), tools: tools.some((t) => !!t.run),
+      profile: { text, fixedTokens: sizer.fixed(), context: opts.extraSystem, role: spec.id, mentions: othersMentioned(text, spec.id), hasImages: Array.isArray(task) && task.some((b: any) => b?.type === "image"), tools: tools.some((t) => !!t.run),
         serverTools: tools.some(isWeb) && /\b(web|online|internet|latest|news|website|search the)\b|https?:\/\//i.test(text) },
       requestTokens: reqTokens(),
     });
@@ -689,11 +702,12 @@ export async function runAgent(
       return false;
     }
 
-    const limit = Math.min(Math.floor(ctx * share), compactsAt(model) ?? Infinity, hardLimit);
+    const fixedPart = size - tokensOf(messages); // the system prompt and the tools: not for compacting
+    const limit = Math.min(Math.floor(ctx * share), compactionPoint(model, fixedPart, counted) ?? Infinity, hardLimit);
     // Bypass the 15% hysteresis whenever the request is at or over the hard ceiling.
     if (size < limit || (compactedAt && size < compactedAt * 1.15 && !overHard)) return false;
-    const fixedPart = size - tokensOf(messages); // the system prompt and the tools: not for compacting
-    const msgLimit = overHard ? Math.max(0, hardLimit - fixedPart) : Math.max(1_000, limit - fixedPart);
+    // (Past the hard ceiling too it's made small enough for the point, not just for the window.)
+    const msgLimit = Math.max(0, Math.min(Math.max(1_000, limit - fixedPart), hardLimit - fixedPart));
     const project = currentProjectId();
     // The PreCompact hooks of the folders this run has worked in: what they say is for the summary to keep.
     // (A hook is ended by Stop itself, hooks.service.ts; the summary's request by the signal it's asked with.)
@@ -789,7 +803,7 @@ export async function runAgent(
       model,
       max_tokens: MAX_TOKENS,
       betas: ["context-management-2025-06-27", ...(fallsBack(model) ? [FALLBACK_BETA] : []), ...(dropsThinking.has(model) ? [BINDING_BETA] : [])],
-      context_management: contextManagement(model),
+      context_management: contextManagement(model, sizer.fixed()),
       ...(fallsBack(model) ? { fallbacks: "default" as const } : {}),
       ...(effort ? { output_config: { effort } } : {}),
       ...(dropsThinking.has(model) ? { thinking: DROP_BOUND_THINKING } : {}),
@@ -1123,6 +1137,7 @@ export async function runAgent(
       if (Array.isArray(resp.usage.iterations) && resp.usage.iterations.some((i: any) => i?.type === "fallback_message")) fellBack = true; // (a later reply in a conversation that already fell back has no block)
       const reply: Anthropic.MessageParam = { role: "assistant", content: kept as unknown as Anthropic.ContentBlockParam[] };
       transcript.author(reply, model);
+      const estimate = reqTokens(); // of the request as it was sent
       add(reply);
       asking = false;
       resultsOnly = false;
@@ -1132,14 +1147,19 @@ export async function runAgent(
       usage.cacheRead += turnUsage.cacheRead;
       usage.cacheWrite += turnUsage.cacheWrite;
       if (turnUsage.searches) usage.searches = (usage.searches ?? 0) + turnUsage.searches;
-      lastIn = inputSize(turnUsage);
+      const requests = requestsIn(model, turnUsage, resp.usage.iterations);
+      const asked = answers(requests);
+      lastIn = inputSize(asked.at(-1)?.usage ?? turnUsage); // the conversation as it stands: not every round of a web search added up
+      // The first is the request as we sent it (not known when searches come with no rounds listed). A short
+      // one says little: what the API adds to every prompt is a large part of it.
+      if (estimate >= 20_000 && asked.length && (requests.length > 1 || !turnUsage.searches)) counted = Math.min(2, Math.max(1, inputSize(asked[0].usage) / estimate));
       const cost = replyCost(model, turnUsage, resp.usage.iterations);
-      const step = pastStep(model, turnUsage, cost);
+      const step = pastStep(requests);
       spentHere += cost;
       stepUsd += step;
       trace.turn({ turn, model, ...(effort ? { effort } : {}), stop: resp.stop_reason, usage: turnUsage, costUsd: cost, ms: Date.now() - askedAt, ...sentTo(model),
         ...(resp.model && resp.model !== model ? { answeredBy: resp.model } : {}), ...(fellBack ? { fellBack: true } : {}) });
-      if (router && route) router.account(route, cost, turnUsage.input + turnUsage.cacheRead + turnUsage.cacheWrite, turnUsage.output, { stepUsd: step, searchUsd: searchCost(turnUsage) });
+      if (router && route) router.account(route, cost, turnUsage.input + turnUsage.cacheRead + turnUsage.cacheWrite, turnUsage.output, { stepUsd: step, searchUsd: searchCost(turnUsage), carries: lastIn });
       if (ledger) ledger.spent += cost;
 
       const text = resp.content

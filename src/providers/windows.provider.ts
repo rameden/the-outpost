@@ -53,3 +53,17 @@ export function compactsAt(model: string | undefined | null): number | undefined
   const id = plain(model);
   return id.startsWith("claude-") ? COMPACTS_SOONER[id] ?? COMPACTS_AT : undefined;
 }
+
+// The least a run's messages are given, however much of the point above its system prompt and tools
+// take up. With less, a run with a large system prompt would be summarised every few turns down to
+// next to nothing, which costs more than the dearer price it avoids. At this much, a Haiku 5.5 run
+// stays under its price step with up to 60,000 tokens of system prompt and tools.
+const MESSAGES_AT_LEAST = 40_000;
+
+// The same point for one run, in the tokens its own size is estimated in.
+// fixed: its system prompt and tools, which compaction can't make smaller. counted: how many tokens
+// the provider counts for each one estimated, when that's known (1: as estimated).
+export function compactionPoint(model: string | undefined | null, fixed = 0, counted = 1): number | undefined {
+  const at = compactsAt(model);
+  return at == null ? undefined : Math.max(Math.floor(at / counted), fixed + MESSAGES_AT_LEAST);
+}

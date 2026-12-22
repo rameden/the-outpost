@@ -359,6 +359,20 @@ test("Auto's estimate of a task has the price step in it, for the requests that 
   assert.ok(Math.abs(usdOf({ ...plain, over }, 120_000) / usdOf(plain, 120_000) - 5) < 0.01, "one that starts past the step costs five times as much");
 });
 
+test("Haiku 5.5's estimate stops growing where its run is made smaller, unless nothing makes it smaller", () => {
+  const over = { tokens: 100_000, input: 0.5, output: 2.5 };
+  const usdOf = (caps: object, fixedTokens?: number) => {
+    const haiku = claude("claude-haiku-5-5", "haiku", undefined, { input: 0.1, output: 0.5, over });
+    const route = { ...haiku, caps: { ...haiku.caps, ...caps } };
+    const d = selectRoute(profileTask({ text: "Build the page and test it", requestTokens: 90_000, ...(fixedTokens != null ? { fixedTokens } : {}) }), fresh, snap([route]));
+    assert.ok(d.kind === "selected");
+    return d.estimates[0].attemptUsd;
+  };
+  const grows = usdOf({}), kept = usdOf({ compactShare: 0.7 });
+  assert.ok(kept < grows / 1.8, `${kept} against ${grows}`);
+  assert.ok(usdOf({ compactShare: 0.7 }, 85_000) > kept, "with 85,000 tokens of system prompt and tools it does go past the step");
+});
+
 test("names and small sums: labels, replay cost, and a free route replays for nothing", () => {
   assert.deepEqual((["economy", "balanced", "quality"] as const).map(autoLabel), ["Auto · Economy", "Auto · Balanced", "Auto · Quality"]);
   assert.equal(routeName(claude("claude-opus-5-5", "opus", "high")), "claude-opus-5-5 (high effort)");

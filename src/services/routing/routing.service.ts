@@ -11,6 +11,7 @@
 
 import type { Effort } from "../outposts/settings.service.js";
 import { rateAt, type Rate } from "../run/costs.service.js";
+import { compactionPoint } from "../../providers/windows.provider.js";
 
 // ---------- What you picked ----------
 export type AutoPreference = "economy" | "balanced" | "quality";
@@ -36,7 +37,9 @@ export type Route = {
   tier: Tier;
   // managesContext: the provider clears old tool results on its side once a prompt is long (Claude's
   // context management), so what such a route carries is what it last reported, not the whole transcript.
-  caps: { images: boolean; tools: boolean; serverTools: boolean; contextTokens: number; maxOutput: number; managesContext?: boolean };
+  // compactShare: the run itself makes its transcript smaller, at this share of the window or at its model's
+  // point (compactionPoint, windows.provider.ts), whichever comes first.
+  caps: { images: boolean; tools: boolean; serverTools: boolean; contextTokens: number; maxOutput: number; managesContext?: boolean; compactShare?: number };
   price: Rate | null;    // per million tokens; null: not known (said so in every estimate that uses it)
   free?: boolean;
   // runner: it runs through another company's CLI. subscription: on that CLI's own sign-in (no dollar cost: its price is zero, and known).
@@ -61,7 +64,7 @@ export type TaskProfile = {
   difficulty: number;    // 0–1
   // requestTokens: the whole transcript, estimated. managedTokens: what a route that manages its
   // context is really carrying, from the provider's own count of the last request (when there is one).
-  needs: { images: boolean; tools: boolean; serverTools: boolean; structured: boolean; requestTokens: number; managedTokens?: number };
+  needs: { images: boolean; tools: boolean; serverTools: boolean; structured: boolean; requestTokens: number; managedTokens?: number; fixedTokens?: number };
   followUp: boolean;     // a short "implement it", read against the accepted plan or the turn before
   signals: string[];     // which evidence set the profile (labels, never the prompt itself)
   parts?: number;        // a build: the phases, milestones or workstreams its plan names (each is more turns for the lead)
@@ -78,6 +81,7 @@ export type ProfileInput = {
   serverTools?: boolean; // the task needs Claude's own web tools
   structured?: boolean;
   requestTokens: number; // the serialized request: system, tools, messages, attachments
+  fixedTokens?: number;  // the part of it that's the system prompt and tools, which compaction leaves alone
   managedTokens?: number; // the same request as a context-managing route would carry it (measured, not estimated)
   evidence?: string[];   // what the run's failing checks have said since (their failure lines), in order
   repeatedFailures?: number; // distinct fixes that reproduced the same failure
@@ -233,7 +237,8 @@ export function profileTask(i: ProfileInput): TaskProfile {
   return {
     family, scope, consequence, difficulty: round(difficulty, 3), followUp, signals, ...(isBuild ? { parts: size!.parts } : {}), ...(handing ? { handing } : {}),
     needs: { images: !!i.hasImages, tools: i.tools ?? true, serverTools: !!i.serverTools, structured: !!i.structured, requestTokens: Math.max(0, Math.round(i.requestTokens)),
-      ...(i.managedTokens != null ? { managedTokens: Math.max(0, Math.round(i.managedTokens)) } : {}) },
+      ...(i.managedTokens != null ? { managedTokens: Math.max(0, Math.round(i.managedTokens)) } : {}),
+      ...(i.fixedTokens != null ? { fixedTokens: Math.max(0, Math.round(i.fixedTokens)) } : {}) },
   };
 }
 
@@ -466,18 +471,23 @@ function rateFor(r: Route, policy: Policy): { rate: Rate; known: boolean } {
 }
 // Past this many parts a plan is just more of the same to the lead, not more turns each.
 const MAX_PARTS = 20;
+// The longest a prompt gets on this route before the run makes it smaller.
+const longestPrompt = (r: Route, p: TaskProfile) => (r.caps.compactShare ? Math.min(Math.floor(r.caps.contextTokens * r.caps.compactShare), compactionPoint(r.model, p.needs.fixedTokens) ?? Infinity) : Infinity);
 // One attempt at the task on this route: turns × (new input at full price, the rest from cache, output),
-// each turn at the price for a prompt of its length.
+// each turn at the price for a prompt of its length. Once it reaches the point it's compacted at it's
+// taken to stay there: a little high, since each compaction leaves it shorter for a while.
 function attempt(r: Route, p: TaskProfile, policy: Policy): { usd: number; seconds: number; known: boolean } {
   const { rate: ordinary, known } = rateFor(r, policy);
   const eff = r.effort ? policy.effort[r.effort] : policy.effort.medium;
   const turns = Math.max(1, Math.round(policy.turns[p.family] * (1 + p.difficulty) + (policy.turnsPerPart ?? 0) * Math.min(MAX_PARTS, p.parts ?? 0)));
   const out = policy.outputPerTurn[p.family] * eff.cost;
+  const longest = longestPrompt(r, p);
   let usd = 0;
   for (let t = 0; t < turns; t++) {
-    const cached = t === 0 ? 0 : p.needs.requestTokens + policy.growthPerTurn * (t - 1);
-    const fresh = t === 0 ? p.needs.requestTokens : policy.growthPerTurn;
-    const rate = rateAt(ordinary, cached + fresh);
+    const prompt = Math.min(p.needs.requestTokens + policy.growthPerTurn * t, longest);
+    const fresh = t === 0 ? prompt : Math.min(policy.growthPerTurn, prompt);
+    const cached = prompt - fresh;
+    const rate = rateAt(ordinary, prompt);
     const cacheRead = rate.cacheRead ?? rate.input * 0.1;
     usd += (fresh * rate.input * (t === 0 ? 1.25 : 1) + cached * cacheRead + out * rate.output) / 1_000_000;
   }
@@ -517,7 +527,7 @@ export function estimateRoutes(eligible: Route[], p: TaskProfile, sess: SessionS
     // The rescuer: the most likely other route to finish, stable by id.
     const others = [...base.values()].filter((x) => x.r.id !== r.id).sort((a, b) => b.success - a.success || a.r.id.localeCompare(b.r.id));
     const rescuer = others[0];
-    const replay = rescuer ? replayUsd(rescuer.r, p.needs.requestTokens + policy.growthPerTurn * Math.max(1, policy.turns[p.family]) / 2, policy) : 0;
+    const replay = rescuer ? replayUsd(rescuer.r, Math.min(p.needs.requestTokens + policy.growthPerTurn * Math.max(1, policy.turns[p.family]) / 2, longestPrompt(rescuer.r, p)), policy) : 0;
     const fallbackProbability = clamp(me.over.fallbackProbability ?? (rescuer ? 1 - me.success : 0), 0, 1);
     const recoveryUsd = me.over.recoveryUsd ?? (rescuer ? replay + rescuer.usd : 0);
     const recoverySeconds = me.over.recoverySeconds ?? (rescuer ? rescuer.seconds : 0);
@@ -787,6 +797,10 @@ export class RequestSizer {
     const { chars, images } = measurePart(msg);
     this.msgChars += chars;
     this.images += images;
+  }
+  // The system prompt and the tools alone.
+  fixed() {
+    return Math.ceil((this.systemChars + this.toolsChars) / 4);
   }
   tokens() {
     return Math.ceil((this.systemChars + this.toolsChars + this.msgChars) / 4) + this.images * IMAGE_TOKENS;

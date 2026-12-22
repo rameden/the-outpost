@@ -42,7 +42,7 @@ const orServer = http.createServer((req, res) => {
 process.env.PROVIDER_BASE_URL_OPENROUTER = await listenLocally(orServer);
 delete process.env.OPENROUTER_API_KEY;
 
-const { runAgent, setContextForTests } = await import("./agent.service.ts");
+const { replyCost, runAgent, setContextForTests } = await import("./agent.service.ts");
 const { setRetryWaitsForTests } = await import("./retry.service.ts");
 const { withExpedition } = await import("./context.service.ts");
 const { onEvent } = await import("./events.service.ts");
@@ -439,4 +439,70 @@ test("what a run cost has Haiku 5.5's price step request by request, and its web
   const cheap = (1_000 * 0.1 + 60_000 * 0.01 + 100 * 0.5) / 1e6, dear = (5_000 * 0.5 + 140_000 * 0.05 + 5_000 * 0.625 + 1_500 * 2.5) / 1e6;
   assert.ok(Math.abs(r.costUsd! - (cheap + dear + 0.02)) < 1e-9, `${r.costUsd}`);
   assert.equal(r.usage.searches, 2);
+});
+
+const HAIKU = "claude-haiku-5-5";
+const round = (fresh: number, cached: number, output = 0, more: object = {}) => ({ type: "message", model: HAIKU, input_tokens: fresh, output_tokens: output, cache_read_input_tokens: cached, cache_creation_input_tokens: 0, ...more });
+
+test("a reply that searched the web is priced round by round, and its context is its last round's", async () => {
+  // Five rounds of 30,000 tokens: 150,000 added up, and none of them past Haiku 5.5's step.
+  const rounds = Array.from({ length: 5 }, () => round(1_000, 29_000, 100));
+  apiScript = () => ({ text: "Found it.", iterations: rounds, usage: { input_tokens: 5_000, output_tokens: 500, cache_read_input_tokens: 145_000, server_tool_use: { web_search_requests: 4 } } });
+  const r = await withExpedition({ id: "web1", thread: "t-web1" }, () => runAgent(specWith([], HAIKU) as any, "Look it up", { plain: true }));
+  assert.equal(r.status, "done");
+  assert.ok(Math.abs(r.costUsd! - (5 * (1_000 * 0.1 + 29_000 * 0.01 + 100 * 0.5) / 1e6 + 0.04)) < 1e-9, `${r.costUsd}`);
+  assert.equal(r.usage.cacheRead, 145_000, "the usage itself is still everything that was read");
+});
+
+test("only the rounds past the step are dearer, a round with no model named is the one asked, and a compaction's round is paid for", () => {
+  const turn = { input: 1, output: 1, cacheRead: 1, cacheWrite: 0, searches: 1 };
+  const cheap = (40_000 * 0.1) / 1e6, dear = (120_000 * 0.5) / 1e6;
+  assert.ok(Math.abs(replyCost(HAIKU, turn, [round(40_000, 0), round(120_000, 0, 0, { model: null })]) - (cheap + dear + 0.01)) < 1e-9);
+  assert.ok(Math.abs(replyCost(HAIKU, turn, [round(40_000, 0, 0, { type: "compaction" }), round(40_000, 0)]) - (2 * cheap + 0.01)) < 1e-9);
+  assert.equal(replyCost(HAIKU, turn, []), replyCost(HAIKU, turn, null), "no rounds listed: the usage as it stands");
+});
+
+test("a run far past its window is made small enough for the point, not just for the window", async () => {
+  // compactAt off lets it grow; turned on again, the next request is already past the hard ceiling.
+  writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0 }));
+  let step = 0;
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    if (++step === 24) writeFileSync("camp/settings.json", JSON.stringify({ agents: {}, compactAt: 0.7 }));
+    return step <= 24 ? { text: "w".repeat(164_000), tools: [{ name: "read_file", input: { path: `t${step}.ts` } }] } : { text: "Done." };
+  };
+  const r = await withExpedition({ id: "past1", thread: "t-past1" }, () => runAgent(specWith([readerTool(() => "tiny")], "claude-sonnet-5-6") as any, "Go on", { plain: true }));
+  assert.equal(r.status, "done");
+  const sizes = mainRequests().map((s) => reqSizeOf(s.body));
+  assert.ok(sizes.at(-2)! > 900_000 && sizes.at(-1)! < 220_000, sizes.join(", "));
+});
+
+test("a Haiku 5.5 run with a large system prompt keeps room for its messages, and isn't summarised every few turns", async () => {
+  let step = 0, summaries = 0;
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) { summaries++; return { whole: true, text: SUMMARY }; }
+    return ++step <= 40 ? { text: "w".repeat(10_000), tools: [{ name: "read_file", input: { path: `t${step}.ts` } }] } : { text: "Done." };
+  };
+  const spec = { ...specWith([readerTool(() => "tiny")], HAIKU), persona: "p".repeat(85_000 * 4) };
+  const r = await withExpedition({ id: "fix1", thread: "t-fix1" }, () => runAgent(spec as any, "Go on", { plain: true }));
+  assert.equal(r.status, "done");
+  const messages = mainRequests().map((s) => tokensOf(s.body.messages));
+  assert.ok(Math.max(...messages) > 30_000, messages.join(", "));
+  assert.ok(summaries <= 5, `${summaries} summaries over 100k tokens of messages`);
+  const trigger = mainRequests()[0].body.context_management.edits[0].trigger.value;
+  assert.ok(trigger === 120_000, `the API's own clearing waits as well (${trigger})`);
+});
+
+test("where the provider counts more tokens than estimated, a Haiku 5.5 run is made smaller that much sooner", async () => {
+  let step = 0;
+  const real = (body: any) => Math.round(reqSizeOf(body) * 1.3);
+  apiScript = (body) => {
+    if (String(body.system).includes("working notes")) return { whole: true, text: SUMMARY };
+    const usage = { input_tokens: real(body), output_tokens: 10 };
+    return ++step <= 12 ? { usage, tools: [{ name: "read_file", input: { path: `t${step}.ts` } }] } : { usage, text: "Done." };
+  };
+  const r = await withExpedition({ id: "real1", thread: "t-real1" }, () => runAgent(specWith([readerTool((i) => `FILE ${i.path}\n` + "z".repeat(40_000))], HAIKU) as any, "Read them", { plain: true }));
+  assert.equal(r.status, "done");
+  const sizes = mainRequests().map((s) => real(s.body));
+  assert.ok(Math.max(...sizes) > 60_000 && Math.max(...sizes) < 82_000, sizes.join(", "));
 });
