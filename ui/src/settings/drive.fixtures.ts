@@ -6,7 +6,7 @@ import type { CampState, HomePage, WeekScore } from "../types/camp.ts";
 export const week = (over: Partial<WeekScore> = {}): WeekScore => ({
   week: "2026-11-09", label: "11/09 to 11/15/2026", requests: 12, byMae: 1, conversations: 3,
   kinds: { work: 5, feedback: 3, writeup: 3, goahead: 1, question: 0, review: 0 }, operating: 58, perTicket: 10,
-  crew: [{ who: "Quartermaster", runs: 9, seconds: 4000 }, { who: "Artificer", runs: 6, seconds: 3000 }], seconds: 5400, cost: 12.5, finished: 96,
+  crew: [{ who: "Quartermaster", runs: 9, seconds: 4000 }, { who: "Artificer", runs: 6, seconds: 3000 }], seconds: 5400, cost: 12.5, guessed: 0, finished: 96,
   prs: { opened: 2, merged: 1, rounds: 2, hoursToMerge: 72 }, ratings: { up: 1, down: 0 }, ...over,
 });
 export const page = (over: Partial<HomePage> = {}): HomePage => ({

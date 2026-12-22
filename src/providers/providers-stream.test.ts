@@ -721,6 +721,41 @@ test("one tool call sent in pieces stays one call, however its pieces are labell
     { stop: "tool_use", calls: [["read_file", { path: "a" }], ["read_file", { path: "b" }]] }, "and two at their own indexes keep their order");
 });
 
+test("a call opened by an empty piece, or closed by one, is never made into another", async () => {
+  const f = "read_file", one = { stop: "tool_use", calls: [[f, { path: "a" }]] }, whole = '{"path":"a"}';
+  for (const [how, ...pieces] of [
+    ["a new id on every piece", call(0, "c1", f, ""), call(0, "c2", f, '{"path":'), call(0, "c3", f, '"a"}')],
+    ["a name on every piece, closed empty", call(0, undefined, f, whole), call(0, undefined, f, "")],
+    ["a new id on every piece, closed empty", call(0, "c1", f, ""), call(0, "c2", f, whole), call(0, "c3", f, "")],
+    ["its id and name on every piece", call(0, "c1", f, ""), call(0, "c1", f, '{"path":'), call(0, "c1", f, '"a"}'), call(0, "c1", f, "")],
+    ["a name and no id", call(0, undefined, f, ""), call(0, undefined, f, '{"path":'), call(0, undefined, f, '"a"}')],
+    ["a new id on a piece that names no tool", call(0, "c1", f, ""), call(0, "c9", undefined, '{"path":'), call(0, "c8", undefined, '"a"}')],
+    ["closed by a space", call(0, "c1", f, whole), call(0, "c2", f, " ")],
+  ] as [string, ...any[]][]) assert.deepEqual(await callsFrom(pieces), one, how);
+});
+
+test("two calls under one index are two when each is opened by an empty piece", async () => {
+  const f = "read_file", both = { stop: "tool_use", calls: [[f, { path: "a" }], [f, { path: "b" }]] };
+  const a = '{"path":"a"}', b = '{"path":"b"}', none = undefined;
+  assert.deepEqual(await callsFrom([call(0, "c1", f, ""), call(0, none, none, a), call(0, "c2", f, ""), call(0, none, none, b)]), both, "each with its own id");
+  assert.deepEqual(await callsFrom([call(0, "c1", f, ""), call(0, none, none, '{"path":'), call(0, none, none, '"a"}'), call(0, "c2", f, ""), call(0, none, none, '{"pa'), call(0, none, none, 'th":"b"}')]), both, "each in pieces");
+  assert.deepEqual(await callsFrom([call(0, none, f, ""), call(0, none, f, a), call(0, none, f, ""), call(0, none, f, b)]), both, "with no ids");
+  assert.deepEqual(await callsFrom([call(0, "c1", f, ""), call(0, "c2", "list_files", ""), call(0, "c1", none, a)]), { stop: "tool_use", calls: [[f, { path: "a" }], ["list_files", {}]] }, "a piece goes to the call whose id it has");
+  assert.deepEqual(await callsFrom([call(0, "c1", "list_files", ""), call(0, "c2", f, "")]), { stop: "tool_use", calls: [["list_files", {}], [f, {}]] }, "two tools that take nothing");
+});
+
+test("pieces that can't be told apart end as a reply that was cut off, so nothing in it runs", async () => {
+  const f = "read_file", a = '{"path":"a"}';
+  for (const [how, ...pieces] of [
+    ["the same call twice", call(0, undefined, f, a), call(0, undefined, f, a)],
+    ["an empty input, then a whole one", call(0, undefined, f, "{}"), call(0, undefined, f, a)],
+    ["two tools' pieces mixed, with no ids", call(0, undefined, f, ""), call(0, undefined, "list_files", ""), call(0, undefined, f, a)],
+    ["another tool's name on the rest of an input", call(0, undefined, f, '{"path":'), call(0, undefined, "list_files", '"a"}')],
+    ["the first sent again after the second", call(0, undefined, f, a), call(0, undefined, "list_files", '{"path":"b"}'), call(0, undefined, f, a)],
+    ["one id for two calls", call(0, "c1", f, a), call(0, "c1", f, '{"path":"b"}')],
+  ] as [string, ...any[]][]) assert.equal((await callsFrom(pieces)).stop, "max_tokens", how);
+});
+
 test("a refusal sent as one isn't taken for a finished answer", async () => {
   handle = streamed([{ role: "assistant", content: null }, { refusal: "I can't help " }, { refusal: "with that." }]);
   const r = await p.providerChat({ provider: "openai", model: "gpt-4o", system: "S", messages: [{ role: "user", content: "go" }] });

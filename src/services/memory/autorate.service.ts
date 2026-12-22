@@ -17,7 +17,7 @@
 // (feedback.service.ts, which applies the calls: autoRateUnrated).
 
 import { askSmall, SMALL_MODEL, SmallJobEnded, spentTally, type Spent } from "../../providers/small.provider.js";
-import { costOf } from "../run/costs.service.js";
+import { costOf, guessed as guessedPart } from "../run/costs.service.js";
 import { campRuntime } from "../outposts/settings.service.js";
 import { logReview } from "./learning.service.js";
 import { headTail } from "../../utils/text.js";
@@ -136,9 +136,9 @@ export async function reviewRun(run: RateRun, ask: Ask = askSmall): Promise<Auto
 function logRate(run: RateRun, prompt: string, reply: string, error: string | undefined, spent: Spent | null) {
   try {
     const guessed = { input: Math.ceil((REVIEW_SYSTEM.length + prompt.length) / 4), output: Math.ceil(reply.length / 4), cacheRead: 0, cacheWrite: 0 };
-    const { model, usage, costUsd } = spent ?? { model: SMALL_MODEL, usage: guessed, costUsd: costOf(SMALL_MODEL, guessed) };
+    const { model, usage, costUsd, guessedUsd }: Spent = spent ?? { model: SMALL_MODEL, usage: guessed, costUsd: costOf(SMALL_MODEL, guessed) };
     logReview({ time: new Date().toISOString(), kind: "rate", agent: run.agent ?? "", model, runtime: campRuntime() === "claude-code" ? "claude-code" : "api",
-      run: run.expedition, ...(run.project ? { project: run.project } : {}), turns: 1, usage, costUsd,
+      run: run.expedition, ...(run.project ? { project: run.project } : {}), turns: 1, usage, costUsd, ...guessedPart(guessedUsd),
       memory: 0, skills: 0, refused: 0, ...(error ? { error } : {}) });
   } catch { /* the review still happened */ }
 }

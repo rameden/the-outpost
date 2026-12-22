@@ -2,9 +2,10 @@
 // the work and on which models, the tools they used, and what fills its latest run's context.
 // The figures come from the quest log and the saved transcripts (src/services/reports/threadstats.service.ts).
 
+import { guessNote } from "../../../src/shared/guess.ts";
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { kTok as kOnly, money, plural, shortModel, took, when } from "../utils/format.ts";
+import { kTok as kOnly, money, plural, shortModel, took, when, moneyShort } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 import type { ThreadStats, ContextPart } from "../types/camp.ts";
 import { Plate, PlateBody, SpecTable, StackedBar, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
@@ -50,6 +51,7 @@ export function ThreadStatus({ thread, version }: { thread: string; version: str
           <Stat value={kTok(inTok)} label={`In · ${pct(total.usage.cacheRead, inTok)}% cached`} />
           <Stat value={kTok(total.usage.output)} label="Out" />
         </StatRow>
+        {total.guessed > 0 && <p className="meta">The cost {guessNote(money(total.guessed))}.</p>}
         {total.estimated && <p className="meta">On your Claude subscription these are estimates at API prices, not charges.</p>}
         {Object.entries(total.subscription ?? {}).map(([name, n]) => <p className="meta" key={name}>{n} {plural(n, "run")} here {n === 1 ? "was" : "were"} on your {name} subscription: no dollar cost, so not in the figure above.</p>)}
       </section>
@@ -72,13 +74,13 @@ export function ThreadStatus({ thread, version }: { thread: string; version: str
         <Plate className="rec" title="Who did the work">
           <PlateBody>
             <SpecTable columns={[{ key: "name", label: "Who", rowHead: true }, { key: "runs", label: "Runs", num: true }, { key: "tokens", label: "Tokens", num: true }, { key: "cost", label: "Cost", num: true }, { key: "share", label: "Share", num: true }]}
-              rows={stats.crew.map((c) => ({ name: c.name, runs: c.runs, tokens: kTok(c.tokens), cost: money(c.cost), share: `${pct(c.cost, spend)}%` }))} />
+              rows={stats.crew.map((c) => ({ name: c.name, runs: c.runs, tokens: kTok(c.tokens), cost: moneyShort(c.cost, c.guessed), share: `${pct(c.cost, spend)}%` }))} />
           </PlateBody>
         </Plate>
         <Plate className="rec" title="Models">
           <PlateBody>
             <SpecTable columns={[{ key: "name", label: "Model", rowHead: true }, { key: "runs", label: "Runs", num: true }, { key: "tokens", label: "Tokens", num: true }, { key: "cost", label: "Cost", num: true }]}
-              rows={stats.models.map((m) => ({ name: shortModel(m.name), runs: m.runs, tokens: kTok(m.tokens), cost: money(m.cost) }))} />
+              rows={stats.models.map((m) => ({ name: shortModel(m.name), runs: m.runs, tokens: kTok(m.tokens), cost: moneyShort(m.cost, m.guessed) }))} />
           </PlateBody>
         </Plate>
       </div>
@@ -99,7 +101,7 @@ export function ThreadStatus({ thread, version }: { thread: string; version: str
                 by: <>{r.by}{r.quests ? ` + ${r.quests}` : ""}</>,
                 took: took(r.seconds),
                 read: kTok(r.usage.input + r.usage.cacheRead + r.usage.cacheWrite),
-                cost: money(r.cost),
+                cost: moneyShort(r.cost, r.guessed),
               }))} />
           </div>
         </PlateBody>

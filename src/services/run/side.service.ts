@@ -13,13 +13,15 @@ import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { emit, onEvent } from "./events.service.js";
 import { withExpedition } from "./context.service.js";
-import { runAgent, type AgentResult, type AgentSpec } from "./agent.service.js";
+import { runAgent, type AgentFailure, type AgentResult, type AgentSpec } from "./agent.service.js";
 import { placeOf } from "./quartermaster.service.js";
 import { besideWork, inFlight, startBeside, stopBeside } from "./queue.service.js";
 import { webSearch, readFileFor } from "../../tools/tools.tool.js";
 import { findReferencesFor, grepFor, outlineFor, symbolsFor } from "../../tools/codetools.tool.js";
 import { gitFor } from "../../tools/git.tool.js";
 import { allTurns, recordSide, sideStatus, sideTurns, threadFor, type SideTurn, turnsOf } from "../../stores/threads.store.js";
+import { logSmall } from "../../stores/questlog.store.js";
+import { costKept } from "./costs.service.js";
 import { liveTranscripts } from "../../stores/runstore.store.js";
 import { projectOf } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
@@ -116,8 +118,13 @@ const realRun: Runner = async ({ id, thread, question, signal, model }) => {
   if (!told) throw new Error("That conversation can't be found any more.");
   const where = placeOf({ project: projectOf(thread).id, links: told.ctx.links, without: told.ctx.without });
   // (No thread and no replyTo: it keeps no transcript of its own and picks up nobody's work.)
+  // What it cost goes on the log as the outpost's own, however it ended: in the day's total, and under no
+  // run (""), so the one it was asked beside is neither charged for it nor said to have asked it.
+  const started = new Date();
+  const log = (r?: AgentResult) => { if (r && (r.turns || costKept(r).costUsd > 0)) logSmall("A question asked on the side (/btw)", started, { ...r, ...costKept(r), ended: r.status === "stopped" ? "you_stopped" : r.status }, where.project ?? "general", ""); };
   return withExpedition({ id, budget: where.budget, signal, project: where.project, scope: where.scope, without: told.ctx.without, workspaces: told.ctx.workspaces, model, side: true }, () =>
-    runAgent(sideSpec(), question, { plain: true, source: "direct", extraSystem: told.system }));
+    runAgent(sideSpec(), question, { plain: true, source: "direct", extraSystem: told.system }))
+    .then((r) => { log(r); return r; }, (err: AgentFailure) => { log(err?.partial); throw err; });
 };
 let run = realRun;
 export const setSideRunnerForTests = (fn: Runner | null) => { run = fn ?? realRun; };
