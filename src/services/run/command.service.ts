@@ -780,7 +780,7 @@ export function readCommand(command: string): Reading {
 // git: what it says is the point, so it is run afresh and never answered from a record. This is
 // decided on the command as read, word for word, so a name that only starts like a check isn't one:
 // build:deploy, lint:fix, test-and-publish and db:migrate change something.
-const CHECK_NAMES = new Set(["test", "tests", "lint", "typecheck", "check", "build"]);
+const CHECK_NAMES = new Set(["test", "lint", "typecheck", "check", "build"]);
 // What may follow a check's name in a script's (test:unit, build:ui, lint:css): which part of the
 // project, or which kind of run. Anything else in a name is taken for something the script does.
 const CHECK_PARTS = new Set(["unit", "integration", "int", "e2e", "node", "ui", "web", "server", "client", "api", "app", "lib", "core", "all", "ts", "js", "css", "types", "type", "ci", "quick", "fast",
@@ -808,7 +808,8 @@ export function checks(run: Ran, o: { git?: boolean } = {}): boolean {
   if (/^(tsc|eslint|pytest|jest|vitest|mocha)$/.test(cmd)) return calm(a);
   if (cmd === "go") return /^(test|vet|build)$/.test(a[0] ?? "") && calm(a.slice(1));
   if (cmd === "cargo") return /^(test|check|build|clippy)$/.test(a[0] ?? "") && calm(a.slice(1).filter((x) => x !== "--release"));
-  if (cmd === "make") { const targets = a.filter((x) => !x.startsWith("-") && !x.includes("=")); return targets.length > 0 && targets.every(checkName) && calm(a); }
+  // make's checks are test, check and lint, as they always were: "make build" makes things, and is journaled.
+  if (cmd === "make") { const targets = a.filter((x) => !x.startsWith("-") && !x.includes("=")); return targets.length > 0 && targets.every((t) => checkName(t) && /^(test|check|lint)([:_.-]|$)/i.test(t)) && calm(a); }
   if (cmd === "node") {
     // node's own flags come before the file it runs; what follows the file is that script's business,
     // and doesn't make it a check (node deploy.js --test). --check only parses the file. --test runs

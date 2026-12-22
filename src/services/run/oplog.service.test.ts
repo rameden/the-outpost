@@ -777,7 +777,9 @@ test("RUN-5 (review): a flag after a script doesn't make it a check, and code on
     "node -r ./deploy.js --test", "node --import ./deploy.mjs --test", "node --test deploy.js", "node scripts/publish.js tests/x.js", "node publish.js lint.js",
     "GIT_EXTERNAL_DIFF=./deploy.sh git diff", "GIT_PAGER=./deploy.sh git log", "EDITOR=./deploy.sh npm test",
     // On purpose: a script's name that goes on past a check's with a word that isn't a part of the project or a kind of run.
-    "npm run test:watch", "npm run test:run", "npm run test:update", "npm run build:deploy"]) {
+    "npm run test:watch", "npm run test:run", "npm run test:update", "npm run build:deploy",
+    // As before this change: make's checks are test, check and lint, and "make build" is journaled.
+    "make build", "make typecheck", "make build test"]) {
     assert.equal(journals("bash", { command }), true, command);
     assert.equal(verifies(command), false, command);
   }
