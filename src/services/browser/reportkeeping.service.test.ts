@@ -1,8 +1,9 @@
 // The sweep of old bug reports as the clock runs it: what's held back, and what's said of what went.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import type { BugReport } from "../../shared/bugreport.ts";
 
@@ -72,7 +73,7 @@ test("when what refers to what can't be worked out, nothing is deleted for its a
   allOld();
   const before = ids();
   const went = tidyReports({ ...later(), referenced: () => { throw new Error("the feed can't be read"); } });
-  assert.deepEqual([went.old, went.unsure], [[], true]);
+  assert.deepEqual([went.old, went.unsure], [[], "the feed can't be read"], "and it says why");
   assert.deepEqual(ids(), before);
   assert.ok(existsSync(join(REPORTS_DIR, "br-aaaaaaa7")));
 });
@@ -86,4 +87,15 @@ test("the line says how many went and names the first few", () => {
   assert.match(sweptLine({ ...none, old: [line], open: 1 }), / 1 as old was kept for now, having been opened in the last day\.$/);
   assert.equal(sweptLine({ ...none, old: [line], held: 1 }), 'Deleted 1 bug report kept here for 90 days, pictures and all: "A long title", recorded 09/01/2026. 1 as old was kept, since a ticket or a conversation still refers to it.');
   assert.match(sweptLine({ ...none, old: Array.from({ length: 8 }, () => line) }), /; and 3 more\.$/);
+});
+
+test("a report named only in the feed's archive stays", () => {
+  saveReport(report("br-bbbbbbb1"), new Map());
+  saveReport(report("br-bbbbbbb2"), new Map());
+  allOld();
+  mkdirSync("camp/archive/feed", { recursive: true });
+  const line = JSON.stringify({ type: "tool", who: "Scout", tool: "bug_report", input: '{"action":"read","id":"br-bbbbbbb1"}', time: "2026-09-02T10:00:00.000Z", seq: 1 });
+  writeFileSync("camp/archive/feed/2026.jsonl.gz", gzipSync(`${line}\n`));
+  tidyReports(later());
+  assert.deepEqual(ids().filter((id) => id.startsWith("br-b")), ["br-bbbbbbb1"]);
 });

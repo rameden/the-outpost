@@ -20,8 +20,7 @@ import { allTurns } from "../../stores/threads.store.js";
 import { RUNS_DIR, flushRuns } from "../../stores/runstore.store.js";
 import { OPS_DIR } from "../run/oplog.service.js";
 import { CHECKPOINTS_DIR, filesCreatedBy, forgetCheckpoint } from "../run/checkpoints.service.js";
-import { uploadsOnlyIn, type Batch } from "../outposts/uploads.service.js";
-import { UPLOADS_DIR } from "../run/attachments.service.js";
+import { dropUploadsOf, uploadsOnlyIn } from "../outposts/uploads.service.js";
 import { removeWorkspace, tryGit } from "./repos.service.js";
 import { history } from "./conversations.service.js";
 import { canon } from "../../utils/platform.js";
@@ -31,6 +30,7 @@ export type Footprint = {
   worktrees: { link: string; path: string; branch: string }[];
   files: { path: string; abs: string }[];
   uploads: { name: string; files: number; bytes: number }[];
+  unsure?: string; // why some uploads it may have been sent stay
   records: number; // files of the camp's own about its runs
 };
 
@@ -92,9 +92,10 @@ export async function footprintOf(thread: string): Promise<Footprint> {
     if (await mayDelete(f.abs)) files.push(f);
   }
 
-  const uploads = uploadsOnlyIn(thread).map((b: Batch) => ({ name: b.name, files: b.files, bytes: b.bytes }));
+  const sent = await uploadsOnlyIn(thread);
+  const uploads = sent.uploads.map((b) => ({ name: b.name, files: b.files, bytes: b.bytes }));
   const records = recordFiles(runs).length + runs.filter((r) => existsSync(join(CHECKPOINTS_DIR, r))).length;
-  return { worktrees: trees, files, uploads, records };
+  return { worktrees: trees, files, uploads, records, ...(sent.unsure ? { unsure: sent.unsure } : {}) };
 }
 
 // Delete what footprintOf finds now. Returns what went and what couldn't (a worktree with
@@ -112,9 +113,11 @@ export async function clearFootprint(thread: string): Promise<{ removed: number;
   for (const f of fp.files) {
     try { if (statSync(f.abs).isFile()) { rmSync(f.abs); removed++; } } catch { /* gone already */ }
   }
-  for (const u of fp.uploads) {
-    try { rmSync(join(UPLOADS_DIR, u.name), { recursive: true, force: true }); removed++; } catch { /* in use right now */ }
-  }
+  // (Looked at again as they go: one that something else has come to refer to stays.)
+  const uploads = await dropUploadsOf(thread, fp.uploads.map((u) => u.name));
+  removed += uploads.dropped;
+  const unsure = uploads.unsure ?? fp.unsure;
+  if (unsure) kept.push(unsure);
   const { runs } = runsOf(thread);
   for (const p of recordFiles(runs)) { try { rmSync(p, { force: true }); removed++; } catch { /* next time */ } }
   for (const r of runs) if (forgetCheckpoint(r)) removed++;

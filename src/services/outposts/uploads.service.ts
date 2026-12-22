@@ -4,30 +4,31 @@
 // a week, a few gigabytes after a year of screenshots and PDFs. This removes a batch only when
 // both of these are true:
 //
-//   - nothing still refers to it: no conversation in your history was sent it, no project pins
-//     a file from it, and no wiki page mentions it;
+//   - nothing still refers to it, in anything the outpost keeps, its archive included
+//     (uploadrefs.service.ts, which says what that takes in);
 //   - it's at least a day old (and at least as old as you say), so a file you've attached to a
-//     message you haven't sent yet is never taken from under you.
+//     message you haven't sent yet is never taken from under you (a page left open with one says
+//     so now and then: holdUploads).
+//
+// When it can't be told whether something refers to it (an archive that can't be read, a
+// conversation whose older record is gone), it's kept, and the page says why.
 //
 // It only happens when you ask: the button in Settings, which says what will go before it does,
 // or a number of days you set there ("uploads": {"keepDays": 30} in camp/settings.json), after
 // which the camp tidies once a day. With neither, nothing is ever deleted. A deleted upload is
 // gone for good: there's no bin.
 
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { UPLOADS_DIR } from "../run/attachments.service.js";
-import { CONVERSATIONS_PATH, history } from "../projects/conversations.service.js";
-import { FEED_PATH } from "../../stores/feed.store.js";
-import { QUEUE_PATH } from "../../stores/queuefile.store.js";
-import { allTurns, turnsOf } from "../../stores/threads.store.js";
-import { WIKI_DIR } from "../memory/wiki.service.js";
+import { scanUploadRefs, uploadRefs, type UploadRefs } from "./uploadrefs.service.js";
 import { DAY_MS as DAY } from "../../utils/time.js";
 
 export const MIN_AGE_DAYS = 1;
 const BATCH = /^[\w-]{6,40}$/; // what saveUpload names a batch
 
-export type Batch = { name: string; bytes: number; files: number; modified: number; inUse: boolean };
+// inUse: something refers to it, or it can't be told that nothing does (unsure says why).
+export type Batch = { name: string; bytes: number; files: number; modified: number; inUse: boolean; unsure?: string };
 
 function measure(dir: string): { bytes: number; files: number; newest: number } {
   let bytes = 0, files = 0, newest = 0;
@@ -40,93 +41,98 @@ function measure(dir: string): { bytes: number; files: number; newest: number } 
       bytes += st.size; files++; newest = Math.max(newest, st.mtimeMs);
     }
   };
-  try { walk(dir); newest = Math.max(newest, statSync(dir).mtimeMs); } catch { /* it went away meanwhile */ }
+  try { walk(dir); newest = Math.max(newest, statSync(dir).mtimeMs); } catch { newest = Date.now(); /* it went away meanwhile, or can't be looked at: not old, then */ }
   return { bytes, files, newest };
 }
 
-// Every batch the camp's own records still point at. without: a conversation to count as gone
-// already (one about to be deleted), so what only it was sent shows as unused.
-function referenced(batches: string[], without?: string): Set<string> {
-  const used = new Set<string>();
-  if (!batches.length) return used;
-  // (A path may be written with either slash, and in a JSON file a backslash is doubled: any run of them counts as one.)
-  const mark = (raw: string) => { const text = raw.replace(/[\\/]+/g, "/"); for (const b of batches) if (!used.has(b) && text.includes(`uploads/${b}/`)) used.add(b); };
-  // Conversations still in your history: what each of their runs was sent is in the feed.
-  const live = new Set(history().conversations.map((c) => c.id));
-  if (without) live.delete(without);
-  const threadOf = new Map(allTurns().map((t) => [t.expedition, t.thread]));
-  try {
-    for (const line of readFileSync(FEED_PATH, "utf8").split("\n")) {
-      if (!/uploads[\\/]/.test(line)) continue;
-      let e: any;
-      try { e = JSON.parse(line); } catch { continue; }
-      const run = e.expeditionId ?? e.id;
-      const thread = e.thread ?? threadOf.get(run);
-      // A run with no conversation on record (a job, or one from before records were kept) counts: when in doubt, keep.
-      if (!thread || live.has(thread)) mark(line);
-    }
-  } catch { /* no feed yet */ }
-  // What a request still waiting in the queue was sent with (queuefile.store.ts).
-  try { mark(readFileSync(QUEUE_PATH, "utf8")); } catch { /* nothing waiting */ }
-  // Files a project pins, and anything the wiki mentions.
-  try { mark(readFileSync(CONVERSATIONS_PATH, "utf8")); } catch { /* none yet */ }
-  const pages = (dir: string) => { try { for (const e of readdirSync(dir, { withFileTypes: true })) { const abs = join(dir, e.name); if (e.isDirectory()) pages(abs); else if (e.name.endsWith(".md")) mark(readFileSync(abs, "utf8")); } } catch { /* none yet */ } };
-  pages(WIKI_DIR);
-  return used;
+// The batches on disk, oldest name first.
+const batchNames = (dir = UPLOADS_DIR) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && BATCH.test(e.name)).map((e) => e.name) : []);
+// When it was put there: a copy brought back from a backup may be dated the day it was brought back, but its name says the day it was made.
+const madeAt = (b: { name: string; modified: number }) => Math.min(b.modified, Date.parse(b.name.slice(0, 10)) || Infinity);
+
+// How each batch stands, given what refers to it.
+function standing(names: string[], refs: UploadRefs, dir = UPLOADS_DIR): Batch[] {
+  return names.map((name) => {
+    const m = measure(join(dir, name)), used = refs.used.has(name);
+    const b: Batch = { name, bytes: m.bytes, files: m.files, modified: m.newest, inUse: used };
+    if (used) return b;
+    if (refs.unsure) return { ...b, inUse: true, unsure: refs.unsure };
+    if (refs.before && madeAt(b) <= refs.before.until) return { ...b, inUse: true, unsure: refs.before.why };
+    return b;
+  });
 }
 
 // The batches a conversation was sent that nothing else uses: what deleting it may take with it.
-export function uploadsOnlyIn(thread: string): Batch[] {
-  if (!existsSync(UPLOADS_DIR)) return [];
-  const names = readdirSync(UPLOADS_DIR, { withFileTypes: true }).filter((e) => e.isDirectory() && BATCH.test(e.name)).map((e) => e.name);
-  const runs = new Set(turnsOf(thread).map((t) => t.expedition));
-  const sent = new Set<string>();
-  try {
-    for (const line of readFileSync(FEED_PATH, "utf8").split("\n")) {
-      if (!/uploads[\\/]/.test(line)) continue;
-      let e: any;
-      try { e = JSON.parse(line); } catch { continue; }
-      if (e.thread !== thread && !runs.has(e.expeditionId ?? e.id)) continue;
-      const text = line.replace(/[\\/]+/g, "/");
-      for (const b of names) if (text.includes(`uploads/${b}/`)) sent.add(b);
-    }
-  } catch { /* no feed yet */ }
-  if (!sent.size) return [];
-  const used = referenced([...sent], thread);
-  return [...sent].filter((b) => !used.has(b)).map((name) => {
-    const m = measure(join(UPLOADS_DIR, name));
-    return { name, bytes: m.bytes, files: m.files, modified: m.newest, inUse: false };
-  });
+// What can't be told is left out, and unsure says why.
+export async function uploadsOnlyIn(thread: string): Promise<{ uploads: Batch[]; unsure?: string }> {
+  if (!batchNames().length) return { uploads: [] };
+  await scanUploadRefs();
+  const refs = uploadRefs({ thread }), names = batchNames();
+  const sent = standing(names.filter((b) => refs.gone.has(b)), refs);
+  // (A file that can't be read may be the one that says what it was sent.)
+  return { uploads: sent.filter((b) => !b.inUse), unsure: whyUnsure(sent) ?? (refs.unsure && names.length ? sayUnsure(refs.unsure) : undefined) };
 }
 
-export function uploadBatches(dir = UPLOADS_DIR): Batch[] {
-  if (!existsSync(dir)) return [];
-  const names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && BATCH.test(e.name)).map((e) => e.name);
-  const used = referenced(names);
-  return names.map((name) => {
-    const m = measure(join(dir, name));
-    return { name, bytes: m.bytes, files: m.files, modified: m.newest, inUse: used.has(name) };
-  });
+export async function uploadBatches(): Promise<Batch[]> {
+  if (!batchNames().length) return [];
+  await scanUploadRefs();
+  return batchesNow();
 }
+const batchesNow = () => { const names = batchNames(); return names.length ? standing(names, uploadRefs()) : []; };
+
+// Why some of these can't be told to be unused, as a sentence, or nothing if they all can.
+export function whyUnsure(batches: Batch[]): string | undefined {
+  const b = batches.find((x) => x.unsure);
+  return b && sayUnsure(b.unsure!);
+}
+export const sayUnsure = (why: string) => `Outpost can't tell whether some uploads are unused, so it keeps them: ${why}.`;
 
 // What's there, and what a clear-out would take (given how old a batch must be, in days).
-export type UploadsUsage = { batches: number; files: number; bytes: number; clearable: { batches: number; files: number; bytes: number }; olderThanDays: number };
-const clearable = (b: Batch, days: number, now: number) => !b.inUse && now - b.modified >= Math.max(MIN_AGE_DAYS, days) * DAY;
-export function uploadsUsage(olderThanDays = MIN_AGE_DAYS, now = Date.now()): UploadsUsage {
-  const all = uploadBatches();
+// unsure: why some that look unused are kept all the same, and how many files that is.
+type Sum = { batches: number; files: number; bytes: number };
+export type UploadsUsage = Sum & { clearable: Sum; olderThanDays: number; unsure?: { why: string } & Sum };
+const old = (b: Batch, days: number, now: number) => now - b.modified >= Math.max(MIN_AGE_DAYS, days) * DAY;
+const clearable = (b: Batch, days: number, now: number) => !b.inUse && old(b, days, now);
+export async function uploadsUsage(olderThanDays = MIN_AGE_DAYS, now = Date.now()): Promise<UploadsUsage> {
+  const all = await uploadBatches();
   const sum = (list: Batch[]) => ({ batches: list.length, files: list.reduce((n, b) => n + b.files, 0), bytes: list.reduce((n, b) => n + b.bytes, 0) });
-  return { ...sum(all), clearable: sum(all.filter((b) => clearable(b, olderThanDays, now))), olderThanDays: Math.max(MIN_AGE_DAYS, olderThanDays) };
+  const kept = all.filter((b) => b.unsure && old(b, olderThanDays, now));
+  return { ...sum(all), clearable: sum(all.filter((b) => clearable(b, olderThanDays, now))), olderThanDays: Math.max(MIN_AGE_DAYS, olderThanDays),
+    ...(kept.length ? { unsure: { why: whyUnsure(kept)!, ...sum(kept) } } : {}) };
 }
 
-// Delete the batches nothing uses that are at least this old. Returns what went.
-export function pruneUploads(olderThanDays = MIN_AGE_DAYS, now = Date.now()): { batches: number; files: number; bytes: number } {
-  const gone = { batches: 0, files: 0, bytes: 0 };
-  for (const b of uploadBatches()) {
-    if (!clearable(b, olderThanDays, now)) continue;
-    try {
-      rmSync(join(UPLOADS_DIR, b.name), { recursive: true, force: true });
-      gone.batches++; gone.files += b.files; gone.bytes += b.bytes;
-    } catch { /* in use by something else right now: next time */ }
-  }
-  return gone;
+// Delete the batches nothing uses that are at least this old. Returns what went, and why the ones
+// it couldn't tell about stayed. What's deleted is decided from the files as they are at that
+// moment, with nothing in between: what a run or a page came to refer to meanwhile stays.
+export type Pruned = Sum & { unsure?: string };
+export async function pruneUploads(olderThanDays = MIN_AGE_DAYS, now = Date.now()): Promise<Pruned> {
+  const gone: Pruned = { batches: 0, files: 0, bytes: 0 };
+  if (!batchNames().length) return gone;
+  await scanUploadRefs();
+  const all = batchesNow();
+  for (const b of all) if (clearable(b, olderThanDays, now) && drop(b)) { gone.batches++; gone.files += b.files; gone.bytes += b.bytes; }
+  const unsure = whyUnsure(all.filter((b) => old(b, olderThanDays, now)));
+  return unsure ? { ...gone, unsure } : gone;
+}
+function drop(b: Batch): boolean {
+  try { rmSync(join(UPLOADS_DIR, b.name), { recursive: true, force: true }); return true; } catch { return false; /* in use by something else right now: next time */ }
+}
+
+// Delete, of these, the ones nothing but this conversation uses (it's deleted, or has been moved to
+// another outpost and they went with it).
+export async function dropUploadsOf(thread: string, only: Iterable<string>, runs: string[] = []): Promise<{ dropped: number; unsure?: string }> {
+  const asked = new Set(only);
+  if (!asked.size) return { dropped: 0 };
+  await scanUploadRefs();
+  const theirs = standing(batchNames().filter((b) => asked.has(b)), uploadRefs({ thread, runs }));
+  return { dropped: theirs.filter((b) => !b.inUse && drop(b)).length, unsure: whyUnsure(theirs) };
+}
+
+// Files attached to a message that isn't sent yet are known only to the page, which says so every
+// so often while they wait there: they count from now, so they're never a day old and unused.
+export function holdUploads(names: string[], now = Date.now()): number {
+  const here = new Set(batchNames());
+  let n = 0;
+  for (const name of new Set(names)) if (here.has(name)) try { utimesSync(join(UPLOADS_DIR, name), now / 1000, now / 1000); n++; } catch { /* gone meanwhile */ }
+  return n;
 }
