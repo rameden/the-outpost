@@ -445,17 +445,44 @@ export function otherModel(model: string | undefined): { provider: ProviderId; n
 
 // ---------- One reply ----------
 // The camp speaks Anthropic's message shape; these turn it into the provider's and back.
-type Call = { at: number; id: string; name: string; args: string; signature?: string };
-// Whether this piece starts another call under an index that's already in use. Some models' hosts
-// send every call of a reply under index 0, whole or in pieces, and joining them up made one call
-// nobody could read. A piece that names a tool is another call once the one before it has all of its
-// input, or under a new id when that one has none. While its input is still only part of one, the
-// piece goes on with it, whatever id it carries.
-function another(slot: Call, tc: any): boolean {
-  if (!tc.function?.name || !slot.name) return false;
-  if (tc.id && tc.id === slot.id) return false;
-  if (!slot.args.trim()) return !!tc.id && !!slot.id;
-  try { JSON.parse(slot.args); return true; } catch { return false; }
+// `again`: opened by a piece with no input, for a tool already called under its index: another call
+// if input follows, else only the end of that one. `unsure`: pieces that don't fit together.
+type Call = { at: number; id: string; name: string; args: string; signature?: string; again?: boolean; unsure?: boolean };
+const inputOf = (args: string): object | null => {
+  try { const v = JSON.parse(args); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
+};
+// The call a streamed piece belongs to, among those under its index. Some models' hosts send every
+// call of a reply under index 0, and joining them up made one call nobody could read; others put a
+// name, or a new id, on every piece of one call, so neither of those says that another has begun.
+// One has when the piece names another tool, or when the call before has all of its input and the
+// piece starts an input of its own. A call must never be made up here: it would be run.
+function callFor(calls: Call[], at: number, tc: any): Call {
+  const mine = calls.filter((c) => c.at === at), last = mine.at(-1);
+  const name: string | undefined = tc.function?.name, args = String(tc.function?.arguments ?? "").trim();
+  const open = (again = false) => { const c: Call = { at, id: "", name: "", args: "", again }; calls.push(c); return c; };
+  if (!last) return open();
+  const known = tc.id && mine.find((c) => c.id === tc.id);
+  if (known) return known;
+  if (!name || !last.name) return last;
+  const other = name !== last.name;
+  if (last.args.trim() && !inputOf(last.args)) { if (other) last.unsure = true; return last; }
+  if (other || (last.args.trim() && (!args || args.startsWith("{")))) return open(!args && mine.some((c) => c.name === name));
+  return last;
+}
+// The calls a finished reply made. Two of one tool under one index, where one has no input or both
+// have the same, may as well be one call sent twice over: they're marked, so that none of them runs.
+function settled(calls: Call[]): Call[] {
+  const kept = calls.filter((c) => {
+    if (!c.again || c.args.trim()) return true;
+    const before = calls.find((b) => b !== c && b.at === c.at && b.name === c.name);
+    if (before && c.signature) before.signature ??= c.signature;
+    return !before;
+  });
+  const input = (c: Call) => JSON.stringify(inputOf(c.args.trim() || "{}"));
+  for (const c of kept) for (const b of kept) {
+    if (b !== c && b.at === c.at && b.name === c.name && (input(b) === "{}" || input(b) === input(c))) b.unsure = c.unsure = true;
+  }
+  return kept.sort((a, b) => a.at - b.at); // (a stable sort: two under one index stay as they came)
 }
 type Block = { type: string; [k: string]: any };
 type Msg = { role: "user" | "assistant"; content: string | Block[] };
@@ -649,8 +676,7 @@ export async function providerChat(o: { provider: string; model: string; system:
         throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
       }
       const at = typeof tc.index === "number" ? tc.index : Math.max(-1, ...calls.map((c) => c.at)) + 1;
-      let slot = calls.filter((c) => c.at === at).at(-1);
-      if (!slot || another(slot, tc)) calls.push((slot = { at, id: "", name: "", args: "" }));
+      const slot = callFor(calls, at, tc);
       if (tc.id) slot.id = tc.id;
       if (tc.function?.name) slot.name = tc.function.name;
       if (typeof tc.function?.arguments === "string") slot.args += tc.function.arguments;
@@ -678,8 +704,9 @@ export async function providerChat(o: { provider: string; model: string; system:
   if (thought) content.push({ type: "thinking", thinking: thought }); // kept with the reply, so the next request can send it back
   if (text.trim()) content.push({ type: "text", text });
   if (declined.trim()) content.push({ type: "text", text: declined });
-  let cut = false;
-  for (const [i, c] of calls.sort((a, b) => a.at - b.at).entries()) { // (a stable sort: two under one index stay as they came)
+  const made = settled(calls);
+  let cut = made.some((c) => c.unsure);
+  for (const [i, c] of made.entries()) {
     if (!c.name.trim()) throw new ProviderError(`${p.name} sent an incomplete tool call.`, { passing: true });
     let input: unknown = {};
     try {
@@ -968,9 +995,3 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
   return { content, stop_reason, usage };
 }
 
-// One short answer, no tools (the camp's own small jobs).
-export async function providerAsk(ref: { provider: string; model: string }, system: string, prompt: string, maxTokens = 1500): Promise<string> {
-  legacyOnly();
-  const r = await providerChat({ ...ref, system, messages: [{ role: "user", content: prompt }], maxTokens, quick: true });
-  return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-}
