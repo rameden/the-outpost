@@ -37,3 +37,12 @@ test("an item that couldn't be started says so, apart from a check that failed, 
   screen.getByRole("button", { name: "Clear" });
   expect(screen.queryByText(/Last check failed/)).toBeNull();
 });
+
+test("what came from outside the repository is listed on the trigger, with who wrote it, until cleared", () => {
+  const t = { ...trigger(), kind: "github-pr", outside: [{ id: "#7~abc", on: "#7", what: "comment", who: "mallory", url: "https://github.com/acme/web/pull/7", at: "2026-12-16T09:00:00.000Z" }] };
+  render(<Triggers S={S(t as unknown as ReturnType<typeof trigger>)} refresh={() => {}} />);
+  screen.getByText(/From outside the repository, so not acted on:/);
+  expect(screen.getByRole("link", { name: /#7/ }).getAttribute("href")).toBe("https://github.com/acme/web/pull/7");
+  screen.getByText(/mallory/);
+  screen.getByRole("button", { name: "Clear" });
+});

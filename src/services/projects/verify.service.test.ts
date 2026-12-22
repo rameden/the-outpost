@@ -3,16 +3,18 @@
 // hooks that just passed on the very same files aren't run over again.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("verify");
-const { checkChanges } = await import("./verify.service.ts");
+const { checkBox, checkChanges, sandboxInTheWay, uncheckedSaid } = await import("./verify.service.ts");
 const { stopHooksFor } = await import("../run/hooks.service.ts");
 const { checksFailed } = await import("../run/questchecks.service.ts");
 const { addLink, setLinkHooks, setLinkCommands } = await import("./links.service.ts");
+const { sandboxAvailable } = await import("../run/sandbox.service.ts");
+const { REPO } = await import("../../../tests/helpers/sandbox.ts");
 const { withExpedition, withQuest } = await import("../run/context.service.ts");
 const { rl, writeFileFor } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
@@ -82,4 +84,52 @@ test("no Stop hooks, or no changes in the folder: nothing runs", async () => {
   assert.equal(await inQuest(async (q) => { await write("e.ts"); return stopHooksFor(q, { who, depth: 1 }); }), null);
   setLinkHooks(link.name, [{ event: "Stop", command: "true" }]);
   assert.equal(await inQuest((q) => stopHooksFor(q, { who, depth: 1 })), null);
+});
+
+// ---------- A run nobody is watching: its checks run in the sandbox, or not at all ----------
+const unwatched = <T>(fn: (q: string) => Promise<T>) => { const q = `q-${++n}`; return withExpedition({ id: `exp-${n}`, unattended: true }, () => withQuest(q, () => fn(q))); };
+// A check that tries to leave a file in this checkout, which isn't a folder the camp was given.
+const probe = join(REPO, `.check-probe-${process.pid}`);
+after(() => rmSync(probe, { force: true }));
+
+test("unattended, at the default level: the checks run in the sandbox; attended, where they always did", async () => {
+  setLinkCommands(link.name, "verify", [`touch '${probe}'`]);
+  const watched = await inQuest(async (q) => { await write("w.ts"); return checkChanges(q, who); });
+  assert.match(watched.text, /^✓ touch/m);
+  assert.ok(existsSync(probe), "attended: plainly, as before");
+  rmSync(probe);
+  const out = await unwatched(async (q) => { await write("w2.ts"); return checkChanges(q, who); });
+  assert.equal(existsSync(probe), false, "nothing got out");
+  if (!sandboxAvailable()) { assert.match(out.text, /were NOT run/); return; }
+  assert.match(out.text, /^⊘ touch .*\(the sandbox stopped it\)\n.*isn't held against this work.*run by hand/m);
+  assert.equal(checksFailed(out.text), false, "nobody is sent back for it");
+  assert.doesNotMatch(out.text, /^✓/m, "and it isn't a pass");
+
+  // What works in the folder passes; a real failure is still one.
+  setLinkCommands(link.name, "verify", ["echo x > made.txt && cat made.txt", "echo 'FAIL: one' && exit 1"]);
+  const real = await unwatched(async (q) => { await write("v.ts"); return checkChanges(q, who); });
+  assert.match(real.text, /^✓ echo x/m);
+  assert.match(real.text, /^✗ echo 'FAIL: one'.*\n\(This run is unattended, so its checks run in the sandbox/m);
+  assert.equal(checksFailed(real.text), true);
+});
+
+test("unattended with no sandbox on the machine: the checks aren't run, and the report says so and what to install", async () => {
+  setLinkCommands(link.name, "verify", [`touch '${probe}'`]);
+  setLinkHooks(link.name, [{ event: "Stop", command: hook("") }]);
+  const out = await unwatched(async (q) => { await write("n.ts"); return checkChanges(q, who, { kind: null }); });
+  assert.equal(existsSync(probe), false);
+  assert.equal(ran(), 0, "nor its Stop hooks");
+  assert.match(out.text, /were NOT run, so nothing here is checked\..*bubblewrap/);
+  assert.equal(checksFailed(out.text), false);
+  assert.doesNotMatch(out.text, /^✓/m);
+  assert.equal(out.unchecked[0]?.link, link.name, "the camp says it under the summary itself");
+  assert.match(uncheckedSaid(link.name, out.unchecked[0].found, false, { unattended: true, kind: null }), /weren't run.*bubblewrap.*Run them yourself: `touch/);
+  assert.match(uncheckedSaid(link.name, ["npm test"], false, { unattended: false, kind: null }), /none are set up/);
+  assert.deepEqual(checkBox(folder, { unattended: false, kind: null }), { plan: undefined }, "attended: unchanged");
+});
+
+test("sandboxInTheWay: a write outside, or no network; not an ordinary failure", () => {
+  for (const s of ["touch: /x: Operation not permitted", "Error: EROFS: read-only file system", "getaddrinfo ENOTFOUND registry.npmjs.org", "curl: (6) Could not resolve host: x"]) assert.ok(sandboxInTheWay(`one\n${s}`, "seatbelt" as any), s);
+  assert.equal(sandboxInTheWay("AssertionError: 1 == 2\nnot ok 1", "bwrap"), null);
+  assert.ok(sandboxInTheWay("connect ECONNREFUSED 127.0.0.1:5432", "bwrap"), "its localhost is its own there");
 });

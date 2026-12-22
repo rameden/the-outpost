@@ -34,7 +34,7 @@ import { campMode, campPath, refuse, type Tool } from "./tools.tool.js";
 import { mayHaveActed, notDone, outcomeUnknown } from "./outcome.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { gitSafeEnv } from "../services/run/sandbox.service.js";
-import { checkFailed, checkPending, gh } from "../services/integrations/github.service.js";
+import { checkFailed, checkPending, gh, isReviewer } from "../services/integrations/github.service.js";
 import { w } from "../services/crew/words.service.js";
 import { clip } from "../utils/helpers.js";
 import { diffNames } from "../utils/gitnames.js";
@@ -124,8 +124,10 @@ function onlyPath(diff: string, path: string): string {
   return parts.length ? parts.join("") : `Nothing in this pull request changes ${path}.`;
 }
 
-// One pull request as text: what it is, how big, how it stands, and what's been said.
-export function describePr(pr: any): string {
+// One pull request as text: what it is, how big, how it stands, and what's been said. membersOnly
+// (a run nobody is watching): what people outside the repository said is counted, not repeated.
+export function describePr(pr: any, membersOnly = false): string {
+  const heard = (x: any) => !membersOnly || isReviewer(x.authorAssociation);
   const files: any[] = pr.files ?? [];
   const checks: any[] = pr.statusCheckRollup ?? [];
   const failing = checks.filter(checkFailed);
@@ -148,12 +150,15 @@ export function describePr(pr: any): string {
     ...files.slice(0, 150).map((f) => `- ${f.path} (+${f.additions ?? 0} −${f.deletions ?? 0})`),
     ...(files.length > 150 ? [`- …and ${files.length - 150} more`] : []),
   ];
+  const reviews: any[] = (pr.reviews ?? []).filter(heard), comments: any[] = (pr.comments ?? []).filter(heard);
+  const left = (pr.reviews ?? []).length + (pr.comments ?? []).length - reviews.length - comments.length;
   const talk = [
-    ...(pr.reviews ?? []).filter((r: any) => String(r.body ?? "").trim() || r.state === "CHANGES_REQUESTED" || r.state === "APPROVED")
+    ...reviews.filter((r: any) => String(r.body ?? "").trim() || r.state === "CHANGES_REQUESTED" || r.state === "APPROVED")
       .map((r: any) => `- ${r.author?.login ?? "someone"} (${String(r.state ?? "review").toLowerCase().replace(/_/g, " ")}): ${clip(r.body, 800) || "(no note)"}`),
-    ...(pr.comments ?? []).filter((c: any) => String(c.body ?? "").trim()).map((c: any) => `- ${c.author?.login ?? "someone"}: ${clip(c.body, 800)}`),
+    ...comments.filter((c: any) => String(c.body ?? "").trim()).map((c: any) => `- ${c.author?.login ?? "someone"}: ${clip(c.body, 800)}`),
   ];
   if (talk.length) lines.push("", "## What's been said so far", ...talk.slice(-30));
+  if (left) lines.push("", `(${left} ${left === 1 ? "comment or review" : "comments and reviews"} from outside the repository left out: nobody is watching this run, so it works only from what the repository's owner, members and collaborators say.)`);
   return lines.join("\n");
 }
 
@@ -207,7 +212,7 @@ export function pullRequestFor(self: string): Tool {
       if ((action as Action) === "view") {
         const r = await runGh(["pr", "view", ...which, "--json", VIEW_FIELDS], dir, signal);
         if (!r.ok) return r.out;
-        try { return clipOutput(describePr(JSON.parse(r.out))); } catch { return "GitHub's answer couldn't be read."; }
+        try { return clipOutput(describePr(JSON.parse(r.out), campMode.unattended)); } catch { return "GitHub's answer couldn't be read."; }
       }
       const r = await runGh(["pr", "diff", ...which], dir, signal);
       if (!r.ok) return r.out;

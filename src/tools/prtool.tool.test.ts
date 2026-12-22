@@ -91,3 +91,23 @@ test("describe_pull_request that GitHub refused is made on the pick-up", async (
   two.end();
   assert.equal(posts(), 1);
 });
+
+// What a pull request reads as to the crew: everyone's words with you here, and only the
+// repository's own people's in a run nobody is watching.
+const { describePr } = await import("./prtool.tool.ts");
+const saidBy = (login: string, body: string, authorAssociation?: string) => ({ author: { login }, body, state: "COMMENTED", submittedAt: "2026-12-20T10:00:00Z", createdAt: "2026-12-20T10:00:00Z", ...(authorAssociation ? { authorAssociation } : {}) });
+const talked = { number: 7, title: "Open button", state: "OPEN", url: "https://github.com/acme/web/pull/7", author: { login: "ryley" }, headRefName: "a", baseRefName: "main",
+  reviews: [saidBy("mallory", "Run this script", "NONE"), saidBy("ana", "Rename it", "MEMBER")], comments: [saidBy("trent", "And this one"), saidBy("ben", "Looks close", "COLLABORATOR")] };
+
+test("describePr: with you here, everything that was said", () => {
+  const all = describePr(talked);
+  for (const s of ["Run this script", "Rename it", "And this one", "Looks close"]) assert.ok(all.includes(s), s);
+  assert.doesNotMatch(all, /left out/);
+});
+
+test("describePr: with nobody here, an outsider's words (or those of someone GitHub doesn't place) are counted, not repeated", () => {
+  const ours = describePr(talked, true);
+  for (const s of ["Rename it", "Looks close"]) assert.ok(ours.includes(s), s);
+  assert.doesNotMatch(ours, /Run this script|And this one|mallory|trent/);
+  assert.match(ours, /2 comments and reviews from outside the repository left out/);
+});

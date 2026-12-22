@@ -28,7 +28,7 @@ import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { bringIntoScope, hold, inScope, steer, steeringOver, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, currentClaims, currentWorkspaces, stopsWithCall, withExpedition, withQuest, withQuestFolders, type FolderClaims, type Steering, type Work, type Workspace } from "./context.service.js";
-import { noChecksNote } from "../projects/verify.service.js";
+import { uncheckedSaid } from "../projects/verify.service.js";
 import { folderHolder, foldersToLock, lockFolders, tryLockFolder } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
 import { restoreWorkspaces, tryGit, workspaceStatus } from "../projects/repos.service.js";
@@ -1329,7 +1329,7 @@ function heldPlanNote(plan: string, numbered: boolean, waits = false): string {
 // camp (not left to the Quartermaster to pass on).
 function uncheckedNote(exp: Expedition, result: AgentResult): string {
   if (result.status === "stopped" || !exp.unchecked?.size) return "";
-  return [...exp.unchecked].map(([link, found]) => say(noChecksNote(link, found, findLink(link)?.campMade))).join("\n");
+  return [...exp.unchecked].map(([link, found]) => say(uncheckedSaid(link, found, findLink(link)?.campMade))).join("\n");
 }
 
 // Where each of an expedition's worktrees stands when it ends: its branch, uncommitted files, new commits.

@@ -6,6 +6,12 @@
 // They're your commands, so they run without asking: inside the sandbox when it's on, plainly
 // otherwise. They run in the folder the quest worked in (this expedition's worktree, if it has one).
 //
+// The commands are yours; what they run (a test, a build script) is the folder's own code, which the
+// quest has just changed. So in an unattended run, whose task may be someone else's words, they
+// always run in the sandbox, whatever the approval level, and where the machine has none they don't
+// run at all, which the report says (checkBox). A check the sandbox stopped (it needs the network,
+// say) is marked ⊘: neither passed nor held against the work, and nobody is sent back for it.
+//
 // A folder with no checks set up: the camp doesn't stay silent about it. It looks for likely ones
 // there (package.json scripts, a Makefile, Cargo, Go) and the report says that nothing was checked
 // and what could be turned on. It runs what it found only with "run found checks" on in Settings,
@@ -26,7 +32,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { filesWrittenBy, snapshotBeforeShell } from "../run/checkpoints.service.js";
-import { currentSignal, currentWorkspaces } from "../run/context.service.js";
+import { currentSignal, currentWorkspaces, isUnattended } from "../run/context.service.js";
 import { emit } from "../run/events.service.js";
 import { linkRoot, linkedDisplayPath, loadLinks } from "./links.service.js";
 import { asItWas, Adrift } from "./questtrees.service.js";
@@ -35,6 +41,7 @@ import { autoApproval, shellRule } from "../run/shell.service.js";
 import { godOn, runShell, sandboxOn, sandboxPlanFor } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
 import { hooksOf, stopHooks, workedBefore } from "../run/hooks.service.js";
+import { sandboxKind, SANDBOX_NEEDS, type SandboxPlan } from "../run/sandbox.service.js";
 
 const CHECK_TIMEOUT_MS = 10 * 60_000; // (a Stop hook's too: TIMEOUT_MS in hooks.service.ts)
 const TAIL = 3000;
@@ -78,6 +85,13 @@ export function noChecksNote(link: string, found: string[], campMade = false): s
     : ` The ${w("camp")} found none there it could suggest.`);
 }
 
+// What's said instead, by the camp itself, for a run nobody was watching on a machine with no sandbox:
+// its checks weren't run, set up or not (checkBox).
+export function uncheckedSaid(link: string, found: string[], campMade = false, o: { unattended?: boolean; kind?: ReturnType<typeof sandboxKind> } = {}): string {
+  const box = found.length ? checkBox(".", o) : {};
+  return "refused" in box ? `The checks for links/${link} weren't run, so nothing checked the changes there. ${box.refused} Run them yourself: ${found.map((c) => "`" + c + "`").join(", ")}.` : noChecksNote(link, found, campMade);
+}
+
 // Whether a command would run without asking under your own choices: never past your deny or ask
 // rules; otherwise in the sandbox, in god mode with you here, or when your allow list covers it.
 export const runsUnasked = (command: string) => !shellRule(command) && (sandboxOn() || godOn() || autoApproval(command) === "yours");
@@ -105,10 +119,28 @@ export function sameFailure(before: string, after: string): boolean {
   const was = failureLines(before), now = failureLines(after);
   return now.size > 0 && [...now].every((l) => was.has(l));
 }
+
+// Where a folder's checks run: attended, in the sandbox when it's on; unattended, always in it, or
+// not at all where the machine has none.
+export function checkBox(dir: string, o: { unattended?: boolean; kind?: ReturnType<typeof sandboxKind> } = {}): { plan?: SandboxPlan } | { refused: string } {
+  if (!(o.unattended ?? isUnattended())) return { plan: sandboxOn() ? sandboxPlanFor(dir) : undefined };
+  if ((o.kind !== undefined ? o.kind : sandboxKind()) === null) return { refused: `Nobody is watching this run, so its checks run only inside the sandbox, and this machine has none. ${SANDBOX_NEEDS}` };
+  return { plan: sandboxPlanFor(dir) };
+}
+// Whether what a command printed says the sandbox was in its way: a write outside the folder, or the
+// network. (Linux's has a localhost of its own, so a database running outside it refuses there.)
+export function sandboxInTheWay(out: string, kind = sandboxKind()): string | null {
+  const said = /operation not permitted|read-only file system|\b(EPERM|EROFS|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN)\b|could not resolve host|name resolution|network is unreachable|nodename nor servname|no such host/i;
+  const line = out.split("\n").find((l) => said.test(l) || (kind === "bwrap" && /\bECONNREFUSED\b|connection refused/i.test(l)));
+  return line === undefined ? null : line.trim().slice(0, 200);
+}
+// (A socket or a temp file is named for the process: /tmp/tsx-502/97345.pipe.)
+const noNumbersInPaths = (out: string) => out.replace(/\/\S+/g, (p) => p.replace(/\d+/g, "#"));
+const BOXED = "This run is unattended, so its checks run in the sandbox: no network, and nothing written outside the folder and the temp folders.";
 const failedRun = (out: string) => /^(Exit code|Couldn't run|Stopped)/.test(out);
 
 // again: the crew member was sent back by a failing check already (a Stop hook reads it as stop_hook_active).
-export async function checkChanges(runKey: string, who: { who: string; emoji: string; questId?: string }, opts: { crew?: string; again?: boolean } = {}): Promise<ChecksReport> {
+export async function checkChanges(runKey: string, who: { who: string; emoji: string; questId?: string }, opts: { crew?: string; again?: boolean; kind?: ReturnType<typeof sandboxKind> } = {}): Promise<ChecksReport> {
   const written = filesWrittenBy(runKey);
   const touched = written.map((abs) => linkedDisplayPath(abs) ?? "");
   const blocks: string[] = [];
@@ -143,9 +175,19 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
         ? `Automatic checks in links/${link.name} (none are set up for it: these were found in the project the ${w("camp")} started, and run by it after the changes):`
         : `Automatic checks in links/${link.name} (none are set up for it: these were found there and run by the ${w("camp")} after the changes):`;
     }
+    const box = checkBox(dir, { kind: opts.kind });
+    if ("refused" in box) {
+      const hooks = stops ? hooksOf(link).filter((h) => h.event === "Stop").map((h) => `hook: ${h.command}`) : [];
+      const skipped = [...commands, ...hooks];
+      emit({ type: "notice", ...who, depth: 1, text: `⊘ checks in links/${link.name} weren't run: ${box.refused}` });
+      unchecked.push({ link: link.name, found: skipped, ...(link.campMade ? { campMade: true } : {}) });
+      blocks.push(`Automatic checks in links/${link.name} were NOT run, so nothing here is checked. ${box.refused} Tell the user that, and which to run themselves:\n${skipped.map((c) => `⊘ ${c} (not run)`).join("\n")}`);
+      continue;
+    }
+    const boxed = isUnattended();
     await snapshotBeforeShell(dir, linkedDisplayPath, who.who); // a check can change files too (a formatter, codegen)
     const lines: string[] = [];
-    const run = (command: string) => runShell(command, { signal: currentSignal(), cwd: dir, timeoutMs: CHECK_TIMEOUT_MS, sandbox: sandboxOn() ? sandboxPlanFor(dir) : undefined });
+    const run = (command: string) => runShell(command, { signal: currentSignal(), cwd: dir, timeoutMs: CHECK_TIMEOUT_MS, sandbox: box.plan });
     // The quest's own worktree, if that's where it worked: what it was cut from is its "before".
     const ws = currentWorkspaces()[link.name];
     const cut = ws?.base && ws.path === dir ? { path: ws.path, branch: ws.branch, base: ws.base } : null;
@@ -166,13 +208,22 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
         before = await asItWas(cut, () => run(command)).catch((e) => { if (e instanceof Adrift) throw e; return null; }); // (its work isn't in its worktree: nothing may go on there)
       }
       const wasFailing = before !== null && failedRun(before) && !before.startsWith("Stopped");
-      if (wasFailing && sameFailure(before!, out)) {
+      const same = wasFailing && sameFailure(before!, out);
+      // The sandbox was in its way. Where there's a "before", that has to have failed alike: a check
+      // that passed in the sandbox then, and doesn't now, was broken by the work.
+      const stopped = boxed && (!cut || (wasFailing && sameFailure(noNumbersInPaths(before!), noNumbersInPaths(out)))) ? sandboxInTheWay(out) : null;
+      if (stopped) {
+        lines.push(`⊘ ${command} (the sandbox stopped it)\n  (${BOXED} It says: "${stopped}". So whether this passes isn't known: it isn't held against this work, and nobody is sent back for it. Tell the user it has to be run by hand.)\n${out.length > TAIL ? "…" + out.slice(-TAIL) : out}`);
+        emit({ type: "notice", ...who, depth: 1, text: `⊘ check: ${command} (the sandbox stopped it, so it isn't known whether it passes)` });
+        continue;
+      }
+      if (same) {
         const said = [...failureLines(out)].slice(0, 12).map((l) => `  ${l}`).join("\n");
         lines.push(`⚠ ${command}\n  (It fails, and it failed in the same way before these changes were made: run again by the ${w("camp")} on the folder as it was. It isn't held against this work, and nobody is sent back for it. Tell the user it's failing.)\n${said}`);
         emit({ type: "notice", ...who, depth: 1, text: `⚠ check: ${command} (already failing before these changes)` });
         continue;
       }
-      const note = wasFailing ? `(This command was already failing before these changes, but not in the same way: what's below includes something new.)\n` : "";
+      const note = wasFailing ? `(This command was already failing before these changes, but not in the same way: what's below includes something new.)\n` : boxed ? `(${BOXED} If that's why it failed, say so and leave the code alone.)\n` : "";
       lines.push(`✗ ${command}\n${note}${out.length > TAIL ? "…" + out.slice(-TAIL) : out}`);
       emit({ type: "notice", ...who, depth: 1, text: `✗ check: ${command}` });
     }

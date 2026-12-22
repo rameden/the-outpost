@@ -25,7 +25,7 @@ export function Triggers({ S, refresh }: Panel) {
   return (
     <div className="wiki-group">
       <SettingsSub>Triggers</SettingsSub>
-      <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket or a Linear issue matches a filter, or one of your own pull requests gets new feedback. Nobody is at the page when one fires, so it runs as a scheduled job does: its plan goes ahead, and anything that would need your yes (a command outside the sandbox, a post on GitHub, a connector write) isn't done but said in its report, in the conversation. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
+      <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket or a Linear issue matches a filter, or one of your own pull requests gets new feedback. On GitHub, only what the repository's owner, members and collaborators write starts anything; an issue or a comment from anyone else is listed on the trigger for you to read. Jira tickets and Linear issues start work whoever wrote them. Nobody is at the page when one fires, so it runs as a scheduled job does: its plan goes ahead, and anything that would need your yes (a command outside the sandbox, a post on GitHub, a connector write) isn't done but said in its report, in the conversation. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
       {list.length > 0 && (
         <ul className="list">
           {list.map((t, i) => (
@@ -48,6 +48,10 @@ export function Triggers({ S, refresh }: Panel) {
                   {t.gaveUp?.length ? <Banner tone="bad" title="Couldn't be started, and no longer tried:"
                     actions={<Button small onClick={() => act(t.name, "clear")}>Clear</Button>}>
                     <ul>{t.gaveUp.map((g) => <li key={g.id}>{g.url ? <a href={g.url} target="_blank" rel="noreferrer">{g.id}</a> : g.id}{g.title && g.title !== g.id ? ` (${g.title})` : ""}, {when(g.at)}: {g.why}</li>)}</ul>
+                  </Banner> : null}
+                  {t.outside?.length ? <Banner title="From outside the repository, so not acted on:"
+                    actions={<Button small onClick={() => act(t.name, "clear")}>Clear</Button>}>
+                    <ul>{t.outside.map((o) => <li key={o.id}><a href={o.url} target="_blank" rel="noreferrer">{o.what === "issue" ? `Issue ${o.on}` : `A comment on ${o.on}`}</a> by {o.who}{o.at ? `, ${when(o.at)}` : ""}</li>)}</ul>
                   </Banner> : null}
                   <p className="rec-text">{t.task}</p>
                 </PlateBody>

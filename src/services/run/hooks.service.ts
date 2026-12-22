@@ -68,13 +68,13 @@ import { createHash } from "node:crypto";
 import { campPath, runShell, sandboxOn, sandboxPlanFor, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { linkRoot, linkedDisplayPath, loadLinks, type Link } from "../projects/links.service.js";
 import { afterWrite, filesWrittenBy, treeChanges, workingTree } from "./checkpoints.service.js";
-import { currentExpeditionId, currentQuestId, currentRunKey, currentSignal, currentThread } from "./context.service.js";
+import { currentExpeditionId, currentQuestId, currentRunKey, currentSignal, currentThread, isUnattended } from "./context.service.js";
 import { campHooksSaved } from "../outposts/settings.service.js";
 import { outpostDir } from "../../config/paths.js";
 import { w } from "../crew/words.service.js";
 import { emit } from "./events.service.js";
 import { CLAUDE_SETTINGS_FILES, CLAUDE_SETTINGS_PATH, NOT_EDITS, claudeHooksOf } from "./claudehooks.service.js";
-import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
+import { sandboxAvailable, SANDBOX_NEEDS, type SandboxPlan } from "./sandbox.service.js";
 import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
 import { getProc } from "./procs.service.js";
 import { isGitCut } from "../../utils/gitrun.js";
@@ -130,11 +130,12 @@ export function matches(hook: LinkHook, tool: string): boolean {
 // What one hook said.
 // - ok: let it through (with an input to use instead, and words for the model, if it gave them)
 // - block: stop the call (PreToolUse), or tell the model about the call or the edit (PostToolUse, PostEdit)
-// - error: the hook itself failed (a crash, a timeout): shown in the feed, never blocks
+// - error: the hook itself failed (a crash, a timeout): shown in the feed, never blocks (but for your
+//   own PreToolUse hook in an unattended run, where the sandbox may be what it failed on)
 export type HookOutcome =
   | { kind: "ok"; updatedInput?: Record<string, unknown>; context?: string; said: string }
   | { kind: "block"; reason: string }
-  | { kind: "error"; why: string };
+  | { kind: "error"; why: string; notRun?: true }; // notRun: it needs the sandbox, and there's none
 
 export type HookPayload = {
   event: HookEvent; tool: string; input: unknown; files: string[]; cwd: string; result?: string;
@@ -173,7 +174,7 @@ const tail = (s: string, n: number) => (s.length > n ? "…" + s.slice(-n) : s);
 // Runs one hook: its command in the folder, the payload on stdin.
 export async function runHook(hook: RunningHook, payload: HookPayload, cwd: string): Promise<HookOutcome> {
   const box = hookSandbox(hook, cwd);
-  if ("refused" in box) return { kind: "error", why: box.refused };
+  if ("refused" in box) return { kind: "error", why: box.refused, notRun: true };
   let exit: { code: number | null; stdout: string; stderr: string; ended: string | null } = { code: null, stdout: "", stderr: "", ended: "It didn't run." };
   const files = payload.files;
   const input = JSON.stringify({
@@ -197,8 +198,13 @@ export async function runHook(hook: RunningHook, payload: HookPayload, cwd: stri
 }
 
 // Where a hook runs: a folder's own (camp-side) hooks in the sandbox when it's on, as the crew's
-// commands do; a repository's always in it, and not at all where there's none.
-export function hookSandbox(hook: RunningHook, cwd: string, available = sandboxAvailable()): { plan?: SandboxPlan } | { refused: string } {
+// commands do; a repository's always in it, and not at all where there's none. In an unattended run
+// a folder's own are held to that too: the command is yours, but what it runs is code in the folder,
+// which the run may just have changed. (The camp's hooks run in the outpost's folder, not in a project.)
+export function hookSandbox(hook: RunningHook, cwd: string, available = sandboxAvailable(), unattended = isUnattended()): { plan?: SandboxPlan } | { refused: string } {
+  if (!hook.repo && unattended && !(CAMP_HOOK_EVENTS as readonly HookEvent[]).includes(hook.event)) {
+    return available ? { plan: sandboxPlanFor(cwd) } : { refused: `nobody is watching this run, so hooks run only inside the sandbox, and this machine has none, so it wasn't run. ${SANDBOX_NEEDS}` };
+  }
   if (!hook.repo) return { plan: sandboxOn() ? sandboxPlanFor(cwd) : undefined };
   if (!available) return { refused: `it's from the repository's ${hook.file ?? REPO_HOOKS_PATH}, and those run only inside the sandbox, which this machine doesn't have, so it wasn't run` };
   return { plan: sandboxPlanFor(cwd) };
@@ -423,6 +429,12 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
             say(me, `⛔ hook blocked ${name}: ${hook.command}`);
             throw new Error(`Blocked by a hook in links/${link.name} (${hook.command}), so ${name} wasn't run:\n${tail(o.reason, SAID_MAX)}`);
           }
+          // Your own hook may be what keeps a call from being made, and unattended runs put it in the
+          // sandbox: one that couldn't do its work there doesn't let the call through.
+          if (o.kind === "error" && !hook.repo && isUnattended()) {
+            say(me, `⛔ hook: ${hook.command} (${o.why}); ${name} wasn't run`);
+            throw new Error(`A hook in links/${link.name} (${hook.command}) that checks ${name} couldn't do its work, and nobody is watching this run, so ${name} wasn't run: ${o.why}`);
+          }
           if (o.kind === "error") { say(me, `✗ hook: ${hook.command} (${o.why}); the call goes ahead`); continue; }
           say(me, `✓ hook: ${hook.command}${o.updatedInput ? " (changed the input)" : ""}`);
           if (o.updatedInput) use = { ...(use ?? {}), ...o.updatedInput };
@@ -588,12 +600,12 @@ export async function stopHooks(runKey: string, link: Link, written: string[], a
     const said = (text: string) => emit({ type: "notice", ...at.who, depth: at.depth, text });
     if (o.kind === "block") {
       allPassed = false;
-      lines.push(`✗ hook: ${hook.command}\n${tail(o.reason, SAID_MAX)}`);
+      lines.push(`✗ hook: ${hook.command}\n${isUnattended() ? "(This run is unattended, so it ran in the sandbox: no network, and nothing written outside the folder and the temp folders. If that's why it failed, say so and leave the code alone.)\n" : ""}${tail(o.reason, SAID_MAX)}`);
       said(`✗ hook: ${hook.command}`);
     } else if (o.kind === "error") {
       allPassed = false;
-      lines.push(`⚠ hook: ${hook.command} (the hook itself failed: ${o.why}. It isn't held against this work.)`);
-      said(`⚠ hook: ${hook.command} (${o.why})`);
+      lines.push(o.notRun ? `⊘ hook: ${hook.command} (not run: ${o.why})` : `⚠ hook: ${hook.command} (the hook itself failed: ${o.why}. It isn't held against this work.)`);
+      said(`${o.notRun ? "⊘" : "⚠"} hook: ${hook.command} (${o.why})`);
     } else {
       lines.push(`✓ hook: ${hook.command}${o.context ? `\n  ${tail(o.context, SAID_MAX)}` : ""}`);
       said(`✓ hook: ${hook.command}`);

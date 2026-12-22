@@ -39,7 +39,7 @@ const node = (over: Record<string, unknown> = {}) => ({
   headRefName: "mp-544", headRefOid: "aaa111aaa111aaa", reviewDecision: null, mergeable: "MERGEABLE", repository: { nameWithOwner: "acme/web" },
   comments: { nodes: [] as any[] }, reviews: { nodes: [] as any[] }, reviewThreads: { nodes: [] as any[] }, commits: { nodes: [commit(at(9, 9))] }, ...over,
 });
-const line = (author: any, when: string, body: string) => ({ author, createdAt: when, body });
+const line = (author: any, when: string, body: string) => ({ author, authorAssociation: "MEMBER", createdAt: when, body });
 // Two rounds: Ana and Ben comment, you push, Ana comments again and asks for changes. You reply; a bot chimes in.
 const reviewed = () => node({
   reviewDecision: "CHANGES_REQUESTED",
@@ -48,7 +48,7 @@ const reviewed = () => node({
     { isResolved: true, path: "a.ts", line: 3, comments: { nodes: [line(who("ana"), at(9, 12), "Rename this.")] } },
     { isResolved: false, path: "b.ts", line: 40, comments: { nodes: [line(who("ana"), at(10, 10), "This id changes on every read."), line(who("ryley"), at(10, 11), "Fixed in the next push.")] } },
   ] },
-  reviews: { nodes: [{ author: who("ana"), submittedAt: at(10, 10), state: "CHANGES_REQUESTED", body: "" }] },
+  reviews: { nodes: [{ author: who("ana"), authorAssociation: "MEMBER", submittedAt: at(10, 10), state: "CHANGES_REQUESTED", body: "" }] },
   comments: { nodes: [line(who("ben"), at(9, 13), "Looks close."), line(who("ci-bot", true), at(10, 10), "Preview deployed."), line(who("ryley"), at(10, 12), "Thanks both.")] },
 });
 
