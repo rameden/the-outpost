@@ -14,7 +14,7 @@ import { atWorkIn, placesOf, stopIfMoved } from "../services/run/atwork.service.
 import { emit } from "../services/run/events.service.js";
 import { autoApproval, approvalNow, shellRule, ruleNote, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
-import { resolveLinked, linkedDisplayPath, SECRET_NAME, inside, isClaudeSettings, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
+import { resolveLinked, linkedDisplayPath, inside, isClaudeSettings, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
 import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
@@ -22,6 +22,8 @@ import { childEnv, gitLook, gitSafeEnv, movedAsideNote, sandboxAvailable, sandbo
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
+import { otherCampOf } from "../services/outposts/camps.service.js";
+import { secretName } from "../utils/secretnames.js";
 import { watchMemory } from "../services/run/memlimit.service.js";
 import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
@@ -204,9 +206,10 @@ function attachedOutside(abs: string): string | undefined {
   const given = currentOutside();
   if (!given.length || inside(abs, CAMP_ROOT)) return undefined;
   const real = realTarget(abs);
+  if (otherCampOf(real)) return undefined; // (an attached folder can have another outpost in it)
   for (const g of given) {
     if (real === g) return real;
-    if (inside(real, g) && !relative(g, real).split(sep).some((seg) => SECRET_NAME.test(seg))) return real;
+    if (inside(real, g) && !relative(g, real).split(sep).some((seg) => secretName(seg))) return real;
   }
   return undefined;
 }
@@ -222,7 +225,7 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   const top = parts[0];
   if (top.startsWith(".env")) throw new Error(`${path} holds secrets and is off limits.`);
   // The same secret names that are off limits in linked folders, at any depth (sub/.env, id_rsa, *.pem…).
-  if (parts.some((seg) => SECRET_NAME.test(seg))) throw new Error(`${path} looks like a secret (keys, .env, credentials) and is off limits.`);
+  if (parts.some((seg) => secretName(seg))) throw new Error(`${path} looks like a secret (keys, .env, credentials) and is off limits.`);
   if (top === CAMP && parts.length === 2 && privateName(parts[1])) {
     throw new Error(`${path} holds the user's private ${w("camp")} configuration and is off limits.`);
   }
@@ -548,12 +551,13 @@ export function strayWorkspacePath(command: string, startDir: string): boolean {
 //
 // self: the agent whose command it is. Its own outputs folder stays writable though the rest of
 // camp/ is read-only, as it is for its file tools.
+const givenFolders = () => [...new Set([realCamp(), ...loadLinks().flatMap((l) => [l.path, linkRoot(l)]).map(realOf)])];
 export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   const gitAt = (args: string[]) => {
     try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 }).trim(); } catch { return ""; }
   };
   const camp = realCamp();
-  const given = [camp, ...loadLinks().flatMap((l) => [l.path, linkRoot(l)]).map(realOf)];
+  const given = givenFolders();
   const allowed = (p: string) => given.some((g) => inside(p, g));
   const here = realOf(dir);
   const said = gitAt(["rev-parse", "--show-toplevel"]);
@@ -584,7 +588,7 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   // The linked folders in reach, whose .outpost/ and .claude/settings*.json say which hooks run:
   // not written from a shell, as not by the file tools (the folders themselves, not a worktree).
   const hookRoots = [...new Set(loadLinks().map((l) => realOf(l.path)))].filter((p) => writable.some((w) => inside(p, w)));
-  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), ...(hookRoots.length ? { hookRoots } : {}), ...(startFiles.length ? { startFiles } : {}) };
+  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), readable: given, ...(root ? {} : { envRoots: [here] }), ...(hookRoots.length ? { hookRoots } : {}), ...(startFiles.length ? { startFiles } : {}) };
 }
 
 // What the outpost in `camp` reads as settings when it next starts, before any sandbox: its .env
@@ -602,7 +606,7 @@ function startFilesFor(camp: string): string[] {
 // writable but temp folders, and the same private files can't be read. So if a repository's
 // config makes "git diff" run a program, that program runs in here and can't change anything.
 export function readOnlyPlanFor(dir: string, self?: string): SandboxPlan {
-  return { writable: [], unreadable: sandboxUnreadable(self), envRoots: [realOf(dir)] };
+  return { writable: [], unreadable: sandboxUnreadable(self), readable: givenFolders(), envRoots: [realOf(dir)] };
 }
 
 // The camp files no sandboxed command reads: the same ones the file tools refuse (PRIVATE_CAMP_FILES
@@ -796,6 +800,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         "In a command, name your outputs folder \"$OUTPUTS\" (e.g. npm test > \"$OUTPUTS/test.log\") and the outpost's folder \"$OUTPOST\": " +
         "both are absolute, so they mean the same folder wherever the command runs, while camp/… would mean a folder inside the project. " +
         "Don't sleep to wait for something running in the background; check on it with a quick command, and say what you're waiting for. " +
+        (process.platform === "linux" ? "In the sandbox /tmp is each command's own and empty when it starts; write to $TMPDIR what a later command needs. " : "") +
         "To start a dev server or a watcher, use background: true rather than & or nohup: it returns at once with an id, and process_output, " +
         "process_wait, process_input and process_stop work with it from there.",
       input_schema: {

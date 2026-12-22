@@ -1,5 +1,6 @@
 // The shell sandbox (macOS and Linux): when it's on, commands the crew runs can't reach the network, can't
-// write outside the folder they're working in (plus temp folders), and can't read your keys or
+// write outside the folder they're working in (plus temp folders: on Linux, ones of the sandbox's
+// own), and can't read your keys or
 // .env files, nor give one another name or path to read it by (ENV_FILES, hiddenHeldRule). Nor can one change what the
 // outpost reads as settings when it next starts, before any sandbox (its .env and tsconfig.json:
 // startFiles), there or not, nor what it runs from (tsx's compile cache in the temp folder:
@@ -7,7 +8,8 @@
 // and type checks run unattended. Anything that needs more (an install, a push) is asked for the
 // usual way and runs outside the sandbox only if you approve it. Nor can a sandboxed command start
 // something that runs outside it: on macOS nothing is opened through LaunchServices (`open` of an
-// app, a file or a link fails), since launchd would start it unsandboxed, and nothing is mounted
+// app, a file or a link fails), since launchd would start it unsandboxed, launchctl can't set one of
+// your launchd jobs going or stop it, and nothing is mounted
 // (a disk image a command filled itself would otherwise appear in the project unchecked).
 //
 // Turn it on in mission control (Quests tab) or with "shell": { "sandbox": true } in
@@ -20,7 +22,14 @@
 // so installs and fetches stop needing an unsandboxed approval. On Linux a sandboxed command has
 // its own network with nothing but its own localhost, so allowed hosts don't apply there yet.
 //
-// Linux differences: .env files are hidden in the folder the command works in (to a few levels
+// Linux differences: a command can't connect to a socket on this machine's disk (systemd's, Docker's,
+// tmux's, the ssh agent's), which would let it start something outside the sandbox or use what you're
+// signed in to: /run, /tmp and /var/tmp are empty folders of its own, gone when it ends, and a socket
+// anywhere else that a program has open when the command starts is covered over (socketFolders and
+// socketsIn below, with what that leaves). What a command writes in /tmp isn't there for the next
+// one: $TMPDIR is, a folder of the sandbox's own. On macOS the network rule refuses such sockets,
+// and the temp folders are the system's.
+// .env files are hidden in the folder the command works in (to a few levels
 // deep, outside node_modules and .git) rather than anywhere on disk. Each one hidden is a mount
 // point, so it can't be renamed or removed either, and a folder that's moved takes what hides the
 // .env in it along. Localhost, too, is the sandbox's own: a server you run outside it can't be
@@ -54,7 +63,8 @@
 //    for the rest of a run. A worktree of the folder isn't covered (they aren't read from there).
 //  - Nor can it read or write anything of another outpost's camp/ (its model keys, connectors,
 //    conversations, runs and browser) or the star chart's, on either system (otherCamps below):
-//    the ones in ~/Outposts and the code's own folder.
+//    the ones in ~/Outposts, the code's own folder, and any other found by what's in it inside the
+//    folders a command works in (campsIn in services/outposts/camps.service.ts).
 //
 // What it does not do: protect the working folder itself. A sandboxed command can still change or
 // delete files there (that's what running a build or a formatter needs). Use a worktree for work
@@ -70,6 +80,15 @@
 // yourself inside such a folder, or an editor that runs it for you, reads that config as usual.
 // The project's own repository and the ones already in it can't be replaced this way.
 //
+// Nor (on macOS) from reading the environment another of your programs was started with. ps is
+// refused, but the kernel answers the same question for any program of yours that isn't Apple's own
+// (sysctl's kern.procargs2), and no rule of the sandbox is asked about it: even one that denies
+// everything lets it through. So a key exported in the shell you start a program from can be
+// read while that program runs. What the outpost loads from .env once it's running isn't in its own,
+// but it is in that of what it starts with its environment outside this sandbox: the Claude Code CLI
+// (all but the Anthropic key), another company's CLI, a connector's own token. On Linux a command
+// sees no process but its own.
+//
 // Nor (on macOS) does it keep a command from connecting to mission control's port: localhost is
 // open so test servers work, and sandbox-exec can't reliably carve one port out of that. What
 // keeps a command from driving the camp is the access token, which it can't read (camp/.token is
@@ -82,13 +101,14 @@
 // sandbox has its own localhost.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, type Dirent } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, type Dirent } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { CAMP, CODE_ROOT, campDir, outpostPath } from "../../config/paths.js";
+import { CAMP, campDir, outpostPath } from "../../config/paths.js";
 import { writeAtomic } from "../../utils/atomic.js";
 import { processStart } from "../../utils/procstart.js";
-import { outpostsHome } from "../../config/outpost.js";
+import { campsIn, otherCamps, otherOutposts, type OtherCamps } from "../outposts/camps.service.js";
+import { passwordIn, secretVar } from "../../utils/secretnames.js";
 import { gitRepoOverrides, gitRepoOverridesSync, gitSafe, gitSafeFor, type GitSafe, type GitSetting } from "../../utils/gitsafe.js";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
@@ -115,8 +135,16 @@ export const SANDBOX_NEEDS = "The sandbox needs macOS (sandbox-exec) or Linux wi
 
 const q = (p: string) => `"${p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const HOME = homedir();
-// Credentials no command needs for building or testing.
+// Credentials no command needs for building or testing. These are places in your home folder, not
+// names that are secret wherever they are (those are utils/secretnames.ts): a repository's own
+// .docker/ or .codex/ is ordinary code.
 const PRIVATE_HOME = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".claude", ".config/gh", ".config/gcloud", ".config/anthropic", "Library/Keychains",
+  // The coding CLIs' own sign-ins, with what you've said to them. Claude Code and the ACP runners read
+  // theirs from outside this sandbox: only the commands the crew types are inside it.
+  ".claude.json", ".codex", ".copilot", ".gemini", ".grok", ".cursor", ".hermes",
+  // Other clouds' and tools' sign-ins.
+  ".azure", ".oci", ".doppler", ".serverlessrc", ".awsume", ".terraform.d", ".vault-token", ".pgpass", ".my.cnf", ".boto", ".s3cfg",
+  ".cargo/credentials", ".cargo/credentials.toml", ".gem/credentials", ".config/git/credentials", ".config/op", ".config/hub", ".config/doctl", ".config/rclone",
   // Linux's keyrings on disk (the macOS keychain's counterpart; see busSockets for the running one).
   ".local/share/keyrings", ".local/share/kwalletd",
   // ChatGPT plan: transcripts and approved reads are private even though only tokens are sealed.
@@ -133,9 +161,15 @@ const PRIVATE_HOME = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".netrc", ".
   // it notes of its windows, beside them, stay readable.
   ...["Library/Application Support/Outpost", ".config/Outpost"].flatMap((app) => ["Local Storage", "Session Storage", "IndexedDB", "Cookies"].map((kept) => `${app}/${kept}`)),
   // What you've typed at a prompt, which now and then includes a pasted key.
-  ".zsh_history", ".bash_history", ".zsh_sessions"];
+  ".zsh_history", ".bash_history", ".zsh_sessions", ".node_repl_history", ".python_history", ".psql_history", ".mysql_history"];
 // The same, as full paths: what is never attached by its path either (attachments.service.ts).
-export const privateHome = () => PRIVATE_HOME.map((p) => join(HOME, p));
+// With them, the copies of ~/.claude.json that Claude Code leaves beside it (.claude.json.backup.<time>):
+// each holds the same sign-in and connector keys.
+export function privateHome(): string[] {
+  let copies: string[] = [];
+  try { copies = readdirSync(HOME).filter((name) => /^\.claude\.json./i.test(name)); } catch { /* a home that can't be listed: the names above */ }
+  return [...PRIVATE_HOME, ...copies].map((p) => join(HOME, p));
+}
 // Where a path really is, past any link on the way (a ~/.ssh kept in a dotfiles folder, say). Of one
 // that isn't there yet, the folder it would be in. Not a path that leads to /dev: a history file
 // linked to /dev/null keeps nothing, and hiding /dev/null would break most commands.
@@ -147,7 +181,7 @@ function realPath(p: string): string | undefined {
 // What no command reads, whole, as macOS's rules need it: Seatbelt sees a file where it really is, so
 // each by that path as well as by the one it was given by. (A link inside one of these folders that
 // leads out of it isn't followed: what it leads to can be read where that is. So it is on Linux.)
-const hiddenWhole = (plan: SandboxPlan) => [...new Set([...privateHome(), ...(plan.unreadable ?? [])].flatMap((p) => [p, realPath(p) ?? p]))];
+const hiddenWhole = (plan: SandboxPlan) => [...new Set([...privateHome(), ...plan.unreadable].flatMap((p) => [p, realPath(p) ?? p]))];
 
 // An outpost's key and the star chart's, in any outpost's folder on this machine (and their
 // set-aside and half-written forms): with one, a command that can reach localhost could drive that
@@ -170,35 +204,31 @@ export const KEY_FILES = `/${anyCase(CAMP)}/${KEY_NAME}`;
 // by folder, not by a list of the outposts there now, so on macOS one made later is covered as well
 // (on Linux, every one there when the command starts). Their .env files are hidden with every other
 // .env on macOS; on Linux the ones at the top of each outpost's folder are covered here.
-export type OtherCamps = { homes: string[]; code: string[]; own: string };
-export function otherCamps(o: { home?: string; code?: string; here?: string } = {}): OtherCamps {
-  const real = (p: string) => { try { return realpathSync.native(p); } catch { return p; } };
-  const both = (p: string) => [...new Set([p, real(p)])];
-  const own = real(o.here ?? process.cwd());
-  const code = o.code ?? CODE_ROOT;
-  return { homes: both(o.home ?? outpostsHome()), code: real(code) === own ? [] : both(code), own };
-}
-function otherCampsRule(c: OtherCamps): string {
+// Where they are is services/outposts/camps.service.ts, which the file tools and git go by too; one
+// kept elsewhere, in a folder the plan works in, is found there by what is in it (campsIn).
+const campsHere = (plan: SandboxPlan, camps: OtherCamps) => [...new Set([...plan.writable, ...(plan.envRoots ?? [])])].flatMap((root) => campsIn(root, camps));
+// found: the ones campsHere found, wherever they are.
+function otherCampsRule(c: OtherCamps, found: string[]): string {
   const ownCamp = `(require-not (subpath ${q(join(c.own, CAMP))}))`;
   const rules = [
-    ...c.homes.map((h) => `(require-all (regex ${q(`^${reEscape(h.replace(/\/+$/, ""))}/[^/]+/${CAMP}(/|$)`)}) ${ownCamp})`),
-    ...c.code.map((root) => `(subpath ${q(join(root, CAMP))})`),
+    ...c.homes.map((h) => `(require-all (regex ${q(`^${reEscape(h.replace(/\/+$/, ""))}/(\\.branches/)?[^/]+/${CAMP}(/|$)`)}) ${ownCamp})`),
+    ...[...c.code.map((root) => join(root, CAMP)), ...found].map((camp) => `(subpath ${q(camp)})`),
   ];
   return `(deny file-read* file-write* ${rules.join(" ")})`;
 }
 function otherCampPaths(c: OtherCamps): string[] {
-  const outposts = c.homes.flatMap((h) => {
-    try { return readdirSync(h, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => join(h, e.name)); } catch { return []; }
-  }).filter((dir) => { try { return realpathSync.native(dir) !== c.own; } catch { return false; } });
-  return [...new Set([...outposts, ...c.code])].flatMap((dir) => [join(dir, CAMP), ...namedIn(dir, /^\.env/, 0)]);
+  return otherOutposts(c).flatMap((dir) => [join(dir, CAMP), ...namedIn(dir, /^\.env/, 0)]);
 }
+
+export { otherCamps };
 
 export type SandboxPlan = {
   writable: string[];      // folders the command may write in (real paths)
   readOnly?: string[];     // inside those, paths that stay read-only
   writableAgain?: string[]; // inside the read-only ones, folders that are writable after all (an agent's own outputs)
-  unreadable?: string[];   // extra paths the command can't read
+  unreadable: string[];    // extra paths the command can't read: the outpost's private files (sandboxUnreadable in tools.tool.ts). Asked of every caller, so none leaves them out unawares
   envRoots?: string[];     // Linux: folders whose .env files are covered over (default: the writable ones)
+  readable?: string[];     // Linux: folders the command reads that may be in one that's covered (socketFolders), a project on a disk under /run/media say: put back, read-only
   hookRoots?: string[];    // linked folders inside the writable ones, whose hook settings nothing writes (real paths)
   startFiles?: string[];   // what the outpost reads as settings when it next starts (startFilesFor in tools.tool.ts): not written, made, replaced or moved, whether or not it's there (real paths)
   caches?: string[];       // tsx's compile caches, which the outpost runs from when it next starts: read, never written (default tsxCaches(); named only by tests)
@@ -207,15 +237,21 @@ export type SandboxPlan = {
 // ---------- What a command the crew starts gets to see of your environment ----------
 // The camp loads .env into its own environment (scripts/env.mjs), so its API key, your Jira token
 // and the like are all there. A command an agent runs has no use for them, and a sandboxed `env`
-// would print them, so they're left out of every shell command and connector the camp starts:
-// names starting ANTHROPIC_, JIRA_ or CLAUDE_CODE_OAUTH, and any name ending _API_KEY, _TOKEN,
-// _SECRET, _PASSWORD or _CREDENTIALS. To let one through on purpose (GH_TOKEN for `gh`, say), name
-// it in CAMP_SHELL_ENV_ALLOW, comma-separated: CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN
-const SECRET_ENV = /^(ANTHROPIC_|JIRA_|CLAUDE_CODE_OAUTH)|(_API_KEY|_TOKEN|_SECRET|_PASSWORD|_CREDENTIALS)$/i;
+// would print them, so they're left out of every shell command and connector the camp starts: any
+// variable whose name says it's a secret (secretVar in utils/secretnames.ts: AWS_SECRET_ACCESS_KEY,
+// DATABASE_URL, PGPASSWORD…), any whose value is an address with a password in it, and the camp's own
+// settings for Anthropic and Jira, secret or not. To let one through on purpose (GH_TOKEN for `gh`,
+// say), name it in CAMP_SHELL_ENV_ALLOW, comma-separated: CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN
+//
+// A proxy's address stays even with a password in it (HTTPS_PROXY): git's fetches and pushes, and the
+// connectors, get this environment too, and behind such a proxy they would reach nothing without it.
+const CAMP_OWN_ENV = /^(ANTHROPIC_|JIRA_|CLAUDE_CODE_OAUTH)/i;
+const PROXY_ENV = /_PROXY$/i;
+const withheld = (name: string, value = "") => CAMP_OWN_ENV.test(name) || secretVar(name) || (!PROXY_ENV.test(name) && passwordIn(value) !== undefined);
 export function childEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   const keep = new Set((process.env.CAMP_SHELL_ENV_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean));
   const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env)) if (keep.has(name) || !SECRET_ENV.test(name)) env[name] = value;
+  for (const [name, value] of Object.entries(process.env)) if (keep.has(name) || !withheld(name, value)) env[name] = value;
   return { ...env, ...extra };
 }
 
@@ -395,7 +431,7 @@ function hiddenHeldRule(plan: SandboxPlan, whole: string[], keys: string[], camp
     ...[...above].map((p) => `(literal ${q(p)})`),
     ...keys.map((camp) => `(regex ${q(`^${reEscape(camp)}/${KEY_NAME}`)})`),
     // Each outpost's folder in ~/Outposts, by pattern as otherCampsRule has them; a loose file there isn't held.
-    ...camps.homes.map((h) => `(require-all (vnode-type DIRECTORY) (regex ${q(`^${reEscape(bare(h))}/[^/]+$`)}))`),
+    ...camps.homes.map((h) => `(require-all (vnode-type DIRECTORY) (regex ${q(`^${reEscape(bare(h))}/(\\.branches/)?[^/]+$`)}))`),
   ].join(" ")})`;
 }
 
@@ -412,7 +448,8 @@ const FOLDER_CLONES = "(if (defined? 'file-clone) (deny file-clone (vnode-type D
 export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps()): string {
   const sub = (paths: string[]) => paths.map((p) => `(subpath ${q(p)})`).join(" ");
   const { held, keys } = heldFolders(plan);
-  const whole = hiddenWhole(plan);
+  const found = campsHere(plan, camps);
+  const whole = [...hiddenWhole(plan), ...found];
   return [
     "(version 1)",
     "(allow default)",
@@ -429,6 +466,10 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // with a config and hooks of its own, say) and have it mounted over the project or a folder in
     // it, which no rule about writing files sees. hdiutil and diskutil fail instead.
     "(deny file-mount)",
+    // Nor through launchd. It takes a new job from nobody in here, but launchctl could still set one
+    // that's there going (kickstart), stop it or take it away. launchd asks for an entitlement that,
+    // of what macOS ships to run, only launchctl carries, and macOS kills a copy of that, so it's the one program to refuse.
+    '(deny process-exec* file-read* (literal "/bin/launchctl"))',
     // No network, except talking to itself: test servers on localhost keep working.
     "(deny network*)",
     '(allow network-outbound (remote ip "localhost:*"))',
@@ -461,7 +502,7 @@ export function sandboxProfile(plan: SandboxPlan, camps: OtherCamps = otherCamps
     // Reads: not your credentials, not .env files anywhere, and no outpost's key or the star chart's.
     `(deny file-read* ${sub(whole)} (regex #"${ENV_FILES}") (regex #"${KEY_FILES}"))`,
     // Nor anything of another outpost's camp/ or the star chart's.
-    otherCampsRule(camps),
+    otherCampsRule(camps, found),
   ].filter(Boolean).join("\n");
 }
 
@@ -486,12 +527,63 @@ export function busSockets(env: NodeJS.ProcessEnv = process.env, uid: number | n
   return [...out];
 }
 
-// Linux: everything read-only, then the writable folders (and /tmp) bound back writable, the
-// read-only ones inside them bound read-only again, and what mustn't be read covered over.
+// Linux: the folders where programs keep the sockets they listen on. A read-only bind doesn't stop a
+// program connecting to a socket in it, and some of what listens there starts programs for whoever
+// asks, outside the sandbox: systemd (/run/user/<uid>/systemd), Docker (/run/docker.sock), tmux and
+// screen (/tmp, /run/screen), an editor's own (/run/user, /tmp). Others hand out what you're signed
+// in to: the ssh and gpg agents, the desktop's bus. So each is an empty folder of the command's own,
+// gone when it ends: /run, both temp folders, and the one XDG_RUNTIME_DIR names if that's elsewhere.
+function socketFolders(env: NodeJS.ProcessEnv = process.env): string[] {
+  const runtime = env.XDG_RUNTIME_DIR && isAbsolute(env.XDG_RUNTIME_DIR) ? [env.XDG_RUNTIME_DIR] : [];
+  const real = ["/run", "/var/run", "/tmp", "/var/tmp", ...runtime].map(realPath)
+    .filter((p): p is string => !!p && isDir(p) && !within(realPath(HOME) ?? HOME, p));
+  return [...new Set(real)].filter((p) => !real.some((o) => o !== p && within(p, o)));
+}
+// The rest of the sockets on this machine, wherever they are (under your home folder, say: git's
+// credential cache, a Docker that runs as you): the ones a program has open now, as the system lists
+// them. Abstract ones (no path) are cut off by --unshare-net. One that a program made by a path
+// relative to its own folder is listed as that, which doesn't say where it is, so it isn't covered;
+// nor is one made outside socketFolders after the command started.
+export function socketsIn(list: string): string[] {
+  return [...new Set(list.split("\n").map((l) => /^\S+: (?:\S+ +){5}\d+ (\/.*)$/.exec(l)?.[1]).filter((p): p is string => !!p))];
+}
+const openSockets = () => { try { return socketsIn(readFileSync("/proc/net/unix", "utf8")); } catch { return []; } };
+// What tells a program where such a socket is. The sockets are out of reach whatever these say: without
+// them a program says there's no agent, no Docker, rather than failing on an address.
+const SOCKET_ENV = ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "DOCKER_HOST", "CONTAINER_HOST", "TMUX", "TMUX_PANE", "STY",
+  "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "VSCODE_IPC_HOOK_CLI"];
+// Programs that PATH finds in a folder that's covered, put back: NixOS's are all in
+// /run/current-system/sw/bin, and fnm's node is in /run/user/<uid>/fnm_multishells/<id>/bin. The first
+// link on the way there is made again as it is; with none, the folder itself is bound, read-only.
+function programsUnder(covers: string[], path: string): [at: string, args: string[]][] {
+  const out = new Map<string, string[]>();
+  for (const dir of path.split(":")) {
+    const cover = isAbsolute(dir) ? covers.find((c) => dir !== c && within(dir, c)) : undefined;
+    if (!cover || !existsSync(dir)) continue;
+    let at = cover;
+    for (const part of dir.slice(cover.length).split("/").filter(Boolean)) {
+      at = join(at, part);
+      let to = "";
+      try { to = readlinkSync(at); } catch { continue; } // (not a link)
+      out.set(at, ["--symlink", to, at]);
+      break;
+    }
+    if (!out.has(at)) out.set(at, ["--ro-bind", at, at]);
+  }
+  return [...out];
+}
+
+// Linux: everything read-only, then the folders that hold sockets covered (socketFolders), the
+// writable folders and the sandbox's own temp folder (sandboxTemp, which outlives the command, as
+// /tmp in here doesn't) bound back writable, the read-only ones inside them bound read-only again,
+// and what mustn't be read covered over.
 // --unshare-net: no network but its own localhost. --die-with-parent: Stop ends it.
-export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps = otherCamps()): string[] {
+// `on`: the machine's open sockets and PATH, named only by tests.
+export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps = otherCamps(), on: { sockets?: string[]; path?: string } = {}): string[] {
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--new-session"];
-  const writable = [...plan.writable, "/tmp", "/var/tmp"].filter((p) => existsSync(p));
+  const covers = socketFolders();
+  const temp = sandboxTemp();
+  const writable = plan.writable.filter((p) => existsSync(p));
   const readOnly = (plan.readOnly ?? []).filter((p) => existsSync(p));
   const again = (plan.writableAgain ?? []).filter((p) => existsSync(p));
   // Whether the plan lets `p` be written: the nearest folder that the plan names and that holds it
@@ -505,6 +597,8 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   const binds = new Map<string, boolean>();
   const bind = (p: string, forceReadOnly = false) => binds.set(p, !forceReadOnly && binds.get(p) !== false && writableAt(p));
   for (const p of [...writable, ...readOnly, ...again]) bind(p);
+  // A folder the command only reads, when it's in one that's covered: put back, read-only.
+  for (const p of [...(plan.readable ?? []), ...(plan.envRoots ?? [])]) if (existsSync(p) && covers.some((c) => p !== c && within(p, c)) && nearest(writable, p) < 0) bind(p, true);
   // Git's config, hooks, submodule repositories and what points at them, in each repository found
   // in the writable folders (bubblewrap can only cover what is already there,
   // so a repository made inside the sandbox isn't covered until the next command). Each .git, a
@@ -556,8 +650,17 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
     bind(c, true);
   }
   // Outer folders first: a bind shows the folder as it is on disk, so it would cover any made inside it before.
-  const depth = (p: string) => p.split("/").length;
-  for (const [p, rw] of [...binds].sort(([a], [b]) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0))) args.push(rw ? "--bind" : "--ro-bind", p, p);
+  // (A covered folder comes before a bind of the same one, which is then the plan's own choice.)
+  const depth = (p: string) => p.split("/").filter(Boolean).length;
+  const shown = [...binds.keys(), temp];
+  const programs = programsUnder(covers, on.path ?? process.env.PATH ?? "").filter(([at]) => !shown.some((p) => within(at, p) || within(p, at)));
+  const mounts: [at: string, args: string[]][] = [
+    ...covers.map((c): [string, string[]] => [c, ["--tmpfs", c]]),
+    ...programs,
+    ...(binds.has(temp) ? [] : [[temp, ["--bind", temp, temp]] as [string, string[]]]),
+    ...[...binds].map(([p, rw]): [string, string[]] => [p, [rw ? "--bind" : "--ro-bind", p, p]]),
+  ];
+  for (const [, mount] of mounts.sort(([a], [b]) => depth(a) - depth(b))) args.push(...mount);
   for (const p of missing) args.push("--ro-bind", "/dev/null", p);
   // Each by its real path, once: bubblewrap can't mount over a path that goes through a link
   // (~/Outposts kept on another disk and linked from home) and won't start at all then. Covering
@@ -570,9 +673,12 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
     if (statSync(p).isDirectory()) args.push("--tmpfs", p);
     else args.push("--ro-bind", "/dev/null", p);
   };
-  for (const p of [...PRIVATE_HOME.map((x) => join(HOME, x)), ...(plan.unreadable ?? []), ...busSockets(), ...otherCampPaths(camps)]) hide(p);
+  // Sockets first: some are in the folders below, which are covered whole after them.
+  const reachable = (p: string) => nearest(covers, p) <= nearest([...shown, ...programs.map(([at]) => at)], p);
+  for (const p of (on.sockets ?? openSockets()).map(realPath)) if (p && (nearest(covers, p) < 0 || reachable(p))) hide(p);
+  for (const p of [...privateHome(), ...plan.unreadable, ...busSockets(), ...otherCampPaths(camps), ...campsHere(plan, camps)]) hide(p);
   for (const root of plan.envRoots ?? plan.writable) for (const env of envFilesIn(root)) hide(env);
-  return [...args, "--setenv", "TMPDIR", sandboxTemp(), "/bin/sh", "-c", command];
+  return [...args, ...SOCKET_ENV.flatMap((name) => ["--unsetenv", name]), "--setenv", "TMPDIR", temp, "/bin/sh", "-c", command];
 }
 const within = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith("/") ? dir : dir + "/");
 const isDir = (p: string) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };

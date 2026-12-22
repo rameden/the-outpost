@@ -45,7 +45,8 @@ import { existsSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:f
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { campGitEnvFor, SECRETS_OUT, workingTree } from "../run/checkpoints.service.js";
+import { campGitEnvFor, workingTree } from "../run/checkpoints.service.js";
+import { SECRETS_UNSAVED } from "../../utils/secretnames.js";
 import { lockFolders, tryLockFolder } from "./folderlock.service.js";
 import { backInSlot, leaveSlot } from "../run/questslots.service.js";
 import { replyIn } from "../run/replyin.service.js";
@@ -337,7 +338,7 @@ export type TreeEnd = { link: string; branch: string; state: "merged" | "kept" |
 // Everything in the worktree, committed to whatever it has checked out. Returns that commit.
 // (A merge under way there, see meetFolder, is concluded by it: the commit is that merge.)
 async function commitWork(path: string, message: string): Promise<string> {
-  await mustSave(path, ["add", "-A", "--", ".", ...SECRETS_OUT]);
+  await mustSave(path, ["add", "-A", "--", ".", ...SECRETS_UNSAVED]);
   const merging = (await ask(path, ["rev-parse", "-q", "--verify", "MERGE_HEAD"], SAVE)) !== null;
   if (merging || (await staged(path))) {
     await mustSave(path, ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", message]);
@@ -517,7 +518,7 @@ async function commitThere(root: string, who: string, what: string): Promise<str
   // Never on a branch the folder was switched to under the run: looked at before, and right before the commit.
   const still = () => { const why = movedUnder(root, folder(root)); if (why) throw new Error(why.replace(/\.$/, "")); };
   still();
-  await mustSave(root, ["add", "-A", "--", ".", ...SECRETS_OUT]);
+  await mustSave(root, ["add", "-A", "--", ".", ...SECRETS_UNSAVED]);
   if (!(await staged(root))) return null;
   still();
   const line = what.replace(/\s+/g, " ").trim();

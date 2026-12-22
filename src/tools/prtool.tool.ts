@@ -29,7 +29,7 @@ import { statSync } from "node:fs";
 import { ask } from "../services/run/ask.service.js";
 import { currentSignal, inScope } from "../services/run/context.service.js";
 import { CREW } from "../services/crew/crew.service.js";
-import { SECRET_NAME, linkRoot, loadLinks } from "../services/projects/links.service.js";
+import { linkRoot, loadLinks } from "../services/projects/links.service.js";
 import { campMode, campPath, refuse, type Tool } from "./tools.tool.js";
 import { mayHaveActed, notDone, outcomeUnknown } from "./outcome.js";
 import { clipOutput } from "../utils/tool-output.js";
@@ -38,6 +38,7 @@ import { checkFailed, checkPending, gh } from "../services/integrations/github.s
 import { w } from "../services/crew/words.service.js";
 import { clip } from "../utils/helpers.js";
 import { diffNames } from "../utils/gitnames.js";
+import { secretPath } from "../utils/secretnames.js";
 
 export const PR_ACTIONS = ["view", "diff", "list"] as const;
 type Action = (typeof PR_ACTIONS)[number];
@@ -107,7 +108,7 @@ export function withoutSecrets(diff: string): string {
   const kept = parts.filter((p) => {
     const names = diffNames(p);
     if (!names) return true;
-    const secret = names.some((path) => path.split("/").some((seg) => SECRET_NAME.test(seg)));
+    const secret = names.some(secretPath);
     if (secret) hidden++;
     return !secret;
   });

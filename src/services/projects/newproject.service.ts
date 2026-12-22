@@ -24,7 +24,8 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ask } from "../run/ask.service.js";
 import { addLink, cleanCommands, findLink, inside, loadLinks, markCampMade, setLinkSetup, setLinkVerify, type Link } from "./links.service.js";
-import { campGitEnv, SECRETS_OUT } from "../run/checkpoints.service.js";
+import { campGitEnv } from "../run/checkpoints.service.js";
+import { SECRETS_UNSAVED } from "../../utils/secretnames.js";
 import { gitTop } from "./questtrees.service.js";
 import { OUTPOST, outpostsHome, outpostSlug } from "../../config/outpost.js";
 import { canon } from "../../utils/platform.js";
@@ -109,7 +110,7 @@ async function makeRepo(dir: string): Promise<string> {
   if (!existsSync(join(dir, ".git"))) await must(dir, ["init", "-q", "-b", "main"], how);
   if (!existsSync(join(dir, ".gitignore"))) writeFileSync(join(dir, ".gitignore"), GITIGNORE);
   if ((await gitSays(dir, ["rev-parse", "--verify", "-q", "HEAD^{commit}"], how)) === null) { // (it said there's none: not that it couldn't say)
-    await must(dir, ["add", "-A", "--", ".", ...SECRETS_OUT], how);
+    await must(dir, ["add", "-A", "--", ".", ...SECRETS_UNSAVED], how);
     await must(dir, ["commit", "-q", "--no-verify", "--no-gpg-sign", "--allow-empty", "-m", `Start of ${basename(dir)} (made by Outpost ${OUTPOST.name})`], how);
   }
   return must(dir, ["rev-parse", "HEAD"], how);

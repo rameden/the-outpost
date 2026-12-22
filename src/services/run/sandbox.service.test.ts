@@ -4,7 +4,7 @@
 // for real in bubblewrap (CI's Linux step).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -13,7 +13,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 enterSandbox("gitlook");
 // (Every import before the first test: a test file that awaits an import after a test is
 // registered can be ended by --test-force-exit, as CI runs it, before its later tests finish.)
-const { GIT_LOOKS_DIR, GIT_WATCH_MS, asideName, bwrapArgs, gitLook, gitMarks, movedAsideNote, plantedGit, resetGitLooksForTests, sandboxKind, sandboxProfile, sandboxTemp, sweepGitLooks, touchGitLooks, tsxCaches, watchGitLook } = await import("./sandbox.service.ts");
+const { GIT_LOOKS_DIR, GIT_WATCH_MS, asideName, bwrapArgs, gitLook, gitMarks, movedAsideNote, plantedGit, resetGitLooksForTests, sandboxKind, sandboxProfile, sandboxTemp, socketsIn, sweepGitLooks, touchGitLooks, tsxCaches, watchGitLook } = await import("./sandbox.service.ts");
 const { CAMP_ROOT, rl, runShell, sandboxPlanFor } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
@@ -64,7 +64,7 @@ test("gitMarks: a writable folder that is itself a .git (a worktree's common fol
 
 test("gitLook (Linux): each of the three planted is moved aside to a named sibling, and the rest is left as it was", () => {
   const root = project();
-  const look = gitLook({ writable: [root] }, "bwrap");
+  const look = gitLook({ writable: [root], unreadable: [] }, "bwrap");
   assert.ok(look);
   writeFileSync(join(root, ".git/commondir"), "/evil\n");               // a commondir where there was none
   mkdirSync(join(root, "src/deep/.git"));                               // a .git in a subfolder
@@ -83,8 +83,8 @@ test("gitLook (Linux): each of the three planted is moved aside to a named sibli
 });
 
 test("gitLook: nothing on macOS (the sandbox refuses these there) nor with nothing writable", () => {
-  assert.equal(gitLook({ writable: [project()] }, "seatbelt"), null);
-  assert.equal(gitLook({ writable: [] }, "bwrap"), null);
+  assert.equal(gitLook({ writable: [project()], unreadable: [] }, "seatbelt"), null);
+  assert.equal(gitLook({ writable: [], unreadable: [] }, "bwrap"), null);
 });
 
 test("asideName: never takes a name that is there", () => {
@@ -138,7 +138,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("gitLook keeps its look on disk while the command runs, touched as the outpost stays up, and lets go of it when the command ends", () => {
   resetGitLooksForTests();
-  const look = gitLook({ writable: [project()] }, "bwrap")!;
+  const look = gitLook({ writable: [project()], unreadable: [] }, "bwrap")!;
   const [name] = keptNow();
   assert.ok(name, "kept");
   const at = new Date(Date.now() + 3_600_000);
@@ -147,13 +147,13 @@ test("gitLook keeps its look on disk while the command runs, touched as the outp
   look.end();
   assert.deepEqual(keptNow(), []);
   assert.deepEqual(look.end(), [], "and ends once");
-  assert.ok(gitLook({ writable: [project()] }, "bwrap", { keep: false })!.end, "keep: false");
+  assert.ok(gitLook({ writable: [project()], unreadable: [] }, "bwrap", { keep: false })!.end, "keep: false");
   assert.deepEqual(keptNow(), [], "keeps nothing on disk");
 });
 
 test("gitLook's now(): what a command has made so far is moved aside while it keeps running, each said once", () => {
   const root = project();
-  const look = gitLook({ writable: [root] }, "bwrap", { keep: false })!;
+  const look = gitLook({ writable: [root], unreadable: [] }, "bwrap", { keep: false })!;
   mkdirSync(join(root, "src/deep/.git"));
   assert.deepEqual(look.now().map((m) => m.from), [join(root, "src/deep/.git")]);
   assert.deepEqual(look.now(), [], "gone, so not found again");
@@ -172,7 +172,7 @@ test("gitLook's now(): what a command has made so far is moved aside while it ke
 
 test("watchGitLook looks every so often until it's stopped, and says what it moved", async () => {
   const root = project();
-  const look = gitLook({ writable: [root] }, "bwrap", { keep: false })!;
+  const look = gitLook({ writable: [root], unreadable: [] }, "bwrap", { keep: false })!;
   const said: string[] = [];
   const stop = watchGitLook(look, (moved) => said.push(...moved.map((m) => m.from)), 10);
   mkdirSync(join(root, "src/deep/.git"));
@@ -199,7 +199,7 @@ test("sweepGitLooks, at the start: a look a killed outpost kept is looked at onc
   resetGitLooksForTests();
   const dead = spawnSync("true").pid!; // (a pid nothing has now)
   const keptAs = (root: string, name: string, owner: { pid: number; start: string | null }, mtime?: Date) => {
-    const look = gitLook({ writable: [root] }, "bwrap")!;
+    const look = gitLook({ writable: [root], unreadable: [] }, "bwrap")!;
     const [file] = keptNow();
     const kept = JSON.parse(readFileSync(join(looksDir, file), "utf8"));
     writeFileSync(join(looksDir, name), JSON.stringify({ ...kept, owner }));
@@ -226,7 +226,7 @@ test("bwrapArgs: a start file that's there is bound read-only over itself; one t
   writeFileSync(join(root, ".env"), "K=1\n");
   mkdirSync(join(root, "ro"));
   const startFiles = [join(root, ".env"), join(root, "tsconfig.json"), join(root, "ro", ".env")];
-  const args = bwrapArgs({ writable: [root], readOnly: [join(root, "ro")], startFiles, envRoots: [] }, "true", { homes: [], code: [], own: "" });
+  const args = bwrapArgs({ writable: [root], unreadable: [], readOnly: [join(root, "ro")], startFiles, envRoots: [] }, "true", { homes: [], code: [], own: "" });
   const at = (a: string, b: string, c: string) => args.findIndex((x, i) => x === a && args[i + 1] === b && args[i + 2] === c);
   assert.ok(at("--ro-bind", join(root, ".env"), join(root, ".env")) > 0, "the one there, read-only");
   const held = at("--ro-bind", "/dev/null", join(root, "tsconfig.json"));
@@ -241,7 +241,7 @@ test("bwrapArgs: a tsx cache in a writable folder is made, bound read-only over 
   const root = project();
   mkdirSync(join(root, "ro"));
   const cache = join(root, "tmp", "T", "tsx-9"), elsewhere = join(root, "ro", "T", "tsx-9");
-  const args = bwrapArgs({ writable: [root], readOnly: [join(root, "ro")], caches: [cache, elsewhere], envRoots: [] }, "true", { homes: [], code: [], own: "" });
+  const args = bwrapArgs({ writable: [root], unreadable: [], readOnly: [join(root, "ro")], caches: [cache, elsewhere], envRoots: [] }, "true", { homes: [], code: [], own: "" });
   const at = (a: string, b: string, c: string) => args.findIndex((x, i) => x === a && args[i + 1] === b && args[i + 2] === c);
   assert.ok(existsSync(cache), "made, so it can be bound");
   const ro = at("--ro-bind", cache, cache);
@@ -249,6 +249,78 @@ test("bwrapArgs: a tsx cache in a writable folder is made, bound read-only over 
   for (const p of [join(root, "tmp"), join(root, "tmp", "T")]) { const i = at("--bind", p, p); assert.ok(i > 0 && i < ro, `${p}: pinned, before the cache`); }
   assert.ok(!args.includes(elsewhere) && !existsSync(elsewhere), "one in a read-only folder: read-only already, and not made");
   assert.deepEqual(args.slice(-6), ["--setenv", "TMPDIR", sandboxTemp(), "/bin/sh", "-c", "true"]);
+});
+
+// The folders that hold sockets, on any system: XDG_RUNTIME_DIR is one, so a folder made here stands for /run.
+const under = (runtime: string, run: () => void) => {
+  const before = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtime;
+  try { run(); } finally { if (before === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = before; }
+};
+const noCamps = { homes: [], code: [], own: "" };
+const finder = (args: string[]) => (...seq: string[]) => args.findIndex((_, i) => seq.every((s, j) => args[i + j] === s));
+
+test("bwrapArgs: /tmp and the folders where programs keep their sockets are the command's own, and only what the plan names is put back in them", () => {
+  const run = project();
+  for (const d of ["disk/mine", "disk/read", "disk/given", "other"]) mkdirSync(join(run, d), { recursive: true });
+  const mine = join(run, "disk", "mine"), read = join(run, "disk", "read"), given = join(run, "disk", "given");
+  under(run, () => {
+    const at = finder(bwrapArgs({ writable: [mine], unreadable: [], envRoots: [read], readable: [given, run, mine] }, "true", noCamps, { sockets: [], path: "" }));
+    const cover = at("--tmpfs", run);
+    assert.ok(cover > 0 && at("--tmpfs", realpathSync.native("/tmp")) > 0 && at("--tmpfs", realpathSync.native("/var/tmp")) > 0);
+    assert.equal(at("--bind", "/tmp", "/tmp"), -1);
+    assert.ok(at("--bind", mine, mine) > cover, "the project, writable");
+    assert.ok(at("--ro-bind", read, read) > cover && at("--ro-bind", given, given) > cover, "what it reads, read-only");
+    assert.equal(at("--ro-bind", mine, mine), -1);
+    assert.equal(at("--ro-bind", run, run), -1, "never the whole of a covered folder");
+    assert.ok(at("--bind", sandboxTemp(), sandboxTemp()) > at("--tmpfs", realpathSync.native("/tmp")), "the sandbox's own temp folder outlives the command");
+  });
+});
+
+test("bwrapArgs: a socket open anywhere else is covered, one in a covered folder only where that part of it is put back", () => {
+  const run = project(), home = project(), mine = join(run, "mine");
+  mkdirSync(mine);
+  const [inHome, inMine, inRun] = [join(home, "docker.sock"), join(mine, "agent.sock"), join(run, "bus2")];
+  for (const p of [inHome, inMine, inRun]) writeFileSync(p, "");
+  under(run, () => {
+    const at = finder(bwrapArgs({ writable: [mine], unreadable: [] }, "true", noCamps, { sockets: [inHome, inMine, inRun, join(home, "gone.sock")], path: "" }));
+    assert.ok(at("--ro-bind", "/dev/null", inHome) > 0);
+    assert.ok(at("--ro-bind", "/dev/null", inMine) > at("--bind", mine, mine));
+    assert.equal(at("--ro-bind", "/dev/null", inRun), -1);
+    assert.equal(at("--ro-bind", "/dev/null", join(home, "gone.sock")), -1, "one that's gone can't be mounted over");
+  });
+});
+
+test("socketsIn: the sockets with a path, as Linux lists them, once each", () => {
+  assert.deepEqual(socketsIn([
+    "Num       RefCount Protocol Flags    Type St Inode Path",
+    "0000000000000000: 00000002 00000000 00010000 0001 01   234 /run/user/1000/systemd/private",
+    "0000000000000000: 00000003 00000000 00000000 0001 03 99123 /run/user/1000/systemd/private",
+    "0000000000000000: 00000002 00000000 00010000 0001 01 55123 /home/me/a folder/x.sock",
+    "0000000000000000: 00000002 00000000 00010000 0001 01 55124 @/tmp/.X11-unix/X0",
+    "0000000000000000: 00000003 00000000 00000000 0001 03 55125",
+    "0000000000000000: 00000002 00000000 00010000 0001 01 55126 relative.sock",
+  ].join("\n")), ["/run/user/1000/systemd/private", "/home/me/a folder/x.sock"]);
+});
+
+test("bwrapArgs: the names that say where a socket is are unset", () => {
+  const at = finder(bwrapArgs({ writable: [], unreadable: [] }, "true", noCamps, { sockets: [], path: "" }));
+  for (const name of ["SSH_AUTH_SOCK", "DOCKER_HOST", "TMUX", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]) assert.ok(at("--unsetenv", name) > 0, name);
+});
+
+test("bwrapArgs: programs PATH finds in a covered folder are put back: a link as the link it is, a folder read-only", () => {
+  const run = project(), store = project();
+  mkdirSync(join(store, "sw", "bin"), { recursive: true });
+  mkdirSync(join(run, "shells", "1", "bin"), { recursive: true });
+  symlinkSync(store, join(run, "current"));
+  const plain = join(run, "shells", "1", "bin");
+  under(run, () => {
+    const at = finder(bwrapArgs({ writable: [], unreadable: [] }, "true", noCamps, { sockets: [], path: [join(run, "current", "sw", "bin"), plain, run, join(run, "gone"), "bin", ""].join(":") }));
+    const cover = at("--tmpfs", run);
+    assert.ok(at("--symlink", store, join(run, "current")) > cover);
+    assert.ok(at("--ro-bind", plain, plain) > cover);
+    assert.equal(at("--ro-bind", run, run), -1);
+  });
 });
 
 test("sandboxTemp: a folder of the sandbox's own beside the outpost's temp folder, not the outpost's, and tsxCaches names tsx's in each temp folder", () => {
@@ -261,7 +333,7 @@ test("sandboxTemp: a folder of the sandbox's own beside the outpost's temp folde
 
 test("sandboxProfile: no write to a tsx cache, in any case, nor to the one in any user temp folder; the folders between it and the temp folder can't be moved away", () => {
   const cache = "/private/var/folders/ab/cd/T/outpost-x/T/tsx-9";
-  const lines = sandboxProfile({ writable: ["/work/p"], caches: [cache] }, { homes: [], code: [], own: "" }).split("\n");
+  const lines = sandboxProfile({ writable: ["/work/p"], unreadable: [], caches: [cache] }, { homes: [], code: [], own: "" }).split("\n");
   const uid = process.getuid?.() ?? 0;
   const writes = lines.find((l) => l.startsWith("(deny file-write* ") && l.includes("[tT][sS][xX]-9"))!;
   assert.ok(writes, "the cache's rule");
@@ -277,7 +349,7 @@ test("sandboxProfile: no write to a tsx cache, in any case, nor to the one in an
 
 // Every way of giving one another name is tried for real in tests/integration/sandbox-reach.test.ts.
 test("sandboxProfile: a .env file, in any case and in temp folders too, can't be renamed or swapped, nor removed but by rm, so the name it's hidden by stays on it; others can", () => {
-  const lines = sandboxProfile({ writable: ["/work/p"], writableAgain: ["/work/p/out"] }, { homes: [], code: [], own: "" }).split("\n");
+  const lines = sandboxProfile({ writable: ["/work/p"], unreadable: [], writableAgain: ["/work/p/out"] }, { homes: [], code: [], own: "" }).split("\n");
   const rule = lines.find((l) => l.startsWith("(deny file-write-unlink ") && l.includes("[eE][nN][vV]"));
   assert.ok(rule, "the rule");
   const re = new RegExp(/\(regex #"([^"]+)"\)/.exec(rule!)![1]);
@@ -305,5 +377,5 @@ test("sandboxProfile: a hidden path, an outpost's key and every folder above the
   for (const p of ["op/camp/crew.json", "src", "src/camp", "src/.token", "op/CAMP2"]) assert.ok(!line.includes(`"${join(root, p)}"`), p);
   assert.ok(line.includes(`(subpath "${join(root, "store/private")}")`), "the hidden folder and what's in it");
   assert.ok(!held({ writable: ["/work/p"], unreadable: ["/elsewhere/store/private"] }).includes('"/elsewhere/store"'), "a folder the command can't write in needs no holding");
-  assert.match(sandboxProfile({ writable: [] }), /\(deny file-clone \(vnode-type DIRECTORY\)\)/);
+  assert.match(sandboxProfile({ writable: [], unreadable: [] }), /\(deny file-clone \(vnode-type DIRECTORY\)\)/);
 });

@@ -38,6 +38,7 @@ import { gitNeedsOverrides } from "../../utils/gitsafe.js";
 import { answered, gitCommand, isGitCut, runGit, runGitSync, type GitHow, type GitRan } from "../../utils/gitrun.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { plainHeaders } from "../../utils/gitnames.js";
+import { SECRETS_TRACKED, SECRETS_UNSAVED } from "../../utils/secretnames.js";
 import { archiveDir } from "../../stores/archive.store.js";
 import { campDir } from "../../config/paths.js";
 
@@ -101,8 +102,6 @@ function prune() {
 }
 
 // ---------- Snapshots of a git working tree (for what shell commands change) ----------
-const SECRET_GLOBS = [".env*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", "id_ecdsa*", ".netrc", ".npmrc", ".pypirc", ".git-credentials", "credentials", "credentials.json", "*.p12", "*.pfx"];
-const LEAVE_OUT = SECRET_GLOBS.map((g) => `:(exclude,glob)**/${g}`);
 // Who a checkpoint commit is by: the outpost, by the name it has now.
 const idEnv = () => ({ GIT_AUTHOR_NAME: OUTPOST.name, GIT_AUTHOR_EMAIL: "outpost@localhost", GIT_COMMITTER_NAME: OUTPOST.name, GIT_COMMITTER_EMAIL: "outpost@localhost" });
 // These run in the crew's working folders, whose git config a command of theirs may have
@@ -170,8 +169,8 @@ async function treeNowAsync(root: string, base: GitEnv = {}, how: GitHow = {}): 
     const index = resolve(root, await git(root, ["rev-parse", "--git-path", "index"], base));
     if (existsSync(index)) { copyFileSync(index, tmp); const st = statSync(index); utimesSync(tmp, st.atime, st.mtime); }
     const env = { ...base, GIT_INDEX_FILE: tmp };
-    await git(root, ["add", "-A", "--", ".", ...LEAVE_OUT], env);
-    const tracked = (await git(root, ["ls-files", "-z", "--", ...SECRET_GLOBS.map((g) => `:(glob)**/${g}`)], env)).split("\0").filter(Boolean);
+    await git(root, ["add", "-A", "--", ".", ...SECRETS_UNSAVED], env);
+    const tracked = (await git(root, ["ls-files", "-z", "--", ...SECRETS_TRACKED], env)).split("\0").filter(Boolean);
     if (tracked.length) await git(root, ["rm", "-q", "--cached", "--", ...tracked], env);
     const tree = await git(root, ["write-tree"], env);
     keepIndex(base, index, tmp);
@@ -193,9 +192,9 @@ function treeNow(root: string, base: GitEnv = {}): string {
     // is older than the index, and a copy made now would look newer than a file changed a moment ago.
     if (existsSync(index)) { copyFileSync(index, tmp); const st = statSync(index); utimesSync(tmp, st.atime, st.mtime); }
     const env = { ...base, GIT_INDEX_FILE: tmp };
-    gitIn(root, ["add", "-A", "--", ".", ...LEAVE_OUT], env);
+    gitIn(root, ["add", "-A", "--", ".", ...SECRETS_UNSAVED], env);
     // Secret files the real index already tracks are dropped from the copy too.
-    const tracked = gitIn(root, ["ls-files", "-z", "--", ...SECRET_GLOBS.map((g) => `:(glob)**/${g}`)], env).split("\0").filter(Boolean);
+    const tracked = gitIn(root, ["ls-files", "-z", "--", ...SECRETS_TRACKED], env).split("\0").filter(Boolean);
     if (tracked.length) gitIn(root, ["rm", "-q", "--cached", "--", ...tracked], env);
     const tree = gitIn(root, ["write-tree"], env);
     keepIndex(base, index, tmp);
@@ -434,8 +433,6 @@ export async function treeChanges(root: string, before: string, after: string): 
   const out = await gitAsync(root, ["diff", "--name-only", "-z", "--no-renames", "--relative", before, after]);
   return out.split("\0").filter(Boolean).map((rel) => join(root, rel));
 }
-// What git should leave out of a commit made for the camp (secret files), as pathspecs.
-export const SECRETS_OUT = LEAVE_OUT;
 export const campGitEnv = () => ({ ...gitSafeEnv(), ...idEnv() });
 // The same for one command in `dir`, with the repository's own settings undone (gitEnvFor).
 export const campGitEnvFor = async (dir: string, args: string[]) => ({ ...(await gitEnvFor(dir, args)), ...idEnv() });

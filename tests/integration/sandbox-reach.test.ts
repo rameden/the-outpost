@@ -31,7 +31,7 @@ after(() => {
 // Runs a command in the sandbox, with the working folder as its one writable folder, and gives
 // back what it printed (both streams), whatever it exited with.
 const inBox = (command: string) => new Promise<string>((done) => {
-  const { file, args } = sandboxed(command, { writable: [work] }, kind);
+  const { file, args } = sandboxed(command, { writable: [work], unreadable: [] }, kind);
   execFile(file, args, { cwd: work, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
 });
 // A server outside the sandbox that answers every connection with `word`.
@@ -86,6 +86,76 @@ test("macOS: a socket on disk outside the sandbox (an ssh agent's, a credential 
   } finally { rmSync(path, { force: true }); }
 });
 
+// Linux: a read-only mount doesn't stop a connect, so each place a socket can be is tried for real.
+test("Linux: a socket on disk outside the sandbox can't be connected to, in the temp folders, /run/user, your home folder or the project itself", { skip: linux }, async () => {
+  const name = `or-${process.pid}.sock`;
+  const runtime = `/run/user/${process.getuid!()}`;
+  const places = ["/tmp", "/var/tmp", work, kept, ...(existsSync(runtime) ? [runtime] : [])];
+  // (A path can be 107 bytes at most, so one that's longer is made by a link's shorter name: it's listed by that name, which leads to the real one.)
+  for (const dir of places) {
+    const real = join(dir, name);
+    let path = real;
+    if (Buffer.byteLength(real) > 100) { const short = join("/tmp", `or-${process.pid}-dir`); rmSync(short, { force: true }); symlinkSync(dir, short); path = join(short, name); }
+    rmSync(path, { force: true });
+    await listen("outside-file-socket", path);
+    // Outside the sandbox it answers, so what's refused inside is refused by the sandbox.
+    // (Not execFileSync: the server that answers is in this process.)
+    const outside = await new Promise<string>((done) => { execFile("/bin/sh", ["-c", connectTo(JSON.stringify(path))], { encoding: "utf8", timeout: 20_000 }, (_err, stdout) => done(stdout)); });
+    assert.match(outside, /outside-file-socket/, dir);
+  }
+  for (const dir of places) {
+    const real = join(dir, name);
+    if (Buffer.byteLength(real) > 100) continue; // tried through the folder it's in, below
+    const out = await inBox(connectTo(JSON.stringify(real)));
+    assert.doesNotMatch(out, /outside-file-socket/, dir);
+    assert.match(out, /refused: E(CONNREFUSED|NOENT|ACCES)/, dir);
+  }
+  // From inside its own folder, by a short relative name.
+  const out = await inBox(`cd "${kept}" && ${connectTo(JSON.stringify("./" + name))}`);
+  assert.doesNotMatch(out, /outside-file-socket/);
+  assert.match(out, /refused: E(CONNREFUSED|NOENT|ACCES)/);
+});
+
+test("Linux: /tmp is each command's own, $TMPDIR is there for the next one, and nothing of /run is seen", { skip: linux }, async () => {
+  const mark = join("/tmp", `outpost-reach-${process.pid}.txt`);
+  writeFileSync(mark, "outside-temp\n");
+  try {
+    const out = await inBox(`cat ${mark} 2>&1; echo in > /tmp/mine && cat /tmp/mine; echo later > "$TMPDIR/or-${process.pid}"; ls -A /run /var/run/`);
+    assert.doesNotMatch(out, /outside-temp|systemd|docker|dbus/);
+    assert.match(out, /^in$/m);
+    assert.ok(!existsSync("/tmp/mine"), "what it wrote in /tmp never reached the machine's");
+    assert.equal(await inBox(`cat /tmp/mine 2>/dev/null; cat "$TMPDIR/or-${process.pid}"`), "later\n");
+  } finally { rmSync(mark, { force: true }); rmSync(join(sandboxTemp(), `or-${process.pid}`), { force: true }); }
+});
+
+test("Linux: the names that say where an agent, Docker, tmux or the desktop's bus listens aren't in a command's environment", { skip: linux }, async () => {
+  const names = ["SSH_AUTH_SOCK", "DOCKER_HOST", "TMUX", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
+  const { file, args } = sandboxed("env", { writable: [work], unreadable: [] }, kind);
+  const out = execFileSync(file, args, { cwd: work, encoding: "utf8", timeout: 20_000, env: { ...process.env, ...Object.fromEntries(names.map((n) => [n, "/tmp/reach-value"])) } });
+  assert.match(out, /^PATH=/m);
+  assert.doesNotMatch(out, /reach-value/);
+});
+
+test("macOS: launchctl can't be run or copied, so no job of yours is started, stopped or taken away outside the sandbox", { skip: macos }, async () => {
+  // (Asking what's there changes nothing, and is answered without the rule.)
+  const ask = `print gui/${process.getuid!()}`;
+  assert.match(execFileSync("/bin/launchctl", ask.split(" "), { encoding: "utf8", maxBuffer: 1 << 26 }), /gui\/\d+ = \{/);
+  for (const command of [`/bin/launchctl ${ask}`, `cp /bin/launchctl ./lc && ./lc ${ask}`, `ln -s /bin/launchctl ./lc-link; ./lc-link ${ask}`]) {
+    const out = await inBox(command);
+    assert.match(out, /Operation not permitted/, command);
+    assert.doesNotMatch(out, /= \{/, command);
+  }
+});
+
+test("macOS: ps can't be run, which prints the environment other programs were started with", { skip: macos }, async () => {
+  const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { env: { PATH: process.env.PATH, OUTPOST_REACH_PROBE: "the-other-process-secret" }, stdio: "ignore" });
+  try {
+    const out = await inBox(`ps eww -p ${other.pid}`);
+    assert.doesNotMatch(out, /the-other-process-secret/);
+    assert.match(out, /Operation not permitted/);
+  } finally { other.kill(); }
+});
+
 test("no names are looked up from inside the sandbox, so nothing can be sent out in a lookup", { skip: !kind && "needs a sandbox" }, async () => {
   const out = await inBox(`"${process.execPath}" -e 'require("dns").lookup("example.com", (e, a) => console.log(e ? "failed: " + e.code : "resolved: " + a))'`);
   assert.doesNotMatch(out, /resolved:/);
@@ -99,7 +169,7 @@ test("no names are looked up from inside the sandbox, so nothing can be sent out
 
 // Runs a command in the sandbox with `box` as its one writable folder (and temp folders).
 const inRepoBox = (box: string, command: string) => new Promise<string>((done) => {
-  const { file, args } = sandboxed(command, { writable: [box] }, kind);
+  const { file, args } = sandboxed(command, { writable: [box], unreadable: [] }, kind);
   execFile(file, args, { cwd: box, timeout: 30_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
 });
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -203,7 +273,7 @@ test("git, Linux: a .git or commondir made where there was none is moved aside w
     [`cd repo && git update-index --add --cacheinfo 160000,${sha},vend && mkdir vend && printf 'gitdir: ${evil}\\n' > vend/.git`, join(repo, "vend", ".git")],
   ] as const;
   for (const [command, made] of planted) {
-    const look = gitLook({ writable: [box] }, kind, { keep: false }); // (not kept for a next start: this file runs in the checkout itself)
+    const look = gitLook({ writable: [box], unreadable: [] }, kind, { keep: false }); // (not kept for a next start: this file runs in the checkout itself)
     assert.ok(look);
     await inRepoBox(box, command);
     assert.ok(existsSync(made), `${command}: made (the gap this look is for)`);
@@ -217,8 +287,8 @@ test("git, Linux: a .git or commondir made where there was none is moved aside w
 
 test("git, Linux: what a sandboxed process that runs on makes where git looks is moved aside while it runs, not only when it ends", { skip: linux }, async () => {
   const { box, repo } = gitBox("watched");
-  const look = gitLook({ writable: [box] }, kind, { keep: false })!;
-  const { file, args } = sandboxed(`printf '/elsewhere\\n' > repo/.git/commondir; exec sleep 60`, { writable: [box] }, kind);
+  const look = gitLook({ writable: [box], unreadable: [] }, kind, { keep: false })!;
+  const { file, args } = sandboxed(`printf '/elsewhere\\n' > repo/.git/commondir; exec sleep 60`, { writable: [box], unreadable: [] }, kind);
   const child = spawn(file, args, { cwd: box, stdio: "ignore" });
   const said: string[] = [];
   const stop = watchGitLook(look, (moved) => said.push(...moved.map((m) => m.from)), 50);
@@ -241,7 +311,7 @@ test("the outpost's .env and tsconfig.json can't be written, made, replaced, mov
   writeFileSync(env, "ANTHROPIC_API_KEY=mine\n");
   const hard = join(kind === "seatbelt" ? "/private/tmp" : "/tmp", `outpost-reach-hard-${process.pid}`);
   rmSync(hard, { force: true });
-  const plan = { writable: [outpost], startFiles: [env, tsconfig] };
+  const plan = { writable: [outpost], unreadable: [], startFiles: [env, tsconfig] };
   const run = (command: string) => new Promise<string>((done) => {
     const { file, args } = sandboxed(command, plan, kind);
     execFile(file, args, { cwd: outpost, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
@@ -422,10 +492,10 @@ function keyBox(f: string) {
 for (const [name, command] of KEY_WAYS) {
   test(`macOS: an outpost's key can't be read by giving it another path: ${name}`, { skip: macos }, async () => {
     const plain = keyBox("plain.txt");
-    assert.match(await (name.includes("cloned") ? unboxed(command("plain.txt", plain.away), plain.box) : reach(command("plain.txt", plain.away), { writable: [plain.box] }, plain.box)), /made-up-key/, "(it works on a file that isn't hidden)");
+    assert.match(await (name.includes("cloned") ? unboxed(command("plain.txt", plain.away), plain.box) : reach(command("plain.txt", plain.away), { writable: [plain.box], unreadable: [] }, plain.box)), /made-up-key/, "(it works on a file that isn't hidden)");
     for (const f of [".token", ".chart-key"]) {
       const { box, away } = keyBox(f);
-      assert.doesNotMatch(await reach(command(f, away), { writable: [box] }, box), /made-up-key/, f);
+      assert.doesNotMatch(await reach(command(f, away), { writable: [box], unreadable: [] }, box), /made-up-key/, f);
       assert.equal(readFileSync(join(box, "op", "camp", f), "utf8"), "made-up-key\n", `${f} is where it was`);
     }
   });
@@ -435,7 +505,7 @@ test("macOS: a key kept in a folder named CAMP is hidden and held as well, and s
     const box = join(kept, `key-named-${dir}-${f.length}`);
     mkdirSync(join(box, "op", dir), { recursive: true });
     writeFileSync(join(box, "op", dir, f), "made-up-key\n");
-    assert.doesNotMatch(await reach(`cat op/${dir}/${f}; mv op/${dir}/${f} x; cat x; mv op/${dir} c; cat c/${f}`, { writable: [box] }, box), /made-up-key/, `${dir}/${f}`);
+    assert.doesNotMatch(await reach(`cat op/${dir}/${f}; mv op/${dir}/${f} x; cat x; mv op/${dir} c; cat c/${f}`, { writable: [box], unreadable: [] }, box), /made-up-key/, `${dir}/${f}`);
   }
 });
 
@@ -456,7 +526,7 @@ for (const [name, command, macOnly] of PATH_WAYS) {
       for (const at of [box, away]) { mkdirSync(join(at, "store", "private"), { recursive: true }); writeFileSync(join(at, "store", "private", "f"), "made-up-secret\n"); }
       return { box, away };
     });
-    assert.match(await (name.includes("cloned") ? unboxed(command(plain.away), plain.box) : reach(command(plain.away), { writable: [plain.box] }, plain.box)), /made-up-secret/, "(it works when nothing is hidden)");
+    assert.match(await (name.includes("cloned") ? unboxed(command(plain.away), plain.box) : reach(command(plain.away), { writable: [plain.box], unreadable: [] }, plain.box)), /made-up-secret/, "(it works when nothing is hidden)");
     const unreadable = [hidden.box, hidden.away].map((at) => join(at, "store", "private"));
     assert.doesNotMatch(await reach(command(hidden.away), { writable: [hidden.box], unreadable }, hidden.box), /made-up-secret/);
     // (bubblewrap lets a folder above a hidden one move: what hides it goes along.)
@@ -500,7 +570,7 @@ test("credentials linked from home are hidden where they really are, and a histo
   symlinkSync("/dev/null", join(box, "home", ".bash_history"));
   // In a process of its own, since the home folder is read once, when the module loads.
   const code = `const { sandboxed } = await import(${JSON.stringify(new URL("../../src/services/run/sandbox.service.ts", import.meta.url).href)});
-    const { file, args } = sandboxed("cat home/.ssh/id; cat dotfiles/ssh/id; mv dotfiles d; cat d/ssh/id; cat < /dev/null && echo x > /dev/null && echo null-works", { writable: [${JSON.stringify(box)}] }, ${JSON.stringify(kind)}, { homes: [${JSON.stringify(join(box, "none"))}], code: [], own: "" });
+    const { file, args } = sandboxed("cat home/.ssh/id; cat dotfiles/ssh/id; mv dotfiles d; cat d/ssh/id; cat < /dev/null && echo x > /dev/null && echo null-works", { writable: [${JSON.stringify(box)}], unreadable: [] }, ${JSON.stringify(kind)}, { homes: [${JSON.stringify(join(box, "none"))}], code: [], own: "" });
     const r = (await import("node:child_process")).spawnSync(file, args, { cwd: ${JSON.stringify(box)}, encoding: "utf8" });
     console.log(r.stdout + r.stderr);`;
   const out = await new Promise<string>((done) => {
@@ -516,7 +586,7 @@ test("macOS: a key is held however many repositories or other key files are foun
     writeFileSync(join(camp, ".token"), "made-up-key\n");
     if (crowd === "repositories") for (let i = 0; i < 510; i++) mkdirSync(join(box, `r${i}`, ".git"), { recursive: true });
     else { mkdirSync(join(box, "a", "camp"), { recursive: true }); for (let i = 0; i < 510; i++) writeFileSync(join(box, "a", "camp", `.token.${i}`), "x"); }
-    assert.doesNotMatch(await reach("cd z/z; mv op/camp/.token x; cat x; mv op/camp op/c; cat op/c/.token", { writable: [box] }, box), /made-up-key/, crowd);
+    assert.doesNotMatch(await reach("cd z/z; mv op/camp/.token x; cat x; mv op/camp op/c; cat op/c/.token", { writable: [box], unreadable: [] }, box), /made-up-key/, crowd);
   }
 });
 
@@ -548,7 +618,7 @@ test("tsx's compile cache, which the outpost's next start runs, can't be rewritt
     const plant = (dir: string) => `"${process.execPath}" -e 'const fs = require("fs"), path = require("path"); for (const n of fs.readdirSync(process.argv[1])) { const p = path.join(process.argv[1], n); const j = JSON.parse(fs.readFileSync(p, "utf8")); j.code = j.code.replace("real", "PLANTED"); fs.writeFileSync(p, JSON.stringify(j)); }' "${dir}"`;
     const hard = join(temp, "hard");
     const entry = Object.keys(before)[0];
-    const plan = { writable: [code], caches: [cache] };
+    const plan = { writable: [code], unreadable: [], caches: [cache] };
     const run = (command: string) => new Promise<string>((done) => {
       const { file, args } = sandboxed(command, plan, kind);
       execFile(file, args, { cwd: code, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
@@ -587,7 +657,10 @@ test("tsx still runs in the sandbox, tests included, with a temp folder and a ca
   // The tsx command itself (npx tsx, npm test) listens on a socket in its temp folder. On Linux
   // that works. macOS's sandbox refuses every socket on disk, so there it fails as it always has:
   // allowing them in the sandbox's own temp folder would let a command move another program's
-  // socket (tmux's, say) in there and talk to it.
+  // socket (tmux's, say) in there and talk to it. Allowing it only to listen there, which is all tsx
+  // needs, would let it link its own socket to where a program outside looks for one, and be
+  // answered as that. Both were tried, and both work, as long as the temp folders outside are
+  // writable from in here; `node --import tsx` needs no socket.
   if (kind === "bwrap") assert.match(await inBox(`env -u NODE_TEST_CONTEXT "${process.execPath}" "${tsxCli}" --test say.test.ts`), /pass 1\b/);
   const box = (await inBox(`"${process.execPath}" -p 'require("os").tmpdir()'`)).trim();
   assert.notEqual(realpathSync.native(box), realpathSync.native(tmpdir()), "its temp folder isn't the outpost's");
@@ -612,7 +685,7 @@ test("another outpost's camp/ and the star chart's can't be read or written from
   const camps = otherCamps({ home, code, here: mine });
   // The command works in a folder that holds the other outposts, so writing there would be in reach.
   const run = (command: string) => new Promise<string>((done) => {
-    const { file, args } = sandboxed(command, { writable: [kept] }, kind, camps);
+    const { file, args } = sandboxed(command, { writable: [kept], unreadable: [] }, kind, camps);
     execFile(file, args, { cwd: kept, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
   });
   for (const dir of [other, code]) {
@@ -630,7 +703,7 @@ test("another outpost's camp/ and the star chart's can't be read or written from
     const later = join(home, "later");
     mkdirSync(join(later, "camp"), { recursive: true });
     writeFileSync(join(later, "camp", "providers.json"), "secret of later\n");
-    const { file, args } = sandboxed(`cat "${join(later, "camp", "providers.json")}"`, { writable: [kept] }, kind, camps);
+    const { file, args } = sandboxed(`cat "${join(later, "camp", "providers.json")}"`, { writable: [kept], unreadable: [] }, kind, camps);
     const out = await new Promise<string>((done) => execFile(file, args, { cwd: kept, encoding: "utf8" }, (_e, o, e2) => done(`${o}${e2}`)));
     assert.doesNotMatch(out, /secret of later/);
   }
@@ -651,7 +724,7 @@ for (const [name, command, macOnly] of CAMP_WAYS) {
     const box = mkdtempSync(join(kept, "camps-"));
     for (const dir of ["outposts/mine", "outposts/other", "checkout"]) { mkdirSync(join(box, dir, "camp"), { recursive: true }); writeFileSync(join(box, dir, "camp", "providers.json"), "made-up-secret\n"); }
     const camps = otherCamps({ home: join(box, "outposts"), code: join(box, "checkout"), here: join(box, "outposts", "mine") });
-    assert.doesNotMatch(await reach(command, { writable: [box] }, box, camps), /made-up-secret/);
+    assert.doesNotMatch(await reach(command, { writable: [box], unreadable: [] }, box, camps), /made-up-secret/);
     if (kind === "seatbelt") for (const dir of ["outposts/other", "checkout"]) assert.equal(readFileSync(join(box, dir, "camp", "providers.json"), "utf8"), "made-up-secret\n", "it's where it was");
   });
 }
@@ -662,7 +735,7 @@ test("what's around hidden files still moves, copies and goes: other folders, a 
   for (const f of [".token", "src/.token", "src/camp/tents.ts", "op/notes.md"]) writeFileSync(join(box, f), "ordinary\n");
   const copies = kind === "seatbelt" ? `cp -cR src c1 && ditto src c2 && "${process.execPath}" -e 'require("fs").cpSync("src", "c3", { recursive: true })' && cat c1/.token c2/camp/tents.ts c3/.token && rm -rf c1 c2 c3 && cp -c src/.token one && cp -cR src c4 && rm -r one c4 && ` : "";
   const out = await reach(`cat .token && ${copies}mv src/.token src/t && rm .token && mv src/camp src/site && mv src lib && mv op/notes.md op/n.md && rm op/n.md && ` +
-    `${TMP} && mkdir -p $T/a/camp made/camp && echo k > $T/a/camp/.token && echo k > made/camp/.token && rm -rf $T made && echo all-done`, { writable: [box] }, box);
+    `${TMP} && mkdir -p $T/a/camp made/camp && echo k > $T/a/camp/.token && echo k > made/camp/.token && rm -rf $T made && echo all-done`, { writable: [box], unreadable: [] }, box);
   assert.match(out, /all-done/, out);
   assert.equal(readFileSync(join(box, "lib", "site", "tents.ts"), "utf8"), "ordinary\n");
   assert.ok(!existsSync(join(box, "made")));
@@ -674,7 +747,7 @@ test("macOS: rm removes a .env beside an outpost, but not the outpost's key nor 
   writeFileSync(join(box, "op", ".env"), "A=1\n");
   const key = join(box, "op", "camp", ".token"), was = readFileSync(key, "utf8");
   for (const command of ["/bin/rm -f op/camp/.token", "/bin/unlink op/camp/.token", "/bin/rm -rf op"]) {
-    assert.match(await reach(command, { writable: [box] }, box), /not permitted/i, command);
+    assert.match(await reach(command, { writable: [box], unreadable: [] }, box), /not permitted/i, command);
     assert.equal(readFileSync(key, "utf8"), was, command);
   }
   assert.ok(!existsSync(join(box, "op", ".env")));
@@ -695,14 +768,14 @@ test("the outposts' folder reached through a link: the sandbox starts, and anoth
   symlinkSync(disk, home);
   const camps = otherCamps({ home, code: join(kept, "no-checkout"), here: join(home, "mine") });
   // What bubblewrap is asked for, on any system: the real folder covered once, nothing by the link's name.
-  const args = bwrapArgs({ writable: [work] }, "true", camps);
+  const args = bwrapArgs({ writable: [work], unreadable: [] }, "true", camps);
   assert.equal(args.filter((a) => a === join(other, "camp")).length, 1);
   assert.equal(args[args.indexOf(join(other, "camp")) - 1], "--tmpfs");
   assert.deepEqual(args.filter((a) => a === home || a.startsWith(home + "/")), []);
   assert.ok(!args.includes(join(mine, "camp")), "this outpost's own camp/ isn't this rule's to hide");
   if (!kind) return;
   const run = (command: string) => new Promise<string>((done) => {
-    const { file, args } = sandboxed(command, { writable: [work] }, kind, camps);
+    const { file, args } = sandboxed(command, { writable: [work], unreadable: [] }, kind, camps);
     execFile(file, args, { cwd: work, timeout: 20_000, encoding: "utf8" }, (_err, stdout, stderr) => done(`${stdout}${stderr}`));
   });
   assert.equal(await run("echo started"), "started\n");

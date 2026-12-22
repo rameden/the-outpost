@@ -323,7 +323,7 @@ test("a sandboxed command is pointed at the proxy only when you've allowed hosts
   stopProxy();
 });
 
-test("bubblewrap (Linux): read-only everywhere, the project and temp writable, git's hooks and your secrets covered", () => {
+test("bubblewrap (Linux): read-only everywhere, the project writable, /tmp its own, git's hooks and your secrets covered", () => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-bw-")));
   mkdirSync(join(root, ".git", "hooks"), { recursive: true });
   mkdirSync(join(root, "app", "node_modules", "x"), { recursive: true });
@@ -333,7 +333,7 @@ test("bubblewrap (Linux): read-only everywhere, the project and temp writable, g
   const args = bwrapArgs({ writable: [root], readOnly: [join(root, ".git", "hooks")], unreadable: [secret] }, "npm test");
   const at = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
   assert.ok(at("--ro-bind", "/", "/") && at("--unshare-net") && at("--die-with-parent"));
-  assert.ok(at("--bind", root, root) && at("--bind", "/tmp", "/tmp"));
+  assert.ok(at("--bind", root, root) && at("--tmpfs", realpathSync.native("/tmp")));
   assert.ok(args.indexOf(join(root, ".git", "hooks")) > args.indexOf(root), "hooks are made read-only after the project is made writable");
   assert.ok(at("--ro-bind", "/dev/null", secret) && at("--ro-bind", "/dev/null", join(root, "app", ".env.local")));
   assert.ok(!args.includes(join(root, "app", "node_modules", "x", ".env")), "node_modules isn't searched");

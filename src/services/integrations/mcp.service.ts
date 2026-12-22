@@ -70,6 +70,7 @@ import { emit } from "../run/events.service.js";
 import { childEnv } from "../run/sandbox.service.js";
 import { campFile } from "../../config/paths.js";
 import { registerSecret } from "../../utils/redact.js";
+import { secretVar } from "../../utils/secretnames.js";
 import { FLAG_SAYS, flagInjection, stripInvisible } from "../../utils/injection.js";
 import { readSecret } from "../outposts/secrets.service.js";
 import { guardedFetch, remoteAddress } from "./mcpfetch.service.js";
@@ -185,12 +186,11 @@ function loadConfig(): Record<string, ServerConfig> {
 // A server's "env" is where its token goes, so the redactor learns those values. Not a value that
 // is plainly a path or an address under a name that doesn't say it's a credential (NOTES_DIR=/Users/…):
 // hiding those would hide ordinary paths everywhere. The redactor skips anything too short to tell.
-const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|PAT\b|DSN)/i;
 const PLAIN = /^(\/|~|\.|[a-z]:\\|[a-z][a-z0-9+.-]*:\/\/[^@\s]*$)|\s/i;
-function rememberSecrets(cfg: ServerConfig) {
+export function rememberSecrets(cfg: ServerConfig) {
   for (const [name, value] of Object.entries((cfg as LocalConfig).env ?? {})) {
     if (typeof value !== "string") continue;
-    if (!SECRET_NAME.test(name) && PLAIN.test(value)) continue;
+    if (!secretVar(name) && PLAIN.test(value)) continue;
     registerSecret(value, "secret");
   }
   for (const value of Object.values((cfg as RemoteConfig).headers ?? {})) if (typeof value === "string") rememberHeader(value);

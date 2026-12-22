@@ -20,7 +20,7 @@ test("a program on the PATH", () => {
 
 test("what can't be linked: a whole disk, home, system folders, credentials", () => {
   const mac = (p: string) => unlinkable(p, "/Users/you");
-  for (const p of ["/", "/Users", "/Users/you", "/etc", "/usr/local/bin", "/System/Library", "/Users/you/.ssh", "/Users/you/Library/Keychains", "/Users/you/.config/gh"]) assert.equal(mac(p), true, p);
+  for (const p of ["/", "/Users", "/Users/you", "/etc", "/usr/local/bin", "/System/Library", "/Users/you/.ssh", "/Users/you/Library/Keychains", "/Users/you/.config/gh", "/Users/you/.codex", "/Users/you/.azure/x"]) assert.equal(mac(p), true, p);
   for (const p of ["/Users/you/Projects/site", "/Users/you/Documents", "/Volumes/Work/site", "/opt/work"]) assert.equal(mac(p), false, p);
   assert.equal(unlinkable("/home", "/home/you"), true);
   assert.equal(unlinkable("/home/you/code/app", "/home/you"), false);

@@ -9,12 +9,14 @@
 // is slower, and if it has to stop early it says so instead of quietly returning half an answer.
 
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { CAMP_ROOT } from "../../tools/tools.tool.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
 import { readLines } from "../../utils/lines.js";
+import { secretName, secretPath } from "../../utils/secretnames.js";
+import { otherCampOf } from "../outposts/camps.service.js";
 
 export const SKIP_DIRS = ["node_modules", ".git", "dist", "build", ".next", "coverage"];
 const WALK_CAP = 200_000;
@@ -78,7 +80,7 @@ export type FileList = { files: string[]; truncated: boolean }; // paths relativ
 export async function listFiles(dir: string): Promise<FileList> {
   if (ripgrep()) {
     const files: string[] = [];
-    const r = await rg(["--files", "--null", ...baseArgs(dir)], dir, (l) => { files.push(l.replace(/^\.\//, "")); return files.length < WALK_CAP; }, "\0");
+    const r = await rg(["--files", "--null", ...baseArgs(dir)], dir, (l) => { const f = l.replace(/^\.\//, ""); if (!secretPath(f) && !otherCampOf(join(dir, f))) files.push(f); return files.length < WALK_CAP; }, "\0");
     if (r.code === 0 || r.code === 1) return { files, truncated: files.length >= WALK_CAP };
   }
   return listWithoutRipgrep(dir);
@@ -95,7 +97,7 @@ function listWithoutRipgrep(dir: string): FileList {
   if (!inCamp(dir)) {
     try { // a repository knows its own files, minus what it ignores
       const out = execFileSync("git", ["ls-files", "-z", "-co", "--exclude-standard"], { cwd: dir, encoding: "utf8", maxBuffer: 200_000_000, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 15_000 });
-      const files = out.split("\0").filter((f) => f && !/(^|\/)(\.env[^/]*|\.DS_Store)$/.test(f) && !f.split("/").includes("node_modules"));
+      const files = out.split("\0").filter((f) => f && !secretPath(f) && !otherCampOf(join(dir, f)) && basename(f) !== ".DS_Store" && !f.split("/").includes("node_modules"));
       return { files: process.platform === "darwin" ? oncePerName(files) : files, truncated: false };
     } catch { /* not a repository, or git took too long: walk it */ }
   }
@@ -109,8 +111,9 @@ function listWithoutRipgrep(dir: string): FileList {
     try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
       if (++seen > WALK_CAP) return { files, truncated: true };
-      if (skip.has(e.name) || e.name.startsWith(".env") || e.name === ".DS_Store") continue;
+      if (skip.has(e.name) || secretName(e.name) || e.name === ".DS_Store") continue;
       const abs = join(d, e.name);
+      if (otherCampOf(abs)) continue;
       if (e.isDirectory()) stack.push(abs);
       else if (e.isFile()) files.push(relative(dir, abs).split(sep).join("/"));
     }
@@ -135,9 +138,20 @@ export type SearchResult = { matches: Match[]; more: boolean; truncated: boolean
 // second), and ripgrep compares them as they're written: it's given the glob both ways.
 const bothForms = (glob: string) => [...new Set([glob, glob.normalize("NFC"), glob.normalize("NFD")])];
 
+// What the caller accepts, less secrets and other outposts' records, whoever the caller is. Asked
+// once a file: a file's matches come one after another.
+function accepts(dir: string, o: SearchOpts): (file: string) => boolean {
+  let last = "", said = false;
+  return (file) => {
+    if (file !== last) { last = file; said = !secretPath(file) && !otherCampOf(join(dir, file)) && o.accept(file); }
+    return said;
+  };
+}
+
 export async function searchText(dir: string, o: SearchOpts): Promise<SearchResult> {
   if (ripgrep()) {
     const matches: Match[] = [];
+    const allowed = accepts(dir, o);
     let count = 0, more = false, held = "";
     const args = ["--line-number", "--with-filename", "--no-heading", "--color", "never", "--null", "--max-columns", "400", "--max-columns-preview",
       ...(o.ignoreCase ? ["-i"] : []), ...(o.context ? ["-C", String(o.context)] : []), ...baseArgs(dir),
@@ -149,7 +163,7 @@ export async function searchText(dir: string, o: SearchOpts): Promise<SearchResu
       if (nul < 0) return true; // (or the "--" between groups of context)
       const file = o.only ?? (held + line.slice(0, nul)).replace(/^\.\//, "");
       const m = line.slice(nul + 1).match(/^(\d+)([:-])(.*)$/s);
-      if (!m || !o.accept(file)) return true;
+      if (!m || !allowed(file)) return true;
       const context = m[2] === "-";
       if (!context && ++count > o.limit) { more = true; return false; }
       matches.push({ file, line: Number(m[1]), text: m[3], context });
@@ -166,17 +180,21 @@ export async function searchText(dir: string, o: SearchOpts): Promise<SearchResu
 async function searchWithoutRipgrep(dir: string, o: SearchOpts): Promise<SearchResult> {
   let re: RegExp;
   try { re = new RegExp(o.pattern, o.ignoreCase ? "i" : ""); } catch (e: any) { return { matches: [], more: false, truncated: false, error: e.message }; }
+  const allowed = accepts(dir, o);
   const list = o.only ? { files: [o.only], truncated: false } : await listFiles(dir);
   const filter = o.glob ? o.globToRegex(o.glob.includes("/") ? o.glob : `**/${o.glob}`) : null;
   const matches: Match[] = [];
   const ctx = o.context ?? 0;
   let count = 0, n = 0;
   for (const file of list.files) {
-    if ((filter && !filter.test(file.normalize("NFC"))) || !o.accept(file)) continue;
+    if ((filter && !filter.test(file.normalize("NFC"))) || !allowed(file)) continue;
     if (++n % 200 === 0) await new Promise((r) => setImmediate(r)); // let the rest of the camp breathe
     const abs = join(dir, file);
     let text: string;
     try {
+      // A link isn't followed, as ripgrep doesn't: what's allowed was asked of its name, not of where it
+      // leads. (One file asked for by name is: the caller has looked where that is.)
+      if (!o.only && lstatSync(abs).isSymbolicLink()) continue;
       if (statSync(abs).size > MAX_FILE_BYTES) continue;
       text = readFileSync(abs, "utf8");
     } catch { continue; }

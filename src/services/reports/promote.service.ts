@@ -27,7 +27,7 @@ import { projectOf } from "../projects/conversations.service.js";
 import type { CampEvent } from "../run/events.service.js";
 import { feedEventsOf } from "../../stores/feed.store.js";
 import { feedbackFor } from "../memory/feedback.service.js";
-import { SECRET_NAME } from "../projects/links.service.js";
+import { secretName } from "../../utils/secretnames.js";
 import { allQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 import { redact, redactDeep } from "../../utils/redact.js";
 import { SIGNALS_PATH } from "../../stores/signals.store.js";
@@ -178,10 +178,10 @@ function checkpointOf(expedition: string): Checkpoint | null {
 // Where a checkpointed file goes inside the case, or why it isn't taken. The path is the one the
 // crew saw. One that is absolute or climbs out with ".." is a file outside the working folder:
 // it is never followed. A secret by its name (.env, a key file) is never copied.
-function placeIn(shown: string): { parts: string[] } | { why: "outside" | "secret" | "git" } {
+export function placeIn(shown: string): { parts: string[] } | { why: "outside" | "secret" | "git" } {
   const parts = shown.split(/[\\/]+/).filter((p) => p && p !== ".");
   if (!parts.length || isAbsolute(shown) || /^[a-zA-Z]:/.test(shown) || shown.startsWith("~") || parts.includes("..")) return { why: "outside" };
-  if (parts.some((p) => SECRET_NAME.test(p))) return { why: "secret" };
+  if (parts.some(secretName)) return { why: "secret" };
   if (parts.includes(".git")) return { why: "git" }; // git's own records: a remote's address can carry a token
   return { parts };
 }

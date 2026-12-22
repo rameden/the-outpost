@@ -15,7 +15,7 @@
 //   text      anything; given as the next argument it still gets the path checks, in case git
 //             reads it as a revision or path instead
 //   path      a path: inside the repository and not a secret, like a bare path
-//   range     -L's "<start>,<end>:<file>": the file part is checked as a path
+//   range     -L's "<start>,<end>:<file>": what follows each colon is checked as a path
 //   format    --format and --pretty: a built-in name, or a format of its own, never %G (signature
 //             checks run gpg) and never a name the repository's config defines (pretty.<name>)
 // Short flags without values can be run together (-sb); a run with any other letter in it is refused.
@@ -108,7 +108,11 @@ export function refusedGitArgs(sub: GitSub, args: string[], checkPath: (value: s
       return null;
     }
     if (kind === "path") return checkPath(v);
-    if (kind === "range") return v.includes(":") ? checkPath(v.slice(v.lastIndexOf(":") + 1)) : null;
+    // The range can have colons in it (/std::string/) and so can the file's name, so what follows each is taken for the file.
+    if (kind === "range") {
+      for (let i = v.indexOf(":"); i >= 0; i = v.indexOf(":", i + 1)) { const rest = v.slice(i + 1); const no = rest.startsWith(":") ? null : checkPath(rest); if (no) return no; }
+      return null;
+    }
     return separate ? checkPath(v) : null;
   };
 

@@ -13,7 +13,9 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { imageType } from "../run/attachments.service.js";
-import { findLink, inside, SECRET_NAME } from "./links.service.js";
+import { findLink, inside } from "./links.service.js";
+import { secretName } from "../../utils/secretnames.js";
+import { otherCampOf } from "../outposts/camps.service.js";
 import { fail, worktreesOf } from "./repos.service.js";
 import { samePath } from "../../utils/platform.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
@@ -113,7 +115,7 @@ function locate(root: string, rel: string): { abs: string; real: string; parts: 
   if (isGit(realParts)) throw new Error("Git's own data isn't shown here.");
   return { abs, real, parts, realParts };
 }
-const secretIn = (...lists: string[][]) => lists.some((l) => l.some((p) => SECRET_NAME.test(p)));
+const secretIn = (...lists: string[][]) => lists.some((l) => l.some(secretName));
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -121,6 +123,7 @@ const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base"
 export function listFolder(root: string, rel = ""): Listing {
   const { abs, real: realDir, parts, realParts } = locate(root, rel);
   if (secretIn(parts, realParts)) throw new Error("That folder holds secrets (keys, credentials) and isn't shown here.");
+  if (otherCampOf(abs) || otherCampOf(realDir)) throw new Error("That's another outpost's own private folder (its keys, settings and conversations), so it isn't shown here.");
   if (inPrivateCamp(realDir, true)) throw new Error("That's the outpost's own private folder (its token, keys, records), so it isn't shown here.");
   if (!statSync(abs).isDirectory()) throw new Error("That's a file, not a folder.");
   const realRoot = realOf(root);
@@ -139,7 +142,7 @@ export function listFolder(root: string, rel = ""): Listing {
       }
       if (!entry.dir && !entry.outside) entry.size = statSync(path).size;
     } catch { entry.outside = true; } // a broken symlink, or something that vanished meanwhile
-    if (SECRET_NAME.test(e.name)) entry.secret = true;
+    if (secretName(e.name)) entry.secret = true;
     entries.push(entry);
   }
   entries.sort((a, b) => Number(b.dir) - Number(a.dir) || byName.compare(a.name, b.name));
@@ -150,6 +153,7 @@ export function listFolder(root: string, rel = ""): Listing {
 function checkedFile(root: string, rel: string) {
   const { abs, real, parts, realParts } = locate(root, rel);
   if (secretIn(parts, realParts)) throw new Error("That looks like a secret (keys, .env, credentials), so it isn't opened here.");
+  if (otherCampOf(abs) || otherCampOf(real)) throw new Error("That's another outpost's own private folder (its keys, settings and conversations), so it isn't shown here.");
   if (inPrivateCamp(real)) throw new Error("That's one of the outpost's own private files (its token, keys, records), so it isn't opened here.");
   const st = statSync(abs);
   if (!st.isFile()) throw refuse(404, "That isn't a file.");
@@ -282,7 +286,7 @@ export async function findFiles(root: string, query: string): Promise<string[]> 
   for (const path of all) {
     const low = path.toLowerCase();
     if (!words.every((w) => low.includes(w))) continue;
-    if (path.split("/").some((seg) => SECRET_NAME.test(seg) || seg === ".git")) continue;
+    if (path.split("/").some((seg) => secretName(seg) || seg === ".git") || otherCampOf(join(root, path))) continue;
     const name = low.slice(low.lastIndexOf("/") + 1);
     // The name itself matching beats a folder matching; a name that starts with it beats that; shorter paths first.
     const score = (name === q ? 0 : name.startsWith(words[0]) ? 1 : words.every((w) => name.includes(w)) ? 2 : 3) * 1000 + path.length;

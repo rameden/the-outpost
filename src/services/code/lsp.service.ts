@@ -323,7 +323,8 @@ class Server {
       for (const c of caches) { try { mkdirSync(c, { recursive: true }); } catch { /* left out */ } }
       // Read-only, but for its caches (and temp, which every sandboxed command has). .env files in
       // the folder are covered over, as they are for the crew's commands.
-      const plan: SandboxPlan = { writable: caches.filter((c) => existsSync(c)).map(realOf), envRoots: [root] };
+      // (unreadable is empty still: the outpost's own private files, which its commands' plans name, aren't hidden from a server yet.)
+      const plan: SandboxPlan = { writable: caches.filter((c) => existsSync(c)).map(realOf), unreadable: [], envRoots: [root] };
       const { file, args } = sandboxed(`exec ${[found.bin, ...found.args].map(shq).join(" ")}`, plan, kind);
       this.proc = spawn(file, args, opts);
     } else {
