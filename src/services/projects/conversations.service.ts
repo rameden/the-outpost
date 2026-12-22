@@ -545,7 +545,8 @@ export function fileConversation(thread: string, project: unknown) {
 // Conversations whose title, requests, or answers mention what was typed, each with the line
 // that matched. It goes through the search index (searchindex.service.ts): first the conversations that
 // hold it exactly as typed, newest first as they're listed; then the ones that hold all of its
-// words in any order, the best first. Without the index, the runs are read and searched directly.
+// words in any order, the best first. Without the index, or while it's still being built
+// (indexBuilding()), the runs are read and searched directly, for what was typed exactly.
 export function searchConversations(query: string, limit = 30): { id: string; snippet: string }[] {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return [];

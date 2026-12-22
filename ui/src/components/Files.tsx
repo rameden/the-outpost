@@ -18,12 +18,18 @@ import { Drawer, Icon } from "./bits.tsx";
 import { IconButton, LinkButton, Rail, Tree, type TreeNode } from "../parts/parts.tsx";
 import type { RailSide } from "./Zones.tsx";
 import { Presence } from "./Presence.tsx";
-import { FileViewer } from "./FileViewer.tsx";
+import { OverlayBoundary } from "./ErrorBoundary.tsx";
+import { lazyView } from "../services/build.service.ts";
 import { leave } from "../stores/unsaved.store.ts";
 import { Changes, type Change } from "./Changes.tsx";
-import { FilesView } from "./FilesView.tsx";
 
 import { w } from "../utils/words.ts";
+
+// What opens over the page from here is fetched apart from the page's first script, a moment after
+// it's drawn (App.tsx's WARMED): the file viewer (App.tsx opens it too) and all the changed files.
+export const FileViewer = lazyView(() => import("./FileViewer.tsx").then((m) => ({ default: m.FileViewer })));
+export const FilesView = lazyView(() => import("./FilesView.tsx").then((m) => ({ default: m.FilesView })));
+
 // path and branch: a worktree of that linked folder, shown in its place.
 export type FileRoot = { link: string; path?: string; branch?: string };
 
@@ -276,9 +282,10 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
           <Tree label="Attached folders" items={nodes} expanded={expanded} onExpand={onExpand} onSelect={onSelect} selected={viewingKey} />
         </div>
         {changes.length > 0 && <Changes changes={changes} onOpen={openChange} onReveal={reveal} onMention={onMention} onShowAll={showAll} />}
-        <Presence>{allOpen && <FilesView changes={changes} onClose={() => setAllOpen(false)} onMention={onMention} onCommitted={() => setTick((t) => t + 1)} />}</Presence>
-        <Presence>{viewing && <FileViewer key={keyOf(viewing.root, viewing.rel)} root={viewing.root} rel={viewing.rel} changes={viewing.changes} away={away} inPanel
-          unread={unread} onReadAgain={() => void load(viewing.root, "")} onSaved={() => setTick((t) => t + 1)} onClose={closeViewing} onMention={(p) => { onMention(p); setViewing(null); }} />}</Presence>
+        <Presence>{allOpen && <OverlayBoundary name="The changed files" onClose={() => setAllOpen(false)}>
+          <FilesView changes={changes} onClose={() => setAllOpen(false)} onMention={onMention} onCommitted={() => setTick((t) => t + 1)} /></OverlayBoundary>}</Presence>
+        <Presence>{viewing && <OverlayBoundary key={keyOf(viewing.root, viewing.rel)} name="This file" onClose={closeViewing}><FileViewer root={viewing.root} rel={viewing.rel} changes={viewing.changes} away={away} inPanel
+          unread={unread} onReadAgain={() => void load(viewing.root, "")} onSaved={() => setTick((t) => t + 1)} onClose={closeViewing} onMention={(p) => { onMention(p); setViewing(null); }} /></OverlayBoundary>}</Presence>
       </aside>
     </Drawer>
   );

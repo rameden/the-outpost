@@ -8,7 +8,7 @@ import { FoldersPage } from "./FoldersPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { AutomaticPage } from "./DrivePage.tsx";
 import type { ActivityTab } from "../feed/conversation.ts";
-import { OwnerModels } from "./PlanPilot.tsx";
+import { OwnerModels } from "./OwnerModels.tsx";
 import { VoicePage } from "./VoicePage.tsx";
 import { VelocityPage } from "./VelocityPage.tsx";
 import type { CampState, Link } from "../types/camp.ts";
@@ -29,6 +29,9 @@ import { InstalledSkills, SkillProposals } from "./SkillsPage.tsx";
 
 import { settingsGroups as groups, type SettingsSection } from "./sections.ts";
 import { StatusLine } from "../components/StatusLine.tsx";
+// What only Settings draws, and memory's lines and cards, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/settings-view.css";
+import "../styles/memory-view.css";
 export { isSettingsSection, type SettingsSection } from "./sections.ts";
 
 // ---------- The page ----------

@@ -42,6 +42,11 @@ jobs:
       - name: Build the page
         run: npm run ui:build
 
+      # What the page and the star chart fetch before they can draw, against the budget in
+      # scripts/first-load.ts (which says how to raise it).
+      - name: Check the first load's size
+        run: npm run ui:budget
+
       # The smoke run (npm run smoke, tests/smoke/): a throwaway outpost, made in a temp folder on free
       # ports and launched from its own star chart, takes one task from plan to finish through a stop,
       # a resume and a restart, against a stand-in model. After the page is built, so its pages are

@@ -20,6 +20,8 @@ import { Layer } from "./Dialog.tsx";
 import { DiffLayoutTabs, DiffTable } from "./DiffTable.tsx";
 import { Letter, stateOf, type Change } from "./Changes.tsx";
 import { refOf } from "./Files.tsx";
+// What only this view draws, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/files-view-dialog.css";
 
 type Diff = { diff: string; untracked: boolean } | { error: string };
 type Highlight = { colourCode: (text: string, fileName: string) => string | null } | null;

@@ -68,7 +68,7 @@ export const liveRoutes: Route[] = [
     Math.min(50, Math.max(1, Number(url.searchParams.get("runs")) || FEED_PAGE_RUNS))))),
 
   get("/api/state", async ({ req, res, url }) => {
-    freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null));
+    freshenUsage(); return send(res, 200, await state(url.searchParams.get("full") !== "0", url.searchParams.get("history") ?? undefined, fromHere(req), ACCESS.lan ? ACCESS.names.map((n) => addressOf(n, PORT)) : null, url.searchParams.get("finished") ?? undefined));
   }),
 
   // The page reporting an error of its own ({ message, stack?, source?: "render" | "window" |

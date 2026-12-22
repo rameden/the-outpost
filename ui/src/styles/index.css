@@ -4,11 +4,15 @@
    files in this order too.
    A decoration's scene brings its own when it's loaded (scenes/Ground.tsx: scenes.css; Winter's pack:
    snow-igloo, snow-mounds, snow-contest, snow-cocoa; New Year's: newyear, newyear-stage,
-   newyear-party, newyear-contest), after all of these; nothing here overrides them. So do three
-   full-screen views and panels, each its own part of a file here: Orbit (orbit/Orbit.tsx: orbit-view.css),
-   the trail map (trail/Trail.tsx: trail-view.css) and the browser panel
-   (browser/BrowserPanel.tsx: browser-panel.css). Theirs come after all of these too, so a rule in them
-   must not tie with a later rule here on the same element. */
+   newyear-party, newyear-contest), after all of these; nothing here overrides them. So does
+   what only a view loaded on opening draws: Orbit (orbit-view.css), the trail map (trail-view.css), the
+   browser panel (browser-panel.css), the standup (standup-view.css), Settings (settings-view.css,
+   chatgpt-plan.css), memory's lines and cards (memory-view.css), the memory map (memory-map-view.css),
+   the files view (files-view-dialog.css), the layout editor (layout-editor.css), To rate (rate.css) and
+   Whiteout (whiteout.css). The star chart's own (hub.css) comes with its page (hub/main.tsx). Theirs come
+   after all of these too, so a rule in them must not tie with a rule here on the same element. A new
+   view's rules go in a file it brings, not here: what's here is fetched before the page draws, and has a
+   budget (scripts/first-load.ts). */
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./palettes.css";
@@ -26,7 +30,6 @@
 @import "./terminal.css";
 @import "./browser.css";
 @import "./notes.css";
-@import "./layout-editor.css";
 @import "./dialog.css";
 @import "./files-view.css";
 @import "./feed.css";
@@ -48,14 +51,11 @@
 @import "./orbit.css";
 @import "./barnstorm.css";
 @import "./games.css";
-@import "./whiteout.css";
 @import "./today.css";
-@import "./hub.css";
 @import "./sign-in.css";
 @import "./jobs.css";
 @import "./paused.css";
 @import "./model-chooser.css";
-@import "./rate.css";
 @import "./skeleton.css";
 @import "./costumes.css";
 @import "./starloop.css";
