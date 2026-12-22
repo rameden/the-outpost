@@ -30,7 +30,7 @@ import { JpegUnsupported } from "../utils/jpegblock.js";
 import { BrowserHeld, crewCapture } from "../services/browser/browser.service.js";
 import { ask } from "../services/run/ask.service.js";
 import { currentRunKey, currentSignal, isUnattended } from "../services/run/context.service.js";
-import { HELD, mayActFor } from "./browser.tool.js";
+import { heldText, mayActFor } from "./browser.tool.js";
 import type { BugReport } from "../shared/bugreport.js";
 import type { ReportCut } from "../shared/reportcut.js";
 import { date, dateTime } from "../shared/dates.js";
@@ -126,7 +126,7 @@ export function bugReportFor(self: string): Tool[] {
   const safely = (fn: Handler): Handler => async (input, ctx) => {
     try { return await fn(input ?? {}, ctx); }
     catch (e) {
-      if (e instanceof BrowserHeld) return HELD;
+      if (e instanceof BrowserHeld) return heldText(e);
       return `That couldn't be done: ${e instanceof Error ? e.message : String(e)}`;
     }
   };
@@ -186,7 +186,7 @@ export function bugReportFor(self: string): Tool[] {
         let yes = "";
         const result = await replayReport(me(), r, {
           ...(Number(from) > 0 ? { from: Number(from) } : {}), ...(Number(until) > 0 ? { until: Number(until) } : {}),
-          gate: async (what) => { const may = await mayAct(`Replay bug report ${r.id}: ${what}`); if (may.yes) yes = may.yes; return may.no; },
+          gate: async (what, on) => { const may = await mayAct(`Replay bug report ${r.id}: ${what}`, on); if (may.yes) yes = may.yes; return may.no; },
           outside: outsideGateFor(self, r),
           signal: currentSignal(),
         });

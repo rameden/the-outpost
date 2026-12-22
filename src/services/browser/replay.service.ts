@@ -55,7 +55,7 @@
 
 import type { BrowserCrew } from "../../shared/browser.js";
 import type { BugReport, StepLocator } from "../../shared/bugreport.js";
-import { BrowserHeld, crewDriver, crewLogs, crewOpen, crewPage, crewSpot, sensitiveField, tabDriver, type FieldInfo } from "./browser.service.js";
+import { BrowserHeld, crewDriver, crewLogs, crewOpen, crewPage, crewSpot, sensitiveField, tabDriver, type CrewAim, type FieldInfo } from "./browser.service.js";
 import { failuresOf, requestLine, stepLine } from "./bugreport.service.js";
 import { actExpression, focusInFrameExpression, sayLocator, setFocusedExpression } from "./locators.service.js";
 
@@ -73,8 +73,9 @@ export type ReplayResult = {
 };
 
 // Before a step that acts on the page: nothing to go ahead, or the words that say why not
-// (the user didn't approve acting on this site). The crew's tool passes its own gate.
-export type ReplayGate = (what: string) => Promise<string | undefined>;
+// (the user didn't approve acting on this site). The crew's tool passes its own gate. on: where a
+// click or a key would land, when that's in a frame from another site, which is asked about too.
+export type ReplayGate = (what: string, on?: CrewAim) => Promise<string | undefined>;
 // Before any step of a report that came from outside: nothing to go ahead, or the words that say
 // why not. hosts: the sites its steps open and act on.
 export type OutsideGate = (hosts: string[]) => Promise<string | undefined>;
@@ -220,7 +221,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
   // tab can be somewhere else by then: another site is asked about before anything is done to it, and
   // straight before a click or a key, nothing is done on one that wasn't.
   let allowed: string | undefined;
-  const siteNow = () => { const url = crewSpot(who.id)?.url ?? ""; return hostOf(url) || url; };
+  const siteNow = () => { const url = crewSpot(who.id)?.site ?? ""; return hostOf(url) || url; };
   const elsewhere = () => (allowed !== undefined && siteNow() !== allowed ? `The tab went on to ${siteNow() || "a page that has no site"} before it could be done.` : undefined);
   const gated = async (did: string): Promise<string | undefined> => {
     if (!o.gate) return undefined;
@@ -237,7 +238,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
     const d = await guard(() => crewDriver(who, elsewhere));
     hadTab = true;
     // (A click and a key are the step itself: let land.)
-    return { send: (method, params) => guard(() => d.send(method, params)), tab: d.tab, here: d.here, clickAt: (x, y) => acts(() => d.clickAt(x, y)), press: (key, mods, code) => acts(() => d.press(key, mods, code)), settle: (ms, gap) => guard(() => d.settle(ms, gap)) };
+    return { send: (method, params) => guard(() => d.send(method, params)), tab: d.tab, here: d.here, clickAt: (x, y, sure) => acts(() => d.clickAt(x, y, sure)), lands: (at) => guard(() => d.lands(at)), press: (key, mods, code) => acts(() => d.press(key, mods, code)), settle: (ms, gap) => guard(() => d.settle(ms, gap)) };
   };
   // Asked of the page in a world of the replay's own, made again when the page is another document.
   let world: number | undefined;
@@ -381,6 +382,32 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         if (refused) out.stopped = { n: s.n, kind: "refused", why: refused };
         return !!refused;
       };
+      // A click at a point (at), or a key, lands in whatever frame is there: one from another site is
+      // asked about as a page of that site is. framed: the ones that haven't been, by name.
+      const letIn = new Set<string>();
+      const framed = async (at: CrewAim) => {
+        const l = await d.lands(at);
+        return { l, sites: [...new Set(l.frames.map((f) => hostOf(f.site) || f.site))].filter((h) => h !== siteNow() && !letIn.has(h)) };
+      };
+      const mayFrame = async (at: CrewAim): Promise<boolean> => {
+        for (let tries = 0; o.gate && tries < 3; tries++) {
+          const { sites } = await framed(at);
+          if (!sites.length) return true;
+          const no = await asked(o.gate(did, at));
+          if (no) { out.stopped = { n: s.n, kind: "refused", why: no }; return false; }
+          for (const h of sites) letIn.add(h);
+        }
+        return true;
+      };
+      // Straight before what's typed or pressed is sent: it goes to whatever has the keyboard then.
+      const mayKey = async (text: boolean): Promise<boolean> => {
+        if (!(await mayFrame({}))) return false;
+        const { l, sites } = await framed({});
+        const no = text ? sensitiveField(l.field) : null;
+        const why = no ? `The keyboard is in ${no}: that's left to the user to type.` : o.gate && sites.length ? `The keyboard went to a frame from ${sites.join(" and ")}, so nothing was typed there.` : "";
+        if (why) out.stopped = { n: s.n, kind: "refused", why };
+        return !why;
+      };
       if (await strange()) break;
       type Acted = { found: boolean; by?: string; many?: number; moved?: boolean; x?: number; y?: number; shown?: boolean; covered?: string; out?: boolean; frame?: boolean; self?: boolean; has?: boolean; field?: FieldInfo; value?: string; wrong?: string };
       const once = async (what: Parameters<typeof actExpression>[1], value?: unknown) => {
@@ -437,7 +464,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         if (r.found && aFrame(r)) break;
       }
       if (s.kind === "click") {
-        const r = await act("point", undefined, (r) => !!r.shown && !r.covered && !r.out);
+        let r = await act("point", undefined, (r) => !!r.shown && !r.covered && !r.out);
         if (!r.found) { lost(); break; }
         if (!r.shown) { hidden("it couldn't be clicked"); break; }
         if (r.out) { out.stopped = { n: s.n, kind: "diverged", why: `${where()} is outside what the tab shows and couldn't be scrolled to, so it couldn't be clicked.` }; break; }
@@ -446,7 +473,29 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         if (r.field?.tag === "input" && r.field.type === "file") { out.stopped = { n: s.n, kind: "refused", why: "It's a file input: choosing a file for a page is left to the user." }; break; }
         found(r);
         if (await strange()) break;
-        await d.clickAt(r.x!, r.y!);
+        // Looked at again with the mouse there: a page may put something else under it, or move the
+        // thing, as it arrives. Gone after a few times where it moved.
+        for (let tries = 0; ; tries++) {
+          let moved: Acted | undefined;
+          if (!(await mayFrame({ x: r.x, y: r.y }))) throw new Halt();
+          try {
+            await d.clickAt(r.x!, r.y!, async () => {
+              ran = "no";
+              const now = await once("point"), { l, sites } = await framed({ x: r.x, y: r.y });
+              const stop = (kind: "diverged" | "refused", why: string) => { out.stopped = { n: s.n, kind, why }; return new Halt(); };
+              if (!now.found || !now.shown || now.out) throw stop("diverged", `${where()} went from the page as the mouse reached it, so it wasn't clicked.`);
+              if (Math.abs(now.x! - r.x!) > 2 || Math.abs(now.y! - r.y!) > 2) {
+                if (tries >= 3) throw stop("diverged", `${where()} kept moving, so it wasn't clicked.`);
+                moved = now;
+                throw new Halt();
+              }
+              if (now.covered) throw stop("diverged", `Something else on the page (${now.covered}) came in front of ${sayLocator(s.target)} as the mouse reached it, so it wasn't clicked.`);
+              if (named ? l.frames.length : o.gate && sites.length) throw stop("refused", `A frame${sites.length ? ` from ${sites.join(" and ")}` : ""} came under the mouse, so the click wasn't done.`);
+              ran = "unknown";
+            });
+            break;
+          } catch (e) { if (!moved) throw e; r = moved; }
+        }
         await d.settle();
       } else if (s.kind === "type") {
         if (s.masked) { out.stopped = { n: s.n, kind: "masked", why: `What was typed into ${sayLocator(s.target)} is masked in the report (a password or card field). Ask the user to type it in your tab, then replay from step ${s.n + 1}.` }; break; }
@@ -462,7 +511,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         const sensitive = sensitiveField(r.field ?? null);
         if (sensitive) { out.stopped = { n: s.n, kind: "refused", why: `${sayLocator(s.target)} is ${sensitive}: that's left to the user to type.` }; break; }
         found(r);
-        if (await strange() || await inFrame("Nothing was typed.")) break;
+        if (await strange() || await inFrame("Nothing was typed.") || !(await mayKey(true))) break;
         // What it held is selected, so this replaces it; a field that takes no typed text (a date, a range) is set outright.
         if (s.text) await acts(() => d.send("Input.insertText", { text: s.text }));
         else await d.press("Backspace", 0);
@@ -498,6 +547,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         if (await strange()) break;
         if (await inFrame("The key wasn't pressed.")) break;
         const mods = s.modifiers.reduce((m, name) => m | (MODS[name] ?? 0), 0);
+        if (!(await mayKey(s.key.length === 1 && !(mods & 6)))) break;
         await d.press(s.key, mods, s.code || undefined);
         if (s.key === "Enter") await d.settle();
       } else if (s.kind === "scroll") {

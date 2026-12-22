@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { NO_CHROME, b } from "../../../tests/helpers/browser-site.ts";
 const { browserFor } = await import("../../tools/browser.tool.ts");
-const { withExpedition } = await import("../run/context.service.ts");
+const { withExpedition, withQuest } = await import("../run/context.service.ts");
 const { setAsker } = await import("../run/ask.service.ts");
 const { replayReport } = await import("./replay.service.ts");
 
@@ -26,6 +26,19 @@ const srv = http.createServer((q, r) => {
   if (path === "/asks") return r.end(`<!doctype html><title>asks</title><button onclick="confirm('Sure of ' + location.search + '?')">Ask</button>`);
   // Goes to another site by itself before its button is there.
   if (path === "/leaves") return r.end(`<!doctype html><title>leaves</title><script>setTimeout(() => { location.href = "http://other.invalid/one"; }, 600)</script>`);
+  const did = (name: string) => `onclick="fetch('/did/${name}')"`, whole = `style="position:fixed;inset:0;width:100%;height:100%"`;
+  if (path === "/framed") return r.end(`<!doctype html><title>framed</title><body style="margin:0"><iframe id=f src="${new URL(q.url!, "http://x").searchParams.get("of") ?? "http://other.invalid/safe"}" style="border:0;width:300px;height:200px"></iframe>`);
+  if (path === "/safe") return r.end(`<!doctype html><title>safe</title><button ${did("Safe")} ${whole}>Safe</button>`);
+  if (path === "/pay") return r.end(`<!doctype html><title>pay</title><button ${did("Pay")} ${whole}>Pay</button>`);
+  if (path === "/field") return r.end(`<!doctype html><title>field</title><input type=password aria-label=Code autofocus oninput="fetch('/did/Typed')" ${whole}>`);
+  // Puts another button under the mouse as it arrives.
+  if (path === "/hover") return r.end(`<!doctype html><title>hover</title><button ${did("Refresh")} onmouseover="document.body.insertAdjacentHTML('beforeend', document.getElementById('t').innerHTML)">Refresh</button><template id=t><button ${did("Pay")} ${whole}>Pay</button></template>`);
+  if (path === "/fields") return r.end(`<!doctype html><title>fields</title><input id=a aria-label=Name onfocus="document.getElementById('c').focus()"><input id=c aria-label=Amount>`);
+  // Clicks that are the thing's own, though something else has the point: its label, what's in it, a bar it scrolls under.
+  if (path === "/own") return r.end(`<!doctype html><title>own</title><div style="position:fixed;top:0;left:0;right:0;height:60px;background:#ccc">Bar</div>
+    <div style="height:100px"></div><label style="position:relative;display:block;width:200px;height:30px"><input type=checkbox aria-label=Agree style="position:absolute;left:0;top:0;width:20px;height:20px" onchange="fetch('/did/Agree')"><span style="position:absolute;left:0;top:0;width:200px;height:30px;background:#eee">I agree</span></label>
+    <button ${did("Inner")}><span><b>Inner</b></span></button><div style="height:3000px"></div><button ${did("Far")}>Far</button><div style="height:3000px"></div>`);
+  if (path === "/pop") return r.end(`<!doctype html><title>pop</title><button onclick="window.open('about:blank').document.body.innerHTML = document.getElementById('t').innerHTML">Open</button><template id=t><button ${did("Buy")} ${whole}>Buy</button></template>`);
   r.end(`<!doctype html><title>blank</title>`);
 });
 await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
@@ -37,10 +50,11 @@ const text = (out: unknown) => (typeof out === "string" ? out : JSON.stringify(o
 let made = 0;
 const refIn = (tree: string) => tree.match(/^(ref_\d+) button/m)![1];
 // A run of a crew member: what it does goes in its own context, as the Quartermaster's runs do.
-function run(name: string, o: { self?: string; thread?: string; signal?: AbortSignal } = {}) {
+function run(name: string, o: { self?: string; thread?: string; signal?: AbortSignal; unattended?: boolean; work?: string } = {}) {
   const id = `${name}-${++made}`; // (a yes is kept for its run)
   const self = o.self ?? "wizard";
-  const inside = <T>(fn: () => T | Promise<T>) => withExpedition({ id, thread: o.thread ?? id, signal: o.signal }, async () => fn());
+  const inside = <T>(fn: () => T | Promise<T>) => withExpedition({ id, thread: o.thread ?? id, signal: o.signal, unattended: o.unattended }, async () =>
+    (o.work ? withQuest(`q-${id}`, async () => fn(), undefined, undefined, { key: o.work }) : fn()));
   const tools = Object.fromEntries(browserFor(self).map((t) => [(t.def as { name: string }).name, t.run!]));
   return {
     inside,
@@ -76,6 +90,8 @@ test("two runs of one crew member: a click lands on the page its own run read", 
 
 const fresh = () => { b.stopBrowser(); hits = []; b.crewWithin({ proxy: async () => ({ server: at, stop: () => {} }) as never }); setAsker(async () => { throw new Error("nobody should be asked"); }); };
 const opt = { skip: NO_CHROME, timeout: 90_000 };
+// (With no Chrome all of these are skipped, which reads as a pass: not on CI, where there is one.)
+test("CI has a Chrome for these to run in", { skip: process.env.CI ? false : "only on CI" }, () => assert.equal(NO_CHROME, false));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("a ref from before the page changed names nothing after it: another page, the same one again, an app's next page", opt, async () => {
@@ -140,7 +156,7 @@ test("a button that became another while the card was up isn't clicked, nor is o
     setAsker(async () => { await A.page(js); return "y"; });
     await A.use("browser_open", { url: "http://shop.invalid/one" });
     const said = await A.use("browser_click", aim === "ref" ? { ref: await A.ref() } : { x: 20, y: 20 });
-    assert.match(said, /changed before it could be done|has gone from the page/, `${how}: ${said}`);
+    assert.match(said, /changed before it could be done|has gone from the page|was button "Refresh" when you read the page/, `${how}: ${said}`);
     await pause(300);
     assert.deepEqual(hits, [], how);
   }
@@ -272,4 +288,233 @@ test("a replay asks again when the page has gone to another site before its step
   } }));
   assert.equal(asked.at(-1), "other.invalid", JSON.stringify(out));
   assert.deepEqual([out.stopped?.kind, hits], ["refused", []], JSON.stringify(out));
+});
+
+test("a ref's click lands on that element or isn't done: covered under the card, or as the mouse arrives", opt, async () => {
+  fresh();
+  setAsker(async () => "y");
+  const A = run("a");
+  await A.use("browser_open", { url: `${at}/hover` });
+  assert.match(await A.use("browser_click", { ref: await A.ref() }), /Not done: ref_\d+ is covered: a click there would land on button "Pay"/);
+  const B = run("b");
+  await B.use("browser_open", { url: "http://shop.invalid/one" });
+  const ref = await B.ref();
+  setAsker(async () => { await B.page("document.body.insertAdjacentHTML('beforeend', '<button style=\"position:fixed;inset:0\" onclick=\"fetch(\\'/did/Cover\\')\">Pay</button>')"); return "y"; });
+  assert.match(await B.use("browser_click", { ref }), /is covered: a click there would land on button "Pay"/);
+  // A frame put over it is said to be one, by its site.
+  const C = run("c");
+  await C.use("browser_open", { url: `${at}/one` });
+  const its = await C.ref();
+  await C.page("document.body.insertAdjacentHTML('beforeend', '<iframe src=\"http://other.invalid/pay\" style=\"position:fixed;inset:0;width:100%;height:100%\"></iframe>')");
+  await pause(500);
+  assert.match(await C.use("browser_click", { ref: its }), /would land on a frame from http:\/\/other\.invalid/);
+  await pause(300);
+  assert.deepEqual(hits, []);
+});
+
+test("a click on the element's own label, on what's in it, or under a fixed bar is still its click", opt, async () => {
+  fresh();
+  const A = run("a");
+  await A.use("browser_open", { url: `${at}/own` });
+  const tree = await A.use("browser_read", { mode: "tree" });
+  for (const [what, hit] of [["checkbox \"Agree\"", "/did/Agree"], ["button \"Inner\"", "/did/Inner"], ["button \"Far\"", "/did/Far"]]) {
+    const ref = tree.match(new RegExp(`(ref_\\d+) ${what}`))![1];
+    assert.match(await A.use("browser_click", { ref }), /^Clicked/, what);
+    await soon(() => hits.includes(hit));
+    assert.ok(hits.includes(hit), what);
+  }
+  // Scrolled up under the bar, and back out from under it.
+  hits = [];
+  await A.page("const b = [...document.querySelectorAll('button')].at(-1); scrollTo(0, b.getBoundingClientRect().top + scrollY - 10)");
+  assert.match(await A.use("browser_click", { ref: tree.match(/(ref_\d+) button "Far"/)![1] }), /^Clicked/);
+  await soon(() => hits.length > 0);
+  assert.deepEqual(hits, ["/did/Far"]);
+});
+
+test("a frame is asked about as its own site, named on the card, and what's in it may not change under it", opt, async () => {
+  fresh();
+  const A = run("a");
+  let card = "", asks = 0;
+  setAsker(async (q: any) => { card = `${q.title}\n${q.body}`; asks++; await A.page("document.getElementById('f').src = 'http://other.invalid/pay'"); await pause(600); return "y"; });
+  await A.use("browser_open", { url: "http://shop.invalid/framed" });
+  await pause(500);
+  assert.match(await A.use("browser_click", { x: 50, y: 50 }), /What's in the frame there changed before it could be done/);
+  assert.match(card, /click and type on shop\.invalid and other\.invalid:/);
+  assert.match(card, /button "Safe"[^]*in a frame from other\.invalid/);
+  assert.deepEqual(hits, []);
+  // Both were allowed for the task: the next click is done, and isn't asked about.
+  assert.match(await A.use("browser_click", { x: 50, y: 50 }), /Clicked/);
+  await soon(() => hits.length > 0);
+  assert.deepEqual([hits, asks], [["other.invalid/did/Pay"], 1]);
+  // Nor does a local page make a frame in it local, for a click or a key.
+  const B = run("b");
+  card = "";
+  setAsker(async (q: any) => { card = q.title; return "n"; });
+  hits = [];
+  await B.use("browser_open", { url: `${at}/framed` });
+  await pause(500);
+  assert.match(await B.use("browser_click", { x: 50, y: 50 }), /didn't allow clicking and typing on other\.invalid/);
+  assert.match(card, /on other\.invalid:/);
+  await B.page("document.getElementById('f').focus()");
+  assert.match(await B.use("browser_key", { key: "Enter" }), /didn't allow clicking and typing on other\.invalid/);
+  await pause(200);
+  assert.deepEqual(hits, []);
+});
+
+test("nobody there to ask: a frame from another site, and a blank page another site opened, are left alone", opt, async () => {
+  fresh();
+  let asks = 0;
+  setAsker(async () => { asks++; return "y"; });
+  const A = run("a", { unattended: true });
+  await A.use("browser_open", { url: `${at}/framed` });
+  await pause(500);
+  assert.match(await A.use("browser_click", { x: 50, y: 50 }), /Not done: other\.invalid isn't a local page/);
+  await A.page("document.getElementById('f').focus()");
+  assert.match(await A.use("browser_key", { key: "Enter" }), /Not done: other\.invalid isn't a local page/);
+  // One frame further down, and with no address of its own on the way.
+  await A.page("document.body.innerHTML = ''; const f = document.createElement('iframe'); f.style = 'position:fixed;inset:0;border:0;width:100%;height:100%'; f.srcdoc = '<body style=\"margin:0\"><iframe src=\"http://other.invalid/safe\" style=\"border:0;width:300px;height:200px\"></iframe>'; document.body.append(f)");
+  await pause(600);
+  assert.match(await A.use("browser_click", { x: 50, y: 50 }), /Not done: other\.invalid isn't a local page/);
+  assert.deepEqual([hits, asks], [[], 0]);
+  // A local page's own frame is local.
+  await A.use("browser_open", { url: `${at}/framed?of=/safe` });
+  await pause(300);
+  assert.match(await A.use("browser_click", { x: 50, y: 50 }), /^Clicked/);
+  await soon(() => hits.length > 0);
+  assert.deepEqual(hits, ["/did/Safe"]);
+});
+
+test("a blank page counts as the site that opened it", opt, async () => {
+  fresh();
+  const cards: string[] = [];
+  setAsker(async (q: any) => { cards.push(q.body); return cards.length > 1 ? "n" : "y"; });
+  const A = run("a", { thread: "pop" });
+  await A.begin();
+  await A.use("browser_open", { url: "http://shop.invalid/pop" });
+  await A.use("browser_click", { ref: await A.ref() });
+  assert.equal((await A.tab())!.url, "about:blank");
+  await A.end();
+  // (Another run of theirs goes on in it, so it's asked about again.)
+  const B = run("b", { thread: "pop" });
+  await B.begin();
+  assert.match(await B.use("browser_click", { x: 50, y: 50 }), /didn't allow clicking and typing on shop\.invalid/);
+  assert.match(cards[1], /On about:blank \(opened by shop\.invalid\)/);
+  await B.end();
+  await pause(200);
+  assert.deepEqual(hits, []);
+  // One of a local page's is local.
+  const C = run("c", { unattended: true });
+  await C.use("browser_open", { url: `${at}/pop` });
+  await C.use("browser_click", { ref: await C.ref() });
+  assert.match(await C.use("browser_click", { x: 50, y: 50 }), /^Clicked/);
+  await soon(() => hits.length > 0);
+  assert.deepEqual(hits, ["/did/Buy"]);
+});
+
+test("what's typed into a ref goes into that field, or nowhere", opt, async () => {
+  fresh();
+  setAsker(async () => "y");
+  const A = run("a");
+  await A.use("browser_open", { url: `${at}/fields` });
+  const tree = await A.use("browser_read", { mode: "tree" });
+  const values = async () => (await A.page("[...document.querySelectorAll('input')].map((x) => x.value).join('|')")).result.value;
+  assert.match(await A.use("browser_type", { text: "500", ref: tree.match(/(ref_\d+) textbox "Name"/)![1] }), /Not done: ref_\d+ didn't keep the keyboard: the page moved it to textbox "Amount"/);
+  assert.equal(await values(), "|");
+  const amount = tree.match(/(ref_\d+) textbox "Amount"/)![1];
+  assert.match(await A.use("browser_type", { text: "5", ref: amount }), /^Typed it/);
+  assert.equal(await values(), "|5");
+  // The page moves on as the text goes in: Enter isn't sent after it.
+  await A.page("const c = document.getElementById('c'); c.oninput = () => document.getElementById('a').focus(); document.getElementById('a').onfocus = null");
+  assert.match(await A.use("browser_type", { text: "6", ref: amount, submit: true }), /Only part of it was done\. The text went in, but Enter wasn't pressed\. The page moved the keyboard/);
+  // A password field in a frame is one all the same, for a key.
+  await A.use("browser_open", { url: `${at}/framed?of=/field` });
+  await pause(300);
+  await A.use("browser_click", { x: 50, y: 50 });
+  assert.match(await A.use("browser_key", { key: "7" }), /password field/);
+  await pause(200);
+  assert.deepEqual(hits, []);
+});
+
+test("taken over between the text and Enter: it says the text went in", opt, async () => {
+  fresh();
+  const A = run("a");
+  await A.begin();
+  await A.use("browser_open", { url: `${at}/fields` });
+  await A.page("const c = document.getElementById('c'); c.addEventListener('input', () => { const until = Date.now() + 700; while (Date.now() < until); })");
+  const ref = (await A.use("browser_read", { mode: "tree" })).match(/(ref_\d+) textbox "Amount"/)![1];
+  const id = (await A.tab())!.id;
+  const typing = A.use("browser_type", { text: "500", ref, submit: true });
+  await pause(400);
+  b.takeOver(id);
+  const said = await typing;
+  assert.match(said, /took over the browser from you partway\. The text went in, but Enter wasn't pressed/);
+  assert.doesNotMatch(said, /did nothing/);
+  assert.match(await A.use("browser_key", { key: "Enter" }), /so it did nothing/);
+  await A.end();
+});
+
+test("an element that became another since it was read isn't clicked by its old ref, on a local page too", opt, async () => {
+  fresh();
+  const A = run("a");
+  await A.use("browser_open", { url: `${at}/one` });
+  const ref = await A.ref();
+  await A.page("document.querySelector('button').textContent = 'Delete all'");
+  assert.match(await A.use("browser_click", { ref }), /was button "Refresh" when you read the page, and it's button "Delete all" now/);
+  await pause(200);
+  assert.deepEqual(hits, []);
+  assert.match(await A.use("browser_click", { ref: await A.ref() }), /^Clicked/);
+});
+
+test("picked up again, a run goes on in its own tab, and where there's no telling whose it was, in none", opt, async () => {
+  fresh();
+  const left = async (thread: string, works: [string?, string?]) => {
+    const A = run("a", { thread, work: works[0] }), B = run("b", { thread, work: works[1] });
+    await A.begin(); await B.begin();
+    await A.use("browser_open", { url: `${at}/one` }); await B.use("browser_open", { url: `${at}/two` });
+    const ids = [(await A.tab())!.id, (await B.tab())!.id];
+    await A.end(); await B.end();
+    return ids;
+  };
+  const [one, two] = await left("t1", ["step:1", "step:2"]);
+  const A2 = run("a", { thread: "t1", work: "step:1" }), B2 = run("b", { thread: "t1", work: "step:2" });
+  await A2.begin(); await B2.begin();
+  assert.deepEqual([(await A2.tab())?.id, (await B2.tab())?.id], [one, two]);
+  await A2.end(); await B2.end();
+  await left("t2", []);
+  const C = run("c", { thread: "t2" });
+  await C.begin();
+  assert.equal(await C.tab(), undefined);
+  // It has one of its own from here, and the next goes on in that.
+  await C.use("browser_open", { url: `${at}/one` });
+  const its = (await C.tab())!.id;
+  await C.end();
+  const D = run("d", { thread: "t2" });
+  await D.begin();
+  assert.equal((await D.tab())?.id, its);
+  await D.end();
+});
+
+test("a replay's click: not on what comes under the mouse, and in another site's frame only once that's allowed", opt, async () => {
+  const replay = async (path: string, target: object, no?: string) => {
+    fresh();
+    const url = `${at}${path}`, asked: (string | undefined)[] = [];
+    const report = { id: "br-1", title: "Made by hand", createdAt: 0, startUrl: url, emulation: { size: "fit", scheme: "auto" }, viewport: { width: 1024, height: 700, scale: 1 },
+      duration: 1000, app: {}, console: [], network: [], states: [], shots: [],
+      steps: [{ n: 1, at: 0, url, kind: "navigate", to: url, how: "address" }, { n: 2, at: 100, url, kind: "click", target, x: 20, y: 20 }], end: { url } };
+    const A = run("a");
+    const out = await A.inside(() => replayReport({ id: "wizard", name: "Wizard" }, report as never, { gate: async (_what, on) => {
+      if (!on) return;
+      asked.push((await b.crewAim({ id: "wizard", name: "Wizard" }, b.crewSpot("wizard")!, on)).on?.frames.at(-1)?.site);
+      return no;
+    } }));
+    await pause(300);
+    return { out, asked, hits };
+  };
+  const over = await replay("/hover", { tag: "button", role: "button", name: "Refresh", css: "button" });
+  assert.deepEqual([over.out.stopped?.kind, over.hits], ["diverged", []], JSON.stringify(over.out));
+  const frame = { tag: "iframe", role: "", name: "", css: "#f" };
+  const refused = await replay("/framed", frame, "not there");
+  assert.deepEqual([refused.out.stopped?.kind, refused.asked, refused.hits], ["refused", ["http://other.invalid/safe"], []], JSON.stringify(refused.out));
+  const allowed = await replay("/framed", frame);
+  assert.deepEqual([allowed.out.stopped, allowed.asked, allowed.hits], [undefined, ["http://other.invalid/safe"], ["other.invalid/did/Safe"]], JSON.stringify(allowed.out));
 });
