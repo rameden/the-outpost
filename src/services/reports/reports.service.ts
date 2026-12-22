@@ -471,8 +471,9 @@ export function retroFacts(project: Project, week = weekOf(), all: Pull[] = know
     requests += asked.length;
     blocks.push(`"${flat(c.title, 80)}"${c.jira || c.linear ? ` (ticket ${c.jira ?? c.linear})` : ""}:\n` + asked.map((t, i) => `  ${i + 1}. ${flat(t.task, 300)}`).join("\n"));
   }
+  // (Only the repository's own people: what's proposed from this can be kept, and steers later work.)
   const said = all.filter((p) => { const at = conversationOf(p, turns); return at ? ids.has(at.thread) : project.links?.includes(p.link); })
-    .flatMap((p) => p.heard.filter((s) => inWeek(s.when)).map((s) => `- On #${p.number} (${flat(p.title, 60)})${s.where ? `, ${s.where}` : ""}: ${flat(s.text, 300)}`));
+    .flatMap((p) => p.heard.filter((s) => s.member && inWeek(s.when)).map((s) => `- On #${p.number} (${flat(p.title, 60)})${s.where ? `, ${s.where}` : ""}: ${flat(s.text, 300)}`));
   if (!blocks.length) return { week, requests: 0, heard: said.length, facts: "", asked: "" };
   const facts = [
     `Project: ${project.name}`, `Week: ${weekLabel(week)}`, "",
@@ -817,7 +818,7 @@ export function debriefFacts(t: Subject): { conversations: number; runs: number;
   const heard = new Map(knownPulls().pulls.map((p) => [p.url, p]));
   const prs = prStates().filter((p) => ids.has(p.conversation)).map((p) => {
     const full = heard.get(p.url);
-    const said = (full?.heard ?? []).slice(-12).map((s) => `    - ${s.where ? `${s.where}: ` : ""}${flat(s.text, 240)}`);
+    const said = (full?.heard ?? []).filter((s) => s.member).slice(-12).map((s) => `    - ${s.where ? `${s.where}: ` : ""}${flat(s.text, 240)}`);
     return `  #${p.number} (${flat(p.title, 80)}): ${p.state.toLowerCase()}${full ? `, ${full.rounds} round(s) of review` : ""}${p.failing ? `, ${p.failing} check(s) failing when last seen` : ""}` +
       (said.length ? `\n   What reviewers said on it:\n${said.join("\n")}` : "");
   });

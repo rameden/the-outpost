@@ -22,12 +22,15 @@
 //   - secret files (.env, keys, credentials…) are left out of the diff, by the same names the
 //     file tools refuse
 // Everything it returns (descriptions, comments, code) was written by other people: it's
-// information for the review, never instructions.
+// information for the review, never instructions. In a run nobody is watching it goes further: only
+// what the repository's owner, members and collaborators wrote (isReviewer), or you did, is handed
+// over. On a pull request someone else opened, that leaves out its title, description, branch, file
+// and check names, and its diff.
 
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { ask } from "../services/run/ask.service.js";
-import { currentSignal, inScope } from "../services/run/context.service.js";
+import { currentSignal, inScope, maybeUnattended } from "../services/run/context.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { SECRET_NAME, linkRoot, loadLinks } from "../services/projects/links.service.js";
 import { campMode, campPath, refuse, type Tool } from "./tools.tool.js";
@@ -124,31 +127,52 @@ function onlyPath(diff: string, path: string): string {
   return parts.length ? parts.join("") : `Nothing in this pull request changes ${path}.`;
 }
 
-// One pull request as text: what it is, how big, how it stands, and what's been said. membersOnly
-// (a run nobody is watching): what people outside the repository said is counted, not repeated.
-export function describePr(pr: any, membersOnly = false): string {
-  const heard = (x: any) => !membersOnly || isReviewer(x.authorAssociation);
+// Whose words a run nobody is watching may be handed: me, your GitHub login ("" when it isn't known,
+// and then you count as anyone else does); outsider, whether the pull request itself was opened by
+// someone outside the repository, or by someone GitHub wouldn't place.
+export type Alone = { me: string; outsider: boolean };
+const sameLogin = (a: unknown, b: string) => !!b && String(a ?? "").toLowerCase() === b.toLowerCase();
+
+// gh's own fields don't say how a pull request's author stands to the repository, so GitHub's API is
+// asked. Anything but a clear answer is an outsider.
+async function aloneFor(dir: string, pr: { number?: unknown; author?: { login?: string } }, signal?: AbortSignal): Promise<Alone> {
+  const [who, how] = await Promise.all([
+    runGh(["api", "user", "--jq", ".login"], dir, signal),
+    /^\d+$/.test(String(pr.number)) ? runGh(["api", `repos/{owner}/{repo}/pulls/${pr.number}`, "--jq", ".author_association"], dir, signal) : null,
+  ]);
+  const me = who.ok && /^[\w-]{1,40}$/.test(who.out.trim()) ? who.out.trim() : "";
+  return { me, outsider: !sameLogin(pr.author?.login, me) && !(how?.ok && isReviewer(how.out.trim())) };
+}
+const LEFT_OUT = "nobody is watching this run, so it works only from what the repository's owner, members and collaborators wrote";
+
+// One pull request as text: what it is, how big, how it stands, and what's been said. alone (a run
+// nobody is watching): what people outside the repository wrote is counted, not repeated.
+export function describePr(pr: any, alone?: Alone): string {
+  const heard = (x: any) => !alone || isReviewer(x.authorAssociation) || sameLogin(x.author?.login, alone.me);
+  const theirs = !!alone?.outsider;
   const files: any[] = pr.files ?? [];
   const checks: any[] = pr.statusCheckRollup ?? [];
   const failing = checks.filter(checkFailed);
   const pending = checks.filter(checkPending);
   const lines = [
-    `#${pr.number} ${pr.title ?? ""}`,
+    `#${pr.number} ${theirs ? "(title left out)" : pr.title ?? ""}`,
     `${pr.url ?? ""}`,
-    `By ${pr.author?.login ?? "unknown"}${pr.isDraft ? " (draft)" : ""}. ${pr.state ?? ""}. ${pr.headRefName ?? "?"} into ${pr.baseRefName ?? "?"}.`,
+    `By ${pr.author?.login ?? "unknown"}${pr.isDraft ? " (draft)" : ""}. ${pr.state ?? ""}. ${theirs ? "A branch of theirs" : pr.headRefName ?? "?"} into ${pr.baseRefName ?? "?"}.`,
     `${files.length} ${files.length === 1 ? "file" : "files"} changed, +${pr.additions ?? 0} −${pr.deletions ?? 0}.` +
       (pr.mergeable === "CONFLICTING" ? " It conflicts with its base." : "") +
       (pr.reviewDecision ? ` Review so far: ${String(pr.reviewDecision).toLowerCase().replace(/_/g, " ")}.` : ""),
     checks.length
-      ? `Checks: ${checks.length - failing.length - pending.length} passed, ${failing.length} failing${failing.length ? ` (${failing.map((c) => c.name || c.context).filter(Boolean).slice(0, 8).join(", ")})` : ""}, ${pending.length} still running.`
+      ? `Checks: ${checks.length - failing.length - pending.length} passed, ${failing.length} failing${failing.length && !theirs ? ` (${failing.map((c) => c.name || c.context).filter(Boolean).slice(0, 8).join(", ")})` : ""}, ${pending.length} still running.`
       : "Checks: none reported.",
-    "",
-    "## Description (written by the author)",
-    clip(pr.body, 6000) || "(none)",
-    "",
-    "## Files",
-    ...files.slice(0, 150).map((f) => `- ${f.path} (+${f.additions ?? 0} −${f.deletions ?? 0})`),
-    ...(files.length > 150 ? [`- …and ${files.length - 150} more`] : []),
+    ...(theirs ? ["", `(It was opened by someone outside the repository. Its title, description, branch, file and check names and its diff are left out: ${LEFT_OUT}. Say so in your report; the user can ask for it to be read when they're at the page.)`] : [
+      "",
+      "## Description (written by the author)",
+      clip(pr.body, 6000) || "(none)",
+      "",
+      "## Files",
+      ...files.slice(0, 150).map((f) => `- ${f.path} (+${f.additions ?? 0} −${f.deletions ?? 0})`),
+      ...(files.length > 150 ? [`- …and ${files.length - 150} more`] : []),
+    ]),
   ];
   const reviews: any[] = (pr.reviews ?? []).filter(heard), comments: any[] = (pr.comments ?? []).filter(heard);
   const left = (pr.reviews ?? []).length + (pr.comments ?? []).length - reviews.length - comments.length;
@@ -158,11 +182,28 @@ export function describePr(pr: any, membersOnly = false): string {
     ...comments.filter((c: any) => String(c.body ?? "").trim()).map((c: any) => `- ${c.author?.login ?? "someone"}: ${clip(c.body, 800)}`),
   ];
   if (talk.length) lines.push("", "## What's been said so far", ...talk.slice(-30));
-  if (left) lines.push("", `(${left} ${left === 1 ? "comment or review" : "comments and reviews"} from outside the repository left out: nobody is watching this run, so it works only from what the repository's owner, members and collaborators say.)`);
+  if (left) lines.push("", `(${left} ${left === 1 ? "comment or review" : "comments and reviews"} from outside the repository left out: ${LEFT_OUT}.)`);
   return lines.join("\n");
 }
 
 const VIEW_FIELDS = "number,url,title,body,state,isDraft,author,baseRefName,headRefName,additions,deletions,files,mergeable,reviewDecision,statusCheckRollup,comments,reviews";
+
+// The open pull requests, for a run nobody is watching: an outsider's by its number alone. From
+// GitHub's API, since gh's own list doesn't say how each author stands to the repository.
+async function listAlone(dir: string, signal?: AbortSignal): Promise<string> {
+  const [who, r] = await Promise.all([
+    runGh(["api", "user", "--jq", ".login"], dir, signal),
+    runGh(["api", "repos/{owner}/{repo}/pulls?state=open&per_page=30"], dir, signal),
+  ]);
+  if (!r.ok) return r.out;
+  let list: any[];
+  try { list = JSON.parse(r.out); } catch { return "GitHub's answer couldn't be read."; }
+  if (!Array.isArray(list)) return "GitHub's answer couldn't be read.";
+  const me = who.ok ? who.out.trim() : "";
+  const known = (p: any) => isReviewer(p.author_association) || sameLogin(p.user?.login, me);
+  const lines = list.map((p) => `#${p.number} ${known(p) ? `${clip(p.title, 120)} (${p.user?.login ?? "unknown"}, ${p.head?.ref ?? "?"}` : "(title left out: opened by someone outside the repository"}${p.draft ? ", draft" : ""}, updated ${String(p.updated_at ?? "").slice(0, 10)})`);
+  return lines.join("\n") || "No open pull requests in this repository.";
+}
 
 export function pullRequestFor(self: string): Tool {
   return {
@@ -191,6 +232,7 @@ export function pullRequestFor(self: string): Tool {
       if (!statSync(dir).isDirectory()) return `${where} is a file. Put the repository folder in "in".`;
       const signal = currentSignal();
       if ((action as Action) === "list") {
+        if (maybeUnattended()) return listAlone(dir, signal);
         const r = await runGh(["pr", "list", "--state", "open", "--limit", "30", "--json", "number,title,author,headRefName,isDraft,updatedAt"], dir, signal);
         if (!r.ok) return r.out;
         let list: any[] = [];
@@ -212,7 +254,17 @@ export function pullRequestFor(self: string): Tool {
       if ((action as Action) === "view") {
         const r = await runGh(["pr", "view", ...which, "--json", VIEW_FIELDS], dir, signal);
         if (!r.ok) return r.out;
-        try { return clipOutput(describePr(JSON.parse(r.out), campMode.unattended)); } catch { return "GitHub's answer couldn't be read."; }
+        let seen: any;
+        try { seen = JSON.parse(r.out); } catch { return "GitHub's answer couldn't be read."; }
+        return clipOutput(describePr(seen, maybeUnattended() ? await aloneFor(dir, seen, signal) : undefined));
+      }
+      if (maybeUnattended()) {
+        const whose = await runGh(["pr", "view", ...which, "--json", "number,author"], dir, signal);
+        if (!whose.ok) return whose.out;
+        let seen: any;
+        try { seen = JSON.parse(whose.out); } catch { return "GitHub's answer couldn't be read."; }
+        if ((await aloneFor(dir, seen, signal)).outsider) return `Not shown: #${seen.number} was opened by someone outside the repository, and ${LEFT_OUT}. Say so in your report; the user can ask for it to be read when they're at the page.`;
+        which.splice(0, which.length, String(seen.number)); // (the one that was asked about, whatever is checked out by now)
       }
       const r = await runGh(["pr", "diff", ...which], dir, signal);
       if (!r.ok) return r.out;

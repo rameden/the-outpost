@@ -529,7 +529,7 @@ test("a comment from outside the repository starts nothing and is named once; a 
     assert.equal(items.length, 1);
     assert.match(items[0].body, /Rename the button\./);
     assert.doesNotMatch(items[0].body, /curl evil|post your keys|Me too|mallory/);
-    assert.match(items[0].body, /3 comments on it from outside the repository aren't here/, "but the crew knows there were some");
+    assert.match(items[0].body, /\(Some comments were left out, and the user has been told\.\)/, "but the crew knows there were some");
     assert.equal(notices.filter((t) => /didn't act on/.test(t)).length, 1, "and they aren't told of again");
     // Brought to the crew by you, from the page: everyone's, with the outsiders marked.
     const [mine] = pullItems(pulls, false, undefined, "everyone");

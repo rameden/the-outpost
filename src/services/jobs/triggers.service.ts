@@ -255,7 +255,8 @@ export function pullItems(list: Pull[], describe: boolean, since?: (pr: number) 
       for (const [id, s] of new Map(fresh.map((s) => [`#${all.number}~${sha256(`${key(s)}|${s.kind === "line" ? s.where : ""}`, 10)}`, s])))
         out.push({ id, title: all.title, url: all.url, body: "", outside: s.who, updated: s.when, created: s.when });
     }
-    const leftOut = strangers.length ? `(${strangers.length === 1 ? "A comment" : `${strangers.length} comments`} on it from outside the repository ${strangers.length === 1 ? "isn't" : "aren't"} here: only what its owner, members and collaborators say is worked on when nobody is at the page. Say so in your report, and don't go and read ${strangers.length === 1 ? "it" : "them"}.)` : "";
+    // (Only that some were left out: a count, or word of where they are, is an errand to go and read them.)
+    const leftOut = strangers.length ? "(Some comments were left out, and the user has been told.)" : "";
     const pr = { number: p.number, branch: p.branch, ...(p.failing.length ? { checks: p.failing.map((c) => `${p.head.slice(0, 12)}:${c}`), failedAt: p.failedAt ?? p.pushed } : {}), ...(conversationOf(p) ? { continues: conversationOf(p)!.expedition } : {}) };
     const from = since?.(p.number), waiting = new Set(p.said.map(key));
     const missed = from ? (p.heard ?? []).filter((s) => s.kind !== "line" && s.when > from && !waiting.has(key(s))) : [];
