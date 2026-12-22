@@ -5,14 +5,15 @@ import type http from "node:http";
 export const MAX_BODY = 1_000_000;
 export const MAX_UPLOAD_BODY = 141_000_000; // one file per request: 100 MB once base64-encoded, and the JSON round it
 
-export function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json") {
+// written: the body is already the text to send (an answer kept to be sent again, utils/once.ts).
+export function send(res: http.ServerResponse, status: number, body: unknown, type = "application/json", written = false) {
   res.writeHead(status, {
     "content-type": type,
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
   });
-  res.end(type === "application/json" ? JSON.stringify(body) : String(body));
+  res.end(type === "application/json" && !written ? JSON.stringify(body) : String(body));
 }
 
 // What a handler throws to turn a request down: the status and the sentence to answer with. The

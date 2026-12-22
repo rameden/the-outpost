@@ -25,6 +25,7 @@
 import { KeptNote } from "./KeptNote.tsx";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { examples } from "../feed/Feed.tsx";
 import { briefFrom, clock, cx, date, money, plural, weekday, when } from "../utils/format.ts";
 import { briefOnly, inboxLabel, inboxPreview, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
@@ -155,7 +156,9 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
   useEffect(() => {
     if (!day) return setEarlier(null);
     let current = true;
-    api<Brief>(`/api/brief?day=${day}`).then((b) => { if (current) setEarlier(b); }, () => { if (current) setEarlier(null); });
+    setEarlier(null);
+    // A day's brief that can't be read is said, and the page goes back to the latest: "no brief yet" is only for none.
+    api<Brief>(`/api/brief?day=${day}`).then((b) => { if (current) setEarlier(b); }, (e) => { if (current) { setNote(`The brief for ${date(day)} couldn't be read, so this is the latest one. ${errorText(e)}`); setDay(null); } });
     return () => { current = false; };
   }, [day]);
 
@@ -169,13 +172,13 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     if (!a) return;
     if (a.do === "start") return onStartTicket(ticketToStart(l));
     void doing(l.title, async () => {
-      const r = a.do === "address" ? await api<{ thread: string }>("/api/pulls/address", { url: a.url }) : await api<{ thread: string }>("/api/send", { resume: a.run });
+      const r = a.do === "address" ? await sendOnce<{ thread: string }>("/api/pulls/address", { url: a.url }) : await sendOnce<{ thread: string }>("/api/send", { resume: a.run }, CAMP_SAYS);
       setView({ kind: "conversation", id: r.thread });
     });
   };
   // A plan held for later, started from here: it carries on its conversation, which opens.
   const startPlan = (h: HomePage["held"][number]) => doing(h.ask, async () => {
-    const r = await api<{ thread: string }>("/api/send", { start: h.ask });
+    const r = await sendOnce<{ thread: string }>("/api/send", { start: h.ask }, CAMP_SAYS);
     setView({ kind: "conversation", id: r.thread });
   });
   // A plan held for later, taken off Ready to start without starting it (its conversation stays).
@@ -186,7 +189,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     await load();
   });
   const held = home?.held ?? [];
-  const rewrite = () => doing("brief", async () => { await api("/api/brief", {}); setDay(null); await load(); });
+  const rewrite = () => doing("brief", async () => { await sendOnce("/api/brief", {}); setDay(null); await load(); });
 
   const brief = day ? earlier : home?.brief ?? null;
   const fresh = !!home?.brief && home.brief.day === home.today;
@@ -273,7 +276,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
         <div className="home-date">{weekday(now)}, {date(now)}<TrickOrTreat /></div>
         <h2>{greeting(now, home?.name)}</h2>
         <p className="home-kickoff" role="status">
-          {!home ? "One moment: reading where things stand…" : brief ? kickoff(brief, day ? 0 : held.length, day ? undefined : inbox) : inbox.waiting ? `${waitingLine(inbox)} There's no brief yet.` : held.length ? `${heldLine(held.length)} There's no brief yet.` : "There's no brief yet. Write one, and this is where your day starts: what's waiting on you, your tickets, what's upcoming and your notes."}
+          {!home ? "One moment: reading where things stand…" : day && !earlier ? "One moment: reading that day's brief…" : brief ? kickoff(brief, day ? 0 : held.length, day ? undefined : inbox) : inbox.waiting ? `${waitingLine(inbox)} There's no brief yet.` : held.length ? `${heldLine(held.length)} There's no brief yet.` : "There's no brief yet. Write one, and this is where your day starts: what's waiting on you, your tickets, what's upcoming and your notes."}
         </p>
         <div className="home-hero-foot">
           <span className="meta">{brief ? (day ? `The brief for ${date(day)}.` : fresh ? `Written ${when(brief.written)}.` : `This is ${briefFrom(brief.day, home?.today ?? brief.day)}.`) : ""}</span>

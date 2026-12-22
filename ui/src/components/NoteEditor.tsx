@@ -14,8 +14,8 @@ import { Banner, Button, IconButton, Input, LinkButton, Tabs, TextArea } from ".
 import { ask } from "./Confirm.tsx";
 import { w } from "../utils/words.ts";
 
-export function NoteEditor({ note, unsaved, failed, nightShift = false, onInsert, onAttach, onOpenConversation, project }: {
-  note: Note; unsaved: boolean; failed: boolean; nightShift?: boolean; onInsert?: (text: string) => void; onAttach?: (note: Note) => void; onOpenConversation?: (id: string) => void; project?: { id: string; name: string };
+export function NoteEditor({ note, unsaved, failed, retrying = false, nightShift = false, onInsert, onAttach, onOpenConversation, project }: {
+  note: Note; unsaved: boolean; failed: boolean; retrying?: boolean; nightShift?: boolean; onInsert?: (text: string) => void; onAttach?: (note: Note) => void; onOpenConversation?: (id: string) => void; project?: { id: string; name: string };
 }) {
   const [view, setView] = useState<"write" | "list" | "read">(() => (checklistOf(note.text).total ? "list" : "write"));
   const preview = view === "read";
@@ -106,7 +106,7 @@ export function NoteEditor({ note, unsaved, failed, nightShift = false, onInsert
         </div>
       )}
       <div className="note-foot">
-        <span className={cx("note-saved", failed && "bad")} role="status">{failed ? "Not saved" : unsaved ? "Saving…" : blank ? "" : "Saved"}</span>
+        <span className={cx("note-saved", failed && "bad")} role="status">{failed ? (retrying ? "Not saved yet. Trying again…" : "Not saved") : unsaved ? "Saving…" : blank ? "" : "Saved"}</span>
         {note.from && (onOpenConversation
           ? <LinkButton icon={false} className="note-from" title="Go to the conversation this note was started from" onClick={() => onOpenConversation(note.from!.conversation)}>From {note.from.title || "a conversation"}</LinkButton>
           : <span className="note-from">From {note.from.title || "a conversation"}</span>)}

@@ -150,6 +150,8 @@ test("anything can be changed on the way: the criteria, the notes, where, who, a
   refuse = false;
   fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith("run1"));
+  // The second press attaches the ticket to the place the first did, so what's sent is the same thing again to the camp.
+  expect(calls.filter((c) => c.url === "/api/jira/attach").map((c) => c.body.batch)).toEqual([undefined, "b1"]);
   const sent = calls.filter((c) => c.url === "/api/send").at(-1)!.body;
   expect(sent.text).toMatch(/^@artificer Work on MP-544: /);
   expect(sent.workspaces).toEqual({ web: { mode: "new", branch: "feat/open-button" } });

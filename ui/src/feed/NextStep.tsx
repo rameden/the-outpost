@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { CAMP_SAYS, SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { Confirm } from "../components/Confirm.tsx";
 import { NextStep as NextStepPart, type NextStepAction, type WorkStage } from "../parts/parts.tsx";
 import { plural } from "../utils/format.ts";
@@ -139,8 +140,8 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
     setBusy(true);
     try {
       if (a === "feedback" && ws) setNote(await bringFeedback(ws, running ? undefined : lastRun, title));
-      if (a === "resume") await api("/api/send", { resume: lastRun });
-      if (a === "push" && ws) { const r = await api<{ pushed: string }>("/api/repo/push", { link: ws.link, path: ws.path }); setNote(`Pushed ${r.pushed}.`); sayRepoChanged(ws.path); changed(); }
+      if (a === "resume") await sendOnce("/api/send", { resume: lastRun }, CAMP_SAYS);
+      if (a === "push" && ws) { const r = await sendOnce<{ pushed: string }>("/api/repo/push", { link: ws.link, path: ws.path }, SAME_TWICE); setNote(`Pushed ${r.pushed}.`); sayRepoChanged(ws.path); changed(); }
     } catch (e) { setNote(errorText(e)); }
     setBusy(false);
   }
