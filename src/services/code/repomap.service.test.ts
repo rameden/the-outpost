@@ -319,3 +319,12 @@ test("extractLines reads only requested lines across UTF-8, CRLF, EOF, and caps 
   assert.equal(capped.get(1)?.length, 128);
   assert.equal(capped.get(2), "second");
 });
+
+test("a changed file whose name isn't plain ASCII counts as changed", async () => {
+  const r = repo({ "src/caf\u00e9.ts": "export const a = 1;\n", "src/a \"b\".ts": "export const b = 1;\n" });
+  try {
+    writeFileSync(join(r.root, "src/caf\u00e9.ts"), "export const a = 2;\n");
+    writeFileSync(join(r.root, "src/a \"b\".ts"), "export const b = 2;\n");
+    assert.deepEqual((await M.changedFiles(r.root)).map((n) => n.normalize("NFC")).sort(), ["src/a \"b\".ts", "src/caf\u00e9.ts"]);
+  } finally { r.done(); }
+});

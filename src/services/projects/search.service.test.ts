@@ -97,6 +97,48 @@ for (const withRg of engines) {
   });
 }
 
+// ---------- Names that aren't plain ASCII ----------
+// Git quotes and escapes these unless it's asked for NUL-ended names, and a quoted name is no file.
+const named = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-names-")));
+const NAMES = ["plain.md", "caf\u00e9.md", "\u65e5\u672c\u8a9e.md", "\u{1f3d5}.md", "two words.md", 'a "quoted" one.md', "back\\slash.md", "new\nline.md",
+  "d\u00e9j\u00e0/vu.md", "re\u0301sume\u0301.md"]; // (the last with its accents apart, as a Mac often writes them)
+mkdirSync(join(named, "d\u00e9j\u00e0"));
+for (const [i, n] of NAMES.entries()) writeFileSync(join(named, n), `before\nTREASURE ${i}\nafter\n`);
+execFileSync("git", ["init", "-q"], { cwd: named });
+execFileSync("git", ["add", "--", ...NAMES.slice(0, 6)], { cwd: named }); // some it tracks, some it doesn't know yet
+const N = `links/${addLink(named, "read").name}`;
+const { listFiles, searchText } = await import("./search.service.ts");
+const { globToRegex } = await import("../../tools/codetools.tool.ts");
+const nfc = (names: string[]) => names.map((n) => n.normalize("NFC")).sort(); // git on a Mac gives names composed; ripgrep as they're on disk
+
+for (const withRg of engines) {
+  const name = withRg ? "ripgrep" : "built-in";
+
+  test(`${name}: files are listed and searched whatever their names hold`, async () => {
+    useRipgrepForTests(withRg);
+    assert.deepEqual(nfc((await listFiles(named)).files), nfc(NAMES));
+    for (const context of [0, 1]) {
+      const r = await searchText(named, { pattern: "TREASURE", limit: 50, context, accept: () => true, globToRegex });
+      const hits = r.matches.filter((m) => !m.context);
+      assert.deepEqual(nfc(hits.map((m) => m.file)), nfc(NAMES));
+      for (const m of hits) assert.equal(m.text, `TREASURE ${nfc(NAMES.map((n, i) => `${n}|${i}`)).find((x) => x.startsWith(`${m.file.normalize("NFC")}|`))!.split("|")[1]}`);
+      if (context) assert.deepEqual(nfc([...new Set(r.matches.map((m) => m.file))]), nfc(NAMES), "lines of context name the same files");
+    }
+  });
+
+  test(`${name}: a name is shown as it is, and found however its accents are typed`, async () => {
+    useRipgrepForTests(withRg);
+    const lines = (await grep({ pattern: "TREASURE", path: N })).normalize("NFC").split("\n");
+    for (const [i, n] of NAMES.entries()) if (!n.includes("\n")) assert.ok(lines.includes(`${N}/${n.normalize("NFC")}:2: TREASURE ${i}`), n);
+    for (const n of ["caf\u00e9.md", "re\u0301sume\u0301.md", "d\u00e9j\u00e0/vu.md"]) for (const form of ["NFC", "NFD"]) {
+      const typed = n.normalize(form);
+      assert.equal((await glob(`${N}/${typed}`)).normalize("NFC"), `${N}/${n.normalize("NFC")}`, `glob ${form} ${n}`);
+      assert.match(await grep({ pattern: "TREASURE", path: N, glob: typed }), /:2: TREASURE \d$/, `grep ${form} ${n}`);
+    }
+    assert.match(await grep({ pattern: "TREASURE", path: `${N}/caf\u00e9.md` }), /:2: TREASURE 1$/);
+  });
+}
+
 test("outline: a file's declarations with line numbers, without reading it all", async () => {
   const source = [
     'import React from "react";',

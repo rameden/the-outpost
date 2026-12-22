@@ -444,11 +444,11 @@ async function land(tree: QuestTree, final: string, beforeLanding?: () => Promis
   let merged = final;
   if (now !== tree.base) {
     // Both moved since the cut: a three-way merge, worked out as a tree (nothing is checked out or staged).
-    const work = ["merge-tree", "--write-tree", "--name-only", "--no-messages", now, final];
+    const work = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", now, final];
     const m = answered(work, await git(root, work, how));
-    if (m.code === 1) return { conflict: `it changed the same lines as work that got there first (${m.out.split("\n").slice(1).filter(Boolean).slice(0, 5).join(", ")})` };
+    if (m.code === 1) return { conflict: `it changed the same lines as work that got there first (${m.out.split("\0").slice(1).filter(Boolean).slice(0, 5).join(", ")})` };
     if (!m.ok) return { conflict: `git couldn't merge it (${m.err.split("\n")[0]})` };
-    merged = m.out.split("\n")[0];
+    merged = m.out.split("\0")[0];
   }
   const names = (await must(root, ["diff", "--name-only", "--no-renames", "-z", now, merged], how)).split("\0").filter(Boolean);
   if (!names.length) return { files: [] };

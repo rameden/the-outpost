@@ -48,8 +48,8 @@ export function ripgrep(): Rg | null {
 export function useRipgrepForTests(on: boolean) { found = on ? undefined : null; }
 export const searchEngine = () => (ripgrep() ? "ripgrep" : "built-in");
 
-// Run ripgrep, handing each output line to `onLine`; returning false stops it early.
-function rg(args: string[], cwd: string, onLine: (line: string) => boolean, timeoutMs = 60_000): Promise<{ code: number | null; stderr: string }> {
+// Run ripgrep, handing each output line (or what `end` ends) to `onLine`; returning false stops it early.
+function rg(args: string[], cwd: string, onLine: (line: string) => boolean, end = "\n", timeoutMs = 60_000): Promise<{ code: number | null; stderr: string }> {
   const bin = ripgrep()!;
   return new Promise((done) => {
     const child = spawn(bin.file, args, { cwd, argv0: bin.argv0, stdio: ["ignore", "pipe", "pipe"] });
@@ -58,7 +58,7 @@ function rg(args: string[], cwd: string, onLine: (line: string) => boolean, time
     const stop = () => { stopped = true; child.kill("SIGTERM"); };
     const timer = setTimeout(stop, timeoutMs);
     child.stderr.on("data", (c: Buffer) => { if (stderr.length < 4000) stderr += c.toString("utf8"); });
-    readLines(child.stdout, (line) => { if (!stopped && onLine(line) === false) stop(); });
+    readLines(child.stdout, (line) => { if (!stopped && onLine(line) === false) stop(); }, end);
     child.on("error", (e) => { clearTimeout(timer); done({ code: 2, stderr: e.message }); });
     child.on("close", (code) => { clearTimeout(timer); done({ code: stopped ? 0 : code, stderr }); });
   });
@@ -78,7 +78,7 @@ export type FileList = { files: string[]; truncated: boolean }; // paths relativ
 export async function listFiles(dir: string): Promise<FileList> {
   if (ripgrep()) {
     const files: string[] = [];
-    const r = await rg(["--files", ...baseArgs(dir)], dir, (l) => { files.push(l.replace(/^\.\//, "")); return files.length < WALK_CAP; });
+    const r = await rg(["--files", "--null", ...baseArgs(dir)], dir, (l) => { files.push(l.replace(/^\.\//, "")); return files.length < WALK_CAP; }, "\0");
     if (r.code === 0 || r.code === 1) return { files, truncated: files.length >= WALK_CAP };
   }
   return listWithoutRipgrep(dir);
@@ -87,8 +87,8 @@ export async function listFiles(dir: string): Promise<FileList> {
 function listWithoutRipgrep(dir: string): FileList {
   if (!inCamp(dir)) {
     try { // a repository knows its own files, minus what it ignores
-      const out = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: dir, encoding: "utf8", maxBuffer: 200_000_000, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 15_000 });
-      const files = out.split("\n").filter((f) => f && !/(^|\/)(\.env[^/]*|\.DS_Store)$/.test(f) && !f.split("/").includes("node_modules"));
+      const out = execFileSync("git", ["ls-files", "-z", "-co", "--exclude-standard"], { cwd: dir, encoding: "utf8", maxBuffer: 200_000_000, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 15_000 });
+      const files = out.split("\0").filter((f) => f && !/(^|\/)(\.env[^/]*|\.DS_Store)$/.test(f) && !f.split("/").includes("node_modules"));
       return { files, truncated: false };
     } catch { /* not a repository, or git took too long: walk it */ }
   }
@@ -120,21 +120,27 @@ export type SearchOpts = {
   context?: number;       // lines of context around each match
   limit: number;          // stop after this many matching lines
   accept: (file: string) => boolean; // the camp's boundaries: false drops that file's results
-  globToRegex: (glob: string) => RegExp;
+  globToRegex: (glob: string) => RegExp; // tested against names in composed form (NFC)
 };
 export type SearchResult = { matches: Match[]; more: boolean; truncated: boolean; error?: string };
+
+// An accented letter can be one character or a letter and its accent (names made on a Mac often are the
+// second), and ripgrep compares them as they're written: it's given the glob both ways.
+const bothForms = (glob: string) => [...new Set([glob, glob.normalize("NFC"), glob.normalize("NFD")])];
 
 export async function searchText(dir: string, o: SearchOpts): Promise<SearchResult> {
   if (ripgrep()) {
     const matches: Match[] = [];
-    let count = 0, more = false;
+    let count = 0, more = false, held = "";
     const args = ["--line-number", "--with-filename", "--no-heading", "--color", "never", "--null", "--max-columns", "400", "--max-columns-preview",
       ...(o.ignoreCase ? ["-i"] : []), ...(o.context ? ["-C", String(o.context)] : []), ...baseArgs(dir),
-      ...(o.glob ? ["-g", o.glob] : []), "-e", o.pattern, "--", o.only ?? "."];
+      ...(o.glob ? bothForms(o.glob).flatMap((g) => ["-g", g]) : []), "-e", o.pattern, "--", o.only ?? "."];
     const r = await rg(args, dir, (line) => {
       const nul = line.indexOf("\0");
-      if (nul < 0) return true; // the "--" between groups of context
-      const file = line.slice(0, nul).replace(/^\.\//, "");
+      // Every name starts with "./", so a line that doesn't goes on with a name that holds a newline.
+      if (!o.only) { if (line.startsWith("./")) held = ""; if (nul < 0) held += `${line}\n`; }
+      if (nul < 0) return true; // (or the "--" between groups of context)
+      const file = o.only ?? (held + line.slice(0, nul)).replace(/^\.\//, "");
       const m = line.slice(nul + 1).match(/^(\d+)([:-])(.*)$/s);
       if (!m || !o.accept(file)) return true;
       const context = m[2] === "-";
@@ -159,7 +165,7 @@ async function searchWithoutRipgrep(dir: string, o: SearchOpts): Promise<SearchR
   const ctx = o.context ?? 0;
   let count = 0, n = 0;
   for (const file of list.files) {
-    if ((filter && !filter.test(file)) || !o.accept(file)) continue;
+    if ((filter && !filter.test(file.normalize("NFC"))) || !o.accept(file)) continue;
     if (++n % 200 === 0) await new Promise((r) => setImmediate(r)); // let the rest of the camp breathe
     const abs = join(dir, file);
     let text: string;
