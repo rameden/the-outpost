@@ -28,6 +28,8 @@ test("on Linux Chrome is looked for in the usual places, then wherever PATH has 
 
 test("Chrome is driven over a pipe, never a port: nothing else on this machine can reach it", () => {
   const args = chromeArgs("/p");
+  // (Spelt this way: --force-webrtc-ip-handling-policy is taken without a word and does nothing.)
+  assert.ok(args.includes("--webrtc-ip-handling-policy=disable_non_proxied_udp"), "WebRTC goes by the crew's proxy or not at all");
   assert.ok(args.includes("--remote-debugging-pipe"));
   assert.deepEqual(args.filter((a) => /^--remote-debugging-(port|address)/.test(a)), []);
 });

@@ -5,7 +5,8 @@
 
 import { onEvent } from "../run/events.service.js";
 import { checkpointDiff } from "../run/checkpoints.service.js";
-import { getProject, markConversationVia, projectOf } from "../projects/conversations.service.js";
+import { markConversationVia, projectOf } from "../projects/conversations.service.js";
+import { isConfidential, webAccessOf } from "../run/webaccess.service.js";
 import { giveFeedback } from "../memory/feedback.service.js";
 import { describeJobs } from "../jobs/jobs.service.js";
 import { formatQuests, isWork, recentQuests } from "../../stores/questlog.store.js";
@@ -16,8 +17,7 @@ import { helpText } from "../../shared/commands.js";
 import { confidentialNote, type CommandCtx, type GatewayHandlers, type Host, type Outcome } from "./gateway.service.js";
 
 // A confidential project (web: careful, or off): nothing from it is posted to a chat app.
-export const isConfidential = (web: string | undefined) => web === "careful" || web === "off";
-const confidentialProject = (id: string | undefined) => isConfidential(getProject(id)?.settings?.web);
+const confidentialProject = (id: string | undefined) => isConfidential(webAccessOf(id));
 
 const block = (text: string) => "```\n" + text.replace(/```/g, "ʼʼʼ").trim() + "\n```";
 
@@ -100,7 +100,7 @@ export function gatewayHost(o: { base: string; token: string; busy: (conversatio
     latestRun,
     lastConversation,
     busy: o.busy,
-    confidential: (conversation) => isConfidential(projectOf(conversation).settings?.web),
+    confidential: (conversation) => confidentialProject(projectOf(conversation).id),
     mark: (conversation, via) => markConversationVia(conversation, via),
     outcome: (run) => runOutcome(run, o.left),
     handlers: gatewayHandlers(label),

@@ -32,6 +32,7 @@ import { appendLine, rewriteLog, writeAtomic } from "../../utils/atomic.js";
 import { UPLOADS_DIR } from "../run/attachments.service.js";
 import { CODE_ROOT, campDir, campOf } from "../../config/paths.js";
 import { hasTitle, history, markArrived, markMoved, movedAway, projectOf } from "../projects/conversations.service.js";
+import { isConfidential, webAccessOf } from "../run/webaccess.service.js";
 import { emit } from "../run/events.service.js";
 import { FEED_PATH, feedEventsOf } from "../../stores/feed.store.js";
 import { allFeedback, FEEDBACK_PATH } from "../memory/feedback.service.js";
@@ -97,7 +98,7 @@ export function whyNotMove(thread: string, o: { busy?: (thread: string, expediti
   const open = prStates().some((p) => p.conversation === thread && p.state === "OPEN")
     || pulls().pulls.some((p) => p.state === "OPEN" && conversationOf(p, turns)?.thread === thread);
   if (open) return "It has an open pull request. Its checks and comments are followed here, so merge or close it first.";
-  if (["careful", "off"].includes(String(projectOf(thread).settings?.web ?? ""))) return `It's in a confidential project ("${projectOf(thread).name}"), so it stays in this outpost.`;
+  if (isConfidential(webAccessOf(projectOf(thread).id))) return `It's in a confidential project ("${projectOf(thread).name}"), so it stays in this outpost.`;
   return null;
 }
 

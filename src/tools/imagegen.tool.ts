@@ -6,7 +6,8 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 import { currentSignal } from "../services/run/context.service.js";
-import { providerKey } from "../providers/providers.provider.js";
+import { webAccess } from "../services/run/webaccess.service.js";
+import { maySend, providerKey } from "../providers/providers.provider.js";
 import type { Tool } from "./tools.tool.js";
 import { campDir, outputsDir } from "../config/paths.js";
 
@@ -72,6 +73,8 @@ export function generateImageFor(self: string, o: { fetch?: typeof fetch; root?:
       if (!body.prompt) return "Say what to draw in the prompt.";
       const key = providerKey("openai");
       if (!key) return "No OpenAI key is connected, so pictures can't be drawn. Connect OpenAI in Settings → Models, or make the asset as SVG with write_file.";
+      // A prompt is text from the project like any other: from a confidential one it goes only to a provider you approved for that.
+      if (!maySend("openai", webAccess())) return "Not drawn: this project is confidential, so nothing from it is sent to OpenAI (Settings → Models approves a provider for confidential projects). Make the asset as SVG with write_file, or say what you needed.";
       const res = await doFetch(`${BASE()}/images/generations`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },

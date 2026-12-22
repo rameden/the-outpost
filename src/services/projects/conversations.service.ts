@@ -99,6 +99,13 @@ export type Conversation = {
 export type History = { projects: Project[]; conversations: Conversation[]; removed?: string[]; defaultProject?: string };
 
 let conversationsCache: { stamp: string; s: Saved } | null = null;
+// A project's web access as it's written. The file can be edited by hand, so a value that isn't one
+// of the setting's ("Off", "none", false) is somebody's wish to limit it that can't be read: Off.
+export function webSetting(raw: unknown): ProjectSettings["web"] {
+  if (raw === undefined || raw === null || raw === "" || raw === "on") return undefined;
+  return raw === "careful" ? "careful" : "off";
+}
+
 function load(): Saved {
   const stamp = fileStamp(CONVERSATIONS_PATH);
   if (conversationsCache?.stamp === stamp) return conversationsCache.s;
@@ -114,6 +121,9 @@ function load(): Saved {
     // Older files had one folder per project, as "link".
     const { link, ...rest } = p as Project & { link?: string };
     return link && !rest.links?.length ? { ...rest, links: [link] } : rest;
+  }).map((p) => {
+    const web = webSetting(p.settings?.web);
+    return web === p.settings?.web ? p : { ...p, settings: { ...p.settings, web } };
   });
   if (!projects.some((p) => p.id === GENERAL)) projects.unshift({ id: GENERAL, name: "General" });
   const saved: Saved = { projects, seenLinks: Array.isArray(s.seenLinks) ? s.seenLinks : [], meta: s.meta && typeof s.meta === "object" ? s.meta : {},
@@ -301,7 +311,8 @@ export function cleanSettings(raw: unknown): ProjectSettings | undefined {
   const r = raw as Record<string, any>;
   const out: ProjectSettings = {};
   if (r.workIn === "worktree") out.workIn = "worktree";
-  if (r.web === "careful" || r.web === "off") out.web = r.web;
+  const web = webSetting(r.web);
+  if (web) out.web = web;
   const budget = Number(r.budgetUsd);
   if (r.budgetUsd !== "" && r.budgetUsd != null && Number.isFinite(budget) && budget > 0) out.budgetUsd = Math.round(budget * 100) / 100;
   if (r.approval === "ask" || r.approval === "safe" || r.approval === "sandbox" || r.approval === "god") out.approval = r.approval;
