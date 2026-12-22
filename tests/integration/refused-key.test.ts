@@ -17,15 +17,25 @@ const ANTHROPIC = process.env.ANTHROPIC_API_KEY ?? "test-key-anthropic";
 delete process.env.ANTHROPIC_API_KEY;
 delete process.env.GROQ_API_KEY;
 
-type Said = { status: number; message: string; code?: string };
+type Said = { status: number; message?: string; code?: string; page?: string; after?: string };
 let refuses: Said | null = null;
+let refusesModel: Record<string, Said> = {}; // these models only
+let lists = ["llama-3.3-70b-versatile"];
 let asked: string[] = []; // the key each chat request came with
+let askedFor: string[] = []; // and the model
 const groq = http.createServer((req, res) => {
-  req.resume();
+  let sent = "";
+  req.on("data", (d) => { sent += d; });
   req.on("end", () => {
-    if (req.url === "/models") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ data: [{ id: "llama-3.3-70b-versatile" }] })); }
+    if (req.url === "/models") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ data: lists.map((id) => ({ id })) })); }
     asked.push(String(req.headers.authorization).replace("Bearer ", ""));
-    if (refuses) { res.writeHead(refuses.status, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: { message: refuses.message, code: refuses.code } })); }
+    const model = JSON.parse(sent).model as string;
+    askedFor.push(model);
+    const no = refuses ?? refusesModel[model];
+    if (no) {
+      res.writeHead(no.status, { "content-type": no.page ? "text/html" : "application/json", ...(no.after ? { "retry-after": no.after } : {}) });
+      return res.end(no.page ?? JSON.stringify({ error: { message: no.message, code: no.code } }));
+    }
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: "hello" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
   });
@@ -45,7 +55,7 @@ after(async () => { rl.close(); await api.close(); groq.closeAllConnections(); g
 let waiting: (text: string) => void = () => {};
 let notices: string[] = [];
 onEvent((e: any) => { if (e.type === "notice") { notices.push(e.text); if (/cooling down/.test(e.text)) waiting(e.text); } });
-beforeEach(() => { refuses = null; asked = []; notices = []; claude = () => ({ text: "ok" }); setRetryWaitsForTests([5, 5, 5]); auto.resetHealthForTests(); delete process.env.ANTHROPIC_API_KEY; delete process.env.GROQ_API_KEY; });
+beforeEach(() => { refuses = null; refusesModel = {}; lists = ["llama-3.3-70b-versatile"]; asked = []; askedFor = []; notices = []; claude = () => ({ text: "ok" }); setRetryWaitsForTests([5, 5, 5]); auto.resetHealthForTests(); delete process.env.ANTHROPIC_API_KEY; delete process.env.GROQ_API_KEY; });
 
 let n = 0;
 async function run(model = "auto:balanced") {
@@ -128,4 +138,114 @@ test("nothing connected: it says where a key goes", async () => {
   disconnectProvider("groq");
   assert.match((await run()).error, /Settings → Models/);
   assert.match((await run("claude-sonnet-5-5")).error, /Anthropic isn't connected\. Add its key under Settings → Models\./);
+});
+
+// ---------- A 403 is rarely about the key ----------
+// The words are the providers' own, or as near as their pages give them.
+test("a 403 about a model, a place or a permission is said in the provider's words, and the key isn't blamed", async () => {
+  await connectProvider("groq", "first-key-123456");
+  for (const no of [
+    { status: 403, message: "The model `llama-3.3-70b-versatile` is blocked at the project level. Please have a project admin enable this model.", code: "model_permission_blocked_project" },
+    { status: 403, message: "Country, region, or territory not supported", code: "unsupported_country_region_territory" },
+    { status: 403, message: "Your API key does not have permission to use the specified resource." },
+    { status: 403, message: "Key limit exceeded (total limit)." },
+  ]) {
+    auto.resetHealthForTests();
+    refuses = no;
+    for (const model of ["auto:balanced", "groq:llama-3.3-70b-versatile"]) {
+      const { error } = await run(model);
+      assert.ok(error.includes(`Groq answered 403: ${no.message}`), error);
+      assert.doesNotMatch(error, /didn't accept your API key|Set a new one|GROQ_API_KEY/, model);
+    }
+  }
+});
+
+test("a 403 that says the key itself is bad is the key's", async () => {
+  await connectProvider("groq", "first-key-123456");
+  for (const no of [{ status: 403, message: "Your API key was reported as leaked. Please use another API key." }, { status: 403, message: "This API key has been disabled." }, { status: 403, message: "No.", code: "invalid_api_key" }]) {
+    refuses = no;
+    assert.match((await run()).error, /Groq didn't accept your API key: .*Set a new one under Settings → Models\./, no.message);
+  }
+});
+
+test("a page from something in between is called that, and none of its markup is shown", async () => {
+  await connectProvider("groq", "first-key-123456");
+  refuses = { status: 403, page: "<!DOCTYPE html><html><head><title>Access denied</title></head><body>Blocked by your network</body></html>" };
+  const { error } = await run();
+  assert.match(error, /Groq answered 403 with a web page, not a reply from its API/);
+  assert.doesNotMatch(error, /[<>]|didn't accept your API key/);
+});
+
+test("Claude's 403 is a permission, not the key", async () => {
+  process.env.ANTHROPIC_API_KEY = ANTHROPIC;
+  disconnectProvider("groq");
+  claude = () => ({ status: 403, message: "Your API key does not have permission to use the specified resource." });
+  for (const model of ["auto:balanced", "claude-sonnet-5-5"]) {
+    auto.resetHealthForTests();
+    const { error } = await run(model);
+    assert.match(error, /Anthropic answered 403: Your API key does not have permission to use the specified resource\./, model);
+    assert.doesNotMatch(error, /didn't accept your API key|ANTHROPIC_API_KEY/, model);
+  }
+});
+
+// ---------- One model, or the whole provider ----------
+test("a model that can't be had doesn't take its provider's others with it", async () => {
+  lists = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+  await connectProvider("groq", "first-key-123456");
+  await run();
+  const first = askedFor[0]!, other = lists.find((m) => m !== first)!;
+  for (const no of [{ status: 404, message: `The model \`${first}\` does not exist`, code: "model_not_found" }, { status: 403, message: "The model is blocked at the project level." }, { status: 400, message: "messages: too many" }]) {
+    auto.resetHealthForTests(); askedFor = []; notices = [];
+    refusesModel = { [first]: no };
+    const r = await run();
+    assert.deepEqual([r.status, r.text, askedFor], ["done", "hello", [first, other]], r.error);
+    assert.ok(notices.some((t) => t.includes(no.message) && t.includes(`groq:${other} carries on`)), notices.join("\n"));
+  }
+  // The next run starts with the one that works, where it was the model that couldn't be had.
+  auto.resetHealthForTests();
+  refusesModel = { [first]: { status: 404, message: "no such model" } };
+  await run(); askedFor = [];
+  assert.equal((await run()).status, "done");
+  assert.deepEqual(askedFor, [other]);
+  // A refused key is every model's: the other isn't asked.
+  auto.resetHealthForTests(); askedFor = []; refusesModel = {};
+  refuses = { status: 401, message: "Invalid API Key" };
+  assert.match((await run()).error, /didn't accept your API key/);
+  assert.deepEqual(askedFor, [first]);
+});
+
+test("a request a provider's models keep refusing isn't put to every one it lists", async () => {
+  lists = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "gemma-9b-it", "qwen-32b", "kimi-k2", "compound-beta"];
+  await connectProvider("groq", "first-key-123456");
+  refuses = { status: 400, message: "tools: not like this" };
+  assert.match((await run()).error, /Groq answered 400: tools: not like this/);
+  assert.equal(askedFor.length, 3);
+});
+
+test("when a refusal isn't all that's in the way, Auto says what else is", async () => {
+  lists = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+  await connectProvider("groq", "first-key-123456");
+  const { setAutoExcluded } = await import("../../src/services/outposts/settings.service.ts");
+  await run();
+  const first = askedFor[0]!, other = lists.find((m) => m !== first)!;
+  auto.resetHealthForTests();
+  refuses = { status: 401, message: "Invalid API Key" };
+  setAutoExcluded(`groq:${other}`, false); // not one of its choices
+  try {
+    const { error } = await run();
+    assert.match(error, /Groq didn't accept your API key: Invalid API Key\. Set a new one under Settings → Models\. Auto couldn't carry on: .*excluded by your model policy/);
+  } finally { setAutoExcluded(`groq:${other}`, true); }
+});
+
+test("a provider that says to come back in a year is asked again after an hour", async () => {
+  process.env.ANTHROPIC_API_KEY = ANTHROPIC;
+  await connectProvider("groq", "first-key-123456");
+  const { listModels } = await import("../../src/providers/models.provider.ts");
+  claude = () => ({ status: 401, message: "invalid x-api-key" });
+  refuses = { status: 429, message: "slow down", after: String(365 * 24 * 3600) };
+  await run();
+  const { models } = await listModels();
+  const { health, now } = auto.snapshot(models, { confidential: false });
+  const until = health["groq:llama-3.3-70b-versatile@default"]?.cooldownUntil ?? 0;
+  assert.ok(until > now + 50 * 60_000 && until <= now + 60 * 60_000, JSON.stringify(health));
 });

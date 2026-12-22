@@ -201,6 +201,8 @@ const CALL_TIMEOUT_MS = 20_000;
 // Deadline until the first real content chunk arrives after headers: reasoning models can think
 // silently for minutes before emitting their first token.
 const STREAM_FIRST_CONTENT_MS = 5 * 60_000;
+// And the most a model may think before its first word, however steadily its reasoning comes.
+const STREAM_THINKING_MS = 30 * 60_000;
 // Resettable idle deadline between streamed chunks once content has started, so long healthy
 // replies never time out while a silent peer is cut off.
 const STREAM_IDLE_TIMEOUT_MS = 60_000;
@@ -226,10 +228,32 @@ const waitFor = (ms: number, signal?: AbortSignal | null) => new Promise<void>((
 
 // A 429 that says the account's credit is gone, not that it's asking too fast. OpenAI puts it in both code and type.
 const SPENT = /^(insufficient_quota|billing_hard_limit_reached)$/;
-const quotaSpent = (body: string): boolean => { try { const e = JSON.parse(body)?.error; return [e?.code, e?.type].some((x) => SPENT.test(String(x ?? ""))); } catch { return false; } };
-// A 403 about what was asked for, with the key itself taken: OpenRouter's moderation, which gives its
-// reasons, or a model this OpenAI project may not use.
-const aboutTheAsk = (body: string): boolean => { try { const e = JSON.parse(body)?.error; return Array.isArray(e?.metadata?.reasons) || e?.code === "model_not_found"; } catch { return false; } };
+const quotaSpent = (marks: string[]): boolean => marks.some((x) => SPENT.test(x));
+
+// What a refusal's body says: the provider's message, and what it calls the error (code and type).
+// Gemini puts the error in a list. page: it's a web page, so not from the provider's API at all: a
+// proxy or a firewall on the way there, or whatever stands in front of the API. None of it is shown.
+function errorIn(body: string): { said: string; marks: string[]; page?: true } {
+  try {
+    const j = JSON.parse(body), top = Array.isArray(j) ? j[0] : j, e = top?.error;
+    return { said: String((typeof e === "string" ? e : e?.message) ?? top?.message ?? ""), marks: [e?.code, e?.type].flatMap((x) => (x == null ? [] : [String(x)])) };
+  } catch { return /<(!doctype|html|head|body)\b/i.test(body) ? { said: "", marks: [], page: true } : { said: body.slice(0, 200), marks: [] }; }
+}
+
+// Is a 403 about the key itself? Hardly ever: by the providers' own pages it's a model this project
+// may not use (Groq), a country that isn't served (OpenAI), a guardrail or a limit (OpenRouter), or
+// something a good key has no permission for (Anthropic, Gemini). A 401 is what they say of a bad
+// key. So it's the key's only when the body says the key is bad (Gemini, of one that was leaked).
+const KEY = String.raw`(api|access|auth|oauth)[ _-]?(key|token)|credentials?`, BAD = String.raw`invalid|incorrect|not valid|expired|revoked|disabled|deactivated|deleted|leaked|compromised|blocked`;
+const BAD_KEY = new RegExp(String.raw`\b(${KEY})\b.{0,60}\b(${BAD})\b|\b(${BAD})\b.{0,20}\b(${KEY})\b`, "is");
+const BAD_KEY_MARK = new RegExp(`^(${BAD})_(${KEY})$|^(${KEY})_(${BAD})$`, "i");
+export const saysBadKey = (said: string, marks: string[] = []): boolean =>
+  marks.some((m) => BAD_KEY_MARK.test(m)) || (BAD_KEY.test(said) && !/\b(model|permission|country|region|territory)/i.test(said));
+
+// A refusal in the provider's own words, for whatever isn't the key or the balance.
+export const answered = (name: string, status: number, said: string, page = false) =>
+  page ? `${name} answered ${status} with a web page, not a reply from its API.${status === 403 ? " A proxy or a firewall on the way there may have stopped the request." : ""}`
+    : `${name} answered ${status}${said ? `: ${ended(said)}` : "."}`;
 
 type OpenedCall = {
   res: Response;
@@ -282,18 +306,17 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
   let body = "";
   try { body = await res.text().catch(() => ""); } finally { cleanup(); }
   if (caller?.aborted) throw abortError();
+  const { said, marks, page } = errorIn(body);
   // OpenAI says there's no credit left with a 429 as well (insufficient_quota): waiting won't fix that one.
-  const spent = res.status === 429 && quotaSpent(body);
+  const spent = res.status === 429 && quotaSpent(marks);
   const after = retryAfterMs(res.headers.get("retry-after"));
   if (res.status === 429 && !spent && retries > 0 && (after ?? 0) <= RATE_WAIT_MAX_MS) {
     await waitFor(Math.max(250, after ?? 0), caller);
     return openCall(p, key, path, init, retries - 1, stream);
   }
   const passing = { passing: res.status === 429 || res.status === 408 || res.status >= 500, status: res.status, ...(after != null ? { retryAfterMs: after } : {}) };
-  let said = "";
-  try { const j = JSON.parse(body); said = String((Array.isArray(j) ? j[0] : j)?.error?.message ?? j?.message ?? ""); } catch { said = body.slice(0, 200); }
   // Gemini answers a bad key with 400 ("Please pass a valid API key"), not 401.
-  if (res.status === 401 || (res.status === 403 && !aboutTheAsk(body)) || (res.status === 400 && /api key/i.test(said))) {
+  if (res.status === 401 || (res.status === 403 && saysBadKey(said, marks)) || (res.status === 400 && /api key/i.test(said))) {
     const held = keyOf(p);
     // The key the camp works with, or one you've just typed to connect with (its field is in front of you).
     throw new ProviderError(held?.key === key ? keyRefused(p.name, said, { from: held.from, variable: p.env }) : `${p.name} didn't accept that key${said ? `: ${said}` : "."}`, { status: res.status, account: true });
@@ -302,7 +325,7 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
   if (res.status === 402) throw new ProviderError(`${p.name} says your balance has run out${said ? `: ${said}` : "."} Top up with ${p.name}, then try again.`, { status: 402, account: true });
   if (spent) throw new ProviderError(`${p.name} says your account has no credit left${said ? `: ${said}` : "."} Add credit with ${p.name}, then try again.`, { status: 429, account: true });
   if (res.status === 429) throw new ProviderError(`${p.name} says you've hit its rate limit${said ? `: ${said}` : "."} ${p.paid ? "It allows only so many requests at once." : "Free tiers allow only so many requests a minute."}`, passing);
-  throw new ProviderError(`${p.name} answered ${res.status}${said ? `: ${said}` : "."}`, passing);
+  throw new ProviderError(answered(p.name, res.status, said, page), passing);
 }
 
 // ---------- Models ----------
@@ -615,17 +638,20 @@ export async function providerChat(o: { provider: string; model: string; system:
 // A streamed reply, assembled into complete server-sent events (multiline `data:` lines joined by
 // `\n`, comments starting with `:` and unknown SSE fields ignored per spec, bounded event/line
 // bytes, long pre-content deadline for reasoning models, started again by each piece of reasoning
-// they show, then resettable idle deadline between chunks, and guaranteed cancel + lock release on
-// any early exit).
+// they show up to a limit on the whole of it, then resettable idle deadline between chunks, and
+// guaranteed cancel + lock release on any early exit).
 // What an event was: part of the reply (true), the model thinking on the way to it, or neither.
 type Sign = boolean | "thinking";
 async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, event: string) => Sign, signal?: AbortSignal) {
   const firstContentMs = streamLimitsForTests?.firstContentMs ?? STREAM_FIRST_CONTENT_MS;
   const idleMs = streamLimitsForTests?.idleMs ?? STREAM_IDLE_TIMEOUT_MS;
   const maxEventBytes = streamLimitsForTests?.maxEventBytes ?? MAX_SSE_EVENT_BYTES;
+  const thoughtOut = Date.now() + STREAM_THINKING_MS;
   let firstDeadline = Date.now() + firstContentMs;
   let gotContent = false, thinking = false;
-  const noWords = () => new ProviderError(thinking ? `${p.name} went quiet for ${firstContentMs / 1000} seconds while it was thinking.` : `${p.name} didn't start replying within ${firstContentMs / 1000} seconds.`, { passing: true });
+  // (One that thought its time out isn't a passing failure: asked again, the same model would think it all over again.)
+  const noWords = () => Date.now() >= thoughtOut ? new ProviderError(`${p.name}'s model was still thinking after ${STREAM_THINKING_MS / 60_000} minutes, with nothing written.`)
+    : new ProviderError(thinking ? `${p.name} went quiet for ${firstContentMs / 1000} seconds while it was thinking.` : `${p.name} didn't start replying within ${firstContentMs / 1000} seconds.`, { passing: true });
   const { res, controller, cleanup } = opened;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let finished = false;
@@ -650,7 +676,7 @@ async function eachEvent(p: Preset, opened: OpenedCall, take: (data: string, eve
       eventName = "";
       eventBytes = 0;
       const sign = take(data, name);
-      if (sign === "thinking") { thinking = true; firstDeadline = Date.now() + firstContentMs; }
+      if (sign === "thinking") { thinking = true; firstDeadline = Math.min(Date.now() + firstContentMs, thoughtOut); }
       else if (sign) gotContent = true;
     };
 

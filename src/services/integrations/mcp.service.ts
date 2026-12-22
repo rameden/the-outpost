@@ -694,11 +694,12 @@ function describedBy(cfg: ServerConfig, t: McpTool): string {
 // Servers are connected side by side. One that isn't there in time is left out, and `late` is told
 // its name; it goes on connecting for whoever asks next. without: told of every one left out, that
 // one or one that failed, and why in a few words for the model. signal: the run's Stop, which ends the wait.
-export async function mcpToolsFor(agentId: string, web?: WebSetting, o: { signal?: AbortSignal; late?: (server: string) => void; without?: (server: string, why: string) => void } = {}): Promise<Tool[]> {
+// looking: it's a page that shows them, not a run (see inTime).
+export async function mcpToolsFor(agentId: string, web?: WebSetting, o: { signal?: AbortSignal; late?: (server: string) => void; without?: (server: string, why: string) => void; looking?: boolean } = {}): Promise<Tool[]> {
   const out: Tool[] = [];
   const given = await Promise.all(serversFor(agentId, web).map(async ([server, cfg]) => {
     const p = getConnection(server, cfg);
-    return { server, cfg, p, there: await inTime(server, p, true, o.signal) };
+    return { server, cfg, p, there: await inTime(server, p, !o.looking, o.signal) };
   }));
   for (const { server, cfg, p, there } of given) {
     const from = hostOf(cfg) ?? server;

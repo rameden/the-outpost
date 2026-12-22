@@ -597,6 +597,12 @@ test("a model that reasons for longer than the wait for a first word isn't cut o
   await settle();
   await pass(4 * MINUTE); await send({ choices: [{ delta: { role: "assistant", content: "", reasoning: "" } }] });
   await pass(MINUTE); await silent;
+
+  // Nor may it think for ever: the whole of it has a limit, and the same model isn't asked to start over.
+  const endless = assert.rejects(p.providerChat(groq), (e: any) => /still thinking after 30 minutes, with nothing written/.test(e.message) && !e.passing && !e.account);
+  await settle();
+  for (let i = 0; i < 7; i++) { await pass(4 * MINUTE); await send({ choices: [{ delta: { reasoning: "hm" } }] }); }
+  await pass(2 * MINUTE); await endless;
 });
 
 test("a 429 is asked again when the provider said, as seconds or a date, and not at all when the credit is spent", async (t) => {
@@ -607,12 +613,12 @@ test("a 429 is asked again when the provider said, as seconds or a date, and not
     calls++;
     return refuse() ?? sse((c) => { for (const o of [{ choices: [{ delta: { content: "ok" } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }]) c.enqueue(new TextEncoder().encode(chatFrame(o))); c.close(); });
   });
-  const no = (error: object, after?: string) => new Response(JSON.stringify({ error }), { status: 429, headers: { "content-type": "application/json", ...(after ? { "retry-after": after } : {}) } });
+  const no = (error: object, after?: string, listed = false) => new Response(JSON.stringify(listed ? [{ error }] : { error }), { status: 429, headers: { "content-type": "application/json", ...(after ? { "retry-after": after } : {}) } });
   const ask = () => p.providerChat({ provider: "groq", model: "llama-fast", system: "S", messages: [{ role: "user", content: "go" }] });
 
   // Spent: said once, whichever field says so, and even with a Retry-After on it.
-  for (const error of [{ message: "You exceeded your current quota.", code: "insufficient_quota" }, { message: "You exceeded your current quota.", type: "insufficient_quota", code: null }]) {
-    calls = 0; refuse = () => no(error, "1");
+  for (const error of [{ message: "You exceeded your current quota.", code: "insufficient_quota" }, { message: "You exceeded your current quota.", type: "insufficient_quota", code: null }]) for (const listed of [false, true]) { // (Gemini puts its error in a list)
+    calls = 0; refuse = () => no(error, "1", listed);
     await assert.rejects(ask(), (e: any) => /no credit left: You exceeded your current quota/.test(e.message) && !e.passing && e.account === true);
     assert.equal(calls, 1);
   }

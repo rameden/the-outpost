@@ -371,14 +371,14 @@ test("over SSE the one stream carries every answer: when it drops, the call ends
   assert.match(call.error?.message ?? "", /old's connection closed before it answered create_note\. It may still have gone through/);
 });
 
-test("the page's wait for a connector doesn't shorten a run's; and the crew's servers are connected as the outpost starts", LIMIT, async (t) => {
+test("a page's wait for a connector doesn't shorten a run's; and the crew's servers are connected as the outpost starts", LIMIT, async (t) => {
   clock(t);
   hung.holds = "connect";
-  const page = watch(connectorStatus());
+  const page = watch(connectorStatus()), crew = watch(mcpToolsFor("scout", undefined, { looking: true }));
   await until(() => hung.held.length === 2 && changes === 2);
   await turn();
   t.mock.timers.tick(10_000);
-  await until(() => page.done);
+  await until(() => page.done && crew.done);
   const run = watch(mcpToolsFor("scout"));
   await settle();
   t.mock.timers.tick(1_000);

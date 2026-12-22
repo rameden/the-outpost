@@ -341,7 +341,7 @@ export const POLICY: Policy = {
 // ---------- What's known about each route right now ----------
 // refused: the provider turned the request down outright (a key it doesn't take, a spent balance), so
 // what ends it is you putting it right, not the time passing.
-export type Health = { cooldownUntil?: number; reason?: string; refused?: true };
+export type Health = { cooldownUntil?: number; reason?: string; refused?: true; provider?: string }; // provider: whose model it is, on a model that was refused
 // route id → family → outcomes. n: tasks; ok: how many succeeded (a part for a run nobody checked);
 // expected: how many the prior said would, at each task's own difficulty. A record from before
 // `expected` was kept is read as if its tasks were as hard as the one being estimated.
@@ -353,7 +353,7 @@ export type CandidateSnapshot = {
   now: number;
   health: Record<string, Health>;             // by route id, or by provider ("provider:<id>")
   credentials: Record<string, boolean>;       // provider → usable
-  unavailable?: Record<string, string>;       // provider → why it can't be used now, in plain words (a runner whose CLI is missing or signed out)
+  unavailable?: Record<string, string>;       // provider, or model → why it can't be used now, in plain words (a runner whose CLI is missing or signed out)
   workspace: { confidential: boolean; approvedProviders: string[]; exclude?: string[] };
   budgetLeftUsd?: number;
   evidence?: Evidence;
@@ -397,7 +397,7 @@ export type Decision =
 // ---------- Hard requirements ----------
 const providerOf = (r: Route) => r.provider;
 function coolingUntil(r: Route, s: CandidateSnapshot): number | undefined {
-  const t = Math.max(s.health[r.id]?.cooldownUntil ?? 0, s.health[`provider:${providerOf(r)}`]?.cooldownUntil ?? 0);
+  const t = Math.max(s.health[r.id]?.cooldownUntil ?? 0, s.health[`provider:${providerOf(r)}`]?.cooldownUntil ?? 0, s.health[`model:${r.model}`]?.cooldownUntil ?? 0);
   return t > s.now ? t : undefined;
 }
 // What a route would have to hold for the next request: the whole transcript, or, for a route
@@ -407,7 +407,8 @@ export const carried = (r: Pick<Route, "caps">, needs: Pick<TaskProfile["needs"]
 export function exclusionOf(r: Route, p: TaskProfile, s: CandidateSnapshot): string | null {
   if (s.workspace.exclude?.some((x) => r.model === x || r.model.startsWith(`${x}`))) return "excluded by your model policy";
   if (r.provider !== "anthropic" && s.workspace.confidential && !s.workspace.approvedProviders.includes(r.provider)) return "this project is confidential and the provider isn't approved for it";
-  if (s.unavailable?.[r.provider]) return s.unavailable[r.provider];
+  const out = s.unavailable?.[r.provider] ?? s.unavailable?.[r.model];
+  if (out) return out;
   if (!s.credentials[r.provider]) return "not connected";
   if (p.needs.images && !r.caps.images) return "can't be shown images";
   if (p.needs.tools && !r.caps.tools) return "can't call tools";

@@ -637,9 +637,10 @@ export async function runAgent(
         if (!(await pause(d.retryAfterMs, signal))) return finish("stopped", stoppedWithHandoff());
         continue;
       }
-      // A provider that refused is why there's nothing left: its own words come first, since they say what to put right.
+      // What refused comes first, in its own words, since they say what to put right; then why nothing
+      // else could take it, which may be the thing to put right instead.
       const why = router!.refusalWords();
-      if (why) throw new ProviderError(`${why} ${d.retryAfterMs != null ? `Auto couldn't carry on: ${d.reason}` : "Auto had no other model to turn to."}`);
+      if (why) throw new ProviderError(`${why} Auto couldn't carry on: ${d.reason}`);
       throw new Error(`Auto couldn't ${first ? "pick a model" : "carry on"}: ${d.reason}`);
     }
   };
@@ -1115,9 +1116,11 @@ export async function runAgent(
           const err: any = (other ? null : refusedByAnthropic(raw)) ?? raw;
           const passing = err instanceof ProviderError ? err.passing : isPassingFailure(err);
           if (router && (passing || err instanceof ProviderError)) {
-            // A provider that refused outright (a spent balance, a key it no longer takes) isn't asked again in this task.
+            // A provider that refused outright (a spent balance, a key it no longer takes) isn't asked
+            // again in this task. A model that did leaves its provider's others to try.
+            const from = otherModel(model)?.provider ?? "anthropic";
             const next = err instanceof ProviderError && !err.passing
-              ? (router.refused(otherModel(model)?.provider ?? "anthropic", err.message), { do: "switch" as const, evidence: `${model} couldn't be used (${String(err.message).slice(0, 100)})` })
+              ? (err.account ? router.refused(from, err.message) : router.refusedModel(from, model, err.message, err.status === 404), { do: "switch" as const, evidence: `${model} couldn't be used (${String(err.message).slice(0, 100)})` })
               : router.failed(retryAfterOf(err), retryWaits);
             if (next.do === "give_up") { err.message = `${err.message} (Auto ${next.why}.)`; throw err; }
             if (next.do === "wait") {

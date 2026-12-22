@@ -151,7 +151,7 @@ export async function agentDetail(id: CrewId) {
   const costs = runs.map((r) => questCost(r));
   ensureWorkspace(id);
   const memoryFile = workspace(id).memory;
-  const mcp = takesQuests(id) ? await mcpToolsFor(id) : []; // Velocity's crew member works the app, and no connector
+  const mcp = takesQuests(id) ? await mcpToolsFor(id, undefined, { looking: true }) : []; // Velocity's crew member works the app, and no connector
   // Runs from before runs were linked to transcripts: find the session that ended during the run.
   const sessions = recentSessions(id, 2000);
   const linked = runs.map((r) => {
