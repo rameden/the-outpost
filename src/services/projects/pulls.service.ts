@@ -65,17 +65,6 @@ async function ghIn(dir: string, args: string[]): Promise<string> {
 export type PrDraft = { title: string; body: string; branch: string; existing: { number: number; url: string } | null; handEdits?: { files: number; rewritten: boolean }; as?: GithubIdentity };
 const MAX_FILES = 40;
 
-// The checks the camp ran for this folder after the last change, as they ended ("✓ npm test").
-export function checksIn(reply: string, link: string): string[] {
-  const out: string[] = [];
-  const lines = reply.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].startsWith(`Automatic checks in links/${link} `)) continue;
-    for (let j = i + 1; j < lines.length && lines[j].trim(); j++) if (/^[✓✗⚠⊘] /.test(lines[j])) out.push(lines[j].trim());
-  }
-  return out;
-}
-
 // expedition: the run whose card you clicked (it says which conversation this is). base: the
 // commit the work started from; without it, everything the branch has that its upstream's default doesn't.
 // The conversation a worktree's work is in: the run named, else the latest that worked in it.
@@ -151,9 +140,10 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
   else parts.push("## Summary\n" + (forTicket || (first ? clip(first.task.replace(/^@\w+\s+/, ""), 600) : "(Say what this changes and why.)")));
   // Left unticked on purpose: you tick what you've checked yourself.
   if (ticket?.criteria.length) parts.push("## Acceptance criteria\n" + ticket.criteria.map((c) => `- [ ] ${c}`).join("\n"));
-  const checks = last ? checksIn(last.reply, w.link) : [];
-  parts.push("## Checks\n" + (checks.length ? checks.map((c) => `- ${c[0] === "✓" ? "Passed" : c[0] === "⚠" ? "Failing, as it was before this change" : c[0] === "⊘" ? "Not known" : "FAILED"}: \`${c.slice(2)}\``).join("\n") + `\n\n(Run by Outpost ${OUTPOST.name} after the last change.)`
-    : "No automatic checks ran for this change."));
+  // From the run's own record of them, never read back out of its reply: what a check printed is in there too, and any of it could be made to look like a result.
+  const checks = last?.checks?.[w.link] ?? [];
+  parts.push("## Checks\n" + (checks.length ? checks.map((c) => `- ${c.mark === "✓" ? "Passed" : c.mark === "⚠" ? "Failing, as it was before this change" : c.mark === "⊘" ? "Not known" : "FAILED"}: \`${c.command}\``).join("\n") + `\n\n(Run by Outpost ${OUTPOST.name} after the last change.)`
+    : "No automatic checks are on record for this change."));
   if (byHand.files.length) parts.push(handEditsSection(byHand.files));
   // Without a write-up, the crew's reply as it was, under its own heading.
   if (!written && notes) parts.push("## Notes from the run\n" + notes);

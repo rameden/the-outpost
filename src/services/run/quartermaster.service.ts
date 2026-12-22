@@ -27,8 +27,8 @@ import { emit } from "./events.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { bringIntoScope, hold, inScope, steer, steeringOver, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, currentClaims, currentWorkspaces, stopsWithCall, withExpedition, withQuest, withQuestFolders, type FolderClaims, type Steering, type Work, type Workspace } from "./context.service.js";
-import { uncheckedSaid } from "../projects/verify.service.js";
+import { bringIntoScope, hold, inScope, steer, steeringOver, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, currentClaims, currentWorkspaces, stopsWithCall, withExpedition, withQuest, withQuestFolders, wouldHaveAsked, type FolderClaims, type Headless, type Steering, type Work, type Workspace } from "./context.service.js";
+import { uncheckedSaid, type ChecksReport } from "../projects/verify.service.js";
 import { folderHolder, foldersToLock, lockFolders, tryLockFolder } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
 import { restoreWorkspaces, tryGit, workspaceStatus } from "../projects/repos.service.js";
@@ -184,7 +184,10 @@ const askUser: Tool = {
     input_schema: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
   },
   run: async ({ question }) => {
-    if (campMode.unattended) return "Nobody is here to answer (this run was started by a scheduled job or a trigger). Make a sensible assumption and say so in your report.";
+    if (campMode.unattended) {
+      wouldHaveAsked("question", String(question));
+      return "Nobody is here to answer (this run wasn't started by someone at the page). Make a sensible assumption and say so in your report.";
+    }
     const answer = await ask({ kind: "question", title: say("❓ The Quartermaster asks:"), body: String(question) });
     return answer ? `The user answered: "${answer}"` : "The user gave no answer. Make a sensible assumption and say so.";
   },
@@ -779,6 +782,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         const again = await go(mergeBrief(tree.link, met.conflicts));
         back.text += `\n\n(When ${spec.name}'s changes were merged back they met other work in the same lines, so ${spec.name} was sent back to make the two fit, and reported:)\n${again.text}`;
         if (again.checks) back.checks = again.checks;
+        back.ran = { ...back.ran, ...again.ran };
         for (const u of again.unchecked) if (!back.unchecked.some((b) => b.link === u.link)) back.unchecked.push(u);
         if (again.result.status !== "done") { put(tree.link, { ...own[tree.link], base: tree.base }); return undo(`${spec.name} was sent back to make them fit and didn't finish (${again.result.status.replace(/_/g, " ")})`); }
         const marked = markersLeft(met.tree, met.conflicts);
@@ -791,6 +795,12 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
       if (senderNote) back.text = `${senderNote}\n\n${back.text}`;
       emit({ type: "return", ...me, status });
       for (const u of back.unchecked) (exp.unchecked ??= new Map()).set(u.link, u.found);
+      // What the checks said of each folder as it stands now: the last to change it has the word, and
+      // work that isn't in the folder has none (kept).
+      if (!kept) {
+        for (const u of back.unchecked) exp.checks?.delete(u.link);
+        for (const [link, ran] of Object.entries(back.ran)) (exp.checks ??= new Map()).set(link, ran);
+      }
       // A review counts when there was a change to review: the Warden, back with its report, after files changed.
       if (spec.id === "warden" && status === "done" && codeChanged(exp.earlier).length) exp.reviewed = true;
       return kept ? { ...back, kept } : back;
@@ -1043,7 +1053,7 @@ async function sessionStart(isNew: boolean, who: { name: string; emoji: string }
 export async function runExpedition(
   task: RequestContent,
   opts: { job?: string; extraSystem?: string; displayTask?: string; source?: SessionSource; attached?: Attachment[]; signal?: AbortSignal;
-    id?: string; unattended?: boolean; replyTo?: string; workspaces?: Record<string, Workspace>; steering?: Steering;
+    id?: string; unattended?: boolean; headless?: Headless; replyTo?: string; workspaces?: Record<string, Workspace>; steering?: Steering;
     resume?: boolean;    // this is a Resume of the run it replies to (yours, or the outpost's after a restart), not a new message after it
     stillRunning?: (expedition: string) => boolean;
     // project: the project the conversation is filed under. links: folders attached beyond the
@@ -1063,7 +1073,7 @@ export async function runExpedition(
     approvedPlan?: { text: string; ask: string }; // a plan you approved earlier to start later, being started now
     nextStep?: NextStep } = {} // a next step offered at the end of the run this replies to, sent with its button: it goes out with no turn of the Quartermaster's
 ): Promise<AgentResult> {
-  const exp: Expedition = { planApproved: !APPROVE_PLANS || !!opts.unattended || !!opts.approvedPlan, job: opts.job };
+  const exp: Expedition = { planApproved: !APPROVE_PLANS || (!!opts.unattended && !opts.headless) || !!opts.approvedPlan, job: opts.job };
   // Scheduled runs start from JOB_DEFAULTS (cheap), interactive ones from QM_DEFAULTS; how you've
   // set the Quartermaster in mission control comes ahead of either. What a job sets for itself
   // comes ahead of that too: it was chosen for that job.
@@ -1107,7 +1117,7 @@ export async function runExpedition(
   const carries = follows ? carryOn(turn.thread, id, opts.replyTo!, !follows.picksUp) : undefined;
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, headless: opts.headless, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, async () => {
       // The way back into this run for a step the user sends again from the page (retryStep).
       const re: Reentry = exp.reentry = { enter: AsyncLocalStorage.snapshot(), steering: opts.steering, sent: new Map(), again: new Set(), out: new Set(), late: [] };
       liveRuns.set(id, exp);
@@ -1161,7 +1171,7 @@ export async function runExpedition(
     // A next step offered stands only on a run that finished, and one that's on record to be sent from.
     const next = kept && result.status === "done" ? exp.next : undefined;
     const choices = result.status === "done" ? exp.choices : undefined; // (shown on a finished run only, as a next step is)
-    if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}), ...(next ? { next } : {}), ...(choices ? { choices } : {}) });
+    if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}), ...(next ? { next } : {}), ...(choices ? { choices } : {}), ...(exp.checks?.size ? { checks: Object.fromEntries(exp.checks) } : {}) });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, ...(next ? { next: { id: next.id, label: next.label, who: next.who } } : {}), ...(choices ? { choices } : {}), workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
@@ -1410,6 +1420,7 @@ export async function runDirect(
     project?: string; links?: string[]; without?: string[]; jira?: string; linear?: string; ticket?: string; model?: string; by?: string;
     aside?: boolean;    // aside: stepping into someone else's conversation for one turn
     resume?: boolean;   // resume: a Resume of the run it replies to (see runExpedition)
+    headless?: Headless; // from the command line (headless.ts)
     unattended?: boolean } = {} // unattended: nobody is at the page (a trigger fired it): what needs a yes is refused, as on a scheduled job
 ): Promise<AgentResult | null> {
   const who = findCrew(adventurer);
@@ -1428,6 +1439,7 @@ export async function runDirect(
   for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, text: `${text}` });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();
+  let ran: ChecksReport["ran"] = {};
   emit({ type: "dispatch", who: spec.name, emoji: spec.emoji, questId, expeditionId: id });
   const note = say("(Sent directly by the user, not the Quartermaster.)\n\n");
   const content: RequestContent = typeof task === "string"
@@ -1440,7 +1452,7 @@ export async function runDirect(
   if (follows && more.aside) followed(turn.thread, id, replyTo!);
   const carries = !follows ? undefined : more.aside ? [] : carryOn(turn.thread, id, replyTo!, !follows.picksUp);
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, headless: more.headless, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {
       // One writer at a time in a linked folder, here too: another conversation may be working in it.
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
       // Talking to a crew member yourself takes every folder it could change before it starts, all
@@ -1454,9 +1466,10 @@ export async function runDirect(
         const setup = await setUpWorkspaces(workspaces, { who: spec.name, emoji: spec.emoji });
         const opening = await sessionStart(!thread, spec);
         const extraSystem = [setup, restored.length ? restoredNote(restored) : "", opening, more.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined;
-        const { result: r, checks, text } = await questWithChecks(spec, questId,
+        const { result: r, checks, text, ran: ended } = await questWithChecks(spec, questId,
           (task) => runAgent(spec, task ?? content, { depth: 1, source, extraSystem }),
           (run, task, from) => logQuest("quest", spec.name, task ?? shown, from, run, undefined, where.project));
+        ran = ended;
         if (checks) emit({ type: "text", who: spec.name, emoji: spec.emoji, depth: 1, questId, text: checks });
         return { ...r, text: checks ? `${text}\n\n${checks}` : text };
       } finally {
@@ -1464,7 +1477,7 @@ export async function runDirect(
       }
     }, true)); // you're talking to them yourself: the conversation's model is theirs
     closeRun(turn.thread, id, leftBy(result.status, signal));
-    recordTurn({ ...turn, reply: result.text, status: result.status });
+    recordTurn({ ...turn, reply: result.text, status: result.status, ...(Object.keys(ran).length ? { checks: ran } : {}) });
     emit({ type: "return", who: spec.name, emoji: spec.emoji, status: result.status, questId, expeditionId: id });
     await endOfRun(id);
     emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope)) });

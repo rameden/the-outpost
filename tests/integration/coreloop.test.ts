@@ -536,7 +536,7 @@ test("a folder with no checks says so: nothing ran, here is what could, and nobo
   assert.throws(() => readFileSync(join(repo, "ran.txt")), "found commands are not run unless that is turned on");
 
   out = await run("exp-docs", "q-docs", `${L}/docs/guide.md`);
-  assert.deepEqual(out, { text: "", unchecked: [] }, "a docs-only change isn't flagged");
+  assert.deepEqual(out, { text: "", unchecked: [], ran: {} }, "a docs-only change isn't flagged");
 
   setLinkVerify(link.name, ["test -f package.json"]);
   out = await run("exp-set", "q-set", `${L}/src/c.ts`);

@@ -62,13 +62,14 @@
 // - Exit 2 blocks, and what it wrote to stderr is the reason the model reads.
 // - Anything else is the hook's own failure: the feed shows it, and nothing is blocked.
 
+import type { CheckRan } from "../../stores/threads.store.js";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { campPath, runShell, sandboxOn, sandboxPlanFor, type Tool, type ToolOutput } from "../../tools/tools.tool.js";
 import { linkRoot, linkedDisplayPath, loadLinks, type Link } from "../projects/links.service.js";
 import { afterWrite, filesWrittenBy, treeChanges, workingTree } from "./checkpoints.service.js";
-import { currentExpeditionId, currentQuestId, currentRunKey, currentSignal, currentThread, isUnattended } from "./context.service.js";
+import { currentExpeditionId, currentQuestId, currentRunKey, currentSignal, currentThread, maybeUnattended } from "./context.service.js";
 import { campHooksSaved } from "../outposts/settings.service.js";
 import { outpostDir } from "../../config/paths.js";
 import { w } from "../crew/words.service.js";
@@ -201,7 +202,7 @@ export async function runHook(hook: RunningHook, payload: HookPayload, cwd: stri
 // commands do; a repository's always in it, and not at all where there's none. In an unattended run
 // a folder's own are held to that too: the command is yours, but what it runs is code in the folder,
 // which the run may just have changed. (The camp's hooks run in the outpost's folder, not in a project.)
-export function hookSandbox(hook: RunningHook, cwd: string, available = sandboxAvailable(), unattended = isUnattended()): { plan?: SandboxPlan } | { refused: string } {
+export function hookSandbox(hook: RunningHook, cwd: string, available = sandboxAvailable(), unattended = maybeUnattended()): { plan?: SandboxPlan } | { refused: string } {
   if (!hook.repo && unattended && !(CAMP_HOOK_EVENTS as readonly HookEvent[]).includes(hook.event)) {
     return available ? { plan: sandboxPlanFor(cwd) } : { refused: `nobody is watching this run, so hooks run only inside the sandbox, and this machine has none, so it wasn't run. ${SANDBOX_NEEDS}` };
   }
@@ -431,7 +432,7 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
           }
           // Your own hook may be what keeps a call from being made, and unattended runs put it in the
           // sandbox: one that couldn't do its work there doesn't let the call through.
-          if (o.kind === "error" && !hook.repo && isUnattended()) {
+          if (o.kind === "error" && !hook.repo && maybeUnattended()) {
             say(me, `⛔ hook: ${hook.command} (${o.why}); ${name} wasn't run`);
             throw new Error(`A hook in links/${link.name} (${hook.command}) that checks ${name} couldn't do its work, and nobody is watching this run, so ${name} wasn't run: ${o.why}`);
           }
@@ -575,8 +576,11 @@ async function stopFiles(runKey: string, link: Link, written: string[], said: (t
 // the quest's checks right after an in-loop pass don't run them again on the very same files.
 const passedOn = new Map<string, string>(); // `${runKey}|${link}` → the files' fingerprints when they passed
 type Who = { who: string; emoji: string; questId?: string };
+// What a hook said is set in from the margin, as a command's output is: only the camp writes a mark there.
+type HookLine = CheckRan & { text: string };
+const inset = (said: string) => tail(said, SAID_MAX).split("\n").map((l) => `  ${l}`).join("\n");
 // written: the files the run's file tools wrote there; what else changed in the folder is added.
-export async function stopHooks(runKey: string, link: Link, written: string[], at: { who: Who; depth: number; crew?: string; again?: boolean }): Promise<string[]> {
+export async function stopHooks(runKey: string, link: Link, written: string[], at: { who: Who; depth: number; crew?: string; again?: boolean }): Promise<HookLine[]> {
   if (!written.length && !workedBefore(runKey, link)) return [];
   const hooks = hooksOf(link, (text) => emit({ type: "notice", ...at.who, depth: at.depth, text })).filter((h) => h.event === "Stop");
   if (!hooks.length) return [];
@@ -586,12 +590,13 @@ export async function stopHooks(runKey: string, link: Link, written: string[], a
   const prints = files.map((abs) => `${abs} ${fingerprint(abs)}`).sort().join("\n");
   if (passedOn.get(key) === prints) {
     emit({ type: "notice", ...at.who, depth: at.depth, text: `✓ Stop hooks in links/${link.name}: they passed on these same files already` });
-    return hooks.map((h) => `✓ hook: ${h.command} (it passed when ${at.who.who} stopped, and nothing has changed since)`);
+    return hooks.map((h) => ({ mark: "✓", command: `hook: ${h.command}`, text: `✓ hook: ${h.command} (it passed when ${at.who.who} stopped, and nothing has changed since)` }));
   }
   passedOn.delete(key);
   const cwd = linkRoot(link);
   const run = { expedition: currentExpeditionId(), quest: currentQuestId(), crew: at.crew };
-  const lines: string[] = [];
+  const lines: HookLine[] = [];
+  const add = (mark: CheckRan["mark"], hook: RunningHook, after = "") => lines.push({ mark, command: `hook: ${hook.command}`, text: `${mark} hook: ${hook.command}${after}` });
   let allPassed = true;
   for (const hook of hooks) {
     if (currentSignal()?.aborted) { allPassed = false; break; }
@@ -600,14 +605,15 @@ export async function stopHooks(runKey: string, link: Link, written: string[], a
     const said = (text: string) => emit({ type: "notice", ...at.who, depth: at.depth, text });
     if (o.kind === "block") {
       allPassed = false;
-      lines.push(`✗ hook: ${hook.command}\n${isUnattended() ? "(This run is unattended, so it ran in the sandbox: no network, and nothing written outside the folder and the temp folders. If that's why it failed, say so and leave the code alone.)\n" : ""}${tail(o.reason, SAID_MAX)}`);
+      add("✗", hook, `\n${maybeUnattended() ? "(This run is unattended, so it ran in the sandbox: no network, and nothing written outside the folder and the temp folders. If that's why it failed, say so and leave the code alone.)\n" : ""}${inset(o.reason)}`);
       said(`✗ hook: ${hook.command}`);
     } else if (o.kind === "error") {
       allPassed = false;
-      lines.push(o.notRun ? `⊘ hook: ${hook.command} (not run: ${o.why})` : `⚠ hook: ${hook.command} (the hook itself failed: ${o.why}. It isn't held against this work.)`);
+      if (o.notRun) add("⊘", hook, ` (not run: ${o.why})`);
+      else add("⚠", hook, ` (the hook itself failed: ${o.why.replace(/\n/g, "\n  ")}. It isn't held against this work.)`);
       said(`${o.notRun ? "⊘" : "⚠"} hook: ${hook.command} (${o.why})`);
     } else {
-      lines.push(`✓ hook: ${hook.command}${o.context ? `\n  ${tail(o.context, SAID_MAX)}` : ""}`);
+      add("✓", hook, o.context ? `\n${inset(o.context)}` : "");
       said(`✓ hook: ${hook.command}`);
     }
   }
@@ -625,14 +631,15 @@ export async function stopHooksFor(runKey: string, at: { who: Who; depth: number
   if (!links.length) return null;
   const written = filesWrittenBy(runKey);
   const blocks: string[] = [];
+  let failed = false;
   for (const link of links) {
     const files = written.filter((abs) => linkedDisplayPath(abs)?.startsWith(`links/${link.name}/`));
     const lines = await stopHooks(runKey, link, files, at);
-    if (lines.length) blocks.push(`Stop hooks in links/${link.name}:\n${lines.join("\n")}`);
+    if (lines.length) blocks.push(`Stop hooks in links/${link.name}:\n${lines.map((l) => l.text).join("\n")}`);
+    failed ||= lines.some((l) => l.mark === "✗");
   }
   if (!blocks.length) return null;
-  const text = blocks.join("\n\n");
-  return { text, failed: /^✗ /m.test(text) };
+  return { text: blocks.join("\n\n"), failed };
 }
 
 // What the model reads when a Stop hook blocked it from finishing.

@@ -10,7 +10,10 @@
 // quest has just changed. So in an unattended run, whose task may be someone else's words, they
 // always run in the sandbox, whatever the approval level, and where the machine has none they don't
 // run at all, which the report says (checkBox). A check the sandbox stopped (it needs the network,
-// say) is marked ⊘: neither passed nor held against the work, and nobody is sent back for it.
+// say) is marked ⊘, neither passed nor held against the work, only when it was stopped in the same
+// way before the work began (a quest in its own worktree). What it prints can't settle that by
+// itself: the folder's code writes it, and "operation not permitted" is as easily printed as meant.
+// With no "before" to go by it's a ✗, with a note that the sandbox may be why.
 //
 // A folder with no checks set up: the camp doesn't stay silent about it. It looks for likely ones
 // there (package.json scripts, a Makefile, Cargo, Go) and the report says that nothing was checked
@@ -32,9 +35,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { filesWrittenBy, snapshotBeforeShell } from "../run/checkpoints.service.js";
-import { currentSignal, currentWorkspaces, isUnattended } from "../run/context.service.js";
+import { currentSignal, currentWorkspaces, maybeUnattended } from "../run/context.service.js";
 import { emit } from "../run/events.service.js";
-import { linkRoot, linkedDisplayPath, loadLinks } from "./links.service.js";
+import { linkRoot, linkedDisplayPath, loadLinks, type Link } from "./links.service.js";
 import { asItWas, Adrift } from "./questtrees.service.js";
 import { runFoundChecksOn } from "../outposts/settings.service.js";
 import { autoApproval, shellRule } from "../run/shell.service.js";
@@ -42,6 +45,8 @@ import { godOn, runShell, sandboxOn, sandboxPlanFor } from "../../tools/tools.to
 import { w } from "../crew/words.service.js";
 import { hooksOf, stopHooks, workedBefore } from "../run/hooks.service.js";
 import { sandboxKind, SANDBOX_NEEDS, type SandboxPlan } from "../run/sandbox.service.js";
+import { refusedSince } from "../run/netproxy.service.js";
+import type { CheckRan } from "../../stores/threads.store.js";
 
 const CHECK_TIMEOUT_MS = 10 * 60_000; // (a Stop hook's too: TIMEOUT_MS in hooks.service.ts)
 const TAIL = 3000;
@@ -85,11 +90,18 @@ export function noChecksNote(link: string, found: string[], campMade = false): s
     : ` The ${w("camp")} found none there it could suggest.`);
 }
 
+// Whether a folder's checks would run after a change there: set up for it (commands or Stop hooks),
+// or found in it and let run (Settings, or a project the camp started).
+const hasStops = (link: Link) => hooksOf(link).some((h) => h.event === "Stop");
+const foundRun = (link: Link, found: string[]) => found.length > 0 && (runFoundChecksOn() || (!!link.campMade && found.every(runsUnasked)));
+
 // What's said instead, by the camp itself, for a run nobody was watching on a machine with no sandbox:
-// its checks weren't run, set up or not (checkBox).
+// the checks that would have run weren't (checkBox).
 export function uncheckedSaid(link: string, found: string[], campMade = false, o: { unattended?: boolean; kind?: ReturnType<typeof sandboxKind> } = {}): string {
-  const box = found.length ? checkBox(".", o) : {};
-  return "refused" in box ? `The checks for links/${link} weren't run, so nothing checked the changes there. ${box.refused} Run them yourself: ${found.map((c) => "`" + c + "`").join(", ")}.` : noChecksNote(link, found, campMade);
+  const at = loadLinks().find((l) => l.name === link);
+  const due = !!at && (!!at.verify?.length || hasStops(at) || foundRun(at, found));
+  const box = found.length && due ? checkBox(".", o) : {};
+  return "refused" in box ? `The checks for links/${link} weren't run, so nothing checked the changes there. ${box.refused} ${READ_FIRST} Then run them yourself: ${found.map((c) => "`" + c + "`").join(", ")}.` : noChecksNote(link, found, campMade);
 }
 
 // Whether a command would run without asking under your own choices: never past your deny or ask
@@ -97,7 +109,9 @@ export function uncheckedSaid(link: string, found: string[], campMade = false, o
 export const runsUnasked = (command: string) => !shellRule(command) && (sandboxOn() || godOn() || autoApproval(command) === "yours");
 
 // unchecked: the folders a quest changed that had no checks to run, each with the likely ones found there.
-export type ChecksReport = { text: string; unchecked: { link: string; found: string[]; campMade?: boolean }[] };
+// ran: each check and how it ended, by folder. What needs the results reads them here, never out of
+// the text, where they stand beside what the folder's own code printed.
+export type ChecksReport = { text: string; unchecked: { link: string; found: string[]; campMade?: boolean }[]; ran: Record<string, CheckRan[]> };
 
 // What a failing run says failed: its lines that name a failure, without what differs from run to
 // run (colours, how long it took) or grows with work that passes (how many passed, the total).
@@ -120,10 +134,10 @@ export function sameFailure(before: string, after: string): boolean {
   return now.size > 0 && [...now].every((l) => was.has(l));
 }
 
-// Where a folder's checks run: attended, in the sandbox when it's on; unattended, always in it, or
-// not at all where the machine has none.
+// Where a folder's checks run: attended, in the sandbox when it's on; unattended, or where nothing
+// says (outside a run), always in it, or not at all where the machine has none.
 export function checkBox(dir: string, o: { unattended?: boolean; kind?: ReturnType<typeof sandboxKind> } = {}): { plan?: SandboxPlan } | { refused: string } {
-  if (!(o.unattended ?? isUnattended())) return { plan: sandboxOn() ? sandboxPlanFor(dir) : undefined };
+  if (!(o.unattended ?? maybeUnattended())) return { plan: sandboxOn() ? sandboxPlanFor(dir) : undefined };
   if ((o.kind !== undefined ? o.kind : sandboxKind()) === null) return { refused: `Nobody is watching this run, so its checks run only inside the sandbox, and this machine has none. ${SANDBOX_NEEDS}` };
   return { plan: sandboxPlanFor(dir) };
 }
@@ -134,9 +148,17 @@ export function sandboxInTheWay(out: string, kind = sandboxKind()): string | nul
   const line = out.split("\n").find((l) => said.test(l) || (kind === "bwrap" && /\bECONNREFUSED\b|connection refused/i.test(l)));
   return line === undefined ? null : line.trim().slice(0, 200);
 }
-// (A socket or a temp file is named for the process: /tmp/tsx-502/97345.pipe.)
-const noNumbersInPaths = (out: string) => out.replace(/\/\S+/g, (p) => p.replace(/\d+/g, "#"));
+// (A socket or a temp file is named for the process: /tmp/tsx-502/97345.pipe. Only those: a number in
+// the path of a test says which test it is.)
+const sameSockets = (out: string) => out.replace(/\/\S+\.(pipe|sock)\b/g, (p) => p.replace(/\d+/g, "#"));
 const BOXED = "This run is unattended, so its checks run in the sandbox: no network, and nothing written outside the folder and the temp folders.";
+const READ_FIRST = "What they run was just changed with nobody watching, so read the changes first.";
+const BY_HAND = "Tell the user to run it by hand, and to read the changes first: what it runs was just changed with nobody watching.";
+// The documented way to let a check reach the network (macOS: netproxy.service.ts).
+const letIn = () => (sandboxKind() === "seatbelt" ? ` If it needs the network, the user can name its hosts in Settings → Approvals, under "Hosts the sandbox can reach" (shell.allowHosts).` : "");
+// What a command printed, set in from the margin, where only the camp writes: a line of it that
+// starts with ✓ isn't one of the results.
+const printed = (out: string) => (out.length > TAIL ? "…" + out.slice(-TAIL) : out).split("\n").map((l) => `  ${l}`).join("\n");
 const failedRun = (out: string) => /^(Exit code|Couldn't run|Stopped)/.test(out);
 
 // again: the crew member was sent back by a failing check already (a Stop hook reads it as stop_hook_active).
@@ -145,6 +167,7 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
   const touched = written.map((abs) => linkedDisplayPath(abs) ?? "");
   const blocks: string[] = [];
   const unchecked: ChecksReport["unchecked"] = [];
+  const ran: ChecksReport["ran"] = {};
   for (const link of loadLinks()) {
     const here = touched.filter((p) => p.startsWith(`links/${link.name}/`));
     if (!here.length) {
@@ -152,7 +175,9 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
       // the folder's Stop hooks look at what changed in it since the run first worked there.
       if (workedBefore(runKey, link) && !currentSignal()?.aborted) {
         const lines = await stopHooks(runKey, link, [], { who, depth: 1, crew: opts.crew, again: opts.again });
-        if (lines.length) blocks.push(`Automatic checks in links/${link.name} (run by the ${w("camp")} after the changes):\n${lines.join("\n")}`);
+        if (!lines.length) continue;
+        ran[link.name] = lines.map(({ mark, command }) => ({ mark, command }));
+        blocks.push(`Automatic checks in links/${link.name} (run by the ${w("camp")} after the changes):\n${lines.map((l) => l.text).join("\n")}`);
       }
       continue;
     }
@@ -164,8 +189,7 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
     if (!commands.length && !stops) {
       if (here.every(isDoc)) continue; // only writing changed: nothing to check
       const found = likelyChecks(dir);
-      const own = !!link.campMade && found.length > 0 && found.every(runsUnasked);
-      if ((!runFoundChecksOn() && !own) || !found.length) {
+      if (!foundRun(link, found)) {
         unchecked.push({ link: link.name, found, ...(link.campMade ? { campMade: true } : {}) });
         blocks.push(noChecksNote(link.name, found, link.campMade));
         continue;
@@ -179,14 +203,16 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
     if ("refused" in box) {
       const hooks = stops ? hooksOf(link).filter((h) => h.event === "Stop").map((h) => `hook: ${h.command}`) : [];
       const skipped = [...commands, ...hooks];
+      ran[link.name] = skipped.map((command) => ({ mark: "⊘", command }));
       emit({ type: "notice", ...who, depth: 1, text: `⊘ checks in links/${link.name} weren't run: ${box.refused}` });
       unchecked.push({ link: link.name, found: skipped, ...(link.campMade ? { campMade: true } : {}) });
-      blocks.push(`Automatic checks in links/${link.name} were NOT run, so nothing here is checked. ${box.refused} Tell the user that, and which to run themselves:\n${skipped.map((c) => `⊘ ${c} (not run)`).join("\n")}`);
+      blocks.push(`Automatic checks in links/${link.name} were NOT run, so nothing here is checked. ${box.refused} ${READ_FIRST} Tell the user that, and which to run themselves:\n${skipped.map((c) => `⊘ ${c} (not run)`).join("\n")}`);
       continue;
     }
-    const boxed = isUnattended();
+    const boxed = maybeUnattended();
     await snapshotBeforeShell(dir, linkedDisplayPath, who.who); // a check can change files too (a formatter, codegen)
     const lines: string[] = [];
+    const ended: CheckRan[] = (ran[link.name] = []);
     const run = (command: string) => runShell(command, { signal: currentSignal(), cwd: dir, timeoutMs: CHECK_TIMEOUT_MS, sandbox: box.plan });
     // The quest's own worktree, if that's where it worked: what it was cut from is its "before".
     const ws = currentWorkspaces()[link.name];
@@ -194,9 +220,12 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
     for (const command of commands) {
       if (currentSignal()?.aborted) break;
       emit({ type: "tool", ...who, depth: 1, tool: "check", input: `${command}  (links/${link.name})` });
+      const from = Date.now();
       const out = await run(command);
+      const refused = boxed ? refusedSince(from) : [];
       const failed = failedRun(out);
       if (!failed) {
+        ended.push({ mark: "✓", command });
         lines.push(`✓ ${command}`);
         emit({ type: "notice", ...who, depth: 1, text: `✓ check: ${command}` });
         continue;
@@ -209,31 +238,40 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
       }
       const wasFailing = before !== null && failedRun(before) && !before.startsWith("Stopped");
       const same = wasFailing && sameFailure(before!, out);
-      // The sandbox was in its way. Where there's a "before", that has to have failed alike: a check
-      // that passed in the sandbox then, and doesn't now, was broken by the work.
-      const stopped = boxed && (!cut || (wasFailing && sameFailure(noNumbersInPaths(before!), noNumbersInPaths(out)))) ? sandboxInTheWay(out) : null;
-      if (stopped) {
-        lines.push(`⊘ ${command} (the sandbox stopped it)\n  (${BOXED} It says: "${stopped}". So whether this passes isn't known: it isn't held against this work, and nobody is sent back for it. Tell the user it has to be run by hand.)\n${out.length > TAIL ? "…" + out.slice(-TAIL) : out}`);
+      // The sandbox was in its way, and was before these changes too, in the same way and no other.
+      // Only that says so: what the command printed is the folder's own word, and a host the sandbox
+      // refused is one any test can ask for. Those two are told to whoever reads the ✗, and settle nothing.
+      const blamed = boxed ? sandboxInTheWay(out) : null;
+      if (blamed && wasFailing && sameFailure(sameSockets(before!), sameSockets(out))) {
+        ended.push({ mark: "⊘", command });
+        lines.push(`⊘ ${command} (the sandbox stopped it)\n  (${BOXED} It says: "${blamed}", and it was stopped in the same way before these changes were made. So whether this passes isn't known: it isn't held against this work, and nobody is sent back for it. ${BY_HAND}${letIn()})\n${printed(out)}`);
         emit({ type: "notice", ...who, depth: 1, text: `⊘ check: ${command} (the sandbox stopped it, so it isn't known whether it passes)` });
         continue;
       }
       if (same) {
+        ended.push({ mark: "⚠", command });
         const said = [...failureLines(out)].slice(0, 12).map((l) => `  ${l}`).join("\n");
         lines.push(`⚠ ${command}\n  (It fails, and it failed in the same way before these changes were made: run again by the ${w("camp")} on the folder as it was. It isn't held against this work, and nobody is sent back for it. Tell the user it's failing.)\n${said}`);
         emit({ type: "notice", ...who, depth: 1, text: `⚠ check: ${command} (already failing before these changes)` });
         continue;
       }
-      const note = wasFailing ? `(This command was already failing before these changes, but not in the same way: what's below includes something new.)\n` : boxed ? `(${BOXED} If that's why it failed, say so and leave the code alone.)\n` : "";
-      lines.push(`✗ ${command}\n${note}${out.length > TAIL ? "…" + out.slice(-TAIL) : out}`);
+      const note = wasFailing ? `(This command was already failing before these changes, but not in the same way: what's below includes something new.)\n` : "";
+      const why = boxed ? `(${BOXED}${blamed ? ` It says: "${blamed}", which may be the sandbox stopping it. That can't be told for certain here, so it stands as failed.` : ""}${refused.length ? ` While it ran, the sandbox refused: ${refused.slice(0, 5).join(", ")}.` : ""} If that's why it failed, say so and leave the code alone. ${BY_HAND}${blamed || refused.length ? letIn() : ""})\n` : "";
+      ended.push({ mark: "✗", command });
+      lines.push(`✗ ${command}\n${note}${why}${printed(out)}`);
       emit({ type: "notice", ...who, depth: 1, text: `✗ check: ${command}` });
     }
     if (stops && !currentSignal()?.aborted) {
       const files = written.filter((_, i) => touched[i].startsWith(`links/${link.name}/`));
-      lines.push(...await stopHooks(runKey, link, files, { who, depth: 1, crew: opts.crew, again: opts.again }));
+      for (const l of await stopHooks(runKey, link, files, { who, depth: 1, crew: opts.crew, again: opts.again })) {
+        lines.push(l.text);
+        ended.push({ mark: l.mark, command: l.command });
+      }
     }
     if (lines.length) blocks.push(`${header}\n${lines.join("\n")}`);
+    else delete ran[link.name];
   }
-  return { text: blocks.join("\n\n"), unchecked };
+  return { text: blocks.join("\n\n"), unchecked, ran };
 }
 
 // The same, as the text that goes on the end of the quest's report.
