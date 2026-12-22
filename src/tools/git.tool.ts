@@ -51,8 +51,9 @@ const MAX_BYTES = 4_000_000;
 // case), at the top of the repository and in the folder git runs in.
 const EXCLUDES = [...SECRETS_UNREAD, `:(exclude,top,glob,icase)${CAMP}/**`, `:(exclude,top,icase)${CAMP}`, `:(exclude,glob,icase)${CAMP}/**`];
 
-// Where git runs: the folder it's given and the top of the repository, which a path can be told from.
-export type GitPlace = { dir: string; top: string };
+// Where git runs: the folder it's given and the top of the repository, which a path can be told from,
+// and the outposts' camps in that repository (campsUnder), refused however the case of one is written.
+export type GitPlace = { dir: string; top: string; camps: string[] };
 
 // Pathspec magic that only leaves things out (:!x, :^x, :(exclude,…)x) can name anything. The rest
 // (:/x, :(top)x, :(glob)x…) are other ways to write a path, which would have to be read as git does.
@@ -75,7 +76,7 @@ function refusedPath(arg: string, at?: GitPlace): string | null {
     for (const from of at ? [at.dir, at.top] : []) {
       const abs = resolve(from, path);
       if (inOwnCamp(abs)) return `${arg} is the ${w("camp")}'s private record, not part of the project's history.`;
-      if (otherCampOf(abs)) return `${arg} is another outpost's own records (its keys, settings and conversations) and is off limits.`;
+      if (otherCampOf(abs) || at!.camps.some((c) => inside(abs.toLowerCase(), c.toLowerCase()))) return `${arg} is another outpost's own records (its keys, settings and conversations) and is off limits.`;
     }
   }
   return null;
@@ -94,11 +95,11 @@ function campsUnder(top: string): string[] {
 const campExcludes = (top: string, camps: string[]) => camps.map((c) => `:(exclude,top,icase,literal)${relative(top, c)}`);
 // A diff of two folders by rev:path names files from there down, which those excludes don't match,
 // so a folder with an outpost's camp somewhere in it can't be compared that way.
-function holdsCamp(args: string[], at: GitPlace, camps: string[]): string | null {
+function holdsCamp(args: string[], at: GitPlace): string | null {
   for (const arg of args) for (let i = arg.indexOf(":"); i >= 0; i = arg.indexOf(":", i + 1)) {
     const path = arg.slice(i + 1);
     if (!path || path === "." || path === "./") continue;
-    if ([at.dir, at.top].some((from) => { const dir = resolve(from, path).toLowerCase(); return dir !== at.top.toLowerCase() && camps.some((c) => inside(c.toLowerCase(), dir)); }))
+    if ([at.dir, at.top].some((from) => { const dir = resolve(from, path).toLowerCase(); return dir !== at.top.toLowerCase() && at.camps.some((c) => inside(c.toLowerCase(), dir)); }))
       return `${arg} has an outpost's own records in it. Compare the two commits instead (diff <commit> <commit> -- <path>), which leaves them out.`;
   }
   return null;
@@ -203,11 +204,11 @@ export function gitFor(self: string): Tool {
       const said = await runGit(["-C", dir, "rev-parse", "--show-toplevel"], { cwd: process.cwd(), env: gitSafeEnv(), signal: currentSignal(), limitMs: TIMEOUT_MS, maxBuffer: MAX_BYTES });
       if (said.cut) return answerFor(said);
       const top = said.ok ? real(said.out.replace(/\n$/, "")) : real(dir); // (no repository: git says so itself)
-      const at = { dir: real(dir), top };
+      const camps = campsUnder(top);
+      const at = { dir: real(dir), top, camps };
       const badPath = refusedArgs(subcommand, args, at);
       if (badPath) return badPath;
-      const camps = campsUnder(top);
-      const heldCamp = subcommand === "diff" ? holdsCamp(args, at, camps) : null;
+      const heldCamp = subcommand === "diff" ? holdsCamp(args, at) : null;
       if (heldCamp) return heldCamp;
       const badRev = await refusedRevision(subcommand, args, async (rev) => {
         const r = await runGit(["-C", dir, "rev-parse", "--verify", "--quiet", "--end-of-options", rev], { cwd: process.cwd(), env: gitSafeEnv(), signal: currentSignal(), limitMs: TIMEOUT_MS, maxBuffer: MAX_BYTES });

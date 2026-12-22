@@ -573,6 +573,16 @@ function programsUnder(covers: string[], path: string): [at: string, args: strin
   return [...out];
 }
 
+// What a folder in a covered one needs of those above it, up to the cover: the repository it's part of
+// (its .git, the settings its files extend) and the packages installed above it (node_modules), which
+// programs look for there. Put back read-only with it; the rest of the covered folder stays unseen.
+function neededAbove(p: string, covers: string[]): string[] {
+  const cover = covers.find((c) => p !== c && within(p, c));
+  const out: string[] = [];
+  if (cover) for (let dir = dirname(p); dir !== cover; dir = dirname(dir)) out.push(...(existsSync(join(dir, ".git")) ? [dir] : []), ...(isDir(join(dir, "node_modules")) ? [join(dir, "node_modules")] : []));
+  return out;
+}
+
 // Linux: everything read-only, then the folders that hold sockets covered (socketFolders), the
 // writable folders and the sandbox's own temp folder (sandboxTemp, which outlives the command, as
 // /tmp in here doesn't) bound back writable, the read-only ones inside them bound read-only again,
@@ -598,7 +608,8 @@ export function bwrapArgs(plan: SandboxPlan, command: string, camps: OtherCamps 
   const bind = (p: string, forceReadOnly = false) => binds.set(p, !forceReadOnly && binds.get(p) !== false && writableAt(p));
   for (const p of [...writable, ...readOnly, ...again]) bind(p);
   // A folder the command only reads, when it's in one that's covered: put back, read-only.
-  for (const p of [...(plan.readable ?? []), ...(plan.envRoots ?? [])]) if (existsSync(p) && covers.some((c) => p !== c && within(p, c)) && nearest(writable, p) < 0) bind(p, true);
+  const read = [...(plan.readable ?? []), ...(plan.envRoots ?? [])].filter((p) => existsSync(p));
+  for (const p of [...read, ...[...read, ...writable].flatMap((r) => neededAbove(r, covers))]) if (covers.some((c) => p !== c && within(p, c)) && nearest(writable, p) < 0) bind(p, true);
   // Git's config, hooks, submodule repositories and what points at them, in each repository found
   // in the writable folders (bubblewrap can only cover what is already there,
   // so a repository made inside the sandbox isn't covered until the next command). Each .git, a

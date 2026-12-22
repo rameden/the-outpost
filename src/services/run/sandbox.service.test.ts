@@ -8,6 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("gitlook");
@@ -19,10 +20,16 @@ after(() => rl.close());
 
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-gitlook-")));
 after(() => rmSync(work, { recursive: true, force: true }));
+// And one outside the temp folders, which the Linux sandbox covers whole (node_modules/.cache is ignored
+// by git, and where tools keep throwaway files).
+const cache = fileURLToPath(new URL("../../../node_modules/.cache/", import.meta.url));
+mkdirSync(cache, { recursive: true });
+const away = realpathSync.native(mkdtempSync(join(cache, "outpost-sandbox-")));
+after(() => rmSync(away, { recursive: true, force: true }));
 let n = 0;
 // A project with a repository, a nested one, and a worktree's folder in its .git.
-function project() {
-  const root = join(work, `p${n++}`);
+function project(at = work) {
+  const root = join(at, `p${n++}`);
   for (const d of [".git/hooks", ".git/worktrees/wt", "libs/sub/.git", "src/deep", "node_modules/pkg"]) mkdirSync(join(root, d), { recursive: true });
   writeFileSync(join(root, ".git/config"), "[core]\n");
   writeFileSync(join(root, ".git/worktrees/wt/commondir"), "../..\n");
@@ -261,7 +268,7 @@ const noCamps = { homes: [], code: [], own: "" };
 const finder = (args: string[]) => (...seq: string[]) => args.findIndex((_, i) => seq.every((s, j) => args[i + j] === s));
 
 test("bwrapArgs: /tmp and the folders where programs keep their sockets are the command's own, and only what the plan names is put back in them", () => {
-  const run = project();
+  const run = project(away);
   for (const d of ["disk/mine", "disk/read", "disk/given", "other"]) mkdirSync(join(run, d), { recursive: true });
   const mine = join(run, "disk", "mine"), read = join(run, "disk", "read"), given = join(run, "disk", "given");
   under(run, () => {
@@ -278,7 +285,7 @@ test("bwrapArgs: /tmp and the folders where programs keep their sockets are the 
 });
 
 test("bwrapArgs: a socket open anywhere else is covered, one in a covered folder only where that part of it is put back", () => {
-  const run = project(), home = project(), mine = join(run, "mine");
+  const run = project(away), home = project(away), mine = join(run, "mine");
   mkdirSync(mine);
   const [inHome, inMine, inRun] = [join(home, "docker.sock"), join(mine, "agent.sock"), join(run, "bus2")];
   for (const p of [inHome, inMine, inRun]) writeFileSync(p, "");
@@ -288,6 +295,17 @@ test("bwrapArgs: a socket open anywhere else is covered, one in a covered folder
     assert.ok(at("--ro-bind", "/dev/null", inMine) > at("--bind", mine, mine));
     assert.equal(at("--ro-bind", "/dev/null", inRun), -1);
     assert.equal(at("--ro-bind", "/dev/null", join(home, "gone.sock")), -1, "one that's gone can't be mounted over");
+  });
+});
+
+test("bwrapArgs: a project in a covered folder gets the repository and the packages above it back too, read-only, and nothing else there", () => {
+  const run = project(away), mono = join(run, "disk", "mono"), mine = join(mono, "packages", "mine"), apart = join(run, "apart", "deep", "read");
+  for (const d of [join(mono, ".git"), mine, apart, join(run, "apart", "node_modules", "typescript"), join(run, "node_modules")]) mkdirSync(d, { recursive: true });
+  under(run, () => {
+    const at = finder(bwrapArgs({ writable: [mine], unreadable: [], envRoots: [apart] }, "true", noCamps, { sockets: [], path: "" }));
+    assert.ok(at("--ro-bind", mono, mono) > at("--tmpfs", run) && at("--bind", mine, mine) > at("--ro-bind", mono, mono), "the repository, with the project writable in it");
+    assert.ok(at("--ro-bind", join(run, "apart", "node_modules"), join(run, "apart", "node_modules")) > 0, "packages installed above");
+    for (const no of [run, join(run, "disk"), join(run, "apart"), join(run, "node_modules")]) assert.equal(at("--ro-bind", no, no), -1, no);
   });
 });
 
@@ -309,7 +327,7 @@ test("bwrapArgs: the names that say where a socket is are unset", () => {
 });
 
 test("bwrapArgs: programs PATH finds in a covered folder are put back: a link as the link it is, a folder read-only", () => {
-  const run = project(), store = project();
+  const run = project(away), store = project(away);
   mkdirSync(join(store, "sw", "bin"), { recursive: true });
   mkdirSync(join(run, "shells", "1", "bin"), { recursive: true });
   symlinkSync(store, join(run, "current"));
