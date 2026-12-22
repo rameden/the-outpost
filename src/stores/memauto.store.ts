@@ -8,6 +8,8 @@
 //                undo and veto: what earned trust and the breaker are worked out from. The last 500.
 //     breakers   the kinds and sources that are down a level since you undid or vetoed two of theirs in
 //                a week, until you raise them again; raised: when you last did, per key.
+//     unseenSaid when the feed was told that held changes are piling up with nobody to see them; gone
+//                once none is.
 
 import { changingFile, readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import type { AutoKind, Decision, Level } from "../services/memory/levels.service.js";
@@ -40,7 +42,7 @@ export type AutoChange = {
   undone?: string;
 };
 export type Breaker = { key: string; time: string };
-export type AutoFile = { changes: AutoChange[]; decisions: Decision[]; breakers: Breaker[]; raised: Record<string, string> };
+export type AutoFile = { changes: AutoChange[]; decisions: Decision[]; breakers: Breaker[]; raised: Record<string, string>; unseenSaid?: string };
 
 export function loadAuto(): AutoFile {
   const raw = readJsonFile(PATH, null) as any;
@@ -50,6 +52,7 @@ export function loadAuto(): AutoFile {
     decisions: list(raw?.decisions).filter((d: any) => d && typeof d.kind === "string" && typeof d.time === "string"),
     breakers: list(raw?.breakers).filter((b: any) => b && typeof b.key === "string"),
     raised: raw?.raised && typeof raw.raised === "object" ? raw.raised : {},
+    ...(typeof raw?.unseenSaid === "string" ? { unseenSaid: raw.unseenSaid } : {}),
   };
 }
 export function saveAuto(f: AutoFile, now = Date.now()) {

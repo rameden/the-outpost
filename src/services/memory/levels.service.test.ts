@@ -94,6 +94,16 @@ test("the setting turns the levels off, or leaves them on for notes only; past t
   assert.match(over.why, /20 automatic changes/);
 });
 
+test("changes waiting for you to see them aren't changes made: they stop others joining them, never the upkeep that's done at once", () => {
+  const merge = { kind: "rule-merge" as const, lossless: true };
+  assert.equal(at({ kind: "rule-tighten", lossless: true }, { unseen: 500 }), 1);
+  assert.equal(at({ kind: "note-drop" }, { unseen: AUTO_MAX }), 1);
+  assert.equal(at(merge, { unseen: AUTO_MAX - 1 }), 2);
+  assert.deepEqual(levelOf(merge, ctx({ unseen: AUTO_MAX })), { level: 3, why: "20 changes are already waiting for you to see them" });
+  // The reason says so when some of the day's are still waiting out their 24 hours.
+  assert.match(levelOf(merge, ctx({ recent: AUTO_MAX, soon: 4 })).why, /the ones waiting out their 24 hours come to 20, and 20 is the most in a day/);
+});
+
 test("a fold that replaces what a note said always asks: its source's trust doesn't lower it, and the breaker and the setting change nothing", () => {
   const fold = { kind: "note-fold" as const, from: "review", lossless: true };
   const earned = record(20, 20, { from: "review", kind: "note-fold" });

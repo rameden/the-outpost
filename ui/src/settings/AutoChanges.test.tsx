@@ -56,6 +56,14 @@ test("the strip: each change with its undo, the held ones with stop and apply no
   await waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/memory/auto/raise", body: { key: "from:crew" } }));
 });
 
+test("the strip says how many are waiting to be seen: their day hasn't begun", () => {
+  const { until: _, ...unseen } = auto.held[0];
+  const { rerender } = render(<AutoChanges auto={{ ...auto, held: [auto.held[0], { ...unseen, id: "a" }, { ...unseen, id: "b" }] }} refresh={() => {}} />);
+  expect(screen.getByText(/2 waiting for you to see them/)).toBeTruthy();
+  rerender(<AutoChanges auto={auto} refresh={() => {}} />);
+  expect(screen.queryByText(/waiting for you to see/)).toBeNull();
+});
+
 test("with nothing done on its own, there's no strip; on the Memory page it sits above what's waiting", () => {
   const { container } = render(<AutoChanges auto={{ ...auto, changes: [], held: [], breakers: [] }} refresh={() => {}} />);
   expect(container.textContent).toBe("");

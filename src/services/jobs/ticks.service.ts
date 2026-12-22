@@ -16,7 +16,7 @@ import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { markClosedTickets } from "../projects/donechats.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
 import { debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
-import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
+import { applyDue, memoryBrief, proposals, sayUnseen } from "../memory/keeping.service.js";
 import { checkpointIndex, flushIndex } from "../memory/searchindex.service.js";
 import { installSkill, pendingDetails } from "../skills/forge.service.js";
 import { curatorTick } from "../skills/curator.service.js";
@@ -185,6 +185,8 @@ export function unaskedTick() { // (exported for its test)
   try {
     // Level-2 memory changes whose 24 hours since you were shown them are up, unless you said no (keeping.service.ts). No model, a few file reads.
     try { applyDue(undefined, { installSkill }); } catch (e) { failed("memory changes due", e); }
+    // And once in the feed, when held ones pile up with nobody to see them.
+    try { sayUnseen(); } catch (e) { failed("memory changes waiting unseen", e); }
     const brief = `brief:${date(new Date())}`;
     if (!briefing && !isPaused() && briefDue() && !unaskedWaits.waiting(brief)) {
       briefing = true;
