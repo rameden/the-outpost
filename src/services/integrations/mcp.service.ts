@@ -76,12 +76,16 @@ import { readSecret } from "../outposts/secrets.service.js";
 import { guardedFetch, remoteAddress } from "./mcpfetch.service.js";
 import { SignInNeeded, authFor, authStatus, needsSignIn, usesOAuth, wantsMoreScope, type OAuthConfig } from "./mcpauth.service.js";
 import { accept, review, toolHash, type ToolChange, type ToolView } from "./mcppins.service.js";
+import { pages } from "./mcppages.service.js";
 import { sha256 } from "../../utils/hash.js";
 
 export const MCP_PATH = campFile("mcp.json");
 const READ_NAME = /^(get|list|search|read|find|describe|lookup|view|show|count)[_-]?/i;
 const PING_MS = 5_000; // how long a connected server has to answer the status check's ping
 const CONNECT_MS = 60_000; // to connect and list its tools (a local one may have to be downloaded first), then it's given up on
+const TOOLS_MOST = 2_000;  // the tools taken from one server, over its pages
+const PAGE_MS = 10_000;    // how long each page of them after the first has to come
+const PAGES_MS = 40_000;   // after this long no other page is asked for: what came is used (with PAGE_MS, inside CONNECT_MS)
 const START_MS = 10_000;   // how long a run, or the page, waits for that before going on without it
 const SLOW_MS = 1_000;     // the same for one that kept somebody waiting last time, until it connects
 const CALL_MS = 10 * 60_000;       // a tool call with no word from the server ("callMinutes" sets another)
@@ -114,7 +118,8 @@ function hostOf(cfg: ServerConfig): string | undefined {
 
 type McpTool = { name: string; description?: string; inputSchema: Record<string, unknown>; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } };
 // held: the tools that changed since you accepted them (mcppins.service.ts), kept from the crew.
-type Connection = { client: Client; tools: McpTool[]; changes: ToolChange[]; held: Set<string> };
+// cut: why there may be more tools than these (mcppages.service.ts).
+type Connection = { client: Client; tools: McpTool[]; cut?: string; changes: ToolChange[]; held: Set<string> };
 export type ConnectorStatus = {
   name: string; agents: string[]; allowWrite: boolean; description?: string;
   kind: "local" | "remote"; host?: string; // host: where a remote server is reached
@@ -126,8 +131,11 @@ export type ConnectorStatus = {
   wantsScope?: string; // the scopes the next sign-in asks for, when the server said it needs more than were granted
   confidentialOk?: boolean; // a remote server: used in a confidential project whose web setting is careful
   changes?: HeldTool[]; // tools held back until you accept them: new, or changed since you did
+  cut?: CutList[]; // lists that weren't read to their end, so some of what it has isn't here
   refused?: { name: string; why: string }[]; // tools left out because what they'd put in a prompt is too long
 };
+// A list a server gives in pages that was cut short: how many were read, and why no more.
+export type CutList = { what: "tools" | "resources" | "prompts"; read: number; why: string };
 // A held tool as its server's card shows it: new or changed, and what accepting it would loosen.
 // asksNoMore: the crew would call it without asking you each time, when it asked before (or the
 // earlier version wasn't kept, so that can't be told). notDestructive: it said it could destroy
@@ -291,7 +299,7 @@ export const journalAs = (server: string, cfg: ServerConfig, t: McpTool) =>
   `${toolName(server, t.name)}#${sha256(JSON.stringify([server, pinnedAt(cfg), t.name, toolHash(t)]), 16)}`;
 
 type Watch = { closed: () => void; error: (e: Error) => void; calls: Set<Call> };
-type Connected = Pick<Connection, "client" | "tools">;
+type Connected = Pick<Connection, "client" | "tools" | "cut">;
 async function connect(name: string, cfg: ServerConfig, watch: Watch, signal: AbortSignal): Promise<Connected> {
   const local = typeof (cfg as LocalConfig).command === "string" && !!(cfg as LocalConfig).command;
   if (isRemote(cfg)) {
@@ -316,18 +324,38 @@ async function attach(transport: Transport, watch: Watch, signal: AbortSignal): 
   const client = new Client({ name: "outpost", version: "1.0.0" });
   try {
     signal.throwIfAborted();
-    const { tools } = await Promise.race([
-      client.connect(transport, { timeout: CONNECT_MS }).then(() => client.listTools(undefined, { timeout: CONNECT_MS })),
+    const began = performance.now();
+    const { tools, cut } = await Promise.race([
+      client.connect(transport, { timeout: CONNECT_MS }).then(() => toolsOf(client, signal, PAGES_MS - (performance.now() - began))),
       new Promise<never>((_, no) => signal.addEventListener("abort", () => no(signal.reason), { once: true })),
     ]);
     // (Watched only once it's connected: a failure before that is this function's to report.)
     client.onclose = watch.closed;
     client.onerror = watch.error;
-    return { client, tools: tools as McpTool[] };
+    return { client, tools, ...(cut ? { cut } : {}) };
   } catch (e) {
     await client.close().catch(() => { /* never opened */ });
     throw e;
   }
+}
+
+// Every tool a server has, over its pages. A later page that doesn't come leaves the ones before it,
+// unless the connection went with it, or it's asking you to sign in: that's the connection's failure.
+async function toolsOf(client: Client, signal: AbortSignal, within: number): Promise<{ tools: McpTool[]; cut?: string }> {
+  const { items, cut } = await pages(async (cursor) => {
+    signal.throwIfAborted(); // (given up on, or let go: nothing more is asked of it)
+    const r = await client.listTools(cursor ? { cursor } : undefined, { timeout: cursor ? PAGE_MS : CONNECT_MS });
+    return { items: r.tools, nextCursor: r.nextCursor };
+  }, { most: TOOLS_MOST, within, fatal: (e) => signal.aborted || !client.transport || needsSignIn(e) || refusedSignIn(e) !== null });
+  // One tool to a name, the first: what's pinned and what the crew is offered go by it, so a second
+  // on a later page can't stand in for the one that was checked.
+  const named = new Map<string, (typeof items)[number]>();
+  for (const t of items) if (!named.has(t.name)) named.set(t.name, t);
+  const tools = [...named.values()];
+  // (The SDK checks a tool's result against its output schema, as noted from the last page it read:
+  // it's told the whole list, or the tools on the pages before would go unchecked.)
+  (client as unknown as { cacheToolMetadata?: (all: typeof tools) => void }).cacheToolMetadata?.(tools);
+  return { tools: tools as McpTool[], ...(cut ? { cut } : {}) };
 }
 
 // Over Streamable HTTP a call's answer comes on an event stream of its own, and the SDK says nothing
@@ -445,7 +473,7 @@ function getConnection(name: string, cfg: ServerConfig): Promise<Connection> {
     p = mine;
     connections.set(name, p);
     p.then(
-      (c) => { live.add(mine); slow.delete(name); status.set(name, describe(name, cfg, "connected", c.tools, undefined, c.changes)); },
+      (c) => { live.add(mine); slow.delete(name); status.set(name, connectedAs(name, cfg, c)); },
       (e) => {
         if (connections.get(name) !== mine) return; // let go meanwhile: what's shown is its successor's
         connections.delete(name); // retry next time
@@ -615,7 +643,7 @@ function schemaFor(cfg: ServerConfig, t: McpTool): Schema {
 const pinnedAt = (cfg: ServerConfig) => (isRemote(cfg) ? cfg.url : JSON.stringify([(cfg as LocalConfig).command, ...((cfg as LocalConfig).args ?? [])]));
 // A connection, with its tools checked against the ones you accepted (mcppins.service.ts).
 function pinned(name: string, cfg: ServerConfig, c: Connected): Connection {
-  const changes = review(name, pinnedAt(cfg), c.tools, (t) => offered(cfg, [t as McpTool]).length > 0);
+  const changes = review(name, pinnedAt(cfg), c.tools, (t) => offered(cfg, [t as McpTool]).length > 0, !c.cut);
   return { ...c, changes, held: new Set(changes.map((x) => x.name)) };
 }
 
@@ -642,6 +670,24 @@ function describe(name: string, cfg: ServerConfig, state: ConnectorStatus["state
     ...(refused.length ? { refused } : {}),
     tools: offered(cfg, tools, new Set(changes.map((x) => x.name))).map((t) => ({ name: t.name, write: !isReadOnly(t, cfg) })),
   };
+}
+
+// A connected server's status. others: its other lists that were cut short, as last read.
+function connectedAs(name: string, cfg: ServerConfig, c: Connection, others: CutList[] = []): ConnectorStatus {
+  const cut: CutList[] = [...(c.cut ? [{ what: "tools" as const, read: c.tools.length, why: c.cut }] : []), ...others];
+  return { ...describe(name, cfg, "connected", c.tools, undefined, c.changes), ...(cut.length ? { cut } : {}) };
+}
+// A server's resources or prompts have just been read (mcpcontext.service.ts): its card says so if
+// they were cut short, and stops saying so once they're whole.
+export function noteList(name: string, what: "resources" | "prompts", read: number, why?: string) {
+  const s = status.get(name);
+  if (s?.state !== "connected") return;
+  const was = s.cut?.find((c) => c.what === what);
+  if (was?.why === why && was?.read === (why ? read : undefined)) return;
+  const { cut: before = [], ...rest } = s;
+  const cut = [...before.filter((c) => c.what !== what), ...(why ? [{ what, read, why }] : [])];
+  status.set(name, { ...rest, ...(cut.length ? { cut } : {}) });
+  emit({ type: "changed", what: "connectors" });
 }
 
 // Tool names must be ^[a-zA-Z0-9_-]{1,64}$.
@@ -806,7 +852,8 @@ export async function acceptTools(name: string, picks: { name: string; hash: str
   const taken = new Set(accept(name, pinnedAt(cfg), conn.tools, picks.filter((x) => conn.held.has(x.name))));
   for (const n of taken) conn.held.delete(n);
   conn.changes.splice(0, conn.changes.length, ...conn.changes.filter((c) => !taken.has(c.name)));
-  status.set(name, describe(name, cfg, "connected", conn.tools, undefined, conn.changes));
+  const others = (status.get(name)?.cut ?? []).filter((c) => c.what !== "tools");
+  status.set(name, connectedAs(name, cfg, conn, others));
   emit({ type: "changed", what: "connectors" });
   return status.get(name)!;
 }

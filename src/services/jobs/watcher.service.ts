@@ -19,9 +19,10 @@ import { escapeMarkup as xml } from "../../utils/text.js";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { JOB_PREFIX, WATCH_ROLE } from "../../config/jobnames.js";
 import { CODE_ROOT, campFile } from "../../config/paths.js";
 
-export const MAE_WATCH_LABEL = "app.outpostmae.watch";
+export const MAE_WATCH_LABEL = `${JOB_PREFIX}.${WATCH_ROLE}`;
 // What Mae's watcher was called before: still Mae's, replaced when Mae's is installed again.
 export const OLD_MAE_LABELS = ["app.mae.watch", "camp.guild.watch", "app.satchel.watch"];
 
@@ -32,7 +33,7 @@ export const isMae = (dir: string, root = CODE_ROOT) => same(dir, root);
 const labelPart = (dir: string) => basename(resolve(dir)).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "outpost";
 
 export function watchLabel(dir: string, root = CODE_ROOT): string {
-  return isMae(dir, root) ? MAE_WATCH_LABEL : `app.outpostmae.${labelPart(dir)}.watch`;
+  return isMae(dir, root) ? MAE_WATCH_LABEL : `${JOB_PREFIX}.${labelPart(dir)}.${WATCH_ROLE}`;
 }
 
 // Every label that counts as this outpost's watcher: its own, and for Mae the older ones.

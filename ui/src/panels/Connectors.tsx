@@ -306,6 +306,9 @@ export function Connectors({ S, refresh }: Panel) {
                         {!here && <div className="meta">See what changed with Review; accepting happens in a browser on the {w("camp")}'s own machine.</div>}
                       </div>
                     )}
+                    {c.cut?.map((l) => (
+                      <div key={l.what} className="meta" role="status">Not all its {l.what} are here: {l.read.toLocaleString("en-US")} {l.read === 1 ? "was" : "were"} read, and it was left there because {l.why}. {l.what === "tools" ? "Reconnect to try again." : "They're read again the next time they're listed."}</div>
+                    ))}
                     {!!c.refused?.length && (
                       <div className="meta" role="status">Left out: {c.refused.map((r) => <span key={r.name}><code>{r.name}</code> ({r.why}) </span>)}</div>
                     )}
