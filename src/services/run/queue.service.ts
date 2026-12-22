@@ -277,7 +277,8 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   // for and what's attached stay as they were; a goal it set is reworded with it.
   const retext = r.editable ? (said: string) => {
     const to = said.match(/^@(\w+)\s+([\s\S]+)$/);
-    if (r.named ? to?.[1].toLowerCase() !== r.named.toLowerCase() : to && findCrew(to[1])) return "It stays with whoever it was for. To send it to someone else, take it off and send a new one.";
+    // (A panel's words are its brief, whoever they begin with: who it goes to was said beside them.)
+    if (r.panel ? false : r.named ? to?.[1].toLowerCase() !== r.named.toLowerCase() : to && findCrew(to[1])) return "It stays with whoever it was for. To send it to someone else, take it off and send a new one.";
     r.text = said;
     built = { content: buildRequest(words(said), r.attachments).content, attached: request().attached };
     const goal = r.goal && goalFor(r.goal.thread);
@@ -306,7 +307,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
     const c = chained();
     // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
     const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
-      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}), ...(r.step ? { nextStep: r.step } : {}), ...startedBy });
+      ...(typeof r.review === "boolean" ? { review: r.review } : {}), ...(r.plan ? { approvedPlan: r.plan } : {}), ...(r.step ? { nextStep: r.step } : {}), ...(r.panel ? { panel: r.panel } : {}), ...startedBy });
     if (r.isNew) void titleConversation(id, r.text, res.text);
     void afterRun({ run: id, who: "quartermaster", project: where.project, task: r.text, reply: res.text });
     void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });

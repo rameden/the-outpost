@@ -235,3 +235,74 @@ test("a project that starts in a new worktree works in your checkout when it's a
   await ended(idOf(its));
   assert.equal(trees(), before + 1);
 });
+
+// ---------- A panel (/parallel): { panel: [{ name, model? }] } beside the text ----------
+
+test("a panel that can't be used is refused in one sentence, and nothing is sent", async () => {
+  const refused = async (panel: { name: string; model?: string }[], why: RegExp) => {
+    const a = await say({ text: "Review app.ts", panel });
+    assert.equal(a.status, 400, JSON.stringify(panel));
+    assert.match(errorOf(a), why);
+  };
+  await refused([{ name: "scout" }], /^A panel needs at least two different crew members, or one of them on two models, and only Scout was named\.$/);
+  await refused([{ name: "scout" }, { name: "nobody" }], /^No crew member named "nobody"\.$/);
+  await refused([{ name: "quartermaster" }, { name: "scout" }], /^Quartermaster compares the reports, so can't be on the panel as well\./);
+  await refused([{ name: "wizard" }, { name: "@testpilot" }], /only Wizard was named\.$/); // two names for one crew member
+  // A seat's model is looked at before anything is sent: one nobody offers, and one seat twice over.
+  await refused([{ name: "wizard", model: "gpt-9-nothing" }, { name: "scout" }], /^No model named "gpt-9-nothing" is offered here\./);
+  await refused([{ name: "wizard", model: "claude-opus-5-6" }, { name: "testpilot", model: "claude-opus-5-6" }], /only Wizard on claude-opus-5-6 was named\.$/);
+  assert.equal(q.queuedWork().length + q.runningWork().size, 0, "nothing was put in the queue");
+  // An empty list is no panel: the message goes as it would have.
+  script = () => ({ text: "ok" });
+  const plain = await say({ text: "What's a panel?", panel: [] });
+  assert.equal(plain.status, 200);
+  await ended(idOf(plain));
+  assert.equal(turnOf(idOf(plain))?.panel, undefined);
+});
+
+test("a panel is the crew's work whoever its text begins with, and its Resume is a panel again with the brief it had", async () => {
+  const BRIEF = "@scribe wrote this up: is it right?";
+  let reached = false, stopped = false, cut!: () => void;
+  const wait = new Promise<void>((ok) => { cut = ok; });
+  script = async (b) => {
+    const who = whoAsks(b);
+    if (who === "Quartermaster") return { text: "They agree." };
+    if (who === "Wizard" && !stopped) { reached = true; await wait; return { text: "Too late." }; }
+    return { text: `${who}: it's right.` };
+  };
+  api.seen.length = 0;
+  // Outside any project and with an @ at the start: neither a plain chat nor a message to the Scribe.
+  const sent = await say({ text: BRIEF, panel: [{ name: "@scout" }, { name: "wizard" }, { name: "testpilot" }] });
+  assert.equal(sent.status, 200);
+  const id = idOf(sent);
+  await until("the Wizard is out", () => reached);
+  const started = (run: string) => events.find((e) => e.type === "expedition_start" && e.id === run) as { panel?: { members: { id: string }[] } } | undefined;
+  assert.deepEqual(started(id)?.panel?.members.map((m) => m.id), ["scout", "wizard"]);
+  assert.equal(turnOf(id)?.agent, "quartermaster");
+  assert.deepEqual(turnOf(id)?.panel, { seats: [{ name: "scout" }, { name: "wizard" }], brief: BRIEF });
+  assert.ok(events.some((e) => e.type === "notice" && e.expeditionId === id && /@testpilot is Wizard here/.test(e.text)), "the name that was dropped is said in its feed");
+  assert.deepEqual([...new Set(api.seen.map((s) => s.who))].sort(), ["Scout", "Wizard"], "nobody else was asked: not the Scribe, and not the Quartermaster yet");
+
+  q.stopWork(id); stopped = true; cut();
+  await ended(id);
+  assert.equal(turnOf(id)?.status, "stopped");
+  api.seen.length = 0;
+
+  const again = await say({ resume: id });
+  assert.equal(again.status, 200);
+  const next = idOf(again);
+  await ended(next);
+  assert.deepEqual(started(next)?.panel?.members.map((m) => m.id), ["scout", "wizard"], "it comes back as a panel");
+  assert.equal(turnOf(next)?.status, "done");
+  assert.equal(turnOf(next)?.reply, "They agree.");
+  assert.deepEqual(turnOf(next)?.panel, { seats: [{ name: "scout" }, { name: "wizard" }], brief: BRIEF }, "with the brief it was first sent, for a Resume of its own");
+  for (const who of ["Scout", "Wizard"]) {
+    const first = JSON.stringify(api.seen.find((s) => s.who === who)!.body.messages);
+    assert.ok(first.includes(`## The brief\\n${BRIEF}`), `${who} is sent that brief, not the Resume's own words`);
+  }
+  const qm = api.seen.filter((s) => s.who === "Quartermaster");
+  assert.equal(qm.length, 1, "and the Quartermaster compares, in one turn");
+  assert.deepEqual(qm[0]!.body.tools ?? [], []);
+  assert.ok(!events.some((e) => e.type === "notice" && e.expeditionId === next && /@testpilot/.test(e.text)), "what was said about the names isn't said twice");
+});
+

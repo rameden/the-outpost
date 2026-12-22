@@ -68,6 +68,7 @@ import { PERSONA } from "./qmpersona.service.js";
 import { backInSlot, leaveSlot } from "./questslots.service.js";
 import { makeOfferNextStep, type NextStep } from "./nextstep.service.js";
 import { makeOfferChoices } from "./choices.service.js";
+import { panelBriefOf, panelMembers, runPanel, type Panel } from "./panel.service.js";
 import { zeroUsage } from "../../utils/usage.js";
 import { warmLinked } from "../code/repomap.service.js";
 import { stopLspServersFor } from "../code/lsp.service.js";
@@ -241,9 +242,10 @@ function makeDispatchHelper(exp: QuestHome, sender: AgentSpec): Tool {
     },
   });
 }
-// The crew member as it runs here: with dispatch_helper when it may send helpers.
+// The crew member as it runs here: with dispatch_helper when it may send helpers. Never one whose
+// kit is all it gets (a panel quest, which only reads): a helper comes with its own kit, edits and all.
 const withHelpers = (exp: QuestHome, spec: AgentSpec): AgentSpec =>
-  sendsHelpers(spec) && !spec.tools.some((t) => toolName(t) === "dispatch_helper") ? { ...spec, tools: [...spec.tools, makeDispatchHelper(exp, spec)] } : spec;
+  sendsHelpers(spec) && !spec.kitOnly && !spec.tools.some((t) => toolName(t) === "dispatch_helper") ? { ...spec, tools: [...spec.tools, makeDispatchHelper(exp, spec)] } : spec;
 
 const eased = (spec: AgentSpec): AgentSpec => {
   const { effort } = resolveModel(spec);
@@ -475,7 +477,9 @@ function makeStartProject(exp: Expedition): Tool {
 // Sent for work a quest broke off in a worktree of its own (you stopped it, it failed, the outpost
 // closed under it), it gets that worktree back as it was left, so the edits its transcript and its
 // journal say it made are in the folder it works in (questtrees.service.ts, "Sent again").
-async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: Sender, carried: Carried = {}): Promise<{ result: AgentResult; checks: string; text: string; kept?: string } | null> {
+// seat: its place on a panel, when it is a panel's (panel.service.ts): said on its dispatch, so two
+// quests of one crew member on different models can be told apart.
+async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: Sender, carried: Carried = {}, o: { seat?: number } = {}): Promise<{ result: AgentResult; checks: string; text: string; kept?: string } | null> {
   const depth = sender ? currentDepth() + 1 : 1;
   const spec = sender ? leafOf(asked) : withHelpers(exp, asked);
   const lead = sender ? { who: sender.name, emoji: sender.emoji, depth: depth - 1, questId: sender.questId } : { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0 };
@@ -551,7 +555,9 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     // Each quest gets its own id, so parallel quests keep their events and approvals apart.
     questId = randomUUID();
     slotHolders.set(questId, (slot = { out: 0, holding: true }));
-    emit({ type: "dispatch", who: spec.name, emoji: spec.emoji, questId, brief: briefLine(brief), ...(step !== undefined ? { step } : {}), ...(sender ? { helperOf: sender.questId } : {}) });
+    // model: the one they are set to, which is what the quest runs on (Auto chooses as it goes, and says so then).
+    const set = resolveModel(spec).model;
+    emit({ type: "dispatch", who: spec.name, emoji: spec.emoji, questId, brief: briefLine(brief), ...(step !== undefined ? { step } : {}), ...(sender ? { helperOf: sender.questId } : {}), ...(isAutoChoice(set) ? {} : { model: set }), ...(o.seat !== undefined ? { seat: o.seat } : {}) });
     const me = { who: spec.name, emoji: spec.emoji, questId };
     const started = new Date();
     const trees: QuestTree[] = [];
@@ -890,7 +896,8 @@ function withReviewCooling(s: ReturnType<typeof snapshot>): ReturnType<typeof sn
   return { ...s, health };
 }
 export async function reviewerSpec(exp: Pick<QuestHome, "authors" | "earlier">, spec: AgentSpec, me: { who: string; emoji: string; questId: string; depth: number }): Promise<{ spec: AgentSpec; standIn?: { route: string; model: string; provider: string } }> {
-  if (spec.id !== "warden" || !reviewOtherProviderOn()) return { spec };
+  // (Never on a panel: a seat runs on the model it named, or on the one its member is set to.)
+  if (spec.id !== "warden" || spec.kitOnly || !reviewOtherProviderOn()) return { spec };
   try {
     if (!codeChanged(exp.earlier).length) return { spec };
     const own = resolveModel(spec);
@@ -1071,7 +1078,8 @@ export async function runExpedition(
     inConversation?: boolean; // a scheduled job's run that is a turn of a conversation (its own, or the one replyTo continues): written down and listed like one you sent
     review?: boolean;    // have the changes reviewed before the report (or not) for this run, whatever the project and camp are set to
     approvedPlan?: { text: string; ask: string }; // a plan you approved earlier to start later, being started now
-    nextStep?: NextStep } = {} // a next step offered at the end of the run this replies to, sent with its button: it goes out with no turn of the Quartermaster's
+    nextStep?: NextStep; // a next step offered at the end of the run this replies to, sent with its button: it goes out with no turn of the Quartermaster's
+    panel?: Panel } = {} // the same brief to several of the crew at once, each reading alone, then his comparison of their reports (panel.service.ts)
 ): Promise<AgentResult> {
   const exp: Expedition = { planApproved: !APPROVE_PLANS || (!!opts.unattended && !opts.headless) || !!opts.approvedPlan, job: opts.job };
   // Scheduled runs start from JOB_DEFAULTS (cheap), interactive ones from QM_DEFAULTS; how you've
@@ -1092,7 +1100,11 @@ export async function runExpedition(
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
   // One that was removed since is made again first (or the run is told where it works instead).
   const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(opts.workspaces ?? thread?.workspaces, where.scope));
-  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}), ...(opts.nextStep ? { carriedOut: opts.nextStep.id } : {}) };
+  // A panel: the seats whose member is on the roster now, and the brief they all get (on a Resume, the
+  // one it was first sent with). Both are kept on the run's turn, which is where its Resume reads them back.
+  const panel = opts.panel && { seats: opts.panel.seats.filter((s) => ROSTER[s.name]), brief: opts.panel.brief ?? panelBriefOf(task), notes: opts.panel.notes ?? [],
+    gone: [...new Set(opts.panel.seats.filter((s) => !ROSTER[s.name]).map((s) => s.name))] };
+  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(panel ? { panel: { seats: panel.seats, brief: panel.brief } } : {}), ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}), ...(opts.nextStep ? { carriedOut: opts.nextStep.id } : {}) };
   exp.thread = turn.thread;
   exp.id = id;
   // Picked up from a run that left a plan standing (it broke off, or you stopped it and this is its
@@ -1110,8 +1122,10 @@ export async function runExpedition(
   exp.project = opts.project;
   exp.shown = shown;
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
-    ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}), ...(opts.by ? { by: opts.by } : {}) });
+    ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}), ...(opts.by ? { by: opts.by } : {}), ...(panel ? { panel: panelMembers(panel.seats) } : {}) });
   for (const text of restored) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `${text}` });
+  for (const text of panel?.notes ?? []) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: id, text });
+  if (panel?.gone.length) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: id, text: `No longer on the roster, so not on the panel: ${panel.gone.join(", ")}.` });
   if (kept) recordTurn({ ...turn, reply: "", status: "running" });
   // What it may pick up from: the run it replies to, and what that one carried if it broke off (runchain.store.ts).
   const carries = follows ? carryOn(turn.thread, id, opts.replyTo!, !follows.picksUp) : undefined;
@@ -1130,12 +1144,15 @@ export async function runExpedition(
       if (held.length >= 2) emit(planEvent(exp, held));
       // A plan picked up where nobody is asked to approve it again: its list goes out as it stands.
       else if (left && exp.planApproved && left.steps.length >= 2) emit(planEvent(exp, left.steps));
-      const reviewOn = (opts.review ?? reviewsHere(where.project)) && !opts.job;
+      const reviewOn = (opts.review ?? reviewsHere(where.project)) && !opts.job && !panel; // (a panel changes nothing)
       // An offered step sent with its button goes straight out; only if it couldn't be does the Quartermaster take the turn.
-      const carried = opts.nextStep ? await carryOut(exp, opts.nextStep) : undefined;
+      const carried = opts.nextStep && !panel ? await carryOut(exp, opts.nextStep) : undefined;
       let result: AgentResult;
       try {
-        result = carried && "status" in carried ? carried : await runAgent(buildQuartermaster(exp, cost, forRun), task, {
+        // A panel has no turn of his to plan in: everyone on it goes out at once, and his one turn compares what they bring back.
+        result = panel ? await runPanel(exp, panel.seats, panel.brief, sendQuest, { lead: { ...cost, ...(forRun ? { forRun } : {}) }, source: opts.source ?? (opts.job ? "job" : "user"),
+          extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined })
+          : carried && "status" in carried ? carried : await runAgent(buildQuartermaster(exp, cost, forRun), task, {
           source: opts.source ?? (opts.job ? "job" : "user"),
           extraSystem:
             `## Skill catalog (every live skill in the ${w("camp")}, by owner)\nWho has which skill decides who gets the work, and every brief names the skills that fit it ` +
