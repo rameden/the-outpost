@@ -6,7 +6,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -286,4 +286,24 @@ test("sandboxProfile: a .env file, in any case and in temp folders too, can't be
   for (const no of ["/work/p/sub.env", "/work/p/env", "/work/p/.venv", "/work/p/.git/env", "/work/p/.env.d/file"]) assert.ok(!re.test(no), no);
   assert.ok(lines.indexOf(rule!) > Math.max(...lines.map((l, i) => (l.startsWith("(allow file-write*") ? i : -1))), "after every allow, so it wins");
   assert.ok(lines.find((l) => l.startsWith("(deny file-read* "))!.includes(re.source.replace(/\\\//g, "/")), "the names that can't be read are the ones that can't be renamed");
+});
+
+// These, too, are tried for real there.
+test("sandboxProfile: a hidden path, an outpost's key and every folder above them that the command may write in are held where they are; no folder is cloned whole", () => {
+  const root = project();
+  for (const d of ["op/camp", "op/CAMP2/camp", "src/camp"]) mkdirSync(join(root, d), { recursive: true });
+  for (const f of ["op/camp/.token", "op/camp/.chart-key.tmp-1", "op/camp/crew.json", "src/camp/tents.ts", "src/.token"]) writeFileSync(join(root, f), "x");
+  const others = join(root, "outposts");
+  const held = (plan: Parameters<typeof sandboxProfile>[0]) => sandboxProfile(plan, { homes: [others], code: [join(root, "code")], own: "" }).split("\n").find((l) => l.startsWith("(deny file-write-unlink ") && l.includes(join(homedir(), ".ssh")))!;
+  const line = held({ writable: [root], unreadable: [join(root, "store/private")] });
+  for (const p of ["", "op", "op/camp", "store", "outposts", "code"]) assert.ok(line.includes(`(literal "${join(root, p)}")`), p || "the folder itself");
+  const names = [...line.matchAll(/\(regex "(\^[^"]*tT[^"]*)"\)/g)].map((m) => new RegExp(m[1].replace(/\\\\/g, "\\")));
+  assert.ok(!line.includes("process-path"), "for every program, rm too");
+  assert.equal(names.length, 1, "one rule for the one camp/ with keys in it");
+  for (const p of ["op/camp/.token", "op/camp/.chart-key.tmp-1"]) assert.ok(names[0].test(join(root, p)), p);
+  for (const p of ["op/camp/crew.json", "src/.token", "op/camp/.token/x"]) assert.ok(!names[0].test(join(root, p)), p);
+  for (const p of ["op/camp/crew.json", "src", "src/camp", "src/.token", "op/CAMP2"]) assert.ok(!line.includes(`"${join(root, p)}"`), p);
+  assert.ok(line.includes(`(subpath "${join(root, "store/private")}")`), "the hidden folder and what's in it");
+  assert.ok(!held({ writable: ["/work/p"], unreadable: ["/elsewhere/store/private"] }).includes('"/elsewhere/store"'), "a folder the command can't write in needs no holding");
+  assert.match(sandboxProfile({ writable: [] }), /\(deny file-clone \(vnode-type DIRECTORY\)\)/);
 });
