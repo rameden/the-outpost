@@ -50,6 +50,43 @@ test("every way of loading a package by name is read, and code in a string or a 
   assert.deepEqual(found.sort(), ["a", "b", "c", "d", "e", "f", "g/package.json", "h", "i", "j", "k", "l"]);
 });
 
+test("a require made under a type, off the module or by another name is read, and so is a name in backticks", () => {
+  const found = specifiersOf(`
+    const one: NodeRequire = createRequire(import.meta.url); one("a");
+    let two: ReturnType<typeof module.createRequire> | undefined = module.createRequire(here); two.resolve("b");
+    const three = nodeModule.createRequire(here); three("c");
+    module.createRequire(here)("d");
+    import { createRequire as make } from "node:module";
+    const four = make(here); four("e");
+    const f = await import(\`f\`); require(\`g/deep\`); import.meta.resolve(\`h\`);
+    five ??= createRequire(here); five("i");
+    const no = \`import("no1")\`; import(\`no2-\${x}\`); tag\`no3\`; other.require(\`no4\`);
+    const NodeRequire = 1, six = four; NodeOther("no5");
+  `).filter((s) => s !== "node:module");
+  assert.deepEqual(found.sort(), ["a", "b", "c", "d", "e", "f", "g/deep", "h", "i"]);
+});
+
+test("an apostrophe in JSX text doesn't hide what's loaded after it on the line", () => {
+  const found = specifiersOf(`
+    const a = <p>It doesn't {require("a")}</p>;
+    const b = <p>{name}'s and the crews' {import("b")}</p>;
+    switch (x) { case'no1': require('c'); }
+    import'd'; export * from'e';
+  `);
+  assert.deepEqual(found.sort(), ["a", "b", "c", "d", "e"]);
+});
+
+test("the bench's code is read, and the docs' that's built", () => {
+  const root = mkdtempSync(join(tmpdir(), "undeclared-"));
+  try {
+    for (const dir of ["bench/smoke", "docs/brand"]) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, "a.ts"), `import "missing";`);
+    }
+    assert.deepEqual(importedPackages(root).packages, [{ name: "missing", declared: null, files: ["bench/smoke/a.ts", "docs/brand/a.ts"] }]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a package.json covers its own folder and what's under it, and nothing beside it", () => {
   const root = mkdtempSync(join(tmpdir(), "undeclared-"));
   try {

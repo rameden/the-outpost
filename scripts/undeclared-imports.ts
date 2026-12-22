@@ -8,15 +8,18 @@
 //
 // It reads import and export … from, import(), require() and require.resolve(), under whatever name
 // createRequire's answer was given, and import.meta.resolve(). A name worked out as the code runs
-// can't be read here, and code written inside a string is another program's.
+// can't be read here, and code written inside a string is another program's. Known gap: the reader
+// knows no JSX, so on a line whose JSX text has a quote that opens a word ('tis) or an address
+// (https://…), what follows that on the same line isn't read.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { scanImports, tokenise } from "./import-cycles.ts";
 
-/** The folders of code this repository runs or builds, and what counts as code in them. */
-export const FOLDERS = ["src", "ui", "scripts", "desktop", "evals", "extension", "tests"];
+/** The folders of code this repository runs or builds, and what counts as code in them. (docs/ for
+ *  the wallpapers' scenes.js, which desktop/panel/preload.ts builds into the panel.) */
+export const FOLDERS = ["src", "ui", "scripts", "desktop", "evals", "extension", "tests", "bench", "docs"];
 const CODE = /\.[cm]?[jt]sx?$/;
 const SKIP = new Set(["node_modules", "dist"]);
 
@@ -33,18 +36,40 @@ export function specifiersOf(text: string): string[] {
   const tokens = tokenise(text);
   const found = scanImports(text).map((r) => r.specifier);
   const at = (i: number, ...words: string[]) => words.every((w, k) => tokens[i + k] && tokens[i + k].kind !== "string" && tokens[i + k].text === w);
-  const take = (i: number) => { if (tokens[i]?.kind === "string") found.push(tokens[i].text); };
+  const take = (i: number) => {
+    if (tokens[i]?.kind === "string") found.push(tokens[i].text);
+    else if (tokens[i]?.template !== undefined) found.push(tokens[i].template!);
+  };
   /** The call that starts at `i`, just past what is called: `("x")` or `.resolve("x")`. */
   const call = (i: number) => { if (at(i, "(")) take(i + 1); else if (at(i, ".", "resolve", "(")) take(i + 3); };
 
+  // createRequire, and what a file imports it as.
+  const makers = new Set(["createRequire"]);
+  for (let i = 0; i < tokens.length; i++) if (at(i, "createRequire", "as") && tokens[i + 2]?.kind === "word") makers.add(tokens[i + 2].text);
+  const makes = (i: number) => tokens[i]?.kind === "word" && makers.has(tokens[i].text) && at(i + 1, "(");
+
+  // The names its answer is given: `req = createRequire(…)`, `req: NodeRequire = module.createRequire(…)`.
   const requires = new Set(["require"]);
-  for (let i = 0; i < tokens.length; i++) if (tokens[i].kind === "word" && at(i + 1, "=", "createRequire", "(")) requires.add(tokens[i].text);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!makes(i)) continue;
+    let j = i - 1;
+    while (at(j, ".") && tokens[j - 1]?.kind === "word") j -= 2;
+    if (!at(j, "=")) continue;
+    do j--; while (at(j, "?")); // ??=
+    if (tokens[j]?.kind === "word") requires.add(tokens[j].text);
+    // Back over a type, to the name before its colon.
+    while (tokens[j] && (tokens[j].kind === "word" ? !/^(?:const|let|var)$/.test(tokens[j].text) : tokens[j].kind === "punct" && /^[.<>|&,[\]]$/.test(tokens[j].text))) j--;
+    if (!at(j, ":")) continue;
+    do j--; while (at(j, "?") || at(j, "!"));
+    if (tokens[j]?.kind === "word") requires.add(tokens[j].text);
+  }
 
   for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i].kind !== "word" || at(i - 1, ".")) continue;
+    if (tokens[i].kind !== "word" || (at(i - 1, ".") && !makes(i))) continue;
     if (at(i, "import", ".", "meta", ".", "resolve", "(")) take(i + 6);
+    else if (at(i, "import", "(")) { if (tokens[i + 2]?.template !== undefined) take(i + 2); } // (a string's is found above)
     else if (requires.has(tokens[i].text)) call(i + 1);
-    else if (at(i, "createRequire", "(")) {
+    else if (makes(i)) {
       let depth = 0, j = i + 1;
       for (; j < tokens.length; j++) {
         if (at(j, "(")) depth++;
