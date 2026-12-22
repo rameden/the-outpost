@@ -5,17 +5,15 @@
 //   npm run stop -- --dry-run  only say what would be stopped
 //
 // An outpost's server is found by the port it's set to and by the claim it holds on its folder
-// (claim.service.ts), so one that isn't listening yet, or listens on another port, is stopped too.
+// (running.service.ts), so one that isn't listening yet, or listens on another port, is stopped too.
 //
 // Each gets SIGTERM first, which they all take as a clean shut-down (the desktop app quits without
 // asking, the chart stops the outposts it started); what is still there after a while gets SIGKILL.
 // An outpost kept alive by a launchd job (KeepAlive) or a systemd user service (Restart=always) comes
 // back: that is said at the end.
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
-import { campFile } from "../src/config/paths.ts";
-import { holderOf } from "../src/services/outposts/claim.service.ts";
 import { HUB_PORT } from "../src/services/outposts/hub.service.ts";
+import { serversRunning } from "../src/services/outposts/running.service.ts";
 import { outposts } from "./outpost.ts";
 
 const dryRun = process.argv.includes("--dry-run");
@@ -23,7 +21,6 @@ const WAIT_MS = 10_000;
 const APP_WAIT_MS = 25_000; // the app gives its chart 20s to stop its outposts (STOP_WAIT, desktop/main.ts)
 
 const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { encoding: "utf8" }).stdout ?? "";
-const commandOf = (pid: number) => run("ps", ["-o", "command=", "-p", String(pid)]).trim();
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 // The desktop app's main process: Outpost.app in /Applications, or the copy in desktop/dist.
@@ -32,28 +29,6 @@ function desktopApps(): number[] {
     .map((line) => line.trim().match(/^(\d+)\s+(.*)$/))
     .filter((m): m is RegExpMatchArray => !!m && /\/Contents\/MacOS\/Outpost$/.test(m[2]))
     .map((m) => Number(m[1]));
-}
-
-const isNode = (pid: number) => /\bnode\b|tsx/.test(commandOf(pid));
-
-// What listens on a port, if it's node (so nothing else that happens to hold the port is touched).
-function nodeOn(port: number): number[] {
-  return run("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"]).split("\n").filter(Boolean).map(Number).filter(isNode);
-}
-
-// The desktop app goes first: it stops the chart it started, which stops its outposts, in order.
-// Then whatever is still listening (a chart or outpost started elsewhere) is stopped directly.
-function servers(): Map<number, string> {
-  const found = new Map<number, string>();
-  const hubPort = Number(process.env.HUB_PORT ?? HUB_PORT);
-  for (const pid of nodeOn(hubPort)) found.set(pid, `the star chart (:${hubPort})`);
-  for (const o of outposts()) {
-    for (const pid of nodeOn(o.port)) found.set(pid, `${o.name} (:${o.port})`);
-    const has = holderOf(join(o.dir, campFile(".server.json")));
-    // (A claim with no start time could name a process that only got the same pid since.)
-    if (has?.start && !found.has(has.pid) && isNode(has.pid)) found.set(has.pid, `${o.name} (:${has.port})`);
-  }
-  return found;
 }
 
 async function stop(targets: Map<number, string>, waitMs: number) {
@@ -71,9 +46,11 @@ async function stop(targets: Map<number, string>, waitMs: number) {
   }
 }
 
+// The desktop app goes first: it stops the chart it started, which stops its outposts, in order.
+// Then whatever is still running (a chart or outpost started elsewhere) is stopped directly.
 const apps = new Map(desktopApps().map((pid) => [pid, "the desktop app"] as [number, string]));
 await stop(apps, APP_WAIT_MS);
-const rest = servers();
+const rest = serversRunning(Number(process.env.HUB_PORT ?? HUB_PORT), outposts());
 await stop(rest, WAIT_MS);
 if (!apps.size && !rest.size) console.log("No Outpost is running.");
 else if (!dryRun) console.log("Stopped.");
