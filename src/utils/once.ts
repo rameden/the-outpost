@@ -1,10 +1,15 @@
 // Answering a repeat of a request with the first answer, not doing it again. A page that lost the
 // answer to a message it sent (a dropped connection, a timeout) sends it again with the same key;
 // the first one may well have gone through. Keys are remembered for a few minutes, the latest few
-// hundred, in memory only: the repeat comes within moments or not at all.
+// hundred, in memory only: the repeat comes within moments or not at all. The minutes count from
+// when the work was answered, not from when it was asked (slow work, a worktree being made, can
+// take most of them), and again from each repeat: a page that keeps trying keeps being told.
+
+import type http from "node:http";
+import { send } from "./http.js";
 
 export type Answer = { status: number; body: unknown };
-type Seen = { at: number; answer: Promise<Answer>; via: string };
+type Seen = { at: number; answer: Promise<Answer>; via: string; done: boolean };
 
 export function createOnce(opts: { max?: number; ttlMs?: number; now?: () => number } = {}) {
   const max = opts.max ?? 500;
@@ -12,7 +17,7 @@ export function createOnce(opts: { max?: number; ttlMs?: number; now?: () => num
   const now = opts.now ?? Date.now;
   const seen = new Map<string, Seen>();
   const sweep = () => {
-    for (const [k, v] of seen) if (now() - v.at > ttlMs) seen.delete(k);
+    for (const [k, v] of seen) if (v.done && now() - v.at > ttlMs) seen.delete(k); // (one still being worked out is never forgotten for its age)
     while (seen.size > max) seen.delete(seen.keys().next().value as string); // oldest first (insertion order)
   };
   return {
@@ -24,19 +29,59 @@ export function createOnce(opts: { max?: number; ttlMs?: number; now?: () => num
       sweep();
       const was = seen.get(key);
       if (was) {
+        was.at = now();
         if (was.via !== via && repeat) { const r = repeat(was.via); if (r) return r; }
         return was.answer;
       }
       const answer = work();
-      seen.set(key, { at: now(), answer, via });
+      const mine: Seen = { at: now(), answer, via, done: false };
+      seen.set(key, mine);
       sweep();
+      // (Only this one's own entry is touched after the wait: the key may have been pushed out and taken again meanwhile.)
+      const forget = () => { if (seen.get(key) === mine) seen.delete(key); };
       try {
         const done = await answer;
-        if (done.status >= 300) seen.delete(key);
+        if (done.status >= 300) forget();
+        else { mine.done = true; mine.at = now(); }
         return done;
-      } catch (e) { seen.delete(key); throw e; }
+      } catch (e) { forget(); throw e; }
     },
     size: () => seen.size,
+  };
+}
+
+// The same for a whole request, whatever route answers it: `work` answers `res` itself, and what it
+// sent (a JSON answer, in one piece) is kept for a repeat of `id`, which is sent that instead of
+// being done again. A repeat that comes while the first is still being worked out waits for it.
+// What can't be kept (an answer that was streamed, wasn't JSON or is very large) isn't: a repeat
+// of that one is done again, as it would be without a key.
+const KEPT_ANSWER_MAX = 200_000;
+const NOT_KEPT: Answer = { status: 599, body: null };
+export function createAnsweredOnce(opts: Parameters<typeof createOnce>[0] = {}) {
+  const once = createOnce(opts);
+  return async (id: string, res: http.ServerResponse, work: () => Promise<void>): Promise<void> => {
+    let mine = false;
+    const answer = await once.run(id, "", async () => {
+      mine = true;
+      let text: string | undefined;
+      let pieces = false;
+      let type = "";
+      const head = res.writeHead.bind(res), write = res.write.bind(res), end = res.end.bind(res);
+      // (Headers given to writeHead aren't the response's to read back, so the type is read as it goes by.)
+      res.writeHead = ((...a: Parameters<typeof head>) => {
+        const given = a.find((x) => x && typeof x === "object" && !Array.isArray(x)) as Record<string, unknown> | undefined;
+        type = String(given?.["content-type"] ?? given?.["Content-Type"] ?? "");
+        return head(...a);
+      }) as typeof res.writeHead;
+      res.write = ((...a: Parameters<typeof write>) => { pieces = true; return write(...a); }) as typeof res.write;
+      res.end = ((...a: Parameters<typeof end>) => { if (typeof a[0] === "string") text = a[0]; return end(...a); }) as typeof res.end;
+      await work();
+      const json = (type || String(res.getHeader("content-type") ?? "")).startsWith("application/json");
+      return text !== undefined && !pieces && json && text.length <= KEPT_ANSWER_MAX ? { status: res.statusCode, body: text } : NOT_KEPT;
+    });
+    if (mine) return; // it answered for itself
+    if (answer === NOT_KEPT) return work();
+    send(res, answer.status, answer.body, "application/json", true);
   };
 }
 

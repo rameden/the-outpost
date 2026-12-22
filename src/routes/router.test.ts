@@ -41,7 +41,14 @@ const server = http.createServer(listener([
   post("/group/one", { id: text }, ({ res, body }) => send(res, 200, { one: body.id })),
   post("/proved", ({ res, sealKey }) => send(res, 200, sealKey ? seal(sealKey, 200, { proved: true }) : { proved: false }), { raw: true, byProof: true }),
   post("/unproved", ({ res, sealKey }) => send(res, 200, { sealKey: !!sealKey }), { raw: true }),
+  post("/counted", { id: text }, async ({ res, body }) => { const n = ++counted; await slow; send(res, 200, { n, id: body.id }); }),
+  post("/counted-refuses", { id: text }, ({ res }) => { if (++refused === 1) throw refuse(409, "Not yet."); send(res, 200, { n: refused }); }),
+  post("/counted-fault", () => { faults++; throw new Error("It broke."); }, { fails: 502 }),
+  post("/counted-pieces", ({ res }) => { pieces++; res.writeHead(200, { "content-type": "application/json" }); res.write("{\"n\":"); res.end(`${pieces}}`); }),
+  post("/counted-own", ({ res }) => send(res, 200, { n: ++own }), { ownKey: true }),
 ]));
+let counted = 0, refused = 0, faults = 0, pieces = 0, own = 0;
+let slow: Promise<void> = Promise.resolve();
 await new Promise<void>((ok) => server.listen(held.server, ok));
 after(() => { server.close(); server.closeAllConnections(); });
 
@@ -177,4 +184,45 @@ test("only an exact POST behind the key that reads no body may take a proof of t
   }
   assert.throws(() => router([get("/a", h, { byProof: true })]), /takes a proof of the key/);
   assert.doesNotThrow(() => router([post("/a", h, { raw: true, byProof: true })]));
+});
+
+// ---------- A change sent with a key is done once ----------
+async function keyed(path: string, key: string, body: unknown = {}): Promise<[number, any]> {
+  const r = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json", "x-idempotency-key": key }, body: JSON.stringify(body) });
+  return [r.status, await r.json()];
+}
+
+test("a POST sent again with the same key is answered with the first answer, on any route, also while the first is still being done", async () => {
+  let open!: () => void;
+  slow = new Promise<void>((ok) => { open = ok; });
+  const first = keyed("/counted", "key-aaaa0001", { id: "a" });
+  const second = keyed("/counted", "key-aaaa0001", { id: "a" });
+  await new Promise((ok) => setTimeout(ok, 30));
+  open();
+  assert.deepEqual(await first, [200, { n: 1, id: "a" }]);
+  assert.deepEqual(await second, [200, { n: 1, id: "a" }]);
+  assert.deepEqual(await keyed("/counted", "key-aaaa0001", { id: "a" }), [200, { n: 1, id: "a" }], "and after it has answered");
+  assert.equal(counted, 1);
+  // Another key, no key, another body under the same key, the same key at another address: each its own.
+  assert.deepEqual(await keyed("/counted", "key-aaaa0002", { id: "a" }), [200, { n: 2, id: "a" }]);
+  assert.deepEqual(await ask("POST", "/counted", { id: "a" }), [200, { n: 3, id: "a" }]);
+  assert.deepEqual(await keyed("/counted", "key-aaaa0001", { id: "b" }), [200, { n: 4, id: "b" }]);
+  assert.deepEqual(await keyed("/counted?x=1", "key-aaaa0001", { id: "a" }), [200, { n: 5, id: "a" }]);
+  assert.deepEqual(await keyed("/counted", "short", { id: "a" }), [200, { n: 6, id: "a" }], "a key that isn't one is no key");
+});
+
+test("a refusal or a fault isn't kept: the same key tried again is done again", async () => {
+  assert.deepEqual(await keyed("/counted-refuses", "key-bbbb0001"), [409, { error: "Not yet." }]);
+  assert.deepEqual(await keyed("/counted-refuses", "key-bbbb0001"), [200, { n: 2 }]);
+  assert.deepEqual(await keyed("/counted-refuses", "key-bbbb0001"), [200, { n: 2 }]);
+  assert.deepEqual(await keyed("/counted-fault", "key-bbbb0002"), [502, { error: "It broke." }]);
+  assert.deepEqual(await keyed("/counted-fault", "key-bbbb0002"), [502, { error: "It broke." }]);
+  assert.equal(faults, 2);
+});
+
+test("an answer sent in pieces isn't kept, and a route that reads the key itself is left to it", async () => {
+  assert.deepEqual(await keyed("/counted-pieces", "key-cccc0001"), [200, { n: 1 }]);
+  assert.deepEqual(await keyed("/counted-pieces", "key-cccc0001"), [200, { n: 2 }]);
+  assert.deepEqual(await keyed("/counted-own", "key-cccc0002"), [200, { n: 1 }]);
+  assert.deepEqual(await keyed("/counted-own", "key-cccc0002"), [200, { n: 2 }]);
 });
