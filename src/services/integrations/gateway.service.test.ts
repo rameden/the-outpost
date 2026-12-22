@@ -11,7 +11,8 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 enterSandbox("gateway");
 const { Gateway, memoryStore, fileStore, leftNote, GATEWAY_RUNS_PATH, trimTo, approvalNote, questionNote, confidentialNote, trimNote } = await import("./gateway.service.ts");
 const { SlackSocket, toInbound, toMrkdwn, saveSlack, slackStatus, startSlackGateway, stopSlackGateway, SLACK_PATH, SLACK_LIMIT, BACKOFF_START, BACKOFF_MAX } = await import("./slack.service.ts");
-const { gatewayHandlers, isConfidential } = await import("./gateway-host.service.ts");
+const { gatewayHandlers } = await import("./gateway-host.service.ts");
+const { isConfidential } = await import("../run/webaccess.service.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close()); // (the terminal's line reader, opened when tools.tool.ts loads)
 type CampEvent = import("../run/events.service.ts").CampEvent;

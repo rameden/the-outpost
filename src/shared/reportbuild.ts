@@ -10,13 +10,14 @@
 import { BUG_REPORT_VERSION, type BugReport, type ReportConsoleLine, type ReportRequest, type ReportStep, type StepLocator } from "./bugreport.js";
 import type { BrowserConsoleLine, BrowserRequest } from "./browser.js";
 import { redact } from "../utils/redact.js";
+import { credentialName } from "../utils/secretnames.js";
+import { MASKED, maskBody, maskCards, maskText, maskUrl } from "./masking.js";
 import { clip, flatTrim } from "../utils/text.js";
 
 export const MAX_STEPS = 400;
 export const MAX_TEXT = 5000;
 export const MAX_BODY = 16_000;
 const MAX_CONSOLE = 200, MAX_NETWORK = 300;
-export const MASKED = "[masked]";
 // The page-side recorder's own answer to "is a masked field showing what it holds?"
 // (locators.service.ts puts it there), for whoever shares its world of the page: the recorder
 // extension asks it before a picture.
@@ -61,81 +62,10 @@ export function addStep(steps: ReportStep[], s: NewStep, max = MAX_STEPS): Repor
 export const pictured = (s: { kind: string; masked?: true }) => !(s.kind === "type" && s.masked);
 
 // ---- masking ----
+// (What an address, a text and a body have masked is masking.ts's; which names say a credential, secretnames.ts's.)
 
-// Names that say a credential is held: of a request's parameter and of a field in a body, looked
-// for anywhere in the name (masking the wrong parameter costs a value in a report). A field in the
-// page is judged more carefully (credentialName): masking the wrong one costs every picture after it.
-const SENSITIVE_KEY = /pass(word|wd)?|pwd|secret|token|api[-_ ]?key|authorization|credential|card[-_ ]?(num|number)|cvv|cvc|ssn|otp/i;
-// And what only a parameter of an address or of a posted form is tested against: a signed link's
-// signature (X-Amz-Signature) and a session's id, and whole, the names too short to look for
-// inside longer ones (postcode, keyword, design): an OAuth code, a key, a sig.
-const SENSITIVE_PARAM = /^(code|key|sig|auth|jwt|hmac)$|signature|sess(ion)?[-_ ]?id/i;
+export { credentialName, MASKED, maskBody, maskUrl };
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-// Is a field's name a credential's? The page gives a field's name and its id with a space between,
-// and each is judged on its own: either saying so is enough. By its words, split where the case
-// changes and at anything that isn't a letter: "passenger_name", "businessName" and "footprint"
-// hold "pass", "ssn" and "otp" and are none of them. A name written as one lowercase word
-// (userpwd, secretkey, creditcardnumber) has no such places to split at, so the stems that are
-// nobody's ordinary word are looked for inside a word as well.
-//
-// The two ways of being wrong don't cost the same. A credential that's missed is in a report for
-// whoever reads it; a field masked for nothing loses its value and holds pictures back. So a name
-// that could be either is masked, and what's let off is only what says plainly it's something else.
-//
-// A word that is one, whole:
-const CREDENTIAL_WORD = /^(pass|pw|mfa|otp|totp|ssn|cvv|cvc|credentials?|mnemonic|senha|sifre|parola|heslo|haslo|salasana)$/;
-// A stem that is one wherever it's written in a word. (secret and token only at a word's end, otp
-// at its start or end, and ssn, pass and pin at its start or after a word that says whose:
-// "secretary", "tokenizer", "otpimize", "footprint", "businessname", "assn", "lessn", "compass",
-// "spinner".)
-const WHOSE = "new|old|user|current|confirm|my|your|login|account|admin|member|employee|customer|full|tax";
-const CREDENTIAL_STEM = new RegExp([
-  "password|passwd|passwort|kennwort|wachtwoord|losenord|contrasen|motdepasse|passcode|passphrase|pwd|apikey|secretkey|authorization|creditcard|cardnumber|verificationcode|securitycode|socialsecurity",
-  `secret$|token$|^ssn|^(${WHOSE})ssn$|^(${WHOSE}|root|db)pass$|otp$|^otp(code|token|value|auth|secret|key|pass|pin|sms)$`,
-  `^(${WHOSE}|card|atm|verify|security|debit|credit|sim|enter)pin$|pin(number|num|no)$`,
-].join("|"));
-// Words that are one together, written apart or run together, from where a word starts:
-// api_key, accessKey, card-number, credit_card, one_time_code, twoFactorCode, verifyCode, mot_de_passe.
-const CREDENTIAL_RUN = /^((api|access|private|secret|auth|encryption|signing)key|card(num|number|cvc|cvv|csc|code|pin)|cc(num|number|cvc|cvv|csc|code)|creditcard|debitcard|onetime|twofactor|motdepasse|socialsecurity|(seed|recovery|backup|mnemonic)phrase|(verify|verification|security|auth|access|sms|mfa|login|confirmation|recovery|backup)code)/;
-// A PIN is one where the name ends with it or goes on to say so, and not where it's a pin on a
-// map ("map_pin", "drop-pin", "pin-to-top"), nor a PIN code, which is a postcode in India and on
-// every address form there. CSC is a card's code alone or as a code, and otherwise most often
-// country, state and city; TAN is a bank's code the same way, and otherwise a colour.
-const PIN_THEN = /^(number|num|no|confirm|confirmation|again|entry|digits?)$/, NOT_A_PIN = /^(map|drop|dropped|push|location|marker|geo|hair|safety|bowling)$/, CSC_THEN = /^(code|number|num|no)$/;
-// What a name ends in when it's about a credential and can't be holding one, as a word or run on
-// to the end of one (creditcardtype, pwdless). Only endings whose value is something else by its
-// nature: a number of them or of their characters (count, length; and as an API names how many
-// it may use: max, total, limit, budget, as in token_limit), a measure (strength), a time
-// (expiry, expires, expiration, ttl), a yes or no (enabled, required), which kind out of a few
-// (type: bearer, visa), and words that are shown to anyone who asks and aren't the credential (a
-// hint, a security question; its answer is masked). Anything else it ends in could be where the
-// credential itself goes (secret_url, token_link, otp_email, secret_name, password_mode), and is
-// masked.
-const ABOUT = "count|max|total|limit|budget|question|hint|length|strength|expiry|expires|expiration|ttl|types?|enabled|required";
-const ABOUT_ONE = new RegExp(`^(${ABOUT})$`), ABOUT_RUN = new RegExp(`(password|passwd|pwd|token|secret|creditcard|card|key|otp|pin|mfa|code)(${ABOUT}|less)$`);
-// And what only says what the element is: txtPasswordId, secret-input-id, password_field.
-const ELEMENT_WORD = /^(id|input|field|box|txt|text|value|ctrl|control|el|elem|element)$/;
-// (Written in other letters, where there are no words to split.)
-const CREDENTIAL_ELSEWHERE = /пароль|密码|密碼|パスワード|비밀번호|كلمة|סיסמ/;
-function credentialToken(token: string): boolean {
-  if (CREDENTIAL_ELSEWHERE.test(token.toLowerCase())) return true;
-  const latin = token.replace(/ł/g, "l").replace(/Ł/g, "L").replace(/ß/g, "ss").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/2fa/gi, " twofactor ");
-  const words = latin.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
-  while (words.length > 1 && ELEMENT_WORD.test(words.at(-1)!)) words.pop();
-  while (words.length > 1 && ELEMENT_WORD.test(words[0])) words.shift();
-  const last = words.length - 1;
-  const is = (w: string, i: number) =>
-    CREDENTIAL_WORD.test(w) || CREDENTIAL_STEM.test(w) || CREDENTIAL_RUN.test(words.slice(i, i + 4).join(""))
-    || (w === "pin" && (i === last || PIN_THEN.test(words[i + 1])) && !(i > 0 && NOT_A_PIN.test(words[i - 1])))
-    || ((w === "csc" || w === "tan") && (i === last || CSC_THEN.test(words[i + 1])));
-  const at = words.findIndex(is);
-  if (at < 0) return false;
-  // What it's about, unless the last word is itself one (password_reset_token).
-  if (ABOUT_RUN.test(words[last])) return false;
-  return !(at < last && ABOUT_ONE.test(words[last]) && !is(words[last], last));
-}
-export const credentialName = (name: string): boolean => name.split(/\s+/).some((token) => !!token && credentialToken(token));
 
 // Whatever was typed into a masked field, taken out of a text wherever it shows up (as typed, as a
 // form posts it, as JSON writes it): a password is posted to the server in a request this report keeps.
@@ -206,46 +136,13 @@ export function scrubber(secrets: Iterable<string>): (text: string, url?: boolea
   };
 }
 
-const decodeSafe = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
-const sensitiveParam = (k: string) => { const name = decodeSafe(k); return SENSITIVE_KEY.test(name) || SENSITIVE_PARAM.test(name); };
-// name=value pairs joined by &, the values of those named like credentials masked.
-const maskPairs = (pairs: string) => pairs.split("&").map((pair) => { const [k, ...v] = pair.split("="); return v.length && sensitiveParam(k) ? `${k}=${MASKED}` : pair; }).join("&");
-
-// An address with the values of parameters named like credentials masked: in its query, and in
-// its fragment when that carries parameters (#access_token=…, which is where a sign-in hands a
-// token back, or a hash router's #/callback?code=…).
-export function maskUrl(url: string): string {
-  const hash = url.indexOf("#");
-  const before = hash < 0 ? url : url.slice(0, hash);
-  const q = before.indexOf("?");
-  const head = q < 0 ? before : before.slice(0, q + 1) + maskPairs(before.slice(q + 1));
-  if (hash < 0) return head;
-  const fragment = url.slice(hash + 1), fq = fragment.indexOf("?");
-  return `${head}#${fq >= 0 ? fragment.slice(0, fq + 1) + maskPairs(fragment.slice(fq + 1)) : fragment.includes("=") ? maskPairs(fragment) : fragment}`;
-}
-
-// A request's or answer's body with the values of fields named like credentials masked: JSON, or a posted form.
-export function maskBody(body: string): string {
-  const t = body.trim();
-  if (/^[[{]/.test(t)) {
-    try {
-      const walk = (v: unknown): unknown => Array.isArray(v) ? v.map(walk)
-        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SENSITIVE_KEY.test(k) && (typeof x === "string" || typeof x === "number") ? MASKED : walk(x)]))
-        : v;
-      return JSON.stringify(walk(JSON.parse(t)));
-    } catch { /* not JSON after all */ }
-  }
-  if (/^[^=&\s]+=[^&\s]*(?:&[^=&\s]+=[^&\s]*)*$/.test(t)) return maskPairs(t);
-  return body;
-}
-
 // Masking as a report does it, in one place: what was typed into masked fields taken out, then
 // whatever redaction knows as a credential, then cut short. A recording does this when it saves;
 // the last five minutes' buffer (lookback.service.ts) as each thing arrives, so it never holds a
 // secret, and then again when it saves, which changes nothing that was already masked.
 export function masker(secrets: Iterable<string>) {
   const scrub = scrubber(secrets);
-  const text = (s: string, max = MAX_TEXT) => redact(scrub(s)).slice(0, max);
+  const text = (s: string, max = MAX_TEXT) => redact(scrub(maskCards(maskText(s)))).slice(0, max);
   const url = (u: string) => redact(scrub(maskUrl(u), true)).slice(0, 2000);
   const locator = (l: StepLocator): StepLocator => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => text(String(x), 600)) : text(String(v), 600)])) as StepLocator;
   const body = (b: string | undefined) => (b ? clip(text(maskBody(b), MAX_BODY * 2), MAX_BODY) : undefined);
@@ -431,7 +328,6 @@ export function buildReport(r: Recorded, form: { id: string; title?: string; exp
     steps, ...(r.cut ? { cut: true as const } : {}), console: lines, network, ...(r.endShot ? { endShot: r.endShot } : {}),
   };
 }
-
 
 // ---- what the page's recorder says ----
 

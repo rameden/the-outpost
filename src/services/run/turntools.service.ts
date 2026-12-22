@@ -8,6 +8,7 @@ import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { NOT_RUN_STOPPED, SIDE_BY_SIDE } from "../../providers/camptools.provider.js";
 import { spillOutput } from "../../stores/spill.store.js";
 import { resultText } from "./filecards.service.js";
+import { noSuchTool } from "./webaccess.service.js";
 
 export type TurnCall = { name: string; input: any; output: string; failed: boolean };
 
@@ -39,7 +40,7 @@ export async function runTurnTools(uses: Anthropic.ToolUseBlock[], { handlers, s
     onTool(block);
     const handler = handlers.get(block.name);
     try {
-      const out: ToolOutput = handler ? await handler(block.input) : `Unknown tool: ${block.name}`;
+      const out: ToolOutput = handler ? await handler(block.input) : noSuchTool(block.name);
       return { type: "tool_result" as const, tool_use_id: block.id, content: spillOutput(out, who), ...(handler ? {} : { is_error: true }) };
     } catch (err: any) {
       // Let the model adapt instead of crashing, and tell it plainly that the call failed.

@@ -60,13 +60,19 @@ writeFileSync("camp/mcp.json", JSON.stringify({
     outward: { url: older.url, agents: ["gate"] },
     trusted: { url: older.url, agents: ["gate"], confidentialOk: true },
     inhouse: { command: "node", args: ["notes-server.mjs", "notes"], agents: ["gate"] },
+    // A local one its owner says doesn't use the web, and a remote one that says so too, which is no answer.
+    offline: { command: "node", args: ["notes-server.mjs", "notes"], agents: ["gate"], noWeb: true },
+    claims: { url: older.url, agents: ["gate"], noWeb: true },
+    // For a trigger's run: a local one that's started as GitHub's, and one that isn't.
+    issues: { command: "node", args: ["notes-server.mjs", "notes"], agents: ["watcher"], env: { GITHUB_HOST: "github.example" } },
+    ordinary: { command: "node", args: ["notes-server.mjs", "notes"], agents: ["watcher"] },
     swap: { url: swap.url, agents: ["swapper"] },
     legacy: { url: legacy.url, agents: ["oldtimer"] },
     flip: { url: flip.url, agents: ["flipper"], allowWrite: true },
     huge: { url: huge.url, agents: ["hoarder"] },
   },
 }));
-const { mcpToolsFor, connectorStatus, connectorsFor, closeConnectors, reconnect, acceptTools, toolChanges, knownReadOnly, journalAs } = await import("./mcp.service.ts");
+const { mcpToolsFor, connectorStatus, connectorsFor, closeConnectors, reconnect, acceptTools, toolChanges, knownReadOnly, journalAs, readsGitHub } = await import("./mcp.service.ts");
 const { MCP_PINS_PATH, toolHash, viewOf } = await import("./mcppins.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { redact } = await import("../../utils/redact.ts");
@@ -327,18 +333,51 @@ test("an entry that can't be a server is an error on its card, never a crash", a
   assert.ok("url" in remoteAddress("http://127.0.0.1:9/mcp") && "url" in remoteAddress("http://localhost:9/mcp") && "url" in remoteAddress("https://mcp.example.com/mcp"));
 });
 
-test("a confidential project: no remote server with the web off, only a trusted one when careful; a local one always", async () => {
+test("a confidential project: no remote server with the web off, only a trusted one when careful; a local one with the web off only when it's said not to use it", async () => {
   const servers = (list: string[]) => [...new Set(list.map((n) => n.split("__")[1]))];
-  assert.deepEqual(servers(await names("gate")), ["outward", "trusted", "inhouse"]);
-  assert.deepEqual(servers(await mcpToolsFor("gate", "off").then((t) => t.map((x: any) => x.def.name))), ["inhouse"]);
-  assert.deepEqual(servers(await mcpToolsFor("gate", "careful").then((t) => t.map((x: any) => x.def.name))), ["trusted", "inhouse"]);
-  assert.deepEqual(connectorsFor("gate", "off"), ["inhouse"]);
-  assert.deepEqual(connectorsFor("gate", "careful"), ["trusted", "inhouse"]);
-  // The card says which: a remote one whether it's trusted, a local one nothing.
+  assert.deepEqual(servers(await names("gate")), ["outward", "trusted", "inhouse", "offline", "claims"]);
+  assert.deepEqual(servers(await mcpToolsFor("gate", "off").then((t) => t.map((x: any) => x.def.name))), ["offline"]);
+  assert.deepEqual(servers(await mcpToolsFor("gate", "careful").then((t) => t.map((x: any) => x.def.name))), ["trusted", "inhouse", "offline"]);
+  assert.deepEqual(connectorsFor("gate", "off"), ["offline"]);
+  assert.deepEqual(connectorsFor("gate", "Off "), ["offline"], "a setting nobody knows is taken as off");
+  assert.deepEqual(connectorsFor("gate", "careful"), ["trusted", "inhouse", "offline"]);
+  // The card says which: a remote one whether it's trusted, a local one whether it's said to leave the web alone.
   const all = await connectorStatus();
   assert.equal(all.find((c) => c.name === "outward")!.confidentialOk, false);
   assert.equal(all.find((c) => c.name === "trusted")!.confidentialOk, true);
   assert.equal(all.find((c) => c.name === "inhouse")!.confidentialOk, undefined);
+  assert.equal(all.find((c) => c.name === "inhouse")!.noWeb, false);
+  assert.equal(all.find((c) => c.name === "offline")!.noWeb, true);
+  assert.equal(all.find((c) => c.name === "claims")!.noWeb, undefined);
+});
+
+test("a local server's tool, held by a run that began with the web on, is refused once the project's web access is off", async () => {
+  const { addProject, updateProject } = await import("../projects/conversations.service.ts");
+  const { withExpedition } = await import("../run/context.service.ts");
+  const project = addProject("Shut half way").id;
+  await withExpedition({ id: "half-way", project }, async () => {
+    const tools = await mcpToolsFor("gate");
+    const search = (server: string) => tools.find((t: any) => t.def.name.startsWith(`mcp__${server}__`))!.run!({ query: "tent" } as any);
+    assert.doesNotMatch(String(await search("inhouse")), /Not run/);
+    updateProject(project, { settings: { web: "off" } } as any);
+    assert.match(String(await search("inhouse")), /Not run: this project's web access was limited since this run began, and inhouse isn't used/);
+    assert.doesNotMatch(String(await search("offline")), /Not run/);
+  });
+});
+
+test("a run that may not read GitHub isn't given a server known to be GitHub's, by its address or by how it's started", async () => {
+  assert.deepEqual(connectorsFor("watcher"), ["issues", "ordinary"]);
+  assert.deepEqual(connectorsFor("watcher", undefined, true), ["ordinary"]);
+  const given = await mcpToolsFor("watcher", undefined, { gitHubShut: true });
+  assert.ok(given.length && given.every((t: any) => t.def.name.startsWith("mcp__ordinary__")));
+  for (const [name, cfg] of [
+    ["code", { url: "https://api.githubcopilot.com/mcp/" }], ["code", { url: "https://GitHub.com/mcp" }], ["code", { url: "https://gist.github.com./mcp" }],
+    ["GitHub", { command: "node", args: ["server.mjs"] }], ["code", { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] }],
+    ["code", { command: "docker", args: ["run", "ghcr.io/github/github-mcp-server"] }], ["code", { command: "npx", args: ["mcp-remote", "https://api.githubcopilot.com/mcp/"] }],
+    ["code", { url: "https://gateway.example/github/mcp" }], ["code", { command: "npx", args: ["mcp-remote", "https://gateway.example/github/mcp"] }],
+    ["code", { command: "node", args: ["server.mjs"], env: { GITHUB_PERSONAL_ACCESS_TOKEN: "x" } }],
+  ] as const) assert.equal(readsGitHub(name, cfg), true, JSON.stringify([name, cfg]));
+  for (const cfg of [{ url: "https://mcp.example.com/mcp" }, { command: "node", args: ["/home/me/Documents/GitHub/notes/server.mjs"] }]) assert.equal(readsGitHub("notes", cfg), false, JSON.stringify(cfg));
 });
 
 test("tool pinning: a tool that's new or changed is held back until accepted; the rest keep working, and a removed one needs nothing", async () => {

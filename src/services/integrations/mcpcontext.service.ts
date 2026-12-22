@@ -11,7 +11,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { stripInvisible } from "../../utils/injection.js";
 import { fixable } from "../../utils/errors.js";
 import { w } from "../crew/words.service.js";
-import { getProject } from "../projects/conversations.service.js";
+import { webAccessOf } from "../run/webaccess.service.js";
 import { connectorData, noteList, serversGiven, type GivenServer } from "./mcp.service.js";
 import { pages } from "./mcppages.service.js";
 
@@ -37,10 +37,10 @@ export function shown(text: unknown, max: number): string {
 }
 
 // The servers a crew member's resources and prompts come from: the ones camp/mcp.json gives them,
-// less the remote ones a confidential project doesn't use (allowedIn in mcp.service.ts). `project`
+// less the ones a confidential project doesn't use (allowedIn in mcp.service.ts). `project`
 // is the one the message is for. The one place both lists and both reads ask.
 export function contextServers(agentId: string, project?: string): GivenServer[] {
-  return serversGiven(agentId, getProject(project)?.settings?.web);
+  return serversGiven(agentId, webAccessOf(project));
 }
 
 // A server's client, if it has `what` (its capabilities say so); null if not, or if it's down.

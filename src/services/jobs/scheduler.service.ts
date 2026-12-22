@@ -15,6 +15,7 @@ import { appendLocked } from "../../utils/lockedappend.js";
 import { archiveText } from "../../stores/archive.store.js";
 import { changingJobs, doneWaiting, giveBackSlot, lookedUpTo, ranBadly, ranWell, settleClock, tellJobProblems, tellWaiting, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
+import { webAccessOf } from "../run/webaccess.service.js";
 import { turnsOf } from "../../stores/threads.store.js";
 import { emit } from "../run/events.service.js";
 import { campClosing } from "../run/oplog.service.js";
@@ -241,6 +242,7 @@ const SCRIPT_MAX_CHARS = 20_000;
 export type ScriptOutcome = { kind: "output"; text: string } | { kind: "skip"; why: string } | { kind: "failed"; why: string };
 
 const SCRIPT_BOXED = "(A job's script runs in the sandbox, since nobody is watching it: it reaches only the hosts you allowed under Settings, and writes only where a sandboxed command may.)";
+const SCRIPT_OFF = "(A job's script runs in the sandbox, since nobody is watching it, and Web access is off for the job's project: it reaches nothing but this machine, whatever hosts you allowed, and writes only where a sandboxed command may.)";
 // What the sandbox's own refusals look like in a script's output: a write it didn't allow, a host it has no network for.
 const SCRIPT_STOPPED = /Operation not permitted|Read-only file system|EPERM|ENOTFOUND|EAI_AGAIN|Could not resolve host/;
 // `o.sandbox` is for the tests: whether this machine has a sandbox.
@@ -263,7 +265,7 @@ export async function runJobScript(job: Job, signal?: AbortSignal, previousRun?:
   const said = await runShell(job.script, {
     signal, cwd: CAMP_ROOT, timeoutMs: SCRIPT_TIMEOUT_MS,
     env: { OUTPOST_JOB: job.name, OUTPOST_LAST_RUN: previousRun ?? "" },
-    sandbox: sandboxPlanFor(CAMP_ROOT),
+    sandbox: sandboxPlanFor(CAMP_ROOT), web: webAccessOf(job.project), // (its run hasn't started: nothing else says whose it is)
     onExit: (e) => { exit = e; },
   });
   if (exit.ended) return { kind: "failed", why: `The script didn't finish. ${said}`.slice(0, 2000) };
@@ -271,7 +273,7 @@ export async function runJobScript(job: Job, signal?: AbortSignal, previousRun?:
   // script that skips because it couldn't reach a host would otherwise skip quietly for good.)
   const stopped = exit.code !== 0 && (refusedSince(from).length > 0 || SCRIPT_STOPPED.test(said));
   if (job.skipExit !== undefined && exit.code === job.skipExit && !stopped) return { kind: "skip", why: `exit code ${exit.code}` };
-  if (exit.code !== 0) return { kind: "failed", why: `The script failed. ${said}`.slice(0, 1800) + `\n${SCRIPT_BOXED}` };
+  if (exit.code !== 0) return { kind: "failed", why: `The script failed. ${said}`.slice(0, 1800) + `\n${webAccessOf(job.project) === "off" ? SCRIPT_OFF : SCRIPT_BOXED}` };
   const text = exit.stdout.trim();
   if (!text) return { kind: "skip", why: "no output" };
   return { kind: "output", text: text.length > SCRIPT_MAX_CHARS ? `${text.slice(0, SCRIPT_MAX_CHARS)}\n[cut: ${text.length - SCRIPT_MAX_CHARS} more characters]` : text };

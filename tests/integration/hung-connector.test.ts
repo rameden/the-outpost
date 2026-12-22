@@ -29,6 +29,7 @@ const notices: string[] = [];
 onEvent((e: any) => { if (e.type === "notice") notices.push(e.text); });
 
 const scribe = { id: "scribe", name: "Scribe", emoji: "", role: "r", persona: "You write.", tools: [], skillDirs: [] } as any;
+const setup = () => withExpedition({ id: "setup" }, async () => crewSetup(scribe)); // (as the Quartermaster's run reads it)
 const start = (id: string, signal: AbortSignal) => withExpedition({ id, thread: id, model: "claude-haiku-5-5", signal } as any, () =>
   runAgent(scribe, "Hello there", { signal } as any))
   .then((x: any) => ({ status: x.status as string, text: String(x.text) }), (e: any) => ({ status: "failed", text: String(e.message) }));
@@ -44,7 +45,7 @@ test("Stop while a run waits for its connector ends the run there; left alone, i
   await until(() => asked === 1);
   stop.abort();
   assert.equal((await stopped).status, "stopped");
-  assert.match(crewSetup(scribe), /connectors: tracker$/);
+  assert.match(await setup(), /connectors: tracker$/);
   assert.deepEqual([sent, notices.filter((n) => /tracker/.test(n))], [0, []]);
   let done = false;
   const run = start("alone", new AbortController().signal).finally(() => { done = true; });
@@ -55,7 +56,7 @@ test("Stop while a run waits for its connector ends the run there; left alone, i
   assert.deepEqual(notices.filter((n) => /tracker/.test(n)), ["tracker isn't answering, so Scribe is starting without its tools. It's still being tried: the next run has them if it answers."]);
   // The model is told as well, and so is the Quartermaster when he next picks who does what.
   assert.match(systems.at(-1)!, /Connectors missing from this run\\n- tracker: it isn't answering\\n.*say in your answer which connector was missing/);
-  assert.match(crewSetup(scribe), /connectors: tracker \(not answering when last tried\)$/);
+  assert.match(await setup(), /connectors: tracker \(not answering when last tried\)$/);
 });
 
 test("a connector that can't be connected to is named to the model too, and one that's back isn't", { timeout: 20_000 }, async () => {
@@ -78,5 +79,5 @@ test("a connector that can't be connected to is named to the model too, and one 
   refuse = false;
   assert.equal((await start("back", signal)).status, "done");
   assert.doesNotMatch(systems.at(-1)!, /Connectors missing/);
-  assert.match(crewSetup(scribe), /connectors: tracker$/);
+  assert.match(await setup(), /connectors: tracker$/);
 });

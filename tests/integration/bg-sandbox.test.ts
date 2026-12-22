@@ -94,7 +94,7 @@ test("macOS: a host the proxy refused for a background process shows in its outp
   setShellLists({ allowHosts: ["allowed.example.com"] });
   try {
     // curl sends the proxy's user name with its CONNECT, as npm, git and pip do.
-    const reply = String(await bash({ command: "curl -sS --max-time 5 https://blocked.example.com/ ; sleep 30", background: true, listens: false }));
+    const reply = String(await withExpedition({ id: "refused" }, () => bash({ command: "curl -sS --max-time 5 https://blocked.example.com/ ; sleep 30", background: true, listens: false })));
     const id = idOf(reply)!;
     assert.ok(id, reply);
     await waitFor(id, { line: /sandbox refused/, timeoutSec: 15 });
