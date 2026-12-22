@@ -63,6 +63,11 @@ export function generateImageFor(self: string, o: { fetch?: typeof fetch; root?:
     run: async (input: Input) => {
       const where = imagePath(self, input.path, o.root);
       if (typeof where === "string") return where;
+      // Where it really lands has to be a place this agent's file tools may write (asked before the
+      // picture is paid for): a link put in the outputs folder can't send it somewhere else.
+      // (The rule is loaded here, not at the top: tools.tool.ts is the whole tool belt, with the
+      // terminal's reader open, and this file is also used alone with a root of its own.)
+      if (!o.root) (await import("./tools.tool.js")).campPath(where.abs, "write", self);
       const body = imageRequest(input, where.format);
       if (!body.prompt) return "Say what to draw in the prompt.";
       const key = providerKey("openai");

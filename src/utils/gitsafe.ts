@@ -40,6 +40,8 @@
 // Nothing here knows about the camp: the star chart's updater and the scripts use it too.
 
 import { execFile, execFileSync } from "node:child_process";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 
 export type GitSafe = {
   hooks?: boolean;    // the repository's hooks run: for a commit, a push or a switch you asked for yourself
@@ -229,6 +231,30 @@ export async function gitRepoOverrides(dir: string, env: NodeJS.ProcessEnv): Pro
   });
   const first = await list(true);
   return again(first) ? settings(dir, await list(false), false) : settings(dir, first, true);
+}
+// Where git finds the hooks of the repository `dir` is in: core.hooksPath where any config sets it
+// (the last one read wins, as in git; a path that isn't whole is from the top of the working
+// folder), else hooks/ in the repository's own git folder. `common` is that git folder. Read
+// under `env`, which has to leave hooks on (gitSafe with hooks: true), or the answer is its own
+// /dev/null. none: not a repository. unread: git's settings there couldn't be listed.
+export function gitHooksDirSync(dir: string, env: NodeJS.ProcessEnv): { hooks: string; common: string } | { none: true } | { unread: string } {
+  let top = "", common = "";
+  try {
+    const out = execFileSync("git", ["rev-parse", "--show-toplevel", "--git-common-dir"], { cwd: dir, env, stdio: ["ignore", "pipe", "ignore"], ...READING }).split("\n");
+    top = out[0]?.trim() ?? ""; common = out[1]?.trim() ? resolve(dir, out[1].trim()) : "";
+  } catch { return { none: true }; }
+  if (!top || !common) return { none: true };
+  const list = (scoped: boolean): Listed => {
+    try { return { out: execFileSync("git", LIST(scoped), { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], ...READING }) }; }
+    catch (e) { return listed(e as Failed, "", (e as { stderr?: unknown }).stderr); }
+  };
+  let l = list(true), scoped = true;
+  if (again(l)) { l = list(false); scoped = false; }
+  if (!("out" in l)) return { unread: "none" in l ? "git didn't start there" : l.why };
+  const set = parse(l.out, scoped).filter((e) => e.key.toLowerCase() === "core.hookspath").pop()?.value;
+  if (set === undefined) return { hooks: join(common, "hooks"), common };
+  const path = set.replace(/^~(?=\/|$)/, homedir());
+  return { hooks: isAbsolute(path) ? path : resolve(top, path), common };
 }
 export function gitRepoOverridesSync(dir: string, env: NodeJS.ProcessEnv): GitSetting[] {
   const list = (scoped: boolean): Listed => {

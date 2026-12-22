@@ -69,6 +69,10 @@ export const garland = {
 // to the one line that sums them up. The last box you opened or folded sets it for the next.
 export const worktreesOpen = flag("camp-worktrees-open", false);
 
+// Settings → Approvals: the note that what was allowed with no folder applies in every folder,
+// shown until you've said to keep them (settings/ApprovalsPage.tsx).
+export const everyFolderNoted = flag("camp-every-folder-noted", false);
+
 // One of a few named choices, `fallback` until you choose (or when what's kept isn't one of them).
 function choice<T extends string>(key: string, options: readonly T[], fallback: T) {
   const get = (): T => options.find((o) => o === storeGet(key)) ?? fallback;

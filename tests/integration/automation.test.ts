@@ -165,7 +165,7 @@ test("a Linear trigger watches the issues a saved filter matches, and hands each
 });
 
 // ---------- Your rules for shell commands, and the approval reviewer ----------
-const { shellRule, isAutoApproved, commandParts } = await import("../../src/services/run/shell.service.ts");
+const { shellRule, isAutoApproved, autoApproval, commandParts } = await import("../../src/services/run/shell.service.ts");
 const { setShellLists, setShellReviewer, allowShellCommand } = await import("../../src/services/outposts/settings.service.ts");
 const { bashFor } = await import("../../src/tools/tools.tool.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
@@ -173,7 +173,7 @@ const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { withExpedition } = await import("../../src/services/run/context.service.ts");
 const { NEVER_CLEARED, setReviewModel } = await import("../../src/services/run/reviewer.service.ts");
 
-test("deny and ask rules win over every allow, and each part of a chained command is checked", () => {
+test("deny and ask rules win over every allow, and each part of a chained command is checked", async () => {
   setShellLists({ deny: ["git push*", "rm -rf *"], ask: ["npm install*"], allow: ["npm run test:*"] });
   assert.deepEqual(shellRule("git push origin main"), { verdict: "deny", rule: "git push*" });
   assert.deepEqual(shellRule("cd web && git   push"), { verdict: "deny", rule: "git push*" }, "inside a chain, spaces collapsed");
@@ -184,8 +184,8 @@ test("deny and ask rules win over every allow, and each part of a chained comman
   assert.equal(shellRule("npm test"), null);
   assert.equal(isAutoApproved("npm run test:unit"), true, "a * in your allow-list matches");
   assert.equal(isAutoApproved("npm run test:unit && rm x"), false, "but only for a single simple command");
-  allowShellCommand("npm install left-pad");
-  assert.equal(isAutoApproved("npm install left-pad"), false, "an ask rule beats \"always allow\"");
+  await allowShellCommand("npm install left-pad", process.cwd());
+  assert.equal(autoApproval("npm install left-pad", { folder: process.cwd() }), null, "an ask rule beats \"always allow\"");
   assert.ok(commandParts("a; b | c").includes("c"));
 });
 
@@ -200,8 +200,14 @@ test("a denied command never runs or asks; an ask-rule command always asks, and 
 });
 
 test("\"Always allow commands like this\" keeps the pattern as you left it, and a pattern that's risky or beside the point is not kept", async () => {
-  const { shellSettings } = await import("../../src/services/outposts/settings.service.ts");
+  const { shellSettings, forgetShellAllowed } = await import("../../src/services/outposts/settings.service.ts");
+  const { approvalFolder } = await import("../../src/tools/tools.tool.ts");
+  // What a card keeps is kept for the folder the command ran in, and nowhere else.
+  const here = approvalFolder(process.cwd());
+  const kept = () => shellSettings().folders?.[here]?.allow ?? [];
+  const keptAnywhere = () => Object.values(shellSettings().folders ?? {}).flatMap((f) => [...(f.allow ?? []), ...(f.exact ?? [])]);
   setShellLists({ allow: [], exact: [], deny: [], ask: ["node ask-me*"] });
+  await forgetShellAllowed();
   setShellReviewer(false);
   const offered: (string | undefined)[] = [];
   let reply = "n";
@@ -215,13 +221,13 @@ test("\"Always allow commands like this\" keeps the pattern as you left it, and 
       // Declined: the pattern was offered, and nothing is kept.
       assert.match(String(await bash({ command: "node missing-a.mjs one 2>&1 | tail -5" })), /declined/);
       assert.deepEqual(offered, ["node missing-a.mjs *"]);
-      assert.deepEqual(shellSettings().allow, []);
+      assert.deepEqual(keptAnywhere(), []);
 
       // A pattern widened by hand into something a card never keeps: the command runs this once, and that's all.
       for (const bad of ["like:node *", "like:* ", "like:rm *", "like:node missing-a.mjs * && rm -rf .", "like:node other.mjs *"]) {
         reply = bad;
         assert.doesNotMatch(String(await bash({ command: "node missing-a.mjs one 2>&1 | tail -5" })), /declined/);
-        assert.deepEqual(shellSettings().allow, [], bad);
+        assert.deepEqual(keptAnywhere(), [], bad);
         assert.equal(answers.at(-1), "y", `${bad} was recorded as a plain yes`);
       }
       assert.match(notices.join("\n"), /Ran it this once\. The pattern "node \*" wasn't kept/);
@@ -229,8 +235,9 @@ test("\"Always allow commands like this\" keeps the pattern as you left it, and 
       // Narrowed by hand, it's kept as left, and the next command it covers doesn't ask.
       reply = "LIKE:node  missing-a.mjs one*";
       await bash({ command: "node missing-a.mjs one 2>&1 | tail -5" });
-      assert.deepEqual(shellSettings().allow, ["node missing-a.mjs one*"]);
-      assert.deepEqual(shellSettings().exact ?? [], []);
+      assert.deepEqual(kept(), ["node missing-a.mjs one*"]);
+      assert.deepEqual(keptAnywhere(), ["node missing-a.mjs one*"], "for this folder only");
+      assert.deepEqual([shellSettings().allow, shellSettings().exact ?? []], [[], []], "and not in the lists that hold for every folder");
       const before = offered.length;
       await bash({ command: "node missing-a.mjs one-more 2>&1 | tail -5; echo \"EXIT: $?\"" });
       assert.equal(offered.length, before, "covered by the pattern: not asked");
@@ -244,9 +251,9 @@ test("\"Always allow commands like this\" keeps the pattern as you left it, and 
       reply = "like:node ask-me.mjs *";
       await bash({ command: "node ask-me.mjs x" });
       assert.equal(offered.at(-1), undefined);
-      assert.deepEqual(shellSettings().allow, ["node missing-a.mjs one*"]);
+      assert.deepEqual(keptAnywhere(), ["node missing-a.mjs one*"]);
     });
-  } finally { off(); setShellLists({ allow: [], exact: [], deny: [], ask: [] }); }
+  } finally { off(); setShellLists({ allow: [], exact: [], deny: [], ask: [] }); await forgetShellAllowed(); }
 });
 
 test("the reviewer clears a routine command (and the feed says so), leaves the rest for you with its reason, and never sees the risky ones", async () => {

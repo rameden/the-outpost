@@ -37,7 +37,8 @@ const taken = await new Promise<boolean>((done) => {
   s.once("timeout", () => { s.destroy(); done(false); });
 });
 if (taken) {
-  console.error(`💥 Outpost ${OUTPOST.name} is already running: something is on port ${campPort}. Stop it first, or set CAMP_PORT to a free port.`);
+  // (Another port is no way round it when that something is this outpost: one outpost runs one server, and the server refuses a second.)
+  console.error(`💥 Something is already on port ${campPort}: most likely Outpost ${OUTPOST.name} itself, already running. Stop it first; another port won't start a second server for the same outpost. If it's another program, stop that, or set CAMP_PORT to a free port.`);
   process.exit(1);
 }
 
