@@ -28,7 +28,9 @@ import { PlanPilot } from "../settings/PlanPilot.tsx";
 import { ProjectPick } from "./ProjectPick.tsx";
 import { tell } from "./StatusLine.tsx";
 import { goalStanding, ownLine, parseTyped } from "../utils/goal.ts";
-import { namedSoFar, parseParallel } from "../utils/parallel.ts";
+import { parseParallel, seatAt } from "../utils/parallel.ts";
+import { friendlyModel } from "../utils/modelNames.ts";
+import { modelListFor } from "../hooks/useModelList.ts";
 import { attachInPlace, droppedFolders, folderPath, inPlacePath, isZip, MAX_ZIP, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
 import { pathOf } from "../services/desktop.service.ts";
 import { isLongPaste, pastedFile, pasteSize } from "../utils/longpaste.ts";
@@ -61,19 +63,27 @@ export type ComposerHandle = {
   focus: () => void;
 };
 
-// A row of the @ or / list: a crew member (by their mark), a project file or folder, or a command (its / is the list's).
-type MentionItem = { value: string; label: string; hint: string; icon?: "file" | "folder"; crew?: string };
+// A row of the @ or / list: a crew member (by their mark), a project file or folder, a command (its / is the list's),
+// or a model for one of /parallel's seats (bare: it goes in after the seat's colon as it is, with no @).
+type MentionItem = { value: string; label: string; hint: string; icon?: "file" | "folder"; crew?: string; bare?: true };
 const CREW_IDS = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
 type Mention = { items: MentionItem[]; index: number; start: number };
 
-// The @word the caret is in, if any: crew at the start of a message and among /parallel's names
-// (naming: who is named there already), project files anywhere.
+// The @word the caret is in, if any: crew at the start of a message and among /parallel's seats
+// (seat), project files anywhere.
 function mentionToken(el: Pick<MessageInputHandle, "value" | "selectionStart">) {
   const pos = el.selectionStart;
   const before = el.value.slice(0, pos);
   const m = before.match(/(^|\s)@([\w./-]*)$/);
   if (!m) return null;
-  return { query: m[2], start: pos - m[2].length - 1, atStart: before.trimStart() === "@" + m[2], naming: namedSoFar(before) };
+  return { query: m[2], start: pos - m[2].length - 1, atStart: before.trimStart() === "@" + m[2], seat: !!seatAt(before) };
+}
+
+// The model being typed after the colon of one of /parallel's seats, if the caret is there: what's
+// typed of it, and where it starts.
+function modelToken(el: Pick<MessageInputHandle, "value" | "selectionStart">) {
+  const at = seatAt(el.value.slice(0, el.selectionStart));
+  return at?.part === "model" ? { typed: at.typed, start: el.selectionStart - at.typed.length } : null;
 }
 
 // context: where a message goes when you haven't pressed Reply on a particular run. In a
@@ -537,16 +547,30 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       closeMenu();
       return setMention(items.length ? { items, index: 0, start: leadIn } : null);
     }
+    // After the colon of one of /parallel's seats (@wizard:) it's the model they're to answer on: the
+    // list the model picker shows, without Auto, which chooses for itself.
+    const model = el && S ? modelToken(el) : null;
+    if (el && S && model) {
+      closeMenu();
+      const runtime = `${S.runtime}|${(S.providers ?? []).filter((p) => p.connected).map((p) => p.id).join(",")}`;
+      mentionTimer.current = setTimeout(async () => {
+        const all = await modelListFor(runtime).then((l) => l.models, () => []); // no list just now: the model is typed by hand
+        if (here.current !== place || modelToken(el)?.typed !== model.typed) return; // gone elsewhere, or typed on; a newer lookup is coming
+        const q = model.typed.toLowerCase();
+        const items = all.map((m): MentionItem => ({ value: m.id, label: `${m.provider ? `${m.provider} · ` : ""}${friendlyModel(m.id, m.name, all)}`, hint: m.id, bare: true }))
+          .filter((it) => `${it.label} ${it.value}`.toLowerCase().includes(q)).slice(0, 12);
+        setMention(items.length ? { items, index: 0, start: model.start } : null);
+      }, 90);
+      return;
+    }
     if (!el || !t) return setMention(null);
     closeMenu();
     mentionTimer.current = setTimeout(async () => {
       const q = t.query.toLowerCase();
-      // Among /parallel's names it's who else can be given the brief: not the lead, who compares what
-      // comes back, and nobody named already.
-      const named = t.naming?.map((n) => n.toLowerCase());
-      const free = (c: CampState["characters"][number]) => !named || (c.id !== LEAD && !named.includes(c.id) && !named.includes(handleOf(c)));
-      const crew: MentionItem[] = (t.atStart || named) && !q.includes("/")
-        ? (S?.characters ?? []).filter(takesQuests).filter(free).filter((c) => c.id.startsWith(q) || c.name.toLowerCase().startsWith(q) || handleOf(c).startsWith(q)).map((c) => ({ value: handleOf(c), label: c.name, hint: named ? "add to the review" : "talk directly", crew: c.id }))
+      // Among /parallel's seats it's who can be given the brief: anyone but the lead, who compares what comes
+      // back (and anyone twice: the same member on another model is a seat of their own).
+      const crew: MentionItem[] = (t.atStart || t.seat) && !q.includes("/")
+        ? (S?.characters ?? []).filter(takesQuests).filter((c) => !t.seat || c.id !== LEAD).filter((c) => c.id.startsWith(q) || c.name.toLowerCase().startsWith(q) || handleOf(c).startsWith(q)).map((c) => ({ value: handleOf(c), label: c.name, hint: t.seat ? "add to the review" : "talk directly", crew: c.id }))
         : [];
       let files: string[] = [];
       try { files = (await api<{ files: string[] }>(`/api/files?q=${encodeURIComponent(t.query)}`)).files; } catch { /* just the crew, then */ }
@@ -560,7 +584,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const it = mention?.items[i];
     if (!el || !mention || !it) return;
     const before = el.value.slice(0, mention.start);
-    const insert = it.value.startsWith("/") ? `${it.value} ` : `@${it.value} `;
+    const insert = it.value.startsWith("/") || it.bare ? `${it.value} ` : `@${it.value} `;
     select.current = [before.length + insert.length, before.length + insert.length];
     setText(before + insert + el.value.slice(el.selectionStart));
     setMention(null);
@@ -682,10 +706,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       } catch (e) { notSent(errorText(e)); }
       return null;
     }
-    // /parallel @scout @wizard <brief>: the brief goes as the message and the names beside it (parallel.ts),
+    // /parallel @scout @wizard:gpt-6.2-sol <brief>: the brief goes as the message and the seats beside it (parallel.ts),
     // never in front of it, where a message that starts with @name is for that one member alone.
     const panel = given === undefined ? parseParallel(said) : null;
-    if (panel && panel.names.length < 2) { setError(`/parallel is for at least two of the ${w("crew")}: name them first, each with an @, then say what to review.`); return null; }
+    if (panel && panel.seats.length < 2) { setError(`/parallel is for at least two of the ${w("crew")}, or one of them on two models (@name:model): name them first, then say what to review.`); return null; }
     if (panel && !panel.brief) { setError(`Say what they're to review, after the names.`); return null; }
     let message = typed ? typed.goal : panel ? panel.brief : said;
     if (typed || panel) now = false; // a goal is a turn of its own, judged when it ends, and so is a brief for several: neither is said into a run that's going
@@ -728,7 +752,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const run = given === undefined ? live : context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null;
     const slot = given === undefined ? place : `${place}\u0000given`;
     const model = optIn && !followedProject ? chatModelNow : undefined;
-    const attempt = attemptFor(slot, message, files, given === undefined ? JSON.stringify([Object.entries(picks).sort(([a], [b]) => (a < b ? -1 : 1)), context?.project, model, after?.id, reply?.id, typed, panel?.names]) : "");
+    const attempt = attemptFor(slot, message, files, given === undefined ? JSON.stringify([Object.entries(picks).sort(([a], [b]) => (a < b ? -1 : 1)), context?.project, model, after?.id, reply?.id, typed, panel?.seats]) : "");
     if (attempt.twice()) { setError("The first try may have gone through, with what you had chosen then. Look for it before you send again: this would be a second one."); return null; }
     // Send now: say it to the run while it works.
     if (run && now) {
@@ -781,7 +805,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       }
       const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { workspaces: chosenWorkspaces(atStart), project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
         ...(typed ? { goal: typed.maxRounds ? { maxRounds: typed.maxRounds } : true } : {}),
-        ...(panel ? { panel: panel.names } : {}),
+        ...(panel ? { panel: panel.seats } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(follows ? { replyTo: follows, use: usedIn(picks), without: leftOut(picks) } : { workspaces: chosenWorkspaces(picks, checkoutOf), use: usedIn(picks), without: leftOut(picks), project: context?.project }) },
         { key: attempt.key }).catch((e) => { attempt.failed(e); throw e; });
@@ -830,6 +854,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   }));
 
   const mentionKind = mention?.items[0]?.value.startsWith("/") ? "command" : "mention";
+  const mentionLabel = mention?.items[0]?.bare ? "Models" : `Files and ${w("crew")}`;
   const packWords = { crew: w("crew"), expedition: w("expedition"), quest: w("quest"), camp: w("camp") };
   const openFolders = (at: HTMLElement) => { setMention(null); setWorkAlone(true); setWorkAt(at); setMenu(menu === "work" ? null : "work"); };
   return (
@@ -854,7 +879,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       {/* The @ and / list, over the box's left edge. The keyboard stays in the box: its arrows move the list (onKeyDown). */}
       <Popover open={!!mention} anchor={input.current?.el} placement="top-start" initialFocus={false} closeOnPick={false} onClose={() => setMention(null)}>
         {mention && (
-          <SuggestList id={mentionId} kind={mentionKind} label={`Files and ${w("crew")}`} active={mention.index}
+          <SuggestList id={mentionId} kind={mentionKind} label={mentionLabel} active={mention.index}
             items={mention.items.map((it) => ({ id: it.value, label: it.label, meta: it.hint || undefined, icon: it.icon, crew: it.crew ? (CREW_IDS.includes(it.crew) ? it.crew : "other") as Crew : undefined }))}
             onPick={(it) => pickMention(mention.items.findIndex((x) => x.value === it.id))} onActive={(i) => setMention({ ...mention, index: i })} />
         )}

@@ -17,6 +17,10 @@ function ask(runtime: string): Promise<ModelList> {
 // A provider was connected or disconnected: the lists are out of date.
 export const forgetModelLists = () => { lists.clear(); asking.clear(); };
 
+// The same list for what isn't drawn from it (the message box's @ list): the one kept, else asked for as below.
+export const modelListFor = (runtime: string): Promise<ModelList> =>
+  lists.has(runtime) ? Promise.resolve(lists.get(runtime)!) : ask(runtime).then((l) => { lists.set(runtime, l); return l; });
+
 // The model list for this runtime, loaded once and shared (the picker and the Settings page). null: it isn't needed.
 export function useModelList(runtime: string | null) {
   const [list, setList] = useState<ModelList | null>(runtime === null ? null : lists.get(runtime) ?? null);
