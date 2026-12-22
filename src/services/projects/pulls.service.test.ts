@@ -164,3 +164,43 @@ test("the files a draft lists keep their names, accents, quotes and renames incl
     { path: "old \u00e9.ts => new.ts", added: 0, removed: 2, binary: false },
   ]);
 });
+
+// ---------- A pull request with more said on it than comes with the list ----------
+const talk = (login: string, createdAt: string, body: string, authorAssociation = "NONE") => ({ author: { login, __typename: "User" }, authorAssociation, createdAt, body });
+const cursor = (startCursor: string | null) => ({ hasPreviousPage: !!startCursor, startCursor });
+const long = (more: Record<string, unknown>) => ({ data: { viewer: { login: "ryley" }, search: { nodes: [{ ...pr, id: "PR_7", commits: { nodes: [{ commit: { committedDate: "2026-12-16T08:00:00Z" } }] }, ...more }] } } });
+const NOISE = Array.from({ length: 40 }, (_, i) => talk("mallory", `2026-12-16T12:00:${String(i + 10)}Z`, "Hi"));
+
+test("a reviewer's comment that strangers pushed out of the latest is read further back, in threads too", async () => {
+  P.pullsBackoff.succeeded();
+  const asked: string[] = [];
+  const read = await P.checkPulls(async (query, q) => {
+    if (query.includes("search(")) return long({ comments: { pageInfo: cursor("c1"), nodes: NOISE },
+      reviewThreads: { pageInfo: cursor(null), nodes: [{ id: "T_1", isResolved: false, path: "a.ts", line: 3, comments: { pageInfo: cursor("t1"), nodes: NOISE.slice(0, 6) } }] } });
+    asked.push(query);
+    assert.equal(q, "PR_7");
+    return { data: { pr: { comments: { pageInfo: cursor("c2"), nodes: [talk("old", "2026-12-01T09:00:00Z", "Long ago"), talk("ana", "2026-12-16T11:00:00Z", "Rename the button.", "MEMBER")] } },
+      t0: { comments: { pageInfo: cursor(null), nodes: [talk("ben", "2026-12-16T09:00:00Z", "This leaks.", "OWNER")] } } } };
+  }, new Date("2026-12-16T14:00:00Z"));
+  assert.equal(asked.length, 1, "no further than the last push and the day before");
+  assert.match(asked[0], /comments\(last: 100, before: "c1"\)[\s\S]*node\(id: "T_1"\)[\s\S]*before: "t1"/);
+  assert.deepEqual(P.membersOnly(read.pulls[0]).said.map((s) => s.text), ["This leaks.", "Rename the button."]);
+  assert.equal(read.pulls[0].cut, undefined);
+});
+
+test("reading further back stops after a few pages, and a page that can't be read, or comes with a part missing, is said", async () => {
+  const back = async (page: () => unknown) => {
+    P.pullsBackoff.succeeded();
+    let pages = 0;
+    const read = await P.checkPulls(async (query) => {
+      if (query.includes("search(")) return long({ comments: { pageInfo: cursor("c1"), nodes: NOISE } });
+      pages++;
+      return page();
+    }, new Date("2026-12-16T15:00:00Z"));
+    assert.equal(read.error, undefined, "the rest of what was read stands");
+    return [pages, read.pulls[0].cut, read.pulls[0].said.length >= 40];
+  };
+  assert.deepEqual(await back(() => ({ data: { pr: { comments: { pageInfo: cursor("c"), nodes: NOISE } } } })), [5, true, true]);
+  assert.deepEqual(await back(() => { throw new Error("HTTP 502"); }), [1, true, true]);
+  assert.deepEqual(await back(() => ({ data: { pr: null } })), [1, true, true]);
+});

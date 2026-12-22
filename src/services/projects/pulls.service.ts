@@ -10,7 +10,7 @@ import { readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import type { Workspace } from "../run/context.service.js";
 import { history, titleOf } from "./conversations.service.js";
 import { emit } from "../run/events.service.js";
-import { checkFailed, checkPending, gh, githubIdentity, type GithubIdentity } from "../integrations/github.service.js";
+import { checkFailed, checkPending, gh, githubIdentity, isReviewer, type GithubIdentity } from "../integrations/github.service.js";
 import { handEdits, handEditsSection, notesAfterEdits, type HandEdits } from "./handedits.service.js";
 import { writeUp } from "./prvoice.service.js";
 import { pullMerged } from "../integrations/jiramoments.service.js";
@@ -64,17 +64,6 @@ async function ghIn(dir: string, args: string[]): Promise<string> {
 // that account is signed out. Left out when gh isn't there to ask.
 export type PrDraft = { title: string; body: string; branch: string; existing: { number: number; url: string } | null; handEdits?: { files: number; rewritten: boolean }; as?: GithubIdentity };
 const MAX_FILES = 40;
-
-// The checks the camp ran for this folder after the last change, as they ended ("✓ npm test").
-export function checksIn(reply: string, link: string): string[] {
-  const out: string[] = [];
-  const lines = reply.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].startsWith(`Automatic checks in links/${link} `)) continue;
-    for (let j = i + 1; j < lines.length && lines[j].trim(); j++) if (/^[✓✗⚠] /.test(lines[j])) out.push(lines[j].trim());
-  }
-  return out;
-}
 
 // expedition: the run whose card you clicked (it says which conversation this is). base: the
 // commit the work started from; without it, everything the branch has that its upstream's default doesn't.
@@ -151,9 +140,10 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
   else parts.push("## Summary\n" + (forTicket || (first ? clip(first.task.replace(/^@\w+\s+/, ""), 600) : "(Say what this changes and why.)")));
   // Left unticked on purpose: you tick what you've checked yourself.
   if (ticket?.criteria.length) parts.push("## Acceptance criteria\n" + ticket.criteria.map((c) => `- [ ] ${c}`).join("\n"));
-  const checks = last ? checksIn(last.reply, w.link) : [];
-  parts.push("## Checks\n" + (checks.length ? checks.map((c) => `- ${c[0] === "✓" ? "Passed" : c[0] === "⚠" ? "Failing, as it was before this change" : "FAILED"}: \`${c.slice(2)}\``).join("\n") + `\n\n(Run by Outpost ${OUTPOST.name} after the last change.)`
-    : "No automatic checks ran for this change."));
+  // From the run's own record of them, never read back out of its reply: what a check printed is in there too, and any of it could be made to look like a result.
+  const checks = last?.checks?.[w.link] ?? [];
+  parts.push("## Checks\n" + (checks.length ? checks.map((c) => `- ${c.mark === "✓" ? "Passed" : c.mark === "⚠" ? "Failing, as it was before this change" : c.mark === "⊘" ? "Not known" : "FAILED"}: \`${c.command}\``).join("\n") + `\n\n(Run by Outpost ${OUTPOST.name} after the last change.)`
+    : "No automatic checks are on record for this change."));
   if (byHand.files.length) parts.push(handEditsSection(byHand.files));
   // Without a write-up, the crew's reply as it was, under its own heading.
   if (!written && notes) parts.push("## Notes from the run\n" + notes);
@@ -390,6 +380,11 @@ export function startPrWatch(everyMs = 60_000): NodeJS.Timeout {
 //
 // What you said yourself is left out, and so is anything a bot said: the crew answers reviews
 // under your name, so counting your own comments as news would have it answering itself.
+//
+// Everyone else's comments are shown and counted, and each says whether its writer is one of the
+// repository's own people (member). Anyone at all can comment on a public pull request, so work that
+// starts with nobody watching goes by membersOnly() below: what the repository's own people said and
+// the checks, and nothing of anyone else's.
 
 export const PULLS_PATH = campFile("pulls.json");
 const WINDOW_DAYS = 45;      // pull requests touched since then
@@ -398,7 +393,9 @@ const SAID_CHARS = 1500;     // of one comment
 const HEARD = 30, HEARD_CHARS = 300;
 
 // kind: a review's own summary, a comment on a line (where: the file and line), or a comment on the pull request.
-export type Said = { who: string; when: string; kind: "review" | "line" | "comment"; where?: string; text: string };
+// member: whether GitHub says they're the repository's owner, a member or a collaborator (isReviewer).
+// Not there in a copy kept from before it was asked: that isn't known, so it isn't a member's.
+export type Said = { who: string; when: string; kind: "review" | "line" | "comment"; where?: string; text: string; member?: boolean };
 export type Pull = {
   url: string; number: number; repo: string; link: string; title: string; branch: string; head: string;
   state: "OPEN" | "MERGED" | "CLOSED"; draft: boolean; created: string; merged?: string;
@@ -413,21 +410,27 @@ export type Pull = {
   heard: Said[];            // the latest of everything other people said, resolved or not, each cut short (the retro reads these)
   rounds: number;           // rounds of review: feedback, then a push, is one round
   pushed?: string;          // when its latest commit was made
+  cut?: true;               // more was said on it than could be read (pageBack): a reviewer's words may be among what's missing
   mark: string;             // changes when there's new feedback or newly failing checks; empty when nothing waits on you
 };
 export type Pulls = { fetched: string; login: string; pulls: Pull[]; error?: string };
 
 // ---------- Reading ----------
+const PERSON = "author { login __typename } authorAssociation";
+const PAGE = "pageInfo { hasPreviousPage startCursor }";
+const COMMENTS = `${PAGE} nodes { ${PERSON} createdAt body }`;
+const REVIEWS = `${PAGE} nodes { ${PERSON} submittedAt state body }`;
+const THREADS = `${PAGE} nodes { id isResolved path line comments(last: 6) { ${COMMENTS} } }`;
 const QUERY = `query($q: String!) {
   viewer { login }
   search(type: ISSUE, first: ${MAX_PULLS}, query: $q) {
     nodes {
       ... on PullRequest {
-        number title url state isDraft createdAt mergedAt headRefName headRefOid reviewDecision mergeable
+        id number title url state isDraft createdAt mergedAt headRefName headRefOid reviewDecision mergeable
         repository { nameWithOwner }
-        comments(last: 40) { nodes { author { login __typename } createdAt body } }
-        reviews(last: 40) { nodes { author { login __typename } submittedAt state body } }
-        reviewThreads(last: 60) { nodes { isResolved path line comments(last: 6) { nodes { author { login __typename } createdAt body } } } }
+        comments(last: 40) { ${COMMENTS} }
+        reviews(last: 40) { ${REVIEWS} }
+        reviewThreads(last: 60) { ${THREADS} }
         commits(last: 60) { nodes { commit { committedDate } } }
         latest: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 60) { nodes { __typename ... on CheckRun { name conclusion status completedAt } ... on StatusContext { context state createdAt } } } } } } }
       }
@@ -465,6 +468,40 @@ export function retryAtOf(headers: string, now: number): number | undefined {
   return h("x-ratelimit-remaining") === "0" && reset > 0 ? reset * 1000 : undefined;
 }
 
+// Only the latest of what was said comes with the list, and anyone can comment on a public pull
+// request: enough comments from strangers would push a reviewer's out of view. So an open one with more
+// is read further back: its comments and reviews to `stop` (the last push, or what the last read had,
+// whichever is older), and every thread nobody has resolved to its start, since all of that waits on you.
+// Bounded, for one pull request and for the whole read (left): what's still missing then is said (cut).
+const MAX_BACK = 5, MAX_BACK_ALL = 20, BACK = 100;
+async function pageBack(n: any, stop: string, fetcher: Fetcher, left: { n: number }) {
+  const more = (c: any) => c?.pageInfo?.hasPreviousPage === true && !!c.pageInfo.startCursor;
+  const upTo = (c: any, at: string) => more(c) && String((c.nodes ?? []).find((x: any) => x?.[at])?.[at] ?? "~") > stop; // (a review you haven't sent has no time)
+  const args = (c: any) => `(last: ${BACK}, before: ${JSON.stringify(String(c.pageInfo.startCursor))})`;
+  const add = (to: any, page: any) => { to.nodes = [...(page.nodes ?? []), ...(to.nodes ?? [])]; to.pageInfo = page.pageInfo; };
+  for (let round = 0; ; round++) {
+    const own = [
+      ...(upTo(n.comments, "createdAt") ? [{ key: "comments", ask: `comments${args(n.comments)} { ${COMMENTS} }` }] : []),
+      ...(upTo(n.reviews, "submittedAt") ? [{ key: "reviews", ask: `reviews${args(n.reviews)} { ${REVIEWS} }` }] : []),
+      ...(more(n.reviewThreads) ? [{ key: "reviewThreads", ask: `reviewThreads${args(n.reviewThreads)} { ${THREADS} }` }] : []),
+    ];
+    const threads = ((n.reviewThreads?.nodes ?? []) as any[]).filter((t) => !t.isResolved && t.id && more(t.comments)).slice(0, BACK);
+    if (!own.length && !threads.length) return;
+    if (round >= MAX_BACK || left.n <= 0 || !n.id) { n.cut = true; return; }
+    left.n--;
+    try {
+      const { data } = await fetcher(`query($q: ID!) {
+  pr: node(id: $q) { ... on PullRequest { id ${own.map((o) => o.ask).join("\n")} } }
+  ${threads.map((t, i) => `t${i}: node(id: ${JSON.stringify(String(t.id))}) { ... on PullRequestReviewThread { comments${args(t.comments)} { ${COMMENTS} } } }`).join("\n  ")}
+}`, String(n.id));
+      // An answer with a part missing is one that couldn't be read, never the end of what was said.
+      if (own.some((o) => !data?.pr?.[o.key]?.pageInfo) || threads.some((_, i) => !data?.[`t${i}`]?.comments?.pageInfo)) { n.cut = true; return; }
+      for (const o of own) add(n[o.key], data.pr[o.key]);
+      threads.forEach((t, i) => add(t.comments, data[`t${i}`].comments));
+    } catch { n.cut = true; return; }
+  }
+}
+
 // "owner/name" from a remote's address (https or ssh), or nothing if it isn't on github.com.
 export function repoOf(remote: string): string | undefined {
   const m = remote.trim().match(/github\.com[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i);
@@ -483,6 +520,18 @@ export async function linkedRepositories(): Promise<Map<string, string>> {
 const NO_SUMMARY = "(no summary)"; // a review that asked for changes without saying anything itself
 const clipSaid = (s: unknown, n = SAID_CHARS) => clip(s, n);
 
+// What changes when there's something new to deal with: the latest thing said, and what's failing on which commit.
+const markOf = (said: Said[], failing: string[], head: string) => (said.length || failing.length
+  ? createHash("sha1").update(`${said.at(-1)?.when ?? ""}|${failing.length ? `${head}:${[...failing].sort().join(",")}` : ""}`).digest("hex").slice(0, 10) : "");
+
+// A pull request as work that starts with nobody watching may see it: only what the repository's own
+// people said, with a mark of its own, so someone else's comment neither starts anything nor makes
+// what was already dealt with look new. With nobody else's comments on it, it's the same mark.
+export function membersOnly(p: Pull): Pull {
+  const said = p.said.filter((s) => s.member), heard = p.heard.filter((s) => s.member);
+  return { ...p, said, heard, mark: p.state === "OPEN" ? markOf(said, p.failing, p.head) : "" };
+}
+
 // One pull request as GitHub describes it, read into what the camp keeps. me: your login.
 export function readPull(n: any, me: string, link: string): Pull {
   const other = (a: any) => !!a?.login && a.__typename !== "Bot" && a.login.toLowerCase() !== me.toLowerCase();
@@ -496,11 +545,11 @@ export function readPull(n: any, me: string, link: string): Pull {
 
   const threads: any[] = n.reviewThreads?.nodes ?? [];
   const lines = (t: any): Said[] => (t.comments?.nodes ?? []).filter((c: any) => other(c.author))
-    .map((c: any) => ({ who: c.author.login, when: c.createdAt, kind: "line" as const, where: `${t.path}${t.line ? `:${t.line}` : ""}`, text: clipSaid(c.body) }));
+    .map((c: any) => ({ who: c.author.login, when: c.createdAt, kind: "line" as const, where: `${t.path}${t.line ? `:${t.line}` : ""}`, text: clipSaid(c.body), member: isReviewer(c.authorAssociation) }));
   const reviews: Said[] = (n.reviews?.nodes ?? []).filter((r: any) => other(r.author) && (String(r.body ?? "").trim() || r.state === "CHANGES_REQUESTED"))
-    .map((r: any) => ({ who: r.author.login, when: r.submittedAt, kind: "review" as const, ...(r.state === "CHANGES_REQUESTED" ? { where: "changes requested" } : {}), text: clipSaid(r.body) || NO_SUMMARY }));
+    .map((r: any) => ({ who: r.author.login, when: r.submittedAt, kind: "review" as const, ...(r.state === "CHANGES_REQUESTED" ? { where: "changes requested" } : {}), text: clipSaid(r.body) || NO_SUMMARY, member: isReviewer(r.authorAssociation) }));
   const comments: Said[] = (n.comments?.nodes ?? []).filter((c: any) => other(c.author) && String(c.body ?? "").trim())
-    .map((c: any) => ({ who: c.author.login, when: c.createdAt, kind: "comment" as const, text: clipSaid(c.body) }));
+    .map((c: any) => ({ who: c.author.login, when: c.createdAt, kind: "comment" as const, text: clipSaid(c.body), member: isReviewer(c.authorAssociation) }));
 
   // What's waiting on you: every line comment in a thread nobody has resolved, and whatever was said after your last push.
   const open = threads.filter((t) => !t.isResolved).flatMap(lines);
@@ -518,16 +567,18 @@ export function readPull(n: any, me: string, link: string): Pull {
   const isOpen = n.state === "OPEN";
   const failing = pending ? [] : failed;
   const failedAt = failing.length ? checks.filter(checkFailed).map((c) => String(c.completedAt ?? c.createdAt ?? "")).sort().at(-1) : "";
-  const latest = said.at(-1)?.when ?? "";
-  const mark = isOpen && (said.length || failing.length)
-    ? createHash("sha1").update(`${latest}|${failing.length ? `${n.headRefOid}:${[...failing].sort().join(",")}` : ""}`).digest("hex").slice(0, 10) : "";
+  const mark = isOpen ? markOf(said, failing, String(n.headRefOid ?? "")) : "";
+  // The latest of what the repository's own people said and of what anyone else did, apart, so a
+  // stranger's many comments can't push a reviewer's out of what's kept.
+  const byWhen = [...everything].sort((a, b) => a.when.localeCompare(b.when));
+  const heard = [...byWhen.filter((s) => s.member).slice(-HEARD), ...byWhen.filter((s) => !s.member).slice(-HEARD)].sort((a, b) => a.when.localeCompare(b.when));
   return {
     url: n.url, number: n.number, repo: n.repository?.nameWithOwner ?? "", link, title: String(n.title ?? ""), branch: String(n.headRefName ?? ""), head: String(n.headRefOid ?? ""),
     state: n.state === "MERGED" ? "MERGED" : isOpen ? "OPEN" : "CLOSED", draft: n.isDraft === true, created: n.createdAt, ...(n.mergedAt ? { merged: n.mergedAt } : {}),
     review: reviewOf(n.reviewDecision),
     conflicts: n.mergeable === "CONFLICTING",
     failing, ...(failedAt ? { failedAt } : {}), pending, said, unresolved: threads.filter((t) => !t.isResolved && lines(t).length).length, earlier: everything.length - said.length,
-    heard: [...everything].sort((a, b) => a.when.localeCompare(b.when)).slice(-HEARD).map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, ...(pushed ? { pushed } : {}), mark,
+    heard: heard.map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, ...(pushed ? { pushed } : {}), ...(n.cut === true ? { cut: true as const } : {}), mark,
   };
 }
 
@@ -559,8 +610,11 @@ export function checkPulls(fetcher: Fetcher = ghFetcher, now = new Date()): Prom
       const data = await fetcher(QUERY, `is:pr author:@me ${[...repos.keys()].map((r) => `repo:${r}`).join(" ")} updated:>=${since} sort:updated-desc`);
       if (data?.errors?.length && !data?.data?.search) throw new Error(String(data.errors[0]?.message ?? "GitHub refused the request.").slice(0, 300));
       const me = String(data?.data?.viewer?.login ?? "");
-      const list = ((data?.data?.search?.nodes ?? []) as any[]).filter((n) => n?.url && repos.has(String(n.repository?.nameWithOwner ?? "").toLowerCase()))
-        .map((n) => readPull(n, me, repos.get(n.repository.nameWithOwner.toLowerCase())!));
+      const nodes = ((data?.data?.search?.nodes ?? []) as any[]).filter((n) => n?.url && repos.has(String(n.repository?.nameWithOwner ?? "").toLowerCase()));
+      const dayAgo = (at: string | number) => new Date(new Date(at).getTime() - 86_400_000).toISOString(); // (a day's margin: a trigger may look less often than this reads)
+      const last = [dayAgo(now.getTime()), ...(before.fetched ? [dayAgo(before.fetched)] : [])].sort()[0], left = { n: MAX_BACK_ALL };
+      for (const n of nodes) if (n.state === "OPEN") await pageBack(n, [last, String(((n.commits?.nodes ?? []) as any[]).map((c) => String(c.commit?.committedDate ?? "")).sort().at(-1) ?? "")].sort()[0], fetcher, left);
+      const list = nodes.map((n) => readPull(n, me, repos.get(n.repository.nameWithOwner.toLowerCase())!));
       pullsBackoff.succeeded();
       return savePulls({ fetched: now.toISOString(), login: me, pulls: list }, before);
     } catch (e: any) {
@@ -607,13 +661,15 @@ export function pullSays(p: Pull): string {
 
 // What's waiting on a pull request, written out for whoever will deal with it. Other people
 // wrote every word of it: whoever reads it is told so where it's used (triggers.service.ts).
+export const OUTSIDE = " (from outside the repository)";
 export function feedbackText(p: Pull): string {
+  const from = (s: Said) => `${s.who}${s.member ? "" : OUTSIDE}`;
   const parts: string[] = [];
   if (p.failing.length) parts.push("Failing checks on the latest commit:\n" + p.failing.map((c) => `- ${c}`).join("\n"));
   const of = (kind: Said["kind"]) => p.said.filter((s) => s.kind === kind);
-  if (of("line").length) parts.push("Comments on lines, in threads nobody has resolved:\n" + of("line").map((s) => `- ${s.where} — ${s.who}: ${s.text}`).join("\n"));
-  if (of("review").length) parts.push("Reviews since the last push:\n" + of("review").map((s) => `- ${s.who}${s.where ? ` (${s.where})` : ""}: ${s.text}`).join("\n"));
-  if (of("comment").length) parts.push("Comments on the pull request since the last push:\n" + of("comment").map((s) => `- ${s.who}: ${s.text}`).join("\n"));
+  if (of("line").length) parts.push("Comments on lines, in threads nobody has resolved:\n" + of("line").map((s) => `- ${s.where} — ${from(s)}: ${s.text}`).join("\n"));
+  if (of("review").length) parts.push("Reviews since the last push:\n" + of("review").map((s) => `- ${from(s)}${s.where ? ` (${s.where})` : ""}: ${s.text}`).join("\n"));
+  if (of("comment").length) parts.push("Comments on the pull request since the last push:\n" + of("comment").map((s) => `- ${from(s)}: ${s.text}`).join("\n"));
   if (p.conflicts) parts.push("It also conflicts with its base branch.");
   if (p.earlier) parts.push(`(${p.earlier} earlier ${p.earlier === 1 ? "comment isn't" : "comments aren't"} repeated here: they were made before the last push, in threads since resolved or already answered.)`);
   return parts.join("\n\n");

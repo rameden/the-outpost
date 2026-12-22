@@ -548,3 +548,23 @@ test("a PreToolUse hook that moves the call into another folder: that folder's h
     setLinkHooks(link2.name, []);
   }
 });
+
+test("your own hooks: as the sandbox setting says when you're here, always in the sandbox when nobody is, and not at all where there's none", async () => {
+  const own = { event: "PostEdit" as const, command: "x" };
+  assert.deepEqual(hookSandbox(own, folder, true, false), { plan: undefined }, "attended, at the default level: unchanged");
+  assert.deepEqual(hookSandbox(own, folder, false, false), { plan: undefined });
+  assert.ok((hookSandbox(own, folder, true, true) as any).plan.writable.includes(folder));
+  assert.match((hookSandbox(own, folder, false, true) as { refused: string }).refused, /nobody is watching this run.*bubblewrap/);
+  assert.deepEqual(hookSandbox({ event: "SessionStart", command: "x" }, folder, false, true), { plan: undefined }, "the camp's own hooks aren't a project's");
+});
+
+test("unattended, your PreToolUse hook that couldn't do its work keeps the call from being made; attended, the call goes ahead", async () => {
+  setLinkHooks(link.name, [{ event: "PreToolUse", command: script("guard-down", `process.exit(1);`) }]);
+  const run = (unattended: boolean, name: string) => withExpedition({ id: `exp-guard-${unattended}`, unattended }, () => withQuest("q", () => write.run!({ path: `${L}/${name}`, content: "x" })));
+  try {
+    await run(false, "guard-a.txt");
+    assert.ok(existsSync(join(folder, "guard-a.txt")));
+    await assert.rejects(run(true, "guard-b.txt"), /couldn't do its work, and nobody is watching this run/);
+    assert.equal(existsSync(join(folder, "guard-b.txt")), false);
+  } finally { setLinkHooks(link.name, []); rmSync(join(folder, "guard-a.txt"), { force: true }); }
+});

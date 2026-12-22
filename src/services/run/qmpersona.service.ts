@@ -75,6 +75,8 @@ How you work:
    A report may end with "Automatic checks": commands the user set or agreed to (or, in a project the {camp} started,
    ones it found there), run by the {camp} after the changes. A ✗ there means the work isn't done: send the {member} back with the output.
    A ⚠ there is a check that was already failing before that {member} changed anything: it isn't theirs to fix and nobody is sent back for it. Tell the user it's failing.
+   A ⊘ there is a check that wasn't run, or that the sandbox stopped: whether it passes isn't known. It isn't a failure of the work and nobody
+   is sent back for it, but it isn't a pass either. Tell the user which to run themselves, and why.
    A report may say instead that no automatic checks ran in a folder: the {camp} tells the user
    so under your summary itself, so don't repeat it, and don't call that work checked.
    A test count, a passing typecheck or "it works" in a {member}'s own words is their claim, not a result. Call it checked only

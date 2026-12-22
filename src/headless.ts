@@ -106,6 +106,11 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
   const { questsCostOf } = await import("./stores/questlog.store.js");
   const { isPaused, pausedNote } = await import("./stores/pause.store.js");
   const declined: HeadlessResult["declined"] = [];
+  // Nobody is at the keyboard, so it's unattended, as a trigger's run is: the folder's checks run in
+  // the sandbox and what needs a yes is refused. Two things stay its own. The plan is still put to the
+  // asker below, since without --approve-plan nothing goes out; and what it was refused is listed.
+  // A bench run isn't: it's a throwaway camp in a container of its own, set to run everything as it is.
+  const alone = a.bench ? {} : { unattended: true, headless: { declined: (kind: string, body: string) => { declined.push({ kind, body: body.slice(0, 2000) }); } } };
   setAsker(async (q) => {
     if (q.kind === "plan" && a.approvePlan) return "";
     declined.push({ kind: q.kind, body: q.body.slice(0, 2000) });
@@ -128,9 +133,9 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
     if (a.agent) {
       const who = findCrew(a.agent);
       if (!who) throw new Error(`No ${w("crew")} member called "${a.agent}".`);
-      result = await runDirect(who.id, task, "direct", undefined, signal, id, undefined, { workspaces, ...where });
+      result = await runDirect(who.id, task, "direct", undefined, signal, id, undefined, { workspaces, ...where, ...alone });
     } else {
-      result = await runExpedition(task, { signal, id, workspaces, ...where });
+      result = await runExpedition(task, { signal, id, workspaces, ...where, ...alone });
     }
   } catch (e: any) {
     if (a.trajectory) writeTrajectory(a.trajectory, id);

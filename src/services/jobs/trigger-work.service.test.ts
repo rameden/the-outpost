@@ -208,3 +208,9 @@ test("a linked folder git gives no answer about fails the item: it never runs in
   } finally { hung.off(); restore(); rmSync(dir, { recursive: true, force: true }); }
   assert.equal(queuedWork().length, 0);
 });
+
+test("an item from outside the repository is refused here too, whoever hands it over", async () => {
+  const { startFromTrigger } = await import("./trigger-work.service.ts");
+  await assert.rejects(async () => startFromTrigger({ name: "issues", kind: "github-issue", task: "x", enabled: true, created: new Date().toISOString() } as any,
+    { id: "#9", title: "x", url: "https://github.com/acme/web/issues/9", body: "x", outside: "mallory" }), /outside/);
+});

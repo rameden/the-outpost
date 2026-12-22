@@ -52,7 +52,8 @@ const { SIDE_BY_SIDE } = await import("../../src/providers/claude-code.provider.
 const { rl } = await import("../../src/tools/tools.tool.ts");
 after(async () => { rl.close(); await api.close(); });
 
-const pr = pullRequestFor("warden").run!;
+const alone = pullRequestFor("warden").run!;
+const pr = (input: any) => withExpedition({ id: "exp-pr" }, async () => alone(input)); // you're there: a run of yours
 
 test("the Warden is one of the original crew, and their kit only reads", () => {
   assert.ok(crew.isBuiltIn("warden"));
@@ -127,6 +128,14 @@ test("diff leaves secrets out, narrows to a path, and list shows what's open", a
   assert.match(String(await pr({ action: "diff", pr: 42, path: "docs/" })), /Nothing in this pull request changes docs\//);
   assert.equal(withoutSecrets("not a diff"), "not a diff");
   assert.equal(String(await pr({ action: "list" })), "#42 Export threads as links (sam, share-links, updated 2026-11-10)");
+});
+
+test("with no run to say you're there, a stranger's pull request is a number and counts, and its diff isn't shown", async () => {
+  const view = String(await alone({ action: "view", pr: 42 }));
+  assert.match(view, /^#42 \(title left out\)\n/);
+  assert.doesNotMatch(view, /Export threads|share-links|src\/export\.ts|Links never expire|Adds share links/);
+  assert.match(String(await alone({ action: "diff", pr: 42 })), /^Not shown: #42 was opened by someone outside the repository/);
+  assert.doesNotMatch(String(await alone({ action: "list" })), /Export threads|share-links/);
 });
 
 test("you can ask the Warden directly, and they read the pull request", async () => {

@@ -167,12 +167,15 @@ export const reposRoutes: Route[] = [
     const read = await checkPulls();
     const p = read.pulls.find((x) => x.url === body.url);
     if (!p) throw refuse(404, read.error ?? `That pull request isn't one the ${word("camp")} knows of any more.`);
-    const item = pullItems([p], false)[0];
+    // You asked for it, so everyone's comments are in it. The trigger knows what's waiting by the
+    // members' comments alone, so it's told of both.
+    const item = pullItems([p], false, undefined, "everyone")[0];
     if (!item) throw refuse(400, "Nothing is waiting on that pull request right now.");
     const watching = loadTriggers().find((t) => t.kind === "github-pr" && t.link === p.link);
     const t: Trigger = watching ?? { name: "brief", kind: "github-pr", task: PR_TASK, enabled: true, created: new Date().toISOString(), link: p.link };
-    const unseen = (x: Trigger) => x.kind === "github-pr" && x.link === p.link && !x.seen?.includes(item.id);
-    if (loadTriggers().some(unseen)) saveTriggers(loadTriggers().map((x) => (unseen(x) ? { ...x, seen: [...(x.seen ?? []), item.id] } : x)));
+    const ids = [...new Set([item, ...pullItems([p], false)].map((i) => i.id))];
+    const unseen = (x: Trigger) => x.kind === "github-pr" && x.link === p.link && ids.some((id) => !x.seen?.includes(id));
+    if (loadTriggers().some(unseen)) saveTriggers(loadTriggers().map((x) => (unseen(x) ? { ...x, seen: [...new Set([...(x.seen ?? []), ...ids])] } : x)));
     return send(res, 200, { ok: true, ...startFromPull(t, item, await briefFor(t, item), "brief") });
   }),
 ];

@@ -26,6 +26,8 @@ import { failed } from "../../stores/errlog.store.js";
 // fails. Once it's on the queue it's kept there with what it was for (SavedTrigger), so a restart
 // while it waits starts it again (queue.service.ts: restoreQueue, which calls back here).
 export async function startFromTrigger(t: Trigger, item: TriggerItem) {
+  // pollTrigger never hands one of these on; nothing else may either.
+  if (item.outside) throw new Error(`${item.id} is from outside the repository, so it doesn't start work by itself.`);
   if (t.kind === "github-pr" && item.pr) return startFromPull(t, item, await briefFor(t, item));
   let workspaces: Record<string, Workspace> | undefined;
   if (t.worktree) {

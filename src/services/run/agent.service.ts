@@ -32,7 +32,7 @@ import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient, refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { compactionPoint, contextWindow } from "../../providers/windows.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
-import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
+import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, isHeadless, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
@@ -373,8 +373,8 @@ export async function runAgent(
   // crew the Quartermaster sends, whoever you talk to yourself, and the Quartermaster's own run (a
   // long build spends its turns sending quests, and stopping half-way through a plan leaves you to
   // say "continue"). Not a scheduled job's runs, which are meant to be cheap and have nobody
-  // waiting on them.
-  const extensions = isUnattended() || opts.source === "job" ? 0 : TURN_EXTENSIONS;
+  // waiting on them. (A headless run has: whoever, or whatever, ran the command.)
+  const extensions = (isUnattended() && !isHeadless()) || opts.source === "job" ? 0 : TURN_EXTENSIONS;
   let carried = 0; // how many of them this run has used
   if (!opts.plain) ensureWorkspace(spec.id);
   // The prompt comes in three parts, and the order is for caching as much as for the model. First

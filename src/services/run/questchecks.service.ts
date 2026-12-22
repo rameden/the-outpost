@@ -19,13 +19,13 @@ export async function questWithChecks(
   spec: { name: string; emoji: string; id?: string }, questId: string,
   run: (fixTask?: string) => Promise<AgentResult>,
   log: (result: AgentResult, fixTask: string | undefined, started: Date) => void,
-): Promise<{ result: AgentResult; checks: string; text: string; unchecked: ChecksReport["unchecked"] }> {
+): Promise<{ result: AgentResult; checks: string; text: string; unchecked: ChecksReport["unchecked"]; ran: ChecksReport["ran"] }> {
   const who = { who: spec.name, emoji: spec.emoji, questId };
-  const check = async (r: AgentResult, again = false): Promise<ChecksReport> => (r.status === "stopped" ? { text: "", unchecked: [] } : checkChanges(questId, who, { crew: spec.id, again }));
+  const check = async (r: AgentResult, again = false): Promise<ChecksReport> => (r.status === "stopped" ? { text: "", unchecked: [], ran: {} } : checkChanges(questId, who, { crew: spec.id, again }));
   let started = new Date();
   let result = await run();
   log(result, undefined, started);
-  let { text: checks, unchecked } = await check(result);
+  let { text: checks, unchecked, ran } = await check(result);
   let text = result.text;
   for (let n = 1; n <= fixAttempts() && checksFailed(checks) && result.status === "done" && !currentSignal()?.aborted; n++) {
     emit({ type: "notice", ...who, depth: 1, text: `A check failed: sending ${spec.name} back to fix it (${n} of ${fixAttempts()}).` });
@@ -35,9 +35,9 @@ export async function questWithChecks(
     result = await run(fixTask);
     log(result, fixTask, started);
     text += `\n\n(The ${w("camp")}'s checks failed after that, so ${spec.name} was sent back to fix them, and reported:)\n${result.text}`;
-    ({ text: checks, unchecked } = await check(result, true));
+    ({ text: checks, unchecked, ran } = await check(result, true));
   }
-  return { result, checks, text, unchecked };
+  return { result, checks, text, unchecked, ran };
 }
 export function fixBrief(checks: string): string {
   return `The ${w("camp")} ran the project's own checks after your changes, and at least one failed. Fix what your changes broke, and nothing else.\n` +

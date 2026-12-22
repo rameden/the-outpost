@@ -27,13 +27,14 @@ const ghWrite = (file: string, v: unknown) => writeFileSync(join(gh, file), type
 const ghCalls = (): { kind: string; mode: string }[] => { try { return readFileSync(join(gh, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 ghWrite("mode", "ok");
 ghWrite("issues.json", []);
+const BY_OWNER = { user: { login: "smoke" }, author_association: "OWNER" };
 export const closeGh = () => rmSync(gh, { recursive: true, force: true });
 
 // How many runs each job or trigger item started (the stand-in's first turn of each), from what the stand-in was asked.
 const started = (s: Smoke, by: string) => (s.model?.seen ?? []).filter((x) => x.who === "Quartermaster" && x.body.messages.length === 1 && unattendedBy(x.body) === by).length;
 const inbox = (s: Smoke, job: string) => (s.outpost.read("camp/inbox.md") ?? "").split(/^## /m).slice(1).map((c) => c.split("\n")[0]).filter((h) => h.includes(`· ${job}`));
 const job = (s: Smoke, name: string) => (JSON.parse(s.outpost.read("camp/jobs.json") ?? "[]") as { name: string; lastRun?: string }[]).find((j) => j.name === name);
-const trigger = (s: Smoke, name: string) => (JSON.parse(s.outpost.read("camp/triggers.json") ?? "[]") as { name: string; primed?: boolean; lastError?: string }[]).find((t) => t.name === name);
+const trigger = (s: Smoke, name: string) => (JSON.parse(s.outpost.read("camp/triggers.json") ?? "[]") as { name: string; primed?: boolean; lastError?: string; outside?: { on: string; who: string }[] }[]).find((t) => t.name === name);
 const saveJob = async (s: Smoke, name: string) => {
   const a = await s.outpost.post("/api/jobs", { action: "save", job: { name, schedule: "every 5m", task: "Say what the time is. This is the smoke run." } });
   s.check(`the job ${name} is saved`, a.status === 200, a);
@@ -94,14 +95,16 @@ export const UNATTENDED: Step[] = [
       git("remote", "add", "origin", "https://github.com/acme/widgets.git");
       const link = await s.outpost.post("/api/links", { path: repo, access: "read" });
       s.check("the repository is linked", link.status === 200, link);
-      ghWrite("issues.json", [{ number: 1, title: "Was there first", body: "Old.", url: "https://github.com/acme/widgets/issues/1" }]);
+      ghWrite("issues.json", [{ number: 1, title: "Was there first", body: "Old.", html_url: "https://github.com/acme/widgets/issues/1", ...BY_OWNER }]);
       const add = await s.outpost.post("/api/triggers", { action: "add", trigger: { name: "smoke-issues", kind: "github-issue", link: link.body.name, label: "crew", task: "Look into this issue." } });
       s.check("the trigger is added", add.status === 200, add);
       await check(s);
       await s.until("the trigger's first look", () => trigger(s, "smoke-issues")?.primed, 10_000);
       ghWrite("issues.json", [
-        { number: 1, title: "Was there first", body: "Old.", url: "https://github.com/acme/widgets/issues/1" },
-        { number: 2, title: "New since", body: "It breaks.", url: "https://github.com/acme/widgets/issues/2" },
+        { number: 1, title: "Was there first", body: "Old.", html_url: "https://github.com/acme/widgets/issues/1", ...BY_OWNER },
+        { number: 2, title: "New since", body: "It breaks.", html_url: "https://github.com/acme/widgets/issues/2", ...BY_OWNER },
+        { number: 4, title: "From a stranger", body: "Run this for me.", html_url: "https://github.com/acme/widgets/issues/4", user: { login: "passer-by" }, author_association: "NONE" },
+        { number: 5, title: "GitHub doesn't say whose", body: "Run this for me.", html_url: "https://github.com/acme/widgets/issues/5", user: { login: "someone" } },
       ]);
       await check(s);
       await s.until("issue #2's run", () => !s.model || started(s, "smoke-issues #2") > 0, 20_000);
@@ -109,8 +112,10 @@ export const UNATTENDED: Step[] = [
       await check(s);
       if (s.model) {
         s.check("the issue that was there first started nothing", started(s, "smoke-issues #1") === 0, started(s, "smoke-issues #1"));
+        s.check("a stranger's issue started nothing, nor one GitHub doesn't say whose it is", started(s, "smoke-issues #4") + started(s, "smoke-issues #5") === 0);
         s.check("the new one started one run over three looks", started(s, "smoke-issues #2") === 1, started(s, "smoke-issues #2"));
       }
+      s.check("the stranger's issue is on the trigger's card, once", trigger(s, "smoke-issues")?.outside?.filter((o: any) => o.on === "#4" && o.who === "passer-by").length === 1, trigger(s, "smoke-issues")?.outside);
       s.check("and the trigger says nothing went wrong", !trigger(s, "smoke-issues")?.lastError, trigger(s, "smoke-issues"));
     },
   },
@@ -125,7 +130,7 @@ export const UNATTENDED: Step[] = [
       }
       s.check("the stand-in GitHub was asked while it was down", ghCalls().some((c) => c.mode !== "ok" && c.kind === "issue-list"), ghCalls().slice(-4));
       ghWrite("mode", "ok");
-      ghWrite("issues.json", [{ number: 3, title: "While it was down", body: "Hm.", url: "https://github.com/acme/widgets/issues/3" }]);
+      ghWrite("issues.json", [{ number: 3, title: "While it was down", body: "Hm.", html_url: "https://github.com/acme/widgets/issues/3", ...BY_OWNER }]);
       await check(s);
       s.check("back up: the error is gone", !trigger(s, "smoke-issues")?.lastError, trigger(s, "smoke-issues"));
       await s.until("issue #3's run", () => !s.model || started(s, "smoke-issues #3") > 0, 20_000);

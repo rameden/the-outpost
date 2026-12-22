@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { campMode, type Tool } from "../../tools/tools.tool.js";
 import { ask } from "../run/ask.service.js";
 import { emit } from "../run/events.service.js";
-import { currentProjectId } from "../run/context.service.js";
+import { currentProjectId, wouldHaveAsked } from "../run/context.service.js";
 import { changingFile, readJsonFile, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { say } from "../crew/words.service.js";
 import { EFFORTS, TURNS_MAX, TURNS_MIN, type Effort } from "../outposts/settings.service.js";
@@ -647,7 +647,7 @@ export const scheduleJob: Tool = {
   }; },
   run: async (input) => {
     const { name, schedule, task, model, effort, maxTurns, watch } = input;
-    if (campMode.unattended) return "A run started by a scheduled job or a trigger can't create jobs.";
+    if (campMode.unattended) { wouldHaveAsked("tool", `Schedule the job "${name}": ${task}`); return "A run with nobody at the page can't create jobs."; }
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) return `Job names must be kebab-case (got '${name}').`;
     const extras = jobExtras(input, name, loadJobs().map((j) => j.name));
     if ("error" in extras) return extras.error;
@@ -701,7 +701,7 @@ export const cancelJob: Tool = {
     input_schema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
   },
   run: async ({ name }) => {
-    if (campMode.unattended) return "A run started by a scheduled job or a trigger can't cancel jobs.";
+    if (campMode.unattended) { wouldHaveAsked("tool", `Cancel the job "${name}"`); return "A run with nobody at the page can't cancel jobs."; }
     return changingJobs(() => {
       const jobs = loadJobs();
       if (!jobs.some((j) => j.name === name)) return `No job named "${name}".`;

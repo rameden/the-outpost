@@ -23,6 +23,10 @@ export const PRIVATE_CAMP_FILES = new Set([
   "job-scripts.json", // which job scripts you approved (jobs.service.ts): only your say-so writes it, so nothing else can make a script run
   "PAUSE", // the switch that stops new work (pause.store.ts): yours to lift, not a running agent's
   "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.store.ts, signals.store.ts)
+  // Pull requests as last read (pulls.service.ts, teampulls.service.ts), with what anyone at all wrote on
+  // them, and the briefs waiting their turn (queuefile.store.ts): read from here, a run nobody is
+  // watching would be handed the outsiders' words that were kept out of its brief.
+  "pulls.json", "team-pulls.json", "queue.json",
   "pr-study.json", // reviewers' words on each project's merged pull requests, kept between studies (prstudy.service.ts)
   // The search index (searchindex.service.ts) holds the text of the records above, every agent's
   // sessions and memory: reading it would get round the rest of this list. With its WAL beside it.
