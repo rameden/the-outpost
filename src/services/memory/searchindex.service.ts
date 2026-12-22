@@ -15,9 +15,10 @@
 // Keeping in step: every source file has a stamp here (size, time, inode). Before a search the
 // stamps are compared, and only what changed is read again: a new session is added, a changed
 // memory file or wiki page has its lines replaced, and threads.jsonl (which only grows) is read
-// from where the last read stopped. Writers also call noteWritten() so the index catches up
-// shortly after in the background (coalescing bursts without blocking the writer); a file
-// changed by hand is caught by its stamp just the same.
+// from where the last read stopped (after a compaction all of it is read, and only what differs is
+// written). Writers also call noteWritten() so the index catches up shortly after in the background
+// (coalescing bursts without blocking the writer); a file changed by hand is caught by its stamp
+// just the same.
 //
 // What's in it: one row per piece of text (docs): a session's request, any follow-up user prompts
 // and its answer (intermediate assistant steps and tool results aren't indexed—they're 90%+ of
@@ -512,16 +513,48 @@ function sessionRows(src: string, owner: string, line: SessionLine): Row[] {
 }
 
 type TurnLine = { thread?: string; expedition?: string; time?: string; task?: string; reply?: string };
-function putTurn(db: DatabaseSync, src: string, t: TurnLine) {
-  if (typeof t?.thread !== "string" || typeof t?.expedition !== "string") return;
-  // The last line for a run is the one that counts; it keeps the time and the place of the first.
-  const prior = db.prepare("SELECT id, seq, time FROM docs WHERE ref = ? AND kind = 'turn'").get(t.expedition) as { id: number; seq: number; time: string } | undefined;
-  if (prior) db.prepare("DELETE FROM docs WHERE id = ?").run(prior.id);
-  const seq = prior?.seq ?? (db.prepare("SELECT count(*) AS n FROM docs WHERE kind = 'turn' AND key = ?").get(t.thread) as any).n;
+type Turn = TurnLine & { thread: string; expedition: string };
+const isTurn = (t: TurnLine | null): t is Turn => typeof t?.thread === "string" && typeof t.expedition === "string" && !!t.expedition;
+// What was asked, a blank line, what was answered; extra says where the request ends (see turnParts).
+function turnRow(src: string, t: Turn, seq: number, time: string): Row & { src: string } {
   const task = String(t.task ?? ""), reply = String(t.reply ?? "");
-  // What was asked, a blank line, what was answered; extra says where the request ends (see turnParts).
-  insert(db, [row(src, "turn", t.thread, seq, reply ? `${task}\n\n${reply}` : task,
-    { ref: t.expedition, role: reply ? "turn" : "open", time: prior?.time ?? String(t.time ?? ""), extra: String(task.length) })]);
+  return row(src, "turn", t.thread, seq, reply ? `${task}\n\n${reply}` : task, { ref: t.expedition, role: reply ? "turn" : "open", time, extra: String(task.length) });
+}
+// One more line of threads.jsonl. The last line for a run is the one that counts; it keeps the time and the place of the first.
+function putTurn(db: DatabaseSync, src: string, t: TurnLine | null) {
+  if (!isTurn(t)) return;
+  // (ref <> '' is what lets SQLite use docs_ref, which only has such rows: without it every run is read to find one.)
+  const prior = db.prepare("SELECT id, seq, time FROM docs WHERE ref = ? AND ref <> '' AND kind = 'turn'").get(t.expedition) as { id: number; seq: number; time: string } | undefined;
+  if (prior) db.prepare("DELETE FROM docs WHERE id = ?").run(prior.id);
+  // (The last place there is, plus one: counting the runs would read all of a long conversation for each.)
+  const seq = prior?.seq ?? (db.prepare("SELECT coalesce(max(seq) + 1, 0) AS n FROM docs WHERE kind = 'turn' AND key = ?").get(t.thread) as { n: number }).n;
+  insert(db, [turnRow(src, t, seq, prior?.time ?? String(t.time ?? ""))]);
+}
+// All of threads.jsonl again, after a compaction replaced it: the same rows putTurn makes of its lines,
+// but only those that differ from what's there are written. A compaction changes no run, and putting
+// one in the two word indexes costs far more than reading it.
+function putAllTurns(db: DatabaseSync, src: string, lines: string[]) {
+  const want = new Map<string, Row & { src: string }>(), next = new Map<string, number>();
+  for (const l of lines) {
+    let t: TurnLine | null;
+    try { t = JSON.parse(l); } catch { continue; } // a torn line
+    if (!isTurn(t)) continue;
+    const prior = want.get(t.expedition), seq = prior?.seq ?? next.get(t.thread) ?? 0;
+    const r = turnRow(src, t, seq, prior?.time ?? String(t.time ?? ""));
+    r.text = clip(r.text, TEXT_MAX);
+    if (!r.text.trim()) { want.delete(t.expedition); continue; }
+    want.set(t.expedition, r);
+    next.set(t.thread, Math.max(next.get(t.thread) ?? 0, seq + 1));
+  }
+  const drop: number[] = [];
+  for (const d of db.prepare("SELECT id, kind, key, seq, role, ref, time, text, extra FROM docs WHERE src = ?").iterate(src) as Iterable<any>) {
+    const w = want.get(d.ref);
+    if (w && d.kind === w.kind && d.key === w.key && d.seq === w.seq && d.role === w.role && d.time === w.time && d.extra === w.extra && d.text === w.text) want.delete(d.ref);
+    else drop.push(d.id);
+  }
+  const del = db.prepare("DELETE FROM docs WHERE id = ?");
+  for (const id of drop) del.run(id);
+  insert(db, [...want.values()]);
 }
 
 // A run's row, back in its two parts.
@@ -562,6 +595,9 @@ function parseSessionIndex(text: string): Map<string, SessionLine> {
   return listed;
 }
 
+// (+src keeps SQLite off docs_src, which it would choose over docs_key and read all of the agent's rows for each session.)
+const DROP_SESSION = "DELETE FROM docs WHERE kind = 'session' AND key = ? AND +src = ?";
+
 // An agent's sessions: the ones its index lists that aren't in yet are added; ones it no longer lists are dropped.
 function sessionsJob(path: string, stat: Stat, owner: string): Job {
   return {
@@ -573,8 +609,8 @@ function sessionsJob(path: string, stat: Stat, owner: string): Job {
       if (known?.hash === hash) return { hash };
       const listed = parseSessionIndex(text);
       const have = new Set((db.prepare("SELECT DISTINCT key FROM docs WHERE src = ?").all(path) as { key: string }[]).map((r) => r.key));
-      const drop = db.prepare("DELETE FROM docs WHERE src = ? AND key = ?");
-      for (const key of have) if (!listed.has(key)) drop.run(path, key);
+      const drop = db.prepare(DROP_SESSION);
+      for (const key of have) if (!listed.has(key)) drop.run(key, path);
       for (const [key, line] of listed) if (!have.has(key)) insert(db, sessionRows(path, owner, line));
       return { hash };
     },
@@ -612,10 +648,10 @@ function threadsJob(stat: Stat): Job {
     run: (db, known) => {
       const [, , inoWas] = (known?.stamp ?? "").replace(/\?$/, "").split(":");
       const from = known && Number(inoWas) === stat.ino && known.at <= stat.size ? known.at : 0;
-      if (from === 0) db.prepare("DELETE FROM docs WHERE src = ?").run(THREADS);
       const { text, end } = readWholeLines(THREADS, from, stat.size);
-      for (const l of text.split("\n")) {
-        if (!l) continue;
+      const lines = text.split("\n").filter(Boolean);
+      if (from === 0) putAllTurns(db, THREADS, lines);
+      else for (const l of lines) {
         try { putTurn(db, THREADS, JSON.parse(l) as TurnLine); } catch { /* a torn line */ }
       }
       return { at: end };
@@ -771,14 +807,14 @@ function carryPrunedSessions(stage: DatabaseSync, d: Sqlite): number {
     old = new d.DatabaseSync(INDEX_PATH, { readOnly: true });
     old.exec("PRAGMA busy_timeout = 4000;");
     const read = old.prepare("SELECT src, kind, owner, project, key, seq, role, ref, time, text, extra FROM docs WHERE kind = 'session' AND src = ? AND key = ? ORDER BY seq, id");
-    const drop = stage.prepare("DELETE FROM docs WHERE kind = 'session' AND src = ? AND key = ?");
+    const drop = stage.prepare(DROP_SESSION);
     let carried = 0;
     tx(stage, () => {
       for (const { src, key } of pruned) {
         // (A layout-1 index still has the steps in between: those stay out, as they do everywhere now.)
         const rows = (read.all(src, key) as unknown as (Row & { src: string })[]).filter((r) => !SKIPPED_SESSION_ROLES.has(r.role));
         if (!rows.length) continue;
-        drop.run(src, key);
+        drop.run(key, src);
         insert(stage, rows);
         carried++;
       }
