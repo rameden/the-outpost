@@ -14,6 +14,7 @@ import { w } from "../../utils/words.ts";
 import { Banner, Button, LinkButton, TextArea, Toggle } from "../../parts/parts.tsx";
 import type { Attached, SendResult } from "../../types/camp.ts";
 import type { ExpNode } from "../reducer.ts";
+import type { PageRun } from "../past.ts";
 
 type ForkResult = { ok: true; thread: string; expedition: string; restored: string[]; skipped: string[] };
 // The copy made for an edit whose send hasn't gone through yet, by the run it was taken at and
@@ -26,10 +27,14 @@ export function forgetEditForks() { forks.clear(); }
 // which the message itself carries).
 const again = (a: Attached[]) => a.filter((x) => x.path || x.url).map(({ kind, name, path, url }) => ({ kind, name, path, url }));
 
-// The plan for a resend, worked out from where the run sits in its conversation.
-export function resendPlan(runs: string[], expId: string) {
-  const at = runs.indexOf(expId);
-  return { before: at > 0 ? runs[at - 1] : null, later: at >= 0 ? runs.length - at - 1 : 0 };
+// The plan for a resend, from where the run sits in its conversation: the run before it, which is
+// what's forked from, and how many runs come after it, on the page or not. before is null for the
+// conversation's first message, and undefined when the page can't say which run comes before
+// (past.ts): then it can't be changed and sent again from here.
+export function resendPlan(runs: readonly PageRun[], expId: string): { before: string | null | undefined; later: number } {
+  const at = runs.findIndex((r) => r.id === expId);
+  if (at < 0) return { before: undefined, later: 0 };
+  return { before: runs[at].prev, later: runs.slice(at + 1).reduce((n, r) => n + 1 + r.skipped, 0) };
 }
 
 // The Edit button under your message, and the box that opens in its place.
@@ -40,9 +45,10 @@ export function useEditAsk(exp: ExpNode) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // Only a message you sent, in a conversation, once its run (and every run in the conversation) has finished.
-  const can = !!from && exp.source !== "job" && !!exp.end && !from.busy && from.runs.includes(exp.expId);
-  const { before, later } = from ? resendPlan(from.runs, exp.expId) : { before: null, later: 0 };
+  const { before, later } = from ? resendPlan(from.runs, exp.expId) : { before: undefined, later: 0 };
+  // Only a message you sent, in a conversation, once its run (and every run in the conversation) has
+  // finished, and only where the page knows what came before it.
+  const can = !!from && exp.source !== "job" && !!exp.end && !from.busy && before !== undefined;
 
   async function resend() {
     if (text === null || !from) return;

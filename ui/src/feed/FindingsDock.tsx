@@ -19,6 +19,7 @@ import { cardsFor, type View } from "./conversation.ts";
 import { fixRequest, postRequest, type Finding } from "./Findings.tsx";
 import { findingsNow, reviewsIn, runningIn } from "./findingsDock.ts";
 import { worksInRepo, type FeedNode } from "./reducer.ts";
+import type { Held } from "./past.ts";
 import { useFeed, type FeedStore } from "./store.ts";
 import { plural } from "../utils/format.ts";
 import { wordsNow } from "../utils/words.ts";
@@ -28,14 +29,18 @@ const foldKey = (id: string) => `camp-findings-dock:${id}`;
 // The dock itself is the catalog's FindingsDock (it keeps the ticks, sorts must-fix first and counts the
 // head): this reads the conversation's reviews, says what's become of each finding, and does what its
 // buttons ask.
-export function FindingsDock({ store, view, past }: { store: FeedStore; view: View; past: FeedNode[] }) {
+// It reads the runs on the page: a long conversation's older runs aren't there until they're
+// loaded (past.ts), so a review in one of those isn't listed until then. held: what `past` was made
+// from, which says where its runs sit (cardsFor). inRepo: the camp's word that one of the
+// conversation's runs, here or not, had a repository to work in.
+export function FindingsDock({ store, view, past, held, inRepo: anyRun }: { store: FeedStore; view: View; past: FeedNode[]; held?: Held | null; inRepo?: boolean }) {
   const live = useFeed(store, (s) => s.items);
   const out = useFeed(store, (s) => s.quests);
   const handled = useHandled();
-  const items = useMemo(() => cardsFor(view, live, past), [view, live, past]);
+  const items = useMemo(() => cardsFor(view, live, past, held), [view, live, past, held]);
   const reviews = useMemo(() => reviewsIn(items), [items]);
   const running = useMemo(() => runningIn(items), [items]);
-  const inRepo = useMemo(() => worksInRepo(items), [items]);
+  const inRepo = useMemo(() => worksInRepo(items) || !!anyRun, [items, anyRun]);
   const now = useMemo(() => findingsNow(reviews, handled, running.size > 0), [reviews, handled, running]);
 
   // The same finding in two reviews is listed once, under the first. byKey: each row's finding, for the buttons.
