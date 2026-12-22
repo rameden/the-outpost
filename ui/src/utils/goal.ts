@@ -2,6 +2,7 @@
 // a goal for the conversation (/goal), and pausing everything (/pause, /resume). They're in the
 // one command registry (src/shared/commands.ts), so the / menu and the palette offer them; the message
 // box reads what's typed after them itself (Composer.tsx), since "/goal <what>" is also a message.
+// So is "/parallel @name @name <brief>", read beside this (parallel.ts).
 
 import type { CampState } from "../types/camp.ts";
 
@@ -9,7 +10,7 @@ export type Goal = CampState["goals"][number];
 
 // A line that starts with one of these is read here, never as one of the page's own commands:
 // "/resume the import" isn't /resume, it's a message.
-export const ownLine = (text: string) => /^\/(goal|pause|resume)(\s|$)/.test(text.trim());
+export const ownLine = (text: string) => /^\/(goal|pause|resume|parallel)(\s|$)/.test(text.trim());
 
 export type Typed =
   | { do: "goal"; goal: string; maxRounds?: number }

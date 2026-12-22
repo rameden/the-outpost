@@ -21,13 +21,14 @@ import { LEFT_OUT, USED, chosenWorkspaces, goneFrom, leftOut, outsideChoice, out
 import { useRepos } from "../hooks/useRepos.ts";
 import { Icon } from "./bits.tsx";
 import { Banner, Button, Composer as ComposerBox, Input, LinkButton, Menu, MenuItem, MenuLabel, Popover, SuggestList, type Crew } from "../parts/parts.tsx";
-import { cx, handleOf, leadName, takesQuests } from "../utils/format.ts";
+import { cx, handleOf, LEAD, leadName, takesQuests } from "../utils/format.ts";
 import { w, cap, a as an } from "../utils/words.ts";
 import { ChatModel } from "./ChatModel.tsx";
 import { PlanPilot } from "../settings/PlanPilot.tsx";
 import { ProjectPick } from "./ProjectPick.tsx";
 import { tell } from "./StatusLine.tsx";
 import { goalStanding, ownLine, parseTyped } from "../utils/goal.ts";
+import { namedSoFar, parseParallel } from "../utils/parallel.ts";
 import { attachInPlace, droppedFolders, folderPath, inPlacePath, isZip, MAX_ZIP, uploadFile as sendFile, uploadZip } from "../services/upload.service.ts";
 import { pathOf } from "../services/desktop.service.ts";
 import { isLongPaste, pastedFile, pasteSize } from "../utils/longpaste.ts";
@@ -65,13 +66,14 @@ type MentionItem = { value: string; label: string; hint: string; icon?: "file" |
 const CREW_IDS = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
 type Mention = { items: MentionItem[]; index: number; start: number };
 
-// The @word the caret is in, if any: crew at the start of a message, project files anywhere.
+// The @word the caret is in, if any: crew at the start of a message and among /parallel's names
+// (naming: who is named there already), project files anywhere.
 function mentionToken(el: Pick<MessageInputHandle, "value" | "selectionStart">) {
   const pos = el.selectionStart;
   const before = el.value.slice(0, pos);
   const m = before.match(/(^|\s)@([\w./-]*)$/);
   if (!m) return null;
-  return { query: m[2], start: pos - m[2].length - 1, atStart: before.trimStart() === "@" + m[2] };
+  return { query: m[2], start: pos - m[2].length - 1, atStart: before.trimStart() === "@" + m[2], naming: namedSoFar(before) };
 }
 
 // context: where a message goes when you haven't pressed Reply on a particular run. In a
@@ -539,8 +541,12 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     closeMenu();
     mentionTimer.current = setTimeout(async () => {
       const q = t.query.toLowerCase();
-      const crew: MentionItem[] = t.atStart && !q.includes("/")
-        ? (S?.characters ?? []).filter(takesQuests).filter((c) => c.id.startsWith(q) || c.name.toLowerCase().startsWith(q) || handleOf(c).startsWith(q)).map((c) => ({ value: handleOf(c), label: c.name, hint: "talk directly", crew: c.id }))
+      // Among /parallel's names it's who else can be given the brief: not the lead, who compares what
+      // comes back, and nobody named already.
+      const named = t.naming?.map((n) => n.toLowerCase());
+      const free = (c: CampState["characters"][number]) => !named || (c.id !== LEAD && !named.includes(c.id) && !named.includes(handleOf(c)));
+      const crew: MentionItem[] = (t.atStart || named) && !q.includes("/")
+        ? (S?.characters ?? []).filter(takesQuests).filter(free).filter((c) => c.id.startsWith(q) || c.name.toLowerCase().startsWith(q) || handleOf(c).startsWith(q)).map((c) => ({ value: handleOf(c), label: c.name, hint: named ? "add to the review" : "talk directly", crew: c.id }))
         : [];
       let files: string[] = [];
       try { files = (await api<{ files: string[] }>(`/api/files?q=${encodeURIComponent(t.query)}`)).files; } catch { /* just the crew, then */ }
@@ -676,8 +682,13 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       } catch (e) { notSent(errorText(e)); }
       return null;
     }
-    let message = typed ? typed.goal : said;
-    if (typed) now = false; // a goal is a turn of its own, judged when it ends: it isn't said into a run that's going
+    // /parallel @scout @wizard <brief>: the brief goes as the message and the names beside it (parallel.ts),
+    // never in front of it, where a message that starts with @name is for that one member alone.
+    const panel = given === undefined ? parseParallel(said) : null;
+    if (panel && panel.names.length < 2) { setError(`/parallel is for at least two of the ${w("crew")}: name them first, each with an @, then say what to review.`); return null; }
+    if (panel && !panel.brief) { setError(`Say what they're to review, after the names.`); return null; }
+    let message = typed ? typed.goal : panel ? panel.brief : said;
+    if (typed || panel) now = false; // a goal is a turn of its own, judged when it ends, and so is a brief for several: neither is said into a run that's going
     const ready = given !== undefined ? [] : pending.filter((a) => a.status === "ready");
     const files = ready.map((a) => a.key);
     const attachments = ready.filter((a) => !a.resource).map(({ kind, name, path, url }) => ({ kind, name, path, url }));
@@ -687,8 +698,9 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     setError("");
     // /new, /focus, /good…: for the page itself, not the crew.
     // After a crew member's @name, only a connector's prompt or a skill is one (@scout /server:prompt …): anything else is said to them as it is.
-    const to = given === undefined ? message.slice(0, addressed(message)) : "";
-    const asked = attachments.length || resources.length || given !== undefined || ownLine(message) ? null : parseCommand(message.slice(to.length));
+    // (A /parallel's brief is neither: it's for the ones named, as it's written.)
+    const to = given === undefined && !panel ? message.slice(0, addressed(message)) : "";
+    const asked = attachments.length || resources.length || given !== undefined || panel || ownLine(message) ? null : parseCommand(message.slice(to.length));
     const command = asked && (!to || pageCommand(asked.name)?.prompt || pageCommand(asked.name)?.skill) ? asked : null;
     const skill = command && pageCommand(command.name)?.skill ? findCommand(command.name, "ui") : undefined;
     // A connector's prompt (/server:prompt …): its arguments read as a command's are, and none it
@@ -716,7 +728,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const run = given === undefined ? live : context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null;
     const slot = given === undefined ? place : `${place}\u0000given`;
     const model = optIn && !followedProject ? chatModelNow : undefined;
-    const attempt = attemptFor(slot, message, files, given === undefined ? JSON.stringify([Object.entries(picks).sort(([a], [b]) => (a < b ? -1 : 1)), context?.project, model, after?.id, reply?.id, typed]) : "");
+    const attempt = attemptFor(slot, message, files, given === undefined ? JSON.stringify([Object.entries(picks).sort(([a], [b]) => (a < b ? -1 : 1)), context?.project, model, after?.id, reply?.id, typed, panel?.names]) : "");
     if (attempt.twice()) { setError("The first try may have gone through, with what you had chosen then. Look for it before you send again: this would be a second one."); return null; }
     // Send now: say it to the run while it works.
     if (run && now) {
@@ -742,7 +754,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       // It finished meanwhile: send it as a reply instead.
     }
     // While the run works, a message waits its turn behind it. One for someone else (@scout …) starts their own work.
-    const queue = !!live && !now && !/^@\w+/.test(message);
+    const queue = !!live && !now && (!!panel || !/^@\w+/.test(message));
     const chainTo = given !== undefined ? undefined : queue && live ? queueEnd(live) : afterLive?.id;
     // A new conversation goes only where the box says it will.
     if (stuck && !(given !== undefined && context?.replyTo)) { setHeldAt(place); return null; }
@@ -752,7 +764,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     try {
       // Read now, as it's sent: each resource, and the prompt, as a file with this message's uploads.
       // One that can't be (a binary resource, a server that's down) stops the send and says why.
-      const agent = toWhom(message);
+      const agent = toWhom(panel ? "" : message);
       for (const res of resources) {
         try {
           const got = await api<Uploaded & { batch: string; cut: boolean }>("/api/mcp/resource", { agent, server: res.server, uri: res.uri, project: forProject, batch: batches.current[place] });
@@ -769,6 +781,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       }
       const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { workspaces: chosenWorkspaces(atStart), project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
         ...(typed ? { goal: typed.maxRounds ? { maxRounds: typed.maxRounds } : true } : {}),
+        ...(panel ? { panel: panel.names } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(follows ? { replyTo: follows, use: usedIn(picks), without: leftOut(picks) } : { workspaces: chosenWorkspaces(picks, checkoutOf), use: usedIn(picks), without: leftOut(picks), project: context?.project }) },
         { key: attempt.key }).catch((e) => { attempt.failed(e); throw e; });

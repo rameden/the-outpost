@@ -284,6 +284,12 @@ test("goal puts /goal and the words in the message box", () => {
   expect(handle.setText).toHaveBeenCalledWith("/goal ship it");
 });
 
+test("parallel puts /parallel in the message box, where the names and the brief are typed", () => {
+  const { command, handle } = setup();
+  command("parallel");
+  expect(handle.setText).toHaveBeenCalledWith("/parallel ");
+});
+
 test("a command that waits for a run to finish tells you instead of running while one is going", () => {
   bus.pageCommand = (name) => ({ ...actual.pageCommand(name)!, busy: "reject" });
   const busy = setup({ convRunning: true });
