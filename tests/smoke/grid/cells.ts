@@ -412,7 +412,14 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
       check("the chart launched it again", up.status === 200, up);
       t.notePid(t.outpost.pid());
       if (cell.action === "kill") {
-        if (cell.point === "bg") await goneSoon("the background process the killed outpost left is stopped by the next start", () => running(j.bgLog), 12_000);
+        if (cell.point === "bg") {
+          await goneSoon("the background process the killed outpost left is stopped by the next start", () => running(j.bgLog), 12_000);
+          // Stopped, so nothing is said to be left, and the record has let go of it (one that couldn't be told apart or wouldn't stop stays on both).
+          const onRecord = () => { try { return (JSON.parse(readFileSync(join(t.outpost.dir, "camp", "procs.json"), "utf8")).procs as { command: string }[]).filter((k) => k.command.includes(j.bgLog)); } catch { return ["the record couldn't be read"]; } };
+          const listed = async () => (await t.outpost.get("/api/term/procs")).body?.left;
+          await t.until("the record to have let go of the process", async () => !onRecord().length && (await listed())?.length === 0, 8_000)
+            .catch(async () => check("the stopped process is off the record, with nothing listed as left running", false, { onRecord: onRecord(), left: await listed() }));
+        }
         if (cell.point === "tool") {
           // The very processes it left (the crew may already be making the command again, which
           // matches the same marker), stopped by the start before the run is picked up; then let the

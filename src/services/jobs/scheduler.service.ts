@@ -8,7 +8,7 @@ import { legacyOnly } from "../chatgpt/scope.service.js";
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { runExpedition } from "../run/quartermaster.service.js";
+import { JOB_DEFAULTS, runExpedition } from "../run/quartermaster.service.js";
 import type { AgentResult } from "../run/agent.service.js";
 import { makeStateDir, PRIVATE_FILE, readJsonOr, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { appendLocked } from "../../utils/lockedappend.js";
@@ -19,6 +19,7 @@ import { turnsOf } from "../../stores/threads.store.js";
 import { emit } from "../run/events.service.js";
 import { campClosing } from "../run/oplog.service.js";
 import { pauseMessage, pausedUntil, saysUsedUp } from "../../stores/limits.store.js";
+import { agentSettings } from "../outposts/settings.service.js";
 import { failed } from "../../stores/errlog.store.js";
 import { isPaused, pausedNote } from "../../stores/pause.store.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -549,7 +550,9 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     // Out of plan usage: not a failure worth a report. Put the job back so it runs after the reset.
     // Only when that's what stopped it: a run can fail of something else while the limit is in force
     // (its script, another provider's model), and that's told like any other failure.
-    if (outOfUsage && pausedUntil()) {
+    // And only when the limit is one that holds the job itself (dueJobs): put back for a limit on a
+    // model that only someone it sent for runs on, it would be due again at once, over and over.
+    if (outOfUsage && limitOn(job)) {
       const back = giveBackSlot(slot);
       emit({ type: "job", name: job.name, outcome: "failed", text: back && !opts.asked ? `${err.message} It will run after the reset.` : err.message });
       return;
@@ -573,7 +576,17 @@ function skipLine(job: Job, why: string, skips?: Job["scriptSkips"]): string {
   return `its script printed nothing and gave no skip code, ${then}.${run}`;
 }
 
-// While your plan's usage limit is used up, or everything is paused, nothing is due: jobs wait.
+// The model a job's run is on, as runExpedition works it out (resolveModel), and until when a limit
+// of your plan holds it: one on the whole plan, or that model's own weekly one. A job that asks no
+// model has only the first to wait for.
+function jobModel(job: Job): string | undefined {
+  if (job.noAgent) return undefined;
+  return job.model ?? getProject(job.project)?.settings?.agents?.quartermaster?.model ?? agentSettings("quartermaster").model ?? JOB_DEFAULTS.model;
+}
+const limitOn = (job: Job) => pausedUntil(Date.now(), jobModel(job));
+
+// While your plan's usage limit is used up, or everything is paused, nothing is due: jobs wait. A
+// weekly limit on one model holds the jobs that run on it, and the rest go on.
 // What comes back is a list to try, not a go-ahead: each one is handed out with claimJob (jobs.service.ts).
 export function dueJobs(): Job[] {
   // First, and paused or not: dates that are ahead of the clock, and jobs that can't run as they're written.
@@ -597,20 +610,31 @@ export function dueJobs(): Job[] {
     // What's due stays due, and says once why it isn't starting (tellWaiting, jobs.service.ts).
     try {
       const why = paused ? "everything is paused. It runs once you resume." : `${limitNote(until!)}. It runs after the reset.`;
-      const held = schedulerOwner();
-      const feed = !(held && held.pid === process.pid && held.owner === "watch"); // the watcher's words reach its log, not the feed
+      const feed = !watcherHasThem();
       tellWaiting(loadJobs().filter((j) => isDue(j)).map((j) => j.name), paused ? "pause" : "limit", (name) => sayWaiting(name, `came due while ${why}`), feed);
     } catch (e) { failed("scheduled jobs that are waiting", e); }
     return [];
   }
-  try { doneWaiting({ causes: ["pause", "limit"] }); } catch (e) { failed("scheduled jobs that were waiting", e); }
-  return loadJobs().filter((j) => isDue(j));
+  const due = loadJobs().filter((j) => isDue(j));
+  const held = new Map(due.flatMap((j) => { const until = limitOn(j); return until ? [[j, until] as const] : []; }));
+  try {
+    if (held.size) {
+      const feed = !watcherHasThem();
+      // (Each on its own: two jobs can be held by two limits, and each names its own.)
+      for (const [j, until] of held) tellWaiting([j.name], "limit", (name) => sayWaiting(name, `came due while ${limitNote(until, jobModel(j))}. It runs after the reset, or sooner if you give it another model.`), feed);
+      for (const j of due) if (!held.has(j)) doneWaiting({ name: j.name });
+      doneWaiting({ causes: ["pause"] });
+    } else doneWaiting({ causes: ["pause", "limit"] });
+  } catch (e) { failed("scheduled jobs that were waiting", e); }
+  return due.filter((j) => !held.has(j));
 }
+// The watcher's words reach its log, not the feed.
+const watcherHasThem = () => { const held = schedulerOwner(); return !!held && held.pid === process.pid && held.owner === "watch"; };
 // A line in the feed (and the log) for a job that's due and isn't being started: a notice under the
 // job's name, as a slot handed back is (returnSlot). The page shows a notice's words alone, so they name the job.
 export const sayWaiting = (name: string, what: string) => emit({ type: "notice", who: name, emoji: "⏰", depth: 0, text: `Scheduled job "${name}" ${what}` });
 // "your Claude plan's 5-hour limit is used up (it resets Mon, 3:00 PM)", for the middle of a sentence.
-const limitNote = (until: number) => { const m = pauseMessage(until).replace(/\.$/, "").replace(". It resets ", " (it resets ") + ")"; return m.charAt(0).toLowerCase() + m.slice(1); };
+const limitNote = (until: number, model?: string) => { const m = pauseMessage(until, model).replace(/\.$/, "").replace(". It resets ", " (it resets ") + ")"; return m.charAt(0).toLowerCase() + m.slice(1); };
 
 // The inbox as separate entries, newest first.
 // (Parsed once and kept until the file changes: the page asks for this on every refresh, and the file can be long.)

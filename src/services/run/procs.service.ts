@@ -12,9 +12,19 @@
 // Nothing outlives what owns it: a process is stopped when its quest or run ends (before the run's
 // changes are sealed), on Stop, when the queue closes, and after 4 hours whatever happens. Stopping
 // asks the whole group (SIGTERM), then makes it (SIGKILL) a few seconds later; the exit hook does the
-// second at once. camp/procs.json lists what's running, so a camp that was killed outright stops its
-// orphans when it starts again (each checked by pid and start time, so a reused pid is never hit),
-// and can tell a crew member asking after one that it ended when the outpost restarted.
+// second at once.
+//
+// camp/procs.json is what a killed outpost leaves to be found by. The server, the terminal, the
+// watcher and a headless run may all be at one camp, so each entry says whose it is (`by`), every
+// change is made under the file's lock to this process's own entries only, and the ids are counted
+// there. An entry goes in before its process is started, and comes out only once the whole group is
+// known to have gone: a stop that didn't take keeps it, and is tried again every minute.
+//
+// The server sweeps the file when it starts and every minute after (sweepOrphans). One whose
+// outpost is still going is that one's business. Of the rest, what's proven to be the process on
+// record (leftover.ts) is stopped, group and all; what's proven gone comes off; and what can't be
+// told either way is left alone, kept on record, and said to the crew member who asks and to you
+// in the Terminal pane, where you can take it off the list once you've seen to it.
 //
 // An ended one is kept, output and all, while its run goes on and for 10 minutes after the run ends
 // (one outside any run: 30 minutes after it ended), and never more than 12 ended ones or 4 MB of
@@ -31,14 +41,17 @@
 // None of this is journaled (oplog.service.ts): a process can't be handed back to a run that's picked
 // up again, so the call simply runs again.
 
-import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { createServer } from "node:net";
 import { constants as osConstants } from "node:os";
 import { closeSync, mkdirSync, openSync, readdirSync, rmSync, statSync, writeSync } from "node:fs";
 import { campDir } from "../../config/paths.js";
-import { readJsonOr, writeAtomic } from "../../utils/atomic.js";
-import { groupAlive, killGroupNow, stopGroup } from "../../utils/platform.js";
+import { changingFile, readJsonOr, writeAtomic } from "../../utils/atomic.js";
+import { endGroup, groupMembers, standingNow, standingOf, type Leftover, type Standing } from "../../utils/leftover.js";
+import { groupAlive, killGroupNow } from "../../utils/platform.js";
+import { processStart, processStartLater, stillGoing } from "../../utils/procstart.js";
 import { endOnSignals } from "../../utils/signals.js";
 import { DAY_MS } from "../../utils/time.js";
 import { processLimits } from "../outposts/settings.service.js";
@@ -63,6 +76,7 @@ export const KEEP_ENDED = 12;
 export const KEEP_ENDED_BYTES = 4_000_000;
 const FORGOTTEN_NOTES = 200;           // the notes of let-go ones kept (a few hundred bytes each)
 const GROUP_LOOK_MS = 1_000;           // once its shell has exited, how often to look whether its group is gone
+const AGAIN_MS = 60_000;               // how often a stop that didn't take, and what's left on record, is looked at again
 
 export type ProcScope = "quest" | "expedition";
 export type ProcOwner = { expedition?: string; quest?: string; agent: string };
@@ -75,10 +89,11 @@ export type Spawner = (port?: number, id?: string) => ChildProcess | Promise<Chi
 
 export type Proc = {
   id: string; pid: number; command: string; cwd: string; owner: ProcOwner; scope: ProcScope;
-  startedAt: number; startTime?: string; log: string;
+  startedAt: number; log: string;
   state: ProcState; exitCode: number | null; endedAt?: number; why?: string;
   port?: number;      // the PORT it was handed
   listening?: number; // the port it was last found serving on (process_wait), which may not be that one
+  unstopped?: boolean; // stopped, but its group is still there: tried again every minute
 };
 type Live = Proc & {
   child: ChildProcess;
@@ -89,20 +104,29 @@ type Live = Proc & {
   waiters: Set<() => void>;         // woken by new output and by the end
   timer: NodeJS.Timeout;
   stopping?: Promise<void>;
-  stopped?: boolean;                // that stop has seen the group gone (or done all it can)
+  stopped?: boolean;                // that stop has seen the group gone
   killed?: boolean;                 // killProcsNow has sent it SIGKILL already
   forgotten?: boolean;              // let go of (forgetEnded): what it still prints is read and dropped
   refused?: Set<string>;            // hosts the sandbox's proxy turned away for it (each said once)
 };
-// What camp/procs.json keeps of each: enough to find it again after a crash, and to say what it was.
-type Kept = Pick<Proc, "id" | "pid" | "command" | "cwd" | "owner" | "scope" | "startedAt" | "startTime" | "log">;
-type ProcsFile = { next: number; procs: Kept[] };
+type Was = Pick<Proc, "id" | "pid" | "command" | "cwd" | "owner" | "scope" | "startedAt" | "log">;
+// An outpost process: its pid, its start, and a name of its own for as long as it runs.
+type By = { pid: number; start: string | null; run: string };
+// What camp/procs.json keeps of each: whose it is, enough to find it again after a crash, and what
+// it was. No pid: about to be started. start: processStart(pid), once read. seen: when it was last
+// known to be running. (startTime: what an earlier Outpost wrote for start, as startTimeOf has it.)
+export type OnRecord = Omit<Was, "pid"> & { pid?: number; port?: number; by?: By; start?: string; seen?: number; startTime?: string };
+type ProcsFile = { next: number; procs: OnRecord[] };
 // What's kept of one let go of (forgetEnded): enough to say what it was, how it ended, and where its log is.
-export type Forgotten = Kept & Pick<Proc, "state" | "exitCode" | "endedAt" | "why">;
+export type Forgotten = Was & Pick<Proc, "state" | "exitCode" | "endedAt" | "why">;
+// What became of one an outpost that's gone left on record: being looked at or stopped; stopped
+// here; gone already; can't be told; or it wouldn't stop. The last two are still on record.
+export type Fate = "stopping" | "stopped" | "gone" | "unknown" | "unstopped";
+export type LeftBehind = OnRecord & { fate: Fate };
 
 const procs = new Map<string, Live>();
-// Ones the last camp left running, stopped (or found gone) when this one started.
-const endedAtRestart = new Map<string, Kept>();
+const mine = new Map<string, OnRecord>();          // this process's own entries in procs.json
+const leftBehind = new Map<string, LeftBehind>(); // what the sweeps found, by id
 const starting = new Map<string, number>(); // per run: ones on their way up, counted against the limits
 const forgotten = new Map<string, Forgotten>(); // ended ones let go of, oldest first
 const runOver = new Map<string, number>();      // runs that have ended (stopProcs), and when
@@ -110,28 +134,61 @@ let next = 0;
 
 // ---------- the file ----------
 
+let me: By | undefined;
+const by = (): By => (me ??= { pid: process.pid, start: processStart(process.pid), run: randomUUID() });
+const isMine = (k: OnRecord) => k.by?.run === by().run;
+// Whether the outpost process that started it is still going, so that it's not for this one to
+// touch. (One with this process's own pid and another name was a process before it. An entry that
+// names nobody was written by an earlier Outpost, which left them only when it was killed.)
+const othersNow = (k: OnRecord): boolean => !!k.by && !isMine(k) && k.by.pid !== process.pid && stillGoing(k.by);
+const sameEntry = (a: OnRecord, b: OnRecord) => a.id === b.id && a.pid === b.pid && a.by?.run === b.by?.run;
+
 function readFile(): ProcsFile {
   const raw = readJsonOr(PROCS_FILE, { next: 0, procs: [] }) as Partial<ProcsFile> | null;
-  return { next: Number(raw?.next) || 0, procs: Array.isArray(raw?.procs) ? raw!.procs.filter((p) => p && typeof p.pid === "number" && typeof p.id === "string") : [] };
+  return { next: Number(raw?.next) || 0, procs: Array.isArray(raw?.procs) ? raw!.procs.filter((p) => p && typeof p.id === "string" && !!p.owner && (typeof p.pid === "number" || !!p.by)) : [] };
 }
-function save(): void {
-  const running = [...procs.values()].filter((p) => p.state === "running").map(kept);
-  try { writeAtomic(PROCS_FILE, JSON.stringify({ next, procs: running }, null, 1)); } catch { /* a read-only camp: no sweep next time, no worse */ }
+// Puts this process's entries in the file as they are now, and leaves everyone else's as they
+// stand there, less any `off` names. What can't be read isn't written over (atomic.ts).
+let toldUnsaved = false;
+function save(off: OnRecord[] = [], first?: () => void): void {
+  try {
+    changingFile(PROCS_FILE, () => {
+      const file = readFile();
+      next = Math.max(next, file.next);
+      first?.();
+      const others = file.procs.filter((k) => !isMine(k) && !off.some((o) => sameEntry(o, k)));
+      writeAtomic(PROCS_FILE, JSON.stringify({ next, procs: [...others, ...mine.values()] }, null, 1));
+    });
+    toldUnsaved = false;
+  } catch (e: any) {
+    if (!toldUnsaved) console.error(`⚠️  ${PROCS_FILE} couldn't be written (${e?.message ?? e}): if the outpost is killed outright, the background processes it's running now won't be found and stopped at the next start.`);
+    toldUnsaved = true;
+  }
 }
-const kept = (p: Proc): Kept => ({ id: p.id, pid: p.pid, command: p.command, cwd: p.cwd, owner: p.owner, scope: p.scope, startedAt: p.startedAt, ...(p.startTime ? { startTime: p.startTime } : {}), log: p.log });
-function nextId(): string {
-  if (!next) next = readFile().next;
-  return `p${++next}`;
+// The next id, and its entry in the file before there's a process to go with it: an outpost killed
+// between starting one and writing it down would leave one nobody knows of.
+function enter(entry: Omit<OnRecord, "id" | "log">, logOf: (id: string) => string): OnRecord {
+  let made: OnRecord | undefined;
+  const make = () => { if (made) return; const id = `p${++next}`; made = { ...entry, id, log: logOf(id) }; mine.set(id, made); };
+  save([], make);
+  make(); // (the file can't be read or written: counted on from what's known here)
+  return made!;
 }
+// Its whole group is known to have gone (or it never started).
+function offRecord(id: string): void { if (mine.delete(id)) save(); }
 
-// When a process started, as ps says it (a pid used again by something else won't match).
+// When a process started, as ps says it in this process's own language and time zone: how an
+// earlier Outpost wrote it down.
 export function startTimeOf(pid: number): string | undefined {
   try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined; } catch { return undefined; }
 }
-const startTimeLater = (pid: number) => new Promise<string | undefined>((ok) => {
-  execFile("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" }, (err, out) => ok(err ? undefined : out.trim() || undefined));
-});
-const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
+// An entry as leftover.ts looks at it.
+const asLeftover = (k: OnRecord): Leftover => ({ pid: k.pid, start: k.start ?? (k.startTime ? `ps ${k.startTime}` : null), seen: k.seen ?? k.startedAt });
+const startOfFor = (k: OnRecord) => k.start || !k.startTime ? processStart : (pid: number) => { const t = startTimeOf(pid); return t ? `ps ${t}` : null; };
+
+// How a group is stopped and looked at, for tests to stand in for one that won't stop.
+let stopIt: typeof endGroup = endGroup;
+export function setGroupStopForTests(fn: typeof endGroup | null): void { stopIt = fn ?? endGroup; }
 
 // ---------- output ----------
 
@@ -260,40 +317,44 @@ export async function startProc(o: StartOpts): Promise<Started> {
   if (full) return { refused: full };
 
   const scope: ProcScope = o.scope ?? (o.owner.quest ? "quest" : "expedition");
-  const id = nextId();
+  const command = o.command.trim().slice(0, 2_000);
   const dir = `${PROCS_DIR}/${procsRunFolder(o.owner.expedition)}`;
-  const log = `${dir}/${id}.log`;
-  let logFd: number | null = null;
-  try { mkdirSync(dir, { recursive: true }); logFd = openSync(log, "a"); } catch { /* no log: the buffer still has it */ }
-  pruneProcLogs();
-
   killOnExit();
   sweepEveryMinute();
   let child: ChildProcess;
   const run = o.owner.expedition ?? "solo";
   starting.set(run, (starting.get(run) ?? 0) + 1);
   runOver.delete(run); // (a run picked up again goes on)
-  const port = o.port === false ? undefined : await freePort();
+  const port = o.port === false ? undefined : await freePort(); // (first, so that the entry has it)
+  const entry = enter({ command, cwd: o.cwd, owner: o.owner, scope, startedAt: Date.now(), by: by(), seen: Date.now(), ...(port !== undefined ? { port } : {}) }, (id) => `${dir}/${id}.log`);
+  const { id, log } = entry;
   if (port !== undefined) handedOut.set(port, id);
+  let logFd: number | null = null;
+  try { mkdirSync(dir, { recursive: true }); logFd = openSync(log, "a"); } catch { /* no log: the buffer still has it */ }
+  pruneProcLogs();
   try {
     if (o.signal?.aborted) throw new Error("the run was stopped"); // (while the port was picked)
     child = await (o.spawn ?? localSpawner(o.command, o.cwd))(port, id);
   } catch (e: any) {
     unstart(run);
+    offRecord(id);
     if (port !== undefined) handedOut.delete(port);
     if (logFd !== null) try { closeSync(logFd); } catch { /* fine */ }
     return { refused: `Couldn't start it: ${e?.message ?? e}` };
   }
   if (!child.pid) {
     unstart(run);
+    offRecord(id);
     if (port !== undefined) handedOut.delete(port);
     const err = await new Promise<string>((ok) => { child.once("error", (e) => ok(e.message)); setTimeout(() => ok("it didn't start"), 200); });
     if (logFd !== null) try { closeSync(logFd); } catch { /* fine */ }
     return { refused: `Couldn't start it: ${err}` };
   }
+  entry.pid = child.pid;
+  entry.seen = Date.now();
   let closedNow!: () => void;
   const p: Live = {
-    id, pid: child.pid, command: o.command.trim().slice(0, 2_000), cwd: o.cwd, owner: o.owner, scope,
+    id, pid: child.pid, command, cwd: o.cwd, owner: o.owner, scope,
     startedAt: Date.now(), log, state: "running", exitCode: null, ...(port !== undefined ? { port } : {}),
     child, buf: "", dropped: 0, logFd, logged: 0, cursors: new Map(), waiters: new Set(),
     closed: new Promise<void>((ok) => { closedNow = ok; }),
@@ -304,7 +365,8 @@ export async function startProc(o: StartOpts): Promise<Started> {
   unstart(run);
   save();
   told(p, "started");
-  void startTimeLater(p.pid).then((t) => { if (t && p.state === "running") { p.startTime = t; save(); } });
+  // (macOS: ps is asked. Until it has said, what started by `seen` tells the group from a stranger.)
+  void processStartLater(p.pid).then((t) => { if (t && p.state === "running" && mine.get(id) === entry) { entry.start = t; save(); } });
 
   for (const stream of [child.stdout, child.stderr]) {
     if (!stream) continue;
@@ -314,29 +376,39 @@ export async function startProc(o: StartOpts): Promise<Started> {
     stream.on("error", () => { /* the pipe went away with it */ });
   }
   child.stdin?.on("error", () => { /* it stopped reading */ });
-  let closed = false;
-  child.on("exit", (code, sig) => {
-    p.exitCode = code ?? (sig ? 128 + (signalNumber(sig) ?? 0) : null);
-    // Its pipes close once nothing holds them, and it has ended then. Until they do, what it started
-    // with & is still running in its group; once the group is gone too, whatever still holds them
-    // detached itself (setsid, a daemon's double fork) and isn't its to account for: it has ended,
-    // and its port goes back.
-    const look = setInterval(() => {
-      if (closed || p.state !== "running") return clearInterval(look);
-      if (groupAlive(p.pid)) return;
+  let closed = false, looking = false;
+  // Its shell has exited. What it started with & may still be running in its group, holding its
+  // pipes or not (`npm run dev > log &`): it has ended once the group has gone, and until then it's
+  // running, and stopped with its run like any other. Whatever still holds the pipes after that
+  // detached itself (setsid, a daemon's double fork) and isn't its to account for.
+  const whenGone = () => {
+    if (looking) return;
+    looking = true;
+    const over = () => {
       clearInterval(look);
-      ended(p, "exited", `${p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`}, leaving something running that detached itself and still holds its output (it isn't stopped with the run)`);
+      ended(p, "exited", closed ? undefined : `${p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`}, leaving something running that detached itself and still holds its output (it isn't stopped with the run)`);
       letGo(p);
+    };
+    const look = setInterval(() => {
+      if (p.state !== "running") return clearInterval(look);
+      if (!groupAlive(p.pid)) over();
     }, GROUP_LOOK_MS);
     look.unref();
+  };
+  child.on("exit", (code, sig) => {
+    p.exitCode = code ?? (sig ? 128 + (signalNumber(sig) ?? 0) : null);
+    whenGone();
   });
   child.on("error", (e) => take(p, `\n[${e.message}]\n`));
   child.on("close", (code) => {
     closed = true;
     p.exitCode ??= code;
-    ended(p, "exited");
-    letGo(p); // (whatever it started has gone too)
-    closedNow();
+    void (async () => {
+      // (one that has ended and that nobody has collected yet still counts to groupAlive)
+      if (p.state === "running" && groupAlive(p.pid) && (await groupMembers(p.pid))?.length !== 0) return whenGone();
+      ended(p, "exited");
+      letGo(p);
+    })().finally(closedNow);
   });
   // Stop ends it with the run (and a run that ends any other way stops it too: stopProcs).
   // (A Stop while it was being spawned came before there was a listener to hear it.)
@@ -366,7 +438,7 @@ function ended(p: Live, state: ProcState, why?: string): void {
   if (why) p.why = why;
   clearTimeout(p.timer);
   closeLog(p);
-  save();
+  if (state === "exited") offRecord(p.id); // (a stop takes it off once it has seen the group gone)
   told(p, "exited");
   for (const wake of [...p.waiters]) wake();
   forgetEnded();
@@ -397,12 +469,17 @@ export function localSpawner(command: string, cwd: string, env: NodeJS.ProcessEn
 
 // ---------- reading, writing, waiting ----------
 
-const view = (p: Live): Proc => ({ id: p.id, pid: p.pid, command: p.command, cwd: p.cwd, owner: p.owner, scope: p.scope, startedAt: p.startedAt, ...(p.startTime ? { startTime: p.startTime } : {}), log: p.log, state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}), ...(p.port !== undefined ? { port: p.port } : {}), ...(p.listening !== undefined ? { listening: p.listening } : {}) });
+const view = (p: Live): Proc => ({ id: p.id, pid: p.pid, command: p.command, cwd: p.cwd, owner: p.owner, scope: p.scope, startedAt: p.startedAt, log: p.log, state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}), ...(p.port !== undefined ? { port: p.port } : {}), ...(p.listening !== undefined ? { listening: p.listening } : {}), ...(p.unstopped ? { unstopped: true } : {}) });
 export const getProc = (id: string): Proc | undefined => { const p = procs.get(id); return p && view(p); };
 export const listProcs = (filter: (p: Proc) => boolean = () => true): Proc[] => [...procs.values()].map(view).filter(filter);
-// What the last camp left running, for a crew member asking after one by its old id.
-export const endedOnRestart = (id: string): Kept | undefined => endedAtRestart.get(id);
-export const endedOnRestartList = (): Kept[] => [...endedAtRestart.values()];
+// What an outpost that's gone left on record and what became of it, for a crew member asking after
+// one by its old id (once the sweep under way has settled: sweepSettled).
+export const endedOnRestart = (id: string): LeftBehind | undefined => leftBehind.get(id);
+export const endedOnRestartList = (): LeftBehind[] => [...leftBehind.values()];
+// The ones still on record: not known to have gone.
+export const stillLeft = (): LeftBehind[] => endedOnRestartList().filter((k) => k.fate === "unknown" || k.fate === "unstopped");
+// One that another outpost process on this camp (the terminal, a headless run) has running now.
+export const elsewhere = (id: string): OnRecord | undefined => readFile().procs.find((k) => k.id === id && othersNow(k));
 // One that ended and was let go of (forgetEnded), for a crew member or the page asking after it.
 export const forgottenProc = (id: string): Forgotten | undefined => forgotten.get(id);
 export const forgottenList = (): Forgotten[] => [...forgotten.values()];
@@ -410,7 +487,7 @@ export const forgottenList = (): Forgotten[] => [...forgotten.values()];
 // known): camp/procs/ is private (tools.tool.ts), and a crew member reads only its own run's.
 export const procsRunFolder = (expedition: string | undefined): string => safe(expedition ?? "solo");
 export function procLogOwner(log: string): ProcOwner | undefined {
-  for (const p of [...procs.values(), ...forgotten.values(), ...endedAtRestart.values()]) if (p.log === log) return p.owner;
+  for (const p of [...procs.values(), ...forgotten.values(), ...leftBehind.values()]) if (p.log === log) return p.owner;
   return undefined;
 }
 
@@ -430,7 +507,7 @@ export function forgetEnded(now = Date.now()): number {
     p.forgotten = true;
     p.buf = ""; p.cursors.clear(); p.waiters.clear();
     procs.delete(p.id);
-    forgotten.set(p.id, { ...kept(p), command: p.command.slice(0, 300), state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}) });
+    forgotten.set(p.id, { id: p.id, pid: p.pid, cwd: p.cwd, owner: p.owner, scope: p.scope, startedAt: p.startedAt, log: p.log, command: p.command.slice(0, 300), state: p.state, exitCode: p.exitCode, ...(p.endedAt ? { endedAt: p.endedAt } : {}), ...(p.why ? { why: p.why } : {}) });
   }
   for (const id of forgotten.keys()) { if (forgotten.size <= FORGOTTEN_NOTES) break; forgotten.delete(id); }
   // (a run's end is remembered while it has ones kept, or for as long as they could be)
@@ -438,12 +515,25 @@ export function forgetEnded(now = Date.now()): number {
   for (const [run, at] of runOver) if (!runsKept.has(run) && now - at >= KEEP_AFTER_RUN_MS) runOver.delete(run);
   return gone;
 }
-// Looked at every minute too, for the ones whose time is up.
+// Looked at every minute too, for the ones whose time is up, the stops that didn't take, and to
+// write down that what's running still is.
 let sweeping: NodeJS.Timeout | undefined;
 function sweepEveryMinute(): void {
   if (sweeping) return;
-  sweeping = setInterval(() => forgetEnded(), 60_000);
+  sweeping = setInterval(() => {
+    forgetEnded();
+    for (const p of procs.values()) if (p.unstopped) void stopProc(p.id);
+    stillRunning();
+  }, AGAIN_MS);
   sweeping.unref();
+}
+export function stillRunning(now = Date.now()): void {
+  let any = false;
+  for (const p of procs.values()) {
+    const k = mine.get(p.id);
+    if (k && p.state === "running" && groupAlive(p.pid)) { k.seen = now; any = true; }
+  }
+  if (any) save();
 }
 
 // start: where text begins in all it has printed (text runs from there to total); lost: how much
@@ -557,24 +647,35 @@ export async function waitFor(id: string, o: { line?: RegExp; port?: number | "a
   });
 }
 
-export const describeEnd = (p: Pick<Proc, "state" | "why" | "exitCode">): string =>
-  p.state === "running" ? "still running" : p.why ? p.why : p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`;
+export const describeEnd = (p: Pick<Proc, "state" | "why" | "exitCode" | "unstopped" | "pid">): string =>
+  p.state === "running" ? "still running" : (p.why ? p.why : p.exitCode === null ? "it ended" : `exited with code ${p.exitCode}`) +
+    (p.unstopped ? `, but not all of it would stop: something in its process group (${p.pid}) is still there, and it's tried again every minute` : "");
 
 // ---------- stopping ----------
 
 // Stops one and everything it started: SIGTERM to its group, SIGKILL to what's left after graceMs.
+// One that wouldn't stop before is tried again.
 export async function stopProc(id: string, why = "stopped", graceMs?: number): Promise<Proc | null> {
   const p = procs.get(id);
   if (!p) return null;
-  if (p.state === "running") {
+  if (p.state === "running" || (p.unstopped && p.stopped === false)) {
+    const again = p.state !== "running";
+    p.stopped = undefined;
     // (under way before it's marked ended, so forgetEnded leaves it be until it's done)
-    p.stopping ??= (async () => {
+    p.stopping = (async () => {
       try { p.child.stdin?.end(); } catch { /* closed */ }
-      await stopGroup(p.pid, graceMs);
-      p.stopped = true;
+      // (minutes after the first try its number may be somebody else's: looked at first)
+      const k = mine.get(id);
+      const standing: Standing = again && k ? await standingOf(asLeftover(k)) : "ours";
+      const gone = standing === "gone" || (standing === "ours" && await stopIt(p.pid, graceMs));
+      p.stopped = gone;
+      p.unstopped = !gone;
+      if (!gone) { if (!again) told(p, "exited"); return; } // (it stays on record, and keeps its port)
+      offRecord(id);
       // (the pipes close once nothing holds them; a moment for its last words)
-      await Promise.race([p.closed, new Promise((ok) => setTimeout(ok, 500))]);
+      if (!again) await Promise.race([p.closed, new Promise((ok) => setTimeout(ok, 500))]);
       letGo(p); // (its group is gone, whatever still holds its pipes)
+      if (again) told(p, "exited");
       forgetEnded();
     })();
     ended(p, "stopped", why);
@@ -620,29 +721,55 @@ export const exitHooked = (): boolean => hooked;
 
 // ---------- at boot ----------
 
-// What the last camp left in procs.json: each still running (the same pid, started at the same
-// time; or, its leader gone, its process group still there) is stopped. Run before the queue is
-// brought back, so nothing new is confused with them. Says how many were stopped.
-export async function sweepOrphans(graceMs?: number): Promise<number> {
+// What outposts that are gone left in procs.json. Each proven to be the process on record is stopped
+// (asked right away where its start says so, before this returns its promise), and comes off the
+// record once its group has gone; each proven gone comes off; the rest stay, marked in leftBehind.
+// Run at start before the queue is brought back, then every minute (startLeftoverSweeps, ticks.service.ts): for what
+// wouldn't stop, and for what a terminal or a headless run killed since has left. Says how many
+// were stopped.
+let sweep: Promise<number> | undefined;
+export function sweepOrphans(graceMs?: number): Promise<number> {
+  return (sweep ??= sweepOnce(graceMs).finally(() => { sweep = undefined; }));
+}
+export const sweepSettled = async (): Promise<void> => { await sweep?.catch(() => {}); };
+
+async function sweepOnce(graceMs?: number): Promise<number> {
   const file = readFile();
   next = Math.max(next, file.next);
   let stopped = 0;
-  const left: Promise<void>[] = [];
-  for (const k of file.procs) {
-    endedAtRestart.set(k.id, k);
-    if (procs.has(k.id)) continue;
-    const leader = pidAlive(k.pid);
-    // A pid can't be handed out again while a process group of that number exists: a group with
-    // its leader gone is still the one it started. A live leader has to have started when it did.
-    const ours = leader ? !!k.startTime && startTimeOf(k.pid) === k.startTime : groupAlive(k.pid);
-    if (!ours) continue;
-    stopped++;
-    left.push(stopGroup(k.pid, graceMs));
-  }
-  await Promise.all(left);
-  try { writeAtomic(PROCS_FILE, JSON.stringify({ next, procs: [...procs.values()].filter((p) => p.state === "running").map(kept) }, null, 1)); } catch { /* fine */ }
+  await Promise.all(file.procs.filter((k) => !isMine(k) && !othersNow(k)).map(async (k) => {
+    const was = leftBehind.get(k.id);
+    const found: LeftBehind = was && sameEntry(was, k) ? was : { ...k, fate: "stopping" };
+    leftBehind.set(k.id, found);
+    const look = { startOf: startOfFor(k) };
+    const at = standingNow(asLeftover(k), look) ?? await standingOf(asLeftover(k), look);
+    if (at === "unknown") { found.fate = "unknown"; return; }
+    if (at === "ours") {
+      if (!(await stopIt(k.pid!, graceMs))) { found.fate = "unstopped"; return; }
+      stopped++;
+      found.fate = "stopped";
+    } else if (found.fate !== "stopped") found.fate = "gone";
+    save([k]);
+  }));
   pruneProcLogs(Date.now(), true);
   return stopped;
+}
+
+// What's said of one that's still on record, to you and to the crew.
+export function describeLeft(k: LeftBehind): string {
+  if (k.fate === "stopping") return `it was still running when the outpost restarted, and is being stopped now`;
+  if (k.fate === "unstopped") return `it was still running when the outpost restarted, and wouldn't stop: something in its process group (${k.pid}) is still there, and it's tried again every minute`;
+  if (!k.pid) return `it was being started when the outpost went down, and whether it did start isn't known: if so it's still running${k.port !== undefined ? `, most likely on port ${k.port}` : ""}, and has been left alone`;
+  return `it may still be running: the outpost went down with it, and what has its process group's number now (${k.pid}) can't be told from something else, so it has been left alone`;
+}
+
+// You've seen to one that couldn't be told or stopped: it comes off the record. False if it isn't there.
+export function dismissLeft(id: string): boolean {
+  const k = leftBehind.get(id);
+  if (!k || (k.fate !== "unknown" && k.fate !== "unstopped")) return false;
+  leftBehind.delete(id);
+  save([k]);
+  return true;
 }
 
 // Logs of runs untouched for a week go (a folder per run).
@@ -653,7 +780,8 @@ export function pruneProcLogs(now = Date.now(), force = false): number {
   let gone = 0;
   let names: string[];
   try { names = readdirSync(PROCS_DIR); } catch { return 0; }
-  const busy = new Set([...procs.values()].filter((p) => p.state === "running").map((p) => safe(p.owner.expedition ?? "solo")));
+  // (every entry on record counts, another outpost process's too)
+  const busy = new Set([...mine.values(), ...readFile().procs].map((p) => safe(p.owner.expedition ?? "solo")));
   for (const name of names) {
     if (busy.has(name)) continue;
     try {
@@ -677,6 +805,7 @@ export async function resetProcsForTests(o: { from?: number } = {}): Promise<voi
   runOver.clear();
   handedOut.clear();
   lastPort = o.from !== undefined ? o.from - 1 : startOfWalk();
-  endedAtRestart.clear();
+  await sweepSettled();
+  leftBehind.clear();
   next = 0;
 }

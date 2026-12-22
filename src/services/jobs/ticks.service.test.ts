@@ -269,3 +269,17 @@ test("N-1125-a: a night whose hours passed with the shift on and nothing started
     assert.deepEqual(N.nightPage().night?.notes, fed.notices, "and the morning's card has the same line");
   } finally { t.mock.timers.reset(); setDrive({ night: false }); rmSync(N.NIGHT_DIR, { recursive: true, force: true }); }
 });
+
+test("a process a killed outpost left that isn't known to have gone is said in the feed, once", async () => {
+  const P = await import("../run/procs.service.ts");
+  mkdirSync("camp", { recursive: true });
+  // The outpost went down between putting it on record and starting it: there's no number to look for.
+  writeFileSync(P.PROCS_FILE, JSON.stringify({ next: 9, procs: [{ id: "p8", command: "npm run dev\n# more", cwd: process.cwd(), owner: { agent: "artificer", expedition: "e1" }, scope: "expedition", startedAt: Date.now(), log: "", seen: Date.now(), by: { pid: 2 ** 30, start: "never", run: "another life" } }] }));
+  await P.sweepOrphans(100);
+  const notices: { who: string; text: string }[] = [];
+  const off = onEvent((e) => { if (e.type === "notice") notices.push({ who: e.who, text: e.text }); });
+  try { T.sayLeftBehind(); T.sayLeftBehind(); } finally { off(); }
+  assert.deepEqual(notices.map((e) => e.who), ["Left running"], "once, however often it's looked at");
+  assert.match(notices[0]!.text, /^npm run dev: .+ The Terminal pane lists it until it's gone or you take it off\.$/);
+  assert.ok(P.dismissLeft("p8"));
+});

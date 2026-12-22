@@ -1,6 +1,7 @@
 // Your Claude plan's usage limits, as Claude Code reports them during subscription runs: the
 // 5-hour and weekly windows, how full each is, and when it resets. When a window is used up the
-// camp pauses instead of failing: queued expeditions and scheduled jobs wait for the reset.
+// camp pauses instead of failing: queued expeditions and scheduled jobs wait for the reset. A limit
+// that is one model's alone (the weekly Opus limit) holds back that model's work and nothing else.
 // Kept in camp/limits.json so a restart (or a `watch --once` run) still knows about a pause.
 
 import { statSync } from "node:fs";
@@ -78,6 +79,19 @@ const LABELS: Record<string, string> = {
 };
 // "model:Fable" is a weekly limit of its own for one model.
 export const limitLabel = (type: string) => LABELS[type] ?? (type.startsWith("model:") ? `weekly ${type.slice(6)} limit` : type.replace(/_/g, " "));
+
+// Which model a limit is for, or null when it's the whole plan's. A type this code doesn't know is
+// taken for the whole plan's: work that waits when it needn't is better than work sent to be refused.
+const oneModels = (type: string): string | null =>
+  type === "seven_day_opus" ? "opus" : type === "seven_day_sonnet" ? "sonnet" : type.startsWith("model:") ? type.slice(6).trim().toLowerCase() || null : null;
+// Whether a limit stands in the way of work on this model; with no model, of work on any at all.
+// (A model named with where it's from, "copilot:claude-…", isn't on the Claude plan. A limit names
+// its model as a person would, "Fable" or "Opus 5.5", and a model's id has dashes there.)
+function holds(type: string, model?: string): boolean {
+  const name = oneModels(type);
+  if (name === null) return true;
+  return !!model && !model.includes(":") && model.toLowerCase().includes(name.replace(/[\s.]+/g, "-"));
+}
 
 // From Claude Code's rate_limit_event. Times may arrive in seconds; utilization as 0–1 or 0–100.
 const ms = (t: unknown) => typeof t === "number" ? (t < 1e12 ? t * 1000 : t) : undefined;
@@ -185,23 +199,23 @@ export function planLimits(now = Date.now()): PlanLimit[] {
   return Object.values(load().limits).filter((l) => !l.resetsAt || l.resetsAt > now);
 }
 
-// If a window is used up: when work can start again (ms). Otherwise null.
+// If a window is used up: when work can start again (ms). Otherwise null. With no model it's the
+// limits that stop everything; with one, that model's own as well, so whoever knows which model the
+// work is for asks with it.
 // A rejection with no reset time holds for 5 minutes. "Try anyway" (resumeNow) clears the pause
 // until Claude Code reports the limit again.
-export function pausedUntil(now = Date.now()): number | null {
+export function pausedUntil(now = Date.now(), model?: string): number | null {
   if (campRuntime() !== "claude-code") return null;
-  return planUsedUpUntil(now);
+  return planUsedUpUntil(now, model);
 }
 // The same for something on the plan whatever the crew runs on (Velocity's Outrider, with no key).
-export function planUsedUpUntil(now = Date.now()): number | null {
+export function planUsedUpUntil(now = Date.now(), model?: string): number | null {
+  return Math.max(0, ...inForce(now, model).map(lasts)) || null;
+}
+const lasts = (l: PlanLimit) => l.resetsAt ?? l.seen + 5 * 60_000;
+function inForce(now: number, model?: string): PlanLimit[] {
   const s = load();
-  let until = 0;
-  for (const l of Object.values(s.limits)) {
-    if (l.status !== "rejected" || (s.resumed && s.resumed >= l.seen)) continue;
-    const t = l.resetsAt ?? l.seen + 5 * 60_000;
-    if (t > now) until = Math.max(until, t);
-  }
-  return until || null;
+  return Object.values(s.limits).filter((l) => l.status === "rejected" && !(s.resumed && s.resumed >= l.seen) && lasts(l) > now && holds(l.type, model));
 }
 
 export function resumeNow() {
@@ -209,8 +223,9 @@ export function resumeNow() {
   emit({ type: "changed", what: "limits" });
 }
 
-export function pauseMessage(until: number): string {
-  const blocked = planLimits().filter((l) => l.status === "rejected").map((l) => limitLabel(l.type));
+// model: as it was given to pausedUntil, so the limits named are the ones that hold this work.
+export function pauseMessage(until: number, model?: string): string {
+  const blocked = inForce(Date.now(), model).map((l) => limitLabel(l.type));
   const at = new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
   return `Your Claude plan's ${blocked.join(" and ") || "usage limit"}${USED_UP}${at}.`;
 }

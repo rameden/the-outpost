@@ -4,6 +4,8 @@
 import { emit } from "../run/events.service.js";
 import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
 import { campClosing } from "../run/oplog.service.js";
+import { commandsLeft, sweepForeground } from "../run/foreground.service.js";
+import { describeLeft, stillLeft, sweepOrphans } from "../run/procs.service.js";
 import { claimSlot, isDue, loadJobs } from "./jobs.service.js";
 import { cutOffHere, dueJobs, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
 import { IDLE_FOR, lastAsked, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
@@ -105,6 +107,35 @@ export function jobTick() { // (exported for its test)
   } catch (e: any) {
     failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp
   }
+}
+
+// What an outpost that went down left running (procs.service.ts, foreground.service.ts), looked at
+// again every minute after server.ts has swept it at start: a stop that didn't take is tried
+// again, and a terminal or a headless run killed meanwhile has left its own. What can't be stopped
+// or told from something else is said in the feed, once for each.
+const leftSaid = new Set<string>();
+export function sayLeftBehind(): void { // (exported for its test)
+  const left = [
+    ...stillLeft().map((k) => ({ key: `${k.id}:${k.pid ?? ""}:${k.fate}`, command: k.command, note: `${describeLeft(k)}. The Terminal pane lists it until it's gone or you take it off` })),
+    ...commandsLeft().map((c) => ({ key: `${c.key}:${c.how}`, command: c.command, note: c.how === "unstopped"
+      ? `it was still running when the outpost restarted, and wouldn't stop: something in its process group (${c.pid}) is still there, and it's tried again every minute`
+      : `it may still be running: the outpost went down with it, and what has its process group's number now (${c.pid}) can't be told from something else, so it has been left alone` })),
+  ];
+  for (const k of left) {
+    if (leftSaid.has(k.key)) continue;
+    leftSaid.add(k.key);
+    emit({ type: "notice", who: "Left running", emoji: "⚠️", depth: 0, text: `${k.command.split("\n")[0]!.slice(0, 120)}: ${k.note}.` });
+  }
+}
+export function startLeftoverSweeps(): void {
+  sayLeftBehind();
+  setInterval(() => {
+    void Promise.all([sweepOrphans(), sweepForeground()]).then(([procs, commands]) => {
+      const n = procs + commands;
+      if (n) console.log(`🧹 Stopped ${n} process${n === 1 ? "" : "es"} an outpost that went down had left running.`);
+      sayLeftBehind();
+    }).catch((e) => failed("stopping what was left running", e));
+  }, 60_000).unref();
 }
 
 // Uploads nothing uses any more are deleted once they're as old as you said (Settings → General),

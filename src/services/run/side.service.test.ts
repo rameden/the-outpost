@@ -137,3 +137,25 @@ test("a run's transcript reads as what it said and did, newest part kept", () =>
   assert.equal(text, 'It said: Looking.\nIt called read_file({"path":"a.ts"})\n  → export const a = 1;');
   assert.match(transcriptText([{ role: "user", content: "q" }, { role: "assistant", content: "x".repeat(500) }], 100), /^\[… earlier steps left out …\]/);
 });
+
+test("a side question waits for a limit on the whole plan or on its own model, and for no other", async () => {
+  const { noteRateLimit, resetLimitsForTests } = await import("../../stores/limits.store.ts");
+  const { rmSync } = await import("node:fs");
+  const { LIMITS_PATH } = await import("../../stores/limits.store.ts");
+  const runtime = process.env.CAMP_RUNTIME;
+  process.env.CAMP_RUNTIME = "claude-code";
+  setSideRunnerForTests(async () => ({ text: "Yes.", status: "done" }));
+  const refused = (type: string) => { rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests(); noteRateLimit({ status: "rejected", rateLimitType: type, resetsAt: Math.floor(Date.now() / 1000) + 3600 }); };
+  try {
+    refused("seven_day_opus");
+    askSide("c1", "still there?");
+    await settled("c1");
+    for (const type of ["five_hour", "model:Haiku"]) {
+      refused(type);
+      assert.throws(() => askSide("c1", "and now?"), /limit is used up\. It resets .*\. A side question can't be answered until then\.$/, type);
+    }
+  } finally {
+    rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests(); setSideRunnerForTests(null);
+    if (runtime === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = runtime;
+  }
+});

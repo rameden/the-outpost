@@ -881,12 +881,14 @@ export async function reconcileShell(op: string): Promise<Reconciled & { why?: s
   const found = foundAtStart(op);
   if (!found) return { state: "unknown" };
   await found.done;
-  return {
-    state: "unknown",
-    why: found.how === "stopped"
-      ? `It was still running when the ${w("camp")} came back after going down, and was stopped then, part-way through.`
-      : `It had ended by the time the ${w("camp")} came back after going down, but how it ended wasn't recorded.`,
-  };
+  const back = `when the ${w("camp")} came back after going down`;
+  const why = {
+    stopped: `It was still running ${back}, and was stopped then, part-way through.`,
+    ended: `It had ended by the time the ${w("camp")} came back after going down, but how it ended wasn't recorded.`,
+    unstopped: `It was still running ${back} and wouldn't stop, so it may be running still (process group ${found.pid}). Don't run it again before you've looked.`,
+    unknown: `It may still be running: what has its process group's number now (${found.pid}) couldn't be told from something else ${back}, so it was left alone. Don't run it again before you've looked.`,
+  }[found.how];
+  return { state: "unknown", why };
 }
 
 function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & { reconcile: (input: unknown, op: string) => Promise<Reconciled & { why?: string }> } {

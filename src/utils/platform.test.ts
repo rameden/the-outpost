@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { endGroup } from "./leftover.ts";
 import { groupAlive, killGroupNow, onPath, stopGroup, stopTree, terminalShell, unlinkable } from "./platform.ts";
 
 const files = (...list: string[]) => { const set = new Set(list); return (f: string) => set.has(f); };
@@ -72,4 +73,10 @@ test("killing a group at once, for an exit hook: SIGKILL to all of it, even what
 test("stopping a group that's already gone is harmless", async () => {
   await stopGroup(2 ** 22 + 12345, 100);
   assert.equal(groupAlive(2 ** 22 + 12345), false);
+});
+
+test("stopping a group by its number says whether it's gone", async () => {
+  const child = await startGroup(true);
+  try { assert.equal(await endGroup(child.pid!, 50), true); } finally { killAnyway(child.pid); }
+  assert.equal(await stopGroup(child.pid!, 50), true, "one that's gone already is gone");
 });

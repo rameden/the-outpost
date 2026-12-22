@@ -45,6 +45,7 @@ import { basename, delimiter, dirname, extname, join, relative, resolve, sep } f
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { childEnv, sandboxed, sandboxKind, type SandboxKind, type SandboxPlan } from "../run/sandbox.service.js";
 import { linkRoot, type Link, type LinkLsp, type LspFound } from "../projects/links.service.js";
+import { leash } from "../../utils/leash.js";
 import { inside } from "../../utils/paths.js";
 import { CAMP, outpostDir } from "../../config/paths.js";
 import { campCheck, filesIn, filesMoved, type FileList } from "./filelist.service.js";
@@ -383,6 +384,9 @@ class Server {
     } else {
       this.proc = spawn(found.bin, found.args, opts);
     }
+    // (Killed outright, this process closes its pipes and no more: a server that takes no notice, or
+    // what it started, a tsserver or a cargo check, is stopped by the leash.)
+    leash(this.proc, "SIGTERM", { group: true });
     this.proc.on("error", (e) => { this.ended(e.message); this.onWords(); });
     this.proc.on("exit", (code, signal) => this.ended(signal ? `it was ended by ${signal}` : `it exited with code ${code}`));
     this.proc.on("close", () => this.onWords()); // (its stderr read to the end, which can come after its exit)

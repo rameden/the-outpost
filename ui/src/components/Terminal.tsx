@@ -17,7 +17,7 @@ import { Banner, Button, Chip, CodeBlock, Confirm, EmptyState, Icon, IconButton,
 import { Layer } from "./Dialog.tsx";
 import type { TerminalInfo, TermAction } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { ProcOutput, portOf, procLabel, useCrewProcs } from "./CrewProcs.tsx";
+import { LeftProcs, ProcOutput, portOf, procLabel, useCrewProcs } from "./CrewProcs.tsx";
 import { SHOW_PROC, takeWanted } from "../services/bus.service.ts";
 
 // The page allows no inline styles, except <style> elements carrying this launch's nonce (the
@@ -430,6 +430,7 @@ export const TerminalPanel = memo(function TerminalPanel({ project, onHide, read
           </>
         )}>
         {error && <Banner tone="bad" title={error} />}
+        <LeftProcs left={crew.left} onChanged={crew.refresh} />
         {stopped && (
           <LockedWarning title={`Terminal ${(tabs ?? []).findIndex((t) => t.id === stopped.tab.id) + 1} (${stopped.tab.title}) is locked`} onCancel={noAnswer}
             onNew={() => { const a = stopped.action; setStopped(null); void run(a, "new"); }}

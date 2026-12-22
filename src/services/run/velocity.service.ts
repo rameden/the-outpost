@@ -441,8 +441,8 @@ export async function askVelocity(o: VelocityAsk): Promise<VelocityReply> {
   cancelVelocity();
   const { model, runtime } = velocityRuntime();
   // On the Claude plan a turn holds at a usage limit, as any turn does. (Known commands never get here.)
-  const until = runtime === "claude-code" ? planUsedUpUntil() : null;
-  if (until) throw refuse(409, usedUp(pauseMessage(until)));
+  const until = runtime === "claude-code" ? planUsedUpUntil(Date.now(), model) : null;
+  if (until) throw refuse(409, usedUp(pauseMessage(until, model)));
   const given = String(o.id ?? "");
   const id = /^[\w-]{6,80}$/.test(given) && !besideWork().has(given) ? given : randomUUID();
   const page = pageNow(o.view, o.panes);

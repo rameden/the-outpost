@@ -5,7 +5,8 @@
 // running run is left alone; and with Velocity off nothing is asked.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { join } from "node:path";
+import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, systemText, type Reply } from "../../../tests/helpers/fake-api.ts";
 
 enterSandbox("velocity-turn");
@@ -46,6 +47,7 @@ const { keepVelocity } = await import("../../stores/velocity.store.ts");
 const { allQuests } = await import("../../stores/questlog.store.ts");
 const { noteRateLimit, resetLimitsForTests } = await import("../../stores/limits.store.ts");
 const { VELOCITY_PHRASES } = await import("../../shared/velocity.fixtures.ts");
+const { useQueryForTests } = await import("../../providers/claude-code.provider.ts");
 const { rl } = await import("./terminal.service.ts");
 after(async () => { stopWork(); rl.close(); await api.close(); });
 
@@ -279,7 +281,7 @@ test("a turn past Haiku 5.5's price step is logged at the dearer price: it's one
 });
 
 test("on the Claude plan, a turn holds at a usage limit", async () => {
-  const key = process.env.ANTHROPIC_API_KEY, runtime = process.env.CAMP_RUNTIME;
+  const key = process.env.ANTHROPIC_API_KEY, runtime = process.env.CAMP_RUNTIME, cli = process.env.CLAUDE_CODE_EXECUTABLE;
   delete process.env.ANTHROPIC_API_KEY;
   process.env.CAMP_RUNTIME = "claude-code";
   try {
@@ -288,7 +290,18 @@ test("on the Claude plan, a turn holds at a usage limit", async () => {
     const seen = api.seen.length;
     await assert.rejects(asked(said(23)), /used up[\s\S]*commands it knows by name/);
     assert.equal(api.seen.length, seen);
+    // Another model's weekly limit says nothing about hers: the ask gets as far as Claude Code (a stand-in).
+    resetLimitsForTests();
+    noteRateLimit({ status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: "seven_day_opus" });
+    let reached = 0;
+    process.env.CLAUDE_CODE_EXECUTABLE = join(REPO, "tests/fixtures/fake-claude.sh");
+    useQueryForTests((() => { reached++; throw new Error("the stand-in was asked"); }) as any);
+    const end = await asked(said(23)).then((r) => JSON.stringify(r) ?? "", String);
+    assert.doesNotMatch(end, /used up/);
+    assert.ok(reached > 0);
   } finally {
+    useQueryForTests(null);
+    if (cli === undefined) delete process.env.CLAUDE_CODE_EXECUTABLE; else process.env.CLAUDE_CODE_EXECUTABLE = cli;
     process.env.ANTHROPIC_API_KEY = key; process.env.CAMP_RUNTIME = runtime;
     resetLimitsForTests();
   }
