@@ -13,6 +13,7 @@ import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import { clipOutput } from "../utils/tool-output.js";
 import { canonical } from "../services/run/oplog.service.js";
 import { askingFor } from "../services/run/context.service.js";
+import { noSuchTool } from "../services/run/webaccess.service.js";
 
 export function toMcpContent(out: ToolOutput) {
   if (typeof out === "string") return [{ type: "text" as const, text: out }];
@@ -102,7 +103,7 @@ export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campL
     if (went && "refuse" in went) return failed(went.refuse);
     const call: CampCall = { id: went?.id ?? "", name, input };
     const broke = (text: string) => { o.after?.(call, null, text, gone()); return failed(text); };
-    if (!handler) return broke(`Unknown tool: ${name}`);
+    if (!handler) return broke(noSuchTool(name));
     let out: ToolOutput;
     try { out = await o.inContext(() => askingFor(cut, () => handler(input))); }
     catch (err: any) { return broke(`Error: ${err?.stderr || err?.message || err}`); }

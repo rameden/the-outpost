@@ -15,6 +15,7 @@ import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_PORT, OUTPOST, OUTPOST_FILE, outpostsHome, readOutpost } from "../../config/outpost.js";
 import { CODE_ROOT } from "../../config/paths.js";
+import { maskUrl } from "../../shared/masking.js";
 import { accessFrom } from "../outposts/access.service.js";
 import { doorsStamp, openDoors } from "../outposts/doors.service.js";
 import { HUB_PORT, chartAddress } from "../outposts/hub.service.js";
@@ -215,6 +216,9 @@ export function ipOf(host: string): string | null {
 
 const bare = (hostname: string) => hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
 
+// An address that is this machine's own: 127.*, ::1.
+export const isLoopback = (address: string): boolean => { const ip = ipOf(address); return !!ip && (/^127\./.test(ip) || ip === "0:0:0:0:0:0:0:1"); };
+
 // Is this host the machine itself? By its name or by its address.
 function isHere(host: string, here: Set<string>): boolean {
   const ip = ipOf(host);
@@ -239,7 +243,7 @@ function isMachinesOwn(host: string): boolean {
 // An address in the words of a refusal. It's the page's own text (a page chooses the name it sends
 // a tab to), so it goes in a <page> tag as the tools put a page's address, cut short and with
 // nothing in it that could close the tag.
-const shownAs = (address: string) => `<page url=${JSON.stringify(address.length > 200 ? `${address.slice(0, 200)}…` : address).replace(/</g, "\\u003c").replace(/>/g, "\\u003e")}/>`;
+const shownAs = (url: string) => { const address = maskUrl(url); return `<page url=${JSON.stringify(address.length > 200 ? `${address.slice(0, 200)}…` : address).replace(/</g, "\\u003c").replace(/>/g, "\\u003e")}/>`; };
 
 // Why this host and port are kept from the crew, if they are.
 type Kept = { own: true } | { what: string };

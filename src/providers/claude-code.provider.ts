@@ -153,6 +153,9 @@ export type ClaudeCodeRun = CliRun & {
   // A narrower door: called with each tool's full name before it runs; a string refuses it with that message.
   // (A learning review keeps the run's whole tool list, so the prompt matches, and answers only its own few.)
   mayUse?: (name: string) => string | null;
+  // Claude Code runs web search and fetch itself: each call is shown here before it goes, to be
+  // refused or sent on with what it may ask for (webaccess.service.ts cliWebCall).
+  webCall?: (name: string, input: Record<string, unknown>) => { refuse: string } | { input: Record<string, unknown> };
   // A run that uses all maxTurns without finishing may carry on in the same session, with what it
   // has read and done still in its context, up to `times` more allowances of maxTurns. next(n) is
   // called as allowance n (1-based) begins and returns what the model is told; the caller says so
@@ -273,8 +276,10 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     canUseTool: async (name, input) => {
       const refused = r.mayUse?.(name);
       if (refused) return { behavior: "deny", message: refused };
+      const web = inContext(() => r.webCall?.(name, input));
+      if (web && "refuse" in web) return { behavior: "deny", message: web.refuse };
       return name.startsWith(MCP_PREFIX) || builtins.includes(name)
-        ? { behavior: "allow", updatedInput: input }
+        ? { behavior: "allow", updatedInput: web?.input ?? input }
         : { behavior: "deny", message: `That tool isn't available in the ${w("camp")}. Use the ${w("camp")}'s own tools (mcp__camp__…).` };
     },
     settingSources: [],

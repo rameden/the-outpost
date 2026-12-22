@@ -1131,7 +1131,7 @@ export async function runExpedition(
   const carries = follows ? carryOn(turn.thread, id, opts.replyTo!, !follows.picksUp) : undefined;
   try {
     // One shared spending tally (and the optional budget) for the Quartermaster and every quest it sends.
-    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, headless: opts.headless, workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal: opts.signal, unattended: opts.unattended, headless: opts.headless, startedBy: opts.by ?? (opts.job ? `job:${opts.job}` : opts.headless ? "command:line" : undefined), workspaces, steering: opts.steering, project: where.project, scope: where.scope, without: opts.without, model: opts.model, thread: turn.thread, replyTo: thread ? opts.replyTo : undefined, carries, outside: outsidePaths(opts.attached), beside: !!opts.by }, async () => {
       // The way back into this run for a step the user sends again from the page (retryStep).
       const re: Reentry = exp.reentry = { enter: AsyncLocalStorage.snapshot(), steering: opts.steering, sent: new Map(), again: new Set(), out: new Set(), late: [] };
       liveRuns.set(id, exp);
@@ -1469,7 +1469,7 @@ export async function runDirect(
   if (follows && more.aside) followed(turn.thread, id, replyTo!);
   const carries = !follows ? undefined : more.aside ? [] : carryOn(turn.thread, id, replyTo!, !follows.picksUp);
   try {
-    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, headless: more.headless, workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {
+    const result = await withExpedition({ id, budget: where.budget, signal, unattended: more.unattended, headless: more.headless, startedBy: more.by ?? (more.headless ? "command:line" : undefined), workspaces, steering: more.steering, project: where.project, scope: where.scope, without: more.without, model: more.model, thread: turn.thread, replyTo: thread ? replyTo : undefined, carries, outside: outsidePaths(attached), beside: !!(more.by || more.aside) }, () => withQuest(questId, async () => {
       // One writer at a time in a linked folder, here too: another conversation may be working in it.
       // Stopped while waiting: carry on without it, the run ends at once without touching anything.
       // Talking to a crew member yourself takes every folder it could change before it starts, all

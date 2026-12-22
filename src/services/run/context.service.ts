@@ -43,6 +43,7 @@ type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; sig
   depth?: number;       // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
   claims?: FolderClaims; // how this quest takes a linked folder at its first change there (folderclaims.service.ts)
   hears?: boolean;      // this quest is who the run's messages are for (see listener): whoever you're talking to yourself, or a next step sent with no turn of the Quartermaster's
+  startedBy?: string;   // what started it, when it wasn't you typing: "job:<name>", "trigger:<name>", "command:line" (webaccess.service.ts goes by it)
   work?: Work;
   folders?: Map<string, string> }; // the branch each repository was on when this run came to it (atwork.service.ts): one map for the whole run, its quests' too
 
@@ -115,6 +116,8 @@ export const currentWork = () => store.getStore()?.work;
 export const currentWorkspaces = () => store.getStore()?.workspaces ?? {};
 export const currentClaims = () => store.getStore()?.claims;
 export const currentSteering = () => store.getStore()?.steering;
+// What started this run, when it wasn't you typing.
+export const currentStarter = () => store.getStore()?.startedBy;
 export const currentProjectId = () => store.getStore()?.project;
 export const inScope = (link: string) => { const s = store.getStore()?.scope; return !s || s.includes(link); };
 // A folder the run itself linked part-way (a project the Quartermaster started: newproject.service.ts) is
@@ -139,7 +142,7 @@ export const inSideRun = () => store.getStore()?.side ?? false;
 // A run that wasn't a message of yours: its crew's runs overtake nothing in the journal (oplog.service.ts).
 export const runsBeside = () => store.getStore()?.beside ?? false;
 
-export type ExpeditionOpts = { id?: string; budget?: number; signal?: AbortSignal; unattended?: boolean; headless?: Headless;
+export type ExpeditionOpts = { startedBy?: string; id?: string; budget?: number; signal?: AbortSignal; unattended?: boolean; headless?: Headless;
   workspaces?: Record<string, Workspace>; steering?: Steering; project?: string; scope?: string[]; without?: string[]; model?: string; thread?: string; replyTo?: string; carries?: string[]; outside?: string[]; side?: boolean; beside?: boolean };
 
 export const newSteering = (): Steering => ({ messages: [], waiters: new Set() });
@@ -268,7 +271,7 @@ export const onRunStart = (fn: () => void) => { atStart = fn; };
 
 // A new expedition: fresh tally, optional budget in dollars, stop signal, and unattended mode.
 export function withExpedition<T>(opts: ExpeditionOpts, fn: () => Promise<T>): Promise<T> {
-  const ctx: RunContext = { ledger: { spent: 0, budget: opts.budget }, expeditionId: opts.id, signal: opts.signal, unattended: opts.unattended, ...(opts.headless ? { headless: opts.headless } : {}),
+  const ctx: RunContext = { ledger: { spent: 0, budget: opts.budget }, expeditionId: opts.id, signal: opts.signal, unattended: opts.unattended, ...(opts.headless ? { headless: opts.headless } : {}), ...(opts.startedBy ? { startedBy: opts.startedBy } : {}),
     workspaces: opts.workspaces, steering: opts.steering, project: opts.project, scope: opts.scope, without: opts.without, model: opts.model, thread: opts.thread, replyTo: opts.replyTo, ...(opts.carries ? { carries: opts.carries } : {}), outside: opts.outside, ...(opts.side ? { side: true } : {}), ...(opts.beside ? { beside: true } : {}), folders: new Map() };
   return store.run(ctx, async () => {
     if (!opts.side) going.add(ctx);

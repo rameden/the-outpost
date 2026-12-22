@@ -53,6 +53,8 @@ const site = http.createServer((req, res) => {
   const u = new URL(req.url!, "http://x");
   // What a dev server keeps open to its page: an event stream here, and a WebSocket (below).
   if (u.pathname === "/stream") { res.writeHead(200, { "content-type": "text/event-stream" }); res.flushHeaders(); setTimeout(() => res.write("data: streamed\n\n"), 50); return; }
+  // A page signed in to by its address, which says that address again wherever a page can.
+  if (u.pathname === "/callback") { res.writeHead(200, { "content-type": "text/html" }); return res.end(`<title>Signed in</title><button>Next</button><script>console.error("went to " + location.href); fetch("/missing?session=sess-4417&page=2")</script>`); }
   if (u.pathname === "/missing") { res.writeHead(404); return res.end(); }
   if (u.pathname === "/locked") { res.writeHead(401, { "content-type": "text/html" }); return res.end(); }
   // Eight alerts as it opens: more than are kept.
@@ -225,6 +227,27 @@ test("a crew member reads, types and clicks in their own tab, on a local page", 
   assert.match(text(await t.browser_open({ url: `${at}/` })), /^The user has taken over/);
   B.giveBack();
   assert.match(text(await t.browser_read({})), /Paid/);
+  B.stopBrowser();
+});
+
+test("an address's secrets stay on its page: your own tab is named by site and path, a member's own with the values masked", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+  const at = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
+  const secret = /code-9921|tok-3310|sess-4417/;
+  const url = `${at}/callback?code=code-9921&page=2#access_token=tok-3310`;
+  await B.openTab(url);
+  await withExpedition({ id: "addresses" }, async () => {
+    const t = kit("wizard");
+    const seen = text(await t.browser_tabs({}));
+    assert.ok(seen.includes(`<page url="${at}/callback"`), seen);
+    assert.doesNotMatch(seen, /page=2|code=/, "nothing of the query, whatever it's named");
+    const said = [text(await t.browser_open({ url })), text(await t.browser_tabs({})), text(await t.browser_read({ mode: "tree" }))];
+    await new Promise((r) => setTimeout(r, 300));
+    said.push(text(await t.browser_console({ level: "error" })), text(await t.browser_network({})));
+    for (const s of [seen, ...said]) assert.doesNotMatch(s, secret);
+    assert.match(said[0], /page=2/, "their own page's address keeps what isn't secret");
+    assert.match(said[3], /went to http[^ ]*\/callback\?/);
+    assert.match(said[4], /\/missing\?session=[^&]*&page=2 → 404/);
+  });
   B.stopBrowser();
 });
 
