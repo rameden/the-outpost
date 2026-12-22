@@ -22,6 +22,7 @@ import { createServer, type ViteDevServer } from "vite";
 import { OUTPOST, readOutpost, withOutpost } from "../src/config/outpost.ts";
 import { openDoor } from "../src/services/outposts/doors.service.ts";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "../src/services/outposts/signin-print.service.ts";
+import { readLines } from "../src/utils/lines.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -49,24 +50,17 @@ if (showCode) campEnv[SIGN_IN_LINK_ENV] = "1"; else delete campEnv[SIGN_IN_LINK_
 const camp = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, "src", "server.ts")], { env: campEnv, stdio: ["inherit", "pipe", "inherit"] });
 let vite: ViteDevServer | null = null;
 let starting = false;
-let pending = "";
 let held: string[] | null = null; // what the camp says between its link and ours, kept so ours comes first
 // The camp's links name its own port, where the last build is served: ours name Vite's.
 const ours = (line: string) => (vite ? line.replace(/http:\/\/(?:127\.0\.0\.1|localhost):\d+\//g, `http://localhost:${vite.config.server.port}/`) : line);
 
 // Pass the camp's output through a line at a time, except its own link: that one serves the
 // last build, and two links are one too many. The live link is printed in its place.
-camp.stdout.on("data", (chunk: Buffer) => {
-  pending += chunk.toString("utf8");
-  const lines = pending.split("\n");
-  pending = lines.pop() ?? "";
-  for (const line of lines) {
-    const up = / is up: http:\/\/\S+/.test(line);
-    if (!up || starting) { if (held) held.push(line); else process.stdout.write(ours(line) + "\n"); continue; }
-    starting = true; held = []; void startVite(line.match(/\/#k=([0-9a-f]+)/)?.[1] ?? null, line.match(/^(\S+)\s+Outpost /)?.[1] ?? "🏕️");
-  }
+readLines(camp.stdout, (line) => {
+  const up = / is up: http:\/\/\S+/.test(line);
+  if (!up || starting) { if (held) held.push(line); else process.stdout.write(ours(line) + "\n"); return; }
+  starting = true; held = []; void startVite(line.match(/\/#k=([0-9a-f]+)/)?.[1] ?? null, line.match(/^(\S+)\s+Outpost /)?.[1] ?? "🏕️");
 });
-camp.stdout.on("end", () => { if (pending) process.stdout.write(pending); });
 
 // sign: the camp's own mark at the start of its line (the pack's: 🏕️ for the Guild, the lead's emoji for another).
 // code: the camp's sign-in code, or null when it printed its plain address (not a terminal).

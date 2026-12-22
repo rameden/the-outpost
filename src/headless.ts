@@ -102,7 +102,7 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
   const { prepareWorkspaces, workspaceStatus } = await import("./services/projects/repos.service.js");
   const { changedFiles } = await import("./services/run/checkpoints.service.js");
   const { getProject } = await import("./services/projects/conversations.service.js");
-  const { costOf } = await import("./services/run/costs.service.js");
+  const { plainCostOf } = await import("./services/run/costs.service.js");
   const { questsCostOf } = await import("./stores/questlog.store.js");
   const { isPaused, pausedNote } = await import("./stores/pause.store.js");
   const declined: HeadlessResult["declined"] = [];
@@ -146,7 +146,7 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
   }));
   return {
     id, status: result.status, text: result.text,
-    costUsd: Math.round(((result.costUsd ?? costOf(result.model, result.usage)) + questsCostOf(id)) * 10_000) / 10_000,
+    costUsd: Math.round(((result.costUsd ?? plainCostOf(result.model, result.usage)) + questsCostOf(id)) * 10_000) / 10_000,
     changed: changedFiles(id), worktrees, declined,
   };
 }

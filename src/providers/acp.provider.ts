@@ -27,14 +27,14 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { leash } from "../utils/leash.js";
+import { readLines } from "../utils/lines.js";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createInterface } from "node:readline";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
-import { costOf } from "../services/run/costs.service.js";
+import { costOf, plainCostOf } from "../services/run/costs.service.js";
 import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
 import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { w } from "../services/crew/words.service.js";
@@ -265,7 +265,7 @@ export class AcpConnection {
   onRequest: (method: string, params: any) => Promise<unknown> = async (method) => { throw new AcpError(`Method not found: ${method}`, -32601); };
 
   constructor(private child: ChildProcess, private what: string) {
-    createInterface({ input: child.stdout! }).on("line", (line) => this.line(line));
+    readLines(child.stdout!, (line) => this.line(line));
     child.stderr?.on("data", (d) => { this.errTail = (this.errTail + String(d)).slice(-600); });
     child.stdin?.on("error", () => {}); // a write after it died is reported when it ends, below
     const ended = (code: number | null, signal: string | null) => `ended${signal ? ` (${signal})` : code ? ` with exit code ${code}` : ""} before it answered`;
@@ -526,7 +526,8 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
     if (metered) spend(costOf(price, u));
   };
   const usage = () => (reported ? real : est);
-  const costNow = () => (!metered ? 0 : reported ? costOf(price, real) : spentLive);
+  // (What a CLI reports is a whole turn's requests added up, so a price step can't be told from it.)
+  const costNow = () => (!metered ? 0 : reported ? plainCostOf(price, real) : spentLive);
   const soFar = () => ({ text: text || pendingText.trim(), turns: served + prompts, usage: { ...usage() }, costUsd: costNow(), spentLive, metered });
   const flushText = () => {
     const t = pendingText.trim();

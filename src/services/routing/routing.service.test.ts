@@ -347,6 +347,33 @@ test("a route that manages its own context carries what the provider last counte
   assert.equal(carried(managed, { requestTokens: 180_000 }), 180_000);
 });
 
+test("Auto's estimate of a task has the price step in it, for the requests that are past it", () => {
+  const over = { tokens: 100_000, input: 0.5, output: 2.5 };
+  const usdOf = (price: Route["price"], tokens: number) => {
+    const d = selectRoute(profileTask({ text: "Summarise the notes", requestTokens: tokens }), fresh, snap([claude("claude-haiku-5-5", "haiku", undefined, price)]));
+    assert.ok(d.kind === "selected");
+    return d.estimates[0].attemptUsd;
+  };
+  const plain = { input: 0.1, output: 0.5 };
+  assert.equal(usdOf({ ...plain, over }, 8_000), usdOf(plain, 8_000), "a short task costs what it did");
+  assert.ok(Math.abs(usdOf({ ...plain, over }, 120_000) / usdOf(plain, 120_000) - 5) < 0.01, "one that starts past the step costs five times as much");
+});
+
+test("Haiku 5.5's estimate stops growing where its run is made smaller, unless nothing makes it smaller", () => {
+  const over = { tokens: 100_000, input: 0.5, output: 2.5 };
+  const usdOf = (caps: object, fixedTokens?: number, requestTokens = 90_000) => {
+    const haiku = claude("claude-haiku-5-5", "haiku", undefined, { input: 0.1, output: 0.5, over });
+    const route = { ...haiku, caps: { ...haiku.caps, ...caps } };
+    const d = selectRoute(profileTask({ text: "Build the page and test it", requestTokens, ...(fixedTokens != null ? { fixedTokens } : {}) }), fresh, snap([route]));
+    assert.ok(d.kind === "selected");
+    return d.estimates[0].attemptUsd;
+  };
+  const grows = usdOf({}), kept = usdOf({ compactShare: 0.7 });
+  assert.ok(kept < grows / 1.8, `${kept} against ${grows}`);
+  assert.ok(kept > usdOf({ compactShare: 0.7 }, undefined, 80_000), "it still grows from 80,000 to 100,000");
+  assert.ok(usdOf({ compactShare: 0.7 }, 85_000) > kept, "with 85,000 tokens of system prompt and tools it does go past the step");
+});
+
 test("names and small sums: labels, replay cost, and a free route replays for nothing", () => {
   assert.deepEqual((["economy", "balanced", "quality"] as const).map(autoLabel), ["Auto · Economy", "Auto · Balanced", "Auto · Quality"]);
   assert.equal(routeName(claude("claude-opus-5-5", "opus", "high")), "claude-opus-5-5 (high effort)");
@@ -354,6 +381,8 @@ test("names and small sums: labels, replay cost, and a free route replays for no
   assert.equal(replayUsd(claude("m", "sonnet"), 100_000), 0.3); // 100k tokens at $3 a million
   assert.equal(replayUsd({ ...open("groq:x"), free: true }, 100_000), 0);
   assert.equal(replayUsd(open("groq:x"), 1_000_000), POLICY.unknownRate.input); // an unknown price is priced at the policy's guess
+  const stepped = claude("m", "haiku", undefined, { input: 0.1, output: 0.5, over: { tokens: 100_000, input: 0.5, output: 2.5 } });
+  assert.deepEqual([replayUsd(stepped, 100_000), replayUsd(stepped, 200_000)], [0.01, 0.1], "a prompt past a price step is replayed at the dearer price");
   assert.equal(repeatedFailureEvidence(1, "boom"), "after one distinct patch reproduced the same failure (“boom”)");
 });
 

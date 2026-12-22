@@ -57,14 +57,16 @@ const ESCALATION = new Set(["repeated_failure", "scope_change"]);
 
 // The same work at another model's prices. The log has each route's cost, its output tokens and
 // its input tokens (fresh and cached together), so the fresh/cached split is worked back from the
-// cost; then the three are priced again. Null when either price isn't listed.
-export function repriced(use: { route: string; usd: number; input: number; output: number }, to: Rate, from: Rate | undefined = rateOf(modelOf(use.route))): number | null {
+// cost of the tokens at the ordinary price (without what a price step or web searches added); then
+// the three are priced again. The searches cost the same on any model. Null when either price isn't listed.
+export function repriced(use: { route: string; usd: number; input: number; output: number; stepUsd?: number; searchUsd?: number }, to: Rate, from: Rate | undefined = rateOf(modelOf(use.route))): number | null {
   if (!from) return null;
   const cacheFrom = from.cacheRead ?? from.input * 0.1;
   const cacheTo = to.cacheRead ?? to.input * 0.1;
-  const inputUsd = use.usd - (use.output * from.output) / 1e6;
+  const searchUsd = use.searchUsd ?? 0;
+  const inputUsd = use.usd - (use.stepUsd ?? 0) - searchUsd - (use.output * from.output) / 1e6;
   const fresh = from.input === cacheFrom ? use.input : Math.min(use.input, Math.max(0, (inputUsd * 1e6 - use.input * cacheFrom) / (from.input - cacheFrom)));
-  return (use.output * to.output + fresh * to.input + (use.input - fresh) * cacheTo) / 1e6;
+  return (use.output * to.output + fresh * to.input + (use.input - fresh) * cacheTo) / 1e6 + searchUsd;
 }
 
 // The biggest model a run could have had: the dearest of its candidates with a listed price.

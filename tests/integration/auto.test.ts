@@ -52,6 +52,7 @@ beforeEach(() => { events.length = 0; api.seen.length = 0; script = () => ({ tex
 // ---------- Deterministic estimates ----------
 // The fake API has no model list, so the camp offers its built-in one; these are its routes.
 const ROUTES = ["claude-fable-5-2@high", "claude-fable-5-1@high", "claude-opus-5-6@medium", "claude-opus-5-6@high", "claude-opus-5-5@medium", "claude-opus-5-5@high",
+  "claude-sonnet-5-6@low", "claude-sonnet-5-6@medium", "claude-sonnet-5-6@high",
   "claude-sonnet-5-5@low", "claude-sonnet-5-5@medium", "claude-sonnet-5-5@high", "claude-haiku-5-5@default"];
 const WEAK = { attemptSuccess: 0.3, attemptUsd: 0.05, attemptSeconds: 100, fallbackProbability: 0.7, recoverySuccess: 0.3, recoveryUsd: 0.1 };
 const STRONG = { attemptSuccess: 0.97, attemptUsd: 0.2, attemptSeconds: 90 };
@@ -59,7 +60,7 @@ type Est = Record<string, any>;
 const estimates = (over: Est): Est => Object.fromEntries(ROUTES.map((r) => [r, over[r] ?? WEAK]));
 // The general coding route does well until distinct fixes keep reproducing one failure; the strong route is dearer and slower.
 const CODING: Est = {
-  "claude-sonnet-5-5@medium": (p: any) => (p.signals.some((s: string) => s.startsWith("progress:"))
+  "claude-sonnet-5-6@medium": (p: any) => (p.signals.some((s: string) => s.startsWith("progress:"))
     ? { attemptSuccess: 0.1, attemptUsd: 0.05, attemptSeconds: 200 }
     : { attemptSuccess: 0.9, attemptUsd: 0.05, attemptSeconds: 60 }),
   "claude-opus-5-6@high": STRONG,
@@ -94,7 +95,7 @@ test("end to end: the general route inspects, two distinct patches reproduce the
   const check = { name: "bash", input: { command: "node app/check.cjs" } };
   script = (body) => {
     const n = toolResults(body).length;
-    if (body.model === "claude-sonnet-5-5") {
+    if (body.model === "claude-sonnet-5-6") {
       return [
         { text: "Looking at the notifier.", tools: [{ name: "read_file", input: { path: "app/api.cjs" } }] },
         { text: "Reproducing it.", tools: [check] },
@@ -117,7 +118,7 @@ test("end to end: the general route inspects, two distinct patches reproduce the
 
   // Routine reads, edits and checks stayed on the general route; the switch came only with the repeated failure.
   const byModel = api.seen.map((s) => s.body.model);
-  assert.deepEqual(byModel, [...Array(6).fill("claude-sonnet-5-5"), ...Array(3).fill("claude-opus-5-6")]);
+  assert.deepEqual(byModel, [...Array(6).fill("claude-sonnet-5-6"), ...Array(3).fill("claude-opus-5-6")]);
   assert.ok(api.seen.slice(0, 6).every((s) => s.body.output_config?.effort === "medium"));
   assert.ok(api.seen.slice(6).every((s) => s.body.output_config?.effort === "high"));
 
@@ -134,23 +135,23 @@ test("end to end: the general route inspects, two distinct patches reproduce the
 
   // The run's history says what happened and why.
   const steps = r!.route!.steps;
-  assert.deepEqual(steps.map((s) => [s.route, s.trigger]), [["claude-sonnet-5-5@medium", "new_task"], ["claude-opus-5-6@high", "repeated_failure"]]);
+  assert.deepEqual(steps.map((s) => [s.route, s.trigger]), [["claude-sonnet-5-6@medium", "new_task"], ["claude-opus-5-6@high", "repeated_failure"]]);
   assert.equal(steps[1].reason, "Switched: after two distinct patches reproduced the same failure (“FAIL: duplicate notification: worker retry sent 2 notifications for order 42”).");
   const shown = routeEvents().map((e) => [e.model, e.switched, e.trigger]);
-  assert.deepEqual(shown, [["claude-sonnet-5-5", false, "new_task"], ["claude-sonnet-5-5", false, "scope_change"], ["claude-opus-5-6", true, "repeated_failure"]]);
+  assert.deepEqual(shown, [["claude-sonnet-5-6", false, "new_task"], ["claude-sonnet-5-6", false, "scope_change"], ["claude-opus-5-6", true, "repeated_failure"]]);
   assert.match(routeEvents()[1].reason, /^Stayed on the current model: the work turned out to involve a concurrency or correctness risk, but/);
 
   // Both routes are in the task's accounting, and they add up to its cost.
   const use = Object.fromEntries(r!.route!.use.map((u) => [u.route, u]));
-  assert.deepEqual([use["claude-sonnet-5-5@medium"].turns, use["claude-opus-5-6@high"].turns], [6, 3]);
-  assert.ok(Math.abs(use["claude-sonnet-5-5@medium"].usd + use["claude-opus-5-6@high"].usd - r!.costUsd!) < 1e-12);
+  assert.deepEqual([use["claude-sonnet-5-6@medium"].turns, use["claude-opus-5-6@high"].turns], [6, 3]);
+  assert.ok(Math.abs(use["claude-sonnet-5-6@medium"].usd + use["claude-opus-5-6@high"].usd - r!.costUsd!) < 1e-12);
   const q = recentQuests(5).find((x) => x.route);
   assert.equal(q?.route?.steps.length, 2);
 
   // The routing log: decisions and the outcome, with the policy version and estimates; never the prompt.
   const log = auto.routingLog().filter((x) => x.run.includes("dup1"));
   const decisions = log.filter((x): x is any => x.kind === "decision");
-  assert.deepEqual(decisions.map((d) => [d.trigger, d.selected, !!d.kept]), [["new_task", "claude-sonnet-5-5@medium", false], ["scope_change", "claude-sonnet-5-5@medium", true], ["repeated_failure", "claude-opus-5-6@high", false]]);
+  assert.deepEqual(decisions.map((d) => [d.trigger, d.selected, !!d.kept]), [["new_task", "claude-sonnet-5-6@medium", false], ["scope_change", "claude-sonnet-5-6@medium", true], ["repeated_failure", "claude-opus-5-6@high", false]]);
   assert.ok(decisions.every((d) => d.policyVersion === POLICY.version && d.candidates.length === ROUTES.length && d.estimates.length));
   // The risk was found by the failing check (its own failure line), not by reading the file that mentions retries.
   assert.ok(!decisions[0].profile.signals.some((s: string) => s.startsWith("consequence:")));
@@ -161,31 +162,31 @@ test("end to end: the general route inspects, two distinct patches reproduce the
   assert.equal(outcome.grade, "verified");
   const learned = auto.loadEvidence();
   assert.deepEqual([learned["claude-opus-5-6@high"][outcome.family].n, learned["claude-opus-5-6@high"][outcome.family].ok], [1, 1]);
-  assert.deepEqual([learned["claude-sonnet-5-5@medium"][outcome.family].n, learned["claude-sonnet-5-5@medium"][outcome.family].ok], [1, 0]);
+  assert.deepEqual([learned["claude-sonnet-5-6@medium"][outcome.family].n, learned["claude-sonnet-5-6@medium"][outcome.family].ok], [1, 0]);
   assert.ok(!readFileSync(auto.ROUTING_LOG, "utf8").includes("Customers sometimes"), "no prompt in the routing log");
   const switched = decisions[2];
-  t.diagnostic(`decision: ${JSON.stringify({ trigger: switched.trigger, selected: switched.selected, profile: switched.profile, estimates: switched.estimates.filter((e: any) => /sonnet-5-5@medium|opus-5-5@high/.test(e.routeId)), reason: steps[1].reason })}`);
+  t.diagnostic(`decision: ${JSON.stringify({ trigger: switched.trigger, selected: switched.selected, profile: switched.profile, estimates: switched.estimates.filter((e: any) => /sonnet-5-6@medium|opus-5-5@high/.test(e.routeId)), reason: steps[1].reason })}`);
 });
 
 test("a cooling provider: Auto waits briefly, then falls back within the deadline; a pinned conversation keeps its pin", async () => {
   auto.setRoutingForTests({ estimates: estimates(CODING) });
-  script = (body) => (body.model === "claude-sonnet-5-5" ? { status: 529 } : { text: `answered by ${body.model}` });
+  script = (body) => (body.model === "claude-sonnet-5-6" ? { status: 529 } : { text: `answered by ${body.model}` });
   const r = await runDirect("scribe", "Summarise the release notes", ...chat("cool1"));
   assert.equal(r?.status, "done");
   assert.equal(r!.model, "claude-opus-5-6");
-  assert.deepEqual(api.seen.map((s) => s.body.model), ["claude-sonnet-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5-6"], "two retries on the route, then the next one (the SDK doesn't retry on its own under Auto)");
+  assert.deepEqual(api.seen.map((s) => s.body.model), ["claude-sonnet-5-6", "claude-sonnet-5-6", "claude-sonnet-5-6", "claude-opus-5-6"], "two retries on the route, then the next one (the SDK doesn't retry on its own under Auto)");
   const sw = routeEvents().find((e) => e.switched)!;
   assert.equal(sw.trigger, "provider_unavailable");
-  assert.match(sw.reason, /^Switched: claude-sonnet-5-5 was unavailable after 3 tries\.$/);
+  assert.match(sw.reason, /^Switched: claude-sonnet-5-6 was unavailable after 3 tries\.$/);
 
   // A wait longer than the deadline isn't waited out: the next route is asked straight away.
   auto.resetHealthForTests();
   auto.setRoutingForTests({ estimates: estimates(CODING), deadlineMs: 5_000 });
   api.seen.length = 0; events.length = 0;
-  script = (body) => (body.model === "claude-sonnet-5-5" ? { status: 429, retryAfter: 120 } : { text: "ok" });
+  script = (body) => (body.model === "claude-sonnet-5-6" ? { status: 429, retryAfter: 120 } : { text: "ok" });
   const r2 = await runDirect("scribe", "Summarise the changelog", ...chat("cool2"));
   assert.equal(r2?.status, "done");
-  assert.deepEqual(api.seen.map((s) => s.body.model), ["claude-sonnet-5-5", "claude-opus-5-6"]);
+  assert.deepEqual(api.seen.map((s) => s.body.model), ["claude-sonnet-5-6", "claude-opus-5-6"]);
   assert.match(routeEvents().find((e) => e.switched)!.reason, /asked to wait 120s/);
 
   // A conversation pinned to Sonnet stays on Sonnet through the same failure, and says Auto could carry on.
@@ -204,7 +205,7 @@ test("every route cooling down: a short wait is waited out (cancellably); otherw
   assert.equal(r?.status, "done");
   auto.setRoutingForTests({ estimates: estimates(CODING), deadlineMs: 1_000 });
   for (const r of ROUTES) auto.coolDown(r, 60_000, "test");
-  await assert.rejects(runDirect("scribe", "Summarise it again", ...chat("wait2")), /Auto couldn't pick a model: All 6 models that support tool calls are cooling down\. Try again in 60s, or pick a model\./);
+  await assert.rejects(runDirect("scribe", "Summarise it again", ...chat("wait2")), /Auto couldn't pick a model: All 7 models that support tool calls are cooling down\. Try again in 60s, or pick a model\./);
 });
 
 test("Stop during a backoff: no further provider or tool call starts", async () => {
@@ -403,15 +404,15 @@ test("a long Claude conversation is sized by what the API last counted, so clear
   const router = routerFor("context1");
   assert.equal(router.decide("new_task", 5_000, 0).kind, "selected");
   // Nothing counted yet: the estimate of the whole transcript is all there is.
-  assert.equal(router.check(180_000)?.trigger, "capacity");
+  assert.equal(router.check(980_000)?.trigger, "capacity");
   // The API counted 60k for a request estimated at 100k (it had cleared old tool results).
   assert.equal(router.check(100_000), null);
   router.account(router.route!, 0.01, 60_000, 500);
-  assert.equal(router.check(175_000), null, "60k counted + 75k added since, with room to answer");
-  assert.equal(router.decide("scope_change", 175_000, 175_000).kind, "selected");
-  const full = router.check(245_000);
+  assert.equal(router.check(975_000), null, "60k counted + 875k added since, with room to answer");
+  assert.equal(router.decide("scope_change", 975_000, 975_000).kind, "selected");
+  const full = router.check(1_045_000);
   assert.equal(full?.trigger, "capacity");
-  assert.match(full?.evidence ?? "", /~205k tokens/);
+  assert.match(full?.evidence ?? "", /~1005k tokens/);
 });
 
 test("an outcome is graded before it's learned from: a passing check is a success, none is nearly neutral, and old ungraded records aren't used", () => {

@@ -620,7 +620,8 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
   const usage = zero();
   const replies = new Map<string, CliUsage>();
   const total = () => { const u = zero(); for (const r of replies.values()) { u.input += r.input; u.output += r.output; u.cacheRead += r.cacheRead; u.cacheWrite += r.cacheWrite; } return u; };
-  const partial = () => ({ text, turns: replies.size, usage: total(), costUsd: costUsd || costOf(o.model, total()), spentLive: 0 });
+  const spent = () => [...replies.values()].reduce((usd, u) => usd + costOf(o.model, u), 0); // reply by reply: a price can go up with a prompt's length
+  const partial = () => ({ text, turns: replies.size, usage: total(), costUsd: costUsd || spent(), spentLive: 0 });
   // At the plan's usage limit: said as the outpost says it, with when it resets if that's known.
   const limit = (fallback?: string): OneCallLimit | null => {
     const until = planUsedUpUntil();
@@ -678,7 +679,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
     void refreshPlanUsage(); // it used some of your plan: read how full its windows are now
   }
   Object.assign(usage, total());
-  return { text, usage, costUsd: costUsd || costOf(o.model, usage), warm: !!got };
+  return { text, usage, costUsd: costUsd || spent(), warm: !!got };
 }
 
 // A single question with no tools (the eval judge, on the subscription).

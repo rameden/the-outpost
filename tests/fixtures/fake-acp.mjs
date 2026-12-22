@@ -14,7 +14,7 @@
 //                            twice: true it reports it completed two times over; silent: true, not at
 //                            all; late: true, only once the call has been answered; terse: true, in
 //                            one report when it's over, with no input; giveUp: ms, it stops waiting
-//                            after that long, reports the call failed, and makes the same call again
+//                            after that long (or a path: once that file is there), reports the call failed, and makes the same call again
 //                            (quiet: true, it says nothing of giving up: the one report stands for
 //                            both); beside: { own: title, args }, a tool of its own is announced
 //                            with the call and reported as completed once the camp has answered,
@@ -50,7 +50,7 @@
 // names of a few environment variables, requests), a JSON line each.
 import { appendFileSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+import { readLines } from "../../src/utils/lines.ts";
 
 const cfg = JSON.parse(process.env.FAKE_ACP || "{}");
 const argv = process.argv.slice(2);
@@ -97,7 +97,7 @@ async function mcpCall(method, params, signal) {
   }
   if (!bridge) {
     bridge = spawn(mcp.command, mcp.args, { env: { ...process.env, ...Object.fromEntries((mcp.env ?? []).map((e) => [e.name, e.value])) }, stdio: ["pipe", "pipe", "inherit"] });
-    createInterface({ input: bridge.stdout }).on("line", (l) => { const m = JSON.parse(l); if (m.id === undefined) return heard(m); bridgeWaiting.get(m.id)?.(m.result); bridgeWaiting.delete(m.id); });
+    readLines(bridge.stdout, (l) => { const m = JSON.parse(l); if (m.id === undefined) return heard(m); bridgeWaiting.get(m.id)?.(m.result); bridgeWaiting.delete(m.id); });
   }
   return new Promise((ok, no) => {
     bridgeWaiting.set(body.id, ok);
@@ -106,7 +106,11 @@ async function mcpCall(method, params, signal) {
     bridge.stdin.write(JSON.stringify(body) + "\n");
   });
 }
-const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// (A path instead of a time: until that file is there.)
+const wait = async (what) => {
+  if (typeof what === "number") return new Promise((ok) => setTimeout(ok, what));
+  while (!existsSync(what)) await wait(10);
+};
 const said = (name, out) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `[${name} said: ${out?.content?.map((c) => c.text).join(" ")}]` } });
 
 let cancelled = false, promptId = null, call = 0;
@@ -156,7 +160,7 @@ async function prompt(id, text) {
       } else update({ sessionUpdate: "tool_call", toolCallId, title: step.own, kind: "read", status: "completed", ...input });
     }
     if (step.script) {
-      // (["wait", ms] lets what was sent arrive; ["drop", key] gives up on that asking, as a client that closes the request does.)
+      // (["wait", ms] lets what was sent arrive, ["wait", path] waits for that file; ["drop", key] gives up on that asking, as a client that closes the request does.)
       const sent = new Map(), told = new Set(), stops = new Map();
       for (const [what, id, ...rest] of step.script) {
         if (what === "ask") { stops.set(id, new AbortController()); sent.set(id, mcpCall("tools/call", { name: rest[0], arguments: rest[1] ?? {} }, stops.get(id).signal).catch(() => null)); }
@@ -188,7 +192,7 @@ async function prompt(id, text) {
 
 if (cfg.stubborn) process.on("SIGTERM", () => {});
 if (cfg.helper) log({ helper: spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" }).pid });
-createInterface({ input: process.stdin }).on("line", async (line) => {
+readLines(process.stdin, async (line) => {
   const m = JSON.parse(line);
   if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m.result); waiting.delete(m.id); return; }
   log({ got: m.method, params: m.method === "session/prompt" ? { prompt: m.params.prompt.map((b) => b.type === "text" ? b.text.slice(0, 4000) : `[${b.type}]`) } : m.params });

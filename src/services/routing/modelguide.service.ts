@@ -29,7 +29,8 @@ export function rateModel(m: Pick<ModelInfo, "id" | "name" | "provider" | "free"
   const id = m.id.toLowerCase();
   if (!m.provider) {
     const r = rateOf(m.id);
-    const cost = r ? `${dollars(r.input)} ($${r.input} in / $${r.output} out per million tokens)` : "not listed";
+    const step = r?.over ? `; $${r.over.input} / $${r.over.output} for a prompt over ${r.over.tokens / 1000}k` : "";
+    const cost = r ? `${dollars(r.input)} ($${r.input} in / $${r.output} out per million tokens${step})` : "not listed";
     if (/haiku/.test(id)) return { cost, speed: "Fastest", fit: "Short, simple jobs: titles, summaries, lookups, tidying. Follows tools well for its size.", rated: true };
     if (/sonnet/.test(id)) return { cost, speed: "Fast", fit: "Everyday work: research, writing, reviews, most code changes. The sensible default.", rated: true };
     if (/opus/.test(id)) return { cost, speed: "Steady", fit: "Hard, many-step work: planning, large changes across files, tricky debugging.", rated: true };
