@@ -5,7 +5,7 @@ import { w } from "../crew/words.service.js";
 import { getProject } from "../projects/conversations.service.js";
 import { isDoc } from "../projects/verify.service.js";
 import { reviewChangesOn } from "../outposts/settings.service.js";
-import { changedFiles, checkpointDiff, type ChangedFile } from "./checkpoints.service.js";
+import { changedFiles, checkpointDiff, NOT_KNOWN, unknownIn, type ChangedFile } from "./checkpoints.service.js";
 import { currentExpeditionId } from "./context.service.js";
 
 // Whether changes are reviewed before the report in this project: its own default if it set one, else the camp's.
@@ -46,7 +46,12 @@ function changedAcross(earlier?: string[]): ChangedFile[] {
   for (const run of runsOf(earlier)) for (const f of changedFiles(run)) if (!seen.has(f.path)) seen.set(f.path, f);
   return [...seen.values()];
 }
-export const codeChanged = (earlier?: string[]) => changedAcross(earlier).filter((f) => f.path.startsWith("links/") && !isDoc(f.path));
+// A folder git gave no answer about counts as changed: what a command did there isn't known, which
+// isn't the same as nothing, and it's the review that can look.
+export const codeChanged = (earlier?: string[]): { path: string; change: string }[] => [
+  ...changedAcross(earlier).filter((f) => f.path.startsWith("links/") && !isDoc(f.path)),
+  ...[...new Set(runsOf(earlier).flatMap(unknownIn))].filter((shown) => shown.startsWith("links/")).map((shown) => ({ path: `${shown}/`, change: "git couldn't say what commands changed there" })),
+];
 // Everything the work changed, for measuring whether it was small: the files once each, and every
 // run's diff. A file changed both before and after a break has the later change counted twice,
 // which can only make a change look bigger, never small when it isn't.
@@ -60,9 +65,9 @@ export function campReviewBrief(asked: string, changed: { path: string; change: 
     `Files changed:\n${files}\n\n${REVIEW_SCOPE}\n\n${FINDINGS_FORMAT}`;
 }
 // A change small enough to go out unreviewed: a few lines in a few files, measured from the diff.
-// A diff with nothing to count (it couldn't be made) isn't called small.
+// A diff with nothing to count (it couldn't be made) isn't called small, nor one with a folder missing from it.
 export const SMALL_FILES = 3, SMALL_LINES = 40;
 export function smallChange(files: number, diff: string): { small: boolean; lines: number } {
   const lines = diff.split("\n").filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l)).length;
-  return { small: files <= SMALL_FILES && lines > 0 && lines <= SMALL_LINES, lines };
+  return { small: files <= SMALL_FILES && lines > 0 && lines <= SMALL_LINES && !NOT_KNOWN.test(diff), lines };
 }

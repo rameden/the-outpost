@@ -3,7 +3,6 @@
 // campPath, so the same boundaries apply (no secrets, no other agent's memory, no writes to skills/).
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { listFiles, searchText, SKIP_DIRS as SKIP } from "../services/projects/search.service.js";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "./tools.tool.js";
@@ -14,6 +13,7 @@ import type { TagRow } from "../stores/codetags.store.js";
 import { importersOf, LANGS, langOf as serverLangOf, lspDiagnostics, lspNav, lspOn, NAMES, type Diag, type Lang, type Nav, type Place } from "../services/code/lsp.service.js";
 import { findLink, type Link } from "../services/projects/links.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
+import { answered, runGitSync } from "../utils/gitrun.js";
 
 const SKIP_DIRS = new Set(SKIP);
 // Paths as agents see them: relative in the camp, links/<name>/… in a linked folder.
@@ -607,28 +607,29 @@ export function findReferencesFor(self: string): Tool {
 const MAX_DIAG_FILES = 40;
 const SHOW_LANGS = LANGS.map((l) => NAMES[l]).join(", ").replace("TypeScript", "TypeScript/JavaScript");
 
-const gitIn = (dir: string, args: string[], env: NodeJS.ProcessEnv = gitSafeEnv()) =>
-  execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], env, timeout: 5_000 });
+// What git says in `dir`, or null when it says no (no such commit, no repository). A git that never
+// answered throws: that isn't "nothing has changed".
+const gitIn = (dir: string, args: string[], env: NodeJS.ProcessEnv = gitSafeEnv()): string | null => {
+  const r = answered(args, runGitSync(args, { cwd: dir, env, maxBuffer: 16 * 1024 * 1024 }));
+  return r.ok ? r.out : null;
+};
 
 // Where a branch's changes start: the commit `base` and HEAD share, for `base` a branch, tag or sha that
 // git knows in `dir`. Null otherwise; a ref that starts with "-" never reaches git, so it can't be read as an option.
 export function forkPoint(dir: string, base: string): string | null {
   if (!base || base.startsWith("-") || /[\s\0]/.test(base)) return null;
-  try {
-    const sha = gitIn(dir, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`]).trim();
-    if (!/^[0-9a-f]{40,64}$/.test(sha)) return null;
-    const at = gitIn(dir, ["merge-base", sha, "HEAD"]).trim();
-    return /^[0-9a-f]{40,64}$/.test(at) ? at : null;
-  } catch { return null; }
+  const sha = (gitIn(dir, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`]) ?? "").trim();
+  if (!/^[0-9a-f]{40,64}$/.test(sha)) return null;
+  const at = (gitIn(dir, ["merge-base", sha, "HEAD"]) ?? "").trim();
+  return /^[0-9a-f]{40,64}$/.test(at) ? at : null;
 }
 
 // The files under `dir` changed since `since` (the last commit, or where a branch left its base), committed
 // or not, and new ones git doesn't ignore. A diff against the working tree runs the repository's clean
 // filters, so those are switched off (gitFilterOverrides), as for the Warden's changed files in repomap.
 export async function changedUnder(dir: string, since = "HEAD"): Promise<string[]> {
-  let env: NodeJS.ProcessEnv;
-  try { env = gitSafeEnv(await gitFilterOverrides(dir)); } catch { return []; } // (settings that couldn't be read: git isn't run, as when it fails)
-  const git = (args: string[]) => { try { return gitIn(dir, args, env).split("\0").filter(Boolean); } catch { return []; } };
+  const env = gitSafeEnv(await gitFilterOverrides(dir)); // (settings that couldn't be read throw: git isn't run, and what changed isn't known)
+  const git = (args: string[]) => (gitIn(dir, args, env) ?? "").split("\0").filter(Boolean);
   const diff = since === "HEAD" ? ["diff", "--name-only", "-z", "--relative", "HEAD"] : ["diff", "--name-only", "-z", "--relative", "--diff-filter=ACMR", since];
   const files = [...git([...diff, "--", "."]), ...git(["ls-files", "-z", "--others", "--exclude-standard", "--", "."])];
   return [...new Set(files.map((f) => join(dir, f)))].filter((f) => { try { return statSync(f).isFile(); } catch { return false; } });

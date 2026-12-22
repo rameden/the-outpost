@@ -60,7 +60,9 @@ export class GitRefused extends Error {
 }
 
 // These would name a program to run, or point git at another repository or config.
-const UNSET = ["GIT_EXTERNAL_DIFF", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND"];
+// (SSH_ASKPASS is a window that asks for a password, which git and ssh open when there's no terminal
+// to ask on. Nobody may be at this machine to answer it, so a fetch or a push goes without it too.)
+const UNSET = ["GIT_EXTERNAL_DIFF", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND", "SSH_ASKPASS"];
 const UNSET_OFFLINE = ["GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS"];
 const PROXY = /^core\.gitproxy$/i;
 

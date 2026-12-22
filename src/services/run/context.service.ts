@@ -31,7 +31,8 @@ type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; sig
   outside?: string[];   // files and folders outside the outpost that you attached to this run by their own path: it may read exactly those (tools.tool.ts)
   depth?: number;       // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
   claims?: FolderClaims; // how this quest takes a linked folder at its first change there (folderclaims.service.ts)
-  work?: Work };
+  work?: Work;
+  folders?: Map<string, string> }; // the branch each repository was on when this run came to it (atwork.service.ts): one map for the whole run, its quests' too
 
 // A writing quest's way of taking the linked folders it changes, as it comes to change them
 // (folderclaims.service.ts): claim(names) before a call that changes those folders. It gives back
@@ -149,10 +150,29 @@ export function steerChanges(s: Steering, signal?: AbortSignal): Promise<void> {
   });
 }
 
+// The runs going in this process, for whoever is about to do something to a folder they work in
+// (atwork.service.ts). A side question's isn't one: it only reads.
+export type RunGoing = Pick<RunContext, "workspaces" | "scope" | "folders"> & { id?: string };
+const going = new Set<RunContext>();
+export const runsGoing = (): RunGoing[] => [...going].map((c) => ({ id: c.expeditionId, workspaces: c.workspaces, scope: c.scope, folders: c.folders }));
+export const currentFolders = () => store.getStore()?.folders;
+// Called inside each run as it starts, before anything in it has run.
+let atStart: (() => void) | null = null;
+export const onRunStart = (fn: () => void) => { atStart = fn; };
+
 // A new expedition: fresh tally, optional budget in dollars, stop signal, and unattended mode.
 export function withExpedition<T>(opts: ExpeditionOpts, fn: () => Promise<T>): Promise<T> {
-  return store.run({ ledger: { spent: 0, budget: opts.budget }, expeditionId: opts.id, signal: opts.signal, unattended: opts.unattended,
-    workspaces: opts.workspaces, steering: opts.steering, project: opts.project, scope: opts.scope, without: opts.without, model: opts.model, thread: opts.thread, replyTo: opts.replyTo, ...(opts.carries ? { carries: opts.carries } : {}), outside: opts.outside, ...(opts.side ? { side: true } : {}), ...(opts.beside ? { beside: true } : {}) }, fn);
+  const ctx: RunContext = { ledger: { spent: 0, budget: opts.budget }, expeditionId: opts.id, signal: opts.signal, unattended: opts.unattended,
+    workspaces: opts.workspaces, steering: opts.steering, project: opts.project, scope: opts.scope, without: opts.without, model: opts.model, thread: opts.thread, replyTo: opts.replyTo, ...(opts.carries ? { carries: opts.carries } : {}), outside: opts.outside, ...(opts.side ? { side: true } : {}), ...(opts.beside ? { beside: true } : {}), folders: new Map() };
+  return store.run(ctx, async () => {
+    if (!opts.side) going.add(ctx);
+    try {
+      atStart?.();
+      return await fn();
+    } finally {
+      going.delete(ctx);
+    }
+  });
 }
 
 // A quest inside the current expedition (same tally, stop signal, and mode; its own id).

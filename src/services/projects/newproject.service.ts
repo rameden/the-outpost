@@ -25,14 +25,15 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { ask } from "../run/ask.service.js";
 import { addLink, cleanCommands, findLink, inside, loadLinks, markCampMade, setLinkSetup, setLinkVerify, type Link } from "./links.service.js";
 import { campGitEnv, SECRETS_OUT } from "../run/checkpoints.service.js";
-import { isGitTop } from "./questtrees.service.js";
+import { gitTop } from "./questtrees.service.js";
 import { OUTPOST, outpostsHome, outpostSlug } from "../../config/outpost.js";
 import { canon } from "../../utils/platform.js";
 import { autoApproval, shellRule } from "../run/shell.service.js";
 import { campMode, godOn, sandboxOn } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
 import { CREW } from "../crew/crew.service.js";
-import { gitRunner } from "../../utils/gitrun.js";
+import { gitRunner, isGitCut } from "../../utils/gitrun.js";
+import { currentSignal } from "../run/context.service.js";
 import { CAMP, SKILLS } from "../../config/paths.js";
 
 // Where new projects go: beside the outposts, in a folder of this outpost's own.
@@ -50,7 +51,9 @@ const OUTPOST_OWN = new Set([CAMP, SKILLS, "node_modules", ".git", ".claude", "s
 // take installed packages or secrets with it. Only written when the folder has no .gitignore.
 const GITIGNORE = ["node_modules/", ".env", ".env.*", "!.env.example", ".DS_Store", "*.log", ""].join("\n");
 
-const { git, must } = gitRunner({ maxBuffer: 50_000_000, env: () => campGitEnv() }); // (asked for at each run, as before)
+// (Its Stop is the run's. Making the repository goes on past it for a few seconds: by then the
+// folder is where it's going, and half a project helps nobody.)
+const { must, ask: gitSays } = gitRunner({ maxBuffer: 50_000_000, env: () => campGitEnv(), signal: currentSignal }); // (asked for at each run, as before)
 
 export type Started = { link: Link; path: string; state: "new" | "adopted" | "existing"; movedFrom?: string; commit: string };
 
@@ -82,8 +85,10 @@ async function cantAdopt(from: string, campRoot: string): Promise<string | undef
   const output = top === CAMP && parts[1] === "agents" && parts[3] === "outputs" && parts.length >= 5;
   if (!output && (OUTPOST_OWN.has(top) || top.startsWith("."))) return `${top}/ is part of the outpost itself, not a project.`;
   // In an outpost that is itself a repository (Mae is the app's own checkout), what git tracks there is the outpost's.
-  const tracked = await git(campRoot, ["ls-files", "-z", "--", rel]);
-  if (tracked.ok && tracked.out) return `${rel} holds files of the outpost's own repository, so it isn't moved.`;
+  let tracked: string | null; // (null: it isn't a repository)
+  try { tracked = await gitSays(campRoot, ["ls-files", "-z", "--", rel]); }
+  catch (e: any) { return `whether ${rel} holds files of the outpost's own repository couldn't be read (${isGitCut(e) ? e.message : e}), so it isn't moved.`; }
+  if (tracked) return `${rel} holds files of the outpost's own repository, so it isn't moved.`;
   const link = hasSymlink(from);
   if (link) return `${relative(campRoot, link)} is a symlink: a folder with symlinks in it isn't moved. Move it yourself, or take the symlink out.`;
   return undefined;
@@ -100,13 +105,14 @@ function move(from: string, to: string) {
 // The folder as a repository with a first commit: `git init` when it isn't one, a .gitignore when
 // it has none, and everything in it (secrets left out) committed when there's no commit yet.
 async function makeRepo(dir: string): Promise<string> {
-  if (!existsSync(join(dir, ".git"))) await must(dir, ["init", "-q", "-b", "main"]);
+  const how = { saving: true };
+  if (!existsSync(join(dir, ".git"))) await must(dir, ["init", "-q", "-b", "main"], how);
   if (!existsSync(join(dir, ".gitignore"))) writeFileSync(join(dir, ".gitignore"), GITIGNORE);
-  if (!(await git(dir, ["rev-parse", "--verify", "-q", "HEAD^{commit}"])).ok) {
-    await must(dir, ["add", "-A", "--", ".", ...SECRETS_OUT]);
-    await must(dir, ["commit", "-q", "--no-verify", "--no-gpg-sign", "--allow-empty", "-m", `Start of ${basename(dir)} (made by Outpost ${OUTPOST.name})`]);
+  if ((await gitSays(dir, ["rev-parse", "--verify", "-q", "HEAD^{commit}"], how)) === null) { // (it said there's none: not that it couldn't say)
+    await must(dir, ["add", "-A", "--", ".", ...SECRETS_OUT], how);
+    await must(dir, ["commit", "-q", "--no-verify", "--no-gpg-sign", "--allow-empty", "-m", `Start of ${basename(dir)} (made by Outpost ${OUTPOST.name})`], how);
   }
-  return must(dir, ["rev-parse", "HEAD"]);
+  return must(dir, ["rev-parse", "HEAD"], how);
 }
 
 // Start a project (or adopt one the crew already made in the outpost's folder) and link it with edit access.
@@ -125,7 +131,7 @@ export async function startProject(opts: { name?: string; from?: string }, campR
   // (A folder adopted already, asked for again by a run picked up after a break: it's gone from where it was.)
   if (linked && from && existsSync(from)) throw new Error(`There's already a project called ${name} (links/${linked.name}, at ${linked.path}). Give the adopted folder another name.`);
   if (linked) {
-    if (!(await isGitTop(linked.path))) await makeRepo(linked.path);
+    if (!(await gitTop(linked.path))) await makeRepo(linked.path);
     const link = linked.access === "write" ? linked : addLink(linked.path, "write", camp);
     return { link: findLink(link.name) ?? link, path: link.path, state: "existing", commit: await must(link.path, ["rev-parse", "HEAD"]) };
   }
@@ -143,7 +149,9 @@ export async function startProject(opts: { name?: string; from?: string }, campR
   } else {
     mkdirSync(dest, { recursive: true });
   }
-  const commit = await makeRepo(dest);
+  const commit = await makeRepo(dest).catch((e: Error) => {
+    throw new Error(`${e.message}. ${from ? `The folder was moved to ${dest} already` : `The folder ${dest} was made`}, and it isn't linked yet: link it from Files, or move it, before trying that name again.`);
+  });
   const link = addLink(dest, "write", camp);
   markCampMade(link.name);
   return { link: findLink(link.name) ?? link, path: link.path, state, ...(from ? { movedFrom: from } : {}), commit };

@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { ask, LIKE } from "../services/run/ask.service.js";
 import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, campFile, outpostDir, outputsDir } from "../config/paths.js";
 import { currentExpeditionId, currentOutside, currentQuestId, currentSignal, currentWorkspaces, isUnattended } from "../services/run/context.service.js";
+import { atWorkIn, movesBranch, placesOf, stopIfMoved } from "../services/run/atwork.service.js";
 import { emit } from "../services/run/events.service.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
@@ -547,7 +548,7 @@ export function strayWorkspacePath(command: string, startDir: string): boolean {
 // camp/ is read-only, as it is for its file tools.
 export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   const gitAt = (args: string[]) => {
-    try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv() }).trim(); } catch { return ""; }
+    try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 }).trim(); } catch { return ""; }
   };
   const camp = realCamp();
   const given = [camp, ...loadLinks().flatMap((l) => [l.path, linkRoot(l)]).map(realOf)];
@@ -832,8 +833,16 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
       // Linux: a server can't run in the sandbox, where it would have a network of its own that
       // nothing else reaches, so it asks to run outside it (decision 25), saying why.
       const leaves = sandboxOn() && !unsandboxed && mustLeaveSandbox({ background, listens });
-      const go = (o: { sandbox?: SandboxPlan; env: Record<string, string> }): Promise<string> =>
+      const start = (o: { sandbox?: SandboxPlan; env: Record<string, string> }): Promise<string> =>
         bg ? startInBackground(String(command), dir, o, self, lasting) : runShell(String(command), { signal, cwd: dir, op: ctx?.opId, ...o });
+      // Looked at right before it starts, however long a card waited: a linked folder that was switched
+      // to another branch since this run came to it isn't worked in any more (atwork.service.ts).
+      const go = async (o: { sandbox?: SandboxPlan; env: Record<string, string> }): Promise<string> => {
+        const places = placesOf(String(command), dir);
+        const moved = stopIfMoved(places, called());
+        if (moved) return refuse(ctx, moved);
+        return atWorkIn(places, movesBranch(String(command)), () => start(o));
+      };
       // Record a linked repository's working tree before the expedition's first command there, so
       // View changes and Undo cover what commands change too (see checkpoints.service.ts).
       await snapshotBeforeShell(dir, linkedDisplayPath);
@@ -852,14 +861,14 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         try { shellDir(isAbsolute(path) || dir !== CAMP_ROOT ? resolve(dir, path) : path, self); return true; } catch { return false; }
       };
       const auto = autoApproval(String(command), { cdOk });
-      if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return go({ env });
+      if (auto === "yours" || (auto === "builtin" && !sandboxAvailable())) return auto === "builtin" ? start({ env }) : go({ env });
       // The built-in ones are read-only by definition, so where there is a sandbox they run in it
       // with nothing writable: "git diff" in a folder whose git config names a program to run
       // (diff.external, a filter, fsmonitor) can't be used to get out of the sandbox. Git is told
       // not to take its optional locks, since it can't write the index here. With unsandboxed: true
       // the command is treated like any other and waits for the user.
       if (auto === "builtin" && !unsandboxed) {
-        const out = await go({ sandbox: readOnlyPlanFor(dir, self), env: { ...env, GIT_OPTIONAL_LOCKS: "0" } });
+        const out = await start({ sandbox: readOnlyPlanFor(dir, self), env: { ...env, GIT_OPTIONAL_LOCKS: "0" } });
         return /^(Exit code|Couldn't run)/.test(out) && SANDBOX_STOPPED.test(out) ? out + READ_ONLY_HINT : out;
       }
       // God mode: everything else runs as it is, without asking. (Your "always ask" rules still ask.)

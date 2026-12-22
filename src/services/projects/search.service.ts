@@ -88,10 +88,10 @@ export async function listFiles(dir: string): Promise<FileList> {
 function listWithoutRipgrep(dir: string): FileList {
   if (!inCamp(dir)) {
     try { // a repository knows its own files, minus what it ignores
-      const out = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: dir, encoding: "utf8", maxBuffer: 200_000_000, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv() });
+      const out = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: dir, encoding: "utf8", maxBuffer: 200_000_000, stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 15_000 });
       const files = out.split("\n").filter((f) => f && !/(^|\/)(\.env[^/]*|\.DS_Store)$/.test(f) && !f.split("/").includes("node_modules"));
       return { files, truncated: false };
-    } catch { /* not a repository: walk it */ }
+    } catch { /* not a repository, or git took too long: walk it */ }
   }
   const files: string[] = [];
   const skip = new Set(SKIP_DIRS);

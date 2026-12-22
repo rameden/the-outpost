@@ -40,6 +40,7 @@ import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, powerSave
 import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn } from "../quitting.ts";
 import { askWithKey } from "../../src/utils/keyedask.ts";
+import { runGit } from "../../src/utils/gitrun.ts";
 import { gitSafe } from "../../src/utils/gitsafe.ts";
 import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, refreshedLine, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
@@ -56,9 +57,15 @@ const CHART = `http://localhost:${PORT}`;
 const HERE = resolve(__dirname, "..", ".."); // desktop/dist/panel.cjs → the checkout
 const EVERY_SHOWN = 4_000, EVERY_HIDDEN = 15_000, CODE_EVERY = 60_000;
 
-type Ran = { ok: boolean; out: string };
+type Ran = { ok: boolean; out: string; cut?: boolean }; // cut: a git that was ended before it answered
 const run = (cmd: string, args: string[], cwd = HERE, timeoutMs = 30_000) => new Promise<Ran>((done) => {
-  execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: cmd === "git" ? gitSafe(process.env, [], { hooks: true }) : process.env },
+  // (A git that hangs is ended with whatever it started: a hook, say.)
+  if (cmd === "git") {
+    void runGit(args, { cwd, limitMs: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: gitSafe(process.env, [], { hooks: true }) })
+      .then((r) => done({ ok: r.ok, out: `${r.out}${r.err}`.trim(), ...(r.cut ? { cut: true } : {}) }));
+    return;
+  }
+  execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: process.env },
     (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${stderr}`.trim() || (err ? err.message : "") }));
 });
 const systemctl = (verb: Verb, ids: string[]) => run("systemctl", systemctlArgs(verb, ids), HERE, 60_000);
@@ -387,6 +394,7 @@ async function carryOut(a: Action): Promise<Said | null> {
       const why = checkoutRefusal(state.code);
       if (why) return { ok: false, text: why };
       const r = await run("git", ["switch", "main"], rootOf(state));
+      if (r.cut) return { ok: false, text: `Switching to main was cut off (${r.out}). Run git status in the checkout before you restart.` };
       return r.ok ? { ok: true, text: "On main. Restart Outpost to run it." } : { ok: false, text: r.out };
     }
     case "refresh": {

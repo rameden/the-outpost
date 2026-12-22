@@ -88,6 +88,7 @@ async function headBlobs(root: string): Promise<{ path: string; sha: string; siz
   return out;
 }
 
+const BLOBS_QUIET_MS = 30_000; // a git that says nothing for this long is ended
 /**
  * Streams blobs from one `git cat-file --batch`, invoking `onBlob` as each finishes so we never
  * concatenate all requested blobs into one buffer. Returns total blob payload bytes read.
@@ -154,8 +155,16 @@ function streamBlobs(
         }
       }
     });
-    p.on("error", reject);
-    p.on("close", () => resolveIt(bytesRead));
+    // Ended when it has said nothing for a while: what it gave by then isn't all of what was asked.
+    let quiet = false;
+    const hush = () => { quiet = true; p.kill("SIGKILL"); };
+    let timer = setTimeout(hush, BLOBS_QUIET_MS);
+    p.stdout.on("data", () => { clearTimeout(timer); timer = setTimeout(hush, BLOBS_QUIET_MS); });
+    p.on("error", (e) => { clearTimeout(timer); reject(e); });
+    p.on("close", () => {
+      clearTimeout(timer);
+      if (quiet) reject(new Error("git cat-file took too long, so it was ended")); else resolveIt(bytesRead);
+    });
     p.stdin.on("error", () => { /* ignore EPIPE if git exits early */ });
     p.stdin.end(shas.join("\n") + "\n");
   });

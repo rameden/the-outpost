@@ -21,6 +21,7 @@
 // knows nothing of the camp either: git here runs nothing the checkout's own config names.)
 
 import { execFile, execFileSync } from "node:child_process";
+import { runGit } from "../../utils/gitrun.js";
 import { gitSafe, gitSafeFor } from "../../utils/gitsafe.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ export type UpdateStatus = {
 };
 export type UpdateResult = { status: UpdateStatus; did: string[]; appAgain?: string };
 
-export type Ran = { ok: boolean; out: string };
+export type Ran = { ok: boolean; out: string; cut?: boolean }; // cut: it never answered (it took too long), which isn't a no
 export type Run = (cmd: string, args: string[], timeoutMs?: number) => Promise<Ran>;
 
 // A command in the checkout, never waiting on a password (a remote that needs one fails instead).
@@ -54,7 +55,11 @@ export const runIn = (root: string): Run => async (cmd, args, timeoutMs = 60_000
   const mine: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" };
   // (A checkout whose git settings couldn't be read: git isn't run, and the step failed saying so.)
   const env = cmd === "git" ? await gitSafeFor(root, args, mine, { network: true }).catch((e: Error) => e) : mine;
-  if (env instanceof Error) return { ok: false, out: env.message };
+  if (env instanceof Error) return { ok: false, out: env.message, cut: true };
+  if (cmd === "git") {
+    const r = await runGit(args, { cwd: root, env, limitMs: timeoutMs, maxBuffer: 32 * 1024 * 1024 });
+    return { ok: r.ok, out: `${r.out}${r.err}`.trim(), ...(r.cut ? { cut: true } : {}) };
+  }
   return new Promise<Ran>((done) => {
     execFile(cmd, args, { cwd: root, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env },
       (err, stdout, stderr) => done({ ok: !err, out: `${stdout}${stderr}`.trim() || (err ? err.message : "") }));
@@ -63,7 +68,7 @@ export const runIn = (root: string): Run => async (cmd, args, timeoutMs = 60_000
 
 // The checkout's commit as the chart starts (the one it and its outposts run), "" if it isn't one.
 export function headNow(root: string): string {
-  try { return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafe(process.env) }).trim(); }
+  try { return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafe(process.env), timeout: 10_000 }).trim(); }
   catch { return ""; }
 }
 
@@ -89,11 +94,13 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
   let going: Promise<UpdateResult> | null = null;
 
   async function look(fresh: boolean): Promise<UpdateStatus> {
-    const branch = (await git("symbolic-ref", "--short", "-q", "HEAD")).out;
-    const head = (await git("rev-parse", "--short=12", "HEAD")).out;
+    const on = await git("symbolic-ref", "--short", "-q", "HEAD"), at = await git("rev-parse", "--short=12", "HEAD");
+    const branch = on.ok ? on.out : "", head = at.ok ? at.out : "";
     const up = await git("rev-parse", "--abbrev-ref", "--symbolic-full-name", `${BRANCH}@{upstream}`);
     const upstream = up.ok ? up.out : "";
     const base = { branch, upstream, head, running: o.running, behind: 0, ahead: 0, commits: [] as Commit[], checked: fetchedAt ? new Date(fetchedAt).toISOString() : "", restart: !!o.running && !!head && head !== o.running, canRestart: o.canRestart };
+    const unsaid = [on, at, up].find((r) => r.cut);
+    if (unsaid) return { ...base, error: `Git couldn't say where this checkout is: ${lastLines(unsaid.out, 3)}` };
     if (!upstream) return { ...base, blocked: `${BRANCH} here doesn't follow a branch anywhere else, so there's nowhere to update it from.` };
 
     if (fresh || !fetchedAt || now() - fetchedAt > FRESH_MS) {
@@ -105,12 +112,14 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     const status: UpdateStatus = { ...base, checked: new Date(fetchedAt).toISOString(), ...(fetchError ? { error: fetchError } : {}) };
 
     // Counted from main (not HEAD), so a checkout on another branch still says how far main is behind.
-    const counts = (await git("rev-list", "--left-right", "--count", `${BRANCH}...${upstream}`)).out.split(/\s+/).map(Number);
+    const count = await git("rev-list", "--left-right", "--count", `${BRANCH}...${upstream}`);
+    if (!count.ok) return { ...status, error: `Git couldn't say how far ${BRANCH} is behind ${upstream}: ${lastLines(count.out, 3)}` };
+    const counts = count.out.split(/\s+/).map(Number);
     status.ahead = counts[0] || 0;
     status.behind = counts[1] || 0;
     if (status.behind) {
       const log = await git("log", `--max-count=${SHOWN}`, "--format=%h%x1f%s%x1f%cI", `${BRANCH}..${upstream}`);
-      status.commits = log.out.split("\n").filter(Boolean).map((l) => { const [sha, subject, when] = l.split("\x1f"); return { sha, subject, when }; });
+      status.commits = (log.ok ? log.out : "").split("\n").filter(Boolean).map((l) => { const [sha, subject, when] = l.split("\x1f"); return { sha, subject, when }; });
     }
     if (branch !== BRANCH) status.blocked = `This checkout is on ${branch ? `the branch ${branch}` : "no branch"}, not ${BRANCH}, and Outpost runs whatever it's on. Switch it back to ${BRANCH} to update it here.`;
     else if (status.ahead && status.behind) status.blocked = `${BRANCH} here has ${status.ahead} ${status.ahead === 1 ? "commit" : "commits"} that ${upstream} doesn't, so it can't just move forward. Sort that out in a terminal first.`;
@@ -119,16 +128,21 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
 
   async function apply(): Promise<UpdateResult> {
     const before = await look(true);
-    if (before.error) throw new Error(`Couldn't reach ${before.upstream}: ${before.error}`);
+    if (before.error) throw new Error(before.upstream && before.error === fetchError ? `Couldn't reach ${before.upstream}: ${before.error}` : before.error);
     if (before.blocked) throw new Error(before.blocked);
     if (!before.behind) return { status: before, did: ["Already up to date."] };
 
-    const from = (await git("rev-parse", "HEAD")).out;
+    const start = await git("rev-parse", "HEAD");
+    if (!start.ok) throw new Error(`Git couldn't say which commit this checkout is on, so nothing was moved: ${lastLines(start.out, 3)}`);
+    const from = start.out;
     const electron = electronVersion(o.root);
     const moved = await git("merge", "--ff-only", "--quiet", before.upstream);
+    if (moved.cut) throw new Error(`Moving ${BRANCH} forward was cut off (${lastLines(moved.out, 3)}), so some files may already be the new ones. Run git status in the checkout before you restart.`);
     if (!moved.ok) throw new Error(`Git wouldn't move ${BRANCH} forward:\n${lastLines(moved.out)}`);
     const did = [`Moved ${BRANCH} forward ${before.behind} ${before.behind === 1 ? "commit" : "commits"}, to ${before.upstream}.`];
-    const changed = (await git("diff", "--name-only", from, "HEAD")).out.split("\n").filter(Boolean);
+    const diff = await git("diff", "--name-only", from, "HEAD");
+    if (!diff.ok) throw new Error(`${did[0]} But git couldn't say which files changed, so run npm install in the checkout, then restart:\n${lastLines(diff.out, 3)}`);
+    const changed = diff.out.split("\n").filter(Boolean);
 
     if (changed.some((f) => PACKAGES.test(f))) {
       const npm = await run("npm", ["install", "--no-audit", "--no-fund"], 10 * 60_000);

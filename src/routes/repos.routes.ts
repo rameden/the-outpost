@@ -19,6 +19,7 @@ import { startFromPull } from "../services/jobs/trigger-work.service.js";
 import { refuse, send } from "../utils/http.js";
 import { flag, isTrue, optionalText, sent, strings, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
+import { isGitCut } from "../utils/gitrun.js";
 
 // A work folder, as the page names it ({ link, path }): each route below that works in one reads these two.
 const AT = { link: text, path: text };
@@ -63,16 +64,20 @@ export const reposRoutes: Route[] = [
     const q = url.searchParams;
     const w = { link: String(q.get("link")), path: String(q.get("path")), branch: "", base: /^[0-9a-f]{7,64}$/.test(q.get("base") ?? "") ? q.get("base")! : undefined };
     // Only a real worktree of a linked repo is looked at (git never runs in a folder the page merely names).
-    try { w.path = await checked(w); } catch { return send(res, 200, { ...w, changed: 0, commits: 0, exists: false, ahead: 0 }); }
+    try { w.path = await checked(w); } catch (e) {
+      if (isGitCut(e)) throw e; // git gave no answer: that isn't "there's no such worktree"
+      return send(res, 200, { ...w, changed: 0, commits: 0, exists: false, ahead: 0 });
+    }
     return send(res, 200, await workspaceStatus(w));
-  }),
+  }, { fails: 503 }),
 
   get("/api/checkpoint", ({ res, url }) => {
     return send(res, 200, checkpointDiff(String(url.searchParams.get("id") ?? "")));
   }),
 
   // Switch your checkout of a linked repository to a branch, or make a new one ({ link, name, create }).
-  post("/api/repo/branch", { link: text, name: text, create: isTrue }, async ({ res, body }) => send(res, 200, { ok: true, branch: await switchBranch(body.link, body.name, body.create), repos: await linkedRepos() }), { fails: 400 }),
+  // 409 when a run is working in it: the page asks, and sends it again with { anyway: true }.
+  post("/api/repo/branch", { link: text, name: text, create: isTrue, anyway: isTrue }, async ({ res, body }) => send(res, 200, { ok: true, branch: await switchBranch(body.link, body.name, body.create, body.anyway), repos: await linkedRepos() }), { fails: 400 }),
 
   // Whether recent worktrees' pull requests are looked at now and then ({ on }).
   post("/api/pr-watch", { on: flag }, ({ res, body }) => {

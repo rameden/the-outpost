@@ -116,8 +116,9 @@ function repoIdentity(root: string): string {
   try {
     const out = execFileSync("git", ["rev-parse", "--git-common-dir"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, env: gitSafeEnv() }).trim();
     id = realpathSync(resolve(root, out));
-  } catch {
+  } catch (e) {
     try { id = realpathSync(root); } catch { id = resolve(root); }
+    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT") return id; // git never said: asked again next time
   }
   identities.set(root, id);
   return id;

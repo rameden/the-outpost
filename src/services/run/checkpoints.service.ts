@@ -27,15 +27,14 @@
 // one last read it, the write is refused until the file has been read again.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync, utimesSync } from "node:fs";
-import { execFile, execFileSync } from "node:child_process";
-import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import { currentExpeditionId, currentRunKey } from "./context.service.js";
+import { currentExpeditionId, currentRunKey, currentSignal } from "./context.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { gitEnvFor, gitRepoSettings, gitRepoSettingsSync, gitSafeEnv } from "./sandbox.service.js";
 import { gitNeedsOverrides } from "../../utils/gitsafe.js";
+import { answered, gitCommand, isGitCut, runGit, runGitSync, type GitHow, type GitRan } from "../../utils/gitrun.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { archiveDir } from "../../stores/archive.store.js";
 import { campDir } from "../../config/paths.js";
@@ -54,7 +53,9 @@ type Entry = { path: string; abs: string; existed: boolean; blob?: string; tooBi
 // shown: how the crew sees the repository's top (links/web).
 // gitDir: a folder that isn't a repository of its own (a crew member's outputs folder) is
 // recorded in a private repository of the camp's (camp/shell-snapshots/), kept apart from it.
-type Snapshot = { root: string; shown: string; before: string; after?: string; gone?: boolean; gitDir?: string };
+// unread: git gave no answer when it was to be recorded (it hung, and was ended), so there's no
+// `before`: what commands changed there isn't known, which is said wherever it would be shown.
+type Snapshot = { root: string; shown: string; before: string; after?: string; gone?: boolean; gitDir?: string; unread?: string };
 type Manifest = { id: string; started: string; undone?: string; files: Entry[]; snapshots?: Snapshot[] };
 export type ChangedFile = { path: string; change: "created" | "modified" | "deleted" };
 
@@ -107,15 +108,38 @@ const idEnv = () => ({ GIT_AUTHOR_NAME: OUTPOST.name, GIT_AUTHOR_EMAIL: "outpost
 // monitor, hooks), and the repository's settings are undone for the commands that read or write
 // working files (gitRepoSettings: a filter its own config defines would run on every file added).
 // Filters from your own git config (git-lfs) stay on, so those files are recorded as git stores them.
-const gitIn = (root: string, args: string[], env: Record<string, string> = {}) => {
-  const more = gitNeedsOverrides(args) ? gitRepoSettingsSync(root, { ...gitSafeEnv(), ...env }) : [];
-  return execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 50_000_000, stdio: ["ignore", "pipe", "pipe"], env: { ...gitSafeEnv(more), ...env } }).trim();
+//
+// Each has a time limit (utils/gitrun.ts), and the run's Stop ends the ones that don't hold up the
+// server. A git that was ended has said nothing about the folder: that is thrown (isGitCut), and
+// nowhere here is it read as "nothing changed".
+const MAX = 50_000_000;
+const outOf = (args: string[], r: GitRan): string => {
+  if (!answered(args, r).ok) throw new Error(`git ${gitCommand(args)} failed: ${r.err.trim().split("\n")[0]}`);
+  return r.out.trim();
 };
+// The plain form holds up everything else while it runs, so it gets less time, and a folder where
+// git has just hung isn't asked again for a minute (one page can ask about a folder several times).
+const SYNC_MS = 30_000, STUCK_MS = 60_000;
+const stuck = new Map<string, { until: number; error: unknown }>();
+const gitIn = (root: string, args: string[], env: Record<string, string> = {}) => {
+  const hung = stuck.get(root);
+  if (hung && hung.until > Date.now()) throw hung.error;
+  stuck.delete(root);
+  try {
+    const more = gitNeedsOverrides(args) ? gitRepoSettingsSync(root, { ...gitSafeEnv(), ...env }) : [];
+    return outOf(args, runGitSync(args, { cwd: root, maxBuffer: MAX, limitMs: limits.sync, env: { ...gitSafeEnv(more), ...env } }));
+  } catch (e) {
+    if (isGitCut(e)) stuck.set(root, { until: Date.now() + STUCK_MS, error: e });
+    throw e;
+  }
+};
+// The limits, for tests to shorten. (How: what each async call may be given besides.)
+const limits: { sync: number; how: GitHow } = { sync: SYNC_MS, how: {} };
+export const checkpointGitForTests = { limits, forget: () => stuck.clear() };
 
-const run = promisify(execFile);
-const gitAsync = async (root: string, args: string[], env: Record<string, string> = {}) => {
-  const more = gitNeedsOverrides(args) ? await gitRepoSettings(root, { ...gitSafeEnv(), ...env }).catch(() => []) : [];
-  return (await run("git", args, { cwd: root, encoding: "utf8", maxBuffer: 50_000_000, env: { ...gitSafeEnv(more), ...env } })).stdout.trim();
+const gitAsync = async (root: string, args: string[], env: Record<string, string> = {}, how: GitHow = {}) => {
+  const more = gitNeedsOverrides(args) ? await gitRepoSettings(root, { ...gitSafeEnv(), ...env }) : [];
+  return outOf(args, await runGit(args, { cwd: root, maxBuffer: MAX, env: { ...gitSafeEnv(more), ...env }, signal: currentSignal(), ...limits.how, ...how }));
 };
 // Where git finds a snapshot's repository: the folder's own, or the camp's private one for it.
 type GitEnv = Record<string, string>;
@@ -137,8 +161,8 @@ function keepIndex(base: GitEnv, index: string, tmp: string) {
 // files that changed are read again. The async form is for the snapshots taken while work is
 // going (on a large repository they take a fifth of a second, and the camp shouldn't stall);
 // the plain one is for View changes and Undo, which you're waiting on anyway.
-async function treeNowAsync(root: string, base: GitEnv = {}): Promise<string> {
-  const git = gitAsync;
+async function treeNowAsync(root: string, base: GitEnv = {}, how: GitHow = {}): Promise<string> {
+  const git = (at: string, args: string[], env: GitEnv) => gitAsync(at, args, env, how);
   const tmp = join(tmpdir(), `outpost-index-${randomUUID()}`);
   try {
     const index = resolve(root, await git(root, ["rev-parse", "--git-path", "index"], base));
@@ -154,9 +178,9 @@ async function treeNowAsync(root: string, base: GitEnv = {}): Promise<string> {
     rmSync(tmp, { force: true });
   }
 }
-async function commitOfAsync(root: string, tree: string, ref: string, base: GitEnv = {}): Promise<string> {
-  const commit = await gitAsync(root, ["commit-tree", tree, "-m", `${OUTPOST.name} checkpoint (not a branch; safe to delete)`], { ...base, ...idEnv() });
-  await gitAsync(root, ["update-ref", ref, commit], base);
+async function commitOfAsync(root: string, tree: string, ref: string, base: GitEnv = {}, how: GitHow = {}): Promise<string> {
+  const commit = await gitAsync(root, ["commit-tree", tree, "-m", `${OUTPOST.name} checkpoint (not a branch; safe to delete)`], { ...base, ...idEnv() }, how);
+  await gitAsync(root, ["update-ref", ref, commit], base, how);
   return commit;
 }
 function treeNow(root: string, base: GitEnv = {}): string {
@@ -185,49 +209,74 @@ function dropRefs(snap: Snapshot, id: string) {
   try {
     for (const ref of gitIn(snap.root, ["for-each-ref", "--format=%(refname)", `refs/outpost/checkpoints/${id}/`, `refs/mae/checkpoints/${id}/`, `refs/satchel/checkpoints/${id}/`], env).split("\n").filter(Boolean)) gitIn(snap.root, ["update-ref", "-d", ref], env);
     if (snap.gitDir) gitIn(snap.root, ["gc", "--auto", "--quiet"], env); // the camp's own: its old snapshots go
-  } catch { /* the repository is gone */ }
+  } catch { /* the repository is gone, or git hung there: the refs stay, and hold nothing up */ }
 }
 
 // Before a shell command runs in `dir`: if it's inside a git repository the crew sees as a linked
 // folder (`shown` is its top, as the crew sees it), record the working tree once per expedition.
 // Two quests starting commands in the same repository at once share one snapshot.
+//
+// When git hangs there and is ended at its limit, the command still runs, and the record says that
+// what commands changed in that folder isn't known. When it's ended by Stop, this throws: the
+// command it was for isn't to start.
 const taking = new Map<string, Promise<void>>();
+// One job per key, shared by whoever asks while it's going. One that a Stop ended is only over for
+// those it was the Stop of: another quest that was waiting on it starts it again.
+async function shared(key: string, job: () => Promise<void>): Promise<void> {
+  for (;;) {
+    const busy = taking.get(key);
+    if (!busy) break;
+    try { return await busy; } catch (e) { if (currentSignal()?.aborted || !stopped(e)) throw e; }
+  }
+  const mine = job();
+  taking.set(key, mine);
+  try { await mine; } finally { if (taking.get(key) === mine) taking.delete(key); }
+}
+const stopped = (e: unknown) => (e as { cut?: string }).cut === "stop";
 export function snapshotBeforeShell(dir: string, showTop: (abs: string) => string | undefined): Promise<void> {
   const id = currentExpeditionId();
   if (!id || !SAFE_ID.test(id)) return Promise.resolve();
-  const key = `${id}|${dir}`;
-  const busy = taking.get(key);
-  if (busy) return busy;
-  const job = (async () => {
+  return shared(`${id}|${dir}`, async () => {
+    if (load(id)?.snapshots?.some((x) => x.unread && x.root === resolve(dir))) return; // git hung here before: not waited for at every command
     let root: string;
-    try { root = resolve(await gitAsync(dir, ["rev-parse", "--show-toplevel"])); } catch { return; } // not a repository
+    try { root = resolve(await gitAsync(dir, ["rev-parse", "--show-toplevel"])); }
+    catch (e) {
+      if (stopped(e)) throw e;
+      const shown = isGitCut(e) ? showTop(resolve(dir)) : undefined;
+      if (shown) addSnapshot(id, { root: resolve(dir), shown, before: "", unread: whyUnread(e) });
+      return; // not a repository, or git couldn't say
+    }
     const shown = showTop(root);
     if (!shown) return;
     await takeSnapshot(id, root, shown);
-  })();
-  taking.set(key, job);
-  return job.finally(() => taking.delete(key));
+  });
+}
+const whyUnread = (e: unknown) => (e as Error).message.split("\n")[0];
+function addSnapshot(id: string, snap: Snapshot) {
+  // Read the record again: the file tools may have added to it while git was working.
+  const m = load(id) ?? { id, started: new Date().toISOString(), files: [] };
+  if (m.snapshots?.some((x) => x.root === snap.root)) return;
+  if (!m.files.length && !m.snapshots?.length) prune();
+  save({ ...m, snapshots: [...(m.snapshots ?? []), snap] });
 }
 
 // Record `root` as it is now, once per expedition (two callers at once share the one snapshot).
 async function takeSnapshot(id: string, root: string, shown: string, gitDir?: string): Promise<void> {
   if (load(id)?.snapshots?.some((x) => x.root === root)) return;
-  const rootKey = `${id}|root:${root}`;
-  const other = taking.get(rootKey);
-  if (other) return other; // the same repository, reached from another folder inside it
-  const snap = (async () => {
+  // (Shared by root as well: the same repository may be reached from another folder inside it.)
+  await shared(`${id}|root:${root}`, async () => {
+    if (load(id)?.snapshots?.some((x) => x.root === root)) return;
     try {
       const env = envOf({ root, gitDir });
       const n = load(id)?.snapshots?.length ?? 0;
       const before = await commitOfAsync(root, await treeNowAsync(root, env), refFor(id, n, "before"), env);
-      // Read the record again: the file tools may have added to it while git was working.
-      const m = load(id) ?? { id, started: new Date().toISOString(), files: [] };
-      if (!m.files.length && !m.snapshots?.length) prune();
-      save({ ...m, snapshots: [...(m.snapshots ?? []), { root, shown, before, ...(gitDir ? { gitDir } : {}) }] });
-    } catch { /* an unusual repository: shell changes there just aren't tracked */ }
-  })();
-  taking.set(rootKey, snap);
-  try { await snap; } finally { taking.delete(rootKey); }
+      addSnapshot(id, { root, shown, before, ...(gitDir ? { gitDir } : {}) });
+    } catch (e) {
+      if (stopped(e)) throw e;
+      if (isGitCut(e)) addSnapshot(id, { root, shown, before: "", unread: whyUnread(e), ...(gitDir ? { gitDir } : {}) });
+      /* otherwise an unusual repository: shell changes there just aren't tracked */
+    }
+  });
 }
 
 // A crew member's own outputs folder (`folder`, shown to the crew as `shown`) is where its
@@ -253,7 +302,11 @@ export function snapshotFolderBeforeShell(folder: string, shown: string): Promis
         mkdirSync(join(gitDir, "info"), { recursive: true });
         writeFileSync(join(gitDir, "info", "exclude"), SHADOW_LEAVE_OUT.join("\n") + "\n");
       }
-    } catch { return; }
+    } catch (e) {
+      if (stopped(e)) throw e;
+      if (isGitCut(e)) addSnapshot(id, { root, shown, before: "", unread: whyUnread(e), gitDir });
+      return;
+    }
     await takeSnapshot(id, root, shown, gitDir);
   })();
 }
@@ -263,11 +316,13 @@ export function snapshotFolderBeforeShell(folder: string, shown: string): Promis
 export async function sealSnapshots(id: string): Promise<void> {
   noteLeft(id);
   const first = load(id);
-  if (!first?.snapshots?.some((x) => !x.after && !x.gone)) return;
+  if (!first?.snapshots?.some((x) => !x.after && !x.gone && !x.unread)) return;
   const after = new Map<string, string>();
   for (const [n, x] of first.snapshots.entries()) {
-    if (x.after || x.gone) continue;
-    try { after.set(x.root, await commitOfAsync(x.root, await treeNowAsync(x.root, envOf(x)), refFor(id, n, "after"), envOf(x))); } catch { /* left open: shown as it is now */ }
+    if (x.after || x.gone || x.unread) continue;
+    // (After Stop too: it's the record Undo goes by. A git that hangs then is ended soon after.)
+    const how: GitHow = { saving: true };
+    try { after.set(x.root, await commitOfAsync(x.root, await treeNowAsync(x.root, envOf(x), how), refFor(id, n, "after"), envOf(x), how)); } catch { /* left open: shown as it is now, and Undo leaves it alone */ }
   }
   const m = load(id) ?? first;
   save({ ...m, snapshots: (m.snapshots ?? []).map((x) => (after.has(x.root) ? { ...x, after: after.get(x.root) } : x)) });
@@ -288,11 +343,15 @@ type ShellChange = { snap: Snapshot; rel: string; abs: string; change: ChangedFi
 // while everything else waits: fine for the one run you opened, not for a page that lists many.
 // A finished run's answer never changes (both ends are commits), so it's worked out once and kept.
 const sealedDiffs = new Map<string, string[]>();
-function shellChanges(m: Manifest, sealedOnly = false): ShellChange[] {
+// unsaid: told of each repository git gave no answer about, with why. What changed there isn't
+// known, which isn't the same as nothing: whoever shows or undoes the changes says so.
+function shellChanges(m: Manifest, sealedOnly = false, unsaid?: (snap: Snapshot, why: string) => void): ShellChange[] {
   const byTools = new Set(m.files.map((f) => f.abs));
   const out: ShellChange[] = [];
   for (const snap of m.snapshots ?? []) {
-    if (snap.gone || (sealedOnly && !snap.after)) continue;
+    if (snap.gone) continue;
+    if (snap.unread) { unsaid?.(snap, snap.unread); continue; }
+    if (sealedOnly && !snap.after) continue;
     let lines: string[];
     try {
       const key = snap.after ? `${snap.root}|${snap.before}|${snap.after}` : "";
@@ -307,7 +366,7 @@ function shellChanges(m: Manifest, sealedOnly = false): ShellChange[] {
           sealedDiffs.set(key, lines);
         }
       }
-    } catch { continue; }
+    } catch (e) { unsaid?.(snap, whyUnread(e)); continue; }
     for (let i = 0; i + 1 < lines.length; i += 2) {
       const rel = lines[i + 1], abs = join(snap.root, rel);
       if (byTools.has(abs)) continue;
@@ -361,7 +420,8 @@ export function filesWrittenBy(runKey: string): string[] {
 // ---------- A quest's own worktree (questtrees.service.ts) ----------
 // The working tree of a repository as it is now, as a git tree: what a quest's worktree is cut
 // from, and what its changes are merged into when it is back.
-export const workingTree = (root: string): Promise<string> => treeNowAsync(root);
+// (Still worked out after Stop, for a moment: it's what the closing of a quest compares with.)
+export const workingTree = (root: string, how: GitHow = { saving: true }): Promise<string> => treeNowAsync(root, {}, how);
 // The files that differ between two such trees of `root`, as absolute paths (only those under it):
 // what was created, changed or deleted in between, however it was done (a file tool, a command).
 export async function treeChanges(root: string, before: string, after: string): Promise<string[]> {
@@ -449,6 +509,15 @@ export function changedFiles(id: string, opts: { sealedOnly?: boolean } = {}): C
   ];
 }
 
+// The folders, as shown, where git gave no answer about what this run's commands changed.
+export function unknownIn(id: string): string[] {
+  const m = load(id), out: string[] = [];
+  if (m && !m.undone) shellChanges(m, false, (snap) => { out.push(snap.shown); });
+  return out;
+}
+// How such a folder stands in the diff below.
+export const NOT_KNOWN = /^# What shell commands changed in .* isn't known \(/m;
+
 // A unified diff of everything the expedition changed (uses git's diff; works outside a repo).
 export function checkpointDiff(id: string): { files: ChangedFile[]; diff: string; undone: boolean } {
   const m = load(id);
@@ -461,12 +530,8 @@ export function checkpointDiff(id: string): { files: ChangedFile[]; diff: string
     if (f.tooBig) { parts.push(`--- ${f.path}\n(too large to keep a copy; no diff or undo for this file)\n`); continue; }
     const before = f.blob ? join(dir, f.blob) : "/dev/null";
     const after = existsSync(f.abs) ? f.abs : "/dev/null";
-    let out = "";
-    try {
-      out = execFileSync("git", ["diff", "--no-index", "--no-color", "--no-ext-diff", "--", before, after], { encoding: "utf8", maxBuffer: 20_000_000, env: gitSafeEnv() });
-    } catch (e: any) {
-      out = e?.status === 1 ? String(e.stdout ?? "") : `(couldn't diff ${f.path}: ${e?.message ?? e})\n`; // exit 1 = differences found
-    }
+    const told = runGitSync(["diff", "--no-index", "--no-color", "--no-ext-diff", "--", before, after], { cwd: process.cwd(), maxBuffer: 20_000_000, limitMs: limits.sync, env: gitSafeEnv() });
+    const out = told.ok || told.code === 1 ? told.out : `(couldn't diff ${f.path}: ${told.err.trim()})\n`; // exit 1 = differences found
     // Show the file's own name instead of the checkpoint copy's path.
     const body = out.split("\n").filter((l) => !/^(diff --git|index |new file mode|deleted file mode)/.test(l))
       .map((l) => (l.startsWith("--- ") ? `--- ${f.existed ? f.path : "/dev/null"}` : l.startsWith("+++ ") ? `+++ ${change === "deleted" ? "/dev/null" : f.path}` : l));
@@ -474,7 +539,9 @@ export function checkpointDiff(id: string): { files: ChangedFile[]; diff: string
   }
   // What shell commands changed, from the snapshots (only before an undo: after it they're history).
   if (!m.undone) for (const snap of m.snapshots ?? []) {
-    const mine = shellChanges({ ...m, snapshots: [snap] });
+    let unsaid = "";
+    const mine = shellChanges({ ...m, snapshots: [snap] }, false, (_, why) => { unsaid = why; });
+    if (unsaid) { parts.push(`# What shell commands changed in ${snap.shown} isn't known (${unsaid})`); continue; }
     if (!mine.length) continue;
     try {
       const env = envOf(snap);
@@ -517,24 +584,27 @@ export function undoCheckpoint(id: string): { restored: string[]; skipped: strin
   // unless something else has changed it since the expedition ended (that's someone else's work).
   for (const snap of m.snapshots ?? []) {
     if (snap.gone) continue;
-    const mine = shellChanges({ ...m, snapshots: [snap] });
+    let unsaid = "";
+    const mine = shellChanges({ ...m, snapshots: [snap] }, false, (_, why) => { unsaid = why; });
+    if (unsaid) { skipped.push(`what commands changed in ${snap.shown} (${unsaid})`); continue; }
     if (!mine.length) continue;
     // Never sealed (the outpost went down under the run): what differs from before its first
     // command can't be told apart from what you've done there since, so none of it is touched.
     if (!snap.after) { skipped.push(`what commands changed in ${snap.shown} (${NO_RECORD})`); continue; }
     let since: Set<string>;
+    let untold = CHANGED_SINCE;
     const env = envOf(snap);
     try {
       const now = gitIn(snap.root, ["commit-tree", treeNow(snap.root, env), "-m", "now"], { ...env, ...idEnv() });
       since = new Set(gitIn(snap.root, ["diff", "--name-only", "--no-renames", "-z", snap.after, now], env).split("\0").filter(Boolean));
-    } catch { since = new Set(mine.map((c) => c.rel)); }
+    } catch (e) { since = new Set(mine.map((c) => c.rel)); untold = whyUnread(e); }
     for (const c of mine) {
-      if (since.has(c.rel)) { skipped.push(`${shownOf(c)} (${CHANGED_SINCE})`); continue; }
+      if (since.has(c.rel)) { skipped.push(`${shownOf(c)} (${untold})`); continue; }
       try {
         if (c.change === "created") rmSync(c.abs, { force: true });
         else gitIn(snap.root, ["restore", `--source=${snap.before}`, "--worktree", "--", c.rel], env);
         restored.push(shownOf(c));
-      } catch { skipped.push(shownOf(c)); }
+      } catch (e) { skipped.push(`${shownOf(c)} (${whyUnread(e)})`); }
     }
   }
   // Undone, unless every file was left alone: then the run's changes all still stand, they go on

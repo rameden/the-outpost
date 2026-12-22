@@ -6,8 +6,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { hangingGit, shortLimits } from "../../../tests/helpers/hanging-git.ts";
 
 enterSandbox("housekeeping");
+const hung = hangingGit();
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const repo = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-hk-"))), "webapp");
 mkdirSync(repo);
@@ -218,4 +220,21 @@ test("a large feed is offered for trimming, with where the cut falls; a small on
   answer = "y";
   assert.match(await tool({ action: "clean", step: "feed" }), /^Trimmed the feed file from 1\d\.\d MB to \d\.\d MB\.$/);
   assert.deepEqual(readFileSync(FEED_PATH, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).seq), Array.from({ length: 30 }, (_, i) => i + 31));
+});
+
+test("a worktree git gives no answer about isn't offered, nor is one a run is working in", async () => {
+  const w = Object.values(await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "hung work", "hung work"))[0], path = realpathSync.native(w.path);
+  const offered = async () => (await hk.findings("worktrees")).some((f) => f.items.some((i) => i.includes(path)));
+  assert.equal(await offered(), true);
+  await withExpedition({ id: "exp-hk", workspaces: { [link.name]: w } }, async () => assert.equal(await offered(), false, "a run is in it"));
+  const restore = shortLimits(1500);
+  try {
+    for (const at of ["status", "worktree list"]) {
+      hung.at(at);
+      assert.equal(await offered().catch(() => false), false, at);
+      await hk.clean("worktrees").catch(() => "");
+      assert.ok(existsSync(join(path, "README.md")), at);
+    }
+  } finally { hung.off(); restore(); }
+  assert.equal(await offered(), true, "and offered again once git answers");
 });

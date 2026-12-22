@@ -3,10 +3,16 @@
 // A pass that throws doesn't stop the next.
 import { after, test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { hangingGit, shortLimits } from "../../../tests/helpers/hanging-git.ts";
 
 enterSandbox("trigger-work");
-const { oneAtATime, startTriggerPolls } = await import("./trigger-work.service.ts");
+const hung = hangingGit();
+const { oneAtATime, startFromTrigger, startTriggerPolls } = await import("./trigger-work.service.ts");
 const { POLL_MS } = await import("./triggers.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
 after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
@@ -186,4 +192,19 @@ test("a run on the queue counts as started, even when filing its conversation un
     for (const w of queuedWork().slice(before)) stopWork(w.id);
     resume();
   }
+});
+
+test("a linked folder git gives no answer about fails the item: it never runs in the folder itself", async () => {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-trigger-")));
+  for (const a of [["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]]) execFileSync("git", a, { cwd: dir });
+  const { addLink } = await import("../projects/links.service.ts");
+  const { queuedWork } = await import("../run/queue.service.ts");
+  const link = addLink(dir, "write").name, restore = shortLimits(1500);
+  try {
+    for (const at of ["worktree list", "worktree add"]) {
+      hung.at(at);
+      await assert.rejects(startFromTrigger({ name: "issues", kind: "github-issue", link, worktree: true } as never, { id: "#12", title: "Fix it" } as never), /longer than/, at);
+    }
+  } finally { hung.off(); restore(); rmSync(dir, { recursive: true, force: true }); }
+  assert.equal(queuedWork().length, 0);
 });
