@@ -16,6 +16,8 @@ export type View = { kind: "home" } | { kind: "all" } | { kind: "new"; project?:
   | { kind: "project"; id: string } | { kind: "projects" } | { kind: "tickets" } | { kind: "rate" } // rate: every run still to rate, one under another (RatePage.tsx)
   | { kind: "memory"; tab?: MemoryTab; member?: string; page?: string } // Memory: one place's memory (a crew member's, yours, a project's), the map, or the wiki; a wiki page being read
   | { kind: "activity"; tab?: ActivityTab }; // Activity: usage, stats, scheduled jobs, inbox
+// A page's key, for what the message box keeps for it (the draft, what's attached).
+export const draftKeyOf = (view: View) => view.kind === "conversation" ? `c:${view.id}` : view.kind === "new" ? `new:${view.project ?? ""}` : view.kind === "project" ? `p:${view.id}` : view.kind;
 export const MEMORY_TABS = ["member", "map", "wiki"] as const;
 export type MemoryTab = (typeof MEMORY_TABS)[number];
 // Memory → By member names a place by a short key: a crew member's id, "you" for About you, or a

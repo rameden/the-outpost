@@ -16,7 +16,7 @@ import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { cClass, cx, nameNow, plural, takesQuests } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
-import type { CampState, TicketDetail, PendingAttachment, RepoInfo, SendResult, TicketAttached } from "../types/camp.ts";
+import type { CampState, TicketDetail, PendingAttachment, SendResult, TicketAttached } from "../types/camp.ts";
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { Avatar, Button, Choices, CriteriaList, Disclosure, Facts, Field, FileDrop, Input, LinkButton, PickList, Pill, TextArea, Toggle, Wizard, WorkCard, WorkChoices, WorkPick, type Crew as PartCrew } from "../parts/parts.tsx";
@@ -25,6 +25,7 @@ import { Layer } from "./Dialog.tsx";
 import { startBrief, ticketBranch } from "./JiraPage.tsx";
 import { STATUS_NAMES, isOutpostKey, useTickets } from "../stores/tickets.store.ts";
 import { useJiraSearch } from "../hooks/useJiraSearch.ts";
+import { useRepos } from "../hooks/useRepos.ts";
 import { w } from "../utils/words.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 export const WIZARD_STEPS = ["Ticket", "Details", "Where", "Who", "Start"] as const;
@@ -131,20 +132,22 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   // ---------- 3: where ----------
   const projects = S.history.projects;
   const [project, setProject] = useState(() => { const last = storeGet("camp-jira-project"); return projects.some((p) => p.id === last) ? last! : projects.find((p) => p.links?.length)?.id ?? projects[0]?.id ?? "general"; });
-  const [repos, setRepos] = useState<RepoInfo[] | null>(null); // null: not heard yet
-  useEffect(() => { api<{ repos: RepoInfo[] }>("/api/repos").then((r) => setRepos(r.repos), () => setRepos([])); }, []);
+  const { repos, unread, failed: reposFailed, reload: reloadRepos } = useRepos(S.links);
   // An Outpost ticket filed under a project is worked on there, unless you choose otherwise.
   useEffect(() => { if (mine?.project && projects.some((p) => p.id === mine.project)) setProject(mine.project); }, [mine?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = projects.find((p) => p.id === project);
   // The project's repositories the crew may change: each can have a worktree of its own for this.
   const links = chosen?.links ?? [];
-  const repoOf = (l: string) => repos?.find((r) => r.link === l);
+  const repoOf = (l: string) => repos.find((r) => r.link === l);
   // The project's folders switched off for this ticket: the crew is given nothing from them.
   const [left, setLeft] = useState<string[]>([]);
   const [picking, setPicking] = useState(false); // the project card unfolded to its list
   const pickProject = (id: string) => { setProject(id); setLeft([]); setPicking(false); };
   // The project's repositories the crew may change and that are switched on: each gets a worktree of its own for this.
   const editable = links.filter((l) => !left.includes(l) && repoOf(l)?.access === "write");
+  // A folder in use that no read has told us about: there's no telling yet where the work would happen, so it doesn't start.
+  const unsure = links.some((l) => !left.includes(l) && unread(l));
+  const unsureSays = reposFailed ? "The list of your folders couldn't be read, so there's no telling where this would run." : "Looking at the folders…";
   const always = chosen?.settings?.workIn === "worktree"; // the project does this for every conversation anyway
   const [ownBranch, setOwnBranch] = useState(true);
   const [branchTyped, setBranchTyped] = useState("");
@@ -168,6 +171,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   async function startWork() {
     if (!ticket || !(brief ?? drafted).trim()) return;
     if (uploading) return setError("Still uploading. It'll be ready in a moment.");
+    if (unsure) return setError(reposFailed ? unsureSays : "Still reading your folders. Try again in a moment.");
     setBusy(true); setError("");
     try {
       const attachment = await api<TicketAttached>(isOwn ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: ticket.key, batch: batch.current });
@@ -178,7 +182,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
     } catch (e) { setError(errorText(e)); setBusy(false); }
   }
 
-  const canNext = step === 0 ? !!ticket : step === 1 ? !!detail : true;
+  const canNext = step === 0 ? !!ticket : step === 1 ? !!detail : step === 2 ? !unsure : true;
   const included = criteria.filter((c) => c.on && c.text.trim()).length;
 
   const ownRows = ownShown.map((t) => ({ id: t.key, code: t.key, title: t.title, meta: [STATUS_NAMES[t.status], t.priority].filter(Boolean).join(" · ") }));
@@ -258,14 +262,14 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
             <WorkCard lead icon="folder" name={chosen?.name ?? "General"} open={picking} onFold={() => setPicking((o) => !o)}
               title={`The conversation is filed there, and the ${w("crew")} sees that project's folders, notes and defaults. Click to pick another.`}
               now={picking ? undefined : links.length ? `${links.length} ${plural(links.length, "folder")} · its notes and defaults come with it` : "no folders"}
-              note={!picking && !editable.length ? (!links.length ? `This project has no folder. The ${w("crew")} can still read the ticket and answer, but has no code to work in.`
+              note={!picking && unsure ? unsureSays : !picking && !editable.length ? (!links.length ? `This project has no folder. The ${w("crew")} can still read the ticket and answer, but has no code to work in.`
                 : left.length === links.length ? `Every folder is switched off: the ${w("crew")} can read the ticket and answer, but has no code to work in.`
-                : repos === null ? "Looking at the folders…" : `None of the folders in use is a git repository the ${w("crew")} may edit, so there's no branch to make.`) : undefined}>
+                : `None of the folders in use is a git repository the ${w("crew")} may edit, so there's no branch to make.`) : undefined}>
               {picking ? (
                 <WorkChoices label="Project">
                   {projects.map((p) => <WorkPick key={p.id} on={p.id === project} name={p.name} title={p.links?.length ? p.links.map((l) => `links/${l}`).join(", ") : "No folders"} onPick={() => pickProject(p.id)} />)}
                 </WorkChoices>
-              ) : editable.length > 0 ? (
+              ) : unsure ? (reposFailed ? <Button small onClick={() => void reloadRepos()}>Try again</Button> : null) : editable.length > 0 ? (
                 <WorkChoices label="How the work is done">
                   <WorkPick on={!inWorktree} name="Your checkout, as it stands" onPick={() => { if (!always) setOwnBranch(false); }}
                     title={always ? "This project starts every conversation in its own worktree." : `The ${w("crew")} works in your own checkout, on the branch it's on.`} />
@@ -280,9 +284,9 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
               const r = repoOf(l);
               const on = !left.includes(l);
               const branched = on && inWorktree && editable.includes(l);
-              const now = !on ? "not used" : branched ? branch : r ? r.branch : repos === null ? "" : "used as it is";
+              const now = !on ? "not used" : branched ? branch : r ? r.branch : unread(l) ? "" : "used as it is";
               return (
-                <WorkCard key={l} icon={r || repos === null ? "branch" : "folder"} name={l} tag={r && r.access !== "write" ? "read-only" : undefined}
+                <WorkCard key={l} icon={r || unread(l) ? "branch" : "folder"} name={l} tag={r && r.access !== "write" ? "read-only" : undefined}
                   on={on} onUse={(v) => setLeft((x) => (v ? x.filter((y) => y !== l) : [...x, l]))} useTitle={toggleCopy(l, on)} changed={branched}
                   now={now ? <span title={branched ? "A new worktree on this branch" : r && on ? "Your checkout, on the branch it's on" : undefined}>{r && on ? <code>{now}</code> : now}</span> : undefined} />
               );
