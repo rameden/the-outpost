@@ -23,8 +23,9 @@ import { failed } from "../../stores/errlog.store.js";
 import { isPaused, pausedNote } from "../../stores/pause.store.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { CAMP_ROOT, runShell, sandboxPlanFor, type ShellExit } from "../../tools/tools.tool.js";
-import { approvalNow, shellRule } from "../run/shell.service.js";
-import { sandboxAvailable } from "../run/sandbox.service.js";
+import { shellRule } from "../run/shell.service.js";
+import { sandboxAvailable, SANDBOX_NEEDS } from "../run/sandbox.service.js";
+import { refusedSince } from "../run/netproxy.service.js";
 import { dateTime } from "../../shared/dates.js";
 import { maybeWriteWeeklyReview } from "../reports/weekly.service.js";
 import { campDir, campFile } from "../../config/paths.js";
@@ -223,18 +224,27 @@ export function jobConversation(job: Job): { thread: string; replyTo: string; re
 }
 
 // ---------- A job's script ----------
-// Runs before the model, in the outpost's folder, with the outpost's environment minus its secrets
-// (and inside the sandbox when that's how you've set commands to run). What it prints to stdout is
-// what the run starts from. Four ways it can end:
+// Runs before the model, in the outpost's folder, with the outpost's environment minus its secrets,
+// and always inside the sandbox, whatever the approval level: nobody is watching a job, and the
+// script you approved is a line of shell, not the files it runs, which an earlier run may have
+// written. (The same as a command you allowed in an unattended run: bashFor in tools.tool.ts.) So
+// it reaches only the hosts you allowed (none on Linux) and writes only what a crew command in
+// the outpost's folder may. On a machine with no sandbox it isn't run, and the job says so.
+// What it prints to stdout is what the run starts from. Four ways it can end:
 //   output  it printed something and exited 0: the run goes ahead with that
 //   skip    it printed nothing, or exited with the job's skipExit: nothing to do, no model called
 //   failed  any other exit, a time-out, or it couldn't be started: reported, no model called
-//   failed  it isn't the script you approved (see scriptApproved in jobs.service.ts): never run at all
+//   failed  it isn't the script you approved (see scriptApproved in jobs.service.ts), or this
+//           machine has no sandbox to run it in: never run at all
 export const SCRIPT_TIMEOUT_MS = 120_000;
 const SCRIPT_MAX_CHARS = 20_000;
 export type ScriptOutcome = { kind: "output"; text: string } | { kind: "skip"; why: string } | { kind: "failed"; why: string };
 
-export async function runJobScript(job: Job, signal?: AbortSignal, previousRun?: string): Promise<ScriptOutcome> {
+const SCRIPT_BOXED = "(A job's script runs in the sandbox, since nobody is watching it: it reaches only the hosts you allowed under Settings, and writes nothing outside what a crew command in the outpost's folder may.)";
+// What the sandbox's own refusals look like in a script's output: a write it didn't allow, a host it has no network for.
+const SCRIPT_STOPPED = /Operation not permitted|Read-only file system|EPERM|ENOTFOUND|EAI_AGAIN|Could not resolve host/;
+// `o.sandbox` is for the tests: whether this machine has a sandbox.
+export async function runJobScript(job: Job, signal?: AbortSignal, previousRun?: string, o: { sandbox?: boolean } = {}): Promise<ScriptOutcome> {
   if (!job.script?.trim()) return { kind: "skip", why: "no script" };
   if (!scriptApproved(job)) {
     return { kind: "failed", why: `The script of "${job.name}" isn't one you approved (it was added or changed since you last saved the job), so it wasn't run. Open the job under Activity, Scheduled jobs, and approve it, or remove the script.` };
@@ -245,16 +255,23 @@ export async function runJobScript(job: Job, signal?: AbortSignal, previousRun?:
   if (rule?.verdict === "deny") {
     return { kind: "failed", why: `The script of "${job.name}" wasn't run: your rules don't allow commands like this ("${rule.rule}"). Change the script or the rule.` };
   }
+  if (!(o.sandbox ?? sandboxAvailable())) {
+    return { kind: "failed", why: `The script of "${job.name}" wasn't run: nobody is watching a job, so its script runs only inside the sandbox, and this machine has none. ${SANDBOX_NEEDS}` };
+  }
   let exit: ShellExit = { code: null, stdout: "", ended: "It was stopped before it started." };
+  const from = Date.now();
   const said = await runShell(job.script, {
     signal, cwd: CAMP_ROOT, timeoutMs: SCRIPT_TIMEOUT_MS,
     env: { OUTPOST_JOB: job.name, OUTPOST_LAST_RUN: previousRun ?? "" },
-    ...(approvalNow() === "sandbox" && sandboxAvailable() ? { sandbox: sandboxPlanFor(CAMP_ROOT) } : {}),
+    sandbox: sandboxPlanFor(CAMP_ROOT),
     onExit: (e) => { exit = e; },
   });
   if (exit.ended) return { kind: "failed", why: `The script didn't finish. ${said}`.slice(0, 2000) };
-  if (job.skipExit !== undefined && exit.code === job.skipExit) return { kind: "skip", why: `exit code ${exit.code}` };
-  if (exit.code !== 0) return { kind: "failed", why: `The script failed. ${said}`.slice(0, 2000) };
+  // (Its skip code counts as "nothing to do" only where the sandbox didn't stop anything: a
+  // script that skips because it couldn't reach a host would otherwise skip quietly for good.)
+  const stopped = exit.code !== 0 && (refusedSince(from).length > 0 || SCRIPT_STOPPED.test(said));
+  if (job.skipExit !== undefined && exit.code === job.skipExit && !stopped) return { kind: "skip", why: `exit code ${exit.code}` };
+  if (exit.code !== 0) return { kind: "failed", why: `The script failed. ${said}`.slice(0, 1800) + `\n${SCRIPT_BOXED}` };
   const text = exit.stdout.trim();
   if (!text) return { kind: "skip", why: "no output" };
   return { kind: "output", text: text.length > SCRIPT_MAX_CHARS ? `${text.slice(0, SCRIPT_MAX_CHARS)}\n[cut: ${text.length - SCRIPT_MAX_CHARS} more characters]` : text };

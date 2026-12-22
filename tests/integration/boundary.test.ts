@@ -405,7 +405,8 @@ test("the sandbox profile: a linked folder's .outpost/ and .claude/settings*.jso
     assert.doesNotMatch(`/work/project/${p}`, pattern, p);
   }
   assert.ok(profile[rule].includes(String.raw`(regex "^/work/project/packages/app/(\\.[oO]`), "anchored at the linked folder");
-  assert.doesNotMatch(sandboxProfile({ writable: ["/work/project"] }), /[oO]\]\[uU\]/, "no linked folder, no rule");
+  // (The rule's own text, ".outpost" in any case with what follows it: a temp folder whose path has "ou" in it is spelled the same way.)
+  assert.doesNotMatch(sandboxProfile({ writable: ["/work/project"] }), /\[oO\]\[uU\]\[tT\]\[pP\]\[oO\]\[sS\]\[tT\]\(\/\.\*\)\?/, "no linked folder, no rule");
   // Linux: what's there is bound read-only; .claude whole when a settings file is missing, since one can't be made then.
   const held = join(probe || outside, "held");
   mkdirSync(join(held, ".outpost"), { recursive: true });

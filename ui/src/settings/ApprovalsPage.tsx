@@ -8,6 +8,7 @@ import { ask } from "../components/Confirm.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
 import { Banner, Button, Choices, Disclosure, Input, SettingRow, Tag, TagList, TextArea, Toggle } from "../parts/parts.tsx";
 import { CampHooks } from "../panels/Connectors.tsx";
+import { everyFolderNoted } from "../stores/prefs.store.ts";
 
 // away: this browser isn't on the camp's own machine, where a rule can only be made stricter.
 // "shorter": the list may lose lines, not gain them (what's allowed); "longer": the other way
@@ -80,6 +81,21 @@ function AllowedList({ exact, folders, refresh }: { exact: string[]; folders: Ca
   );
 }
 
+// What you allowed with no folder: the lines of your allow-list (where a pattern kept from a card
+// went before approvals were kept by folder) and the commands marked Every folder. Nothing was
+// moved when folders came in, so this says once that they still reach everywhere, until you've
+// said to keep them. Removing is done below, a line at a time.
+function EveryFolderNote({ count }: { count: number }) {
+  const noted = everyFolderNoted.use();
+  if (!count || noted) return null;
+  return (
+    <Banner tone="wait" title={`${count} ${plural(count, "line")} you allowed ${count === 1 ? "applies" : "apply"} in every folder`}
+      actions={<Button small onClick={() => everyFolderNoted.set(true)}>Keep them</Button>}>
+      The lines of your allow-list, and the commands marked {EVERYWHERE} under Always allowed, have no folder: each runs without asking in every linked folder and in this {w("camp")}'s own. What an approval keeps now is kept for the folder it was given in; these were left as they were. Remove the ones you don't want below, or keep them.
+    </Banner>
+  );
+}
+
 export function Approvals({ S, refresh }: { S: CampState; refresh: () => void }) {
   const st = S.settings;
   const noSandbox = S.sandbox.available ? undefined : "Needs macOS (sandbox-exec), or Linux with bubblewrap (bwrap) installed.";
@@ -119,6 +135,7 @@ export function Approvals({ S, refresh }: { S: CampState; refresh: () => void })
       <SettingRow label="Approvals in plain words" help="When a shell command or a connector call waits for you, the smallest model adds a short summary to its card: what it does, what it changes, what it contacts outside this machine, and anything worth a second look. It's a reading aid: it never approves anything, it can be wrong, and what runs is the command on the card. Each summary is one small call (free if your small jobs run on a free model, under Models); the same command isn't summarized twice.">
         <Toggle kind="switch" label={st.plainApprovals ? "On" : "Off"} aria-label="Approvals in plain words" checked={st.plainApprovals} onChange={(ev) => tryIt(() => api("/api/plain-approvals", { on: ev.target.checked }), refresh)} />
       </SettingRow>
+      <EveryFolderNote count={st.allow.length + st.exact.length} />
       <SettingRow label="Your allow-list" help={<>Command prefixes that run without asking, one per line. <code>npm run build</code> also allows <code>npm run build --watch</code>, and <code>*</code> matches anything (<code>npm run test:*</code>). A line here covers a command only as it's written: <code>npm test</code> doesn't allow <code>sudo npm test</code>. A command can be wrapped and still match: a <code>cd</code> into a linked folder first, <code>export PATH=…</code> of the usual tool folders, a <code>TZ=UTC</code>-style prefix, and <code>2&gt;&amp;1 | tail -30; echo "EXIT: $?"</code> after it. Every other part of the command has to match a line here or a built-in safe command, or you're asked. Never run and Always ask win over this list. Test runners run project code the {nameNow("Artificer")} can edit, so add them only if that's fine with you. A line here holds in every folder; in a scheduled job or a trigger, with nobody here, what it allows runs inside the sandbox, and on a machine with no sandbox it isn't run.</>} wide>
         <ListEditor label="Allowed command prefixes" value={st.allow} placeholder={"npm run build\npytest"} onSave={(allow) => tryIt(() => api("/api/shell", { allow }), refresh)} away={away ? "shorter" : undefined} />
       </SettingRow>

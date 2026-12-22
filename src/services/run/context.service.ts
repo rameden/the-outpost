@@ -95,6 +95,11 @@ const NOBODYS = new AbortController().signal; // of a run nobody can stop: never
 // The run's own signal behind one made for work a CLI's call asked for; any other signal is its own.
 export const runSignal = (signal: AbortSignal): AbortSignal => runOf.get(signal) ?? signal;
 export const isUnattended = () => store.getStore()?.unattended ?? false;
+// Whether somebody may not be there: an unattended run, and anything that runs outside a run, where
+// nothing says. For what must not be got wrong when it isn't known: whether the folder's own code
+// runs in the sandbox (verify.service.ts, hooks.service.ts), and whose words the crew is handed
+// (prtool.tool.ts). isUnattended is for the rest: whether to ask, or refuse at once.
+export const maybeUnattended = () => { const c = store.getStore(); return !c || !!c.unattended; };
 // One key per running agent: its quest, else its expedition. Used to tell quests apart when they touch the same file.
 export const currentRunKey = () => store.getStore()?.questId ?? store.getStore()?.expeditionId ?? "solo";
 

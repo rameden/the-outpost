@@ -88,6 +88,30 @@ test("an always-allowed command shows the folder it holds in, and is removed fro
   expect(posts).toEqual([{ path: "/api/shell", body: { exact: [] } }, { path: "/api/shell/forget", body: { all: true } }]);
 });
 
+test("what was allowed with no folder is said once: it applies in every folder, until you say to keep it", async () => {
+  localStorage.removeItem("camp-every-folder-noted");
+  // Nothing without a folder: nothing to say.
+  show("approvals", camp({ allow: [], exact: [], allowedIn: [{ folder: "/code/web", where: "links/web", allow: ["npm test *"], exact: [] }] }));
+  expect(screen.queryByText(/in every folder$/)).toBeNull();
+  cleanup();
+  // One line of the allow-list and one command kept before folders: both count.
+  show("approvals");
+  const note = screen.getByText("2 lines you allowed apply in every folder").closest(".pc-banner") as HTMLElement;
+  expect(note.textContent).toMatch(/have no folder: each runs without asking in every linked folder .* Remove the ones you don't want below, or keep them\./);
+  await act(async () => { fireEvent.click(within(note).getByRole("button", { name: "Keep them" })); });
+  expect(screen.queryByText("2 lines you allowed apply in every folder")).toBeNull();
+  expect(posts).toEqual([]); // nothing is moved or removed by keeping them
+  // And it stays said: opened again, it isn't shown.
+  cleanup();
+  show("approvals");
+  expect(screen.queryByText("2 lines you allowed apply in every folder")).toBeNull();
+  localStorage.removeItem("camp-every-folder-noted");
+  cleanup();
+  show("approvals", camp({ allow: [], exact: ["pnpm lint"] }));
+  expect(screen.getByText("1 line you allowed applies in every folder")).toBeTruthy();
+  localStorage.removeItem("camp-every-folder-noted");
+});
+
 test("the sandbox level is off where the sandbox isn't available", () => {
   const S = { ...camp(), sandbox: { on: false, available: false } } as CampState;
   show("approvals", S);

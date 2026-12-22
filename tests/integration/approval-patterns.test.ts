@@ -302,3 +302,50 @@ test("a settings file edited by hand allows nothing by a line that isn't one", a
   delete s.shell.folders;
   writeFileSync(SETTINGS_PATH, JSON.stringify(s));
 });
+
+// ---------- git's own options, and the git commands that run what they're told ----------
+test("a line doesn't cover git with a setting on it, wherever the setting sits before the command", async () => {
+  await lists({ allow: ["git *"] }); await forgetShellAllowed();
+  // (Once only "-C <folder>" was stepped over on the way to the command, so "rebase" behind any other option went unseen.)
+  for (const cmd of [
+    "git -c a=b rebase -x 'touch m' main", "git --work-tree . rebase -x true main", "git --git-dir .git --work-tree . rebase main", "git --namespace n rebase main",
+    "git --no-pager -C web rebase -x true main", "git -c alias.x=!touch x", "git -c core.pager=less log", "git -c core.hooksPath=hooks commit -m x",
+    "git --config-env=core.pager=PAGER log", "git --config-env core.pager=PAGER log", "git --exec-path=/tmp/bin status", "git --exec-path /tmp/bin status",
+  ]) assert.equal(auto(cmd), null, cmd);
+  // The options that only say where to work or how to print still pass.
+  for (const cmd of ["git -C web commit -m x", "git --no-pager log", "git -C web --no-pager diff"]) assert.notEqual(auto(cmd), null, cmd);
+  await lists({});
+});
+
+test("nor the git commands that write where they're told, run a program they're handed or set one up", async () => {
+  await lists({ allow: ["git *", "git archive *", "git config *", "git bisect *"] }); await forgetShellAllowed();
+  for (const cmd of [
+    "git archive -o notes/x HEAD", "git archive --output=notes/x HEAD", "git archive HEAD", "git format-patch -o out HEAD~1", "git bundle create x.bundle HEAD",
+    "git bisect run ./check.sh", "git submodule foreach touch x", "git filter-branch --tree-filter true", "git difftool -x cat", "git mergetool",
+    "git config core.pager cat", "git config alias.x !touch", "git hook run pre-commit", "git maintenance start", "git for-each-repo --config=x status",
+    "git ls-remote ext::sh", "git fetch ext::sh", "git clone --template=notes/t url there", "git init --templ=notes/t", "git grep -Oless needle", "git grep -nOless needle",
+  ]) assert.equal(auto(cmd), null, cmd);
+  // What a broad line is for still runs on it: options that look alike elsewhere aren't taken for these.
+  for (const cmd of ["git add -A", "git commit -m x", "git commit -c HEAD", "git checkout main", "git fetch origin", "git grep -n needle", "git stash", "git log -c", "git ls-files -o"]) assert.notEqual(auto(cmd), null, cmd);
+  // (wc -c counts bytes: the word isn't git's setting there.)
+  assert.equal(auto("wc -c a.txt"), "builtin");
+  await lists({});
+});
+
+// ---------- where a line runs ----------
+test("where a line runs is read one way: it stays, it goes to one folder first, or it can't be told", async () => {
+  const { placeOf } = await import("../../src/services/run/shell.service.ts");
+  for (const cmd of ["npm test", "npm test 2>&1 | tail -3; echo done", "echo a > b.txt", "ls $(pwd)", "echo cdrom", "npm run cd:check"]) assert.deepEqual(placeOf(cmd), { stays: true }, cmd);
+  for (const cmd of ["cd web && npm test", "cd web 2>/dev/null && npm test", "cd web >/dev/null && npm test", "cd web 2>&1 && npm test", "cd web'' && npm test", "cd 'web' && npm test",
+    "cd web && a && b | c", "cd web && npm test; echo \"EXIT: $?\"", "cd web && npm test || echo failed"]) assert.deepEqual(placeOf(cmd), { cd: "web" }, cmd);
+  for (const cmd of ["cd web; npm test", "cd web >/dev/null; npm test", "cd web || npm test", "cd web | npm test", "cd web", "cd web && true; npm test", "cd web && a || b",
+    "cd web && npm test && cd .. && npm test", "npm test && cd web", "pushd web && npm test", "cd web && popd", "cd web\nnpm test", "cd $HOME && ls", "cd ~ && ls", "cd - && ls", "cd a b && ls",
+    "(cd web && npm test)", "echo $(cd web && pwd)", "cd web && npm test > out.txt", "env cd web && ls"]) assert.equal(placeOf(cmd), null, cmd);
+  // A cd in any shape but the one is no wrapper, whatever the caller says of its folder.
+  await lists({ allow: ["npm test"] }); await forgetShellAllowed();
+  const anywhere = (cmd: string) => autoApproval(cmd, { cdOk: () => true });
+  assert.equal(anywhere("cd web && npm test"), "yours");
+  assert.equal(anywhere("cd web 2>/dev/null && npm test"), "yours");
+  for (const cmd of ["cd web; npm test", "cd web >/dev/null; npm test", "cd web || npm test", "cd web && true; npm test", "npm test && cd web && npm test"]) assert.equal(anywhere(cmd), null, cmd);
+  await lists({});
+});

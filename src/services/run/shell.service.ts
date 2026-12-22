@@ -44,7 +44,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { shellSettings, approvalLevel, skillCommands, type ApprovalLevel } from "../outposts/settings.service.js";
-import { currentProjectId, isUnattended } from "./context.service.js";
+import { currentProjectId, maybeUnattended } from "./context.service.js";
 import { sandboxAvailable } from "./sandbox.service.js";
 import { getProject } from "../projects/conversations.service.js";
 import { refusedGitArgs, type GitSub } from "./gitflags.service.js";
@@ -88,7 +88,11 @@ export function approvedSkillPrefixes(): string[] {
 const UNSAFE_CHARS = /[;&|<>`$(){}\n\r\\]/;
 // find can delete or run commands; git can be told to run a pager or editor.
 // wc --files0-from reads the files a list names, wherever they are.
-const UNSAFE_ARGS = /(^|\s)(-exec|-execdir|-delete|-ok|-okdir|-fprint\S*|-fls|--output|-o\s|--exec|-c\s|--config|--ext-diff|--textconv|--files0-from)(\s|=|$)/;
+// (Not -o or -c by themselves: they are wc's byte count, git ls-files' untracked files and a
+// test runner's config as often as an output file or a git setting. This pattern once named both,
+// in a form that only matched them as a line's last word. What they were there for is asked
+// about by name instead: git's own -c, and the git commands that write where -o says, in staysAsked.)
+const UNSAFE_ARGS = /(^|\s)(-exec|-execdir|-delete|-ok|-okdir|-fprint\S*|-fls|--output|--exec|--config|--ext-diff|--textconv|--files0-from)(\s|=|$)/;
 // GNU's tools and git take any start of a long option that could only be that one: wc --files0=list
 // is --files0-from, date --se=… sets the clock. So a start of one of these counts as it.
 const UNSAFE_LONG: Record<string, string[]> = { wc: ["files0-from"], date: ["set"], git: ["output", "exec", "config", "ext-diff", "textconv", "open-files-in-pager", "upload-pack", "receive-pack"] };
@@ -363,7 +367,8 @@ function gitFlagsOk(words: string[]): boolean {
 //                says so (a PATH being set), $PATH and $HOME
 // Each part comes back as its words with the quotes taken off, and the redirects above dropped.
 // vars: it uses one of the variables the reader lets through. literal$: a $ that was inside '…', so it is text, not a variable.
-export type ShellPart = { words: string[]; vars: boolean; literal$: boolean };
+// after: the operator that joins it to the part before it (none for the first).
+export type ShellPart = { words: string[]; vars: boolean; literal$: boolean; after?: ";" | "&&" | "||" | "|" };
 const HARMLESS_REDIRECTS = ["2>&1", "2>/dev/null", ">/dev/null", "1>/dev/null"];
 export function splitWrapped(command: string): ShellPart[] | null {
   const src = command.trim();
@@ -372,7 +377,8 @@ export function splitWrapped(command: string): ShellPart[] | null {
   let words: string[] = [], vars = false, literal$ = false;
   let word: string | null = null; // the word being read (null between words)
   const endWord = () => { if (word !== null) { words.push(word); word = null; } };
-  const endPart = () => { endWord(); if (!words.length) return false; parts.push({ words, vars, literal$ }); words = []; vars = false; literal$ = false; return true; };
+  let after: ShellPart["after"];
+  const endPart = (op?: ShellPart["after"]) => { endWord(); if (!words.length) return false; parts.push({ words, vars, literal$, ...(after ? { after } : {}) }); words = []; vars = false; literal$ = false; after = op; return true; };
   // A $ the reader lets through, kept as written: $? and $NAME / ${NAME} for PATH and HOME.
   const variable = (at: number): string | null => src.slice(at).match(/^\$(\?|PATH\b|HOME\b|\{PATH\}|\{HOME\})/)?.[0] ?? null;
   for (let i = 0; i < src.length; i++) {
@@ -395,11 +401,11 @@ export function splitWrapped(command: string): ShellPart[] | null {
       }
     } else if (c === " " || c === "\t") endWord();
     else if (c === "$") { const v = variable(i); if (!v) return null; word = (word ?? "") + v; vars = true; i += v.length - 1; }
-    else if (c === ";") { if (!endPart()) return null; }
+    else if (c === ";") { if (!endPart(";")) return null; }
     else if (c === "&" || c === "|") {
       if (src[i + 1] !== c && c === "&") return null;          // a lone &: something left running behind
       if (c === "|" && src[i + 1] === "&") return null;        // |&
-      if (!endPart()) return null;
+      if (!endPart(src[i + 1] === c ? (c === "&" ? "&&" : "||") : "|")) return null;
       if (src[i + 1] === c) i++;
     } else if (word === null && HARMLESS_REDIRECTS.some((r) => src.startsWith(r, i) && /^([\s;|]|&&|$)/.test(src.slice(i + r.length)))) {
       i += HARMLESS_REDIRECTS.find((r) => src.startsWith(r, i) && /^([\s;|]|&&|$)/.test(src.slice(i + r.length)))!.length - 1;
@@ -443,6 +449,34 @@ function pathValueOk(value: string): boolean {
 //   tail / head            with a line or byte count and no file: they read what's piped to them
 //   true
 export type AutoOpts = { cdOk?: (folder: string) => boolean; folder?: string; sandbox?: boolean };
+
+// Where a line's commands run, as far as its words say. This is the one reading of it: the
+// approval below goes by it, and so does the folder an approval is looked up and kept for
+// (tools.tool.ts), so the two can't come to different folders for the same line.
+//   stays   it changes folder nowhere: it runs where it was started
+//   cd      it goes to one folder first and runs everything there: "cd <folder> && …", the folder
+//           a plain path, and nothing but an echo after a ; or || (a "cd" that fails stops what
+//           && joins to it, and nothing else; what comes after a ; runs wherever the shell then is)
+//   null    it can't be told: a "cd" in any other shape (cd x; …, cd x | …, cd x || …, one that
+//           isn't first, pushd and popd), or a line that can't be read in full and has one in it
+// A redirect on the "cd" itself (cd web 2>/dev/null && …) and quotes round its folder change
+// nothing about where it goes, and the reader has already taken them off.
+const MOVES = new Set(["cd", "pushd", "popd"]);
+const MOVES_TEXT = /(^|[\s;&|(){}`'"])(cd|pushd|popd)([\s;&|)'"]|$)/;
+export type Place = { stays: true } | { cd: string };
+export function placeOf(command: string): Place | null {
+  const parts = splitWrapped(command);
+  if (!parts) return MOVES_TEXT.test(command) ? null : { stays: true };
+  const moves = (p: ShellPart) => p.words.some((w) => MOVES.has(w));
+  if (!parts.some(moves)) return { stays: true };
+  const [first, ...rest] = parts;
+  if (first.words[0] !== "cd" || first.words.length !== 2 || first.vars || /^-|[~*?[]/.test(first.words[1]) || !first.words[1]) return null;
+  if (!rest.length || rest[0].after !== "&&" || rest.some(moves)) return null;
+  // After a ; or || only what does nothing wherever it runs (echo "EXIT: $?", true).
+  const loose = rest.findIndex((p) => p.after === ";" || p.after === "||");
+  if (loose >= 0 && rest.slice(loose).some((p) => !wrapperPart(p, false, {}))) return null;
+  return { cd: first.words[1] };
+}
 function wrapperPart(part: ShellPart, first: boolean, o: AutoOpts): boolean {
   const [cmd, ...args] = part.words;
   // echo prints its words. A * ? [ or ~ would have the shell fill in file names first, so those ask.
@@ -450,6 +484,7 @@ function wrapperPart(part: ShellPart, first: boolean, o: AutoOpts): boolean {
   if (part.vars && cmd !== "export") return false; // $? is for echo; $PATH and $HOME for a PATH
   if (cmd === "true") return args.length === 0;
   // A plain path only: the shell would fill in ~ * ? [ itself, and the caller is asked about the text as written.
+  // (Only as the line's one move, "cd <folder> && …": wrappedApproval has asked placeOf.)
   if (cmd === "cd") return first && args.length === 1 && !/^-|[~*?[]/.test(args[0]) && !!o.cdOk?.(args[0]);
   if (cmd === "export") return !part.literal$ && args.length === 1 && args[0].startsWith("PATH=") && pathValueOk(args[0].slice(5));
   if (cmd === "set") return args.length > 0 && /^( (-[eu]+|-[eu]*o pipefail))+$/.test(" " + args.join(" "));
@@ -545,16 +580,37 @@ function simpleApproval(cmd: string, yours: string[]): "builtin" | "yours" | nul
 //     well, and git refuses an "exec" line there.)
 //   - git apply --unsafe-paths (writes outside the folder) and --build-fake-ancestor (writes the
 //     file it names), by any start of their names
+//   - git with a setting on the line (-c, --config-env) or --exec-path: either can name a program
+//   - git archive, format-patch and bundle: each writes the file or folder it's told to (-o)
+const GIT_TAKES_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix"]);
+const GIT_SETS = ["-c", "--config-env", "--exec-path"];
+const GIT_WRITES_WHERE_TOLD = new Set(["archive", "format-patch", "bundle"]);
+//   - the git commands that run a program they're handed, or set one up for a later git to run:
+//     bisect (run), submodule (foreach), filter-branch, difftool and mergetool (-x, the tool a
+//     setting names), config (an alias, a pager, an editor, where hooks are), hook (run),
+//     maintenance (start puts a job in launchd or cron), for-each-repo, and the ones that serve or
+//     send (daemon, instaweb, send-email, imap-send, the bridges to other systems)
+//   - a git command with an address that is itself a command line (ext::sh -c …), a --template
+//     folder (clone and init copy its hooks into the new repository, and the checkout runs them),
+//     or grep's -O, which opens what it finds in a program
+const GIT_RUNS_WHAT_TOLD = new Set(["bisect", "submodule", "filter-branch", "filter-repo", "difftool", "mergetool", "config", "hook", "maintenance", "for-each-repo",
+  "daemon", "instaweb", "send-email", "imap-send", "p4", "svn", "cvsserver", "shell", "gui", "citool", "credential", "fast-import", "remote-ext", "remote-fd"]);
 const GIT_DATA = /(^|[/=:])\.git(\/|$)/i;
 const APPLY_LEAVES = ["unsafe-paths", "build-fake-ancestor"];
 function staysAsked(words: string[]): boolean {
   if (words.slice(1).some((w) => GIT_DATA.test(w))) return true;
   if (words[0] !== "git") return false;
-  // (What git does is its first word that isn't an option of git's own: git -C web rebase …)
-  const at = words.findIndex((a, k) => k > 0 && !a.startsWith("-") && words[k - 1] !== "-C");
+  // What git does is its first word that isn't an option of git's own, or the value of one:
+  // git -C web rebase …, git --work-tree . rebase …
+  const at = words.findIndex((a, k) => k > 0 && !a.startsWith("-") && !GIT_TAKES_VALUE.has(words[k - 1]));
+  // A setting given on the line can name a program (git -c alias.x='!cmd' x, -c core.pager=…),
+  // and --exec-path says where git's own programs are found.
+  if (words.slice(1, at < 0 ? undefined : at).some((a) => GIT_SETS.some((o) => a === o || a.startsWith(o + "=")))) return true;
   if (at < 0) return false;
   const sub = words[at], args = words.slice(at + 1);
-  if (sub === "mv" || sub === "rebase") return true;
+  if (sub === "mv" || sub === "rebase" || GIT_WRITES_WHERE_TOLD.has(sub) || GIT_RUNS_WHAT_TOLD.has(sub)) return true;
+  if (args.some((a) => /(^|=)ext::/i.test(a) || (/^--te/.test(a) && "--template".startsWith(a.split("=")[0])))) return true;
+  if (sub === "grep" && args.some((a) => /^-[a-zA-Z]*O/.test(a) && !a.startsWith("--"))) return true;
   if (sub === "apply") return args.some((a) => { const m = /^--([\w-]+)/.exec(a); return !!m && APPLY_LEAVES.some((full) => full.startsWith(m[1])); });
   return false;
 }
@@ -566,8 +622,12 @@ function staysAsked(words: string[]): boolean {
 function wrappedApproval(command: string, yours: string[], o: AutoOpts): "builtin" | "yours" | null {
   const parts = splitWrapped(command);
   if (!parts) return null;
+  // A line that moves somewhere is read as doing so only in the one shape where it's known where
+  // everything after it runs (placeOf): any other "cd" is no wrapper, and the line asks.
+  const place = placeOf(command);
   const run: string[] = []; // the parts that aren't wrappers, as text
   for (const [i, part] of parts.entries()) {
+    if (part.words[0] === "cd" && !(place && "cd" in place)) return null;
     if (wrapperPart(part, i === 0, o)) continue;
     if (part.vars) return null;
     run.push(withoutEnv(part.words).join(" ").replace(/\s+/g, " ").trim());
@@ -597,14 +657,18 @@ export type Approval = { by: "builtin" } | { by: "yours"; scope: "folder" | "eve
 //   "everywhere"  a line with no folder: one you wrote in Settings, or kept before folders were saved
 //   "skill"       a command you approved for an imported skill (its own approval, pinned to the script)
 // What you allowed, you allowed with you here. In a run nobody is watching (a job, a trigger, the
-// watcher) a command you allowed runs only inside the sandbox (tools.tool.ts puts it there), as
-// the folder's checks and hooks do (verify.service.ts, hooks.service.ts): the command is yours,
-// what it runs is the folder's code, which that run may just have changed. On a machine with no
+// watcher), and outside any run, where nothing says who is there (maybeUnattended), a command you
+// allowed runs only inside the sandbox (tools.tool.ts puts it there): the command is yours, what
+// it runs is the folder's code, which that run may just have changed. On a machine with no
 // sandbox, then, nothing you allowed applies to such a run: approvalOf says so, and coveredBy is
 // the same answer without that, for saying why a command wasn't run.
+// (What the outpost runs by itself in such a run: a new worktree's setup commands and a job's
+// script are held to the same, in setup.service.ts and scheduler.service.ts. The folder's checks
+// and the camp's own hooks are not at this commit: verify.service.ts and hooks.service.ts put
+// them in the sandbox only where sandboxOn() says so, which at the Ask and Safe levels it doesn't.)
 export function approvalOf(command: string, o: AutoOpts = {}): Approval | null {
   const a = coveredBy(command, o);
-  return a?.by === "yours" && isUnattended() && !(o.sandbox ?? sandboxAvailable()) ? null : a;
+  return a?.by === "yours" && maybeUnattended() && !(o.sandbox ?? sandboxAvailable()) ? null : a;
 }
 export function coveredBy(command: string, o: AutoOpts = {}): Approval | null {
   const s = shellSettings();
@@ -629,6 +693,21 @@ export function coveredBy(command: string, o: AutoOpts = {}): Approval | null {
   if (verdict === null && (verdict = read([...folder, ...skill, ...(s.allow ?? [])])) === "yours") return { by: "yours", scope: "everywhere" };
   // A built-in one runs unasked only if the reader finds the same thing in the line as it was matched on.
   return verdict === "builtin" && readsAsBuiltin(command) ? { by: "builtin" } : null;
+}
+// Whether a line runs git, and whether in the repository of the folder it runs in: for what has
+// to know which repository's hooks a git command would run (tools.tool.ts). "elsewhere": it names
+// another repository (-C, --git-dir, --work-tree, GIT_DIR=…), or it can't be read well enough to say.
+const GIT_ELSEWHERE = /^(-C|--git-dir|--work-tree)(=|$)|^GIT_(DIR|WORK_TREE|COMMON_DIR|CONFIG\w*|EXEC_PATH)=/;
+export function gitIn(command: string): "none" | "here" | "elsewhere" {
+  const parts = splitWrapped(command);
+  if (!parts) return /(^|[^\w.-])git([^\w.-]|$)/.test(command) ? "elsewhere" : "none";
+  let found: "none" | "here" | "elsewhere" = "none";
+  for (const p of parts) {
+    if (!p.words.some((w) => w === "git" || w.endsWith("/git"))) continue;
+    if (p.vars || p.words.some((w) => GIT_ELSEWHERE.test(w))) return "elsewhere";
+    found = "here";
+  }
+  return found;
 }
 export const autoApproval = (command: string, o: AutoOpts = {}): "builtin" | "yours" | null => approvalOf(command, o)?.by ?? null;
 export const isAutoApproved = (command: string): boolean => autoApproval(command) !== null;

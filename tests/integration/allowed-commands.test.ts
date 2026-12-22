@@ -9,7 +9,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
@@ -29,6 +29,9 @@ const asked: string[] = [];
 let answer = "n";
 setAsker(async (q) => { asked.push(q.body); return answer; });
 const unattended = <T>(fn: () => Promise<T>) => withExpedition({ id: "job", unattended: true } as any, fn);
+// "With you here" is a run that isn't marked unattended. A call from outside any run isn't that:
+// nothing says who is there, so it's held to what an unattended run is (the last tests here).
+const here = <T>(fn: () => Promise<T>) => withExpedition({ id: "chat" } as any, fn);
 const lists = (l: { allow?: string[]; exact?: string[] } = {}) => setShellLists({ allow: [], deny: [], ask: [], exact: [], ...l });
 const dir = (name: string) => { const d = realpathSync.native(mkdtempSync(join(tmpdir(), `outpost-allowed-${name}-`))); return d; };
 
@@ -53,7 +56,8 @@ test("the folder an approval is kept for is the project, not the exact folder or
 
 test("\"Always allow\" on a card is kept for the folder the command ran in, and asks in the next one", async () => {
   await lists(); await forgetShellAllowed();
-  const bash = bashFor("artificer").run!;
+  const run = bashFor("artificer").run!;
+  const bash = (input: Parameters<typeof run>[0]) => here(() => run(input));
   asked.length = 0; answer = "a";
   assert.match(String(await bash({ command: "echo one > made.txt", cwd: `links/${webLink.name}` })), /no output/);
   assert.equal(asked.length, 1);
@@ -80,7 +84,7 @@ test("\"Always allow\" on a card is kept for the folder the command ran in, and 
 test("with you here, a command you allowed runs as you approved it", async () => {
   await lists({ exact: [MARK("attended")] }); await forgetShellAllowed();
   answer = "n"; asked.length = 0;
-  await bashFor("artificer").run!({ command: MARK("attended") });
+  await here(() => bashFor("artificer").run!({ command: MARK("attended") }));
   assert.ok(existsSync(mark("attended")));
   assert.equal(asked.length, 0);
 });
@@ -105,7 +109,7 @@ test("with nobody here, it runs in the sandbox where the machine has one", { ski
     // The feed says the sandbox stopped it, with the mark a stopped check has.
     assert.match(notices.join("\n"), /^⊘ touch skills\/by-skill \(the sandbox stopped it: nobody is watching this run/m);
     // With you here the skill's command runs as you approved it.
-    await bash({ command: "touch skills/by-skill" });
+    await here(() => bash({ command: "touch skills/by-skill" }));
     assert.ok(existsSync(mark("by-skill")));
     // What the sandbox allows still works: the project itself is writable.
     await lists({ exact: ["echo made > in-project.txt"] });
@@ -124,7 +128,7 @@ test("with nobody here and no sandbox, nothing you allowed runs: no folder, this
   const bash = bashFor("artificer", "Artificer", { sandbox: () => false }).run!;
   asked.length = 0;
   try {
-    // Said as the checks and hooks say it (verify.service.ts, hooks.service.ts), with what the sandbox needs.
+    // Said with what the sandbox needs, so the reader knows what to install.
     const NONE = /^Not run: nobody is watching this run, so a command you allowed runs only inside the sandbox, and this machine has none\. The sandbox needs /;
     for (const command of [MARK("no-folder"), "touch skills/by-pattern", MARK("this-folder"), "touch skills/by-skill-2"]) assert.match(String(await unattended(() => bash({ command }))), NONE, command);
     // One kept for another folder was never allowed here: it's a command nobody is there to approve.
@@ -133,10 +137,222 @@ test("with nobody here and no sandbox, nothing you allowed runs: no folder, this
     assert.equal(notices.filter((n) => /^⊘ .*\(not run: nobody is watching this run/.test(n)).length, 4, notices.join("\n"));
     assert.equal(asked.length, 0, "nobody is asked in a run nobody is watching");
     // With you here they run as approved, sandbox or none.
-    await bash({ command: MARK("no-folder") });
-    await bash({ command: MARK("this-folder") });
+    await here(() => bash({ command: MARK("no-folder") }));
+    await here(() => bash({ command: MARK("this-folder") }));
     assert.ok(existsSync(mark("no-folder")) && existsSync(mark("this-folder")));
   } finally { off(); await setSkillCommands("someone/kit", null); }
+});
+
+// ---------- a call from outside any run ----------
+test("outside any run nothing says who is there, so what you allowed is held to the sandbox there too", async () => {
+  await lists({ exact: [MARK("nobody-says")] }); await forgetShellAllowed();
+  answer = "n"; asked.length = 0;
+  if (sandboxKind()) {
+    const out = String(await bashFor("artificer").run!({ command: MARK("nobody-says") }));
+    assert.ok(!existsSync(mark("nobody-says")), "it ran outside the sandbox");
+    assert.match(out, /Ran in the sandbox/);
+    assert.equal(asked.length, 0);
+  }
+  // No sandbox: it isn't run on your say-so. Nothing says nobody is there either, so it asks.
+  assert.match(String(await bashFor("artificer", "Artificer", { sandbox: () => false }).run!({ command: MARK("nobody-says") })), /declined/);
+  assert.equal(asked.length, 1);
+  assert.ok(!existsSync(mark("nobody-says")));
+});
+
+// ---------- where a command runs ----------
+// One reading decides both whether a leading "cd" is a harmless wrapper and which folder's
+// approvals the command is looked up under. Each spelling below was read as "goes to that
+// folder" by the approval and as "stays where it started" by the lookup.
+const { allowShellPattern } = await import("../../src/services/outposts/settings.service.ts");
+const { runsIn } = await import("../../src/tools/tools.tool.ts");
+const { placeOf } = await import("../../src/services/run/shell.service.ts");
+const cdSpellings = (to: string, then: string) => [
+  `cd ${to} && ${then}`, `cd ${to} 2>/dev/null && ${then}`, `cd ${to} >/dev/null && ${then}`, `cd ${to} 2>&1 && ${then}`,
+  `cd ${to}'' && ${then}`, `cd "${to}" && ${then}`, `cd '${to}' && ${then}`, `  cd   ${to}  &&  ${then}`,
+];
+
+test("an approval kept for one folder doesn't cover a command that goes to another, however the cd is written", async () => {
+  await lists(); await forgetShellAllowed();
+  await allowShellPattern("touch *", web);
+  const run = bashFor("artificer").run!;
+  const bash = (input: Parameters<typeof run>[0]) => here(() => run(input));
+  answer = "n"; asked.length = 0;
+  // Started in web (whose approval covers "touch *"), gone to api: api's approvals are the ones asked, and it has none.
+  for (const [i, command] of cdSpellings(api, "touch crossed.txt").entries()) {
+    assert.equal(runsIn(command, web), api, command);
+    assert.match(String(await bash({ command, cwd: `links/${webLink.name}` })), /declined/, command);
+    assert.equal(asked.length, i + 1, command);
+  }
+  assert.ok(!existsSync(join(api, "crossed.txt")));
+  // The same lines the other way round: started anywhere, gone to web, they run on web's approval.
+  asked.length = 0;
+  for (const command of cdSpellings(web, "touch went.txt")) {
+    rmSync(join(web, "went.txt"), { force: true });
+    await bash({ command, cwd: `links/${apiLink.name}` });
+    assert.ok(existsSync(join(web, "went.txt")), command);
+  }
+  assert.equal(asked.length, 0);
+});
+
+test("a cd that may not be where the rest runs is no wrapper: the command asks, whichever folder allowed it", async () => {
+  await lists(); await forgetShellAllowed();
+  await allowShellPattern("touch *", web);
+  await allowShellPattern("touch *", camp);
+  const run = bashFor("artificer").run!;
+  const bash = (input: Parameters<typeof run>[0]) => here(() => run(input));
+  answer = "n"; asked.length = 0;
+  // links/<name> is a camp path, not a folder a shell can go to: the cd fails and the ; carries on in the outpost's folder.
+  const loose = [
+    `cd links/${webLink.name} ; touch stray.txt`, `cd links/${webLink.name} && touch stray.txt`,
+    `cd ${web}; touch stray.txt`, `cd ${web} >/dev/null; touch stray.txt`, `cd ${web} || touch stray.txt`, `cd ${web} | touch stray.txt`,
+    `cd ${web} && true; touch stray.txt`, `cd ${web}\ntouch stray.txt`, `cd ${join(web, "no-such-folder")} && touch stray.txt`,
+    `touch a.txt && cd ${web} && touch stray.txt`, `pushd ${web} && touch stray.txt`, `(cd ${web} && touch stray.txt)`,
+  ];
+  for (const [i, command] of loose.entries()) {
+    assert.equal(runsIn(command, camp), null, command);
+    assert.match(String(await bash({ command })), /declined/, command);
+    assert.equal(asked.length, i + 1, command);
+  }
+  assert.ok(!existsSync(join(camp, "stray.txt")) && !existsSync(join(web, "stray.txt")));
+  // What's left after a ; may only be an echo, which does the same wherever it runs.
+  assert.deepEqual(placeOf(`cd ${web} && touch ok.txt 2>&1 | tail -3; echo "EXIT: $?"`), { cd: web });
+  await bash({ command: `cd ${web} && touch ok.txt 2>&1 | tail -3; echo "EXIT: $?"` });
+  assert.ok(existsSync(join(web, "ok.txt")));
+  assert.equal(asked.length, loose.length);
+  // With CDPATH set a bare name may be found somewhere else first.
+  mkdirSync(join(web, "sub"), { recursive: true });
+  assert.equal(runsIn("cd sub && touch x", web), join(web, "sub"));
+  process.env.CDPATH = api;
+  try { assert.equal(runsIn("cd sub && touch x", web), null); assert.equal(runsIn("cd ./sub && touch x", web), join(web, "sub")); }
+  finally { delete process.env.CDPATH; }
+});
+
+test("\"Always allow\" on a card is kept for the folder the command goes to, and not at all where that can't be told", async () => {
+  await lists(); await forgetShellAllowed();
+  const run = bashFor("artificer").run!;
+  const bash = (input: Parameters<typeof run>[0]) => here(() => run(input));
+  const offered: (string | undefined)[] = [];
+  setAsker(async (q) => { asked.push(q.body); offered.push((q as { like?: string }).like); return answer; });
+  const notices: string[] = [];
+  const off = onEvent((e) => { if (e.type === "notice") notices.push(e.text); });
+  try {
+    asked.length = 0; answer = "a";
+    const filed = `cd ${api} 2>/dev/null && mkdir -p filed`;
+    await bash({ command: filed, cwd: `links/${webLink.name}` });
+    assert.deepEqual(shellSettings().folders, { [api]: { exact: [filed] } }, "kept for the folder it ran in, not the one it started in");
+    answer = "like:npm run lint *";
+    await bash({ command: `cd ${api} >/dev/null && npm run lint --silent`, cwd: `links/${webLink.name}` });
+    assert.equal(offered.at(-1), "npm run lint *");
+    assert.deepEqual(shellSettings().folders?.[api], { exact: [filed], allow: ["npm run lint *"] });
+    assert.equal(shellSettings().folders?.[web], undefined);
+    // Asked again from another start, it is the same folder's: not asked.
+    asked.length = 0; answer = "n";
+    await bash({ command: filed });
+    await bash({ command: "npm run lint --quiet", cwd: `links/${apiLink.name}` });
+    assert.equal(asked.length, 0);
+    assert.match(String(await bash({ command: "npm run lint --quiet", cwd: `links/${webLink.name}` })), /declined/);
+    // Where it runs can't be told: it runs this once on your yes, nothing is kept, no pattern is offered, and a notice says why.
+    // (So is a line that goes somewhere and can't be read in full: a redirect to a file, here.)
+    for (const command of [`cd ${web}; echo loose > loose.txt`, `cd ${web}; npm run lint --silent`, `cd ${web} && echo loose > unread.txt`]) {
+      answer = "a"; offered.length = 0; notices.length = 0;
+      await bash({ command });
+      assert.equal(offered[0], undefined, "no pattern is offered for it");
+      assert.match(notices.join("\n"), /Ran it this once\. It wasn't kept: an approval is kept for the folder a command runs in, and where this one runs can't be told/);
+    }
+    assert.ok(existsSync(join(web, "loose.txt")));
+    assert.deepEqual(Object.keys(shellSettings().folders ?? {}), [api]);
+    assert.deepEqual(shellSettings().exact ?? [], []);
+  } finally { off(); setAsker(async (q) => { asked.push(q.body); return answer; }); }
+});
+
+test("with nobody here, the sandbox is planned for the folder the allowed command goes to", { skip: sandboxKind() ? false : "no sandbox on this machine" }, async () => {
+  await lists(); await forgetShellAllowed();
+  await allowShellPattern("touch *", api);
+  const bash = bashFor("artificer").run!;
+  asked.length = 0;
+  // Planned for web, where it starts, the sandbox would keep it from writing in api.
+  const out = String(await unattended(() => bash({ command: `cd ${api} 2>/dev/null && touch boxed.txt`, cwd: `links/${webLink.name}` })));
+  assert.ok(existsSync(join(api, "boxed.txt")), out);
+  // And it is the sandbox: what's outside api isn't written.
+  await allowShellPattern("touch *", web);
+  await unattended(() => bash({ command: `cd ${web} && touch "$OUTPOST/skills/boxed-out"`, cwd: `links/${apiLink.name}` }));
+  assert.ok(!existsSync(mark("boxed-out")));
+  assert.equal(asked.length, 0);
+});
+
+// ---------- git hooks the crew can write ----------
+// A repository whose hooks are project files (core.hooksPath, as husky sets it): a git command
+// you allowed would run them as you, so with you here it asks all the same.
+function hookedRepo(how: "hooksPath" | "linked" | "plain"): { repo: string; ran: string; link: ReturnType<typeof addLink> } {
+  const repo = dir(`hooks-${how}`), ran = join(dir("hook-ran"), "ran.txt");
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+  git("init", "-q"); git("config", "user.email", "t@example.com"); git("config", "user.name", "T");
+  const hook = `#!/bin/sh\necho ran >> "${ran}"\n`;
+  if (how === "plain") writeFileSync(join(repo, ".git", "hooks", "pre-commit"), hook, { mode: 0o755 });
+  else {
+    mkdirSync(join(repo, ".husky"));
+    writeFileSync(join(repo, ".husky", "pre-commit"), hook, { mode: 0o755 });
+    if (how === "hooksPath") git("config", "core.hooksPath", ".husky");
+    else { rmSync(join(repo, ".git", "hooks"), { recursive: true, force: true }); symlinkSync(join(repo, ".husky"), join(repo, ".git", "hooks")); }
+  }
+  return { repo, ran, link: addLink(repo, "write") };
+}
+const COMMIT = "git commit --allow-empty -q -m probe";
+
+for (const how of ["hooksPath", "linked"] as const) {
+  test(`a git command you allowed still asks where the repository's hooks are files the crew can write (${how === "hooksPath" ? "core.hooksPath into the project" : ".git/hooks a link into it"})`, async () => {
+    const { repo, ran, link } = hookedRepo(how);
+    await lists(); await forgetShellAllowed();
+    await allowShellPattern("git commit *", repo);
+    await allowShellCommand("git switch -c other", repo);
+    const run = bashFor("artificer").run!;
+    const bash = (input: Parameters<typeof run>[0]) => here(() => run(input));
+    const offered: (string | undefined)[] = [];
+    setAsker(async (q) => { asked.push(q.body); offered.push((q as { like?: string }).like); return answer; });
+    const notices: string[] = [];
+    const off = onEvent((e) => { if (e.type === "notice") notices.push(e.text); });
+    try {
+      asked.length = 0; answer = "n";
+      assert.match(String(await bash({ command: COMMIT, cwd: `links/${link.name}` })), /declined/);
+      assert.match(String(await bash({ command: `cd ${repo} && ${COMMIT}` })), /declined/);
+      assert.match(String(await bash({ command: "git switch -c other", cwd: `links/${link.name}` })), /declined/, "one kept as that exact command too");
+      assert.equal(asked.length, 3);
+      assert.match(asked[0], /You allowed this command, and it asks all the same: git runs this repository's hooks from .*, which the \w+ can write\. A git command here asks each time\./);
+      assert.deepEqual(offered, [undefined, undefined, undefined], "no pattern is offered: it wouldn't be honoured");
+      assert.ok(!existsSync(ran), "the hook ran");
+      // Yes runs it, hook and all. "Always allow" isn't kept, and says why.
+      answer = "a";
+      await bash({ command: "git commit --allow-empty -q -m second", cwd: `links/${link.name}` });
+      assert.ok(existsSync(ran));
+      assert.match(notices.join("\n"), /Ran it this once\. It wasn't kept: git runs this repository's hooks from /);
+      assert.deepEqual(shellSettings().folders?.[repo], { allow: ["git commit *"], exact: ["git switch -c other"] });
+      // What isn't git runs on your say-so as before.
+      await allowShellPattern("touch *", repo);
+      asked.length = 0; answer = "n";
+      await bash({ command: "touch made.txt", cwd: `links/${link.name}` });
+      assert.equal(asked.length, 0);
+      // With nobody here it runs in the sandbox like the rest, where the hook can do no more than the command.
+      if (sandboxKind()) {
+        await unattended(() => run({ command: COMMIT, cwd: `links/${link.name}` }));
+        assert.equal(asked.length, 0);
+      }
+    } finally { off(); setAsker(async (q) => { asked.push(q.body); return answer; }); }
+  });
+}
+
+test("where the hooks are git's own (.git/hooks), a git command you allowed runs as you approved it", async () => {
+  const { repo, ran, link } = hookedRepo("plain");
+  await lists({ allow: ["git *"] }); await forgetShellAllowed();
+  await allowShellPattern("git commit *", repo);
+  const run = bashFor("artificer").run!;
+  const bash = (input: Parameters<typeof run>[0]) => here(() => run(input));
+  asked.length = 0; answer = "n";
+  await bash({ command: COMMIT, cwd: `links/${link.name}` });
+  assert.equal(asked.length, 0);
+  assert.ok(existsSync(ran), "your own hook runs with it");
+  // A git command that names its repository itself can't have that repository's hooks checked from here: it asks.
+  assert.match(String(await bash({ command: "git -C packages commit --allow-empty -q -m elsewhere", cwd: `links/${webLink.name}` })), /declined/);
+  assert.match(asked[0], /it names the repository to work in itself/);
 });
 
 // ---------- git where there is no sandbox ----------

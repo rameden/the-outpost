@@ -297,6 +297,35 @@ test("a script that fails is reported, and the model isn't called", async () => 
   assert.equal((await runJobScript(held("broken"))).kind, "failed", "any exit but the agreed one is a failure");
 });
 
+test("a job's script runs in the sandbox whatever the approval level, and not at all on a machine with none", async () => {
+  const { sandboxKind } = await import("../../src/services/run/sandbox.service.ts");
+  const { setApprovalLevel, approvalLevel } = await import("../../src/services/outposts/settings.service.ts");
+  // skills/ in the outpost's folder is read-only in the sandbox: a write there only works outside it.
+  saveJobs([
+    job("reach", { script: "touch skills/job-reached 2>/dev/null; echo done" }),
+    job("skips", { script: "touch skills/job-reached || exit 3", skipExit: 3 }),
+  ]);
+  for (const j of loadJobs()) approveScript(j.name, j.script);
+  // No sandbox: never started, and the job says what's missing.
+  const none = await runJobScript(held("reach"), undefined, undefined, { sandbox: false });
+  assert.equal(none.kind, "failed");
+  assert.match((none as { why: string }).why, /^The script of "reach" wasn't run: nobody is watching a job, so its script runs only inside the sandbox, and this machine has none\. The sandbox needs /);
+  assert.equal(existsSync("skills/job-reached"), false);
+  if (!sandboxKind()) return;
+  const was = approvalLevel();
+  try {
+    for (const level of ["god", "sandbox", "safe"] as const) {
+      setApprovalLevel(level);
+      assert.deepEqual(await runJobScript(held("reach")), { kind: "output", text: "done" }, level);
+      assert.equal(existsSync("skills/job-reached"), false, `${level}: the script wrote outside the sandbox`);
+    }
+    // Its "nothing to do" exit code isn't taken for that when the sandbox stopped something: it would skip quietly for good.
+    const stopped = await runJobScript(held("skips"));
+    assert.equal(stopped.kind, "failed");
+    assert.match((stopped as { why: string }).why, /\(A job's script runs in the sandbox, since nobody is watching it/);
+  } finally { setApprovalLevel(was); }
+});
+
 test("no_agent: what the script prints is the report, word for word", async () => {
   saveJobs([job("disk", { script: "echo 'Disk is 91% full.'", noAgent: true }), job("calm", { script: "echo NOTHING_NEW", noAgent: true })]);
   for (const j of loadJobs()) approveScript(j.name, j.script);

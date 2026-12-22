@@ -153,6 +153,55 @@ test("another checkout of Outpost, linked to work on it, is a project like any o
   } finally { removeLink(link.name); rmSync(checkout, { recursive: true, force: true }); }
 });
 
+// How the outpost for working on Outpost itself is set up: a git worktree of the running
+// repository, in a folder of its own, linked as a project. Its git data is the running
+// repository's, and its files are not the running code.
+test("a git worktree of the running repository, in a folder of its own, is a project like any other", () => {
+  const tree = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-own-code-tree-"))), "tree");
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("worktree", "add", "--detach", "--no-checkout", tree, "HEAD");
+  let link: ReturnType<typeof addLink> | undefined;
+  try {
+    for (const dir of ["scripts", "src", "ui"]) mkdirSync(join(tree, dir));
+    link = addLink(tree, "write");
+    assert.equal(isOwnCode(join(tree, "scripts", "env.mjs")), false);
+    for (const path of ["scripts/env.mjs", "src/server.ts", "ui/x.tsx", "package.json", "new/x.ts"]) assert.equal(why(`links/${link.name}/${path}`), "", path);
+    assert.match(why(`links/${link.name}/.git`), /git's own data/);
+    const plan = sandboxPlanFor(tree, "artificer");
+    assert.ok(writableIn(plan, join(tree, "scripts", "env.mjs")));
+    assert.ok(writableIn(plan, join(tree, "package.json")));
+    // The running code itself stays closed from there, and so does the repository's git data it shares.
+    assert.ok(!writableIn(plan, join(REPO, "scripts", "env.mjs")));
+    assert.ok(!plan.writable.some((w) => w.endsWith("/.git")), "the running repository's .git isn't a folder the outpost was given");
+  } finally {
+    if (link) removeLink(link.name);
+    git("worktree", "remove", "--force", tree);
+  }
+});
+
+// The outpost's own hook settings (.outpost/, .claude/settings*.json) are closed to a command as
+// they are to the file tools, wherever the outpost's folder is writable: the case that matters is
+// an outpost that runs in the code's folder with self-edit on, where that folder is open.
+test("a sandboxed command can't write the outpost's own hook settings, as the file tools can't", { skip: sandboxKind() ? false : "no sandbox on this machine" }, async () => {
+  await setSelfEdit(true);
+  try {
+    for (const path of [".outpost/hooks.json", ".claude/settings.json", ".claude/settings.local.json"]) assert.notEqual(why(path), "", path);
+    // (There before the command runs: Linux's sandbox holds what exists, and can't hold a name that doesn't.)
+    mkdirSync(join(camp, ".outpost"), { recursive: true });
+    mkdirSync(join(camp, ".claude", "commands"), { recursive: true });
+    for (const f of ["settings.json", "settings.local.json"]) writeFileSync(join(camp, ".claude", f), "{}\n");
+    const plan = sandboxPlanFor(camp, "artificer");
+    assert.ok(plan.hookRoots?.includes(camp), "the outpost's folder is one whose hook settings nothing writes");
+    for (const [path, text] of [[".outpost/hooks.json", "[]"], [".claude/settings.json", '{"hooks":{}}'], [".claude/settings.local.json", '{"hooks":{}}']]) {
+      await runShell(`echo '${text}' > ${path}`, { cwd: camp, sandbox: sandboxPlanFor(camp, "artificer") });
+      assert.ok(!existsSync(join(camp, path)) || readFileSync(join(camp, path), "utf8") === "{}\n", `${path} was written`);
+    }
+    // What isn't hook settings is as writable as the folder.
+    await runShell("echo hi > .claude/commands/probe.md && echo hi > plain.txt", { cwd: camp, sandbox: sandboxPlanFor(camp, "artificer") });
+    assert.ok(existsSync(join(camp, ".claude", "commands", "probe.md")) && existsSync(join(camp, "plain.txt")));
+  } finally { await setSelfEdit(false); }
+});
+
 // An outpost that runs in the code's folder (Mae): asked in a process whose folder that is.
 test("in an outpost that runs in the code's folder, the same holds, and its own outputs stay writable", (t) => {
   const TSX = join(REPO, "node_modules", "tsx", "dist", "cli.mjs");
