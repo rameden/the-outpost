@@ -50,3 +50,17 @@ test("frameLight: the dot and its line, as text", () => {
   assert.equal(frameLight({ ...s, units: [] }), '<span class="dot grey"></span>No star chart job on this machine');
   assert.match(frameLight({ ...s, units: s.units.map((u) => ({ ...u, active: "failed" })) }), /dot red.*failed/);
 });
+
+test("an update that didn't finish offers Pull again, and no restart by itself", () => {
+  const html = panelBody({ ...s, code: { ...s.code!, behind: 0, commits: [], restart: true, unfinished: "The last update didn't finish: npm install failed. Update again to finish it, before Outpost restarts." } });
+  assert.match(html, /npm install failed/);
+  assert.match(html, /data-act="pull"[^>]*>Pull again</);
+  assert.ok(!html.includes("Restart to run it"));
+  assert.ok(!html.includes("Restart due"));
+});
+
+test("an update under way can't be pulled over", () => {
+  const html = panelBody({ ...s, code: { ...s.code!, unfinished: "An update is under way.", underway: true } });
+  assert.match(html, /data-act="pull"[^>]*disabled[^>]*>Pulling…</);
+  assert.match(html, /data-act="pull-restart"[^>]*disabled/);
+});

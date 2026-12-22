@@ -149,6 +149,71 @@ test("two asks for the same branch at once share the one getting it ready", asyn
   assert.equal(packed, 1);
 });
 
+// Packages that take until they're let go or stopped.
+function slowPackages() {
+  const goes: Array<{ finish: () => void; end: () => void }> = [];
+  let stopped = 0;
+  const script = async () => {};
+  const packages = () => new Promise<void>((ok, no) => { goes.push({ finish: ok, end: () => { stopped++; no(new Error("ended")); } }); });
+  return { goes, packages, script, stopped: () => stopped };
+}
+const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+const until = async (is: () => boolean) => { while (!is()) await new Promise((done) => setTimeout(done, 5)); };
+
+test("a branch shared by two asks goes on when one is stopped, and an ask after both are waits for it to end", async () => {
+  const { root, home } = repo();
+  await prepareBranch(root, "claude/feature", { home, ...noBuild });
+  const slow = slowPackages();
+  const [one, two] = [new AbortController(), new AbortController()];
+  const opts = { home, packages: slow.packages, script: slow.script };
+  const a = assert.rejects(prepareBranch(root, "claude/feature", { ...opts, signal: one.signal }));
+  const b = assert.rejects(prepareBranch(root, "claude/feature", { ...opts, signal: two.signal }));
+  await until(() => slow.goes.length === 1);
+  one.abort();
+  await a; // it leaves at once, with the other still waiting
+  two.abort();
+  await flush();
+  const c = prepareBranch(root, "claude/feature", opts);
+  await flush();
+  assert.equal(slow.goes.length, 1, "nothing new until the first has ended");
+  slow.goes[0].end();
+  await b;
+  await until(() => slow.goes.length === 2);
+  slow.goes[1].finish();
+  assert.equal((await c).branch, "claude/feature");
+});
+
+test("a shared branch comes up for the ask that's left", async () => {
+  const { root, home } = repo();
+  await prepareBranch(root, "claude/feature", { home, ...noBuild });
+  const slow = slowPackages();
+  const one = new AbortController();
+  const opts = { home, packages: slow.packages, script: slow.script };
+  const a = assert.rejects(prepareBranch(root, "claude/feature", { ...opts, signal: one.signal }));
+  const b = prepareBranch(root, "claude/feature", opts);
+  await until(() => slow.goes.length === 1);
+  one.abort();
+  await a;
+  slow.goes[0].finish();
+  assert.equal((await b).branch, "claude/feature");
+  assert.equal(slow.goes.length, 1);
+});
+
+test("a branch isn't linked to the checkout's packages while an update has yet to put them in", async () => {
+  const { root, home } = repo();
+  const { dir } = await prepareBranch(root, "claude/feature", { home, ...noBuild });
+  mkdirSync(join(root, "camp"), { recursive: true });
+  const mark = (more: object) => writeFileSync(join(root, "camp", ".update-unfinished.json"), JSON.stringify({ from: "abc", electron: "", why: "npm install failed", ...more }));
+  mark({});
+  await assert.rejects(bringPackages(root, dir), /stopped before they were in/);
+  assert.equal(existsSync(join(dir, "node_modules")), false);
+  mark({ packages: "in" });
+  await bringPackages(root, dir);
+  assert.ok(lstatSync(join(dir, "node_modules")).isSymbolicLink());
+  mark({});
+  await assert.rejects(bringPackages(root, dir), /finish it first/); // linked already
+});
+
 test("a launch that names a commit runs nothing of the branch when the worktree is at another", async () => {
   const { tmp, root, home } = repo();
   const first = await prepareBranch(root, "claude/feature", { home, ...noBuild });

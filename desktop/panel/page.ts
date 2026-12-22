@@ -163,16 +163,18 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
     const lines = [`<div><span class="${c.branch === "main" ? "" : "warn"}">${esc(c.branch || "no branch")}</span> <span class="mono">${esc(c.head.slice(0, 7))}</span>`
       + (c.behind ? ` · <span class="warn">${c.behind} behind${kiosk ? "" : ` ${esc(c.upstream)}`}</span>` : c.upstream && !c.error ? ` · <span class="muted">up to date</span>` : "")
       + (c.ahead ? ` · <span class="muted">${c.ahead} ahead</span>` : "") + `</div>`];
-    if (c.restart) lines.push(`<div class="warn">Restart due: running ${esc(c.running.slice(0, 7))}</div>`);
+    if (c.unfinished) lines.push(`<div class="warn">${esc(c.unfinished)}</div>`);
+    else if (c.restart) lines.push(`<div class="warn">Restart due: running ${esc(c.running.slice(0, 7))}</div>`);
     if (c.error) lines.push(`<div class="bad">Couldn't fetch: ${esc(c.error)}</div>`);
     else if (c.blocked && c.branch === "main") lines.push(`<div class="muted">${esc(c.blocked)}</div>`);
     const commits = c.commits.slice(0, shown).map((x) => `<li><span class="mono">${esc(x.sha.slice(0, 7))}</span> ${esc(x.subject)}</li>`).join("");
     const more = c.commits.length > shown ? `<li class="faint">and ${c.behind - shown} more</li>` : "";
     const onMain = c.branch === "main";
+    const canPull = !busy && !c.underway && (!c.blocked || !!c.unfinished);
     const btns = [
-      onMain ? "" : btn("Check out main", "checkout", !busy),
-      onMain && c.behind ? btn("Pull", "pull", !busy && !c.blocked) + btn("Pull and restart", "pull-restart", !busy && !c.blocked) : "",
-      onMain && !c.behind && c.restart ? btn("Restart to run it", "restart", !busy) : "",
+      onMain ? "" : btn("Check out main", "checkout", !busy && !c.underway),
+      onMain && (c.behind || c.unfinished) ? btn(c.underway ? "Pulling…" : c.unfinished ? "Pull again" : "Pull", "pull", canPull) + btn("Pull and restart", "pull-restart", canPull) : "",
+      onMain && !c.behind && !c.unfinished && c.restart ? btn("Restart to run it", "restart", !busy) : "",
       btn("Refresh", "refresh", !busy), // main is looked at every half hour; this looks now
     ].join("");
     code = `<section class="card fill"><h2>Code<span>${c.checked ? `checked ${howLong(s.at - Date.parse(c.checked))} ago` : ""}</span></h2>${lines.join("")}`

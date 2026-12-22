@@ -79,3 +79,31 @@ test("an outpost running a branch's code: it isn't pulled or dropped from under 
 test("the limits stay in the order the kinds of call need", () => {
   assert.ok(GIT_LIMITS.ask < GIT_LIMITS.look && GIT_LIMITS.look < GIT_LIMITS.change && GIT_LIMITS.change < GIT_LIMITS.long);
 });
+
+test("getting a branch ready stops where it is when told to, and is done over the next time", async () => {
+  const r = repo();
+  const closing = new AbortController();
+  const ran: string[] = [];
+  const script = async (_dir: string, name: string, _args?: string[], signal?: AbortSignal) => {
+    ran.push(name);
+    if (signal) { closing.abort(new Error("closing")); signal.throwIfAborted(); }
+  };
+  await assert.rejects(B.prepareBranch(r.root, "feature", { home: r.home, build: "server", packages: noBuild.packages, script, signal: closing.signal }), /closing/);
+  assert.deepEqual(ran, ["ui-build.ts"], "nothing after the step it was stopped in");
+  ran.length = 0;
+  await B.prepareBranch(r.root, "feature", { home: r.home, build: "server", packages: noBuild.packages, script });
+  assert.deepEqual(ran, ["ui-build.ts", "server-build.ts"]);
+});
+
+test("a build going when it's told to stop is ended, not waited for", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "branches-stop-"));
+  mkdirSync(join(dir, "node_modules", "tsx", "dist"), { recursive: true });
+  writeFileSync(join(dir, "node_modules", "tsx", "dist", "cli.mjs"), `import { writeFileSync } from "node:fs"; writeFileSync("pid", String(process.pid)); setInterval(() => {}, 1000);`);
+  const closing = new AbortController();
+  const build = assert.rejects(B.runScript(dir, "ui-build.ts", [], closing.signal));
+  let pid = 0;
+  while (!pid) { await new Promise((done) => setTimeout(done, 20)); try { pid = Number(readFileSync(join(dir, "pid"), "utf8")); } catch { /* not up yet */ } }
+  closing.abort();
+  await build;
+  for (;;) { try { process.kill(pid, 0); } catch { break; } await new Promise((done) => setTimeout(done, 20)); }
+});

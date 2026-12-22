@@ -44,13 +44,20 @@
 // scripts/keep/service.sh: OUTPOST_SUPERVISED=1), the chart can do that too, after an update or
 // whenever it's asked (Restart in the Updates panel, or npm start -- --restart on its machine): it
 // stops its outposts and exits with RESTART_EXIT, the app or the job starts it again on the new
-// code, and it starts the outposts it had going again (camp/.chart-again.json). Under a plain
-// npm start there's nothing to start it again, so the page says to.
+// code, and it starts the outposts it had going again (camp/.chart-again.json). Each leaves that
+// note once it's up, so one that didn't start is tried again the next time the chart starts. Under
+// a plain npm start there's nothing to start it again, so the page says to.
 //
 // Outposts are started from the chart and nothing else. Kept running as a job, the chart keeps
 // that note of what it has going all the time, not only as it restarts: an outpost is noted when
-// the chart starts it and dropped when it's stopped from the page, so whatever was going starts
-// again whenever the chart does (the machine started up, its job was stopped and started).
+// the chart starts it and dropped only when it's stopped from the page, so whatever was going
+// starts again whenever the chart does (the machine started up, its job was stopped and started).
+// The page says which are on that list, and takes off one that isn't up (Stop does it, too).
+//
+// While an update's packages aren't in (it's under way, or it stopped before they were), no outpost
+// is started on this checkout's code: what's installed may be half of each. The chart itself does
+// start, since its page is where the update is finished; one restarted with --anyway takes the
+// packages as they are.
 //
 //   npm start -- --restart  ask the running chart to start again, as its page's Restart does
 //   npm start -- --launch <id>  have the running chart start an outpost (keep.sh start asks this)
@@ -69,7 +76,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { createConnection } from "node:net";
-import { rmSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDoor } from "../src/services/outposts/doors.service.ts";
@@ -79,7 +86,7 @@ import { addressOf } from "../src/services/outposts/access.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { campFile } from "../src/config/paths.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
-import { readJsonOr } from "../src/utils/atomic.ts";
+import { readJsonOr, writeAtomic } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
@@ -124,7 +131,13 @@ type Kid = {
   waiting: ((link: string | null) => void)[]; // launches waiting on its next sign-in link
   tail: string[];                            // the last things it printed, for when it fails to start
   code: Code | null;                         // the branch it runs, or null: this checkout's code
+  over: Promise<void>;                       // done once it has ended (or never started at all)
+  stopping: Promise<void> | null;            // asked to stop, until it has
 };
+
+// A launch on its way: what the page is sent to, and whether it was stopped before it got there
+// (which also ends the branch it was getting ready).
+type Start = { url: Promise<string>; want: string | null; stopped: boolean; ending: AbortController };
 
 // What a launch asks to run: a branch, null for this checkout's code, or undefined for either
 // (what's running is gone into as it is, and one that isn't starts on this checkout's code).
@@ -142,6 +155,7 @@ export function startHub({
   port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s), root = ROOT, restart = null as (() => void) | null,
   keyFile = KEY_FILE(root), againFile = AGAIN_FILE(root),
   lan = hubLanSettings(root), reachable = answersAt, remember = false,
+  probe = listening, spawnIt = spawnOutpost, prepare = prepareFor, // the tests' own
 } = {}) {
   const access = hubAccess(lan);
   // This start's own mark, on every answer: a page waiting through a restart knows it's back when it changes.
@@ -166,18 +180,35 @@ export function startHub({
   const lanFor = access.lan ? { CAMP_LAN: "1", ...(lan.CAMP_NAMES ? { CAMP_NAMES: lan.CAMP_NAMES } : {}) } : {};
   const updates = updater({ root, running: headNow(root), canRestart: !!restart });
   const kids = new Map<string, Kid>();
-  const starting = new Map<string, Promise<string>>();
-  // remember (a job): the outposts it has going, noted in againFile as they change.
-  const going = new Set<string>();
-  // The outposts to start again, by id. Not which branch any ran: a run on a branch is a test, and
-  // one started again is on this checkout's code.
-  const noted = (ids: Iterable<string>) => JSON.stringify({ ids: [...ids] }) + "\n";
+  const starting = new Map<string, Start>();
   const wanted = new Map<string, string>(); // the branch each one starting was asked for
-  const note = () => {
-    if (!remember) return;
-    try { writeFileSync(againFile, noted(going)); }
-    catch (e) { log(`Couldn't note the outposts going: ${e instanceof Error ? e.message : String(e)}`); }
+  const stops = new Map<string, number>();  // how often each has been stopped from the page
+  // Set as the chart closes, or is about to for a restart: nothing more is started, and the note
+  // stays as it is for the next one. `ending` ends a branch being got ready.
+  let closing = false;
+  const ending = new AbortController();
+  const refuseIfClosing = () => { if (closing) throw new Error("The star chart is closing: launch it once the chart is up again."); };
+
+  // The outposts to start again (againFile), by id. Not which branch any ran: a run on a branch is a
+  // test, and one started again is on this checkout's code. The file is the list, read each time
+  // it's changed. A job (remember) lists all it has going, the whole time; otherwise the list is
+  // made by a restart, and is of those not back yet.
+  const readNote = () => readJsonOr(againFile, null) as { ids?: unknown; branches?: unknown; anyway?: unknown } | null;
+  const listed = (): string[] => { const ids = readNote()?.ids; return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : []; };
+  let asIs = false; // told to run on the packages as they are (--restart --anyway), until an update is asked for
+  const list = (ids: Iterable<string>) => {
+    const all = [...new Set(ids)];
+    try { if (all.length || remember || closing) writeAtomic(againFile, JSON.stringify({ ids: all, ...(closing && asIs ? { anyway: true } : {}) }) + "\n"); else rmSync(againFile, { force: true }); }
+    catch (e) { log(`Couldn't note the outposts to start again: ${e instanceof Error ? e.message : String(e)}`); }
   };
+  const unlist = (id: string) => { const was = listed(); if (was.includes(id)) list(was.filter((x) => x !== id)); };
+  // One is up, started here or (here: false) found running already.
+  const cameUp = (id: string, here = true) => {
+    if (closing) return;
+    if (!remember) unlist(id);
+    else if (here) list([...listed(), ...[...kids].filter(([, k]) => k.base && !k.stopping).map(([x]) => x), id]);
+  };
+
   // The branches to pick from (scripts/branches.ts), asked of GitHub afresh at most every few minutes.
   let fetchedAt = 0;
   const branchList = async (fresh: boolean): Promise<BranchInfo[]> => {
@@ -194,8 +225,9 @@ export function startHub({
 
   function run(o: Place, code: Code | null): Kid {
     const id = idOf(o);
-    const child = spawnOutpost(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1", ...lanFor }, code?.dir ?? ROOT); // so it prints its sign-in link to us (signin-print.ts)
-    const kid: Kid = { child, base: "", waiting: [], tail: [], code };
+    const child = spawnIt(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1", ...lanFor }, code?.dir ?? ROOT); // so it prints its sign-in link to us (signin-print.ts)
+    let ended = () => {};
+    const kid: Kid = { child, base: "", waiting: [], tail: [], code, over: new Promise<void>((done) => { ended = done; }), stopping: null };
     kids.set(id, kid);
     const read = (stream: NodeJS.ReadableStream | null) => {
       if (stream) readLines(stream, (line) => {
@@ -214,11 +246,15 @@ export function startHub({
     // Writing to an outpost that has just gone fails on its pipe a moment later, as an event:
     // with nobody listening for it, that would take the chart and every other outpost down.
     child.stdin?.on("error", () => {});
-    child.on("exit", (code) => {
+    const gone = (said: string) => {
       if (kids.get(id) === kid) kids.delete(id);
       for (const w of kid.waiting.splice(0)) w(null);
-      log(`[${o.name}] stopped${code ? ` (exit ${code})` : ""}.`);
-    });
+      log(`[${o.name}] ${said}`);
+      ended();
+    };
+    child.on("exit", (code) => gone(`stopped${code ? ` (exit ${code})` : ""}.`));
+    // One that couldn't be started at all (its folder has gone) says so here, and never exits.
+    child.on("error", (e) => { if (child.pid === undefined) { kid.tail.push(e.message); gone(`couldn't be started: ${e.message}`); } });
     return kid;
   }
 
@@ -230,76 +266,121 @@ export function startHub({
   // again on it; one started elsewhere can't be, so it's said.
   // expect: on a branch, the commit the page showed (scripts/branches.ts: when the worktree is at
   // another, nothing of it is run).
+  // One launch of an outpost at a time: `starting` is set before anything is waited on, so a second
+  // ask, however close, waits on the first and goes into what it started. (One started elsewhere at
+  // the same moment is turned away, or turns ours away, by the server's own claim on the outpost:
+  // src/services/outposts/claim.service.ts.)
   async function launch(o: Place, want: Want = undefined, expect?: string): Promise<string> {
     const id = idOf(o);
-    const plain = `http://localhost:${o.port}/`;
+    refuseIfClosing();
     if (want) want = checkBranch(ROOT, want);
-    if (starting.has(id)) { await starting.get(id); return launch(o, want, expect); }
-    let ours = kids.get(id);
-    if (ours && want !== undefined && (ours.code?.branch ?? null) !== want) {
-      log(`[${o.name}] stopping, to start again on ${want ?? "this checkout's code"}.`);
-      await stop(id);
-      ours = undefined;
+    const before = starting.get(id);
+    if (before) {
+      // The same thing asked for twice fails for both; one asked for on other code, or after the
+      // first was stopped, has its own go. Stopping it stops every launch asked for until then.
+      const doomed = before.stopped, stopped = stops.get(id);
+      try { await before.url; } catch (e) { if (!doomed && (want === undefined || want === before.want)) throw e; }
+      if (stops.get(id) !== stopped) throw stoppedEarly(o);
+      return launch(o, want, expect);
     }
-    if (ours && ours.base) {
+    const ours = kids.get(id);
+    if (ours?.base && !ours.stopping && (want === undefined || (ours.code?.branch ?? null) === want)) {
       // Enter in an outpost's terminal prints a new link: press it for them.
       const wait = nextLink(ours, 4000);
       // (One that's on its way out has no pipe to write to: the wait below then gives its plain address.)
       try { if (ours.child.stdin?.writable) ours.child.stdin.write("\n"); } catch { /* it has gone */ }
       return (await wait) ?? ours.base;
     }
-    if (await listening(o.port)) {
-      if (want && !kids.has(id)) throw new Error(`Outpost ${o.name} is running, started outside the chart: stop it where it was started, then launch it here on ${want}.`);
-      // Never longer than a few seconds: an outpost that's stuck still gets its plain address.
-      let timer: NodeJS.Timeout | undefined;
-      const late = new Promise<string>((done) => { timer = setTimeout(() => done(plain), 4000); });
-      try { return await Promise.race([signInLink(o).catch(() => plain), late]); } finally { clearTimeout(timer); }
-    }
-    const up = (async () => {
-      // A branch's worktree, brought up to date and built first (scripts/branches.ts): that can take a while.
-      let code: Code | null = null;
-      if (want) {
-        log(`[${o.name}] getting ${want} ready…`);
-        code = await prepareFor(want, mode, (s) => log(`[${o.name}] ${s}`), { expect });
-        log(`[${o.name}] on ${code.branch} (${code.commit}: ${code.subject}), against its own data.`);
-      }
-      const kid = run(o, code);
-      const link = await nextLink(kid, 120_000);
-      if (link) return link;
-      const said = kid.tail.slice(-6).join("\n");
-      if (kid.child.exitCode === null) kid.child.kill("SIGTERM");
-      throw new Error(`Outpost ${o.name} didn't start${code ? ` on ${code.branch}` : ""}.${said ? `\n${said}` : ""}`);
-    })();
-    starting.set(id, up);
+    const start: Start = { url: Promise.resolve(""), want: want ?? null, stopped: false, ending: new AbortController() };
+    start.url = begin(o, start, expect).finally(() => { starting.delete(id); wanted.delete(id); });
+    starting.set(id, start);
     if (want) wanted.set(id, want);
-    try {
-      const link = await up;
-      going.add(id); note();
-      return link;
-    } finally { starting.delete(id); wanted.delete(id); }
+    return start.url;
   }
 
-  const stop = (id: string) => new Promise<void>((done) => {
+  // Into one that's running but isn't ours: a link asked of it with its key. Never longer than a
+  // few seconds: an outpost that's stuck still gets its plain address.
+  async function into(o: Place): Promise<string> {
+    const plain = `http://localhost:${o.port}/`;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<string>((done) => { timer = setTimeout(() => done(plain), 4000); });
+    try { return await Promise.race([signInLink(o).catch(() => plain), late]); } finally { clearTimeout(timer); }
+  }
+
+  const stoppedEarly = (o: Place) => new Error(`Outpost ${o.name} was stopped before it was up.`);
+  // This checkout's code waits for its packages (see the top).
+  const packagesIn = async (o: Place) => {
+    const doubt = await updates.packages();
+    if (doubt === "under way") throw new Error(`An update of Outpost is under way: launch ${o.name} once it's done.`);
+    if (doubt && !asIs) throw new Error(`The last update of Outpost stopped before its packages were in, so ${o.name} wasn't started on them. Finish it first: Updates, then Update again.`);
+  };
+
+  async function begin(o: Place, start: Start, expect?: string): Promise<string> {
+    const id = idOf(o);
+    const { want } = start;
+    const goOn = () => { refuseIfClosing(); if (start.stopped) throw stoppedEarly(o); };
+    const elsewhere = async () => {
+      if (want) throw new Error(`Outpost ${o.name} is running, started outside the chart: stop it where it was started, then launch it here on ${want}.`);
+      const link = await into(o);
+      cameUp(id, false);
+      return link;
+    };
+    const ours = kids.get(id);
+    if (ours) { // on other code, or on its way out
+      if (!want) await packagesIn(o); // before what's up is stopped for it
+      if (!ours.stopping) log(`[${o.name}] stopping, to start again on ${want ?? "this checkout's code"}.`);
+      await stop(id);
+    }
+    if (await probe(o.port)) return elsewhere();
+    // A branch's worktree, brought up to date and built first (scripts/branches.ts): that can take a while.
+    let code: Code | null = null;
+    if (want) {
+      goOn();
+      log(`[${o.name}] getting ${want} ready…`);
+      try { code = await prepare(want, mode, (s) => log(`[${o.name}] ${s}`), { expect, signal: AbortSignal.any([ending.signal, start.ending.signal]) }); }
+      catch (e) { goOn(); throw e; }
+      log(`[${o.name}] on ${code.branch} (${code.commit}: ${code.subject}), against its own data.`);
+    } else await packagesIn(o);
+    goOn(); // nothing is waited on between here and the start
+    const kid = run(o, code);
+    const link = await nextLink(kid, 120_000);
+    if (link && !start.stopped && !closing) { cameUp(id); return link; }
+    // Not up: whatever is left of it goes before another launch may try.
+    if (kids.get(id) === kid) await stop(id);
+    goOn();
+    // It may have lost to one started elsewhere at the same moment, which is up by now.
+    if (await probe(o.port)) return elsewhere();
+    const said = kid.tail.slice(-6).join("\n");
+    throw new Error(`Outpost ${o.name} didn't start${code ? ` on ${code.branch}` : ""}.${said ? `\n${said}` : ""}`);
+  }
+
+  const stop = (id: string): Promise<void> => {
     const kid = kids.get(id);
-    if (!kid || kid.child.exitCode !== null) return done();
-    const hard = setTimeout(() => kid.child.kill("SIGKILL"), 8000);
-    kid.child.once("exit", () => { clearTimeout(hard); done(); });
-    kid.child.kill("SIGTERM");
-  });
+    if (!kid) return Promise.resolve();
+    return (kid.stopping ??= (async () => {
+      const hard = setTimeout(() => kid.child.kill("SIGKILL"), 8000);
+      kid.child.kill("SIGTERM");
+      await kid.over;
+      clearTimeout(hard);
+    })());
+  };
 
   // route: the way the page asking came, so each outpost says where it is for that page.
   async function chart(route: Exclude<HubRoute, { via: "proxy" }> = { via: "here" }) {
     const all = outposts();
     const up = await Promise.all(all.map((o) => listening(o.port)));
+    const again = new Set(listed());
     return {
       home: outpostsHome(),
       outposts: all.map((o, i) => {
         const id = idOf(o);
         const code = kids.get(id)?.code;
+        const coming = starting.has(id) && !starting.get(id)!.stopped;
         return {
-          id, name: o.name, description: o.description ?? "", port: o.port, dir: o.dir, here: o.dir === ROOT, running: up[i], starting: starting.has(id), ours: kids.has(id),
+          id, name: o.name, description: o.description ?? "", port: o.port, dir: o.dir, here: o.dir === ROOT, running: up[i], starting: coming, ours: kids.has(id),
+          listed: again.has(id), // started again when the chart next starts
           // The branch it runs, when the chart started it on one (or is starting it on one); null: this checkout's code.
-          branch: code ? { name: code.branch, commit: code.commit, subject: code.subject } : wanted.has(id) ? { name: wanted.get(id)!, commit: "", subject: "" } : null,
+          branch: code ? { name: code.branch, commit: code.commit, subject: code.subject } : coming && wanted.has(id) ? { name: wanted.get(id)!, commit: "", subject: "" } : null,
           ...outpostFacts(o.dir), ...(route.via === "lan" ? { address: outpostAddress(route, o) } : {}),
         };
       }),
@@ -392,14 +473,23 @@ export function startHub({
       }
       if (path === "/api/releases/refresh") { await writeReleaseNotesNow(); return send(res, 200, readReleases()); }
       if (path === "/api/update") {
+        if (closing) return send(res, 409, { error: "The star chart is closing: update once it's up again." });
+        asIs = false;
         try { return send(res, 200, await updates.apply()); }
         catch (e) { return send(res, 409, { error: e instanceof Error ? e.message : String(e), status: await updates.status() }); }
       }
       if (path === "/api/restart") {
         if (!restart) return send(res, 409, { error: "The star chart was started in a terminal: stop it there (Ctrl-C) and run npm start again." });
-        const again = [...new Set([...kids.keys(), ...starting.keys()])];
-        try { writeFileSync(againFile, noted(again)); }
-        catch (e) { log(`Couldn't note the outposts to start again: ${e instanceof Error ? e.message : String(e)}`); }
+        // New code without its packages may not start at all: the update is finished first.
+        const wait = body.anyway === true ? undefined : await updates.unfinished();
+        if (wait) return send(res, 409, { error: wait, unfinished: true });
+        // Those it has, those it's starting, and any from the last time that aren't back yet. Not
+        // one that was stopped and hasn't ended yet.
+        const coming = [...starting].filter(([, s]) => !s.stopped).map(([id]) => id);
+        const again = [...new Set([...listed(), ...[...kids].filter(([, k]) => !k.stopping).map(([id]) => id), ...coming])];
+        closing = true;
+        if (body.anyway === true) asIs = true;
+        list(again);
         log(`Starting again: stopping the outposts started here${again.length ? ", to start them again once it's back" : ""}.`);
         send(res, 200, { restarting: true, boot });
         setImmediate(restart);
@@ -431,9 +521,15 @@ export function startHub({
       }
       if (path === "/api/stop") {
         const o = pick();
-        if (!o || !kids.has(idOf(o))) return send(res, 409, { error: "That outpost wasn't started from the chart, so it's stopped where it was started." });
-        await stop(idOf(o));
-        going.delete(idOf(o)); note();
+        const id = o ? idOf(o) : String(body.id ?? "");
+        const start = starting.get(id);
+        // (One that's only listed to start again is taken off the list, even with its folder gone or
+        // something that isn't the chart's on its port, which is left alone.)
+        if (!(kids.has(id) || start || listed().includes(id))) return send(res, 409, { error: "That outpost wasn't started from the chart, so it's stopped where it was started." });
+        if (start) { start.stopped = true; start.ending.abort(); }
+        stops.set(id, (stops.get(id) ?? 0) + 1);
+        unlist(id); // first, so a restart asked for while it ends doesn't bring it back
+        await stop(id);
         return send(res, 200, await chart(route));
       }
       if (path === "/api/new") {
@@ -448,8 +544,18 @@ export function startHub({
   // In LAN mode on one address (CAMP_HOST), a second listener keeps it on 127.0.0.1 for this machine.
   const servers = [http.createServer(answer), ...(access.lan && access.listen !== "0.0.0.0" && access.listen !== "127.0.0.1" ? [http.createServer(answer)] : [])];
 
+  // Every outpost it started is stopped, and every one it was starting: those not begun yet are
+  // refused (begin's goOn), those begun are stopped with the rest. A branch being got ready is ended,
+  // and waited on for a few seconds (git finishes what it's putting in place), never for longer: the
+  // desktop app and a job both kill a chart that takes too long (desktop/main.ts's STOP_WAIT).
   const close = async () => {
-    await Promise.all([...kids.keys()].map(stop));
+    closing = true;
+    ending.abort();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((done) => { timer = setTimeout(done, 10_000); });
+    const settled = Promise.allSettled([...starting.values()].map((s) => s.url)).then(() => {});
+    await Promise.all([...[...kids.keys()].map(stop), Promise.race([settled, late])]);
+    clearTimeout(timer);
     await Promise.all(servers.map((s) => new Promise<void>((done) => { if (!s.listening) return done(); s.close(() => done()); })));
   };
   const listenOn = (s: http.Server, at: string, on: number) => new Promise<number>((done, fail) => {
@@ -467,24 +573,29 @@ export function startHub({
     return `http://localhost:${port}/`;
   };
   // After a restart (or, kept as a job, whenever it starts): start the outposts it had going again,
-  // each on its own, so one that fails doesn't hold up the rest. What it started, by name. A job
-  // keeps the note, now of what came back; otherwise it's used once. Each on this checkout's code:
-  // a run on a branch was a test, and ends with the outpost (a note from before that says which
-  // branch one was on is read only to say so).
+  // each on its own, so one that fails doesn't hold up the rest. What it started, by name. One that
+  // fails, or that the chart ends in the middle of, stays listed for the next time, and so does one
+  // whose folder isn't there just now (its disk may not be mounted yet). Each on this checkout's
+  // code: a run on a branch was a test, and ends with the outpost (a note from before that says
+  // which branch one was on is read only to say so).
   const bringBack = async () => {
-    const was = readJsonOr(againFile, null) as { ids?: unknown; branches?: unknown } | null;
-    if (!was) return [];
-    if (!remember) rmSync(againFile, { force: true });
-    const ids = Array.isArray(was.ids) ? was.ids.filter((x): x is string => typeof x === "string") : [];
+    const was = readNote();
+    if (!was || closing) return [];
+    asIs = was.anyway === true;
     const all = outposts();
+    const ids = listed();
+    list(ids);
     const back = ids.map((id) => all.find((o) => idOf(o) === id)).filter((o): o is Place => !!o);
+    for (const id of ids.filter((x) => !back.some((o) => idOf(o) === x))) log(`Couldn't start ${id} again: its outpost isn't there just now. It stays on the list for the next time the star chart starts (${againFile}).`);
     const branches = was.branches && typeof was.branches === "object" ? was.branches as Record<string, unknown> : {};
     for (const o of back) {
       const on = branches[idOf(o)];
       if (typeof on === "string" && on) log(`[${o.name}] was running ${on}'s code: it starts again on this checkout's code (a branch is a test, and ends when the outpost stops).`);
     }
-    const done = await Promise.all(back.map((o) => launch(o, null).then(() => { going.add(idOf(o)); return o.name; }, (e) => { log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}`); return null; })));
-    note();
+    const done = await Promise.all(back.map((o) => launch(o, null).then(() => o.name, (e) => {
+      if (!closing) log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}\nIt's tried again the next time the star chart starts.`);
+      return null;
+    })));
     const names = done.filter((n): n is string => !!n);
     if (names.length) log(`Started again: ${names.join(", ")}.`);
     return names;
@@ -492,7 +603,7 @@ export function startHub({
   // A one-time sign-in link for a browser on this machine, handed by whoever started the chart to
   // the browser it opens: nothing that only reaches the port can ask for one.
   const linkHere = () => `http://localhost:${port}/#k=${newCode()}`;
-  return { listen, close, bringBack, key, signInLink: linkHere, access };
+  return { listen, close, launch, bringBack, key, signInLink: linkHere, access };
 }
 
 // AppleScript's text, quoted.
@@ -563,14 +674,14 @@ async function printLink(port: number) {
 
 // npm start -- --restart: asked on the chart's machine (over SSH, say), the way its page asks,
 // with the chart's key read from its file. A run going in one of its outposts would be cut off, so
-// that waits for --anyway.
+// that waits for --anyway, as does an update that isn't finished.
 async function askRestart(port: number, anyway: boolean) {
   const key = keyHere();
   const asked = await askChart(port, key, "/api/quitting");
   const stops = stopsIn(asked.body);
   const runs = stops.reduce((n, x) => n + x.runs, 0);
   if (runs && !anyway) throw new Error(`${runs} run${runs === 1 ? " is" : "s are"} going (${stops.filter((x) => x.runs).map((x) => x.name).join(", ")}), and restarting now would cut ${runs === 1 ? "it" : "them"} off. Wait, or: npm start -- --restart --anyway`);
-  const r = await askChart(port, key, "/api/restart", {});
+  const r = await askChart(port, key, "/api/restart", { anyway });
   if (r.status !== 200) throw new Error(typeof r.body.error === "string" ? r.body.error : `The star chart answered ${r.status}.`);
   console.log(`The star chart is starting again${stops.length ? `, and with it ${stops.map((x) => x.name).join(", ")}` : ""}.`);
 }
