@@ -72,7 +72,7 @@ test("when what refers to what can't be worked out, nothing is deleted for its a
   allOld();
   const before = ids();
   const went = tidyReports({ ...later(), referenced: () => { throw new Error("the feed can't be read"); } });
-  assert.deepEqual([went.old, went.unsure], [[], true]);
+  assert.deepEqual([went.old, went.unsure], [[], "the feed can't be read"], "and it says why");
   assert.deepEqual(ids(), before);
   assert.ok(existsSync(join(REPORTS_DIR, "br-aaaaaaa7")));
 });
