@@ -7,7 +7,7 @@
 // `view`, which draws it (NodeView, in Nodes.tsx). The list and its head are the catalog's PlanList:
 // with a plan through ../PlanList.tsx, which knows the plan's views, and without one as it is.
 
-import { Fragment, useContext, type ReactNode } from "react";
+import { Fragment, memo, useContext, type ReactNode } from "react";
 import { ItemBoundary } from "../../components/ErrorBoundary.tsx";
 import { nameNow, plural, took } from "../../utils/format.ts";
 import { w } from "../../utils/words.ts";
@@ -27,6 +27,11 @@ import { Row } from "./Row.tsx";
 import { filesOf, rowStateOf, unsent } from "./derive.ts";
 
 type View = (node: FeedNode) => ReactNode;
+// One item as `view` draws it, on its own (ItemBoundary) and drawn again only when it has changed.
+// `view` has to be the same function from one draw to the next (Nodes.tsx), or this does nothing.
+const Item = memo(function Item({ node, view }: { node: FeedNode; view: View }) {
+  return <ItemBoundary>{view(node)}</ItemBoundary>;
+});
 type RowItem = QuestNode | StepsNode | PlanNode;
 type Block = { rows: RowItem[] } | { node: FeedNode };
 const isRow = (n: Shown): n is RowItem => n.kind === "quest" || n.kind === "steps" || n.kind === "plan";
@@ -83,12 +88,12 @@ function browsingUnder(steps: StepsNode, running: boolean): ReactNode {
 export function stepItems(nodes: FeedNode[], live: boolean, view: View, run: ExpNode | null): ReactNode[] {
   const shown = condense(nodes);
   const newest = shown.at(-1);
-  return shown.map((n) => (n.kind === "msg" ? said(n) : (
-    <ItemBoundary key={n.id}>
-      {n.kind === "steps" ? <><ActionLines nodes={n.nodes} now={live && n === newest} view={view} />{browsingUnder(n, live && n === newest)}</>
-        : n.kind === "file" && run ? <FileLine file={n} /> : view(n)}
-    </ItemBoundary>
-  )));
+  return shown.map((n) => {
+    if (n.kind === "msg") return said(n);
+    if (n.kind === "steps") return <ItemBoundary key={n.id}><ActionLines nodes={n.nodes} now={live && n === newest} view={view} />{browsingUnder(n, live && n === newest)}</ItemBoundary>;
+    if (n.kind === "file" && run) return <ItemBoundary key={n.id}><FileLine file={n} /></ItemBoundary>;
+    return <Item key={n.id} node={n} view={view} />;
+  });
 }
 
 export function Log({ nodes, live, view }: { nodes: FeedNode[]; live?: boolean; view: View }) {
@@ -117,12 +122,12 @@ export function Log({ nodes, live, view }: { nodes: FeedNode[]; live?: boolean; 
     const lastRows = blocks.findLast((b) => "rows" in b);
     const firstRows = blocks.find((b) => "rows" in b);
     return blocks.map((b) => {
-      if ("node" in b) return <ItemBoundary key={b.node.id}>{view(b.node)}</ItemBoundary>;
+      if ("node" in b) return <Item key={b.node.id} node={b.node} view={view} />;
       return (
         <LogList key={`log-${b.rows[0].id}`} label={w("Log")} cap={w("Log")} whoWidth={whoWidth} head={head && b === firstRows}>
-          {b.rows.map((r) => (r.kind === "plan" ? null : (
-            <ItemBoundary key={r.id}>{r.kind === "steps" ? <OwnRow steps={r} now={live && r === newest} view={view}>{browsingUnder(r, !!live && r === newest)}</OwnRow> : view(r)}</ItemBoundary>
-          )))}
+          {b.rows.map((r) => (r.kind === "plan" ? null
+            : r.kind === "steps" ? <ItemBoundary key={r.id}><OwnRow steps={r} now={live && r === newest} view={view}>{browsingUnder(r, !!live && r === newest)}</OwnRow></ItemBoundary>
+              : <Item key={r.id} node={r} view={view} />))}
           {b === lastRows && foot}
         </LogList>
       );
@@ -147,13 +152,13 @@ export function Log({ nodes, live, view }: { nodes: FeedNode[]; live?: boolean; 
             <PlanSteps.Provider value={seg.plan}>
               {seg.lead.length > 0 && <ItemBoundary><OwnRow steps={lead} lead now={leading} view={view}>{browsingUnder(lead, leading)}</OwnRow></ItemBoundary>}
               {planRowsOf(seg, stands).map((r) => ("quest" in r
-                ? <ItemBoundary key={r.quest.id}>{view(r.quest)}</ItemBoundary>
+                ? <Item key={r.quest.id} node={r.quest} view={view} />
                 : <Row key={`step-${r.step.n}`} state={rowStateOf(r.state)} time={String(r.step.n)} what={r.step.text}
                     says={r.state === "todo" ? (r.step.after?.length ? `after ${plural(r.step.after.length, "step")} ${r.step.after.join(", ")}` : "queued") : r.state === "stopped" ? "cut short" : undefined} />))}
             </PlanSteps.Provider>
             {stands && total}
           </PlanList>
-          {seg.rest.map((n) => <ItemBoundary key={n.id}>{view(n as FeedNode)}</ItemBoundary>)}
+          {seg.rest.map((n) => <Item key={n.id} node={n as FeedNode} view={view} />)}
         </Fragment>
       );
     })}
