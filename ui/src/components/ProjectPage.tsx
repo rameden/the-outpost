@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { activityOf, type View } from "../feed/conversation.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { WorkspaceBox } from "../feed/Workspaces.tsx";
@@ -102,7 +103,7 @@ export function ProjectPage({ S, store, project, setView, refresh, patch, onEdit
     setAskSurvey(false);
     setSurveying(true);
     try {
-      const r = await api<SendResult>("/api/project/survey", { id: project.id });
+      const r = await sendOnce<SendResult>("/api/project/survey", { id: project.id });
       refresh();
       setView({ kind: "conversation", id: r.thread });
     } catch (e) { complain(errorText(e)); setSurveying(false); }

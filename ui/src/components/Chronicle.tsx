@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { nameNow, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { Button, LinkButton, Select } from "../parts/parts.tsx";
@@ -44,7 +45,7 @@ export function ChronicleSection({ project, reloadKey, onOpen }: { project: { id
 
   async function write() {
     setBusy(true); setNote("");
-    try { const r = await api<SendResult>("/api/project/chronicle", { id: project.id, week: chosen.week }); onOpen(r.thread); }
+    try { const r = await sendOnce<SendResult>("/api/project/chronicle", { id: project.id, week: chosen.week }); onOpen(r.thread); }
     catch (e) { setNote(errorText(e)); setBusy(false); }
   }
   async function copy() {

@@ -2,7 +2,8 @@
 // crew is on, what the judge last said, and the two things you can do about it.
 
 import { useState } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { GoalBar as GoalBarPart } from "../parts/parts.tsx";
 import { goalStanding, type Goal } from "../utils/goal.ts";
 import { complain } from "./StatusLine.tsx";
@@ -14,7 +15,7 @@ export function GoalBar({ goal, paused, refresh }: { goal?: Goal; paused?: boole
   if (!goal) return null;
   const act = async (action: "clear" | "resume") => {
     setBusy(true);
-    try { await api("/api/goal", { thread: goal.thread, action }); refresh(); } catch (e) { complain(errorText(e)); }
+    try { await sendOnce("/api/goal", { thread: goal.thread, action }); refresh(); } catch (e) { complain(errorText(e)); }
     setBusy(false);
   };
   return (

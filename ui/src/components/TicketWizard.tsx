@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { cClass, cx, nameNow, plural, takesQuests } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, TicketDetail, PendingAttachment, SendResult, TicketAttached } from "../types/camp.ts";
@@ -176,7 +177,7 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
     try {
       const attachment = await api<TicketAttached>(isOwn ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: ticket.key, batch: batch.current });
       storeSet("camp-jira-project", project);
-      const r = await api<SendResult>("/api/send", kickoff({ key: ticket.key, tracker: ticket.tracker, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, without: left, review: reviewPick, attachment,
+      const r = await sendOnce<SendResult>("/api/send", kickoff({ key: ticket.key, tracker: ticket.tracker, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, without: left, review: reviewPick, attachment,
         extras: ready.map(({ kind, name, path, url }) => ({ kind, name, path, url })) }));
       onStarted(r.thread);
     } catch (e) { setError(errorText(e)); setBusy(false); }

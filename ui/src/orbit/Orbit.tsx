@@ -48,6 +48,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { contour, contourPoints, LAP, stretch, TAIL } from "../components/OutpostSystem.tsx";
 import { markFor } from "../components/CrewPicture.tsx";
 import { Button } from "../parts/parts.tsx";
@@ -139,7 +140,7 @@ function Holding({ ships, open, live, onOpen }: { ships: Ship[]; open: string | 
   async function release(s: Ship) {
     setBusy(s.id);
     setFailed("");
-    try { await api("/api/queue/release", { id: s.ref }); } catch (e) { setFailed(errorText(e)); }
+    try { await sendOnce("/api/queue/release", { id: s.ref }); } catch (e) { setFailed(errorText(e)); }
     setBusy("");
   }
   return (

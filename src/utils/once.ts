@@ -1,9 +1,12 @@
 // Answering a repeat of a request with the first answer, not doing it again. A page that lost the
 // answer to a message it sent (a dropped connection, a timeout) sends it again with the same key;
-// the first one may well have gone through. Keys are remembered for a few minutes, the latest few
-// hundred, in memory only: the repeat comes within moments or not at all. The minutes count from
-// when the work was answered, not from when it was asked (slow work, a worktree being made, can
-// take most of them), and again from each repeat: a page that keeps trying keeps being told.
+// the first one may well have gone through. Keys are remembered for a quarter of an hour, the
+// latest few hundred, in memory only. That is three times the longest the page waits for an answer
+// (ui/src/services/api.service.ts), so a try it gave up on can still be told from a new one when
+// it's pressed again (ui/src/services/sendonce.service.ts counts on it). The time counts from when
+// the work was answered, not from when it was asked, and again from each repeat: a page that
+// keeps trying keeps being told.
+export const REMEMBERED_MS = 15 * 60_000;
 
 import type http from "node:http";
 import { send } from "./http.js";
@@ -13,7 +16,7 @@ type Seen = { at: number; answer: Promise<Answer>; via: string; done: boolean };
 
 export function createOnce(opts: { max?: number; ttlMs?: number; now?: () => number } = {}) {
   const max = opts.max ?? 500;
-  const ttlMs = opts.ttlMs ?? 5 * 60_000;
+  const ttlMs = opts.ttlMs ?? REMEMBERED_MS;
   const now = opts.now ?? Date.now;
   const seen = new Map<string, Seen>();
   const sweep = () => {

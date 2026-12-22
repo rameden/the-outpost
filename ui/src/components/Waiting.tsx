@@ -7,7 +7,8 @@
 // request you queued an hour ago isn't forgotten: how many there are, and the way to the Inbox.
 
 import { useState } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { plural } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 import { Banner, Button, WaitingList, WaitingRow } from "../parts/parts.tsx";
@@ -25,7 +26,7 @@ export function Chained({ S, onOpen, refresh }: { S: CampState; onOpen: (id: str
   const all = [...S.running, ...S.queued];
   const act = async (path: string, id: string) => {
     setBusy(id); setError("");
-    try { await api(path, { id }); refresh(); } catch (e) { setError(errorText(e)); }
+    try { await sendOnce(path, { id }); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   return (

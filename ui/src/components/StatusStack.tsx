@@ -6,7 +6,8 @@
 // conversation, in this browser). It never takes the focus or opens anything unless you ask.
 
 import { useMemo, useState } from "react";
-import { api, errorText, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
+import { api, errorText, refused, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { findNodes, stepState, type ExpNode, type PlanNode } from "../feed/reducer.ts";
 import { StatusStack as StatusStackPart, type Crew as PartCrew } from "../parts/parts.tsx";
@@ -60,7 +61,9 @@ export function StatusStack({ S, store, anchor, live, draftKey, refresh }: {
   const said = (q: Queued) => q.text ?? q.task ?? q.label;
   const act = async (q: Queued, fn: () => Promise<unknown>) => {
     setBusy((b) => new Set(b).add(q.id)); setErrors((e) => ({ ...e, [q.id]: "" }));
-    try { await fn(); refresh(); return true; } catch (e) { setErrors((all) => ({ ...all, [q.id]: errorText(e) })); return false; }
+    try { await fn(); refresh(); return true; }
+    // (Turned down: the row may be gone already, said or started from another window. The list is read again.)
+    catch (e) { setErrors((all) => ({ ...all, [q.id]: errorText(e) })); if (refused(e)) refresh(); return false; }
     finally { setBusy((b) => { const next = new Set(b); next.delete(q.id); return next; }); }
   };
 
@@ -77,8 +80,9 @@ export function StatusStack({ S, store, anchor, live, draftKey, refresh }: {
       onEdit={(i, text) => act(queue[i], () => api("/api/queue/edit", { id: queue[i].id, text }))}
       onCancel={(i) => setErrors((e) => ({ ...e, [queue[i].id]: "" }))}
       // Said to the working run now, and so no longer waiting behind it.
-      onSteer={(i) => void act(queue[i], async () => { await api("/api/steer", { id: live, text: said(queue[i]) }); await api("/api/stop", { id: queue[i].id }); })}
-      onRemove={(i) => void act(queue[i], () => api("/api/stop", { id: queue[i].id }))}
-      onRelease={(i) => void act(queue[i], () => api("/api/queue/release", { id: queue[i].id }))} />
+      // One step at the camp (said, and off the queue), so a press that got no answer can't be said twice.
+      onSteer={(i) => void act(queue[i], () => sendOnce("/api/queue/steer", { id: queue[i].id, run: live }))}
+      onRemove={(i) => void act(queue[i], () => sendOnce("/api/stop", { id: queue[i].id }))}
+      onRelease={(i) => void act(queue[i], () => sendOnce("/api/queue/release", { id: queue[i].id }))} />
   );
 }

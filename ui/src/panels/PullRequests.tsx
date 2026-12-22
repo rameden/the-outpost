@@ -5,13 +5,14 @@
 // shows it at once. Each one says where it stands and opens on GitHub, or in the conversation that
 // worked on it.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { Banner, Button, EmptyState, Plate, PlateBody, Stamp, type StampProps } from "../parts/parts.tsx";
 import type { FeedStore } from "../feed/store.ts";
 import type { View } from "../feed/conversation.ts";
 import type { OpenPulls } from "../types/camp.ts";
 import { plural, when } from "../utils/format.ts";
+import { tryAgainIn } from "../hooks/useRead.ts";
 
 type Pull = OpenPulls["pulls"][number];
 type TeamPull = OpenPulls["team"]["pulls"][number];
@@ -28,16 +29,25 @@ export function PullRequests({ store, setView }: { store: FeedStore; setView: (v
   const [read, setRead] = useState<OpenPulls | null>(kept);
   const [note, setNote] = useState("");
   const [checking, setChecking] = useState(false);
+  // A read that failed is tried again by itself, a little later each time, not left until the
+  // five-minute look: the panel would say "Asking GitHub…" beside the error until then.
+  const fails = useRef(0);
+  const again = useRef<ReturnType<typeof setTimeout>>(undefined);
   const load = useCallback((now = false) => {
     if (now) setChecking(true);
+    clearTimeout(again.current);
     return (now ? api<OpenPulls>("/api/pulls/check", {}, { timeoutMs: 120_000 }) : api<OpenPulls>("/api/pulls"))
-      .then((r) => { kept = r; setRead(r); setNote(""); }, (e) => setNote(errorText(e)))
+      .then((r) => { fails.current = 0; kept = r; setRead(r); setNote(""); }, (e) => {
+        setNote(errorText(e));
+        clearTimeout(again.current);
+        again.current = setTimeout(() => void load(), tryAgainIn(++fails.current));
+      })
       .finally(() => setChecking(false));
   }, []);
   useEffect(() => {
     void load();
     const t = setInterval(() => void load(), LOOK_AGAIN_MS);
-    return () => clearInterval(t);
+    return () => { clearInterval(t); clearTimeout(again.current); };
   }, [load]);
   // The camp read them again by itself (the ten-minute poll, or another page asked).
   useEffect(() => store.onEvent((e) => { if (e.type === "changed" && e.what === "prs") void load(); }), [store, load]);
@@ -49,14 +59,14 @@ export function PullRequests({ store, setView }: { store: FeedStore; setView: (v
   return (
     <div className="pulls-page">
       <p className="panel-note">
-        {!read ? "Asking GitHub…" : <>
+        {!read ? (note ? "Your pull requests haven't been read yet." : "Asking GitHub…") : <>
           {pulls.length ? `${pulls.length} open ${plural(pulls.length, "pull request")}` : "No open pull requests"}
           {read.login ? ` by ${read.login}` : ""} in your linked repositories{waiting ? `, ${waiting} waiting on you` : ""}.
           {read.fetched ? ` Checked ${when(read.fetched)}.` : ""}
         </>}
         {" "}<Button small variant="quiet" icon="refresh" onClick={() => void load(true)} disabled={checking}>{checking ? "Checking…" : "Refresh"}</Button>
       </p>
-      {(note || read?.error) && <Banner tone="bad" title="GitHub couldn't be read:">{note || read?.error}</Banner>}
+      {(note || read?.error) && <Banner tone="bad" title="GitHub couldn't be read:" actions={<Button small disabled={checking} onClick={() => void load(!!read)}>Try again</Button>}>{note || read?.error}</Banner>}
       <h3 className="pulls-head">Yours</h3>
       {read && !pulls.length ? <EmptyState title="Nothing open">Pull requests you open in a linked repository show here, with their checks and reviews.</EmptyState> : (
         <ul className="list">

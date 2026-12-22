@@ -25,6 +25,7 @@
 import { KeptNote } from "./KeptNote.tsx";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { examples } from "../feed/Feed.tsx";
 import { briefFrom, clock, cx, date, money, plural, weekday, when } from "../utils/format.ts";
 import { briefOnly, inboxLabel, inboxPreview, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
@@ -169,13 +170,13 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     if (!a) return;
     if (a.do === "start") return onStartTicket(ticketToStart(l));
     void doing(l.title, async () => {
-      const r = a.do === "address" ? await api<{ thread: string }>("/api/pulls/address", { url: a.url }) : await api<{ thread: string }>("/api/send", { resume: a.run });
+      const r = a.do === "address" ? await sendOnce<{ thread: string }>("/api/pulls/address", { url: a.url }) : await sendOnce<{ thread: string }>("/api/send", { resume: a.run });
       setView({ kind: "conversation", id: r.thread });
     });
   };
   // A plan held for later, started from here: it carries on its conversation, which opens.
   const startPlan = (h: HomePage["held"][number]) => doing(h.ask, async () => {
-    const r = await api<{ thread: string }>("/api/send", { start: h.ask });
+    const r = await sendOnce<{ thread: string }>("/api/send", { start: h.ask });
     setView({ kind: "conversation", id: r.thread });
   });
   // A plan held for later, taken off Ready to start without starting it (its conversation stays).
@@ -186,7 +187,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
     await load();
   });
   const held = home?.held ?? [];
-  const rewrite = () => doing("brief", async () => { await api("/api/brief", {}); setDay(null); await load(); });
+  const rewrite = () => doing("brief", async () => { await sendOnce("/api/brief", {}); setDay(null); await load(); });
 
   const brief = day ? earlier : home?.brief ?? null;
   const fresh = !!home?.brief && home.brief.day === home.today;

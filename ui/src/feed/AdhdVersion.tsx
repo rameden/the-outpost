@@ -5,7 +5,8 @@
 // A reply written ADHD-style gets the same button the other way round: its regular version,
 // rewritten back to ordinary prose (the original stays the ADHD one: there was never another).
 import { useState } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { complain } from "../components/StatusLine.tsx";
 import { IconButton } from "../parts/parts.tsx";
 
@@ -30,7 +31,7 @@ export function useAdhdVersion(reply: Reply | undefined, written = false) {
     if (ready) return setOn(true);
     setBusy(true);
     try {
-      const r = await api<{ text: string }>("/api/adhd-version", written ? { text: reply.text, regular: true } : { text: reply.text });
+      const r = await sendOnce<{ text: string }>("/api/adhd-version", written ? { text: reply.text, regular: true } : { text: reply.text });
       setVersion({ of: reply.text, text: r.text });
       setOn(true);
     } catch (e) { complain(errorText(e)); } finally { setBusy(false); }

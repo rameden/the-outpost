@@ -9,7 +9,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import type { PrDraft } from "../types/camp.ts";
 import { Layer } from "../components/Dialog.tsx";
 import { Banner, Button, Dialog, Field, Input, Spinner, TextArea } from "../parts/parts.tsx";
@@ -34,7 +35,7 @@ export function PrDialog({ w, expId, onClose, onDone }: {
   // The draft is asked for once per branch.
   useEffect(() => {
     let gone = false;
-    api<PrDraft>("/api/repo/pr/draft", { link: w.link, path: w.path, base: w.base, expedition: expId })
+    sendOnce<PrDraft>("/api/repo/pr/draft", { link: w.link, path: w.path, base: w.base, expedition: expId })
       .then((d) => {
         if (gone) return;
         setDraft(d); setQuick({ title: d.title, body: d.body });
@@ -59,7 +60,7 @@ export function PrDialog({ w, expId, onClose, onDone }: {
   async function go() {
     if (who?.problem) return; // its account is signed out: said above, and nothing is sent
     setBusy(true); setError("");
-    try { const r = await api<PrDone>("/api/repo/pr", { link: w.link, path: w.path, title, body, expedition: expId, ...(existing ? { update: true } : {}) }); sayRepoChanged(w.path); onDone(r); }
+    try { const r = await sendOnce<PrDone>("/api/repo/pr", { link: w.link, path: w.path, title, body, expedition: expId, ...(existing ? { update: true } : {}) }); sayRepoChanged(w.path); onDone(r); }
     catch (e) { setError(errorText(e)); setBusy(false); }
   }
   const send = () => { if (draft && !busy && title.trim() && !who?.problem) void go(); };

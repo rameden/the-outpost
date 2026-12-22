@@ -8,6 +8,7 @@ import { costWords } from "../../../src/shared/runners.ts";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { say } from "../services/bus.service.ts";
 import { api, errorText, outputUrl } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { liveEnd, liveKey, type CrewStatus } from "../feed/reducer.ts";
 import { useFeed, type FeedStore, type RunEvent } from "../feed/store.ts";
 import { cClass, clock, dayLabel, isImagePath, kTok, leadName, money, plural, shortModel, spaced, stripFrontmatter, took, when } from "../utils/format.ts";
@@ -338,7 +339,7 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
     sendingNow.current = true;
     setSending(true);
     try {
-      const r = await api<SendResult>("/api/send", { text: isQm ? text : `@${a.id} ${text}`, chat: !isQm, project });
+      const r = await sendOnce<SendResult>("/api/send", { text: isQm ? text : `@${a.id} ${text}`, chat: !isQm, project });
       setDraft((now) => (now.startsWith(draft) ? now.slice(draft.length) : now)); // keep anything typed while it was sending
       setHint("");
       dispatchLive({ type: "you", text, note: r.position > 0 ? `Queued (#${r.position}): starts when one of the running ${w("expeditions")} finishes` : undefined });

@@ -4,7 +4,8 @@
 // keeps its Resume, in its conversation).
 
 import { useState } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { CutOff as CutOffPart } from "../parts/parts.tsx";
 import type { CampState } from "../types/camp.ts";
 import { wordsNow } from "../utils/words.ts";
@@ -15,7 +16,7 @@ export function CutOff({ S, refresh }: { S: CampState; refresh: () => void }) {
   const [error, setError] = useState("");
   const act = async (id: string, path: string, body: object) => {
     setBusy(id); setError("");
-    try { await api(path, body); refresh(); } catch (e) { setError(errorText(e)); }
+    try { await sendOnce(path, body); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   return (

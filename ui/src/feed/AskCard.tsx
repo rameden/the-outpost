@@ -4,7 +4,8 @@
 // so it also closes when you answer from the terminal or your phone.
 
 import { memo, useState } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { OPEN_BROWSER } from "../services/bus.service.ts";
 import { AskCard as AskCardPart, Button, LinkButton } from "../parts/parts.tsx";
 import { shown, when } from "../utils/format.ts";
@@ -30,7 +31,7 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
 
   async function answer(value: string) {
     setSending(true);
-    try { await api("/api/answer", { id: ask.askId, answer: value }); }
+    try { await sendOnce("/api/answer", { id: ask.askId, answer: value }); }
     catch (e) { setSending(false); complain(errorText(e)); }
   }
   const earlier = ask.waiting ?? [];
@@ -42,7 +43,7 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   // A plan held for later, started now: it carries on this conversation, already approved.
   async function start() {
     setStarting(true);
-    try { await api("/api/send", { start: ask.askId }); }
+    try { await sendOnce("/api/send", { start: ask.askId }); }
     catch (e) { setStarting(false); complain(errorText(e)); }
   }
   const waiting = !!ask.held && !ask.started && !ask.aside; // approved, and waiting for you to start it

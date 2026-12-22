@@ -5,7 +5,8 @@
 
 import { useContext, useState, type KeyboardEvent } from "react";
 import { Resend } from "../context/Resend.tsx";
-import { api, errorText } from "../../services/api.service.ts";
+import { errorText, refused } from "../../services/api.service.ts";
+import { sendOnce } from "../../services/sendonce.service.ts";
 import { say } from "../../services/bus.service.ts";
 import { Confirm } from "../../components/Confirm.tsx";
 import { plural } from "../../utils/format.ts";
@@ -15,6 +16,11 @@ import type { Attached, SendResult } from "../../types/camp.ts";
 import type { ExpNode } from "../reducer.ts";
 
 type ForkResult = { ok: true; thread: string; expedition: string; restored: string[]; skipped: string[] };
+// The copy made for an edit whose send hasn't gone through yet, by the run it was taken at and
+// whether the files went back with it. Kept in the page until the send lands.
+const forks = new Map<string, ForkResult>();
+// For tests: forget them.
+export function forgetEditForks() { forks.clear(); }
 
 // What can be sent again: files, folders and links attached to it (not a pasted note's text, say,
 // which the message itself carries).
@@ -47,11 +53,23 @@ export function useEditAsk(exp: ExpNode) {
       const attachments = again(exp.attachments);
       let thread: string;
       if (before) {
-        const f = await api<ForkResult>("/api/fork", { id: before, rewind });
-        const r = await api<SendResult>("/api/send", { text: said, attachments, replyTo: f.expedition });
-        thread = r.thread;
+        // The copy is made once: if the send into it fails, the next try goes into the same copy
+        // instead of leaving a spare conversation behind for every try.
+        const slot = `${before}\u0000${rewind}`;
+        const had = forks.get(slot);
+        const f = had ?? await sendOnce<ForkResult>("/api/fork", { id: before, rewind });
+        forks.set(slot, f);
+        try {
+          const r = await sendOnce<SendResult>("/api/send", { text: said, attachments, replyTo: f.expedition });
+          thread = r.thread;
+        } catch (e) {
+          // A copy from an earlier try that the camp now turns down (it was deleted meanwhile, say) isn't tried a third time.
+          if (had && refused(e)) forks.delete(slot);
+          throw e;
+        }
+        forks.delete(slot);
       } else {
-        const r = await api<SendResult>("/api/send", { text: said, attachments, ...(from.project ? { project: from.project } : {}) });
+        const r = await sendOnce<SendResult>("/api/send", { text: said, attachments, ...(from.project ? { project: from.project } : {}) });
         thread = r.thread;
       }
       setText(null); setAsking(false);

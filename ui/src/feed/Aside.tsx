@@ -5,7 +5,8 @@
 
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { cClass, crewNow, takesQuests } from "../utils/format.ts";
 import { partCrew, ringOf } from "../components/CrewPicture.tsx";
 import { complain } from "../components/StatusLine.tsx";
@@ -21,7 +22,7 @@ export function AsideButton({ expId, kind, answeredBy }: { expId: string; kind: 
   async function ask(id: string) {
     setBusy(true);
     // The camp has the standing brief for each (src/config/review.ts): a review's ends in findings the page shows as a list.
-    try { await api("/api/send", { text: `@${id}`, replyTo: expId, aside: true, brief: kind }); setOpen(false); btn.current?.focus(); }
+    try { await sendOnce("/api/send", { text: `@${id}`, replyTo: expId, aside: true, brief: kind }); setOpen(false); btn.current?.focus(); }
     catch (e) { complain(errorText(e)); }
     setBusy(false);
   }

@@ -4,6 +4,7 @@
 import { memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { MessageInput, type MessageInputHandle } from "./MessageInput.tsx";
 import { api, errorText, newKey, statusOf, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { pageCommand, pageCommands, parseCommand, say, type Sent } from "../services/bus.service.ts";
 import { findCommand, isJoined, isSkill, promptValues, skillRequest } from "../../../src/shared/commands.ts";
 import { loadConnectorContext, useConnectorContext } from "../stores/connectorContext.store.ts";
@@ -665,7 +666,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           if (typed.do === "goal-show") tell(store, goal ? `Goal: ${goal.goal} (${goalStanding(goal, !!S?.paused)})` : "No goal here. Set one with /goal and what you want reached: the work carries on until a small model judges it met.");
           else if (!followed || !goal) { setError("This conversation has no goal. Set one with /goal and what you want reached."); return null; }
           else {
-            await api("/api/goal", { thread: followed.id, action: typed.do === "goal-clear" ? "clear" : "resume", ...(typed.do === "goal-resume" && typed.maxRounds ? { maxRounds: typed.maxRounds } : {}) });
+            await sendOnce("/api/goal", { thread: followed.id, action: typed.do === "goal-clear" ? "clear" : "resume", ...(typed.do === "goal-resume" && typed.maxRounds ? { maxRounds: typed.maxRounds } : {}) });
             sayBack(typed.do === "goal-clear" ? "Goal cleared." : "Goal taken up again.");
           }
         }

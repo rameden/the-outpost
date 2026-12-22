@@ -8,7 +8,7 @@
 // a review takes): the Inbox still lists them, and Activity → Pull requests has them all.
 // The Inbox (components/Inbox.tsx) lists every one of them and is where each is handled.
 
-import { api } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { plural } from "./format.ts";
 import type { Need } from "./needs.ts";
 import type { BriefLine, CampState } from "../types/camp.ts";
@@ -84,6 +84,6 @@ export async function briefAct(l: BriefLine, go: { open: (conversation: string) 
   const a = l.act;
   if (!a) return;
   if (a.do === "start") return go.startTicket(ticketToStart(l));
-  const r = a.do === "address" ? await api<{ thread: string }>("/api/pulls/address", { url: a.url }) : await api<{ thread: string }>("/api/send", { resume: a.run });
+  const r = a.do === "address" ? await sendOnce<{ thread: string }>("/api/pulls/address", { url: a.url }) : await sendOnce<{ thread: string }>("/api/send", { resume: a.run });
   go.open(r.thread);
 }

@@ -5,6 +5,7 @@
 // anything: it only records the rating (feedback.ts), the same one the thumbs under a run give.
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { crewName, cx, plural, when } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState } from "../types/camp.ts";
@@ -43,7 +44,7 @@ export function RatePage({ S, onOpenConversation }: { S: CampState; onOpenConver
   const runAuto = async (preview: boolean) => {
     setAutoBusy(true); setError("");
     try {
-      const r = await api<AutoResult>("/api/unrated/auto", preview ? { preview } : { preview, leave: [...unticked] });
+      const r = await sendOnce<AutoResult>("/api/unrated/auto", preview ? { preview } : { preview, leave: [...unticked] });
       if (preview) { setAuto({ preview: r }); setUnticked(new Set()); }
       else { setAuto({ done: `Auto-rated: ${autoSummary(r)}` }); await load(); }
     } catch (e) { setError(errorText(e)); }

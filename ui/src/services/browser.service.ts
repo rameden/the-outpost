@@ -6,6 +6,7 @@ import type { BrowserBookmarks, BrowserClear, BrowserDevServer, BrowserEvaluate,
 import type { BrowserLookback, BrowserRecording, BugReport, BugReportSummary, BugTicketDraft, ReportLink } from "../../../src/shared/bugreport.ts";
 import type { ReportCut } from "../../../src/shared/reportcut.ts";
 import { api } from "./api.service.ts";
+import { sendOnce } from "./sendonce.service.ts";
 
 export const browserState = () => api<BrowserState>("/api/browser");
 // A new tab (starting Chrome if it isn't up), which becomes the front one. Without a url, a blank page.
@@ -63,7 +64,7 @@ export const removeReport = (id: string) => api<{ reports: BugReportSummary[] }>
 // A ticket's draft, with what to leave out of it (and whether to keep that with the report).
 // replace: the user chose to put back what the kept cut left out, or to start over from one that can't be read.
 export const draftReportTicket = (id: string, cut: ReportCut, keep: boolean, replace = false) =>
-  api<{ draft: BugTicketDraft; kept: boolean }>("/api/browser/report/draft", { id, cut, keep, ...(replace ? { replace: true } : {}) });
+  sendOnce<{ draft: BugTicketDraft; kept: boolean }>("/api/browser/report/draft", { id, cut, keep, ...(replace ? { replace: true } : {}) });
 // A report made somewhere else (the recorder extension's .zip), as base64: checked and kept by the server.
 export const importReport = (name: string, data: string) => api<{ report: BugReportSummary }>("/api/browser/report/import", { name, data });
 // Upload links ("Ask for a bug report"): one lets someone with no key send a single report in.

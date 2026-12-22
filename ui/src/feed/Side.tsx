@@ -5,7 +5,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { SideTurn } from "../../../src/stores/threads.store.ts";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { Bubble, Button, LinkButton, Sheet, TextArea } from "../parts/parts.tsx";
@@ -58,7 +59,7 @@ export function SidePanel({ open, live }: { open: SideOpen; live?: string }) {
     const q = question.trim();
     if (!q) return;
     setBusy(true); setError("");
-    try { setTurns((await api<Answered>("/api/side", { thread, text: q })).side); setText(""); }
+    try { setTurns((await sendOnce<Answered>("/api/side", { thread, text: q })).side); setText(""); }
     catch (e) { setError(errorText(e)); }
     setBusy(false);
   }, [thread, setTurns]);
@@ -72,12 +73,12 @@ export function SidePanel({ open, live }: { open: SideOpen; live?: string }) {
 
   const act = async (body: Record<string, unknown>) => {
     setError("");
-    try { setTurns((await api<Answered>("/api/side", { thread, ...body })).side); }
+    try { setTurns((await sendOnce<Answered>("/api/side", { thread, ...body })).side); }
     catch (e) { setError(errorText(e)); }
   };
   const steer = async (s: SideTurn) => {
     setError("");
-    try { await api("/api/steer", { id: live, text: `From a question I asked on the side ("${s.question}"), for you to take into account:\n\n${s.answer}` }); setSteered((had) => new Set(had).add(s.id)); }
+    try { await sendOnce("/api/steer", { id: live, text: `From a question I asked on the side ("${s.question}"), for you to take into account:\n\n${s.answer}` }); setSteered((had) => new Set(had).add(s.id)); }
     catch (e) { setError(errorText(e)); }
   };
   const submit = (ev: FormEvent) => { ev.preventDefault(); void ask(text); };

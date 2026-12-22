@@ -4,10 +4,13 @@
 // One store for the whole page, because notes are touched from far-apart places: the Notes panel
 // writes them, the thread adds to them (text you picked out of an answer), and the message box's
 // + menu attaches them. What you type shows at once and is saved a moment after you stop; a
-// note with nothing in it is never sent, and goes when you leave it.
+// note with nothing in it is never sent, and goes when you leave it. A save that fails is tried
+// again by itself, after a wait that grows, for as long as the page is open, and at once when the
+// camp is heard from again: until then the note says it isn't saved yet.
 
 import { useSyncExternalStore } from "react";
-import { api, errorText, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
+import { api, CAMP_HEARD, errorText, refused, storeGet, storeRemove, storeSet } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import type { Note } from "../types/camp.ts";
 
 export type NotesState = {
@@ -16,18 +19,26 @@ export type NotesState = {
   open: string | null;  // the note in the editor (remembered across reloads)
   unsaved: boolean;     // something typed here hasn't reached the camp yet
   error: string;        // why the last load or save didn't go through
+  retrying: boolean;    // a save failed and is being tried again by itself
   nightShift: boolean;  // the night shift is on: it unchecks the checklists set to start each day afresh
 };
 
 const SAVE_AFTER_MS = 700;
+// A save that failed is tried again after this long, then twice as long each time, up to a minute.
+export const RETRY_FIRST_MS = 2000;
+export const RETRY_MAX_MS = 60_000;
+// The most a save may weigh to be sent as the page goes away (a browser gives such requests 64 KB between them).
+const KEEPALIVE_MAX = 60_000;
 const OPEN_KEY = "camp-note-open";
 
-let state: NotesState = { notes: [], loaded: false, open: storeGet(OPEN_KEY), unsaved: false, error: "", nightShift: false };
+let state: NotesState = { notes: [], loaded: false, open: storeGet(OPEN_KEY), unsaved: false, error: "", retrying: false, nightShift: false };
 const heard = new Set<() => void>();
 const dirty = new Set<string>(); // changed here, not saved yet
 const fresh = new Set<string>(); // made here and never saved: the camp doesn't have them
 let timer: ReturnType<typeof setTimeout> | undefined;
 let saving: Promise<void> = Promise.resolve();
+let retryIn = 0;        // the wait before the next try of a save that failed (0: the last save went through)
+let saveFailed = false; // the last save didn't go through, and what it carried is still owed
 
 function set(change: Partial<NotesState>) {
   state = { ...state, ...change, unsaved: dirty.size > 0 };
@@ -55,7 +66,8 @@ function take(fromCamp: Note[]) {
   const notes = [...mine, ...fromCamp.filter((n) => !mine.some((m) => m.id === n.id))].sort(newestFirst);
   const open = state.open && notes.some((n) => n.id === state.open) ? state.open : null; // deleted since, in another tab
   if (!open) storeRemove(OPEN_KEY);
-  set({ notes, loaded: true, open, error: "" });
+  // (A good read says nothing about a save that failed: that stays said until the save goes through.)
+  set({ notes, loaded: true, open, error: saveFailed && dirty.size ? state.error : "" });
 }
 
 // What a note is called: its title, or (without one) its first line.
@@ -84,16 +96,17 @@ export async function loadNotes() {
     const r = await api<{ notes: Note[]; nightShift?: boolean }>("/api/notes");
     state = { ...state, nightShift: r.nightShift === true };
     take(r.notes);
-  } catch (e) { set({ loaded: true, error: errorText(e) }); }
+  } catch (e) { set({ loaded: true, ...(saveFailed && dirty.size ? {} : { error: errorText(e) }) }); } // (a save that failed keeps its own say)
 }
 
-function later() {
+function later(ms = SAVE_AFTER_MS) {
   clearTimeout(timer);
-  timer = setTimeout(() => void flushNotes(), SAVE_AFTER_MS);
+  timer = setTimeout(() => void flushNotes(), ms);
 }
 
 // Send everything that's waiting, now (one save at a time, in the order they were asked for).
-export function flushNotes(): Promise<void> {
+// leaving: the page is going away, so each save is sent in a way the browser finishes without it.
+export function flushNotes(leaving = false): Promise<void> {
   clearTimeout(timer);
   timer = undefined;
   saving = saving.then(async () => {
@@ -102,20 +115,33 @@ export function flushNotes(): Promise<void> {
       dirty.delete(id);
       if (!n || isEmpty(n)) continue;
       try {
-        const r = await api<{ note?: Note }>("/api/notes", { action: "save", id, title: n.title, text: n.text, from: n.from, ...(n.nightly ? { nightly: true } : {}) });
+        const body = { action: "save", id, title: n.title, text: n.text, from: n.from, ...(n.nightly ? { nightly: true } : {}) };
+        const r = await api<{ note?: Note }>("/api/notes", body, { keepalive: leaving && JSON.stringify(body).length < KEEPALIVE_MAX });
         fresh.delete(id);
         // (The camp says what became of its own additions: a ticket older than the note now, a suggestion that's yours.)
-        set({ error: "", ...(r.note ? { notes: state.notes.map((x) => (x.id === id ? { ...x, ...camps(r.note) } : x)) } : {}) });
+        set({ ...(r.note ? { notes: state.notes.map((x) => (x.id === id ? { ...x, ...camps(r.note) } : x)) } : {}) });
       } catch (e) {
-        dirty.add(id); // still owed: the next change (or the next flush) tries again
-        set({ error: errorText(e) });
+        // Still owed. What the camp turned down (too long, say) won't go through as it is: it waits
+        // for your next change. Anything else is tried again by itself, a little later each time.
+        dirty.add(id);
+        saveFailed = true;
+        const again = !refused(e);
+        if (again) {
+          retryIn = Math.min(retryIn ? retryIn * 2 : RETRY_FIRST_MS, RETRY_MAX_MS);
+          if (timer === undefined) later(retryIn); // (unless you've typed since: that save is already on its way)
+        }
+        set({ error: errorText(e), retrying: again });
         return;
       }
     }
-    set({});
+    retryIn = 0;
+    saveFailed = false;
+    set({ error: "", retrying: false });
   });
   return saving;
 }
+// The camp is heard from again (or the network is back): what's owed is tried now, not when its wait is up.
+function tryOwedNow() { if (saveFailed && dirty.size) { retryIn = 0; void flushNotes(); } }
 
 // Which note the editor shows (null: the list). A note left with nothing in it goes.
 export function openNote(id: string | null) {
@@ -187,7 +213,7 @@ export const isWriting = (n: Note, now = Date.now()) => !!n.writing && now - new
 export async function writeTicket(id: string, project?: string): Promise<string | null> {
   try {
     await flushNotes();
-    const r = await api<{ thread: string; notes: Note[] }>("/api/notes/ticket", { id, ...(project ? { project } : {}) });
+    const r = await sendOnce<{ thread: string; notes: Note[] }>("/api/notes/ticket", { id, ...(project ? { project } : {}) });
     take(r.notes);
     return r.thread;
   } catch (e) { set({ error: errorText(e) }); return null; }
@@ -203,15 +229,18 @@ export async function keepIdea(id: string) {
 export async function suggestIdeas(project: string, replace = false): Promise<{ added: number; cleared: number } | null> {
   try {
     await flushNotes();
-    const r = await api<{ added: number; cleared: number; notes: Note[] }>("/api/ideas", { project, ...(replace ? { replace: true } : {}) });
+    const r = await sendOnce<{ added: number; cleared: number; notes: Note[] }>("/api/ideas", { project, ...(replace ? { replace: true } : {}) });
     take(r.notes);
     return { added: r.added, cleared: r.cleared };
   } catch (e) { set({ error: errorText(e) }); return null; }
 }
 
-// Leaving the page (or putting it in the background): what's typed goes to the camp first.
+// Leaving the page (or putting it in the background): what's typed goes to the camp first, sent so
+// that it still arrives if the page is gone before the answer.
 if (typeof document !== "undefined") {
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && dirty.size) void flushNotes(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && dirty.size) void flushNotes(true); });
+  window.addEventListener(CAMP_HEARD, tryOwedNow);
+  window.addEventListener("online", tryOwedNow);
 }
 
 // For tests: start from nothing.
@@ -221,6 +250,8 @@ export function resetNotes() {
   dirty.clear();
   fresh.clear();
   saving = Promise.resolve();
-  state = { notes: [], loaded: false, open: null, unsaved: false, error: "", nightShift: false };
+  retryIn = 0;
+  saveFailed = false;
+  state = { notes: [], loaded: false, open: null, unsaved: false, error: "", retrying: false, nightShift: false };
   for (const fn of heard) fn();
 }

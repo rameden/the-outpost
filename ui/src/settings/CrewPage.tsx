@@ -6,12 +6,14 @@ import { About } from "../components/About.tsx";
 import { AvatarCostume } from "../components/Costume.tsx";
 import { partCrew, ringOf } from "../components/CrewPicture.tsx";
 import { useModelList } from "../hooks/useModelList.ts";
+import { useRead } from "../hooks/useRead.ts";
+import { tryIt } from "../components/StatusLine.tsx";
 import { ModelSelect } from "../components/ModelSelect.tsx";
 import { cClass, cx, isAuto } from "../utils/format.ts";
 import { friendlyModel } from "../utils/modelNames.ts";
 import { w } from "../utils/words.ts";
 import type { AgentDetail, CampState, Character } from "../types/camp.ts";
-import { Avatar, Button, type Crew as PartCrew, Input, NavItem, NavList, Select, SettingRow, SettingsActions, SettingsNote, SettingsSub, Toggle } from "../parts/parts.tsx";
+import { Avatar, Banner, Button, type Crew as PartCrew, Input, NavItem, NavList, Select, SettingRow, SettingsActions, SettingsNote, SettingsSub, Toggle } from "../parts/parts.tsx";
 
 function ModelForm({ c, runtime, refresh }: { c: Character; runtime: string; refresh: () => void }) {
   const { list, error: loadError } = useModelList(runtime);
@@ -82,13 +84,9 @@ function RailItem({ c, on, onPick }: { c: Character; on: boolean; onPick: (id: s
 export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
   const [id, setId] = useState(() => storeGet("camp-settings-agent") ?? S.characters[0]?.id);
   const c = S.characters.find((x) => x.id === id) ?? S.characters[0];
-  const [detail, setDetail] = useState<AgentDetail | null>(null);
-  useEffect(() => {
-    let gone = false;
-    setDetail(null);
-    api<AgentDetail>(`/api/agent?id=${encodeURIComponent(c.id)}`).then((d) => { if (!gone) setDetail(d); }, () => {});
-    return () => { gone = true; };
-  }, [c.id, c.model, c.effort]);
+  // (A read that fails says so and is tried again: it used to leave "Loading…" here for good.)
+  const about = useRead(() => api<AgentDetail>(`/api/agent?id=${encodeURIComponent(c.id)}`), [c.id, c.model, c.effort]);
+  const detail = about.value;
   const pick = (x: string) => { setId(x); storeSet("camp-settings-agent", x); };
   return (
     <div className="set-crew">
@@ -106,7 +104,7 @@ export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
             <SettingsSub>Helpers</SettingsSub>
             <SettingRow label="May send helpers" help={`While it works, ${c.name} can split its ${w("quest")} and send helpers from the ${w("crew")}, several at once. Helpers that change the same repository each get their own worktree. A helper can't send anyone, ask you anything, or write to memory, and the limit on ${w("quests")} at once still holds.`}>
               <Toggle kind="switch" label={c.helpers ? "On" : "Off"} checked={c.helpers} aria-label={`${c.name} may send helpers`}
-                onChange={async (ev) => { try { await api("/api/agents", { id: c.id, helpers: ev.target.checked }); refresh(); } catch { /* the switch shows what was kept */ } }} />
+                onChange={(ev) => { const on = ev.target.checked; void tryIt(() => api("/api/agents", { id: c.id, helpers: on }), refresh); }} />
             </SettingRow>
           </>
         )}
@@ -114,7 +112,9 @@ export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
         <SettingsNote>{c.custom
           ? `You added this ${w("crew")} member. Change their name, role and how they work with the pencil on their card in the ${w("crew")} panel. Their memory and skills grow over time.`
           : `The built-in ${w("crew")}'s names, roles and personalities are set by the app, so they stay the same. Add your own ${w("crew")} member with + in the ${w("crew")} panel. Memory and skills grow over time.`}</SettingsNote>
-        {detail ? <About a={detail} /> : <p className="pc-meta">Loading…</p>}
+        {detail ? <About a={detail} />
+          : about.error ? <Banner tone="bad" title={`${c.name}'s details couldn't be read.`} actions={<Button small onClick={about.again}>Try again</Button>}>{about.error}</Banner>
+          : <p className="pc-meta">Loading…</p>}
       </section>
     </div>
   );

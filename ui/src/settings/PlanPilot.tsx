@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import type { CampState } from "../types/camp.ts";
 import type { PlanRecord } from "../../../src/services/run/plan-agent.service.ts";
 import type { PlanSelection } from "../../../src/shared/chatgpt-plan.ts";
-import { api, onPlanUnlock, planUnlocked, unlockPlan } from "../services/api.service.ts";
+import { api, errorText, onPlanUnlock, planUnlocked, refused, statusOf, unlockPlan } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { chatgptPlan } from "../services/chatgpt-plan.service.ts";
 import { Layer } from "../components/Dialog.tsx";
 import { Button, Dialog, Field, Input, ProviderCard, Select, SettingsActions, Stamp, TextArea } from "../parts/parts.tsx";
@@ -66,6 +67,9 @@ function usePlanReady() {
   return ready;
 }
 const base = "/api/chatgpt-plan/";
+const READ_EVERY_MS = 2000;
+const READ_SLOWEST_MS = 30_000;
+const LOCKED = "Unlock ChatGPT plan in Settings → Models, then reopen the pilot.";
 function PilotWindow({ close }: { close: () => void }) {
   const [runs, setRuns] = useState<PlanRecord[]>([]);
   const [choices, setChoices] = useState<readonly PlanSelection[]>([]);
@@ -79,29 +83,50 @@ function PilotWindow({ close }: { close: () => void }) {
   useEffect(() => {
     let gone = false;
     let timer: number;
+    let every = READ_EVERY_MS;
+    let failing = false;
+    // A read that fails is asked again, a little later each time: the runs shown would otherwise
+    // stay as they were when the camp was last heard from. It says what went wrong, and blames the
+    // lock only when the plan is locked.
     const read = async () => {
+      clearTimeout(timer);
       try {
         const records = await api<PlanRecord[]>(base + "runs");
         if (gone) return;
         setRuns(records);
-        timer = window.setTimeout(read, 2000);
-      } catch { if (!gone) warn("Unlock ChatGPT plan in Settings → Models, then reopen the pilot."); }
+        if (failing) { failing = false; warn(""); }
+        every = READ_EVERY_MS;
+      } catch (e) {
+        if (gone) return;
+        failing = true;
+        warn(statusOf(e) === 403 || !planUnlocked() ? LOCKED : `The runs couldn't be read: ${errorText(e)} Trying again by itself.`);
+        every = Math.min(every * 2, READ_SLOWEST_MS);
+      }
+      timer = window.setTimeout(read, every);
     };
+    const off = onPlanUnlock(() => void read()); // unlocked again: read now
     void chatgptPlan.status().then(s => {
       if (!gone && s.enabled && s.connection.planPermission === "granted") {
         setChoices(s.connection.tested); pick(s.connection.tested[0]?.model ?? "");
       }
     }).catch(() => { /* read reports a locked session */ });
     void read();
-    return () => { gone = true; clearTimeout(timer); };
+    return () => { gone = true; clearTimeout(timer); off(); };
   }, []);
   async function change(body: object) {
     wait(true); warn("");
     try {
-      await api(base + "run", body);
-      setRuns(await api<PlanRecord[]>(base + "runs"));
-    } catch { warn("No confirmation. Check recent runs before trying again. Use only a top-level .txt or .md fixture."); throw new Error("Not confirmed"); }
-    finally { wait(false); }
+      // (Sent once: pressed again after an answer that got lost, it's the same request, not a second run.)
+      await sendOnce(base + "run", body);
+    } catch (e) {
+      // Turned down: it says why. No answer: it may have gone through all the same.
+      warn(statusOf(e) === 403 ? LOCKED : refused(e) ? `${errorText(e)} Use only a top-level .txt or .md file.` : `No answer came back (${errorText(e)}), so it may have gone through all the same. Check the runs below before trying again.`);
+      wait(false);
+      throw new Error("Not confirmed");
+    }
+    // It's done; a failed read of the list afterwards isn't a failure of the request, and the next read brings it.
+    try { setRuns(await api<PlanRecord[]>(base + "runs")); } catch { /* the list is read again in a moment */ }
+    wait(false);
   }
   function start() {
     if (!target || !question.trim() || busy) return;
