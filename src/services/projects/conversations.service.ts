@@ -650,7 +650,7 @@ export type PartRun = { id: string; at: number; prev?: string };
 export type ConversationPart = { events: CampEvent[]; runs: PartRun[]; total: number; inRepo: boolean };
 
 // Is this run waiting on you, or still going?
-function open(t: Turn, started: ReadonlySet<string>): boolean {
+function waitsOnYou(t: Turn, started: ReadonlySet<string>): boolean {
   return t.status === "running" || (!!t.parked && !t.parked.aside && !started.has(t.parked.ask));
 }
 
@@ -665,7 +665,7 @@ export function partOf(turns: readonly Turn[], opts: { last?: number; before?: s
   const at: number[] = [];
   if (opts.before === undefined && from > 0) {
     const started = new Set(turns.flatMap((t) => (t.started ? [t.started] : [])));
-    for (let i = 0; i < from; i++) if (open(turns[i], started)) at.push(i);
+    for (let i = 0; i < from; i++) if (waitsOnYou(turns[i], started)) at.push(i);
   }
   for (let i = from; i < end; i++) at.push(i);
   return at;
