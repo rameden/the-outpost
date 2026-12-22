@@ -126,14 +126,16 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
     );
   }
   const was = linesOf(p.before), now = linesOf(text);
-  // It had outgrown what a prompt loads, so the draft was cut to fit, not only merged.
-  const cut = !!p.limit && p.before.length > p.limit;
+  // It had outgrown what a prompt loads, so the draft was cut to fit, not only merged. Not when it was
+  // too long to read in one go: then the newest lines were merged, and nothing was cut.
+  const unread = p.unread ?? 0, prose = p.prose ?? [], lost = p.lost ?? [];
+  const outgrown = !!p.limit && p.before.length > p.limit;
+  const cut = outgrown && !unread;
   const over = p.limit ? text.trim().length - p.limit : 0;
   const leftOut = p.leftOut ?? [];
-  const unread = p.unread ?? 0, prose = p.prose ?? [];
   return (
     <Card label={`A shorter version of ${p.name}`} title={`Tidy ${p.name}?`} error={error}
-      meta={`${was.length} lines to ${now.length} · ${p.before.length.toLocaleString()} characters to ${text.length.toLocaleString()}${cut ? ` · a prompt loads ${p.limit!.toLocaleString()}` : ""}`}
+      meta={`${was.length} lines to ${now.length} · ${p.before.length.toLocaleString()} characters to ${text.length.toLocaleString()}${outgrown ? ` · a prompt loads ${p.limit!.toLocaleString()}` : ""}`}
       foot={<>{approve("Replace it with this", !text.trim())}{dismiss("Leave it as it is")}</>}>
       <p className="mem-wait-note">{cut
         ? "This had outgrown what a prompt loads, so the smallest model drafted it to fit: lines on one subject merged, each said in fewer words, and the least lasting dropped. More goes than usual, so read it before you approve: you can edit it here, and anything added since it was drafted is kept."
@@ -147,7 +149,14 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
       )}
       {unread > 0 && (
         <MemWarn>
-          This was too long to read in one go, so only the newest lines were tidied. The {unread === 1 ? "oldest note wasn't read and stays as it is" : `${unread.toLocaleString()} oldest notes weren't read and stay as they are`}, above the tidied ones: tidy again afterwards to go through {unread === 1 ? "it" : "them"}.
+          This was too long to read in one go, so only the newest lines were tidied, and nothing was cut to fit. The {unread === 1 ? "oldest line wasn't read and stays as it is" : `${unread.toLocaleString()} oldest lines weren't read and stay as they are`}, above the tidied ones.
+          {over > 0 && ` It would still be ${over.toLocaleString()} characters over what a prompt loads: tidy again afterwards to go on.`}
+        </MemWarn>
+      )}
+      {lost.length > 0 && (
+        <MemWarn>
+          {lost.length === 1 ? "This note names" : `These ${lost.length} notes name`} something (a path, a command, a number) that the draft no longer has. Put back what you'd rather keep:
+          <ul className="mem-left">{lost.map((l, i) => <li key={i}>{l.replace(/^-\s*/, "")}</li>)}</ul>
         </MemWarn>
       )}
       {prose.length > 0 && (
@@ -157,7 +166,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
         </MemWarn>
       )}
       {over > 0 && !unread && <MemWarn>As edited, this is {over.toLocaleString()} characters over what a prompt loads: the oldest lines would be loaded only when a request is about them.</MemWarn>}
-      <DraftDiff before={p.before} text={text} onText={setText} name={p.name} field={`The tidied ${p.name}`} rows={Math.min(12, Math.max(4, now.length + 1))} open={leftOut.length > 0 || prose.length > 0} />
+      <DraftDiff before={p.before} text={text} onText={setText} name={p.name} field={`The tidied ${p.name}`} rows={Math.min(12, Math.max(4, now.length + 1))} open={leftOut.length > 0 || prose.length > 0 || lost.length > 0} />
     </Card>
   );
 }

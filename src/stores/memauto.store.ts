@@ -11,6 +11,7 @@
 
 import { readJsonFile, writeJsonAtomic } from "../utils/atomic.js";
 import type { AutoKind, Decision, Level } from "../services/memory/levels.service.js";
+import type { Proposal } from "../services/memory/keeping.service.js";
 import type { RetiredRule, Rule } from "./rules.store.js";
 import type { Where } from "./memlog.store.js";
 import { campFile } from "../config/paths.js";
@@ -29,9 +30,10 @@ export type AutoChange = {
   id: string; time: string; kind: AutoKind; level: Level; how: "auto" | "unvetoed";
   where: Where; name: string; says: string; from?: string; why?: string;
   notes: NoteDiff[]; rules?: { before: Rule[]; after: Rule[] }; archived?: RetiredRule[]; shelved?: { where: Where; row: string; at: number }; dropped?: { where: Where; text: string; like: string };
-  // crowded: with dropped, a suggestion that was waiting and made way for newer ones (too many at once);
-  // like is empty. Undoing keeps it, and isn't counted against its kind or its source.
-  crowded?: true;
+  // waited: a suggestion that was waiting and was let go unanswered (it made way for newer ones, or a
+  // newer one that corrects it took its place), as it was. Undoing puts it back to wait; nothing in
+  // memory changed, so it isn't counted among the day's changes or against its kind or source.
+  waited?: Proposal;
   // The skill the rule's change installed with it ("owner/name") and a hash of what it wrote: an undo
   // takes it out only while it's still that version. skillLeft: why an undo left it where it was.
   skill?: string; skillHash?: string; skillLeft?: string;

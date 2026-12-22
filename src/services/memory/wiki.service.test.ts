@@ -69,7 +69,7 @@ test("a 'replace' that would cut a page to a fraction of itself is refused, and 
   const was = readFileSync(release, "utf8");
   assert.ok(was.length > 5000);
   const said = String(await facts.run!(fact("Release on Tuesdays.", "replace")));
-  assert.match(said, /^Replace refused: the new page is under 40% of the old one's size \(\d+ against [\d,]+ characters\)[\s\S]*Nothing was changed\. Use 'append'/);
+  assert.match(said, /^Replace refused: the new page is under 40% of the old one's size \(\d+ against [\d,]+ characters\)[\s\S]*Nothing was changed\. If you meant to add to the page, use 'append'\. If most of the page really is wrong or out of date, read it and replace it in steps, each no shorter than 40% of the page before it/);
   assert.equal(readFileSync(release, "utf8"), was, "the page is as it was");
   assert.deepEqual(copies(), [], "and there was nothing to keep a copy of");
 });
@@ -92,6 +92,31 @@ test("a 'replace' that goes through keeps a copy of the page it replaced, which 
   // A page that isn't there yet has nothing to copy.
   await facts.run!({ ...fact("A new page.", "replace"), page: "another-page" });
   assert.deepEqual(readdirSync(factsDir).filter((f) => f.startsWith("another-page")), ["another-page.md"]);
+});
+
+test("a short page may be corrected to a much shorter one, and a long one shortened in steps: a copy is kept each time", async () => {
+  // Under 2,000 characters the 40% rule doesn't hold: a page that was mostly wrong is put right in one go.
+  const small = { section: "facts", page: "deploy-day", summary: "When we deploy" };
+  const wrong = Array.from({ length: 12 }, (_, i) => `Step ${i}: deploys go out on Friday evening after the ${i}th check.`).join("\n");
+  assert.match(String(await facts.run!({ ...small, content: wrong })), /^Saved to/);
+  const page = join(factsDir, "deploy-day.md");
+  const was = readFileSync(page, "utf8");
+  assert.ok(was.length < 2000 && was.length > 600);
+  assert.match(String(await facts.run!({ ...small, content: "Deploys go out on Tuesday morning.", mode: "replace" })), /^Saved to/);
+  assert.ok(!readFileSync(page, "utf8").includes("Friday"));
+  const kept = readdirSync(factsDir).filter((f) => f.startsWith("deploy-day.md.") && f.endsWith(".bak"));
+  assert.equal(kept.length, 1);
+  assert.equal(readFileSync(join(factsDir, kept[0]), "utf8"), was, "the page as it was is kept");
+  removeWikiPage("camp/wiki/facts/deploy-day.md");
+
+  // A long page comes down the way the refusal says: each step no shorter than 40% of the one before.
+  const long = { section: "facts", page: "old-ports", summary: "Ports" };
+  const lines = decisions.split("\n");
+  await facts.run!({ ...long, content: decisions });
+  assert.match(String(await facts.run!({ ...long, content: lines.slice(0, 5).join("\n"), mode: "replace" })), /^Replace refused/);
+  for (const n of [55, 25, 12]) assert.match(String(await facts.run!({ ...long, content: lines.slice(0, n).join("\n"), mode: "replace" })), /^Saved to/, `down to ${n} lines`);
+  assert.equal(readdirSync(factsDir).filter((f) => f.startsWith("old-ports.md.") && f.endsWith(".bak")).length, 3);
+  removeWikiPage("camp/wiki/facts/old-ports.md");
 });
 
 test("your own change to a page keeps a copy too; taking the page away takes its copies with it", () => {

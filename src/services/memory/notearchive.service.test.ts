@@ -124,17 +124,19 @@ test("the night's step: each note a level-1 change, undone back where it stood a
   assert.ok(loadAuto().decisions.some((d) => d.kind === "note-archive" && d.by === "undo"));
 });
 
-test("a night whose archive can't be written leaves the notes where they are, and says so", () => {
+test("a night whose archive can't be written leaves that place's notes where they are, says so, and goes on with the other places", () => {
   began(400);
   const rows = [`- ${ago(100)} Water the tomatoes at dawn`, `- ${ago(100)} Mulch keeps the beds damp`];
   writeMemory("scout", rows.join("\n"));
+  writeMemory("artificer", `- ${ago(100)} Seed packets are filed by month`);
   mkdirSync("camp/agents/scout/memory.archive.md"); // a folder where the archive file goes
   try {
     const r = A.archiveDue(NOW);
-    assert.deepEqual([r.archived, r.waiting], [[], 2]);
-    assert.match(r.why ?? "", /^the archive of .* couldn't be written \(/);
+    assert.deepEqual([r.archived.map((n) => n.text), r.waiting], [["Seed packets are filed by month"], 2]);
+    assert.match(r.why ?? "", /^a note of .* couldn't be moved to its archive \(/);
     assert.equal(fullMemory("scout"), rows.join("\n"), "neither note left memory");
-    assert.deepEqual(loadAuto().changes, [], "and nothing is logged as archived");
+    assert.equal(fullMemory("artificer"), "", "the other place's note was archived the same night");
+    assert.deepEqual(loadAuto().changes.map((x) => x.says), ['Archived "Seed packets are filed by month": not used in 45 days'], "and only that one is logged as archived");
   } finally { rmSync("camp/agents/scout/memory.archive.md", { recursive: true }); }
 });
 

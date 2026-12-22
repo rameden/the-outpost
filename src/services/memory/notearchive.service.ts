@@ -127,23 +127,26 @@ export function archiveDue(now = Date.now(), o: { recalls?: readonly Recall[] } 
   const archived: DueNote[] = [];
   const ask = new Map<Where, DueNote[]>();
   let waiting = 0, why: string | undefined;
+  // A place whose note couldn't be moved (its archive can't be written, or its own file can't) is left
+  // for another night, notes where they were (keeping.service.ts's shelve); the other places go on.
+  const stuck = new Map<Where, string>();
   for (const [i, n] of due.entries()) {
+    if (stuck.has(n.where)) { waiting++; continue; }
     const lv = archiveLevel();
-    if (lv.capped) { waiting = due.length - i; why = "automatic changes are at their limit for the day"; break; }
+    if (lv.capped) { waiting += due.length - i; why = "automatic changes are at their limit for the day"; break; }
     if (lv.level !== 1) {
       const list = ask.get(n.where) ?? [];
       if (list.length < ASK_MAX) { list.push(n); ask.set(n.where, list); } else { waiting++; why = `no more than ${ASK_MAX} notes of a place are put to you in a night`; }
       continue;
     }
-    // An archive that can't be written leaves the note where it was (keeping.service.ts's shelve): the
-    // rest wait, and the night still reports the ones already moved.
     let moved: ReturnType<typeof archiveNote>;
     try { moved = archiveNote(n.where, n.row, n.why, dayOf(new Date(now))); }
-    catch (e) { waiting = due.length - i; why = `the archive of ${nameOf(n.where)} couldn't be written (${String((e as Error)?.message ?? e)})`; break; }
+    catch (e) { stuck.set(n.where, String((e as Error)?.message ?? e)); waiting++; continue; }
     if (moved) { archived.push(n); continue; }
     // A line gone since it was read isn't a reason to stop; anything else holding it back is.
-    if (textOf(n.where).split("\n").some((r) => r.trim() === n.row)) { waiting = due.length - i; why = "the levels held it back"; break; }
+    if (textOf(n.where).split("\n").some((r) => r.trim() === n.row)) { waiting += due.length - i; why = "the levels held it back"; break; }
   }
+  if (stuck.size) why = [...stuck].map(([where, said]) => `a note of ${nameOf(where)} couldn't be moved to its archive (${said})`).join("; ") + (why ? `; ${why}` : "");
   const proposed: ArchiveNight["proposed"] = [];
   for (const [where, notes] of ask) {
     const p = proposeArchive(where, notes.map((n) => ({ row: n.row, text: n.text, ...(n.date ? { date: n.date } : {}), idle: n.idle, why: n.why, gone: n.gone })));

@@ -30,7 +30,8 @@ export type WikiSection = "facts" | "notes";
 const PAGE_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_INDEX_PAGES = 80;
 const MAX_PAGE = 100_000;
-const REPLACE_MIN = 0.4; // of the page's size: a 'replace' that comes to less is refused (as remember's rewrite is)
+const REPLACE_MIN = 0.4;    // of the page's size: a 'replace' that comes to less is refused (as remember's rewrite is),
+const REPLACE_FLOOR = 2000; // for a page of this many characters or more: a short page may be corrected to a shorter one
 
 export type WikiPage = { section: WikiSection; path: string; summary: string; updated: string };
 
@@ -152,8 +153,9 @@ function wikiEntry(sections: WikiSection[], { section, page, summary, content, s
 // entry again. reconcile: an append that started with no outcome on record looks in the page for
 // its entry (under any date: the task may have been picked up the next day).
 // A 'replace' of a page that's there keeps a copy of it first (<page>.md.<time>.bak beside it, the
-// newest few: rewrite.service.ts), and is refused when the new page is under 40% of the old one's
-// size: 'replace' where 'append' was meant would otherwise take a page of facts away for good.
+// newest few: rewrite.service.ts). One that would cut a long page (REPLACE_FLOOR) to under 40% of
+// its size is refused: 'replace' where 'append' was meant is what that looks like. The refusal says
+// how a real shortening goes through: in steps, each a page that stands on its own.
 export function wikiWrite(sections: WikiSection[]): Tool & { reconcile: (input: any) => Promise<Reconciled> } {
   const forFacts = sections.includes("facts");
   return {
@@ -203,7 +205,10 @@ export function wikiWrite(sections: WikiSection[]): Tool & { reconcile: (input: 
         next = `---\nsummary: ${oneLine}\nupdated: ${today()}\n---\n\n# ${title}\n\n${entry}`;
         if (existsSync(path)) {
           was = readFileSync(path, "utf8");
-          if (next.length < was.length * REPLACE_MIN) return `Replace refused: the new page is under 40% of the old one's size (${next.length.toLocaleString("en-US")} against ${was.length.toLocaleString("en-US")} characters), and 'replace' takes away everything it doesn't repeat. Nothing was changed. Use 'append' to add to the page, or read it and replace it with a page that keeps what's still true.`;
+          if (was.length >= REPLACE_FLOOR && next.length < was.length * REPLACE_MIN) {
+            return `Replace refused: the new page is under 40% of the old one's size (${next.length.toLocaleString("en-US")} against ${was.length.toLocaleString("en-US")} characters), and 'replace' takes away everything it doesn't repeat. Nothing was changed. ` +
+              "If you meant to add to the page, use 'append'. If most of the page really is wrong or out of date, read it and replace it in steps, each no shorter than 40% of the page before it and each leaving out only what you know no longer holds; a copy of every page replaced is kept.";
+          }
         }
       } else {
         const old = readFileSync(path, "utf8")
