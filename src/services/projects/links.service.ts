@@ -19,6 +19,8 @@ import { currentWorkspaces, inScope, leftOutHere } from "../run/context.service.
 import { guidanceBlock, repoGuidance } from "./guidance.service.js";
 import { a, w as word } from "../crew/words.service.js";
 import { inside } from "../../utils/paths.js";
+import { secretPath } from "../../utils/secretnames.js";
+import { otherCampOf } from "../outposts/camps.service.js";
 import { campFile } from "../../config/paths.js";
 import type { LinkHook, RepoHooks } from "../run/hooks.service.js";
 import type { ClaudeHooks } from "../run/claudehooks.service.js";
@@ -52,8 +54,6 @@ export function linkRoot(link: Link): string {
 const HOME = homedir();
 // (What can never be linked, on each system: a whole disk, your whole home folder, system folders
 // and credential stores. See unlinkable in platform.ts.)
-// File and folder names that stay off limits inside a link.
-export const SECRET_NAME = /^(\.env.*|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|id_ecdsa.*|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|.*\.p12|.*\.pfx|\.ssh|\.aws|\.gnupg)$/i;
 
 export { inside }; // (newproject and tools take it from here)
 
@@ -221,7 +221,11 @@ export function resolveLinked(path: string, mode: "read" | "write"): string | un
   const root = linkRoot(link);
   if (!inside(abs, root)) throw new Error(`That path leaves links/${link.name}.`);
   const within = relative(root, abs).split(sep).filter(Boolean);
-  if (within.some((seg) => SECRET_NAME.test(seg))) throw new Error(`${path} looks like a secret (keys, .env, credentials) and is off limits.`);
+  // (What is there says whether the last name is a folder's: pkg/kubeconfig/ is code, a file called kubeconfig isn't.)
+  const secret = (parts: string[], at: string) => secretPath(parts.join("/")) && (!isFolder(at) || secretPath(`${parts.join("/")}/`));
+  if (secret(within, abs)) throw new Error(`${path} looks like a secret (keys, .env, credentials) and is off limits.`);
+  const theirs = (p: string) => { if (otherCampOf(p)) throw new Error(`${path} is another outpost's own records (its keys, settings and conversations) and is off limits, for reading and for writing.`); };
+  theirs(abs);
   // Symlinks can't lead out of the linked folder, and where one leads inside it, the place it
   // really points to has to pass the same rules as the name it was reached by (so a link called
   // "notes" can't stand in for .env or .git/config).
@@ -229,7 +233,8 @@ export function resolveLinked(path: string, mode: "read" | "write"): string | un
   const real = realTarget(abs);
   if (!inside(real, realRoot)) throw new Error(`${path} points outside links/${link.name}.`);
   const realWithin = relative(realRoot, real).split(sep).filter(Boolean);
-  if (realWithin.some((seg) => SECRET_NAME.test(seg))) throw new Error(`${path} is a symlink to a secret (keys, .env, credentials) and is off limits.`);
+  if (secret(realWithin, real)) throw new Error(`${path} is a symlink to a secret (keys, .env, credentials) and is off limits.`);
+  theirs(real);
   if (mode === "write" && link.access !== "write") throw new Error(`links/${link.name} is linked read-only. Re-link it with edit access to change files there.`);
   // A repository's own git data (its config and hooks can run programs) is never written by file
   // tools, even in a folder linked with edit access. This includes a worktree's .git file.
@@ -250,6 +255,7 @@ export const isClaudeSettings = (parts: string[]) => {
   return n >= 2 && parts[n - 2].toLowerCase() === ".claude" && /^settings(\.local)?\.json$/i.test(parts[n - 1]);
 };
 
+const isFolder = (abs: string) => { try { return statSync(abs).isDirectory(); } catch { return false; } };
 export const isSymlink = (abs: string) => { try { return lstatSync(abs).isSymbolicLink(); } catch { return false; } };
 
 // Where a path really leads once every symlink on the way is followed, including a path whose

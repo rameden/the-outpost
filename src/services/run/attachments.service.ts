@@ -10,8 +10,10 @@ import { randomBytes } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "../../tools/tools.tool.js";
 import { CREW } from "../crew/crew.service.js";
-import { inside, linkRoot, loadLinks, realTarget, SECRET_NAME } from "../projects/links.service.js";
+import { inside, linkRoot, loadLinks, realTarget } from "../projects/links.service.js";
 import { privateHome } from "./sandbox.service.js";
+import { secretPath } from "../../utils/secretnames.js";
+import { otherCampOf } from "../outposts/camps.service.js";
 import { readArchive, type ArchiveLimits } from "../../utils/zip.js";
 import { fixable } from "../../utils/errors.js";
 import { figmaLines } from "../../utils/figmalinks.js";
@@ -106,7 +108,8 @@ export function outsideFile(path: string): { path: string; name: string; kind: "
   if (!isAbsolute(path)) throw fixable("That isn't a full path.");
   let real: string;
   try { real = realpathSync.native(resolve(path)); } catch { throw fixable(`${path} isn't there.`); }
-  if (real.split(sep).some((seg) => SECRET_NAME.test(seg)) || privateHome().some((p) => real === p || real.startsWith(p + sep))) throw fixable(`${path} looks like a secret (keys, .env, credentials), so it isn't attached.`);
+  if (secretPath(real) || privateHome().some((p) => real === p || real.startsWith(p + sep))) throw fixable(`${path} looks like a secret (keys, .env, credentials), so it isn't attached.`);
+  if (otherCampOf(real)) throw fixable(`${path} is another outpost's own records (its keys, settings and conversations), so it isn't attached.`);
   // The outpost's own folder and the linked ones keep their own rules (campPath): what those turn
   // down isn't let in this way.
   if ([CAMP_ROOT, ...loadLinks().map(linkRoot)].some((root) => inside(real, realTarget(root)))) throw fixable(`${path} is off limits.`);

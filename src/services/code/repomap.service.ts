@@ -35,6 +35,7 @@ import { currentProjectId, currentSignal, currentWorkspaces, inScope } from "../
 import { engineStamp, langOf, TOO_SLOW } from "./treesitter.service.js";
 import { codeMeaningOn, embedFiles, forgetMeaningRoot, nearDefs, vectorsFor } from "./codemeaning.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
+import { otherCampOf } from "../outposts/camps.service.js";
 
 const run = promisify(execFile);
 
@@ -81,6 +82,7 @@ async function headBlobs(root: string): Promise<{ path: string; sha: string; siz
     const path = entry.slice(tab + 1);
     if (type !== "blob" || mode === "120000" || !langOf(path)) continue;
     if (path.split("/").some((p) => p.startsWith("."))) continue; // hidden folders, as the tags index
+    if (otherCampOf(join(root, path))) continue; // another outpost's own records
     const n = Number(size);
     if (!Number.isFinite(n) || n > MAX_BYTES) continue;
     out.push({ path, sha, size: n });

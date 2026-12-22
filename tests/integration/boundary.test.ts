@@ -64,7 +64,7 @@ symlinkSync(join(site, ".env"), "into-site-env");
 const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, readOnlyPlanFor, strayWorkspacePath, rl } = await import("../../src/tools/tools.tool.ts");
 const { addLink, removeLink } = await import("../../src/services/projects/links.service.ts");
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
-const { setShellLists, setShellSandbox, setSelfEdit } = await import("../../src/services/outposts/settings.service.ts");
+const { approvalLevel, setApprovalLevel, setShellLists, setShellSandbox, setSelfEdit } = await import("../../src/services/outposts/settings.service.ts");
 const codeOpen = async (t: { after: (fn: () => unknown) => void }) => { await setSelfEdit(true); t.after(() => setSelfEdit(false)); };
 const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS, KEY_FILES } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
@@ -389,7 +389,7 @@ test("the sandbox's writable folder is the project the camp was given, whatever 
 });
 
 test("the sandbox profile: a linked folder's .outpost/ and .claude/settings*.json can't be written, made or moved", () => {
-  const plan = { writable: ["/work/project"], hookRoots: ["/work/project", "/work/project/packages/app"] };
+  const plan = { writable: ["/work/project"], unreadable: [], hookRoots: ["/work/project", "/work/project/packages/app"] };
   const profile = sandboxProfile(plan).split("\n");
   const rule = profile.findIndex((l) => l.startsWith("(deny file-write*") && l.includes("/work/project/packages/app"));
   assert.ok(rule > profile.findIndex((l) => l.startsWith("(allow file-write*")), "after the allow, so it wins");
@@ -406,24 +406,24 @@ test("the sandbox profile: a linked folder's .outpost/ and .claude/settings*.jso
   }
   assert.ok(profile[rule].includes(String.raw`(regex "^/work/project/packages/app/(\\.[oO]`), "anchored at the linked folder");
   // (The rule's own text, ".outpost" in any case with what follows it: a temp folder whose path has "ou" in it is spelled the same way.)
-  assert.doesNotMatch(sandboxProfile({ writable: ["/work/project"] }), /\[oO\]\[uU\]\[tT\]\[pP\]\[oO\]\[sS\]\[tT\]\(\/\.\*\)\?/, "no linked folder, no rule");
+  assert.doesNotMatch(sandboxProfile({ writable: ["/work/project"], unreadable: [] }), /\[oO\]\[uU\]\[tT\]\[pP\]\[oO\]\[sS\]\[tT\]\(\/\.\*\)\?/, "no linked folder, no rule");
   // Linux: what's there is bound read-only; .claude whole when a settings file is missing, since one can't be made then.
   const held = join(probe || outside, "held");
   mkdirSync(join(held, ".outpost"), { recursive: true });
   mkdirSync(join(held, ".claude"), { recursive: true });
   writeFileSync(join(held, ".claude", "settings.json"), "{}\n");
   const has = (args: string[], ...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
-  let args = bwrapArgs({ writable: [held], hookRoots: [held] }, "true");
+  let args = bwrapArgs({ writable: [held], unreadable: [], hookRoots: [held] }, "true");
   assert.ok(has(args, "--ro-bind", join(held, ".outpost"), join(held, ".outpost")) && has(args, "--ro-bind", join(held, ".claude"), join(held, ".claude")));
   writeFileSync(join(held, ".claude", "settings.local.json"), "{}\n");
-  args = bwrapArgs({ writable: [held], hookRoots: [held] }, "true");
+  args = bwrapArgs({ writable: [held], unreadable: [], hookRoots: [held] }, "true");
   assert.ok(has(args, "--ro-bind", join(held, ".claude", "settings.json"), join(held, ".claude", "settings.json")));
   assert.ok(has(args, "--ro-bind", join(held, ".claude", "settings.local.json"), join(held, ".claude", "settings.local.json")));
   assert.ok(!has(args, "--ro-bind", join(held, ".claude"), join(held, ".claude")), "the rest of .claude stays writable");
 });
 
 test("the sandbox profile: git's config and hooks can't be written in any repository, and a read-only run can write nothing of the project", () => {
-  const profile = sandboxProfile({ writable: ["/work/project"] }).split("\n");
+  const profile = sandboxProfile({ writable: ["/work/project"], unreadable: [] }).split("\n");
   const at = (start: string) => profile.findIndex((l) => l.startsWith(start));
   assert.ok(at("(deny file-write* (require-all (regex") > at("(allow file-write*"), "after the allow, so it wins");
   const gitRule = new RegExp(profile[at("(deny file-write* (require-all (regex")].match(/regex #"([^"]+)"/)![1]);
@@ -440,14 +440,14 @@ test("the sandbox profile: git's config and hooks can't be written in any reposi
   // Read-only runs: nothing of the project is writable.
   assert.doesNotMatch(sandboxProfile(readOnlyPlanFor(armed)), new RegExp(`file-write\\* [^\\n]*${armed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   // Linux: the config and hooks of repositories found in the project are covered, and a read-only run still hides .env.
-  const args = bwrapArgs({ writable: [outside], envRoots: [site] }, "true");
+  const args = bwrapArgs({ writable: [outside], unreadable: [], envRoots: [site] }, "true");
   const has = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
   assert.ok(has("--ro-bind", join(armed, ".git", "config"), join(armed, ".git", "config")) && has("--ro-bind", join(armed, ".git", "hooks"), join(armed, ".git", "hooks")));
   assert.ok(has("--ro-bind", "/dev/null", join(site, ".env")));
 });
 
 test("the sandbox profile: no outpost's key and not the star chart's can be read, wherever the outpost is, nor what the desktop app's pages keep", () => {
-  const profile = sandboxProfile({ writable: ["/work/project"] });
+  const profile = sandboxProfile({ writable: ["/work/project"], unreadable: [] });
   const line = profile.split("\n").find((l) => l.startsWith("(deny file-read*")) ?? "";
   // The rule's pattern, read the way sandbox-exec reads it (the same syntax as JavaScript's here).
   assert.ok(line.includes(`(regex #"${KEY_FILES}")`), line);
@@ -490,7 +490,7 @@ test("Linux: the desktop's message bus and keyring are covered over, so a sandbo
   process.env.XDG_RUNTIME_DIR = runtime;
   process.env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${join(probe, "other-bus")}`;
   try {
-    const args = bwrapArgs({ writable: [outside] }, "true");
+    const args = bwrapArgs({ writable: [outside], unreadable: [] }, "true");
     const has = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
     assert.ok(has("--ro-bind", "/dev/null", join(runtime, "bus")), "the bus");
     assert.ok(has("--tmpfs", join(runtime, "keyring")), "the keyring's own sockets");
@@ -501,20 +501,20 @@ test("Linux: the desktop's message bus and keyring are covered over, so a sandbo
     }
   }
   // macOS: the keychain's folder is denied (and Linux's keyring files, by the same list).
-  assert.match(sandboxProfile({ writable: ["/work/project"] }), /deny file-read\*[^\n]*Library[\\/]+Keychains[^\n]*\.local[\\/]+share[\\/]+keyrings/); // either separator: your home folder's own
+  assert.match(sandboxProfile({ writable: ["/work/project"], unreadable: [] }), /deny file-read\*[^\n]*Library[\\/]+Keychains[^\n]*\.local[\\/]+share[\\/]+keyrings/); // either separator: your home folder's own
 });
 
 test("the sandbox profile: an agent's own outputs are writable inside the read-only camp, and git's config and hooks there still aren't", () => {
-  const plan = { writable: ["/work/camp"], readOnly: ["/work/camp/camp"], writableAgain: ["/work/camp/camp/agents/scout/outputs"] };
+  const plan = { writable: ["/work/camp"], unreadable: [], readOnly: ["/work/camp/camp"], writableAgain: ["/work/camp/camp/agents/scout/outputs"] };
   const profile = sandboxProfile(plan).split("\n");
   const again = profile.findIndex((l) => l.startsWith("(allow file-write*") && l.includes("/agents/scout/outputs"));
   assert.ok(again > profile.findIndex((l) => l.startsWith("(deny file-write*") && l.includes("/work/camp/camp")), "after the read-only rule, so it wins");
   assert.ok(profile.findIndex((l) => l.startsWith("(deny file-write* (require-all (regex")) > again, "and git's config and hooks are refused after that");
-  assert.doesNotMatch(sandboxProfile({ writable: ["/work/camp"], readOnly: ["/work/camp/camp"] }), /agents\/scout\/outputs/);
+  assert.doesNotMatch(sandboxProfile({ writable: ["/work/camp"], unreadable: [], readOnly: ["/work/camp/camp"] }), /agents\/scout\/outputs/);
   // Linux: the outputs folder is bound writable after the read-only camp folder.
   const outputs = join(camp, "camp", "agents", "scout", "outputs");
   mkdirSync(outputs, { recursive: true });
-  const args = bwrapArgs({ writable: [camp], readOnly: [join(camp, "camp")], writableAgain: [outputs] }, "true");
+  const args = bwrapArgs({ writable: [camp], unreadable: [], readOnly: [join(camp, "camp")], writableAgain: [outputs] }, "true");
   const at = (...seq: string[]) => args.findIndex((_, i) => seq.every((s, j) => args[i + j] === s));
   assert.ok(at("--bind", outputs, outputs) > at("--ro-bind", join(camp, "camp"), join(camp, "camp")));
 });
@@ -557,7 +557,7 @@ test("the sandbox profile: nothing is mounted, and the working folder and the re
   const deep = newRepo(join(proj, "a", "b", "c", "d", "e", "deep"));
   mkdirSync(join(proj, "plain", "deep"), { recursive: true });
   symlinkSync(proj, join(proj, "plain", "loop")); // a directory symlink loop must not hang the walk
-  const profile = sandboxProfile({ writable: [proj] }).split("\n");
+  const profile = sandboxProfile({ writable: [proj], unreadable: [] }).split("\n");
   assert.ok(profile.includes("(deny file-mount)"));
   const held = profile.find((l) => l.startsWith("(deny file-write-unlink "))!;
   const literal = (p: string) => `(literal "${p}")`;
@@ -565,18 +565,18 @@ test("the sandbox profile: nothing is mounted, and the working folder and the re
   for (const no of [join(proj, "plain"), join(proj, "plain", "deep"), join(proj, "a.txt"), join(proj, ".git")]) assert.ok(!held.includes(literal(no)), no);
   assert.ok(profile.indexOf(held) > profile.findIndex((l) => l.startsWith("(allow file-write*")), "after the allow, so it wins");
   // Linux: the depth-6 repository's config and folders are bound too.
-  const args = bwrapArgs({ writable: [proj] }, "true");
+  const args = bwrapArgs({ writable: [proj], unreadable: [] }, "true");
   const has = (...seq: string[]) => args.some((_, i) => seq.every((s, j) => args[i + j] === s));
   assert.ok(has("--ro-bind", join(deep, ".git", "config"), join(deep, ".git", "config")), "bwrap pins depth-6 .git/config");
   assert.ok(has("--bind", deep, deep), "bwrap pins depth-6 repo folder");
   // Nothing writable: no rule for it at all (one with no paths would refuse every removal, temp folders included).
-  assert.doesNotMatch(sandboxProfile({ writable: [] }), /file-write-unlink[^\n]*literal|file-write-unlink\s*\)/);
+  assert.doesNotMatch(sandboxProfile({ writable: [], unreadable: [] }), /file-write-unlink[^\n]*literal|file-write-unlink\s*\)/);
 });
 
 // SB12. Not tried live: sending an AppleEvent to an app would raise macOS's Automation prompt
 // wherever the rule didn't hold. That the profile still starts a command is every live test here.
 test("the sandbox profile: no AppleEvents, so osascript can't have Terminal (or any app) run something outside the sandbox", () => {
-  const profile = sandboxProfile({ writable: [camp] }).split("\n");
+  const profile = sandboxProfile({ writable: [camp], unreadable: [] }).split("\n");
   assert.ok(profile.includes("(deny appleevent-send)"));
   assert.ok(profile.indexOf("(deny appleevent-send)") > profile.indexOf("(allow default)"), "after the allow, so it wins");
 });
@@ -847,4 +847,36 @@ test("a private camp file's other forms are as private as it is: the copy set as
   assert.match(await read("camp/crew.json.damaged-2026-01-05T10-00-00-000Z"), /crew/);
   const hidden = sandboxPlanFor(process.cwd()).unreadable ?? [];
   assert.ok(hidden.some((p) => p.endsWith("settings.json.damaged-2026-01-05T10-00-00-000Z")) && hidden.some((p) => p.endsWith("providers.json.tmp-4242-ab12cd")), "and a sandboxed command can't read them either");
+});
+
+test("a command in a linked folder that's since become a hidden one is told so, not left with a bare refusal", { skip: !sandboxKind() && "needs a sandbox" }, async () => {
+  const dir = join(outside, "signins");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "hosts.yml"), "oauth_token: moved-signin\n");
+  const link = addLink(dir, "write");
+  const cwd = `links/${link.name}`, bash = bashFor("artificer").run!;
+  const level = approvalLevel();
+  let asked = 0;
+  setAsker(async () => { asked++; return "n"; });
+  const refused = async (input: { command: string; cwd?: string }) => {
+    const said = String(await bash(input));
+    assert.match(said, /^Not run: .*credential folder/, input.command);
+    assert.doesNotMatch(said, /moved-signin|hosts\.yml/, input.command);
+  };
+  try {
+    setApprovalLevel("sandbox");
+    assert.match(String(await bash({ command: "cat hosts.yml", cwd })), /moved-signin/, "(read while it's an ordinary folder)");
+    process.env.GH_CONFIG_DIR = dir;
+    await refused({ command: "cat hosts.yml", cwd });
+    await refused({ command: `cd ${cwd} && cat hosts.yml` });
+    // The simple read-only commands run in the sandbox at the level that asks about the rest, too.
+    setApprovalLevel("safe");
+    await refused({ command: "ls", cwd });
+    await refused({ command: `cd ${dir} && ls` });
+    assert.equal(asked, 0);
+    // (links/<name> is a camp path, which a shell can't "cd" to: that line isn't one of the
+    // simple ones, so it isn't run without asking.)
+    assert.match(String(await bash({ command: `cd ${cwd} && ls` })), /declined/);
+    assert.equal(asked, 1);
+  } finally { delete process.env.GH_CONFIG_DIR; setApprovalLevel(level); removeLink(link.name); }
 });

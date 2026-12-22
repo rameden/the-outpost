@@ -18,8 +18,10 @@ const { withExpedition, withQuest } = await import("./context.service.ts");
 after(() => rl.close());
 
 const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "claudehooks-linked-")));
-const scripts = realpathSync.native(mkdtempSync(join(tmpdir(), "claudehooks-scripts-")));
-after(() => { rmSync(folder, { recursive: true, force: true }); rmSync(scripts, { recursive: true, force: true }); });
+// In the folder, as a project keeps its own: the sandbox shows a hook nothing else of /tmp on Linux.
+const scripts = join(folder, "hook-scripts");
+mkdirSync(scripts);
+after(() => { rmSync(folder, { recursive: true, force: true }); });
 const link = addLink(folder, "write", camp);
 const L = `links/${link.name}`;
 const now = () => findLink(link.name)!;

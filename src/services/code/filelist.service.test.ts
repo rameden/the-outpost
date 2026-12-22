@@ -2,7 +2,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -88,4 +88,18 @@ test("git: another branch checked out, or a file added, by anyone; in a linked w
   mkdirSync(join(tree, "sub"));
   writeFileSync(join(tree, "sub", "c.ts"), "x\n");
   assert.deepEqual(await names(join(tree, "sub")), ["c.ts"]);
+});
+
+test("an outpost's camp/ in the folder isn't listed, by git or by a walk; a project's own folder called camp is", async () => {
+  const lay = (dir: string) => {
+    for (const d of ["outpost/camp/agents", "src/camp"]) mkdirSync(join(dir, d), { recursive: true });
+    for (const f of ["outpost/camp/providers.json", "outpost/camp/agents/memory.md", "outpost/app.ts", "src/camp/tent.ts"]) writeFileSync(join(dir, f), "x\n");
+  };
+  const tracked = folder("a.ts"), plain = folder("a.ts");
+  lay(tracked); lay(plain);
+  git(tracked, "init", "-q");
+  git(tracked, "add", "-A");
+  symlinkSync(join(tracked, "outpost", "camp"), join(plain, "elsewhere"));
+  symlinkSync(join(tracked, "outpost", "camp", "providers.json"), join(plain, "keys.json"));
+  for (const dir of [tracked, plain]) assert.deepEqual(await names(dir), ["a.ts", "app.ts", "tent.ts"], dir);
 });

@@ -17,7 +17,7 @@ import { enterSandbox } from "../helpers/sandbox.ts";
 const camp = enterSandbox("allowed-commands");
 const { bashFor, approvalFolder, runShell, rl } = await import("../../src/tools/tools.tool.ts");
 const { addLink } = await import("../../src/services/projects/links.service.ts");
-const { setShellLists, forgetShellAllowed, allowShellCommand, shellSettings, setApprovalLevel, setSkillCommands } = await import("../../src/services/outposts/settings.service.ts");
+const { setShellLists, forgetShellAllowed, allowShellCommand, shellSettings, approvalLevel, setApprovalLevel, setSkillCommands } = await import("../../src/services/outposts/settings.service.ts");
 const { sandboxKind } = await import("../../src/services/run/sandbox.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
@@ -278,6 +278,35 @@ test("with nobody here, the sandbox is planned for the folder the allowed comman
   await unattended(() => bash({ command: `cd ${web} && touch "$OUTPOST/skills/boxed-out"`, cwd: `links/${apiLink.name}` }));
   assert.ok(!existsSync(mark("boxed-out")));
   assert.equal(asked.length, 0);
+});
+
+// A linked folder that's in one of the folders sign-ins are kept in, as ~/.codex/worktrees is (here
+// one a variable names, since the test has no home folder of its own). The sandbox hides it, so a
+// command there would fail with a line about a folder that isn't there: it's told why instead,
+// whichever way it came to the sandbox. With you here, one you allowed runs as you approved it.
+test("a command that would run in the sandbox in a hidden folder is refused with the reason, however it got there", { skip: sandboxKind() ? false : "no sandbox on this machine" }, async () => {
+  await lists(); await forgetShellAllowed();
+  const inKeys = dir("keys"), link = addLink(inKeys, "write");
+  await allowShellPattern("touch *", inKeys); await allowShellPattern("touch *", web);
+  const bash = bashFor("artificer").run!;
+  const cwd = `links/${link.name}`, why = /can't work in .* \(it's in a credential folder/;
+  const was = process.env.CODEX_HOME, level = approvalLevel();
+  process.env.CODEX_HOME = inKeys;
+  asked.length = 0; answer = "n";
+  try {
+    assert.match(String(await here(() => bash({ command: "ls", cwd }))), why, "a read-only one");
+    assert.match(String(await unattended(() => bash({ command: "touch box.txt", cwd }))), why, "one you allowed, with nobody here");
+    assert.match(String(await unattended(() => bash({ command: `cd ${inKeys} && touch box.txt`, cwd: `links/${webLink.name}` }))), why, "one that goes there with cd");
+    setApprovalLevel("sandbox");
+    assert.match(String(await here(() => bash({ command: "node -e 0", cwd }))), why, "one nobody allowed, at the Sandbox level");
+    assert.equal(asked.length, 0);
+    assert.ok(!existsSync(join(inKeys, "box.txt")));
+    await here(() => bash({ command: "touch here.txt", cwd }));
+    assert.ok(existsSync(join(inKeys, "here.txt")));
+  } finally {
+    if (was === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = was;
+    setApprovalLevel(level);
+  }
 });
 
 // ---------- git hooks the crew can write ----------

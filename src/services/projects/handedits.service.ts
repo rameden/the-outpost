@@ -11,9 +11,9 @@
 // with its file tools. A conversation whose runs never ran a command in the repository has no
 // such record, and nothing is claimed for it.
 
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { changedFiles, leftAt, type ChangedFile } from "../run/checkpoints.service.js";
-import { SECRET_NAME } from "./links.service.js";
+import { secretPath } from "../../utils/secretnames.js";
 import { askGit, tryGit } from "./repos.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 
@@ -36,7 +36,7 @@ export async function handEdits(dir: string, link: string, runs: string[]): Prom
   for (let i = 0; i + 1 < lines.length; i += 2) {
     const path = lines[i + 1];
     // (Secret files are left out of the record, so they'd always look changed: they're never listed.)
-    if (SECRET_NAME.test(basename(path)) || crew.has(`links/${link}/${path}`)) continue;
+    if (secretPath(path) || crew.has(`links/${link}/${path}`)) continue;
     files.push({ path, change: lines[i] === "A" ? "created" : lines[i] === "D" ? "deleted" : "modified" });
   }
   return { files, since };

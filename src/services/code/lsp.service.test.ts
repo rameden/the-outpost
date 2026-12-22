@@ -5,6 +5,7 @@
 // the real thing.
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,6 +15,7 @@ enterSandbox("lsp");
 const lsp = await import("./lsp.service.ts");
 const { listed, setFileListClock } = await import("./filelist.service.ts");
 const { sandboxAvailable } = await import("../run/sandbox.service.ts");
+const { withExpedition } = await import("../run/context.service.ts");
 type Link = import("../projects/links.service.ts").Link;
 
 const STUB = join(REPO, "tests", "fixtures", "stub-lsp.mjs");
@@ -572,6 +574,31 @@ test("in the sandbox, read-only, when this machine has one", { skip: !sandboxAva
   const { link, at } = folder({ "a.ts": "fine\n" }, { on: true });
   const said = await edit(link, at("a.ts"), "ERR(seen from inside)\n");
   assert.match(said?.text ?? "", /seen from inside/);
+});
+
+test("a server can't read this outpost's camp/, nor its .env, whoever's run started it", { skip: !sandboxAvailable() && "no sandbox here" }, async () => {
+  lsp.setLspSeams({ ...stub, kind: undefined });
+  const here = realpathSync.native(process.cwd());
+  const secrets = ["camp/providers.json", "camp/threads.jsonl", "camp/agents/scout/memory.md", "camp/procs/run1/1.log", "camp/not-on-any-list.json", ".env"].map((f) => join(here, f));
+  for (const f of secrets) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, "sk-secret\n"); }
+  const { link, at } = folder({ "a.ts": "fine\n", "notes.txt": "a plain file\n" }, { on: true });
+  const text = [at("notes.txt"), ...secrets, join(here, "camp")].map((f) => `READ(${f})\n`).join("");
+  const said = (await withExpedition({ id: "run1" }, () => edit(link, at("a.ts"), text)))?.text ?? "";
+  assert.match(said, /notes\.txt: a plain file/, "what's in the project it reads");
+  assert.doesNotMatch(said, /sk-secret|providers\.json: |read [^:]*\/camp: (?!\(nothing\))/);
+  // The plan itself: on Linux this test's outpost is in /tmp, which every command has its own of.
+  assert.deepEqual(lsp.serverPlan(at("."), []).unreadable, [join(here, "camp")]);
+});
+
+test("importersOf: a file that is a symlink into an outpost's camp/ is not read, this one's or another's", async () => {
+  const other = folder({ "camp/providers.json": "{}", "camp/x.ts": 'import "./a";\n' });
+  mkdirSync("camp", { recursive: true });
+  writeFileSync("camp/x.ts", 'import "./a";\n');
+  const { link, at } = folder({ "a.ts": "fine\n", "b.ts": 'import "./a";\n' });
+  symlinkSync(other.at("camp/x.ts"), at("c.ts"));
+  symlinkSync(join(process.cwd(), "camp/x.ts"), at("d.ts"));
+  execFileSync("git", ["init", "-q"], { cwd: link.path }); // (git lists a symlink as a file)
+  assert.deepEqual(await lsp.importersOf(at("a.ts"), link.path), [at("b.ts")]);
 });
 
 // The real typescript-language-server, if it's installed (in this repository or on PATH).

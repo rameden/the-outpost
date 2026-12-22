@@ -243,7 +243,7 @@ export const sourceSays = (s: KeptSource) =>
 // backing: the comments of the last pull requests read, kept for the next study: no more than it
 // needs (the number, who said it and their standing, what they said as trimmed for the model; no
 // titles, files or dates). This file holds reviewers' words, so it should be one the crew's file
-// tools can't open (PRIVATE_CAMP_FILES in tools.tool.ts), once that list's other change has landed.
+// tools can't open (PRIVATE_CAMP_FILES in privatecamp.service.ts), once that list's other change has landed.
 export type KeptComment = { author: string; association?: string; body: string };
 export type KeptPull = { number: number; comments: KeptComment[] };
 // shownAtMark: pull requests merged in the second just after the mark that were already shown (see the study).

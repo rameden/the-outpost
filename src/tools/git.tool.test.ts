@@ -66,7 +66,9 @@ test("secrets stay out of every result, even ones committed by mistake", async (
     { subcommand: "status", args: ["--short", "--untracked-files=all"] },
   ]) {
     const out = await run({ ...input, in: "links/site" });
-    assert.doesNotMatch(out, SECRETS, `${input.subcommand} ${input.args.join(" ")} leaked: ${out.slice(0, 300)}`);
+    const [shown, leftOut = ""] = out.split("\n[Left out"); // which names those are; never what's in them
+    assert.doesNotMatch(shown, SECRETS, `${input.subcommand} ${input.args.join(" ")} leaked: ${out.slice(0, 300)}`);
+    assert.match(leftOut, /\.env/, `${input.subcommand} says what it left out`);
   }
   for (const args of [["HEAD:.env"], ["HEAD~1:keys/id_rsa"], ["HEAD:KEYS/ID_RSA"]]) {
     assert.match(await run({ subcommand: "show", args, in: "links/site" }), /off limits/);
@@ -147,17 +149,13 @@ test("the flags the crew uses still work", async () => {
     ["log", ["--since=2.weeks", "--until", "now"]], ["log", ["--after", "2020-01-01", "--before=2100-01-01"]],
     ["log", ["--author", "t", "--grep=canvas", "-i"]], ["log", ["-S", "onCloseCanvas"]], ["log", ["-GonClose"]],
     ["log", ["--format=%h %s"]], ["log", ["--pretty=oneline"]], ["log", ["--pretty"]],
-    ["log", ["--reverse", "--merges"]], ["log", ["--no-merges", "--first-parent", "--stat"]], ["log", ["--date=iso", "--decorate"]],
+    ["log", ["--reverse", "--merges"]], ["log", ["--follow", "--", "src/canvas.tsx"]], ["log", ["-L", "1,2:src/canvas.tsx"]], ["log", ["--no-merges", "--first-parent", "--stat"]], ["log", ["--date=iso", "--decorate"]],
     ["show", ["--stat", "HEAD"]], ["show", ["--name-only", "HEAD"]], ["show", ["-s", "--format=%an", "HEAD"]],
     ["status", ["--porcelain"]], ["status", ["--porcelain=v2"]], ["status", ["--short", "--branch"]], ["status", ["-s"]], ["status", ["-b"]],
     ["status", ["-sb"]], ["status", ["--untracked-files=all"]], ["status", ["-uno"]],
     ["blame", ["-L", "1,2", "src/canvas.tsx"]], ["blame", ["-L1,2", "-w", "-C", "-M", "-e", "src/canvas.tsx"]],
     ["blame", ["--date=short", "src/canvas.tsx"]], ["blame", ["--porcelain", "HEAD", "--", "src/canvas.tsx"]], ["blame", ["-we", "src/canvas.tsx"]],
   ];
-  // These pass the check, but git refuses them here, as it did before: --follow wants exactly one path and
-  // log -L none, and the secret excludes are paths.
-  assert.equal(refusedArgs("log", ["--follow", "--", "src/canvas.tsx"]), null);
-  assert.equal(refusedArgs("log", ["-L", "1,2:src/canvas.tsx"]), null);
   for (const [sub, args] of fine) {
     assert.equal(refusedArgs(sub as any, args), null, `${sub} ${args.join(" ")} is allowed`);
     const out = await run({ subcommand: sub, args, in: "links/site" });
