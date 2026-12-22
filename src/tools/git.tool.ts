@@ -67,6 +67,7 @@ export function gitArgs(dir: string, sub: Sub, args: string[]): string[] {
   const safety = [
     "-C", dir, "--no-pager",
     "-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "color.ui=false",
+    "-c", "core.quotePath=false", // names with accents as they are, so the crew can open them
   ];
   if (sub === "blame") return [...safety, sub, "--no-textconv", ...args];
   // status and diff look at the working tree; "dirty" keeps git from running itself inside each

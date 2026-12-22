@@ -37,6 +37,7 @@ import { gitEnvFor, gitRepoSettings, gitRepoSettingsSync, gitSafeEnv } from "./s
 import { gitNeedsOverrides } from "../../utils/gitsafe.js";
 import { answered, gitCommand, isGitCut, runGit, runGitSync, type GitHow, type GitRan } from "../../utils/gitrun.js";
 import { OUTPOST } from "../../config/outpost.js";
+import { plainHeaders } from "../../utils/gitnames.js";
 import { archiveDir } from "../../stores/archive.store.js";
 import { campDir } from "../../config/paths.js";
 
@@ -551,7 +552,7 @@ export function checkpointDiff(id: string): { files: ChangedFile[]; diff: string
       const env = envOf(snap);
       const after = snap.after ?? gitIn(snap.root, ["commit-tree", treeNow(snap.root, env), "-m", "now"], { ...env, ...idEnv() });
       const out = gitIn(snap.root, ["diff", "--no-color", "--no-ext-diff", "--no-renames", `--src-prefix=${snap.shown}/`, `--dst-prefix=${snap.shown}/`, snap.before, after, "--", ...mine.map((c) => c.rel)], env);
-      parts.push(`# Changed by shell commands in ${snap.shown}\n` + out.split("\n").filter((l) => !/^(diff --git|index |new file mode|deleted file mode)/.test(l)).join("\n"));
+      parts.push(`# Changed by shell commands in ${snap.shown}\n` + plainHeaders(out).split("\n").filter((l) => !/^(diff --git|index |new file mode|deleted file mode)/.test(l)).join("\n"));
     } catch { parts.push(`# Changed by shell commands in ${snap.shown}: ${mine.map(shownOf).join(", ")} (couldn't show the diff)`); }
   }
   return { files: changedFiles(id), diff: parts.join("\n").slice(0, 400_000), undone: !!m.undone };
