@@ -38,7 +38,7 @@ import { claudeHooksOf } from "../run/claudehooks.service.js";
 import { serversFound } from "../code/lsp.service.js";
 import { prStates, needsYou } from "../projects/pulls.service.js";
 import { connectorStatus, mcpToolsFor } from "../integrations/mcp.service.js";
-import { phoneConfig } from "../integrations/phone.service.js";
+import { phoneConfig, phoneStatus } from "../integrations/phone.service.js";
 import { planStoreExists } from "../chatgpt/auth-store.service.js";
 import { voiceState } from "../integrations/voice.service.js";
 import { jiraStatus, writeBackSettings } from "../integrations/jira.service.js";
@@ -308,7 +308,8 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       linearWrite: linearWriteSettings(),
       // Phone approvals: whether a topic is set, never the topic itself (it's what answers an ask
       // from a phone). Settings → Phone on this machine reads it from GET /api/phone.
-      phone: { topicSet: !!phoneSettings().topic, server: phoneSettings().server ?? "", approve: phoneSettings().approve ?? null, on: !!phoneConfig() },
+      // failing: notifications aren't getting through at the moment: since when, what ntfy said, how many were given up on.
+      phone: { topicSet: !!phoneSettings().topic, server: phoneSettings().server ?? "", approve: phoneSettings().approve ?? null, on: !!phoneConfig(), ...phoneStatus() },
       runtimeLocked: process.env.CAMP_RUNTIME ?? null,
       outpost: OUTPOST.name, // this outpost's name ("Mae"); Settings, General renames it
       outpostDescription: OUTPOST.description ?? "", // what it's for, in the user's words; Settings, General edits it

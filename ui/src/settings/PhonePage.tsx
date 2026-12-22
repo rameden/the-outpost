@@ -2,8 +2,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { w } from "../utils/words.ts";
+import { plural, when } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
-import { Button, Input, SettingRow, Stamp, Toggle, SettingsActions, SettingsNote } from "../parts/parts.tsx";
+import { Banner, Button, Input, SettingRow, Stamp, Toggle, SettingsActions, SettingsNote } from "../parts/parts.tsx";
 
 type PhoneNow = { topic: string; server: string; approve: string[] | null; on: boolean };
 const PHONE_KINDS: [string, string][] = [["plan", "Plans"], ["job", "New jobs"], ["shell", "Shell commands"], ["tool", "Connector writes"]];
@@ -47,7 +48,15 @@ export function Phone({ S, refresh }: { S: CampState; refresh: () => void }) {
         The text of each approval goes to the ntfy server, and anyone who knows the topic can read it and press the buttons, so make the topic long and random.
       </SettingsNote>
       {away && <p className="pc-setnote" role="note">You're on another machine. Phone approvals are set up and changed only on the {w("camp")}'s own machine, in a browser there, and the topic is shown only there. From here you can turn them off.</p>}
-      <SettingRow label="Status"><Stamp tone={p.on ? "done" : "idle"}>{p.on ? "On" : "Off"}</Stamp></SettingRow>
+      <SettingRow label="Status"><Stamp tone={!p.on ? "idle" : p.failing ? "wait" : "done"}>{!p.on ? "Off" : p.failing ? "Not getting through" : "On"}</Stamp></SettingRow>
+      {p.on && p.failing && (
+        <Banner tone="bad" title="Notifications aren't reaching your phone.">
+          Since {when(p.failing.since)}: {p.failing.why}.
+          {p.failing.lost > 0 && <> {plural(p.failing.lost, "1 was given up on", `${p.failing.lost} were given up on`)}; the feed names {p.failing.lost === 1 ? "it" : "each"}.</>}
+          {p.failing.waiting > 0 && <> {plural(p.failing.waiting, "1 is waiting to be tried again", `${p.failing.waiting} are waiting to be tried again`)}.</>}
+          {" "}Check the topic and the server below; this clears when the next one gets through.
+        </Banner>
+      )}
       <SettingRow label="Topic" help="Subscribe to this topic in the ntfy app. Leave it empty to turn phone approvals off." wide>
         <div className="pc-setrow__form">
           <Input aria-label="ntfy topic" className="grow" value={topic} spellCheck={false} disabled={locked} placeholder={away && p.topicSet ? "Set (shown on its own machine)" : "camp-…"} onChange={(ev) => setTopic(ev.target.value)} />

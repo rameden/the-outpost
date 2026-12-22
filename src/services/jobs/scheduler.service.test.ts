@@ -280,7 +280,7 @@ test("a run that reached the model's limit isn't filed as cut off", async () => 
 
 // A run that didn't finish tells nobody it reported: no system notification, no "reported" event
 // (which is what sends the phone one), and the job's report and its time stay as they were.
-test("a run that didn't finish notifies nothing and leaves lastReportAt alone", async () => {
+test("a run that didn't finish is no report: it leaves lastReportAt alone, and five in a row are one notification", async () => {
   watchJob("w-quiet-fail", { noAgent: false });
   const before = jobNow("w-quiet-fail").lastReportAt;
   const real = { ...jobRunner };
@@ -293,14 +293,16 @@ test("a run that didn't finish notifies nothing and leaves lastReportAt alone", 
       jobRunner.runExpedition = (async () => ({ text: "half of a report", status, turns: 3 })) as any;
       await pass("w-quiet-fail");
     }
-    assert.deepEqual(notified, []);
+    assert.equal(notified.length, 1, "the first failure, and not the four after it");
+    assert.match(notified[0], /: w-quiet-fail failed$/);
+    assert.equal(jobNow("w-quiet-fail").failing?.times, 5);
     assert.ok(!outcomes.includes("reported"), outcomes.join(","));
     assert.equal(jobNow("w-quiet-fail").lastReportAt, before);
     assert.equal(jobNow("w-quiet-fail").lastReport, "what it said last time");
-    // The seam does see a report, so the empty list above means something.
     jobRunner.runExpedition = (async () => ({ text: "the whole report", status: "done", turns: 3 })) as any;
     await pass("w-quiet-fail");
-    assert.equal(notified.length, 1);
+    assert.equal(notified.length, 2, "the report");
+    assert.equal(jobNow("w-quiet-fail").failing, undefined, "and it's no longer a job that's failing");
   } finally { Object.assign(jobRunner, real); off(); }
 });
 
@@ -368,7 +370,8 @@ test("a run the plan's limit stopped gives its slot back and isn't reported as a
     }) as any;
     await runJob(claim.job, undefined, undefined, { claimed: claim.slot });
     assert.equal(jobNow("digest").lastRun, "2026-03-01T09:00:00.000Z", `${how}: due again after the reset`);
-    assert.match(said.join(), /It will run after the reset\./, how);
+    assert.match(said.join(), /It will run after the reset\.$/, how);
+    assert.equal(jobNow("digest").failing, undefined, `${how}: not counted as a failure of the job's`);
     assert.equal(inboxText(), "", how);
   });
 });
@@ -424,4 +427,181 @@ test("a slot is given back only while the job still carries that claim's stamp",
     await runJob(stale, undefined, undefined, { asked: true });
     assert.equal(jobNow("digest").lastRun, newer, "asked for");
   });
+});
+
+// ---------- A job that failed, was skipped or didn't start says so ----------
+// (U1, U14 and U16 in notes/hardening/unattended.md.)
+const { dueJobs } = await import("./scheduler.service.ts");
+const { TELL_AGAIN_MS } = await import("./jobs.service.ts");
+type JobEvent = { outcome: string; text?: string; notify?: boolean };
+let phoneThere = true;
+// What the outpost says about one job while `fn` runs: its events but "running" (a notice under its
+// name among them, as "notice"), and the system's notifications.
+async function saidOf(name: string, fn: () => unknown): Promise<{ events: JobEvent[]; notified: { title: string; message: string }[] }> {
+  const events: JobEvent[] = [], notified: { title: string; message: string }[] = [];
+  const real = { ...jobRunner };
+  const off = onEvent((e: any) => {
+    if (e.type === "job" && e.name === name && e.outcome !== "running") events.push({ outcome: e.outcome, ...(e.text ? { text: e.text } : {}), ...(e.notify ? { notify: true } : {}) });
+    if (e.type === "notice" && e.who === name) events.push({ outcome: "notice", text: e.text });
+  });
+  jobRunner.notify = (title: string, message: string) => { notified.push({ title, message }); };
+  jobRunner.phone = () => phoneThere; // (no bridge runs in this file: whether there's a phone to hear is the test's to say)
+  try { await fn(); } finally { off(); Object.assign(jobRunner, real); }
+  return { events, notified };
+}
+const scripted = (name: string, script: string, more: Record<string, unknown> = {}) => {
+  saveJobs([...loadJobs().filter((j) => j.name !== name), { name, schedule: "every 30m", task: "Say what it printed.", created: "2026-01-01T00:00:00.000Z", enabled: true, lastRun: "2026-03-01T09:00:00.000Z", script, ...more }]);
+  approveScript(name, script);
+};
+
+test("U1: a job that fails tells you, by the system's notification and an event marked for the phone", async () => {
+  scripted("breaks", "echo the feed is gone >&2; exit 2", { noAgent: true });
+  const first = await saidOf("breaks", () => runJob(jobNow("breaks")));
+  assert.equal(first.events.length, 1);
+  assert.equal(first.events[0].outcome, "failed");
+  assert.equal(first.events[0].notify, true, "marked for the phone");
+  assert.equal(first.notified.length, 1, "and the system's notification");
+  assert.match(first.notified[0].title, /: breaks failed$/);
+  assert.match(first.notified[0].message, /the feed is gone/);
+  assert.deepEqual({ times: jobNow("breaks").failing?.times, told: !!jobNow("breaks").failing?.told }, { times: 1, told: true });
+});
+
+test("U1: a job that fails on every run is in the inbox every time, and one notification a day", async () => {
+  rmSync(INBOX_PATH, { force: true });
+  scripted("stuck", "exit 2", { noAgent: true });
+  const runs = await saidOf("stuck", async () => { for (let i = 0; i < 4; i++) await runJob(jobNow("stuck")); });
+  assert.deepEqual(runs.events.map((e) => [e.outcome, !!e.notify]), [["failed", true], ["failed", false], ["failed", false], ["failed", false]]);
+  assert.equal(runs.notified.length, 1, "the first, and not one a run");
+  assert.match(runs.events[3].text ?? "", /\(4 runs in a row have failed, since /, "a later one says how long it has gone on");
+  assert.equal((readFileSync(INBOX_PATH, "utf8").match(/· stuck \(failed\)/g) ?? []).length, 4, "each failure is still in the inbox");
+
+  // The count is the job's own, on file: another process that runs it next (a restart, the watcher) goes on from it.
+  assert.equal(JSON.parse(readFileSync(join(dir, "camp", "jobs.json"), "utf8")).find((j: any) => j.name === "stuck").failing.times, 4);
+
+  // A day after you were last told, you're told again, with how many there have been.
+  const told = new Date(Date.now() - TELL_AGAIN_MS - 60_000).toISOString();
+  saveJobs(loadJobs().map((j) => (j.name === "stuck" ? { ...j, failing: { ...j.failing!, told, toldPhone: told } } : j)));
+  const later = await saidOf("stuck", async () => { await runJob(jobNow("stuck")); await runJob(jobNow("stuck")); });
+  assert.deepEqual(later.events.map((e) => !!e.notify), [true, false]);
+  assert.match(later.notified[0].message, /\(5 runs in a row have failed/);
+
+  // Once it works it isn't failing any more, so the next failure is news again.
+  setScript("stuck", "echo all well");
+  assert.equal(await pass("stuck"), "reported");
+  assert.equal(jobNow("stuck").failing, undefined);
+  setScript("stuck", "exit 2");
+  const again = await saidOf("stuck", () => runJob(jobNow("stuck")));
+  assert.deepEqual(again.events.map((e) => !!e.notify), [true]);
+});
+
+test("U1: failures the watcher ran, with no phone to tell, don't use up the phone's first notification", async () => {
+  scripted("closed", "exit 2", { noAgent: true });
+  phoneThere = false; // the outpost is closed: the watcher runs the job, and shows the system's notification
+  try {
+    const away = await saidOf("closed", async () => { await runJob(jobNow("closed")); await runJob(jobNow("closed")); });
+    assert.deepEqual(away.events.map((e) => !!e.notify), [false, false]);
+    assert.equal(away.notified.length, 1);
+    phoneThere = true; // the outpost is open again, phone and all
+    const back = await saidOf("closed", async () => { await runJob(jobNow("closed")); await runJob(jobNow("closed")); });
+    assert.deepEqual(back.events.map((e) => !!e.notify), [true, false], "the phone hears of the next failure, once");
+    assert.match(back.events[0].text ?? "", /\(3 runs in a row have failed/);
+    assert.deepEqual(back.notified, [], "the system's notification was shown for this run of failures already");
+  } finally { phoneThere = true; }
+});
+
+test("U1: a run you stopped, or one the outpost closed under, is neither a notification nor a failure of the job's", async () => {
+  scripted("halted", "sleep 30", { noAgent: true });
+  const stop = new AbortController();
+  const said = await saidOf("halted", async () => { const run = runJob(jobNow("halted"), stop.signal); stop.abort(); await run; });
+  assert.deepEqual(said.events.map((e) => [e.outcome, !!e.notify]), [["failed", false]]);
+  assert.match(said.events[0].text ?? "", /stopped by you/);
+  assert.deepEqual(said.notified, []);
+  assert.equal(jobNow("halted").failing, undefined);
+});
+
+test("U1: a job that can't run as it's written tells you once, by notification too", async () => {
+  saveJobs([{ name: "unreadable", schedule: "whenever", task: "Read it.", created: "2026-01-01T00:00:00.000Z", enabled: true }]);
+  const said = await saidOf("unreadable", () => { dueJobs(); dueJobs(); });
+  assert.deepEqual(said.events.map((e) => [e.outcome, !!e.notify]), [["failed", true]]);
+  assert.equal(said.notified.length, 1);
+  assert.match(said.notified[0].title, /: unreadable can't run$/);
+  saveJobs([]);
+});
+
+test("U14: a script that printed nothing says so, apart from one that gave its skip code, and the job keeps how long it has gone on", async () => {
+  scripted("silent", "true");
+  const first = await saidOf("silent", () => runJob(jobNow("silent")));
+  assert.deepEqual(first.events.map((e) => e.outcome), ["quiet"]);
+  assert.match(first.events[0].text ?? "", /^its script printed nothing and gave no skip code, so no model was asked\.$/);
+  assert.equal(jobNow("silent").scriptSkips?.why, "no output");
+  const second = await saidOf("silent", () => runJob(jobNow("silent")));
+  assert.match(second.events[0].text ?? "", /That's 2 runs in a row, since .*run the script by hand\.$/);
+  assert.equal(jobNow("silent").scriptSkips?.times, 2);
+  assert.deepEqual(first.notified.concat(second.notified), [], "quiet all the same: nothing pings you");
+
+  // The skip code is the script saying there's nothing to do: a reason, and a count of its own.
+  scripted("silent", "exit 3", { skipExit: 3, scriptSkips: jobNow("silent").scriptSkips });
+  const coded = await saidOf("silent", () => runJob(jobNow("silent")));
+  assert.match(coded.events[0].text ?? "", /^its script said there was nothing to do \(exit code 3, the job's skip code\), so no model was asked\.$/);
+  assert.deepEqual({ why: jobNow("silent").scriptSkips?.why, times: jobNow("silent").scriptSkips?.times }, { why: "exit code 3", times: 1 });
+
+  // Once it prints something it isn't skipping any more.
+  scripted("silent", "echo three new", { noAgent: true, scriptSkips: jobNow("silent").scriptSkips });
+  assert.equal(await pass("silent"), "reported");
+  assert.equal(jobNow("silent").scriptSkips, undefined);
+});
+
+test("U14: a run whose model found nothing new gives no reason of the script's", async () => {
+  scripted("nothing-new", "echo the same as before");
+  const real = jobRunner.runExpedition;
+  jobRunner.runExpedition = (async () => ({ text: "NOTHING_NEW", status: "done", turns: 1 })) as any;
+  try {
+    const said = await saidOf("nothing-new", () => runJob(jobNow("nothing-new")));
+    assert.deepEqual(said.events, [{ outcome: "quiet" }]);
+    assert.equal(jobNow("nothing-new").scriptSkips, undefined);
+  } finally { jobRunner.runExpedition = real; }
+});
+
+const waitsOnFile = () => { try { return JSON.parse(readFileSync(join(dir, "camp", "job-waits.json"), "utf8")); } catch { return {}; } };
+test("U16: a job that comes due while everything is paused says so once, not on every look, and again the next time", async () => {
+  saveJobs([every1h(), every1h({ name: "later", lastRun: new Date().toISOString() })]);
+  pause("hold still");
+  try {
+    const said = await saidOf("digest", () => { for (let i = 0; i < 5; i++) assert.deepEqual(dueJobs(), []); });
+    assert.deepEqual(said.events.map((e) => e.outcome), ["notice"], "once for five looks");
+    assert.equal(said.events[0].text, 'Scheduled job "digest" came due while everything is paused. It runs once you resume.');
+    assert.deepEqual(waitsOnFile(), { digest: "pause" }, "kept on file, so a restart or the watcher's next pass doesn't say it again; the job that isn't due isn't there");
+    resume();
+    assert.deepEqual(dueJobs().map((j) => j.name), ["digest"]);
+    assert.deepEqual(waitsOnFile(), {}, "resumed: nothing holds it");
+    pause();
+    const again = await saidOf("digest", () => { dueJobs(); dueJobs(); });
+    assert.equal(again.events.length, 1, "a second pause is said afresh, once");
+  } finally { resume(); saveJobs([]); dueJobs(); }
+});
+
+test("U16: a job that comes due while the plan's limit is used up says so once, and when it resets", async () => {
+  await onThePlan(async (said) => {
+    saveJobs([every1h()]);
+    useUpThePlan();
+    const waiting = await saidOf("digest", () => { for (let i = 0; i < 3; i++) assert.deepEqual(dueJobs(), []); });
+    assert.equal(waiting.events.length, 1, "once for three looks");
+    assert.match(waiting.events[0].text ?? "", /^Scheduled job "digest" came due while your Claude plan's .* is used up \(it resets .*\)\. It runs after the reset\.$/);
+    assert.deepEqual(said, [], "and it isn't a failure");
+    resetLimitsForTests();
+    assert.deepEqual(dueJobs().map((j) => j.name), ["digest"]);
+  });
+  dueJobs();
+});
+
+test("U16: a job that starts has nothing holding it any more", async () => {
+  saveJobs([every1h({ script: "echo here", noAgent: true })]);
+  approveScript("digest", "echo here");
+  pause();
+  dueJobs();
+  resume();
+  assert.deepEqual(waitsOnFile(), { digest: "pause" }, "nobody has looked since the pause lifted");
+  await runJob(jobNow("digest"), undefined, undefined, { asked: true });
+  assert.deepEqual(waitsOnFile(), {});
+  saveJobs([]);
 });

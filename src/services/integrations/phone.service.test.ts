@@ -17,7 +17,7 @@ import type { AskKind } from "../run/events.service.ts";
 enterSandbox("phone");
 const held = await holdPort();
 process.env.CAMP_PORT = String(held.port);
-const { sleep, ntfyOrigin, startPhoneBridge } = await import("./phone.service.ts");
+const { sleep, ntfyOrigin, startPhoneBridge, phoneStatus } = await import("./phone.service.ts");
 const { ask, askOnThePage, answerAsk, CARD_LIMIT_MS } = await import("../run/ask.service.ts");
 const { setPhoneSettings } = await import("../outposts/settings.service.ts");
 const { scheduleJob, loadJobs } = await import("../jobs/jobs.service.ts");
@@ -60,23 +60,44 @@ test("waiting between polls leaves no listener behind, however many times it's d
 
 // ---------- The two ways in from away ----------
 
-// A stand-in ntfy: what the outpost publishes is kept, and a press is pushed down the reply topic's stream.
+// A stand-in ntfy: what the outpost publishes is kept, and a press is pushed down the reply topic's
+// stream. As ntfy does, it keeps each press under an id and sends again whatever came after the one
+// a request names (`since=<id>`), or all it has (`since=all`, or an id it doesn't know); a request
+// that names nothing gets only what comes from then on.
 type Notice = { topic: string; title: string; message: string; actions?: { label: string; body: string }[]; sequence_id?: string; priority?: number };
 const published: Notice[] = [];
 const subscribers = new Set<http.ServerResponse>();
+// refusals: what it answers the next notifications with, in turn, instead of taking them (a status,
+// and a reason as ntfy gives one). refused: the ones it didn't take. opened: each request for the
+// reply stream, as it was asked for.
+const refusals: number[] = [];
+const refused: Notice[] = [];
+const opened: string[] = [];
+const kept: { id: string; message: string }[] = [];
+const line = (m: { id: string; message: string }) => JSON.stringify({ event: "message", id: m.id, message: m.message }) + "\n";
 const ntfy = http.createServer((req, res) => {
   if (req.method === "POST") {
     let raw = "";
     req.on("data", (c) => (raw += c));
-    req.on("end", () => { published.push(JSON.parse(raw)); res.end("{}"); });
-  } else if (req.url?.endsWith("-reply/json")) {
+    req.on("end", () => {
+      const status = refusals.shift();
+      if (!status) { published.push(JSON.parse(raw)); return void res.end("{}"); }
+      refused.push(JSON.parse(raw));
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ http: status, error: status === 429 ? "limit reached: too many requests" : status === 403 ? "forbidden" : "internal server error" }));
+    });
+  } else if (req.url?.split("?")[0].endsWith("-reply/json")) {
+    opened.push(req.url);
     res.writeHead(200, { "content-type": "application/x-ndjson" });
     res.flushHeaders();
+    const since = new URL(req.url, "http://ntfy").searchParams.get("since");
+    if (since) for (const m of kept.slice(kept.findIndex((k) => k.id === since) + 1)) res.write(line(m)); // (an id it doesn't know: all of them)
     subscribers.add(res);
     req.on("close", () => subscribers.delete(res));
   } else { res.writeHead(404); res.end(); }
 });
-const press = (body: string) => { for (const s of subscribers) s.write(JSON.stringify({ event: "message", message: body }) + "\n"); };
+// id: ntfy's own id for the message (every real one has one).
+const press = (body: string, id = `msg${kept.length + 1}`) => { const m = { id, message: body }; kept.push(m); for (const s of subscribers) s.write(line(m)); };
 
 // The page, from another machine: the real /api/answer, reached through a relay's header (as remote-guards.test.ts does).
 const page = http.createServer(listener(runRoutes));
@@ -323,4 +344,199 @@ test("a card that lapsed: its notification is replaced, and says it lapsed", asy
     await replaced(marker.id); // sent after anything more that would have been sent for the first
     assert.equal(sentFor(card.id).length, 2, "only once");
   } finally { mock.timers.reset(); }
+});
+
+// ---------- What isn't a card: a job that failed, a trigger's run that failed ----------
+const { emit, onEvent } = await import("../run/events.service.ts");
+const { saveJobs } = await import("../jobs/jobs.service.ts");
+const { addProject, moveConversation } = await import("../projects/conversations.service.ts");
+// What the phone got since `from`: once the `expected` ones are there, and then a card raised after
+// them has come and gone (anything more would have landed before it), with the card's own left out.
+async function sentSince(from: number, expected: number): Promise<Notice[]> {
+  await until(`${expected} sent`, () => published.length - from >= expected);
+  const marker = await raise({ kind: "plan" });
+  answerAsk(marker.id, "n");
+  await replaced(marker.id);
+  return published.slice(from).filter((n) => n.sequence_id !== marker.id);
+}
+
+test("U1: a failed job reaches the phone when the scheduler marks it, and one more failure of the same job doesn't", async () => {
+  const from = published.length;
+  emit({ type: "job", name: "digest", outcome: "failed", text: "The script failed. Exit code 2.", notify: true });
+  emit({ type: "job", name: "digest", outcome: "failed", text: "The script failed. Exit code 2. (2 runs in a row have failed.)" });
+  emit({ type: "notice", who: "digest", emoji: "⏰", depth: 0, text: 'Scheduled job "digest" came due while everything is paused. It runs once you resume.' });
+  emit({ type: "job", name: "digest", outcome: "quiet", text: "its script printed nothing and gave no skip code, so no model was asked." });
+  const got = await sentSince(from, 1);
+  assert.equal(got.length, 1, JSON.stringify(got));
+  assert.match(got[0].title, /: digest failed$/);
+  assert.equal(got[0].message, "The script failed. Exit code 2.");
+  assert.equal(got[0].priority, 4);
+});
+
+test("U20: a run a trigger started that fails in seconds reaches the phone; the same trigger failing again doesn't, and a short run of your own never did", async () => {
+  const from = published.length;
+  const run = (id: string, by: string | undefined, status: string) => {
+    emit({ type: "expedition_start", id, task: "Issue #4: the gate sticks", source: "user", ...(by ? { by } : {}) });
+    emit({ type: "expedition_end", id, status, text: status === "done" ? "Mended." : "The model refused the request." });
+  };
+  run("trig-1", "trigger:issues", "error");
+  run("trig-2", "trigger:issues", "error");      // the next issue, failing the same way
+  run("trig-3", "trigger:tickets", "out_of_turns"); // another trigger is news of its own
+  run("mine-1", undefined, "error");              // you sent it and you're there: only a long one pings
+  run("trig-4", "trigger:tickets", "stopped");     // stopped isn't a failure
+  run("trig-5", "trigger:issues", "done");         // quick and fine: nothing to say
+  const got = await sentSince(from, 2);
+  assert.deepEqual(got.map((n) => n.message.split("\n")[0]).sort(), ['Started by the trigger "issues".', 'Started by the trigger "tickets".']);
+  got.sort((a, b) => a.message.localeCompare(b.message));
+  assert.match(got[0].title, / error$/);
+  assert.match(got[0].message, /The model refused the request\./);
+  assert.match(got[1].title, / out of turns$/);
+
+  // It worked (trig-5), so the next failure of that trigger is news again.
+  const later = published.length;
+  run("trig-6", "trigger:issues", "error");
+  assert.equal((await sentSince(later, 1)).length, 1);
+});
+
+test("a job or a run in a project marked confidential says that it failed or reported, and nothing of what it said", async () => {
+  const hushed = addProject({ name: "Sealed", settings: { web: "careful" } });
+  saveJobs([{ name: "sealed-digest", schedule: "every 1h", task: "Read it.", created: "2026-01-01T00:00:00.000Z", enabled: true, project: hushed.id }]);
+  moveConversation("sealed-run", hushed.id);
+  const from = published.length;
+  emit({ type: "job", name: "sealed-digest", outcome: "failed", text: "The key sk-secret was refused.", notify: true });
+  emit({ type: "job", name: "sealed-digest", outcome: "reported", text: "Revenue fell 40% this week." });
+  emit({ type: "expedition_start", id: "sealed-run", task: "Ticket ACME-1", source: "user", by: "trigger:sealed", thread: "sealed-run" });
+  emit({ type: "expedition_end", id: "sealed-run", status: "error", text: "The customer list couldn't be read." });
+  const got = await sentSince(from, 3);
+  assert.equal(got.length, 3);
+  for (const n of got) {
+    assert.doesNotMatch(n.message, /sk-secret|Revenue|customer list/);
+    assert.match(n.message, /in a project marked confidential, so what it said stays in /);
+  }
+  assert.ok(got.some((n) => /^It failed\. /.test(n.message) && /: sealed-digest failed$/.test(n.title)));
+  assert.ok(got.some((n) => /^It left a report\. /.test(n.message)));
+  saveJobs([]);
+});
+
+// ---------- A notification ntfy doesn't take (U18) ----------
+// From here the bridge is one with short waits: a refused notification is tried again after a few
+// milliseconds, twice, and the reply stream is opened again as soon as it drops.
+const feedNotices: string[] = [];
+onEvent((e) => { if (e.type === "notice" && e.who === "Phone") feedNotices.push(e.text); });
+async function bridgeWith(o: Parameters<typeof startPhoneBridge>[1]) {
+  stopBridge();
+  await until("the old bridge gone", () => subscribers.size === 0);
+  stopBridge = startPhoneBridge(answerAsk, o);
+  await until("the bridge listening for presses", () => subscribers.size > 0);
+}
+const jobFailed = (name: string) => emit({ type: "job", name, outcome: "failed", text: `${name} broke.`, notify: true });
+const sentAbout = (name: string) => published.filter((n) => n.title.endsWith(`: ${name} failed`));
+
+test("U18: a notification ntfy answers 500 or 429 to is tried again, and gets through", async () => {
+  await bridgeWith({ retryMs: [5, 5], reconnectMs: 5 });
+  refused.length = 0;
+  refusals.push(500, 429);
+  jobFailed("flaky");
+  await until("it getting through on the third try", () => sentAbout("flaky").length === 1);
+  assert.equal(refused.length, 2);
+  assert.deepEqual(phoneStatus(), {}, "they're getting through again");
+  assert.deepEqual(feedNotices, [], "none was given up on, so there's nothing to say");
+});
+
+test("U18: one that ntfy refuses outright isn't tried again: the feed names it, Settings says they aren't getting through, and the phone is told what it missed", async () => {
+  refused.length = 0; feedNotices.length = 0;
+  refusals.push(403);
+  jobFailed("barred");
+  await until("the feed naming it", () => feedNotices.length === 1);
+  assert.match(feedNotices[0], /^A phone notification never got through: ".*: barred failed" \(the ntfy server answered 403 \(forbidden\)\)\. Settings, Phone says whether they're getting through now\.$/);
+  assert.equal(refused.length, 1, "refused as it is: asking again would be refused again");
+  const failing = phoneStatus().failing!;
+  assert.deepEqual({ lost: failing.lost, waiting: failing.waiting, why: failing.why }, { lost: 1, waiting: 0, why: "the ntfy server answered 403 (forbidden)" });
+  assert.equal(sentAbout("barred").length, 0);
+
+  // The next one gets through: the phone hears, once, that it missed one, and nothing of what it said.
+  jobFailed("fine");
+  const told = await until("the phone told what it missed", () => published.find((n) => /a notification didn't reach this phone$/.test(n.title)));
+  assert.doesNotMatch(told.message, /barred/);
+  assert.equal(sentAbout("fine").length, 1);
+  assert.deepEqual(phoneStatus(), {});
+  assert.equal(feedNotices.at(-1), "Phone notifications are getting through again.");
+});
+
+test("U18: one that's refused on every try is given up on after the last, and named once", async () => {
+  refused.length = 0; feedNotices.length = 0;
+  refusals.push(500, 500, 500);
+  jobFailed("down");
+  await until("the feed naming it", () => feedNotices.length === 1);
+  assert.equal(refused.length, 3, "once, and once after each wait");
+  assert.match(feedNotices[0], /: down failed" \(the ntfy server answered 500 \(internal server error\), and again on each later try\)/);
+  assert.equal(phoneStatus().failing?.lost, 1);
+  jobFailed("up"); // (and they get through again, so the next test starts clean)
+  await until("the phone told what it missed", () => published.some((n) => n.title.endsWith(": up failed")) && !phoneStatus().failing);
+});
+
+test("U18: a card whose notification never got through leaves nothing to replace when it's answered at the desk", async () => {
+  await until("nothing left over from the last test", () => published.some((n) => /didn't reach this phone$/.test(n.title) && n.message.includes("500")));
+  refused.length = 0;
+  refusals.push(403);
+  let id = "";
+  const said = ask({ kind: "plan", title: "A plan", body: "A plan the phone never hears of." }, (i) => (id = i));
+  await until("its notification refused", () => refused.length === 1);
+  answerAsk(id, "y");
+  assert.equal(await said, "y");
+  const marker = await raise({ kind: "plan" });
+  answerAsk(marker.id, "n");
+  await replaced(marker.id);
+  assert.deepEqual(sentFor(id), [], "no card reached the phone, so nothing says it was answered elsewhere");
+});
+
+// ---------- A press while the reply stream is down (PRO7) ----------
+const dropStream = () => { for (const s of [...subscribers]) { subscribers.delete(s); s.destroy(); } };
+const sinceOf = (url: string) => new URL(url, "http://ntfy").searchParams.get("since");
+
+test("PRO7: the reply stream is opened asking for what it hasn't read: everything at first, then what came after the last press it read", async () => {
+  assert.equal(sinceOf(opened.at(-1)!), "all", "it has read no press yet");
+  const card = await raise({ kind: "plan" });
+  press(`${nonce}:${card.id} y`, "msgAAA111");
+  assert.equal(await card.said, "y");
+  const before = opened.length;
+  dropStream();
+  await until("the stream opened again", () => opened.length > before && subscribers.size > 0);
+  assert.equal(sinceOf(opened.at(-1)!), "msgAAA111");
+});
+
+test("PRO7: a press made while the stream was down is read when it's back, once, and never lands on another card", async () => {
+  const card = await raise({ kind: "plan" });
+  const other = await raise({ kind: "plan" });
+  const before = opened.length;
+  dropStream();
+  press(`${nonce}:${card.id} y`, "msgBBB222"); // pressed with nobody listening: ntfy keeps it for whoever asks what came since
+  assert.equal(await card.said, "y", "the press wasn't lost");
+  assert.ok(opened.length > before);
+
+  // ntfy sends the same press a second time (as it would to a request for everything it has), and
+  // a press that names the other card by another launch's code.
+  await until("the stream up", () => subscribers.size > 0);
+  for (const s of subscribers) s.write(line({ id: "msgBBB222", message: `${nonce}:${card.id} y` }));
+  press(`0000ffff:${other.id} y`, "msgCCC333");
+  const marker = await raise({ kind: "plan" });
+  press(`${nonce}:${marker.id} n`, "msgDDD444");
+  assert.equal(await marker.said, "n"); // read after the two above
+  assert.equal(await Promise.race([other.said, new Promise((ok) => setImmediate(() => ok("still open")))]), "still open", "the other card wasn't answered by either");
+  assert.equal(sentFor(card.id).length, 1, "and nothing more was sent for the card the press had answered");
+  answerAsk(other.id, "n");
+  await other.said;
+});
+
+test("PRO7: a reply stream that goes silent (the machine slept, the network changed) is opened again, from the last press read", async () => {
+  await bridgeWith({ retryMs: [5, 5], reconnectMs: 5, idleMs: 60 });
+  const first = opened.length;
+  // Nothing is said on the stream: not ntfy's keep-alive line, not a close.
+  await until("it opened again by itself", () => opened.length > first && subscribers.size > 0);
+  const card = await raise({ kind: "plan" });
+  press(`${nonce}:${card.id} y`, "msgEEE555");
+  assert.equal(await card.said, "y");
+  const then = opened.length;
+  await until("and again", () => opened.length > then);
+  assert.equal(sinceOf(opened.at(-1)!), "msgEEE555");
 });

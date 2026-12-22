@@ -4,9 +4,9 @@
 import { emit } from "../run/events.service.js";
 import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
 import { campClosing } from "../run/oplog.service.js";
-import { claimSlot } from "./jobs.service.js";
-import { dueJobs, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, schedulerOwner, toInbox } from "./scheduler.service.js";
-import { IDLE_FOR, lastAsked, nightDue, nightFailure, runNight } from "./nightshift.service.js";
+import { claimSlot, isDue, loadJobs, tellWaiting } from "./jobs.service.js";
+import { dueJobs, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
+import { IDLE_FOR, lastAsked, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
 import { tidyReports } from "../browser/reportkeeping.service.js";
@@ -37,21 +37,44 @@ onLostSlot(returnSlot);
 let wasPaused = false;
 // You paused or resumed from the page: the tick needn't notice it a second time.
 export const notePaused = (on: boolean) => { wasPaused = on; };
-// While another process holds the scheduler lock, the log says which one, once per holder: "no
-// job runs here because pid 4242 has the scheduler" should never have to be guessed.
+// While another process holds the scheduler lock, the feed and the log say which one, once per
+// holder: "no job runs here because pid 4242 has the scheduler" should never have to be guessed.
 let standingFor: string | null = null;
 function standingBy() {
   const held = schedulerOwner();
   const key = held ? `${held.pid}:${held.since}` : "";
   if (key === standingFor) return;
   standingFor = key;
-  if (held) console.log(`⏸  Scheduled jobs are run by ${holderText(held)}, which holds camp/scheduler.lock; this server stands by.`);
+  if (!held) return;
+  console.log(`⏸  Scheduled jobs are run by ${holderText(held)}, which holds camp/scheduler.lock; this server stands by.`);
+  emit({ type: "notice", who: "Scheduled jobs", emoji: "⏰", depth: 0, text: `Scheduled jobs are being run by ${holderText(held)}, not from here, for as long as it holds the scheduler's lock. What they report still lands in the inbox.` });
+}
+// A job that comes due while the outpost is closing isn't started (the queue wouldn't run it). It
+// says so once: it's still due, and whoever runs the jobs next (the next start, or a background
+// watcher) starts it. Not while a pause or the plan's limit holds everything, which has said so
+// itself, nor while another process has the jobs.
+const closingSaid = new Set<string>();
+function sayClosing() {
+  if (isPaused() || pausedUntil()) return;
+  const held = schedulerOwner();
+  if (held && held.pid !== process.pid) return;
+  for (const job of loadJobs()) {
+    if (closingSaid.has(job.name) || !isDue(job)) continue;
+    closingSaid.add(job.name);
+    sayWaiting(job.name, "came due while the outpost was closing, so it wasn't started. It's still due, and starts when the jobs are next run.");
+  }
+}
+// A job that comes due again while its last run is still going (or waiting its turn) is left for
+// when that has ended, and says so once for that run, not on every tick until it ends.
+function sayStillGoing(name: string) {
+  const going = [...runningWork().values(), ...queuedWork()].find((w) => w.label === `job:${name}`);
+  tellWaiting([name], `running:${going?.id ?? ""}`, () => sayWaiting(name, "came due again before its last run had ended. It runs once more when that has."));
 }
 export function startJobTick() {
   wasPaused = isPaused();
   setInterval(jobTick, TICK_MS);
 }
-function jobTick() {
+export function jobTick() { // (exported for its test)
   try {
     // camp/PAUSE can come and go by hand: the page hears of it, and a pause lifted starts the queue again.
     if (isPaused() !== wasPaused) {
@@ -59,12 +82,12 @@ function jobTick() {
       emit({ type: "changed", what: "pause" });
       if (!wasPaused) afterResume();
     }
-    if (campClosing()) return; // nothing is handed out to a queue that won't start it
+    if (campClosing()) { sayClosing(); return; } // nothing is handed out to a queue that won't start it
     if (!claimScheduler("ui")) { standingBy(); return; } // `npm run watch` already has the jobs
     standingFor = null;
     handBackLeftSlot(); // a background watcher died part-way through a job: it runs once more here
     for (const due of dueJobs()) {
-      if (queuedJob(due.name)) continue;
+      if (queuedJob(due.name)) { sayStillGoing(due.name); continue; }
       const claim = claimSlot(due.name);
       if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: claim.slot, steering }) });
     }
@@ -202,7 +225,16 @@ export function unaskedTick() { // (exported for its test)
         `Nobody had used ${pass.archived.length === 1 ? "this skill" : "these skills"} in a while, so ${pass.archived.length === 1 ? "it's" : "they're"} in the archive now (skills/_archive). Nothing was deleted: restore from Settings → Skills.\n\n${pass.archived.map((k) => `- ${k}`).join("\n")}`);
     }
     // The night shift (nightshift.service.ts): off unless switched on, and only when nothing else is going on.
-    if (!nighting && !isPaused() && nightDue(new Date(), { busy: runningWork().size > 0 || queuedWork().length > 0 || retroing || debriefing })) {
+    // What holds it back is noted as it's seen, so a night that never starts can say why in the morning.
+    const now = new Date();
+    const held = isPaused() ? "paused" : nightHeld(now, { busy: runningWork().size > 0 || queuedWork().length > 0 || retroing || debriefing });
+    if (!nighting) {
+      try {
+        const missed = watchNight(now, held);
+        if (missed && !missed.seen) emit({ type: "notice", who: "Night shift", emoji: "🌙", depth: 0, text: missed.notes[0] });
+      } catch (e) { failed("night shift", e); }
+    }
+    if (!nighting && held === null) {
       nighting = true;
       void runNight().catch(nightFailed).finally(() => { nighting = false; });
     }

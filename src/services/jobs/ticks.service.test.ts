@@ -163,3 +163,82 @@ test("one brief that fails after many ticks is one failure, and during a usage l
   for (let i = 1; i <= 4; i++) { t.mock.timers.setTime(day + i * 2 * MIN); T.unaskedTick(); await settled(); clock += 2 * MIN; }
   assert.deepEqual(more(), [2, 2], "tried once while it's used up, not every minute");
 });
+
+// ---------- A job that's due and isn't started says why, once (U16) ----------
+const { loadJobs, saveJobs } = await import("./jobs.service.ts");
+const { SCHEDULER_LOCK, releaseScheduler } = await import("./scheduler.service.ts");
+const { markCampClosing } = await import("../run/oplog.service.ts");
+const { enqueue } = await import("../run/queue.service.ts");
+const { processStart } = await import("../../utils/procstart.ts");
+const { rmSync } = await import("node:fs");
+const dueJob = (name: string) => ({ name, schedule: "every 1h", task: "Read it.", created: "2026-01-01T00:00:00.000Z", enabled: true, lastRun: "2026-03-01T09:00:00.000Z" });
+// What the feed gets while `fn` runs: a job's own lines (how a run ended, or a notice under its name), and the other notices.
+function fedBy(fn: () => void): { jobs: { name: string; outcome: string; text: string }[]; notices: string[] } {
+  const jobs: { name: string; outcome: string; text: string }[] = [], notices: string[] = [];
+  const names = () => loadJobs().map((j) => j.name);
+  const off = onEvent((e) => {
+    if (e.type === "job" && e.outcome !== "running") jobs.push({ name: e.name, outcome: e.outcome, text: e.text ?? "" });
+    if (e.type === "notice" && names().includes(e.who)) jobs.push({ name: e.who, outcome: "notice", text: e.text });
+    else if (e.type === "notice") notices.push(e.text);
+  });
+  try { fn(); } finally { off(); }
+  return { jobs, notices };
+}
+const jobsOnly = () => { resume(); resetLimitsForTests(); setDrive({ night: false, brief: false, retro: false, debrief: false }); };
+
+test("U16: a job that comes due while the outpost is closing says it wasn't started, once", () => {
+  jobsOnly();
+  saveJobs([dueJob("at-closing")]);
+  markCampClosing(true);
+  try {
+    const fed = fedBy(() => { for (let i = 0; i < 4; i++) T.jobTick(); });
+    assert.deepEqual(fed.jobs.map((j) => [j.name, j.outcome]), [["at-closing", "notice"]], "one line for four ticks");
+    assert.match(fed.jobs[0].text, /^Scheduled job "at-closing" came due while the outpost was closing, so it wasn't started\. It's still due/);
+    assert.equal(loadJobs()[0].lastRun, "2026-03-01T09:00:00.000Z", "its slot isn't used: it's still due at the next start");
+  } finally { markCampClosing(false); saveJobs([]); }
+});
+
+test("U16: while another process holds the scheduler's lock, the feed says who runs the jobs, once per holder", () => {
+  jobsOnly();
+  releaseScheduler();
+  saveJobs([dueJob("elsewhere")]);
+  // The process that started this one is alive, and isn't this one: a watcher, as far as the lock says.
+  writeFileSync(SCHEDULER_LOCK, JSON.stringify({ pid: process.ppid, owner: "watch", since: "2026-12-10T09:00:00.000Z", started: processStart(process.ppid) }) + "\n");
+  try {
+    const fed = fedBy(() => { for (let i = 0; i < 4; i++) T.jobTick(); });
+    assert.equal(fed.notices.length, 1, fed.notices.join("\n"));
+    assert.match(fed.notices[0], new RegExp(`^Scheduled jobs are being run by a watcher \\(pid ${process.ppid}, since 12/10/2026, .*not from here`));
+    assert.deepEqual(fed.jobs, [], "nothing is started here");
+  } finally { rmSync(SCHEDULER_LOCK, { force: true }); saveJobs([]); }
+});
+
+test("U16: a job that comes due again while its last run is still going says so once for that run", async () => {
+  jobsOnly();
+  saveJobs([dueJob("slow")]);
+  let end = () => {};
+  const going = new Promise<void>((ok) => { end = ok; });
+  enqueue({ label: "job:slow", run: () => going }); // its last run, still going
+  try {
+    const fed = fedBy(() => { for (let i = 0; i < 4; i++) T.jobTick(); });
+    assert.deepEqual(fed.jobs.map((j) => [j.name, j.outcome]), [["slow", "notice"]], "one line for four ticks");
+    assert.equal(fed.jobs[0].text, 'Scheduled job "slow" came due again before its last run had ended. It runs once more when that has.');
+    assert.equal(loadJobs()[0].lastRun, "2026-03-01T09:00:00.000Z", "the slot is still to be run");
+  } finally { saveJobs([]); end(); await going; await new Promise((ok) => setImmediate(ok)); releaseScheduler(); }
+});
+
+// ---------- A night that never started (N-1125-a) ----------
+test("N-1125-a: a night whose hours passed with the shift on and nothing started leaves a line, once", (t) => {
+  jobsOnly();
+  rmSync(N.NIGHT_DIR, { recursive: true, force: true });
+  setDrive({ night: true, nightFrom: "01:00", nightTo: "05:00" });
+  try {
+    // Switched on the evening before; the outpost is next looked at the morning after, with no record of the night.
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 10, 12, 20, 0).getTime() });
+    assert.deepEqual(fedBy(() => T.unaskedTick()).notices, [], "its hours haven't come yet");
+    t.mock.timers.setTime(new Date(2026, 10, 13, 6, 30).getTime());
+    const fed = fedBy(() => { T.unaskedTick(); T.unaskedTick(); T.unaskedTick(); });
+    assert.deepEqual(fed.notices, ["The night shift didn't run on the night of 11/13/2026: the outpost wasn't running, or this machine was asleep, during its hours."]);
+    assert.equal(N.nightPage().lastNight?.line, "Didn't run: the outpost wasn't running, or this machine was asleep, during its hours.");
+    assert.deepEqual(N.nightPage().night?.notes, fed.notices, "and the morning's card has the same line");
+  } finally { t.mock.timers.reset(); setDrive({ night: false }); rmSync(N.NIGHT_DIR, { recursive: true, force: true }); }
+});

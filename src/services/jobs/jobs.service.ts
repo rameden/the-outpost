@@ -70,6 +70,13 @@ export type Job = {
   // later run's stamp stood over it (giveBackSlot).
   ahead?: Record<string, string>;
   handedBack?: { stamp: string; before?: string };
+  // failing: its runs have been failing: since when, how many in a row, and when you were last told
+  // of it by the system's notification (told) and on your phone (toldPhone): ranBadly. Gone once a
+  // run ends well, and when you save the job again.
+  failing?: { since: string; times: number; told?: string; toldPhone?: string };
+  // scriptSkips: its script has had nothing for it: how (it printed nothing, or gave the job's skip
+  // code), since when and how many runs in a row. Gone once the script prints something.
+  scriptSkips?: { why: string; since: string; times: number };
 };
 
 // Whether a job's runs go on in one conversation. A job that is only its script has no model, so no conversation.
@@ -237,6 +244,87 @@ export function tellJobProblems(tell: (name: string, problem: string) => void) {
   for (const [name, problem] of told) toldHere.set(name, problem);
   if (was.size !== told.size || [...told].some(([name, problem]) => was.get(name) !== problem)) writeJsonAtomic(JOB_PROBLEMS_PATH, Object.fromEntries(told));
   if (failures.length) throw failures[0];
+}
+
+// ---------- How a job's runs have been going ----------
+// A job that fails on every run is in the inbox every time, but you're told of it away from the page
+// for the first failure only, then once a day for as long as it goes on: one broken job mustn't
+// become a notification every five minutes. What says so is kept on the job, so a restart, or the
+// watcher taking over, doesn't tell of it afresh. The system's notification and the phone are
+// counted apart: the watcher shows the one and has no phone, so a job that began failing while the
+// outpost was closed still reaches the phone with its first failure once the outpost is open.
+export const TELL_AGAIN_MS = 24 * 3_600_000;
+// A run failed. times: how many in a row that makes. since: when the first of them started.
+// tell: whether this one is worth the system's notification. phone: whether it's worth the phone's,
+// which it can only be when there is one to hear it (`reaches`).
+export function ranBadly(name: string, at = new Date(), reaches = false): { times: number; since: string; tell: boolean; phone: boolean } {
+  return changingJobs(() => {
+    const jobs = loadJobs();
+    const was = jobs.find((j) => j.name === name)?.failing;
+    const times = (Number.isInteger(was?.times) && was!.times > 0 ? was!.times : 0) + 1;
+    const since = was && dateOf(was.since) ? was.since : at.toISOString();
+    // (A date that's ahead of the clock was written by a clock that has since been put back: it's no reason for silence.)
+    const due = (last?: string) => { const then = dateOf(last); return !then || Math.abs(at.getTime() - then.getTime()) >= TELL_AGAIN_MS; };
+    const tell = due(was?.told), phone = reaches && due(was?.toldPhone);
+    const told = tell ? at.toISOString() : was?.told, toldPhone = phone ? at.toISOString() : was?.toldPhone;
+    if (jobs.some((j) => j.name === name)) saveJobs(jobs.map((j) => (j.name === name ? { ...j, failing: { since, times, ...(told ? { told } : {}), ...(toldPhone ? { toldPhone } : {}) } } : j)));
+    return { times, since, tell, phone };
+  });
+}
+// A run ended well, or as far as its script goes: what the job remembers is brought up to date.
+// patch: what the run leaves on the job (its report, how far it has looked). script: how its
+// script went this time, when it has one: "output", or why it skipped. A run that ended well is
+// no longer failing; a script that printed something is no longer skipping. Nothing is written
+// when nothing changes, which is most quiet runs. Returns the job's skips as they now stand.
+export function ranWell(name: string, at: Date, o: { patch?: Partial<Job>; script?: string; ended?: boolean } = {}): Job["scriptSkips"] {
+  return changingJobs(() => {
+    const jobs = loadJobs();
+    const job = jobs.find((j) => j.name === name);
+    if (!job) return undefined;
+    const { failing, scriptSkips, ...rest } = job;
+    const same = scriptSkips && scriptSkips.why === o.script && Number.isInteger(scriptSkips.times) && scriptSkips.times > 0;
+    const skips = o.script === undefined ? scriptSkips : o.script === "output" ? undefined
+      : { why: o.script, since: same ? scriptSkips.since : at.toISOString(), times: same ? scriptSkips.times + 1 : 1 };
+    const now: Job = { ...rest, ...o.patch, ...(failing && o.ended === false ? { failing } : {}), ...(skips ? { scriptSkips: skips } : {}) };
+    if (JSON.stringify(now) !== JSON.stringify(job)) saveJobs(jobs.map((j) => (j.name === name ? now : j)));
+    return skips;
+  });
+}
+
+// ---------- Due, and not started ----------
+// A job that comes due while nothing may start (everything paused, the plan's limit used up, its
+// own last run still going) is passed over on every look, twice a minute. Why is said once per job
+// for as long as the same cause lasts: what has been said is kept on disk by name, so a restart or
+// the watcher's next pass doesn't say it again, and forgotten when the job next starts.
+const JOB_WAITS_PATH = campFile("job-waits.json");
+const waitsHere = new Map<string, string>(); // so a file that can't be written doesn't mean saying it on every look
+const heldWaits = (): Map<string, string> => {
+  const held = readJsonOr(JOB_WAITS_PATH, {});
+  return new Map(Object.entries(held && typeof held === "object" && !Array.isArray(held) ? held : {}).filter((e): e is [string, string] => typeof e[1] === "string"));
+};
+function keepWaits(was: Map<string, string>, now: Map<string, string>) {
+  if (was.size === now.size && [...now].every(([name, cause]) => was.get(name) === cause)) return;
+  try { writeJsonAtomic(JOB_WAITS_PATH, Object.fromEntries(now)); } catch { /* said again after a restart, then */ }
+}
+// These jobs are due and aren't started, for this cause: `tell` each one that hasn't heard so yet.
+export function tellWaiting(names: string[], cause: string, tell: (name: string) => void) {
+  const was = heldWaits();
+  const now = new Map(was);
+  for (const name of names) {
+    if (was.get(name) !== cause && waitsHere.get(name) !== cause) { try { tell(name); } catch { continue; } }
+    now.set(name, cause);
+    waitsHere.set(name, cause);
+  }
+  keepWaits(was, now);
+}
+// Nothing holds these back any more: a job that has started (by name), or every job held for one
+// of these causes (they've lifted). What held them is forgotten, so the next time is said afresh.
+export function doneWaiting(o: { name?: string; causes?: string[] }) {
+  const gone = (name: string, cause: string) => name === o.name || !!o.causes?.some((c) => cause === c || cause.startsWith(`${c}:`));
+  for (const [name, cause] of waitsHere) if (gone(name, cause)) waitsHere.delete(name);
+  const was = heldWaits();
+  if (!was.size) return;
+  keepWaits(was, new Map([...was].filter(([name, cause]) => !gone(name, cause))));
 }
 
 // Hand a due job out to be run, once. The file is read again, the job checked to be still due,
