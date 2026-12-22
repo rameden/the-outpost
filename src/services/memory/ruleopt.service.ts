@@ -271,7 +271,7 @@ export function findQuiet(rules: Rule[], ctx: Ctx, gone: (text: string) => strin
       continue;
     }
     const missing = gone(r.text);
-    if (missing.length && ctx.now - Math.max(last, added) >= GONE_QUIET_DAYS * DAY)
+    if (missing.length && Number.isFinite(began) && ctx.now - Math.max(last, added) >= GONE_QUIET_DAYS * DAY)
       out.push({ ...base, kind: "rule-retire-gone", reason: `What it names is gone: ${missing.join(", ")}.`, weight: WEIGHT["rule-retire-gone"] });
   }
   return out;
