@@ -52,52 +52,86 @@ import { replyIn } from "../run/replyin.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { canon as real } from "../../utils/platform.js";
 import { UnreadableFile } from "../../utils/atomic.js";
-import { gitRunner, type GitRan } from "../../utils/gitrun.js";
+import { answered, gitRunner, isGitCut, type GitHow, type GitRan } from "../../utils/gitrun.js";
 import { ignoredFiles } from "../../utils/ignoredfiles.js";
 import { savedFor } from "../run/oplog.service.js";
-import type { Work } from "../run/context.service.js";
+import { currentSignal, type Work } from "../run/context.service.js";
+import { atWorkIn, comeTo, movedUnder } from "../run/atwork.service.js";
+import { emit } from "../run/events.service.js";
+import { CREW } from "../crew/crew.service.js";
 import { noteTree, treesLeft, type LeftTree } from "../../stores/questtrees.store.js";
 
 export const TREES_SUFFIX = "-outpost-quests";
 export const questBranch = (id: string) => `outpost/quest-${id.slice(0, 8)}`;
 export const questRef = (id: string) => `refs/outpost/quests/${id}`;
 
-const { git: once } = gitRunner({ maxBuffer: 200_000_000, env: (cwd, args) => campGitEnvFor(cwd, args) }); // (asked for at each run, as before)
+// Every call has a time limit and ends with the run's Stop (utils/gitrun.ts). A git that was ended
+// has said nothing, so nothing below takes that for a "no": either it throws, or the worktree is
+// left as it is and that is said. What puts a quest's work away (SAVE) still runs once Stop is
+// pressed, for a few seconds each: it's what keeps the work.
+const { git: once } = gitRunner({ maxBuffer: 200_000_000, env: (cwd, args) => campGitEnvFor(cwd, args), signal: currentSignal }); // (asked for at each run, as before)
+const SAVE: GitHow = { saving: true };
 
 // Adding, removing or listing worktrees, or deleting a branch, git reads what the repository has on
 // every worktree (.git/worktrees/<name>/), and stops at one another git is adding or removing at
 // that moment ("failed to read .git/worktrees/<name>/commondir"). Quests cut and close theirs side by
 // side, so that happens; a moment later the same command works. So it's asked again, for up to 1.6 s.
 const HALF_MADE = /(failed to read|Invalid path) .*\/worktrees\//;
-async function git(cwd: string, args: string[]): Promise<GitRan> {
+async function git(cwd: string, args: string[], how: GitHow = {}): Promise<GitRan> {
   for (let wait = 25; ; wait *= 2) {
-    const ran = await once(cwd, args);
+    const ran = await once(cwd, args, how);
     if (ran.ok || wait > 800 || !HALF_MADE.test(ran.err)) return ran;
     await new Promise((ok) => setTimeout(ok, wait));
   }
 }
-async function must(cwd: string, args: string[]): Promise<string> {
-  const ran = await git(cwd, args);
+async function must(cwd: string, args: string[], how: GitHow = {}): Promise<string> {
+  const ran = answered(args, await git(cwd, args, how));
   if (!ran.ok) throw new Error(`git ${args[0]} failed: ${ran.err.split("\n")[0]}`);
   return ran.out;
 }
+const mustSave = (cwd: string, args: string[]) => must(cwd, args, SAVE);
+// What git says, or null when it answers no (nothing by that name). Throws when it gave no answer.
+async function ask(cwd: string, args: string[], how: GitHow = {}): Promise<string | null> {
+  const ran = answered(args, await git(cwd, args, how));
+  return ran.ok ? ran.out : null;
+}
+// Whether anything is staged: exit 1 is yes, 0 is no, and anything else isn't an answer.
+async function staged(cwd: string): Promise<boolean> {
+  const args = ["diff", "--cached", "--quiet"];
+  const ran = answered(args, await git(cwd, args, SAVE));
+  if (ran.code !== 0 && ran.code !== 1) throw new Error(`git diff failed: ${ran.err.split("\n")[0]}`);
+  return ran.code === 1;
+}
+// A line in the feed, from the crew member whose work it's about.
+const say = (who: string, text: string) =>
+  emit({ type: "notice", who, emoji: (Object.values(CREW).find((m) => m.name === who) ?? CREW.quartermaster).emoji, depth: 1, text });
 // The branch is made first and by itself: `worktree add -b` that stops as above has made it already,
 // and asked again would refuse because it's there.
-async function addWorktree(root: string, branch: string, path: string, commit: string): Promise<void> {
-  await must(root, ["update-ref", `refs/heads/${branch}`, commit, ""]); // ("": only if there's none by that name)
-  try { await must(root, ["worktree", "add", "-q", path, branch]); }
-  catch (e) { await git(root, ["update-ref", "-d", `refs/heads/${branch}`, commit]); throw e; }
+async function addWorktree(root: string, branch: string, path: string, commit: string, how: GitHow): Promise<void> {
+  await must(root, ["update-ref", `refs/heads/${branch}`, commit, ""], how); // ("": only if there's none by that name)
+  const there = existsSync(path);
+  try { await must(root, ["worktree", "add", "-q", path, branch], how); }
+  catch (e) {
+    // One ended half-way may have made the folder already: it holds nothing of anyone's, and goes.
+    if (!there && existsSync(path)) await git(root, ["worktree", "remove", "--force", "--force", path], SAVE);
+    if (there || !existsSync(path)) await git(root, ["update-ref", "-d", `refs/heads/${branch}`, commit], SAVE);
+    throw e;
+  }
 }
 
 // Whether a folder is the top of a git working tree with at least one commit: the only kind a
 // worktree can be cut from. (A folder inside a repository, or a repository with no commit yet,
 // keeps the folder lock.)
-export async function isGitTop(root: string): Promise<boolean> {
+// When git gives no answer: isGitTop says no (the quest then keeps to the folder and its lock, which is
+// always safe), and gitTop throws, for whoever would make a repository there on a no.
+export async function gitTop(root: string, how: GitHow = {}): Promise<boolean> {
   if (!existsSync(root)) return false;
-  const top = await git(root, ["rev-parse", "--show-toplevel"]);
-  if (!top.ok || real(top.out) !== real(root)) return false;
-  return (await git(root, ["rev-parse", "--verify", "-q", "HEAD^{commit}"])).ok;
+  const top = await ask(root, ["rev-parse", "--show-toplevel"], how);
+  if (top === null || real(top) !== real(root)) return false;
+  return (await ask(root, ["rev-parse", "--verify", "-q", "HEAD^{commit}"], how)) !== null;
 }
+export const isGitTop = (root: string): Promise<boolean> =>
+  gitTop(root, currentSignal()?.aborted ? SAVE : {}).catch((e) => { if (isGitCut(e)) return false; throw e; }); // (still asked once a run has stopped, as it ends)
 
 // ---------- Who wants a folder ----------
 // Every writing quest says which folders it wants before it decides how to work in them, and
@@ -171,17 +205,17 @@ export type QuestTree = { id: string; link: string; root: string; lockKey: strin
 // <repo>-outpost-quests/<id>. One left there by a quest that never closed it, housekeeping offers to
 // remove. A folder that is already a worktree (a conversation's own, or a sender's when a helper is
 // cut from it) is traced back to its repository.
-async function treePath(root: string, id: string): Promise<string> {
-  const common = await git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const repo = common.ok && basename(common.out) === ".git" ? dirname(common.out) : root;
+async function treePath(root: string, id: string, how: GitHow): Promise<string> {
+  const common = await ask(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"], how);
+  const repo = common !== null && basename(common) === ".git" ? dirname(common) : root;
   return join(dirname(repo), basename(repo) + TREES_SUFFIX, id.slice(0, 8));
 }
 
 // The folder as it is now, as a commit on top of `parent` (or `parent` itself when nothing differs).
-async function commitOfFolder(root: string, parent: string, what: string): Promise<string> {
-  const tree = await workingTree(root);
-  if (tree === (await must(root, ["rev-parse", `${parent}^{tree}`]))) return parent;
-  return must(root, ["commit-tree", tree, "-p", parent, "-m", `${OUTPOST.name}: ${what} (not a branch; safe to delete)`]);
+async function commitOfFolder(root: string, parent: string, what: string, how: GitHow = {}): Promise<string> {
+  const tree = await workingTree(root, how);
+  if (tree === (await must(root, ["rev-parse", `${parent}^{tree}`], how))) return parent;
+  return must(root, ["commit-tree", tree, "-p", parent, "-m", `${OUTPOST.name}: ${what} (not a branch; safe to delete)`], how);
 }
 
 // The quest worktrees a quest is working in right now, in this process: from the moment one is cut
@@ -198,26 +232,35 @@ export const questTreeOpen = (path: string) => open.has(real(path));
 // from: what a quest sent for this work before left (takeUpTree). The worktree is cut from that
 // commit instead, on the base that one was cut from, so it is as that quest left it and what lands
 // is measured from where the work began. The folder isn't read, so it isn't waited for.
-export async function cutQuestTree(want: { id: string; link: string; root: string; lockKey: string; who: string; from?: TakenUp; beside?: boolean }, signal?: AbortSignal): Promise<QuestTree | null> {
+export async function cutQuestTree(want: CutWant, signal: AbortSignal | undefined = currentSignal()): Promise<QuestTree | null> {
+  try { return await cut(want, signal); }
+  catch (e) { if (signal?.aborted && isGitCut(e)) return null; throw e; } // (stopped while git was at it: nothing was cut)
+}
+type CutWant = { id: string; link: string; root: string; lockKey: string; who: string; from?: TakenUp; beside?: boolean };
+async function cut(want: CutWant, signal?: AbortSignal): Promise<QuestTree | null> {
+  const how: GitHow = { signal };
   if (want.from) {
     const { from } = want;
-    const path = await treePath(want.root, want.id), branch = questBranch(want.id);
-    await addWorktree(want.root, branch, path, from.final);
+    const path = await treePath(want.root, want.id, how), branch = questBranch(want.id);
+    await addWorktree(want.root, branch, path, from.final, how);
     open.add(real(path));
+    comeTo(path);
     // The branch that kept the work has done its job: it goes on on this one. (Only while it still
     // names that work: one you've moved since is yours. One checked out in a worktree that was left
     // where it is can't be removed, and stays with it.)
-    if (from.branch !== branch && (await git(want.root, ["rev-parse", "-q", "--verify", `refs/heads/${from.branch}`])).out === from.final) await git(want.root, ["branch", "-D", from.branch]);
+    if (from.branch !== branch && (await git(want.root, ["rev-parse", "-q", "--verify", `refs/heads/${from.branch}`], SAVE)).out === from.final) await git(want.root, ["branch", "-D", from.branch], SAVE);
     return { id: want.id, link: want.link, root: want.root, lockKey: want.lockKey, path: real(path), branch, base: from.base };
   }
   if (signal?.aborted) return null;
+  if (movedUnder(want.root, folder(want.root))) return null; // switched under the run: nothing cut from it could land (each change there says so)
   const free = (!want.beside && tryLockFolder(want.lockKey, want.who)) || (() => {});
   try {
-    const head = await must(want.root, ["rev-parse", "HEAD"]);
-    const base = await commitOfFolder(want.root, head, "the folder as a worktree was cut from it");
-    const path = await treePath(want.root, want.id), branch = questBranch(want.id);
-    await addWorktree(want.root, branch, path, base);
+    const head = await must(want.root, ["rev-parse", "HEAD"], how);
+    const base = await commitOfFolder(want.root, head, "the folder as a worktree was cut from it", how);
+    const path = await treePath(want.root, want.id, how), branch = questBranch(want.id);
+    await addWorktree(want.root, branch, path, base, how);
     open.add(real(path));
+    comeTo(path);
     return { id: want.id, link: want.link, root: want.root, lockKey: want.lockKey, path: real(path), branch, base };
   } finally {
     free();
@@ -253,7 +296,17 @@ export function treesLeftFor(at: { thread?: string; agent: string; work: Work; r
 // (and the record says so from here on, if `thread` is given), and the worktree is removed.
 // left, leftFiles: that worktree, when it had to stay for files no commit could take (TreeEnd).
 export type TakenUp = { base: string; final: string; branch: string; left?: string; leftFiles?: string[] };
-export async function takeUpTree(left: Pick<LeftTree, "id" | "link" | "branch" | "base" | "final" | "path">, root: string, who: string, thread?: string): Promise<TakenUp | null> {
+// When git gave no answer it's null too, and that is said: the work is still where it was kept.
+export async function takeUpTree(left: LeftWork, root: string, who: string, thread?: string): Promise<TakenUp | null> {
+  try { return await takeUp(left, root, who, thread); }
+  catch (e) {
+    if (!isGitCut(e)) throw e;
+    if (!currentSignal()?.aborted) say(who, `What ${who} changed in links/${left.link} before couldn't be picked up (${(e as Error).message}). It's still on the branch ${left.branch}.`);
+    return null;
+  }
+}
+type LeftWork = Pick<LeftTree, "id" | "link" | "branch" | "base" | "final" | "path">;
+async function takeUp(left: LeftWork, root: string, who: string, thread?: string): Promise<TakenUp | null> {
   let final = left.final;
   let stays: Pick<TakenUp, "left" | "leftFiles"> = {};
   if (!final) {
@@ -267,7 +320,7 @@ export async function takeUpTree(left: Pick<LeftTree, "id" | "link" | "branch" |
     try { const rec = thread && treesLeft(thread).find((t) => t.id === left.id && t.link === left.link); if (thread && rec) noteTree(thread, { ...rec, final }); }
     catch (e) { if (!(e instanceof UnreadableFile)) throw e; }
   }
-  for (const commit of [final, left.base]) if (!(await git(root, ["cat-file", "-e", `${commit}^{commit}`])).ok) return null;
+  for (const commit of [final, left.base]) if ((await ask(root, ["cat-file", "-e", `${commit}^{commit}`])) === null) return null;
   return { base: left.base, final, branch: left.branch, ...stays };
 }
 
@@ -284,12 +337,12 @@ export type TreeEnd = { link: string; branch: string; state: "merged" | "kept" |
 // Everything in the worktree, committed to whatever it has checked out. Returns that commit.
 // (A merge under way there, see meetFolder, is concluded by it: the commit is that merge.)
 async function commitWork(path: string, message: string): Promise<string> {
-  await must(path, ["add", "-A", "--", ".", ...SECRETS_OUT]);
-  const merging = (await git(path, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).ok;
-  if (merging || (await git(path, ["diff", "--cached", "--quiet"])).code === 1) {
-    await must(path, ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", message]);
+  await mustSave(path, ["add", "-A", "--", ".", ...SECRETS_OUT]);
+  const merging = (await ask(path, ["rev-parse", "-q", "--verify", "MERGE_HEAD"], SAVE)) !== null;
+  if (merging || (await staged(path))) {
+    await mustSave(path, ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", message]);
   }
-  return must(path, ["rev-parse", "HEAD"]);
+  return mustSave(path, ["rev-parse", "HEAD"]);
 }
 const commitAll = (tree: QuestTree, who: string) => commitWork(tree.path, `${who}'s work (${OUTPOST.name})`);
 
@@ -298,22 +351,33 @@ const commitAll = (tree: QuestTree, who: string) => commitWork(tree.path, `${who
 // to its branch first, as it is when the quest comes back, so nothing is lost; afterwards the
 // branch is checked out again (what fn changed in files git tracks is dropped). Only ever a
 // quest's own worktree, never a folder of yours. null: it couldn't be done, and nothing moved.
+// When the branch can't be checked out again (git hung), this throws, and nothing may work there or
+// commit from there until it is: what the worktree holds then isn't the quest's work (adrift).
 export async function asItWas<T>(at: { path: string; branch: string; base: string }, fn: () => Promise<T>): Promise<T | null> {
   if (!at.branch.startsWith("outpost/quest-") || !existsSync(at.path)) return null;
   const on = await git(at.path, ["symbolic-ref", "-q", "--short", "HEAD"]);
-  if (!on.ok || on.out !== at.branch) return null; // the quest moved off its branch: left alone
-  try {
-    await commitWork(at.path, `Work so far (${OUTPOST.name})`);
-    await must(at.path, ["checkout", "-q", "--detach", at.base]);
-  } catch {
-    await git(at.path, ["checkout", "-q", at.branch]);
-    return null;
-  }
+  if (!on.ok || on.out !== at.branch) return null; // the quest moved off its branch (or git can't say): left alone
+  try { await commitWork(at.path, `Work so far (${OUTPOST.name})`); } catch { return null; }
+  adrift.set(real(at.path), [["checkout", "-q", "-f", at.branch]]);
+  try { await must(at.path, ["checkout", "-q", "--detach", at.base]); }
+  catch { await comeBack(at.path); return null; } // (one ended half-way has changed some files: -f puts them back)
   try {
     return await fn();
   } finally {
-    await git(at.path, ["checkout", "-q", "-f", at.branch]);
+    await comeBack(at.path);
   }
+}
+// The worktrees that don't hold their quest's work just now, and what puts it back: from before one
+// is moved off it until it's back. All of it is committed by then, so nothing is lost by forcing it.
+const adrift = new Map<string, string[][]>();
+export class Adrift extends Error {}
+async function comeBack(path: string): Promise<void> {
+  const steps = adrift.get(real(path));
+  if (!steps) return;
+  let why = "";
+  for (const args of steps) { const ran = await git(path, args, SAVE); why = ran.ok ? "" : ran.err.split("\n")[0]; } // (the last one settles it)
+  if (why) throw new Adrift(`its worktree couldn't be put back to its own work (${why})`);
+  adrift.delete(real(path));
 }
 
 // A quest's changes couldn't be merged into the folder: other work got there first and changed the
@@ -333,25 +397,32 @@ export async function meetFolder(tree: QuestTree, who: string, signal?: AbortSig
   if (!free) return null;
   let now: string;
   try {
-    now = await commitOfFolder(tree.root, tree.base, "the folder as a worktree's changes were merged with it");
+    if (movedUnder(tree.root, folder(tree.root))) return null; // on another branch by now: that isn't what this work is to be merged with
+    now = await commitOfFolder(tree.root, tree.base, "the folder as a worktree's changes were merged with it", { signal });
   } catch {
     return null;
   } finally {
     free();
   }
   if (now === tree.base) return { tree, conflicts: [] };
-  const m = await git(tree.path, ["merge", "--no-commit", "--no-ff", now]);
-  const conflicts = (await git(tree.path, ["diff", "--name-only", "--diff-filter=U", "-z"])).out.split("\0").filter(Boolean);
-  if (!m.ok && !conflicts.length) { await git(tree.path, ["merge", "--abort"]); return null; }
+  const was = await ask(tree.path, ["rev-parse", "-q", "--verify", "HEAD^{commit}"], { signal }).catch(() => null);
+  if (!was) return null;
+  adrift.set(real(tree.path), backTo(was));
+  const m = await git(tree.path, ["merge", "--no-commit", "--no-ff", now], { signal });
+  const listed = m.ok || m.cut ? null : await git(tree.path, ["diff", "--name-only", "--diff-filter=U", "-z"], { signal });
+  const conflicts = listed?.ok ? listed.out.split("\0").filter(Boolean) : [];
+  if (!m.ok && !conflicts.length) { await comeBack(tree.path); return null; }
+  adrift.delete(real(tree.path)); // it's where it should be: a merge to finish, or one that went through
   if (conflicts.length) await backInSlot(tree.id, signal);
   return { tree: { ...tree, base: now }, conflicts };
 }
+const backTo = (commit: string) => [["merge", "--abort"], ["reset", "-q", "--hard", commit]];
 // The merge couldn't be finished: the worktree goes back to the quest's own work (final), as it
 // was before meetFolder, so what stays on its branch is that and not a half-made merge.
 export async function leaveMeeting(tree: QuestTree, final: string): Promise<void> {
   if (!existsSync(tree.path)) return;
-  await git(tree.path, ["merge", "--abort"]);
-  await git(tree.path, ["reset", "-q", "--hard", final]);
+  adrift.set(real(tree.path), backTo(final));
+  await comeBack(tree.path);
 }
 // Of those files, the ones that still hold conflict markers: a merge nobody finished doesn't land.
 export const markersLeft = (tree: QuestTree, files: string[]): string[] =>
@@ -364,32 +435,63 @@ const AS_A_PATCH = ["--binary", "--full-index", "--no-renames", "--no-ext-diff",
 
 // The quest's changes, merged into the folder as it is now and left there uncommitted. Returns the
 // files that changed, or why nothing was done (the folder is untouched then).
-async function land(tree: QuestTree, final: string, beforeLanding?: () => Promise<void>): Promise<{ files: string[] } | { conflict: string }> {
-  const { root } = tree;
-  const now = await commitOfFolder(root, tree.base, "the folder as changes came back to it");
+async function land(tree: QuestTree, final: string, beforeLanding?: () => Promise<void>, signal?: AbortSignal): Promise<{ files: string[] } | { conflict: string; moved?: boolean }> {
+  const { root } = tree, how: GitHow = { signal };
+  const moved = () => { const why = movedUnder(root, folder(root)); return why ? { conflict: why.replace(/\.$/, ""), moved: true } : null; };
+  const already = moved();
+  if (already) return already;
+  const now = await commitOfFolder(root, tree.base, "the folder as changes came back to it", how);
   let merged = final;
   if (now !== tree.base) {
     // Both moved since the cut: a three-way merge, worked out as a tree (nothing is checked out or staged).
-    const m = await git(root, ["merge-tree", "--write-tree", "--name-only", "--no-messages", now, final]);
+    const work = ["merge-tree", "--write-tree", "--name-only", "--no-messages", now, final];
+    const m = answered(work, await git(root, work, how));
     if (m.code === 1) return { conflict: `it changed the same lines as work that got there first (${m.out.split("\n").slice(1).filter(Boolean).slice(0, 5).join(", ")})` };
     if (!m.ok) return { conflict: `git couldn't merge it (${m.err.split("\n")[0]})` };
     merged = m.out.split("\n")[0];
   }
-  const names = (await must(root, ["diff", "--name-only", "--no-renames", "-z", now, merged])).split("\0").filter(Boolean);
+  const names = (await must(root, ["diff", "--name-only", "--no-renames", "-z", now, merged], how)).split("\0").filter(Boolean);
   if (!names.length) return { files: [] };
   const file = join(tmpdir(), `outpost-tree-${randomUUID()}.patch`);
   try {
     // (Written by git itself: read here, it would be trimmed, and a patch may end in a blank line.)
-    await must(root, ["diff", ...AS_A_PATCH, `--output=${file}`, now, merged]);
-    const check = await git(root, ["apply", "--check", "--whitespace=nowarn", file]);
+    await must(root, ["diff", ...AS_A_PATCH, `--output=${file}`, now, merged], how);
+    const trial = ["apply", "--check", "--whitespace=nowarn", file];
+    const check = answered(trial, await git(root, trial, how));
     if (!check.ok) return { conflict: `the folder changed while it was being brought back (${check.err.split("\n")[0]})` };
     await beforeLanding?.(); // the run's Diff and Undo cover what lands (a snapshot of the folder, taken once)
-    const done = await git(root, ["apply", "--whitespace=nowarn", file]);
+    if (signal?.aborted) return { conflict: STOPPED };
+    const since = moved(); // (looked at again: merging and the snapshot take a while)
+    if (since) return since;
+    // From here on Stop doesn't cut it short at once: half a change in your folder is worse than a moment's wait.
+    const done = await git(root, ["apply", "--whitespace=nowarn", file], { signal, saving: true });
+    if (done.cut) return { conflict: `bringing it back was cut short (${done.err.split("\n")[0]}): ${await takeBack(root, now, merged)}` };
     if (!done.ok) return { conflict: `git couldn't apply it (${done.err.split("\n")[0]})` };
   } finally {
     rmSync(file, { force: true });
   }
   return { files: names };
+}
+const folder = (root: string) => basename(root); // a linked folder, named in a sentence
+const STOPPED = "the run was stopped before its changes were brought back";
+// A landing git was ended in the middle of: the files that had already changed are put back as they
+// were (now). Only those that hold exactly what was landing: one that holds anything else (half
+// written, or changed by you at that moment) is left and named. Returns what to say of the folder.
+async function takeBack(root: string, now: string, merged: string): Promise<string> {
+  const paths = async (args: string[]) => (await mustSave(root, ["diff", "--no-renames", "-z", ...args])).split("\0").filter(Boolean);
+  try {
+    const here = await workingTree(root, SAVE);
+    const odd = new Set(await paths(["--name-only", here, merged]));
+    const changed = await paths(["--name-only", now, here]), landing = new Set(await paths(["--name-only", now, merged]));
+    const added = new Set(await paths(["--name-only", "--diff-filter=A", now, merged]));
+    const back = changed.filter((f) => landing.has(f) && !odd.has(f)), left = changed.filter((f) => landing.has(f) && odd.has(f));
+    const old = back.filter((f) => !added.has(f));
+    if (old.length) answered(["restore"], await git(root, ["restore", `--source=${now}`, "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"], { ...SAVE, input: old.map((f) => `:(literal)${f}`).join("\0") }));
+    for (const f of back) if (added.has(f)) rmSync(join(root, f), { force: true });
+    return left.length ? `the folder was put back, but look at ${left.slice(0, 5).join(", ")}` : "the folder was put back as it was";
+  } catch {
+    return "the folder may hold part of it, so look at its changes";
+  }
 }
 
 // ---------- A project of the outpost's own keeps its history ----------
@@ -398,19 +500,33 @@ async function land(tree: QuestTree, final: string, beforeLanding?: () => Promis
 // done while the folder is in the middle of something done by hand (a merge, a rebase, no branch
 // checked out). who, what: whose work it was and what it was for, as the commit's first line.
 // Returns the new commit, or null when nothing was committed. Call it holding the folder.
+// (A git that hangs here leaves the work in the folder, not committed: it throws, and that is said.)
 export async function commitFolder(root: string, who: string, what: string): Promise<string | null> {
-  if (!(await isGitTop(root))) return null;
-  if (!(await git(root, ["symbolic-ref", "-q", "HEAD"])).ok) return null;
-  for (const mid of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"]) {
-    const at = await git(root, ["rev-parse", "--path-format=absolute", "--git-path", mid]);
-    if (at.ok && existsSync(at.out)) return null;
+  try { return await commitThere(root, who, what); }
+  catch (e) {
+    say(who, `${who}'s changes in ${basename(root)} are in the folder, and not committed: ${(e as Error).message}`);
+    throw e;
   }
-  await must(root, ["add", "-A", "--", ".", ...SECRETS_OUT]);
-  if ((await git(root, ["diff", "--cached", "--quiet"])).code !== 1) return null;
+}
+async function commitThere(root: string, who: string, what: string): Promise<string | null> {
+  if (!(await gitTop(root, SAVE))) return null;
+  if ((await ask(root, ["symbolic-ref", "-q", "HEAD"], SAVE)) === null) return null;
+  for (const mid of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"]) {
+    if (existsSync(await mustSave(root, ["rev-parse", "--path-format=absolute", "--git-path", mid]))) return null;
+  }
+  // Never on a branch the folder was switched to under the run: looked at before, and right before the commit.
+  const still = () => { const why = movedUnder(root, folder(root)); if (why) throw new Error(why.replace(/\.$/, "")); };
+  still();
+  await mustSave(root, ["add", "-A", "--", ".", ...SECRETS_OUT]);
+  if (!(await staged(root))) return null;
+  still();
   const line = what.replace(/\s+/g, " ").trim();
   const subject = line ? `${who}: ${line.length > 100 ? `${line.slice(0, 99)}…` : line}` : `${who}'s work`;
-  await must(root, ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", subject, "-m", `Committed by Outpost ${OUTPOST.name} when this work was in the folder and its checks had not failed.`]);
-  const commit = await must(root, ["rev-parse", "HEAD"]);
+  const was = await ask(root, ["rev-parse", "-q", "--verify", "HEAD"], SAVE);
+  const made = ["commit", "-q", "--no-verify", "--no-gpg-sign", "-m", subject, "-m", `Committed by Outpost ${OUTPOST.name} when this work was in the folder and its checks had not failed.`];
+  const ran = await git(root, made, SAVE);
+  const commit = await mustSave(root, ["rev-parse", "HEAD"]);
+  if (!ran.ok && (!ran.cut || commit === was)) throw new Error(ran.err.split("\n")[0]); // (one ended once the commit was in did make it)
   await pruneQuestBranches(root).catch(() => []);
   return commit;
 }
@@ -451,7 +567,7 @@ export async function closeQuestTree(tree: QuestTree, who: string, opts: CloseOp
 // their own. The commit names the commit each is at and holds nothing that's in them, so all of it
 // (files and history) would go with the worktree, with nothing in `git status` to say so.
 async function reposInside(tree: QuestTree, final: string): Promise<string[]> {
-  const parts = (await must(tree.path, ["diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none", tree.base, final])).split("\0");
+  const parts = (await must(tree.path, ["diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none", tree.base, final], SAVE)).split("\0");
   const found: string[] = []; // each change is two parts: ":<mode before> <mode now> …" and its path
   for (let i = 0; i + 1 < parts.length; i += 2) if (parts[i].split(" ")[1] === "160000" && existsSync(join(tree.path, parts[i + 1], ".git"))) found.push(parts[i + 1]);
   return found;
@@ -461,8 +577,9 @@ async function closeTree(tree: QuestTree, who: string, opts: CloseOpts): Promise
   if (!existsSync(tree.path)) return end("kept", { reason: "its worktree was removed while it worked" });
   let final: string;
   try {
+    await comeBack(tree.path); // (only when something moved it off the quest's work and couldn't put it back)
     final = await commitAll(tree, who);
-    await must(tree.root, ["update-ref", questRef(tree.id), final]);
+    await mustSave(tree.root, ["update-ref", questRef(tree.id), final]);
   } catch (e: any) {
     // Nothing could be recorded: the worktree stays exactly as it is.
     return end("kept", { reason: `its changes couldn't be recorded (${e.message}), so its worktree is left as it is`, left: tree.path });
@@ -471,26 +588,29 @@ async function closeTree(tree: QuestTree, who: string, opts: CloseOpts): Promise
   // repositories made inside it. The worktree stays, with them in it. (And when git can't say, it stays too.)
   let secret: string[] = [], left: Pick<TreeEnd, "left" | "leftFiles"> = {};
   try {
-    secret = (await must(tree.path, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])).split("\0").filter(Boolean).map((l) => l.replace(/^[^/]{1,2} /, ""));
+    secret = (await mustSave(tree.path, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])).split("\0").filter(Boolean).map((l) => l.replace(/^[^/]{1,2} /, ""));
     const repos = (await reposInside(tree, final)).filter((r) => !secret.includes(r)).map((r) => `${r}/`);
-    const files = [...secret, ...repos, ...(await ignoredFiles(tree.path, tree.root, must))];
+    const files = [...secret, ...repos, ...(await ignoredFiles(tree.path, tree.root, mustSave))];
     if (files.length) left = { left: tree.path, leftFiles: files };
   } catch {
     left = { left: tree.path };
   }
   const remove = async (keepBranch: boolean) => {
     if (!left.left) {
-      await git(tree.root, ["worktree", "remove", "--force", tree.path]);
+      const gone = await git(tree.root, ["worktree", "remove", "--force", tree.path], SAVE);
+      if (!gone.ok && existsSync(tree.path)) { left = { left: tree.path }; return; } // still there, on its branch: said, and housekeeping offers it later
       try { if (!readdirSync(dirname(tree.path)).length) rmdirSync(dirname(tree.path)); } catch { /* still in use */ }
     }
     // The branch names the quest's work for as long as it's wanted (the quest may have moved it, or left it).
-    if (keepBranch) { if (!left.left) await git(tree.root, ["branch", "-f", tree.branch, final]); }
-    else if (!left.left) await git(tree.root, ["branch", "-D", tree.branch]);
+    if (keepBranch) { if (!left.left) await git(tree.root, ["branch", "-f", tree.branch, final], SAVE); }
+    else if (!left.left) await git(tree.root, ["branch", "-D", tree.branch], SAVE);
   };
-  const unchanged = (await must(tree.root, ["rev-parse", `${final}^{tree}`])) === (await must(tree.root, ["rev-parse", `${tree.base}^{tree}`]));
+  let unchanged: boolean;
+  try { unchanged = (await mustSave(tree.root, ["rev-parse", `${final}^{tree}`])) === (await mustSave(tree.root, ["rev-parse", `${tree.base}^{tree}`])); }
+  catch (e: any) { return end("kept", { reason: `git couldn't say what it changed (${e.message}), so its worktree is left as it is`, final, left: tree.path }); }
   if (unchanged) {
     await remove(false);
-    if (!left.left) await git(tree.root, ["update-ref", "-d", questRef(tree.id)]);
+    if (!left.left) await git(tree.root, ["update-ref", "-d", questRef(tree.id)], SAVE);
     return end("unchanged", { final, ...left });
   }
   if (opts.keep) { await remove(true); return end("kept", { reason: opts.keep, final, ...left }); }
@@ -500,19 +620,24 @@ async function closeTree(tree: QuestTree, who: string, opts: CloseOpts): Promise
   // slot, and a quest that waited for them on one would wait for ever (questslots.service.ts).
   leaveSlot(tree.id);
   const free = await lockFolders([tree.lockKey], who, opts.signal);
-  if (!free) { await remove(true); return end("kept", { reason: "the run was stopped before its changes were brought back", final, ...left }); }
+  if (!free) { await remove(true); return end("kept", { reason: STOPPED, final, ...left }); }
   let landed: Awaited<ReturnType<typeof land>>;
   let commit: string | null = null;
   try {
-    landed = await land(tree, final, opts.beforeLanding).catch((e: Error) => ({ conflict: e.message }));
-    // Still holding the folder: the commit is of what just landed, not of half of someone's next change.
-    if (!("conflict" in landed) && landed.files.length && opts.commit !== undefined) commit = await commitFolder(tree.root, who, opts.commit).catch(() => null);
+    // (The page doesn't switch the folder's branch in here: atWorkIn.)
+    landed = await atWorkIn([{ dir: tree.root, shown: folder(tree.root) }], null, async () => {
+      const back: Awaited<ReturnType<typeof land>> = await land(tree, final, opts.beforeLanding, opts.signal ?? currentSignal()).catch((e: Error) => ({ conflict: opts.signal?.aborted ? STOPPED : e.message }));
+      // Still holding the folder: the commit is of what just landed, not of half of someone's next change.
+      if (!("conflict" in back) && back.files.length && opts.commit !== undefined) commit = await commitFolder(tree.root, who, opts.commit).catch(() => null);
+      return back;
+    });
   } finally {
     free();
   }
   if ("conflict" in landed) {
     // (Ignored files and repositories inside don't end it here: they're still there when the tree is closed again.)
-    if (opts.stay && !secret.length) return end("kept", { reason: landed.conflict, final, open: true });
+    // (A folder on another branch isn't a conflict to settle: the work is kept on its own branch.)
+    if (opts.stay && !secret.length && !landed.moved) return end("kept", { reason: landed.conflict, final, open: true });
     await remove(true);
     return end("kept", { reason: landed.conflict, final, ...left });
   }

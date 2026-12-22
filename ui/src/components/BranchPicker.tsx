@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { errorText } from "../services/api.service.ts";
+import { api, errorText, statusOf } from "../services/api.service.ts";
 import type { RepoInfo } from "../types/camp.ts";
+import { ask } from "./Confirm.tsx";
 import { Banner, Input, Menu, MenuItem } from "../parts/parts.tsx";
 
 // Your checkout's branch, opened from the branch name beside "Branch": one box to find a
@@ -22,7 +23,17 @@ export function BranchPicker({ r, onBranch, onClose }: { r: RepoInfo; onBranch: 
   const exists = (r.branches ?? []).includes(name) || r.worktrees.some((w) => w.branch === name);
   const go = async (branch: string, create: boolean) => {
     setBusy(true); setError(""); setDone("");
-    try { await onBranch(r.link, branch, create); setTyped(""); setDone(create ? `Made ${branch} and switched to it.` : `Switched to ${branch}.`); }
+    try {
+      try { await onBranch(r.link, branch, create); }
+      catch (e) {
+        // Something is working in the folder: you're asked, and it's switched only on your yes.
+        if (statusOf(e) !== 409) throw e;
+        if (!(await ask({ title: `Switch links/${r.link} to ${branch}?`, body: errorText(e), action: "Switch anyway" }))) { setBusy(false); return; }
+        await api("/api/repo/branch", { link: r.link, name: branch, create, anyway: true });
+        await onBranch(r.link, branch, false); // it's on it by now: this brings in the page's list
+      }
+      setTyped(""); setDone(create ? `Made ${branch} and switched to it.` : `Switched to ${branch}.`);
+    }
     catch (e) { setError(errorText(e)); }
     setBusy(false);
   };

@@ -58,7 +58,7 @@ writeFileSync(join(STAGE, "package.json"), JSON.stringify({ name: "outpost-headl
 copyFileSync(join(DIST, "headless.mjs"), join(STAGE, "headless.mjs"));
 cpSync(join(DIST, "queries"), join(STAGE, "queries"), { recursive: true });
 // The skills git tracks, as the bench copies from a checkout: not ones imported or proposed here since.
-const skills = execFileSync("git", ["ls-files", "-z", "skills"], { cwd: ROOT, encoding: "utf8", env: gitSafe(process.env) }).split("\0").filter(Boolean);
+const skills = execFileSync("git", ["ls-files", "-z", "skills"], { cwd: ROOT, encoding: "utf8", env: gitSafe(process.env), timeout: 30_000 }).split("\0").filter(Boolean);
 for (const file of skills) { mkdirSync(dirname(join(STAGE, file)), { recursive: true }); copyFileSync(join(ROOT, file), join(STAGE, file)); }
 mkdirSync(join(STAGE, "skills"), { recursive: true });
 

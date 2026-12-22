@@ -98,6 +98,11 @@ test("gitSafe: what it sets, and what each option lets through", () => {
   for (const gone of ["GIT_SSH_COMMAND", "GIT_DIR", "GIT_EXTERNAL_DIFF"]) assert.ok(!(gone in env), gone);
   assert.equal(has(gitSafe({}, [], { hooks: true }), "core.hooksPath"), undefined);
   assert.equal(has(gitSafe({}, [], { signing: true }), "commit.gpgSign"), undefined);
+  // The programs that ask you for a password: yours for a fetch or a push, none otherwise.
+  for (const name of ["GIT_ASKPASS", "SSH_ASKPASS"]) {
+    assert.equal(gitSafe({ [name]: "ask-me" }, [], { network: true })[name], "ask-me");
+    assert.ok(!(name in gitSafe({ [name]: "ask-me" })));
+  }
   const online = gitSafe({ GIT_SSH_COMMAND: "ssh -i key" }, [], { network: true });
   assert.equal(online.GIT_SSH_COMMAND, "ssh -i key");
   assert.equal(has(online, "core.askPass"), undefined);

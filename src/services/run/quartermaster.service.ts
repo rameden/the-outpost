@@ -36,6 +36,7 @@ import { adhdRepliesOn, agentSettings, budgetUsd, questLimit, reviewOtherProvide
 
 // On a run's start, when ADHD-style replies are on: the page badges its answer ADHD'ed.
 const adhdStamp = () => (adhdRepliesOn() ? { adhd: true } : {});
+import { isGitCut } from "../../utils/gitrun.js";
 import { changedFiles, forgetFolder, noteLanded, sealSnapshots, snapshotBeforeShell, workingTree } from "./checkpoints.service.js";
 import { stopLeftBehind } from "../browser/devservers.service.js";
 import { stopProcs } from "./procs.service.js";
@@ -521,6 +522,11 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     // anyone else's repository, and not by a helper, whose sender is still working there).
     const ours = (link: string) => !sender && !!findLink(link)?.campMade;
     const before = new Map<string, string>();  // the folders it holds that are the outpost's own, as they were when it took them
+    const unlooked = new Map<string, string>(); // and those git gave no answer about then, with why: what it changed there can't be told
+    const lookAt = async (f: { key: string; root: string }) => {
+      try { before.set(f.key, await workingTree(f.root)); unlooked.delete(f.key); }
+      catch (e: any) { if (git.has(f.key) || isGitCut(e)) unlooked.set(f.key, e.message); }
+    };
     // A helper takes its folders before it starts, all at once, holding none while it waits: they're
     // its sender's, which it shares with the sender's other helpers only. Any other quest takes each
     // as it first changes something there (claims, below), and nothing before it starts.
@@ -610,8 +616,16 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
     const commitHere = async (): Promise<string> => {
       const notes: string[] = [];
       for (const f of folders.filter((f) => held.has(f.key))) {
+        // No answer from git, now or when it took the folder, isn't "nothing changed": it's said.
+        let why = unlooked.get(f.key);
         const was = before.get(f.key);
-        if (!was || (await workingTree(f.root).catch(() => was)) === was) continue;
+        if (!why && !was) continue;
+        try { if (!why && (await workingTree(f.root)) === was) continue; }
+        catch (e: any) { why = e.message; }
+        if (why) {
+          emit({ type: "notice", ...me, depth, text: `Whatever ${spec.name} changed in links/${f.name} is in the folder, and not committed: ${why}` });
+          continue;
+        }
         const commit = await commitFolder(f.root, spec.name, briefLine(brief)).catch(() => null);
         if (commit) notes.push(`(${spec.name}'s changes in links/${f.name} are committed there: ${commit.slice(0, 10)}.)`);
       }
@@ -659,7 +673,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         }
         emit({ type: "quest_tree", ...me, link: f.name, branch: tree.branch, state: "working" });
       }
-      for (const f of folders) if (held.has(f.key) && ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
+      for (const f of folders) if (held.has(f.key) && ours(f.name)) await lookAt(f);
       // Where it works in the linked folders: the run's own places, and its worktrees. One object for
       // the whole quest, so a folder it moves into a worktree of part-way is where every call after works.
       const view: Record<string, Workspace> = { ...currentWorkspaces(), ...own };
@@ -692,7 +706,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
           if (free) {
             held.add(f.key);
             frees.push(free);
-            if (ours(f.name)) { const now = await workingTree(f.root).catch(() => ""); if (now) before.set(f.key, now); }
+            if (ours(f.name)) await lookAt(f);
             continue;
           }
           const holder = folderHolder(f.key) ?? "someone else";

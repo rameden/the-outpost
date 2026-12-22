@@ -17,6 +17,7 @@
 import type { Tool, ToolOutput } from "../../tools/tools.tool.js";
 import { currentClaims } from "../run/context.service.js";
 import { linksOf } from "../run/hooks.service.js";
+import { atWorkIn, placesNamed, stopIfMoved } from "../run/atwork.service.js";
 import { autoApproval } from "../run/shell.service.js";
 import { loadLinks } from "./links.service.js";
 
@@ -45,9 +46,14 @@ export function claiming(t: Tool, self?: string): Tool {
     ...t,
     run: async (input: any, ctx) => {
       const claims = currentClaims();
-      const names = claims ? foldersChangedBy(name, input, self) : [];
-      const note = names.length ? await claims!.claim(names) : "";
-      const out = await run(input, ctx);
+      const names = claims || name !== "bash" ? foldersChangedBy(name, input, self) : [];
+      const note = claims && names.length ? await claims.claim(names) : "";
+      // An edit in a folder that was switched to another branch under this run is refused, once the
+      // folder is this quest's (a command is looked at by the tool, after any card: tools.tool.ts).
+      const places = name === "bash" ? [] : placesNamed(loadLinks().filter((l) => names.includes(l.name)));
+      const moved = stopIfMoved(places, self ?? "crew");
+      if (moved) throw new Error(moved);
+      const out = await atWorkIn(places, null, () => Promise.resolve(run(input, ctx)));
       return note ? before(out, note) : out;
     },
   };

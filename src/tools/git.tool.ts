@@ -20,7 +20,6 @@
 //   - secret files (.env, keys, credentials…) are left out of every result, by the same names
 //     the file tools refuse, and can't be named as a path or rev:path
 
-import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { SECRET_NAME } from "../services/projects/links.service.js";
 import { campPath, type Tool } from "./tools.tool.js";
@@ -28,6 +27,7 @@ import { clipOutput } from "../utils/tool-output.js";
 import { currentSignal } from "../services/run/context.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../services/run/sandbox.service.js";
 import { refusedGitArgs } from "../services/run/gitflags.service.js";
+import { runGit } from "../utils/gitrun.js";
 import { gitUnread } from "../utils/gitsafe.js";
 import { w } from "../services/crew/words.service.js";
 import { CAMP } from "../config/paths.js";
@@ -80,18 +80,13 @@ export function gitArgs(dir: string, sub: Sub, args: string[]): string[] {
 
 // env: the camp's environment without its secrets, plus the settings that keep the repository's
 // own config from running anything (gitSafeEnv).
-function runGit(argv: string[], signal?: AbortSignal, env: NodeJS.ProcessEnv = gitSafeEnv()): Promise<string> {
-  return new Promise((done) => {
-    execFile("git", argv, {
-      timeout: TIMEOUT_MS, maxBuffer: MAX_BYTES, signal, encoding: "utf8", env,
-    }, (err, stdout, stderr) => {
-      if (err && (err as NodeJS.ErrnoException).code === "ENOENT") return done("git isn't installed on this machine.");
-      if (err && signal?.aborted) return done(`Not run: the ${w("expedition")} was stopped.`);
-      if (err && (err as any).killed) return done(`git took longer than ${TIMEOUT_MS / 1000}s and was stopped. Narrow it (a path, -n 20, a revision range).`);
-      if (err) return done(`git failed: ${(stderr || err.message).trim()}`);
-      done(stdout.trim() ? stdout : "(no output)");
-    });
-  });
+async function answerOf(argv: string[], signal?: AbortSignal, env: NodeJS.ProcessEnv = gitSafeEnv()): Promise<string> {
+  const r = await runGit(argv, { cwd: process.cwd(), env, signal, limitMs: TIMEOUT_MS, maxBuffer: MAX_BYTES });
+  if (r.cut === "start" && /ENOENT/.test(r.err)) return "git isn't installed on this machine.";
+  if (r.cut === "stop") return `Not run: the ${w("expedition")} was stopped.`;
+  if (r.cut === "time") return `git took longer than ${TIMEOUT_MS / 1000}s and was stopped. Narrow it (a path, -n 20, a revision range).`;
+  if (!r.ok) return `git failed: ${r.err.trim()}${r.cut === "size" ? " Narrow it (a path, -n 20, a revision range)." : ""}`;
+  return r.out.trim() ? r.out : "(no output)";
 }
 
 export function gitFor(self: string): Tool {
@@ -127,7 +122,7 @@ export function gitFor(self: string): Tool {
       // No answer (a config git couldn't list): the filters in it can't be switched off, so git isn't run.
       const unread = gitUnread(filters);
       if (unread !== null) return `Not run: ${unread} log and show read no working files and still work here.`;
-      return clipOutput(await runGit(gitArgs(dir, subcommand as Sub, args), currentSignal(), gitSafeEnv(filters)));
+      return clipOutput(await answerOf(gitArgs(dir, subcommand as Sub, args), currentSignal(), gitSafeEnv(filters)));
     },
   };
 }

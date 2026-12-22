@@ -221,7 +221,9 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
   // A project can start every new conversation in its own worktree of each of its repos.
   if (!replyTo && !workspaces && !after && project.settings?.workIn === "worktree" && project.links?.length) {
     try {
-      const repos = new Set((await linkedRepos()).filter((r) => r.access === "write").map((r) => r.link));
+      // (A folder git gave no answer about fails the send: left out, the run would work in the linked folder itself.)
+      const repos = new Set((await linkedRepos((l, why) => { if (project.links!.includes(l.name) && !without.includes(l.name)) throw new Error(`links/${l.name} couldn't be read: ${why}`); }))
+        .filter((r) => r.access === "write").map((r) => r.link));
       const chosen = Object.fromEntries(project.links.filter((l) => repos.has(l) && !without.includes(l)).map((l) => [l, { mode: "new" as const }]));
       if (Object.keys(chosen).length) workspaces = await prepareWorkspaces(chosen, direct ? direct[2] ?? text : text, randomUUID());
     } catch (e: any) {

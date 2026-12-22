@@ -44,8 +44,8 @@ try { folder = realpathSync(folder); } catch { /* not there yet: made below */ }
 
 // Before anything is built or written: an app tied to a worktree doesn't belong with the apps.
 const git = (() => {
-  try { return execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafe(process.env) }).trim().split("\n"); }
-  catch { return []; } // no git, or not a repository: nothing to clean it up
+  try { return execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafe(process.env), timeout: 10_000 }).trim().split("\n"); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT") stop("Git took too long to say whether this is the main checkout, so nothing was built or installed. Try again."); return []; } // no git, or not a repository: nothing to clean it up
 })();
 const main = mainCheckoutFrom(git[0] ?? "", git[1] ?? "");
 if (main && isApplications(folder, home)) stop(fromWorktree(ROOT, main, folder));

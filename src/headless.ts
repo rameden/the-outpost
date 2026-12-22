@@ -84,7 +84,8 @@ export function parseArgs(argv: string[]): HeadlessArgs | { error: string } {
 export type HeadlessResult = {
   id: string; status: AgentResult["status"] | "error"; text: string; costUsd: number;
   changed: { path: string; change: string }[];
-  worktrees: { link: string; path: string; branch: string; changed: number; commits: number }[];
+  // changed, commits: null, with why in unknown, when git gave no answer about that worktree.
+  worktrees: { link: string; path: string; branch: string; changed: number | null; commits: number | null; unknown?: string }[];
   declined: { kind: string; body: string }[];
 };
 
@@ -138,8 +139,10 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
   if (a.trajectory) writeTrajectory(a.trajectory, id);
   if (!result) throw new Error("Nothing ran.");
   const worktrees = await Promise.all(Object.values(workspaces ?? {}).map(async (w) => {
-    const s = await workspaceStatus(w);
-    return { link: w.link, path: w.path, branch: w.branch, changed: s.changed, commits: s.commits };
+    const at = { link: w.link, path: w.path, branch: w.branch };
+    // The run is over and its work is there: a git that gives no answer costs the counts, not the report.
+    try { const s = await workspaceStatus(w); return { ...at, changed: s.changed, commits: s.commits }; }
+    catch (e: any) { return { ...at, changed: null, commits: null, unknown: e.message as string }; }
   }));
   return {
     id, status: result.status, text: result.text,

@@ -29,7 +29,7 @@ import { filesWrittenBy, snapshotBeforeShell } from "../run/checkpoints.service.
 import { currentSignal, currentWorkspaces } from "../run/context.service.js";
 import { emit } from "../run/events.service.js";
 import { linkRoot, linkedDisplayPath, loadLinks } from "./links.service.js";
-import { asItWas } from "./questtrees.service.js";
+import { asItWas, Adrift } from "./questtrees.service.js";
 import { runFoundChecksOn } from "../outposts/settings.service.js";
 import { autoApproval, shellRule } from "../run/shell.service.js";
 import { godOn, runShell, sandboxOn, sandboxPlanFor } from "../../tools/tools.tool.js";
@@ -143,7 +143,7 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
         ? `Automatic checks in links/${link.name} (none are set up for it: these were found in the project the ${w("camp")} started, and run by it after the changes):`
         : `Automatic checks in links/${link.name} (none are set up for it: these were found there and run by the ${w("camp")} after the changes):`;
     }
-    await snapshotBeforeShell(dir, linkedDisplayPath); // a check can change files too (a formatter, codegen)
+    await snapshotBeforeShell(dir, linkedDisplayPath, who.who); // a check can change files too (a formatter, codegen)
     const lines: string[] = [];
     const run = (command: string) => runShell(command, { signal: currentSignal(), cwd: dir, timeoutMs: CHECK_TIMEOUT_MS, sandbox: sandboxOn() ? sandboxPlanFor(dir) : undefined });
     // The quest's own worktree, if that's where it worked: what it was cut from is its "before".
@@ -163,7 +163,7 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
       let before: string | null = null;
       if (cut && !out.startsWith("Stopped") && !currentSignal()?.aborted) {
         emit({ type: "tool", ...who, depth: 1, tool: "check", input: `${command}  (links/${link.name}, as it was before these changes)` });
-        before = await asItWas(cut, () => run(command)).catch(() => null);
+        before = await asItWas(cut, () => run(command)).catch((e) => { if (e instanceof Adrift) throw e; return null; }); // (its work isn't in its worktree: nothing may go on there)
       }
       const wasFailing = before !== null && failedRun(before) && !before.startsWith("Stopped");
       if (wasFailing && sameFailure(before!, out)) {

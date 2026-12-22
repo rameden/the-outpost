@@ -11,14 +11,15 @@ import type { Workspace } from "../run/context.service.js";
 import { history, titleOf } from "./conversations.service.js";
 import { emit } from "../run/events.service.js";
 import { checkFailed, checkPending, gh, githubIdentity, type GithubIdentity } from "../integrations/github.service.js";
-import { handEdits, handEditsSection, notesAfterEdits } from "./handedits.service.js";
+import { handEdits, handEditsSection, notesAfterEdits, type HandEdits } from "./handedits.service.js";
 import { writeUp } from "./prvoice.service.js";
 import { pullMerged } from "../integrations/jiramoments.service.js";
 import type { TicketDetail, TicketIn } from "../integrations/tracker.service.js";
 import { trackerOf } from "../integrations/trackers.service.js";
 import { loadLinks } from "./links.service.js";
 import { OUTPOST } from "../../config/outpost.js";
-import { checked, fail, tryGit } from "./repos.service.js";
+import { askGit, checked, fail, tryGit } from "./repos.service.js";
+import { isGitCut } from "../../utils/gitrun.js";
 import { prWatchOn } from "../outposts/settings.service.js";
 import type { askSmall } from "../../providers/small.provider.js";
 import { allTurns, shortened, type Turn } from "../../stores/threads.store.js";
@@ -96,7 +97,8 @@ export async function draftCommit(w: Where, opts: { expedition?: string } = {}):
 
 export async function draftPullRequest(w: Where, opts: { expedition?: string; base?: string; ask?: typeof askSmall } = {}): Promise<PrDraft> {
   const dir = await checked(w);
-  const branch = await tryGit(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  // (A git that gives no answer fails the draft: one that says nothing changed would be sent as it stands.)
+  const branch = await askGit(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
   const { hit, mine } = turnsOf(w, opts.expedition);
   const first = mine[0];
   const last = [...mine].reverse().find((t) => !t.aside && t.status === "done" && t.reply.trim());
@@ -106,10 +108,10 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
   const at = trackerOf({ jira, linear });
   if (at?.tracker.connected()) { try { ticket = await at.tracker.detail(at.key); } catch { /* the description does without it */ } }
 
-  const base = opts.base || hit?.workspaces?.[w.link]?.base || (await tryGit(dir, ["merge-base", "HEAD", "origin/HEAD"]));
+  const base = opts.base || hit?.workspaces?.[w.link]?.base || (await askGit(dir, ["merge-base", "HEAD", "origin/HEAD"]));
   const range = base ? `${base}..HEAD` : "HEAD~1..HEAD";
-  const stats = (await tryGit(dir, ["diff", "--numstat", range])).split("\n").filter(Boolean).map((l) => { const [a, d, ...p] = l.split("\t"); return { path: p.join("\t"), added: Number(a) || 0, removed: Number(d) || 0, binary: a === "-" }; });
-  const commits = (await tryGit(dir, ["log", "--format=%s", "--reverse", range])).split("\n").filter(Boolean);
+  const stats = (await askGit(dir, ["diff", "--numstat", range])).split("\n").filter(Boolean).map((l) => { const [a, d, ...p] = l.split("\t"); return { path: p.join("\t"), added: Number(a) || 0, removed: Number(d) || 0, binary: a === "-" }; });
+  const commits = (await askGit(dir, ["log", "--format=%s", "--reverse", range])).split("\n").filter(Boolean);
 
   const titled = hit ? history().conversations.find((c) => c.id === hit.thread)?.title : undefined;
   const subject = ticket ? ticket.summary : titled ?? (first ? titleOf(first.task) : commits[0] ?? branch);
@@ -117,7 +119,7 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
 
   // What you changed by hand since the crew finished: listed, and the notes brought up to date with it.
   const project = history().conversations.find((c) => c.id === hit?.thread)?.project;
-  const byHand = await handEdits(dir, w.link, mine.filter((t) => !t.aside && t.workspaces?.[w.link]?.path === w.path).map((t) => t.expedition)).catch(() => ({ files: [], since: null }));
+  const byHand = await handEdits(dir, w.link, mine.filter((t) => !t.aside && t.workspaces?.[w.link]?.path === w.path).map((t) => t.expedition)).catch((e): HandEdits => { if (isGitCut(e)) throw e; return { files: [], since: null }; });
   let rewritten = false, notes = "";
   if (last) {
     const raw = shortened(last.reply.replace(/\n*Automatic checks in links\/[\s\S]*$/, ""), 1500);
@@ -206,7 +208,10 @@ export const prStates = (): PrState[] => Object.values(loadWatch());
 async function look(w: { conversation: string; link: string; path: string }, before?: PrState, url?: string): Promise<PrState | null> {
   if (!existsSync(w.path)) return null;
   // A branch that was never pushed can't have a pull request: don't ask GitHub about it.
-  if (!url && !(await tryGit(w.path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]))) return null;
+  if (!url) {
+    try { if (!(await askGit(w.path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]))) return null; }
+    catch { return before ?? null; } // git gave no answer: keep what was known
+  }
   let pr: any;
   try { pr = JSON.parse(await ghIn(w.path, ["pr", "view", ...(url ? [url] : []), "--json", "number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName"])); }
   catch { return before ?? null; } // no pull request, or GitHub couldn't be reached: keep what was known

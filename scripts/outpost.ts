@@ -37,6 +37,7 @@ import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, o
 import { campFile, campOf } from "../src/config/paths.ts";
 import { AskError, askWithKey } from "../src/utils/keyedask.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
+import { takesSignal } from "../src/utils/signals.ts";
 import { branchWorktrees, dropBranch, prepareBranch, type Code } from "./branches.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -73,7 +74,7 @@ export const listening = (port: number) => new Promise<boolean>((done) => {
 // folder, and nothing is overwritten after.
 function syncSkills(dir: string, code = ROOT) {
   if (dir === code || dir === ROOT) return; // this checkout's outpost has them already, and a branch's never go over this checkout's own
-  const tracked = spawnSync("git", ["-C", code, "ls-files", "skills"], { encoding: "utf8", env: gitSafe(process.env) });
+  const tracked = spawnSync("git", ["-C", code, "ls-files", "skills"], { encoding: "utf8", env: gitSafe(process.env), timeout: 30_000 });
   if (tracked.status !== 0) return void cpSync(join(code, "skills"), join(dir, "skills"), { recursive: true, force: false });
   for (const rel of tracked.stdout.split("\n").filter(Boolean)) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
@@ -174,7 +175,7 @@ async function start(o: Place, mode: RunMode, branch?: string, { pull = false, y
     if (mode === "src") { const built = buildPage(); if (built !== 0) process.exit(built); }
   }
   const child = spawnOutpost(o, mode, "inherit", {}, code);
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => child.kill(sig));
+  for (const sig of ["SIGINT", "SIGTERM"] as const) { takesSignal(sig); process.on(sig, () => child.kill(sig)); }
   child.on("exit", (code) => process.exit(code ?? 0));
 }
 

@@ -25,9 +25,10 @@ import { CREW, CREW_IDS } from "../crew/crew.service.js";
 import { emit } from "../run/events.service.js";
 import { FEED_PATH, trimFeed } from "../../stores/feed.store.js";
 import { findLink } from "../projects/links.service.js";
+import { runsIn } from "../run/atwork.service.js";
 import { questTreeOpen, TREES_SUFFIX } from "../projects/questtrees.service.js";
 import { MEMORY_MAX_CHARS, fullMemory } from "../memory/memory.service.js";
-import { git, linkedRepos, removeWorkspace, tryGit } from "../projects/repos.service.js";
+import { askGit, git, linkedRepos, removeWorkspace, tryGit } from "../projects/repos.service.js";
 import { allTurns, compactThreads, threadLines } from "../../stores/threads.store.js";
 import { campMode, type Tool } from "../../tools/tools.tool.js";
 import { canon } from "../../utils/platform.js";
@@ -102,14 +103,18 @@ async function unusedWorktrees(now: number): Promise<{ spare: Spare[]; held: Hel
     for (const w of repo.worktrees) {
       const path = canon(w.path);
       const kind = made.findIndex((m) => path.startsWith(m));
-      if (kind < 0 || busy.has(path) || !existsSync(path)) continue;
+      if (kind < 0 || busy.has(path) || !existsSync(path) || runsIn(path).length) continue;
       const quest = kind === 1;
       if (quest && questTreeOpen(path)) continue;
       const head = await tryGit(path, ["rev-parse", "HEAD"]);
       if (!head) continue;
-      const since = Math.max(Number(await tryGit(path, ["log", "-1", "--format=%ct", "HEAD"])) * 1000 || 0, lastTurn.get(path) ?? 0);
+      // A git that gave no answer (it hung, and was ended) says neither "old" nor "clean": left for the next look.
+      let last: string, changed: string;
+      try { last = await askGit(path, ["log", "-1", "--format=%ct", "HEAD"]); changed = await askGit(path, ["status", "--porcelain"]); }
+      catch { continue; }
+      const since = Math.max(Number(last) * 1000 || 0, lastTurn.get(path) ?? 0);
       const idle = now - since >= IDLE_DAYS * DAY;
-      if (await tryGit(path, ["status", "--porcelain"])) { // something uncommitted: not ours to judge
+      if (changed) { // something uncommitted: not ours to judge
         if (idle) held.push({ path, branch: w.branch, since, bytes: await diskSize(path) });
         continue;
       }

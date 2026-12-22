@@ -9,9 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, whoAsks, type Reply } from "../../../tests/helpers/fake-api.ts";
+import { hangingGit, shortLimits } from "../../../tests/helpers/hanging-git.ts";
 import type { CampEvent } from "./events.service.ts";
 
 enterSandbox("send");
+const hung = hangingGit();
 let script: (b: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((b) => script(b));
 process.env.ANTHROPIC_BASE_URL = api.url;
@@ -202,6 +204,20 @@ test("a fork taken at the run that broke off can resume it there; one that has t
   assert.equal(carriedOnBy(at.expedition), undefined);
   const copied = conversationEvents(past.thread)!.find((e) => e.type === "carried_on") as { by: string } | undefined;
   assert.equal(copied?.by, past.expedition);
+});
+
+test("a project that works in worktrees: a folder git gives no answer about fails the send, it isn't worked in itself", async () => {
+  const project = addProject({ name: "Web", links: [link], settings: { workIn: "worktree" } } as never);
+  const restore = shortLimits(1500), before = q.queuedWork().length + q.runningWork().size;
+  try {
+    for (const at of ["worktree list", "worktree add"]) {
+      hung.at(at);
+      const a = await say({ text: "@artificer add a line", project: project.id });
+      assert.equal(a.status, 400, at);
+      assert.match(errorOf(a), /worktree: .*longer than/, at);
+    }
+    assert.equal(q.queuedWork().length + q.runningWork().size, before);
+  } finally { hung.off(); restore(); }
 });
 
 test("a project that starts in a new worktree works in your checkout when it's asked for by its path", async () => {

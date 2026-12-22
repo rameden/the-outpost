@@ -142,3 +142,34 @@ test("a repository that can't be reached is said, and the fetch isn't repeated w
   assert.equal(fetches, 2);
   await assert.rejects(u.apply(), /Couldn't reach origin\/main/);
 });
+
+// A git that never answered (it hung, and was ended) at one step: `cut` marks that, apart from a no.
+const cutAt = (run: Run, words: string[], after = false): Run => async (cmd, args, ms) => {
+  if (cmd !== "git" || !words.every((x) => args.includes(x))) return run(cmd, args, ms);
+  if (after) await run(cmd, args, ms);
+  return { ok: false, out: "it took longer than 60 seconds, so it was ended", cut: true };
+};
+
+test("a git that never answers while looking isn't 'up to date', nor 'nowhere to update from'", async () => {
+  const w = world();
+  w.commit("a.txt", "1\n", "Second");
+  for (const [at, says] of [[["symbolic-ref"], /couldn't say where/], [["--short=12"], /couldn't say where/], [["main@{upstream}"], /couldn't say where/], [["fetch"], /longer than/], [["rev-list"], /couldn't say how far main is behind/]] as const) {
+    const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: cutAt(w.run, [...at]) });
+    const s = await u.status(true);
+    assert.match(s.error ?? "", says, at[0]);
+    assert.equal(s.blocked, undefined, at[0]);
+    await assert.rejects(u.apply(), says, at[0]);
+    assert.equal(git(w.checkout, "log", "-1", "--format=%s"), "First", at[0]);
+  }
+});
+
+test("an update cut off while main moves, or before it's known what changed, says what to do", async () => {
+  const w = world();
+  w.commit("package.json", "{}\n", "Second");
+  const from = headNow(w.checkout);
+  const u = (words: string[], after = false) => updater({ root: w.checkout, running: from, canRestart: true, run: cutAt(w.run, words, after) });
+  await assert.rejects(u(["merge"]).apply(), /cut off .*Run git status/);
+  assert.equal(headNow(w.checkout), from);
+  await assert.rejects(u(["diff"]).apply(), /couldn't say which files changed, so run npm install/);
+  assert.deepEqual(w.ran, [], "nothing was skipped in silence, and nothing guessed");
+});

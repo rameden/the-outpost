@@ -77,6 +77,7 @@ import { CLAUDE_SETTINGS_FILES, CLAUDE_SETTINGS_PATH, NOT_EDITS, claudeHooksOf }
 import { sandboxAvailable, type SandboxPlan } from "./sandbox.service.js";
 import { lspBeforeEdit, lspOn, lspWarm, type LspEdit } from "../code/lsp.service.js";
 import { getProc } from "./procs.service.js";
+import { isGitCut } from "../../utils/gitrun.js";
 import { visible as procVisible } from "../../tools/procs.tool.js";
 
 export const HOOK_EVENTS = ["PreToolUse", "PostToolUse", "PostEdit", "Stop", "PreCompact"] as const; // a folder's
@@ -434,7 +435,7 @@ export function hooked(t: Tool, me: Me, self?: string): Tool {
       }
       // Where a folder has Stop hooks, how it was before this run first worked in it: what they're
       // shown when it stops is what changed since, a command's changes too (stopFiles, below).
-      if (!byName) for (const [link] of touched) if (of(link).some((h) => h.event === "Stop")) await recordBefore(runKey, link);
+      if (!byName) for (const [link] of touched) if (of(link).some((h) => h.event === "Stop")) await recordBefore(runKey, link, (text) => say(me, text));
 
       const edits = EDIT_TOOLS.has(name) ? [...touched].filter(([link, files]) => files.length && (lspOn(link) || of(link).some((h) => h.event === "PostEdit" && matches(h, name)))) : [];
       const before = new Map<string, string | null>();
@@ -524,11 +525,18 @@ const namesTools = (h: RunningHook) => (h.event === "PreToolUse" || h.event === 
 // tools' word. (Another run working in the same folder at once may add its changes to the list:
 // the hooks then run when they needn't have, never the other way round.)
 const baselines = new Map<string, Promise<{ root: string; tree: string } | null>>(); // `${runKey}|${link}`
-async function recordBefore(runKey: string, link: Link): Promise<void> {
+// said: told when git gave no answer (it hung, and was ended). That isn't "not in git", so nothing
+// is kept and the next call there asks again.
+async function recordBefore(runKey: string, link: Link, said: (text: string) => void): Promise<void> {
   const key = `${runKey}|${link.name}`;
   if (!baselines.has(key)) {
     const root = linkRoot(link);
-    baselines.set(key, workingTree(root).then((tree) => ({ root, tree }), () => null)); // (not in git)
+    baselines.set(key, workingTree(root).then((tree) => ({ root, tree }), (e) => {
+      if (!isGitCut(e)) return null; // (not in git)
+      baselines.delete(key);
+      said(`links/${link.name}'s Stop hooks may not hear of what commands change there: ${(e as Error).message}`);
+      return null;
+    }));
     if (baselines.size > 300) baselines.delete(baselines.keys().next().value!);
   }
   await baselines.get(key);
@@ -538,11 +546,11 @@ async function recordBefore(runKey: string, link: Link): Promise<void> {
 export const workedBefore = (runKey: string, link: Link) => baselines.has(`${runKey}|${link.name}`);
 // What a run changed in a folder: what its file tools wrote there, and what else differs from how
 // the folder was when the run first worked in it.
-async function stopFiles(runKey: string, link: Link, written: string[]): Promise<string[]> {
+async function stopFiles(runKey: string, link: Link, written: string[], said: (text: string) => void): Promise<string[]> {
   const was = await baselines.get(`${runKey}|${link.name}`);
   if (!was) return written;
   let since: string[] = [];
-  try { since = await treeChanges(was.root, was.tree, await workingTree(was.root)); } catch { /* git failed: the file tools' word */ }
+  try { since = await treeChanges(was.root, was.tree, await workingTree(was.root)); } catch (e) { said(`links/${link.name}'s Stop hooks are given only the files the file tools changed; what commands changed there couldn't be read: ${(e as Error).message}`); }
   const seen = new Set(written.map((f) => resolve(f)));
   return [...written, ...since.filter((f) => !seen.has(resolve(f)))];
 }
@@ -560,7 +568,7 @@ export async function stopHooks(runKey: string, link: Link, written: string[], a
   if (!written.length && !workedBefore(runKey, link)) return [];
   const hooks = hooksOf(link, (text) => emit({ type: "notice", ...at.who, depth: at.depth, text })).filter((h) => h.event === "Stop");
   if (!hooks.length) return [];
-  const files = await stopFiles(runKey, link, written);
+  const files = await stopFiles(runKey, link, written, (text) => emit({ type: "notice", ...at.who, depth: at.depth, text }));
   if (!files.length) return [];
   const key = `${runKey}|${link.name}`;
   const prints = files.map((abs) => `${abs} ${fingerprint(abs)}`).sort().join("\n");

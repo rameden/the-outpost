@@ -44,7 +44,7 @@ import { execFile, execFileSync } from "node:child_process";
 export type GitSafe = {
   hooks?: boolean;    // the repository's hooks run: for a commit, a push or a switch you asked for yourself
   signing?: boolean;  // commits are signed as your config says (commit.gpgSign is otherwise off)
-  network?: boolean;  // your own GIT_SSH, GIT_SSH_COMMAND, GIT_ASKPASS and core.gitproxy are kept, for a fetch or a push
+  network?: boolean;  // your own GIT_SSH, GIT_SSH_COMMAND, GIT_ASKPASS, SSH_ASKPASS and core.gitproxy are kept, for a fetch or a push
 };
 export type GitSetting = [key: string, value: string];
 
@@ -60,8 +60,11 @@ export class GitRefused extends Error {
 }
 
 // These would name a program to run, or point git at another repository or config.
+// (GIT_ASKPASS and SSH_ASKPASS are programs asked for a password when there's no terminal to ask on.
+// One you set may answer by itself, from a keychain, so a fetch or a push keeps them. One that opens
+// a window nobody answers is ended with git at its limit.)
 const UNSET = ["GIT_EXTERNAL_DIFF", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND"];
-const UNSET_OFFLINE = ["GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS"];
+const UNSET_OFFLINE = ["GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS", "SSH_ASKPASS"];
 const PROXY = /^core\.gitproxy$/i;
 
 // `env` with git made safe to run in a folder whose git config it can't trust. `more` adds

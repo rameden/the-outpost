@@ -47,7 +47,7 @@ function shippedSkills(root: string): string[] | null {
   // (A bundle is never a checkout of its own, even when it's unpacked inside one.)
   if (!existsSync(join(root, ".git"))) return null;
   try {
-    return execFileSync("git", ["ls-files", "-z", "skills"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv() }).split("\0").filter(Boolean);
+    return execFileSync("git", ["ls-files", "-z", "skills"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 10_000 }).split("\0").filter(Boolean);
   } catch { return null; }
 }
 

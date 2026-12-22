@@ -35,7 +35,7 @@ import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
 import { GENERAL, getProject } from "./conversations.service.js";
 import { findLink } from "./links.service.js";
 import { ghFetcher, repoOf, type Fetcher } from "./pulls.service.js";
-import { tryGit } from "./repos.service.js";
+import { askGit } from "./repos.service.js";
 import { projectNotes } from "./projects.service.js";
 import { alike, clipEntry } from "../memory/memfit.service.js";
 import { proposeKeeps, type Proposal } from "../memory/keeping.service.js";
@@ -70,7 +70,7 @@ export async function projectRepo(projectId: string): Promise<{ repo: string; di
   for (const name of p.links ?? []) {
     const link = findLink(name);
     if (!link) continue;
-    const repo = repoOf(await tryGit(link.path, ["remote", "get-url", "origin"]));
+    const repo = repoOf(await askGit(link.path, ["remote", "get-url", "origin"]));
     if (repo) return { repo, dir: link.path, link: name };
   }
   throw fixable(`${p.name} has no GitHub remote, so there are no pull requests to study. Link a folder whose origin is on github.com to the project first.`);

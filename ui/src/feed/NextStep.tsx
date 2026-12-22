@@ -70,6 +70,7 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   repo?: string; others?: { count: number; onShow: () => void }; compact?: boolean; refresh?: number; onChanged?: () => void;
 }) {
   const [st, setSt] = useState<{ branch: string; changed: number; commits: number; exists: boolean; ahead?: number } | null>(null);
+  const [unread, setUnread] = useState(false); // the last look got no answer: what's here isn't known, which isn't "nothing"
   const [looks, setLooks] = useState(0);
   const [open, setOpen] = useState<"commit" | "pr" | "remove" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,10 +81,10 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   // Look at the worktree when the conversation changes (a run ends), its pull request does, or you've just done something.
   const stamp = `${ws?.path ?? ""}|${running}|${status}|${pr?.checked ?? ""}|${looks}|${refresh}`;
   useEffect(() => {
-    if (!ws) return setSt(null);
+    if (!ws) { setUnread(false); return setSt(null); }
     let gone = false;
     const q = new URLSearchParams({ link: ws.link, path: ws.path, ...(ws.base ? { base: ws.base } : {}) });
-    api<WorkspaceStatus>(`/api/repo/status?${q}`).then((s) => { if (!gone) setSt(s); }, () => { if (!gone) setSt(null); });
+    api<WorkspaceStatus>(`/api/repo/status?${q}`).then((s) => { if (!gone) { setSt(s); setUnread(false); } }, () => { if (!gone) { setSt(null); setUnread(true); } });
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp]);
@@ -118,17 +119,18 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
     open: pr ? `Pull request #${pr.number}: ${prSays(pr)}.${away}` : "",
     merged: pr ? `Pull request #${pr.number} was merged.` : "",
     closed: pr ? `Pull request #${pr.number} was closed without merging.` : "",
-    clean: "Nothing has changed here yet.",
+    clean: st || !ws ? "Nothing has changed here yet." : unread ? "" : "Looking at what has changed here…",
   };
+  const told = unread && !running ? `${says[stage]} Couldn't find out what has changed here.`.trim() : says[stage];
   const next: Action | null = stage === "failed" ? (lastRun ? "resume" : null) : stage === "changes" ? "commit" : stage === "committed" ? "pr" : stage === "unpushed" ? "push" : stage === "feedback" ? "feedback"
-    : stage === "merged" && ws?.created ? "remove" : null;
+    : stage === "merged" && ws?.created && st ? "remove" : null;
   // Everything else that can be done from where it stands.
   const others = (ws ? [
     st && st.changed > 0 ? "commit" : null,
     st && (st.ahead ?? 0) > 0 && !pr?.elsewhere ? "push" : null,
     st && st.commits > 0 && !st.changed && pr?.state !== "MERGED" && !pr?.elsewhere ? "pr" : null,
     pr?.state === "OPEN" && hasFeedback(pr) ? "feedback" : null,
-    ws.created && !running ? "remove" : null,
+    ws.created && !running && st ? "remove" : null,
   ] : []).filter((a): a is Action => !!a && a !== next && (!feedbackOnly || a === "feedback"));
 
   async function act(a: Action) {
@@ -162,12 +164,14 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
   const step = (a: Action, label: string): NextStepAction => ({
     label: <>{label}{ws && (a === "commit" || a === "pr") && <ScribeMark kind={a} path={ws.path} />}</>, hint: hint[a], onClick: () => act(a),
   });
+  const more = others.map((a) => step(a, a === "pr" && pr?.state === "OPEN" ? "Update the pull request…" : LABEL[a]));
+  const again: NextStepAction | null = unread && !running ? { label: "Look again", hint: "Ask git once more what has changed in this worktree", onClick: changed } : null;
   return (
     <>
-      <NextStepPart stage={stage} says={note || says[stage]} label={repo ? `Where the work in ${repo} stands` : undefined} stages={!!ws}
+      <NextStepPart stage={stage} says={note || told} label={repo ? `Where the work in ${repo} stands` : undefined} stages={!!ws}
         repo={repo} branch={branch} path={ws?.path} prUrl={pr?.url} others={elsewhere} compact={compact} busy={busy}
-        next={next ? step(next, LABEL[next]) : undefined}
-        more={others.map((a) => step(a, a === "pr" && pr?.state === "OPEN" ? "Update the pull request…" : LABEL[a]))} />
+        next={next ? step(next, LABEL[next]) : again ?? undefined}
+        more={next && again ? [...more, again] : more} />
       {open === "commit" && ws && st && (
         <CommitDialog w={ws} expId={lastRun} branch={branch} changed={st.changed} onClose={close}
           onDone={(commit) => { setOpen(null); setNote(`Committed: ${commit}`); changed(); }} />
@@ -216,7 +220,11 @@ export function WorkStrip({ worktrees, prs, running, status, title, ticket, last
   if (!many) return <NextStep ws={worktrees[0]} pr={prOf(worktrees[0])} {...common} />;
   const here = worktrees.filter((w) => sts[w.path]?.exists !== false);
   if (!here.length) return null;
-  const rank = (w: Place) => URGENCY.indexOf(stageOf({ running, ok: status === "done", st: sts[w.path] ?? null, pr: prOf(w) }));
+  // One git gave no answer about (null) comes just ahead of one that's known to have nothing in it.
+  const rank = (w: Place) => {
+    const stage = stageOf({ running, ok: status === "done", st: sts[w.path] ?? null, pr: prOf(w) });
+    return URGENCY.indexOf(stage) - (stage === "clean" && sts[w.path] === null ? 0.5 : 0);
+  };
   const lead = here.reduce((a, b) => (rank(b) < rank(a) ? b : a));
   return <NextStep key={lead.path} ws={lead} pr={prOf(lead)} repo={lead.link} others={{ count: here.length - 1, onShow: onShowRepos }} {...common} />;
 }

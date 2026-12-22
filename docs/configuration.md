@@ -87,6 +87,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `ELEVENLABS_BASE_URL` | Where the ElevenLabs API is. `https://api.elevenlabs.io` unless set; the tests point it at a stand-in. |
 | `GEMINI_SPEECH_BASE_URL` · `GEMINI_LIVE_URL` | Where dictation reaches Gemini, for a take and for words as you speak. Google's own unless set; the tests point them at a stand-in. |
 | `CAMP_CMD_MEMORY` | The memory, in GB, one crew command may hold with everything it started before it's stopped (`off` for no limit). 60% of the machine's, and at least 2 GB, unless set. |
+| `CAMP_GIT_LIMIT` | The shortest time, in seconds, any git command the outpost runs is given before it's ended. Unless set, 30 seconds for a quick question, a minute for a status or diff, 3 minutes for one that writes, 5 for a fetch, push or commit. Set it for a very large repository or slow hooks. |
 | `JIRA_BASE_URL` · `JIRA_EMAIL` · `JIRA_API_TOKEN` | Jira's address and credentials from the environment. All three together are used ahead of what Settings saved. |
 | `LINEAR_API_KEY` · `FIGMA_TOKEN` | Linear's API key and Figma's personal access token from the environment, ahead of what Settings saved. |
 | `JIRA_ALLOW_ANY_HOST` | `=1` lets Jira be a stand-in on this machine. For tests only. |

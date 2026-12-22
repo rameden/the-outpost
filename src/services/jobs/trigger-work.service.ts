@@ -29,9 +29,10 @@ export async function startFromTrigger(t: Trigger, item: TriggerItem) {
   if (t.kind === "github-pr" && item.pr) return startFromPull(t, item, await briefFor(t, item));
   let workspaces: Record<string, Workspace> | undefined;
   if (t.worktree) {
-    const repos = new Set((await linkedRepos()).filter((r) => r.access === "write").map((r) => r.link));
-    if (t.link && !repos.has(t.link)) throw new Error(`links/${t.link} can't be written to, so no worktree could be made, and a trigger set to work in one doesn't work in the linked folder itself.`);
     const wanted = t.link ? [t.link] : projectOf(undefined, t.project).links ?? [];
+    const repos = new Set((await linkedRepos((l, why) => { if (wanted.includes(l.name)) throw new Error(`links/${l.name} couldn't be read, so no worktree could be made: ${why}`); }))
+      .filter((r) => r.access === "write").map((r) => r.link));
+    if (t.link && !repos.has(t.link)) throw new Error(`links/${t.link} can't be written to, so no worktree could be made, and a trigger set to work in one doesn't work in the linked folder itself.`);
     const chosen = Object.fromEntries(wanted.filter((l) => repos.has(l)).map((l) => [l, { mode: "new" as const, branch: `camp/${t.kind === "jira" || t.kind === "linear" ? item.id.toLowerCase() : `issue-${item.id.slice(1)}`}` }]));
     if (Object.keys(chosen).length) workspaces = await prepareWorkspaces(chosen, item.title, randomUUID());
   }

@@ -14,7 +14,7 @@
 import { basename, resolve } from "node:path";
 import { changedFiles, leftAt, type ChangedFile } from "../run/checkpoints.service.js";
 import { SECRET_NAME } from "./links.service.js";
-import { tryGit } from "./repos.service.js";
+import { askGit, tryGit } from "./repos.service.js";
 import { askSmall } from "../../providers/small.provider.js";
 
 export type HandEdit = { path: string; change: ChangedFile["change"] };
@@ -25,11 +25,11 @@ const MAX_DIFF = 12_000;
 // runs: the conversation's runs that worked in this worktree, oldest first. link: the folder's
 // name, as the crew sees it (links/<link>/).
 export async function handEdits(dir: string, link: string, runs: string[]): Promise<HandEdits> {
-  const root = resolve((await tryGit(dir, ["rev-parse", "--show-toplevel"])) || dir);
+  const root = resolve((await askGit(dir, ["rev-parse", "--show-toplevel"])) || dir);
   let at = -1, since: string | undefined;
   for (let i = runs.length - 1; i >= 0 && !since; i--) { since = leftAt(runs[i], root); if (since) at = i; }
   if (!since) return { files: [], since: null };
-  const lines = (await tryGit(dir, ["diff", "--name-status", "--no-renames", "-z", since, "HEAD"])).split("\0").filter(Boolean);
+  const lines = (await askGit(dir, ["diff", "--name-status", "--no-renames", "-z", since, "HEAD"])).split("\0").filter(Boolean);
   // What the runs after that one changed is the crew's, not yours.
   const crew = new Set(runs.slice(at + 1).flatMap((id) => changedFiles(id).map((f) => f.path)));
   const files: HandEdit[] = [];

@@ -29,6 +29,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { outpostsHome } from "../src/config/outpost.ts";
+import { GIT_LIMITS, GitCut, runGit, runGitSync, type GitCutBy } from "../src/utils/gitrun.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
 
 // What an outpost runs: this checkout's code, or a branch's.
@@ -47,7 +48,7 @@ export const branchesHome = (home = outpostsHome()) => join(home, ".branches");
 // "claude/voice-key-card" → "claude-voice-key-card".
 export const branchSlug = (branch: string) => branch.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
 
-type Ran = { ok: boolean; out: string; err: string };
+type Ran = { ok: boolean; out: string; err: string; cut?: GitCutBy };
 // A command run without holding up the process (the star chart serves every outpost while a branch
 // is got ready): what it printed, kept, or (stdio "inherit") shown as it goes.
 function run(cmd: string, args: string[], { cwd = undefined as string | undefined, stdio = "pipe" as "pipe" | "inherit", timeout = 120_000, env = process.env as NodeJS.ProcessEnv } = {}): Promise<Ran> {
@@ -62,17 +63,34 @@ function run(cmd: string, args: string[], { cwd = undefined as string | undefine
     child.once("close", (code) => { clearTimeout(timer); done({ ok: code === 0, out: out.trim(), err: err.trim() }); });
   });
 }
-const git = (cwd: string, args: string[]) => run("git", ["-C", cwd, ...args], { env: gitSafe(process.env) });
-// The quick ones, asked as a name is checked (no network).
-const gitNow = (cwd: string, args: string[]): Ran => {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: gitSafe(process.env), timeout: 10_000 });
-  return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+// Every git here has a time limit (src/utils/gitrun.ts) and ends with whatever it started. `cut`: it
+// never answered, which is never read as a no: asked() then throws.
+const git = async (cwd: string, args: string[], limitMs?: number): Promise<Ran> => {
+  const r = await runGit(args, { cwd, env: gitSafe(process.env), limitMs });
+  return { ...r, out: r.out.trim(), err: r.err.trim() };
 };
+const answeredBy = (args: string[], r: Ran): Ran => { if (r.cut) throw new GitCut(args[0], r.cut, r.err); return r; };
+const asked = async (cwd: string, args: string[], limitMs?: number) => answeredBy(args, await git(cwd, args, limitMs));
+const FETCH_MS = 120_000; // a launch or a pull waits on it; the list of branches half as long
+// The quick ones, asked as a name is checked (no network).
+const gitNow = (cwd: string, args: string[], limitMs?: number): Ran => {
+  const r = runGitSync(args, { cwd, env: gitSafe(process.env), limitMs });
+  return { ...r, out: r.out.trim(), err: r.err.trim() };
+};
+
+// Whether an outpost's server is running from the code in `dir`, however it was started (the star
+// chart, a terminal): its command names the file it runs. Throws when that can't be told.
+const ENTRIES = ["src/server.ts", "dist/server.js", "scripts/ui-dev.ts"];
+export function runsFrom(dir: string): boolean {
+  const r = spawnSync("ps", ["-axww", "-o", "command="], { encoding: "utf8", timeout: 10_000, maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`Couldn't tell whether an outpost is running from ${dir}, so it was left as it is.`);
+  return r.stdout.split("\n").some((line) => ENTRIES.some((entry) => line.includes(join(dir, entry))));
+}
 
 // A name git takes for a branch, and not one that would read as a flag or a path out of the folder.
 export function checkBranch(root: string, branch: string): string {
   const b = String(branch ?? "").trim().replace(/^origin\//, "");
-  if (!b || b.startsWith("-") || !gitNow(root, ["check-ref-format", "--branch", b]).ok) throw new Error(`"${branch}" isn't a branch name.`);
+  if (!b || b.startsWith("-") || !answeredBy(["check-ref-format"], gitNow(root, ["check-ref-format", "--branch", b])).ok) throw new Error(`"${branch}" isn't a branch name.`);
   if (!branchSlug(b)) throw new Error(`"${branch}" isn't a branch name.`);
   return b;
 }
@@ -80,8 +98,8 @@ export function checkBranch(root: string, branch: string): string {
 // The branches to pick from, newest first: those on GitHub (origin) and those only here, each once,
 // main left out (that's the checkout's own code). fetch: ask GitHub for what's there now first.
 export async function listBranches(root: string, { fetch = false, count = 40, home = outpostsHome() } = {}): Promise<BranchInfo[]> {
-  if (fetch) await git(root, ["fetch", "--quiet", "--prune", "origin"]);
-  const r = await git(root, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:unix)%09%(objectname)%09%(subject)", "refs/remotes/origin", "refs/heads"]);
+  if (fetch) await git(root, ["fetch", "--quiet", "--prune", "origin"], FETCH_MS / 2); // (when it can't, the ones known from the last time)
+  const r = await asked(root, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(committerdate:unix)%09%(objectname)%09%(subject)", "refs/remotes/origin", "refs/heads"]);
   if (!r.ok) return [];
   const seen = new Set<string>();
   const out: BranchInfo[] = [];
@@ -100,10 +118,11 @@ export async function listBranches(root: string, { fetch = false, count = 40, ho
 // The commit to run: GitHub's newest for the branch (fetched now), or this machine's own branch when
 // it has that and more (commits not pushed yet), or is the only one there is.
 async function newestOf(root: string, branch: string): Promise<string> {
-  await git(root, ["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
-  const at = async (ref: string) => { const r = await git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]); return r.ok ? r.out : ""; };
+  // (One GitHub hasn't got, or no network: what's here is run. One that hung isn't taken for either.)
+  await asked(root, ["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], FETCH_MS);
+  const at = async (ref: string) => { const r = await asked(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]); return r.ok ? r.out : ""; };
   const [theirs, ours] = [await at(`refs/remotes/origin/${branch}`), await at(`refs/heads/${branch}`)];
-  if (theirs && ours && theirs !== ours) return (await git(root, ["merge-base", "--is-ancestor", theirs, ours])).ok ? ours : theirs;
+  if (theirs && ours && theirs !== ours) return (await asked(root, ["merge-base", "--is-ancestor", theirs, ours])).ok ? ours : theirs;
   if (theirs || ours) return theirs || ours;
   throw new Error(`There's no branch called ${branch}, on GitHub or here.`);
 }
@@ -115,19 +134,31 @@ export function pulledAt(dir: string): Pulled | null {
   return commit ? { commit, subject: gitNow(dir, ["log", "-1", "--format=%s"]).out } : null;
 }
 
+// Beside a worktree while git puts a commit's files into it. One still there means git was cut off
+// part way (or this was), so the folder may hold some of each commit: nothing is run from it.
+const unfinished = (dir: string) => `${dir}.unfinished`;
+const halfMoved = (branch: string, dir: string) => `${dir} was left part way through being brought to a commit, so nothing of it is run: drop it (npm run outpost -- drop ${branch}) and try again.`;
+
 // Bring a branch's worktree to its newest commit (made, the first time): fetched from GitHub, as
 // newestOf says. Only files: nothing of the branch is installed, built or run here.
 async function moveToNewest(root: string, branch: string, dir: string, say: (s: string) => void): Promise<void> {
+  if (existsSync(unfinished(dir))) throw new Error(halfMoved(branch, dir));
   const commit = await newestOf(root, branch);
+  if (existsSync(join(dir, ".git")) && (await asked(dir, ["rev-parse", "HEAD"])).out === commit) return;
   if (!existsSync(join(dir, ".git"))) {
     if (existsSync(dir)) throw new Error(`${dir} is there but isn't a worktree: move it or delete it, then try again.`);
     mkdirSync(dirname(dir), { recursive: true });
     await git(root, ["worktree", "prune"]); // one whose folder was deleted by hand
     say(`Making a worktree for ${branch}…`);
+    writeFileSync(unfinished(dir), "");
     const made = await git(root, ["worktree", "add", "--quiet", "--detach", dir, commit]);
+    if (!made.cut) rmSync(unfinished(dir), { force: true });
     if (!made.ok) throw new Error(`Couldn't make a worktree for ${branch}: ${made.err}`);
   } else {
+    if (runsFrom(dir)) throw new Error(`An outpost is running ${branch}'s code from ${dir}: stop it first, then pull.`);
+    writeFileSync(unfinished(dir), "");
     const moved = await git(dir, ["checkout", "--quiet", "--detach", commit]);
+    if (!moved.cut) rmSync(unfinished(dir), { force: true });
     if (!moved.ok) throw new Error(`Couldn't move ${dir} to ${branch}'s newest commit: ${moved.err}\nIt's a worktree for running branches only: drop it (npm run outpost -- drop ${branch}) and try again.`);
   }
 }
@@ -138,9 +169,14 @@ export async function pullBranch(root: string, rawBranch: string, { home = outpo
   const branch = checkBranch(root, rawBranch);
   const dir = join(branchesHome(home), branchSlug(branch));
   await getting.get(dir)?.catch(() => {}); // not while a launch is getting it ready
-  await moveToNewest(root, branch, dir, say);
-  return pulledAt(dir)!;
+  const move = moveToNewest(root, branch, dir, say).finally(() => { if (moving.get(dir) === move) moving.delete(dir); });
+  moving.set(dir, move); // and a launch waits on it
+  await move;
+  const at = pulledAt(dir);
+  if (!at) throw new Error(`Git didn't say which commit ${dir} is at now: look at it again before you launch it.`);
+  return at;
 }
+const moving = new Map<string, Promise<void>>();
 
 const lockOf = (dir: string) => {
   try { return createHash("sha1").update(readFileSync(join(dir, "package-lock.json"))).digest("hex"); } catch { return ""; }
@@ -203,8 +239,11 @@ export type PrepareOptions = {
   script?: (dir: string, script: string, args?: string[]) => Promise<void>;
 };
 async function getReady(root: string, branch: string, dir: string, { build = "page", say = () => {}, pull = false, expect, packages = bringPackages, script = runScript }: PrepareOptions): Promise<Code> {
+  await moving.get(dir)?.catch(() => {});
   if (pull || !existsSync(join(dir, ".git"))) await moveToNewest(root, branch, dir, say);
+  if (existsSync(unfinished(dir))) throw new Error(halfMoved(branch, dir));
   const at = pulledAt(dir);
+  if (!at) answeredBy(["rev-parse"], gitNow(dir, ["rev-parse", "HEAD"])); // (a git that didn't answer isn't a folder with no commit)
   if (!at) throw new Error(`${dir} has no commit checked out: drop it (npm run outpost -- drop ${branch}) and try again.`);
   const want = String(expect ?? "").trim().toLowerCase();
   if (want && (!/^[0-9a-f]{7,40}$/.test(want) || !at.commit.startsWith(want))) {
@@ -235,8 +274,11 @@ export function dropBranch(root: string, rawBranch: string, home = outpostsHome(
   const branch = checkBranch(root, rawBranch);
   const dir = join(branchesHome(home), branchSlug(branch));
   if (!existsSync(dir)) throw new Error(`There's no worktree for ${branch} here.`);
+  if (runsFrom(dir)) throw new Error(`An outpost is running ${branch}'s code from ${dir}: stop it first, then drop it.`);
   try { if (lstatSync(join(dir, "node_modules")).isSymbolicLink()) rmSync(join(dir, "node_modules")); } catch { /* none */ }
-  const r = gitNow(root, ["worktree", "remove", "--force", dir]);
+  const r = gitNow(root, ["worktree", "remove", "--force", dir], GIT_LIMITS.change);
+  if (r.cut) throw new Error(`Git didn't finish taking ${dir} away (${r.err}), so part of it may be left. Try again.`);
   if (!r.ok) { rmSync(dir, { recursive: true, force: true }); gitNow(root, ["worktree", "prune"]); }
+  rmSync(unfinished(dir), { force: true });
   return dir;
 }
