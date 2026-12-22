@@ -3,7 +3,8 @@
 // the run's footer, beside the feedback's own box.
 
 import { useState } from "react";
-import { api, errorText } from "../../services/api.service.ts";
+import { errorText } from "../../services/api.service.ts";
+import { sendOnce } from "../../services/sendonce.service.ts";
 import { Button, Field, LinkButton, TextArea } from "../../parts/parts.tsx";
 import type { Given } from "./useFeedback.tsx";
 
@@ -20,7 +21,7 @@ export function useEvalForm(expId: string, given?: Given) {
     setError("");
     try {
       const text = expect.trim();
-      const r = await api<Promoted>("/api/evals/promote", { expedition: expId, ...(text ? { expect: text } : {}) });
+      const r = await sendOnce<Promoted>("/api/evals/promote", { expedition: expId, ...(text ? { expect: text } : {}) });
       setDone(r);
       setOpen(false);
     } catch (e) { setError(errorText(e)); }

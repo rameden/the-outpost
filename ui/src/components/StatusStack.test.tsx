@@ -111,13 +111,40 @@ test("Esc leaves it as it was; a refusal is shown and the box stays open", async
 test("Steer now says it to the run and takes it off the queue; Remove only takes it off", async () => {
   render(<StatusStack S={S(lined)} store={planned} anchor="run-1" live="run-1" draftKey="c:a" refresh={() => {}} />);
   await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Steer now" })[1]); });
-  await waitFor(() => expect(calls).toEqual([
-    { path: "/api/steer", body: { id: "run-1", text: "And the changelog" } },
-    { path: "/api/stop", body: { id: "b" } },
-  ]));
+  // One step at the camp: said to the run and off the queue together.
+  await waitFor(() => expect(calls).toEqual([{ path: "/api/queue/steer", body: { id: "b", run: "run-1" } }]));
   calls.length = 0;
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Take off queued message 1" })); });
   expect(calls).toEqual([{ path: "/api/stop", body: { id: "a" } }]);
+});
+
+test("Steer now whose answer got lost: pressed again it's the same attempt, so the camp says it once", async () => {
+  const keys: (string | undefined)[] = [];
+  const refresh = vi.fn();
+  let n = 0;
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    calls.push({ path: url, body: JSON.parse(String(init?.body ?? "{}")) });
+    keys.push((init?.headers as Record<string, string>)["x-idempotency-key"]);
+    return ++n === 1 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(new Response(JSON.stringify({ ok: true })));
+  }));
+  render(<StatusStack S={S(lined)} store={planned} anchor="run-1" live="run-1" draftKey="c:a" refresh={refresh} />);
+  await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Steer now" })[0]); });
+  expect((await screen.findByRole("alert")).textContent).toContain("Failed to fetch");
+  expect(refresh).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Steer now" })[0]); });
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(calls).toEqual([{ path: "/api/queue/steer", body: { id: "a", run: "run-1" } }, { path: "/api/queue/steer", body: { id: "a", run: "run-1" } }]);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+});
+
+test("a row the camp says is gone (said or started from somewhere else) says so, and the list is read again", async () => {
+  const refresh = vi.fn();
+  answer = () => new Response(JSON.stringify({ error: "That one has already started, was said or was taken off." }), { status: 404 });
+  render(<StatusStack S={S(lined)} store={planned} anchor="run-1" live="run-1" draftKey="c:a" refresh={refresh} />);
+  await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Steer now" })[0]); });
+  expect((await screen.findByRole("alert")).textContent).toContain("was said or was taken off");
+  expect(refresh).toHaveBeenCalledTimes(1);
 });
 
 test("after the run, a held message offers to send it anyway, and there's nothing to steer", async () => {

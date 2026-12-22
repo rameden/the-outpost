@@ -18,7 +18,10 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
-import { appendLine, readJsonl } from "../../utils/atomic.js";
+import { appendLine, readJsonl, writeAtomic } from "../../utils/atomic.js";
+import { appendLocked } from "../../utils/lockedappend.js";
+import { archiveText } from "../../stores/archive.store.js";
+import { failed } from "../../stores/errlog.store.js";
 import { emit } from "../run/events.service.js";
 import { CREW_IDS, takesQuests } from "../crew/crew.service.js";
 import { learning } from "../outposts/settings.service.js";
@@ -258,10 +261,33 @@ export type ReviewEntry = {
   turns: number; usage: Usage; costUsd: number; memory: number; skills: number; refused: number; error?: string;
   // The light rules check (rulecheck.service.ts) is logged here too, so Usage counts it: kind "rules",
   // why it ran (correction, down, sample) and how many verdicts it gave. Auto-rate's reviews too, kind "rate" (autorate.service.ts).
-  kind?: "rules" | "rate"; why?: string; verdicts?: number;
+  kind?: "rules" | "rate" | "past"; why?: string; verdicts?: number;
+  count?: number; // kind "past": how many reviews this line stands for (trimReviews)
 };
 export function logReview(e: ReviewEntry) {
-  try { appendLine(REVIEW_LOG, JSON.stringify(e)); emit({ type: "changed", what: "log" }); } catch { /* the review still happened */ }
+  try {
+    appendLocked(REVIEW_LOCK,
+      () => appendLine(REVIEW_LOG, JSON.stringify(e)),
+      () => { try { trimReviews(); } catch (err) { failed("trimming the review log", err); } });
+    emit({ type: "changed", what: "log" });
+  } catch (err) { failed("logging what a review cost", err); } // the review still happened
+}
+// Usage reads the whole log each time it's shown: the latest reviews one by one, and what every
+// review has ever cost. So the newest REVIEW_KEEP stay as they are, with any from the last eight days
+// (this week's spending is counted from them), and the older ones, once they're in the archive,
+// become one line first in the file, with their number and what they cost together.
+export const REVIEW_KEEP = 2000, REVIEW_SLACK = 500;
+const REVIEW_LOCK = campFile("review-log.lock");
+function trimReviews(now = Date.now()) {
+  const all = reviews(), most = all.length - REVIEW_KEEP;
+  if (most < REVIEW_SLACK) return;
+  const recent = all.findIndex((r) => now - Date.parse(r.time) <= 8 * 86_400_000); // (a time that can't be read isn't recent)
+  const old = all.slice(0, recent < 0 ? most : Math.min(most, recent));
+  if (old.length < REVIEW_SLACK) return;
+  if (!archiveText("review-log", "review-log", old.map((r) => JSON.stringify(r)).join("\n") + "\n")) return;
+  const past: ReviewEntry = { time: (old.filter((r) => !Number.isNaN(Date.parse(r.time))).at(-1) ?? old.at(-1)!).time, kind: "past", count: old.reduce((n, r) => n + (r.count ?? 1), 0), costUsd: old.reduce((n, r) => n + r.costUsd, 0),
+    agent: "", model: "", runtime: "api", turns: 0, usage: zeroUsage(), memory: 0, skills: 0, refused: 0 };
+  writeAtomic(REVIEW_LOG, [past, ...all.slice(old.length)].map((r) => JSON.stringify(r)).join("\n") + "\n");
 }
 export function reviews(): ReviewEntry[] {
   return readJsonl<ReviewEntry>(REVIEW_LOG).filter((e) => e && typeof e.time === "string" && typeof e.costUsd === "number");

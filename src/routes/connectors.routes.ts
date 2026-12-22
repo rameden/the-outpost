@@ -145,7 +145,7 @@ export const connectorsRoutes: Route[] = [
       },
     );
     return send(res, answer.status, answer.body);
-  }, { fails: jiraFault }),
+  }, { fails: jiraFault, ownKey: true }),
 
   // Linear (linear.service.ts), the same way as Jira. Your key: link it ({ apiKey }: checked with
   // Linear first), check it still works ({ check: true }), or unlink it ({ disconnect: true }).

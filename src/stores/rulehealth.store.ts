@@ -12,7 +12,7 @@
 // Recording never throws. No imports from the rest of the camp but the rules store and atomic.ts.
 
 import { statSync } from "node:fs";
-import { halfOver, trimLog } from "./archive.store.js";
+import { carriedOver, trimLog } from "./archive.store.js";
 import { loadRules, type Rule, type RulePlace } from "./rules.store.js";
 import { appendLine, readJsonl } from "../utils/atomic.js";
 import { campFile } from "../config/paths.js";
@@ -29,6 +29,7 @@ export type HealthLine = {
   by: "bearing" | "review";
   score?: number;      // by bearing: how strongly it bore on the run
   verdict?: Verdict;   // by review
+  carried?: true;      // kept from before a cut, for its date (trimHealth)
 };
 export type RuleHealth = {
   id: string;
@@ -46,11 +47,14 @@ export function recordHealth(lines: HealthLine[]): void {
   } catch { /* never throws: a run's health lost is no reason to fail the run */ }
 }
 
-// Once the file is large, keep its newer half and put the older half in the archive. A rule's
-// last relevant date then reads from what's kept: at 5 MB, that's still many months of runs.
+// Once the file is large, keep its newer half and put the older half in the archive. Of the older half
+// the first line stays (when the log began) and the last one about each rule the newer half doesn't name
+// (carried.ts), so "the last time it bore on a run, ever" holds however busy the outpost is.
 export function trimHealth(maxBytes = MAX_FILE_BYTES): boolean {
   try { if (statSync(HEALTH_PATH).size <= maxBytes) return false; } catch { return false; }
-  return trimLog(HEALTH_PATH, "rule-health", halfOver(maxBytes));
+  // Under the log's lock, from the file as it is then, and only once the older half is archived
+  // (trimLog). Too big is judged there again: another process may have cut it back meanwhile.
+  return trimLog(HEALTH_PATH, "rule-health", carriedOver<HealthLine>((own, bytes) => (bytes > maxBytes ? Math.ceil(own / 2) : null), (l) => l.rule));
 }
 
 export function healthLines(): HealthLine[] {

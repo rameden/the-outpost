@@ -2,11 +2,11 @@
 // aboutBlock uses, so lines dropped for length aren't logged as used.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("recalllog");
-const { logAboutRelevant, readRecalls, RECALL_LOG } = await import("./recalllog.store.ts");
+const { logAboutRelevant, logRecalls, readRecalls, recallsOf, RECALL_LOG, RECALL_MAX } = await import("./recalllog.store.ts");
 const { ABOUT_MAX, aboutBlock, aboutRoom, writeAbout } = await import("./memlog.store.ts");
 const { RULES_PATH, addRule, rulesBlock } = await import("./rules.store.ts");
 
@@ -75,4 +75,36 @@ test("logAboutRelevant shrinks its room when camp-wide rules consume aboutRoom",
   for (const r of withRules) {
     assert.ok(shown.toLowerCase().includes(r.key), `every logged line fits inside aboutRoom(campRules): ${r.key}`);
   }
+});
+
+// What the note archive goes by, however the log is cut: when each line was last used.
+const DAY = 86_400_000;
+const used = (key: string, daysAgo: number, i = 0) => ({ time: new Date(Date.now() - daysAgo * DAY + i).toISOString(), where: "agent:scout", key, how: "recall", run: `r-${key}-${i}` });
+const put = (rows: object[]) => writeFileSync(RECALL_LOG, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+const lastUse = (key: string) => recallsOf("agent:scout", key)[0]?.time;
+const recallOne = (run: string) => logRecalls("agent:scout", [{ text: "the busy note" }], "recall", run);
+
+test("after a cut each note's last use is still there, and it stays there through the next cuts", () => {
+  const quiet = Array.from({ length: 40 }, (_, i) => [used(`quiet note ${i}`, 200, i), used(`quiet note ${i}`, 100, i)]).flat();
+  const last = new Map(Array.from({ length: 40 }, (_, i) => [`quiet note ${i}`, quiet[i * 2 + 1].time]));
+  const busy = (days: number) => Array.from({ length: RECALL_MAX + 600 }, (_, i) => used("the busy note", days, i));
+  put([...quiet.sort((a, b) => a.time.localeCompare(b.time)), ...busy(20)]);
+  for (const round of [1, 2, 3]) {
+    const before = readRecalls().length;
+    recallOne(`cut-${round}`);
+    assert.ok(readRecalls().length < before, `cut ${round}`);
+    for (const [key, time] of last) assert.equal(lastUse(key), time, `${key}, cut ${round}`);
+    put([...readRecalls(), ...busy(10 - round)]);
+  }
+});
+
+test("lines kept for their date don't make the log too big: the next recalls are added, not the file written again", () => {
+  // Far more notes than the log may run over by, each used once, long before a busy stretch.
+  put([...Array.from({ length: 1500 }, (_, i) => used(`quiet note ${i}`, 100, i)), ...Array.from({ length: RECALL_MAX + 100 }, (_, i) => used("the busy note", 10, i))]);
+  recallOne("cut");
+  assert.ok(readRecalls().length > RECALL_MAX + 500, "it's over the limit with what it kept");
+  const { ino } = statSync(RECALL_LOG), text = readFileSync(RECALL_LOG, "utf8");
+  for (let i = 0; i < 5; i++) recallOne(`after-${i}`);
+  assert.equal(statSync(RECALL_LOG).ino, ino);
+  assert.ok(readFileSync(RECALL_LOG, "utf8").startsWith(text));
 });

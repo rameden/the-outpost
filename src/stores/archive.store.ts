@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, dirname, posix } from "node:path";
 import { gzipSync } from "node:zlib";
 import { rewriteLog, writeAtomic } from "../utils/atomic.js";
+import { cutTo, ownCount, type Carried } from "../utils/carried.js";
 import { redact } from "../utils/redact.js";
 import { campDir } from "../config/paths.js";
 
@@ -79,6 +80,24 @@ export const halfOver = (maxBytes: number): Cut => (lines, bytes) => {
 // Past max + slack lines: the newest max stay. (The slack is so it isn't rewritten on every line.)
 export const newestOver = (max: number, slack = 0): Cut => (lines) =>
   lines.length > max + slack ? { keep: lines.slice(-max), drop: lines.slice(0, lines.length - max) } : null;
+
+// For a log of uses (carried.ts): the newest stay, with the first line the log ever had and the
+// last line about each thing the newest don't name, marked carried, so "last used" outlives a cut.
+// most: how many of the log's own lines stay, given how many it has (carried ones aren't counted)
+// and its size, or null to leave it alone. A line that can't be read names nothing to carry: it
+// goes to the archive with what's dropped. The lines that stay as they are aren't written afresh.
+export const carriedOver = <T extends Carried>(most: (own: number, bytes: number) => number | null, keyOf: (l: T) => string, o: { days?: number } = {}): Cut => (lines, bytes) => {
+  const all: T[] = [], torn: string[] = [], raw = new Map<T, string>();
+  for (const line of lines) {
+    let v: unknown;
+    try { v = JSON.parse(line); } catch { v = null; }
+    if (v && typeof v === "object" && !Array.isArray(v)) { all.push(v as T); raw.set(v as T, line); } else torn.push(line);
+  }
+  const keep = most(ownCount(all), bytes);
+  if (keep === null) return null;
+  const { kept, dropped } = cutTo(all, keep, keyOf, o);
+  return { keep: kept.map((l) => raw.get(l) ?? JSON.stringify(l)), drop: [...torn, ...dropped.map((l) => raw.get(l) ?? JSON.stringify(l))] };
+};
 
 const RETRY_MS = 10 * 60_000; // a trim that couldn't be made isn't tried on every line after it
 const notBefore = new Map<string, number>();

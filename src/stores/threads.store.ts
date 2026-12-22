@@ -9,7 +9,9 @@ import type { Workspace } from "../services/run/context.service.js";
 import type { ChoicesOffer } from "../shared/choices.js";
 import { expeditionDigest } from "./feed.store.js";
 import { changedFiles } from "../services/run/checkpoints.service.js";
-import { appendLine, parseJsonl, readJsonl, rewriteLog } from "../utils/atomic.js";
+import { appendLine, parseJsonl, readJsonl, rewriteLog, writeAtomic } from "../utils/atomic.js";
+import { withFileLock } from "../utils/filelock.js";
+import { appendLocked } from "../utils/lockedappend.js";
 import { w } from "../services/crew/words.service.js";
 import { noteWritten } from "../services/memory/searchindex.service.js";
 import { campFile } from "../config/paths.js";
@@ -91,9 +93,26 @@ function allSides(): Map<string, SideTurn[]> {
 export const sideTurns = (thread: string): SideTurn[] => allSides().get(thread) ?? [];
 export function recordSide(s: Omit<SideTurn, "time"> & { time?: string }): SideTurn {
   const row: SideTurn = { ...s, time: s.time ?? new Date().toISOString() };
-  appendLine(SIDES_PATH, JSON.stringify(row));
-  sideCache = null;
+  appendLocked(SIDES_LOCK,
+    () => { appendLine(SIDES_PATH, JSON.stringify(row)); sideCache = null; },
+    () => { if (sidesSinceCompact++ % 40 === 0) try { compactSides(); } catch { /* leave the file alone */ } });
   return row;
+}
+// Each side turn is written down when it's asked, when it's answered and when it's added, and only
+// the last counts, so once 200 lines count for nothing they're dropped. No side turn is ever let go
+// of: it's part of its conversation, kept as long as threads.jsonl is. (Looked at with the first one
+// a process writes and every 40th after.)
+const SIDES_LOCK = campFile("sides.lock");
+let sidesSinceCompact = 0;
+export function compactSides(superseded = 200): number {
+  return withFileLock(SIDES_LOCK, () => {
+    const lines = readJsonl<SideTurn>(SIDES_PATH).length;
+    const turns = [...allSides().values()].flat();
+    if (lines - turns.length < Math.max(1, superseded)) return 0;
+    writeAtomic(SIDES_PATH, turns.map((t) => JSON.stringify(t)).join("\n") + "\n");
+    sideCache = null;
+    return lines - turns.length;
+  });
 }
 // A side turn read back when the camp starts is one a restart cut off: nothing is answering it.
 export const sideStatus = (s: SideTurn, going: (id: string) => boolean): SideTurn["status"] => (s.status === "running" && !going(s.id) ? "stopped" : s.status);

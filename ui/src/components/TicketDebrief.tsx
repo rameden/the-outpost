@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { tryAgainIn } from "../hooks/useRead.ts";
 import { errorText } from "../services/api.service.ts";
 import { when } from "../utils/format.ts";
 import { holdDebrief, loadDebrief, type Debrief } from "../stores/tickets.store.ts";
@@ -31,26 +32,37 @@ export function TicketDebrief({ ticketKey, stamp, tracker }: { ticketKey: string
   const [worked, setWorked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A read that fails says so and is tried again: "not debriefed yet" is only said of a read that
+  // came back, since Debrief now on a ticket that has one would pay for the reading a second time.
+  const [unread, setUnread] = useState("");
+  const [again, setAgain] = useState(0);
+  const fails = useRef(0);
   useEffect(() => {
     let on = true;
-    loadDebrief(ticketKey, tracker).then((r) => { if (on) { setD(r.debrief); setWorked(!!r.worked); } }).catch(() => { /* shown as not written yet */ });
-    return () => { on = false; };
-  }, [ticketKey, tracker, stamp]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    loadDebrief(ticketKey, tracker).then(
+      (r) => { if (on) { fails.current = 0; setUnread(""); setD(r.debrief); setWorked(!!r.worked); } },
+      (e) => { if (on) { setUnread(errorText(e)); timer = setTimeout(() => setAgain((n) => n + 1), tryAgainIn(++fails.current)); } },
+    );
+    return () => { on = false; clearTimeout(timer); };
+  }, [ticketKey, tracker, stamp, again]);
   async function hold() {
     setBusy(true); setError("");
     try { setD(await holdDebrief(ticketKey, tracker)); } catch (e) { setError(errorText(e)); }
     setBusy(false);
   }
-  if (tracked && !d && !worked) return null;
+  if (tracked && !d && !worked && !unread) return null;
+  const unknown = !d && !!unread; // whether it has one isn't known
   return (
     <section className="ticket-debrief" aria-label={`How the ${w("crew")} did`}>
       <div className="ticket-debrief__head">
         <h3 className="pc-ticket__h">How the {w("crew")} did</h3>
         {d && !busy && <ReadAloud text={debriefSpeech(d)} what="Debrief" />}
-        <Button small disabled={busy} onClick={hold}>{busy ? "Reading the work…" : d ? "Debrief again" : "Debrief now"}</Button>
+        <Button small disabled={busy || unknown} onClick={hold}>{busy ? "Reading the work…" : d ? "Debrief again" : "Debrief now"}</Button>
       </div>
       {error && <Banner tone="bad" title={error} />}
       {busy ? <Spinner label="Reading the work…" />
+        : unknown ? <p className="pc-ticket__none" role="alert">Whether this has a debrief couldn't be read: {unread} <Button small variant="quiet" onClick={() => setAgain((n) => n + 1)}>Try again</Button></p>
         : !d ? <p className="pc-ticket__none">Not debriefed yet. The {w("camp")} does it within a couple of minutes of {tracked ? "the ticket's pull request merging" : "a ticket being done"}, if debriefs are on (Settings).</p> : (
         <>
           <p className="pc-ticket__from">{n(d.runs, w("expedition"))} ({d.asks} typed by you) and {n(d.quests, w("quest"))}, costing ${d.cost.toFixed(2)}. Read {when(d.written)}.</p>

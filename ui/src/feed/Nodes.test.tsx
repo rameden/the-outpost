@@ -330,6 +330,39 @@ test("a next step the reply offered: its button shows once the run is done, send
   await vi.waitFor(() => expect(within(card("Review PR 6002")).queryByRole("button", { name: "Post" })).toBeNull());
 });
 
+test("a next step whose send got no answer stays, and pressed again is the same attempt; the camp's refusal takes it away", async () => {
+  vi.useRealTimers();
+  const keys: (string | undefined)[] = [];
+  let reply: () => Promise<Response> = async () => { throw new TypeError("Failed to fetch"); };
+  vi.stubGlobal("fetch", vi.fn((path: string, init?: RequestInit) => {
+    posts.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    keys.push((init?.headers as Record<string, string>)["x-idempotency-key"]);
+    return reply();
+  }));
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  act(() => {
+    for (const b of [
+      { type: "expedition_start", id: "n2", task: "Review PR 6003", source: "user", expeditionId: "n2" },
+      { type: "expedition_end", id: "n2", status: "done", text: "Post it?", next: { id: "s2", label: "Post", who: "warden" } },
+    ]) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent);
+  });
+  const post = () => within(card("Review PR 6003")).queryByRole<HTMLButtonElement>("button", { name: "Post" });
+  await vi.waitFor(() => expect(post()).toBeTruthy());
+  const told: unknown[] = [];
+  const off = hear((ask) => told.push(ask));
+  fireEvent.click(post()!);
+  await vi.waitFor(() => expect(told).toEqual([{ do: "tell", text: "Failed to fetch", error: true }]));
+  await vi.waitFor(() => expect(post()?.disabled).toBe(false)); // still there: it may not have been taken
+  reply = async () => new Response(JSON.stringify({ error: "That step was already sent." }), { status: 409 });
+  fireEvent.click(post()!);
+  await vi.waitFor(() => expect(post()).toBeNull()); // the camp says it's gone
+  expect(posts).toEqual([{ path: "/api/send", body: { next: "s2" } }, { path: "/api/send", body: { next: "s2" } }]);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  off();
+});
+
 test("Resume goes from a card once a later run has taken it up, live and in a feed that's replayed", () => {
   const run = (id: string, task: string) => [
     { type: "expedition_start", id, task, source: "user", thread: "r1", expeditionId: id },

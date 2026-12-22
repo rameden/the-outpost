@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { SAME_TWICE, fromRepeat, sendOnce } from "../services/sendonce.service.ts";
 import type { OutpostTicket, TicketDraft, TicketFrom, TicketStatus } from "../types/camp.ts";
 import type { Tracker } from "../utils/tracker.ts";
 
@@ -45,14 +46,16 @@ export type TicketInput = {
 };
 
 type Answer = { tickets: OutpostTicket[] };
-async function act<T extends Answer>(body: object): Promise<T> {
-  const r = await api<T>("/api/tickets", body);
-  set({ tickets: r.tickets, loaded: true, error: "" });
+// once: making tickets goes through sendOnce, so a second press after a lost answer doesn't make them twice.
+async function act<T extends Answer>(body: object, once = false): Promise<T> {
+  const r = await (once ? sendOnce : api)<T>("/api/tickets", body);
+  // (A repeat's answer may carry the list as it was the first time: read it afresh then.)
+  if (fromRepeat(r)) { set({ error: "" }); await loadTickets(); } else set({ tickets: r.tickets, loaded: true, error: "" });
   return r;
 }
-export const createTicket = async (input: TicketInput) => (await act<Answer & { ticket: OutpostTicket }>({ action: "create", ...input })).ticket;
+export const createTicket = async (input: TicketInput) => (await act<Answer & { ticket: OutpostTicket }>({ action: "create", ...input }, true)).ticket;
 export const createTickets = async (tickets: TicketInput[], project?: string, from?: TicketFrom) =>
-  (await act<Answer & { made: OutpostTicket[] }>({ action: "createMany", tickets, project, from })).made;
+  (await act<Answer & { made: OutpostTicket[] }>({ action: "createMany", tickets, project, from }, true)).made;
 export const updateTicket = async (key: string, input: TicketInput) => (await act<Answer & { ticket: OutpostTicket }>({ action: "update", key, ...input })).ticket;
 export const removeTicket = async (key: string) => { await act({ action: "remove", key }); };
 
@@ -63,13 +66,13 @@ export type Debrief = { key: string; written: string; conversations: number; run
 // worked: the crew has work on record for it, so there's something to debrief.
 // tracker: "linear" for a Linear issue, whose key looks like a Jira ticket's.
 export const loadDebrief = (key: string, tracker?: Tracker) => api<{ debrief: Debrief | null; worked?: boolean }>(`/api/debrief?key=${encodeURIComponent(key)}${tracker === "linear" ? "&tracker=linear" : ""}`);
-export const holdDebrief = (key: string, tracker?: Tracker) => api<{ debrief: Debrief }>("/api/debrief", { key, ...(tracker === "linear" ? { tracker } : {}) }).then((r) => r.debrief);
+export const holdDebrief = (key: string, tracker?: Tracker) => sendOnce<{ debrief: Debrief }>("/api/debrief", { key, ...(tracker === "linear" ? { tracker } : {}) }).then((r) => r.debrief);
 
 export const draftTickets = (text: string, kind: "note" | "plan", title?: string, project?: string) =>
-  api<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project }).then((r) => r.drafts);
+  sendOnce<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project }, SAME_TWICE).then((r) => r.drafts);
 // The whole of a note or a plan written up as one ticket (New ticket's "Start from"): a priority and labels too.
 export const draftTicket = (text: string, kind: "note" | "plan", title?: string, project?: string) =>
-  api<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project, one: true }).then((r) => r.drafts[0]);
+  sendOnce<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project, one: true }, SAME_TWICE).then((r) => r.drafts[0]);
 
 // The plans approved and waiting to start (Ready to start), each with the conversation it's in. time: when it was approved.
 export type PlanSource = { id: string; body: string; time: string; conversation: string; conversationTitle: string; project?: string };

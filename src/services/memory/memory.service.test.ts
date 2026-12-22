@@ -1,14 +1,14 @@
 // Identity, per-agent memory and sessions, the wiki, skills, settings, schedules, and costs.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { writeFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("memory");
 writeFileSync("camp/ledger.md", "- 2026-11-09 An old ledger lesson.\n");
 const { identityBlock, findCrew } = await import("../crew/crew.service.ts");
-const { rememberTool, readMemory, recordSession, recentSessions, continuityBlock, readSession, writeMemory, listOutputs } = await import("./memory.service.ts");
+const { rememberTool, readMemory, recordSession, recentSessions, continuityBlock, readSession, writeMemory, listOutputs, ensureWorkspace, workspace } = await import("./memory.service.ts");
 const { wikiWrite, wikiIndex } = await import("./wiki.service.ts");
 const { proposeSkill, pendingSkills, approveSkill, rejectSkill, skillCatalog } = await import("../skills/forge.service.ts");
 const { setAgentSettings, agentSettings, setBudgetUsd, budgetUsd } = await import("../outposts/settings.service.ts");
@@ -422,4 +422,28 @@ test("recordSession strips invisible characters from SessionLine and continuityB
   assert.ok(!liveBody.includes(ZWSP) && !liveBody.includes(key));
   assert.match(liveBody, /description: Legacy check/);
   assert.match(liveBody, /Use \[redacted:anthropic-key\]\./);
+});
+
+test("a crew member's identity is swapped in whole at start, and an old ledger is only put away once it's in the memory", () => {
+  // A folder of its own: this process has set nothing up in it.
+  const was = process.cwd(), dir = join(was, "elsewhere");
+  mkdirSync(join(dir, "camp"), { recursive: true });
+  process.chdir(dir);
+  try {
+    const { identity } = workspace("warden");
+    mkdirSync(dirname(identity), { recursive: true });
+    writeFileSync(identity, "from the last start");
+    const { ino } = statSync(identity);
+    ensureWorkspace("warden");
+    assert.notEqual(statSync(identity).ino, ino);
+    assert.match(readFileSync(identity, "utf8"), /Warden[\s\S]*Not theirs/);
+
+    writeFileSync("camp/ledger.md", "- An old lesson.\n");
+    const { memory } = workspace("quartermaster");
+    mkdirSync(dirname(memory), { recursive: true });
+    symlinkSync(join(dir, "nowhere", "memory.md"), memory); // a link into a folder that isn't there: writing through it fails
+    try { ensureWorkspace("quartermaster"); } catch { /* it couldn't */ }
+    const kept = existsSync(memory) ? readFileSync(memory, "utf8") : "";
+    assert.ok(existsSync("camp/ledger.md") || kept.includes("An old lesson."), "the lesson is in one or the other");
+  } finally { process.chdir(was); }
 });

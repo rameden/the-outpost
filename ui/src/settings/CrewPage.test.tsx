@@ -75,3 +75,41 @@ test("while Velocity is on its crew member is in the rail by the pack's drawing 
     expect(ring.textContent).not.toContain("🥼");
   } finally { wearPack(undefined); }
 });
+
+test("a member's details that can't be read say so and are read again, by themselves and on Try again", async () => {
+  vi.useFakeTimers();
+  let down = true;
+  let asked = 0;
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path.startsWith("/api/agent?")) { asked++; return down ? new Response(JSON.stringify({ error: "The outpost is restarting." }), { status: 503 }) : new Response(JSON.stringify(detail("quartermaster"))); }
+    return new Response(JSON.stringify(path === "/api/models" ? { models: [] } : { ok: true }));
+  }));
+  try {
+    render(<Settings S={S()} section="crew" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.queryByText("Loading…")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("Quartermaster's details couldn't be read.");
+    expect(screen.getByRole("alert").textContent).toContain("The outpost is restarting.");
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(asked).toBe(2); // by itself
+    down = false;
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(asked).toBe(3);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Calm.")).toBeTruthy();
+  } finally { vi.useRealTimers(); }
+});
+
+test("a change to May send helpers that fails says so", async () => {
+  const { hear } = await import("../services/bus.service.ts");
+  const told: string[] = [];
+  const off = hear((ask) => { if (ask.do === "tell") told.push(ask.text); });
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) =>
+    init?.body ? new Response(JSON.stringify({ error: "The roster couldn't be saved." }), { status: 500 }) : new Response(JSON.stringify(path.startsWith("/api/agent?") ? detail("scout") : { models: [] }))));
+  render(<Settings S={S()} section="crew" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Crew" })).getAllByRole("button")[1]);
+  await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: "Scout may send helpers" })); });
+  await vi.waitFor(() => expect(told).toEqual(["The roster couldn't be saved."]));
+  off();
+});

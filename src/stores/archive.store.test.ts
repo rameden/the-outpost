@@ -44,18 +44,20 @@ let more = 0; // what's added is new each time, so it's a line of its own and no
 
 // Each log that's trimmed into the archive: where it is, its archive's folder, lines to start
 // with, and what asks for the trim (as the store does after a line is added, or as housekeeping does).
-type Log = { name: string; path: string; kind: string; seed: (i: number) => string; count: number; trim: () => unknown; keeps: number };
+// carries: a log of uses, which keeps the first line it had and each thing's last use through a cut,
+// as copies marked carried (carried.ts). They're beside the lines accounted for here, not among them.
+type Log = { name: string; path: string; kind: string; seed: (i: number) => string; count: number; trim: () => unknown; keeps: number; carries?: true };
 const LOGS: Log[] = [
   { name: "the feed", path: FEED_PATH, kind: "feed", seed: plain("feed"), count: 400, trim: () => trimFeed(1_000), keeps: 200 },
   { name: "the errors", path: ERRORS_PATH, kind: "errors", seed: plain("errors"), count: 400, trim: () => trimErrors(1_000), keeps: 200 },
   { name: "the rules' evidence", path: EVIDENCE_PATH, kind: "rule-evidence", seed: plain("evidence"), count: 400, trim: () => trimEvidence(1_000), keeps: 200 },
   { name: "the signals", path: SIGNALS_PATH, kind: "signals", seed: plain("signals"), count: 400, trim: () => trimSignals(1_000), keeps: 200 },
-  { name: "the rules' health", path: HEALTH_PATH, kind: "rule-health", seed: plain("health"), count: 400, trim: () => trimHealth(1_000), keeps: 200 },
+  { name: "the rules' health", path: HEALTH_PATH, kind: "rule-health", seed: plain("health"), count: 400, trim: () => trimHealth(1_000), keeps: 200, carries: true },
   { name: "the memory log, trimmed", path: MEMLOG_PATH, kind: "memory-log", seed: kept, count: 60, trim: () => trimMemoryLog(20), keeps: 20 },
   { name: "the memory log, as a note is kept", path: MEMLOG_PATH, kind: "memory-log", seed: kept, count: 2_300, trim: () => logKept("about", `One more note ${more++}`, "remember"), keeps: 2_000 },
   { name: "the near log, trimmed", path: NEAR_LOG_PATH, kind: "memory-near", seed: near, count: 60, trim: () => trimNearLog(20), keeps: 20 },
   { name: "the near log, as a line is added", path: NEAR_LOG_PATH, kind: "memory-near", seed: near, count: 600, trim: () => logNear("about", `One more ${more++}`, { text: "Other", score: 0.7, by: "words" }), keeps: 500 },
-  { name: "the recall log, as a recall is written down", path: RECALL_LOG, kind: "recall", seed: recall, count: RECALL_MAX + 600, trim: () => logRecalls("about", [{ text: `One more line ${more++}` }], "recall"), keeps: RECALL_MAX },
+  { name: "the recall log, as a recall is written down", path: RECALL_LOG, kind: "recall", seed: recall, count: RECALL_MAX + 600, trim: () => logRecalls("about", [{ text: `One more line ${more++}` }], "recall"), keeps: RECALL_MAX, carries: true },
   { name: "the routing log, as an outcome is written down", path: ROUTING_LOG, kind: "routing", seed: outcome, count: ROUTING_MAX + 600, trim: () => logOutcome({ task: "one more", run: `r-more-${more++}`, agent: "scout", mode: "manual", status: "done", ok: true, seconds: 1, usd: 0, switches: 0, routes: [] }), keeps: ROUTING_MAX },
 ];
 const seedLog = (log: Log) => { mkdirSync("camp", { recursive: true }); writeFileSync(log.path, Array.from({ length: log.count }, (_, i) => log.seed(i)).join("\n") + "\n"); };
@@ -101,8 +103,10 @@ for (const log of LOGS) {
     forgetTrimTroubleForTests(); // (as ten minutes on)
     const whole = linesOf(log.path);
     log.trim();
-    const now = linesOf(log.path), old = archived(log.kind);
+    const left = linesOf(log.path), carried = left.filter((l) => JSON.parse(l).carried === true);
+    const now = left.filter((l) => !carried.includes(l)), old = archived(log.kind);
     assert.ok(now.length <= log.keeps && now.length < whole.length, `cut back to ${now.length}`);
+    assert.equal(carried.length > 0, !!log.carries, `${carried.length} carried`);
     assert.ok(old.length > 0, "the older lines are in the archive");
     const held = new Map<string, number>();
     for (const line of [...old, ...now]) held.set(line, (held.get(line) ?? 0) + 1);

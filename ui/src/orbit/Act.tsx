@@ -5,6 +5,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { Button, Input } from "../parts/parts.tsx";
 import { AskCard } from "../feed/AskCard.tsx";
 import type { AskNode } from "../feed/reducer.ts";
@@ -52,7 +53,7 @@ export function Steer({ expId }: { expId: string }) {
     <Say label={`Say something to this ${w("expedition")}`} placeholder="Say something to it…" button="Say"
       onSay={async (text) => {
         // carried: it's past the point where it reads anything, so the message waits behind it as a reply.
-        const said = await api<{ carried?: boolean }>("/api/steer", { id: expId, text });
+        const said = await sendOnce<{ carried?: boolean }>("/api/steer", { id: expId, text });
         return said.carried ? "Too late for this one to read, so it goes next, as a reply." : "Said. It's taken up at its next step.";
       }} />
   );
@@ -86,7 +87,7 @@ export function Dispatch({ id, name, lead, onSent }: { id: string; name: string;
     <Say label={lead ? `Send the ${name} on ${an("expedition")}` : `Ask ${name} for something`}
       placeholder={lead ? `Send the ${w("crew")} on ${an("expedition")}…` : `Ask ${name} directly…`}
       onSay={async (text) => {
-        const sent = await api<SendResult>("/api/send", { text: lead ? text : `@${id} ${text}`, chat: !lead });
+        const sent = await sendOnce<SendResult>("/api/send", { text: lead ? text : `@${id} ${text}`, chat: !lead });
         if (sent.position > 0) return `Queued, with ${sent.position} ahead of it.`;
         onSent();
         return lead ? "Sent. The plan shows here when it's ready." : `Sent to ${name}.`;

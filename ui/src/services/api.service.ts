@@ -44,6 +44,10 @@ export function signOut() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("camp:signed-out"));
 }
 
+// Said on the window each time the camp's event stream connects (hooks/useCampEvents.ts): the camp
+// is there, so what couldn't be sent while it wasn't (a note's save) can be tried now.
+export const CAMP_HEARD = "camp:heard";
+
 // A call that gets no answer in this long is given up on, so a hung request can't leave a button
 // disabled or a cached read "asking" for good. The few calls that do real work before they
 // answer (a model reading, a git push, an upload) are given much longer.
@@ -61,6 +65,8 @@ export class ApiError extends Error {
 // A fresh id for one attempt at a change (crypto.randomUUID needs a secure page, which one reached over a LAN address isn't).
 export const newKey = (): string => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 export const statusOf = (e: unknown): number | undefined => (e instanceof ApiError ? e.status : undefined);
+// The camp turned it down (a 4xx): it wasn't done. Anything else, no answer at all included, may have been.
+export const refused = (e: unknown): boolean => { const s = statusOf(e); return s !== undefined && s >= 400 && s < 500; };
 
 // key: one id for one attempt at a change (a message), sent along so the camp can tell a repeat of
 // it (sent again after the answer was lost) from a new one, and answers the repeat with the first answer.
@@ -73,7 +79,8 @@ export async function unlockPlan(code: string) {
 // Whether this tab has been unlocked at the desktop (the lease may since have run out: the camp says so).
 export const planUnlocked = () => !!planLease;
 export function onPlanUnlock(fn: () => void) { leaseWatchers.add(fn); return () => { leaseWatchers.delete(fn); }; }
-export async function api<T = unknown>(path: string, body?: unknown, opts: { timeoutMs?: number; key?: string } = {}): Promise<T> {
+// keepalive: the browser finishes the request though the page has gone (a save as you leave; small bodies only).
+export async function api<T = unknown>(path: string, body?: unknown, opts: { timeoutMs?: number; key?: string; keepalive?: boolean } = {}): Promise<T> {
   const ctl = new AbortController();
   const timeoutMs = opts.timeoutMs ?? timeoutFor(path);
   let timedOut = false;
@@ -84,6 +91,7 @@ export async function api<T = unknown>(path: string, body?: unknown, opts: { tim
       headers: { ...(planLease && path.startsWith("/api/chatgpt-plan/") ? { "x-plan-owner": planLease } : {}), "x-camp-token": TOKEN, "content-type": "application/json", ...(opts.key ? { "x-idempotency-key": opts.key } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       signal: ctl.signal,
+      ...(opts.keepalive ? { keepalive: true } : {}),
     });
     // The camp always answers in JSON. An answer that isn't (cut off as a tunnel dropped, or as the
     // server failed part-way through) says nothing: it's an error, never an empty success that a
