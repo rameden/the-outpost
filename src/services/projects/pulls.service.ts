@@ -16,7 +16,7 @@ import { writeUp } from "./prvoice.service.js";
 import { pullMerged } from "../integrations/jiramoments.service.js";
 import type { TicketDetail, TicketIn } from "../integrations/tracker.service.js";
 import { trackerOf } from "../integrations/trackers.service.js";
-import { loadLinks } from "./links.service.js";
+import { findLink, loadLinks } from "./links.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { askGit, checked, fail, tryGit } from "./repos.service.js";
 import { isGitCut } from "../../utils/gitrun.js";
@@ -191,6 +191,7 @@ export type PrState = {
   firstSeen?: string;          // when the camp first saw this pull request (close to when it was opened)
   seen?: { failing: number; comments: number }; // what there was when you last brought the feedback in
   elsewhere?: true;            // its branch isn't this worktree's: the crew opened it from another checkout (see adopted)
+  from?: string;               // one the worktree has moved on from: the worktree's path (path is a stand-in, see setAside)
 };
 // Something to look at that you haven't brought in yet.
 export const needsYou = (p: PrState) => p.state === "OPEN" && (p.conflicts || p.failing > (p.seen?.failing ?? 0) || p.comments > (p.seen?.comments ?? 0) || (p.review === "changes" && !p.seen));
@@ -203,21 +204,38 @@ function saveWatch(prs: Record<string, PrState>) {
 }
 export const prStates = (): PrState[] => Object.values(loadWatch());
 
+// Pull requests asked about by their address that GitHub gave no answer for: each is left alone for
+// two minutes, then twice as long after each failure in a row, up to fifteen.
+const REFUSED_MS = 2 * 60_000, REFUSED_MOST_MS = 15 * 60_000;
+export const refused = new Map<string, Backoff>();
+
 // One worktree's pull request as it stands now, or null if its branch has none. url: ask about that
-// pull request instead of the branch's (one the conversation opened from another branch: adopted).
+// pull request instead of the branch's (one it's followed by its address: see checkPullRequests).
+// The pull request outlives the worktree: with the folder gone, it's asked about from the linked folder.
 async function look(w: { conversation: string; link: string; path: string }, before?: PrState, url?: string): Promise<PrState | null> {
-  if (!existsSync(w.path)) return null;
+  const here = existsSync(w.path);
+  if (!here && !(url ??= before?.url)) return null;
+  // Its folder isn't linked any more, or GitHub keeps refusing (you lost access to the repository, say): what was known stays.
+  if (!here && !linkedFolder(w.link)) return before ?? null;
+  if (url && refused.get(url)?.waiting()) return before ?? null;
   // A branch that was never pushed can't have a pull request: don't ask GitHub about it.
   if (!url) {
     try { if (!(await askGit(w.path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]))) return null; }
     catch { return before ?? null; } // git gave no answer: keep what was known
   }
   let pr: any;
-  try { pr = JSON.parse(await ghIn(w.path, ["pr", "view", ...(url ? [url] : []), "--json", "number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName"])); }
-  catch { return before ?? null; } // no pull request, or GitHub couldn't be reached: keep what was known
+  try { pr = JSON.parse(await ghIn(here ? w.path : linkedFolder(w.link)!, ["pr", "view", ...(url ? [url] : []), "--json", "number,url,title,state,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefName"])); }
+  catch (e: any) {
+    if (!url && /no pull requests? found/i.test(String(e?.message))) return null; // the branch has none: one it had before is asked about by its address
+    if (url) { if (!refused.has(url)) refused.set(url, new Backoff(REFUSED_MS, REFUSED_MOST_MS)); refused.get(url)!.failed(); }
+    return before ?? null; // GitHub couldn't be reached: keep what was known
+  }
+  if (url) refused.delete(url);
   const rollup: any[] = pr.statusCheckRollup ?? [];
+  const branch = String(pr.headRefName ?? before?.branch ?? "");
+  const elsewhere = !!url && (here ? (await tryGit(w.path, ["symbolic-ref", "-q", "--short", "HEAD"])) !== branch : !!before?.elsewhere);
   return {
-    conversation: w.conversation, link: w.link, path: w.path, branch: String(pr.headRefName ?? before?.branch ?? ""),
+    conversation: w.conversation, link: w.link, path: w.path, branch,
     number: pr.number, url: pr.url, title: String(pr.title ?? ""), state: pr.state === "MERGED" ? "MERGED" : pr.state === "CLOSED" ? "CLOSED" : "OPEN",
     failing: rollup.filter(checkFailed).length,
     pending: rollup.filter(checkPending).length,
@@ -225,24 +243,30 @@ async function look(w: { conversation: string; link: string; path: string }, bef
     review: reviewOf(pr.reviewDecision),
     conflicts: pr.mergeable === "CONFLICTING",
     checked: new Date().toISOString(),
-    firstSeen: (before && before.number === pr.number && before.firstSeen) || new Date().toISOString(),
-    ...(before?.seen && before.number === pr.number ? { seen: before.seen } : {}),
-    ...(url ? { elsewhere: true as const } : {}),
+    firstSeen: (before && before.url === pr.url && before.firstSeen) || new Date().toISOString(),
+    ...(before?.seen && before.url === pr.url ? { seen: before.seen } : {}),
+    ...(elsewhere ? { elsewhere: true as const } : {}),
   };
 }
+const linkedFolder = (name: string): string | undefined => { const p = findLink(name)?.path; return p && existsSync(p) ? p : undefined; };
 
 // The pull request a conversation opened from a branch other than its worktree's (the crew cut a
 // fresh branch in a checkout of its own and pushed from there), so the worktree's strip follows it
 // rather than the edits left behind. Found among your pull requests (camp/pulls.json, below): an
-// open one in the same repository whose conversation is this one. Once adopted, it's followed by
-// its address until the worktree's own branch gets one.
-function adopted(conversation: string, link: string, was?: PrState, turns?: readonly Turn[]): string | undefined {
-  if (was?.elsewhere) return was.url;
-  return pulls().pulls.find((p) => p.state === "OPEN" && p.link === link && conversationOf(p, turns)?.thread === conversation)?.url;
-}
+// open one in the same repository whose conversation is this one.
+const adopted = (conversation: string, link: string, turns: readonly Turn[]): string | undefined =>
+  pulls().pulls.find((p) => p.state === "OPEN" && p.link === link && conversationOf(p, turns)?.thread === conversation)?.url;
+
+// A worktree has one line in the record, its path. When its branch gets a newer pull request while
+// the one before is still open, the older moves to a line of its own, under a path that's no folder.
+const setAside = (p: PrState): PrState => ({ ...p, path: `${p.path}#${p.number}`, from: p.path });
 
 // Look at every recent conversation's worktrees once. A pull request that has been merged or
-// closed is kept as it ended and not asked about again.
+// closed is kept as it ended and not asked about again. One that's open is watched until then,
+// whatever becomes of its worktree: once it's known it's asked about by its address when the
+// worktree's branch has none (it was switched, or its upstream was deleted), when the folder is
+// gone, and when the conversation or the worktree has moved on to another. Only deleting the
+// conversation lets go of it.
 let looking = false;
 // ask: how one worktree's pull request is looked at (swapped out in tests).
 export async function checkPullRequests(now = Date.now(), ask: typeof look = look): Promise<PrState[]> {
@@ -251,8 +275,11 @@ export async function checkPullRequests(now = Date.now(), ask: typeof look = loo
   try {
     const before = loadWatch();
     const next: Record<string, PrState> = {};
+    const aside: PrState[] = [];
+    const merged: { was: PrState; url: string; conversation: string }[] = []; // since the last look
     let turns: readonly Turn[] | undefined; // read once, and only if a worktree needs it
-    for (const c of history().conversations) {
+    const { conversations, removed } = history();
+    for (const c of conversations) {
       const recent = now - new Date(c.updated).getTime() < RECENT_MS;
       for (const [link, ws] of Object.entries(c.workspaces ?? {})) {
         const was = before[ws.path];
@@ -261,34 +288,56 @@ export async function checkPullRequests(now = Date.now(), ask: typeof look = loo
         const w = { conversation: c.id, link, path: ws.path };
         let found = await ask(w, was?.elsewhere ? undefined : was);
         if (!found) {
-          const url = adopted(c.id, link, was, was?.elsewhere ? undefined : (turns ??= allTurns()));
-          if (url) found = await ask(w, was?.elsewhere ? was : undefined, url);
+          const url = was?.url ?? adopted(c.id, link, turns ??= allTurns());
+          if (url) found = await ask(w, was, url);
         }
-        if (found) next[ws.path] = found;
-        // Merged since the last look: say so on its ticket, if you've turned write-back on (jiramoments.service.ts).
-        if (was?.state === "OPEN" && found?.state === "MERGED") {
-          void pullMerged(c.id, ticketRefOf({ link, path: ws.path }), found.url).catch(() => { /* the ticket goes without */ });
-          // An Outpost ticket's work merged: it's done.
-          if (c.ticket && advanceTicket(c.ticket, "done")) emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${c.ticket} is done: its pull request was merged.` });
-        }
+        found ??= was ?? null;
+        if (!found) continue;
+        // The same pull request, known under a worktree the conversation had before this one.
+        const known = was?.url === found.url ? was : Object.values(before).find((p) => p.url === found!.url);
+        if (known && known !== was) found = { ...found, ...(known.firstSeen ? { firstSeen: known.firstSeen } : {}), ...(known.seen ? { seen: known.seen } : {}) };
+        if (was && was.url !== found.url) aside.push(setAside(was));
+        next[ws.path] = found;
+        if (known?.state === "OPEN" && found.state === "MERGED") merged.push({ was: { ...known, link, path: ws.path, from: undefined }, url: found.url, conversation: c.id });
       }
+    }
+    // The ones no worktree above answers for any more.
+    const gone = new Set(removed);
+    for (const p of [...Object.values(before).filter((p) => !next[p.path]), ...aside]) {
+      if (gone.has(p.conversation) || Object.values(next).some((n) => n.url === p.url)) continue;
+      if (p.state !== "OPEN") { next[p.path] = p; continue; }
+      const found = await ask({ conversation: p.conversation, link: p.link, path: p.path }, p, p.url) ?? p;
+      next[p.path] = { ...found, ...(p.from ? { from: p.from } : {}) };
+      if (found.state === "MERGED") merged.push({ was: p, url: found.url, conversation: p.conversation });
+    }
+    for (const m of merged) {
+      // Say so on its ticket, if you've turned write-back on (jiramoments.service.ts).
+      void pullMerged(m.conversation, ticketRefOf({ link: m.was.link, path: m.was.from ?? m.was.path }), m.url).catch(() => { /* the ticket goes without */ });
+      // An Outpost ticket's work merged: it's done, unless this was one the conversation has moved on from to another that's still open.
+      const c = conversations.find((x) => x.id === m.conversation);
+      const current = Object.values(c?.workspaces ?? {}).some((ws) => next[ws.path]?.url === m.url);
+      if (!c?.ticket || (!current && Object.values(next).some((p) => p.conversation === c.id && p.state === "OPEN"))) continue;
+      if (advanceTicket(c.ticket, "done")) emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${c.ticket} is done: its pull request was merged.` });
     }
     // GitHub was asked across awaits: feedback you brought in meanwhile (markSeen) is on file now,
     // not in `before`. It's kept, and what's on file is what this pass is measured against.
     const onFile = loadWatch();
-    for (const p of Object.values(next)) { const on = onFile[p.path]; if (on?.seen && on.number === p.number) p.seen = on.seen; }
-    const same = (p: PrState) => JSON.stringify({ ...p, checked: "", firstSeen: "" });
+    for (const p of Object.values(next)) {
+      const on = onFile[p.path]?.url === p.url ? onFile[p.path] : Object.values(onFile).find((o) => o.url === p.url);
+      if (on?.seen) p.seen = on.seen;
+    }
+    const same = (p: PrState) => JSON.stringify(Object.entries({ ...p, checked: "", firstSeen: "" }).sort(([a], [b]) => a.localeCompare(b)));
     const changed = Object.keys(next).length !== Object.keys(onFile).length || Object.values(next).some((p) => !onFile[p.path] || same(p) !== same(onFile[p.path]));
     if (changed) { saveWatch(next); emit({ type: "changed", what: "prs" }); }
     return Object.values(changed ? next : onFile);
   } finally { looking = false; }
 }
 
-// The address to ask about for a worktree's pull request, when it's one followed from another branch
-// (its own branch has none, so asking by the branch finds nothing).
+// The address to ask about for a worktree's pull request, when asking by its branch finds nothing:
+// it's one followed from another branch, or the worktree is gone.
 export function followedUrl(path: string): string | undefined {
   const p = loadWatch()[path];
-  return p?.elsewhere ? p.url : undefined;
+  return p && (p.elsewhere || !existsSync(path)) ? p.url : undefined;
 }
 
 // You've brought this pull request's feedback into a reply: it stops asking for attention until there's more.
@@ -342,12 +391,14 @@ export type Pull = {
   review: "approved" | "changes" | null;
   conflicts: boolean;
   failing: string[];        // checks that failed on the latest commit, once none are still running
+  failedAt?: string;        // when the last of those failed
   pending: number;          // checks still running
   said: Said[];             // what's waiting on you: every open line comment, and whatever was said since your last push
   unresolved: number;       // review threads nobody has resolved
   earlier: number;          // things said before your last push that aren't repeated in `said`
   heard: Said[];            // the latest of everything other people said, resolved or not, each cut short (the retro reads these)
   rounds: number;           // rounds of review: feedback, then a push, is one round
+  pushed?: string;          // when its latest commit was made
   mark: string;             // changes when there's new feedback or newly failing checks; empty when nothing waits on you
 };
 export type Pulls = { fetched: string; login: string; pulls: Pull[]; error?: string };
@@ -364,7 +415,7 @@ const QUERY = `query($q: String!) {
         reviews(last: 40) { nodes { author { login __typename } submittedAt state body } }
         reviewThreads(last: 60) { nodes { isResolved path line comments(last: 6) { nodes { author { login __typename } createdAt body } } } }
         commits(last: 60) { nodes { commit { committedDate } } }
-        latest: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 60) { nodes { __typename ... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } }
+        latest: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 60) { nodes { __typename ... on CheckRun { name conclusion status completedAt } ... on StatusContext { context state createdAt } } } } } } }
       }
     }
   }
@@ -452,6 +503,7 @@ export function readPull(n: any, me: string, link: string): Pull {
 
   const isOpen = n.state === "OPEN";
   const failing = pending ? [] : failed;
+  const failedAt = failing.length ? checks.filter(checkFailed).map((c) => String(c.completedAt ?? c.createdAt ?? "")).sort().at(-1) : "";
   const latest = said.at(-1)?.when ?? "";
   const mark = isOpen && (said.length || failing.length)
     ? createHash("sha1").update(`${latest}|${failing.length ? `${n.headRefOid}:${[...failing].sort().join(",")}` : ""}`).digest("hex").slice(0, 10) : "";
@@ -460,8 +512,8 @@ export function readPull(n: any, me: string, link: string): Pull {
     state: n.state === "MERGED" ? "MERGED" : isOpen ? "OPEN" : "CLOSED", draft: n.isDraft === true, created: n.createdAt, ...(n.mergedAt ? { merged: n.mergedAt } : {}),
     review: reviewOf(n.reviewDecision),
     conflicts: n.mergeable === "CONFLICTING",
-    failing, pending, said, unresolved: threads.filter((t) => !t.isResolved && lines(t).length).length, earlier: everything.length - said.length,
-    heard: [...everything].sort((a, b) => a.when.localeCompare(b.when)).slice(-HEARD).map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, mark,
+    failing, ...(failedAt ? { failedAt } : {}), pending, said, unresolved: threads.filter((t) => !t.isResolved && lines(t).length).length, earlier: everything.length - said.length,
+    heard: [...everything].sort((a, b) => a.when.localeCompare(b.when)).slice(-HEARD).map((s) => ({ ...s, text: clipSaid(s.text, HEARD_CHARS) })), rounds, ...(pushed ? { pushed } : {}), mark,
   };
 }
 

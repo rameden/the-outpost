@@ -28,6 +28,7 @@ import { findLink } from "../projects/links.service.js";
 import { runsIn } from "../run/atwork.service.js";
 import { questTreeOpen, TREES_SUFFIX } from "../projects/questtrees.service.js";
 import { MEMORY_MAX_CHARS, fullMemory } from "../memory/memory.service.js";
+import { prStates } from "../projects/pulls.service.js";
 import { askGit, git, linkedRepos, removeWorkspace, tryGit } from "../projects/repos.service.js";
 import { allTurns, compactThreads, threadLines } from "../../stores/threads.store.js";
 import { campMode, type Tool } from "../../tools/tools.tool.js";
@@ -71,7 +72,8 @@ function unusedUploads(now: number) {
 // commits are safe without it, because:
 //   - its work has landed: in the branch the linked folder is on, or in the remote's default branch,
 //     as the same commits or squashed into one (merging it there would change nothing);
-//   - or it's pushed, with nothing ahead of its upstream;
+//   - or it's pushed, with nothing ahead of its upstream (while its pull request is open, only once
+//     it's been idle as below: what reviewers ask for is done in it);
 //   - or it's a quest's that no quest is working in (the camp stopped mid-quest): its branch keeps it;
 //   - or nothing has happened in it for IDLE_DAYS: no commit, and no conversation turn there.
 // Removing the folder never removes its branch, so every commit stays reachable; a worktree whose
@@ -94,6 +96,7 @@ async function unusedWorktrees(now: number): Promise<{ spare: Spare[]; held: Hel
     const at = Date.parse(t.time) || 0, key = canon(w.path);
     if (at > (lastTurn.get(key) ?? 0)) lastTurn.set(key, at);
   }
+  const inReview = new Set(prStates().filter((p) => p.state === "OPEN").map((p) => canon(p.from ?? p.path)));
   const spare: Spare[] = [], held: Held[] = [];
   for (const repo of await linkedRepos()) {
     const link = findLink(repo.link);
@@ -124,7 +127,10 @@ async function unusedWorktrees(now: number): Promise<{ spare: Spare[]; held: Hel
       else if (remoteMain && (await landedIn(link.path, head, remoteMain))) why = `already in ${remoteMain}`;
       else {
         const upstream = await tryGit(path, ["rev-parse", "--abbrev-ref", "@{u}"]);
-        if (upstream && (await tryGit(path, ["rev-list", "--count", "@{u}..HEAD"])) === "0") why = `pushed to ${upstream}`;
+        if (upstream && (await tryGit(path, ["rev-list", "--count", "@{u}..HEAD"])) === "0") {
+          if (inReview.has(path) && !idle) continue;
+          why = `pushed to ${upstream}`;
+        }
         else if (onBranch && quest) why = `left by ${aWord("quest")} that has ended`;
         else if (onBranch && idle) why = `unused since ${day(since)}`;
       }

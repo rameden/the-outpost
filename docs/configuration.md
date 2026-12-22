@@ -49,7 +49,7 @@ Everything in `camp/` is local to you and gitignored. The main files:
 | `camp/notes.json` | Your own notes (the Notes panel): off limits to the crew unless you put one in a message |
 | `camp/tickets.json` · `camp/packs.json` · `camp/night/` | The outpost's own tickets; theme packs you made; what each night shift left |
 | `camp/providers.json` · `camp/.token` | Credentials and the outpost's key: readable only by you, off limits to the crew |
-| `camp/gcal.json` · `camp/slack.json` · `camp/gateway.json` | Your Google Calendar sign-in; your Slack app's tokens; which Slack thread is which conversation. All three readable only by you and off limits to the crew |
+| `camp/gcal.json` · `camp/slack.json` · `camp/gateway.json` · `camp/gateway-runs.json` | Your Google Calendar sign-in; your Slack app's tokens; which Slack thread is which conversation; the threads still owed an answer, kept so a restart doesn't lose them. All four readable only by you and off limits to the crew |
 | `camp/linear.json` · `camp/figma.json` | Whose Linear and Figma are linked; their keys are kept like Jira's token |
 | `camp/bugreports/` · `camp/vectors.bin` | Bug reports recorded in the browser or sent in; the vectors memory is found by meaning with, rebuilt from the memory files when missing |
 | `camp/jira.json` | Whose Jira is linked. The API token itself is in your system's credential store (the macOS keychain or the Linux keyring), or in `camp/.env.secrets.json` where there is none. `OUTPOST_SECRETS=file` forces the file |

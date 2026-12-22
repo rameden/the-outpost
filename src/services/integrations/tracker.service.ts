@@ -15,7 +15,7 @@ export type TrackerId = "jira" | "linear";
 
 // ---------- A ticket's shapes ----------
 // A ticket in a list to pick from. type: Jira's issue type (Linear has none).
-export type TicketRef = { key: string; summary: string; status: string | null; type: string | null; updated: string | null; url: string };
+export type TicketRef = { key: string; summary: string; status: string | null; type: string | null; updated: string | null; created?: string; url: string };
 // What a ticket sits under: its epic, or for a sub-task (or a Linear sub-issue) its parent.
 export type TicketParent = { key: string; summary: string; type: string | null };
 // A ticket as a card. group: the three kinds of status (to do, in progress, done), whatever a

@@ -357,10 +357,14 @@ export async function switchBranch(linkName: string, name: string, create: boole
 // checks, reviews, comments on lines, and comments on the pull request. Returned as text that the
 // page sends to the crew when you click Bring in feedback, framed as reviewers' comments rather
 // than instructions, since anyone who can comment on the pull request wrote it. url: read that pull
-// request instead of the branch's (one the conversation opened from another branch: the watch's elsewhere).
+// request instead of the branch's (the watch's followedUrl). With it, a worktree that's gone is no
+// matter: the linked folder is asked from.
 export type PrFeedback = { url: string; number: number; title: string; failing: number; comments: number; text: string };
 export async function pullRequestFeedback(w: Pick<Workspace, "link" | "path">, url?: string): Promise<PrFeedback> {
-  const dir = await checked(w);
+  const link = findLink(w.link);
+  // Said here: a command run in a folder that's missing fails as if the program were.
+  if (link && !existsSync(link.path)) throw new Error(`The folder links/${w.link} points to isn't there any more (${link.path}), so the pull request can't be read from it.`);
+  const dir = url && link && !existsSync(w.path) ? link.path : await checked(w);
   const read = async (args: string[]) => {
     try { return await gh(args, { cwd: dir }); }
     catch (e: any) {

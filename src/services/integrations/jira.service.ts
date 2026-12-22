@@ -82,12 +82,12 @@ const MEDIA_HOST = /(^|\.)(atlassian\.com|atlassian\.net|atl-paas\.net)$/i;
 const mediaHost = (u: URL) => (u.protocol === "https:" && MEDIA_HOST.test(u.hostname)) || (anyHost() && (u.protocol === "http:" || u.protocol === "https:"));
 
 // ---------- The client ----------
-const ISSUE_FIELDS = ["summary", "description", "priority", "issuetype", "status", "labels", "reporter", "updated", "project", "parent"];
+const ISSUE_FIELDS = ["summary", "description", "priority", "issuetype", "status", "labels", "reporter", "created", "updated", "project", "parent"];
 export type JiraComment = { author?: { accountId?: string; displayName?: string }; body?: unknown; created?: string };
 export type JiraIssue = {
   id: string; key: string;
   fields: {
-    summary?: string; description?: unknown; labels?: string[]; updated?: string;
+    summary?: string; description?: unknown; labels?: string[]; created?: string; updated?: string;
     priority?: { name?: string } | null; issuetype?: { name?: string } | null; status?: { id?: string; name?: string; statusCategory?: { key?: string } } | null;
     reporter?: { displayName?: string } | null; assignee?: { accountId?: string; displayName?: string } | null; project?: { key?: string; name?: string } | null;
     // What the ticket sits under: the epic for a story or task, the story for a sub-task.
@@ -473,17 +473,17 @@ const MAX_PULLED = 60;
 function card(i: JiraIssue, url: string): TicketCard {
   const f = i.fields, cat = f.status?.statusCategory?.key;
   return {
-    key: i.key, summary: f.summary ?? "", status: f.status?.name ?? null, type: f.issuetype?.name ?? null, updated: f.updated ?? null, url,
+    key: i.key, summary: f.summary ?? "", status: f.status?.name ?? null, type: f.issuetype?.name ?? null, updated: f.updated ?? null, ...(f.created ? { created: f.created } : {}), url,
     group: cat === "done" ? "done" : cat === "indeterminate" ? "doing" : "todo",
     priority: f.priority?.name ?? null, assignee: f.assignee?.displayName ?? null, labels: f.labels ?? [], project: f.project?.key ?? null,
     epic: f.parent?.key ? { key: f.parent.key, summary: f.parent.fields?.summary ?? "", type: f.parent.fields?.issuetype?.name ?? null } : null,
   };
 }
 export type JiraPull = TicketPull & { jql: string; saved: string };
-// What the filter matches now. With `jql`, what that one would match instead (to try it before saving it).
-export async function pulledTickets(jql?: string): Promise<JiraPull> {
+// What the filter matches now, up to `limit`. With `jql`, what that one would match instead (to try it before saving it).
+export async function pulledTickets(jql?: string, limit = MAX_PULLED): Promise<JiraPull> {
   const c = client(), query = jql?.trim() || jiraFilter();
-  const { issues, more } = await c.page(query, MAX_PULLED);
+  const { issues, more } = await c.page(query, limit);
   return { jql: query, saved: jiraFilter(), tickets: issues.map((i) => card(i, c.issueUrl(i.key))), more };
 }
 // Keep a filter, once Jira has run it without complaint. An empty one goes back to the default.

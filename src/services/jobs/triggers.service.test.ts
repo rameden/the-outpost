@@ -44,7 +44,7 @@ let cut = 0;
 let duringRead: (() => void) | null = null; // something that happens in Linear while a look is reading it
 const asked: (string | undefined)[] = [];
 const sources = {
-  githubIssues: async () => [], githubPulls: async () => [], jiraTickets: async () => [], jiraText: async () => "", linearText: async () => "",
+  githubIssues: async () => ({ items: [] }), githubPulls: async () => ({ items: [] }), jiraTickets: async () => ({ items: [] }), jiraText: async () => "", linearText: async () => "",
   linearIssues: async (_filter: unknown, since?: string) => {
     asked.push(since);
     const hits = board.filter((i) => !since || i.updated >= since).sort((a, b) => b.updated.localeCompare(a.updated));
@@ -341,16 +341,17 @@ test("a trigger whose source fails backs off, up to half an hour, and a good rea
 // (hardening area 2: U5, UW1, F2, F4.) A Jira board as a stand-in, each ticket with when it last changed.
 const { cleanTrigger, pullItems, MAX_TRIES } = await import("./triggers.service.ts");
 const { addLink } = await import("../projects/links.service.ts");
-type Ticket = { id: string; updated?: string };
+type Ticket = { id: string; updated?: string; created?: string };
 let tickets: Ticket[] = [];
 let jiraDown = false;
+let jiraRoom = Infinity; // the most one look can read
 let pulls: any[] = [];
 const board2 = {
   ...sources,
-  jiraTickets: async () => { if (jiraDown) throw new Error("Jira didn't answer"); return tickets.map((k) => ({ id: k.id, title: k.id, url: `https://x.atlassian.net/browse/${k.id}`, body: "", jira: k.id, ...(k.updated ? { updated: k.updated } : {}) })); },
-  githubPulls: async (_link: string, describe: boolean, since?: (n: number) => string | undefined) => pullItems(pulls, describe, since),
+  jiraTickets: async () => { if (jiraDown) throw new Error("Jira didn't answer"); return { more: tickets.length > jiraRoom, items: tickets.slice(0, jiraRoom).map((k) => ({ id: k.id, title: k.id, url: `https://x.atlassian.net/browse/${k.id}`, body: "", jira: k.id, ...(k.updated ? { updated: k.updated } : {}), ...(k.created ? { created: k.created } : {}) })) }; },
+  githubPulls: async (_link: string, describe: boolean, since?: (n: number) => string | undefined) => ({ items: pullItems(pulls, describe, since), there: pulls.map((p) => p.number) }),
 };
-const jira = (more: Record<string, unknown> = {}) => { tickets = []; jiraDown = false; saveTriggers([{ name: "tickets", kind: "jira", task: "Fix it.", enabled: true, created: day(1), primed: true, seen: [], ...more } as any]); };
+const jira = (more: Record<string, unknown> = {}) => { tickets = []; jiraDown = false; jiraRoom = Infinity; saveTriggers([{ name: "tickets", kind: "jira", task: "Fix it.", enabled: true, created: day(1), primed: true, seen: [], ...more } as any]); };
 const look = async (hand?: (i: { id: string }) => Promise<unknown>) => (await pollTrigger(kept(), board2, hand)).map((i) => i.id);
 
 test("U5: an item whose start throws isn't seen: the card says so, and a later look tries it again", async () => {
@@ -492,5 +493,205 @@ test("F4: feedback followed by a push before the outpost reads it still starts a
   assert.deepEqual(await look(async () => {}), ["#7@m4"]);
   pulls = [pull({ heard: [c1, c3, c4], earlier: 3 })];
   assert.deepEqual(await look(async () => {}), [], "pushed after: nothing new");
+  saveTriggers([]);
+});
+
+// ---------- What was there before isn't new, whatever moves in or out of what a look can read ----------
+// (audit 12/21, DAT11.) GitHub's issues as a stand-in: the open ones with the label, newest made
+// first, as many as `room` at a time.
+type Open = { n: number; created: string; updated: string };
+let open: Open[] = [];
+let room = 30;
+const github = {
+  ...sources,
+  githubIssues: async () => ({ more: open.length > room, items: [...open].sort((a, b) => b.n - a.n).slice(0, room).map((i) => ({ id: `#${i.n}`, title: `Issue ${i.n}`, url: "", body: "", created: i.created, updated: i.updated })) }),
+};
+const madeOn = (n: number) => new Date(Date.UTC(2026, 2, 1) + n * 60_000).toISOString(); // in March, one a minute
+const watchIssues = async (count: number, more: Record<string, unknown> = {}) => {
+  const dir = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "outpost-issues-"));
+  open = Array.from({ length: count }, (_, k) => ({ n: k + 1, created: madeOn(k + 1), updated: madeOn(k + 1) }));
+  room = 30;
+  saveTriggers([{ name: "issues", kind: "github-issue", task: "Fix it.", enabled: true, created: day(1), since: day(1), link: addLink(dir, "read").name, label: "crew", ...more } as any]);
+};
+const peek = async (hand: (i: { id: string }) => Promise<unknown> = async () => {}) => (await pollTrigger(kept(), github, hand)).map((i) => i.id);
+const close = (...n: number[]) => { open = open.filter((i) => !n.includes(i.n)); };
+const soon = (ms = 1000) => new Date(Date.now() + ms).toISOString();
+
+test("DAT11: old issues that come into view as newer ones close are noted, not started; new ones start", async () => {
+  await watchIssues(35);
+  assert.deepEqual(await peek(), []);
+  assert.equal(kept().whole, false);
+  assert.deepEqual(await peek(), []);
+  close(20, 21);
+  assert.deepEqual(await peek(), [], "#4 and #5 were there all along");
+  assert.ok(kept().seen!.includes("#5"), "noted");
+  // Someone comments on one that's out of sight, and then it comes into view.
+  open.find((i) => i.n === 3)!.updated = soon();
+  close(22);
+  assert.deepEqual(await peek(), [], "a comment doesn't make an old issue new");
+  // A new one, and an old one given the label within what the look had read.
+  open.push({ n: 36, created: soon(), updated: soon() });
+  assert.deepEqual(await peek(), ["#36"]);
+  open.push({ n: 22, created: madeOn(22), updated: soon() });
+  assert.deepEqual(await peek(), [], "one it has had isn't had again");
+  // Everything fits again: from here on, whatever wasn't there on the last look is new.
+  open = open.slice(-10);
+  assert.deepEqual(await peek(), []);
+  assert.equal(kept().whole, true);
+  assert.equal(kept().floor, undefined);
+  open.push({ n: 90, created: "2025-01-01T00:00:00.000Z", updated: soon() });
+  assert.deepEqual(await peek(), ["#90"], "an old issue given the label");
+  saveTriggers([]);
+});
+
+test("DAT11: an old issue given the label starts work, if the look before read everything", async () => {
+  await watchIssues(3);
+  assert.deepEqual(await peek(), []);
+  open.push({ n: 40, created: "2025-01-01T00:00:00.000Z", updated: soon() });
+  assert.deepEqual(await peek(), ["#40"]);
+  saveTriggers([]);
+});
+
+test("DAT11: issues found new that wait their turn still start, whatever the floor has risen to", async () => {
+  await watchIssues(35);
+  assert.deepEqual(await peek(), []);
+  for (let n = 36; n <= 41; n++) open.push({ n, created: soon(n), updated: soon(n) });
+  assert.equal((await peek(async (i) => { if (i.id === "#41") throw new Error("no room"); })).length, 3);
+  assert.equal(kept().waiting?.length, 3);
+  // Two of them drop out of sight for a look, and the floor rises past them: they aren't lost.
+  room = 2;
+  assert.deepEqual(await peek(), ["#41"]);
+  room = 30;
+  assert.deepEqual((await peek()).sort(), ["#36", "#37"]);
+  assert.equal(kept().waiting, undefined);
+  assert.deepEqual(await peek(), []);
+  saveTriggers([]);
+});
+
+test("DAT11: a trigger kept from before starts nothing for the old issues it can now see", async () => {
+  await watchIssues(60, { primed: true, lastPoll: new Date().toISOString(), seen: Array.from({ length: 30 }, (_, k) => `#${60 - k}`) });
+  room = 500;
+  open.push({ n: 61, created: soon(), updated: soon() });
+  assert.deepEqual(await peek(), ["#61"], "#1 to #30 were there, out of its sight");
+  assert.equal(kept().whole, true);
+  saveTriggers([]);
+});
+
+test("DAT11: the same for a Jira filter that matches more than a look reads", async () => {
+  jira({ primed: false, since: day(1) });
+  jiraRoom = 3;
+  const old = (id: string, updated = OLD) => ({ id, created: OLD, updated });
+  tickets = [old("A-1"), old("A-2"), old("A-3"), old("A-4"), old("A-5")];
+  assert.deepEqual(await look(async () => {}), []);
+  tickets = [old("A-5", soon()), old("A-3"), old("A-4")]; // one edited comes first, two are done
+  assert.deepEqual(await look(async () => {}), []);
+  assert.equal(kept().whole, true);
+  tickets = [{ id: "A-6", created: soon(), updated: soon() }, old("A-0", OLD)];
+  assert.deepEqual((await look(async () => {})).sort(), ["A-0", "A-6"], "everything was read last time, so a ticket that comes to match is new, however old");
+});
+
+test("a Jira trigger on the camp's own filter notes what a changed filter brings in", async () => {
+  const { setJiraFilter } = await import("../outposts/settings.service.ts");
+  try {
+    jira();
+    tickets = [{ id: "APP-1", updated: OLD }];
+    assert.deepEqual(await look(async () => {}), ["APP-1"], "kept from before: the filter as it is");
+    setJiraFilter("project = WEB");
+    tickets = [{ id: "WEB-1", updated: soon() }, { id: "WEB-2", updated: OLD }];
+    assert.deepEqual(await look(async () => {}), [], "there under the new filter all along");
+    tickets.push({ id: "WEB-3" });
+    assert.deepEqual(await look(async () => {}), ["WEB-3"]);
+    // One with its own filter doesn't mind.
+    jira({ jql: "project = APP" });
+    tickets = [];
+    await look(async () => {});
+    setJiraFilter("");
+    tickets = [{ id: "APP-2" }];
+    assert.deepEqual(await look(async () => {}), ["APP-2"]);
+  } finally { setJiraFilter(""); }
+});
+
+test("DAT11: an old pull request that comes back into view brings only what was said since", async () => {
+  const dir = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "outpost-prs-"));
+  saveTriggers([{ name: "my-prs", kind: "github-pr", task: "Address it.", enabled: true, created: day(1), since: day(1), link: addLink(dir, "read").name } as any]);
+  const old = said("ben", OLD, "Rename the button.");
+  const pr = (number: number, more: Record<string, unknown> = {}) => pull({ number, created: OLD, ...more });
+  pulls = [pr(7)];
+  assert.deepEqual(await look(async () => {}), []);
+  // #5, untouched since March, comes into view: a bot commented on it.
+  pulls = [pr(7), pr(5, { said: [old], heard: [old], mark: "m5" }), pr(4, { failing: ["test"], mark: "m4" })];
+  assert.deepEqual(await look(async () => {}), [], "nothing was said since the trigger began watching");
+  // #3 comes into view because someone said something, #2 because a push to it failed its checks, and #8 was only just opened.
+  const now = said("ben", soon(), "And the colour.");
+  pulls = [...pulls, pr(3, { said: [old, now], heard: [old, now], mark: "m3" }), pr(2, { failing: ["test"], pushed: soon(), mark: "m2" }), pr(8, { created: soon(), failing: ["test"], mark: "m8" })];
+  assert.deepEqual((await look(async () => {})).sort(), ["#2@m2", "#3@m3", "#8@m8"]);
+  // One that has been in view all along goes by its mark, as before.
+  pulls = pulls.map((p) => (p.number === 7 ? pr(7, { failing: ["test"], mark: "m7" }) : p));
+  assert.deepEqual(await look(async () => {}), ["#7@m7"]);
+  saveTriggers([]);
+});
+
+test("DAT11: checks that failed while a pull request was out of view start work when it comes back, once", async () => {
+  const dir = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "outpost-prs-"));
+  saveTriggers([{ name: "my-prs", kind: "github-pr", task: "Address it.", enabled: true, created: day(1), since: day(1), link: addLink(dir, "read").name } as any]);
+  // Its latest commit was made in March and pushed today, so its time says nothing of when a check failed.
+  const seven = (more: Record<string, unknown> = {}) => pull({ created: OLD, pushed: OLD, ...more });
+  const go = () => look(async () => {});
+  pulls = [seven()];
+  await go();
+  pulls = [seven({ pending: 2 })];
+  assert.deepEqual(await go(), []);
+  pulls = [];
+  assert.deepEqual(await go(), []);
+  pulls = [seven({ failing: ["test"], failedAt: soon(-1000), mark: "m1" })];
+  assert.deepEqual(await go(), ["#7@m1"]);
+  assert.deepEqual(kept().checks, { 7: ["aaa111aaa111:test"] });
+  // Gone and back with the same check failing: its mark moved because a comment was resolved, and nothing is new.
+  pulls = []; await go();
+  assert.deepEqual(kept().checks, { 7: ["aaa111aaa111:test"] }, "kept while it's out of view");
+  pulls = [seven({ failing: ["test"], mark: "m2" })];
+  assert.deepEqual(await go(), []);
+  // Back with another one failing, and then with the same ones on a new commit.
+  pulls = []; await go();
+  pulls = [seven({ failing: ["test", "lint"], mark: "m3" })];
+  assert.deepEqual(await go(), ["#7@m3"]);
+  pulls = []; await go();
+  pulls = [seven({ head: "bbb222bbb222bbb", failing: ["test"], mark: "m4" })];
+  assert.deepEqual(await go(), ["#7@m4"]);
+  // Passing in view, so the next failure on it is new.
+  pulls = [seven({ head: "bbb222bbb222bbb" })]; await go();
+  assert.deepEqual(kept().checks, {});
+  // Never seen before: by when the check failed, not by its commit.
+  pulls = [...pulls, seven({ number: 5, failing: ["test"], failedAt: soon(-1000), mark: "m5" }), seven({ number: 4, failing: ["test"], failedAt: OLD, mark: "m6" })];
+  assert.deepEqual(await go(), ["#5@m5"]);
+  saveTriggers([]);
+});
+
+test("a check that failed after the trigger was made counts on its first good look, one from before doesn't", async () => {
+  const dir = (await import("node:fs")).mkdtempSync((await import("node:path")).join((await import("node:os")).tmpdir(), "outpost-prs-"));
+  saveTriggers([{ name: "my-prs", kind: "github-pr", task: "Address it.", enabled: true, created: soon(-60_000), since: soon(-60_000), link: addLink(dir, "read").name } as any]);
+  pulls = [pull({ created: OLD, failing: ["test"], failedAt: soon(-1000), mark: "m1" }), pull({ number: 6, created: OLD, failing: ["test"], failedAt: OLD, mark: "m2" })];
+  assert.deepEqual(await look(async () => {}), ["#7@m1"]);
+  saveTriggers([]);
+});
+
+test("DAT11: a trigger kept from before whose source fails first still starts what was made since its last good read", async () => {
+  const hour = 3_600_000, seen = Array.from({ length: 30 }, (_, k) => `#${60 - k}`);
+  const failing = { ...github, githubIssues: async () => { throw new Error("HTTP 502"); } };
+  // Its last look, three hours ago, was a good one; then GitHub fails on this version.
+  await watchIssues(60, { primed: true, lastPoll: soon(-3 * hour), seen });
+  room = 500;
+  open.push({ n: 61, created: soon(-2 * hour), updated: soon(-2 * hour) });
+  open.find((i) => i.n === 5)!.updated = soon(-4 * hour);
+  for (let k = 0; k < 2; k++) assert.deepEqual(await pollTrigger(kept(), failing, async () => {}), []);
+  assert.deepEqual(await peek(), ["#61"]);
+  assert.equal(kept().lastGood, undefined, "not needed once a look read everything");
+  // It was failing before this version came: when it last read them isn't known, only what it had by then.
+  await watchIssues(60, { primed: true, lastPoll: soon(-60_000), lastError: "HTTP 502", seen });
+  room = 500;
+  open.push({ n: 61, created: soon(-2 * hour), updated: soon(-2 * hour) });
+  open.find((i) => i.n === 5)!.updated = soon(-4 * hour);
+  assert.deepEqual(await pollTrigger(kept(), failing, async () => {}), []);
+  assert.deepEqual(await peek(), ["#61"], "#5 was there, out of its sight");
   saveTriggers([]);
 });

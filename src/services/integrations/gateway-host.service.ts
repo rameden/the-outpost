@@ -9,10 +9,11 @@ import { getProject, markConversationVia, projectOf } from "../projects/conversa
 import { giveFeedback } from "../memory/feedback.service.js";
 import { describeJobs } from "../jobs/jobs.service.js";
 import { formatQuests, isWork, recentQuests } from "../../stores/questlog.store.js";
-import { allTurns } from "../../stores/threads.store.js";
+import { allTurns, carriedOnBy, cutOffStatus, turnOf } from "../../stores/threads.store.js";
+import { stoppedByYou } from "../../stores/runchain.store.js";
 import { say, w } from "../crew/words.service.js";
 import { helpText } from "../../shared/commands.js";
-import { confidentialNote, type CommandCtx, type GatewayHandlers, type Host } from "./gateway.service.js";
+import { confidentialNote, type CommandCtx, type GatewayHandlers, type Host, type Outcome } from "./gateway.service.js";
 
 // A confidential project (web: careful, or off): nothing from it is posted to a chat app.
 export const isConfidential = (web: string | undefined) => web === "careful" || web === "off";
@@ -66,7 +67,22 @@ function latestRun(conversation: string): string | undefined {
   return conversation;
 }
 
-export function gatewayHost(o: { base: string; token: string; busy: (conversation: string) => boolean; label?: string }): Host {
+// How a run ended, as its turn has it. The outpost closing ends a run as "stopped" too, or leaves it
+// "interrupted": those have no last word until they're picked up, where one you stopped has had it.
+// left: whether a run that was cut off waits for someone to resume it. Only asked of one that was.
+export function runOutcome(run: string, left: (run: string) => boolean = () => false): Outcome | undefined {
+  const by = carriedOnBy(run);
+  if (by) return { by };
+  const t = turnOf(run);
+  if (!t) return undefined;
+  if (cutOffStatus(t.status) || (t.status === "stopped" && !stoppedByYou(t.thread, run))) return t.status !== "running" && left(run) ? { left: true } : undefined;
+  // (A failure is kept with what it had said by then, which isn't posted when it fails either.)
+  const why = t.status === "error" ? t.reply.match(/^\[Failed: ([\s\S]*?)\](?:\n|$)/)?.[1] : undefined;
+  return { status: t.status, text: why ?? t.reply };
+}
+
+// left: whether a run a restart cut off is waiting to be resumed by hand (queue.service.ts, leftForYou).
+export function gatewayHost(o: { base: string; token: string; busy: (conversation: string) => boolean; left?: (run: string) => boolean; label?: string }): Host {
   const label = o.label ?? "Slack";
   return {
     async send(req) {
@@ -86,6 +102,7 @@ export function gatewayHost(o: { base: string; token: string; busy: (conversatio
     busy: o.busy,
     confidential: (conversation) => isConfidential(projectOf(conversation).settings?.web),
     mark: (conversation, via) => markConversationVia(conversation, via),
+    outcome: (run) => runOutcome(run, o.left),
     handlers: gatewayHandlers(label),
     fill: say,
   };

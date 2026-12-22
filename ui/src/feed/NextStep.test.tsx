@@ -40,3 +40,29 @@ test("of several worktrees, the one that couldn't be read comes before those wit
   render(<WorkStrip worktrees={[ws, { ...ws, link: "lib", path: "/w/lib" }]} prs={[]} {...common} onShowRepos={() => {}} />);
   await waitFor(() => expect(screen.getByText("Couldn't find out what has changed here.")).toBeTruthy());
 });
+
+const open7 = (over = {}) => ({ conversation: "c1", link: "app", path: ws.path, branch: "outpost/x", number: 7, url: "https://example.test/7", title: "T", state: "OPEN", failing: 0, pending: 0, comments: 1, review: null, conflicts: false, checked: "", attention: true, ...over }) as never;
+
+test("an open pull request keeps its strip when its worktree is gone; one that has ended doesn't", async () => {
+  asked.mockResolvedValue(read({ exists: false, branch: "" }) as never);
+  const { rerender, container } = render(<NextStep ws={ws} pr={open7()} {...common} />);
+  await screen.findByText("Pull request #7: 1 comment.");
+  await waitFor(() => expect(asked).toHaveBeenCalled());
+  expect(screen.getByRole("button", { name: "Bring in feedback" })).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "More" })).toBeNull()); // no folder to remove, commit or push from
+  rerender(<NextStep ws={ws} pr={open7({ state: "CLOSED" })} {...common} />);
+  await waitFor(() => expect(container.innerHTML).toBe(""));
+});
+
+test("a pull request the conversation has moved on from has a line of its own while there's something new on it", async () => {
+  asked.mockImplementation((async (path: string) => read({ exists: !path.includes("x%237") })) as never);
+  const past = { path: "/w/x#7" }, strip = (pr: never) => <WorkStrip conversation="c1" worktrees={[ws]} prs={[pr]} {...common} onShowRepos={() => {}} />;
+  const { rerender } = render(strip(open7(past)));
+  await screen.findByText("Pull request #7: 1 comment.");
+  expect(screen.getByRole("button", { name: "Bring in feedback" })).toBeTruthy();
+  await screen.findByText("Nothing has changed here yet."); // the worktree it's in now, as ever
+  rerender(strip(open7({ ...past, attention: false })));
+  expect(screen.queryByText(/Pull request #7/)).toBeNull();
+  rerender(strip(open7({ ...past, conversation: "another" })));
+  expect(screen.queryByText(/Pull request #7/)).toBeNull();
+});

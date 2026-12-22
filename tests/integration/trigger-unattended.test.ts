@@ -69,7 +69,7 @@ const planAndShell = (b: any): Reply => {
 test("work a trigger fires runs unattended: no card goes up, the refusal is reported, and the slot is free for the next firing", async () => {
   script = planAndShell;
   let items = [{ id: "#1", title: "Add left-pad", url: "https://example.com/1", body: "Please add left-pad." }];
-  defaultSources.githubIssues = async () => items;
+  defaultSources.githubIssues = async () => ({ items });
   saveTriggers([{ name: "issues", kind: "github-issue", task: "Do what the issue asks.", enabled: true, created: new Date().toISOString(), link: link.name, label: "crew", primed: true, seen: [] }]);
 
   await pollTriggers();

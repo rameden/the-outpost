@@ -5,11 +5,11 @@
 // on once. Nothing here reaches the network.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("gateway");
-const { Gateway, memoryStore, fileStore, trimTo, approvalNote, questionNote, confidentialNote, trimNote } = await import("./gateway.service.ts");
+const { Gateway, memoryStore, fileStore, leftNote, GATEWAY_RUNS_PATH, trimTo, approvalNote, questionNote, confidentialNote, trimNote } = await import("./gateway.service.ts");
 const { SlackSocket, toInbound, toMrkdwn, saveSlack, slackStatus, startSlackGateway, stopSlackGateway, SLACK_PATH, SLACK_LIMIT, BACKOFF_START, BACKOFF_MAX } = await import("./slack.service.ts");
 const { gatewayHandlers, isConfidential } = await import("./gateway-host.service.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
@@ -17,10 +17,11 @@ after(() => rl.close()); // (the terminal's line reader, opened when tools.tool.
 type CampEvent = import("../run/events.service.ts").CampEvent;
 type Host = import("./gateway.service.ts").Host;
 type Inbound = import("./gateway.service.ts").Inbound;
+type Outcome = import("./gateway.service.ts").Outcome;
 
 const tick = () => new Promise((r) => setImmediate(r));
 async function until(cond: () => boolean, what = "it") {
-  for (let i = 0; i < 500 && !cond(); i++) await tick();
+  for (const end = Date.now() + 5_000; !cond() && Date.now() < end;) await tick(); // by the clock: how long a tick takes depends on the machine
   assert.ok(cond(), `waited for ${what}`);
 }
 
@@ -29,6 +30,7 @@ function fakeHost(o: { confidential?: Set<string>; refuse?: string } = {}) {
   const sent: { text: string; replyTo?: string; project?: string }[] = [];
   const runs = new Map<string, string>(); // run → its conversation
   const marked: [string, string][] = [];
+  const outcomes = new Map<string, Outcome>(); // what the records say of how a run ended
   const listeners = new Set<(e: CampEvent) => void>();
   let n = 0;
   const handled: string[] = [];
@@ -47,6 +49,7 @@ function fakeHost(o: { confidential?: Set<string>; refuse?: string } = {}) {
     busy: () => false,
     confidential: (c) => !!o.confidential?.has(c),
     mark: (c, via) => void marked.push([c, via]),
+    outcome: (run) => outcomes.get(run),
     handlers: {
       help: () => "the commands", good: (_a, ctx) => { handled.push(`good ${ctx.lastRun}`); return "👍 Noted."; },
       bad: () => "👎 Noted.", diff: () => "no changes", log: () => "log", jobs: () => "jobs",
@@ -54,7 +57,7 @@ function fakeHost(o: { confidential?: Set<string>; refuse?: string } = {}) {
     },
   };
   const emit = (e: Partial<CampEvent> & { type: string }) => { for (const fn of listeners) fn({ time: "", seq: 0, ...e } as CampEvent); };
-  return { host, sent, runs, marked, emit, handled, listeners };
+  return { host, sent, runs, marked, outcomes, emit, handled, listeners };
 }
 function gatewayWith(h: ReturnType<typeof fakeHost>, rules = { users: ["UALLOWED"], channel: "CTEAM" } as { users: string[]; channel?: string; project?: string }, limit = 4000) {
   const posted: { channel: string; thread: string; text: string }[] = [];
@@ -400,7 +403,234 @@ test("settings: away from this machine it can be turned off or narrowed, never o
   assert.deepEqual(slackStatus(), { on: false, appToken: false, botToken: false, users: [], channel: "", project: "", state: "off", error: null, team: null, bot: null });
 });
 
+// ---------- Across a restart, or a time the app can't be reached ----------
+// A gateway on a store (each start makes both afresh, from the files), whose posts can be refused.
+function started(h: ReturnType<typeof fakeHost>, o: { store?: ReturnType<typeof fileStore>; users?: string[]; refuse?: () => boolean; retryMs?: number[] } = {}) {
+  const posted: { channel: string; thread: string; text: string }[] = [];
+  const gw = new Gateway({ provider: "slack", label: "Slack", host: h.host, rules: () => ({ users: o.users ?? ["UALLOWED"] }), limit: 4000, store: o.store ?? fileStore(), ...(o.retryMs ? { retryMs: o.retryMs } : {}),
+    post: async (p, text) => { if (o.refuse?.()) throw new Error("Slack said no"); posted.push({ ...p, text }); } });
+  return { gw, posted };
+}
+const owed = () => Object.keys(JSON.parse(readFileSync(GATEWAY_RUNS_PATH, "utf8")));
+beforeEach(() => rmSync(GATEWAY_RUNS_PATH, { force: true }));
+
+test("a request that was waiting when the outpost restarted is answered in its thread", async () => {
+  const h = fakeHost();
+  const first = started(h);
+  await first.gw.receive(msg({ thread: "7.1", text: "a secret-ish question" }));
+  assert.deepEqual(owed(), ["run-1"]);
+  assert.ok(!readFileSync(GATEWAY_RUNS_PATH, "utf8").includes("secret-ish"), "ids only");
+  assert.equal(statSync(GATEWAY_RUNS_PATH).mode & 0o777, 0o600);
+  first.gw.stop();
+  const next = started(h);
+  next.gw.catchUp();
+  await tick();
+  assert.deepEqual(next.posted, [], "it hasn't ended");
+  h.emit({ type: "expedition_end", id: "run-1", status: "done", text: "Here it is." });
+  await until(() => next.posted.length === 1, "the answer");
+  assert.deepEqual(next.posted[0], { channel: "D1", thread: "7.1", text: "Here it is." });
+  assert.deepEqual(first.posted, []);
+  await until(() => owed().length === 0, "its place let go of");
+});
+
+test("a run that took a cut-off one up answers in its thread, however often it's cut off and whether or not the gateway was there to hear it", async () => {
+  const h = fakeHost();
+  const first = started(h);
+  await first.gw.receive(msg({ thread: "8.1" }));
+  first.gw.stop();
+  // Heard: the run is carried on while the gateway listens.
+  const second = started(h);
+  h.emit({ type: "carried_on", id: "run-1", by: "later-1", expeditionId: "run-1" });
+  assert.deepEqual(owed(), ["later-1"]);
+  second.gw.stop();
+  // Not heard: carried on twice more, and ended, before this one was there.
+  h.outcomes.set("later-1", { by: "later-2" });
+  h.outcomes.set("later-2", { by: "later-3" });
+  h.outcomes.set("later-3", { status: "done", text: "Finished at last." });
+  const third = started(h);
+  third.gw.catchUp();
+  await until(() => third.posted.length === 1, "the answer");
+  assert.deepEqual(third.posted.map((p) => [p.thread, p.text]), [["8.1", "Finished at last."]]);
+  h.emit({ type: "expedition_end", id: "later-3", status: "done", text: "Finished at last." });
+  third.gw.catchUp();
+  await tick();
+  assert.equal(third.posted.length, 1, "once");
+});
+
+test("a run left for someone to resume says so once; its answer comes when it has been", async () => {
+  const h = fakeHost();
+  const first = started(h);
+  await first.gw.receive(msg({ thread: "9.1" }));
+  first.gw.stop();
+  h.outcomes.set("run-1", { left: true });
+  const next = started(h);
+  next.gw.catchUp(); next.gw.catchUp();
+  await tick();
+  assert.deepEqual(next.posted.map((p) => p.text), [leftNote()]);
+  h.emit({ type: "carried_on", id: "run-1", by: "resumed", expeditionId: "run-1" });
+  h.emit({ type: "expedition_end", id: "resumed", status: "done", text: "Done now." });
+  await until(() => next.posted.length === 2, "the answer");
+  assert.deepEqual(next.posted.map((p) => [p.thread, p.text]), [["9.1", leftNote()], ["9.1", "Done now."]]);
+});
+
+test("an answer the app refused is posted when it's next connected, and given up on after a few tries", async () => {
+  const h = fakeHost();
+  let down = true;
+  const a = started(h, { refuse: () => down });
+  await a.gw.receive(msg({ thread: "10.1" }));
+  h.outcomes.set("run-1", { status: "done", text: "Kept." });
+  h.emit({ type: "expedition_end", id: "run-1", status: "done", text: "Kept." });
+  await tick(); await tick();
+  assert.deepEqual(owed(), ["run-1"]);
+  down = false;
+  a.gw.catchUp();
+  await until(() => a.posted.length === 1, "the answer");
+  assert.equal(a.posted[0].text, "Kept.");
+  await until(() => owed().length === 0, "its place let go of");
+  // One that is never taken stops being tried.
+  down = true;
+  await a.gw.receive(msg({ thread: "10.2" }));
+  h.outcomes.set("run-2", { status: "done", text: "Never." });
+  for (let i = 0; i < 6; i++) { a.gw.catchUp(); await tick(); await tick(); }
+  assert.deepEqual(owed(), []);
+});
+
+test("an answer the app refused is tried again by itself, a few times, and kept for the next connection after that", async () => {
+  const h = fakeHost();
+  let tries = 0, takes = 3;
+  const a = started(h, { refuse: () => ++tries < takes, retryMs: [5, 5, 5] });
+  await a.gw.receive(msg({ thread: "14.1" }));
+  h.emit({ type: "expedition_end", id: "run-1", status: "done", text: "Third time." });
+  await until(() => a.posted.length === 1, "the answer, with no reconnect");
+  assert.deepEqual([tries, a.posted[0].text], [3, "Third time."]);
+  await until(() => owed().length === 0, "its place let go of");
+  // Refused every time: it stops trying, and the next connection begins again.
+  tries = 0; takes = Infinity;
+  await a.gw.receive(msg({ thread: "14.2" }));
+  h.outcomes.set("run-2", { status: "done", text: "Later." });
+  h.emit({ type: "expedition_end", id: "run-2", status: "done", text: "Later." });
+  await until(() => tries === 4, "the tries");
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(tries, 4, "bounded");
+  assert.deepEqual(owed(), ["run-2"]);
+  takes = 0;
+  a.gw.catchUp();
+  await until(() => a.posted.length === 2, "the answer");
+  // A gateway that has been stopped tries nothing more.
+  tries = 0; takes = Infinity;
+  await a.gw.receive(msg({ thread: "14.3" }));
+  h.emit({ type: "expedition_end", id: "run-3", status: "done", text: "No." });
+  await until(() => tries === 1, "the first try");
+  a.gw.stop();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(tries, 1);
+});
+
+test("the note that a run waits to be resumed is tried again too when the app refuses it", async () => {
+  const h = fakeHost();
+  let tries = 0;
+  const a = started(h, { refuse: () => ++tries < 3, retryMs: [5, 5, 5] });
+  await a.gw.receive(msg({ thread: "15.1" }));
+  h.outcomes.set("run-1", { left: true });
+  a.gw.catchUp();
+  await until(() => a.posted.length === 1, "the note");
+  a.gw.catchUp();
+  await tick();
+  assert.deepEqual(a.posted.map((p) => p.text), [leftNote()]);
+  assert.deepEqual(owed(), ["run-1"]);
+});
+
+test("the answer goes by the rules as they are when it's posted: nobody taken off the list, nothing confidential", async () => {
+  const confidential = new Set<string>();
+  const h = fakeHost({ confidential });
+  const first = started(h);
+  await first.gw.receive(msg({ thread: "11.1" }));
+  await first.gw.receive(msg({ thread: "11.2" }));
+  first.gw.stop();
+  h.outcomes.set("run-1", { status: "done", text: "private" });
+  const off = started(h, { users: ["USOMEONE"] });
+  off.gw.catchUp();
+  await tick();
+  assert.deepEqual(off.posted, []);
+  assert.deepEqual(owed(), ["run-2"], "and it isn't owed any more");
+  off.gw.stop();
+  confidential.add("run-2");
+  h.outcomes.set("run-2", { status: "done", text: "private" });
+  const next = started(h);
+  next.gw.catchUp();
+  await until(() => next.posted.length === 1, "the note");
+  assert.equal(next.posted[0].text, confidentialNote("Slack"));
+});
+
+test("a settings change while a request is being worked on doesn't lose its answer", async () => {
+  const h = fakeHost();
+  const store = fileStore();
+  const before = started(h, { store });
+  await before.gw.receive(msg({ thread: "12.1" }));
+  before.gw.stop();
+  const after = started(h, { store });
+  h.emit({ type: "expedition_end", id: "run-1", status: "done", text: "Still here." });
+  await until(() => after.posted.length === 1, "the answer");
+});
+
+test("a file of owed answers that can't be read or is nonsense costs nothing but what was in it", async () => {
+  writeFileSync(GATEWAY_RUNS_PATH, JSON.stringify({ a: null, b: { place: "x" }, c: { provider: "slack", place: { channel: "D1", thread: "1.1" }, sender: "UALLOWED", direct: true, conversation: "c", at: Date.now() - 30 * 24 * 60 * 60_000 } }));
+  const h = fakeHost();
+  h.outcomes.set("c", { status: "done", text: "a month old" });
+  const one = started(h);
+  one.gw.catchUp();
+  await tick();
+  assert.deepEqual(one.posted, []);
+  one.gw.stop();
+  chmodSync(GATEWAY_RUNS_PATH, 0o000);
+  const two = started(h);
+  await two.gw.receive(msg({ thread: "13.1" }));
+  h.emit({ type: "expedition_end", id: "run-1", status: "done", text: "Answered." });
+  await until(() => two.posted.length === 1, "the answer");
+  chmodSync(GATEWAY_RUNS_PATH, 0o600);
+  assert.ok(readFileSync(GATEWAY_RUNS_PATH, "utf8").includes('"b"'), "and it wasn't written over");
+});
+
 // ---------- All of it together ----------
+test("what ended while Slack was away is posted when it connects", async () => {
+  FakeSocket.all.length = 0;
+  const slack = fakeSlack();
+  const h = fakeHost();
+  const store = memoryStore();
+  store.runs.set("was", { provider: "slack", place: { channel: "D1", thread: "55.1" }, sender: "U0ALLOWED", direct: true, conversation: "was", at: Date.now() });
+  h.outcomes.set("was", { status: "done", text: "While you were out." });
+  saveSlack({ ...TOKENS, users: "U0ALLOWED", on: true }, { here: true });
+  startSlackGateway(h.host, slack.deps, store);
+  await until(() => FakeSocket.all.length === 1, "the socket");
+  assert.equal(slack.calls.filter((c) => c.method === "chat.postMessage").length, 0);
+  FakeSocket.all[0].receive({ type: "hello" });
+  await until(() => slack.calls.some((c) => c.method === "chat.postMessage"), "the answer");
+  const post = slack.calls.find((c) => c.method === "chat.postMessage")!;
+  assert.deepEqual([post.body.channel, post.body.thread_ts, post.body.text], ["D1", "55.1", "While you were out."]);
+  saveSlack({ on: false }, { here: true });
+  stopSlackGateway();
+});
+
+test("turning Slack off lets go of the answers owed in it; a closing outpost or another setting doesn't", async () => {
+  FakeSocket.all.length = 0;
+  const slack = fakeSlack();
+  const h = fakeHost();
+  const store = memoryStore();
+  const owe = (provider: string) => store.runs.set(`${provider}-run`, { provider, place: { channel: "D1", thread: "56.1" }, sender: "U0ALLOWED", direct: true, conversation: "c", at: Date.now() });
+  owe("slack"); owe("other");
+  saveSlack({ ...TOKENS, users: "U0ALLOWED", on: true }, { here: true });
+  startSlackGateway(h.host, slack.deps, store);
+  stopSlackGateway();
+  saveSlack({ users: "U0ALLOWED U0SECOND" }, { here: true });
+  assert.deepEqual(store.runs.all().map(([r]) => r), ["slack-run", "other-run"]);
+  saveSlack({ on: false }, { here: true });
+  assert.deepEqual(store.runs.all().map(([r]) => r), ["other-run"]);
+  owe("slack");
+  saveSlack({ disconnect: true }, { here: true });
+  assert.deepEqual(store.runs.all().map(([r]) => r), ["other-run"]);
+  stopSlackGateway();
+});
+
 test("turned on, a message from Slack becomes a request and the answer goes back in its thread, in Slack's markup", async () => {
   const slack = fakeSlack();
   const h = fakeHost();

@@ -88,7 +88,7 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
       {/* Where its branch stands and the next step: one strip, however many repositories it worked in
           (each repository's own is on its row in Files); none while it has nothing to step through. */}
       {conversation && (
-        <WorkStrip worktrees={worktrees} prs={S?.prs ?? []} running={running} status={conversation.status}
+        <WorkStrip conversation={conversation.id} worktrees={worktrees} prs={S?.prs ?? []} running={running} status={conversation.status}
           title={conversation.title} ticket={theirs?.key} lastRun={conversation.expeditions.at(-1)}
           refresh={stepLooks} onChanged={stepChanged} onShowRepos={onShowRepos} />
       )}

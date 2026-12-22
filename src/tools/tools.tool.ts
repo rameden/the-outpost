@@ -102,7 +102,7 @@ const PRIVATE_CAMP_FILES = new Set([
   "mcp-auth.json", // which authorization server each remote MCP server signs you in with, and the scopes granted (the tokens are in the credential store)
   "mcp-pins.json", // each MCP server's tools as you accepted them: a crew member that could write it could accept a changed tool for you
   "linear.json", "figma.json", // who's linked to Linear and to Figma: their name, email and organisation (the key and token are in the credential store)
-  "slack.json", "gateway.json", // slack.json says who may talk to your Slack app (and, in one written before its tokens went to secrets.service.ts, the tokens); gateway.json which Slack thread is which conversation
+  "slack.json", "gateway.json", "gateway-runs.json", // slack.json says who may talk to your Slack app (and, in one written before its tokens went to secrets.service.ts, the tokens); gateway.json which Slack thread is which conversation, and gateway-runs.json where each answer still owed goes
   ".env.secrets.json", // where secrets.service.ts keeps a token on a machine with no credential store of its own (its .env name already hides it; this says so twice)
   ".token", // mission control's access token: with it, a command could drive the camp as you
   ".chart-key", // the star chart's key, for when it's reached from another machine: with it, a page could start outposts and sign in to them

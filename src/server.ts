@@ -36,7 +36,7 @@ import { isMae, sh } from "./services/jobs/watcher.service.js";
 import { keepsReleaseNotes, startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode } from "./services/outposts/signin.service.js";
 import { endStreams, startLiveFeed } from "./services/run/livefeed.service.js";
-import { closeQueue, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
+import { closeQueue, leftForYou, restoreQueue, runningWork, threadBusy } from "./services/run/queue.service.js";
 import { sweepOrphans } from "./services/run/procs.service.js";
 import { sweepForeground } from "./services/run/foreground.service.js";
 import { movedAsideAtStart, sweepGitLooks } from "./services/run/sandbox.service.js";
@@ -145,9 +145,9 @@ let closing = false;
 function shutDown(signal: string) {
   if (closing) process.exit(1); // asked twice: go now
   closing = true;
+  stopSlackGateway(); // ahead of the queue: the runs it stops are picked up at the next start, and answered then
   const { stopped, waiting } = closeQueue();
   if (stopped.length || waiting) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${waiting} waiting. ${waiting ? "What's waiting goes back in the queue when you start again. " : ""}${stopped.length ? (pickUpMode() === "on" ? "What was running is picked up when you start again." : 'Reply "resume" in a conversation to pick its work back up.') : ""}`);
-  stopSlackGateway();
   coolVelocity();
   endStreams();
   endBrowser();
@@ -204,7 +204,7 @@ server.listen(PORT, ACCESS.listen, () => {
   console.log(`   ${PRINT_CODES ? "Press Enter here for another sign-in link. " : ""}Scheduled jobs run while this is open. Ctrl+C to ${word("close")}.`);
   void announceRuntime();
   // Slack, if it's on (Settings → Connectors): its requests come in here like the page's.
-  startSlackGateway(gatewayHost({ base: `http://${ACCESS.listen === "0.0.0.0" ? "127.0.0.1" : ACCESS.listen}:${PORT}`, token: TOKEN, busy: (t) => threadBusy(t) }));
+  startSlackGateway(gatewayHost({ base: `http://${ACCESS.listen === "0.0.0.0" ? "127.0.0.1" : ACCESS.listen}:${PORT}`, token: TOKEN, busy: (t) => threadBusy(t), left: leftForYou }));
 });
 
 // Enter in the camp's terminal: a sign-in link for another browser (or after clearing this one's storage).

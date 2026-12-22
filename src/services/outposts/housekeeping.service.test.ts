@@ -208,6 +208,31 @@ test("a worktree with files git ignores isn't offered: the report names them, an
   assert.ok(!existsSync(w.path));
 });
 
+test("a pushed worktree isn't offered while its pull request is open, until it's idle", async () => {
+  const remote = join(repo + "-remote.git");
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  git(repo, "remote", "add", "review", remote);
+  const w = Object.values(await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "in review", "feed0002"))[0];
+  writeFileSync(join(w.path, "r.txt"), "r"); git(w.path, "add", "-A"); git(w.path, "commit", "-qm", "r");
+  git(w.path, "push", "-q", "-u", "review", w.branch);
+  const path = realpathSync.native(w.path);
+  const why = async (now?: number) => (await hk.findings("worktrees", now)).flatMap((f) => f.items).find((i) => i.includes(path)) ?? "";
+  const pr = (state: string) => writeFileSync("camp/prwatch.json", JSON.stringify({ prs: { [w.path]: { conversation: "t-review", link: link.name, path: w.path, branch: w.branch, number: 3, url: "https://github.com/o/r/pull/3",
+    title: "In review", state, failing: 0, pending: 0, comments: 0, review: null, conflicts: false, checked: new Date().toISOString() } } }));
+  pr("OPEN");
+  assert.equal(await why(), "");
+  assert.match(await why(Date.now() + 15 * DAY), /pushed to review\//, "nobody has come back to it");
+  // One the worktree has moved on from holds it too: it's on a line of its own, whose path is no folder.
+  const { prs } = JSON.parse(readFileSync("camp/prwatch.json", "utf8")), its = prs[w.path];
+  writeFileSync("camp/prwatch.json", JSON.stringify({ prs: { [`${w.path}#3`]: { ...its, path: `${w.path}#3`, from: w.path }, [w.path]: { ...its, number: 4, url: "https://github.com/o/r/pull/4", state: "MERGED" } } }));
+  assert.equal(await why(), "");
+  pr("CLOSED");
+  assert.match(await why(), /pushed to review\//);
+  rmSync("camp/prwatch.json");
+  assert.match(await why(), /pushed to review\//);
+  await repos.removeWorkspace(w);
+});
+
 test("a large feed is offered for trimming, with where the cut falls; a small one never is", async () => {
   assert.equal((await hk.findings("feed")).length, 0);
   for (let i = 1; i <= 60; i++) saveToFeed({ type: "notice", who: "Camp", emoji: "🏕️", depth: 0, text: "x".repeat(200_000), seq: i, time: `2026-0${i <= 30 ? 1 : 2}-10T00:00:00Z` } as any);
