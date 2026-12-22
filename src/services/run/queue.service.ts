@@ -606,9 +606,15 @@ const lastRunOf = (thread: string) => allTurns().filter((t) => t.thread === thre
 export function settleGoals(atStart = false, pickedUp: Set<string> = new Set()) {
   const byItself = !atStart || pickUpMode() === "on";
   for (const g of loadGoals()) {
-    if (g.status !== "active" || threadGoing(g.thread)) continue;
+    if (g.status !== "active") continue;
     const last = lastRunOf(g.thread);
     if (!last) continue;
+    if (threadGoing(g.thread)) {
+      // (All that waits is held by the restart behind a run that waits on you: the goal waits with that run too, and says so.)
+      const onlyHeld = ![...running.values()].some((x) => x.thread === g.thread) && queue.every((x) => x.thread !== g.thread || x.held === RESTARTED);
+      if (atStart && onlyHeld && brokeOff(last) && !pickedUp.has(last.expedition)) goalWaits(g.thread, WAITS_WITH_RUN);
+      continue;
+    }
     const yours = stoppedByYou(last.thread, last.expedition);
     const due = g.due === last.expedition, owed = g.owed === last.expedition || g.checking === last.expedition;
     if (!due && !owed) {
