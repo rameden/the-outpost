@@ -266,8 +266,7 @@ function makeDispatch(exp: Expedition): Tool {
         "{Quests} that don't depend on each other can run at the same time: call dispatch several " +
         "times in one turn and they set out together. A plan step marked (after …) can go out in " +
         "that same turn: it waits, starts by itself once those steps are back finished, and is given " +
-        "their reports with its brief. A step is finished when it comes back done, its checks don't fail and its " +
-        "work is in the folder; one that comes back any other way holds the steps after it, and you are told why." +
+        "their reports with its brief." +
         (APPROVE_PLANS ? " Requires an approved plan (submit_plan) first, except a small change that is the whole job (size \"small\"): that goes straight out." : "")) +
         "\n\nRoster:\n" + rosterLines(),
       input_schema: {
