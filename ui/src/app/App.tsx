@@ -41,7 +41,7 @@ import { Home } from "../components/Home.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { noteVelocity } from "../services/velocity.service.ts";
 import type { History as HistoryData, Project, SendResult } from "../types/camp.ts";
-import { suggestedDefault, latestLiveRun, usePast, type ActivityTab, type View } from "../feed/conversation.ts";
+import { draftKeyOf, suggestedDefault, latestLiveRun, usePast, type ActivityTab, type View } from "../feed/conversation.ts";
 import { useFeed } from "../feed/store.ts";
 import { Crew } from "../components/Crew.tsx";
 import { Header } from "../components/Header.tsx";
@@ -319,7 +319,7 @@ export function App({ store }: { store: FeedStore }) {
   }, []);
   const paletteItems = usePaletteItems({ palette, S, inbox, tickets, act, setSettings, openSettings, setView, setAgentId, showNote });
   // Where you are, for the draft kept in the message box.
-  const draftKey = view.kind === "conversation" ? `c:${view.id}` : view.kind === "new" ? `new:${view.project ?? ""}` : view.kind === "home" ? "home" : view.kind === "project" ? `p:${view.id}` : view.kind;
+  const draftKey = draftKeyOf(view);
 
   // The crew dialog: a new crew member (the + at the end of the crew bar), or one you added being edited.
   const [crewDialog, setCrewDialog] = useState<{ member: Character | null } | null>(null);
@@ -367,8 +367,9 @@ export function App({ store }: { store: FeedStore }) {
   const talking = useRef<View>({ kind: "new" });
   if (view.kind === "conversation" || view.kind === "new" || view.kind === "all") talking.current = view;
   const attachTicket = (issue: { key: string; summary: string }, tracker?: Tracker) => {
-    composer.current?.attachJira(issue, tracker);
-    setView(talking.current.kind === "all" ? { kind: "new" } : talking.current);
+    const to: View = talking.current.kind === "all" ? { kind: "new" } : talking.current;
+    composer.current?.attachJira(issue, tracker, draftKeyOf(to)); // with the message you're taken to
+    setView(to);
   };
 
   // The games over the page: Barnstorm, a plane to fly over it (from its row in the ··· menu or the
@@ -406,7 +407,9 @@ export function App({ store }: { store: FeedStore }) {
   const editProject = useCallback((p: Project) => setDialog({ project: p }), []);
   const setUpTerminal = useCallback(() => openSettings("terminal"), [openSettings]);
   const inAll = view.kind === "all"; // All runs stays put when you send; anywhere else goes to the conversation
-  const onSent = useCallback((r: SendResult) => { if (!inAll) setView({ kind: "conversation", id: r.thread }); }, [inAll, setView]);
+  const covered = useRef(false); // a view over the whole page, opened since: a send that lands under it doesn't close it
+  covered.current = !!orbit || trail || mapFull || standup;
+  const onSent = useCallback((r: SendResult) => { if (!inAll && !covered.current) setView({ kind: "conversation", id: r.thread }); }, [inAll, setView]);
 
   return (
     <VoiceOn.Provider value={!!S?.voice?.connected}>

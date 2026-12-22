@@ -16,7 +16,7 @@ import type { CampState, ContextResource, Link, PendingAttachment, SendResult, T
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
 import { WorkIn } from "./WorkIn.tsx";
-import { LEFT_OUT, USED, chosenWorkspaces, leftOut, outsideChoice, outsidePick, replyPick, usedIn, type WorkChoice } from "../utils/workIn.ts";
+import { LEFT_OUT, USED, chosenWorkspaces, goneFrom, leftOut, outsideChoice, outsidePick, replyPick, usedIn, type WorkChoice } from "../utils/workIn.ts";
 import { useRepos } from "../hooks/useRepos.ts";
 import { Icon } from "./bits.tsx";
 import { Banner, Button, Composer as ComposerBox, Input, LinkButton, Menu, MenuItem, MenuLabel, Popover, SuggestList, type Crew } from "../parts/parts.tsx";
@@ -39,6 +39,10 @@ import { useDictate } from "./Dictate.tsx";
 import { hook } from "../velocity/controls.ts";
 
 const MAX_FOLDER_FILES = 200;
+const MAX_DRAFT = 20_000; // how much of a message is kept as its draft
+const NONE: PendingAttachment[] = [];
+const NOWHERE = "nowhere"; // opened on a page with no message box: what's attached waits here for the first one you go to
+const draftOf = (place: string) => `camp-draft:${place}`;
 
 // What the rest of the page can ask of the composer.
 export type ComposerHandle = {
@@ -46,7 +50,7 @@ export type ComposerHandle = {
   send: (text: string) => Promise<Sent>;         // a request made for you (a review's "fix these"): to the working run now, else sent as a reply. What you've typed stays put.
   attachLink: (link: Link) => void;              // "Attach" on a linked folder
   mention: (path: string) => void;               // a file or folder picked in the Files flyout
-  attachJira: (issue: Pick<TicketRef, "key" | "summary">, tracker?: Tracker) => void; // "Attach to message" on a ticket
+  attachJira: (issue: Pick<TicketRef, "key" | "summary">, tracker?: Tracker, at?: string) => void; // "Attach to message" on a ticket. at: the draftKey of the page you're taken to for it
   setReply: (expId: string, task: string) => void; // "Reply" on a finished expedition
   insert: (text: string) => void;                // a note's text, added after what's already written
   attachFiles: (files: File[]) => void;          // a note, attached as a file
@@ -85,6 +89,9 @@ export type SendContext = { replyTo?: string; project?: string; placeholder?: st
 // sent is kept under it in this browser, so it's still there after a reload, or when you come back.
 // hidden: on a page that isn't a conversation (Projects, Jira, the wiki) there's no message box.
 // It stays in the page, out of sight, so what's attached or half-written is still there when you're back.
+// What's attached belongs to the draftKey it was attached at, as the text does: it's there when you come
+// back, and never goes with another conversation's message. Whatever answers late (an upload, a send) is
+// for where it was started, which may not be where you are by then (`here`).
 // (memo: it's drawn again when what it's given changes, not each time the feed gets a word.)
 // The reply the run a reply follows leads to, once it has finished well (null when there's none).
 // The camp may say something of its own under the answer ("No automatic checks ran…", the review),
@@ -111,8 +118,20 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   context?: SendContext; onSent?: (r: SendResult) => void; onFolders?: (names: string[]) => void; draftKey?: string;
 }) {
   const [text, setText] = useState("");
-  const [pending, setPending] = useState<PendingAttachment[]>([]);
-  const [error, setError] = useState("");
+  // Where you are. On a page with no message box it's the last one that had it, for what's attached from there.
+  const [lastPlace, setLastPlace] = useState(hidden ? NOWHERE : draftKey ?? "new:");
+  const place = hidden ? lastPlace : draftKey ?? "new:";
+  if (lastPlace !== place) setLastPlace(place);
+  const here = useRef<string | null>(null); // the place whose message is in the box now: none while the box is out of sight
+  here.current = hidden ? null : place;
+  const [kept, setKept] = useState<Record<string, PendingAttachment[]>>({}); // each place's attachments
+  const pending = kept[place] ?? NONE;
+  const setPending = (fn: (list: PendingAttachment[]) => PendingAttachment[], at = place) => setKept((all) => ({ ...all, [at]: fn(all[at] ?? NONE) }));
+  const everywhere = (fn: (list: PendingAttachment[]) => PendingAttachment[]) => setKept((all) => Object.fromEntries(Object.entries(all).map(([at, list]) => [at, fn(list)])));
+  if (lastPlace === NOWHERE && place !== NOWHERE && kept[NOWHERE]) setKept(({ [NOWHERE]: waiting, ...all }) => ({ ...all, [place]: [...(all[place] ?? NONE), ...waiting] }));
+  const [errors, setErrors] = useState<Record<string, string>>({}); // and what went wrong there
+  const error = errors[place] ?? "";
+  const setError = (line: string, at = place) => setErrors((all) => ((all[at] ?? "") === line ? all : { ...all, [at]: line }));
   const [pasted, setPasted] = useState<{ key: number; text: string } | null>(null); // a long paste that went in as a file, while it can still be taken back
   const [menu, setMenu] = useState<MenuView | null>(null);
   const [workAlone, setWorkAlone] = useState(false); // the Folders panel opened from its label in the bar: by itself, without the + menu
@@ -123,9 +142,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const [repliedAt, setRepliedAt] = useState(draftKey);
   if (repliedAt !== draftKey) { setRepliedAt(draftKey); setReply(null); }
   const recall = useRef<Recall>(NO_RECALL); // which earlier message ↑ has put back (recall.ts)
-  useEffect(() => { recall.current = NO_RECALL; }, [draftKey]);
+  useEffect(() => { recall.current = NO_RECALL; setMention(null); }, [draftKey]);
   // One send at a time: a second Enter while the first is still on its way would start two runs.
   const sendingNow = useRef(false);
+  const sendingFrom = useRef<string | null>(null); // the place it was sent from
   const [sending, setSending] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [workChoice, setWorkChoice] = useState<WorkChoice>({});
@@ -141,9 +161,18 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const followsUp = !!follows;
   // A pick made on one kind of page means nothing on another: "use" in a project, "leave out" outside
   // one. A follow-up's only picks are a folder taken out of its conversation, or brought into it.
-  const picks: WorkChoice = Object.fromEntries(Object.entries(workChoice).filter(([, v]) => (followsUp ? v === LEFT_OUT || v === USED : v !== (optIn ? LEFT_OUT : USED))));
+  // What you've picked goes over what the project starts with, and nothing but you takes a pick back: not
+  // a list of folders that couldn't be read, nor a worktree that's gone from it (that one stops the send, below).
+  const { repos, unread, failed: reposFailed, reload: reloadRepos, switchBranch } = useRepos(S?.links);
+  const linked = (l: string) => !S || (S.links.some((x) => x.name === l) && (!context?.folders || context.folders.includes(l)));
+  const atStart: WorkChoice = !followsUp && context?.newWorktree ? Object.fromEntries(repos.filter((r) => r.access === "write" && !!context.folders?.includes(r.link)).map((r) => [r.link, "new"])) : {};
   // A chained request: it waits for this run to finish before it starts.
   const [after, setAfter] = useState<{ id: string; name: string } | null>(null);
+  // Your checkout ("") is a pick to send only where the camp would work somewhere else without being told:
+  // over a new worktree the project starts with, or the worktree of the run this one waits for.
+  const fits = (l: string, v: string) => (followsUp ? v === LEFT_OUT || v === USED : v ? v !== (optIn ? LEFT_OUT : USED) : !optIn && (!!atStart[l] || (!!after && repos.some((r) => r.link === l))));
+  const picks: WorkChoice = Object.fromEntries(Object.entries({ ...atStart, ...workChoice }).filter(([l, v]) => fits(l, v) && linked(l)));
+  const checkoutOf = (l: string) => S?.links.find((x) => x.name === l)?.path;
   const [afterOpen, setAfterOpen] = useState(false);
   const inFlight = [...(S?.running ?? []), ...(S?.queued ?? [])];
   const afterLive = after && inFlight.some((w) => w.id === after.id) ? after : null; // it finished meanwhile: nothing to wait for
@@ -168,18 +197,22 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     try { await api("/api/stop", { id: live }); } catch (e) { setStopping(null); setError(errorText(e)); }
   }
   const [sends, setSends] = useState(0);
-  const { repos, reload: reloadRepos, switchBranch } = useRepos(S?.links); // links added or removed: look again
-  // Moving to another project starts from that project's own default for where to work. So does
-  // moving anywhere else (another conversation, a reply to a particular run): a pick belongs to the
-  // place it was made, and mustn't follow you into a conversation it wasn't meant for.
-  const projectKey = `${context?.project ?? ""}|${context?.newWorktree ? "new" : ""}|${(context?.folders ?? []).join(",")}|${draftKey ?? ""}|${reply?.id ?? ""}`;
+  // A pick belongs to the place it was made, and mustn't follow you into another conversation, project,
+  // or a reply to a particular run: each starts from its own default for where to work.
   useEffect(() => {
-    const fresh = context?.newWorktree ? "new" : "";
-    const editable = repos.filter((r) => r.access === "write" && (context?.folders ?? []).includes(r.link));
-    setWorkChoice(fresh ? Object.fromEntries(editable.map((r) => [r.link, fresh])) : {});
+    setWorkChoice({});
     setChatModel(undefined); // a model picked in one place doesn't follow you to another
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectKey, repos.length]);
+  }, [context?.project, draftKey, reply?.id]);
+  // Why a new conversation can't be sent as things stand: nobody can say where it would run. A folder no
+  // read has told us about could be anything, and mustn't be taken for "your checkout".
+  const unknown = !followsUp && [...(context?.folders ?? []).filter((l) => picks[l] !== LEFT_OUT), ...Object.keys(picks)].some(unread);
+  const gone = followsUp || unknown ? [] : goneFrom(picks, repos);
+  const stuck = unknown ? (reposFailed ? "the list of your folders couldn't be read, so there's no telling where this would run." : "still reading your folders. Try again in a moment.")
+    : gone.length ? `the worktree picked for ${gone.join(" and ")} isn't there any more. Pick where to work again.` : null;
+  const [heldAt, setHeldAt] = useState<string | null>(null); // where you tried to send it all the same
+  if (heldAt !== null && !stuck) setHeldAt(null);
+  const held = !!stuck && heldAt === place;
+  const foldersMatter = !followsUp && (!!context?.folders?.length || Object.keys(picks).length > 0);
 
   // The draft for where you are: picked up on arriving, kept as you type, gone once it's sent.
   const drafted = useRef<string | undefined>(undefined);
@@ -191,7 +224,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       const saved = storeGet(key) ?? "";
       if (saved !== text) return setText(saved); // kept on the next pass, once the box holds it
     }
-    if (text) storeSet(key, text.slice(0, 20_000)); else storeRemove(key);
+    if (text) storeSet(key, text.slice(0, MAX_DRAFT)); else storeRemove(key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, text]);
 
@@ -205,12 +238,14 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const pickFolder = useRef<HTMLInputElement>(null);
   const pickZip = useRef<HTMLInputElement>(null); // the folder picker can't pick a file, so a zipped folder has its own
   const pickImages = useRef<HTMLInputElement>(null);
-  const batch = useRef<string | undefined>(undefined); // one upload folder per message
+  const batches = useRef<Record<string, string | undefined>>({}); // one upload folder per message, so one for each place
   const nextKey = useRef(0);
   const select = useRef<[number, number] | null>(null); // a selection to apply once the new text is in the box
   const mentionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pendingNow = useRef(pending);
   pendingNow.current = pending;
+  const keptNow = useRef(kept);
+  keptNow.current = kept;
 
   const focus = () => input.current?.focus();
   const dictate = useDictate(input, { draftKey, hidden, S });
@@ -222,57 +257,70 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   }, [text]);
 
   // ---------- Attachments ----------
-  const update = (key: number, change: Partial<PendingAttachment>) => setPending((list) => list.map((a) => (a.key === key ? { ...a, ...change } : a)));
-  const add = (a: Omit<PendingAttachment, "key">) => { const key = nextKey.current++; setPending((list) => [...list, { ...a, key }]); return key; };
+  // Each is found by its key wherever it is by then: a message can move to another page (carryTo).
+  const update = (key: number, change: Partial<PendingAttachment>) => everywhere((list) => list.map((a) => (a.key === key ? { ...a, ...change } : a)));
+  const add = (a: Omit<PendingAttachment, "key">, at = place) => { const key = nextKey.current++; setPending((list) => [...list, { ...a, key }], at); return key; };
+  const homeOf = (key: number) => Object.keys(keptNow.current).find((at) => keptNow.current[at].some((a) => a.key === key));
+  const failed = (key: number, e: unknown, at = place) => { update(key, { status: "error" }); setError(errorText(e), homeOf(key) ?? at); };
 
-  async function uploadFile(file: File, relPath?: string) {
-    const r = await sendFile(file, batch.current, relPath);
-    batch.current = r.batch;
+  // batch: the upload folder it has to go in with others (a folder's files), whatever the message's is by then.
+  async function uploadFile(key: number, file: File, relPath?: string, batch?: string) {
+    const r = await sendFile(file, batch ?? batches.current[homeOf(key) ?? place], relPath);
+    batches.current[homeOf(key) ?? place] = r.batch;
     return r;
   }
 
   async function addFiles(files: File[]) {
     setError("");
-    for (const f of files) {
+    // Every one is in the message from the start, so it can't be sent (or left) with some still to come.
+    const uploads = files.map((f) => {
       const own = inPlacePath(f); // the desktop app, and a big file: attached where it is, not copied
-      if (isZip(f) && !(own && f.size > MAX_ZIP)) { await addZip(f); continue; } // a zip goes in as the folder it holds
-      if (own) { await addInPlace(own, f.name, "file"); continue; }
+      if (isZip(f) && !(own && f.size > MAX_ZIP)) return addZip(f); // a zip goes in as the folder it holds
+      if (own) return addInPlace(own, f.name, "file");
       const key = add({ kind: "file", name: f.name, status: "uploading", image: (f.type || "").startsWith("image/") });
-      try { const r = await uploadFile(f); update(key, { path: r.path, name: r.name, status: "ready" }); }
-      catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
-    }
+      return async () => {
+        try { const r = await uploadFile(key, f); update(key, { path: r.path, name: r.name, status: "ready" }); }
+        catch (e) { failed(key, e); }
+      };
+    });
+    for (const upload of uploads) await upload();
   }
 
   // A file or folder attached by its own path (the desktop app knows it): the camp reads it where it is.
-  async function addInPlace(path: string, name: string, kind: "file" | "folder") {
+  // (This and addZip put the attachment in the message, and hand back what's left to do for it.)
+  function addInPlace(path: string, name: string, kind: "file" | "folder") {
     const key = add({ kind, name, status: "uploading" });
-    try { const r = await attachInPlace(path); update(key, { kind: r.kind, path: r.path, name: r.name, status: "ready" }); }
-    catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
+    return async () => {
+      try { const r = await attachInPlace(path); update(key, { kind: r.kind, path: r.path, name: r.name, status: "ready" }); }
+      catch (e) { failed(key, e); }
+    };
   }
 
   async function addFolder(fileList: FileList) {
     setError("");
     const own = fileList[0] ? folderPath(fileList[0]) : "";
-    if (own) return addInPlace(own, fileList[0].webkitRelativePath.split("/")[0], "folder");
+    if (own) return addInPlace(own, fileList[0].webkitRelativePath.split("/")[0], "folder")();
     const files = [...fileList].filter((f) => !/(^|\/)(node_modules|\.git)(\/|$)|(^|\/)\.DS_Store$/.test(f.webkitRelativePath));
     if (!files.length) return;
     if (files.length > MAX_FOLDER_FILES) return setError(`That folder has ${files.length} files. Attach a folder with up to ${MAX_FOLDER_FILES}.`);
     const key = add({ kind: "folder", name: files[0].webkitRelativePath.split("/")[0], count: files.length, status: "uploading" });
     try {
-      const first = await uploadFile(files[0], files[0].webkitRelativePath); // sets the batch folder
-      for (const f of files.slice(1)) await uploadFile(f, f.webkitRelativePath);
+      const first = await uploadFile(key, files[0], files[0].webkitRelativePath); // sets the batch folder
+      for (const f of files.slice(1)) await uploadFile(key, f, f.webkitRelativePath, first.batch);
       update(key, { path: first.path.split("/").slice(0, 4).join("/"), status: "ready" }); // camp/uploads/<batch>/<folder>
-    } catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
+    } catch (e) { failed(key, e); }
   }
 
   // A folder sent as a .zip: the camp unpacks it, and it's attached as that folder.
-  async function addZip(file: File) {
+  function addZip(file: File) {
     const key = add({ kind: "folder", name: file.name.replace(/\.zip$/i, ""), status: "uploading" });
-    try {
-      const r = await uploadZip(file, batch.current);
-      batch.current = r.batch;
-      update(key, { path: r.path, name: r.name, count: r.count, status: "ready" });
-    } catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
+    return async () => {
+      try {
+        const r = await uploadZip(file, batches.current[place]);
+        batches.current[place] = r.batch;
+        update(key, { path: r.path, name: r.name, count: r.count, status: "ready" });
+      } catch (e) { failed(key, e); }
+    };
   }
 
   function addUrl(raw: string) {
@@ -290,17 +338,17 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
 
   // A Jira ticket (or a Linear issue, when `tracker` says so: its key looks the same): the camp reads it now and keeps it with this message's uploads, so the crew
   // gets the ticket as it stood when you attached it.
-  async function attachJira(issue: Pick<TicketRef, "key" | "summary">, tracker: Tracker = "jira") {
-    setError("");
-    const key = add({ kind: "file", name: `${issue.key} · ${issue.summary}`.slice(0, 80), status: "uploading" });
+  async function attachJira(issue: Pick<TicketRef, "key" | "summary">, tracker: Tracker = "jira", at = place) {
+    setError("", at);
+    const key = add({ kind: "file", name: `${issue.key} · ${issue.summary}`.slice(0, 80), status: "uploading" }, at);
     try {
       // An Outpost ticket (OP-3) is the camp's own; any other key is the tracker it was picked from.
-      const r = await api<TicketAttached>(tracker === "jira" && isOutpostKey(issue.key) ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: issue.key, batch: batch.current });
-      batch.current = r.batch;
-      update(key, { path: r.path, status: "ready" });
+      const r = await api<TicketAttached>(tracker === "jira" && isOutpostKey(issue.key) ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: issue.key, batch: batches.current[at] });
+      batches.current[at] = r.batch;
       // The ticket's screenshots, each its own attachment beside it (the crew sees them).
-      for (const img of r.images ?? []) add({ kind: "file", name: img.name, path: img.path, status: "ready", image: true });
-    } catch (e) { update(key, { status: "error" }); setError(errorText(e)); }
+      const shots = (r.images ?? []).map((img): PendingAttachment => ({ key: nextKey.current++, kind: "file", name: img.name, path: img.path, status: "ready", image: true }));
+      everywhere((list) => list.flatMap((a) => (a.key === key ? [{ ...a, path: r.path, status: "ready" as const }, ...shots] : [a])));
+    } catch (e) { failed(key, e, at); }
   }
 
   // Linked folders: attached by reference (links/<name>), nothing uploaded.
@@ -332,11 +380,21 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const file = pastedFile(long);
     const key = add({ kind: "file", name: file.name, status: "uploading" });
     setPasted({ key, text: long });
-    try { const r = await uploadFile(file); update(key, { path: r.path, name: r.name, status: "ready" }); }
-    catch { keepPasteInline({ key, text: long }); }
+    try { const r = await uploadFile(key, file); update(key, { path: r.path, name: r.name, status: "ready" }); }
+    catch { pasteFailed({ key, text: long }); }
+  }
+  // Put in the message it was pasted into: the box, or that place's draft when you've gone elsewhere since.
+  function pasteFailed(p: { key: number; text: string }) {
+    const at = homeOf(p.key);
+    if (!at) return; // taken out meanwhile
+    if (at === here.current) return keepPasteInline(p);
+    const draft = storeGet(draftOf(at)) ?? "", whole = draft + p.text;
+    storeSet(draftOf(at), whole);
+    if (storeGet(draftOf(at)) !== whole) { update(p.key, { status: "error" }); return setError("What you pasted couldn't be saved. Paste it again.", at); }
+    everywhere((list) => list.filter((a) => a.key !== p.key));
   }
   function keepPasteInline(p: { key: number; text: string }) {
-    setPending((list) => list.filter((a) => a.key !== p.key));
+    everywhere((list) => list.filter((a) => a.key !== p.key));
     setPasted(null);
     focus();
     input.current?.insert(p.text);
@@ -364,7 +422,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const folders = droppedFolders(ev.dataTransfer);
     const files = [...ev.dataTransfer.files].filter((f) => (f.type || f.size > 0) && !folders.some((d) => d.path === pathOf(f)));
     if (folders.length) setError("");
-    for (const d of folders) void addInPlace(d.path, d.name, "folder");
+    for (const d of folders) void addInPlace(d.path, d.name, "folder")();
     if (files.length) void addFiles(files);
   }
 
@@ -373,7 +431,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   // The repositories this conversation can work in.
   const workRepos = context?.folders ? repos.filter((r) => context.folders!.includes(r.link)) : repos;
   // The folders that aren't git repositories: no branch to pick, but they can be used or left out too.
-  const plainFolders = (optIn ? (S?.links ?? []).map((l) => l.name) : context!.folders!).filter((f) => !repos.some((r) => r.link === f) && !!S?.links.some((l) => l.name === f));
+  // (One that no read has told us about yet isn't among them: nothing is said of it.)
+  const plainFolders = (optIn ? (S?.links ?? []).map((l) => l.name) : context!.folders!).filter((f) => !repos.some((r) => r.link === f) && !unread(f) && !!S?.links.some((l) => l.name === f));
   const everyFolder = [...workRepos.map((r) => r.link), ...plainFolders];
   // What the picker shows. Outside a project that's "not used" for everything but what's been picked
   // or attached to the message; a pick of "use it" reads as the linked checkout.
@@ -425,6 +484,23 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     return () => document.removeEventListener("keydown", onKey);
   }, [menu]);
 
+  useEffect(() => { if (menu === "work") void reloadRepos(); }, [menu === "work", reloadRepos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Picking the project a new conversation is in goes to that project's page for one (on Today you stay
+  // where you are). The message goes along, unless one is begun there already
+  // or this one is on its way.
+  function carryTo(to: string) {
+    if (!place.startsWith("new:") || to === place || hidden || sendingNow.current || storeGet(draftOf(to)) || keptNow.current[to]?.length) return;
+    if (text) {
+      storeSet(draftOf(to), text);
+      if (storeGet(draftOf(to)) !== text) return; // no room to keep it: it stays where it is, attachments and all
+      storeRemove(draftOf(place));
+    }
+    setKept((all) => ({ ...all, [place]: NONE, [to]: all[place] ?? NONE }));
+    batches.current[to] = batches.current[place];
+    delete batches.current[place];
+  }
+
   function pick(what: "files" | "folder" | "zip" | "images") {
     closeMenu();
     ({ files: pickFiles, folder: pickFolder, zip: pickZip, images: pickImages })[what].current?.click();
@@ -465,7 +541,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
         : [];
       let files: string[] = [];
       try { files = (await api<{ files: string[] }>(`/api/files?q=${encodeURIComponent(t.query)}`)).files; } catch { /* just the crew, then */ }
-      if (mentionToken(el)?.query !== t.query) return; // typed on; a newer lookup is coming
+      if (here.current !== place || mentionToken(el)?.query !== t.query) return; // gone elsewhere, or typed on; a newer lookup is coming
       const items = [...crew, ...files.map((f): MentionItem => ({ value: f.replace(/\/$/, ""), label: f, hint: f.endsWith("/") ? "folder" : "", icon: f.endsWith("/") ? "folder" : "file" }))].slice(0, 12);
       setMention(items.length ? { items, index: 0, start: t.start } : null);
     }, 90);
@@ -537,19 +613,47 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   // One id for one attempt at sending a message, kept until it's confirmed sent. Sent with the request, it
   // lets the camp see that a second try is the same message (the answer to the first was lost) and not
   // deliver it again. Changing the words makes it a new message, with a new id.
-  const attempt = useRef<{ id: string; sig: string } | null>(null);
-  function attemptFor(message: string, files = 0): string {
-    const sig = `${message}\u0000${files}`;
-    if (attempt.current?.sig !== sig) attempt.current = { id: newKey(), sig };
-    return attempt.current.id;
+  // Changing what's attached does too. Each place has its own, and one made for you has its own beside it.
+  // So does each set of choices it's sent with (where it works, the project, the model…): the camp answers a
+  // repeat with the first one's answer, which is for the first one's choices. (Only what you chose counts, not
+  // what the page works out as it goes: a run that has ended meanwhile doesn't make it another message.)
+  // lost: tries that got no answer, so they may have landed.
+  const attempts = useRef<Record<string, { said: string; ids: Record<string, string>; lost: Set<string>; warned: Set<string> }>>({});
+  function attemptFor(slot: string, message: string, files: number[], choices: string) {
+    const said = `${message}\u0000${files.join()}`;
+    if (attempts.current[slot]?.said !== said) attempts.current[slot] = { said, ids: {}, lost: new Set(), warned: new Set() };
+    const a = attempts.current[slot];
+    return {
+      key: (a.ids[choices] ??= newKey()),
+      // No answer, or one cut off on the way: it may be in all the same. (A refusal says it isn't.)
+      failed: (e: unknown) => { if ((statusOf(e) ?? 200) < 300) a.lost.add(choices); },
+      // Sent like this it would be a second message, where the first may be in. Said once for each set of choices.
+      twice: () => { const ask = a.lost.size > 0 && !a.lost.has(choices) && !a.warned.has(choices); if (ask) a.warned.add(choices); return ask; },
+    };
   }
   async function submit(ev: FormEvent | null, now = false, given?: string): Promise<Sent> {
     ev?.preventDefault();
     if (sendingNow.current) { // the last one hasn't landed yet (what you've typed since stays in the box)
-      if (given !== undefined) setError("Your last message is still on its way. Try again in a moment.");
+      if (given !== undefined || sendingFrom.current !== place) setError("Your last message is still on its way. Try again in a moment.");
       return null;
     }
     if (given === undefined && pending.some((a) => a.status === "uploading")) { setError("Still uploading. It'll be ready in a moment."); return null; }
+    // By the time it's answered you may be somewhere else. What's sent goes from the message it was in, there
+    // and nowhere else, and only that: what you've typed or attached since stays.
+    const still = () => here.current === place;
+    const sayBack = (line: string) => { if (still()) tell(store, line); else store.addSys(line); };
+    const forget = (files: number[] = []) => {
+      const rest = (now: string) => (now.startsWith(text) ? now.slice(text.length) : now === text.slice(0, MAX_DRAFT) ? "" : now);
+      const draft = rest(storeGet(draftOf(place)) ?? "");
+      if (draft) storeSet(draftOf(place), draft); else storeRemove(draftOf(place)); // sent: it's no longer a draft, here or on a fresh page
+      if (still()) { setText(rest); setMention(null); }
+      if (files.length) everywhere((list) => list.filter((a) => !files.includes(a.key)));
+    };
+    const notSent = (why: string) => {
+      setError(why);
+      if (!still()) tell(store, `A message didn't go: ${why}${given === undefined ? " It's still in the message box where you wrote it." : ""}`, true);
+      return null;
+    };
     const said = (given ?? text).trim();
     // /goal, /pause, /resume: for the outpost itself (goal.ts). "/goal <what>" is also the message: it's sent as the goal.
     const typed = given === undefined ? parseTyped(said) : null;
@@ -562,16 +666,17 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           else if (!followed || !goal) { setError("This conversation has no goal. Set one with /goal and what you want reached."); return null; }
           else {
             await api("/api/goal", { thread: followed.id, action: typed.do === "goal-clear" ? "clear" : "resume", ...(typed.do === "goal-resume" && typed.maxRounds ? { maxRounds: typed.maxRounds } : {}) });
-            tell(store, typed.do === "goal-clear" ? "Goal cleared." : "Goal taken up again.");
+            sayBack(typed.do === "goal-clear" ? "Goal cleared." : "Goal taken up again.");
           }
         }
-        setText(""); setMention(null); refresh();
-      } catch (e) { setError(errorText(e)); }
+        forget(); refresh();
+      } catch (e) { notSent(errorText(e)); }
       return null;
     }
     let message = typed ? typed.goal : said;
     if (typed) now = false; // a goal is a turn of its own, judged when it ends: it isn't said into a run that's going
     const ready = given !== undefined ? [] : pending.filter((a) => a.status === "ready");
+    const files = ready.map((a) => a.key);
     const attachments = ready.filter((a) => !a.resource).map(({ kind, name, path, url }) => ({ kind, name, path, url }));
     // A connector's resources, read when the message goes (below), each into a file with its uploads.
     const resources = ready.flatMap((a) => (a.resource ? [{ ...a.resource, name: a.name }] : []));
@@ -606,27 +711,29 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     // One made for you goes to this conversation as it stands: its working run, else a reply to its
     // latest. What you've set up for your own message (Reply on another run, Start after…, folders) is for that one.
     const run = given === undefined ? live : context?.live && (S?.running ?? []).some((w) => w.id === context.live) ? context.live : null;
+    const slot = given === undefined ? place : `${place}\u0000given`;
+    const model = optIn && !followedProject ? chatModelNow : undefined;
+    const attempt = attemptFor(slot, message, files, given === undefined ? JSON.stringify([Object.entries(picks).sort(([a], [b]) => (a < b ? -1 : 1)), context?.project, model, after?.id, reply?.id, typed]) : "");
+    if (attempt.twice()) { setError("The first try may have gone through, with what you had chosen then. Look for it before you send again: this would be a second one."); return null; }
     // Send now: say it to the run while it works.
     if (run && now) {
       if (attachments.length || resources.length) { setError(`${cap(an("expedition"))} that's working can't take attachments. Queue the message instead, and it goes once the ${w("expedition")} has finished.`); return null; }
       sendingNow.current = true;
+      sendingFrom.current = place;
       setSending(true);
       let refused = false;
       let failed = "";
-      try { await api("/api/steer", { id: run, text: message }, { key: attemptFor(message) }); }
+      try { await api("/api/steer", { id: run, text: message }, { key: attempt.key }); }
       // 409: the run had finished, so nothing took the message and it goes as a reply below. Any other
       // failure (the connection dropped, no answer in time) may have been after the camp took it, so
       // it isn't sent a second way: the same attempt is tried again, and the camp says if it's already in.
-      catch (e) { if (statusOf(e) === 409) refused = true; else failed = errorText(e); }
+      catch (e) { if (statusOf(e) === 409) refused = true; else { failed = errorText(e); attempt.failed(e); } }
       sendingNow.current = false;
       setSending(false);
-      if (failed) { setError(`${failed} Your message is still here: send it again, and it won't be delivered twice.`); return null; }
+      if (failed) return still() ? notSent(`${failed} Your message is still here: send it again, and it won't be delivered twice.`) : notSent(failed);
       if (!refused) {
-        attempt.current = null;
-        if (given !== undefined) return "now";
-        if (draftKey) storeRemove(`camp-draft:${draftKey}`);
-        setText((now) => (now.startsWith(text) ? now.slice(text.length) : now)); // keep anything typed while it was sending
-        setMention(null);
+        delete attempts.current[slot];
+        if (given === undefined) forget();
         return "now";
       }
       // It finished meanwhile: send it as a reply instead.
@@ -634,7 +741,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     // While the run works, a message waits its turn behind it. One for someone else (@scout …) starts their own work.
     const queue = !!live && !now && !/^@\w+/.test(message);
     const chainTo = given !== undefined ? undefined : queue && live ? queueEnd(live) : afterLive?.id;
+    // A new conversation goes only where the box says it will.
+    if (stuck && !(given !== undefined && context?.replyTo)) { setHeldAt(place); return null; }
     sendingNow.current = true;
+    sendingFrom.current = place;
     setSending(true);
     try {
       // Read now, as it's sent: each resource, and the prompt, as a file with this message's uploads.
@@ -642,52 +752,45 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       const agent = toWhom(message);
       for (const res of resources) {
         try {
-          const got = await api<Uploaded & { batch: string; cut: boolean }>("/api/mcp/resource", { agent, server: res.server, uri: res.uri, project: forProject, batch: batch.current });
-          batch.current = got.batch;
+          const got = await api<Uploaded & { batch: string; cut: boolean }>("/api/mcp/resource", { agent, server: res.server, uri: res.uri, project: forProject, batch: batches.current[place] });
+          batches.current[place] = got.batch;
           attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
-        } catch (e) { setError(`${res.name} (${res.server}): ${errorText(e)}`); return null; }
+        } catch (e) { return notSent(`${res.name} (${res.server}): ${errorText(e)}`); }
       }
       if (prompt) {
         try {
-          const got = await api<Uploaded & { batch: string }>("/api/mcp/prompt", { agent, server: prompt.server, name: prompt.name, args: prompt.values, project: forProject, batch: batch.current });
-          batch.current = got.batch;
+          const got = await api<Uploaded & { batch: string }>("/api/mcp/prompt", { agent, server: prompt.server, name: prompt.name, args: prompt.values, project: forProject, batch: batches.current[place] });
+          batches.current[place] = got.batch;
           attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
-        } catch (e) { setError(errorText(e)); return null; }
+        } catch (e) { return notSent(errorText(e)); }
       }
-      const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
+      const r = await api<SendResult & { steered?: boolean }>("/api/send", given !== undefined ? { text: message, attachments, ...(context?.replyTo ? { replyTo: context.replyTo } : { workspaces: chosenWorkspaces(atStart), project: context?.project }) } : { text: message, attachments, ...(chainTo ? { after: chainTo } : {}),
         ...(typed ? { goal: typed.maxRounds ? { maxRounds: typed.maxRounds } : true } : {}),
-        ...(optIn && !followedProject && chatModelNow !== undefined ? { model: chatModelNow } : {}),
-        ...(follows ? { replyTo: follows, use: usedIn(picks), without: leftOut(picks) } : { workspaces: chosenWorkspaces(picks), use: usedIn(picks), without: leftOut(picks), project: context?.project }) },
-        { key: attemptFor(message, attachments.length) });
-      attempt.current = null;
+        ...(model !== undefined ? { model } : {}),
+        ...(follows ? { replyTo: follows, use: usedIn(picks), without: leftOut(picks) } : { workspaces: chosenWorkspaces(picks, checkoutOf), use: usedIn(picks), without: leftOut(picks), project: context?.project }) },
+        { key: attempt.key }).catch((e) => { attempt.failed(e); throw e; });
+      delete attempts.current[slot];
+      if (given === undefined) { forget(files); delete batches.current[place]; }
       // The camp had already taken this one as a message to the run (an earlier try's answer was lost).
-      if (r.steered) {
-        if (given === undefined) { if (draftKey) storeRemove(`camp-draft:${draftKey}`); setText((now) => (now.startsWith(text) ? now.slice(text.length) : now)); setPending([]); setMention(null); }
-        return "now";
-      }
-      onSent?.(r);
+      if (r.steered) return "now";
+      if (still()) onSent?.(r); // you're taken to it only from where you sent it
       setSends((n) => n + 1); // a new worktree shows up in the picker a moment later
       if (given === undefined) {
-        if (draftKey) storeRemove(`camp-draft:${draftKey}`); // sent: it's no longer a draft, here or on a fresh page
-        setWorkChoice({}); // the picks were for that request: the next one starts clean
-        setChatModel(undefined); // it's the conversation's now
-        setReply(null);
-        setAfter(null);
-        setText((now) => (now.startsWith(text) ? now.slice(text.length) : now)); // keep anything typed while it was sending
-        setPending([]);
-        batch.current = undefined;
-        setMention(null);
+        setWorkChoice((c) => (c === workChoice ? {} : c)); // the picks were for that request: the next one starts clean
+        if (still()) setChatModel(undefined); // it's the conversation's now
+        setReply((now) => (now === reply ? null : now));
+        setAfter((now) => (now === after ? null : now));
       }
-      if (r.after) tell(store, queue ? `Queued: it goes once the ${w("expedition")} has finished.` : `Waiting: it starts when "${afterLive?.name ?? "the other work"}" has finished.`);
+      if (r.after) sayBack(queue ? `Queued: it goes once the ${w("expedition")} has finished.` : `Waiting: it starts when "${afterLive?.name ?? "the other work"}" has finished.`);
       else if (r.position > 0) {
-        tell(store, S?.paused ? `Queued (#${r.position}): everything is paused, so it starts when you resume`
+        sayBack(S?.paused ? `Queued (#${r.position}): everything is paused, so it starts when you resume`
           : S?.pausedUntil
           ? `Queued (#${r.position}): it starts when your plan's limit resets`
           : `Queued (#${r.position}): ${S?.parallel ?? 3} ${w("expeditions")} are already running, so it starts when one finishes`);
       }
       refresh();
       return "sent";
-    } catch (e) { setError(errorText(e)); return null; }
+    } catch (e) { return notSent(errorText(e)); }
     finally { sendingNow.current = false; setSending(false); }
   }
 
@@ -702,7 +805,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     send: (t) => submit(null, true, t),
     attachLink: (link) => { attachLink(link); focus(); },
     mention: insertRef,
-    attachJira: (issue, tracker) => { void attachJira(issue, tracker); focus(); },
+    attachJira: (issue, tracker, at) => { void attachJira(issue, tracker, at); focus(); },
     setReply: (id, task) => { setReply({ id, task }); focus(); },
     insert: insertText,
     attachFiles: (files) => { void addFiles(files); focus(); },
@@ -748,7 +851,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
             if (followsUp) return setWorkChoice(() => Object.fromEntries(everyFolder.flatMap((l) => { const kept = replyPick(v, !!notUsed?.includes(l)); return kept ? [[l, kept]] : []; })));
             // Outside a project "none" is simply nothing picked, and nothing attached.
             if (optIn) { setWorkChoice((c) => Object.fromEntries(Object.entries(c).filter(([l]) => !everyFolder.includes(l)))); return dropLinks(everyFolder); }
-            setWorkChoice((c) => { const next = { ...c }; for (const l of everyFolder) { if (v) next[l] = v; else if (next[l] === "none") delete next[l]; } return next; });
+            setWorkChoice((c) => { const next = { ...c }; for (const l of everyFolder) { if (v) next[l] = v; else if (next[l] === LEFT_OUT) delete next[l]; } return next; });
           }}
           onBranch={switchBranch}
           onJira={(issue) => { void attachJira(issue); focus(); }} onLinear={(issue) => { void attachJira(issue, "linear"); focus(); }} onConnectJira={() => say({ do: "command", name: "connectors" })}
@@ -756,7 +859,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
             // Outside a project the linked checkout has to be asked for ("use"), and "not used" is no pick at all.
             const kept = followsUp ? replyPick(v, !!notUsed?.includes(link)) : optIn ? outsidePick(v) : v;
             if (v === LEFT_OUT && (optIn || followsUp)) dropLinks([link]); // not used, so not attached to the message either
-            setWorkChoice((c) => { const next = { ...c }; if (kept) next[link] = kept; else delete next[link]; return next; });
+            // In a project "" is kept as a pick of its own: your checkout, whatever the project starts with.
+            setWorkChoice((c) => { const next = { ...c }; if (kept || (!followsUp && !optIn)) next[link] = kept; else delete next[link]; return next; });
             if (everyFolder.length === 1) { closeMenu(); focus(); } // with several, you may want to set the others too
           }}
           onTalkTo={(handle) => { setText((handle ? `@${handle} ` : "") + text.replace(/^@\w+\s*/, "")); closeMenu(); focus(); }}
@@ -778,9 +882,9 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           attachProps={{ "aria-label": "Attach files, images, or links, or pick who to talk to", "aria-haspopup": "menu", "aria-expanded": !!menu }}
           tools={<>
             {/* Which project a new conversation starts in. */}
-            {projectPick && S && !followsUp && <ProjectPick projects={S.history.projects} defaultId={S.history.defaultProject} {...projectPick} />}
+            {projectPick && S && !followsUp && <ProjectPick projects={S.history.projects} defaultId={S.history.defaultProject} {...projectPick} onPick={(id) => { carryTo(`new:${id ?? ""}`); projectPick.onPick(id); }} />}
             {/* A follow-up to a run that isn't in the record yet: nothing is known about its folders, so nothing is claimed. */}
-            {!(optIn && followsUp && !there) && <WorkIn repos={workRepos} choice={shownChoice} setChoice={setWorkChoice} followUp={followsUp} open={menu === "work"} working={working} without={notUsed} plain={plainFolders} optIn={optIn}
+            {!(optIn && followsUp && !there) && <WorkIn repos={workRepos} choice={shownChoice} followUp={followsUp} open={menu === "work"} working={working} without={notUsed} plain={plainFolders} optIn={optIn}
               onOpen={openFolders} />}
             {/* Outside a project you choose who answers: the model for this conversation. */}
             {S?.planAvailable && S.here && <PlanPilot />}
@@ -825,6 +929,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       )}
       {dictate.note}
       {error && <Banner tone="bad" title={error} />}
+      {(held || (reposFailed && (foldersMatter || menu === "work"))) && (
+        <Banner tone={held ? "bad" : "wait"} title={held ? `Not sent: ${stuck}` : stuck ? cap(stuck) : "The list of your folders couldn't be read just now. What you chose is kept."}
+          actions={reposFailed ? <Button small onClick={() => void reloadRepos()}>Try again</Button> : undefined} />
+      )}
       <Input type="file" multiple hidden ref={pickFiles} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
       <Input type="file" multiple hidden ref={pickFolder} {...{ webkitdirectory: "" }} onChange={(ev) => { if (ev.target.files) void addFolder(ev.target.files); ev.target.value = ""; }} />
       <Input type="file" accept=".zip,application/zip" multiple hidden ref={pickZip} onChange={(ev) => { void addFiles([...(ev.target.files ?? [])]); ev.target.value = ""; }} />

@@ -9,28 +9,28 @@ afterEach(cleanup);
 
 test("the label beside Send says when a folder isn't being used", () => {
   const r = { link: "web", access: "write", branch: "main", worktrees: [], branches: ["main"] } as RepoInfo;
-  const { rerender } = render(<WorkIn repos={[r]} choice={{ web: "none" }} setChoice={() => {}} followUp={false} open={false} onOpen={() => {}} />);
+  const { rerender } = render(<WorkIn repos={[r]} choice={{ web: "none" }} followUp={false} open={false} onOpen={() => {}} />);
   const label = screen.getByRole("button", { name: "Where to work in web: not used" });
   expect(label.className).toContain("left-out");
   expect(label.title).toMatch(/leaves links\/web out: the crew is given nothing from it/);
-  rerender(<WorkIn repos={[r]} choice={{}} setChoice={() => {}} followUp open={false} onOpen={() => {}} without={["web"]} />);
+  rerender(<WorkIn repos={[r]} choice={{}} followUp open={false} onOpen={() => {}} without={["web"]} />);
   expect(screen.getByRole("button", { name: "Where to work in web: not used" }).title).toMatch(/This conversation is without links\/web: the crew sees nothing of it here\. Click to bring it in\./);
-  rerender(<WorkIn repos={[r]} choice={{}} setChoice={() => {}} followUp={false} open={false} onOpen={() => {}} />);
+  rerender(<WorkIn repos={[r]} choice={{}} followUp={false} open={false} onOpen={() => {}} />);
   expect(screen.getByRole("button", { name: "Where to work in web: main" }).className).not.toContain("left-out");
 });
 
 test("the label says when a folder that isn't a repository is left out, and a project with no repository still has a way into the panel", () => {
   const onOpen = vi.fn();
-  const { rerender } = render(<WorkIn repos={[]} plain={["notes", "specs"]} choice={{}} setChoice={() => {}} followUp={false} open={false} onOpen={onOpen} />);
+  const { rerender } = render(<WorkIn repos={[]} plain={["notes", "specs"]} choice={{}} followUp={false} open={false} onOpen={onOpen} />);
   fireEvent.click(screen.getByRole("button", { name: "Which of this project's folders to use" }));
   expect(onOpen).toHaveBeenCalledTimes(1);
-  rerender(<WorkIn repos={[]} plain={["notes", "specs"]} choice={{ notes: "none" }} setChoice={() => {}} followUp={false} open={false} onOpen={onOpen} />);
+  rerender(<WorkIn repos={[]} plain={["notes", "specs"]} choice={{ notes: "none" }} followUp={false} open={false} onOpen={onOpen} />);
   expect(screen.getByRole("button", { name: "Folder notes: not used" }).className).toContain("left-out");
   expect(screen.queryByRole("button", { name: "Folder specs: not used" })).toBeNull();
-  rerender(<WorkIn repos={[]} plain={["notes"]} choice={{}} setChoice={() => {}} followUp open={false} onOpen={onOpen} without={["notes"]} />);
+  rerender(<WorkIn repos={[]} plain={["notes"]} choice={{}} followUp open={false} onOpen={onOpen} without={["notes"]} />);
   expect(screen.getByRole("button", { name: "Folder notes: not used" }).title).toMatch(/This conversation is without links\/notes/);
   // No project, no repository: nothing to show.
-  rerender(<WorkIn repos={[]} choice={{}} setChoice={() => {}} followUp={false} open={false} onOpen={onOpen} />);
+  rerender(<WorkIn repos={[]} choice={{}} followUp={false} open={false} onOpen={onOpen} />);
   expect(screen.queryByRole("button")).toBeNull();
 });
 
@@ -39,7 +39,7 @@ test("outside a project the label is 'No folder' until one is picked, then only 
   const api = { link: "api", access: "write", branch: "dev", worktrees: [], branches: ["dev"] } as RepoInfo;
   const onOpen = vi.fn();
   const at = (choice: Record<string, string>, more: Partial<Parameters<typeof WorkIn>[0]> = {}) =>
-    <WorkIn repos={[web, api]} plain={["notes"]} choice={choice} setChoice={() => {}} followUp={false} open={false} onOpen={onOpen} optIn {...more} />;
+    <WorkIn repos={[web, api]} plain={["notes"]} choice={choice} followUp={false} open={false} onOpen={onOpen} optIn {...more} />;
   const labels = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
   const { rerender } = render(at(outsideChoice({}, ["web", "api", "notes"], [])));
   expect(labels()).toEqual(["Which folders to use: none"]);
@@ -67,7 +67,7 @@ test("three labels or more fold into one count, which says how many are in use",
   const repo = (link: string, branch: string) => ({ link, access: "write", branch, worktrees: [{ path: `/wt/${link}`, branch: "MP-810" }], branches: [branch] }) as RepoInfo;
   const repos = [repo("web", "main"), repo("api", "dev"), repo("app", "main")];
   const onOpen = vi.fn();
-  const at = (choice: Record<string, string>) => <WorkIn repos={repos} plain={["notes"]} choice={choice} setChoice={() => {}} followUp={false} open={false} onOpen={onOpen} />;
+  const at = (choice: Record<string, string>) => <WorkIn repos={repos} plain={["notes"]} choice={choice} followUp={false} open={false} onOpen={onOpen} />;
   const { rerender } = render(at({}));
   const count = () => screen.getByRole("button");
   expect(count().getAttribute("aria-label")).toBe("Folders the next request works in: 4");
@@ -83,6 +83,6 @@ test("three labels or more fold into one count, which says how many are in use",
   expect(count().className).toContain("changed");
   // Two repositories keep their own labels.
   cleanup();
-  render(<WorkIn repos={repos.slice(0, 2)} choice={{}} setChoice={() => {}} followUp={false} open={false} onOpen={onOpen} />);
+  render(<WorkIn repos={repos.slice(0, 2)} choice={{}} followUp={false} open={false} onOpen={onOpen} />);
   expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Where to work in web: main", "Where to work in api: dev"]);
 });
