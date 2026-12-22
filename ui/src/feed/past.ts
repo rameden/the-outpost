@@ -83,20 +83,31 @@ const ended = (r: HeldRun) => r.events.some((e) => e.type === "expedition_end");
 // them and they had all finished when they were read: one that was still going may have ended
 // since, with nothing here to say so, so then the page starts again from the newest part. A run
 // that was held apart goes unless the camp sent it again (it does while it's still waiting).
+//
+// Places are only good within one answer: a run can leave a conversation (the camp files it under
+// another), and every run after it moves up one. So what's kept has to agree with the fresh part by
+// name too: a run in both sits at the same place, and the run before the fresh part is the last one kept.
 export function joinNewest(have: Held | null, fresh: Held): Held {
   if (!have?.runs.length || !fresh.runs.length) return fresh;
-  const freshFrom = fresh.runs[tailStart(fresh.runs)].at;
-  const sent = new Set(fresh.runs.map((r) => r.id));
-  const kept = have.runs.slice(tailStart(have.runs)).filter((r) => r.at < freshFrom && !sent.has(r.id));
-  if (!kept.length || kept[kept.length - 1].at !== freshFrom - 1 || !kept.every(ended)) return fresh;
+  const first = fresh.runs[tailStart(fresh.runs)];
+  const sent = new Map(fresh.runs.map((r) => [r.id, r.at]));
+  if (have.runs.some((r) => sent.has(r.id) && sent.get(r.id) !== r.at)) return fresh;
+  const kept = have.runs.slice(tailStart(have.runs)).filter((r) => r.at < first.at && !sent.has(r.id));
+  const last = kept[kept.length - 1];
+  if (!last || last.at !== first.at - 1 || (first.prev !== undefined && first.prev !== last.id) || !kept.every(ended)) return fresh;
   return { runs: [...kept, ...fresh.runs].sort((a, b) => a.at - b.at), total: fresh.total, inRepo: fresh.inRepo || have.inRepo };
 }
 
-// A page of older runs, joined on. It has to end right where the tail starts: one that doesn't
-// (what's held was read again while it was on its way) is left out, and asking again reads the right one.
-export function joinOlder(have: Held, page: Held): Held {
-  if (!page.runs.length || !have.runs.length) return have;
-  if (page.runs[page.runs.length - 1].at !== have.runs[tailStart(have.runs)].at - 1) return have;
+// A page of older runs, joined on: the runs just before `before`, the run that was asked before.
+// Null: it doesn't fit what's held any more (what's held was read again while the page was on its
+// way, or the conversation's runs have moved), so the conversation has to be read again. A page
+// with nothing in it changes nothing.
+export function joinOlder(have: Held, page: Held, before: string): Held | null {
+  const first = have.runs[tailStart(have.runs)];
+  if (!first || first.id !== before) return null;
+  if (!page.runs.length) return have;
+  const last = page.runs[page.runs.length - 1];
+  if (last.at !== first.at - 1 || (first.prev !== undefined && first.prev !== last.id)) return null;
   // A run held apart that the page reaches is in the page now; one older still stays apart.
   const sent = new Set(page.runs.map((r) => r.id));
   return { runs: [...have.runs.filter((r) => !sent.has(r.id)), ...page.runs].sort((a, b) => a.at - b.at), total: page.total, inRepo: have.inRepo || page.inRepo };

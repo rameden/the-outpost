@@ -131,31 +131,37 @@ export function usePast(thread: string | null, again = 0): Past {
   const fresh = mine?.key === key;
   const held = mine?.held ?? null;
   const before = useMemo(() => olderOf(held), [held]);
+  // What's held doesn't fit the conversation any more: it's let go (the cards stay until the new
+  // answer is in) and the conversation is read again from its newest runs.
+  const startOver = useCallback((of: string) => {
+    setRead((cur) => (cur?.thread === of && cur.held ? { ...cur, held: null } : cur));
+    setTries((n) => n + 1);
+  }, []);
   const load = useCallback((ahead?: () => void) => {
     if (!thread || !before || asking.current === thread) return;
+    const cursor = before.before;
     asking.current = thread;
     setMore({ thread, state: "loading" });
-    api<PartAnswer>(partUrl(thread, before.before))
+    api<PartAnswer>(partUrl(thread, cursor))
       .then((r) => {
-        const page = heldFrom(r);
-        // Joined here first, on what's held now, to know whether the cards are about to change.
-        const { read: was, thread: shown } = latest.current;
-        if (shown === thread && was?.thread === thread && was.held && joinOlder(was.held, page) !== was.held) ahead?.();
-        setRead((cur) => {
-          if (!cur || cur.thread !== thread || !cur.held) return cur;
-          const joined = joinOlder(cur.held, page);
-          return joined === cur.held ? cur : { ...cur, held: joined, items: cardsOf(joined, cur.items) };
-        });
         setMore({ thread, state: "idle" });
+        const page = heldFrom(r);
+        // Joined on what's held now: the cards only change when the page fits and brings something.
+        const { read: was, thread: shown } = latest.current;
+        if (was?.thread !== thread || !was.held) return; // you've left, or it's being read again
+        const joined = joinOlder(was.held, page, cursor);
+        if (!joined) return startOver(thread);
+        if (joined === was.held) return;
+        if (shown === thread) ahead?.();
+        setRead((cur) => (cur === was ? { ...was, held: joined, items: cardsOf(joined, was.items) } : cur));
       })
       .catch((e: unknown) => {
-        // The run asked before isn't in the conversation any more (the camp filed it elsewhere):
-        // what's held is out of step with it, so the conversation is read again.
-        if (statusOf(e) === 404) { setMore({ thread, state: "idle" }); setTries((n) => n + 1); return; }
+        // The run asked before isn't in the conversation any more (the camp filed it elsewhere).
+        if (statusOf(e) === 404) { setMore({ thread, state: "idle" }); startOver(thread); return; }
         setMore({ thread, state: "failed" });
       })
       .finally(() => { if (asking.current === thread) asking.current = null; });
-  }, [thread, before]);
+  }, [thread, before, startOver]);
   const moreState = more?.thread === thread ? more.state : "idle";
   const older = useMemo<OlderRuns | undefined>(() => (before ? { runs: before.runs, state: moreState, load } : undefined), [before, moreState, load]);
   const apart = useMemo(() => apartOf(held), [held]);
