@@ -43,7 +43,11 @@ export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter
 // signature back on its call in every later request of a run: Gemini 3 and later answer 400
 // without it. efforts: the effort levels this model takes as reasoning_effort, which you can pick
 // for it as you do for Claude's; one that takes any is sent medium when none is picked.
-type Preset = { id: ProviderId; name: string; baseUrl: string; env: string; keysAt: string; privacy: string; check?: string; thinks?: true; signs?: true; paid?: true;
+// headersLate: it sends nothing back on a streamed call, response headers included, until the
+// first words of the reply are ready, so its thinking is spent before the headers and not after
+// (Gemini's OpenAI endpoint, timed in December 2026: 2 s to headers on a one-word reply, 55 s on a
+// hard question, the first event with them both times).
+type Preset = { id: ProviderId; name: string; baseUrl: string; env: string; keysAt: string; privacy: string; check?: string; thinks?: true; signs?: true; paid?: true; headersLate?: true;
   completionTokens?: true; responses?: true; chat?: (id: string) => boolean; blind?: (id: string) => boolean; maxOut?: (id: string) => number | undefined; reasons?: (id: string) => boolean;
   tools?: (id: string) => "plain" | "responses" | undefined; efforts?: (id: string) => Effort[]; title?: (id: string) => string };
 // OpenAI lists everything it sells under /models: images, speech, embeddings, moderation, and
@@ -65,7 +69,7 @@ const openaiEfforts = (id: string): Effort[] => (!openaiReasons(id) ? [] : /^gpt
 export const PROVIDERS: Preset[] = [
   { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", env: "DEEPSEEK_API_KEY", keysAt: "https://platform.deepseek.com/api_keys", thinks: true, paid: true,
     privacy: "A Chinese company: its privacy policy says what it collects is kept in China. You pay up front, by the token. Check its terms cover your work before sending anything confidential." },
-  { id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", keysAt: "https://aistudio.google.com/apikey", signs: true,
+  { id: "gemini", name: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", keysAt: "https://aistudio.google.com/apikey", signs: true, headersLate: true,
     privacy: "On the free tier, Google may use what you send to improve its products. Don't send it confidential work." },
   { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY", keysAt: "https://console.groq.com/keys",
     efforts: (id) => (/^openai\/gpt-oss/.test(id) ? ["low", "medium", "high"] : []),
@@ -197,6 +201,9 @@ export async function setAnthropicKey(key: unknown) {
 }
 
 // Connect/first-byte deadline (headers for streaming calls; total timeout for /models and /key).
+// A streamed call to a provider that holds its headers until the reply starts (headersLate) waits
+// for them as long as a first word may take instead: 20 seconds would end every turn it thinks
+// longer than that on, and asking again only starts the same thinking over.
 const CALL_TIMEOUT_MS = 20_000;
 // Deadline until the first real content chunk arrives after headers: reasoning models can think
 // silently for minutes before emitting their first token.
@@ -264,7 +271,8 @@ type OpenedCall = {
 
 async function openCall(p: Preset, key: string, path: string, init: RequestInit = {}, retries = 0, stream = false): Promise<OpenedCall> {
   legacyOnly();
-  const connectMs = streamLimitsForTests?.connectMs ?? CALL_TIMEOUT_MS;
+  const late = stream && !!p.headersLate;
+  const connectMs = late ? streamLimitsForTests?.firstContentMs ?? STREAM_FIRST_CONTENT_MS : streamLimitsForTests?.connectMs ?? CALL_TIMEOUT_MS;
   const caller = init.signal;
   if (caller?.aborted) throw abortError();
   const controller = new AbortController();
@@ -293,7 +301,7 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
   } catch (e: any) {
     cleanup();
     if (caller?.aborted) throw abortError();
-    if (timedOut || e?.name === "TimeoutError") throw new ProviderError(`${p.name} didn't answer within ${connectMs / 1000} seconds.`, { passing: true });
+    if (timedOut || e?.name === "TimeoutError") throw new ProviderError(`${p.name} didn't ${late ? "start replying" : "answer"} within ${connectMs / 1000} seconds.`, { passing: true });
     if (e?.name === "AbortError") throw e;
     throw new ProviderError(`Couldn't reach ${p.name}: ${e?.message ?? e}`, { passing: true });
   }
