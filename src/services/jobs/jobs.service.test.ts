@@ -269,3 +269,26 @@ test("a watch job whose last look is dated well ahead of the clock runs, rather 
   assert.equal(nothingChanged(job, new Date(Date.now() + 60_000).toISOString()), true, "a minute is two clocks differing");
   assert.equal(nothingChanged(job, new Date(Date.now() + 48 * HOUR).toISOString()), false);
 });
+
+test("U16: why a due job isn't starting, said in the watcher's log, is still said in the feed once the outpost looks", async () => {
+  const { tellWaiting, doneWaiting } = await import("./jobs.service.ts");
+  doneWaiting({ causes: ["pause", "limit"] });
+  const log: string[] = [], feed: string[] = [];
+  const watcher = () => tellWaiting(["digest"], "pause", (name) => log.push(name), false);
+  const outpost = () => tellWaiting(["digest"], "pause", (name) => feed.push(name));
+  watcher(); watcher();
+  assert.deepEqual(log, ["digest"], "once in the watcher's log, however often it looks");
+  outpost(); outpost();
+  assert.deepEqual(feed, ["digest"], "and once in the feed, which hadn't heard");
+  watcher();
+  assert.deepEqual(log, ["digest"], "the watcher doesn't say again what the feed has had");
+  outpost();
+  assert.deepEqual(feed, ["digest"]);
+  // The pause lifts, whoever was told: the next one is said afresh.
+  doneWaiting({ causes: ["pause", "limit"] });
+  watcher();
+  doneWaiting({ causes: ["pause", "limit"] });
+  outpost();
+  assert.deepEqual([log.length, feed.length], [2, 2]);
+  doneWaiting({ causes: ["pause", "limit"] });
+});

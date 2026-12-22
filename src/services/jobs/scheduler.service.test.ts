@@ -605,3 +605,36 @@ test("U16: a job that starts has nothing holding it any more", async () => {
   assert.deepEqual(waitsOnFile(), {});
   saveJobs([]);
 });
+
+test("U1: a run the script skipped, between failures, doesn't make the next failure news again", async () => {
+  scripted("patchy", "exit 2", { noAgent: true, skipExit: 3 });
+  const first = await saidOf("patchy", () => runJob(jobNow("patchy")));
+  assert.deepEqual(first.events.map((e) => !!e.notify), [true]);
+  setScript("patchy", "exit 3"); // a run with nothing to do: it got no further than the script
+  assert.equal(await pass("patchy"), "quiet");
+  assert.equal(jobNow("patchy").failing?.times, 0, "its runs aren't failing now, and when you were told is kept");
+  setScript("patchy", "exit 2");
+  const next = await saidOf("patchy", () => runJob(jobNow("patchy")));
+  assert.deepEqual(next.events.map((e) => [e.outcome, !!e.notify]), [["failed", false]], "told within the day already");
+  assert.equal(next.notified.length, 0);
+  assert.doesNotMatch(next.events[0].text ?? "", /runs in a row/, "and it's one failure, not a run of them");
+  assert.equal(jobNow("patchy").failing?.times, 1);
+
+  // A day on from the last telling, a skip leaves nothing behind.
+  const told = new Date(Date.now() - TELL_AGAIN_MS - 60_000).toISOString();
+  saveJobs(loadJobs().map((j) => (j.name === "patchy" ? { ...j, failing: { ...j.failing!, told, toldPhone: told } } : j)));
+  setScript("patchy", "exit 3");
+  assert.equal(await pass("patchy"), "quiet");
+  assert.equal(jobNow("patchy").failing, undefined);
+});
+
+test("U14: a script that fails after skipping isn't still said to be skipping", async () => {
+  scripted("turned", "true", { noAgent: true });
+  await runJob(jobNow("turned"));
+  await runJob(jobNow("turned"));
+  assert.equal(jobNow("turned").scriptSkips?.times, 2);
+  setScript("turned", "exit 2");
+  await saidOf("turned", () => runJob(jobNow("turned")));
+  assert.equal(jobNow("turned").scriptSkips, undefined);
+  assert.equal(jobNow("turned").failing?.times, 1);
+});

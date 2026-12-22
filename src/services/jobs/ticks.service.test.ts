@@ -226,6 +226,25 @@ test("U16: a job that comes due again while its last run is still going says so 
   } finally { saveJobs([]); end(); await going; await new Promise((ok) => setImmediate(ok)); releaseScheduler(); }
 });
 
+test("U16: one that comes due again while its run is still waiting its turn says that, and not again when the run starts", async () => {
+  jobsOnly();
+  saveJobs([dueJob("slow")]);
+  const { parallelLimit } = await import("../outposts/settings.service.ts");
+  const ends: (() => void)[] = [], all: Promise<void>[] = [];
+  const held = () => { const p = new Promise<void>((ok) => ends.push(ok)); all.push(p); return p; };
+  for (let i = 0; i < parallelLimit(); i++) enqueue({ label: `busy-${i}`, run: held }); // everything that may run at once is running
+  let started = false;
+  enqueue({ label: "job:slow", run: () => { started = true; return held(); } });         // so its last run waits its turn
+  try {
+    assert.equal(started, false);
+    const waiting = fedBy(() => { for (let i = 0; i < 3; i++) T.jobTick(); });
+    assert.deepEqual(waiting.jobs.map((j) => j.text), ['Scheduled job "slow" came due again while its last run was still waiting its turn. It runs once more when that one has ended.']);
+    ends[0](); await all[0]; await new Promise((ok) => setImmediate(ok));                  // room is made, and it starts
+    assert.equal(started, true);
+    assert.deepEqual(fedBy(() => { for (let i = 0; i < 3; i++) T.jobTick(); }).jobs, [], "the same run: it was said already");
+  } finally { saveJobs([]); for (const end of ends) end(); await Promise.all(all); await new Promise((ok) => setImmediate(ok)); releaseScheduler(); }
+});
+
 // ---------- A night that never started (N-1125-a) ----------
 test("N-1125-a: a night whose hours passed with the shift on and nothing started leaves a line, once", (t) => {
   jobsOnly();

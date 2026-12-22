@@ -569,6 +569,38 @@ test("a housekeeping report isn't shown again for a missed night between two tha
   assert.equal(N.nightCard(N.nights(5, at(15, 7))), null, "the same report as the last night that ran: not news");
 });
 
+test("a missed night doesn't hide what the night before it found, if you hadn't seen that yet", () => {
+  nightsFrom(at(12, 20));
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  const found = [{ step: "logs", title: "clear old logs", count: 3, bytes: 2048 }];
+  writeFileSync(nightFile("2026-11-13"), JSON.stringify({ day: "2026-11-13", started: at(13, 1).toISOString(), finished: at(13, 1, 2).toISOString(), tidied: [], stale: [], housekeeping: found, notes: ["One memory file couldn't be read."], calls: 0 }));
+  N.watchNight(at(14, 6), "outside"); // and the night after never started
+  const card = N.nightCard(N.nights(5, at(14, 7)))!;
+  assert.equal(card.day, "2026-11-14");
+  assert.equal(card.nights, 2);
+  assert.deepEqual(card.housekeeping.map((f) => f.step), ["logs"], "the report of the night that ran is still there");
+  assert.equal(card.notes.length, 2);
+  assert.match(card.notes[0], /^The night shift didn't run on the night of 11\/14\/2026/);
+  assert.equal(card.notes[1], "One memory file couldn't be read.");
+});
+
+test("hours changed after a night has run: the night the new hours name isn't written up as missed", () => {
+  empty();
+  rmSync(`${N.NIGHT_DIR}/watch.json`, { force: true });
+  setDrive({ ...on, nightFrom: "23:00", nightTo: "06:00" });
+  N.watchNight(at(12, 20), "outside");
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  // Last night's shift ran, under the day its hours began.
+  writeFileSync(nightFile("2026-11-12"), JSON.stringify({ day: "2026-11-12", started: at(12, 23).toISOString(), finished: at(12, 23, 5).toISOString(), tidied: [], stale: [], housekeeping: null, notes: [], calls: 0 }));
+  assert.equal(N.watchNight(at(13, 9), "outside"), null);
+  setDrive(on); // at ten the hours become 01:00 to 05:00, which name a night on the 13th that's already over
+  try {
+    assert.equal(N.watchNight(at(13, 10), "outside"), null, "nothing was owed under hours that weren't set");
+    assert.ok(!existsSync(nightFile("2026-11-13")));
+    assert.equal(N.watchNight(at(14, 6), "outside")!.day, "2026-11-14", "the first night under the new hours is watched as any other");
+  } finally { setDrive(on); }
+});
+
 test("hours that cross midnight: the night is the day its hours began", () => {
   empty();
   rmSync(`${N.NIGHT_DIR}/watch.json`, { force: true });

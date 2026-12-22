@@ -227,7 +227,9 @@ function hoursPast(day: string, now: Date): boolean {
 // true. And only the latest night is ever written up: a week away is one line, not seven.
 const WATCH = posix.join(NIGHT_DIR, "watch.json");
 const SEEN_EVERY = 10 * 60_000;
-type NightWatch = { on: string; day?: string; why?: NightHeld; at?: string };
+// on: since when the shift has been on with these hours. hours: which ("23:00-06:00"). Hours that
+// change start the watch afresh: a night named by the new hours was never owed under the old ones.
+type NightWatch = { on: string; hours: string; day?: string; why?: NightHeld; at?: string };
 const WHY: Record<NightHeld | "down", string> = {
   down: "the outpost wasn't running, or this machine was asleep, during its hours",
   busy: "it was still waiting for nothing to be running or queued when its hours ended",
@@ -245,15 +247,16 @@ export function watchNight(now = new Date(), held: ReturnType<typeof nightHeld> 
   const h = hours(drive());
   if (!h.on) { if (existsSync(WATCH)) rmSync(WATCH, { force: true }); return null; } // switched off: the next time it's on counts from then
   const kept = readJsonOr(WATCH, null) as Partial<NightWatch> | null;
-  const was: NightWatch | null = kept && typeof kept.on === "string" && Number.isFinite(Date.parse(kept.on))
-    ? { on: kept.on, ...(typeof kept.day === "string" && DAY.test(kept.day) && isHeld(kept.why) ? { day: kept.day, why: kept.why, ...(typeof kept.at === "string" ? { at: kept.at } : {}) } : {}) } : null;
-  let watch: NightWatch = was ?? { on: now.toISOString() };
+  const set = `${h.from}-${h.to}`;
+  const was: NightWatch | null = kept && typeof kept.on === "string" && Number.isFinite(Date.parse(kept.on)) && typeof kept.hours === "string"
+    ? { on: kept.on, hours: kept.hours, ...(typeof kept.day === "string" && DAY.test(kept.day) && isHeld(kept.why) ? { day: kept.day, why: kept.why, ...(typeof kept.at === "string" ? { at: kept.at } : {}) } : {}) } : null;
+  let watch: NightWatch = was && was.hours === set ? was : { on: now.toISOString(), hours: set };
   if (Date.parse(watch.on) > now.getTime()) watch = { ...watch, on: now.toISOString() }; // written by a clock that was ahead
   const tonight = inWindow(now, h.from, h.to) ? nightOf(now, h.from, h.to) : null;
   const why = tonight && (isHeld(held) ? held : held === "done" && !readRecord(tonight) && failedTries.get(tonight) ? "failed" : null);
   if (tonight && why) {
     const stale = !watch.at || Math.abs(now.getTime() - Date.parse(watch.at)) >= SEEN_EVERY;
-    if (watch.day !== tonight || watch.why !== why || stale) watch = { on: watch.on, day: tonight, why, at: now.toISOString() };
+    if (watch.day !== tonight || watch.why !== why || stale) watch = { on: watch.on, hours: set, day: tonight, why, at: now.toISOString() };
   }
   if (JSON.stringify(watch) !== JSON.stringify(was)) { mkdirSync(NIGHT_DIR, { recursive: true }); writeJsonAtomic(WATCH, watch); }
 
@@ -435,16 +438,19 @@ export function nightCard(all: NightRecord[] = nights()): NightCard | null {
   const unseen = all.filter((r) => !r.seen);
   if (!unseen.length) return null;
   const latest = unseen[0];
+  // A night that never started made no report and found nothing: what the last night that ran
+  // left, and you haven't seen, is still shown beside the line that says the one after it didn't run.
+  const ran = unseen.find((r) => !r.missed);
   const waiting = new Set(proposals().flatMap((p) => (p.kind === "tidy" ? [p.where] : [])));
   const tidied = named([...new Set(unseen.flatMap((r) => r.tidied))].filter((w) => waiting.has(w)).map((where) => ({ where })));
   const keys = new Set<string>();
   const stale = named(unseen.flatMap((r) => r.stale).filter((s) => !keys.has(lineKey(s)) && !!keys.add(lineKey(s))))
     .sort((a, b) => staleRank(a) - staleRank(b) || a.date.localeCompare(b.date));
-  // (A night that never started made no report: the last one you saw is the last that ran.)
-  const housekeeping = sameReport(latest.housekeeping, all.find((r) => r.seen && !r.missed)?.housekeeping) ? [] : latest.housekeeping ?? [];
+  const housekeeping = !ran || sameReport(ran.housekeeping, all.find((r) => r.seen && !r.missed)?.housekeeping) ? [] : ran.housekeeping ?? [];
   const bytes = housekeeping.reduce((n, f) => n + f.bytes, 0);
-  if (!tidied.length && !stale.length && !housekeeping.length && !latest.notes.length) return null;
-  return { day: latest.day, finished: latest.finished, nights: unseen.length, tidied, stale, housekeeping, frees: bytes ? size(bytes) : "", notes: latest.notes };
+  const notes = latest.missed && ran ? [...latest.notes, ...ran.notes] : latest.notes;
+  if (!tidied.length && !stale.length && !housekeeping.length && !notes.length) return null;
+  return { day: latest.day, finished: latest.finished, nights: unseen.length, tidied, stale, housekeeping, frees: bytes ? size(bytes) : "", notes };
 }
 
 // For Today and Settings: the card (if there's anything you haven't seen) and a line on the last night.

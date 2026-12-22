@@ -4,7 +4,7 @@
 import { emit } from "../run/events.service.js";
 import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
 import { campClosing } from "../run/oplog.service.js";
-import { claimSlot, isDue, loadJobs, tellWaiting } from "./jobs.service.js";
+import { claimSlot, isDue, loadJobs } from "./jobs.service.js";
 import { dueJobs, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
 import { IDLE_FOR, lastAsked, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
@@ -65,10 +65,18 @@ function sayClosing() {
   }
 }
 // A job that comes due again while its last run is still going (or waiting its turn) is left for
-// when that has ended, and says so once for that run, not on every tick until it ends.
+// when that has ended, and says so once for that run, not on every tick until it ends. Which run
+// it was said of is kept here and not on file: a run's id means nothing to the next process.
+const stillSaid = new Map<string, string>();
 function sayStillGoing(name: string) {
-  const going = [...runningWork().values(), ...queuedWork()].find((w) => w.label === `job:${name}`);
-  tellWaiting([name], `running:${going?.id ?? ""}`, () => sayWaiting(name, "came due again before its last run had ended. It runs once more when that has."));
+  const label = `job:${name}`;
+  const running = [...runningWork().values()].find((w) => w.label === label);
+  const going = running ?? queuedWork().find((w) => w.label === label);
+  const run = going?.id ?? "";
+  if (stillSaid.get(name) === run) return;
+  stillSaid.set(name, run);
+  sayWaiting(name, running ? "came due again before its last run had ended. It runs once more when that has."
+    : "came due again while its last run was still waiting its turn. It runs once more when that one has ended.");
 }
 export function startJobTick() {
   wasPaused = isPaused();
@@ -88,6 +96,7 @@ export function jobTick() { // (exported for its test)
     handBackLeftSlot(); // a background watcher died part-way through a job: it runs once more here
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) { sayStillGoing(due.name); continue; }
+      stillSaid.delete(due.name);
       const claim = claimSlot(due.name);
       if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: claim.slot, steering }) });
     }

@@ -261,21 +261,27 @@ export function ranBadly(name: string, at = new Date(), reaches = false): { time
   return changingJobs(() => {
     const jobs = loadJobs();
     const was = jobs.find((j) => j.name === name)?.failing;
-    const times = (Number.isInteger(was?.times) && was!.times > 0 ? was!.times : 0) + 1;
-    const since = was && dateOf(was.since) ? was.since : at.toISOString();
+    const before = Number.isInteger(was?.times) && was!.times > 0 ? was!.times : 0;
+    const times = before + 1;
+    const since = before && dateOf(was!.since) ? was!.since : at.toISOString();
     // (A date that's ahead of the clock was written by a clock that has since been put back: it's no reason for silence.)
     const due = (last?: string) => { const then = dateOf(last); return !then || Math.abs(at.getTime() - then.getTime()) >= TELL_AGAIN_MS; };
     const tell = due(was?.told), phone = reaches && due(was?.toldPhone);
     const told = tell ? at.toISOString() : was?.told, toldPhone = phone ? at.toISOString() : was?.toldPhone;
-    if (jobs.some((j) => j.name === name)) saveJobs(jobs.map((j) => (j.name === name ? { ...j, failing: { since, times, ...(told ? { told } : {}), ...(toldPhone ? { toldPhone } : {}) } } : j)));
+    // (A run that failed wasn't skipped by its script: what the card says of its skips ends here.)
+    const now = ({ scriptSkips: _, ...j }: Job): Job => ({ ...j, failing: { since, times, ...(told ? { told } : {}), ...(toldPhone ? { toldPhone } : {}) } });
+    if (jobs.some((j) => j.name === name)) saveJobs(jobs.map((j) => (j.name === name ? now(j) : j)));
     return { times, since, tell, phone };
   });
 }
 // A run ended well, or as far as its script goes: what the job remembers is brought up to date.
 // patch: what the run leaves on the job (its report, how far it has looked). script: how its
 // script went this time, when it has one: "output", or why it skipped. A run that ended well is
-// no longer failing; a script that printed something is no longer skipping. Nothing is written
-// when nothing changes, which is most quiet runs. Returns the job's skips as they now stand.
+// no longer failing; a script that printed something is no longer skipping. A run its script
+// skipped got no further than the script, so it isn't failing now, but it's no proof that what
+// failed is mended either: the count ends and when you were last told stays for its day, or a job
+// that skips on some runs and fails on the rest would be a notification every time it fails.
+// Nothing is written when nothing changes, which is most quiet runs. Returns the job's skips as they now stand.
 export function ranWell(name: string, at: Date, o: { patch?: Partial<Job>; script?: string; ended?: boolean } = {}): Job["scriptSkips"] {
   return changingJobs(() => {
     const jobs = loadJobs();
@@ -285,17 +291,22 @@ export function ranWell(name: string, at: Date, o: { patch?: Partial<Job>; scrip
     const same = scriptSkips && scriptSkips.why === o.script && Number.isInteger(scriptSkips.times) && scriptSkips.times > 0;
     const skips = o.script === undefined ? scriptSkips : o.script === "output" ? undefined
       : { why: o.script, since: same ? scriptSkips.since : at.toISOString(), times: same ? scriptSkips.times + 1 : 1 };
-    const now: Job = { ...rest, ...o.patch, ...(failing && o.ended === false ? { failing } : {}), ...(skips ? { scriptSkips: skips } : {}) };
+    const lately = (told?: string) => { const then = dateOf(told); return !!then && Math.abs(at.getTime() - then.getTime()) < TELL_AGAIN_MS; };
+    const still = !failing ? undefined : o.ended === false ? failing
+      : skips && (lately(failing.told) || lately(failing.toldPhone)) ? { ...failing, times: 0 } : undefined;
+    const now: Job = { ...rest, ...o.patch, ...(still ? { failing: still } : {}), ...(skips ? { scriptSkips: skips } : {}) };
     if (JSON.stringify(now) !== JSON.stringify(job)) saveJobs(jobs.map((j) => (j.name === name ? now : j)));
     return skips;
   });
 }
 
 // ---------- Due, and not started ----------
-// A job that comes due while nothing may start (everything paused, the plan's limit used up, its
-// own last run still going) is passed over on every look, twice a minute. Why is said once per job
-// for as long as the same cause lasts: what has been said is kept on disk by name, so a restart or
-// the watcher's next pass doesn't say it again, and forgotten when the job next starts.
+// A job that comes due while nothing may start (everything paused, the plan's limit used up) is
+// passed over on every look, twice a minute. Why is said once per job for as long as the same
+// cause lasts: what has been said is kept on disk by name, so a restart or the watcher's next pass
+// doesn't say it again, and forgotten when the job next starts. The watcher's telling reaches only
+// its own log, so it's kept as "<cause>@watch": the outpost still says it in the feed, once, when
+// it next looks under the same cause.
 const JOB_WAITS_PATH = campFile("job-waits.json");
 const waitsHere = new Map<string, string>(); // so a file that can't be written doesn't mean saying it on every look
 const heldWaits = (): Map<string, string> => {
@@ -307,20 +318,24 @@ function keepWaits(was: Map<string, string>, now: Map<string, string>) {
   try { writeJsonAtomic(JOB_WAITS_PATH, Object.fromEntries(now)); } catch { /* said again after a restart, then */ }
 }
 // These jobs are due and aren't started, for this cause: `tell` each one that hasn't heard so yet.
-export function tellWaiting(names: string[], cause: string, tell: (name: string) => void) {
+// feed: whether the telling is one the page shows (false from the watcher).
+export function tellWaiting(names: string[], cause: string, tell: (name: string) => void, feed = true) {
   const was = heldWaits();
   const now = new Map(was);
+  const logged = `${cause}@watch`;
+  const said = (held?: string) => held === cause || (!feed && held === logged);
   for (const name of names) {
-    if (was.get(name) !== cause && waitsHere.get(name) !== cause) { try { tell(name); } catch { continue; } }
-    now.set(name, cause);
-    waitsHere.set(name, cause);
+    if (!said(was.get(name)) && !said(waitsHere.get(name))) { try { tell(name); } catch { continue; } }
+    const keep = feed || was.get(name) === cause || waitsHere.get(name) === cause ? cause : logged;
+    now.set(name, keep);
+    waitsHere.set(name, keep);
   }
   keepWaits(was, now);
 }
 // Nothing holds these back any more: a job that has started (by name), or every job held for one
 // of these causes (they've lifted). What held them is forgotten, so the next time is said afresh.
 export function doneWaiting(o: { name?: string; causes?: string[] }) {
-  const gone = (name: string, cause: string) => name === o.name || !!o.causes?.some((c) => cause === c || cause.startsWith(`${c}:`));
+  const gone = (name: string, cause: string) => name === o.name || !!o.causes?.some((c) => cause === c || cause === `${c}@watch`);
   for (const [name, cause] of waitsHere) if (gone(name, cause)) waitsHere.delete(name);
   const was = heldWaits();
   if (!was.size) return;

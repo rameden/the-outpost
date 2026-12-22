@@ -545,7 +545,9 @@ export function dueJobs(): Job[] {
     // What's due stays due, and says once why it isn't starting (tellWaiting, jobs.service.ts).
     try {
       const why = paused ? "everything is paused. It runs once you resume." : `${limitNote(until!)}. It runs after the reset.`;
-      tellWaiting(loadJobs().filter((j) => isDue(j)).map((j) => j.name), paused ? "pause" : "limit", (name) => sayWaiting(name, `came due while ${why}`));
+      const held = schedulerOwner();
+      const feed = !(held && held.pid === process.pid && held.owner === "watch"); // the watcher's words reach its log, not the feed
+      tellWaiting(loadJobs().filter((j) => isDue(j)).map((j) => j.name), paused ? "pause" : "limit", (name) => sayWaiting(name, `came due while ${why}`), feed);
     } catch (e) { failed("scheduled jobs that are waiting", e); }
     return [];
   }
