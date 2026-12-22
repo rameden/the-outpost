@@ -450,16 +450,17 @@ test("a debrief takes a ticket's title and criteria from Jira only when the tick
   let asked = "";
   const ask = async (_s: string, p: string) => { asked = p; return answer; };
   past();
+  const from = seen.length;
   const yours = await D.runDebrief("MP-544", ask);
+  // The ticket is read before its history is asked for, as its text is everywhere: an edit between the two is in that history.
+  const asked544 = seen.slice(from).map((r) => r.url);
+  const lastOf = (is: (u: string) => boolean) => asked544.map(is).lastIndexOf(true);
+  assert.ok(lastOf((u) => /^\/rest\/api\/3\/issue\/MP-544(\?|$)/.test(u)) < lastOf((u) => u.includes("/changelog")), asked544.join("\n"));
   assert.equal(yours.title, "Open button on file citations");
   assert.match(asked, /Done means:\n- /);
   // Its description edited by someone you haven't listed: the debrief is told nothing the ticket says.
   past(change(EVE, "description"));
-  const from = seen.length;
   const theirs = await D.runDebrief("MP-544", ask);
-  // The ticket is read before its history is asked for, as its text is everywhere: an edit between the two is in that history.
-  const asked544 = seen.slice(from).map((r) => r.url);
-  assert.ok(asked544.findLastIndex((u) => /^\/rest\/api\/3\/issue\/MP-544(\?|$)/.test(u)) < asked544.findLastIndex((u) => u.includes("/changelog")), asked544.join("\n"));
   assert.doesNotMatch(theirs.title, /Open button/);
   assert.match(theirs.title, /MP-544/);
   assert.doesNotMatch(asked, /Done means|Open button|Acceptance/);
