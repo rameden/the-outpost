@@ -44,11 +44,15 @@ export type Expedition = { planApproved: boolean; job?: string; parked?: { text:
   // The way back into this run from outside the Quartermaster's turn, for a plan step the user sends
   // again from the page (quartermaster.service.ts, retryStep): the run's own context (enter), its
   // steering, what each step was last sent with, and the steps sent again that are out now.
+  // out: those steps' work, which the run waits for before it ends. closed: the run is past the
+  // point where anything can be sent again in it. late: what came back from a step after whoever
+  // leads the run had finished (they ran out of turns while it was out, say), for the run's reply.
   reentry?: Reentry };
 export type Reentry = { enter: <R>(fn: () => R) => R; steering?: Steering;
-  sent: Map<number, { who: string; task: string; size?: string }>; again: Set<number> };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
+  sent: Map<number, { who: string; task: string; size?: string }>; again: Set<number>;
+  out: Set<Promise<void>>; closed?: boolean; late: string[] };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
 // What one {quest} needs of the run that sent it (quartermaster.service.ts, sendQuest).
-export type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors" | "earlier">;
+export type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors" | "earlier" | "carrying">;
 
 // A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
 // steps that are in it unchanged (same number, same words) and had finished under the last one.

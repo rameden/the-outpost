@@ -6,7 +6,7 @@
 // imports the other.
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Tool } from "../tools/tools.tool.js";
-import type { Steering } from "../services/run/context.service.js";
+import type { Listener, Steering } from "../services/run/context.service.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
 
 export type CliUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -30,6 +30,7 @@ export type CliRun = {
   onSpend?: (usd: number) => void;
   overBudget?: () => boolean;      // checked after each reply; true ends the run
   steering?: Steering;             // what the user says to the expedition while it runs
+  said?: Listener;                 // how this run takes what's said (context.service.ts, listener): left out, it hears from its start on, as any quest does
   who?: string;                    // whose run this is (crew id): a steer said to someone else isn't passed in
 };
 

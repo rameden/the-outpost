@@ -26,6 +26,7 @@ import { maybeWriteWeeklyReview } from "../reports/weekly.service.js";
 import { campDir, campFile } from "../../config/paths.js";
 import { processName, processStart } from "../../utils/procstart.js";
 import { w } from "../crew/words.service.js";
+import type { Steering } from "../run/context.service.js";
 
 // Only one process runs scheduled jobs at a time, so mission control, `npm run watch`, and a
 // background `watch --once` can all be around without the same job running twice. The lock is a
@@ -354,7 +355,8 @@ export const jobRunner = { runExpedition, notify };
 // for always happens; only a run that came due on its own can be skipped as having nothing to see.
 // claimed: the job was handed out by claimJob, which has already stamped lastRun (so the next run
 // time moved on before this was called); `job` is as it was before that stamp.
-export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: { asked?: boolean; claimed?: boolean } = {}) {
+// steering: what you say to the run while it goes (the queue's, for a run started from it), which its Quartermaster reads.
+export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: { asked?: boolean; claimed?: boolean; steering?: Steering } = {}) {
   legacyOnly();
   const started = new Date();
   const previousRun = job.lastRun;
@@ -429,7 +431,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       autoTitle(runId, `${job.name} (scheduled job)`);
     }
     const result = await jobRunner.runExpedition(jobBrief(job, { scriptOutput, context: jobContext(job), ...(carried ? { continues: { reported: carried.reported } } : {}) }), {
-      job: job.name, displayTask: job.task, signal, id: runId, unattended: true,
+      job: job.name, displayTask: job.task, signal, id: runId, unattended: true, ...(opts.steering ? { steering: opts.steering } : {}),
       ...(same ? { inConversation: true, by: `job:${job.name}`, ...(carried ? { replyTo: carried.replyTo } : {}) } : {}),
       ...(job.project ? { project: job.project } : {}),
       ...(job.model ? { model: job.model } : {}),

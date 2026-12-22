@@ -50,7 +50,11 @@ export function Say({ label, placeholder, button = "Send", onSay }: { label: str
 export function Steer({ expId }: { expId: string }) {
   return (
     <Say label={`Say something to this ${w("expedition")}`} placeholder="Say something to it…" button="Say"
-      onSay={async (text) => { await api("/api/steer", { id: expId, text }); return "Said. It's taken up at its next step."; }} />
+      onSay={async (text) => {
+        // carried: it's past the point where it reads anything, so the message waits behind it as a reply.
+        const said = await api<{ carried?: boolean }>("/api/steer", { id: expId, text });
+        return said.carried ? "Too late for this one to read, so it goes next, as a reply." : "Said. It's taken up at its next step.";
+      }} />
   );
 }
 

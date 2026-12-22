@@ -22,7 +22,7 @@ import type { Tool } from "../tools/tools.tool.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
 import { campMcp, NOT_RUN_STOPPED, SIDE_BY_SIDE } from "./camptools.provider.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
-import { holding, steersSince } from "../services/run/context.service.js";
+import { listener, steerChanges } from "../services/run/context.service.js";
 import { w } from "../services/crew/words.service.js";
 import { costOf } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, planUsedUpUntil, type UsageWindow } from "../stores/limits.store.js";
@@ -221,40 +221,31 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     message: { role: "user", content: r.task as any },
     parent_tool_use_id: null,
   } as SDKUserMessage;
-  // After the task, anything the user says to the running expedition is passed in as it arrives.
+  // After the task, what the run is told goes in at a point the camp chooses, so it is known to
+  // have been read: with a tool's result (turnNote), or as a turn of its own once the model has
+  // finished one (below, at the result). Written into the session as it arrived, it could reach
+  // Claude Code just as the session closed, and be taken by nobody.
   const asUser = (content: any): SDKUserMessage => ({ type: "user", message: { role: "user", content }, parent_tool_use_id: null } as SDKUserMessage);
-  // Messages the run itself sends into the open session (the word to carry on after a turn limit).
+  const said = r.said ?? listener(r.steering, r.who, false, () => abort.signal.aborted);
+  // Messages the run itself sends into the open session (the word to carry on after a turn limit, something you said).
   const queued: SDKUserMessage[] = [];
   let poke: (() => void) | undefined;
   const send = (m: SDKUserMessage) => { queued.push(m); poke?.(); };
-  // The model finished, but something is out that will answer this run when it's back (a plan step
-  // sent again from the page, for the Quartermaster): the session stays open until it has.
-  let onHold = false;
   async function* prompt() {
     yield first;
-    const s = r.steering;
-    let seen = s?.messages.length ?? 0;
     for (;;) {
       if (queued.length) { yield queued.shift()!; continue; }
-      let wake: (() => void) | undefined;
-      const said = s ? new Promise<"said">((ok) => { wake = () => ok("said"); s.waiters.add(wake); }) : new Promise<"said">(() => {});
       const more = new Promise<"more">((ok) => { poke = () => ok("more"); });
-      const what = s && s.messages.length > seen ? "said" : await Promise.race([done.then(() => "done" as const), said, more]);
+      const what = await Promise.race([done.then(() => "done" as const), more]);
       poke = undefined;
-      if (wake) s!.waiters.delete(wake);
-      if (what === "more") continue;
-      if (what === "done" || !s) return;
-      const fresh = steersSince(s, seen, r.who);
-      seen = fresh.seen;
-      if (fresh.texts.length) { onHold = false; yield asUser(steerNote(fresh.texts)); }
-      else if (onHold && !holding(s, r.who)) { finished(); return; }
+      if (what === "done") return;
     }
   }
   const times = Math.max(0, r.carryOn?.times ?? 0);
   let carried = 0;     // how many more allowances of turns this run has been given so far
   let allowanceFrom = 0; // the reply count the current allowance began at
   let noted = 0; // the turn count the last wrap-up note was given at
-  const turnNote = () => {
+  const wrapUp = () => {
     // With another allowance to come, a note to wrap up would have the run stop where it could carry on.
     if (carried < times) return null;
     const left = r.maxTurns - (replies.size - allowanceFrom);
@@ -262,6 +253,11 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     const note = wrapUpNote(left);
     if (note) noted = left;
     return note;
+  };
+  // What rides along with a tool's result: anything you said meanwhile, and a heads-up near the turn limit.
+  const turnNote = () => {
+    const texts = said.take();
+    return [texts.length ? steerNote(texts) : null, wrapUp()].filter(Boolean).join("\n\n") || null;
   };
 
   const stderr = { tail: "" };
@@ -370,6 +366,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
         const blocks = (m.message.content ?? []) as any[];
         r.messages.push({ role: "assistant", content: blocks.filter((b) => b.type !== "thinking") });
         r.onMessage?.();
+        said.heard(); // (what it was told before this reply, it has now answered)
         for (const b of blocks) {
           if (b.type === "text" && b.text.trim()) { text = b.text.trim(); r.onText(text); }
           if (b.type === "tool_use") r.onTool(String(b.name).replace(MCP_PREFIX, ""), b.input);
@@ -395,7 +392,22 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
         }
         resultMsg = m;
         endSaw = saw;
-        if (holding(r.steering, r.who) && !abort.signal.aborted) { onHold = true; continue; }
+        // The model finished its turn. Something you said that no tool result carried gets a turn
+        // of its own, and while something is out that will answer this run (a plan step sent
+        // again from the page, for the Quartermaster) the session stays open for it. Then the
+        // last look ends the looking (listener), so nothing is taken up after the session closes.
+        // (Not after a turn that ended any other way: the run is over, and what's unread is carried on.)
+        if (m.subtype === "success" && !abort.signal.aborted && !r.overBudget?.()) {
+          let fresh = said.take();
+          while (!fresh.length && !said.last() && !abort.signal.aborted) { await steerChanges(r.steering!, abort.signal); fresh = said.take(); }
+          if (fresh.length && !abort.signal.aborted) {
+            const note = steerNote(fresh);
+            r.messages.push({ role: "user", content: note });
+            r.onMessage?.();
+            send(asUser(note));
+            continue;
+          }
+        }
         finished();
       }
     }

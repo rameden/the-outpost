@@ -323,7 +323,7 @@ const hands: Hands = {
     if (a.status !== 200 || !b.id || !b.thread) return { ok: false, why: String(b.error ?? `it was refused (${a.status})`) };
     return { ok: true, run: b.id, thread: b.thread, isNew: b.thread === b.id }; // (a new conversation is named after its first run)
   },
-  steer: (run, text) => { steerRun(run, text); },
+  steer: (run, text) => ({ carried: !!steerRun(run, text).carried }),
   stop: (run) => stopRuns(run),
   answer: (card, said) => answerCard(card, said, true),
   files: (name) => searchFiles(name, 5),

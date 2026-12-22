@@ -78,10 +78,12 @@ export const runRoutes: Route[] = [
   }),
 
   // Say something to a running expedition ({ id, text }). The agents working in it see it on their next step.
+  // 409, with why, when it's stopping; { carried: true } when it's past reading and the message goes next instead.
   post("/api/steer", { id: sent, text: text }, async ({ req, res, body }) => {
     const answer = await once.run(keyOf(req.headers["x-idempotency-key"]), "steer", async () => {
-      steerRun(String(body.id), body.text);
-      return { status: 200, body: { ok: true } };
+      const said = steerRun(String(body.id), body.text);
+      // carried: the run reads nothing more, so this waits behind it as a reply (send.service.ts).
+      return { status: 200, body: { ok: true, ...(said.carried ? { carried: true } : {}) } };
     }, (via) => (via === "send" ? { status: 200, body: { ok: true } } : null));
     return send(res, answer.status, answer.body);
   }),

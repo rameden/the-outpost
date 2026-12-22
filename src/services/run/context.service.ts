@@ -15,7 +15,13 @@ export type Workspace = { link: string; path: string; branch: string; base?: str
 // to: said to one of them alone (by crew id), as a step sent again from the page answers the
 // Quartermaster. holds: by crew id, how many things are out that will say something to them when
 // they're back: they wait for it rather than finish (hold).
-export type Steering = { messages: { text: string; at: number; to?: string }[]; waiters: Set<() => void>; holds?: Map<string, number> };
+// read: whoever the run's messages are for (its lead: see listener) has it in their transcript.
+// over: the lead has had its last look, or the run has ended: nothing said from here on is read in
+// this run, so it is carried to the next turn instead (queue.service.ts), and nothing more can be
+// sent out for the lead to wait on (retryStep). changed: called when what's unread changes, so
+// the queue's file has it (a restart then loses nothing that was said).
+export type Said = { text: string; at: number; to?: string; read?: boolean };
+export type Steering = { messages: Said[]; waiters: Set<() => void>; holds?: Map<string, number>; over?: boolean; changed?: (what: "said" | "read") => void };
 // project: the project this run's conversation is filed under.
 // scope: the linked folders this run may see and use (by name). Undefined means all of them (the
 // terminal camp, and jobs that don't belong to a project); mission control always sets it.
@@ -31,6 +37,7 @@ type RunContext = { ledger: Ledger; expeditionId?: string; questId?: string; sig
   outside?: string[];   // files and folders outside the outpost that you attached to this run by their own path: it may read exactly those (tools.tool.ts)
   depth?: number;       // how far from you this work is: 1 for a quest, 2 for a helper that quest sent (the Quartermaster's own work has none)
   claims?: FolderClaims; // how this quest takes a linked folder at its first change there (folderclaims.service.ts)
+  hears?: boolean;      // this quest is who the run's messages are for (see listener): whoever you're talking to yourself, or a next step sent with no turn of the Quartermaster's
   work?: Work };
 
 // A writing quest's way of taking the linked folders it changes, as it comes to change them
@@ -123,6 +130,7 @@ export type ExpeditionOpts = { id?: string; budget?: number; signal?: AbortSigna
 export const newSteering = (): Steering => ({ messages: [], waiters: new Set() });
 export function steer(s: Steering, text: string, to?: string) {
   s.messages.push({ text, at: Date.now(), ...(to ? { to } : {}) });
+  if (!to) s.changed?.("said");
   for (const wake of [...s.waiters]) wake();
 }
 // What has been said since `seen` that is for `who`: to everyone, or to them alone. seen: where the next look starts.
@@ -130,6 +138,72 @@ export function steersSince(s: Steering | undefined, seen: number, who?: string)
   if (!s) return { texts: [], seen };
   return { texts: s.messages.slice(seen).filter((m) => !m.to || m.to === who).map((m) => m.text), seen: s.messages.length };
 }
+
+// How one agent takes what is said to its run. Everyone working in a run hears what's said from
+// the moment they start. One of them is who the messages are for, the lead: the Quartermaster,
+// the plain chat's model, the crew member you're talking to yourself, or the one a next step went
+// straight to. What the lead takes is what counts as read, and a message stays unread until it
+// has: one said before the lead's loop began (it waited for a folder, a worktree was being set
+// up) is taken at its first step, and one the lead never took is carried to the next turn when
+// the run ends (queue.service.ts), so nothing that was accepted is dropped.
+//   take: what's been said for this agent since it last took, oldest first. It goes into the
+//     agent's transcript there and then, which is what makes it read. Nothing is taken once the
+//     run is stopped (`stopped`): its transcript isn't saved from then on, so what was taken
+//     would be in nobody's hands.
+//   waiting: there is something to take.
+//   heard: the model has answered since the last take, so what was taken has been acted on.
+//   last: the last look before finishing. false: there's more to take, or something is out that
+//     will speak to this agent (hold), so it isn't done. true: for the lead, the run reads nothing
+//     more from here (over), said in the same breath so nothing can be accepted in between.
+//   end: this agent's run is over. kept: its transcript is kept to be carried on (it broke off,
+//     or was stopped), so what it took and never answered is still in there for whoever picks it
+//     up. Not kept, those messages are unread again: the model never saw them.
+export type Listener = { take: () => string[]; waiting: () => boolean; heard: () => void; last: () => boolean; end: (kept: boolean) => void };
+const DEAF: Listener = { take: () => [], waiting: () => false, heard: () => {}, last: () => true, end: () => {} };
+export function listener(s: Steering | undefined, who: string | undefined, lead: boolean, stopped: () => boolean = () => false): Listener {
+  if (!s) return DEAF;
+  const mine = (m: Said) => !m.to || m.to === who;
+  if (!lead) {
+    let seen = s.messages.length;
+    const fresh = () => s.messages.slice(seen).filter(mine);
+    return { take: () => { if (stopped()) return []; const got = fresh(); seen = s.messages.length; return got.map((m) => m.text); }, waiting: () => fresh().length > 0,
+      heard: () => {}, last: () => !fresh().length && !holding(s, who), end: () => {} };
+  }
+  s.over = false; // a lead is at work (again: a crew member sent back by their checks is the same lead)
+  let open: Said[] = []; // taken, and not answered yet
+  const fresh = () => s.messages.filter((m) => mine(m) && !m.read);
+  return {
+    take: () => {
+      if (stopped()) return [];
+      const got = fresh();
+      for (const m of got) m.read = true;
+      open.push(...got);
+      if (got.some((m) => !m.to)) s.changed?.("read");
+      return got.map((m) => m.text);
+    },
+    waiting: () => fresh().length > 0,
+    heard: () => { open = []; },
+    last: () => {
+      if (fresh().length || holding(s, who)) return false;
+      s.over = true;
+      return true;
+    },
+    end: (kept) => {
+      if (!kept && open.length) { for (const m of open) m.read = false; if (open.some((m) => !m.to)) s.changed?.("said"); }
+      open = [];
+      s.over = true;
+    },
+  };
+}
+// What you said to a run that its lead hasn't read: what the queue keeps on disk while the run
+// goes, and carries to the next turn when it ends.
+export const unreadIn = (s: Steering | undefined): string[] => (s?.messages ?? []).filter((m) => !m.to && !m.read).map((m) => m.text);
+// The run takes these as read: they've been put where they'll be read (the queue, as a reply).
+export function markRead(s: Steering) { for (const m of s.messages) if (!m.to) m.read = true; }
+// Nothing said to this run from here is read in it (see Steering).
+export const steeringOver = (s: Steering | undefined) => !s || !!s.over;
+// Whether this agent is who its run's messages are for: the run's own agent, or a quest marked so.
+export const hearsForRun = () => { const c = store.getStore(); return !c?.questId || !!c.hears; };
 // Something is out that will speak to `who` when it's back: hold(+1) as it goes, and hold(-1) once
 // what it said is in (steer first, then let go), so whoever waits on it reads it before finishing.
 export function hold(s: Steering, who: string, by: 1 | -1) {
@@ -160,9 +234,10 @@ export function withExpedition<T>(opts: ExpeditionOpts, fn: () => Promise<T>): P
 // for the conversation is theirs. A quest the Quartermaster sends out isn't: it keeps its own model.
 // depth: 1 for a quest; a helper sent by a quest is one further out than whoever sent it.
 // work: what it is for (see Work). Left out, it is a quest sent without a plan step.
-export function withQuest<T>(questId: string, fn: () => Promise<T>, lead = false, depth = 1, work?: Work): Promise<T> {
+// hears: it is who the run's messages are for (see listener): the lead of a direct chat, unless said otherwise.
+export function withQuest<T>(questId: string, fn: () => Promise<T>, lead = false, depth = 1, work?: Work, hears = lead): Promise<T> {
   const parent = store.getStore();
-  return store.run({ ...parent, ledger: parent?.ledger ?? { spent: 0 }, questId, model: lead ? parent?.model : undefined, depth, work }, fn);
+  return store.run({ ...parent, ledger: parent?.ledger ?? { spent: 0 }, questId, model: lead ? parent?.model : undefined, depth, work, hears }, fn);
 }
 
 // The same run, working somewhere else in these linked folders: a quest in its own worktree
