@@ -6,7 +6,9 @@
 // lines of memory (each agent's memory.md, about-you.md, each project's notes.md, and the archive
 // beside each: memory.archive.md, about-you.archive.md, notes.archive.md). The index
 // can be deleted at any time: it's built again from those files the next time something
-// searches. The same happens when it's missing, from an older layout, or damaged.
+// searches. The same happens when it's missing, from an older layout, or damaged. An error that
+// says nothing about the file itself (another process holds it, its permissions, a full disk)
+// leaves it alone: that search reads the records instead, and the next one tries the index again.
 //
 // Keeping in step: every source file has a stamp here (size, time, inode). Before a search the
 // stamps are compared, and only what changed is read again: a new session is added, a changed
@@ -25,13 +27,14 @@
 // It runs on Node's built-in node:sqlite. Where that isn't there (Node before 22.13), nothing
 // here is available and the callers search the files directly, as they did before.
 //
-// No imports from the rest of the camp, so anything can use it without import cycles.
+// No imports from the rest of the camp but its paths and utils, so anything can use it without import cycles.
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { agentDir, agentsDir, campDir, campFile, projectsDir, sessionsDir } from "../../config/paths.js";
+import { noteUnread } from "../../utils/atomic.js";
 
 const join = posix.join;
 export const INDEX_PATH = campFile("index.db");
@@ -208,13 +211,16 @@ function connect(opts?: { skipTidy?: boolean }): DatabaseSync {
     const db = new d.DatabaseSync(INDEX_PATH);
     try {
       db.exec(`PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = ${WAL_LIMIT_BYTES};`);
-      const version = (db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined)?.user_version ?? 0;
-      const tables = (db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name IN ('docs','docs_fts','docs_tri','sources')").get() as { n: number }).n;
+      // (Read in one go: another process making the file between two reads would look like another layout.)
+      const { version, tables } = db.prepare("SELECT user_version AS version, (SELECT count(*) FROM sqlite_master WHERE name IN ('docs','docs_fts','docs_tri','sources')) AS tables FROM pragma_user_version").get() as { version: number; tables: number };
       if (version === 1 && tables === 4) {
         migrateV1ToV2(db);
       } else if (version !== LAYOUT || tables !== 4) {
         if (tables || version) throw Object.assign(new Error("another layout"), { stale: true });
-        db.exec(`BEGIN IMMEDIATE; ${SCHEMA} PRAGMA user_version = ${LAYOUT}; COMMIT;`);
+        tx(db, () => {
+          const now = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+          if (!now) db.exec(`${SCHEMA} PRAGMA user_version = ${LAYOUT};`); // (else another process made it while we waited for the lock)
+        });
       } else if (!opts?.skipTidy) {
         if (walSize() > 0) tryCheckpoint(db);
         tryCompact(db);
@@ -224,17 +230,34 @@ function connect(opts?: { skipTidy?: boolean }): DatabaseSync {
   };
   let db: DatabaseSync;
   try { db = make(); }
-  catch {
-    // Not a database, from another layout, or half made: it's only an index, so it's made again.
+  catch (err) {
+    // Not a database, from another layout, or half made: it's only an index, so it's made again. Anything
+    // else is no reason to: it holds the text of sessions whose transcripts are gone, which no rebuild gets back.
+    if (!(err as { stale?: boolean }).stale && !isDamage(err)) { sayNotOpened(err); throw err; }
     removeFiles();
     db = make();
   }
   open.set(at(), db);
+  notOpened.delete(at());
   if (!lastCheckpoint.has(at())) lastCheckpoint.set(at(), Date.now());
   return db;
 }
 
+// Whether an error says the file itself is damaged, not that it couldn't be had just now.
 const DAMAGED = /malformed|corrupt|not a database|no such table|no such column|vtable constructor failed|missing from index/i;
+const isDamage = (err: unknown) => DAMAGED.test(err instanceof Error ? err.message : String(err));
+
+// Said once for each spell of not opening, not at every search in it. A file that can't be opened at
+// all is on the page's list of files that couldn't be read too, until it can.
+const notOpened = new Map<string, string>();
+function sayNotOpened(err: unknown) {
+  const why = err instanceof Error ? err.message : String(err);
+  if (notOpened.get(at()) === why) return;
+  notOpened.set(at(), why);
+  if (/unable to open/i.test(why)) noteUnread(INDEX_PATH, err);
+  console.error(`⚠️  The search index (${INDEX_PATH}) couldn't be opened (${why}). It's left as it is, and searches read the records themselves until it opens.`);
+}
+
 // Run something against the index, in step with the files. If the index turns out to be damaged,
 // it's deleted, built again from the files, and the thing is tried once more.
 function withIndex<T>(fn: (db: DatabaseSync) => T): T {
@@ -244,8 +267,7 @@ function withIndex<T>(fn: (db: DatabaseSync) => T): T {
     sync(db);
     return fn(db);
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!DAMAGED.test(msg)) throw err;
+    if (!isDamage(err)) throw err;
     closeIndex();
     removeFiles();
     const db = connect();
@@ -618,7 +640,8 @@ const safeKey = (key: string) => !!key && !/[/\\\0]|\.\./.test(key);
 // A session whose transcript has been pruned can't be read again, so what the old index holds of it
 // (the whole request, follow-ups and answer, from when the transcript was there) is worth more than
 // the opening lines index.jsonl keeps. Before the swap those rows take the place of the short ones.
-// Best effort: an old index that can't be read leaves the rebuild as it is. How many sessions it kept.
+// An old index that's damaged leaves the rebuild as it is; one that just can't be read now stops it,
+// since the swap would lose what only it has. How many sessions it kept.
 function carryPrunedSessions(stage: DatabaseSync, d: Sqlite): number {
   if (!existsSync(INDEX_PATH)) return 0;
   let old: DatabaseSync | undefined;
@@ -642,7 +665,10 @@ function carryPrunedSessions(stage: DatabaseSync, d: Sqlite): number {
       }
     });
     return carried;
-  } catch { return 0; } finally { try { old?.close(); } catch { /* already closed */ } }
+  } catch (err) {
+    if (isDamage(err)) return 0;
+    throw err;
+  } finally { try { old?.close(); } catch { /* already closed */ } }
 }
 
 // Throw the index away and build it from the camp's files asynchronously in bounded batches,
