@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { ask, LIKE } from "../services/run/ask.service.js";
 import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, campFile, outpostDir, outputsDir } from "../config/paths.js";
 import { currentExpeditionId, currentOutside, currentQuestId, currentSignal, currentWorkspaces, isUnattended, maybeUnattended } from "../services/run/context.service.js";
@@ -751,7 +751,8 @@ export function crewWritableHooks(dir: string, where: "here" | "elsewhere"): str
   if ("unread" in at) return `git's settings in ${displayPath(dir)} couldn't be read (${at.unread}), so which hooks git would run there isn't known`;
   const hooks = realOf(at.hooks), common = realOf(at.common);
   if (inside(hooks, common)) return null;
-  const given = [realCamp(), ...loadLinks().flatMap((l) => [l.path, linkRoot(l)]).map(realOf), ...Object.values(currentWorkspaces()).map((ws) => realOf(ws.path))];
+  // (The temp folders too: a command in the sandbox writes there.)
+  const given = [realCamp(), ...loadLinks().flatMap((l) => [l.path, linkRoot(l)]).map(realOf), ...Object.values(currentWorkspaces()).map((ws) => realOf(ws.path)), ...[tmpdir(), "/tmp", "/var/tmp"].map(realOf)];
   if (!given.some((g) => inside(hooks, g) || inside(g, hooks))) return null;
   return `git runs this repository's hooks from ${displayPath(hooks)}, which the ${w("crew")} can write`;
 }
