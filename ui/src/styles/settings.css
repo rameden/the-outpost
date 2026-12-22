@@ -2,60 +2,11 @@
 /* Settings is the catalog's SettingsFrame (parts.css): a modal with its sections down the left. What a
    button in it couldn't do is said in a line that stays at the foot of the section as it scrolls. */
 .pc-settings__body > .status-line { position: sticky; bottom: 0; background: var(--bg); }
-/* How a runner connects (settings/Runners.tsx): a fieldset, so the whole set is off while a change is saved. */
-.runner-ways { min-width: 0; margin: 0 0 10px; padding: 0; border: 0; }
-.runner-ways > legend { padding: 0; margin-bottom: 6px; }
-.runner-ways > .pc-hint { display: block; margin-top: 6px; }
-.runner-held { display: block; margin-top: 2px; }
 /* A setting is the catalog's SettingRow (parts.css): its name and what it does on the left, its control on
    the right. What the pages put in a row beyond the catalog's own controls: */
 .pc-setrow__control input.pc-input.grow { width: 100%; max-width: none; flex: 1; }
-/* Settings → Appearance: how often a decoration's visitors come, and how many at once. */
-.visitor-sliders { display: grid; gap: 6px; width: min(420px, 100%); }
-.visitor-sliders > div { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: var(--space-3); }
-/* Settings → Crew (CrewRosterScreen): the crew down a rail, the one picked on the right. A rail item is the
-   catalog's NavItem drawn as the Memory page's rail item: a 34px ring, the name and two quiet lines, and a
-   2px border in the member's colour round the one picked. */
-.set-crew { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; padding-top: 16px; }
-.set-crew__rail { display: grid; gap: 4px; position: sticky; top: 8px; }
-.set-crew__rail h5 { margin: 10px 10px 2px; font: 600 11px/1.5 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.set-crew__rail .pc-nav { gap: 4px; }
-.pc-nav__item.set-crew__item { --c: var(--c-other); padding: 8px 10px; border: var(--stroke-mark) solid transparent; border-radius: var(--radius-md); color: var(--text); font-weight: 400; }
-.pc-nav__item.set-crew__item[aria-current] { border-color: var(--c); border-radius: var(--radius-md); background: var(--surface); }
-.pc-nav__item.set-crew__item:focus-visible { outline: none; border-color: var(--accent); }
-.set-crew__item .pc-nav__name { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: visible; }
-.set-crew__text { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.set-crew__text b { font-size: 14px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.set-crew__text small { font-size: 12px; line-height: 1.3; color: var(--muted); }
-.set-crew__place { --c: var(--c-other); min-width: 0; padding: 0 0 8px; }
-.set-crew__name { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font: 600 15px/1.3 var(--font-display); color: color-mix(in srgb, var(--c) 60%, var(--text)); }
-.set-crew .pc-setrow__label { flex-basis: 180px; }
-.set-crew .pc-setrow__control { flex-basis: 240px; }
-/* Their runs as the CrewRosterScreen draws them: four small figures on one row where they fit. */
-.set-crew .pc-statrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 16px; }
-.set-crew .pc-statrow > .pc-stat { min-width: 0; padding: 10px 12px; background: var(--bg); }
-.set-crew .pc-stat__value { font: 600 18px/1.2 var(--font-display); }
-.set-crew .pc-stat__label { color: var(--faint); }
-/* Settings is narrower than the Memory page, so the rail turns into a row of rings sooner. */
-@media (max-width: 980px) {
-  .set-crew { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .set-crew__rail { position: static; }
-  .set-crew__rail .pc-nav { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
-  .set-crew__rail li { flex: none; }
-  .pc-nav__item.set-crew__item { width: auto; }
-  .set-crew__text small, .set-crew__rail h5 { display: none; }
-}
-.list-edit { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
-.list-edit .pc-input { width: 100%; min-height: 96px; font-family: var(--mono); font-size: 13px; resize: vertical; }
-.exact-tools { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-.exact-tools .pc-input { flex: 1; min-width: 0; }
-.exact-fold .exact-list { max-height: 420px; overflow-y: auto; }
-.exact-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.exact-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
-.exact-list code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .checks { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
-.skill-owner + .skill-owner { margin-top: 12px; }
-.skill-owner .pc-setsub { margin-top: 10px; margin-bottom: 8px; }
+.gcal-steps { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 4px; }
 
 /* The GitHub account chip in the header */
 .gh-mark { width: 14px; height: 14px; flex: none; }

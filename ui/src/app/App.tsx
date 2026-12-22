@@ -16,8 +16,8 @@ import { History, HistoryRail } from "../components/History.tsx";
 import { TerminalRail } from "../components/TerminalRail.tsx";
 import { BrowserStage } from "../browser/BrowserStage.tsx";
 import { useBrowserShots } from "../browser/popout.ts";
-import { FilesPanel, FilesRail } from "../components/Files.tsx";
-import { NotesPanel, NotesRail } from "../components/Notes.tsx";
+import { FilesPanel, FilesRail, FilesView, FileViewer } from "../components/Files.tsx";
+import { NoteEditor, NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
 import { appendToNote, newNote, noteFile, notesNow, keptLine, openNote } from "../stores/notes.store.ts";
 import { LayoutFrame, railSide } from "../components/Zones.tsx";
@@ -29,7 +29,6 @@ import { SidePanel } from "../feed/Side.tsx";
 import { useSideOpen } from "../feed/side.ts";
 import { Palette } from "../components/Palette.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
-import { FileViewer } from "../components/FileViewer.tsx";
 import type { TicketStart } from "../components/JiraPage.tsx";
 import type { TicketAt, Tracker } from "../utils/tracker.ts";
 import { closeDrafting, closeTicket as closeOutpostTicket, loadTickets, useTickets } from "../stores/tickets.store.ts";
@@ -71,6 +70,7 @@ import { useSendContext } from "./hooks/useSendContext.ts";
 import { useWorktrees } from "./hooks/useWorktrees.tsx";
 import { useGames } from "./hooks/useGames.ts";
 import { lazyView } from "../services/build.service.ts";
+import { LazyWait } from "../components/LazyWait.tsx";
 import { useKonami } from "../egg/konami.ts";
 import { Lines, Skeleton } from "../components/Skeleton.tsx";
 import { matches } from "../config/shortcuts.ts";
@@ -81,7 +81,7 @@ import { settingsGroups } from "../settings/sections.ts";
 // The big pieces that not every visit opens load when they're first opened, each its own script:
 // the terminal (xterm.js is a quarter of the page's code), the browser, Orbit, Settings, the Tickets page and
 // the ticket kickoff, and the game. Until
-// one arrives (a moment, from this machine) nothing shows in its place.
+// one arrives (a moment, from this machine) a quiet word shows in its place (components/LazyWait.tsx).
 const TerminalPanel = lazyView(() => import("../components/Terminal.tsx").then((m) => ({ default: m.TerminalPanel })));
 const BrowserPanel = lazyView(() => import("../browser/BrowserPanel.tsx").then((m) => ({ default: m.BrowserPanel })));
 const Orbit = lazyView(() => import("../orbit/Orbit.tsx").then((m) => ({ default: m.Orbit })));
@@ -92,10 +92,6 @@ const TicketsPage = lazyView(() => import("../components/TicketsPage.tsx").then(
 const TicketWizard = lazyView(() => import("../components/TicketWizard.tsx").then((m) => ({ default: m.TicketWizard })));
 const Barnstorm = lazyView(() => import("../egg/Barnstorm.tsx").then((m) => ({ default: m.Barnstorm })));
 const Whiteout = lazyView(() => import("../whiteout/Whiteout.tsx").then((m) => ({ default: m.Whiteout })));
-// What shows while one of those arrives: a quiet word, in the middle of the page (or of its panel).
-function LazyWait({ inline }: { inline?: boolean }) {
-  return <div className={cx("lazy-wait", inline && "inline")} role="status">Loading…</div>;
-}
 
 // The pages in the middle other than Today and a conversation, an agent's page, and what opens over
 // the page are scripts of their own too, so the page's first script is only what its first screen
@@ -117,7 +113,7 @@ const DraftTicketsDialog = lazyView(() => import("../components/DraftTicketsDial
 const ShortcutSheet = lazyView(() => import("../components/ShortcutSheet.tsx").then((m) => ({ default: m.ShortcutSheet })));
 const ModelPicker = lazyView(() => import("../components/ModelPicker.tsx").then((m) => ({ default: m.ModelPicker })));
 const WARMED = [AgentDrawer, ActivityPage, MemoryHome, ProjectPage, ProjectsOverview, RatePage, ModelPicker, ShortcutSheet,
-  CrewDialog, ProjectDialog, OutpostTicketDialog, DraftTicketsDialog, TrackerTicket, LayoutEditor];
+  CrewDialog, ProjectDialog, OutpostTicketDialog, DraftTicketsDialog, TrackerTicket, LayoutEditor, FileViewer, FilesView, NoteEditor];
 const WARM_MS = 2000;
 // A page on its way: its heading where the page's own goes, and grey lines under it, so nothing moves when it comes.
 function PageWait({ title }: { title: string }) {
@@ -600,7 +596,7 @@ export function App({ store }: { store: FeedStore }) {
           <Palette items={paletteItems} roots={fileRoots} start={palette.start} trackers={{ jira: !!S?.jira?.connected, linear: !!S?.linear?.connected }} onOpenTicket={(t) => { setSettings(null); setView({ kind: "tickets" }); setPaletteTicket(t); }} onOpenFile={openFile} onClose={closePalette} />
         </OverlayBoundary>
       )}</Presence>
-      {keysOpen && <Suspense fallback={null}><ShortcutSheet onClose={() => setKeysOpen(false)} /></Suspense>}
+      {keysOpen && <OverlayBoundary name="The keyboard shortcuts" onClose={() => setKeysOpen(false)}><Suspense fallback={null}><ShortcutSheet onClose={() => setKeysOpen(false)} /></Suspense></OverlayBoundary>}
       <Presence>{opened && (
         <OverlayBoundary key={placeOf(opened)} name="This file" onClose={closeOpened}>
           <FileViewer root={opened.root} rel={opened.rel} line={opened.line} away={S?.here === false} onClose={closeOpened} onMention={(p) => { onMention(p); setOpened(null); }} />

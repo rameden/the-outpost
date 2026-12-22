@@ -44,8 +44,7 @@ test("the button comes once the tab is unlocked and a model is tested, and opens
   api.unlocked = true;
   await act(async () => { for (const fn of api.watchers) fn(); });
   fireEvent.click(screen.getByRole("button", { name: "Plan pilot" }));
-  await act(async () => {});
-  const dialog = screen.getByRole("dialog", { name: "Navigator · plan pilot" });
+  const dialog = await screen.findByRole("dialog", { name: "Navigator · plan pilot" }); // fetched when it's opened
   expect(container.contains(dialog)).toBe(false);
   expect(dialog.closest(".modal-layer")?.parentElement).toBe(document.body);
 });

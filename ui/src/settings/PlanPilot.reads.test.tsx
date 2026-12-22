@@ -1,7 +1,7 @@
 // The plan pilot's window while a run is going: a read that fails is asked again and says what
 // went wrong (the lock only when it is the lock), and a request that got no answer isn't sent twice.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { unlockPlan } from "../services/api.service.ts";
 import { PlanPilot } from "./PlanPilot.tsx";
 
@@ -12,6 +12,7 @@ const selection = { provider: "chatgpt_plan", registrationRef: "r1", model: "gpt
 const record = (state: string) => [{ id: "1", question: "What changed?", state, text: "", selection }];
 type Call = { path: string; method: string; body: any; key: string | undefined };
 let calls: Call[] = [];
+beforeAll(() => import("./PilotWindow.tsx")); // the window is fetched when it's opened: at once, here
 let answer: (c: Call) => Response | Promise<Response>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const tick = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };

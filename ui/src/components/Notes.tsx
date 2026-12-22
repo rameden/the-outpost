@@ -23,17 +23,32 @@
 // pieces of work for you to choose from, and a ticket written up here can be added to them as it is.
 // A note that's been filed says so, and opens its tickets.
 
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cx, plural, when } from "../utils/format.ts";
 import { flushNotes, isWriting, loadNotes, newNote, openNote, suggestIdeas, titleOf, useNotes } from "../stores/notes.store.ts";
 import type { Note } from "../types/camp.ts";
 import { Drawer } from "./bits.tsx";
 import { Banner, Button, EmptyState, IconButton, Input, LinkButton, Pill, Plate, PlateBody, Rail } from "../parts/parts.tsx";
 import type { RailSide } from "./Zones.tsx";
-import { NoteEditor } from "./NoteEditor.tsx";
+import { ErrorBoundary, ZoneBroken } from "./ErrorBoundary.tsx";
+import { Lines, Skeleton } from "./Skeleton.tsx";
+import { lazyView } from "../services/build.service.ts";
 import { checklistOf } from "../../../src/shared/checklist.ts";
 
 import { w } from "../utils/words.ts";
+
+// The note you're writing is fetched apart from the page's first script, a moment after it's drawn (App.tsx's WARMED).
+export const NoteEditor = lazyView(() => import("./NoteEditor.tsx").then((m) => ({ default: m.NoteEditor })));
+// Where it goes while it comes, or if it can't: the way back to the list, over the space the note will take.
+function NoteFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="note-edit">
+      <div className="note-bar"><IconButton icon="chevronLeft" label="All notes" title="Back to all your notes" onClick={() => openNote(null)} /></div>
+      <div className="note-read">{children}</div>
+    </div>
+  );
+}
+
 // The slim tab down the edge that brings the panel back.
 export function NotesRail({ onShow, side = "end" }: { onShow: () => void; side?: RailSide }) {
   return <Rail side={side} icon="note" label="Notes" aria-label="Show notes" title="Show your notes" onClick={onShow} />;
@@ -85,7 +100,11 @@ export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach,
           </div>
         )}
         {note ? (
-          <NoteEditor key={note.id} note={note} unsaved={unsaved} failed={owed} retrying={retrying} nightShift={nightShift} onInsert={onInsert} onAttach={onAttach} onOpenConversation={onOpenConversation} project={project} />
+          <ErrorBoundary resetKey={note.id} fallback={(error, retry) => <NoteFrame><ZoneBroken name="This note" error={error} retry={retry} /></NoteFrame>}>
+            <Suspense fallback={<NoteFrame><Skeleton label="Opening the note"><Lines /></Skeleton></NoteFrame>}>
+              <NoteEditor key={note.id} note={note} unsaved={unsaved} failed={owed} retrying={retrying} nightShift={nightShift} onInsert={onInsert} onAttach={onAttach} onOpenConversation={onOpenConversation} project={project} />
+            </Suspense>
+          </ErrorBoundary>
         ) : (
           <>
             <div className="notes-top">

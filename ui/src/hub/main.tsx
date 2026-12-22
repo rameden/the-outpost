@@ -5,6 +5,8 @@ import { startThemes } from "../stores/themes.store.ts";
 import { Hub } from "./Hub.tsx";
 import { signInChart } from "./key.ts";
 import "../styles/index.css";
+// What only the star chart draws: after the sheet it shares with the outpost's page, and never sent to that page.
+import "../styles/hub.css";
 
 startThemes();
 // (A sign-in link's code is traded for the chart's key first, so the page's first asks carry it.)

@@ -11,6 +11,8 @@ import { Markdown } from "./Markdown.tsx";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { Banner, Button, EmptyState, IconButton, Input, LinkButton, Plate, PlateBody, Toggle } from "../parts/parts.tsx";
+// What only this page draws, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/rate.css";
 
 export type UnratedRun = { expedition: string; thread: string; title: string; agent: string; time: string; task: string; reply: string };
 type AutoRated = { expedition: string; title: string; task: string; rating: "up" | "down" | "skip"; why: string; by: "rules" | "model" };

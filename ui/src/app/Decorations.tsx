@@ -16,5 +16,5 @@ export const workingNow = (s: FeedState) => Object.keys(s.crew).filter((name) =>
 export function Decorations({ store, finished }: { store: FeedStore; finished?: readonly string[] }) {
   const season = useSeason();
   const working = useFeed(store, workingNow);
-  return season ? <ErrorBoundary fallback={() => null}><Suspense fallback={null}><Decor season={season} working={working ? working.split("\n") : []} finished={finished} /></Suspense></ErrorBoundary> : null;
+  return season ? <ErrorBoundary resetKey={season} fallback={() => null}><Suspense fallback={null}><Decor season={season} working={working ? working.split("\n") : []} finished={finished} /></Suspense></ErrorBoundary> : null;
 }

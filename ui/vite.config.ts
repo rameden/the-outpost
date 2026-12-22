@@ -32,10 +32,11 @@ export default defineConfig({
     // No inline code or styles: the page's Content-Security-Policy allows only files the camp
     // server itself serves. The script is the page's main one plus those loaded when first opened
     // or a moment after the page is drawn (the terminal, Orbit, Settings, the pages other than Today
-    // and a conversation, an agent's page, the dialogs, the game, a decoration: see App.tsx); those are fetched by the
+    // and a conversation, an agent's page, the files view and viewer, the note editor, the dialogs,
+    // the game, a decoration: lazyView, services/build.service.ts); those are fetched by the
     // script itself, as built files that need no key, so the policy allows them as it is. So are
     // the stylesheets that come with some of them (a decoration's scene, the terminal's xterm.css,
-    // Orbit's, the trail map's and the browser panel's own: styles/index.css):
+    // Orbit's and the other views' own: styles/index.css says which):
     // the script adds each as a <link> to its file, and waits for it before drawing what it styles.
     // Module preload without its polyfill (the polyfill is an inline script, which the policy
     // refuses): the page names the files its main script needs, so the browser fetches them
@@ -61,10 +62,10 @@ export default defineConfig({
     cssCodeSplit: true,
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
-    // The main script is about 490 KB (the page's first screen: React, highlight.js and xterm are
-    // scripts of their own, and so is each view that isn't on that screen), 155 KB as it's sent. Vite
-    // warns when a script passes this. It was about 630 KB when the limit was set; a page that comes
-    // back up to it has taken in something the first screen doesn't show.
+    // The main script is about 510 KB (the page's first screen: React, highlight.js and xterm are
+    // scripts of their own, and so is each view that isn't on that screen), 145 KB as it's sent. Vite
+    // only warns when a script passes this; what fails is the budget for everything the first load
+    // fetches (npm run ui:budget, scripts/first-load.ts), checked in CI.
     chunkSizeWarningLimit: 650,
   },
   server: {
