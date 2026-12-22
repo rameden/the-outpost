@@ -12,12 +12,13 @@ import { appendLine, readJsonl, readJsonOr, writeAtomic, writeJsonAtomic } from 
 import { rateOf } from "../run/costs.service.js";
 import { archiveText } from "../../stores/archive.store.js";
 import { anthropicKey, providersState } from "../../providers/providers.provider.js";
-import { autoExcluded, campRuntime, type Effort } from "../outposts/settings.service.js";
+import { autoExcluded, campRuntime, compactAt, type Effort } from "../outposts/settings.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { verifies } from "../run/oplog.service.js";
 import { AttemptTracker, carried, failureLines, materialChange, priorSuccess, profileTask, repeatedFailureEvidence, selectRoute, showsRisk, type AutoPreference, type ProfileInput } from "./routing.service.js";
 import { POLICY, routeId, type CandidateSnapshot, type Decision, type Estimate, type EstimateOverride, type Evidence, type Health, type Policy, type Route, type TaskFamily, type TaskProfile, type Tier, type Trigger } from "./routing.service.js";
 import type { ModelInfo } from "../../providers/models.provider.js";
+import { contextWindow } from "../../providers/windows.provider.js";
 import type { ReviewerChoice } from "./crossreview.service.js";
 import { runnersForAuto } from "../../providers/runners.provider.js";
 import { campFile } from "../../config/paths.js";
@@ -60,6 +61,8 @@ export const PROVIDER_CAPS: Record<string, { images: (id: string) => boolean; co
 // Every model you can pick, at each effort Auto considers for it.
 export function routesFrom(models: ModelInfo[], policy: Policy = POLICY): Route[] {
   const out: Route[] = [];
+  // (On the Claude plan a run is Claude Code's, which makes its transcript smaller by rules of its own.)
+  const compactShare = campRuntime() === "claude-code" ? 0 : compactAt();
   for (const m of models) {
     if (!m.provider) {
       const tier = claudeTier(m.id);
@@ -67,7 +70,7 @@ export function routesFrom(models: ModelInfo[], policy: Policy = POLICY): Route[
       const efforts = (policy.effortsByTier[tier] ?? [undefined]).filter((e) => !e || m.efforts.includes(e));
       for (const effort of efforts.length ? efforts : [undefined]) {
         out.push({ id: routeId(m.id, effort), model: m.id, provider: "anthropic", effort: effort as Effort | undefined, tier,
-          caps: { images: true, tools: true, serverTools: true, contextTokens: 200_000, maxOutput: MAX_OUTPUT, managesContext: true }, price: rateOf(m.id) ?? null });
+          caps: { images: true, tools: true, serverTools: true, contextTokens: contextWindow(m.id) ?? 200_000, maxOutput: MAX_OUTPUT, managesContext: true, ...(compactShare ? { compactShare } : {}) }, price: rateOf(m.id) ?? null });
       }
       continue;
     }
@@ -203,7 +206,7 @@ export type DecisionRecord = {
 export type OutcomeRecord = {
   kind: "outcome"; at: string; task: string; run: string; agent: string; mode: string; // mode: "auto:<pref>" or "manual"
   status: string; ok: boolean; grade?: Grade; seconds: number; usd: number; switches: number; family?: TaskFamily;
-  routes: { route: string; usd: number; input: number; output: number; turns: number }[];
+  routes: Omit<RouteUse, "model">[];
   source?: "observed" | "fixture";
 };
 export function logDecision(d: Decision, ctx: { task: string; run: string; agent: string; mode: string; profile: TaskProfile; candidates: string[] }) {
@@ -322,7 +325,9 @@ export type { EstimateOverride };
 const MUTATING = /(\bsed\s+-i|\bgit\s+(apply|commit|checkout\s+--|restore|am)\b|\bpatch\b|\bmv\b|\bcp\b|\brm\b|>\s*[\w./]|\btee\b|\bnpm\s+(i|install)\b|\bperl\s+-pi)/;
 const CHANGE_TOOLS = new Set(["write_file", "edit_file"]);
 
-export type RouteUse = { route: string; model: string; usd: number; input: number; output: number; turns: number };
+// stepUsd, searchUsd: how much of usd was for prompts past the model's price step, and for web
+// searches; left out when there was none. The rest is its tokens at its ordinary price.
+export type RouteUse = { route: string; model: string; usd: number; input: number; output: number; turns: number; stepUsd?: number; searchUsd?: number };
 type Call = { name: string; input: any; output: string; failed: boolean };
 const bashFailed = (c: Call) => c.failed || /^Exit code [1-9]/.test(c.output);
 
@@ -491,14 +496,17 @@ export class TaskRouter {
     return ms > left ? { do: "give_up", why: "the provider asked for a wait longer than the task's deadline" } : { do: "wait", ms };
   }
 
-  account(route: Route, usd: number, input: number, output: number) {
+  // carries: the size of its last prompt, when that isn't all it read (a reply that searched the web is several requests).
+  account(route: Route, usd: number, input: number, output: number, beside: { stepUsd?: number; searchUsd?: number; carries?: number } = {}) {
     const u = this.use.get(route.id) ?? { route: route.id, model: route.model, usd: 0, input: 0, output: 0, turns: 0 };
     u.usd += usd; u.input += input; u.output += output; u.turns++;
+    if (beside.stepUsd) u.stepUsd = (u.stepUsd ?? 0) + beside.stepUsd;
+    if (beside.searchUsd) u.searchUsd = (u.searchUsd ?? 0) + beside.searchUsd;
     this.use.set(route.id, u);
     // A reply arrived: whatever outage there was is over, and the route's failures were passing ones.
     this.waitingSince = null;
     this.routeAttempts = 0;
-    if (route.caps.managesContext && input > 0) this.counted = { tokens: input, estimate: this.sent };
+    if (route.caps.managesContext && input > 0) this.counted = { tokens: beside.carries ?? input, estimate: this.sent };
   }
 
   // The task ended: log it, and credit (or debit) the routes that worked on it.

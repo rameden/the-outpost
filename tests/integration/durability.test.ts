@@ -229,5 +229,6 @@ test("what carries over a switch, and what a reply cost", () => {
   assert.deepEqual(out.live.map((b: any) => b.type), ["thinking", "text"]);
   const u = { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 };
   assert.equal(replyCost("claude-sonnet-5-5", u, null), 2);
-  assert.equal(replyCost("claude-sonnet-5-5", u, [{ type: "message", model: "claude-opus-5", input_tokens: 1_000_000, output_tokens: 0 }]), 2, "no fallback entry: the usual sum");
+  assert.equal(replyCost("claude-sonnet-5-5", u, [{ type: "message", model: "claude-opus-5", input_tokens: 1_000_000, output_tokens: 0 }]), 5, "each request in it is at the price of the model that answered it");
+  assert.equal(replyCost("claude-sonnet-5-5", u, [{ type: "message", model: "claude-new-thing", input_tokens: 1_000_000, output_tokens: 0 }]), 2, "one with no known price isn't free: it's at the price of the one asked");
 });

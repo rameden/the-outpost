@@ -29,6 +29,7 @@ const FALLBACK_MODELS: ModelInfo[] = [
   { id: "claude-fable-5-1", name: "Claude Fable 5.1", efforts: EFFORTS },
   { id: "claude-opus-5-6", name: "Claude Opus 5.6", efforts: EFFORTS },
   { id: "claude-opus-5-5", name: "Claude Opus 5.5", efforts: EFFORTS },
+  { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", efforts: EFFORTS },
   { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", efforts: EFFORTS },
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", efforts: EFFORTS },
 ].map((m) => ({ ...m, price: priceLabel(m.id) }));
