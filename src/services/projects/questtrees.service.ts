@@ -625,7 +625,7 @@ async function closeTree(tree: QuestTree, who: string, opts: CloseOpts): Promise
   let commit: string | null = null;
   try {
     // (The page doesn't switch the folder's branch in here: atWorkIn.)
-    landed = await atWorkIn([{ dir: tree.root, shown: folder(tree.root) }], false, async () => {
+    landed = await atWorkIn([{ dir: tree.root, shown: folder(tree.root) }], null, async () => {
       const back: Awaited<ReturnType<typeof land>> = await land(tree, final, opts.beforeLanding, opts.signal ?? currentSignal()).catch((e: Error) => ({ conflict: opts.signal?.aborted ? STOPPED : e.message }));
       // Still holding the folder: the commit is of what just landed, not of half of someone's next change.
       if (!("conflict" in back) && back.files.length && opts.commit !== undefined) commit = await commitFolder(tree.root, who, opts.commit).catch(() => null);

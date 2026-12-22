@@ -8,17 +8,21 @@
 // quest's changes coming back, the commit at the end. On another branch, nothing is done, the crew
 // is told to stop and say so, and you're told once. Put the folder back and the work goes on.
 //
-// A run may switch branches itself (a command of the crew's: git switch, gh pr checkout…). The
-// branch its own command left the folder on is the run's from then on, when the command is one that
-// moves branches. When it isn't, a folder found on another branch after it was moved by someone else.
+// A run may switch branches itself, by git switch or by a script, a release command or an alias that
+// does it. So what counts is whose command was running there when the folder moved, not what the
+// command says: the branch a command of the run's leaves the folder on is the run's from then on.
+// Only when a command of another run was at work there too does its text decide (movesBranch). When
+// the text doesn't say it switches, you're told which branch the work goes on, since it may have
+// been you in a terminal. An edit, or a quest's changes coming back, never moves a branch.
 //
 // The branch is read from the repository's HEAD file, without starting a git: this is asked at every
 // change. A repository is known by its git folder, so a worktree is one of its own, and two links
 // into one checkout are the same one.
 //
 // What this can't see: a command that reaches a repository by a path it doesn't name (a script that
-// cds there), a switch made in the instant a commit is being written, and one made while a command
-// of the crew's that moves branches itself is running.
+// cds there), a switch made in the instant a commit is being written, and who made one while a
+// command of the crew's was running: that's taken for the command's. A command left running in the
+// background counts only while it's being started.
 
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -131,21 +135,37 @@ export function placesOf(command: string, dir: string): Place[] {
 export const placesNamed = (links: Link[]): Place[] => links.map((l) => ({ dir: linkRoot(l), shown: `links/${l.name}` }));
 
 // Something of the crew's at work in these folders: until it's done, the page won't switch them.
-// moves: it may leave a folder on another branch, which is then where this run works.
-export async function atWorkIn<T>(places: Place[], moves: boolean, fn: () => Promise<T>): Promise<T> {
+// by: the command that's running and whose it is, when it is one: the branch it leaves a folder on
+// is where this run works then. null for an edit or a landing.
+export async function atWorkIn<T>(places: Place[], by: { command: string; who: string } | null, fn: () => Promise<T>): Promise<T> {
   const keys = [...new Set(places.map((p) => repoAt(p.dir)?.key).filter((k): k is string => !!k))];
   for (const k of keys) busy.set(k, (busy.get(k) ?? 0) + 1);
+  const me: Running | null = by && { run: currentFolders(), keys, shared: new Set() };
+  if (me) {
+    for (const other of running) if (other.run !== me.run) for (const k of keys) if (other.keys.includes(k)) { other.shared.add(k); me.shared.add(k); }
+    running.add(me);
+  }
   try {
     return await fn();
   } finally {
     for (const k of keys) { const n = busy.get(k)! - 1; if (n) busy.set(k, n); else busy.delete(k); }
-    if (moves) for (const p of places) {
-      const now = repoAt(p.dir);
-      if (now && now.branch !== null) currentFolders()?.set(now.key, now.branch);
-    }
+    if (me) { running.delete(me); leftOn(places, by!, me); }
   }
 }
-// Whether a command may leave the folder on another branch than it found it on.
+// The crew's commands at work now, and in which of their repositories another run's was, meanwhile.
+type Running = { run: Map<string, string> | undefined; keys: string[]; shared: Set<string> };
+const running = new Set<Running>();
+function leftOn(places: Place[], by: { command: string; who: string }, me: Running) {
+  if (!me.run) return;
+  const says = movesBranch(by.command);
+  for (const p of places) {
+    const now = repoAt(p.dir), was = now ? me.run.get(now.key) : undefined;
+    if (!now || now.branch === null || now.branch === was || (me.shared.has(now.key) && !says)) continue;
+    me.run.set(now.key, now.branch);
+    if (was !== undefined && !says) emit({ type: "notice", who: by.who, emoji: "⚠️", depth: 1, text: `${capital(p.shown)} went from ${was || "no branch"} to ${now.branch || "no branch"} while a command of this work was running there. What this work commits there from now on is ${onBranch(now.branch)}.` });
+  }
+}
+// Whether a command says that it may leave the folder on another branch than it found it on.
 const MOVES = /\b(switch|checkout|co|sw|branch|rebase|bisect|pull|symbolic-ref|worktree|init|clone|stash|flow|gh|hub|jj|gt)\b/;
 export const movesBranch = (command: string) => /\b(git|gh|hub|jj|gt)\b/.test(command) && MOVES.test(command);
 

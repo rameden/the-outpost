@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CUT, GitCut, gitKind, gitLimit, gitRunner, GIT_LIMITS, gitsGoing, isGitCut, runGit, runGitSync } from "./gitrun.ts";
@@ -241,4 +241,57 @@ test("the one that waits: ended at its limit with what it started, told apart fr
   assert.equal(r.cut, "time");
   assert.equal(r.code, CUT);
   assert.ok(await until(() => !hang.alive().length));
+});
+
+test("CAMP_GIT_LIMIT gives every kind at least that long, and never less", () => {
+  assert.equal(gitLimit(["status"], undefined), GIT_LIMITS.look);
+  assert.equal(gitLimit(["status"], "600"), 600_000);
+  assert.equal(gitLimit(["push"], "600"), 600_000);
+  for (const no of ["5", "0", "-1", "off", ""]) assert.equal(gitLimit(["status"], no), GIT_LIMITS.look, no);
+});
+
+// A process of its own with git going in it. `ask` is what runGit is given beside the folder.
+function another(t: { after(fn: () => void): void }, dir: string, args: string[], ask: string, then = ""): { ended: Promise<number | string | null>; kill: (s: NodeJS.Signals) => void } {
+  const code = `const { runGit } = await import(${JSON.stringify(new URL("./gitrun.ts", import.meta.url).href)});
+    const going = runGit(${JSON.stringify(args)}, { cwd: ${JSON.stringify(dir)}, env: process.env, ${ask} });
+    ${then}; await going;`;
+  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { env: env(), stdio: "ignore" });
+  t.after(() => { child.kill("SIGKILL"); });
+  return { ended: new Promise((done) => child.on("exit", (c, s) => done(c ?? s))), kill: (s) => void child.kill(s) };
+}
+
+test("Ctrl-C, a kill and a closed terminal end the git that's going along with the script that ran it", async (t) => {
+  const { dir } = await repo(t);
+  hang.at("fetch");
+  for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+    const script = another(t, dir, ["fetch"], "");
+    assert.ok(await until(() => hang.alive().length > 0, 20_000), `${sig}: git started`);
+    script.kill(sig);
+    assert.equal(await script.ended, code, sig);
+    assert.ok(await until(() => !hang.alive().length), `${sig}: git ended with it`);
+  }
+});
+
+test("a git that's saving work outlives the process that ends, to finish", async (t) => {
+  const { dir } = await repo(t);
+  // (A slow apply: its own work, then what a cut-off one would never have come to.)
+  const slow = join(dir, "slow.sh"), begun = join(dir, "begun"), finished = join(dir, "finished");
+  writeFileSync(slow, `#!/bin/sh\ntouch '${begun}'\nsleep 1.5\ntouch '${finished}'\n`); chmodSync(slow, 0o755);
+  const script = another(t, dir, ["-c", `alias.slow=!${slow}`, "slow"], "saving: true", "");
+  assert.ok(await until(() => existsSync(begun), 20_000));
+  script.kill("SIGTERM");
+  assert.equal(await script.ended, 143);
+  assert.ok(!existsSync(finished), "nobody waited for it");
+  assert.ok(await until(() => existsSync(finished), 5_000), "it finished");
+});
+
+test("a git that's saving work and hangs is still ended once the process that ran it is gone", async (t) => {
+  const { dir } = await repo(t);
+  hang.at("apply");
+  const script = another(t, dir, ["apply", "x"], "saving: true");
+  assert.ok(await until(() => hang.alive().length > 0, 20_000));
+  script.kill("SIGTERM");
+  await script.ended;
+  assert.ok(hang.alive().length > 0, "let be at first");
+  assert.ok(await until(() => !hang.alive().length, 16_000), "and ended when it hadn't finished");
 });

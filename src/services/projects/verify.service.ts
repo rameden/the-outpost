@@ -143,7 +143,7 @@ export async function checkChanges(runKey: string, who: { who: string; emoji: st
         ? `Automatic checks in links/${link.name} (none are set up for it: these were found in the project the ${w("camp")} started, and run by it after the changes):`
         : `Automatic checks in links/${link.name} (none are set up for it: these were found there and run by the ${w("camp")} after the changes):`;
     }
-    await snapshotBeforeShell(dir, linkedDisplayPath); // a check can change files too (a formatter, codegen)
+    await snapshotBeforeShell(dir, linkedDisplayPath, who.who); // a check can change files too (a formatter, codegen)
     const lines: string[] = [];
     const run = (command: string) => runShell(command, { signal: currentSignal(), cwd: dir, timeoutMs: CHECK_TIMEOUT_MS, sandbox: sandboxOn() ? sandboxPlanFor(dir) : undefined });
     // The quest's own worktree, if that's where it worked: what it was cut from is its "before".

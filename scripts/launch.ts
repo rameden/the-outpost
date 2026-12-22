@@ -82,6 +82,7 @@ import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.
 import { readJsonOr } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.ts";
+import { takesSignal } from "../src/utils/signals.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { headNow, updater } from "../src/services/outposts/update.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
@@ -632,7 +633,7 @@ async function main(args: string[]) {
   process.on("uncaughtException", (err) => console.error("💥 Unexpected error (the star chart keeps running):", err));
   process.on("unhandledRejection", (err) => console.error("💥 Unhandled rejection (the star chart keeps running):", err));
   // However it ends (Ctrl-C, `kill`, a closed terminal window), the outposts it started end with it.
-  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(0)); });
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) { takesSignal(sig); process.on(sig, () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(0)); }); }
   // Back from a restart, or (a job) started at all: the outposts it had going start again.
   void hub.bringBack();
 }

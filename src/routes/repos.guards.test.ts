@@ -66,7 +66,7 @@ test("a branch is switched under a run only once you've said yes to it, and neve
     assert.equal(branch(), "other");
   });
   assert.equal((await ask("/api/repo/branch", { link, name: "main" }))[0], 200, "no run, no question");
-  await withExpedition({ id: "exp-3" }, () => atWorkIn([{ dir, shown: `links/${link}` }], false, async () => { assert.equal((await ask("/api/repo/branch", { link, name: "other", anyway: true }))[0], 423); }));
+  await withExpedition({ id: "exp-3" }, () => atWorkIn([{ dir, shown: `links/${link}` }], null, async () => { assert.equal((await ask("/api/repo/branch", { link, name: "other", anyway: true }))[0], 423); }));
   assert.equal(branch(), "main");
 });
 
@@ -86,4 +86,20 @@ test("a git that hangs: the status, a commit and a removal are errors", async ()
   assert.ok(code >= 400, String(code));
   assert.match(said.error, /longer than/);
   assert.equal(git("log", "--format=%s"), "start");
+});
+
+test("a repository git gives no answer about is named, never just missing from the list", async () => {
+  const [code, all] = await ask("/api/repos");
+  assert.equal(code, 200);
+  assert.deepEqual([all.repos.map((r: any) => r.link), all.unread], [[link], []]);
+  limits = shortLimits(1500);
+  hung.at("worktree list");
+  const [failed, said] = await ask("/api/repos");
+  assert.equal(failed, 503);
+  assert.match(said.error, new RegExp(`Git gave no answer about links/${link}: .*longer than`));
+  assert.deepEqual([said.repos, said.unread.map((u: any) => u.link)], [[], [link]]);
+  // A switch that was made was made, whatever can be read after it.
+  const [ok, switched] = await ask("/api/repo/branch", { link, name: branch() });
+  assert.equal(ok, 200);
+  assert.deepEqual(switched.unread.map((u: any) => u.link), [link]);
 });

@@ -31,6 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { currentExpeditionId, currentRunKey, currentSignal } from "./context.service.js";
+import { emit } from "./events.service.js";
 import { writeJsonAtomic } from "../../utils/atomic.js";
 import { gitEnvFor, gitRepoSettings, gitRepoSettingsSync, gitSafeEnv } from "./sandbox.service.js";
 import { gitNeedsOverrides } from "../../utils/gitsafe.js";
@@ -233,7 +234,7 @@ async function shared(key: string, job: () => Promise<void>): Promise<void> {
   try { await mine; } finally { if (taking.get(key) === mine) taking.delete(key); }
 }
 const stopped = (e: unknown) => (e as { cut?: string }).cut === "stop";
-export function snapshotBeforeShell(dir: string, showTop: (abs: string) => string | undefined): Promise<void> {
+export function snapshotBeforeShell(dir: string, showTop: (abs: string) => string | undefined, who = "Camp"): Promise<void> {
   const id = currentExpeditionId();
   if (!id || !SAFE_ID.test(id)) return Promise.resolve();
   return shared(`${id}|${dir}`, async () => {
@@ -243,25 +244,28 @@ export function snapshotBeforeShell(dir: string, showTop: (abs: string) => strin
     catch (e) {
       if (stopped(e)) throw e;
       const shown = isGitCut(e) ? showTop(resolve(dir)) : undefined;
-      if (shown) addSnapshot(id, { root: resolve(dir), shown, before: "", unread: whyUnread(e) });
+      if (shown) addSnapshot(id, { root: resolve(dir), shown, before: "", unread: whyUnread(e) }, who);
       return; // not a repository, or git couldn't say
     }
     const shown = showTop(root);
     if (!shown) return;
-    await takeSnapshot(id, root, shown);
+    await takeSnapshot(id, root, shown, who);
   });
 }
 const whyUnread = (e: unknown) => (e as Error).message.split("\n")[0];
-function addSnapshot(id: string, snap: Snapshot) {
+// who: whose command it's taken for. One that couldn't be read is said as it happens: Undo and View
+// changes say it too, but by then the command has long run.
+function addSnapshot(id: string, snap: Snapshot, who: string) {
   // Read the record again: the file tools may have added to it while git was working.
   const m = load(id) ?? { id, started: new Date().toISOString(), files: [] };
   if (m.snapshots?.some((x) => x.root === snap.root)) return;
   if (!m.files.length && !m.snapshots?.length) prune();
   save({ ...m, snapshots: [...(m.snapshots ?? []), snap] });
+  if (snap.unread) emit({ type: "notice", who, emoji: "⚠️", depth: 1, text: `What ${snap.shown} was like before this work couldn't be recorded (${snap.unread}). What commands change there won't be in View changes, and Undo won't put it back.` });
 }
 
 // Record `root` as it is now, once per expedition (two callers at once share the one snapshot).
-async function takeSnapshot(id: string, root: string, shown: string, gitDir?: string): Promise<void> {
+async function takeSnapshot(id: string, root: string, shown: string, who: string, gitDir?: string): Promise<void> {
   if (load(id)?.snapshots?.some((x) => x.root === root)) return;
   // (Shared by root as well: the same repository may be reached from another folder inside it.)
   await shared(`${id}|root:${root}`, async () => {
@@ -270,10 +274,10 @@ async function takeSnapshot(id: string, root: string, shown: string, gitDir?: st
       const env = envOf({ root, gitDir });
       const n = load(id)?.snapshots?.length ?? 0;
       const before = await commitOfAsync(root, await treeNowAsync(root, env), refFor(id, n, "before"), env);
-      addSnapshot(id, { root, shown, before, ...(gitDir ? { gitDir } : {}) });
+      addSnapshot(id, { root, shown, before, ...(gitDir ? { gitDir } : {}) }, who);
     } catch (e) {
       if (stopped(e)) throw e;
-      if (isGitCut(e)) addSnapshot(id, { root, shown, before: "", unread: whyUnread(e), ...(gitDir ? { gitDir } : {}) });
+      if (isGitCut(e)) addSnapshot(id, { root, shown, before: "", unread: whyUnread(e), ...(gitDir ? { gitDir } : {}) }, who);
       /* otherwise an unusual repository: shell changes there just aren't tracked */
     }
   });
@@ -287,7 +291,7 @@ async function takeSnapshot(id: string, root: string, shown: string, gitDir?: st
 export const SHELL_SNAPSHOTS_DIR = campDir("shell-snapshots");
 const SHADOW_LEAVE_OUT = ["node_modules/", ".venv/", "venv/", "__pycache__/", "dist/", "build/", "out/", "target/", ".vite/", ".cache/", ".parcel-cache/",
   "coverage/", ".next/", ".nuxt/", ".turbo/", ".svelte-kit/", "*.log", "*.zip", "*.tar", "*.tgz", "*.gz", "*.7z", "*.mp4", "*.mov", "*.webm", "*.wasm", ".DS_Store"];
-export function snapshotFolderBeforeShell(folder: string, shown: string): Promise<void> {
+export function snapshotFolderBeforeShell(folder: string, shown: string, who = "Camp"): Promise<void> {
   const id = currentExpeditionId();
   if (!id || !SAFE_ID.test(id)) return Promise.resolve();
   const root = resolve(folder);
@@ -304,10 +308,10 @@ export function snapshotFolderBeforeShell(folder: string, shown: string): Promis
       }
     } catch (e) {
       if (stopped(e)) throw e;
-      if (isGitCut(e)) addSnapshot(id, { root, shown, before: "", unread: whyUnread(e), gitDir });
+      if (isGitCut(e)) addSnapshot(id, { root, shown, before: "", unread: whyUnread(e), gitDir }, who);
       return;
     }
-    await takeSnapshot(id, root, shown, gitDir);
+    await takeSnapshot(id, root, shown, who, gitDir);
   })();
 }
 

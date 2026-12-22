@@ -21,6 +21,9 @@ const { withExpedition } = await import("./context.service.ts");
 const { addLink } = await import("../projects/links.service.ts");
 const { bashFor, rl } = await import("../../tools/tools.tool.ts");
 const { setAsker } = await import("./ask.service.ts");
+const { onEvent } = await import("./events.service.ts");
+const notices: { who: string; text: string }[] = [];
+onEvent((e: any) => { if (e.type === "notice") notices.push({ who: e.who, text: e.text }); });
 rl.close();
 setAsker(async () => "y");
 const LIMIT = 1500;
@@ -48,6 +51,7 @@ for (const where of ["--show-toplevel", "write-tree"]) test(`git hangs at "${whe
   const r = repo(), id = `time-${made}`;
   short();
   hung.at(where);
+  notices.length = 0;
   await withExpedition({ id }, async () => {
     assert.doesNotMatch(await r.bash("echo changed > a.txt"), /Not run|Error/);
     const calls = hung.calls(), from = Date.now();
@@ -57,6 +61,9 @@ for (const where of ["--show-toplevel", "write-tree"]) test(`git hangs at "${whe
   });
   await C.sealSnapshots(id);
   hung.off();
+  const said = notices.filter((n) => n.text.includes(r.shown));
+  assert.equal(said.length, 1, "said on the page, once");
+  assert.match(said[0].text, new RegExp(`^What ${r.shown} was like before this work couldn't be recorded \\(.*longer than.*Undo won't put it back`));
   assert.equal(r.at("a.txt"), "changed\nmore\n");
   assert.deepEqual(hung.alive(), []);
   const { diff } = C.checkpointDiff(id);

@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { ask, LIKE } from "../services/run/ask.service.js";
 import { CAMP, CODE_ROOT as HARNESS_ROOT, SKILLS, agentDir, agentsDir, campDir, campFile, outpostDir, outputsDir } from "../config/paths.js";
 import { currentExpeditionId, currentOutside, currentQuestId, currentSignal, currentWorkspaces, isUnattended } from "../services/run/context.service.js";
-import { atWorkIn, movesBranch, placesOf, stopIfMoved } from "../services/run/atwork.service.js";
+import { atWorkIn, placesOf, stopIfMoved } from "../services/run/atwork.service.js";
 import { emit } from "../services/run/events.service.js";
 import { autoApproval, approvalNow, shellRule, proposePattern, patternProblem, patternCovers } from "../services/run/shell.service.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
@@ -841,14 +841,14 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         const places = placesOf(String(command), dir);
         const moved = stopIfMoved(places, called());
         if (moved) return refuse(ctx, moved);
-        return atWorkIn(places, movesBranch(String(command)), () => start(o));
+        return atWorkIn(places, { command: String(command), who: called() }, () => start(o));
       };
       // Record a linked repository's working tree before the expedition's first command there, so
       // View changes and Undo cover what commands change too (see checkpoints.service.ts).
-      await snapshotBeforeShell(dir, linkedDisplayPath);
+      await snapshotBeforeShell(dir, linkedDisplayPath, called());
       // And this crew member's outputs folder, wherever the command runs: a spike or a script
       // made there is work the run did too (a gitignored folder no repository's snapshot covers).
-      await snapshotFolderBeforeShell(outputs, outputsDir(self));
+      await snapshotFolderBeforeShell(outputs, outputsDir(self), called());
       // Your rules first: a denied command never runs; an "ask" one always waits for you.
       const rule = shellRule(String(command));
       if (rule?.verdict === "deny") return refuse(ctx, `Not run: the user's rules don't allow commands like this ("${rule.rule}"). Don't try to get around it with another command; find another way or say what you needed.`);

@@ -53,7 +53,7 @@ export function claiming(t: Tool, self?: string): Tool {
       const places = name === "bash" ? [] : placesNamed(loadLinks().filter((l) => names.includes(l.name)));
       const moved = stopIfMoved(places, self ?? "crew");
       if (moved) throw new Error(moved);
-      const out = await atWorkIn(places, false, () => Promise.resolve(run(input, ctx)));
+      const out = await atWorkIn(places, null, () => Promise.resolve(run(input, ctx)));
       return note ? before(out, note) : out;
     },
   };

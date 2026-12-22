@@ -12,6 +12,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { GitRefused } from "./gitsafe.js";
 import { killGroupNow, stopGroup, STOP_GRACE_MS } from "./platform.js";
+import { endOnSignals } from "./signals.js";
 
 // ---------- How long each kind of command may take ----------
 const S = 1_000;
@@ -44,7 +45,10 @@ export function gitKind(args: string[]): GitKind {
   // (A command this doesn't know is given the time of one that writes.)
   return (Object.keys(KINDS) as GitKind[]).find((k) => KINDS[k].includes(command)) ?? "change";
 }
-export const gitLimit = (args: string[]): number => GIT_LIMITS[gitKind(args)];
+// CAMP_GIT_LIMIT, in seconds, gives every kind at least that long: for a repository so big, or hooks
+// so slow, that these are too short. It never makes one shorter.
+export const gitLimit = (args: string[], least = process.env.CAMP_GIT_LIMIT): number =>
+  Math.max(GIT_LIMITS[gitKind(args)], Math.min(Number(least) * S || 0, 2 ** 31 - 1));
 
 // After Stop, how long a git that's putting work somewhere safe is still given (see `saving`).
 export const SAVE_AFTER_STOP_MS = 10_000;
@@ -91,7 +95,8 @@ export type GitAsk = {
   signal?: AbortSignal | null;    // the run's Stop
   // It's putting work somewhere safe (a commit on a crew member's branch, a folder put back as it
   // was), so Stop doesn't cut it off at once, and it's still started after Stop: it's given
-  // SAVE_AFTER_STOP_MS from Stop, or from its start, to finish.
+  // SAVE_AFTER_STOP_MS from Stop, or from its start, to finish. That's for each one: work put away
+  // in several steps, with git stuck at every one of them, takes that long for each.
   saving?: boolean;
   input?: string;                 // what git reads; nothing, unless given
   graceMs?: number;               // between asking it to go and making it
@@ -100,14 +105,22 @@ export type GitAsk = {
 
 // ---------- Gits still going when this process ends ----------
 // They'd outlive it, being in sessions of their own. They're asked to go (so locks are taken
-// away), given a moment, and then made to.
-const going = new Set<number>();
+// away), given a moment, and then made to. One that's putting work somewhere safe is let finish
+// instead: cut off, it could leave half a crew member's changes in your folder. A small shell of
+// its own ends it if it hasn't by SAVE_AFTER_STOP_MS.
+const going = new Map<number, boolean>(); // its process, and whether it's saving
 let hooked = false;
+const LET_FINISH = 'n=0; while kill -s 0 -- "-$1" 2>/dev/null; do n=$((n+1)); if [ $n = "$2" ]; then kill -s TERM -- "-$1"; elif [ $n -gt $(($2+4)) ]; then kill -s KILL -- "-$1"; exit; fi; sleep 0.5; done';
 function onExit(): void {
-  if (!going.size) return;
-  for (const pid of going) try { process.kill(-pid, "SIGTERM"); } catch { /* gone */ }
+  const others = [...going].filter(([pid, saving]) => {
+    if (!saving) return true;
+    try { spawn("/bin/sh", ["-c", LET_FINISH, "sh", String(pid), String(SAVE_AFTER_STOP_MS / 500)], { cwd: "/", detached: true, stdio: "ignore" }).unref(); return false; }
+    catch { return true; }
+  }).map(([pid]) => pid);
+  if (!others.length) return;
+  for (const pid of others) try { process.kill(-pid, "SIGTERM"); } catch { /* gone */ }
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
-  for (const pid of going) killGroupNow(pid);
+  for (const pid of others) killGroupNow(pid);
 }
 export const gitsGoing = (): number => going.size;
 
@@ -118,10 +131,12 @@ export function runGit(args: string[], ask: GitAsk): Promise<GitRan> {
   const cutShort = (cut: Exclude<GitCutBy, "refused" | "start">): GitRan => ({ ok: false, code: CUT, out: "", err: WHY[cut](limitMs, max), cut });
   if (ask.signal?.aborted && !ask.saving) return Promise.resolve(cutShort("stop"));
   return new Promise<GitRan>((done) => {
-    if (!hooked) { hooked = true; process.on("exit", onExit); }
+    // (A signal would end the process without running "exit" hooks. Whatever ends it in a way of its
+    // own on one says so with takesSignal, and is left to it.)
+    if (!hooked) { hooked = true; process.on("exit", onExit); endOnSignals(); }
     const child = spawn("git", args, { cwd: ask.cwd, env: ask.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     const pid = child.pid;
-    if (pid) going.add(pid);
+    if (pid) going.set(pid, !!ask.saving);
     child.stdin.on("error", () => { /* it went without reading it all */ });
     child.stdin.end(ask.input ?? "");
     const out: Buffer[] = [], err: Buffer[] = [];
@@ -166,12 +181,17 @@ export function runGit(args: string[], ask: GitAsk): Promise<GitRan> {
 
 // The same while the caller waits, for the few places that can't do otherwise. Nothing else in the
 // process goes on meanwhile, Stop included, so it's for questions: its limit is QUICK_MS unless
-// it's given one.
+// it's given one. spawnSync waits for git to go once it's been told to, however long that takes, so
+// one that has nothing to put away is ended outright. One that may hold a lock in your repository is
+// asked, so the lock goes with it.
+const LOCKS = ["config", "remote", "init", "update-ref", "branch", "symbolic-ref"]; // quick, and they may write
+const holdsNothing = (args: string[], env: NodeJS.ProcessEnv): boolean =>
+  !LOCKS.includes(gitCommand(args)) && (!!env.GIT_INDEX_FILE || ["ask", "look"].includes(gitKind(args)));
 export const QUICK_MS = 10_000;
 export function runGitSync(args: string[], ask: Omit<GitAsk, "signal" | "saving" | "saveMs" | "graceMs">): GitRan {
   const max = ask.maxBuffer ?? 50_000_000;
   const limitMs = ask.limitMs ?? QUICK_MS;
-  const r = spawnSync("git", args, { cwd: ask.cwd, env: ask.env, input: ask.input ?? "", maxBuffer: max, timeout: limitMs, killSignal: "SIGTERM", encoding: "utf8", detached: true } as Parameters<typeof spawnSync>[2] & { encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd: ask.cwd, env: ask.env, input: ask.input ?? "", maxBuffer: max, timeout: limitMs, killSignal: holdsNothing(args, ask.env) ? "SIGKILL" : "SIGTERM", encoding: "utf8", detached: true } as Parameters<typeof spawnSync>[2] & { encoding: "utf8" });
   const said = (cut: GitCutBy, err: string): GitRan => ({ ok: false, code: CUT, out: "", err, cut });
   const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
   if (r.error || r.status === null) {

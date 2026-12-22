@@ -147,7 +147,7 @@ test("a switch made while an approval card was open is seen when it's answered",
   back();
 });
 
-test("a branch the crew's own command switched to is the run's; one changed during a command that doesn't switch isn't", async () => {
+test("a branch that changed while the crew's own command ran is the run's, whatever the command says; one changed between commands isn't", async () => {
   await withExpedition({ id: "own-switch" }, async () => {
     assert.doesNotMatch(await bash("git switch -q -c mine", L), /Not done/);
     assert.doesNotMatch(await bash("git commit -q --allow-empty -m mine", L), /Not done/);
@@ -155,14 +155,46 @@ test("a branch the crew's own command switched to is the run's; one changed duri
     app.git("switch", "-q", "main");
     assert.match(await bash("git commit -q --allow-empty -m wrong", L), /was on mine when .* it's on main now/);
   });
-  const file = join(base, "switched");
-  await withExpedition({ id: "during" }, async () => {
-    const going = bash(`touch ${file}; sleep 0.6; echo done`, L);
-    while (!existsSync(file)) await new Promise((r) => setTimeout(r, 20));
-    app.git("switch", "-q", "other");
-    assert.match(await going, /done/);
+  back();
+  // A script, and an alias: nothing in the command says that it switches.
+  const script = join(base, "newbranch.sh");
+  writeFileSync(script, "git switch -q -c \"$1\"\n");
+  app.git("config", "alias.hop", "switch -q -c");
+  for (const [name, command] of [["by-script", `sh ${script} by-script`], ["by-alias", "git hop by-alias"]]) {
+    notices.length = 0;
+    await withExpedition({ id: name }, async () => {
+      assert.doesNotMatch(await bash(command, L), /Not done/);
+      assert.doesNotMatch(await bash(`git commit -q --allow-empty -m ${name}`, L), /Not done/);
+    });
+    assert.equal(app.git("log", "-1", "--format=%s", name), name);
+    assert.deepEqual(notices, [`Links/${link.name} went from main to ${name} while a command of this work was running there. What this work commits there from now on is on ${name}.`].map((n) => n.replace(/^L/, notices[0]?.[0] ?? "L")));
+    back();
+  }
+  app.git("config", "--unset", "alias.hop");
+});
+
+test("a branch that changed during an edit, or while another conversation's command was at work there too, isn't the run's", async () => {
+  await withExpedition({ id: "edit" }, async () => {
+    await A.atWorkIn([{ dir: app.dir, shown: L }], null, async () => { app.git("switch", "-q", "other"); });
     assert.match(await bash("git commit -q --allow-empty -m wrong", L), REFUSED);
   });
+  back();
+  const started = join(base, "both"), moved = join(base, "both-moved"), was = count(app, "other");
+  let done = () => {};
+  const over = new Promise<void>((r) => { done = r; });
+  const first = withExpedition({ id: "both-1" }, async () => {
+    await bash(`touch ${started}; until [ -e ${moved} ]; do sleep 0.05; done`, L);
+    assert.match(await bash("git commit -q --allow-empty -m wrong", L), REFUSED);
+    done();
+  });
+  await withExpedition({ id: "both-2" }, async () => {
+    while (!existsSync(started)) await new Promise((r) => setTimeout(r, 20));
+    assert.doesNotMatch(await bash("git switch -q other", L), /Not done/);
+    writeFileSync(moved, "");
+    await over;
+  });
+  await first;
+  assert.equal(count(app, "other"), was);
   back();
 });
 

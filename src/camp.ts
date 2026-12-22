@@ -244,9 +244,12 @@ const CLI: Handlers<"cli"> = {
   },
   worktree: async (arg) => {
     const [link, how, branch] = arg ? arg.split(/\s+/) : [];
-    const repos = await linkedRepos();
+    const unread: string[] = [];
+    const repos = await linkedRepos((l, why) => unread.push(`Git gave no answer about links/${l.name}: ${why}`));
+    for (const line of unread) console.log(line);
     if (link && how) {
       const repo = repos.find((r) => r.link === link);
+      if (!repo && unread.some((line) => line.includes(`links/${link}:`))) return;
       if (!repo) return console.log(`links/${link} isn't a linked git repository. Linked repos: ${repos.map((r) => r.link).join(", ") || "none"}.`);
       if (how === "off") delete workIn[link];
       else if (how === "new") workIn[link] = { mode: "new", branch };
@@ -256,6 +259,7 @@ const CLI: Handlers<"cli"> = {
         workIn[link] = { mode: "existing", path: hit.path };
       }
     }
+    if (!repos.length && unread.length) return;
     if (!repos.length) return console.log("No linked git repositories. Link one with /link <path> --edit");
     for (const r of repos) {
       const c = workIn[r.link];
