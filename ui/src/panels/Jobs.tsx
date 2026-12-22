@@ -51,6 +51,7 @@ export function Jobs({ S, refresh, onOpenConversation }: Panel & { onOpenConvers
                     {j.contextFrom?.length ? ` · starts from ${j.contextFrom.join(", ")}` : ""}{j.noAgent ? " · no model" : ""}{j.conversation === "same" && !j.noAgent ? " · same conversation each run" : ""}</div>
                   <p className="rec-text">{j.task}</p>
                   {j.script && <Disclosure summary="Script" meta={j.skipExit ? `exit ${j.skipExit}: nothing to do` : undefined}><div className="raw-code"><CodeBlock lang="Shell">{j.script}</CodeBlock></div></Disclosure>}
+                  {j.problem && <Banner tone="bad" title="Something's wrong with this job's schedule.">{j.problem}</Banner>}
                   {j.script && j.scriptApproved === false && (
                     <Banner tone="bad" title="This script won't run." actions={<Button small onClick={() => act(j.name, "approve")}>Approve the script</Button>}>
                       It was added or changed outside this page, so neither it nor the job runs until you approve it as it reads above.

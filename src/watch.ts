@@ -43,7 +43,7 @@ async function runDue() {
     const claim = claimSlot(due.name);
     if (!claim) continue;
     keepWatchSlot(claim.slot);
-    try { await runJob(claim.job, undefined, undefined, { claimed: true }); } finally { dropWatchSlot(claim.slot); }
+    try { await runJob(claim.job, undefined, undefined, { claimed: claim.slot }); } finally { dropWatchSlot(claim.slot); }
   }
 }
 

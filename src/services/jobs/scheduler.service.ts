@@ -10,12 +10,13 @@ import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
 import type { AgentResult } from "../run/agent.service.js";
 import { makeStateDir, PRIVATE_FILE, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
-import { changingJobs, giveBackSlot, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
+import { changingJobs, giveBackSlot, newJobProblems, settleClock, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
 import { turnsOf } from "../../stores/threads.store.js";
 import { emit } from "../run/events.service.js";
 import { campClosing } from "../run/oplog.service.js";
-import { pausedUntil } from "../../stores/limits.store.js";
+import { pausedUntil, saysUsedUp } from "../../stores/limits.store.js";
+import { failed } from "../../stores/errlog.store.js";
 import { isPaused, pausedNote } from "../../stores/pause.store.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { CAMP_ROOT, runShell, sandboxPlanFor, type ShellExit } from "../../tools/tools.tool.js";
@@ -154,6 +155,15 @@ export const INBOX_PATH = campFile("inbox.md");
 function updateJob(name: string, patch: Partial<Job>) {
   // Re-read first, under the lock: the camp, or the other process, may have changed jobs meanwhile.
   changingJobs(() => saveJobs(loadJobs().map((j) => (j.name === name ? { ...j, ...patch } : j))));
+}
+// A run nobody claimed a slot for (you started it) moves the job's last run on as well, over
+// whatever the file says it is by now, which is what goes back if the run doesn't count.
+function stampRun(name: string, at: Date): JobSlot {
+  return changingJobs(() => {
+    const before = loadJobs().find((j) => j.name === name)?.lastRun;
+    updateJob(name, { lastRun: at.toISOString() });
+    return { name, stamp: at.toISOString(), ...(before ? { before } : {}) };
+  });
 }
 
 // What a run is given beyond the job itself: what its script printed just now, and the latest
@@ -353,23 +363,24 @@ export const jobRunner = { runExpedition, notify };
 
 // asked: you started this run yourself ("Run now", or by name from the terminal). A run you asked
 // for always happens; only a run that came due on its own can be skipped as having nothing to see.
-// claimed: the job was handed out by claimJob, which has already stamped lastRun (so the next run
-// time moved on before this was called); `job` is as it was before that stamp.
+// claimed: the slot claimSlot handed out with the job, which has already stamped lastRun (so the next
+// run time moved on before this was called); `job` is as it was before that stamp. A run that turns
+// out not to count hands its slot back, so what's put back is only ever its own stamp.
 // steering: what you say to the run while it goes (the queue's, for a run started from it), which its Quartermaster reads.
-export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: { asked?: boolean; claimed?: boolean; steering?: Steering } = {}) {
+export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: { asked?: boolean; claimed?: JobSlot; steering?: Steering } = {}) {
   legacyOnly();
   const started = new Date();
   const previousRun = job.lastRun;
   // Everything is paused (camp/PAUSE): nothing new starts, a run you asked for included. A slot
   // that was claimed just before the pause is given back, to run once when you resume.
   if (isPaused()) {
-    if (opts.claimed) updateJob(job.name, { lastRun: previousRun });
+    if (opts.claimed) giveBackSlot(opts.claimed);
     emit({ type: "job", name: job.name, outcome: "failed", text: pausedNote() });
     return;
   }
   emit({ type: "job", name: job.name, outcome: "running" });
   // Mark first: the next run time moves on before any work starts, so a crash can't run it twice.
-  if (!opts.claimed) updateJob(job.name, { lastRun: started.toISOString() });
+  const slot = opts.claimed ?? stampRun(job.name, started);
   // Cheap gate, only for a job that asked for it (job.watch): when nothing it watches has changed
   // since the last run that ended well, stay quiet without a Quartermaster pass. Every other job
   // always runs, and so does any run you asked for. Not since the last run: lastRun is stamped
@@ -391,6 +402,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     jobRunner.notify(`${OUTPOST.name}: ${job.name}`, text);
     emit({ type: "job", name: job.name, outcome: "reported", text });
   };
+  let outOfUsage = false; // the run itself said the plan is used up
   try {
     // The script first, when there is one: it decides whether there's anything for a model to do.
     let scriptOutput: string | undefined;
@@ -430,7 +442,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       fileConversation(runId, job.project);
       autoTitle(runId, `${job.name} (scheduled job)`);
     }
-    const result = await jobRunner.runExpedition(jobBrief(job, { scriptOutput, context: jobContext(job), ...(carried ? { continues: { reported: carried.reported } } : {}) }), {
+    const run = jobRunner.runExpedition(jobBrief(job, { scriptOutput, context: jobContext(job), ...(carried ? { continues: { reported: carried.reported } } : {}) }), {
       job: job.name, displayTask: job.task, signal, id: runId, unattended: true, ...(opts.steering ? { steering: opts.steering } : {}),
       ...(same ? { inConversation: true, by: `job:${job.name}`, ...(carried ? { replyTo: carried.replyTo } : {}) } : {}),
       ...(job.project ? { project: job.project } : {}),
@@ -439,13 +451,17 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
       ...(job.maxTurns != null ? { maxTurns: job.maxTurns } : {}),
       jobDefaults: true,
     });
+    const result = await run.catch((err: any) => { outOfUsage = saysUsedUp(String(err?.message)); throw err; });
     if (result.status === "stopped") {
       emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
       return; // a half-finished run isn't a report
     }
     // Only a run that finished is a report (or a quiet run). One that failed goes the way of a
     // run that threw: the same "(failed)" entry, and the same allowance for being out of usage.
-    if (result.status === "error") throw new Error(result.text.trim() || "The run failed.");
+    if (result.status === "error") {
+      outOfUsage = saysUsedUp(result.text);
+      throw new Error(result.text.trim() || "The run failed.");
+    }
     if (result.status !== "done") {
       const { heading, why } = UNFINISHED[result.status];
       const said = result.text.trim();
@@ -460,9 +476,11 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     report(result.text.trim());
   } catch (err: any) {
     // Out of plan usage: not a failure worth a report. Put the job back so it runs after the reset.
-    if (pausedUntil()) {
-      updateJob(job.name, { lastRun: previousRun });
-      emit({ type: "job", name: job.name, outcome: "failed", text: `${err.message} It will run after the reset.` });
+    // Only when that's what stopped it: a run can fail of something else while the limit is in force
+    // (its script, another provider's model), and that's told like any other failure.
+    if (outOfUsage && pausedUntil()) {
+      const back = giveBackSlot(slot);
+      emit({ type: "job", name: job.name, outcome: "failed", text: back && !opts.asked ? `${err.message} It will run after the reset.` : err.message });
       return;
     }
     // Stopped under it by the outpost closing: not a failure of the job's, and it runs again.
@@ -477,7 +495,13 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
 
 // While your plan's usage limit is used up, or everything is paused, nothing is due: jobs wait.
 // What comes back is a list to try, not a go-ahead: each one is handed out with claimJob (jobs.service.ts).
-export function dueJobs(): Job[] {
+// busy: whether a job's run is already going or waiting its turn (the queue's to say).
+export function dueJobs(busy?: (name: string) => boolean): Job[] {
+  // First, and paused or not: dates a wrong clock wrote, and jobs that can't run as they're written.
+  try {
+    settleClock(busy);
+    for (const { name, problem } of newJobProblems()) toInbox(`${dateTime(new Date())} · ${name} (check its schedule)`, problem);
+  } catch (e) { failed("checking the jobs' schedules", e); }
   // The weekly review rides on this check: mission control's tick and the watcher's both come
   // through here, and only the one holding the scheduler lock does. It asks no model (it's
   // counting), so it isn't a job and doesn't wait for a pause or a usage limit. Once a week it

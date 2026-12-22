@@ -171,3 +171,26 @@ test("when a job next runs", () => {
   assert.equal(isDue({ ...missed, lastRun: "2025-01-14T12:00:00.000Z" }, new Date("2025-01-15T08:00:00Z")), true);
   assert.equal(isDue({ ...missed, enabled: false }, new Date("2025-01-14T12:00:00Z")), false);
 });
+
+// ---------- The hour that comes round twice ----------
+
+const runs = (expr: string, from: string, to: string, zone: string): number[] => {
+  const spec = parseCron(expr)!, out: number[] = [];
+  for (let at = cronNext(spec, new Date(Date.parse(from) - 1), zone); at && at.getTime() < Date.parse(to); at = cronNext(spec, at, zone)) out.push(at.getTime());
+  return out;
+};
+const widest = (at: number[]) => Math.max(...at.slice(1).map((t, i) => t - at[i])) / 60_000;
+
+test("a line that runs every hour keeps its rhythm through both passes of a repeated hour, and through a skipped one", () => {
+  // New York, 11/01/2026: 01:00 to 02:00 comes round twice, so the day has 25 hours.
+  for (const [expr, n] of [["*/20 * * * *", 75], ["*/5 * * * *", 300], ["30 * * * *", 25], ["15,45 * * * *", 50]] as const) {
+    const at = runs(expr, "2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z", "America/New_York");
+    assert.equal(at.length, n, expr);
+    assert.equal(widest(at), 60 / (n / 25), expr);
+  }
+  // Lord Howe's clock moves by half an hour (04/05/2026), and New York's forward (03/08/2026, 23 hours).
+  const howe = runs("*/10 * * * *", "2026-04-04T13:00:00Z", "2026-04-05T13:30:00Z", "Australia/Lord_Howe");
+  assert.equal(widest(howe), 10);
+  assert.equal(howe.length, 147);
+  assert.equal(runs("*/20 * * * *", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z", "America/New_York").length, 69);
+});

@@ -238,7 +238,10 @@ export function check(dir: string): Report {
       for (let i = 0; i + 1 < points.length; i++) {
         const a = points[i], b = points[i + 1];
         const first = i === 0;
-        const limit = first ? slack : L + slack; // a job on an interval that has never run is due at once
+        // A clock that went back in between leaves a last run still to come, which counts as run at the
+        // next tick (settleClock): the interval starts again from there, on top of what had gone by.
+        const back = tl(/clock moved back/, a, b).length > 0;
+        const limit = first ? slack : (back ? 2 * L : L) + slack; // a job on an interval that has never run is due at once
         const upMs = upFor(ups, a, b);
         if (b - a <= limit || upMs <= limit) continue;
         if (i + 1 === points.length - 1 && b - a <= limit + 60_000) continue; // the soak ended just as one came due
@@ -247,10 +250,8 @@ export function check(dir: string): Report {
         const said = lines(about, a, b);
         const why = happened(a, b);
         const last = i + 1 === points.length - 1;
-        // A known row, not picked yet: after the clock goes back, the next run is still lastRun + the interval ahead (nextRunOf).
-        const back = tl(/clock moved back/, a, b).length ? "; this is F10 in notes/hardening/unattended.md (the clock went back: the next run waits for lastRun + the interval, by the outpost's clock), not picked by the owner" : "";
         row("jobs", name, said.length ? "explained" : "fail",
-          `${slots} slot${slots === 1 ? "" : "s"} of "${job.schedule}" between ${when(a)} and ${last ? `the end, ${when(b)}` : when(b)} with no run${why.length ? ` (${why.join("; ")})` : " while the outpost was up"}${said.length ? "" : ", and no line saying why"}${back}`,
+          `${slots} slot${slots === 1 ? "" : "s"} of "${job.schedule}" between ${when(a)} and ${last ? `the end, ${when(b)}` : when(b)} with no run${why.length ? ` (${why.join("; ")})` : " while the outpost was up"}${said.length ? "" : ", and no line saying why"}`,
           said.length ? said : [`up for ${Math.round(upMs / 1000)}s of ${Math.round((b - a) / 1000)}s`]);
       }
       // One slot, two runs: two starts closer together than half the interval, with nothing between that says it was cut off and run again.

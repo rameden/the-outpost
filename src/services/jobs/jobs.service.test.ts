@@ -129,3 +129,49 @@ test("saving a watch job by hand keeps how far it has looked, unless what it wat
   saveJobByHand({ name: "w", schedule: "every 2h", task: "Read the notes, briefly.", watch: ["notes", "docs"] });
   assert.equal(held("w").seenUpTo, undefined, "something new to watch is looked at from the start");
 });
+
+// ---------- A clock put right, and a schedule nobody can read ----------
+
+const { giveBackSlot, isDue } = await import("./jobs.service.ts");
+const { dueJobs, INBOX_PATH } = await import("./scheduler.service.ts");
+const { readFileSync } = await import("node:fs");
+const HOUR = 3_600_000;
+const inbox = () => (existsSync(INBOX_PATH) ? readFileSync(INBOX_PATH, "utf8") : "");
+const plain = (name: string, more = {}) => ({ name, schedule: "every 1h", task: "Look around.", created: "2026-01-01T00:00:00.000Z", enabled: true, ...more });
+
+test("a last run in the future (the clock was wrong, and has been put right) doesn't hold a job up until then", (t) => {
+  const now = Date.parse("2026-03-04T10:00:00.000Z"); // a Wednesday
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const ahead = new Date(now + 400 * 24 * HOUR).toISOString();
+  saveJobs([plain("hourly", { lastRun: ahead }), plain("morning", { schedule: "daily 08:00", timezone: "UTC", lastRun: ahead }), plain("made-later", { created: ahead }), plain("steady", { lastRun: new Date(now - 10 * 60_000).toISOString() })]);
+  dueJobs();
+  t.mock.timers.setTime(now + HOUR);
+  assert.ok(dueJobs().some((j) => j.name === "hourly"), "an hour on, the hourly one is due");
+  t.mock.timers.setTime(now + 22 * HOUR);
+  assert.deepEqual(dueJobs().map((j) => j.name).sort(), ["hourly", "made-later", "morning", "steady"], "and the daily one at its next 08:00");
+});
+
+test("a schedule that can't be read, and a time zone nobody knows, are said once where you'd see them", () => {
+  rmSync(INBOX_PATH, { force: true });
+  saveJobs([plain("typo", { schedule: "evry 1h" }), plain("lost", { schedule: "daily 08:00", timezone: "Mars/Olympus" }), plain("off", { schedule: "nonsense", enabled: false }), plain("fine")]);
+  dueJobs(); dueJobs();
+  assert.equal(inbox().match(/evry 1h/g)?.length, 1, "in the inbox, once");
+  assert.equal(inbox().match(/Mars\/Olympus/g)?.length, 1);
+  assert.doesNotMatch(inbox(), /nonsense|fine/);
+  assert.match(describeJobs(), /typo[\s\S]*Can't read schedule 'evry 1h'/);
+  assert.equal(isDue(held("typo")), false);
+});
+
+test("a job whose run is going keeps the date it was stamped with until the run is over, so its slot can still go back", (t) => {
+  const now = Date.parse("2026-03-04T10:00:00.000Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const before = "2026-03-04T07:00:00.000Z", stamp = new Date(now + 48 * HOUR).toISOString();
+  saveJobs([plain("going", { lastRun: stamp })]);
+  dueJobs((name) => name === "going");
+  assert.equal(held("going").lastRun, stamp);
+  assert.ok(giveBackSlot({ name: "going", stamp, before }));
+  assert.equal(held("going").lastRun, before);
+  saveJobs([plain("going", { lastRun: stamp })]);
+  dueJobs();
+  assert.equal(held("going").lastRun, new Date(now).toISOString(), "and once it's over the date is put right");
+});

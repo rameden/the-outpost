@@ -30,3 +30,16 @@ export class Backoff {
 
   succeeded(): void { this.failures = 0; this.until = 0; }
 }
+
+// The same for a list of things, each with a wait of its own by its key: one that keeps failing
+// holds nothing else up. Kept in memory, so a restart tries each again.
+export class Backoffs {
+  private held = new Map<string, Backoff>();
+  constructor(readonly first: number, readonly most: number, public clock: () => number = () => performance.now()) {}
+  waiting(key: string): number { return this.held.get(key)?.waiting() ?? 0; }
+  failed(key: string): void {
+    if (!this.held.has(key)) this.held.set(key, new Backoff(this.first, this.most, undefined, () => this.clock()));
+    this.held.get(key)!.failed();
+  }
+  succeeded(key: string): void { this.held.delete(key); }
+}

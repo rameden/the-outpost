@@ -200,7 +200,10 @@ export function resumeNow() {
 export function pauseMessage(until: number): string {
   const blocked = planLimits().filter((l) => l.status === "rejected").map((l) => limitLabel(l.type));
   const at = new Date(until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
-  return `Your Claude plan's ${blocked.join(" and ") || "usage limit"} is used up. It resets ${at}.`;
+  return `Your Claude plan's ${blocked.join(" and ") || "usage limit"}${USED_UP}${at}.`;
 }
+// Whether that's what a run stopped on: its error is the message above, or its reply has it in it.
+const USED_UP = " is used up. It resets ";
+export const saysUsedUp = (text: string) => text.includes("Your Claude plan's ") && text.includes(USED_UP);
 
 export function resetLimitsForTests() { cache = { limits: {} }; unsaved = false; }

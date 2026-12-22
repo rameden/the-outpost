@@ -136,8 +136,12 @@ export function cronNext(spec: CronSpec, after: Date, zone?: string): Date | nul
   const limit = wall + 5 * 366 * 86_400_000;
   // In that repeated hour, something set for a time of day ("30 1 * * *") runs once, the first
   // time round; something that runs every hour anyway ("*/15 * * * *") keeps its real-time rhythm.
+  // Its next time is then the soonest of either pass, which isn't always the first the walk finds:
+  // at 01:50 summer time it finds the second 01:50 (an hour off) before the second 01:00 (ten
+  // minutes off). So near a change it walks on a little past the first one found.
   const everyHour = spec.hour.every(Boolean);
-  while (wall < limit) {
+  let soonest: number | undefined, last = limit;
+  while (wall < last) {
     const d = new Date(wall);
     if (!spec.month[d.getUTCMonth() + 1]) { wall = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1); continue; }
     if (!dayMatches(spec, d)) { wall = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1); continue; }
@@ -145,10 +149,14 @@ export function cronNext(spec: CronSpec, after: Date, zone?: string): Date | nul
     if (!spec.minute[d.getUTCMinutes()]) { wall += MINUTE; continue; }
     const when = instantsOf(wall, zone);
     const at = (everyHour ? when : when.slice(0, 1)).find((t) => t > from);
-    if (at !== undefined) return new Date(at);
+    if (at !== undefined && !(everyHour && justChanged)) return new Date(at);
+    if (at !== undefined && (soonest === undefined || at < soonest)) {
+      if (soonest === undefined) last = wall + 3 * 3_600_000;
+      soonest = at;
+    }
     wall += MINUTE;
   }
-  return null;
+  return soonest === undefined ? null : new Date(soonest);
 }
 
 // The shortest wait between two firings, in ms (worked out over a fixed stretch in UTC, so the

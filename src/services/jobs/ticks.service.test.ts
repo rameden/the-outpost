@@ -37,3 +37,95 @@ test("a night shift that couldn't finish says so on the page, and in the inbox o
   assert.match(notices.at(-1)!, /waits for the next night/);
   assert.ok(existsSync(INBOX_PATH) && /## Night shift didn't finish/.test(readFileSync(INBOX_PATH, "utf8")), "the last one is in the inbox");
 });
+
+// ---------- Unasked work that keeps failing ----------
+// A minute by the wall clock is what the timer goes by, so these move Date on between ticks; the
+// waits go by a clock of their own (T.unaskedWaits.clock), which stands still unless a test moves it.
+
+const { startFakeApi } = await import("../../../tests/helpers/fake-api.ts");
+const { addProject, moveConversation } = await import("../projects/conversations.service.ts");
+const { recordTurn } = await import("../../stores/threads.store.ts");
+const { RULES_REPORTS, readRetro, weekOf, writeRulesReport } = await import("../reports/reports.service.ts");
+const { BRIEFS_DIR } = await import("../reports/brief.service.ts");
+const { RULES_PATH } = await import("../../stores/rules.store.ts");
+const { createTicket } = await import("../projects/tickets.service.ts");
+const { pause, resume } = await import("../../stores/pause.store.ts");
+let whenAsked = () => {};
+const api = await startFakeApi((body) => { whenAsked(); return { text: "Nothing worth keeping.", whole: !body.stream }; });
+process.env.ANTHROPIC_BASE_URL = api.url;
+after(() => api.close());
+
+const MIN = 60_000, HOUR = 60 * MIN;
+const errorsOf = (what: string) => readFileSync("camp/errors.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.what === what);
+const settled = async () => { for (let i = 0, n = -1; i < 40; i++) { if (n === api.seen.length && i > 6) return; n = api.seen.length; await new Promise((ok) => setTimeout(ok, 15)); } };
+
+const friday = new Date(2026, 11, 18, 16, 0).getTime();
+const projects = ["Alder", "Birch"].map((name) => addProject({ name }).id);
+const work = (thread: string, project: string, more = {}) => {
+  recordTurn({ thread, expedition: thread, agent: "quartermaster", direct: false, task: "Please look at this part", reply: "Done.", status: "done", ...more });
+  moveConversation(thread, project);
+};
+
+test("a retro, a debrief, a brief or a rules report that can't be written waits longer each time, and isn't paid for again every minute", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: friday - HOUR });
+  let clock = 0;
+  T.unaskedWaits.clock = () => clock;
+  for (const id of projects) for (let n = 0; n < 3; n++) work(`${id}-${n}`, id);
+  const ticket = createTicket({ title: "Mend the gate", status: "done", project: projects[1] });
+  work("gate", projects[1], { ticket: ticket.key });
+  writeFileSync(RULES_PATH, JSON.stringify({ version: 1, archive: [], tombstones: [], rules: [{ id: "r1", place: "camp", text: "Say which file.", evidence: [], added: "2026-11-02", approvedBy: "you", history: [{ time: "2026-11-02T10:00:00.000Z", change: "added" }] }] }));
+  writeRulesReport(weekOf(new Date(friday - 7 * 24 * HOUR))); // last week's is due as well until it's there
+  // One project's retros can't be written, nor can the debriefs, the briefs or the rules reports.
+  const retros = `camp/projects/${projects[0]}/retro`;
+  const shut = [retros, "camp/debriefs", BRIEFS_DIR, RULES_REPORTS];
+  for (const d of shut) { mkdirSync(d, { recursive: true }); chmodSync(d, 0o555); }
+  t.after(() => { for (const d of shut) chmodSync(d, 0o755); setDrive({ retro: false, brief: false, debrief: false }); });
+
+  setDrive({ retro: true, brief: true, briefAt: "08:00", debrief: true });
+  let at = friday;
+  const tick = async () => { t.mock.timers.setTime(at += 2 * MIN); T.unaskedTick(); await settled(); };
+  const told = () => ["retro", `debrief ${ticket.key}`, "morning brief", "rules report"].map((what) => errorsOf(what).length);
+  await tick();
+  const first = api.seen.length;
+  assert.ok(readRetro(projects[1], weekOf(new Date(friday))), "the project whose folder can be written has its retro");
+  assert.deepEqual(told(), [1, 1, 1, 1]);
+  for (let i = 0; i < 3; i++) await tick();
+  assert.equal(api.seen.length, first, "nothing more was paid for in the minutes after");
+  assert.deepEqual(told(), [1, 1, 1, 1]);
+
+  clock += HOUR;
+  await tick(); await tick();
+  assert.deepEqual(told(), [2, 2, 2, 2], "tried once more after an hour");
+  const second = api.seen.length;
+  assert.ok(second > first && second < 2 * first, "and only what failed");
+  clock += HOUR;
+  await tick();
+  assert.deepEqual(told(), [2, 2, 2, 2], "then not for two");
+  assert.equal(api.seen.length, second);
+
+  // Put right: the next try does it, and nothing is held against it after that.
+  for (const d of shut) chmodSync(d, 0o755);
+  clock += HOUR;
+  await tick();
+  assert.deepEqual(told(), [2, 2, 2, 2]);
+  assert.ok(readRetro(projects[0], weekOf(new Date(friday))));
+  assert.equal(T.unaskedWaits.waiting(`retro:${projects[0]}:${weekOf(new Date(friday))}`), 0);
+});
+
+test("everything paused while one retro is written: the next isn't started", async (t) => {
+  const later = friday + 7 * 24 * HOUR;
+  t.mock.timers.enable({ apis: ["Date"], now: later - HOUR });
+  for (const id of projects) for (let n = 0; n < 3; n++) work(`${id}-later-${n}`, id);
+  const before = api.seen.length;
+  whenAsked = () => pause();
+  t.after(() => { whenAsked = () => {}; resume(); setDrive({ retro: false }); });
+  setDrive({ retro: true, brief: false, debrief: false });
+  t.mock.timers.setTime(later);
+  T.unaskedTick(); await settled();
+  const written = () => projects.filter((id) => readRetro(id, weekOf(new Date(later)))).length;
+  assert.equal(written(), 1);
+  whenAsked = () => {}; resume();
+  T.unaskedTick(); await settled();
+  assert.equal(written(), 2, "and it goes on once you resume");
+  assert.ok(api.seen.length > before);
+});
