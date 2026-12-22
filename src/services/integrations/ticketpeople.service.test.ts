@@ -9,7 +9,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("ticketpeople");
 const { SETTINGS_PATH, setBudgetUsd, TICKET_PEOPLE_MAX } = await import("../outposts/settings.service.ts");
-const { addPerson, countsFor, nameOf, notShown, peopleOf, PeopleError, removePerson, standing, whyWords } = await import("./ticketpeople.service.ts");
+const { addPerson, countsFor, labelsTheirs, nameOf, notShown, peopleOf, PeopleError, removePerson, standing, whyWords } = await import("./ticketpeople.service.ts");
 const { privateName } = await import("../outposts/privatecamp.service.ts");
 type Past = import("./ticketpeople.service.ts").TicketPast;
 
@@ -18,7 +18,7 @@ const put = (text: string) => { writeFileSync(`${SETTINGS_PATH}.tmp`, text); ren
 const fresh = () => rmSync(SETTINGS_PATH, { force: true });
 const past = (more: Partial<Past> = {}): Past => ({ creator: ME, created: "2026-12-01T10:00:00Z", changes: [], whole: true, ...more });
 const NOON = "2026-12-20T12:00:00Z";
-const change = (by: Past["creator"], at: string | null, what = "status", words = false) => ({ by, at, what, words });
+const change = (by: Past["creator"], at: string | null, what = "status", words = false, labels = false) => ({ by, at, what, words, labels });
 
 test("with nobody listed only your own account counts, and with none known for you nobody does", () => {
   fresh();
@@ -126,6 +126,26 @@ test("for a trigger, whoever changed the ticket since the last look counts too, 
   assert.equal(standing("jira", past({ changes: [change(ME, "2026-12-01T12:00:00Z")] }), counts, { since: "not a time" }).counts, true);
   // An outsider's ticket is one whatever was done to it since.
   assert.equal((standing("jira", past({ creator: EVE, changes: [change(ME, "2026-12-20T12:02:00Z")] }), counts, since) as { why: string }).why, "creator");
+});
+
+test("whose the labels are goes by the change's own flag, never by the words it's told to you in", () => {
+  fresh();
+  const counts = countsFor("jira", ME.id);
+  assert.equal(labelsTheirs(past(), counts), true);
+  assert.equal(labelsTheirs(past({ changes: [change(ME, NOON, "labels", false, true)] }), counts), true);
+  // What it's called for you is a tracker's display names, cut short: a change to the labels whose words don't say so is still one.
+  assert.equal(labelsTheirs(past({ changes: [change(EVE, NOON, "fix version, component, story points, priority, assig", false, true)] }), counts), false);
+  assert.equal(labelsTheirs(past({ changes: [change(EVE, NOON, "", false, true)] }), counts), false);
+  // And one that only reads like it isn't.
+  assert.equal(labelsTheirs(past({ changes: [change(EVE, NOON, "labels", false, false)] }), counts), true);
+  assert.equal(labelsTheirs(past({ changes: [change(null, NOON, "x", false, true)] }), counts), false, "nor does someone the tracker doesn't name count");
+});
+
+test("a listed person keeps the email and the kind of account the tracker gave, and nothing else that's sent", () => {
+  fresh();
+  assert.deepEqual(addPerson("jira", { ...SAM, email: " sam@acme.co\n", kind: "app", admin: true }, { here: true }), [{ ...SAM, email: "sam@acme.co", kind: "app" }]);
+  assert.deepEqual(addPerson("jira", { id: "ann-4", name: "Ann", kind: "owner", email: 7 }, { here: true }).at(-1), { id: "ann-4", name: "Ann" });
+  fresh();
 });
 
 test("why a ticket was left alone is said to you with a name, and to the crew without one", () => {

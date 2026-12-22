@@ -36,7 +36,7 @@ import { linkSections } from "../../utils/linearlinks.js";
 import { registerSecret } from "../../utils/redact.js";
 import { deleteSecret, readSecret, secretBackend, secretPlace, secretService, setSecret, type SecretStore } from "../outposts/secrets.service.js";
 import { extractCriteria, momentWords, uploadSaver, type ReadTicket, type SaveImage, type TicketCard, type TicketDetail, type TicketPull, type TicketRef, type TicketTracker, type Whose, type WriteBack, type WriteDetail, type WriteEvent } from "./tracker.service.js";
-import { countsFor, NOBODY_WATCHING, NOT_LISTED, notShown, standing, type By, type Counts, type Person, type Standing, type TicketPast } from "./ticketpeople.service.js";
+import { countsFor, labelsTheirs, NOBODY_WATCHING, NOT_LISTED, notShown, standing, type By, type Counts, type Person, type Standing, type TicketPast } from "./ticketpeople.service.js";
 import { maybeUnattended } from "../run/context.service.js";
 import { campFile } from "../../config/paths.js";
 import { retryAfterMs } from "../../utils/retryafter.js";
@@ -91,8 +91,9 @@ const mediaHost = (u: URL) => (u.protocol === "https:" && MEDIA_HOST.test(u.host
 // ---------- The client ----------
 const ISSUE_FIELDS = ["summary", "description", "priority", "issuetype", "status", "labels", "reporter", "creator", "created", "updated", "project", "parent"];
 type JiraWho = { accountId?: string; displayName?: string } | null;
-// updateAuthor: who last edited it (Jira lets some people edit others' comments).
-export type JiraComment = { author?: JiraWho; updateAuthor?: JiraWho; body?: unknown; created?: string };
+// updateAuthor: who last edited it (Jira lets some people edit others' comments), and only the last:
+// Jira keeps no history of a comment's edits. updated: when; the same as created for one never edited.
+export type JiraComment = { author?: JiraWho; updateAuthor?: JiraWho; body?: unknown; created?: string; updated?: string };
 export type JiraIssue = {
   id: string; key: string;
   fields: {
@@ -137,7 +138,7 @@ export type JiraSprintIssue = {
   };
   changelog?: JiraChangelog;
 };
-export type JiraUser = { accountId: string; displayName: string; active?: boolean; accountType?: string };
+export type JiraUser = { accountId: string; displayName: string; active?: boolean; accountType?: string; emailAddress?: string };
 
 // A file on a ticket: a screenshot pasted into it, a design, a log.
 export type JiraAttachment = { id: string; filename?: string; mimeType?: string; size?: number; created?: string; author?: JiraWho };
@@ -330,6 +331,8 @@ export function jiraClient(creds: JiraCredentials) {
     // People by name, for the list of whose tickets count: asked of Jira's own user search.
     userSearch: (query: string, maxResults = 20) =>
       call<JiraUser[]>("GET", `/rest/api/3/user/search?${new URLSearchParams({ query, maxResults: String(maxResults) })}`),
+    // One account by Jira's id for it: what Jira says of it now, whatever name a ticket showed.
+    user: (accountId: string) => call<JiraUser>("GET", `/rest/api/3/user?${new URLSearchParams({ accountId })}`),
     issueComments: async (key: string): Promise<JiraComment[]> =>
       (await call<{ fields?: { comment?: { comments?: JiraComment[] } | null } }>("GET", `/rest/api/3/issue/${encodeURIComponent(key)}?fields=comment`)).fields?.comment?.comments ?? [],
     assignableUsers: (projectKey: string, query = "", maxResults = 25) => {
@@ -487,7 +490,7 @@ export async function connectJira(input: { siteUrl?: unknown; email?: unknown; a
 export function disconnectJira(): JiraStatus {
   const here = process.cwd();
   rmSync(JIRA_PATH, { force: true });
-  moveFailed.delete(here); clearFieldCache(here);
+  moveFailed.delete(here); clearFieldCache(here); mine.clear();
   const gone = deleteSecret(JIRA_TOKEN);
   if (gone.ok) leftBehind.delete(here); else leftBehind.set(here, { at: Date.now(), why: gone.why });
   return jiraStatus();
@@ -503,29 +506,48 @@ export function connectedJiraClient() { return client(); }
 
 // ---------- Whose words count (ticketpeople.service.ts) ----------
 // Your own account in Jira: kept when you linked it; for a link from the environment, or one made
-// before that was kept, asked of Jira now and then. null when Jira won't say, and then nobody is
-// taken for you.
-const mine = new Map<string, { id: string | null; at: number }>();
-async function myId(): Promise<string | null> {
+// before that was kept, asked of Jira now and then. When Jira won't say, that's a failure of this
+// look and not an answer about any ticket: with nobody known for you, your own ticket would read as
+// someone else's and be left alone for good.
+const mine = new Map<string, { id: string; at: number }>();
+async function myId(): Promise<string> {
   const saved = fromEnvironment() ? undefined : record()?.accountId;
   if (saved) return saved;
   const c = client(), had = mine.get(c.siteUrl);
-  if (had?.id && Date.now() - had.at < 10 * 60_000) return had.id;
-  const id = await c.myself().then((me) => me?.accountId || null, () => null);
+  if (had && Date.now() - had.at < 10 * 60_000) return had.id;
+  const id = await c.myself().then((me) => me?.accountId || "", () => "");
+  if (!id) throw new JiraError("Jira didn't say which account is yours just now, so whose a ticket is can't be told. Nothing is started or shown on a guess: this is tried again.", 502);
   mine.set(c.siteUrl, { id, at: Date.now() });
   return id;
 }
 const who = (u: JiraWho | undefined): By => (u ? { id: u.accountId, name: u.displayName } : null);
 export const jiraCounts = async (): Promise<Counts> => countsFor("jira", await myId());
+// For a ticket you brought to the crew yourself, where all of it is given and the list only marks
+// names: with Jira not saying who you are, every name is marked, yours too.
+const marksOnly = (): Promise<Counts> => jiraCounts().catch(() => countsFor("jira", null));
+// What a change in the history touched, by Jira's own id for the field (fieldId: the same on every
+// site, in every language), never by the name it shows (field: a display name, which an admin or a
+// language can change). A change with no field id is one Jira's own machinery made to something
+// that isn't a field (a link to another ticket, a workflow swapped); any other without one could
+// be to anything, and is taken for a change to the words and to the labels.
 const WORDS = new Set(["summary", "description"]);
-const fieldOf = (it: { field?: string; fieldId?: string }) => String(it.fieldId || it.field || "").toLowerCase();
+const NOT_FIELDS = new Set(["link", "remoteissuelink", "workflow", "epic child", "issueparentassociation"]);
+type HistoryItem = NonNullable<JiraChangelogHistory["items"]>[number];
+const touched = (items: HistoryItem[] | undefined) => {
+  const list = Array.isArray(items) ? items : [];
+  const ids = list.map((it) => (typeof it?.fieldId === "string" && it.fieldId.trim() ? it.fieldId.trim().toLowerCase() : null));
+  // (No items at all is a change Jira says nothing about.)
+  const unknown = !list.length || list.some((it, n) => ids[n] === null && !NOT_FIELDS.has(String(it?.field ?? "").trim().toLowerCase()));
+  return { words: unknown || ids.some((id) => id !== null && WORDS.has(id)), labels: unknown || ids.includes("labels") };
+};
 // Who made a ticket what it is: its creator, and every change in its history.
 async function pastOf(c: ReturnType<typeof client>, i: JiraIssue): Promise<TicketPast> {
   const h = await c.history(i.key);
   return {
     creator: who(i.fields.creator), created: i.fields.created, whole: h.whole,
     changes: h.histories.map((x) => ({
-      by: who(x.author), at: x.created, words: (x.items ?? []).some((it) => WORDS.has(fieldOf(it))),
+      by: who(x.author), at: x.created, ...touched(x.items),
+      // (For telling you, and cut short: nothing is decided from it.)
       what: [...new Set((x.items ?? []).map((it) => String(it.field || it.fieldId || "").toLowerCase()).filter(Boolean))].join(", ").slice(0, 60),
     })),
   };
@@ -550,16 +572,29 @@ export async function jiraPeople(query: string): Promise<Person[]> {
     ...projects.map((key) => c.assignableUsers(key, q, 50).catch(() => [] as JiraUser[])),
     ...(q ? [c.userSearch(q, 20).catch(() => [] as JiraUser[])] : []),
   ]);
-  const me = await myId(), out = new Map<string, Person>();
+  const me = await myId().catch(() => null), out = new Map<string, Person>();
   for (const u of lists.flat()) {
     if (!u?.accountId || u.active === false || u.accountId === me || out.has(u.accountId)) continue;
-    out.set(u.accountId, { id: u.accountId, name: (u.displayName ?? "").trim() || u.accountId });
+    out.set(u.accountId, personOf(u));
   }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 50);
 }
+// An account as Jira describes it: the email where Jira shows one, and whether it's an app (an
+// integration, an automation) or a customer of a service desk rather than one of your organisation.
+const personOf = (u: JiraUser): Person => ({
+  id: u.accountId, name: (u.displayName ?? "").trim() || u.accountId,
+  ...(u.emailAddress?.trim() ? { email: u.emailAddress.trim() } : {}),
+  ...(u.accountType === "app" ? { kind: "app" as const } : u.accountType === "customer" ? { kind: "customer" as const } : {}),
+});
+// One account by Jira's id for it, as Jira describes it now; null when Jira knows no such account.
+export async function jiraPerson(id: string): Promise<Person | null> {
+  const accountId = String(id ?? "").trim();
+  if (!accountId || accountId.length > 128 || /\s/.test(accountId)) return null;
+  const u = await client().user(accountId);
+  return u?.accountId === accountId ? personOf(u) : null;
+}
 export async function jiraMe(): Promise<Person | null> {
   const id = await myId();
-  if (!id) return null;
   const saved = fromEnvironment() ? null : record();
   return { id, name: saved?.displayName || saved?.email || fromEnvironment()?.email || "You" };
 }
@@ -672,8 +707,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function issueText(i: JiraIssue, url: string, saved: Record<string, string> = {}, whose?: TextFor): string {
   const f = i.fields, alone = whose?.alone === true, counts = whose?.counts;
   const mark = (u: JiraWho | undefined) => (counts && !alone && !counts(who(u)) ? NOT_LISTED : "");
-  // A comment someone else edited is partly theirs.
-  const theirs = (c: JiraComment) => !counts || (counts(who(c.author)) && (!c.updateAuthor?.accountId || counts(who(c.updateAuthor))));
+  // A comment someone else edited is partly theirs. Jira names only whoever edited it last, so one
+  // edited by someone else and then by its author reads as the author's: a limit of Jira's. Whoever
+  // edited it last counts, and someone Jira doesn't name never does; one with no editor given was
+  // never edited only if Jira says it hasn't changed since it was made.
+  const editor = (c: JiraComment): JiraWho | undefined => (c.updateAuthor !== undefined ? c.updateAuthor : !c.updated || c.updated === c.created ? c.author : null);
+  const theirs = (c: JiraComment) => !counts || (counts(who(c.author)) && counts(who(editor(c))));
   const facts = [
     f.issuetype?.name && `Type: ${f.issuetype.name}`, f.status?.name && `Status: ${f.status.name}`, f.priority?.name && `Priority: ${f.priority.name}`,
     f.assignee?.displayName && (!alone || counts!(who(f.assignee))) && `Assignee: ${f.assignee.displayName}`,
@@ -752,13 +791,13 @@ function attachmentLines(all: JiraAttachment[], saved: Record<string, string>): 
 export async function readIssue(key: string, save?: SaveImage, whose: Whose = "everyone"): Promise<ReadTicket> {
   const k = checkKey(key);
   const c = client();
-  const issue = await c.issue(k), url = c.issueUrl(issue.key), counts = await jiraCounts();
+  const issue = await c.issue(k), url = c.issueUrl(issue.key), counts = await (whose === "counted" ? jiraCounts() : marksOnly());
   let text: TextFor = { counts };
   if (whose === "counted") {
     const past = await pastOf(c, issue), s = standing("jira", past, counts);
     if (!s.counts) return { key: issue.key, summary: "", url, text: notShown(issue.key, s), images: [] };
     const read = await c.comments(issue.key, MAX_COMMENTS_READ);
-    text = { counts, alone: true, comments: read.comments, more: read.more, labels: !past.changes.some((x) => /\blabels\b/.test(x.what) && !counts(x.by)) };
+    text = { counts, alone: true, comments: read.comments, more: read.more, labels: labelsTheirs(past, counts) };
   }
   const saved: Record<string, string> = {}, images: ReadTicket["images"] = [];
   if (save) {
@@ -973,7 +1012,7 @@ export const jiraTracker: TicketTracker = {
   id: "jira", name: "Jira", noun: "ticket", key: JIRA_KEY, note: JIRA_NOTE,
   connected: jiraConnected,
   pulled: () => pulledTickets(), find: findIssues, detail: ticketDetail,
-  standing: jiraStanding, me: jiraMe, people: jiraPeople,
+  standing: jiraStanding, me: jiraMe, people: jiraPeople, person: jiraPerson,
   closed: async (key) => (await client().statusCategory(key)) === "done", image: ticketImage, read: readIssue, tool: jiraTool,
   writeSettings: writeBackSettings, saveWriteSettings: saveWriteBack, writesAt, writeBack,
   fixable: (e) => e instanceof JiraError && e.fixable,

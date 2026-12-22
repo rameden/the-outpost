@@ -760,8 +760,10 @@ const fromTracker = (tracker: Tracker): Detail => async (key) => {
   // The title and the criteria are whoever wrote the ticket's words, and a debrief is written with
   // nobody reading them first: only a ticket that's yours or your listed people's alone gives them
   // (ticketpeople.service.ts). Any other is told from the conversation's own title, without criteria.
+  // (Read first, asked about after, as a ticket's text is: an edit between the two is in the history that's asked for.)
+  const detail = await t.detail(key);
   if (!(await t.standing(key)).counts) throw new Error(`${key} isn't yours or your listed people's alone.`);
-  return t.detail(key);
+  return detail;
 };
 const sourceOf = (key: string, tracker?: Tracker): Source => tracker ?? (OUTPOST_KEY.test(key) && getTicket(key) ? "outpost" : "jira");
 // A tracker's ticket is read from it for its title and criteria; if it can't be asked, the

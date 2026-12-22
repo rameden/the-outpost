@@ -80,8 +80,9 @@ export interface TicketTracker {
   // Whether a ticket is yours or your listed people's alone (ticketpeople.service.ts). since: asked by
   // a trigger, when it last looked: whoever changed the ticket after that must count too.
   standing(key: string, window?: { since: string | undefined }): Promise<Standing>;
-  me(): Promise<Person | null>;                              // your own account there, which always counts; null when it won't say
+  me(): Promise<Person | null>;                              // your own account there, which always counts; it throws when the tracker won't say
   people(query: string): Promise<Person[]>;                  // people to offer for that list: its own, by its own ids
+  person(id: string): Promise<Person | null>;                // one account by the tracker's id for it, as the tracker describes it now; null when it knows none
   tool(): Tool;                        // the crew's own tool for it (read-only)
   writeSettings(): WriteBack;          // what it may write, and when
   saveWriteSettings(input: WriteInput): WriteBack;

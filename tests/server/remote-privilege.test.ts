@@ -311,6 +311,12 @@ test("whose tickets count: someone is added only on the camp's machine, and take
     assert.equal(read.status, 200);
     assert.deepEqual([read.json.people, read.json.me, read.json.found], [[sam], null, []]);
     assert.ok(read.json.problem, "and it says why nobody is offered");
+    // One account asked about by its id: nothing known of it while the tracker can't be asked, and no error.
+    assert.deepEqual([(await ask("here", `/api/${tracker}/people?id=sam-2`)).status, (await ask("here", `/api/${tracker}/people?id=sam-2`)).json], [200, { person: null }]);
+    // What the tracker said of an account when it was added is kept with it; nothing else that's sent is.
+    await allowed("here", `/api/${tracker}/people`, { add: { id: "bot-7", name: "Build bot", kind: "app", email: "bot@acme.co", admin: true } });
+    assert.deepEqual(await list(), [sam, { id: "bot-7", name: "Build bot", email: "bot@acme.co", kind: "app" }]);
+    await allowed("away", `/api/${tracker}/people`, { remove: "bot-7" });
     await allowed("away", `/api/${tracker}/people`, { remove: sam.id });
     assert.deepEqual(await list(), []);
   }

@@ -29,6 +29,9 @@
 import { setTicketPeople, ticketPeople, TICKET_PEOPLE_MAX, type TicketPerson } from "../outposts/settings.service.js";
 import type { TrackerId } from "./tracker.service.js";
 
+// (email, kind: what the tracker said of the account when you added it, shown beside the name,
+// which is the account's own to choose. kind: "app" for an integration or automation, "customer"
+// or "guest" for someone from outside the organisation; none for an ordinary member.)
 export type Person = TicketPerson;
 // Who a tracker says did something: its id for them and their name, either of which it may leave out.
 export type By = { id?: string | null; name?: string | null } | null | undefined;
@@ -60,16 +63,20 @@ export function addPerson(tracker: TrackerId, person: unknown, opts: { here: boo
   const list = peopleOf(tracker);
   if (list.some((p) => p.id === id)) return list;
   if (list.length >= TICKET_PEOPLE_MAX) throw new PeopleError(`At most ${TICKET_PEOPLE_MAX} people.`);
-  return setTicketPeople(tracker, [...list, { id, name: name || id }]);
+  const { email, kind } = (person ?? {}) as { email?: unknown; kind?: unknown };
+  return setTicketPeople(tracker, [...list, { id, name: name || id, email, kind }]);
 }
 export const removePerson = (tracker: TrackerId, id: unknown): Person[] =>
   setTicketPeople(tracker, peopleOf(tracker).filter((p) => p.id !== String(id ?? "").trim()));
 
 // ---------- One ticket's past ----------
 // What a tracker has on record of who made a ticket what it is. changes: every change to it, each
-// with who made it and when; words: it changed the title or the description; what: the change in a
-// word or two ("status", "assignee"), for telling you. whole: the record was read to its end.
-export type Change = { by: By; at?: string | null; words: boolean; what: string };
+// with who made it and when; words: it changed the title or the description; labels: it changed the
+// labels; what: the change in a word or two ("status", "assignee"), for telling you and for nothing
+// else: it's a tracker's display names, cut short, so nothing is ever decided from it. A change the
+// tracker doesn't say the field of is taken for one to the words and the labels both.
+// whole: the record was read to its end.
+export type Change = { by: By; at?: string | null; words: boolean; labels: boolean; what: string };
 export type TicketPast = { creator: By; created?: string | null; changes: Change[]; whole: boolean };
 
 export type Standing =
@@ -98,6 +105,9 @@ export function standing(tracker: TrackerId, past: TicketPast, counts: Counts, w
   if (!lately.length && !(at(past.created) >= from)) return { counts: false, why: "nobody" };
   return { counts: true };
 }
+
+// Whether the labels on a ticket are your people's: nobody else has changed them.
+export const labelsTheirs = (past: TicketPast, counts: Counts): boolean => !past.changes.some((c) => c.labels && !counts(c.by));
 
 // Why a ticket was left alone, for you: after "… left APP-1 alone: ".
 export function whyWords(s: Standing & { counts: false }, tracker: TrackerId): string {

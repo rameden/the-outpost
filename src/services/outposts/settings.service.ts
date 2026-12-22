@@ -582,14 +582,15 @@ export function setLinearWrite(w: WriteInput) {
 // tracker's own id for each (a name can be changed by its owner; the id can't) with the name they
 // were added under. Your own account always counts and isn't kept here. What's kept is only ever
 // what you put there: ticketpeople.service.ts is the rule that reads it.
-export type TicketPerson = { id: string; name: string };
+export type TicketPerson = { id: string; name: string; email?: string; kind?: "app" | "customer" | "guest" };
 export const TICKET_PEOPLE_MAX = 200;
 const cleanPeople = (list: unknown): TicketPerson[] => {
   const out = new Map<string, TicketPerson>();
   for (const p of Array.isArray(list) ? list : []) {
     const id = oneLine((p as { id?: unknown })?.id, 128);
     if (!id || out.has(id)) continue;
-    out.set(id, { id, name: oneLine((p as { name?: unknown })?.name, 120) || id });
+    const sent = (p as { email?: unknown })?.email, email = typeof sent === "string" && sent.includes("@") ? oneLine(sent, 200) : "", kind = (p as { kind?: unknown })?.kind;
+    out.set(id, { id, name: oneLine((p as { name?: unknown })?.name, 120) || id, ...(email ? { email } : {}), ...(kind === "app" || kind === "customer" || kind === "guest" ? { kind } : {}) });
     if (out.size >= TICKET_PEOPLE_MAX) break;
   }
   return [...out.values()];

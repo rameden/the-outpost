@@ -64,6 +64,10 @@ const ticketRoutes = (t: TicketTracker): Route[] => {
     // account there, and people of the tracker's own to add (?q= part of a name). The list comes even
     // when the tracker can't be asked for the other two.
     get(`${at}/people`, async ({ res, url }) => {
+      // ?id=: one account as the tracker describes it now (its name there, its email, whether it's an
+      // app or a guest), for checking who's behind a name before they're added. null when it can't say.
+      const id = url.searchParams.get("id");
+      if (id !== null) return send(res, 200, { person: await t.person(id).catch(() => null) });
       const [me, found] = await Promise.all([t.me().catch(() => null), t.people(url.searchParams.get("q") ?? "").then((list) => ({ list }), (e: any) => ({ list: [], problem: String(e?.message ?? e).slice(0, 300) }))]);
       return send(res, 200, { people: peopleOf(t.id), me, found: found.list, ...("problem" in found ? { problem: found.problem } : {}) });
     }, { fails }),

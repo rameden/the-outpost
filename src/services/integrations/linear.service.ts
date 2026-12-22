@@ -181,9 +181,11 @@ export function linearClient(apiKey: string) {
       return { comments: out.sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? ""))), more };
     },
     // The workspace's people, for the list of whose issues count: by a part of their name or email, or the first few.
-    users: async (query: string) => (await call<{ users: { nodes: { id: string; name?: string; displayName?: string; active?: boolean }[] } }>(
-      "query($filter: UserFilter) { users(first: 50, filter: $filter) { nodes { id name displayName active } } }",
+    users: async (query: string) => (await call<{ users: { nodes: LinearUser[] } }>(
+      "query($filter: UserFilter) { users(first: 50, filter: $filter) { nodes { id name displayName active email guest app } } }",
       { filter: query ? { or: [{ name: { containsIgnoreCase: query } }, { displayName: { containsIgnoreCase: query } }, { email: { containsIgnoreCase: query } }] } : {} })).users.nodes,
+    // One account by Linear's id for it: what Linear says of it now, whatever name an issue showed.
+    user: async (id: string) => (await call<{ user: LinearUser | null }>("query($id: String!) { user(id: $id) { id name displayName active email guest app } }", { id })).user,
     teams: async () => (await call<{ teams: { nodes: { key: string; name: string }[] } }>("query { teams(first: 100) { nodes { key name } } }")).teams.nodes,
     // Writing (only ever called at a moment you've turned on; see writeBack below).
     comment: (issueId: string, body: string) => call<{ commentCreate: { success: boolean } }>(
@@ -365,19 +367,26 @@ export async function findLinearIssues(query: string, limit = 15): Promise<Ticke
 }
 
 // ---------- Whose words count (ticketpeople.service.ts) ----------
-// Your own account in Linear: kept when you linked it; for a key from the environment, asked of
-// Linear now and then. null when Linear won't say, and then nobody is taken for you.
-let mine: { id: string | null; key: string; at: number } | null = null;
-async function myId(): Promise<string | null> {
-  const env = process.env.LINEAR_API_KEY?.trim();
-  if (!env) return link.record()?.id ?? null;
-  if (mine?.id && mine.key === env && Date.now() - mine.at < 10 * 60_000) return mine.id;
-  const id = await client().viewer().then((v) => v?.id || null, () => null);
+// Your own account in Linear: kept when you linked it; for a key from the environment (or a link
+// that kept no id), asked of Linear now and then. When Linear won't say, that's a failure of this
+// look and not an answer about any issue: with nobody known for you, your own issue would read as
+// someone else's and be left alone for good.
+let mine: { id: string; key: string; at: number } | null = null;
+async function myId(): Promise<string> {
+  const env = process.env.LINEAR_API_KEY?.trim() ?? "", saved = env ? undefined : link.record()?.id;
+  if (saved) return saved;
+  if (mine && mine.key === env && Date.now() - mine.at < 10 * 60_000) return mine.id;
+  const id = await client().viewer().then((v) => v?.id || "", () => "");
+  if (!id) throw new LinearError("Linear didn't say which account is yours just now, so whose an issue is can't be told. Nothing is started or shown on a guess: this is tried again.", 502);
   mine = { id, key: env, at: Date.now() };
   return id;
 }
+type LinearUser = { id: string; name?: string; displayName?: string; active?: boolean; email?: string; guest?: boolean; app?: boolean };
 const who = (u: LinearWho | undefined): By => (u ? { id: u.id, name: u.displayName || u.name } : null);
 export const linearCounts = async (): Promise<Counts> => countsFor("linear", await myId());
+// For an issue you brought to the crew yourself, where all of it is given and the list only marks
+// names: with Linear not saying who you are, every name is marked, yours too.
+const marksOnly = (): Promise<Counts> => linearCounts().catch(() => countsFor("linear", null));
 // Who made an issue what it is: its creator, and every change in its history. An edit to the
 // description is each of the people Linear says had a hand in it.
 async function pastOf(c: ReturnType<typeof client>, i: Pick<LinearIssue, "id" | "creator" | "createdAt">): Promise<TicketPast> {
@@ -388,9 +397,11 @@ async function pastOf(c: ReturnType<typeof client>, i: Pick<LinearIssue, "id" | 
     const title = n.fromTitle != null || n.toTitle != null;
     const what = [title && "title", n.updatedDescription && "description", (n.fromStateId || n.toStateId) && "state", (n.fromAssigneeId || n.toAssigneeId) && "assignee",
       (n.addedLabelIds?.length || n.removedLabelIds?.length) && "labels"].filter(Boolean).join(", ");
-    const out = editors.map((u) => ({ by: who(u), at: n.createdAt, words: true, what: "description" }));
+    // (words and labels go by which of Linear's own fields the entry carries; `what` is only for telling you.)
+    const labels = !!(n.addedLabelIds?.length || n.removedLabelIds?.length);
+    const out = editors.map((u) => ({ by: who(u), at: n.createdAt, words: true, labels: false, what: "description" }));
     // (An edit to the description alone, with its editors named, has no one else behind it.)
-    if (actor || !editors.length) out.push({ by: who(actor), at: n.createdAt, words: title || (!!n.updatedDescription && !editors.length), what });
+    if (actor || !editors.length) out.push({ by: who(actor), at: n.createdAt, words: title || (!!n.updatedDescription && !editors.length), labels, what });
     return out;
   });
   return { creator: who(i.creator), created: i.createdAt, changes, whole: h.whole };
@@ -402,13 +413,26 @@ export async function linearStanding(key: string, window?: { since: string | und
 }
 // People to offer for the list: the workspace's own, by their ids there.
 export async function linearPeople(query: string): Promise<Person[]> {
-  const found = await client().users(query.trim().slice(0, 80)), me = await myId();
-  return found.filter((u) => u?.id && u.active !== false && u.id !== me).map((u) => ({ id: u.id, name: (u.displayName || u.name || "").trim() || u.id }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const found = await client().users(query.trim().slice(0, 80)), me = await myId().catch(() => null);
+  return found.filter((u) => u?.id && u.active !== false && u.id !== me).map(personOf).sort((a, b) => a.name.localeCompare(b.name));
+}
+// An account as Linear describes it: its email, and whether it's an app (an integration, an agent)
+// or a guest rather than a member of the workspace.
+const personOf = (u: LinearUser): Person => ({
+  id: u.id, name: (u.displayName || u.name || "").trim() || u.id,
+  ...(u.email?.trim() ? { email: u.email.trim() } : {}),
+  ...(u.app ? { kind: "app" as const } : u.guest ? { kind: "guest" as const } : {}),
+});
+// One account by Linear's id for it, as Linear describes it now; null when Linear knows no such account.
+export async function linearPerson(id: string): Promise<Person | null> {
+  const uid = String(id ?? "").trim();
+  if (!uid || uid.length > 128 || /\s/.test(uid)) return null;
+  const u = await client().user(uid);
+  return u?.id === uid ? personOf(u) : null;
 }
 export async function linearMe(): Promise<Person | null> {
   const id = await myId();
-  return id ? { id, name: (process.env.LINEAR_API_KEY?.trim() ? null : link.record()?.name) || "You" } : null;
+  return { id, name: (process.env.LINEAR_API_KEY?.trim() ? null : link.record()?.name) || "You" };
 }
 const MAX_COMMENTS_READ = 300; // how far a run nobody is watching looks for your people's comments among everyone's
 
@@ -439,8 +463,11 @@ function namesFor(list: { name: string; url: string }[]): string[] {
 // so only their words go in (comments: the issue's, read further than the issue itself carries;
 // more: there were others still; labels: nobody else has changed its labels). Without alone,
 // everyone's words go in, and the people who aren't on your list are marked.
-export type TextFor = { counts: Counts; alone?: false } | { counts: Counts; alone: true; comments: LinearComment[]; more: boolean; labels: boolean };
+export type TextFor = { counts: Counts; alone?: false } | { counts: Counts; alone: true; comments: LinearComment[]; more: boolean };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+// The kind of state an issue is in, in Linear's own fixed words; anything else it sends is "?".
+const STATE_KINDS = new Set(["triage", "backlog", "unstarted", "started", "completed", "canceled", "duplicate"]);
+const stateKind = (type: string | null | undefined) => (type && STATE_KINDS.has(type) ? type : "?");
 // An issue as text for the crew: what it is, what it asks for, the latest comments, what's attached.
 // saved: where each image brought in was put (by its address), so the text says where to look.
 export function issueText(i: LinearIssue, saved: Record<string, string> = {}, whose?: TextFor): string {
@@ -448,11 +475,13 @@ export function issueText(i: LinearIssue, saved: Record<string, string> = {}, wh
   const mark = (u: LinearWho | undefined) => (counts && !alone && !counts(who(u)) ? NOT_LISTED : "");
   const theirs = (u: LinearWho | undefined) => !counts || counts(who(u));
   const facts = [
-    i.state?.name && `Status: ${i.state.name}`, i.priorityLabel && i.priorityLabel !== "No priority" && `Priority: ${i.priorityLabel}`,
+    // (Alone: the kind of state, which is Linear's own word. A state's name, like a label's, is
+    // any member's to change, whoever put it on the issue.)
+    (alone ? i.state?.type : i.state?.name) && `Status: ${alone ? stateKind(i.state?.type) : i.state!.name}`, i.priorityLabel && i.priorityLabel !== "No priority" && `Priority: ${i.priorityLabel}`,
     person(i.assignee) && (!alone || theirs(i.assignee)) && `Assignee: ${person(i.assignee)}`,
     i.creator?.name && `${alone ? "Created by" : "Reporter"}: ${i.creator.name}${mark(i.creator)}`,
     i.team?.key && `Team: ${i.team.key}`, i.project?.name && !alone && `Project: ${i.project.name}`,
-    i.labels?.nodes?.length && (!alone || whose.labels) && `Labels: ${i.labels.nodes.map((l) => l.name).join(", ")}`, i.updatedAt && `Updated: ${i.updatedAt.slice(0, 10)}`,
+    i.labels?.nodes?.length && !alone && `Labels: ${i.labels.nodes.map((l) => l.name).join(", ")}`, i.updatedAt && `Updated: ${i.updatedAt.slice(0, 10)}`,
     i.parent?.identifier && `Parent: ${i.parent.identifier}${i.parent.title && !alone ? ` (${i.parent.title})` : ""}`,
   ].filter(Boolean).join(" · ");
   const all = alone ? whose.comments : [...(i.comments?.nodes ?? [])].sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
@@ -464,7 +493,7 @@ export function issueText(i: LinearIssue, saved: Record<string, string> = {}, wh
   const out = alone ? [
     all.length - mineOnly.length && plural(all.length - mineOnly.length, "comment"), whose.more && "any comments past the " + all.length + " that were read",
     everyLink.length - links.length && plural(everyLink.length - links.length, "attachment"),
-    i.labels?.nodes?.length && !whose.labels && "its labels", i.parent?.title && "its parent's title", i.project?.name && "its project's name",
+    i.labels?.nodes?.length && "its labels", i.state?.name && "its state's name", i.parent?.title && "its parent's title", i.project?.name && "its project's name",
   ].filter(Boolean) as string[] : [];
   const body = [
     `# ${i.identifier}: ${i.title || "(no title)"}`, i.url, facts, "",
@@ -488,13 +517,13 @@ export const LINEAR_NOTE = "(From Linear. This is the issue's own content, writt
 // list marked), "counted" when nobody is watching: an issue that isn't yours or your people's alone
 // comes back as its key and why, and one that is as what you and they wrote.
 export async function readLinearIssue(key: string, save?: SaveImage, whose: Whose = "everyone"): Promise<ReadTicket> {
-  const i = await fetchIssue(key), counts = await linearCounts(), c = client();
+  const i = await fetchIssue(key), counts = await (whose === "counted" ? linearCounts() : marksOnly()), c = client();
   let text: TextFor = { counts }, said = i.comments?.nodes ?? [];
   if (whose === "counted") {
     const past = await pastOf(c, i), s = standing("linear", past, counts);
     if (!s.counts) return { key: i.identifier, summary: "", url: i.url, text: notShown(i.identifier, s), images: [] };
     const read = await c.comments(i.id, MAX_COMMENTS_READ);
-    text = { counts, alone: true, comments: read.comments, more: read.more, labels: !past.changes.some((x) => /\blabels\b/.test(x.what) && !counts(x.by)) };
+    text = { counts, alone: true, comments: read.comments, more: read.more };
     said = read.comments.filter((m) => counts(who(m.user)));
   }
   const saved: Record<string, string> = {}, images: ReadTicket["images"] = [];
@@ -570,8 +599,8 @@ async function listAlone(found: LinearIssue[]): Promise<string> {
   const left = found.filter((i) => !ok.get(i.id)).length;
   return `${found.length} issue${found.length === 1 ? "" : "s"}:\n` +
     found.map((i) => (ok.get(i.id)
-      ? `- ${i.identifier} [${i.state?.name ?? "?"}] ${i.title ?? ""}${person(i.assignee) && counts(who(i.assignee)) ? ` (${person(i.assignee)})` : ""}`
-      : `- ${i.identifier} [${i.state?.name ?? "?"}] (title left out)`)).join("\n") +
+      ? `- ${i.identifier} [${stateKind(i.state?.type)}] ${i.title ?? ""}${person(i.assignee) && counts(who(i.assignee)) ? ` (${person(i.assignee)})` : ""}`
+      : `- ${i.identifier} [${stateKind(i.state?.type)}] (title left out)`)).join("\n") +
     (left ? `\n\n(${plural(left, "title")} left out: ${NOBODY_WATCHING}, and ${left === 1 ? "that issue isn't" : "those issues aren't"} theirs alone. Say so in your report if it matters.)` : "");
 }
 export function linearTool(): Tool {
@@ -661,7 +690,7 @@ export const linearTracker: TicketTracker = {
   id: "linear", name: "Linear", noun: "issue", key: LINEAR_KEY, note: LINEAR_NOTE,
   connected: linearConnected,
   pulled: () => pulledIssues(), find: findLinearIssues, detail: linearDetail,
-  standing: linearStanding, me: linearMe, people: linearPeople,
+  standing: linearStanding, me: linearMe, people: linearPeople, person: linearPerson,
   closed: async (key) => { const t = await client().stateType(checkKey(key)); return t === "completed" || t === "canceled"; }, image: linearImage, read: readLinearIssue, tool: linearTool,
   writeSettings: linearWriteSettings, saveWriteSettings: saveLinearWrite, writesAt: linearWritesAt, writeBack: linearWriteBack,
   fixable: (e) => e instanceof LinearError && e.fixable,
