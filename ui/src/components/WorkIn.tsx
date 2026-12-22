@@ -4,10 +4,9 @@
 // linked checkout (the default), a new worktree and branch (editable links only), or a
 // worktree that already exists. A follow-up keeps working where its conversation was.
 
-import { useEffect } from "react";
 import type { RepoInfo } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
-import { LEFT_OUT, USED, isNewWork, outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
+import { LEFT_OUT, USED, outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Button } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
@@ -19,23 +18,12 @@ import { w } from "../utils/words.ts";
 // the folders in use are shown, and "No folder" when there are none.
 // How many labels the row holds before it folds into a count.
 const MANY = 3;
-export function WorkIn({ repos, choice, setChoice, followUp, open, onOpen, working, without, plain = [], optIn }: {
+export function WorkIn({ repos, choice, followUp, open, onOpen, working, without, plain = [], optIn }: {
   without?: string[]; plain?: string[]; optIn?: boolean;
-  repos: RepoInfo[]; choice: WorkChoice; setChoice: (fn: (c: WorkChoice) => WorkChoice) => void; followUp: boolean;
+  repos: RepoInfo[]; choice: WorkChoice; followUp: boolean;
   open: boolean; onOpen: (at: HTMLElement) => void; // the + menu's "Work in" panel, opened from the label pressed
   working?: Record<string, string>;
 }) {
-  // Forget a choice whose worktree is gone.
-  useEffect(() => {
-    setChoice((c) => {
-      const stale = Object.entries(c).filter(([link, v]) => !isNewWork(v) && v !== LEFT_OUT && v !== USED && !repos.find((r) => r.link === link)?.worktrees.some((w) => w.path === v));
-      if (!stale.length) return c;
-      const next = { ...c };
-      for (const [link] of stale) delete next[link];
-      return next;
-    });
-  }, [repos, setChoice]);
-
   const isOut = (l: string) => (followUp ? outOnReply(choice, without, l) : choice[l] === LEFT_OUT);
   // What a "not used" label says on a reply: it's about to be taken out, or it already was.
   const outSays = (l: string) => (choice[l] === LEFT_OUT ? `From this message on, links/${l} is out of this conversation: the ${w("crew")} is given nothing from it. Click to change.`
