@@ -1,15 +1,16 @@
 // The Notes panel: your notes as a list, one being written, and what a note can be sent to.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { notesNow, resetNotes, flushNotes } from "../stores/notes.store.ts";
 import { ConfirmHost } from "./Confirm.tsx";
-import { NotesPanel, NotesRail } from "./Notes.tsx";
+import { NoteEditor, NotesPanel, NotesRail } from "./Notes.tsx";
 
 const NOTES = [
   { id: "aaaaaa111111", title: "Release steps", text: "1. Tag\n2. Deploy", created: "2026-11-10T09:00:00.000Z", updated: "2026-11-12T09:00:00.000Z" },
   { id: "bbbbbb222222", title: "", text: "Ask about the flaky test\nIt fails on Windows only.", created: "2026-11-09T09:00:00.000Z", updated: "2026-11-11T09:00:00.000Z", from: { conversation: "c7", title: "CI trouble" } },
 ];
 let sent: any[] = [];
+beforeAll(() => NoteEditor.preload()); // as the page does, a moment after it's drawn
 beforeEach(() => {
   sent = [];
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {

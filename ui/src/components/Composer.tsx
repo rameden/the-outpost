@@ -35,6 +35,7 @@ import { noteFile } from "../stores/notes.store.ts";
 import { isOutpostKey } from "../stores/tickets.store.ts";
 import { StatusStack, queueBehind } from "./StatusStack.tsx";
 import { NO_RECALL, pastRequests, recallStep, type Recall } from "../utils/recall.ts";
+import { warmViews } from "../services/build.service.ts";
 import { whichOf } from "../config/shortcuts.ts";
 import { useDictate } from "./Dictate.tsx";
 import { hook } from "../velocity/controls.ts";
@@ -528,6 +529,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     const leadIn = addressed(typed);
     const slash = typed.slice(leadIn);
     if (el && /^\/[a-z0-9_:-]*$/.test(slash) && el.value === typed) {
+      warmViews(); // the command may open one
       if (slash === "/") void loadConnectorContext(target, forProject); // a connector's prompts are / entries too: asked for again as the menu opens
       const items = pageCommands().filter((c) => (!leadIn || c.prompt || c.skill) && c.name.startsWith(slash.slice(1))).map((c) => ({ value: `/${c.name}`, label: `${c.name}${c.arg ? ` ${c.arg}` : ""}`, hint: c.brief }));
       closeMenu();

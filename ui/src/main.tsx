@@ -1,4 +1,4 @@
-import { lazy, StrictMode, Suspense } from "react";
+import { StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { signIn } from "./services/api.service.ts";
 import { arriving, DRAWN } from "./starloop/arriving.ts";
@@ -10,13 +10,14 @@ import { App } from "./app/App.tsx";
 import { PageBoundary } from "./components/ErrorBoundary.tsx";
 import { createFeedStore } from "./feed/store.ts";
 import { placeAt } from "./utils/address.ts";
+import { lazyView } from "./services/build.service.ts";
 import { installErrorReporting } from "./services/report-error.service.ts";
 import { loadHighlighter } from "./utils/code.ts";
 import { announceOpenWorkWindow, isOpenWorkWindow } from "./standup/popout.ts";
 import "./styles/index.css";
 
 // Loaded only by the window that shows it.
-const BrowserWindow = lazy(() => import("./browser/BrowserWindow.tsx").then((m) => ({ default: m.BrowserWindow })));
+const BrowserWindow = lazyView(() => import("./browser/BrowserWindow.tsx").then((m) => ({ default: m.BrowserWindow })));
 
 // Your saved light/dark choice and palette, before anything is drawn; and from then on, whatever
 // another tab changes (Settings in another window, or the tour's own switches).
@@ -47,7 +48,7 @@ const alone = !!placeAt(location.pathname)?.browser;
 // /standup/open-work is the standup's Open work in a window of its own (standup/popout.ts): the
 // standup that opened it draws into it, so this page shows nothing itself unless nothing opened it.
 const openWork = isOpenWorkWindow(location.pathname);
-const OpenWorkWindow = lazy(async () => {
+const OpenWorkWindow = lazyView(async () => {
   // The standup's styles come with its view, which this page never loads: fetch them, then say it's ready.
   await import("./styles/standup-view.css");
   const drawnInto = announceOpenWorkWindow();

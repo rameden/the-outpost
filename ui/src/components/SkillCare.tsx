@@ -11,6 +11,8 @@ import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { Button, Input, Plate, PlateBody, SettingsNote, SettingsSub, Stamp, Toggle } from "../parts/parts.tsx";
 import { complain } from "./StatusLine.tsx";
+// Memory's lines and cards, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/memory-view.css";
 
 type Skill = CampState["installedSkills"][number];
 type Learning = CampState["settings"]["learning"];

@@ -17,8 +17,8 @@ import type { CampState, WorkspaceStatus } from "../types/camp.ts";
 import { CommitDialog } from "./CommitDialog.tsx";
 import { ScribeMark } from "./hooks/useScribeDraft.tsx";
 import { REPO_CHANGED, sayRepoChanged } from "../services/bus.service.ts";
-import { PrDialog } from "./PrDialog.tsx";
-import { bringFeedback } from "./Workspaces.tsx";
+import { OverlayBoundary } from "../components/ErrorBoundary.tsx";
+import { bringFeedback, PrDialog } from "./Workspaces.tsx";
 
 import { w } from "../utils/words.ts";
 type Pr = CampState["prs"][number];
@@ -178,8 +178,8 @@ export function NextStep({ ws, pr, running, status, title, ticket, lastRun, repo
           onDone={(commit) => { setOpen(null); setNote(`Committed: ${commit}`); changed(); }} />
       )}
       {open === "pr" && ws && (
-        <PrDialog w={ws} expId={lastRun} onClose={close}
-          onDone={(r) => { setOpen(null); setNote(`${r.updated ? "Pull request updated" : "Pull request opened"}: ${r.url}${r.jira || r.linear ? ` · ${r.jira ?? r.linear}` : ""}`); changed(); }} />
+        <OverlayBoundary name="The pull request" onClose={close}><PrDialog w={ws} expId={lastRun} onClose={close}
+          onDone={(r) => { setOpen(null); setNote(`${r.updated ? "Pull request updated" : "Pull request opened"}: ${r.url}${r.jira || r.linear ? ` · ${r.jira ?? r.linear}` : ""}`); changed(); }} /></OverlayBoundary>
       )}
       <Presence>{open === "remove" && ws && (
         <Confirm title="Remove this worktree?" action="Remove the worktree" danger busy={busy} onConfirm={remove} onCancel={close}>

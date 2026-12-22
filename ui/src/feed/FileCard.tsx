@@ -9,7 +9,7 @@ import { treeImageUrl } from "../services/api.service.ts";
 import { say } from "../services/bus.service.ts";
 import { languageOf } from "../utils/code.ts";
 import { CAMP_FILES, isImage, sizeText } from "../components/Files.tsx";
-import { isMarkdown } from "../components/FileViewer.tsx";
+import { isMarkdown } from "../utils/filetype.ts";
 import { Button, Plate } from "../parts/parts.tsx";
 import type { FileNode } from "./reducer.ts";
 

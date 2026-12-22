@@ -31,6 +31,8 @@ import { w } from "../utils/words.ts";
 import { Icon } from "./bits.tsx";
 import { Banner, Button, Count, EmptyState, LinkButton, SettingsNote } from "../parts/parts.tsx";
 import { Chained, chainedOf } from "./Waiting.tsx";
+// Memory's lines and cards, out of the page's first stylesheet (styles/index.css says why).
+import "../styles/memory-view.css";
 
 // Keep all, or dismiss all, of the memory suggestions shown, one after another through the same
 // call each card makes. "Keep all" takes the unflagged suggestions to keep a new line, as they were

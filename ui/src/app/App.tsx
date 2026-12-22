@@ -16,8 +16,8 @@ import { History, HistoryRail } from "../components/History.tsx";
 import { TerminalRail } from "../components/TerminalRail.tsx";
 import { BrowserStage } from "../browser/BrowserStage.tsx";
 import { useBrowserShots } from "../browser/popout.ts";
-import { FilesPanel, FilesRail } from "../components/Files.tsx";
-import { NotesPanel, NotesRail } from "../components/Notes.tsx";
+import { FilesPanel, FilesRail, FilesView, FileViewer } from "../components/Files.tsx";
+import { NoteEditor, NotesPanel, NotesRail } from "../components/Notes.tsx";
 import { PickToNote } from "../components/PickToNote.tsx";
 import { appendToNote, newNote, noteFile, notesNow, keptLine, openNote } from "../stores/notes.store.ts";
 import { LayoutFrame, railSide } from "../components/Zones.tsx";
@@ -29,7 +29,6 @@ import { SidePanel } from "../feed/Side.tsx";
 import { useSideOpen } from "../feed/side.ts";
 import { Palette } from "../components/Palette.tsx";
 import { VoiceOn } from "../context/VoiceOn.tsx";
-import { FileViewer } from "../components/FileViewer.tsx";
 import type { TicketStart } from "../components/JiraPage.tsx";
 import type { TicketAt, Tracker } from "../utils/tracker.ts";
 import { closeDrafting, closeTicket as closeOutpostTicket, loadTickets, useTickets } from "../stores/tickets.store.ts";
@@ -70,7 +69,8 @@ import { usePanels } from "./hooks/usePanels.ts";
 import { useSendContext } from "./hooks/useSendContext.ts";
 import { useWorktrees } from "./hooks/useWorktrees.tsx";
 import { useGames } from "./hooks/useGames.ts";
-import { lazyView } from "../services/build.service.ts";
+import { lazyView, warmLater, warmViews } from "../services/build.service.ts";
+import { LazyWait } from "../components/LazyWait.tsx";
 import { useKonami } from "../egg/konami.ts";
 import { Lines, Skeleton } from "../components/Skeleton.tsx";
 import { matches } from "../config/shortcuts.ts";
@@ -81,7 +81,8 @@ import { settingsGroups } from "../settings/sections.ts";
 // The big pieces that not every visit opens load when they're first opened, each its own script:
 // the terminal (xterm.js is a quarter of the page's code), the browser, Orbit, Settings, the Tickets page and
 // the ticket kickoff, and the game. Until
-// one arrives (a moment, from this machine) nothing shows in its place.
+// one arrives (a moment, from this machine) a quiet word shows in its place (components/LazyWait.tsx),
+// which has the keyboard when what's coming opens over the page (OverlayBoundary).
 const TerminalPanel = lazyView(() => import("../components/Terminal.tsx").then((m) => ({ default: m.TerminalPanel })));
 const BrowserPanel = lazyView(() => import("../browser/BrowserPanel.tsx").then((m) => ({ default: m.BrowserPanel })));
 const Orbit = lazyView(() => import("../orbit/Orbit.tsx").then((m) => ({ default: m.Orbit })));
@@ -92,16 +93,12 @@ const TicketsPage = lazyView(() => import("../components/TicketsPage.tsx").then(
 const TicketWizard = lazyView(() => import("../components/TicketWizard.tsx").then((m) => ({ default: m.TicketWizard })));
 const Barnstorm = lazyView(() => import("../egg/Barnstorm.tsx").then((m) => ({ default: m.Barnstorm })));
 const Whiteout = lazyView(() => import("../whiteout/Whiteout.tsx").then((m) => ({ default: m.Whiteout })));
-// What shows while one of those arrives: a quiet word, in the middle of the page (or of its panel).
-function LazyWait({ inline }: { inline?: boolean }) {
-  return <div className={cx("lazy-wait", inline && "inline")} role="status">Loading…</div>;
-}
 
 // The pages in the middle other than Today and a conversation, an agent's page, and what opens over
 // the page are scripts of their own too, so the page's first script is only what its first screen
 // shows. Unlike those above, they're all fetched a moment after the page is drawn (WARM_MS), so
-// opening one doesn't wait; one opened sooner shows its heading over grey lines (a page: PageWait)
-// or nothing yet (what opens over the page), for the moment it takes from this machine.
+// opening one doesn't wait, or sooner when a command is being typed (warmViews). One opened before
+// that shows its heading over grey lines (a page: PageWait) or the wait above (what opens over the page).
 const ProjectPage = lazyView(() => import("../components/ProjectPage.tsx").then((m) => ({ default: m.ProjectPage })));
 const RatePage = lazyView(() => import("../components/RatePage.tsx").then((m) => ({ default: m.RatePage })));
 const MemoryHome = lazyView(() => import("../components/MemoryHome.tsx").then((m) => ({ default: m.MemoryHome })));
@@ -116,8 +113,8 @@ const OutpostTicketDialog = lazyView(() => import("../components/OutpostTicketDi
 const DraftTicketsDialog = lazyView(() => import("../components/DraftTicketsDialog.tsx").then((m) => ({ default: m.DraftTicketsDialog })));
 const ShortcutSheet = lazyView(() => import("../components/ShortcutSheet.tsx").then((m) => ({ default: m.ShortcutSheet })));
 const ModelPicker = lazyView(() => import("../components/ModelPicker.tsx").then((m) => ({ default: m.ModelPicker })));
-const WARMED = [AgentDrawer, ActivityPage, MemoryHome, ProjectPage, ProjectsOverview, RatePage, ModelPicker, ShortcutSheet,
-  CrewDialog, ProjectDialog, OutpostTicketDialog, DraftTicketsDialog, TrackerTicket, LayoutEditor];
+warmLater([AgentDrawer, ActivityPage, MemoryHome, ProjectPage, ProjectsOverview, RatePage, ModelPicker, ShortcutSheet,
+  CrewDialog, ProjectDialog, OutpostTicketDialog, DraftTicketsDialog, TrackerTicket, LayoutEditor, FileViewer, FilesView, NoteEditor]);
 const WARM_MS = 2000;
 // A page on its way: its heading where the page's own goes, and grey lines under it, so nothing moves when it comes.
 function PageWait({ title }: { title: string }) {
@@ -185,7 +182,7 @@ export function App({ store }: { store: FeedStore }) {
   // Then, once the page has settled, the views it may open next (above).
   useEffect(() => {
     if (!loaded) return;
-    const t = setTimeout(() => { for (const v of WARMED) v.preload(); }, WARM_MS);
+    const t = setTimeout(warmViews, WARM_MS);
     return () => clearTimeout(t);
   }, [loaded]);
   const thread = view.kind === "conversation" ? view.id : null;
@@ -451,7 +448,7 @@ export function App({ store }: { store: FeedStore }) {
                   ) : page === "rate" && S ? (
                     <Suspense fallback={<PageWait title="To rate" />}><RatePage S={S} onOpenConversation={openConversation} /></Suspense>
                   ) : page === "memory" && S && view.kind === "memory" ? (
-                    <Suspense fallback={<PageWait title="Memory" />}><MemoryHome S={S} tab={view.tab ?? "member"} member={view.member} page={view.page} setView={setView} refresh={refresh} mapFull={mapFull} onMapFull={setMapFull} onOpenConversation={openConversation} onOpenSettings={() => openSettings("memory")} onOpenInbox={openInbox} /></Suspense>
+                    <Suspense fallback={mapFull ? <LazyWait onClose={() => setMapFull(false)} /> : <PageWait title="Memory" />}><MemoryHome S={S} tab={view.tab ?? "member"} member={view.member} page={view.page} setView={setView} refresh={refresh} mapFull={mapFull} onMapFull={setMapFull} onOpenConversation={openConversation} onOpenSettings={() => openSettings("memory")} onOpenInbox={openInbox} /></Suspense>
                   ) : page === "activity" && S && view.kind === "activity" ? (
                     <Suspense fallback={<PageWait title="Activity" />}><ActivityPage S={S} store={store} tab={view.tab ?? "inbox"} setTab={(tab) => setView({ kind: "activity", tab })} refresh={refresh} onOpenSettings={openSettings} setView={setView}
                       needs={needs} inbox={inbox} onSeenAll={onSeenAll} onStartTicket={(t) => setWizard({ ticket: t })} /></Suspense>
@@ -511,7 +508,7 @@ export function App({ store }: { store: FeedStore }) {
                   </ZoneBoundary>;
               case "terminal": return state === "collapsed"
                 ? <TerminalRail side={side} onShow={toggleTerminal} />
-                : <ZoneBoundary name="The terminal"><Suspense fallback={<LazyWait inline />}><TerminalPanel project={project?.id} onHide={toggleTerminal} ready={!!S} actions={S?.settings.termActions} onSetUp={setUpTerminal} /></Suspense></ZoneBoundary>;
+                : <ZoneBoundary name="The terminal"><Suspense fallback={<LazyWait inline hold />}><TerminalPanel project={project?.id} onHide={toggleTerminal} ready={!!S} actions={S?.settings.termActions} onSetUp={setUpTerminal} /></Suspense></ZoneBoundary>;
               default: return (
                 <div className="zone-empty">
                   <EmptyState title="Empty zone" action={<Button small onClick={() => setLayoutEditor({ select: zone.id })}>Choose what goes here</Button>} />
@@ -530,69 +527,69 @@ export function App({ store }: { store: FeedStore }) {
       {/* Orbit takes the whole page, and sits under what opens over the page: an agent's page opens over it, and it stays. */}
       <Presence>{orbit && (
         <OverlayBoundary name="Orbit" onClose={closeOrbit}>
-          <Suspense fallback={<LazyWait />}><Orbit key={orbit} S={S} store={store} demo={orbit === "demo"} onClose={closeOrbit} onOpenAgent={setAgentId} onOpenConversation={openConversation}
-            onOpenQuest={(q) => { setOrbit(false); openQuest(q); }} /></Suspense>
+          <Orbit key={orbit} S={S} store={store} demo={orbit === "demo"} onClose={closeOrbit} onOpenAgent={setAgentId} onOpenConversation={openConversation}
+            onOpenQuest={(q) => { setOrbit(false); openQuest(q); }} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{trail && (
         <OverlayBoundary name="The trail map" onClose={closeTrail}>
-          <Suspense fallback={<LazyWait />}><Trail S={S} store={store} pick={trailPick} onClose={closeTrail} onOpenQuest={(q) => { setTrail(false); openQuest(q); }} /></Suspense>
+          <Trail S={S} store={store} pick={trailPick} onClose={closeTrail} onOpenQuest={(q) => { setTrail(false); openQuest(q); }} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{standup && (
         <OverlayBoundary name="Standup" onClose={closeStandup}>
-          <Suspense fallback={<LazyWait />}><Standup S={S} onClose={closeStandup} onOpenConnectors={() => { closeStandup(); openSettings("connectors"); }} onRefreshCamp={refresh} /></Suspense>
+          <Standup S={S} onClose={closeStandup} onOpenConnectors={() => { closeStandup(); openSettings("connectors"); }} onRefreshCamp={refresh} />
         </OverlayBoundary>
       )}</Presence>
       {/* What opens over the page. One that can't be drawn leaves a small dialog to close, not a blank page. */}
       <Presence>{agentId && (
         <OverlayBoundary key={agentId} name={`This ${w("member")}'s page`} onClose={closeAgent}>
-          <Suspense fallback={null}><AgentDrawer agentId={agentId} tab={agentTab} setTab={setAgentTab} S={S} store={store} project={project?.id}
-            pickerOpen={!!picker} onOpenPicker={openPicker} onClose={closeAgent} /></Suspense>
+          <AgentDrawer agentId={agentId} tab={agentTab} setTab={setAgentTab} S={S} store={store} project={project?.id}
+            pickerOpen={!!picker} onOpenPicker={openPicker} onClose={closeAgent} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{settings && (
         <OverlayBoundary name="Settings" onClose={closeSettings}>
-          <Suspense fallback={<LazyWait />}><Settings S={S} section={settings} setSection={setSection} refresh={refresh} onAttachLink={onAttachLink} onClose={closeSettings} onOpenActivity={openActivity} /></Suspense>
+          <Settings S={S} section={settings} setSection={setSection} refresh={refresh} onAttachLink={onAttachLink} onClose={closeSettings} onOpenActivity={openActivity} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{layoutEditor && (
         <OverlayBoundary name="The layout editor" onClose={closeLayoutEditor}>
-          <Suspense fallback={null}><LayoutEditor layout={layout} onChange={setLayout} onClose={closeLayoutEditor} select={layoutEditor.select} /></Suspense>
+          <LayoutEditor layout={layout} onChange={setLayout} onClose={closeLayoutEditor} select={layoutEditor.select} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{crewDialog && (
         <OverlayBoundary key={crewDialog.member?.id ?? "new"} name={`The ${w("crew")} dialog`} onClose={closeCrewDialog}>
-          <Suspense fallback={null}><CrewDialog member={crewDialog.member} onClose={closeCrewDialog} onSaved={() => { setCrewDialog(null); refresh(); }} /></Suspense>
+          <CrewDialog member={crewDialog.member} onClose={closeCrewDialog} onSaved={() => { setCrewDialog(null); refresh(); }} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{dialog && (
         <OverlayBoundary key={dialog.project?.id ?? "new"} name="The project dialog" onClose={closeDialog}>
-          <Suspense fallback={null}><ProjectDialog S={S} project={dialog.project} onClose={closeDialog} onSaved={onProjectSaved} /></Suspense>
+          <ProjectDialog S={S} project={dialog.project} onClose={closeDialog} onSaved={onProjectSaved} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{ticketOpen && S && (
         <OverlayBoundary key={`${ticketOpen.tracker}:${ticketOpen.key}`} name="This ticket" onClose={closeTicket}>
-          <Suspense fallback={null}><TrackerTicket id={ticketOpen.key} tracker={ticketOpen.tracker} summary="" onClose={closeTicket} onOpen={(key) => setTicketOpen({ key, tracker: ticketOpen.tracker })} /></Suspense>
+          <TrackerTicket id={ticketOpen.key} tracker={ticketOpen.tracker} summary="" onClose={closeTicket} onOpen={(key) => setTicketOpen({ key, tracker: ticketOpen.tracker })} />
         </OverlayBoundary>
       )}</Presence>
       {/* An Outpost ticket, and turning a note or a plan into tickets: opened from the Tickets page, a note, a plan card or a conversation. */}
       <Presence>{tickets.showing && S && (
         <OverlayBoundary key={"key" in tickets.showing ? tickets.showing.key : "new"} name="This ticket" onClose={closeOutpostTicket}>
-          <Suspense fallback={null}><OutpostTicketDialog S={S} onAttach={attachTicket} onStart={(t) => setWizard({ ticket: t })} onOpenConversation={openConversation} /></Suspense>
+          <OutpostTicketDialog S={S} onAttach={attachTicket} onStart={(t) => setWizard({ ticket: t })} onOpenConversation={openConversation} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{tickets.drafting && S && (
         <OverlayBoundary key={tickets.drafting.text.slice(0, 40)} name="Turning it into tickets" onClose={closeDrafting}>
-          <Suspense fallback={null}><DraftTicketsDialog S={S} ask={tickets.drafting.from || tickets.drafting.kind === "note" || !conversation ? tickets.drafting
+          <DraftTicketsDialog S={S} ask={tickets.drafting.from || tickets.drafting.kind === "note" || !conversation ? tickets.drafting
             : { ...tickets.drafting, from: { kind: "plan", id: conversation.id, title: conversation.title }, project: tickets.drafting.project ?? conversation.project }}
-            onFiled={(made) => tell(store, made.length === 1 ? `Filed ${made[0].key}: ${made[0].title}` : `Filed ${made.length} tickets: ${made[0].key} to ${made.at(-1)!.key}`)} /></Suspense>
+            onFiled={(made) => tell(store, made.length === 1 ? `Filed ${made[0].key}: ${made[0].title}` : `Filed ${made.length} tickets: ${made[0].key} to ${made.at(-1)!.key}`)} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{wizard && S && (
         <OverlayBoundary key={wizard.ticket?.key ?? "pick"} name="The ticket kickoff" onClose={closeWizard}>
-          <Suspense fallback={<LazyWait />}><TicketWizard S={S} start={wizard.ticket} onClose={closeWizard}
-            onStarted={(thread) => { setWizard(null); refresh(); setView({ kind: "conversation", id: thread }); }} /></Suspense>
+          <TicketWizard S={S} start={wizard.ticket} onClose={closeWizard}
+            onStarted={(thread) => { setWizard(null); refresh(); setView({ kind: "conversation", id: thread }); }} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{palette && (
@@ -600,7 +597,7 @@ export function App({ store }: { store: FeedStore }) {
           <Palette items={paletteItems} roots={fileRoots} start={palette.start} trackers={{ jira: !!S?.jira?.connected, linear: !!S?.linear?.connected }} onOpenTicket={(t) => { setSettings(null); setView({ kind: "tickets" }); setPaletteTicket(t); }} onOpenFile={openFile} onClose={closePalette} />
         </OverlayBoundary>
       )}</Presence>
-      {keysOpen && <Suspense fallback={null}><ShortcutSheet onClose={() => setKeysOpen(false)} /></Suspense>}
+      {keysOpen && <OverlayBoundary name="The keyboard shortcuts" onClose={() => setKeysOpen(false)}><ShortcutSheet onClose={() => setKeysOpen(false)} /></OverlayBoundary>}
       <Presence>{opened && (
         <OverlayBoundary key={placeOf(opened)} name="This file" onClose={closeOpened}>
           <FileViewer root={opened.root} rel={opened.rel} line={opened.line} away={S?.here === false} onClose={closeOpened} onMention={(p) => { onMention(p); setOpened(null); }} />
@@ -608,7 +605,7 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       {picker && picking && S && (
         <OverlayBoundary key={picker.id} name="The model picker" onClose={closePicker}>
-          <Suspense fallback={null}><ModelPicker c={picking} runtime={S.runtime} at={picker} onClose={closePicker} onSaved={() => { closePicker(); refresh(); }} /></Suspense>
+          <ModelPicker c={picking} runtime={S.runtime} at={picker} onClose={closePicker} onSaved={() => { closePicker(); refresh(); }} />
         </OverlayBoundary>
       )}
       {/* Text selected in the thread: a small bar beside it, to keep it in a note or have it read aloud. */}
@@ -619,12 +616,12 @@ export function App({ store }: { store: FeedStore }) {
       <Decorations store={store} finished={S?.finishedLately} />
       {barnstorm !== "off" && (
         <OverlayBoundary name="Barnstorm" onClose={barnstormIs.end}>
-          <Suspense fallback={null}><Barnstorm paused={barnstorm === "paused"} onPause={barnstormIs.pause} onResume={barnstormIs.resume} onClose={barnstormIs.end} /></Suspense>
+          <Barnstorm paused={barnstorm === "paused"} onPause={barnstormIs.pause} onResume={barnstormIs.resume} onClose={barnstormIs.end} />
         </OverlayBoundary>
       )}
       {whiteout !== "off" && (
         <OverlayBoundary name="Whiteout" onClose={whiteoutIs.end}>
-          <Suspense fallback={null}><Whiteout paused={whiteout === "paused"} onPause={whiteoutIs.pause} onResume={whiteoutIs.resume} onClose={whiteoutIs.end} /></Suspense>
+          <Whiteout paused={whiteout === "paused"} onPause={whiteoutIs.pause} onResume={whiteoutIs.resume} onClose={whiteoutIs.end} />
         </OverlayBoundary>
       )}
     </VoiceOn.Provider>
