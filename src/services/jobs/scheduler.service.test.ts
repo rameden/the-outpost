@@ -4,7 +4,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -13,7 +13,7 @@ const { claimScheduler, releaseScheduler, schedulerOwner, holderText, SCHEDULER_
 const { loadJobs, saveJobs, approveScript, claimJob } = await import("./jobs.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { markCampClosing } = await import("../run/oplog.service.ts");
-const { processStart } = await import("../../utils/procstart.ts");
+const { processName, processStart } = await import("../../utils/procstart.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 const { recordTurn } = await import("../../stores/threads.store.ts");
 
@@ -24,6 +24,11 @@ function live(node = false): number {
   const c = node ? spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" }) : spawn("sleep", ["60"], { stdio: "ignore" });
   children.push(c);
   return c.pid!;
+}
+// A child has its own name a moment after it's started.
+async function named(pid: number, name: string) {
+  for (let i = 0; i < 500 && processName(pid) !== name; i++) await new Promise((ok) => setTimeout(ok, 10));
+  assert.equal(processName(pid), name);
 }
 const lock = () => JSON.parse(readFileSync(SCHEDULER_LOCK, "utf8"));
 const hold = (l: object) => writeFileSync(SCHEDULER_LOCK, JSON.stringify(l) + "\n");
@@ -61,11 +66,22 @@ test("a lock with this process's pid that it didn't write is an earlier process'
   assert.ok(!existsSync(SCHEDULER_LOCK));
 });
 
-test("an old lock (no start time) holds while its pid is a live node process, not any process", () => {
+test("an old lock (no start time) holds while its pid is a live node process, not any process", async () => {
   const node = live(true);
   hold({ pid: node, owner: "ui" });
   assert.equal(claimScheduler("watch"), false, "a node process: likely the old server, so it keeps it");
-  hold({ pid: live(), owner: "ui" });
+  // Node 24 on Linux goes by its main thread's name once it's up. Here that name comes from the file it's
+  // started by, so it's there from the start, and on macOS too.
+  const renamed = join(dir, "MainThread");
+  symlinkSync(process.execPath, renamed);
+  const c = spawn(renamed, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
+  children.push(c);
+  await named(c.pid!, "MainThread");
+  hold({ pid: c.pid, owner: "ui" });
+  assert.equal(claimScheduler("watch"), false, "still a node process, under its main thread's name");
+  const sleep = live();
+  await named(sleep, "sleep");
+  hold({ pid: sleep, owner: "ui" });
   assert.equal(claimScheduler("watch"), true, "a sleep has the pid now: stale");
   releaseScheduler();
 });
