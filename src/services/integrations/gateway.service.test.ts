@@ -21,7 +21,7 @@ type Outcome = import("./gateway.service.ts").Outcome;
 
 const tick = () => new Promise((r) => setImmediate(r));
 async function until(cond: () => boolean, what = "it") {
-  for (let i = 0; i < 500 && !cond(); i++) await tick();
+  for (const end = Date.now() + 5_000; !cond() && Date.now() < end;) await tick(); // by the clock: how long a tick takes depends on the machine
   assert.ok(cond(), `waited for ${what}`);
 }
 
