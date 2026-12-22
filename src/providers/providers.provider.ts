@@ -14,7 +14,8 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 //
 // What these providers don't have: Claude's web search and fetch (those tools are left out for a
 // crew member running on one), and mostly a listed price (costs.service.ts: DeepSeek's and OpenAI's
-// models have one, and the rest are counted at the dearest listed for any, so a budget holds). Effort levels
+// models have one, and the rest are counted at the dearest listed for any, so a budget holds, until you
+// say what they cost in Settings → Models). Effort levels
 // only where a model takes reasoning_effort (OpenAI's reasoning models, Groq's gpt-oss): efforts below.
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -26,6 +27,7 @@ import { fileStamp } from "../utils/helpers.js";
 import { campFile } from "../config/paths.js";
 import { registerSecret } from "../utils/redact.js";
 import { retryAfterMs } from "../utils/retryafter.js";
+import { noteFree } from "../services/run/costs.service.js";
 
 export const PROVIDERS_PATH = campFile("providers.json");
 export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter";
@@ -373,6 +375,11 @@ async function fetchModels(p: Preset, key: string): Promise<ProviderModel[]> {
     return [{ id, name: String(m?.name ?? m?.display_name ?? p.title?.(id) ?? id), ...(free ? { free: true } : {}), ...(blind ? { noImages: true as const } : Array.isArray(takes) ? { images: true as const } : {}) }];
   }).sort((a, b) => Number(!!b.free) - Number(!!a.free) || a.id.localeCompare(b.id));
 }
+// The ones marked free are told to costs.service.ts, so using one is counted at nothing.
+function keepModels(id: string, models: ProviderModel[]) {
+  modelCache.set(`${process.cwd()}|${id}`, { at: Date.now(), models });
+  noteFree(id, models.filter((m) => m.free).map((m) => m.id));
+}
 // A provider's conversational models (cached for ten minutes). Empty if it isn't connected.
 export async function providerModels(id: string): Promise<ProviderModel[]> {
   const p = preset(id);
@@ -382,7 +389,7 @@ export async function providerModels(id: string): Promise<ProviderModel[]> {
   const hit = modelCache.get(at);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.models;
   const models = await fetchModels(p, k.key);
-  modelCache.set(at, { at: Date.now(), models });
+  keepModels(id, models);
   return models;
 }
 
@@ -409,7 +416,7 @@ export async function connectProvider(id: string, key: unknown): Promise<Provide
   }
   const models = await fetchModels(p, k);
   save({ ...load(), [p.id]: { key: k, connected: new Date().toISOString() } });
-  modelCache.set(`${process.cwd()}|${p.id}`, { at: Date.now(), models });
+  keepModels(p.id, models);
   emit({ type: "changed", what: "settings" });
   return providersState().find((s) => s.id === p.id)!;
 }

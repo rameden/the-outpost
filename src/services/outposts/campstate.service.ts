@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
-import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
+import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, modelPrices, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { questTally } from "./questtally.service.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -323,6 +323,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       learning: learning(), // the learning review and the skills curator (Settings → Skills)
       smallModel: smallModel(),
       autoExclude: autoExcluded(), // models Auto never picks
+      modelPrices: modelPrices(), // what you've said other providers' models cost (costs.service.ts)
       jiraWrite: writeBackSettings(),
       standup: standupSettings(),
       linearWrite: linearWriteSettings(),

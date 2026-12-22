@@ -45,7 +45,7 @@ import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
 import { allQuests } from "../../stores/questlog.store.js";
-import { rateOf, costOf, plainCostOf, searchCost, STAND_IN_LABEL, usageFrom, usd } from "./costs.service.js";
+import { rateOf, costOf, plainCostOf, searchCost, SET_PRICE, STAND_IN_LABEL, usageFrom, usd } from "./costs.service.js";
 import { connectorTrouble, connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { codeMapForRun } from "../code/repomap.service.js";
@@ -587,10 +587,10 @@ export async function runAgent(
       `Its last steps:\n${calls.slice(-12).map((c) => `- ${c}`).join("\n")}\nBrief the next run with this so it doesn't repeat finished work.]`;
   };
 
-  const budgetNote = () => `\n\n[Stopped: this ${w("expedition")} reached its ${usd(ledger?.budget ?? 0)} budget.${ledger?.unpriced?.length ? ` The price of ${ledger.unpriced.map((m) => m.slice(m.indexOf(":") + 1)).join(" and ")} isn't known, so its use was counted at ${STAND_IN_LABEL}, the dearest price listed: it may have cost less. Raise the budget in Settings → Limits & budget${currentProjectId() ? ", or in the project's settings" : ""}, or pick a model with a price.` : ""}]`;
+  const budgetNote = () => `\n\n[Stopped: this ${w("expedition")} reached its ${usd(ledger?.budget ?? 0)} budget.${ledger?.unpriced?.length ? ` The price of ${ledger.unpriced.map((m) => m.slice(m.indexOf(":") + 1)).join(" and ")} isn't known, so its use was counted at ${STAND_IN_LABEL}, the dearest price listed: it may have cost less. Raise the budget in Settings → Limits & budget${currentProjectId() ? ", or in the project's settings" : ""}, or pick a model with a price. ${SET_PRICE}` : ""}]`;
   // Said before the first request, so a budget that runs out early on a model with no price is no surprise.
   const sayUnpriced = (m: string) => {
-    if (noteUnpriced(m, ledger) && ledger?.budget) emit({ type: "notice", ...me, text: `The price of ${m.slice(m.indexOf(":") + 1)} isn't known, so its use counts towards the ${usd(ledger.budget)} budget at ${STAND_IN_LABEL}, the dearest price listed.` });
+    if (noteUnpriced(m, ledger) && ledger?.budget) emit({ type: "notice", ...me, text: `The price of ${m.slice(m.indexOf(":") + 1)} isn't known, so its use counts towards the ${usd(ledger.budget)} budget at ${STAND_IN_LABEL}, the dearest price listed. ${SET_PRICE}` });
   };
   const signal = currentSignal(); // set when the user can press Stop
   const stoppedNote = "\n\n[Stopped by the user.]";
