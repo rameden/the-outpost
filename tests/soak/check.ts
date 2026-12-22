@@ -238,10 +238,11 @@ export function check(dir: string): Report {
       for (let i = 0; i + 1 < points.length; i++) {
         const a = points[i], b = points[i + 1];
         const first = i === 0;
-        // A clock that went back in between leaves a last run still to come, which counts as run at the
-        // next tick (settleClock): the interval starts again from there, on top of what had gone by.
+        // A clock that went back in between leaves a last run still to come. The job counts from when
+        // that was first seen (settleClock), on top of what had gone by, or from the last run's own
+        // date if that comes round first: under three intervals at the very most.
         const back = tl(/clock moved back/, a, b).length > 0;
-        const limit = first ? slack : (back ? 2 * L : L) + slack; // a job on an interval that has never run is due at once
+        const limit = first ? slack : (back ? 3 * L : L) + slack; // a job on an interval that has never run is due at once
         const upMs = upFor(ups, a, b);
         if (b - a <= limit || upMs <= limit) continue;
         if (i + 1 === points.length - 1 && b - a <= limit + 60_000) continue; // the soak ended just as one came due

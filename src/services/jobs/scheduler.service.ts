@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { runExpedition } from "../run/quartermaster.service.js";
 import type { AgentResult } from "../run/agent.service.js";
 import { makeStateDir, PRIVATE_FILE, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
-import { changingJobs, giveBackSlot, newJobProblems, settleClock, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
+import { changingJobs, giveBackSlot, lookedUpTo, settleClock, tellJobProblems, isDue, loadJobs, saveJobs, nothingChanged, sameConversation, scriptApproved, QUIET_TOKEN, type Job, type JobSlot } from "./jobs.service.js";
 import { autoTitle, fileConversation, getProject, history, GENERAL } from "../projects/conversations.service.js";
 import { turnsOf } from "../../stores/threads.store.js";
 import { emit } from "../run/events.service.js";
@@ -385,7 +385,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
   // since the last run that ended well, stay quiet without a Quartermaster pass. Every other job
   // always runs, and so does any run you asked for. Not since the last run: lastRun is stamped
   // before the run, so one that failed, was stopped or was cut off would otherwise lose the change.
-  if (!opts.asked && nothingChanged(job, job.seenUpTo ?? job.lastReportAt ?? previousRun)) {
+  if (!opts.asked && nothingChanged(job, lookedUpTo(job))) {
     emit({ type: "job", name: job.name, outcome: "quiet" });
     return;
   }
@@ -495,13 +495,11 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
 
 // While your plan's usage limit is used up, or everything is paused, nothing is due: jobs wait.
 // What comes back is a list to try, not a go-ahead: each one is handed out with claimJob (jobs.service.ts).
-// busy: whether a job's run is already going or waiting its turn (the queue's to say).
-export function dueJobs(busy?: (name: string) => boolean): Job[] {
-  // First, and paused or not: dates a wrong clock wrote, and jobs that can't run as they're written.
-  try {
-    settleClock(busy);
-    for (const { name, problem } of newJobProblems()) toInbox(`${dateTime(new Date())} · ${name} (check its schedule)`, problem);
-  } catch (e) { failed("checking the jobs' schedules", e); }
+export function dueJobs(): Job[] {
+  // First, and paused or not: dates that are ahead of the clock, and jobs that can't run as they're written.
+  try { settleClock(); } catch (e) { failed("checking the jobs' dates", e); }
+  try { tellJobProblems((name, problem) => toInbox(`${dateTime(new Date())} · ${name} (check its schedule)`, problem)); }
+  catch (e) { failed("checking the jobs' schedules", e); }
   // The weekly review rides on this check: mission control's tick and the watcher's both come
   // through here, and only the one holding the scheduler lock does. It asks no model (it's
   // counting), so it isn't a job and doesn't wait for a pause or a usage limit. Once a week it

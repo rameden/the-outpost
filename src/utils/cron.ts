@@ -135,7 +135,8 @@ export function cronNext(spec: CronSpec, after: Date, zone?: string): Date | nul
   let wall = Math.floor(wallOf(from, zone) / MINUTE) * MINUTE + (justChanged ? -3 * 3_600_000 : MINUTE);
   const limit = wall + 5 * 366 * 86_400_000;
   // In that repeated hour, something set for a time of day ("30 1 * * *") runs once, the first
-  // time round; something that runs every hour anyway ("*/15 * * * *") keeps its real-time rhythm.
+  // time round, and so does a line that names its hours, a run of them included ("*/15 0-5 * * *"
+  // is quiet the second time round); something that runs every hour anyway ("*/15 * * * *") keeps its real-time rhythm.
   // Its next time is then the soonest of either pass, which isn't always the first the walk finds:
   // at 01:50 summer time it finds the second 01:50 (an hour off) before the second 01:00 (ten
   // minutes off). So near a change it walks on a little past the first one found.

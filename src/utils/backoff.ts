@@ -32,14 +32,21 @@ export class Backoff {
 }
 
 // The same for a list of things, each with a wait of its own by its key: one that keeps failing
-// holds nothing else up. Kept in memory, so a restart tries each again.
+// holds nothing else up. Kept in memory, so a restart tries each again. These waits are hours long,
+// so they go by the wall clock: the other one stands still while a laptop sleeps, and a day's wait
+// would last most of a week. A clock put back to before the failure ends the wait, one try early,
+// rather than adding to it.
 export class Backoffs {
-  private held = new Map<string, Backoff>();
-  constructor(readonly first: number, readonly most: number, public clock: () => number = () => performance.now()) {}
-  waiting(key: string): number { return this.held.get(key)?.waiting() ?? 0; }
+  private held = new Map<string, { failures: number; at: number; wait: number }>();
+  constructor(readonly first: number, readonly most: number, public clock: () => number = () => Date.now()) {}
+  waiting(key: string): number {
+    const h = this.held.get(key);
+    const gone = h ? this.clock() - h.at : 0;
+    return h && gone >= 0 ? Math.max(0, h.wait - gone) : 0;
+  }
   failed(key: string): void {
-    if (!this.held.has(key)) this.held.set(key, new Backoff(this.first, this.most, undefined, () => this.clock()));
-    this.held.get(key)!.failed();
+    const failures = (this.held.get(key)?.failures ?? 0) + 1;
+    this.held.set(key, { failures, at: this.clock(), wait: Math.min(this.first * 2 ** (failures - 1), this.most) });
   }
   succeeded(key: string): void { this.held.delete(key); }
 }

@@ -50,6 +50,8 @@ const { BRIEFS_DIR } = await import("../reports/brief.service.ts");
 const { RULES_PATH } = await import("../../stores/rules.store.ts");
 const { createTicket } = await import("../projects/tickets.service.ts");
 const { pause, resume } = await import("../../stores/pause.store.ts");
+const { noteRateLimit, pausedUntil, resetLimitsForTests } = await import("../../stores/limits.store.ts");
+const { date } = await import("../../shared/dates.ts");
 let whenAsked = () => {};
 const api = await startFakeApi((body) => { whenAsked(); return { text: "Nothing worth keeping.", whole: !body.stream }; });
 process.env.ANTHROPIC_BASE_URL = api.url;
@@ -59,6 +61,8 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const errorsOf = (what: string) => readFileSync("camp/errors.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.what === what);
 const settled = async () => { for (let i = 0, n = -1; i < 40; i++) { if (n === api.seen.length && i > 6) return; n = api.seen.length; await new Promise((ok) => setTimeout(ok, 15)); } };
 
+// These shut a folder to make a write fail, which doesn't keep root out.
+const asRoot = process.getuid?.() === 0 ? "permissions don't keep this user out" : false;
 const friday = new Date(2026, 11, 18, 16, 0).getTime();
 const projects = ["Alder", "Birch"].map((name) => addProject({ name }).id);
 const work = (thread: string, project: string, more = {}) => {
@@ -66,7 +70,7 @@ const work = (thread: string, project: string, more = {}) => {
   moveConversation(thread, project);
 };
 
-test("a retro, a debrief, a brief or a rules report that can't be written waits longer each time, and isn't paid for again every minute", async (t) => {
+test("a retro, a debrief, a brief or a rules report that can't be written waits longer each time, and isn't paid for again every minute", { skip: asRoot }, async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: friday - HOUR });
   let clock = 0;
   T.unaskedWaits.clock = () => clock;
@@ -128,4 +132,34 @@ test("everything paused while one retro is written: the next isn't started", asy
   T.unaskedTick(); await settled();
   assert.equal(written(), 2, "and it goes on once you resume");
   assert.ok(api.seen.length > before);
+});
+
+test("one brief that fails after many ticks is one failure, and during a usage limit it waits like at any other time", { skip: asRoot }, async (t) => {
+  const day = friday + 14 * 24 * HOUR;
+  t.mock.timers.enable({ apis: ["Date"], now: day });
+  let clock = 0;
+  T.unaskedWaits.clock = () => clock;
+  const shut = [BRIEFS_DIR, RULES_REPORTS];
+  for (const d of shut) { mkdirSync(d, { recursive: true }); chmodSync(d, 0o555); }
+  const { CAMP_RUNTIME } = process.env;
+  t.after(() => {
+    for (const d of shut) chmodSync(d, 0o755);
+    if (CAMP_RUNTIME === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = CAMP_RUNTIME;
+    setDrive({ brief: false }); resetLimitsForTests();
+  });
+  setDrive({ brief: true, briefAt: "08:00", retro: false, debrief: false });
+  const told = () => ["morning brief", "rules report"].map((what) => errorsOf(what).length);
+  const before = told(), more = () => told().map((n, i) => n - before[i]);
+  for (let i = 0; i < 5; i++) T.unaskedTick(); // all before the first brief has had a chance to end
+  await settled();
+  assert.deepEqual(more(), [1, 1]);
+  assert.equal(T.unaskedWaits.waiting(`brief:${date(new Date())}`), HOUR);
+
+  clock += HOUR;
+  process.env.CAMP_RUNTIME = "claude-code"; // the only one with a plan to use up
+  noteRateLimit({ status: "rejected", rateLimitType: "five_hour", resetsAt: day + 3 * HOUR });
+  assert.ok(pausedUntil(), "the plan is used up");
+  // (The date moves on by more than a minute each time, or errors.jsonl would fold the repeats into one line.)
+  for (let i = 1; i <= 4; i++) { t.mock.timers.setTime(day + i * 2 * MIN); T.unaskedTick(); await settled(); clock += 2 * MIN; }
+  assert.deepEqual(more(), [2, 2], "tried once while it's used up, not every minute");
 });

@@ -16,3 +16,13 @@ test("each key has a wait of its own, which doubles up to the most and goes when
   b.failed("a");
   assert.equal(b.waiting("a"), 10, "and it starts from the first wait again");
 });
+
+test("a clock put back to before the failure ends the wait rather than adding to it", () => {
+  let clock = 1_000;
+  const b = new Backoffs(10, 35, () => clock);
+  b.failed("a");
+  clock = 200;
+  assert.equal(b.waiting("a"), 0);
+  b.failed("a");
+  assert.equal(b.waiting("a"), 20, "and the next wait is counted from the new time");
+});

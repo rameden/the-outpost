@@ -63,7 +63,7 @@ function jobTick() {
     if (!claimScheduler("ui")) { standingBy(); return; } // `npm run watch` already has the jobs
     standingFor = null;
     handBackLeftSlot(); // a background watcher died part-way through a job: it runs once more here
-    for (const due of dueJobs((name) => !!queuedJob(name))) {
+    for (const due of dueJobs()) {
       if (queuedJob(due.name)) continue;
       const claim = claimSlot(due.name);
       if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: claim.slot, steering }) });
@@ -119,6 +119,7 @@ export function startIndexTidy() {
 // makes one small call per project per week, and only proposes: you approve what's kept.
 export const memoryNow = () => { try { return memoryBrief(); } catch { return undefined; } };
 export const waitingOnYou = () => { try { return { memory: proposals().length, skills: pendingDetails().length }; } catch { return { memory: 0, skills: 0 }; } };
+let briefing = false;
 let retroing = false;
 // A ticket's debrief (debrief.ts): one small call when it's done, which only proposes too.
 let debriefing = false;
@@ -126,11 +127,16 @@ let debriefing = false;
 // has been paid for by the time it fails to be written. So each waits before it's tried again: an
 // hour, then twice as long each time, a day at most.
 export const unaskedWaits = new Backoffs(3_600_000, 24 * 3_600_000);
-// The plan's limit running out part-way isn't the work's fault: nothing here starts while it's
-// used up, so it goes on at the reset with no wait on top.
 function putOff(key: string, what: string, e: unknown) {
-  if (!pausedUntil()) unaskedWaits.failed(key);
+  unaskedWaits.failed(key);
   failed(what, e);
+}
+// The plan's limit running out part-way through a retro or a debrief isn't the work's fault, and
+// neither starts while it's used up: they go on at the reset, with no wait on top. (The brief and
+// the rules report ask no such leave: they're written during a limit too, so they always wait.)
+function putOffAsked(key: string, what: string, e: unknown) {
+  if (pausedUntil()) failed(what, e);
+  else putOff(key, what, e);
 }
 const lessonsLine = (n: number) => (n ? ` ${n} ${n === 1 ? "lesson is" : "lessons are"} waiting for your say in Settings, Memory.` : "");
 let nighting = false;
@@ -142,8 +148,11 @@ export function unaskedTick() { // (exported for its test)
     // Level-2 memory changes whose 24 hours are up, unless you said no (keeping.service.ts). No model, a few file reads.
     try { applyDue(Date.now(), { installSkill }); } catch (e) { failed("memory changes due", e); }
     const brief = `brief:${date(new Date())}`;
-    if (!isPaused() && briefDue() && !unaskedWaits.waiting(brief)) void writeBrief({ running: isRunning, waiting: waitingOnYou(), memory: memoryNow(), announce: true })
-      .then(() => unaskedWaits.succeeded(brief), (e) => putOff(brief, "morning brief", e));
+    if (!briefing && !isPaused() && briefDue() && !unaskedWaits.waiting(brief)) {
+      briefing = true;
+      void writeBrief({ running: isRunning, waiting: waitingOnYou(), memory: memoryNow(), announce: true })
+        .then(() => unaskedWaits.succeeded(brief), (e) => putOff(brief, "morning brief", e)).finally(() => { briefing = false; });
+    }
     if (!retroing && !pausedUntil() && !isPaused()) {
       // (Each of these looks at files of its own: one that can't be read is told of, and the rest still go.)
       let due: ReturnType<typeof retrosDue> = [];
@@ -154,7 +163,7 @@ export function unaskedTick() { // (exported for its test)
         void (async () => {
           for (const r of due) {
             if (pausedUntil() || isPaused()) return; // since the last one: the rest are still due after it
-            await runRetro(r.id, r.week).then(() => unaskedWaits.succeeded(key(r)), (e) => putOff(key(r), "retro", e));
+            await runRetro(r.id, r.week).then(() => unaskedWaits.succeeded(key(r)), (e) => putOffAsked(key(r), "retro", e));
           }
         })().finally(() => { retroing = false; });
       }
@@ -180,7 +189,7 @@ export function unaskedTick() { // (exported for its test)
               const d = await runDebrief(one.key, undefined, undefined, one.tracker);
               unaskedWaits.succeeded(id(one));
               emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${one.key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
-            } catch (e: any) { putOff(id(one), `debrief ${one.key}`, e); }
+            } catch (e: any) { putOffAsked(id(one), `debrief ${one.key}`, e); }
           }
         })().finally(() => { debriefing = false; });
       }

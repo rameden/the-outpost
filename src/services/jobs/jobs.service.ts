@@ -65,6 +65,11 @@ export type Job = {
   // conversation, so what carries over is that conversation, and you can read it and answer in it.
   conversation?: "each" | "same";
   thread?: string;      // with "same": the conversation it continues, set by its first run (scheduler.service.ts)
+  // Kept by the outpost. ahead: dates of this job's that were still to come when they were looked
+  // at, each with when that was first seen (settleClock). handedBack: a slot handed back while a
+  // later run's stamp stood over it (giveBackSlot).
+  ahead?: Record<string, string>;
+  handedBack?: { stamp: string; before?: string };
 };
 
 // Whether a job's runs go on in one conversation. A job that is only its script has no model, so no conversation.
@@ -148,16 +153,20 @@ const dateOf = (iso?: string) => { const d = iso ? new Date(iso) : null; return 
 // out (lastRun), so there's one fact to keep right, and stamping lastRun is what moves it on.
 // A job on an interval that has never run is due straight away; one set for a time of day waits
 // for its first real slot after it was made. null: no readable schedule, or nothing to count from.
-// A date still to come was written by a clock that has been put right since: it counts as now
-// (settleClock writes that down, so the wait does run out).
+// A date still to come: either it was written by a clock that was ahead and has been put right, or
+// this clock is behind at the moment (a machine just started, before it has the time) and the date
+// is true. They look the same, so the job counts from when that was first seen (settleClock), for
+// as long as the date is still to come, and nothing starts in the first few minutes of it. The date
+// itself is left as it is: once this clock is right again, it's what the job counts from again.
 export function nextRunOf(job: Job, now = new Date()): Date | null {
   const s = parseSchedule(job.schedule);
   if (!s) return null;
-  const past = (iso?: string) => (aheadOf(iso, now) ? now : dateOf(iso));
-  const last = past(job.lastRun);
-  if (s.kind === "every") return last ? nextAfter(s, last) : (past(job.created) ?? new Date(0));
-  const since = last ?? past(job.created);
-  return since ? nextAfter(s, since, jobZone(job)) : null;
+  const from = countedFrom(job);
+  const date = dateOf(from);
+  const seen = firstSeenAhead(job, from, now);
+  const at = seen ?? date;
+  const next = s.kind === "every" ? (dateOf(job.lastRun) ? nextAfter(s, at!) : (at ?? new Date(0))) : at && nextAfter(s, at, jobZone(job));
+  return next && seen ? new Date(Math.max(next.getTime(), seen.getTime() + CLOCK_HOLD_MS)) : next;
 }
 
 // A missed run (the watcher was off) fires once when it comes back, not once per miss.
@@ -169,33 +178,65 @@ export function isDue(job: Job, now = new Date()): boolean {
 
 // Further ahead than two clocks, or one being kept in step, would differ by.
 const aheadOf = (iso: string | undefined, now: Date) => (dateOf(iso)?.getTime() ?? 0) > now.getTime() + MIN_INTERVAL_MS;
-// The clock was ahead and has been put right: a last run (or a date made) that is still to come is
-// written down as now, or the job would wait until that date came round. busy: a job whose run is
-// going or waiting its turn is left until it's over, since its slot is known by the last run it was
-// stamped with (giveBackSlot).
-export function settleClock(busy: (name: string) => boolean = () => false, now = new Date()) {
-  const off = (j: Job) => (aheadOf(j.lastRun, now) || aheadOf(j.created, now)) && !busy(j.name);
-  if (!loadJobs().some(off)) return;
-  changingJobs(() => saveJobs(loadJobs().map((j) => (!off(j) ? j : {
-    ...j, ...(aheadOf(j.lastRun, now) ? { lastRun: now.toISOString() } : {}), ...(aheadOf(j.created, now) ? { created: now.toISOString() } : {}),
-  }))));
+const toCome = (iso: string | undefined, now: Date) => (dateOf(iso)?.getTime() ?? 0) > now.getTime();
+// How long a date has to have been ahead before anything is done about it: time for a machine that
+// has just started to be given the right time.
+const CLOCK_HOLD_MS = 5 * 60_000;
+const countedFrom = (job: Job) => (dateOf(job.lastRun) ? job.lastRun : job.created);
+// Up to when a watch job has looked at what it watches.
+export const lookedUpTo = (job: Pick<Job, "seenUpTo" | "lastReportAt" | "lastRun">) => job.seenUpTo ?? job.lastReportAt ?? job.lastRun;
+const NEVER_LOOKED = new Date(0).toISOString();
+const aheadNotes = (job: Job): Record<string, string> => (job.ahead && typeof job.ahead === "object" && !Array.isArray(job.ahead) ? job.ahead : {});
+// When a date of the job's was first seen to be ahead: now, when nobody has noted it yet. null: it isn't.
+function firstSeenAhead(job: Job, iso: string | undefined, now: Date): Date | null {
+  if (!iso || !toCome(iso, now)) return null;
+  const noted = aheadNotes(job)[iso];
+  if (dateOf(noted) && !aheadOf(noted, now)) return dateOf(noted);
+  return aheadOf(iso, now) ? now : null;
+}
+// Note the jobs' dates that are ahead of the clock, with when that was first seen (nextRunOf), and
+// forget each once it has gone by. How far a watch job has looked is put right as well, once it has
+// stayed ahead: what changed between now and then would pass for looked at when that date had gone
+// by, so it counts as never having looked, and its next run happens.
+export function settleClock(now = new Date()) {
+  if (loadJobs().every((j) => clockNoted(j, now) === j)) return;
+  changingJobs(() => saveJobs(loadJobs().map((j) => clockNoted(j, now))));
+}
+function clockNoted(job: Job, now: Date): Job {
+  const was = aheadNotes(job);
+  const looked = job.watch?.length ? lookedUpTo(job) : undefined;
+  const notes = Object.fromEntries(Object.entries(was).filter(([date, at]) => toCome(date, now) && dateOf(at) && !aheadOf(at, now)));
+  for (const date of [countedFrom(job), looked]) if (date && aheadOf(date, now)) notes[date] ??= now.toISOString();
+  const stayed = !!looked && !!notes[looked] && now.getTime() >= Date.parse(notes[looked]) + CLOCK_HOLD_MS;
+  if (!stayed && JSON.stringify(notes) === JSON.stringify(was)) return job;
+  const { ahead: _was, ...rest } = job;
+  return { ...rest, ...(Object.keys(notes).length ? { ahead: notes } : {}), ...(stayed ? { seenUpTo: NEVER_LOOKED } : {}) };
 }
 
-// The jobs with something wrong with them that nobody has been told of yet. Kept on disk, by name,
-// so each is said once whichever process looks and however often it's restarted; forgotten once
-// it's put right or the job switched off, so the same mistake made again is said again.
+// Tell the owner of each job with something wrong with it, once. What has been told is kept on disk,
+// by name, so it isn't said again after a restart or by the other process that looks; a job is
+// forgotten once it's put right or switched off, so the same mistake made again is said again. Only
+// what `tell` got through counts as told: one that couldn't be is tried again on the next look, and
+// holds up none of the others. The first such failure is thrown at the end, for the log.
 const JOB_PROBLEMS_PATH = campFile("job-problems.json");
-export function newJobProblems(): { name: string; problem: string }[] {
-  const wrong = () => loadJobs().filter((j) => j.enabled).flatMap((j) => { const problem = jobProblem(j); return problem ? [{ name: j.name, problem }] : []; });
-  const told = () => { const held = readJsonOr(JOB_PROBLEMS_PATH, {}); return new Map(Object.entries(held && typeof held === "object" ? held : {})); };
-  const isNew = (now: ReturnType<typeof wrong>, had: Map<string, unknown>) => now.filter((p) => had.get(p.name) !== p.problem);
-  const same = (now: ReturnType<typeof wrong>, had: Map<string, unknown>) => !isNew(now, had).length && had.size === now.length;
-  if (same(wrong(), told())) return [];
-  return changingJobs(() => {
-    const now = wrong(), had = told();
-    if (!same(now, had)) writeJsonAtomic(JOB_PROBLEMS_PATH, Object.fromEntries(now.map((p) => [p.name, p.problem])));
-    return isNew(now, had);
-  });
+const toldHere = new Map<string, string>(); // so a file that can't be written doesn't mean telling it on every look
+export function tellJobProblems(tell: (name: string, problem: string) => void) {
+  const held = readJsonOr(JOB_PROBLEMS_PATH, {});
+  const was = new Map<string, unknown>(Object.entries(held && typeof held === "object" ? held : {}));
+  const told = new Map<string, string>();
+  const failures: unknown[] = [];
+  for (const job of loadJobs()) {
+    const problem = job.enabled ? jobProblem(job) : null;
+    if (!problem) continue;
+    if (was.get(job.name) !== problem && toldHere.get(job.name) !== problem) {
+      try { tell(job.name, problem); } catch (e) { failures.push(e); continue; }
+    }
+    told.set(job.name, problem);
+  }
+  toldHere.clear();
+  for (const [name, problem] of told) toldHere.set(name, problem);
+  if (was.size !== told.size || [...told].some(([name, problem]) => was.get(name) !== problem)) writeJsonAtomic(JOB_PROBLEMS_PATH, Object.fromEntries(told));
+  if (failures.length) throw failures[0];
 }
 
 // Hand a due job out to be run, once. The file is read again, the job checked to be still due,
@@ -225,16 +266,22 @@ export function claimSlot(name: string, now = new Date()): { job: Job; slot: Job
 // Hand a slot back: the job's last run goes back to what it was before the claim, so it's due
 // again and runs once. Only while the job still carries this claim's own stamp: a slot handed back
 // already, or a job that has run (or been claimed) since, is left alone, so nothing runs twice.
+// A later run may be handed back in its turn, though, and what it puts back would be this slot's
+// stamp, a run that never counted. So the job remembers what this one would have put back.
 export function giveBackSlot(slot: JobSlot): boolean {
   return changingJobs(() => {
     const jobs = loadJobs();
     const job = jobs.find((j) => j.name === slot.name);
-    if (!job || job.lastRun !== slot.stamp) return false;
-    saveJobs(jobs.map((j) => {
-      if (j.name !== slot.name) return j;
-      const { lastRun: _stamp, ...rest } = j;
-      return slot.before ? { ...rest, lastRun: slot.before } : rest;
-    }));
+    if (!job) return false;
+    const under = job.handedBack;
+    const before = under && under.stamp === slot.before ? under.before : slot.before;
+    const put = (changed: Job) => saveJobs(jobs.map((j) => (j.name === slot.name ? changed : j)));
+    if (job.lastRun !== slot.stamp) {
+      if (job.lastRun !== before && under?.stamp !== slot.stamp) put({ ...job, handedBack: { stamp: slot.stamp, ...(before ? { before } : {}) } });
+      return false;
+    }
+    const { lastRun: _stamp, handedBack: _under, ...rest } = job;
+    put(before ? { ...rest, lastRun: before } : rest);
     return true;
   });
 }
@@ -427,6 +474,7 @@ function savedByHand(input: Record<string, unknown>): { job: Job } | { error: st
     created: was?.created ?? new Date().toISOString(), enabled: was?.enabled ?? true,
     ...(was?.lastRun ? { lastRun: was.lastRun } : {}), ...(was?.lastReport ? { lastReport: was.lastReport } : {}), ...(was?.lastReportAt ? { lastReportAt: was.lastReportAt } : {}),
     ...(sameWatch && was?.seenUpTo ? { seenUpTo: was.seenUpTo } : {}),
+    ...(was?.ahead ? { ahead: was.ahead } : {}), ...(was?.handedBack ? { handedBack: was.handedBack } : {}),
     ...(was?.project ? { project: was.project } : typeof input.project === "string" && input.project && input.project !== "general" ? { project: input.project } : {}),
     ...jobCost({ model: input.model ?? was?.model, effort: input.effort ?? was?.effort, maxTurns: input.maxTurns ?? was?.maxTurns }),
     ...watch, ...extras,

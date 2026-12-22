@@ -194,3 +194,9 @@ test("a line that runs every hour keeps its rhythm through both passes of a repe
   assert.equal(howe.length, 147);
   assert.equal(runs("*/20 * * * *", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z", "America/New_York").length, 69);
 });
+
+test("a line that names its hours is quiet the second time round, as a time of day is", () => {
+  const at = runs("*/15 0-5 * * *", "2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z", "America/New_York");
+  assert.equal(at.length, 24, "each of its times once");
+  assert.equal(widest(at.slice(0, 24)), 75, "with the repeated hour between two of them");
+});
