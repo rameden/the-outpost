@@ -44,7 +44,7 @@ import { askRun, openAsks } from "./ask.service.js";
 import { answerCard, sendMessage, SENT, steerRun, stopRuns } from "./send.service.js";
 import { besideWork, runningWork, startBeside, stopBeside } from "./queue.service.js";
 import { searchFiles } from "./attachments.service.js";
-import { costOf } from "./costs.service.js";
+import { plainCostOf } from "./costs.service.js";
 import type { AgentResult, Usage } from "./agent.service.js";
 import { history } from "../projects/conversations.service.js";
 import { loadTickets } from "../projects/tickets.service.js";
@@ -362,7 +362,7 @@ const replyOf = (id: string, o: Outcome): VelocityReply => ({
 // On the log under the Outrider's name, for what it cost (the Usage page, their own page).
 function logTurn(asked: string, started: Date, line: string, status: AgentResult["status"], model: string, runtime: Runtime, picked: Picked) {
   try {
-    const costUsd = picked.costUsd ?? (runtime === "api" ? undefined : costOf(model, picked.usage));
+    const costUsd = picked.costUsd ?? (runtime === "api" ? undefined : plainCostOf(model, picked.usage));
     logQuest("velocity", outriderNow().name, asked, started, { text: line, status, turns: 1, usage: picked.usage, model, runtime, ...(costUsd != null ? { costUsd } : {}) });
   } catch { /* the turn still happened */ }
 }

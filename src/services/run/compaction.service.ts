@@ -1,6 +1,7 @@
 import { currentPlan } from "../chatgpt/scope.service.js";
-// Keeping a long run inside its model's context. When the request nears a set share of the
-// context (settings: "compactAt"), the transcript is made smaller in two steps:
+// Keeping a long run inside its model's context, and what it costs in hand. When the request nears a
+// set share of the context (settings: "compactAt"), or on a Claude model the point it's compacted at
+// however much more it could hold (compactsAt, windows.provider.ts), the transcript is made smaller in two steps:
 //   1. Old tool results are cleared in place: no model call. The newest few stay, and so does
 //      everything submit_plan and remember said. Often that's enough.
 //   2. If it isn't, the middle of the transcript is replaced by a summary. The task (the first
@@ -10,8 +11,8 @@ import { currentPlan } from "../chatgpt/scope.service.js";
 //      compaction updates it instead of starting again. If the summariser fails or stalls, a
 //      summary is put together from the transcript itself, so the run never waits on it.
 //
-// Beside the API's own clearing (agent.service.ts, CONTEXT_MANAGEMENT): that drops old tool results on the
-// server from 120k tokens on, and step 1 does the same to the copy kept here, so the two agree.
+// Beside the API's own clearing (agent.service.ts, contextManagement): that drops old tool results on the
+// server from 120k tokens on (80k on Haiku 5.5), and step 1 does the same to the copy kept here, so the two agree.
 // What neither clears (the model's own words, the inputs of its calls) is what step 2 is for.
 // The system prompt isn't touched, so its two cache breakpoints hold; the conversation's cache is
 // rewritten once per compaction, and builds turn by turn again after it.

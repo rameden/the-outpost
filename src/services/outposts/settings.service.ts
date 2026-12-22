@@ -42,7 +42,7 @@ type Settings = {
   runtime?: "claude-code" | "api";
   uploads?: { keepDays?: number }; // delete uploads nothing uses once they're this many days old (uploads.service.ts); never, unless set
   hooks?: unknown[];       // the camp's own hooks, for every conversation: SessionStart, UserPromptSubmit (hooks.service.ts cleans them)
-  compactAt?: number;      // the share of a model's context (0.3 to 0.95) at which a long run's transcript is compacted (compaction.service.ts); 0.7 unless set, 0 for never
+  compactAt?: number;      // the share of a model's context (0.3 to 0.95) at which a long run's transcript is compacted (compaction.service.ts), or sooner on a Claude model (compactsAt, windows.provider.ts); 0.7 unless set, 0 for never
   refusalFallback?: boolean; // on the API: a request a model declines is carried on by another Claude model (on unless false)
   parallel?: number;      // how many expeditions mission control runs at once (the rest wait)
   questsAtOnce?: number;  // how many dispatched quests run at once, across every expedition
@@ -234,6 +234,8 @@ export function setUploadKeepDays(days: number | null) {
 export const refusalFallbackOn = () => read().refusalFallback !== false;
 // The share of the model's context a run may fill before its transcript is compacted
 // (compaction.service.ts). "compactAt": 0 turns it off; anything else is held between 0.3 and 0.95.
+// On a Claude model a run is compacted at 220,000 tokens at the latest (80,000 on Haiku 5.5): of a 1M
+// context even the smallest share is more than that, so there the share only says whether it's done.
 export const DEFAULT_COMPACT_AT = 0.7;
 export function compactAt(): number {
   const v = read().compactAt;

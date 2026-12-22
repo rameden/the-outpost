@@ -29,6 +29,7 @@ import { ProviderError, maySend, otherModel, providerChat } from "../../provider
 import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../providers/acp.provider.js";
 import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient } from "../../providers/anthropic.provider.js";
+import { compactsAt, contextWindow } from "../../providers/windows.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
 import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
@@ -43,7 +44,7 @@ import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
 import { allQuests } from "../../stores/questlog.store.js";
-import { costOf, usd } from "./costs.service.js";
+import { costOf, plainCostOf, searchCost, usageFrom, usd } from "./costs.service.js";
 import { connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { codeMapForRun } from "../code/repomap.service.js";
@@ -87,29 +88,33 @@ let contextForTests: number | null = null;
 export const setContextForTests = (tokens: number | null) => { contextForTests = tokens; };
 const CONTEXT_ELSEWHERE: Record<string, number> = { deepseek: 128_000, gemini: 1_000_000, groq: 128_000, openai: 128_000, openrouter: 32_000 }; // as autoroute.service.ts has them
 
-// Long quests: once a prompt passes 120k tokens, the API clears the oldest tool results (keeping
-// the 8 most recent) so the run doesn't run out of context. clear_at_least stops one-tool-per-turn
-// clears that thrash the prompt cache. Plans and memory writes are never cleared; old dispatch
-// reports may be cleared once past the keep window (they're still in the quest log / session).
-const CONTEXT_MANAGEMENT: Anthropic.Beta.BetaContextManagementConfig = {
+// Long quests: once a prompt passes 120k tokens (80k on Haiku 5.5, whose price goes up past 100k),
+// the API clears the oldest tool results (keeping the 8 most recent) so the run doesn't run out of
+// context. clear_at_least stops one-tool-per-turn clears that thrash the prompt cache. Plans and
+// memory writes are never cleared; old dispatch reports may be cleared once past the keep window
+// (they're still in the quest log / session).
+const contextManagement = (model: string): Anthropic.Beta.BetaContextManagementConfig => ({
   edits: [{
     type: "clear_tool_uses_20250919",
-    trigger: { type: "input_tokens", value: 120_000 },
+    trigger: { type: "input_tokens", value: Math.min(120_000, compactsAt(model) ?? Infinity) },
     keep: { type: "tool_uses", value: 8 },
     clear_at_least: { type: "input_tokens", value: 20_000 },
     exclude_tools: ["submit_plan", "remember"],
   }],
-};
+});
 
 // What one reply cost. Usually the model asked, at its rate. When a fallback served it, each
-// attempt is listed with the model that made it, and is costed at that model's rate.
+// attempt is listed with the model that made it, and is costed at that model's rate. The web searches
+// are counted once, for the whole reply.
 export function replyCost(model: string, turn: Usage, iterations: unknown): number {
   const list = Array.isArray(iterations) ? iterations : [];
   if (!list.some((i: any) => i?.type === "fallback_message")) return costOf(model, turn);
-  return list.reduce((sum: number, i: any) => sum + (typeof i?.model === "string"
-    ? costOf(i.model, { input: i.input_tokens ?? 0, output: i.output_tokens ?? 0, cacheRead: i.cache_read_input_tokens ?? 0, cacheWrite: i.cache_creation_input_tokens ?? 0 })
-    : 0), 0);
+  return list.reduce((sum: number, i: any) => sum + (typeof i?.model === "string" ? costOf(i.model, { ...usageFrom(i), searches: 0 }) : 0), searchCost(turn));
 }
+
+// How much of a reply's cost was for a prompt past the model's price step (none after a fallback,
+// whose attempts each have a model of their own).
+const pastStep = (model: string, turn: Usage, cost: number) => (cost === costOf(model, turn) ? cost - plainCostOf(model, turn) : 0);
 
 // How many turns this agent gets per run: what this one run was given, else your override, else
 // the code default, else 20.
@@ -198,6 +203,7 @@ export type Usage = {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  searches?: number; // web searches the API ran, when there were any (costs.service.ts)
 };
 
 // A run that failed part-way: the error carries what it had done and spent, so it's still logged.
@@ -487,6 +493,7 @@ export async function runAgent(
   const sentTo = (m: string) => trace.sent(m, () => ({ fixed, steady, moving: movingFor(m), tools: defsFor(m) }));
   const ccReplies = new Map<string, { model?: string; stop?: string | null; usage: Usage }>(); // on the subscription: each reply's tokens, for the trace
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let stepUsd = 0;        // how much of what it cost was for prompts past their model's price step
   let lastIn = 0;         // what the last request to the API read in (on the subscription: ccReplies' last)
   let lastText = "";
   let cutoffs = 0;         // replies cut off in a row (one that finishes starts the count again)
@@ -497,10 +504,11 @@ export async function runAgent(
   let fellBack = false;   // another model carried on for at least one reply
   let reviewAtEnd = () => {}; // the learning review, once a run has finished well (set below, with the reviewers)
   const finish = (status: AgentResult["status"], note = ""): AgentResult => {
-    // (After a fallback the tokens were used at two models' rates: the cost worked out reply by reply is the right one.)
+    // (The cost worked out reply by reply is the right one: after a fallback the tokens were used at two
+    // models' rates, and a price that goes up with a prompt's length goes by each request's own.)
     const lastReply = [...ccReplies.values()].at(-1);
     const lastInput = lastReply ? inputSize(lastReply.usage) : lastIn;
-    const result: AgentResult = { text: lastText + note, status, turns: asking ? turn - 1 : turn, usage, ...(lastInput ? { lastInput } : {}), model, effort, ...(fellBack || router ? { costUsd: spentHere } : {}),
+    const result: AgentResult = { text: lastText + note, status, turns: asking ? turn - 1 : turn, usage, ...(lastInput ? { lastInput } : {}), model, effort, ...(fellBack || router || spentHere > 0 ? { costUsd: spentHere } : {}),
       ...(router ? { route: { choice: autoMode(router.mode), steps: router.steps, use: [...router.use.values()] } } : {}) };
     // Every conversation lands in this agent's own session history, so the next one can build on it.
     const asked = requestText(task).replace(/^\(Sent directly by the user[^)]*\)\s*/, "");
@@ -640,13 +648,14 @@ export async function runAgent(
   };
 
   // ---------- Keeping within the context ----------
-  // Looked at before each request (compaction.service.ts): past the set share of the model's context, old
+  // Looked at before each request (compaction.service.ts): past the set share of the model's context, or
+  // on a Claude model past its own point well short of that (compactsAt, windows.provider.ts), old
   // tool results are cleared, and if that isn't enough the middle of the transcript becomes a
   // summary, written on the cheapest route; oversized recent tool results are spilled to files.
   // Independent of compactAt (even when optional compaction is off), every send is checked against
   // the hard ceiling (context minus response reserve): oversized tool results are spilled, and if
   // the request still won't fit, Auto reroutes or the run stops with a clear reason.
-  const contextOf = (m: string) => contextForTests ?? router?.route?.caps.contextTokens ?? (otherModel(m) ? CONTEXT_ELSEWHERE[otherModel(m)!.provider] ?? 32_000 : 200_000);
+  const contextOf = (m: string) => contextForTests ?? router?.route?.caps.contextTokens ?? (otherModel(m) ? CONTEXT_ELSEWHERE[otherModel(m)!.provider] ?? 32_000 : contextWindow(m) ?? 200_000);
   const reserveOf = (m: string, ctx: number) => {
     const maxOut = router?.route?.caps.maxOutput
       ?? (otherModel(m) ? PROVIDER_CAPS[otherModel(m)!.provider]?.maxOutput ?? 8_192 : MAX_TOKENS);
@@ -680,7 +689,7 @@ export async function runAgent(
       return false;
     }
 
-    const limit = Math.min(Math.floor(ctx * share), hardLimit);
+    const limit = Math.min(Math.floor(ctx * share), compactsAt(model) ?? Infinity, hardLimit);
     // Bypass the 15% hysteresis whenever the request is at or over the hard ceiling.
     if (size < limit || (compactedAt && size < compactedAt * 1.15 && !overHard)) return false;
     const fixedPart = size - tokensOf(messages); // the system prompt and the tools: not for compacting
@@ -701,7 +710,7 @@ export async function runAgent(
       // (Every message it replaced is already in the trace, as it was; this is what the model is sent from here on.)
       trace.compacted(messages, { before: done.before, after: done.after, pruned: done.pruned, ...(done.spilled ? { spilled: done.spilled } : {}), summarised: done.summarised });
       saveRun();
-      notice(`The conversation was nearing ${spec.name}'s context limit, so it was made smaller (about ${Math.round(done.before / 1000)}k tokens to ${Math.round(done.after / 1000)}k): ` +
+      notice(`The conversation had grown long for ${spec.name}, so it was made smaller (about ${Math.round(done.before / 1000)}k tokens to ${Math.round(done.after / 1000)}k): ` +
         [
           done.pruned ? `${done.pruned} old tool result${done.pruned === 1 ? "" : "s"} cleared` : "",
           done.spilled ? `${done.spilled} large tool result${done.spilled === 1 ? "" : "s"} saved to file` : "",
@@ -751,7 +760,7 @@ export async function runAgent(
   // One request to the model, as this run sends it: the system prompt, tools, model and effort of
   // the moment. The run's own turns go through here, and so does a learning review (learning.service.ts),
   // which is how the two are sure to send the same thing ahead of the conversation.
-  type Reply = { content: any[]; stop_reason: string | null; model?: string; usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; iterations?: unknown } };
+  type Reply = { content: any[]; stop_reason: string | null; model?: string; usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null; server_tool_use?: { web_search_requests?: number | null } | null; iterations?: unknown } };
   // The models that refused this conversation because of what stands before their thinking: from Fable
   // 5.1 and Opus 5.5 on, a thinking block counts only with the system prompt, tools and messages it was
   // written after, and Opus 5.6 always refuses a request where those changed. A compacted
@@ -780,7 +789,7 @@ export async function runAgent(
       model,
       max_tokens: MAX_TOKENS,
       betas: ["context-management-2025-06-27", ...(fallsBack(model) ? [FALLBACK_BETA] : []), ...(dropsThinking.has(model) ? [BINDING_BETA] : [])],
-      context_management: CONTEXT_MANAGEMENT,
+      context_management: contextManagement(model),
       ...(fallsBack(model) ? { fallbacks: "default" as const } : {}),
       ...(effort ? { output_config: { effort } } : {}),
       ...(dropsThinking.has(model) ? { thinking: DROP_BOUND_THINKING } : {}),
@@ -824,7 +833,7 @@ export async function runAgent(
       ask: async (msgs) => {
         const by = model;
         const r = await send(msgs);
-        const u = { input: r.usage.input_tokens, output: r.usage.output_tokens, cacheRead: r.usage.cache_read_input_tokens ?? 0, cacheWrite: r.usage.cache_creation_input_tokens ?? 0 };
+        const u = usageFrom(r.usage);
         return { content: afterFallback(r.content).content, stop_reason: r.stop_reason, usage: u, costUsd: replyCost(by, u, r.usage.iterations) };
       },
     }, snapshot, already);
@@ -1117,22 +1126,20 @@ export async function runAgent(
       add(reply);
       asking = false;
       resultsOnly = false;
-      const turnUsage = {
-        input: resp.usage.input_tokens,
-        output: resp.usage.output_tokens,
-        cacheRead: resp.usage.cache_read_input_tokens ?? 0,
-        cacheWrite: resp.usage.cache_creation_input_tokens ?? 0,
-      };
+      const turnUsage = usageFrom(resp.usage);
       usage.input += turnUsage.input;
       usage.output += turnUsage.output;
       usage.cacheRead += turnUsage.cacheRead;
       usage.cacheWrite += turnUsage.cacheWrite;
+      if (turnUsage.searches) usage.searches = (usage.searches ?? 0) + turnUsage.searches;
       lastIn = inputSize(turnUsage);
       const cost = replyCost(model, turnUsage, resp.usage.iterations);
+      const step = pastStep(model, turnUsage, cost);
       spentHere += cost;
+      stepUsd += step;
       trace.turn({ turn, model, ...(effort ? { effort } : {}), stop: resp.stop_reason, usage: turnUsage, costUsd: cost, ms: Date.now() - askedAt, ...sentTo(model),
         ...(resp.model && resp.model !== model ? { answeredBy: resp.model } : {}), ...(fellBack ? { fellBack: true } : {}) });
-      if (router && route) router.account(route, cost, turnUsage.input + turnUsage.cacheRead + turnUsage.cacheWrite, turnUsage.output);
+      if (router && route) router.account(route, cost, turnUsage.input + turnUsage.cacheRead + turnUsage.cacheWrite, turnUsage.output, { stepUsd: step, searchUsd: searchCost(turnUsage) });
       if (ledger) ledger.spent += cost;
 
       const text = resp.content
@@ -1282,7 +1289,7 @@ export async function runAgent(
       const tier = tierOf(model);
       logOutcome({ task: `${thread ?? currentExpeditionId() ?? "solo"}:${spec.id}`, run: runId, agent: spec.id, mode: "manual", status: r.status, ok: r.status === "done", ...(grade ? { grade } : {}),
         seconds: Math.round((Date.now() - startedAt) / 1000), usd: total, switches: 0, family,
-        routes: [{ route: id, usd: total, input: usage.input + usage.cacheRead + usage.cacheWrite, output: usage.output, turns: r.turns }] });
+        routes: [{ route: id, usd: total, input: usage.input + usage.cacheRead + usage.cacheWrite, output: usage.output, turns: r.turns, ...(stepUsd > 0 ? { stepUsd } : {}), ...(usage.searches ? { searchUsd: searchCost(usage) } : {}) }] });
       if (grade && tier) noteOutcome({ id, tier, effort }, family, difficulty, grade);
     } catch { /* the log is a record, never a reason to fail a run */ }
   };

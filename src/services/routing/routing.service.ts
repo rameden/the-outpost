@@ -10,7 +10,7 @@
 // routes, with their own cost, speed and odds of finishing the task.
 
 import type { Effort } from "../outposts/settings.service.js";
-import type { Rate } from "../run/costs.service.js";
+import { rateAt, type Rate } from "../run/costs.service.js";
 
 // ---------- What you picked ----------
 export type AutoPreference = "economy" | "balanced" | "quality";
@@ -466,17 +466,19 @@ function rateFor(r: Route, policy: Policy): { rate: Rate; known: boolean } {
 }
 // Past this many parts a plan is just more of the same to the lead, not more turns each.
 const MAX_PARTS = 20;
-// One attempt at the task on this route: turns × (new input at full price, the rest from cache, output).
+// One attempt at the task on this route: turns × (new input at full price, the rest from cache, output),
+// each turn at the price for a prompt of its length.
 function attempt(r: Route, p: TaskProfile, policy: Policy): { usd: number; seconds: number; known: boolean } {
-  const { rate, known } = rateFor(r, policy);
+  const { rate: ordinary, known } = rateFor(r, policy);
   const eff = r.effort ? policy.effort[r.effort] : policy.effort.medium;
   const turns = Math.max(1, Math.round(policy.turns[p.family] * (1 + p.difficulty) + (policy.turnsPerPart ?? 0) * Math.min(MAX_PARTS, p.parts ?? 0)));
   const out = policy.outputPerTurn[p.family] * eff.cost;
-  const cacheRead = rate.cacheRead ?? rate.input * 0.1;
   let usd = 0;
   for (let t = 0; t < turns; t++) {
     const cached = t === 0 ? 0 : p.needs.requestTokens + policy.growthPerTurn * (t - 1);
     const fresh = t === 0 ? p.needs.requestTokens : policy.growthPerTurn;
+    const rate = rateAt(ordinary, cached + fresh);
+    const cacheRead = rate.cacheRead ?? rate.input * 0.1;
     usd += (fresh * rate.input * (t === 0 ? 1.25 : 1) + cached * cacheRead + out * rate.output) / 1_000_000;
   }
   const tier = policy.priors[r.tier];
@@ -485,7 +487,7 @@ function attempt(r: Route, p: TaskProfile, policy: Policy): { usd: number; secon
 }
 // Reading the transcript so far again on another route: no cache to start from.
 export function replayUsd(r: Route, tokens: number, policy: Policy = POLICY): number {
-  return (tokens * rateFor(r, policy).rate.input) / 1_000_000;
+  return (tokens * rateAt(rateFor(r, policy).rate, tokens).input) / 1_000_000;
 }
 
 // The expected cost of a task on one route, counting the chance it needs rescuing.
