@@ -361,7 +361,8 @@ test("set in the environment, that token is used and the store isn't asked for o
   try {
     assert.equal(j.jiraStatus().source, "environment");
     assert.equal((await j.readIssue("MP-1")).key, "MP-1");
-    assert.deepEqual(seen, [basic(TWO)]);
+    // (Every call, the one that asks Jira who you are included: whose words are whose is said in what's read.)
+    assert.deepEqual([...new Set(seen)], [basic(TWO)]);
     assert.equal(k.gets + k.sets, 0);
     assert.equal(redact(`sent ${TWO}`), "sent [redacted:jira-token]");
   } finally { for (const name of ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]) delete process.env[name]; }

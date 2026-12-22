@@ -25,7 +25,7 @@ export function Triggers({ S, refresh }: Panel) {
   return (
     <div className="wiki-group">
       <SettingsSub>Triggers</SettingsSub>
-      <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket or a Linear issue matches a filter, or one of your own pull requests gets new feedback. On GitHub, only what you or the repository's owner, members and collaborators write starts anything; an issue or a comment from anyone else is listed on the trigger for you to read. Jira tickets and Linear issues start work whoever wrote them, and whoever commented on them is read too. Nobody is at the page when one fires, so it runs as a scheduled job does: its plan goes ahead, and anything that would need your yes (a command outside the sandbox, a post on GitHub, a connector write) isn't done but said in its report, in the conversation. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
+      <p className="panel-note">Start a conversation when a GitHub issue gets a label, a Jira ticket or a Linear issue matches a filter, or one of your own pull requests gets new feedback. On GitHub, only what you or the repository's owner, members and collaborators write starts anything; an issue or a comment from anyone else is listed on the trigger for you to read. On Jira and Linear, only a ticket that you or the people you've listed wrote starts anything (Connectors, under each: Whose tickets count; nobody but you until you add someone), and only what you and they wrote in it is read; any other is listed on the trigger with why. Nobody is at the page when one fires, so it runs as a scheduled job does: its plan goes ahead, and anything that would need your yes (a command outside the sandbox, a post on GitHub, a connector write) isn't done but said in its report, in the conversation. {cap(w("hq"))} checks every five minutes while it's open; what's already there when you add a trigger isn't started.</p>
       {list.length > 0 && (
         <ul className="list">
           {list.map((t, i) => (
@@ -49,7 +49,11 @@ export function Triggers({ S, refresh }: Panel) {
                     actions={<Button small onClick={() => act(t.name, "clear")}>Clear</Button>}>
                     <ul>{t.gaveUp.map((g) => <li key={g.id}>{g.url ? <a href={g.url} target="_blank" rel="noreferrer">{g.id}</a> : g.id}{g.title && g.title !== g.id ? ` (${g.title})` : ""}, {when(g.at)}: {g.why}</li>)}</ul>
                   </Banner> : null}
-                  {t.outside?.length ? <Banner title="From outside the repository, so not acted on:"
+                  {t.outside?.length && (t.kind === "jira" || t.kind === "linear") ? <Banner title={`Left alone, since only what you and the people you've listed for ${t.kind === "jira" ? "Jira" : "Linear"} wrote starts work:`}
+                    actions={<Button small onClick={() => act(t.name, "clear")}>Clear</Button>}>
+                    <ul>{t.outside.map((o) => <li key={o.id}><a href={o.url} target="_blank" rel="noreferrer">{o.on}</a>{o.why ? `: ${o.why}` : ""}{o.at ? `, ${when(o.at)}` : ""}</li>)}</ul>
+                    <div className="meta">Ask for one yourself if you want the work. To have someone's count from now on, add them under Connectors → {t.kind === "jira" ? "Jira" : "Linear"} → Whose {t.kind === "jira" ? "tickets" : "issues"} count.</div>
+                  </Banner> : t.outside?.length ? <Banner title="From outside the repository, so not acted on:"
                     actions={<Button small onClick={() => act(t.name, "clear")}>Clear</Button>}>
                     <ul>{t.outside.map((o) => <li key={o.id}><a href={o.url} target="_blank" rel="noreferrer">{o.what === "issue" ? `Issue ${o.on}` : o.n && o.n > 1 ? `${o.n} comments on ${o.on}` : `A comment on ${o.on}`}</a>{o.n && o.n > 1 ? ", the latest" : ""} by {o.who}{o.at ? `, ${when(o.at)}` : ""}</li>)}</ul>
                   </Banner> : null}
