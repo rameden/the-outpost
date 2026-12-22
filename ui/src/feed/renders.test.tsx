@@ -35,6 +35,8 @@ import { App } from "../app/App.tsx";
 import { Feed } from "./Feed.tsx";
 import { createFeedStore, type FeedStore } from "./store.ts";
 import { markFindings } from "../stores/findings.store.ts";
+import { usePast } from "./conversation.ts";
+import { answerTo } from "./past.fixtures.ts";
 
 vi.mock("@xterm/xterm", () => ({ Terminal: class { options = {}; loadAddon() {} open() {} focus() {} dispose() {} write() {} reset() {} onData() { return { dispose() {} }; } } }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
@@ -235,5 +237,34 @@ describe("everything that changes in place is drawn", () => {
     expect(box().disabled).toBe(false);
     act(() => markFindings([{ title: "Null check missing in 0", severity: "blocker", file: "src/0.ts", line: 12, detail: "" }], "sent"));
     expect(open.container.querySelector(".finding")!.textContent).toContain("sent");
+  });
+});
+
+// A long conversation is read a part at a time (past.ts). The runs Load older reads back are drawn;
+// the ones already there are the same cards as before, and aren't.
+describe("what Load older draws", () => {
+  const nothing = () => {}; // (the same function each draw, as the page's own are: a new one would draw every item again)
+  const long = { kind: "conversation", id: "long" } as const;
+  function Long({ store }: { store: FeedStore }) {
+    const past = usePast("long");
+    return <Feed store={store} onReply={nothing} onExample={nothing} view={long} past={past.items} reading={past} />;
+  }
+
+  test("the thirty runs read back, and none of the thirty already on the page", async () => {
+    vi.stubGlobal("fetch", vi.fn((path: string) => (path.startsWith("/api/conversation?id=long")
+      ? Promise.resolve(new Response(JSON.stringify(answerTo(path, 90, { thread: "long" }))))
+      : new Promise(() => {}))));
+    const page = render(<Long store={createFeedStore()} />);
+    const rows = () => page.container.querySelectorAll("article.exp").length;
+    for (let i = 0; i < 20 && rows() < 30; i++) await settle(50);
+    expect(rows()).toBe(30);
+    await settle();
+    drawn.clear();
+    act(() => { page.container.querySelector<HTMLButtonElement>(".feed-older button")!.click(); });
+    for (let i = 0; i < 20 && rows() < 60; i++) await settle(50);
+    expect(rows()).toBe(60);
+    const most = [...drawn].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, n]) => `${name} ${n}`).join(", ");
+    expect(drawn.get("ExpeditionCard"), most).toBe(30);
+    expect(drawn.get("NodeView") ?? 0, most).toBeLessThanOrEqual(60); // each new run's card and its answer
   });
 });
