@@ -18,7 +18,7 @@ import { useHandled } from "../stores/findings.store.ts";
 import { useFeed, type FeedStore } from "./store.ts";
 import { OLDER_KEEP_RUNS, useOlder } from "./older.ts";
 import { Nodes, type OnReply } from "./Nodes.tsx";
-import { arrivals, findingsNow, messageIds, reviewsIn, runningIn, type Arrival } from "./findingsDock.ts";
+import { arrivals, findingsNow, messageIds, reviewsIn, runningIn, type Arrival, type FindingNow } from "./findingsDock.ts";
 
 import { w, a as an } from "../utils/words.ts";
 // Also what Today offers a newcomer to try (components/Home.tsx).
@@ -80,7 +80,9 @@ export function Feed({ store, onReply, onExample, view = EVERYTHING, past = NO_P
   }, [view, live, past, older.cards]);
   const inRepo = useMemo(() => worksInRepo(items), [items]);
   const handled = useHandled();
-  const findings = useMemo(() => findingsNow(reviewsIn(items), handled, runningIn(items).size > 0), [items, handled]);
+  // (Made again only when what's become of one changes, as with the runs below, so the reviews aren't drawn again.)
+  const findingsKey = useMemo(() => JSON.stringify([...findingsNow(reviewsIn(items), handled, runningIn(items).size > 0)]), [items, handled]);
+  const findings = useMemo(() => new Map<string, FindingNow>(JSON.parse(findingsKey)), [findingsKey]);
   // In a conversation: its runs in order, so a message can be changed and sent again from where it was.
   // (Made again only when that changes, not with every word streamed in, so the messages aren't drawn again.)
   const runsKey = view.kind !== "conversation" ? "" : items.flatMap((n) => (n.kind === "exp" ? [`${n.expId}${n.end ? "" : "*"}`] : [])).join(" ");
