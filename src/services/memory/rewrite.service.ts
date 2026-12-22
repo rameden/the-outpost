@@ -16,9 +16,15 @@ import { today } from "../../utils/helpers.js";
 
 // A copy of a file before a rewrite: <file>.<time>.bak, the newest BACKUPS kept.
 const BACKUPS = 5;
+const backupName = (base: string) => new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(\\d{4}-\\d{2}-\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})-(\\d{3})Z\\.bak$`);
+// The copies kept of a file, oldest first.
+export function backupsOf(path: string): string[] {
+  const dir = posix.dirname(path), named = backupName(posix.basename(path));
+  try { return readdirSync(dir).filter((f) => named.test(f)).sort().map((f) => posix.join(dir, f)); } catch { return []; }
+}
 export function backUp(path: string, text: string) {
   const dir = posix.dirname(path), base = posix.basename(path);
-  const named = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.(\\d{4}-\\d{2}-\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})-(\\d{3})Z\\.bak$`);
+  const named = backupName(base);
   const have = readdirSync(dir).filter((f) => named.test(f)).sort();
   // Names sort by time. The new one is stamped after the newest there, even one stamped ahead of the
   // clock (it was set back since), so the order holds and the oldest is the one let go.

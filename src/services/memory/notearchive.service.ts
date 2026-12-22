@@ -135,7 +135,12 @@ export function archiveDue(now = Date.now(), o: { recalls?: readonly Recall[] } 
       if (list.length < ASK_MAX) { list.push(n); ask.set(n.where, list); } else { waiting++; why = `no more than ${ASK_MAX} notes of a place are put to you in a night`; }
       continue;
     }
-    if (archiveNote(n.where, n.row, n.why, dayOf(new Date(now)))) { archived.push(n); continue; }
+    // An archive that can't be written leaves the note where it was (keeping.service.ts's shelve): the
+    // rest wait, and the night still reports the ones already moved.
+    let moved: ReturnType<typeof archiveNote>;
+    try { moved = archiveNote(n.where, n.row, n.why, dayOf(new Date(now))); }
+    catch (e) { waiting = due.length - i; why = `the archive of ${nameOf(n.where)} couldn't be written (${String((e as Error)?.message ?? e)})`; break; }
+    if (moved) { archived.push(n); continue; }
     // A line gone since it was read isn't a reason to stop; anything else holding it back is.
     if (textOf(n.where).split("\n").some((r) => r.trim() === n.row)) { waiting = due.length - i; why = "the levels held it back"; break; }
   }

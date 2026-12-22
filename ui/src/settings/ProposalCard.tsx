@@ -130,6 +130,7 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
   const cut = !!p.limit && p.before.length > p.limit;
   const over = p.limit ? text.trim().length - p.limit : 0;
   const leftOut = p.leftOut ?? [];
+  const unread = p.unread ?? 0, prose = p.prose ?? [];
   return (
     <Card label={`A shorter version of ${p.name}`} title={`Tidy ${p.name}?`} error={error}
       meta={`${was.length} lines to ${now.length} · ${p.before.length.toLocaleString()} characters to ${text.length.toLocaleString()}${cut ? ` · a prompt loads ${p.limit!.toLocaleString()}` : ""}`}
@@ -144,8 +145,19 @@ function NoteCard({ p, refresh }: { p: Exclude<Proposal, { kind: "rule" | "archi
           <ul className="mem-left">{leftOut.map((l, i) => <li key={i}>{l.replace(/^-\s*/, "")}</li>)}</ul>
         </MemWarn>
       )}
-      {over > 0 && <MemWarn>As edited, this is {over.toLocaleString()} characters over what a prompt loads: the oldest lines would be loaded only when a request is about them.</MemWarn>}
-      <DraftDiff before={p.before} text={text} onText={setText} name={p.name} field={`The tidied ${p.name}`} rows={Math.min(12, Math.max(4, now.length + 1))} open={leftOut.length > 0} />
+      {unread > 0 && (
+        <MemWarn>
+          This was too long to read in one go, so only the newest lines were tidied. The {unread === 1 ? "oldest note wasn't read and stays as it is" : `${unread.toLocaleString()} oldest notes weren't read and stay as they are`}, above the tidied ones: tidy again afterwards to go through {unread === 1 ? "it" : "them"}.
+        </MemWarn>
+      )}
+      {prose.length > 0 && (
+        <MemWarn>
+          A tidied version is dated notes only, so {prose.length === 1 ? "this line, which isn't one, is" : `these ${prose.length} lines, which aren't notes, are`} not in it. Put back what you'd rather keep:
+          <ul className="mem-left">{prose.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        </MemWarn>
+      )}
+      {over > 0 && !unread && <MemWarn>As edited, this is {over.toLocaleString()} characters over what a prompt loads: the oldest lines would be loaded only when a request is about them.</MemWarn>}
+      <DraftDiff before={p.before} text={text} onText={setText} name={p.name} field={`The tidied ${p.name}`} rows={Math.min(12, Math.max(4, now.length + 1))} open={leftOut.length > 0 || prose.length > 0} />
     </Card>
   );
 }
