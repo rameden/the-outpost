@@ -55,7 +55,7 @@ test("a server that never stops paging is stopped at the limit", async () => {
   const c = await card("endless");
   // (An earlier status check connected it with its own four, so these are all new, and held.)
   assert.deepEqual([c.changes?.length, c.cut?.[0].read], [2000, 2000]);
-  assert.match(c.cut![0].why, /more than 2,000/);
+  assert.match(c.cut![0].why, /said there was more after the first 2,000/);
   assert.equal(things.seen.pages.filter((p: string) => p.startsWith("tools")).length, 4);
 });
 

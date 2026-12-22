@@ -20,18 +20,22 @@ export async function pages<T>(
   let cursor = first.nextCursor;
   const cut = (why: string): Paged<T> => ({ items: items.slice(0, o.most), cut: why });
   for (let asked = 1; cursor; asked++) {
-    if (items.length >= o.most) return cut(`it has more than ${o.most.toLocaleString("en-US")}`);
+    if (items.length > o.most) break;
+    // (Another page was offered, not seen: it may be an empty one.)
+    if (items.length === o.most) return cut(`it said there was more after the first ${o.most.toLocaleString("en-US")}, the most that are read`);
     if (seen.has(cursor)) return cut("it went round in a circle, handing back a page it had already given");
     if (asked >= PAGES_MOST) return cut(`it was still going after ${PAGES_MOST} pages`);
     if (now() - from > o.within) return cut("it was taking too long to send the rest");
     seen.add(cursor);
-    let page: { items: T[]; nextCursor?: string };
-    try { page = await next(cursor); } catch (e) {
+    try {
+      const page = await next(cursor);
+      const more = [...page.items]; // all of it or none: a page that isn't a list is one that failed
+      for (const item of more) items.push(item);
+      cursor = page.nextCursor;
+    } catch (e) {
       if (o.fatal?.(e)) throw e;
       return cut("it didn't give the next page when asked");
     }
-    for (const item of page.items) items.push(item);
-    cursor = page.nextCursor;
   }
   return items.length > o.most ? cut(`it has more than ${o.most.toLocaleString("en-US")}`) : { items };
 }

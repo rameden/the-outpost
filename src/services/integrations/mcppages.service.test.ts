@@ -37,11 +37,16 @@ test("a page marker given before ends the list, one page back or several", async
 test("a list as long as the limit is whole; one longer, on one page or more, is cut and says so", async () => {
   const ten = Array.from({ length: 10 }, (_, i) => i);
   assert.deepEqual(await pages(async () => ({ items: ten }), LIMITS), { items: ten });
-  for (const page of [{ items: [...ten, 10] }, { items: ten, nextCursor: "more" }]) {
+  for (const page of [{ items: [...ten, 10] }, { items: [...ten, 10], nextCursor: "more" }]) {
     const r = await pages(async () => page, LIMITS);
     assert.deepEqual(r.items, ten);
     assert.match(r.cut!, /more than 10/);
   }
+  // Exactly the limit, with another page offered: whether anything is on it isn't known.
+  const offered = await pages(async () => ({ items: ten, nextCursor: "more" }), LIMITS);
+  assert.deepEqual(offered.items, ten);
+  assert.match(offered.cut!, /said there was more after the first 10\b/);
+  assert.doesNotMatch(offered.cut!, /more than/);
 });
 
 test("no other page is asked for once it has taken too long", async () => {
@@ -58,4 +63,12 @@ test("the first page's failure is the list's; a later one leaves what came befor
   assert.deepEqual(r.items, [1]);
   assert.match(r.cut!, /didn't give the next page/);
   await assert.rejects(pages(later, { ...LIMITS, fatal: () => true }), /lost/);
+});
+
+test("a later page that isn't a list is one that failed: what came before it is kept", async () => {
+  for (const items of [undefined, null, 7, {}]) {
+    const r = await pages(async (c?: string) => (c ? { items: items as any } : { items: [1, 2], nextCursor: "b" }), LIMITS);
+    assert.deepEqual(r.items, [1, 2]);
+    assert.match(r.cut!, /didn't give the next page/);
+  }
 });
