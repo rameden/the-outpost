@@ -1,6 +1,9 @@
 // Every place on the page the perf run looks for, in one list: selectors.test.ts holds each one to
 // the page's own source, so a class that's renamed fails `npm test` and not only a run weeks later.
-// Nothing in perf.ts, page.ts or inject.ts names a class or an id of the page itself.
+// Nothing in perf.ts, page.ts or inject.ts names a class or an id of the page itself. Three things they
+// find another way aren't here, so no test holds them: the switch steps' button or link in the list,
+// by the conversation's title; the star chart's outpost, by its text; and a conversation's last row,
+// by the mark the seed puts in a `code` (inject.ts). The run fails by name when it can't find one.
 
 // The message box, the feed, and what stands in for a view while its script is fetched.
 export const COMPOSER = ".pc-composer [contenteditable]:not([contenteditable='false'])";

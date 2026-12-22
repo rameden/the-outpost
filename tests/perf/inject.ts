@@ -21,10 +21,11 @@ export const INJECT = String.raw`(() => {
   const P = window.__perf = {
     injected: 0, commits: 0, rendered: 0, walk: false, walkMs: 0,
     mut: { records: 0, added: 0, removed: 0, attrs: 0, text: 0 },
-    long: [], fcp: 0, lcp: 0, events: [],
+    long: [], fcp: null, lcp: null, events: [],
+    absent: {}, walkFailed: false, // what this browser doesn't report, and a tree that couldn't be read: neither is a 0
     frames: { on: false, n: 0, over50: 0, worst: 0, last: 0 },
     composerAt: 0, lastRowSeen: 0, lastRowAt: 0, lastRowEl: null,
-    reset() { this.commits = 0; this.rendered = 0; this.walkMs = 0; this.mut = { records: 0, added: 0, removed: 0, attrs: 0, text: 0 }; this.events = []; this.long = []; this.inputs = []; },
+    reset() { this.commits = 0; this.rendered = 0; this.walkFailed = false; this.walkMs = 0; this.mut = { records: 0, added: 0, removed: 0, attrs: 0, text: 0 }; this.events = []; this.long = []; this.inputs = []; },
   };
   const MARK = ${JSON.stringify(LAST_ROW)};
   const COMPOSER = ${JSON.stringify(COMPOSER)};
@@ -34,6 +35,7 @@ export const INJECT = String.raw`(() => {
   const rendered = (root) => {
     let n = 0, seen = 0;
     const stack = [root.current];
+    if (typeof root.current.tag !== "number" || typeof root.current.flags !== "number") throw new Error("not the tree this reads");
     while (stack.length && seen < 2000000) {
       const f = stack.pop(); seen++;
       const alt = f.alternate;
@@ -49,7 +51,7 @@ export const INJECT = String.raw`(() => {
     inject(r) { const id = renderers.size + 1; renderers.set(id, r); P.injected++; return id; },
     onCommitFiberRoot(_id, root) {
       P.commits++;
-      if (P.walk) { const t = performance.now(); try { P.rendered += rendered(root); } catch {} P.walkMs += performance.now() - t; }
+      if (P.walk) { const t = performance.now(); try { P.rendered += rendered(root); } catch { P.walkFailed = true; } P.walkMs += performance.now() - t; }
     },
     onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, onScheduleFiberRoot() {}, setStrictMode() {}, checkDCE() {},
     on() {}, off() {}, sub() { return () => {}; }, emit() {},
@@ -76,7 +78,7 @@ export const INJECT = String.raw`(() => {
   mo.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
 
   // ---- Paints, long tasks, input
-  const watch = (type, f, more = {}) => { try { new PerformanceObserver((l) => l.getEntries().forEach(f)).observe({ type, buffered: true, ...more }); } catch {} };
+  const watch = (type, f, more = {}) => { if (!PerformanceObserver.supportedEntryTypes.includes(type)) { P.absent[type] = true; return; } try { new PerformanceObserver((l) => l.getEntries().forEach(f)).observe({ type, buffered: true, ...more }); } catch { P.absent[type] = true; } };
   watch("paint", (e) => { if (e.name === "first-contentful-paint") P.fcp = e.startTime; });
   watch("largest-contentful-paint", (e) => { P.lcp = e.startTime; });
   watch("longtask", (e) => { P.long.push({ start: e.startTime, dur: e.duration }); });
@@ -86,7 +88,7 @@ export const INJECT = String.raw`(() => {
   // (this one, which listens first), paint until the frame after the page has handled it.
   P.inputs = [];
   const onInput = (e) => {
-    const rec = { name: e.type, key: e.key || "", at: e.timeStamp, delay: performance.now() - e.timeStamp, paint: 0 };
+    const rec = { name: e.type, key: e.key || "", at: e.timeStamp, delay: performance.now() - e.timeStamp, paint: null };
     P.inputs.push(rec);
     requestAnimationFrame(() => setTimeout(() => { rec.paint = performance.now() - rec.at; }, 0));
   };
