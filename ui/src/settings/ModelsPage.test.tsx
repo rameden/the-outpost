@@ -6,7 +6,7 @@ import type { CampState, ProviderState } from "../types/camp.ts";
 import { ConfirmHost } from "../components/Confirm.tsx";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
-import { OwnerModels } from "./PlanPilot.tsx";
+import { OwnerModels } from "./OwnerModels.tsx";
 import { stubSettings } from "../../../tests/helpers/chatgpt-plan.ts";
 
 const posts: { path: string; body: any }[] = [];

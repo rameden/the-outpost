@@ -14,6 +14,7 @@ import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.
 import { CLAUDE_SETTINGS_PATH, claudeHooksOf } from "../services/run/claudehooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
 import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
+import { indexBuilding, indexTrouble } from "../services/memory/searchindex.service.js";
 import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
 import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
@@ -30,7 +31,7 @@ import { flag, optionalText, sent, text, whole } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 import { warmLinked } from "../services/code/repomap.service.js";
-import { lspOn } from "../services/code/lsp.service.js";
+import { lspOn, lspTryAgain } from "../services/code/lsp.service.js";
 
 
 // A project archived: its rules go to the rule archive with it, at once (ruleopt.service.ts).
@@ -84,7 +85,11 @@ export const projectsRoutes: Route[] = [
 
   // Conversations that mention the words, in their title, requests, or answers.
   get("/api/history/search", ({ res, url }) => {
-    return send(res, 200, { results: searchConversations(String(url.searchParams.get("q") ?? "")) });
+    const results = searchConversations(String(url.searchParams.get("q") ?? ""));
+    // building: these are from reading the runs as they are, so ones that hold the words in another order may be missing.
+    // trouble: so are these, because the index couldn't be built or used, and why.
+    const trouble = indexTrouble();
+    return send(res, 200, { results, ...(indexBuilding() ? { building: true } : trouble ? { trouble } : {}) });
   }),
 
   get("/api/conversation", ({ res, url }) => {
@@ -244,7 +249,7 @@ export const projectsRoutes: Route[] = [
     const loosens = (on && !lspOn(link)) || (withoutSandbox && !link.lsp?.withoutSandbox);
     if (loosens && !fromHere(req)) throw refuse(403, onlyHere("A folder's language servers are turned on", "From here you can turn them off."));
     const ok = setLinkLsp(body.name, { on, withoutSandbox });
-    if (ok) emit({ type: "changed", what: "links" });
+    if (ok) { lspTryAgain(link.name); emit({ type: "changed", what: "links" }); }
     return send(res, ok ? 200 : 404, { ok });
   }),
   // Trusting the hooks a repository declares in .outpost/hooks.json (or, from "claude", the Claude

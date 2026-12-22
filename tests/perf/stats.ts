@@ -18,6 +18,10 @@ export type Metric = {
   note?: string;
 };
 
+// A step that failed, and in which pass.
+export type Failure = { pass: number; step: string; why: string };
+export const failureLine = (f: Failure) => `${f.pass ? `pass ${f.pass}: ` : ""}"${f.step}" failed: ${f.why}`;
+
 // A run on disk: notes/hardening/perf/<date>-<commit>.json.
 export type Run = {
   version: 1;
@@ -29,11 +33,22 @@ export type Run = {
   machine: Record<string, unknown>;
   load: { before: number[]; passes: { start: number; end: number }[]; max: number };
   comparable: boolean;       // false when a pass started with the machine's load (1 minute) over LOAD_LIMIT
-  notes: string[];           // anything the run says about itself: what it left out, what failed
+  notes: string[];           // anything the run says about itself: what it left out
+  failures?: Failure[];      // the steps that failed; a file from before this field has them in its notes (failuresOf)
   metrics: Record<string, Metric>;
 };
 
 export const LOAD_LIMIT = 5;
+
+// What failed in a run. Files written before `failures` was kept say it in their notes, in failureLine's words.
+export function failuresOf(run: Pick<Run, "notes" | "failures">): Failure[] {
+  if (run.failures) return run.failures;
+  return (run.notes ?? []).flatMap((n): Failure[] => {
+    const m = /^pass (\d+): "(.+?)" failed: ([\s\S]*)$/.exec(n);
+    if (m) return [{ pass: Number(m[1]), step: m[2], why: m[3] }];
+    return n.startsWith("the run stopped: ") ? [{ pass: 0, step: "the run", why: n }] : [];
+  });
+}
 
 // The value at fraction p of the sorted samples, read between neighbours (the same rule as numpy's default).
 export function quantile(sorted: number[], p: number): number {
@@ -73,16 +88,27 @@ export function pastSpread(before: Pick<Metric, "median" | "min" | "max">, after
 }
 
 export type Verdict = "better" | "worse" | "same" | "new" | "gone" | "—";
-export type Row = { key: string; unit: string; before: number | null; after: number | null; change: number | null; pct: number | null; past: boolean; verdict: Verdict };
+export type Row = { key: string; unit: string; before: number | null; after: number | null; change: number | null; pct: number | null; past: boolean; verdict: Verdict; short: string };
 
-export function compareRuns(a: Pick<Run, "metrics">, b: Pick<Run, "metrics">): Row[] {
+type Measured = Pick<Run, "metrics"> & { passes?: number };
+// How many of the passes that should have taken a number did, when some didn't ("1 of 5"); "" when all did.
+// The soak is run in the last pass only.
+function shortOf(key: string, run: Measured): string {
+  if (run.passes === undefined) return "";
+  const want = key.startsWith("soak.") ? 1 : run.passes, got = run.metrics[key]?.samples.length ?? 0;
+  return got < want ? `${got} of ${want}` : "";
+}
+
+export function compareRuns(a: Measured, b: Measured): Row[] {
   const keys = [...new Set([...Object.keys(a.metrics), ...Object.keys(b.metrics)])].sort();
   return keys.map((key): Row => {
     const x = a.metrics[key], y = b.metrics[key];
     const ok = (m?: Metric) => !!m && Number.isFinite(m.median);
-    if (!ok(x) && !ok(y)) return { key, unit: (x ?? y)!.unit, before: null, after: null, change: null, pct: null, past: false, verdict: "—" };
-    if (!ok(x)) return { key, unit: y!.unit, before: null, after: y!.median, change: null, pct: null, past: false, verdict: "new" };
-    if (!ok(y)) return { key, unit: x!.unit, before: x!.median, after: null, change: null, pct: null, past: false, verdict: "gone" };
+    const sa = shortOf(key, a), sb = shortOf(key, b);
+    const short = sa || sb ? `${sa || "all"} → ${sb || "all"}` : "";
+    if (!ok(x) && !ok(y)) return { key, unit: (x ?? y)!.unit, before: null, after: null, change: null, pct: null, past: false, verdict: "—", short };
+    if (!ok(x)) return { key, unit: y!.unit, before: null, after: y!.median, change: null, pct: null, past: false, verdict: "new", short };
+    if (!ok(y)) return { key, unit: x!.unit, before: x!.median, after: null, change: null, pct: null, past: false, verdict: "gone", short };
     const change = y!.median - x!.median;
     const past = pastSpread(x!, y!);
     const better = (y!.better ?? x!.better) === "higher" ? change > 0 : change < 0;
@@ -90,20 +116,43 @@ export function compareRuns(a: Pick<Run, "metrics">, b: Pick<Run, "metrics">): R
       key, unit: y!.unit, before: x!.median, after: y!.median,
       change: Math.round(change * 1000) / 1000,
       pct: x!.median !== 0 ? Math.round((change / Math.abs(x!.median)) * 1000) / 10 : null,
-      past, verdict: !past ? "same" : better ? "better" : "worse",
+      past, verdict: !past ? "same" : better ? "better" : "worse", short,
     };
   });
 }
 
 const num = (x: number | null) => (x === null ? "—" : Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(2));
-// The comparison as a plain table, one line a number: before, after, the change, and whether it's past the spread.
+// The comparison as a plain table, one line a number: before, after, the change, whether it's past the
+// spread, and, for a number some passes didn't take, how many did in each run.
 export function formatCompare(rows: Row[], o: { onlyMoved?: boolean } = {}): string {
   const shown = o.onlyMoved ? rows.filter((r) => r.past || r.verdict === "new" || r.verdict === "gone") : rows;
-  const head = ["metric", "unit", "before", "after", "change", "%", "past spread"];
-  const body = shown.map((r) => [r.key, r.unit, num(r.before), num(r.after), r.change === null ? "—" : (r.change > 0 ? "+" : "") + num(r.change), r.pct === null ? "—" : `${r.pct > 0 ? "+" : ""}${r.pct}%`, r.past ? r.verdict : r.verdict === "same" ? "no" : r.verdict]);
+  const head = ["metric", "unit", "before", "after", "change", "%", "past spread", "passes short"];
+  const body = shown.map((r) => [r.key, r.unit, num(r.before), num(r.after), r.change === null ? "—" : (r.change > 0 ? "+" : "") + num(r.change), r.pct === null ? "—" : `${r.pct > 0 ? "+" : ""}${r.pct}%`, r.past ? r.verdict : r.verdict === "same" ? "no" : r.verdict, r.short]);
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((l) => l[i].length)));
-  const line = (l: string[]) => l.map((c, i) => (i === 0 || i === 1 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join("  ");
+  const line = (l: string[]) => l.map((c, i) => (i === 0 || i === 1 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join("  ").trimEnd();
   return [line(head), widths.map((w) => "-".repeat(w)).join("  "), ...body.map(line)].join("\n");
+}
+
+// The whole of --compare: what to print, and the code to end with. A run with a failed step is said
+// first, and ends it with 1 unless `anyway`: what that step measures is missing or rests on fewer passes.
+export function compareReport(a: { file: string; run: Run }, b: { file: string; run: Run }, o: { onlyMoved?: boolean; anyway?: boolean } = {}): { text: string; code: number } {
+  const out: string[] = [];
+  const sides = [["before", a], ["after", b]] as const;
+  const failed = sides.map(([when, x]) => ({ when, list: failuresOf(x.run) })).filter((x) => x.list.length);
+  if (failed.length) {
+    out.push(`FAILED STEPS in the run ${failed.map((f) => f.when).join(" and the run ")}: the numbers those steps take are missing, or come from fewer passes.`);
+    for (const f of failed) for (const l of f.list) out.push(`  ${f.when}: ${failureLine(l)}`);
+    out.push(o.anyway ? "" : "This ends with 1 for that; --anyway to go on.\n");
+  }
+  for (const [when, { file, run }] of sides) out.push(`${`${when}:`.padEnd(8)}${file} (${run.commit}, ${run.date}, ${run.passes} passes${run.comparable ? "" : `, NOT COMPARABLE: load over ${LOAD_LIMIT}`})`);
+  out.push("");
+  if (a.run.scriptCommit !== b.run.scriptCommit) out.push(`NOTE: the two runs used different commits of tests/perf/ (${a.run.scriptCommit} and ${b.run.scriptCommit}): run both ends again with the same script.\n`);
+  const rows = compareRuns(a.run, b.run);
+  out.push(formatCompare(rows, o));
+  const n = (v: Verdict) => rows.filter((r) => r.verdict === v).length, short = rows.filter((r) => r.short).length;
+  out.push(`\n${n("better")} better and ${n("worse")} worse past the spread, ${n("same")} the same.`);
+  if (short) out.push(`${short} of the numbers weren't taken in every pass: the last column says in how many.`);
+  return { text: out.join("\n"), code: failed.length && !o.anyway ? 1 : 0 };
 }
 
 // One run's numbers as a markdown table: median, and the spread as min–max.

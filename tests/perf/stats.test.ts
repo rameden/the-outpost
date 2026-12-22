@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { comparableLoad, compareRuns, formatCompare, median, pastSpread, quantile, routeOf, summarize, unusedCssBytes, unusedJsBytes, type Metric } from "./stats.ts";
+import { comparableLoad, compareReport, compareRuns, failuresOf, formatCompare, median, pastSpread, quantile, routeOf, summarize, unusedCssBytes, unusedJsBytes, type Metric, type Run } from "./stats.ts";
 
 const m = (samples: number[], better: "lower" | "higher" = "lower"): Metric => summarize(samples, "ms", better);
 
@@ -50,6 +50,45 @@ test("compareRuns says better or worse by which way the number should go", () =>
   assert.match(table, /^metric\s+unit\s+before\s+after\s+change\s+%\s+past spread/);
   assert.match(table, /\bt\s+ms\s+102\s+51\.0\s+-51\.0\s+-50%\s+better/);
   assert.doesNotMatch(formatCompare(compareRuns(a, b), { onlyMoved: true }), /^same /m);
+});
+
+const aRun = (o: Partial<Run> = {}): { file: string; run: Run } => ({ file: "r.json", run: {
+  version: 1, date: "2026-12-22", commit: "abc", scriptCommit: "s1", dirty: false, passes: 2, machine: {}, load: { before: [], passes: [], max: 1 },
+  comparable: true, notes: [], failures: [], metrics: { "load.t": m([5, 6]), "soak.replies": m([9]) }, ...o,
+} });
+
+test("comparing with a run that had a failed step says so first and ends with 1, unless told to go on", () => {
+  const bad = aRun({ failures: [{ pass: 2, step: "view settings", why: "it didn't show" }], metrics: { "load.t": m([5]), "soak.replies": m([9]) } });
+  for (const [x, y, when] of [[aRun(), bad, "after"], [bad, aRun(), "before"]] as const) {
+    const r = compareReport(x, y);
+    assert.equal(r.code, 1);
+    assert.match(r.text, new RegExp(`^FAILED STEPS in the run ${when}:.*\\n  ${when}: pass 2: "view settings" failed: it didn't show`));
+    const on = compareReport(x, y, { anyway: true });
+    assert.equal(on.code, 0);
+    assert.match(on.text, /^FAILED STEPS/);
+  }
+  const fine = compareReport(aRun(), aRun());
+  assert.equal(fine.code, 0);
+  assert.doesNotMatch(fine.text, /FAILED|weren't taken/);
+});
+
+test("a number some passes didn't take is marked; the soak, taken once, isn't", () => {
+  const { text } = compareReport(aRun(), aRun({ metrics: { "load.t": m([5]), "soak.replies": m([9]) } }));
+  assert.match(text, /^load\.t .* all → 1 of 2$/m);
+  assert.match(text, /^soak\.replies .* no$/m);
+  assert.match(text, /1 of the numbers weren't taken in every pass/);
+  assert.match(compareReport(aRun(), aRun({ metrics: { "load.t": m([5, 6]) } })).text, /^soak\.replies .* gone +all → 0 of 1$/m);
+});
+
+test("a file from before failures were kept is read from its notes", () => {
+  const old = aRun({ notes: ['pass 1: "view terminal" failed: section.term didn\'t show within 15s', "idle in front (60s): no requests"] });
+  delete old.run.failures;
+  assert.deepEqual(failuresOf(old.run), [{ pass: 1, step: "view terminal", why: "section.term didn't show within 15s" }]);
+  assert.equal(compareReport(old, aRun()).code, 1);
+  old.run.notes = ["the run stopped: no Chrome"];
+  assert.equal(compareReport(old, aRun()).code, 1);
+  old.run.notes = [];
+  assert.equal(compareReport(old, aRun()).code, 0);
 });
 
 test("a run is comparable only when no pass started over the load limit", () => {

@@ -5,7 +5,7 @@ import { Button } from "../../parts/parts.tsx";
 import { say } from "../../services/bus.service.ts";
 import { Icon } from "../../components/bits.tsx";
 import { sizeText } from "../../components/Files.tsx";
-import { isMarkdown } from "../../components/FileViewer.tsx";
+import { isMarkdown } from "../../utils/filetype.ts";
 import { typeOf } from "../FileCard.tsx";
 import type { FileNode } from "../reducer.ts";
 

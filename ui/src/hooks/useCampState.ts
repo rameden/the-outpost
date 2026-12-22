@@ -20,18 +20,21 @@ export function useCampState(records = false) {
   const want = useRef(records);
   const loaded = useRef(false);
   const historySeen = useRef<string | undefined>(undefined);
+  const finishedSeen = useRef<string | undefined>(undefined);
   const load = useCallback(async () => {
     const full = want.current || !loaded.current;
     const n = ++asked.current;
     try {
-      // A light refresh says which history it has, so an unchanged one isn't sent again.
-      const seen = historySeen.current;
-      const next = await api<CampState>(full ? "/api/state" : `/api/state?full=0${seen ? `&history=${encodeURIComponent(seen)}` : ""}`);
+      // A light refresh says which history it has, and which finished expeditions, so what's
+      // unchanged isn't sent again. (An outpost that gives no stamp for one is told none.)
+      const seen = historySeen.current, finished = finishedSeen.current;
+      const next = await api<CampState>(full ? "/api/state" : `/api/state?full=0${seen ? `&history=${encodeURIComponent(seen)}` : ""}${finished ? `&finished=${encodeURIComponent(finished)}` : ""}`);
       if (n < shown.current) return; // a newer answer is already on the page
       shown.current = n;
       setStale(false);
       loaded.current = true;
       historySeen.current = next.historyVersion;
+      finishedSeen.current = next.finishedVersion;
       // A light answer leaves the records out (undefined): keep the ones already here.
       setS((was) => (was && !full ? { ...was, ...Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)) } as CampState : next));
     } catch (e) {
