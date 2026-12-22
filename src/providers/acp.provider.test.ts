@@ -347,6 +347,25 @@ test("a run told to stop before it starts never starts the CLI", async () => {
   assert.equal(getEventListeners(stop.signal, "abort").length, 0);
 });
 
+// ---------- Messages holding U+2028 and U+2029 ----------
+// (JSON carries both as they are, and a reader that takes them for line endings loses the message.)
+test("a message holding U+2028 and U+2029 arrives whole: what it says is in the reply", async () => {
+  fake({ steps: [{ say: "one\u2028two\u2029three." }, { say: " Done." }] });
+  assert.equal((await start().p).text, "one\u2028two\u2029three. Done.");
+});
+for (const http of [true, false]) {
+  test(`a tool call holding U+2028 and U+2029 ${http ? "over HTTP" : "through the bridge"} arrives whole, and so does its result`, async () => {
+    const path = "a\u2028b\u2029c.ts";
+    fake({ http, steps: [{ tool: { name: "read_file", args: { path } } }] });
+    const { p, seen, messages } = start();
+    const r = await p;
+    assert.deepEqual([r.status, seen.notices], ["done", []]);
+    assert.deepEqual(ran, [{ name: "read_file", input: { path } }]);
+    assert.ok(r.text.includes(`[read_file said: contents of ${path}]`), r.text);
+    assert.deepEqual(messages.find((m) => m.content[0].type === "tool_use").content[0].input, { path });
+  });
+}
+
 // ---------- How it ends ----------
 test("an answer still on its way out when it exits is heard, whatever its exit code", async () => {
   // (However long the stand-in's helper takes to start on a busy machine, it is its output closing that's waited for.)

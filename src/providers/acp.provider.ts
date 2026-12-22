@@ -27,10 +27,10 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { leash } from "../utils/leash.js";
+import { readLines } from "../utils/lines.js";
 import { randomBytes } from "node:crypto";
 import { promisify } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createInterface } from "node:readline";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
@@ -265,7 +265,7 @@ export class AcpConnection {
   onRequest: (method: string, params: any) => Promise<unknown> = async (method) => { throw new AcpError(`Method not found: ${method}`, -32601); };
 
   constructor(private child: ChildProcess, private what: string) {
-    createInterface({ input: child.stdout! }).on("line", (line) => this.line(line));
+    readLines(child.stdout!, (line) => this.line(line));
     child.stderr?.on("data", (d) => { this.errTail = (this.errTail + String(d)).slice(-600); });
     child.stdin?.on("error", () => {}); // a write after it died is reported when it ends, below
     const ended = (code: number | null, signal: string | null) => `ended${signal ? ` (${signal})` : code ? ` with exit code ${code}` : ""} before it answered`;

@@ -12,9 +12,9 @@ import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
-import { createInterface } from "node:readline";
 import { CAMP_ROOT } from "../../tools/tools.tool.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
+import { readLines } from "../../utils/lines.js";
 
 export const SKIP_DIRS = ["node_modules", ".git", "dist", "build", ".next", "coverage"];
 const WALK_CAP = 200_000;
@@ -58,8 +58,7 @@ function rg(args: string[], cwd: string, onLine: (line: string) => boolean, time
     const stop = () => { stopped = true; child.kill("SIGTERM"); };
     const timer = setTimeout(stop, timeoutMs);
     child.stderr.on("data", (c: Buffer) => { if (stderr.length < 4000) stderr += c.toString("utf8"); });
-    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    lines.on("line", (line) => { if (!stopped && onLine(line) === false) stop(); });
+    readLines(child.stdout, (line) => { if (!stopped && onLine(line) === false) stop(); });
     child.on("error", (e) => { clearTimeout(timer); done({ code: 2, stderr: e.message }); });
     child.on("close", (code) => { clearTimeout(timer); done({ code: stopped ? 0 : code, stderr }); });
   });

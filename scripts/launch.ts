@@ -82,6 +82,7 @@ import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.
 import { readJsonOr } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.ts";
+import { readLines } from "../src/utils/lines.ts";
 import { takesSignal } from "../src/utils/signals.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { headNow, updater } from "../src/services/outposts/update.service.ts";
@@ -197,22 +198,16 @@ export function startHub({
     const kid: Kid = { child, base: "", waiting: [], tail: [], code };
     kids.set(id, kid);
     const read = (stream: NodeJS.ReadableStream | null) => {
-      let pending = "";
-      stream?.on("data", (chunk: Buffer) => {
-        pending += chunk.toString("utf8");
-        const lines = pending.split("\n");
-        pending = lines.pop() ?? "";
-        for (const line of lines) {
-          const link = signInLinkIn(line);
-          if (link) {
-            kid.base = link.replace(/#.*$/, "");
-            // A link someone here is waiting for goes to them alone: it works once.
-            const first = kid.waiting.shift();
-            if (first) { first(link); continue; }
-          }
-          kid.tail.push(line); if (kid.tail.length > 12) kid.tail.shift();
-          log(`[${o.name}] ${line}`);
+      if (stream) readLines(stream, (line) => {
+        const link = signInLinkIn(line);
+        if (link) {
+          kid.base = link.replace(/#.*$/, "");
+          // A link someone here is waiting for goes to them alone: it works once.
+          const first = kid.waiting.shift();
+          if (first) return first(link);
         }
+        kid.tail.push(line); if (kid.tail.length > 12) kid.tail.shift();
+        log(`[${o.name}] ${line}`);
       });
     };
     read(child.stdout); read(child.stderr);

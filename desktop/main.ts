@@ -59,6 +59,7 @@ import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { askWithKey } from "../src/utils/keyedask.ts";
+import { readLines } from "../src/utils/lines.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
 import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
 import { loginPath } from "./shellpath.ts";
@@ -350,7 +351,6 @@ function runTunnel() {
   const started = Date.now();
   const child = spawn(SSH, tunnelArgs(alias), { stdio: ["ignore", "ignore", "pipe"] });
   tunnel = child;
-  let pending = "";
   let last = "";
   const heard = (line: string) => {
     if (!line.trim()) return;
@@ -361,15 +361,9 @@ function runTunnel() {
     if (plain) { trouble = plain; say(); }
     if (forwardFailed(line) && child.exitCode === null) child.kill("SIGTERM"); // half a tunnel: stopped, and started again later (remote.ts)
   };
-  child.stderr?.on("data", (chunk: Buffer) => {
-    pending += chunk.toString("utf8");
-    const lines = pending.split(/\r?\n/);
-    pending = lines.pop() ?? "";
-    for (const line of lines) heard(line);
-  });
+  if (child.stderr) readLines(child.stderr, heard);
   child.once("error", (e) => heard(`ssh didn't start: ${e.message}`));
   child.once("close", (code, signal) => {
-    heard(pending);
     tunnel = null;
     log?.say(`The tunnel (ssh ${alias}) ${signal ? `was stopped (${signal})` : `exited with code ${code}`}.`);
     if (!tunnelWanted || !remote.on) return;
@@ -890,18 +884,15 @@ async function startChart(): Promise<string> {
   return new Promise((done, fail) => {
     let said = false;
     const read = (from: NodeJS.ReadableStream | null, to: NodeJS.WriteStream) => {
-      let pending = "";
-      from?.on("data", (chunk: Buffer) => {
+      if (!from) return;
+      from.on("data", (chunk: Buffer) => {
         to.write(chunk); // as it is: what the chart and its outposts print shows here, as under npm start
         log?.write(chunk); // and is kept, for when there's no terminal to show it
-        pending += chunk.toString("utf8");
-        const lines = pending.split("\n");
-        pending = lines.pop() ?? "";
-        for (const line of lines) {
-          tail.push(line); if (tail.length > 15) tail.shift();
-          const url = said ? null : chartAddressIn(line);
-          if (url) { said = true; done(url); }
-        }
+      });
+      readLines(from, (line) => {
+        tail.push(line); if (tail.length > 15) tail.shift();
+        const url = said ? null : chartAddressIn(line);
+        if (url) { said = true; done(url); }
       });
     };
     read(child.stdout, process.stdout);
