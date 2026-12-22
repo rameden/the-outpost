@@ -43,6 +43,36 @@ test("a trigger matches by its roots, with PR spelled out, and only when its wor
   assert.deepEqual(keys(ART, "Pull the new review comments on PR #360 and fix them, then commit.").sort(), ["artificer/pr-review-triage*", "shared/commit-message*"]);
 });
 
+const made = (name: string, ...triggers: string[]) => ({ name, desc: "", path: `skills/x/${name}/SKILL.md`, dir: `skills/x/${name}`, triggers });
+
+test("a pasted log that says the same words over and over costs no more than its length", () => {
+  const skills = [made("one", "server error"), made("two", "error rollback"), made("three", "rollback server error"), made("four", "error timeout server")];
+  const log = (lines: number) => "server error server error timeout after\n".repeat(lines) + "then a rollback of server error\n" + "error ".repeat(lines);
+  const cost = (lines: number) => { const from = si.looked.places; const got = si.matchSkills(skills, log(lines), 4).map((s) => s.name).sort(); return { got, places: si.looked.places - from }; };
+  const small = cost(500), big = cost(50_000);
+  assert.deepEqual(small.got, ["four", "one", "three", "two"]);
+  assert.deepEqual(big.got, small.got); // (the rollback is found, however far down and however common the rest)
+  // A hundred times the log: a few more halvings each, not a hundred (or ten thousand) times the looking.
+  assert.ok(big.places < small.places * 3, `${small.places} then ${big.places}`);
+  // Words that are all over the log and never near each other: given up on.
+  const apart = ("alpha " + "filler ".repeat(20) + "omega " + "filler ".repeat(20)).repeat(20_000);
+  const from = si.looked.places;
+  assert.deepEqual(si.matchSkills([made("no", "alpha omega")], apart), []);
+  assert.ok(si.looked.places - from < 100_000, `${si.looked.places - from}`);
+});
+
+test("near each other means the same however it's looked for", () => {
+  const words = ["alpha", "bravo", "delta", "omega", "filler", "other", "thing"];
+  let seed = 7;
+  const pick = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let round = 0; round < 400; round++) {
+    const task = Array.from({ length: 5 + pick(60) }, () => words[pick(8)] ?? "of");
+    const phrase = [...new Set(Array.from({ length: 1 + pick(4) }, () => words[pick(4)]))];
+    const plain = task.some((w, i) => w === phrase[0] && phrase.every((p) => task.some((x, j) => x === p && Math.abs(j - i) <= phrase.length + 1)));
+    assert.equal(si.matchSkills([made("s", phrase.join(" "))], task.join(" ")).length === 1, plain, `${phrase} in ${task}`);
+  }
+});
+
 test("a skill without triggers is suggested on its name and description, never given whole", () => {
   assert.deepEqual(keys(ART, "The checkout test fails now and then on CI. Find the shared state and fix the order dependence."), ["artificer/flaky-test-hunt"]);
   assert.deepEqual(keys(ART, "Swap the sparkle icon in the header for the attached one."), []);
