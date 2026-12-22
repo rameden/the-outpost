@@ -132,6 +132,11 @@ test("a save the camp turns down isn't sent over and over: it waits for your nex
   expect(notesNow()).toMatchObject({ unsaved: true, error: "That note is too long.", retrying: false });
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   expect(tries).toBe(1);
+  // Nor when the camp is heard from again or the network comes back: it would only be turned down again.
+  window.dispatchEvent(new Event(CAMP_HEARD));
+  window.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(tries).toBe(1);
   editNote(n.id, { text: "shorter" });
   await vi.advanceTimersByTimeAsync(800);
   expect(tries).toBe(2);

@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { plural } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
@@ -98,7 +98,7 @@ export function LearningSettings({ S, refresh }: { S: CampState; refresh: () => 
   const look = async () => {
     setLooking(true);
     try {
-      const { pass } = await sendOnce("/api/skills/curate", {}) as { pass: NonNullable<CampState["curator"]> };
+      const { pass } = await sendOnce("/api/skills/curate", {}, SAME_TWICE) as { pass: NonNullable<CampState["curator"]> };
       setLooked(pass.archived.length || pass.stale.length
         ? `Looked at ${pass.checked}: ${pass.archived.length} archived, ${pass.stale.length} marked stale.`
         : `Looked at ${pass.checked} ${plural(pass.checked, "skill")}: nothing to move.`);

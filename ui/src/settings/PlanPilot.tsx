@@ -4,7 +4,7 @@ import type { CampState } from "../types/camp.ts";
 import type { PlanRecord } from "../../../src/services/run/plan-agent.service.ts";
 import type { PlanSelection } from "../../../src/shared/chatgpt-plan.ts";
 import { api, errorText, onPlanUnlock, planUnlocked, refused, statusOf, unlockPlan } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { MaybeSent, sendOnce } from "../services/sendonce.service.ts";
 import { chatgptPlan } from "../services/chatgpt-plan.service.ts";
 import { Layer } from "../components/Dialog.tsx";
 import { Button, Dialog, Field, Input, ProviderCard, Select, SettingsActions, Stamp, TextArea } from "../parts/parts.tsx";
@@ -120,7 +120,7 @@ function PilotWindow({ close }: { close: () => void }) {
       await sendOnce(base + "run", body);
     } catch (e) {
       // Turned down: it says why. No answer: it may have gone through all the same.
-      warn(statusOf(e) === 403 ? LOCKED : refused(e) ? `${errorText(e)} Use only a top-level .txt or .md file.` : `No answer came back (${errorText(e)}), so it may have gone through all the same. Check the runs below before trying again.`);
+      warn(e instanceof MaybeSent ? `${e.message} The runs are listed below.` : statusOf(e) === 403 ? LOCKED : refused(e) ? `${errorText(e)} Use only a top-level .txt or .md file.` : `No answer came back (${errorText(e)}), so it may have gone through all the same. Check the runs below before trying again.`);
       wait(false);
       throw new Error("Not confirmed");
     }

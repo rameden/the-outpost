@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { errorText } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import type { PrDraft } from "../types/camp.ts";
 import { Layer } from "../components/Dialog.tsx";
 import { Banner, Button, Dialog, Field, Input, Spinner, TextArea } from "../parts/parts.tsx";
@@ -35,7 +35,7 @@ export function PrDialog({ w, expId, onClose, onDone }: {
   // The draft is asked for once per branch.
   useEffect(() => {
     let gone = false;
-    sendOnce<PrDraft>("/api/repo/pr/draft", { link: w.link, path: w.path, base: w.base, expedition: expId })
+    sendOnce<PrDraft>("/api/repo/pr/draft", { link: w.link, path: w.path, base: w.base, expedition: expId }, SAME_TWICE)
       .then((d) => {
         if (gone) return;
         setDraft(d); setQuick({ title: d.title, body: d.body });

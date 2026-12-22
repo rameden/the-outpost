@@ -46,17 +46,17 @@ test("two running expeditions show as two cards, each with its own words", () =>
   expect(within(card("Research memory")).queryByText(/Plan for/)).toBeNull();
 });
 
-test("a Stop that fails puts Stop back and says it didn't work; only the camp saying nothing is running takes it away", async () => {
+test("a Stop that fails puts Stop back and says what's known; only the camp saying nothing is running takes it away", async () => {
   const { hear } = await import("../services/bus.service.ts");
   const told: string[] = [];
   const off = hear((ask) => { if (ask.do === "tell") told.push(ask.text); });
   twoExpeditions();
-  // No answer at all: the run is still going, so its Stop is still there to press.
+  // No answer at all: it may or may not have stopped, so its Stop is still there to press, and that's what's said.
   vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
   await act(async () => { fireEvent.click(within(card("Write the changelog")).getByRole("button", { name: "Stop" })); });
   expect(within(card("Write the changelog")).getByRole("button", { name: "Stop" })).toHaveProperty("disabled", false);
-  expect(told).toEqual(["That didn't stop it: Failed to fetch"]);
-  // A fault at the camp: the same.
+  expect(told).toEqual(["No answer came back to Stop (Failed to fetch), so it may or may not have stopped. If it's still working in a moment, stop it again."]);
+  // A fault at the camp: it answered, and it didn't stop it.
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "It broke." }), { status: 500 })));
   await act(async () => { fireEvent.click(within(card("Write the changelog")).getByRole("button", { name: "Stop" })); });
   expect(within(card("Write the changelog")).getByRole("button", { name: "Stop" })).toHaveProperty("disabled", false);

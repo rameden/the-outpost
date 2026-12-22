@@ -1,7 +1,7 @@
 // sendOnce: one key for one attempt, kept until it's answered, so a second press is the same
 // attempt and not a second piece of work.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CAMP_SAYS, MaybeSent, RETRY_FOR_MS, SURE_FOR_MS, fromRepeat, sendOnce } from "./sendonce.service.ts";
+import { CAMP_SAYS, FORGOTTEN_MS, MaybeSent, RETRY_FOR_MS, SAME_TWICE, SURE_FOR_MS, fromRepeat, sendOnce } from "./sendonce.service.ts";
 
 type Call = { path: string; body: unknown; key: string | undefined; answer: (r: Response) => void; fail: (e: Error) => void };
 let calls: Call[] = [];
@@ -130,6 +130,39 @@ test("tries that keep failing don't stretch what the camp remembers: it counts f
   await vi.advanceTimersByTimeAsync(1000);
   await expect(sendOnce("/api/send", { resume: "e1" })).rejects.toBeInstanceOf(MaybeSent);
   expect(calls).toHaveLength(n);
+});
+
+test("a try that got no answer is forgotten once the camp would have forgotten it: a press days later is simply sent", async () => {
+  const first = sendOnce("/api/jobs", { name: "nightly", action: "run" });
+  calls[0].fail(dropped());
+  await expect(first).rejects.toThrow();
+  await vi.advanceTimersByTimeAsync(FORGOTTEN_MS + 1000);
+  const later = sendOnce("/api/jobs", { name: "nightly", action: "run" });
+  expect(calls).toHaveLength(2); // sent, with nothing said of the old one
+  expect(calls[1].key).not.toBe(calls[0].key);
+  calls[1].answer(json({ ok: true }));
+  expect(fromRepeat(await later)).toBe(false);
+
+  // The same for a choice: one that got no answer long ago doesn't have the next pick asked about.
+  const a = sendOnce("/api/send", { text: "A", replyTo: "e1" }, { slot: "choices:e1" });
+  calls[2].fail(dropped());
+  await expect(a).rejects.toThrow();
+  await vi.advanceTimersByTimeAsync(3 * 24 * 60 * 60_000);
+  void sendOnce("/api/send", { text: "B", replyTo: "e1" }, { slot: "choices:e1" });
+  expect(calls).toHaveLength(4);
+});
+
+test("what only reads or drafts is asked again after a lost answer, however long after, with nothing said", async () => {
+  const draft = () => sendOnce<{ message: string }>("/api/repo/commit/draft", { link: "web" }, SAME_TWICE);
+  const first = draft();
+  calls[0].fail(dropped());
+  await expect(first).rejects.toThrow();
+  await vi.advanceTimersByTimeAsync(RETRY_FOR_MS + 1000); // where a held try would be asked about
+  const again = draft();
+  expect(calls).toHaveLength(2);
+  expect(calls[1].key).not.toBe(calls[0].key);
+  calls[1].answer(json({ message: "Fix the date test" }));
+  expect(await again).toEqual({ message: "Fix the date test" });
 });
 
 test("an answer to a try sent again is marked: it may be the first one's, with a list as it was then", async () => {

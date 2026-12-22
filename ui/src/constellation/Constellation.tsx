@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKey, type PointerEvent as ReactPointer } from "react";
 import { createPortal } from "react-dom";
 import { api, errorText } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { Button, IconButton } from "../parts/parts.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { contour } from "../components/OutpostSystem.tsx";
@@ -259,7 +259,7 @@ export function Constellation({ full, onFull, onOpenConversation, onOpenMemory }
     if (!node || other.id === node.id || other.where !== node.where) return;
     setMerge({ step: "drafting" });
     try {
-      const r = await sendOnce<{ proposal: { text: string } }>("/api/memory/merge", { where: node.where, lines: [node.text, other.text] });
+      const r = await sendOnce<{ proposal: { text: string } }>("/api/memory/merge", { where: node.where, lines: [node.text, other.text] }, SAME_TWICE);
       setMerge({ step: "drafted", text: r.proposal?.text ?? "" });
     } catch (e) { setMerge({ step: "failed", error: errorText(e) }); }
   };

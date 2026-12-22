@@ -14,8 +14,14 @@
 // again is a retry. Later it may as well be meant afresh (Push after new commits, Run now a second
 // time), and the camp may have forgotten the key besides (it keeps one a quarter of an hour, in
 // memory), so the page can't tell which: that press says so, once, instead of sending, and the
-// press after it goes as a new attempt. Keys are kept in this page only: a reload forgets them, and
-// so does a restart of the camp.
+// press after it goes as a new attempt. A quarter of an hour after the failure it's forgotten
+// here as it is at the camp, and a press then is simply a new attempt: a button pressed days after
+// an outage says nothing about it. Keys are kept in this page only: a reload forgets them, and so
+// does a restart of the camp.
+//
+// What only reads or drafts (a commit message, a pull request's text), sets something, or acts on
+// what may have moved on since the first try (Push, Commit, Retry step) goes with SAME_TWICE: a
+// second one comes to the same or is wanted afresh, so it's never held on to and never asked about.
 
 import { ApiError, api, newKey, refused } from "./api.service.ts";
 
@@ -25,6 +31,9 @@ export const RETRY_FOR_MS = 3 * 60_000;
 // answer, which is never before the try was sent). Counted from when the first try without an
 // answer was sent: a later one that failed may never have reached the camp to be counted from.
 export const SURE_FOR_MS = 14 * 60_000;
+// How long after its failure a try without an answer is remembered at all: what the camp keeps
+// (REMEMBERED_MS). Past it, neither side can say anything of it, and the page stops asking.
+export const FORGOTTEN_MS = 15 * 60_000;
 const KEPT_MAX = 200;
 
 // What a press is told instead of being sent, when an earlier try may have gone through and the camp can no longer say.
@@ -48,10 +57,13 @@ export interface SendOpts {
   // resumed or stopped, a message already off the queue), so a try long after one that got no
   // answer is simply sent, and the camp says what became of the first.
   late?: "send";
-  // "same": doing this twice comes to the same as once (it sets something: on or off, cleared), so
-  // a try that got no answer isn't held on to. Only a press while one is on its way is joined.
+  // "same": doing this twice comes to the same as once (it reads or drafts, or sets something: on
+  // or off, cleared), or a second one is wanted as itself (a push after new commits). A try that
+  // got no answer isn't held on to: only a press while one is on its way is joined.
   twice?: "same";
 }
+// For those sends, in one word at the call.
+export const SAME_TWICE: SendOpts = { twice: "same" };
 // The answers that came to a try sent again after one without an answer: the camp may have given
 // the first one's, so a list in it can be older than what the page has.
 const repeats = new WeakSet<object>();
@@ -74,6 +86,7 @@ export function sendOnce<T = unknown>(path: string, body: object = {}, opts: Sen
   if (flying) return flying as Promise<T>;
   const now = Date.now();
   let a = attempts.get(what);
+  if (a?.failed !== undefined && now - a.failed > FORGOTTEN_MS) { settled(what, a); a = undefined; } // too long ago to say anything of
   if (a?.failed !== undefined && (now - a.failed > RETRY_FOR_MS || now - (a.first ?? a.failed) > SURE_FOR_MS)) {
     settled(what, a);
     if (opts.late !== "send") return Promise.reject(new MaybeSent(MAYBE));
@@ -82,7 +95,8 @@ export function sendOnce<T = unknown>(path: string, body: object = {}, opts: Sen
   const other = opts.slot ? slots.get(opts.slot) : undefined;
   if (other && other !== what) {
     const was = attempts.get(other);
-    if (was?.failed !== undefined && !was.asked) { was.asked = true; return Promise.reject(new MaybeSent(MAYBE_OTHER)); }
+    if (was?.failed !== undefined && now - was.failed > FORGOTTEN_MS) settled(other, was);
+    else if (was?.failed !== undefined && !was.asked) { was.asked = true; return Promise.reject(new MaybeSent(MAYBE_OTHER)); }
     // Asked about already: this one goes. The first keeps its key, in case it's the one pressed again after all.
     slots.delete(opts.slot!);
   }

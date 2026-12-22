@@ -5,7 +5,7 @@ import { costWords } from "../../../src/shared/runners.ts";
 import { useState } from "react";
 import { ReviewSpend } from "../components/ReviewSpend.tsx";
 import { api, errorText } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { Clamp } from "../components/bits.tsx";
 import { Banner, BillOfMaterials, Button, EmptyState, Gauge, Plate, PlateBody, Stamp } from "../parts/parts.tsx";
 import { autoName, cash, cClass, kTok, money, nameNow, plural, resetIn, shortModel, spaced, timeOfDay, took, when } from "../utils/format.ts";
@@ -49,7 +49,7 @@ function Limits({ S, refresh }: { S: CampState; refresh: () => void }) {
       </div>
       {S.pausedUntil && (
         <Banner tone="wait" title={`${S.pauseMessage ?? ""} Queued work and scheduled jobs wait until then.`}
-          actions={<Button small onClick={() => tryIt(() => sendOnce("/api/limits/resume", {}), refresh)}>Try anyway</Button>} />
+          actions={<Button small onClick={() => tryIt(() => sendOnce("/api/limits/resume", {}, SAME_TWICE), refresh)}>Try anyway</Button>} />
       )}
     </>
   );

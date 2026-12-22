@@ -10,7 +10,7 @@ import type { OpenAsk } from "../../feed/reducer.ts";
 import { openSide } from "../../feed/side.ts";
 import type { FeedStore } from "../../feed/store.ts";
 import { api, errorText } from "../../services/api.service.ts";
-import { sendOnce } from "../../services/sendonce.service.ts";
+import { SAME_TWICE, sendOnce } from "../../services/sendonce.service.ts";
 import { pageCommand } from "../../services/bus.service.ts";
 import { isSettingsSection } from "../../settings/sections.ts";
 import { newNote } from "../../stores/notes.store.ts";
@@ -61,7 +61,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
   // The weekly review, counted afresh and opened where files are read (camp/reviews/<week>.md).
   const weekReview = async (arg: string) => {
     try {
-      const { path } = await sendOnce<{ path: string }>("/api/week", { arg: arg.trim() });
+      const { path } = await sendOnce<{ path: string }>("/api/week", { arg: arg.trim() }, SAME_TWICE);
       await openPath(path);
     } catch (e) { tell(store, `Couldn't write the weekly review: ${(e as Error).message}`, true); }
   };
@@ -73,7 +73,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     if (a && a !== "weekly" && a !== "off") return tell(store, "Usage: /prstudy [weekly | off]");
     if (!a) tell(store, `Reading the review comments on ${project.name}'s merged pull requests…`);
     try {
-      const r = await sendOnce<{ says: string; proposed?: number }>("/api/project/pr-study", { id: project.id, ...(a ? { weekly: a === "weekly" ? "on" : "off" } : {}) }, a ? { twice: "same" } : {});
+      const r = await sendOnce<{ says: string; proposed?: number }>("/api/project/pr-study", { id: project.id, ...(a ? { weekly: a === "weekly" ? "on" : "off" } : {}) }, a ? SAME_TWICE : {});
       tell(store, r.says.split("\n")[0]);
       if (r.proposed) { setSettings(null); setView({ kind: "memory" }); }
     } catch (e) { tell(store, errorText(e), true); }

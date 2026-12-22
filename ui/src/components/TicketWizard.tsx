@@ -176,6 +176,8 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
     setBusy(true); setError("");
     try {
       const attachment = await api<TicketAttached>(isOwn ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: ticket.key, batch: batch.current });
+      // (Kept, so another press attaches it to the same place: the send is then the same one to the camp, not a new one.)
+      batch.current = attachment.batch ?? batch.current;
       storeSet("camp-jira-project", project);
       const r = await sendOnce<SendResult>("/api/send", kickoff({ key: ticket.key, tracker: ticket.tracker, brief: brief ?? drafted, who, project, repos: inWorktree ? editable : [], branch, without: left, review: reviewPick, attachment,
         extras: ready.map(({ kind, name, path, url }) => ({ kind, name, path, url })) }));

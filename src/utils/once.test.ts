@@ -69,6 +69,18 @@ test("the time counts from the answer, and again from each repeat; work still un
   assert.deepEqual(await once.run("key-dddddddd", "send", async () => ok(++n)), ok(2));
 });
 
+test("work that never answers is let go after an hour, so the same thing can be sent again", async () => {
+  let now = 0;
+  const once = createOnce({ ttlMs: 1000, now: () => now });
+  let n = 0;
+  void once.run("key-eeeeeeee", "send", () => new Promise(() => { n++; })); // hung
+  now = 59 * 60_000;
+  void once.run("key-eeeeeeee", "send", async () => ok(++n)); // still waits on the first
+  assert.equal(n, 1);
+  now = 61 * 60_000; // an hour from when it began, whatever came in between
+  assert.deepEqual(await once.run("key-eeeeeeee", "send", async () => ok(++n)), ok(2));
+});
+
 test("only a short plain id is taken as a key", () => {
   assert.equal(keyOf("abc-12345678"), "abc-12345678");
   assert.equal(keyOf("short"), undefined);

@@ -58,6 +58,7 @@ export function useEditAsk(exp: ExpNode) {
         // The same words into the same copy only, and not long after: other words go into a copy of their
         // own (the first may have been taken, its answer lost), and an old copy's files may have moved on.
         const slot = `${before}\u0000${rewind}\u0000${said}`;
+        for (const [k, v] of forks) if (Date.now() - v.at > SURE_FOR_MS) forks.delete(k); // (old ones aren't used again, so they go)
         const kept = forks.get(slot);
         const had = kept && Date.now() - kept.at <= SURE_FOR_MS ? kept.f : undefined;
         const f = had ?? await sendOnce<ForkResult>("/api/fork", { id: before, rewind });

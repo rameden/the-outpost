@@ -39,6 +39,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let saving: Promise<void> = Promise.resolve();
 let retryIn = 0;        // the wait before the next try of a save that failed (0: the last save went through)
 let saveFailed = false; // the last save didn't go through, and what it carried is still owed
+let turnedDown = false; // ...because the camp turned it down: it waits for your next change, and isn't sent again as it is
 
 function set(change: Partial<NotesState>) {
   state = { ...state, ...change, unsaved: dirty.size > 0 };
@@ -126,6 +127,7 @@ export function flushNotes(leaving = false): Promise<void> {
         dirty.add(id);
         saveFailed = true;
         const again = !refused(e);
+        turnedDown = !again;
         if (again) {
           retryIn = Math.min(retryIn ? retryIn * 2 : RETRY_FIRST_MS, RETRY_MAX_MS);
           if (timer === undefined) later(retryIn); // (unless you've typed since: that save is already on its way)
@@ -136,12 +138,13 @@ export function flushNotes(leaving = false): Promise<void> {
     }
     retryIn = 0;
     saveFailed = false;
+    turnedDown = false;
     set({ error: "", retrying: false });
   });
   return saving;
 }
 // The camp is heard from again (or the network is back): what's owed is tried now, not when its wait is up.
-function tryOwedNow() { if (saveFailed && dirty.size) { retryIn = 0; void flushNotes(); } }
+function tryOwedNow() { if (saveFailed && !turnedDown && dirty.size) { retryIn = 0; void flushNotes(); } }
 
 // Which note the editor shows (null: the list). A note left with nothing in it goes.
 export function openNote(id: string | null) {

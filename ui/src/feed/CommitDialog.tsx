@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { errorText } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { sayRepoChanged } from "../services/bus.service.ts";
 import { Layer } from "../components/Dialog.tsx";
 import { Button, Dialog, Field, TextArea } from "../parts/parts.tsx";
@@ -25,7 +25,7 @@ export function CommitDialog({ w, expId, branch, changed, paths, onClose, onDone
   const [error, setError] = useState("");
   useEffect(() => {
     let gone = false;
-    sendOnce<{ message: string }>("/api/repo/commit/draft", { link: w.link, path: w.path, expedition: expId })
+    sendOnce<{ message: string }>("/api/repo/commit/draft", { link: w.link, path: w.path, expedition: expId }, SAME_TWICE)
       .then((d) => typeof d?.message === "string" ? d.message : "", () => "")
       .then((start) => { if (gone) return; setQuick({ message: start }); setMessage((m) => m || start); });
     return () => { gone = true; };
@@ -36,7 +36,7 @@ export function CommitDialog({ w, expId, branch, changed, paths, onClose, onDone
 
   async function go() {
     setBusy(true); setError("");
-    try { const r = await sendOnce<{ commit: string }>("/api/repo/commit", { link: w.link, path: w.path, message, ...(paths ? { paths } : {}) }); sayRepoChanged(w.path); onDone(r.commit); }
+    try { const r = await sendOnce<{ commit: string }>("/api/repo/commit", { link: w.link, path: w.path, message, ...(paths ? { paths } : {}) }, SAME_TWICE); sayRepoChanged(w.path); onDone(r.commit); }
     catch (e) { setError(errorText(e)); setBusy(false); }
   }
   const what = paths ? (paths.length === 1 ? "The 1 file you picked" : `The ${paths.length} files you picked`) : changed === 1 ? "The 1 changed file" : `All ${changed} changed files`;

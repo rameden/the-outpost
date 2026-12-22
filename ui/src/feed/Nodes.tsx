@@ -208,9 +208,13 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
     try { await sendOnce("/api/stop", { id: exp.expId }, CAMP_SAYS); }
     catch (e) {
       // 409: there was nothing left to stop, so it has finished and its ending is on the way. Any
-      // other failure and it's still running: Stop comes back, and says it didn't work.
+      // other failure and Stop comes back: turned down, it's still running; with no answer, it may
+      // have stopped all the same, and the run's own ending says so if it did.
       if (statusOf(e) === 409) setStop("gone");
-      else { setStop("idle"); complain(`That didn't stop it: ${errorText(e)}`); }
+      else {
+        setStop("idle");
+        complain(statusOf(e) !== undefined ? `That didn't stop it: ${errorText(e)}` : `No answer came back to Stop (${errorText(e)}), so it may or may not have stopped. If it's still working in a moment, stop it again.`);
+      }
     }
   }
 

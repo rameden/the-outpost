@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { api, errorText } from "../services/api.service.ts";
-import { fromRepeat, sendOnce } from "../services/sendonce.service.ts";
+import { SAME_TWICE, fromRepeat, sendOnce } from "../services/sendonce.service.ts";
 import type { OutpostTicket, TicketDraft, TicketFrom, TicketStatus } from "../types/camp.ts";
 import type { Tracker } from "../utils/tracker.ts";
 
@@ -69,10 +69,10 @@ export const loadDebrief = (key: string, tracker?: Tracker) => api<{ debrief: De
 export const holdDebrief = (key: string, tracker?: Tracker) => sendOnce<{ debrief: Debrief }>("/api/debrief", { key, ...(tracker === "linear" ? { tracker } : {}) }).then((r) => r.debrief);
 
 export const draftTickets = (text: string, kind: "note" | "plan", title?: string, project?: string) =>
-  sendOnce<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project }).then((r) => r.drafts);
+  sendOnce<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project }, SAME_TWICE).then((r) => r.drafts);
 // The whole of a note or a plan written up as one ticket (New ticket's "Start from"): a priority and labels too.
 export const draftTicket = (text: string, kind: "note" | "plan", title?: string, project?: string) =>
-  sendOnce<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project, one: true }).then((r) => r.drafts[0]);
+  sendOnce<{ ok: true; drafts: TicketDraft[] }>("/api/tickets/draft", { text, kind, title, project, one: true }, SAME_TWICE).then((r) => r.drafts[0]);
 
 // The plans approved and waiting to start (Ready to start), each with the conversation it's in. time: when it was approved.
 export type PlanSource = { id: string; body: string; time: string; conversation: string; conversationTitle: string; project?: string };

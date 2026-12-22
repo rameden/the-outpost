@@ -6,7 +6,7 @@
 // rewritten back to ordinary prose (the original stays the ADHD one: there was never another).
 import { useState } from "react";
 import { errorText } from "../services/api.service.ts";
-import { sendOnce } from "../services/sendonce.service.ts";
+import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { complain } from "../components/StatusLine.tsx";
 import { IconButton } from "../parts/parts.tsx";
 
@@ -31,7 +31,7 @@ export function useAdhdVersion(reply: Reply | undefined, written = false) {
     if (ready) return setOn(true);
     setBusy(true);
     try {
-      const r = await sendOnce<{ text: string }>("/api/adhd-version", written ? { text: reply.text, regular: true } : { text: reply.text });
+      const r = await sendOnce<{ text: string }>("/api/adhd-version", written ? { text: reply.text, regular: true } : { text: reply.text }, SAME_TWICE);
       setVersion({ of: reply.text, text: r.text });
       setOn(true);
     } catch (e) { complain(errorText(e)); } finally { setBusy(false); }

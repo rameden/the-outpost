@@ -12,7 +12,11 @@ import { send } from "./http.js";
 export const REMEMBERED_MS = 15 * 60_000;
 
 export type Answer = { status: number; body: unknown };
-type Seen = { at: number; answer: Promise<Answer>; via: string; done: boolean };
+type Seen = { at: number; began: number; answer: Promise<Answer>; via: string; done: boolean };
+// Work that has gone this long without answering is taken for stuck: its key is let go, so the
+// same thing can be sent again without waiting for a restart. Far past any wait the page has.
+const STUCK_MS = 60 * 60_000;
+const SWEEP_EVERY_MS = 60_000;
 
 export function createOnce(opts: { max?: number; ttlMs?: number; now?: () => number } = {}) {
   const max = opts.max ?? 500;
@@ -20,8 +24,17 @@ export function createOnce(opts: { max?: number; ttlMs?: number; now?: () => num
   const now = opts.now ?? Date.now;
   const seen = new Map<string, Seen>();
   const sweep = () => {
-    for (const [k, v] of seen) if (v.done && now() - v.at > ttlMs) seen.delete(k); // (one still being worked out is never forgotten for its age)
+    // (One still being worked out isn't forgotten for its age, short of being stuck.)
+    for (const [k, v] of seen) if (v.done ? now() - v.at > ttlMs : now() - v.began > STUCK_MS) seen.delete(k);
     while (seen.size > max) seen.delete(seen.keys().next().value as string); // oldest first (insertion order)
+    tick();
+  };
+  // Swept as keys come in, and on a timer while anything is kept: a long answer doesn't sit in
+  // memory on a quiet outpost until the next keyed request. The timer holds nothing open.
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const tick = () => {
+    if (seen.size && !timer) { timer = setInterval(sweep, SWEEP_EVERY_MS); timer.unref?.(); }
+    else if (!seen.size && timer) { clearInterval(timer); timer = undefined; }
   };
   return {
     // The answer for `key`: the first call's (also while it is still being worked out), else `work()`'s.
@@ -37,7 +50,7 @@ export function createOnce(opts: { max?: number; ttlMs?: number; now?: () => num
         return was.answer;
       }
       const answer = work();
-      const mine: Seen = { at: now(), answer, via, done: false };
+      const mine: Seen = { at: now(), began: now(), answer, via, done: false };
       seen.set(key, mine);
       sweep();
       // (Only this one's own entry is touched after the wait: the key may have been pushed out and taken again meanwhile.)
