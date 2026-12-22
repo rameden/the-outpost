@@ -4,6 +4,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { usePanels } from "./usePanels.ts";
 import { CREW_BROWSING, OPEN_BROWSER } from "../../services/bus.service.ts";
+import { unsaved } from "../../stores/unsaved.store.ts";
 import { defaultLayout, removeZone, saveLayout, zoneOf } from "../../utils/layout.ts";
 
 beforeEach(() => { localStorage.clear(); });
@@ -172,4 +173,48 @@ test("focus mode leaves the browser alone: it isn't one of the panels", () => {
   expect(result.current.focused).toBe(true);
   expect(result.current.browserOpen).toBe(true);
   expect(localStorage.getItem("camp-focus-closed")).toBe("history");
+});
+
+test("whatever would put Files away asks first about an unsaved file in it, and goes only on a yes", () => {
+  kept("camp-files-open-pane", "1");
+  const { result } = renderHook(() => usePanels(true));
+  let answer: ((go: boolean) => void) | null = null;
+  const file = { inPanel: true, ask: (a: (go: boolean) => void) => { answer = a; } };
+  const away: [string, () => void][] = [
+    ["the shortcut", () => ctrlShiftE()],
+    ["focus mode", () => act(() => result.current.toggleFocus())],
+    ["the browser's switch", () => act(() => result.current.toggleBrowser())],
+    ["Open the browser", () => act(() => result.current.showBrowser(true))],
+    ["a layout without Files", () => act(() => result.current.setLayout(removeZone(defaultLayout(), zoneOf(defaultLayout(), "files")!.id)))],
+  ];
+  for (const [name, go] of away) {
+    let off!: () => void;
+    act(() => { off = unsaved(file); });
+    answer = null;
+    const before = JSON.stringify([result.current.layout, result.current.browserOpen, result.current.stateOf("files")]);
+    go();
+    expect(answer, name).toBeTruthy();
+    act(() => answer!(false));
+    expect(JSON.stringify([result.current.layout, result.current.browserOpen, result.current.stateOf("files")]), name).toBe(before);
+    go();
+    act(() => { off(); answer!(true); });
+    expect(JSON.stringify([result.current.layout, result.current.browserOpen, result.current.stateOf("files")]), name).not.toBe(before);
+    act(() => { result.current.showBrowser(false); result.current.showFiles(); });
+  }
+});
+
+test("Files stays up under an unsaved file when its last folder goes, and a file open over the page doesn't hold it", () => {
+  kept("camp-files-open-pane", "1");
+  const { result, rerender } = renderHook(({ has }) => usePanels(has), { initialProps: { has: true } });
+  let off!: () => void;
+  act(() => { off = unsaved({ inPanel: true, ask: () => {} }); });
+  rerender({ has: false });
+  expect(result.current.drawnAs("files")).toBe("shown");
+  act(() => off());
+  expect(result.current.drawnAs("files")).toBe("hidden");
+  rerender({ has: true });
+  act(() => { off = unsaved({ inPanel: false, ask: () => {} }); });
+  ctrlShiftE();
+  expect(result.current.stateOf("files")).toBe("collapsed");
+  act(() => off());
 });

@@ -8,6 +8,7 @@ import type { ZoneState } from "../../components/Zones.tsx";
 import { matches } from "../../config/shortcuts.ts";
 import { OPEN_BROWSER, say } from "../../services/bus.service.ts";
 import { useBrowserOut } from "../../browser/popout.ts";
+import { leave, usePanelUnsaved } from "../../stores/unsaved.store.ts";
 import { focusPlan, loadLayout, minDrawn, PANELS, placed, saveLayout, type Layout, type Panel, type Part } from "../../utils/layout.ts";
 
 const RAIL = 32; // a closed panel's tab, in pixels (.pc-rail)
@@ -26,9 +27,9 @@ export function usePanels(hasFiles: boolean) {
 
   // The Files flyout on the right: the folders attached to where you are. Shown or hidden
   // (remembered), toggled with Ctrl+Shift+E; with no folder attached there's nothing to show, so
-  // no way to open it.
+  // no way to open it. Whatever puts the panel away asks first about a file in it with changes unsaved.
   const [files, setFiles] = useState(() => storeGet("camp-files-open-pane") === "1");
-  const toggleFiles = useCallback(() => setFiles((on) => { storeSet("camp-files-open-pane", on ? "0" : "1"); return !on; }), []);
+  const toggleFiles = useCallback(() => leave(() => setFiles((on) => { storeSet("camp-files-open-pane", on ? "0" : "1"); return !on; }), { inPanel: true }), []);
   useEffect(() => {
     if (!hasFiles) return;
     const onKey = (ev: KeyboardEvent) => { if (matches("files", ev)) { ev.preventDefault(); toggleFiles(); } };
@@ -55,11 +56,12 @@ export function usePanels(hasFiles: boolean) {
   outNow.current = browserOut;
   const showBrowser = useCallback((on: boolean) => {
     if (outNow.current) { if (on) forward(); return; }
-    setBrowserKept(on); storeSet("camp-browser-open", on ? "1" : "0");
+    const turn = () => { setBrowserKept(on); storeSet("camp-browser-open", on ? "1" : "0"); };
+    if (on) leave(turn, { inPanel: true }); else turn(); // opening it puts Files away
   }, [forward]);
   const toggleBrowser = useCallback(() => {
     if (outNow.current) return forward();
-    setBrowserKept((on) => { storeSet("camp-browser-open", on ? "0" : "1"); return !on; });
+    leave(() => setBrowserKept((on) => { storeSet("camp-browser-open", on ? "0" : "1"); return !on; }), { inPanel: true });
   }, [forward]);
   // "Move to its own window", on the stage. A browser that won't open one says so and keeps the stage.
   const popOutBrowser = useCallback(() => {
@@ -76,7 +78,7 @@ export function usePanels(hasFiles: boolean) {
 
   // The page's layout: zones you arrange in the layout editor (remembered in this browser).
   const [layout, setLayoutState] = useState<Layout>(loadLayout);
-  const setLayout = useCallback((next: Layout) => { setLayoutState(next); saveLayout(next); }, []);
+  const setLayout = useCallback((next: Layout) => leave(() => { setLayoutState(next); saveLayout(next); }, { inPanel: true }), []);
   const [layoutEditor, setLayoutEditor] = useState<{ select?: string } | null>(null);
   const closeLayoutEditor = useCallback(() => setLayoutEditor(null), []);
   // History, Files, Notes and the terminal each close to a slim tab; Files has nothing to show without a folder.
@@ -87,7 +89,11 @@ export function usePanels(hasFiles: boolean) {
   const hasNotes = placed(layout, "notes");
   // What the page draws while the browser has the stage: History as its tab, and Files and Notes
   // not at all. Their own switches aren't touched, so closing the browser brings each back as it was.
+  // Files stays up while a file in it has changes unsaved, even where there's nothing left to ask first: its
+  // last folder detached somewhere else, or the browser's own window closed.
+  const filesUnsaved = usePanelUnsaved();
   const drawnAs = (part: Part | null): ZoneState => {
+    if (part === "files" && filesUnsaved) return "shown";
     const own = stateOf(part);
     if (!browserOpen) return own;
     return part === "files" || part === "notes" ? "hidden" : part === "history" && own === "shown" ? "collapsed" : own;
@@ -117,9 +123,12 @@ export function usePanels(hasFiles: boolean) {
       if (part === "terminal") { setTerminal(on); storeSet("camp-term-open", on ? "1" : "0"); }
     };
     const plan = focusPlan(openNow, storeGet("camp-focus-closed"));
-    if (plan.close.length) storeSet("camp-focus-closed", plan.close.join(","));
-    for (const p of plan.close) set(p, false);
-    for (const p of plan.reopen) set(p, true);
+    const go = () => {
+      if (plan.close.length) storeSet("camp-focus-closed", plan.close.join(","));
+      for (const p of plan.close) set(p, false);
+      for (const p of plan.reopen) set(p, true);
+    };
+    if (plan.close.includes("files")) leave(go, { inPanel: true }); else go();
   };
 
   return {

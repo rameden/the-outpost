@@ -64,7 +64,7 @@ import { useFileRoots } from "./hooks/useFileRoots.ts";
 import { useJumps } from "./hooks/useJumps.ts";
 import { useNavigation } from "./hooks/useNavigation.ts";
 import { useNeeds } from "./hooks/useNeeds.ts";
-import { useOpenPath } from "./hooks/useOpenPath.ts";
+import { placeOf, useOpenPath } from "./hooks/useOpenPath.ts";
 import { usePaletteItems } from "./hooks/usePaletteItems.ts";
 import { usePanels } from "./hooks/usePanels.ts";
 import { useSendContext } from "./hooks/useSendContext.ts";
@@ -599,7 +599,7 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       {keysOpen && <Suspense fallback={null}><ShortcutSheet onClose={() => setKeysOpen(false)} /></Suspense>}
       <Presence>{opened && (
-        <OverlayBoundary key={`${opened.root.link}|${opened.rel}`} name="This file" onClose={closeOpened}>
+        <OverlayBoundary key={placeOf(opened)} name="This file" onClose={closeOpened}>
           <FileViewer root={opened.root} rel={opened.rel} line={opened.line} away={S?.here === false} onClose={closeOpened} onMention={(p) => { onMention(p); setOpened(null); }} />
         </OverlayBoundary>
       )}</Presence>

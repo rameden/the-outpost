@@ -15,10 +15,11 @@ import { api, errorText, storeGet, storeSet, treeQuery } from "../services/api.s
 import { cx } from "../utils/format.ts";
 import type { Listing, TreeEntry } from "../types/camp.ts";
 import { Drawer, Icon } from "./bits.tsx";
-import { IconButton, Rail, Tree, type TreeNode } from "../parts/parts.tsx";
+import { IconButton, LinkButton, Rail, Tree, type TreeNode } from "../parts/parts.tsx";
 import type { RailSide } from "./Zones.tsx";
 import { Presence } from "./Presence.tsx";
 import { FileViewer } from "./FileViewer.tsx";
+import { leave } from "../stores/unsaved.store.ts";
 import { Changes, type Change } from "./Changes.tsx";
 import { FilesView } from "./FilesView.tsx";
 
@@ -71,6 +72,7 @@ function remembered(): string[] {
   try { const v = JSON.parse(storeGet("camp-files-open") ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
 }
 
+// error: the last read of it failed. What it held when it was last read stays beside that.
 type Folder = { entries?: TreeEntry[]; more?: number; error?: string };
 // A row of the tree that opens something: a linked folder (root), a folder in it, or a file.
 type Item = { kind: "root" | "dir" | "file"; root: FileRoot; rel: string; locked: boolean };
@@ -92,27 +94,35 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
   const [changed, setChanged] = useState<Record<string, Record<string, string>>>({});
   const [open, setOpen] = useState<Set<string>>(() => new Set(remembered())); // folders you opened
   const [shut, setShut] = useState<Set<string>>(new Set());                   // top folders you closed (they start open)
-  const [gone, setGone] = useState<Set<string>>(new Set());                   // worktrees that aren't there any more
+  const [swapped, setSwapped] = useState<Set<string>>(new Set());             // worktrees you asked to see the linked folder in place of
   const [tick, setTick] = useState(0);
   const [viewing, setViewing] = useState<{ root: FileRoot; rel: string; changes?: boolean } | null>(null);
+  // Another file in place of the one that's open, which may have changes unsaved.
+  const view = useCallback((next: { root: FileRoot; rel: string; changes?: boolean }) => leave(() => setViewing(next), { inPanel: true }), []);
   const closeViewing = useCallback(() => setViewing(null), []);
   const [allOpen, setAllOpen] = useState(false); // every change, in the files view
   const showAll = useCallback(() => setAllOpen(true), []);
 
-  // A worktree that has been removed since: show the linked folder itself instead.
+  // A worktree stays the folder that's shown even when it can't be read: a read that failed says nothing about
+  // where the files are, and a save would land in another folder. Only you put the linked folder in its place.
   const roots = useMemo(() => {
     const seen = new Set<string>();
-    return asked.map((r) => (gone.has(rootKey(r)) ? { link: r.link } : r)).filter((r) => !seen.has(rootKey(r)) && !!seen.add(rootKey(r)));
-  }, [asked, gone]);
+    return asked.map((r) => (swapped.has(rootKey(r)) ? { link: r.link } : r)).filter((r) => !seen.has(rootKey(r)) && !!seen.add(rootKey(r)));
+  }, [asked, swapped]);
 
+  // Reads of one folder can overlap (coming back to the window while one hangs): only the last one asked for counts.
+  const asks = useRef(new Map<string, number>());
   const load = useCallback(async (root: FileRoot, rel: string) => {
+    const key = keyOf(root, rel), nth = (asks.current.get(key) ?? 0) + 1;
+    asks.current.set(key, nth);
     try {
       const r = await api<Listing>(`/api/tree?${treeQuery(root.link, root.path, rel)}`);
-      setDirs((d) => ({ ...d, [keyOf(root, rel)]: { entries: r.entries, more: r.more } }));
+      if (asks.current.get(key) !== nth) return;
+      setDirs((d) => ({ ...d, [key]: { entries: r.entries, more: r.more } }));
       if (!rel) setChanged((c) => ({ ...c, [rootKey(root)]: r.changed ?? {} }));
     } catch (e) {
-      if (!rel && root.path) return setGone((g) => new Set(g).add(rootKey(root)));
-      setDirs((d) => ({ ...d, [keyOf(root, rel)]: { error: errorText(e) } }));
+      if (asks.current.get(key) !== nth) return;
+      setDirs((d) => ({ ...d, [key]: { ...d[key], error: errorText(e) } }));
     }
   }, []);
 
@@ -153,7 +163,7 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
 
   // Every changed file in the folders on show, for the list at the foot of the drawer.
   const changes = useMemo(() => roots.flatMap((root): Change[] => Object.entries(changed[rootKey(root)] ?? {}).map(([path, mark]) => ({ root, path, mark }))), [roots, changed]);
-  const openChange = useCallback((c: Change) => setViewing({ root: c.root, rel: c.path, changes: true }), []);
+  const openChange = useCallback((c: Change) => view({ root: c.root, rel: c.path, changes: true }), [view]);
   // A new folder in that list: open the tree down to it.
   const reveal = useCallback((c: Change) => {
     setShut((s) => { if (!s.has(rootKey(c.root))) return s; const n = new Set(s); n.delete(rootKey(c.root)); return n; });
@@ -200,8 +210,9 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
         const here = keyOf(root, rel);
         const f = dirs[here];
         if (!f) return [note(`${here}\nloading`, "Loading…", "clock")];
-        if (f.error) return [note(`${here}\nerror`, f.error, "x", true)];
         const out: TreeNode[] = [];
+        if (f.error) out.push(note(`${here}\nerror`, `Couldn't read this folder: ${f.error}`, "x", true));
+        if (f.error && !f.entries) return out;
         if (!f.entries?.length) out.push(note(`${here}\nempty`, "Empty", "folder"));
         for (const e of f.entries ?? []) {
           const at = join(rel, e.name), key = keyOf(root, at);
@@ -223,6 +234,7 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
         return out;
       };
       const key = keyOf(root, ""), ref = refOf(root, "", true);
+      const lost = !!root.path && !!dirs[key]?.error; // a worktree that couldn't be read
       items.set(key, { kind: "root", root, rel: "", locked: false });
       nodes.push({
         id: key, icon: "folder", className: "ft-row ft-root fk-root",
@@ -230,7 +242,12 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
         title: `${root.path ?? ref}${root.branch ? ` (worktree on ${root.branch})` : ""}`,
         meta: end(root.link, ref, Object.keys(marks).length ? "•" : undefined, false),
         children: shut.has(rk) ? shutUp(key) : inside(""),
-        under: rootExtra ? <div className="ft-stage">{rootExtra(root)}</div> : undefined,
+        under: rootExtra || lost ? (
+          <div className="ft-stage">
+            {rootExtra?.(root)}
+            {lost && <LinkButton title={`${root.path} can't be read. If that worktree has been removed, see links/${root.link} instead.`} onClick={() => setSwapped((s) => new Set(s).add(rk))}>Show {root.link} itself instead</LinkButton>}
+          </div>
+        ) : undefined,
       });
     }
     return { nodes, items };
@@ -244,20 +261,23 @@ export const FilesPanel = memo(function FilesPanel({ roots: asked, refreshKey = 
   };
   const onSelect = (id: string) => {
     const it = items.get(id);
-    if (it?.kind === "file" && !it.locked) setViewing({ root: it.root, rel: it.rel });
+    if (it?.kind === "file" && !it.locked) view({ root: it.root, rel: it.rel });
   };
+  // The folder the open file is in couldn't be read, so nothing is written there until it can.
+  const unread = viewing ? dirs[keyOf(viewing.root, "")]?.error : undefined;
   const viewingKey = viewing && !viewing.changes ? keyOf(viewing.root, viewing.rel) : null;
 
   return (
     <Drawer icon="folder" label="Files" onHide={onHide} hideLabel="Hide the files" hideTitle="Hide the files (Ctrl+Shift+E)"
-      tools={<IconButton icon="refresh" label="Refresh the files" title="Read the folders again" onClick={() => setTick((t) => t + 1)} />}>
+      tools={<IconButton icon="refresh" label="Refresh the files" title="Read the folders again" onClick={() => { setSwapped(new Set()); setTick((t) => t + 1); }} />}>
       <aside className="files" aria-label="Files">
         <div className="files-tree">
           <Tree label="Attached folders" items={nodes} expanded={expanded} onExpand={onExpand} onSelect={onSelect} selected={viewingKey} />
         </div>
         {changes.length > 0 && <Changes changes={changes} onOpen={openChange} onReveal={reveal} onMention={onMention} onShowAll={showAll} />}
         <Presence>{allOpen && <FilesView changes={changes} onClose={() => setAllOpen(false)} onMention={onMention} onCommitted={() => setTick((t) => t + 1)} />}</Presence>
-        <Presence>{viewing && <FileViewer root={viewing.root} rel={viewing.rel} changes={viewing.changes} away={away} onSaved={() => setTick((t) => t + 1)} onClose={closeViewing} onMention={(p) => { onMention(p); setViewing(null); }} />}</Presence>
+        <Presence>{viewing && <FileViewer key={keyOf(viewing.root, viewing.rel)} root={viewing.root} rel={viewing.rel} changes={viewing.changes} away={away} inPanel
+          unread={unread} onReadAgain={() => void load(viewing.root, "")} onSaved={() => setTick((t) => t + 1)} onClose={closeViewing} onMention={(p) => { onMention(p); setViewing(null); }} />}</Presence>
       </aside>
     </Drawer>
   );

@@ -1,17 +1,27 @@
 // A file opened over the page: from the palette, or from a path in an answer.
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { CAMP_FILES, type FileRoot } from "../../components/Files.tsx";
 import { tell } from "../../components/StatusLine.tsx";
 import type { FeedStore } from "../../feed/store.ts";
-import { api, treeQuery } from "../../services/api.service.ts";
+import { api, errorText, statusOf, treeQuery } from "../../services/api.service.ts";
+import { leave } from "../../stores/unsaved.store.ts";
 import type { CampState } from "../../types/camp.ts";
 import { w } from "../../utils/words.ts";
+
+// Where a file is, a worktree's copy apart from the linked folder's.
+export const placeOf = ({ root, rel }: { root: FileRoot; rel: string }) => `${root.link}|${root.path ?? ""}|${rel}`;
 
 export function useOpenPath(S: CampState | null, store: FeedStore, fileRoots: FileRoot[]) {
   const [opened, setOpened] = useState<{ root: FileRoot; rel: string; line?: number } | null>(null);
   const closeOpened = useCallback(() => setOpened(null), []);
-  const openFile = useCallback((root: FileRoot, rel: string, line?: number) => setOpened({ root, rel, line }), []);
+  // Another file takes the place of the one that's open here, which may have changes unsaved.
+  const now = useRef(opened);
+  now.current = opened;
+  const openFile = useCallback((root: FileRoot, rel: string, line?: number) => {
+    const open = () => setOpened({ root, rel, line });
+    if (now.current && placeOf(now.current) === placeOf({ root, rel })) open(); else leave(open, { inPanel: false });
+  }, []);
 
   // A path as the crew wrote it: links/<name>/…, a full path inside a linked folder, or a path
   // inside one of the folders attached here. The first place it's found is opened.
@@ -30,7 +40,11 @@ export function useOpenPath(S: CampState | null, store: FeedStore, fileRoots: Fi
       if (!path.startsWith("/")) for (const r of fileRoots) tries.push({ root: r, rel: path });
     }
     for (const t of tries) {
-      try { await api(`/api/tree/file?${treeQuery(t.root.link, t.root.path, t.rel)}`); return openFile(t.root, t.rel, line); } catch { /* not there: try the next */ }
+      try { await api(`/api/tree/file?${treeQuery(t.root.link, t.root.path, t.rel)}`); } catch (e) {
+        if ([400, 404].includes(statusOf(e) ?? 0)) continue; // not there: try the next
+        return tell(store, `Couldn't read ${raw}: ${errorText(e)}`, true); // it may be there: another folder's file of that name isn't the answer
+      }
+      return openFile(t.root, t.rel, line);
     }
     tell(store, own ? `Couldn't find ${raw} in the ${w("camp")} folder.` : `Couldn't find ${raw} in the folders attached here.`, true);
   };

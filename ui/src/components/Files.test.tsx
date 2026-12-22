@@ -1,7 +1,7 @@
 // The Files flyout: it lists the attached folder, opens folders a level at a time, marks what
 // git says changed, opens a file in a viewer, puts references in your message, and leaves
 // secrets shut.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { FilesPanel, FilesRail } from "./Files.tsx";
 import { loadHighlighter } from "../utils/code.ts";
@@ -105,18 +105,88 @@ test("a secret is listed but never opened", async () => {
   expect(screen.queryByRole("button", { name: "Mention .env in your message" })).toBeNull();
 });
 
-test("a conversation's worktree is shown with its branch; once it's gone, the folder itself", async () => {
-  show([{ link: "demo", path: "/work/demo-camp/fix", branch: "camp/fix" }]);
+const worktree = { link: "demo", path: "/work/demo-camp/fix", branch: "camp/fix" };
+const inWorktree = "root=%2Fwork%2Fdemo-camp%2Ffix";
+
+test("a conversation's worktree is shown with its branch; one that can't be read says so, and the folder itself only when you ask", async () => {
+  show([worktree]);
   await tree().findByText("README.md");
-  expect(gets[0]).toBe("/api/tree?link=demo&root=%2Fwork%2Fdemo-camp%2Ffix&path=");
+  expect(gets[0]).toBe(`/api/tree?link=demo&${inWorktree}&path=`);
   expect(row("demo").textContent).toContain("camp/fix");
   cleanup();
 
   gets.length = 0; worktreeGone = true;
-  show([{ link: "demo", path: "/work/demo-camp/fix", branch: "camp/fix" }]);
+  show([worktree]);
+  await tree().findByText("Couldn't read this folder: That isn't a worktree of links/demo.");
+  expect(tree().queryByText("Empty")).toBeNull();
+  expect(gets).toEqual([`/api/tree?link=demo&${inWorktree}&path=`]);
+  expect(row("demo").textContent).toContain("camp/fix");
+  fireEvent.click(screen.getByRole("button", { name: "Show demo itself instead" }));
   await tree().findByText("README.md");
-  expect(gets).toEqual(["/api/tree?link=demo&root=%2Fwork%2Fdemo-camp%2Ffix&path=", "/api/tree?link=demo&path="]);
+  expect(gets.at(-1)).toBe("/api/tree?link=demo&path=");
   expect(row("demo").textContent).not.toContain("camp/fix");
+  fireEvent.click(screen.getByRole("button", { name: "Refresh the files" })); // and back to the worktree
+  await tree().findByText(/^Couldn't read this folder/);
+});
+
+test("one failed read keeps the worktree on show, and Save off until a read works: then it writes there", async () => {
+  const camp = globalThis.fetch;
+  let down = false;
+  const posts: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (down) throw new TypeError("Failed to fetch");
+    if (init?.method === "POST") posts.push(url);
+    return camp(url, init);
+  }));
+  show([worktree]);
+  fireEvent.click(await tree().findByText("README.md"));
+  fireEvent.click(await screen.findByRole("tab", { name: "Source" }));
+  fireEvent.change(await screen.findByRole("textbox"), { target: { value: "mine\n" } });
+  const save = () => screen.getByRole("button", { name: "Save" });
+  expect(save().hasAttribute("disabled")).toBe(false);
+
+  down = true;
+  fireEvent.focus(window);
+  await tree().findByText("Couldn't read this folder: Failed to fetch");
+  expect(row("demo").textContent).toContain("camp/fix");
+  expect(tree().getByText("README.md")).toBeTruthy(); // as it was last read
+  expect(save().hasAttribute("disabled")).toBe(true);
+  fireEvent.click(save());
+  expect(posts).toEqual([]);
+
+  down = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(save().hasAttribute("disabled")).toBe(false));
+  expect(tree().queryByText(/^Couldn't read/)).toBeNull();
+  fireEvent.click(save());
+  await waitFor(() => expect(posts).toEqual([`/api/tree/file?link=demo&${inWorktree}&path=README.md`]));
+  expect(gets.every((u) => u.includes(inWorktree))).toBe(true);
+});
+
+test("a folder that couldn't be read never says it's empty, and an older answer doesn't replace a newer one", async () => {
+  const camp = globalThis.fetch;
+  let fail: (() => void) | null = null, held = false;
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (held) { held = false; return new Promise((_, no) => { fail = () => no(new TypeError("Failed to fetch")); }); }
+    return camp(url);
+  }));
+  show();
+  await tree().findByText("README.md");
+  held = true;
+  fireEvent.focus(window);
+  await waitFor(() => expect(fail).toBeTruthy());
+  gets.length = 0;
+  fireEvent.focus(window);
+  await waitFor(() => expect(gets.length).toBe(1));
+  await act(async () => { fail!(); });
+  expect(tree().queryByText(/^Couldn't read/)).toBeNull();
+  expect(tree().getByText("README.md")).toBeTruthy();
+  held = true; fail = null;
+  fireEvent.click(tree().getByText("notes"));
+  await waitFor(() => expect(fail).toBeTruthy());
+  await act(async () => { fail!(); });
+  await tree().findByText("Couldn't read this folder: Failed to fetch");
+  expect(tree().queryByText("Empty")).toBeNull();
 });
 
 test("arrow keys walk the tree, refresh reads it again, and it hides", async () => {
