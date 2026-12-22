@@ -2,7 +2,7 @@
 // logKept calls (e.g. keeping.service.ts enriching an external keep right after addLine).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
@@ -46,6 +46,33 @@ test("logKept de-duplicates an immediate external-origin follow-up and merges it
   // A different run or different how is kept as a distinct entry.
   logKept("agent:scribe", "Link the PR in each changelog entry", "remember", "run-2");
   assert.equal(rawLines(MEMLOG_PATH).length, 2);
+});
+
+// Another process of the outpost (the watcher, the terminal) writes to the same log. Its lines are
+// put straight into the file here, as its own appendLine would.
+const others = (text: string) => appendFileSync(MEMLOG_PATH, JSON.stringify({ time: new Date().toISOString(), where: "about", text, how: "remember" }) + "\n");
+
+test("a keep's follow-up is merged onto its own line when another process's line has come after it", () => {
+  const source = { kind: "pr-review" as const, repo: "acme/web", reviewers: ["dana"], prs: [42] };
+  logKept("agent:scribe", "Link the PR in each changelog entry", "suggestion", "run-1", undefined, "proj-1", undefined, "scribe");
+  others("Prefers short answers");
+  const evBefore = allEvidence().length;
+  logKept("agent:scribe", "Link the PR in each changelog entry", "suggestion", "run-1", source, undefined, "pr-study", "scribe");
+
+  const rows = rawLines(MEMLOG_PATH).map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => r.text), ["Link the PR in each changelog entry", "Prefers short answers"], "one row for the keep, where it was, and the other process's after it");
+  assert.deepEqual(rows[0].source, source);
+  assert.equal(rows[0].project, "proj-1");
+  assert.equal(allEvidence().length, evBefore + 1, "one more piece of evidence (it became external), not a second keep");
+});
+
+test("what this process holds of the log has another process's lines in it after its own next keep", () => {
+  logKept("about", "Works in the mornings", "remember");
+  assert.equal(originsOf("about").size, 1); // read, and held
+  others("Prefers short answers"); // written between this process's read and its next line
+  logKept("about", "Has two dogs", "remember");
+  assert.deepEqual([...originsOf("about").keys()].sort(), ["has two dogs", "prefers short answers", "works in the mornings"]);
+  assert.equal(rawLines(MEMLOG_PATH).length, 3);
 });
 
 test("memory-log.jsonl rotates to archive once it grows past MEMLOG_MAX + slack", () => {

@@ -24,7 +24,7 @@
 // jump (pruneJournals, below).
 
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { appendLine, readJsonl, readJsonOr, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
+import { appendLine, changingFile, readJsonl, readJsonOr, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { sha256 } from "../../utils/hash.js";
 import { archiveFile } from "../../stores/archive.store.js";
 import { autoApproval } from "./shell.service.js";
@@ -449,9 +449,11 @@ function tick(wall: number, mono = performance.now()): KeptClock {
 const keepClock = (c: KeptClock) => { try { writeJsonAtomic(CLOCK, c); } catch { /* counted again next time */ } };
 // How long the outpost has been up, by its own clock, counting up to now.
 export function upTime(wall = Date.now(), mono?: number): number {
-  const c = tick(wall, mono);
-  keepClock(c);
-  return c.up;
+  return changingFile(CLOCK, () => {
+    const c = tick(wall, mono);
+    keepClock(c);
+    return c.up;
+  });
 }
 // From the start (in a camp that already keeps the clock) or the first run that begins here, the
 // clock is kept up to date while this process is up, and once more as it goes. Only a camp that has

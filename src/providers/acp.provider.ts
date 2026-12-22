@@ -36,7 +36,8 @@ import type { RequestContent } from "../services/run/attachments.service.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
 import { costOf, plainCostOf } from "../services/run/costs.service.js";
 import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
-import { runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
+import { SETTINGS_PATH, runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
+import { changingFile } from "../utils/atomic.js";
 import { w } from "../services/crew/words.service.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
 import { listener, steerChanges } from "../services/run/context.service.js";
@@ -450,20 +451,21 @@ function toPrompt(system: string, task: RequestContent, images: boolean, without
 // What that check found, while the runner is held back. The one answer to "is it held back?":
 // a run is refused by it here, and the pickers leave the runner out by it (runnerState).
 export const heldBackFor = (id: RunnerId, connect: RunnerConnect): string | undefined => { const held = runnerSettings(id).held; return Object.hasOwn(held, connect) ? held[connect] : undefined; };
-const holdBack = (id: RunnerId, connect: RunnerConnect, found: string | null) => {
+// (Read and set under the settings' lock, as one change: the list read here is what's saved back.)
+const holdBack = (id: RunnerId, connect: RunnerConnect, found: string | null) => changingFile(SETTINGS_PATH, () => {
   const held = { ...runnerSettings(id).held };
   if (found === null ? !(connect in held) : held[connect] === found) return;
   if (found === null) delete held[connect]; else held[connect] = found;
   setRunnerSettings(id, { held });
-};
+});
 // What the last check that passed found of how this CLI reports the camp's own calls, by the way
 // it connects: true, with the tool's name and its input, and a run is held to that from then on
 // (pairing.provider.ts, `exact`); false, with less, so its own tools are told from the camp's by
 // inference; undefined, no check has passed, and it isn't run (runAcp).
 export const reportsInFull = (id: RunnerId, connect: RunnerConnect): boolean | undefined => { const noted = runnerSettings(id).inFull; return Object.hasOwn(noted, connect) ? noted[connect] : undefined; };
-const noteReports = (id: RunnerId, connect: RunnerConnect, inFull: boolean) => {
+const noteReports = (id: RunnerId, connect: RunnerConnect, inFull: boolean) => changingFile(SETTINGS_PATH, () => {
   if (reportsInFull(id, connect) !== inFull) setRunnerSettings(id, { inFull: { ...runnerSettings(id).inFull, [connect]: inFull } });
-};
+});
 export function runAcp(r: AcpRun): Promise<CliResult> {
   legacyOnly();
   if (runnerHidden(r.runner)) return Promise.reject(new Error(`${RUNNERS[r.runner].name} isn't available as a runner in this outpost yet.`));

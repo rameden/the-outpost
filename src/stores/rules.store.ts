@@ -18,7 +18,7 @@
 // Nothing here imports the rest of the camp, so any service can use it without import cycles.
 
 import { randomBytes } from "node:crypto";
-import { readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
+import { changingFile, readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import { redact } from "../utils/redact.js";
 import { FLAG_SAYS, flagInjection, stripInvisible } from "../utils/injection.js";
 import { fixable } from "../utils/errors.js";
@@ -150,23 +150,31 @@ export function loadRules(): RulesFile {
     tombstones: Array.isArray(raw.tombstones) ? raw.tombstones.filter((t: any) => t && typeof t.id === "string") : [],
   };
 }
-const save = (file: RulesFile) => { if (file !== open) writeJsonAtomic(RULES_PATH, file); };
+// Inside a step the write waits for its end: this only says there's something to write.
+let dirty = false;
+const save = (_file: RulesFile) => { dirty = true; };
 
 // Several changes as one: every change made inside fn works on the same copy of the file, which is
 // written once at the end, and not at all if any of them throws (a full place, a rule that's gone).
-// So a trade (add one, retire another) is one approval, never half of one.
+// So a trade (add one, retire another) is one approval, never half of one. Every change to the
+// rules goes through here, a single one included, and the file is read, changed and written under
+// its lock: another process changing the rules meanwhile waits, and neither puts back what the
+// other changed.
 let open: RulesFile | null = null;
 const current = () => open ?? loadRules();
 export function inOneStep<T>(fn: () => T): T {
   if (open) return fn(); // already inside one
-  const file = loadRules();
-  open = file;
-  try {
-    const out = fn();
-    open = null;
-    writeJsonAtomic(RULES_PATH, file);
-    return out;
-  } finally { open = null; }
+  return changingFile(RULES_PATH, () => {
+    const file = loadRules();
+    open = file;
+    dirty = false;
+    try {
+      const out = fn();
+      open = null;
+      if (dirty) writeJsonAtomic(RULES_PATH, file);
+      return out;
+    } finally { open = null; }
+  });
 }
 
 // One rule in force by its id, as the change under way sees it; undefined when it isn't in force.
@@ -199,126 +207,142 @@ function find(file: RulesFile, id: string): Rule {
 }
 
 export function addRule(input: { place: string; text: string; why?: string; skill?: string; evidence?: Evidence[]; approvedBy?: ApprovedBy; replaced?: ReplacedNote[] }): Rule {
-  const place = checkPlace(input.place);
-  const text = checkText(input.text);
-  const file = current();
-  roomIn(file, place);
-  noTwin(file, place, text);
-  const time = new Date().toISOString();
-  const why = cleanNote(input.why);
-  const rule: Rule = {
-    id: newId(file), place, text,
-    ...(why ? { why } : {}),
-    ...(input.skill ? { skill: input.skill } : {}),
-    evidence: input.evidence ?? [],
-    added: time, approvedBy: input.approvedBy ?? "you",
-    history: [{ time, change: "added" }],
-    ...(replacedOf(input.replaced).length ? { replaced: replacedOf(input.replaced) } : {}),
-  };
-  file.rules.push(rule);
-  save(file);
-  return rule;
+  return inOneStep(() => {
+    const place = checkPlace(input.place);
+    const text = checkText(input.text);
+    const file = current();
+    roomIn(file, place);
+    noTwin(file, place, text);
+    const time = new Date().toISOString();
+    const why = cleanNote(input.why);
+    const rule: Rule = {
+      id: newId(file), place, text,
+      ...(why ? { why } : {}),
+      ...(input.skill ? { skill: input.skill } : {}),
+      evidence: input.evidence ?? [],
+      added: time, approvedBy: input.approvedBy ?? "you",
+      history: [{ time, change: "added" }],
+      ...(replacedOf(input.replaced).length ? { replaced: replacedOf(input.replaced) } : {}),
+    };
+    file.rules.push(rule);
+    save(file);
+    return rule;
+  });
 }
 
 // New words for a rule; its id, evidence and history stay. why: given, it's replaced too. Its kind stays
 // what it was: one inferred from the old words is written down first, so a guardrail reworded without
 // "always" or "never" is still a guardrail (it keeps the longer quiet window and the retire that asks).
 export function rewordRule(id: string, text: string, why?: string): Rule {
-  const file = current();
-  const rule = find(file, id);
-  const next = checkText(text);
-  noTwin(file, rule.place, next, id);
-  if (next !== rule.text) {
-    if (!rule.kind) rule.kind = kindOfRule(rule);
-    rule.history.push({ time: new Date().toISOString(), change: "reworded", before: rule.text });
-    rule.text = next;
-  }
-  if (why !== undefined) {
-    const w = cleanNote(why);
-    if (w) rule.why = w; else delete rule.why;
-  }
-  save(file);
-  return rule;
+  return inOneStep(() => {
+    const file = current();
+    const rule = find(file, id);
+    const next = checkText(text);
+    noTwin(file, rule.place, next, id);
+    if (next !== rule.text) {
+      if (!rule.kind) rule.kind = kindOfRule(rule);
+      rule.history.push({ time: new Date().toISOString(), change: "reworded", before: rule.text });
+      rule.text = next;
+    }
+    if (why !== undefined) {
+      const w = cleanNote(why);
+      if (w) rule.why = w; else delete rule.why;
+    }
+    save(file);
+    return rule;
+  });
 }
 
 // Whether a rule may be retired for going quiet (set on its card). Its words and history stay as they are.
 export function setNeverAutoRetire(id: string, on: boolean): Rule {
-  const file = current();
-  const rule = find(file, id);
-  if (on) rule.neverAutoRetire = true; else delete rule.neverAutoRetire;
-  save(file);
-  return rule;
+  return inOneStep(() => {
+    const file = current();
+    const rule = find(file, id);
+    if (on) rule.neverAutoRetire = true; else delete rule.neverAutoRetire;
+    save(file);
+    return rule;
+  });
 }
 
 // To another place, if there's room there.
 export function moveRule(id: string, to: string): Rule {
-  const place = checkPlace(to);
-  const file = current();
-  const rule = find(file, id);
-  if (rule.place === place) return rule;
-  roomIn(file, place);
-  noTwin(file, place, rule.text, id);
-  rule.history.push({ time: new Date().toISOString(), change: "moved", before: rule.place });
-  rule.place = place;
-  save(file);
-  return rule;
+  return inOneStep(() => {
+    const place = checkPlace(to);
+    const file = current();
+    const rule = find(file, id);
+    if (rule.place === place) return rule;
+    roomIn(file, place);
+    noTwin(file, place, rule.text, id);
+    rule.history.push({ time: new Date().toISOString(), change: "moved", before: rule.place });
+    rule.place = place;
+    save(file);
+    return rule;
+  });
 }
 
 // Its replaced notes are gone from their places: it stops remembering them (in force or archived). True if it held any.
 export function clearReplaced(id: string): boolean {
-  const file = current();
-  const rule = file.rules.find((r) => r.id === id) ?? file.archive.find((r) => r.id === id);
-  if (!rule?.replaced) return false;
-  delete rule.replaced;
-  save(file);
-  return true;
+  return inOneStep(() => {
+    const file = current();
+    const rule = file.rules.find((r) => r.id === id) ?? file.archive.find((r) => r.id === id);
+    if (!rule?.replaced) return false;
+    delete rule.replaced;
+    save(file);
+    return true;
+  });
 }
 
 // Out of force, into the archive with the day it was retired. It no longer loads or counts against the cap.
 export function removeRule(id: string, reason?: string): RetiredRule {
-  const file = current();
-  const rule = find(file, id);
-  file.rules = file.rules.filter((r) => r.id !== id);
-  const retired: RetiredRule = { ...rule, retired: new Date().toISOString(), ...(cleanNote(reason) ? { reason: cleanNote(reason) } : {}) };
-  file.archive.push(retired);
-  save(file);
-  return retired;
+  return inOneStep(() => {
+    const file = current();
+    const rule = find(file, id);
+    file.rules = file.rules.filter((r) => r.id !== id);
+    const retired: RetiredRule = { ...rule, retired: new Date().toISOString(), ...(cleanNote(reason) ? { reason: cleanNote(reason) } : {}) };
+    file.archive.push(retired);
+    save(file);
+    return retired;
+  });
 }
 
 // Two or more rules of one place as one. The first keeps its id (and so its history and evidence,
 // with the others' evidence added); the others go to the archive, saying which rule took them in.
 export function mergeRules(ids: string[], text: string, why?: string): Rule {
-  const file = current();
-  const rules = [...new Set(ids)].map((id) => find(file, id));
-  if (rules.length < 2) throw fixable("Pick two or more rules to merge.");
-  const [into, ...rest] = rules;
-  if (rest.some((r) => r.place !== into.place)) throw fixable("Rules from different places can't be merged: move one first.");
-  const next = checkText(text);
-  if (file.rules.some((r) => r.place === into.place && !rules.includes(r) && same(r.text, next))) throw fixable(`The ${placeName(into.place)} already say that.`);
-  const time = new Date().toISOString();
-  into.history.push({ time, change: "merged", from: rest.map((r) => r.id), ...(next !== into.text ? { before: into.text } : {}) });
-  into.text = next;
-  into.evidence = [...into.evidence, ...rest.flatMap((r) => r.evidence)];
-  if (rest.some((r) => r.neverAutoRetire)) into.neverAutoRetire = true; // never to retire on its own, if any of them was
-  const w = cleanNote(why);
-  if (w) into.why = w;
-  file.rules = file.rules.filter((r) => !rest.includes(r));
-  file.archive.push(...rest.map((r) => ({ ...r, retired: time, reason: `merged into ${into.id}` })));
-  save(file);
-  return into;
+  return inOneStep(() => {
+    const file = current();
+    const rules = [...new Set(ids)].map((id) => find(file, id));
+    if (rules.length < 2) throw fixable("Pick two or more rules to merge.");
+    const [into, ...rest] = rules;
+    if (rest.some((r) => r.place !== into.place)) throw fixable("Rules from different places can't be merged: move one first.");
+    const next = checkText(text);
+    if (file.rules.some((r) => r.place === into.place && !rules.includes(r) && same(r.text, next))) throw fixable(`The ${placeName(into.place)} already say that.`);
+    const time = new Date().toISOString();
+    into.history.push({ time, change: "merged", from: rest.map((r) => r.id), ...(next !== into.text ? { before: into.text } : {}) });
+    into.text = next;
+    into.evidence = [...into.evidence, ...rest.flatMap((r) => r.evidence)];
+    if (rest.some((r) => r.neverAutoRetire)) into.neverAutoRetire = true; // never to retire on its own, if any of them was
+    const w = cleanNote(why);
+    if (w) into.why = w;
+    file.rules = file.rules.filter((r) => !rest.includes(r));
+    file.archive.push(...rest.map((r) => ({ ...r, retired: time, reason: `merged into ${into.id}` })));
+    save(file);
+    return into;
+  });
 }
 
 // A rule with steps: the rule keeps one line, and names the skill that holds the steps.
 export function splitRule(id: string, text: string, skill: string): Rule {
-  const file = current();
-  const rule = find(file, id);
-  const next = checkText(text);
-  noTwin(file, rule.place, next, id);
-  rule.history.push({ time: new Date().toISOString(), change: "split", ...(next !== rule.text ? { before: rule.text } : {}) });
-  rule.text = next;
-  rule.skill = skill;
-  save(file);
-  return rule;
+  return inOneStep(() => {
+    const file = current();
+    const rule = find(file, id);
+    const next = checkText(text);
+    noTwin(file, rule.place, next, id);
+    rule.history.push({ time: new Date().toISOString(), change: "split", ...(next !== rule.text ? { before: rule.text } : {}) });
+    rule.text = next;
+    rule.skill = skill;
+    save(file);
+    return rule;
+  });
 }
 
 // Undo: the rules a change touched, put back as they were before it. before: those rules as they
@@ -340,23 +364,27 @@ export function putBack(before: Rule[], after: Rule[]): void {
 // Out of the archive for good: each becomes a tombstone (its words and dates), and it can no longer be
 // put back from the archive. Ids not in the archive are skipped. The tombstones made.
 export function buryRules(ids: string[], now = Date.now()): Tombstone[] {
-  const file = current();
-  const gone = new Set(ids);
-  const out: Tombstone[] = file.archive.filter((r) => gone.has(r.id)).map((r) => ({
-    id: r.id, place: r.place, added: r.added, retired: r.retired, removed: new Date(now).toISOString(), text: r.text, ...(r.reason ? { reason: r.reason } : {}) }));
-  if (!out.length) return out;
-  file.archive = file.archive.filter((r) => !gone.has(r.id));
-  file.tombstones.push(...out);
-  save(file);
-  return out;
+  return inOneStep(() => {
+    const file = current();
+    const gone = new Set(ids);
+    const out: Tombstone[] = file.archive.filter((r) => gone.has(r.id)).map((r) => ({
+      id: r.id, place: r.place, added: r.added, retired: r.retired, removed: new Date(now).toISOString(), text: r.text, ...(r.reason ? { reason: r.reason } : {}) }));
+    if (!out.length) return out;
+    file.archive = file.archive.filter((r) => !gone.has(r.id));
+    file.tombstones.push(...out);
+    save(file);
+    return out;
+  });
 }
 // Undo of buryRules: the rules back in the archive as they were, and their tombstones gone.
 export function unburyRules(rules: RetiredRule[]): void {
-  const file = current();
-  const ids = new Set(rules.map((r) => r.id));
-  file.tombstones = file.tombstones.filter((t) => !ids.has(t.id));
-  file.archive = [...file.archive.filter((r) => !ids.has(r.id)), ...rules.filter((r) => !file.rules.some((x) => x.id === r.id)).map((r) => structuredClone(r))];
-  save(file);
+  return inOneStep(() => {
+    const file = current();
+    const ids = new Set(rules.map((r) => r.id));
+    file.tombstones = file.tombstones.filter((t) => !ids.has(t.id));
+    file.archive = [...file.archive.filter((r) => !ids.has(r.id)), ...rules.filter((r) => !file.rules.some((x) => x.id === r.id)).map((r) => structuredClone(r))];
+    save(file);
+  });
 }
 
 // ---------- In a prompt ----------

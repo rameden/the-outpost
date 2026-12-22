@@ -8,9 +8,9 @@ import { legacyOnly } from "../chatgpt/scope.service.js";
 // ended. Never a prompt, never a key. It keeps its newest ROUTING_MAX records.
 
 import { statSync } from "node:fs";
-import { appendLine, readJsonl, readJsonOr, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
+import { appendLine, changingFile, readJsonl, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
 import { rateOf } from "../run/costs.service.js";
-import { archiveText } from "../../stores/archive.store.js";
+import { newestOver, trimLog } from "../../stores/archive.store.js";
 import { anthropicKey, providersState } from "../../providers/providers.provider.js";
 import { autoExcluded, campRuntime, compactAt, type Effort } from "../outposts/settings.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
@@ -141,15 +141,17 @@ export function loadEvidence(): Evidence {
 // difficulty: the task's, as profiled when the route was chosen, so the outcome is weighed against
 // what was expected of this route on a task that hard.
 export function noteOutcome(route: Pick<Route, "id" | "tier" | "effort">, family: TaskFamily, difficulty: number, grade: Grade) {
-  const policy = routingPolicy();
-  const expected = priorSuccess(route, { difficulty }, policy);
-  const e = storedEvidence();
-  const families = (e[route.id] ??= {});
-  const was = families[family];
-  const slot = graded(was) ? was : { n: 0, ok: 0, expected: 0 };
-  const worth = grade === "verified" ? 1 : grade === "failed" ? 0 : expected + policy.unverifiedCredit * (1 - expected);
-  families[family] = { n: slot.n + 1, ok: Math.round((slot.ok + worth) * 1e4) / 1e4, expected: Math.round((slot.expected + expected) * 1e4) / 1e4 };
-  writeJsonAtomic(EVIDENCE_PATH, e);
+  return changingFile(EVIDENCE_PATH, () => {
+    const policy = routingPolicy();
+    const expected = priorSuccess(route, { difficulty }, policy);
+    const e = storedEvidence();
+    const families = (e[route.id] ??= {});
+    const was = families[family];
+    const slot = graded(was) ? was : { n: 0, ok: 0, expected: 0 };
+    const worth = grade === "verified" ? 1 : grade === "failed" ? 0 : expected + policy.unverifiedCredit * (1 - expected);
+    families[family] = { n: slot.n + 1, ok: Math.round((slot.ok + worth) * 1e4) / 1e4, expected: Math.round((slot.expected + expected) * 1e4) / 1e4 };
+    writeJsonAtomic(EVIDENCE_PATH, e);
+  });
 }
 
 // ---------- Test hooks ----------
@@ -256,14 +258,10 @@ function record(rec: Logged) {
   try {
     const have = loadLog(); // as the file is now: another camp process may have written to it since
     const line = JSON.stringify(rec);
-    if (have.list.length + 1 > ROUTING_MAX + ROUTING_SLACK) {
-      const all = [...have.list, rec];
-      archiveText("routing", "routing", all.slice(0, -ROUTING_MAX).map((r) => JSON.stringify(r)).join("\n") + "\n"); // the oldest make way, into the archive
-      writeAtomic(ROUTING_LOG, all.slice(-ROUTING_MAX).map((r) => JSON.stringify(r)).join("\n") + "\n");
-      logCache = null;
-      return;
-    }
     appendLine(ROUTING_LOG, line);
+    // Past the slack the oldest make way, into the archive: under the log's lock, from the file as it
+    // is then, and only once they're in the archive (trimLog).
+    if (have.list.length + 1 > ROUTING_MAX + ROUTING_SLACK && trimLog(ROUTING_LOG, "routing", newestOver(ROUTING_MAX, ROUTING_SLACK))) { logCache = null; return; }
     // What's kept stays good only if the file grew by exactly this line. Otherwise (someone else
     // wrote in between, or a torn last line was closed off first) it's read again next time.
     const st = statSync(ROUTING_LOG);

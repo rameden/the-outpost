@@ -22,7 +22,7 @@ import { currentExpeditionId } from "../run/context.service.js";
 import { questCost, recentQuests } from "../../stores/questlog.store.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { campPath, type Tool } from "../../tools/tools.tool.js";
-import { writeAtomic } from "../../utils/atomic.js";
+import { changingFile, writeAtomic } from "../../utils/atomic.js";
 import { redact } from "../../utils/redact.js";
 import { cleanEntry, fitMemory, parseEntry, tooLong, type Meaning } from "../memory/memfit.service.js";
 import { backUp, setAsideLost } from "../memory/rewrite.service.js";
@@ -65,6 +65,12 @@ function write(id: string, file: "notes.md" | "brief.md", text: string) {
 export const setProjectNotes = (id: string, text: string) => write(id, "notes.md", String(text));
 export const setProjectBrief = (id: string, text: string) => write(id, "brief.md", String(text));
 
+// A project's notes are read, changed and written back under the file's lock: a run in another
+// process may be keeping a note in the same project, and whichever wrote second would put back the
+// notes as it read them.
+// (An id that isn't one is refused by fn itself: no lock is put down at a path made from it.)
+export const changingNotes = <T>(id: string, fn: () => T): T => (SAFE_ID.test(id) ? changingFile(join(dir(id), "notes.md"), fn) : fn());
+
 // Add one dated line to a project's notes (what project_remember does; also used when you keep a feedback note).
 // agent: the crew member who wrote it, kept in the memory log beside the line. replaces: a line already
 // there (its words) that this one takes the place of. once: a line already there word for word isn't
@@ -72,39 +78,43 @@ export const setProjectBrief = (id: string, text: string) => write(id, "brief.md
 // once, that exact line is there), "replaced-already" (replaces taken out, the new line was there
 // already), or undefined when there was nothing to add.
 export function addProjectNote(id: string, text: string, how: KeptHow = "remember", run?: string, o: { agent?: string; replaces?: string; once?: boolean } = {}): "added" | "replaced" | "already" | "replaced-already" | undefined {
-  const { agent, replaces } = o;
-  if (!SAFE_ID.test(id)) throw new Error("No such project.");
-  mkdirSync(dir(id), { recursive: true });
-  const path = join(dir(id), "notes.md");
-  const line = cleanEntry(text);
-  if (!line) return; // nothing but a date, or nothing at all: refused
-  const prior = existsSync(path) ? readFileSync(path, "utf8").replace(/\n+$/, "") : "";
-  const rows = prior ? prior.split("\n") : [];
-  const isNote = (r: string, t: string) => !!parseEntry(r) && norm(r) === norm(t);
-  let replaced = false;
-  if (replaces?.trim()) {
-    const at = rows.findIndex((r) => isNote(r, replaces));
-    if (at >= 0) { rows.splice(at, 1); replaced = true; }
-  }
-  const already = !!o.once && rows.some((r) => isNote(r, line));
-  if (!already) rows.push(`- ${today()} ${line}`);
-  if (!already || replaced) { writeAtomic(path, rows.join("\n") + "\n"); noteWritten(); }
-  if (!already) logKept(`project:${id}`, line, how, run ?? currentExpeditionId(), undefined, undefined, undefined, agent);
-  emit({ type: "changed", what: "history" });
-  return already ? (replaced ? "replaced-already" : "already") : replaced ? "replaced" : "added";
+  return changingNotes(id, () => {
+    const { agent, replaces } = o;
+    if (!SAFE_ID.test(id)) throw new Error("No such project.");
+    mkdirSync(dir(id), { recursive: true });
+    const path = join(dir(id), "notes.md");
+    const line = cleanEntry(text);
+    if (!line) return; // nothing but a date, or nothing at all: refused
+    const prior = existsSync(path) ? readFileSync(path, "utf8").replace(/\n+$/, "") : "";
+    const rows = prior ? prior.split("\n") : [];
+    const isNote = (r: string, t: string) => !!parseEntry(r) && norm(r) === norm(t);
+    let replaced = false;
+    if (replaces?.trim()) {
+      const at = rows.findIndex((r) => isNote(r, replaces));
+      if (at >= 0) { rows.splice(at, 1); replaced = true; }
+    }
+    const already = !!o.once && rows.some((r) => isNote(r, line));
+    if (!already) rows.push(`- ${today()} ${line}`);
+    if (!already || replaced) { writeAtomic(path, rows.join("\n") + "\n"); noteWritten(); }
+    if (!already) logKept(`project:${id}`, line, how, run ?? currentExpeditionId(), undefined, undefined, undefined, agent);
+    emit({ type: "changed", what: "history" });
+    return already ? (replaced ? "replaced-already" : "already") : replaced ? "replaced" : "added";
+  });
 }
 
 // A rewrite of the notes, or a new survey, from project_remember: the old file is backed up first, and
 // lines of the old notes whose specifics the new text leaves out go to the project's archive
 // (rewrite.service.ts). Returns those lines.
 function rewrite(id: string, file: "notes.md" | "brief.md", text: string): { lost: string[]; missing: string[] } {
-  const path = join(dir(id), file);
-  const prior = existsSync(path) ? readFileSync(path, "utf8") : "";
-  if (prior.trim()) backUp(path, prior);
-  // Against what's written, so a specific that was redacted is archived too.
-  const out = file === "notes.md" && prior.trim() ? setAsideLost(`project:${id}`, prior.trim(), bodyOf(text)) : { lost: [], missing: [] };
-  write(id, file, text);
-  return out;
+  return changingFile(join(dir(id), file), () => {
+    const path = join(dir(id), file);
+    const prior = existsSync(path) ? readFileSync(path, "utf8") : "";
+    if (prior.trim()) backUp(path, prior);
+    // Against what's written, so a specific that was redacted is archived too.
+    const out = file === "notes.md" && prior.trim() ? setAsideLost(`project:${id}`, prior.trim(), bodyOf(text)) : { lost: [], missing: [] };
+    write(id, file, text);
+    return out;
+  });
 }
 
 // The crew's tool for what they learn about the project they're working in, bound to one crew member

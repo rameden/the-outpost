@@ -2,7 +2,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -243,6 +243,22 @@ test("a large feed is offered for trimming, with where the cut falls; a small on
   await tool({ action: "clean", step: "feed" });
   assert.equal(readFileSync(FEED_PATH, "utf8").split("\n").filter(Boolean).length, 60);
   answer = "y";
+  // The archive can't be written (a file is where its folder goes): nothing is cut, and it says so
+  // instead of "small enough". Asked again once it can be, it's trimmed then, not ten minutes on.
+  const { ARCHIVE_DIR } = await import("../../stores/archive.store.ts");
+  const aside = `${ARCHIVE_DIR}.aside`;
+  if (existsSync(ARCHIVE_DIR)) renameSync(ARCHIVE_DIR, aside);
+  writeFileSync(ARCHIVE_DIR, "not a folder\n");
+  const realError = console.error;
+  console.error = () => { /* the trim's own word about it */ };
+  try {
+    assert.match(await tool({ action: "clean", step: "feed" }), /^The feed file wasn't trimmed: its older lines couldn't be put in the archive/);
+  } finally {
+    console.error = realError;
+    rmSync(ARCHIVE_DIR, { force: true });
+    if (existsSync(aside)) renameSync(aside, ARCHIVE_DIR);
+  }
+  assert.equal(readFileSync(FEED_PATH, "utf8").split("\n").filter(Boolean).length, 60, "all sixty lines are still there");
   assert.match(await tool({ action: "clean", step: "feed" }), /^Trimmed the feed file from 1\d\.\d MB to \d\.\d MB\.$/);
   assert.deepEqual(readFileSync(FEED_PATH, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).seq), Array.from({ length: 30 }, (_, i) => i + 31));
 });
