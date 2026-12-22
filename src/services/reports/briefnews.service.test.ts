@@ -87,7 +87,7 @@ test("a failed search is a note on the brief, not a failed brief", async () => {
 test("the morning brief says on its event what a phone may be sent: all of it, or only the counts while a project is marked confidential", async () => {
   const { onEvent } = await import("../run/events.service.ts");
   const { addProject, updateProject } = await import("../projects/conversations.service.ts");
-  setDrive({ ...drive(), news: false });
+  setDrive({ ...drive(), briefNews: false });
   const pulls = async () => ({ fetched: new Date().toISOString(), login: "me", pulls: [{ number: 7, title: "Payroll export", url: "https://example.com/pull/7", repo: "acme/books", link: "", branch: "payroll", head: "abc", state: "OPEN", draft: false, created: new Date().toISOString(),
     review: null, conflicts: false, failing: [], pending: 1, said: [], unresolved: 0, earlier: 0, heard: [], rounds: 0, mark: "" }] });
   const announced = async (now: Date) => {
