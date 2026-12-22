@@ -140,9 +140,9 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     if (moved.cut) throw new Error(`Moving ${BRANCH} forward was cut off (${lastLines(moved.out, 3)}), so some files may already be the new ones. Run git status in the checkout before you restart.`);
     if (!moved.ok) throw new Error(`Git wouldn't move ${BRANCH} forward:\n${lastLines(moved.out)}`);
     const did = [`Moved ${BRANCH} forward ${before.behind} ${before.behind === 1 ? "commit" : "commits"}, to ${before.upstream}.`];
-    const diff = await git("diff", "--name-only", from, "HEAD");
+    const diff = await git("diff", "--name-only", "-z", from, "HEAD");
     if (!diff.ok) throw new Error(`${did[0]} But git couldn't say which files changed, so run npm install in the checkout, then restart:\n${lastLines(diff.out, 3)}`);
-    const changed = diff.out.split("\n").filter(Boolean);
+    const changed = diff.out.split("\0").filter(Boolean);
 
     if (changed.some((f) => PACKAGES.test(f))) {
       const npm = await run("npm", ["install", "--no-audit", "--no-fund"], 10 * 60_000);

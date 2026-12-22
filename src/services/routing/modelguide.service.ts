@@ -10,12 +10,12 @@
 // where to start, not a measurement. The page says so, and
 // it lives under notes/, where the crew treats what it reads as a claim to weigh.
 
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listModels, type ModelInfo } from "../../providers/models.provider.js";
 import { rateOf } from "../run/costs.service.js";
 import { emit } from "../run/events.service.js";
 import { providersState } from "../../providers/providers.provider.js";
+import { writeAtomic } from "../../utils/atomic.js";
 import { WIKI_DIR } from "../memory/wiki.service.js";
 
 export const GUIDE_PATH = join(WIKI_DIR, "notes", "models-guide.md");
@@ -124,8 +124,7 @@ ${notConnected.length ? `\n## Not connected\n\n${notConnected.join(", ")}: add a
 // Write (or rewrite) the page. Returns where it is.
 export async function writeModelGuide(): Promise<string> {
   const text = await modelGuide();
-  mkdirSync(join(WIKI_DIR, "notes"), { recursive: true });
-  writeFileSync(GUIDE_PATH, text);
+  writeAtomic(GUIDE_PATH, text);
   emit({ type: "changed", what: "wiki" });
   return GUIDE_PATH.split("\\").join("/");
 }

@@ -1,6 +1,7 @@
 // The page's notes: what you type shows at once and is saved a moment later; an empty note is never sent.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { appendToNote, editNote, flushNotes, loadNotes, newNote, noteFile, notesNow, keptLine, openNote, removeNote, resetNotes, titleOf } from "./notes.store.ts";
+import { appendToNote, editNote, flushNotes, loadNotes, newNote, noteFile, notesNow, keptLine, openNote, removeNote, resetNotes, titleOf, RETRY_FIRST_MS, RETRY_MAX_MS } from "./notes.store.ts";
+import { CAMP_HEARD } from "../services/api.service.ts";
 
 type Sent = { action: string; id: string; title?: string; text?: string; from?: unknown };
 let sent: Sent[] = [];
@@ -63,6 +64,98 @@ test("reading the camp's notes keeps what's being written here, and a save that 
   await flushNotes();
   expect(sent.at(-1)?.text).toBe("typed here since");
   expect(notesNow().error).toBe("");
+});
+
+test("a save that fails is tried again by itself, after a wait that grows, until it goes through", async () => {
+  let up = false;
+  let tries = 0;
+  vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+    if (init?.method !== "POST") return new Response(JSON.stringify({ notes: onCamp }));
+    tries++;
+    if (!up) throw new TypeError("Failed to fetch");
+    sent.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify({ ok: true }));
+  }));
+  const n = newNote({ text: "written as the outpost restarted" });
+  await vi.advanceTimersByTimeAsync(700); // (the moment after you stop typing)
+  expect(tries).toBe(1);
+  expect(notesNow()).toMatchObject({ unsaved: true, error: "Failed to fetch", retrying: true });
+  // Left alone: 2 s, then 4 s, then 8 s after each failure, and never more than a minute apart.
+  await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS - 100);
+  expect(tries).toBe(1);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(tries).toBe(2);
+  await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS * 2);
+  expect(tries).toBe(3);
+  await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS * 4);
+  expect(tries).toBe(4);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  const before = tries;
+  await vi.advanceTimersByTimeAsync(RETRY_MAX_MS);
+  expect(tries).toBe(before + 1);
+  // A good read of the notes meanwhile doesn't unsay it: what was typed still isn't saved.
+  await loadNotes();
+  expect(notesNow()).toMatchObject({ unsaved: true, error: "Failed to fetch" });
+  expect(notesNow().notes[0].text).toBe("written as the outpost restarted");
+  // The outpost is back: the next try saves it, and the error goes.
+  up = true;
+  await vi.advanceTimersByTimeAsync(RETRY_MAX_MS);
+  expect(sent).toEqual([{ action: "save", id: n.id, title: "", text: "written as the outpost restarted" }]);
+  expect(notesNow()).toMatchObject({ unsaved: false, error: "", retrying: false });
+  const done = tries;
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  expect(tries).toBe(done); // saved: nothing more is sent
+});
+
+test("when the camp is heard from again, what's owed is saved at once, not when its wait is up", async () => {
+  let up = false;
+  vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+    if (!up) throw new TypeError("Failed to fetch");
+    sent.push(JSON.parse(String(init!.body)));
+    return new Response(JSON.stringify({ ok: true }));
+  }));
+  const n = newNote({ text: "kept through a restart" });
+  await vi.advanceTimersByTimeAsync(800 + 10 * 60_000); // the wait is at a minute by now
+  expect(sent).toEqual([]);
+  up = true;
+  window.dispatchEvent(new Event(CAMP_HEARD));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent).toEqual([{ action: "save", id: n.id, title: "", text: "kept through a restart" }]);
+  expect(notesNow().unsaved).toBe(false);
+});
+
+test("a save the camp turns down isn't sent over and over: it waits for your next change", async () => {
+  let tries = 0;
+  vi.stubGlobal("fetch", vi.fn(async () => { tries++; return new Response(JSON.stringify({ error: "That note is too long." }), { status: 413 }); }));
+  const n = newNote({ text: "far too long" });
+  await vi.advanceTimersByTimeAsync(800);
+  expect(notesNow()).toMatchObject({ unsaved: true, error: "That note is too long.", retrying: false });
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(tries).toBe(1);
+  // Nor when the camp is heard from again or the network comes back: it would only be turned down again.
+  window.dispatchEvent(new Event(CAMP_HEARD));
+  window.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(tries).toBe(1);
+  editNote(n.id, { text: "shorter" });
+  await vi.advanceTimersByTimeAsync(800);
+  expect(tries).toBe(2);
+});
+
+test("leaving the page sends what's unsaved so that it still arrives once the page is gone", async () => {
+  const seen: (boolean | undefined)[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => { seen.push(init?.keepalive); return new Response(JSON.stringify({ ok: true })); }));
+  const n = newNote({ text: "typed just before closing the tab" });
+  Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen).toEqual([true]);
+  // Too large for the browser to carry past the page: sent the ordinary way.
+  editNote(n.id, { text: "x".repeat(70_000) });
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen).toEqual([true, undefined]);
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
 });
 
 test("a note is called by its title, or its first line; as a file it's Markdown under that name", async () => {

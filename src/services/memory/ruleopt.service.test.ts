@@ -14,6 +14,7 @@ const O = await import("./ruleopt.service.ts");
 const E = await import("./rules.service.ts");
 const k = await import("./keeping.service.ts");
 const R = await import("../../stores/rules.store.ts");
+const H = await import("../../stores/rulehealth.store.ts");
 const c = await import("../projects/conversations.service.ts");
 const { loadAuto } = await import("../../stores/memauto.store.ts");
 const { setMemoryCare } = await import("../outposts/settings.service.ts");
@@ -221,6 +222,25 @@ test("retire: quiet (made on its own), its subject gone (held for a veto), and a
   store([rule("camp", "Use tabs for indentation", { added: ago(120) })]);
   const fresh = await night({ lines: [bore(busy, 14, "x")] });
   assert.equal(fresh.shape.proposed["rule-retire-quiet"], undefined);
+});
+
+test("retire: a health log cut on a busy outpost still says when it began and when each rule last bore on a run", async () => {
+  reset();
+  const quiet = rule("camp", "Use tabs for indentation", { added: ago(120) });
+  const used = rule("camp", "Deploy scripts live in old/deploy/run.sh", { added: ago(120) });
+  const busy = rule("camp", "Run the snapshot check before merging", { added: ago(120) });
+  store([quiet, used, busy]);
+  const all = [bore(busy, 70, "first"), bore(used, 10, "deploy"), ...Array.from({ length: 200 }, (_, i) => bore(busy, 9 - i / 50, `r${i}`))];
+  writeFileSync(H.HEALTH_PATH, all.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  for (let i = 0; i < 3; i++) assert.equal(H.trimHealth(1), true);
+  assert.ok(H.healthLines().length < 40, "cut, three times over");
+  assert.equal(H.healthOf(used, H.healthLines(), NOW).lastRelevant, all[1].time);
+  const r = await night({ lines: H.healthLines(), gone: (t) => (t.includes("old/deploy") ? ["old/deploy/run.sh"] : []) });
+  // Not used in the ten weeks on record: retired. Used ten days ago: not "quiet", though what it names is gone.
+  assert.deepEqual(r.shape.proposed, { "rule-retire-quiet": 1 });
+  assert.deepEqual(R.loadRules().archive.map((x) => x.id), [quiet.id]);
+  // A log that's missing or can't be read says nothing of when a rule was used, so none goes by it.
+  assert.deepEqual((await night({ lines: [], gone: () => ["old/deploy/run.sh"] })).shape.proposed, {});
 });
 
 test("retire: a preventive rule waits twice as long and asks; one marked never to retire on its own stays; a contextual one goes at eight weeks", async () => {

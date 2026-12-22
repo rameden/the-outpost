@@ -10,6 +10,7 @@ export type Updates = {
   busy: "checking" | "updating" | "restarting" | null;
   result: UpdateResult | null;
   stops: Stop[];               // what restarting would stop, read when the chart can restart
+  stopsUnread: string;         // why that couldn't be read ("" when it was): then nobody knows what a restart would stop
   check: (fresh?: boolean) => Promise<void>;
   update: () => Promise<void>;
   restart: () => Promise<void>;
@@ -45,11 +46,13 @@ export function useUpdates(ask: Ask, reload: () => void = () => window.location.
   const [busy, setBusy] = useState<Updates["busy"]>(null);
   const [result, setResult] = useState<UpdateResult | null>(null);
   const [stops, setStops] = useState<Stop[]>([]);
+  const [stopsUnread, setStopsUnread] = useState("");
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   // What a restart would stop: the outposts the chart started, and the runs going in them.
   const loadStops = useCallback(() => {
-    ask<{ stops: Stop[] }>("/api/quitting").then((r) => setStops(r.stops ?? []), () => setStops([]));
+    // A read that fails isn't "nothing is going": the last list stays, and the panel says it couldn't look.
+    ask<{ stops: Stop[] }>("/api/quitting").then((r) => { setStops(r.stops ?? []); setStopsUnread(""); }, (e) => setStopsUnread(why(e)));
   }, [ask]);
 
   const check = useCallback(async (fresh = false) => {
@@ -93,5 +96,5 @@ export function useUpdates(ask: Ask, reload: () => void = () => window.location.
     setBusy(null);
   };
 
-  return { status, error, busy, result, stops, check, update, restart };
+  return { status, error, busy, result, stops, stopsUnread, check, update, restart };
 }

@@ -37,8 +37,10 @@ const shownUnder = (root: string) => {
   return (file: string) => (base === "." ? file : `${base}/${file}`);
 };
 
-// "src/**/*.ts" → regex. Supports **, *, ?, and {a,b}.
-export function globToRegex(pattern: string): RegExp {
+// "src/**/*.ts" → regex. Supports **, *, ?, and {a,b}. The regex is in composed form (é as one
+// character), however the pattern was typed: test it against p.normalize("NFC").
+export function globToRegex(typed: string): RegExp {
+  const pattern = typed.normalize("NFC");
   let re = "";
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i];
@@ -54,7 +56,7 @@ export function globToRegex(pattern: string): RegExp {
       i = end;
     } else re += c.replace(/[.+^$()|[\]\\]/g, "\\$&");
   }
-  return new RegExp(`^${re}$`);
+  return new RegExp(`^${re}$`, "s");
 }
 
 export function editFileFor(self: string): Tool {
@@ -152,7 +154,7 @@ export function globFor(self: string): Tool {
       let total = 0;
       for (const f of list.files) {
         const p = shown(f);
-        if (!re.test(p) || !allowed(p)) continue;
+        if (!re.test(p.normalize("NFC")) || !allowed(p)) continue;
         total++;
         if (hits.length < 2000) { try { hits.push({ path: p, mtime: statSync(join(root, f)).mtimeMs }); } catch { /* gone */ } }
       }

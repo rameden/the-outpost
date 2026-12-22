@@ -50,8 +50,8 @@ export function clockStart(o: { date?: string; began: number; used?: number; res
 // Whether a note is due: unused for longer than its place's limit, counted from clockStart.
 export const isDue = (start: number, limitDays: number, now: number) => now - start > limitDays * DAY;
 
-// When the recall log begins: its oldest entry on record (the log keeps its newest entries, so this is
-// as far back as it can say what was used). Null while there's no log: then nothing is due.
+// When the recall log begins: its first entry, which stays in the log when it's cut to its newest, as does
+// the last use of each older line (recalllog.store.ts), so it can say what was used since then. Null while there's no log: then nothing is due.
 export function logBegan(recalls: readonly Recall[]): number | null {
   for (const r of recalls) { const t = Date.parse(r.time); if (Number.isFinite(t)) return t; }
   return null;

@@ -3,11 +3,13 @@
 // The route files (<group>.routes.ts) hold the handlers; table.ts puts them in one list.
 
 import type http from "node:http";
+import { createHash } from "node:crypto";
 import { logError } from "../stores/errlog.store.js";
 import { fromHere, hostOk, notFromHere } from "../services/outposts/here.service.js";
 import { PROOF_HEADER, checkProof, isKey } from "../services/outposts/key.service.js";
 import { readJson, refuse, Refusal, send } from "../utils/http.js";
 import { fields, type Body, type Reader, type Shape } from "../utils/body.js";
+import { createAnsweredOnce, keyOf } from "../utils/once.js";
 
 export type Method = "GET" | "POST" | "ANY";
 // exact: the address is the path. prefix: it starts with it. segment: its first part is the
@@ -51,6 +53,9 @@ export interface Flags {
   // handler then seals its answer (ctx.sealKey). Only an exact POST behind the key that reads no
   // body, as the proof is made over none, and nothing else besides.
   byProof?: boolean;
+  // The route tells a repeat of a request by its key itself (x-idempotency-key), as /api/send and
+  // /api/steer do between them: the listener's own answer-once is left out for it.
+  ownKey?: boolean;
 }
 export interface Route extends Flags {
   method: Method;
@@ -119,6 +124,7 @@ export function router(routes: Route[]): Find {
 // needs no key, what a one-time link lets in, the key, this machine only, the GETs, then the POSTs with their body read.
 export function listener(routes: Route[]): http.RequestListener {
   const find = router(routes);
+  const answeredOnce = createAnsweredOnce();
   return async (req, res) => {
     let route: Route | undefined;
     // The route's rule for what its handler throws: nothing until the handler is called, so what
@@ -159,7 +165,17 @@ export function listener(routes: Route[]): http.RequestListener {
       // is told so before it's told there's no such route.)
       const body = await readJson(req, route?.bodyLimit);
       if (route?.body) ctx.body = route.body(body);
-      if (route?.handler) return await run(route.handler);
+      if (route?.handler) {
+        // A change the page sent with a key (one id for one attempt, kept until it's answered) is
+        // done once: sent again because the answer was lost, it's answered with the first answer.
+        // The key counts for this address and this body only.
+        const key = route.ownKey ? undefined : keyOf(req.headers["x-idempotency-key"]);
+        if (!key) return await run(route.handler);
+        const handler = route.handler;
+        rule = route.fails; // (a repeat that waits on the first is answered what the first threw, by the same rule)
+        const what = createHash("sha256").update(JSON.stringify(body) ?? "").digest("base64url");
+        return await answeredOnce(`${url.pathname}${url.search}\u0000${key}\u0000${what}`, res, () => run(handler));
+      }
       return send(res, 404, { error: "Not found" });
     } catch (err: any) {
       // A refusal says what to answer. Anything else a handler threw is answered by its route's

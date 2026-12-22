@@ -7,7 +7,8 @@
 // Once the conversation has moved on the card stays as a record, saying which was picked.
 
 import { useState } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { say } from "../services/bus.service.ts";
 import { complain } from "../components/StatusLine.tsx";
 import { Button, Field, ImageGrid, Pill, TextArea } from "../parts/parts.tsx";
@@ -30,7 +31,7 @@ export function ChoicesCard({ expId, offer, then }: { expId: string; offer: Choi
 
   async function reply(text: string, did: ChoicesThen) {
     setSending(true);
-    try { await api("/api/send", { text, replyTo: expId }); setSent(did); setWriting(null); setNote(""); }
+    try { await sendOnce("/api/send", { text, replyTo: expId }, { slot: `choices:${expId}` }); setSent(did); setWriting(null); setNote(""); }
     catch (e) { complain(errorText(e)); }
     finally { setSending(false); }
   }

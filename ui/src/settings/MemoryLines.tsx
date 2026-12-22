@@ -11,6 +11,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { say } from "../services/bus.service.ts";
 import { cClass, crewName, cx, dayOrText } from "../utils/format.ts";
 import type { CampState, FindReport, MemoryLine, MemoryPlace } from "../types/camp.ts";
@@ -133,12 +134,12 @@ function Place({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; refre
   const [found, setFound] = useState("");
   const find = async () => {
     setBusy("find"); setError(""); setFound("");
-    try { setFound(findLine(await api<FindReport>("/api/rules/find", { where: m.where }))); refresh(); } catch (e) { setError(errorText(e)); }
+    try { setFound(findLine(await sendOnce<FindReport>("/api/rules/find", { where: m.where }, SAME_TWICE))); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   const tidy = async () => {
     setBusy("tidy"); setError("");
-    try { await api("/api/memory/tidy", { where: m.where }); refresh(); } catch (e) { setError(errorText(e)); }
+    try { await sendOnce("/api/memory/tidy", { where: m.where }, SAME_TWICE); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   return (
@@ -179,12 +180,12 @@ function AboutYou({ m, S, refresh, waiting }: { m: MemoryPlace; S: CampState; re
   };
   const find = async () => {
     setBusy("find"); setError(""); setFound("");
-    try { setFound(findLine(await api<FindReport>("/api/rules/find", { where: m.where }))); refresh(); } catch (e) { setError(errorText(e)); }
+    try { setFound(findLine(await sendOnce<FindReport>("/api/rules/find", { where: m.where }, SAME_TWICE))); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   const tidy = async () => {
     setBusy("tidy"); setError("");
-    try { await api("/api/memory/tidy", { where: m.where }); refresh(); } catch (e) { setError(errorText(e)); }
+    try { await sendOnce("/api/memory/tidy", { where: m.where }, SAME_TWICE); refresh(); } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
   return (

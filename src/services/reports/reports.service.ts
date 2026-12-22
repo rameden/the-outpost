@@ -9,9 +9,9 @@
 // They were five files (chronicle.ts, payoff.ts, scoreboard.ts, retro.ts, debrief.ts) that read
 // the same record and leaned on each other; each keeps its own section below, as it was.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
-import { writeJsonAtomic } from "../../utils/atomic.js";
+import { writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { GENERAL, getProject, history, type Project } from "../projects/conversations.service.js";
 import { CREW, currentName, takesQuests } from "../crew/crew.service.js";
 import { emit } from "../run/events.service.js";
@@ -140,8 +140,7 @@ export function chronicleRequest(project: Project, week: string, facts: string):
 export type Chronicle = { week: string; label: string; text: string; written: string };
 export function saveChronicle(id: string, week: string, text: string) {
   if (!SAFE_ID.test(id) || !WEEK.test(week)) throw new Error("No such project or week.");
-  mkdirSync(chronicleDir(id), { recursive: true });
-  writeFileSync(join(chronicleDir(id), `${week}.md`), text.trim() + "\n");
+  writeAtomic(join(chronicleDir(id), `${week}.md`), text.trim() + "\n");
   emit({ type: "changed", what: "chronicle" });
 }
 // Every week written so far, the newest first.
@@ -663,8 +662,7 @@ export function rulesReportText(r: RulesReport): string {
 
 export function writeRulesReport(week = weekOf(), now = Date.now()): RulesReport {
   const r = rulesReportFacts(week, now);
-  mkdirSync(RULES_REPORTS, { recursive: true });
-  writeFileSync(rulesReportFile(week), rulesReportText(r));
+  writeAtomic(rulesReportFile(week), rulesReportText(r));
   return r;
 }
 export function readRulesReport(week: string): string | null {

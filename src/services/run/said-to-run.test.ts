@@ -19,7 +19,7 @@ process.env.ANTHROPIC_BASE_URL = api.url;
 const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "said-")));
 const repo = join(scratch, "web");
 
-const { sendMessage, steerRun, SENT } = await import("./send.service.ts");
+const { sendMessage, steerQueued, steerRun, SENT } = await import("./send.service.ts");
 const q = await import("./queue.service.ts");
 const { fields } = await import("../../utils/body.ts");
 const { addLink } = await import("../projects/links.service.ts");
@@ -241,6 +241,33 @@ test("a run that's stopping reads nothing more: refused, with why. What was said
   assert.equal(gone.status, 409);
   assert.match(gone.message, /isn't running any more/);
   q.stopWork(mine[0].id);
+});
+
+test("a queued message said to the run now: read once and off the queue in the same step, so a second press has nothing to say", async () => {
+  const hold = gate();
+  const saw: string[] = [];
+  script = async (b) => {
+    if (whoAsks(b) !== "Artificer") return { text: "ok" };
+    saw.push(sent(b));
+    if (isFirstTurn(b)) { await hold.p; return { tools: [{ name: "list_dir", input: { path: `links/${link}` } }] }; }
+    return { text: "Done." };
+  };
+  const id = idOf(await say({ text: "@artificer look around", use: [link] }));
+  await until("its first request is out", () => saw.length === 1);
+  const next = idOf(await say({ text: "@artificer and check the tests IBEX", replyTo: id, after: id }));
+  assert.ok(q.queuedWork().some((w) => w.id === next), "it waits behind the run");
+  // A run that can't take it: refused, and the message stays where it was.
+  assert.equal(refusal(() => steerQueued(next, "exp-nowhere")).status, 409);
+  assert.ok(q.queuedWork().some((w) => w.id === next));
+  assert.deepEqual(steerQueued(next, id), { id });
+  assert.equal(q.queuedWork().some((w) => w.id === next), false, "said, so it waits no more");
+  assert.deepEqual(refusal(() => steerQueued(next, id)), { status: 404, message: "That one has already started, was said or was taken off." });
+  hold.open();
+  await ended(id);
+  await sleep(50);
+  assert.equal(count(saw[1], "IBEX"), 1, "read by the run, once");
+  assert.equal(saw.length, 2, "and nothing ran after it");
+  assert.equal(q.isRunning(next), false);
 });
 
 test("the outpost closes with something unread: at the next start it waits behind the run as a reply, and follows the run that picks it up", async () => {
