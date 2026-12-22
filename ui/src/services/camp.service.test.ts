@@ -31,6 +31,30 @@ test("an unchanged history isn't sent again, and the page keeps the one it has",
   expect(result.current.S?.history).toBe(first); // the same object: nothing that reads it redraws
 });
 
+test("what finished lately is kept when the camp says it's unchanged, and its stamp goes only to a camp that gives one", async () => {
+  // Answered by step, not by how many calls there have been, and the last call of a step is the one looked at.
+  let answer: object = { running: [{ id: "0" }], historyVersion: "v1", finishedLately: ["a"], finishedVersion: "f1" }, url = "";
+  vi.stubGlobal("fetch", vi.fn(async (u: string) => { url = u; return new Response(JSON.stringify(answer)); }));
+  const { result, unmount } = renderHook(() => useCampState());
+  await waitFor(() => expect(result.current.S?.finishedLately).toEqual(["a"]));
+  const had = result.current.S?.finishedLately;
+  const step = async (id: string, next: object) => {
+    answer = { running: [{ id }], historyVersion: "v1", ...next };
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.S?.running).toEqual([{ id }]));
+    return new URL(url, "http://x").searchParams.get("finished");
+  };
+  expect(await step("1", { finishedVersion: "f1" })).toBe("f1"); // unchanged: left out
+  expect(result.current.S?.finishedLately).toBe(had);
+  expect(await step("2", { finishedLately: ["a", "b"], finishedVersion: "f2" })).toBe("f1");
+  expect(result.current.S?.finishedLately).toEqual(["a", "b"]);
+  expect(await step("3", { finishedLately: ["a", "b", "c"] })).toBe("f2"); // an older camp: no stamp, always sent
+  expect(result.current.S?.finishedLately).toEqual(["a", "b", "c"]);
+  expect(await step("4", { finishedLately: ["a", "b", "c", "d"] })).toBeNull();
+  expect(result.current.S?.finishedLately).toEqual(["a", "b", "c", "d"]);
+  unmount();
+});
+
 test("an answer that arrives after a newer one is dropped, so the panels never go back in time", async () => {
   const waiting: ((body: object) => void)[] = [];
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((answer) => waiting.push((body) => answer(new Response(JSON.stringify(body)))))));

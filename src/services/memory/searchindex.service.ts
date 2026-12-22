@@ -5,8 +5,10 @@
 // (camp/agents/<id>/sessions), conversations (camp/threads.jsonl), the wiki (camp/wiki) and the
 // lines of memory (each agent's memory.md, about-you.md, each project's notes.md, and the archive
 // beside each: memory.archive.md, about-you.archive.md, notes.archive.md). The index
-// can be deleted at any time: it's built again from those files the next time something
-// searches. The same happens when it's missing, from an older layout, or damaged. One made by a
+// can be deleted at any time: the next search starts building it again from those files, a batch at
+// a time between the server's other work (rebuildIndex), and until that's done searches read the
+// records instead (indexBuilding() says so). Where there's little to read it's built there and then.
+// The same happens when it's missing, from an older layout, or damaged. One made by a
 // newer Outpost is left alone, and so is one that only can't be had now (another process holds it,
 // its permissions, a full disk): searches read the records instead, and each tries the index again.
 //
@@ -51,6 +53,8 @@ const NOTE_DEBOUNCE_MS = 150;                        // coalesce bursts of noteW
 const REBUILD_FILE_BATCH = 8;                        // small files per transaction during async rebuild
 const REBUILD_SESSION_BATCH = 20;                    // sessions per transaction during async rebuild
 const REBUILD_TURN_BATCH = 100;                      // thread turns per transaction during async rebuild
+const QUICK_BYTES = 128 * 1024;                      // a camp with no more than this to read has its index built on the spot
+const BUILD_REST_MS = 60_000;                        // a build that failed isn't started again by a search sooner than this
 const SKIPPED_SESSION_ROLES = new Set(["tool", "assistant"]);
 
 export type DocKind = "session" | "turn" | "wiki" | "memory";
@@ -114,6 +118,10 @@ const open = new Map<string, DatabaseSync>();
 const lastCheckpoint = new Map<string, number>();
 const pendingSync = new Map<string, ReturnType<typeof setTimeout>>();
 const inFlightRebuild = new Map<string, Promise<number>>();
+type Build = { staging: string; db: DatabaseSync | null; stopped: boolean };
+const builds = new Map<string, Build>();      // what each rebuild in flight has made so far
+const unbuilt = new Set<string>();            // the camps a search found with no index to use, whose build is going
+const failedBuild = new Map<string, number>(); // when a build a search started last failed
 const at = () => `${process.cwd()}|${INDEX_PATH}`;
 // How long to wait for another process that holds the index. It's waited for on the event loop, so
 // only once: after a wait that got nothing the next tries don't wait at all, until one gets through.
@@ -123,6 +131,9 @@ const patience = () => (heldElsewhere.has(at()) ? 0 : BUSY_MS);
 const isBusy = (err: unknown) => /database (table )?is locked/i.test(whyOf(err));
 const whyOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
+// For tests: what a rebuild waits for between two batches, in place of a turn of the event loop.
+let betweenBatches = yieldLoop;
+export function holdRebuild(gate?: () => Promise<void>) { betweenBatches = gate ?? yieldLoop; }
 
 function cancelPending(key = at()) {
   const timer = pendingSync.get(key);
@@ -198,7 +209,23 @@ function removeFilesAt(path: string) {
 function removeFiles() {
   removeFilesAt(INDEX_PATH);
 }
+// Let go of the index. A rebuild that's going is dropped with it, and what it had made is removed:
+// the next search starts it again.
 export function closeIndex() {
+  const key = at();
+  const build = builds.get(key);
+  if (build) {
+    build.stopped = true;
+    try { build.db?.close(); } catch { /* already closed */ }
+    build.db = null;
+    removeFilesAt(build.staging);
+    builds.delete(key);
+    inFlightRebuild.delete(key);
+    unbuilt.delete(key);
+  }
+  letGo();
+}
+function letGo() {
   const key = at();
   cancelPending(key);
   const db = open.get(key);
@@ -214,7 +241,7 @@ function connect(opts?: { skipTidy?: boolean }): DatabaseSync {
   const had = open.get(at());
   if (had) {
     if (existsSync(INDEX_PATH)) return had;
-    closeIndex(); // the file was deleted under us: start again
+    letGo(); // the file was deleted under us: start again
   }
   mkdirSync(campDir(), { recursive: true });
   const make = () => {
@@ -294,12 +321,59 @@ function whatToDo(err: unknown): string {
   return "If this goes on, move the file somewhere else and it's made again, without the text of sessions whose transcripts are gone.";
 }
 
+// Thrown in place of an answer while there's no index to answer from: the caller reads the records.
+const notBuilt = (why: string) => Object.assign(new Error(why), { notBuilt: true });
+// Whether searches are answered without the index because it's still being built.
+export const indexBuilding = () => unbuilt.has(at()) && inFlightRebuild.has(at());
+// Once the build that's going has ended: whether it made an index.
+export const indexBuilt = (): Promise<boolean> => inFlightRebuild.get(at())?.then((docs) => docs > 0, () => false) ?? Promise.resolve(false);
+
+// Whether everything the index is made from is little enough to read in one go.
+function quickToBuild(): boolean {
+  let bytes = 0;
+  for (const j of jobs()) {
+    bytes += j.stat.size;
+    if (bytes > QUICK_BYTES) return false;
+    if (posix.basename(j.path) !== "index.jsonl") continue;
+    const dir = posix.dirname(j.path); // a list of sessions: the transcripts beside it are read too
+    for (const f of names(dir)) {
+      if (!f.endsWith(".json")) continue;
+      try { bytes += statSync(join(dir, f)).size; } catch { /* pruned meanwhile */ }
+      if (bytes > QUICK_BYTES) return false;
+    }
+  }
+  return true;
+}
+
+// Have the index built in the background, once however many searches ask for it.
+function startBuild() {
+  const key = at();
+  if (unbuilt.has(key)) return;
+  if (!inFlightRebuild.has(key) && Date.now() - (failedBuild.get(key) ?? -Infinity) < BUILD_REST_MS) throw notBuilt("the search index couldn't be built a moment ago");
+  unbuilt.add(key);
+  const run = rebuildIndex();
+  run.then(() => { failedBuild.delete(key); }, (err: unknown) => {
+    failedBuild.set(key, Date.now());
+    if (at() === key) sayNotUsed(err);
+  }).finally(() => { if (!inFlightRebuild.has(key)) unbuilt.delete(key); });
+}
+
 // Run something against the index, in step with the files. If the index turns out to be damaged,
-// it's deleted, built again from the files, and the thing is tried once more.
-function withIndex<T>(fn: (db: DatabaseSync) => T): T {
+// it's deleted and made again. Where there's none to use (missing, damaged, or empty from a layout this
+// version doesn't read), a camp with little in it has it made here; any other has it built in the
+// background, and this throws until it's there. `none` is what to do then instead: "make" it here
+// however long that takes (the end of a rebuild), or only "throw".
+function withIndex<T>(fn: (db: DatabaseSync) => T, none: "build" | "make" | "throw" = "build"): T {
   cancelPending();
+  const missing = () => {
+    if (none === "make" || (!indexBuilding() && quickToBuild())) return;
+    if (none === "build") startBuild();
+    throw notBuilt("the search index is still being built");
+  };
   const go = () => {
+    if (!existsSync(INDEX_PATH)) missing();
     const db = connect();
+    if (!db.prepare("SELECT 1 FROM sources LIMIT 1").get()) missing();
     sync(db);
     const out = fn(db);
     notUsed.delete(at());
@@ -308,12 +382,13 @@ function withIndex<T>(fn: (db: DatabaseSync) => T): T {
   };
   try { return go(); }
   catch (err: unknown) {
+    if ((err as { notBuilt?: boolean })?.notBuilt) throw err;
     if (isBusy(err)) {
       sayNotUsed(err);
       try { open.get(at())?.exec("PRAGMA busy_timeout = 0"); } catch { /* closed */ }
     }
     if (!isDamage(err)) throw err;
-    closeIndex();
+    letGo();
     mayReplace(driver()!);
     removeFiles();
     return go();
@@ -461,7 +536,7 @@ type Job = {
   path: string;
   stat: Stat;
   run: (db: DatabaseSync, known: Known | undefined) => { hash?: string; at?: number };
-  rebuild?: (db: DatabaseSync) => Promise<{ hash?: string; at?: number }>;
+  rebuild?: (db: DatabaseSync, pause: () => Promise<void>) => Promise<{ hash?: string; at?: number }>;
 };
 type Known = { stamp: string; hash: string; at: number };
 
@@ -503,7 +578,7 @@ function sessionsJob(path: string, stat: Stat, owner: string): Job {
       for (const [key, line] of listed) if (!have.has(key)) insert(db, sessionRows(path, owner, line));
       return { hash };
     },
-    rebuild: async (db) => {
+    rebuild: async (db, pause) => {
       const text = readFileSync(path, "utf8");
       const hash = hashOf(text);
       const listed = [...parseSessionIndex(text).values()];
@@ -512,7 +587,7 @@ function sessionsJob(path: string, stat: Stat, owner: string): Job {
         tx(db, () => {
           for (const line of batch) insert(db, sessionRows(path, owner, line));
         });
-        await yieldLoop();
+        await pause();
       }
       return { hash };
     },
@@ -545,7 +620,7 @@ function threadsJob(stat: Stat): Job {
       }
       return { at: end };
     },
-    rebuild: async (db) => {
+    rebuild: async (db, pause) => {
       const { text, end } = readWholeLines(THREADS, 0, stat.size);
       const lines = text.split("\n").filter(Boolean);
       for (let i = 0; i < lines.length; i += REBUILD_TURN_BATCH) {
@@ -555,7 +630,7 @@ function threadsJob(stat: Stat): Job {
             try { putTurn(db, THREADS, JSON.parse(l) as TurnLine); } catch { /* a torn line */ }
           }
         });
-        await yieldLoop();
+        await pause();
       }
       return { at: end };
     },
@@ -670,7 +745,7 @@ export function flushIndex(): boolean {
   cancelPending(key);
   try {
     if (driver() && (open.has(key) || existsSync(INDEX_PATH))) {
-      withIndex(() => undefined);
+      withIndex(() => undefined, "throw"); // (it's asked for on the way out too: no time to start a build)
       return true;
     }
   } catch { /* the next search catches up */ }
@@ -715,13 +790,29 @@ function carryPrunedSessions(stage: DatabaseSync, d: Sqlite): number {
   } finally { try { old?.close(); } catch { /* already closed */ } }
 }
 
+// What a rebuild cut off with its process (a kill, a power cut) left beside the index. One another
+// living process is making is left alone.
+function sweepRebuilds() {
+  const start = `${posix.basename(INDEX_PATH)}.rebuild.`;
+  for (const f of names(campDir())) {
+    if (!f.startsWith(start)) continue;
+    const pid = Number(f.slice(start.length).split(".")[0]);
+    if (pid !== process.pid && alive(pid)) continue;
+    rmSync(join(campDir(), f), { force: true });
+  }
+}
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (err) { return (err as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
 // Throw the index away and build it from the camp's files asynchronously in bounded batches,
 // yielding to the event loop between batches so the server stays responsive. Builds into a
 // staging DB and swaps atomically so live searches keep working until the new index is ready.
 // Sessions whose transcripts have already been pruned keep what the old index had of them
 // (carryPrunedSessions); only one the old index never had falls back to index.jsonl's opening lines.
 // An index a newer Outpost made, or one that can't be read, isn't replaced: it throws, saying which.
-// Returns how many rows it has.
+// closeIndex() drops one that's going; what one cut off by a kill left behind is swept by the next.
+// Returns how many rows it has (0 when it was dropped).
 export function rebuildIndex(): Promise<number> {
   const d = driver();
   if (!d) return Promise.resolve(0);
@@ -729,18 +820,24 @@ export function rebuildIndex(): Promise<number> {
   const existing = inFlightRebuild.get(key);
   if (existing) return existing;
 
+  const cwd = process.cwd();
+  const build: Build = { staging: posix.resolve(`${INDEX_PATH}.rebuild.${process.pid}.${Date.now()}`), db: null, stopped: false };
+  const { staging } = build;
+  const dropped = () => build.stopped || process.cwd() !== cwd;
+  const pause = async () => {
+    await betweenBatches();
+    if (dropped()) throw new Error("the rebuild was dropped");
+  };
   const run = (async (): Promise<number> => {
-    const cwd = process.cwd();
-    mkdirSync(campDir(), { recursive: true });
-    const staging = `${INDEX_PATH}.rebuild.${process.pid}.${Date.now()}`;
-    removeFilesAt(staging);
     let stageDb: DatabaseSync | null = null;
     try {
+      mkdirSync(campDir(), { recursive: true });
+      sweepRebuilds();
       mayReplace(d);
-      stageDb = new d.DatabaseSync(staging);
+      stageDb = build.db = new d.DatabaseSync(staging);
       stageDb.exec(`PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = ${WAL_LIMIT_BYTES};`);
       stageDb.exec(`BEGIN IMMEDIATE; ${SCHEMA} PRAGMA user_version = ${LAYOUT}; COMMIT;`);
-      await yieldLoop();
+      await pause();
 
       const all = jobs();
       const put = stageDb.prepare("INSERT INTO sources(path, stamp, hash, at) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET stamp = excluded.stamp, hash = excluded.hash, at = excluded.at");
@@ -765,19 +862,19 @@ export function rebuildIndex(): Promise<number> {
             }
           }
         });
-        await yieldLoop();
+        await pause();
       };
 
       for (const j of all) {
         if (j.rebuild) {
           await flushSmall();
           try {
-            const now = await j.rebuild(stageDb);
+            const now = await j.rebuild(stageDb, pause);
             tx(stageDb, () => recordSource(j, now));
           } catch (err: unknown) {
             if (!isEnoent(err)) throw err;
           }
-          await yieldLoop();
+          await pause();
         } else {
           smallBatch.push(j);
           if (smallBatch.length >= REBUILD_FILE_BATCH) await flushSmall();
@@ -788,26 +885,29 @@ export function rebuildIndex(): Promise<number> {
 
       tryCheckpoint(stageDb);
       stageDb.close();
-      stageDb = null;
+      stageDb = build.db = null;
       for (const tail of ["-wal", "-shm", "-journal"]) rmSync(staging + tail, { force: true });
 
-      if (process.cwd() !== cwd) return 0;
       mayReplace(d); // (another process may have changed it while this one was built)
       cancelPending(key);
-      closeIndex();
+      letGo();
       removeFiles();
       renameSync(staging, INDEX_PATH);
 
       return withIndex((db) => {
         tryCheckpoint(db);
         return (db.prepare("SELECT count(*) AS n FROM docs").get() as { n: number }).n;
-      });
+      }, "make");
+    } catch (err) {
+      if (dropped()) return 0;
+      throw err;
     } finally {
       if (stageDb) { try { stageDb.close(); } catch { /* already closed */ } }
       removeFilesAt(staging);
     }
-  })().finally(() => inFlightRebuild.delete(key)); // (after it's set below, even for one that fails at once)
+  })().finally(() => { if (builds.get(key) === build) { builds.delete(key); inFlightRebuild.delete(key); } }); // (after they're set below, even for one that fails at once)
 
+  builds.set(key, build);
   inFlightRebuild.set(key, run);
   return run;
 }

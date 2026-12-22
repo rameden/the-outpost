@@ -86,6 +86,7 @@ export function HistoryRail({ onShow, side = "start" }: { onShow: () => void; si
   return <Rail side={side} icon="list" label="Workspace" aria-label="Show the workspace" title="Show your conversations, projects, tickets and wiki" onClick={onShow} />;
 }
 
+const BUILDING_MS = 2000; // how long between two asks while the camp's search index is being built
 // needs: what's waiting on you (needs.ts), for the marks beside a conversation's title.
 // onStartTicket: open the ticket kickoff stepper.
 export const History = memo(function History({ S, store, view, setView, patch, onNewProject, onEditProject, onHide, needs, inbox = NO_INBOX, onStartTicket }: {
@@ -110,15 +111,21 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
   // Search looks inside conversations too (their requests and answers), so it asks the camp.
-  const [found, setFound] = useState<{ query: string; results: { id: string; snippet: string }[]; failed?: string } | null>(null);
+  const [found, setFound] = useState<{ query: string; results: { id: string; snippet: string }[]; building?: boolean; failed?: string } | null>(null);
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) return void setFound(null);
     let current = true;
-    const t = setTimeout(() => {
-      api<{ results: { id: string; snippet: string }[] }>(`/api/history/search?q=${encodeURIComponent(q)}`)
-        .then((r) => { if (current) setFound({ query: q, results: r.results }); }, (e) => { if (current) setFound({ query: q, results: [], failed: errorText(e) }); });
-    }, 180);
+    let t: ReturnType<typeof setTimeout>;
+    const ask = () => {
+      api<{ results: { id: string; snippet: string }[]; building?: boolean }>(`/api/history/search?q=${encodeURIComponent(q)}`)
+        .then((r) => {
+          if (!current) return;
+          setFound({ query: q, results: r.results, building: r.building });
+          if (r.building) t = setTimeout(ask, BUILDING_MS); // some may be missing: asked again until the index is there
+        }, (e) => { if (current) setFound({ query: q, results: [], failed: errorText(e) }); });
+    };
+    t = setTimeout(ask, 180);
     return () => { current = false; clearTimeout(t); };
   }, [query]);
   const [closed, setClosed] = useState<string[]>(() => { try { return JSON.parse(storeGet("camp-projects-closed") ?? "[]") as string[]; } catch { return []; } });
@@ -529,7 +536,8 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           <>
             {found.results.length === 0 && <div className="hist-empty">{found.failed
               ? <EmptyState quiet title={`The search for "${found.query}" didn't come back.`}>{found.failed} Change what you typed to look again.</EmptyState>
-              : <EmptyState quiet title={`Nothing mentions "${found.query}".`} />}</div>}
+              : <EmptyState quiet title={found.building ? `Nothing yet mentions "${found.query}".` : `Nothing mentions "${found.query}".`} />}</div>}
+            {found.building && <p className="hist-building" role="status">The search index is still being built, so some may be missing. This looks again by itself.</p>}
             <NavList label="Found">
               {found.results.map((r) => {
                 const c = history?.conversations.find((x) => x.id === r.id);

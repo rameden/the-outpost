@@ -197,6 +197,28 @@ test("search looks inside conversations and shows where the words were found", a
   expect(setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "c2" });
 });
 
+test("while the camp's search index is being built, a search says some may be missing and asks again until it's whole", async () => {
+  setup();
+  vi.useFakeTimers();
+  const answers = [{ results: [], building: true }, { results: [{ id: "c2", snippet: "…the flaky guard…" }], building: true }, { results: [{ id: "c2", snippet: "…the flaky guard…" }] }];
+  const asked = vi.fn(async (_path: string) => new Response(JSON.stringify(answers[asked.mock.calls.length - 1])));
+  vi.stubGlobal("fetch", asked);
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    fireEvent.change(screen.getByRole("textbox", { name: "Search conversations" }), { target: { value: "guard" } });
+    await pass(200);
+    expect(screen.getByText('Nothing yet mentions "guard".')).toBeTruthy();
+    expect(screen.getByText(/still being built/)).toBeTruthy();
+    await pass(2000);
+    expect(screen.getByText(/the flaky guard/)).toBeTruthy();
+    expect(screen.getByText(/still being built/)).toBeTruthy();
+    await pass(2000);
+    expect(screen.queryByText(/still being built/)).toBeNull();
+    await pass(10_000);
+    expect(asked).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
+});
+
 test("the sidebar is composed as the catalog's NavList card: a bordered New conversation over the places, a section head for each project, a square count and how long ago on a row", () => {
   const { send } = setup({ kind: "conversation", id: "c2" });
   const nav = screen.getByRole("navigation");

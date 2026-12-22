@@ -7,6 +7,7 @@ import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
 import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
+import { questTally } from "./questtally.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { specOf } from "../../config/roster.js";
 import { velocityState } from "../run/velocity.service.js";
@@ -50,7 +51,7 @@ import { DEFAULT_MODEL, offeredDefault, resolveModel } from "../../providers/mod
 import { claudeLogin } from "../../providers/claude-code.provider.js";
 import { anthropicKeyState, providersState } from "../../providers/providers.provider.js";
 import { runnerHidden } from "../../providers/acp.provider.js";
-import { expeditionsFinished, recentQuests, questCost } from "../../stores/questlog.store.js";
+import { allQuests, recentQuests, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
 import { pauseState } from "../../stores/pause.store.js";
 import { isMissing, noteUnread, unreadFiles, UnreadableFile } from "../../utils/atomic.js";
@@ -80,19 +81,12 @@ function part<T>(make: () => T, empty: T): T {
 const unreadable = () => unreadFiles().filter((f) => f.path !== SETTINGS_PATH);
 
 // Spending from the quest log: every API call is logged once (the Quartermaster's own calls,
-// and each quest's), so summing entries doesn't double count.
-function spending(all: ReturnType<typeof recentQuests>) {
+// and each quest's), so summing entries doesn't double count (questtally.service.ts does the summing).
+function spending(quests: ReturnType<typeof questTally>) {
   const now = Date.now();
   const day = new Date(); day.setHours(0, 0, 0, 0);
-  let today = 0, week = 0, total = 0;
-  const byAgent: Record<string, number> = {}; // today's, by whose calls they were (Orbit's gauge on each planet)
-  for (const q of all) {
-    const c = questCost(q);
-    total += c;
-    const t = new Date(q.time).getTime();
-    if (t >= day.getTime()) { today += c; if (q.character) { const who = currentName(q.character); byAgent[who] = (byAgent[who] ?? 0) + c; } }
-    if (now - t < 7 * 86_400_000) week += c;
-  }
+  let { today, week, total } = quests;
+  const byAgent = { ...quests.byAgent };
   // Learning reviews (learning.service.ts) are logged apart from the runs they looked at, so they're added
   // here: the totals are everything spent, and `reviews` is how much of each was reviews.
   const reviews = { today: 0, week: 0, total: 0, count: 0 };
@@ -195,21 +189,24 @@ export type AgentDetail = Awaited<ReturnType<typeof agentDetail>>;
 export type CampState = Awaited<ReturnType<typeof fullState>>;
 // historySeen: the history stamp the page already has. A light refresh leaves history out when
 // it's unchanged (it's most of the answer, and the sidebar needn't redraw).
+// finishedSeen: the same for finishedLately, by its own stamp.
 // here: is the browser asking on the camp's own machine? Some settings are changed only there (see onlyHere).
 // lan: the addresses your other machines reach it at (LAN mode), or null: the server knows, and says.
-export async function state(full: boolean, historySeen: string | undefined, here: boolean, lan: string[] | null): Promise<CampState> {
-  return fullState(full, historySeen, here, lan);
+export async function state(full: boolean, historySeen: string | undefined, here: boolean, lan: string[] | null, finishedSeen?: string): Promise<CampState> {
+  return fullState(full, historySeen, here, lan, finishedSeen);
 }
-async function fullState(full: boolean, historySeen: string | undefined, here: boolean, lan: string[] | null) {
+async function fullState(full: boolean, historySeen: string | undefined, here: boolean, lan: string[] | null, finishedSeen?: string) {
   let historyNow = historyVersion();
   const sameHistory = !full && historySeen === historyNow;
-  const all = part(() => recentQuests(Number.MAX_SAFE_INTEGER), []);
+  const read = part<QuestEntry[] | null>(() => allQuests(), null);
+  const all = read ?? [];
+  const tally = questTally(all);
+  const finishedNow = read ? tally.finishedVersion : "unread"; // (as for history, below: a page that has them keeps them)
+  const sameFinished = !full && !!finishedSeen && (!read || finishedSeen === finishedNow);
   const none = <T,>(make: () => T): T => (full ? make() : (undefined as T)); // not sent: the page keeps what it had
   // One that can't be read isn't what this stamp says, so it goes out under another: a page that has
   // your conversations keeps them, and it's asked for again on every refresh until it can be read.
   const past = () => part(() => history(), null) ?? (historyNow = "unread", full || !historySeen ? { projects: [{ id: GENERAL, name: "General" }], conversations: [] } : undefined as unknown as ReturnType<typeof history>);
-  const xp: Record<string, number> = {};
-  for (const q of all) if (q.status === "done") { const who = currentName(q.character); xp[who] = (xp[who] ?? 0) + 10; }
   return {
     bootId: BOOT_ID,
     ...(here && process.env.CAMP_CHATGPT_PLAN === "1" ? { planAvailable: true } : {}),
@@ -262,9 +259,11 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // What memory's upkeep did on its own this week, with undo, and what's waiting out its veto window (levels.service.ts).
     memoryAuto: none(() => part<AutoState>(() => autoState(), { setting: memoryAuto(), changes: [], held: [], breakers: [], trust: [] })),
     memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: part(() => readMemory(id), ""), sessions: recentSessions(id, 1000).length }))),
-    xp,
+    xp: tally.xp,
     // When the expeditions of the last fortnight that went well finished (Halloween's pumpkins are carved from them).
-    finishedLately: expeditionsFinished(all, Date.now() - 14 * 86_400_000),
+    // Left out when the page has them already: they're most of a light answer and seldom change.
+    finishedLately: sameFinished ? (undefined as unknown as string[]) : tally.finishedLately,
+    finishedVersion: finishedNow,
     running: [...runningWork().values()].map((w) => ({ id: w.id, label: w.label, task: w.task ?? "" })),
     queued: queuedWork().map((w) => ({ id: w.id, label: w.label, task: w.task ?? "", after: w.after ?? null, held: w.held ?? null, ...(w.retext ? { text: w.said ?? "" } : {}) })),
     // Runs a restart cut off that wait on you to say (queue.service.ts): set to ask, or cut off twice in a row.
@@ -339,7 +338,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     jobs: loadJobs().map((j) => ({ ...j, next: j.enabled ? nextRunOf(j)?.toISOString() ?? null : null, ...(jobProblem(j) ? { problem: jobProblem(j)! } : {}), ...(j.script ? { scriptApproved: part(() => scriptApproved(j), false) } : {}) })),
     triggers: loadTriggers().map(({ seen, had, tries: _tries, ...t }) => ({ ...t, seen: (seen?.length ?? 0) + Object.keys(had ?? {}).length })),
     quests: none(() => all.slice(-80).reverse().map((q) => ({ ...q, cost: questCost(q) }))),
-    spend: spending(all),
+    spend: spending(tally),
     budgetUsd: budgetUsd() ?? null,
     connectors: full ? await connectorStatus() : (undefined as unknown as Awaited<ReturnType<typeof connectorStatus>>),
     wiki: none(() => part(() => wikiPages(), [])),
