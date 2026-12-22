@@ -8,6 +8,7 @@ import { createFeedStore } from "../feed/store.ts";
 import type { CampEvent, CampState } from "../types/camp.ts";
 import { Crew } from "./Crew.tsx";
 import { wearPack } from "../stores/themes.store.ts";
+import { forgetModelLists } from "../hooks/useModelList.ts";
 
 const S = {
   xp: { Scout: 120 },
@@ -59,11 +60,37 @@ test("slim or not, a crew member opens their page, and the + adds one", () => {
   expect(onOpenAgent).toHaveBeenLastCalledWith("quartermaster");
 });
 
+test("a card names the model by its title, whoever makes it: from its id at first, then as its provider lists it", async () => {
+  forgetModelLists();
+  let answer = (_: Response) => {};
+  const fetched = vi.fn((_: string) => new Promise<Response>((r) => { answer = r; }));
+  vi.stubGlobal("fetch", fetched);
+  try {
+    const on = (id: string, name: string, model: string) => ({ ...S.characters[1], id, name, model });
+    const mine = { ...S, runtime: "claude-code", characters: [S.characters[0], on("wizard", "Wizard", "gemini:gemini-4-neon"), on("illuminator", "Illuminator", "openai:gpt-6.3-astra")] } as unknown as CampState;
+    const r = render(<Crew S={mine} store={createFeedStore()} pickerFor={null} onOpenAgent={vi.fn()} onOpenPicker={vi.fn()} />);
+    const models = () => [...r.container.querySelectorAll(".pc-crewbar__model > span")].map((el) => el.textContent);
+    expect(models()).toEqual(["Sonnet 5.5 · high", "Gemini 4 Neon · medium", "GPT-6.3 Astra · medium"]);
+    expect(fetched.mock.calls.map(([path]) => path)).toEqual(["/api/models"]);
+    await act(async () => {
+      answer(new Response(JSON.stringify({ live: true, models: [{ id: "gemini:gemini-4-neon", name: "Gemini 4 Neon Preview", efforts: [], provider: "Gemini" }, { id: "openai:gpt-6.3-astra", name: "GPT-6.3-astra", efforts: [], provider: "OpenAI" }] })));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(models()).toEqual(["Sonnet 5.5 · high", "Gemini 4 Neon Preview · medium", "GPT-6.3 Astra · medium"]);
+  } finally { vi.unstubAllGlobals(); forgetModelLists(); }
+});
+
+test("a crew all on Claude asks for no model list: their titles are in their ids", () => {
+  const fetched = vi.fn(() => new Promise<Response>(() => {}));
+  vi.stubGlobal("fetch", fetched);
+  try { show(); expect(fetched).not.toHaveBeenCalled(); } finally { vi.unstubAllGlobals(); }
+});
+
 test("the slim strip still says what each is doing: on hover always, and in the open while they work", () => {
   const { store } = show();
   const scout = screen.getByRole("button", { name: "Open Scout's page" });
   expect(scout.title).toContain("Scout: At camp");
-  expect(scout.title).toContain("sonnet-5-5 · medium · Lv 3");
+  expect(scout.title).toContain("Sonnet 5.5 · medium · Lv 3");
   expect(scout.closest(".pc-crewbar__member")!.getAttribute("data-status")).toBe("idle");
   act(() => {
     store.apply({ type: "expedition_start", id: "e1", task: "Look into it", source: "user", thread: "e1", expeditionId: "e1", seq: 1, time: "2026-11-10T09:00:00Z" } as CampEvent);
