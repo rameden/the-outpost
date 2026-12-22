@@ -1,7 +1,7 @@
 // What's masked in an address, a line of text and a body before it leaves the page it was on (masking.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { maskBody, maskCards, maskText, maskUrl, trimAddress, trimTitle } from "./masking.js";
+import { maskBody, maskCards, maskText, maskUrl, siteOf, trimAddress, trimTitle } from "./masking.js";
 
 test("an address by itself is its origin and its path, and nothing that was asked of it", () => {
   for (const [url, is] of [
@@ -55,6 +55,62 @@ test("addresses in a line of text, and a title that's only an address, are maske
   assert.equal(trimTitle("x.test/cb?token=abc"), "x.test/cb");
   assert.equal(trimTitle("localhost:3000/cb?token=abc"), "localhost:3000/cb");
   assert.equal(trimTitle("Orders: page 2?"), "Orders: page 2?");
+});
+
+const KEY = "SEKRET9x8y7z6w5v4u3t2s1r0qponm";
+test("a key with no name to it is masked after the # as it is after the ?, by itself, in a hash router's path or beside named ones", () => {
+  for (const [url, left] of [
+    [`https://a.example/#${KEY}`, "https://a.example/#[masked]"],
+    [`https://a.example/#/token/${KEY}`, "https://a.example/#/token/[masked]"],
+    [`https://a.example/#/token/${KEY}/next?page=2`, "https://a.example/#/token/[masked]/next?page=2"],
+    [`https://a.example/#/reset?${KEY}`, "https://a.example/#/reset?[masked]"],
+    [`https://a.example/?page=2&${KEY}`, "https://a.example/?page=2&[masked]"],
+    [`https://a.example/#page=2&${KEY}==`, "https://a.example/#page=2&[masked]"],
+    ["https://a.example/#c2VjcmV0%2Bc2Vj9cmV0%3D%3D", "https://a.example/#[masked]"],
+    ["https://a.example/#3f9a8b7c-6d5e-4f3a-2b1c-0d9e8f7a6b5c", "https://a.example/#[masked]"],
+  ]) {
+    assert.equal(maskUrl(url), left);
+    assert.equal(maskUrl(left), left, "and doing it twice changes nothing");
+    assert.equal(maskText(`GET ${url} failed`), `GET ${left} failed`);
+    assert.equal(maskText(`GET ${url.slice("https://a.example".length)} failed`), `GET ${left.slice("https://a.example".length)} failed`, "nor when it isn't written whole");
+  }
+  for (const url of ["https://a.example/docs#step-2-install-the-dependencies", "https://a.example/o/r/pull/7#issuecomment-2345678901", "https://a.example/o/r/pull/7#discussion_r1234567890",
+    "https://a.example/o/r/blob/main/a.ts#L1204-L1310", "https://a.example/#/projects/2026/quarterly-report-12", "https://a.example/#InstallingTheDependencies2"]) assert.equal(maskUrl(url), url, "a heading's name, a comment's, a page's");
+});
+
+test("a sign-in's one-off value is masked under its own names, and under a word's where it doesn't read as one", () => {
+  for (const name of ["state", "RelayState", "relaystate", "oauth_state", "SAMLResponse", "SAMLRequest", "id_token", "access_token", "refresh_token", "assertion", "ticket", "nonce"]) {
+    assert.equal(maskUrl(`https://a.example/cb?${name}=${KEY}&page=2`), `https://a.example/cb?${name}=[masked]&page=2`, name);
+    assert.equal(maskUrl(`https://a.example/cb#${name}=${KEY}`), `https://a.example/cb#${name}=[masked]`, name);
+    assert.equal(maskText(`GET /cb?${name}=${KEY} 401`), `GET /cb?${name}=[masked] 401`, name);
+    assert.equal(maskBody(`{"${name}":"${KEY}"}`), `{"${name}":"[masked]"}`, name);
+    assert.equal(maskBody(`a=1&${name}=${KEY}`), `a=1&${name}=[masked]`, name);
+    assert.equal(maskBody(`{"name":"${name}","value":"${KEY}"}`), `{"name":"${name}","value":"[masked]"}`, name);
+    assert.doesNotMatch(maskBody(`<input type="hidden" name="${name}" value="${KEY}">`), /SEKRET/, name);
+  }
+  assert.equal(maskUrl("https://a.example/cb?ticket=ST-1856339-aA5Yuvrxzpv8Tau1cYQ7&state=%2Fhome%3Fa"), "https://a.example/cb?ticket=[masked]&state=[masked]");
+  for (const url of ["https://a.example/issues?state=open", "https://a.example/issues?state=in_progress&ticket=OUT-12", "https://a.example/map?state=New%20York", "https://a.example/map?state=CA&estate=house"]) assert.equal(maskUrl(url), url);
+  for (const body of ['{"state":"Ready for review (2 left)"}', '{"state":"running","ticket":"OUT-12"}', '{"state":3}', '{"statement":"3f9a8b7c6d5e4f3a"}']) assert.equal(maskBody(body), body);
+});
+
+test("in a line of text, a page in its own address goes, and a sign-in in front of a host, with a scheme or without", () => {
+  assert.equal(maskText(`load data:text/html;base64,${KEY.repeat(20)} failed`), "load data:text/html… failed");
+  assert.equal(maskText(`load DATA:text/html,<script>go("${KEY}")</script> now\nnext`), "load data:text/html…\nnext", "with its tags as they are there's no telling where it ends");
+  assert.equal(maskText(`load data:,${KEY}`), "load data:…");
+  assert.equal(maskText("img-src 'self' data: blob:"), "img-src 'self' data: blob:");
+  assert.equal(maskText(`GET //ada:${KEY}@app.example.com/a`), "GET //app.example.com/a");
+  assert.equal(maskText(`at postgres://ada:${KEY}@db.example/x, redis://:${KEY}@cache:6379`), "at postgres://db.example/x, redis://cache:6379");
+  for (const host of ["app.example.com/a", "localhost:3000", "10.0.0.7", "db:5432"]) assert.equal(maskText(`to ada:${KEY}@${host} now`), `to [masked]@${host} now`);
+  for (const line of ["mail ada@x.test", "mailto:ada@x.test", "to:ada@x.test", "git@github.com:o/r.git", "npm:react@18.2.0", "image nginx:1.27@sha256:9f86d081", "at 12:30 @ the office"]) assert.equal(maskText(line), line);
+  assert.equal(trimAddress(`ada:${KEY}@app.example.com/a?b=1`), "app.example.com/a");
+  assert.equal(trimAddress("mailto:ada@x.test"), "mailto:ada@x.test");
+});
+
+test("a tab that isn't the asker's is its site and nothing else, whatever kind of address it has", () => {
+  for (const [url, site] of [
+    [`https://ada:pw@x.test:8443/reset/${KEY}?a=1#b`, "https://x.test:8443"], [`blob:https://x.test/${KEY}`, "blob:https://x.test"], [`view-source:https://x.test/${KEY}`, "view-source:https://x.test"],
+    [`data:text/html,${KEY}`, "data:…"], [`file:///Users/ada/${KEY}.txt`, "file:…"], ["about:blank", "about:blank"], [`about:${KEY}`, "about:…"], ["chrome://newtab/", "chrome://newtab"], [`not an address ${KEY}`, "…"], ["", "…"],
+  ]) assert.equal(siteOf(url), site, url);
 });
 
 const LONG = "x".repeat(70_000);

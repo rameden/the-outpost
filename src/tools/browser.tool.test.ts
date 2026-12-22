@@ -232,7 +232,7 @@ test("a crew member reads, types and clicks in their own tab, on a local page", 
   B.stopBrowser();
 });
 
-test("an address's secrets stay on its page: your own tab is named by site and path, a member's own with the values masked", { skip: NO_CHROME, timeout: 60_000 }, async () => {
+test("an address's secrets stay on its page: your own tab is named by its site alone, a member's own with the values masked", { skip: NO_CHROME, timeout: 60_000 }, async () => {
   const at = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
   const secret = /code-9921|tok-3310|sess-4417/;
   const url = `${at}/callback?code=code-9921&page=2#access_token=tok-3310`;
@@ -240,8 +240,8 @@ test("an address's secrets stay on its page: your own tab is named by site and p
   await withExpedition({ id: "addresses" }, async () => {
     const t = kit("wizard");
     const seen = text(await t.browser_tabs({}));
-    assert.ok(seen.includes(`<page url="${at}/callback"`), seen);
-    assert.doesNotMatch(seen, /page=2|code=/, "nothing of the query, whatever it's named");
+    assert.ok(seen.includes(`the user's (showing): <page url="${at}"/>`), seen);
+    assert.doesNotMatch(seen, /page=2|code=|callback|title=/, "nothing of the path, the query or the title: a title is a mail's subject as often as a site's name");
     const said = [text(await t.browser_open({ url })), text(await t.browser_tabs({})), text(await t.browser_read({ mode: "tree" }))];
     await new Promise((r) => setTimeout(r, 300));
     said.push(text(await t.browser_console({ level: "error" })), text(await t.browser_network({})));

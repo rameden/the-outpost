@@ -22,7 +22,7 @@
 
 import type { BrowserRequestDetails } from "../../../src/shared/browser.ts";
 import { MASKED, trimAddress } from "../../../src/shared/masking.ts";
-import { credentialName, requestWord, wholeParam } from "../../../src/utils/secretnames.ts";
+import { credentialName, requestWord, signInValue, wholeParam } from "../../../src/utils/secretnames.ts";
 import { isSecretHeader } from "./devtools.ts";
 
 // ---- what signs a request in ----
@@ -66,7 +66,7 @@ const countName = (name: string): boolean => {
 // A number, or a value that's only one: a few digits, as a query or a form writes it.
 const isCount = (value: unknown) => typeof value === "number" || (typeof value === "string" && /^\d{1,12}$/.test(value.trim()));
 // Does a name with this value hold a key or token?
-export const secretField = (name: string, value: unknown): boolean => secretName(name) || (countName(name) && !isCount(value));
+export const secretField = (name: string, value: unknown): boolean => secretName(name) || (countName(name) && !isCount(value)) || (typeof value === "string" && signInValue(name, value));
 
 // A header that signs in by being there (taken out without secrets), and one whose value looks like a key (masked).
 const signInHeader = (name: string) => isSecretHeader(name);

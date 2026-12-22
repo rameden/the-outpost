@@ -182,13 +182,26 @@ export const credentialName = (name: string): boolean => name.split(/\s+/).some(
 // the name, some as one of its words, and the ones too short or too ordinary for either (postcode,
 // keyword, design) as the whole of it.
 const ANYWHERE = /pass(word|wd)?|pwd|secret|token|api[-_ ]?key|authorization|credential|card[-_ ]?(num|number)|cvv|cvc|ssn|otp|signature|sess(ion)?[-_ ]?id/i;
-const REQUEST_WORD = /^(session|sess|sid|sessid|auth|jwt|hmac|sig|signature|secrets|csrf|xsrf|cookies?|assertion|samlart)$/;
+const REQUEST_WORD = /^(session|sess|sid|sessid|auth|jwt|hmac|sig|signature|secrets|csrf|xsrf|cookies?|assertion|samlart|nonce)$/;
 // (Policy and Key-Pair-Id are half of what signs a CloudFront link, oobCode is Firebase's emailed
 // link, hdnea and hdnts Akamai's, and _wpnonce WordPress's.)
 const WHOLE_NAME = /^(code|key|saml_?(request|response)|policy|key-?pair-?id|oob_?code|code_?verifier|hdne[ac]|hdnts|_?wp_?nonce)$/i;
 const wordsIn = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 export const wholeParam = (name: string): boolean => WHOLE_NAME.test(name.trim());
 export const requestWord = (name: string): boolean => wordsIn(name).some((w) => REQUEST_WORD.test(w));
+// The names a sign-in's one-off value goes under that are ordinary words as often: OAuth's state and
+// SAML's RelayState, a CAS ticket. Which it is is up to the value: a word or a few (open,
+// in_progress), a number, a ticket's key (OUT-12) is what it says; anything else is taken for the
+// sign-in's, since what's masked by mistake is only a word lost.
+const EITHER = /^(state|relaystate|tickets?)$/;
+const spelled = (s: string) => { try { return decodeURIComponent(s.replace(/\+/g, " ")); } catch { return s; } };
+// Words, numbers and the marks between them, with nothing in it that's mixed as a key is.
+export const readsAsWords = (value: string): boolean => /^[ ,.:_-]*(?:(?:(?:[A-Z]?[a-z]{1,16}|[A-Z]{1,16}|(?:[A-Z][a-z]{2,16}){1,4})\d{0,3}|r?\d{1,12})(?:[ ,.:_-]+|$))*$/.test(value);
+export const signInValue = (name: string, value: string): boolean => {
+  const v = spelled(value).trim();
+  // (No key has a space in it: a sentence is a body's own words.)
+  return !!v && !/^\[(masked|redacted)/.test(v) && EITHER.test(wordsIn(spelled(name)).at(-1) ?? "") && !/\s/.test(v) && !readsAsWords(v);
+};
 export const secretParam = (name: string): boolean => {
   let n = name;
   try { n = decodeURIComponent(name.replace(/\+/g, " ")); } catch { /* as it is */ }
