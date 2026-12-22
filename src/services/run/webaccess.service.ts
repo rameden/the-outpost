@@ -104,7 +104,9 @@ export function webRefusal(url: string, limits: WebLimits = limitsHere()): strin
 // ---------- The crew's browser ----------
 // The way a run's tabs reach the network. Each is a browser context of its own with a proxy of its
 // own (browser.service.ts), since a page asks for things no tab's own events show (a worker, a
-// WebSocket), and the proxy they all go through can't tell which run it's for.
+// WebSocket, its icon, which Chrome fetches itself), and the proxy they all go through can't tell
+// which run it's for. The ways that reach the web are one context for each project, so that proxy
+// knows whose setting to go by, and goes by it for everything it's asked.
 //   web:       anywhere the crew's browser may go.
 //   no-github: the same, less GitHub's hosts.
 //   local:     this machine only.
@@ -123,6 +125,11 @@ export async function wayRoute(way: WebWay, host: string, port: number): Promise
   const r = await crewRoute(host, port);
   return way === "local" && "to" in r && !r.to.every(isLoopback) ? { no: ELSEWHERE } : r;
 }
+// Whether a connection already made to this host, at these addresses, may go on carrying anything.
+// The setting is read as it is now: a page opened before it was turned off may hold a connection open
+// (a WebSocket, an event stream, a long answer), and that ends with it as much as its next request does.
+export const mayGoOn = (limits: WebLimits, host: string, to: string[]): boolean =>
+  !offIn(limits) || (isLocalPage(`http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}/`) && to.every(isLoopback));
 const ELSEWHERE = `${OFF_LINE}, so only pages on this machine can be opened. ${LOOK_UP}`;
 
 // Why a crew tab isn't to open this page, by the web access of the run it's for and by what the
