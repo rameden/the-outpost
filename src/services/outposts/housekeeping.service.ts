@@ -96,7 +96,7 @@ async function unusedWorktrees(now: number): Promise<{ spare: Spare[]; held: Hel
     const at = Date.parse(t.time) || 0, key = canon(w.path);
     if (at > (lastTurn.get(key) ?? 0)) lastTurn.set(key, at);
   }
-  const inReview = new Set(prStates().filter((p) => p.state === "OPEN").map((p) => canon(p.path)));
+  const inReview = new Set(prStates().filter((p) => p.state === "OPEN").map((p) => canon(p.from ?? p.path)));
   const spare: Spare[] = [], held: Held[] = [];
   for (const repo of await linkedRepos()) {
     const link = findLink(repo.link);

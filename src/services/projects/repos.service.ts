@@ -362,6 +362,8 @@ export async function switchBranch(linkName: string, name: string, create: boole
 export type PrFeedback = { url: string; number: number; title: string; failing: number; comments: number; text: string };
 export async function pullRequestFeedback(w: Pick<Workspace, "link" | "path">, url?: string): Promise<PrFeedback> {
   const link = findLink(w.link);
+  // Said here: a command run in a folder that's missing fails as if the program were.
+  if (link && !existsSync(link.path)) throw new Error(`The folder links/${w.link} points to isn't there any more (${link.path}), so the pull request can't be read from it.`);
   const dir = url && link && !existsSync(w.path) ? link.path : await checked(w);
   const read = async (args: string[]) => {
     try { return await gh(args, { cwd: dir }); }

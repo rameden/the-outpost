@@ -222,6 +222,10 @@ test("a pushed worktree isn't offered while its pull request is open, until it's
   pr("OPEN");
   assert.equal(await why(), "");
   assert.match(await why(Date.now() + 15 * DAY), /pushed to review\//, "nobody has come back to it");
+  // One the worktree has moved on from holds it too: it's on a line of its own, whose path is no folder.
+  const { prs } = JSON.parse(readFileSync("camp/prwatch.json", "utf8")), its = prs[w.path];
+  writeFileSync("camp/prwatch.json", JSON.stringify({ prs: { [`${w.path}#3`]: { ...its, path: `${w.path}#3`, from: w.path }, [w.path]: { ...its, number: 4, url: "https://github.com/o/r/pull/4", state: "MERGED" } } }));
+  assert.equal(await why(), "");
   pr("CLOSED");
   assert.match(await why(), /pushed to review\//);
   rmSync("camp/prwatch.json");
