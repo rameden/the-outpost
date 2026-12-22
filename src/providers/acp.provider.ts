@@ -651,7 +651,9 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
       },
       note: () => {
         const notes: string[] = [];
-        said.heard(); // (it asked for this tool after the last result came back, so what went with that one it has read)
+        // (Not counted as answered here: calls asked for together are answered one by one, so a
+        // later one's result says nothing about whether the model has read an earlier one's. The
+        // end of its turn does.)
         const fresh = said.take();
         if (fresh.length) {
           notes.push(steerNote(fresh));

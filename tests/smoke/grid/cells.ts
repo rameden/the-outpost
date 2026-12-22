@@ -255,12 +255,13 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
     };
 
     // Something said, where it stands as the outpost goes down.
+    let inFile = false;
     if (unread) {
       await say("while the Artificer's command runs");
       // Nobody reads it there: the Quartermaster waits on the Artificer, who waits on the command.
-      await t.until("the queue's file to have it with the run, as not read", () => kept().running?.find((r) => r.id === first)?.unread?.join() === words, 5_000)
-        .catch(() => check("what was said and not read is in the queue's file with the run", false, kept().running));
-      out.checks++;
+      // (Waited for, so the outpost isn't killed before the message could be on disk. Whether it was
+      // is checked after what matters: that it comes back, and is read once.)
+      inFile = await t.until("the queue's file to have it with the run, as not read", () => kept().running?.find((r) => r.id === first)?.unread?.join() === words, 5_000).then(() => true, () => false);
       check("nobody has been told it yet", !model.seen.some(told), model.seen.filter(told).map((a) => a.who));
     }
     if (read) {
@@ -451,13 +452,14 @@ export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
         check("only the reply's run was told what was said", toldIt.length > 0 && toldIt.every((a) => !/GRID-CELL\[/.test(wordsTo(a.body))), toldIt.map((a) => `${a.who} ${a.cell}`));
         await wait(400);
         check("and it started once", since(at, (e) => e.type === "expedition_start").length === 2, since(at, (e) => e.type === "expedition_start").map((e) => e.id));
+        check("it was in the queue's file with the run, as not read, when the outpost was killed", inFile);
       }
       if (read) {
         // It went into the transcript before the restart, and that transcript was kept: nothing is sent again.
         await wait(400);
         check("what was read before the restart isn't sent again as a reply", since(at, (e) => e.type === "expedition_start").length === 1 && (await t.outpost.state()).queued.length === 0, since(at, (e) => e.type === "expedition_start").map((e) => e.id));
-        if (cell.path === "api") check("the run that picked it up has it in the transcript it carried on from", model.seen.slice(fromHere).some((a) => a.who === "Quartermaster" && told(a)), model.seen.slice(fromHere).map((a) => `${a.who} ${told(a)}`));
-        else if (!model.seen.slice(fromHere).some((a) => a.who === "Quartermaster" && told(a))) note("the transcript told to the CLI that picked the run up doesn't have what was said before the restart, word for word");
+        // (On every path: a CLI that picks a run up is told its transcript as it stood, and what was said is in that.)
+        check("the run that picked it up has it in the transcript it carried on from", model.seen.slice(fromHere).some((a) => a.who === "Quartermaster" && told(a)), model.seen.slice(fromHere).map((a) => `${a.who} ${told(a)}`));
       }
       if (goal) {
         await t.until("the goal to be checked once the picked-up run has ended, and found reached", () => goalNow()?.status === "done", 10_000).catch(() => check("the goal is checked once the picked-up run has ended", false, goalNow()));

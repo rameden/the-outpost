@@ -211,10 +211,11 @@ test("what you say to a run that's going, and stopping it, are on record; a mess
   await finished(run4);
   await finished(run5);
   // What was said to the run and never read (its model hadn't answered when Stop came) isn't
-  // dropped: each waits behind the stopped run as a reply, held, as one queued behind it would be.
+  // dropped: they wait behind the stopped run as replies, in a line: the first held, as one queued
+  // behind it would be, and the second behind the first.
   const waiting = (await state()).queued;
   assert.deepEqual(waiting.map((q: { text?: string; task?: string }) => String(q.text ?? q.task).slice(0, 14)), ["Also check the", "Fix these revi"]);
-  assert.ok(waiting.every((q: { held?: string }) => q.held === "stopped"), "held with the run you stopped");
+  assert.deepEqual(waiting.map((q: { held?: string; after?: string }) => [q.held ?? null, q.after]), [["stopped", run4], [null, waiting[0].id]], "held with the run you stopped, one after the other");
   // You take them off, as you would ones you no longer want.
   for (const q of waiting) assert.equal((await post("/api/stop", { id: q.id })).status, 200);
   assert.equal((await state()).queued.length, 0);

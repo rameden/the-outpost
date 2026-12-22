@@ -3,7 +3,7 @@
 // the last look ends the looking in the same breath.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hold, listener, markRead, newSteering, steer, steeringOver, unreadIn } from "./context.service.ts";
+import { hold, listener, markRead, newSteering, steer, steeringOver, unkeptIn, unreadIn } from "./context.service.ts";
 
 test("the lead reads what was said before it began; anyone else hears from their start on", () => {
   const s = newSteering();
@@ -36,7 +36,7 @@ test("a lead that comes back (sent back by its checks) doesn't read again what t
   assert.deepEqual(again.take(), ["two"]);
 });
 
-test("taken and never answered: unread again when the transcript goes, kept as read when it's kept", () => {
+test("taken and never answered: unread again when the transcript goes; when it's kept, read only if a save of it has the message", () => {
   for (const kept of [false, true]) {
     const s = newSteering();
     const lead = listener(s, "quartermaster", true);
@@ -45,8 +45,12 @@ test("taken and never answered: unread again when the transcript goes, kept as r
     lead.heard(); // the model replied after it
     steer(s, "never answered");
     lead.take(); // rode along with the last tool results, and the run ran out of turns there
+    lead.saved((words) => words === "never answered"); // (that transcript was saved)
+    steer(s, "never saved");
+    lead.take(); // taken, and the run was stopped or failed before a save had it (or a CLI never gave back the result it rode on)
     lead.end(kept);
-    assert.deepEqual(unreadIn(s), kept ? [] : ["never answered"], kept ? "it's in the kept transcript" : "the model never saw it");
+    assert.deepEqual(unreadIn(s), kept ? ["answered", "never saved"] : ["never answered", "never saved"],
+      kept ? "what the kept transcript doesn't have is unread again" : "what the model never answered is unread again");
     assert.ok(steeringOver(s));
   }
 });
@@ -90,17 +94,34 @@ test("nothing is taken once the run is stopped, so it stays unread", () => {
   assert.deepEqual(unreadIn(s), []);
 });
 
-test("what's unread is written as it's said and as it's read", () => {
+test("what's said is written as it's said; that it was read, only once a save that has it is queued", () => {
   const s = newSteering();
   const wrote: string[] = [];
-  s.changed = (what) => wrote.push(what);
+  let which: string[] = [];
+  s.changed = (what, said) => { wrote.push(what); if (what === "read") which = (said ?? []).map((m) => m.text); };
   steer(s, "one");
   steer(s, "for him alone", "quartermaster");
   const lead = listener(s, "quartermaster", true);
   lead.take();
+  assert.deepEqual(wrote, ["said"], "taken isn't on disk: nothing is told yet");
+  assert.deepEqual(unreadIn(s), [], "read, for the run");
+  assert.deepEqual(unkeptIn(s), ["one"], "and still the file's to keep");
+  // A save that doesn't have it yet (the note hasn't been added to the transcript) says nothing.
+  lead.saved(() => false);
+  assert.deepEqual(wrote, ["said"]);
+  lead.saved((words) => words === "one");
   assert.deepEqual(wrote, ["said", "read"]);
-  lead.end(false); // never answered: unread again
+  assert.deepEqual(which, ["one"]);
+  lead.saved(() => true);
+  assert.deepEqual(wrote, ["said", "read"], "told once");
+  // Whoever keeps the file marks it once the write has landed.
+  assert.deepEqual(unkeptIn(s), ["one"]);
+  for (const m of s.messages) if (m.read) m.kept = true;
+  assert.deepEqual(unkeptIn(s), []);
+  lead.end(false); // never answered: unread again, for the run and for the file
   assert.deepEqual(wrote, ["said", "read", "said"]);
+  assert.deepEqual(unreadIn(s), ["one"]);
+  assert.deepEqual(unkeptIn(s), ["one"]);
 });
 
 test("a run with no steering hears nothing and is always at its last look", () => {

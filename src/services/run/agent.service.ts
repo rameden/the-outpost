@@ -621,7 +621,14 @@ export async function runAgent(
   // what's on disk is the run as it stood then, which is what gets picked up or resumed. (Saved
   // after that, it would hold "aborted" as the result of a call that was under way, and the same
   // call made again would no longer be known to the journal as the one that may have got half-way.)
-  const saveRun = () => { trace.sync(messages); if (campClosing() || signal?.aborted) return; store?.save({ model, turn, messages, authorOf: (m) => transcript.authorOf(m), ops: journal?.callCounts() ?? [] }); };
+  const saveRun = () => {
+    trace.sync(messages);
+    if (campClosing() || signal?.aborted || !store) return;
+    store.save({ model, turn, messages, authorOf: (m) => transcript.authorOf(m), ops: journal?.callCounts() ?? [] });
+    // What was said to the run and is in this save is on its way to disk (context.service.ts, listener).
+    let flat: string | undefined;
+    hears.saved((words) => (flat ??= JSON.stringify(messages)).includes(JSON.stringify(words).slice(1, -1)));
+  };
   const add = (m: Anthropic.MessageParam) => { messages.push(m); sizer.addMessage(m); saveRun(); };
   // Something more for the model on the end of what it was last sent (the task, as a run begins).
   const noteOnLast = (text: string) => {
@@ -929,6 +936,7 @@ export async function runAgent(
         if (!done) { Object.assign(usage, u); return; }
         usage.input += u.input; usage.output += u.output; usage.cacheRead += u.cacheRead; usage.cacheWrite += u.cacheWrite;
       };
+      let toldAtStart: string | null = null;
       for (let cli = cliFor(model); cli; cli = cliFor(model)) {
         const barred = cli.barred?.();
         if (barred) throw new Error(barred);
@@ -943,8 +951,11 @@ export async function runAgent(
           : prior ? `[Outpost note: you finished this work and reported on it, and you're being sent back to it. Your own transcript of it is below, so you don't start over.]\n\n${transcriptText(prior)}\n\n[End of your transcript. Why you're back follows.]\n\n` : "";
         // (What you said before it could look: since the API loop last did, or while this run
         // waited to begin. The CLI hears what's said from its start on.)
-        const said = takeSteer();
-        if (said) noteOnLast(said); // (in the transcript too: a run that picks this one up reads it there)
+        const fresh = takeSteer();
+        if (fresh) noteOnLast(fresh); // (in the transcript too: a run that picks this one up reads it there)
+        // (A CLI before this one was set aside before it took a step: what it had been handed with the task, this one is too.)
+        const said: string | null = [done ? null : toldAtStart, fresh].filter(Boolean).join("\n\n") || null;
+        toldAtStart = said;
         const given: RequestContent = !said ? task : typeof task === "string" ? `${task}\n\n${said}` : [...task, { type: "text", text: said }];
         const cliTask: RequestContent = !before ? given : typeof given === "string" ? before + given : [{ type: "text", text: before }, ...given];
         if (from) {
@@ -1302,9 +1313,9 @@ export async function runAgent(
   } catch (err: any) {
     if (signal?.aborted) { const r = finish("stopped", stoppedWithHandoff()); close(r); settle(r); return r; }
     crewDone(spec.id); // (a run that failed is over too: it isn't left driving the browser, or holding it open)
-    hears.end(true); // (its transcript is kept, with what it had taken)
     journal?.abandon();
     saveRun();
+    hears.end(true); // (its transcript is kept, with what it had taken that a save of it has)
     store?.abandon();
     const e: AgentFailure = err instanceof Error ? err : new Error(String(err));
     logError(`run:${spec.id}`, e, { run: runId, model }); // the feed shows it once; camp/errors.jsonl keeps it

@@ -13,7 +13,8 @@ let script: (b: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((b) => script(b));
 process.env.ANTHROPIC_BASE_URL = api.url;
 
-const { sendMessage, SENT } = await import("./send.service.ts");
+const { sendMessage, steerRun, SENT } = await import("./send.service.ts");
+const pauses = await import("../../stores/pause.store.ts");
 const q = await import("./queue.service.ts");
 const goals = await import("./goals.service.ts");
 const { fields } = await import("../../utils/body.ts");
@@ -186,4 +187,134 @@ test("a run you stopped: the goal stops with it, and a start afterwards leaves i
   assert.equal(goals.goalFor(thread)?.status, "stopped");
   assert.equal(turnsOf(thread).length, 1);
   assert.equal(judged, 0);
+});
+
+// ---------- What a start doesn't do by itself ----------
+test("a goal left active with nothing on record to say what it waited for: a start asks no judge and starts no round; it needs you, and says so", async () => {
+  let judged = 0;
+  script = async (b) => {
+    if (isJudge(b)) { judged++; return verdict("done", "all green"); }
+    return { text: "All green." };
+  };
+  const id = idOf(await say({ text: "@artificer get the tests green", goal: true }));
+  const thread = threadOf(id);
+  await until("the goal is reached", () => goals.goalFor(thread)?.status === "done");
+  // As a version that lost goals across a restart left one: active, its last run long done, nothing owed.
+  goals.resumeGoal(thread);
+  assert.deepEqual([goals.goalFor(thread)?.status, goals.goalFor(thread)?.due, goals.goalFor(thread)?.checking], ["active", undefined, undefined]);
+  const [asked, turns] = [judged, turnsOf(thread).length];
+  restart();
+  await sleep(200);
+  assert.equal(goals.goalFor(thread)?.status, "blocked");
+  assert.match(goals.goalFor(thread)?.lastReason ?? "", /restart came before this goal's last run was checked\. Take the goal up again/);
+  assert.equal(judged, asked, "no judge was asked");
+  assert.equal(turnsOf(thread).length, turns, "and no round started");
+  // Lifting a pause doesn't touch one either: it settles what the pause held, nothing else.
+  goals.resumeGoal(thread);
+  q.afterResume();
+  await sleep(100);
+  assert.equal(goals.goalFor(thread)?.status, "active");
+  assert.equal(judged, asked);
+  // You take it up: a round goes out, and the judge is asked after it.
+  assert.equal(q.kickGoal(thread), true);
+  await until("the goal is reached again", () => goals.goalFor(thread)?.status === "done");
+  assert.equal(roundsIn(thread).length, 1);
+});
+
+test("set to ask before it picks work up: a start doesn't ask the judge or send a round that was owed; the goal waits for you", async () => {
+  setPickUpMode("ask");
+  try {
+    const stale = gate();
+    let judging = 0;
+    script = async (b) => {
+      if (isJudge(b)) { judging++; await stale.p; return verdict("blocked", "(an answer to a process that is gone)"); }
+      return { text: "Two tests still fail." };
+    };
+    const id = idOf(await say({ text: "@artificer get the tests green", goal: true }));
+    await until("the judge is being asked", () => judging === 1);
+    const thread = threadOf(id);
+    assert.equal(goals.goalFor(thread)?.checking, id, "on record that this run's verdict is owed");
+    restart();
+    await sleep(200);
+    assert.equal(goals.goalFor(thread)?.status, "blocked");
+    assert.match(goals.goalFor(thread)?.lastReason ?? "", /restart came before this goal's next step/);
+    assert.equal(judging, 1, "nobody asked again");
+    assert.equal(turnsOf(thread).length, 1);
+    goals.clearGoal(thread);
+    stale.open();
+  } finally { setPickUpMode("on"); }
+});
+
+test("you stopped the run, and the outpost went down before it had wound down: the goal stops with it, and Resume doesn't bring its rounds back", async () => {
+  const hold = gate();
+  let judged = 0;
+  script = async (b) => {
+    if (isJudge(b)) { judged++; return verdict("continue", "more"); }
+    if (whoAsks(b) === "Artificer") await hold.p;
+    return { text: "Too late." };
+  };
+  const before = api.seen.filter((s) => s.who === "Artificer").length;
+  const id = idOf(await say({ text: "@artificer get the tests green", goal: true }));
+  await until("the run's request is out", () => api.seen.filter((s) => s.who === "Artificer").length > before);
+  const thread = threadOf(id);
+  q.stopWork(id);
+  assert.equal(turnOf(id)?.status, "running", "it hasn't wound down");
+  restart(); // (killed there: the record still has the run as going)
+  await sleep(150);
+  assert.deepEqual([goals.goalFor(thread)?.status, goals.goalFor(thread)?.lastReason], ["stopped", "You stopped the run."]);
+  assert.equal(turnsOf(thread).length, 1, "and it isn't picked up");
+  assert.equal(judged, 0);
+  hold.open();
+  await sleep(100);
+});
+
+test("paused, and the run ends stopped by something other than you: when the pause is lifted the goal stops, and says the run stopped part-way", async () => {
+  const hold = gate();
+  script = async (b) => {
+    if (isJudge(b)) return verdict("continue", "more");
+    if (whoAsks(b) === "Artificer") await hold.p;
+    return { text: "Too late." };
+  };
+  const before = api.seen.filter((s) => s.who === "Artificer").length;
+  const id = idOf(await say({ text: "@artificer get the tests green", goal: true }));
+  await until("the run's request is out", () => api.seen.filter((s) => s.who === "Artificer").length > before);
+  const thread = threadOf(id);
+  pauses.pause();
+  try {
+    q.runningWork().get(id)!.controller!.abort(); // (as a runner that cancelled itself: no Stop of yours on record)
+    hold.open();
+    await until("the run has ended", () => !q.isRunning(id));
+    assert.deepEqual([goals.goalFor(thread)?.status, goals.goalFor(thread)?.owed], ["active", id], "held while paused");
+  } finally { pauses.resume(); }
+  q.afterResume();
+  await until("the goal stops", () => goals.goalFor(thread)?.status === "stopped");
+  assert.equal(goals.goalFor(thread)?.lastReason, "The run stopped part-way.");
+  assert.equal(turnsOf(thread).length, 1);
+});
+
+// ---------- A message held behind a run that didn't land ----------
+test("a run fails with something said to it unread: the message is held for your say, and the goal is settled all the same", async () => {
+  const hold = gate();
+  script = async (b) => {
+    if (isJudge(b)) return verdict("continue", "more");
+    if (whoAsks(b) !== "Artificer") return { text: "ok" };
+    await hold.p;
+    return { status: 400, message: "boom" };
+  };
+  const before = api.seen.filter((s) => s.who === "Artificer").length;
+  const id = idOf(await say({ text: "@artificer get the tests green", goal: true }));
+  await until("the run's request is out", () => api.seen.filter((s) => s.who === "Artificer").length > before);
+  const thread = threadOf(id);
+  steerRun(id, "And the other thing QUOKKA");
+  hold.open();
+  await until("the run has ended", () => !q.isRunning(id));
+  await until("the goal is settled", () => goals.goalFor(thread)?.status !== "active");
+  assert.deepEqual([goals.goalFor(thread)?.status, goals.goalFor(thread)?.lastReason], ["stopped", "The run failed."]);
+  const held = q.queuedWork().filter((w) => w.request?.replyTo === id);
+  assert.deepEqual(held.map((w) => [w.request?.text, w.held]), [["And the other thing QUOKKA", "error"]], "what was said waits, held");
+  assert.equal(q.threadBusy(thread), true);
+  assert.equal(q.threadGoing(thread), false, "held for your say isn't something going");
+  // Taking it off the queue is no Stop of a round: the goal stays as it was settled.
+  q.stopWork(held[0].id);
+  assert.deepEqual([goals.goalFor(thread)?.status, goals.goalFor(thread)?.lastReason], ["stopped", "The run failed."]);
 });

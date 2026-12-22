@@ -20,8 +20,12 @@ export type Workspace = { link: string; path: string; branch: string; base?: str
 // this run, so it is carried to the next turn instead (queue.service.ts), and nothing more can be
 // sent out for the lead to wait on (retryStep). changed: called when what's unread changes, so
 // the queue's file has it (a restart then loses nothing that was said).
-export type Said = { text: string; at: number; to?: string; read?: boolean };
-export type Steering = { messages: Said[]; waiters: Set<() => void>; holds?: Map<string, number>; over?: boolean; changed?: (what: "said" | "read") => void };
+// kept: the transcript it was read into is on disk. Until then the queue's file still has it as
+// unread: an outpost killed in between carries it on (it may then be read twice, in the
+// transcript that did reach the disk and as a reply, but is never lost). Set by whoever keeps the
+// file (queue.service.ts), on "read", which is said only once a save that has it has been queued.
+export type Said = { text: string; at: number; to?: string; read?: boolean; kept?: boolean };
+export type Steering = { messages: Said[]; waiters: Set<() => void>; holds?: Map<string, number>; over?: boolean; changed?: (what: "said" | "read", which?: Said[]) => void };
 // project: the project this run's conversation is filed under.
 // scope: the linked folders this run may see and use (by name). Undefined means all of them (the
 // terminal camp, and jobs that don't belong to a project); mission control always sets it.
@@ -152,14 +156,17 @@ export function steersSince(s: Steering | undefined, seen: number, who?: string)
 //     would be in nobody's hands.
 //   waiting: there is something to take.
 //   heard: the model has answered since the last take, so what was taken has been acted on.
+//   saved: a save of this agent's transcript has just been queued. has: whether that transcript
+//     holds some words. What was taken and is in it is on its way to disk: the queue's file is
+//     told ("read"), and counts it as read once the write has landed.
 //   last: the last look before finishing. false: there's more to take, or something is out that
 //     will speak to this agent (hold), so it isn't done. true: for the lead, the run reads nothing
 //     more from here (over), said in the same breath so nothing can be accepted in between.
 //   end: this agent's run is over. kept: its transcript is kept to be carried on (it broke off,
 //     or was stopped), so what it took and never answered is still in there for whoever picks it
 //     up. Not kept, those messages are unread again: the model never saw them.
-export type Listener = { take: () => string[]; waiting: () => boolean; heard: () => void; last: () => boolean; end: (kept: boolean) => void };
-const DEAF: Listener = { take: () => [], waiting: () => false, heard: () => {}, last: () => true, end: () => {} };
+export type Listener = { take: () => string[]; waiting: () => boolean; heard: () => void; saved: (has: (words: string) => boolean) => void; last: () => boolean; end: (kept: boolean) => void };
+const DEAF: Listener = { take: () => [], waiting: () => false, heard: () => {}, saved: () => {}, last: () => true, end: () => {} };
 export function listener(s: Steering | undefined, who: string | undefined, lead: boolean, stopped: () => boolean = () => false): Listener {
   if (!s) return DEAF;
   const mine = (m: Said) => !m.to || m.to === who;
@@ -167,10 +174,12 @@ export function listener(s: Steering | undefined, who: string | undefined, lead:
     let seen = s.messages.length;
     const fresh = () => s.messages.slice(seen).filter(mine);
     return { take: () => { if (stopped()) return []; const got = fresh(); seen = s.messages.length; return got.map((m) => m.text); }, waiting: () => fresh().length > 0,
-      heard: () => {}, last: () => !fresh().length && !holding(s, who), end: () => {} };
+      heard: () => {}, saved: () => {}, last: () => !fresh().length && !holding(s, who), end: () => {} };
   }
   s.over = false; // a lead is at work (again: a crew member sent back by their checks is the same lead)
   let open: Said[] = []; // taken, and not answered yet
+  const taken: Said[] = []; // all it took
+  const saving = new Set<Said>(); // taken, and in a save that has been queued
   const fresh = () => s.messages.filter((m) => mine(m) && !m.read);
   return {
     take: () => {
@@ -178,28 +187,41 @@ export function listener(s: Steering | undefined, who: string | undefined, lead:
       const got = fresh();
       for (const m of got) m.read = true;
       open.push(...got);
-      if (got.some((m) => !m.to)) s.changed?.("read");
+      taken.push(...got);
       return got.map((m) => m.text);
     },
     waiting: () => fresh().length > 0,
     heard: () => { open = []; },
+    saved: (has) => {
+      const now = s.messages.filter((m) => !m.to && m.read && !m.kept && !saving.has(m) && has(m.text));
+      if (!now.length) return;
+      for (const m of now) saving.add(m);
+      s.changed?.("read", now);
+    },
     last: () => {
       if (fresh().length || holding(s, who)) return false;
       s.over = true;
       return true;
     },
     end: (kept) => {
-      if (!kept && open.length) { for (const m of open) m.read = false; if (open.some((m) => !m.to)) s.changed?.("said"); }
+      // Kept with the transcript: only what a save of it has. What was taken and never reached one
+      // (the run was stopped or failed first, or a CLI never gave back the result it rode on) is
+      // unread again, as what was never answered is when nothing is kept.
+      const back = kept ? taken.filter((m) => !m.to && m.read && !m.kept && !saving.has(m)) : open;
+      if (back.length) { for (const m of back) { m.read = false; m.kept = false; saving.delete(m); } if (back.some((m) => !m.to)) s.changed?.("said"); }
       open = [];
       s.over = true;
     },
   };
 }
-// What you said to a run that its lead hasn't read: what the queue keeps on disk while the run
-// goes, and carries to the next turn when it ends.
+// What you said to a run that its lead hasn't read: what the queue carries to the next turn when
+// the run ends.
 export const unreadIn = (s: Steering | undefined): string[] => (s?.messages ?? []).filter((m) => !m.to && !m.read).map((m) => m.text);
+// What the queue keeps on disk with the run while it goes: what's unread, and what was read into a
+// transcript that isn't on disk yet (see Said).
+export const unkeptIn = (s: Steering | undefined): string[] => (s?.messages ?? []).filter((m) => !m.to && !(m.read && m.kept)).map((m) => m.text);
 // The run takes these as read: they've been put where they'll be read (the queue, as a reply).
-export function markRead(s: Steering) { for (const m of s.messages) if (!m.to) m.read = true; }
+export function markRead(s: Steering) { for (const m of s.messages) if (!m.to) { m.read = true; m.kept = true; } }
 // Nothing said to this run from here is read in it (see Steering).
 export const steeringOver = (s: Steering | undefined) => !s || !!s.over;
 // Whether this agent is who its run's messages are for: the run's own agent, or a quest marked so.

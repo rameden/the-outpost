@@ -33,7 +33,7 @@ import { campHooksFor } from "./hooks.service.js";
 import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
-import { aboutWork, carryOver, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy, type Work } from "./queue.service.js";
+import { aboutWork, carryOver, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy, threadGoing, type Work } from "./queue.service.js";
 
 export interface Answer { status: number; body: unknown }
 const answer = (status: number, body: unknown): Answer => ({ status, body });
@@ -135,7 +135,7 @@ async function send(body: Sent, auto?: number): Promise<Answer> {
     const check = stepToSend(allTurns(), id, (s) => stepSent(s) || queuedWork().some((q) => q.request?.step?.id === s));
     if (!check.ok) return answer(check.status, { error: check.error });
     const from = turnOf(check.expedition);
-    if (from && threadBusy(from.thread)) return answer(409, { error: "Something else is going in this conversation, so this wasn't sent. Reply instead, or send it once that's done." });
+    if (from && threadGoing(from.thread)) return answer(409, { error: "Something else is going in this conversation, so this wasn't sent. Reply instead, or send it once that's done." });
     step = check.step;
     carriesOn = check.expedition;
     text ||= step.label;

@@ -130,6 +130,44 @@ test("said after the Quartermaster's last reply, while the closing review runs: 
   assert.ok(after.every((s) => count(s.text, "NARWHAL") === 1), "once");
 });
 
+test("several said during the closing review, with a message already queued behind the run: a line, one at a time, in the order they were said", async () => {
+  const warden = gate();
+  let wardenIn = false;
+  const order: string[] = [];
+  let going = 0, most = 0;
+  script = async (b) => {
+    const who = whoAsks(b);
+    if (who === "Artificer") return isFirstTurn(b) ? { tools: [{ name: "write_file", input: { path: `links/${link}/rows.ts`, content: Array.from({ length: 80 }, (_, i) => `row ${i}`).join("\n") } }] } : { text: "Artificer: changed." };
+    if (who === "Warden") { if (!/OCELOT|PANGOLIN|TAPIR/.test(sent(b))) { wardenIn = true; await warden.p; } return { text: "Looks fine." }; }
+    const word = /TAPIR/.test(sent(b)) ? "TAPIR" : /PANGOLIN/.test(sent(b)) ? "PANGOLIN" : /OCELOT/.test(sent(b)) ? "OCELOT" : null;
+    if (word) {
+      // One of the three replies: how many are being answered at once is counted while it's held a moment.
+      order.push(word); most = Math.max(most, ++going);
+      await sleep(60);
+      going--;
+      return { text: `Did ${word}.` };
+    }
+    if (isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. Artificer changes it" } }] };
+    if (lastToolResults(b).includes("approved the plan")) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "change it", step: 1 } }] };
+    return { text: "Done." };
+  };
+  const id = idOf(await say({ text: "@quartermaster change it again", use: [link], review: true }));
+  await until("the closing review is under way", () => wardenIn);
+  // You had queued one behind the run yourself; then two more things are said to the run, too late for it to read.
+  const queued = idOf(await say({ text: "Then tidy the imports OCELOT", replyTo: id, after: id }));
+  assert.deepEqual(steerRun(id, "Also bump the version PANGOLIN"), { id, carried: true });
+  assert.deepEqual(steerRun(id, "Actually no, revert that TAPIR"), { id, carried: true });
+  const line = replies(id);
+  assert.deepEqual(line.map((w) => w.request?.text.split(" ").at(-1)), ["OCELOT", "PANGOLIN", "TAPIR"]);
+  assert.deepEqual(line.map((w) => w.after), [id, queued, line[1].id], "each waits for the one before it, behind what was already waiting");
+  warden.open();
+  await ended(id);
+  await until("all three have run", () => line.every((w) => turnOf(w.id)?.status === "done"));
+  assert.deepEqual([...new Set(order)], ["OCELOT", "PANGOLIN", "TAPIR"], "in the order they were said");
+  assert.equal(most, 1, "never two at once in the conversation");
+  assert.ok(line.every((w) => turnOf(w.id)?.thread === turnOf(id)?.thread));
+});
+
 test("said in time and never read, because the run failed first: carried on, and held for your say", async () => {
   const hold = gate();
   let asked = 0;
@@ -224,7 +262,8 @@ test("the outpost closes with something unread: at the next start it waits behin
   assert.match(no.message, /is closing/);
   hold.open();
   await until("the run has wound down", () => turnOf(id)?.status !== "running");
-  await sleep(50);
+  // (All of it: a start finds no run of the last process still settling.)
+  await until("and has left the list of what's running", () => !q.runningWork().has(id));
   assert.deepEqual(loadQueue().running.find((r) => r.id === id)?.unread, ["Remember the changelog AXOLOTL"], "the file has it with the run");
   assert.equal(replies(id).length, 0, "nothing is put in a queue that's closing");
 

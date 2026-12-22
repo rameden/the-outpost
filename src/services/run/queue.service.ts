@@ -9,9 +9,9 @@ import { campClosing, markCampClosing } from "./oplog.service.js";
 import { cardLapsed, lapsedRun, leftBy, stoppedBeforeItClosed, youStopped } from "./kept.service.js";
 import { stopProcs } from "./procs.service.js";
 import { declineAsksOf, onCardLapsed } from "./ask.service.js";
-import { markRead, newSteering, unreadIn, type Steering } from "./context.service.js";
+import { markRead, newSteering, unkeptIn, unreadIn, type Steering } from "./context.service.js";
 import { runExpedition, runDirect, runChat, CHAT } from "./quartermaster.service.js";
-import { afterRound, clearGoal, continuationPrompt, goalFor, goalWaits, loadGoals, needsYou, nextRound, runEndsGoal, setGoal, stopGoal, type Goal } from "./goals.service.js";
+import { afterRound, checkOwed, clearGoal, continuationPrompt, goalFor, goalWaits, loadGoals, needsYou, nextRound, runEndsGoal, setGoal, stopGoal, type Goal } from "./goals.service.js";
 import { chainNote, chainReady, unchain } from "./chains.service.js";
 import { buildRequest, type Attachment, type RequestContent } from "./attachments.service.js";
 import { titleConversation } from "./titles.service.js";
@@ -49,6 +49,7 @@ export const markPlanStarted = (ask: string) => { startedPlans.add(ask); };
 // said: a message's words in full, and retext: change them while it waits (null if they can't be).
 export type Work = { id: string; label: string; run: (signal: AbortSignal, id: string, steering: Steering) => Promise<unknown>; controller?: AbortController; steering: Steering;
   task?: string; after?: string; held?: string; said?: string; retext?: (said: string) => string | null;
+  shut?: boolean; // the outpost closed under it: what it leaves is the next start's to deal with, however long it takes to wind down
   thread?: string; // the conversation it's a turn of, when it's one a goal could be set on (goals.service.ts)
   request?: SentRequest; // a message sent from the page, as asked: what's kept on disk to start it after a restart
   trigger?: SavedTrigger; // a trigger's run, as asked for: the same, for work a trigger started (trigger-work.service.ts)
@@ -72,7 +73,7 @@ const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ?
   ...(w.controller?.signal.aborted && leftBy("stopped", w.controller.signal) === "stopped" ? { stopped: true } : {}),
   ...(w.controller && lapsedRun(w.controller.signal) ? { lapsed: true } : {}),
   ...(w.resumedFrom ? { resumedFrom: w.resumedFrom, resumedAt: w.resumedAt, ...(w.restored ? { restored: w.restored } : {}) } : {}),
-  ...(unreadIn(w.steering).length ? { unread: unreadIn(w.steering) } : {}) });
+  ...(unkeptIn(w.steering).length ? { unread: unkeptIn(w.steering) } : {}) });
 export function keepQueue() {
   if (!queueKept) return;
   try { saveQueue({ queued: queue.map(keptAs), running: [...running.values()].map(keptAs) }); }
@@ -112,11 +113,15 @@ export function enqueue(work: Omit<Work, "id" | "steering">): Work {
 // What's said to a piece of work is in the queue's file from the moment it's taken until whoever
 // leads the run has read it (context.service.ts, listener): written as either happens.
 // What's said is written before it's answered as taken. That it was read is written once the
-// transcript it went into is on disk: killed in between, the file still has it unread, and it is
-// carried on rather than lost.
+// transcript it went into is on disk ("read" is said when that save has been queued, and the
+// file follows when the write has landed): killed in between, the file still has it unread, and
+// it is carried on rather than lost.
 function heardSteering(): Steering {
   const s = newSteering();
-  s.changed = (what) => { if (what === "said") keepQueue(); else void runsSettled().then(keepQueue); };
+  s.changed = (what, which) => {
+    if (what === "said") return keepQueue();
+    void runsSettled().then(() => { for (const m of which ?? []) if (m.read) m.kept = true; keepQueue(); });
+  };
   return s;
 }
 
@@ -130,6 +135,8 @@ function heardSteering(): Steering {
 // message arrives, when the lead has already had its last look (the closing review is running,
 // the changes are being sealed); and as the run ends, for anything said earlier that the lead
 // never got to (it ran out of turns, failed or was stopped first).
+// Several are a line, in the order they were said, behind whatever was already waiting in that
+// conversation: each starts when the one before it has finished, never two at once.
 // null: the run has no conversation to reply in (a scheduled job that keeps none).
 function carriedWork(run: string, text: string): Omit<Work, "id" | "steering"> | null {
   const found = threadFor(run, isRunning);
@@ -137,7 +144,8 @@ function carriedWork(run: string, text: string): Omit<Work, "id" | "steering"> |
   const kind = found.agent === CHAT ? "chat" : found.direct ? "direct" : "expedition";
   const where = { project: projectOf(found.thread).id, links: found.links ?? [], ...(found.without?.length ? { without: found.without } : {}),
     ...(found.jira ? { jira: found.jira } : {}), ...(found.linear ? { linear: found.linear } : {}), ...(found.ticket ? { ticket: found.ticket } : {}), ...(found.model ? { model: found.model } : {}) };
-  const request: SentRequest = { kind, ...(kind === "direct" ? { to: found.agent } : {}), text, attachments: [], replyTo: run, after: run, inThread: found.thread, isNew: false, where, editable: true };
+  const after = queue.filter((x) => x.thread === found.thread && x.id !== run).at(-1)?.id ?? run;
+  const request: SentRequest = { kind, ...(kind === "direct" ? { to: found.agent } : {}), text, attachments: [], replyTo: run, after, inThread: found.thread, isNew: false, where, editable: true };
   return { ...sentWork(request), thread: found.thread };
 }
 export function carryOver(run: string, text: string): Work | null {
@@ -152,7 +160,7 @@ export function carryOver(run: string, text: string): Work | null {
 function carryUnread(w: Work) {
   w.steering.over = true;
   // The outpost is closing: the queue's file has what's unread with the run, as the next start finds it (restoreQueue).
-  if (closed) return;
+  if (closed || w.shut) return;
   const left = unreadIn(w.steering);
   if (!left.length) return;
   markRead(w.steering);
@@ -184,7 +192,12 @@ export function drain() {
     running.set(w.id, w);
     const said = w.resumedFrom ? sayPickedUp(w) : undefined;
     w.run(w.controller.signal, w.id, w.steering)
-      .then((r) => { carryUnread(w); return w.thread ? goalAfter(w, r) : undefined; }, (err: any) => { carryUnread(w); throw err; })
+      .then((r) => { carryUnread(w); return w.thread ? goalAfter(w, r) : undefined; }, async (err: any) => {
+        carryUnread(w);
+        // (A run that failed outright ended too: its goal is settled as after any run, and doesn't stay active with nothing to move it.)
+        if (w.thread) await goalAfter(w, { status: w.controller?.signal.aborted ? "stopped" : "error", text: "" }).catch((e: any) => failed("goal", e));
+        throw err;
+      })
       .catch((err: any) => failed(w.label, err, { expedition: w.id }))
       .finally(() => {
         said?.();
@@ -308,7 +321,7 @@ export function restoreQueue() {
   if (closed) return;
   const saved = loadQueue();
   queueKept = true;
-  if (!saved.queued.length && !saved.running.length) { keepQueue(); settleGoals(); return; }
+  if (!saved.queued.length && !saved.running.length) { keepQueue(); settleGoals(true); return; }
   const all = allTurns();
   const turns = new Map(all.map((t) => [t.expedition, t.status]));
   const began = (id: string) => turns.has(id) || recentEvents().some((e) => e.type === "expedition_start" && e.id === id);
@@ -341,7 +354,8 @@ export function restoreQueue() {
     for (const text of r.unread) {
       const made = carriedWork(r.id, text);
       if (!made) { console.log(`   Said to ${r.task || r.label} before the restart, and not read: it has no conversation to carry it on in ("${text.replace(/\s+/g, " ").slice(0, 80)}").`); continue; }
-      queue.push({ ...made, id: randomUUID(), steering: heardSteering(), ...(cut.has(r.id) ? { held: RESTARTED } : {}) });
+      // (Straight behind the run the restart cut off, it is held as anything queued there is; behind another that waits, it waits for that one.)
+      queue.push({ ...made, id: randomUUID(), steering: heardSteering(), ...(made.after === r.id && cut.has(r.id) ? { held: RESTARTED } : {}) });
       said++;
     }
   }
@@ -381,7 +395,7 @@ export function restoreQueue() {
   const auto = mode === "on" ? plan.pickUp.filter((c) => !c.again && !c.lapsed).length : 0;
   if (auto) console.log(`   ${auto} run${auto === 1 ? "" : "s"} the restart cut off ${auto === 1 ? "is" : "are"} being picked up.`);
   drain();
-  settleGoals();
+  settleGoals(true);
 }
 // Set by the triggers' side (trigger-work.service.ts): a trigger's run kept on disk, made into work again.
 // null: it can't be (the queue says so and drops it).
@@ -419,12 +433,13 @@ export function stopWork(id?: string): string[] {
   const stopped: string[] = [];
   const waiting = id ? queue.findIndex((w) => w.id === id) : -1;
   if (waiting >= 0) {
+    const held = stuck(queue[waiting]); // (held for your say: the goal was settled when the run before it ended)
     const [w] = queue.splice(waiting, 1);
     unchain(queue, w); // what was queued behind it keeps waiting for what it waited for
     stopped.push(w.label);
     // Its goal has nothing left to carry it on: one whose conversation never started goes with
     // it, and any other ends here, to be taken up again when you say.
-    if (w.thread && goalFor(w.thread)?.status === "active" && !threadBusy(w.thread)) {
+    if (!held && w.thread && goalFor(w.thread)?.status === "active" && !threadBusy(w.thread)) {
       if (turnsOf(w.thread).length > 0) stopGoal(w.thread, runEndsGoal("stopped")!);
       else clearGoal(w.thread);
     }
@@ -472,12 +487,30 @@ export function queuedJob(name: string) {
 // the next round goes out as a reply in that conversation, through the same queue as a message of
 // yours: so the parallel limit, the usage pause, the budget and Stop all apply to it as usual.
 export const threadBusy = (thread: string, but?: string) => [...running.values(), ...queue].some((x) => x.thread === thread && x.id !== but);
+// Something of this conversation is going, or will start by itself. What is held for your say
+// (the run it waited on didn't finish cleanly, so only you start it, or take it off) doesn't
+// count: it would keep the conversation's goal and its next-step buttons waiting for good.
+// ending: a run that is ending now (it is still in the list of what's running, and its record may
+// not have how it ended yet), and how it ended.
+type Ending = { id: string; status: string };
+const stuck = (x: Work, ending?: Ending): boolean => {
+  if (x.held) return x.held !== RESTARTED; // (held by a restart: it goes when the run it waits on is picked up)
+  if (!x.after) return false;
+  const before = queue.find((q) => q.id === x.after);
+  if (before) return stuck(before, ending);
+  if (x.after !== ending?.id && running.has(x.after)) return false;
+  const ended = x.after === ending?.id ? ending.status : turnOf(x.after)?.status;
+  return !!ended && ended !== "done" && !cutOffStatus(ended);
+};
+export const threadGoing = (thread: string, ending?: Ending) =>
+  [...running.values()].some((x) => x.thread === thread && x.id !== ending?.id) || queue.some((x) => x.thread === thread && x.id !== ending?.id && !stuck(x, ending));
 async function goalAfter(w: Work, r: unknown) {
   const result = r as { status?: unknown; text?: unknown } | null | undefined;
   if (!w.thread || !result || typeof result.status !== "string") return;
   // The outpost is closing, and that is what ended this run: it was cut off, not finished and not
-  // stopped by you. Its goal stays as it is, and goes on when the run does (goalsAfterStart).
-  if (closed) return;
+  // stopped by you. Its goal stays as it is, and goes on when the run does (settleGoals). One
+  // that had ended by itself in that moment is noted as not checked yet, for the next start.
+  if (closed || w.shut) { if (result.status !== "stopped" && !cutOffStatus(result.status)) checkOwed(w.thread, w.id); return; }
   const signal = w.controller?.signal;
   // A card of the run lapsed: it ended there waiting on you, and so does its goal.
   if (result.status === "stopped" && lapsedRun(signal)) {
@@ -491,14 +524,14 @@ async function goalAfter(w: Work, r: unknown) {
 async function goalCheck(thread: string, run: { id: string; status: string; text: string }, o: { notYours?: boolean } = {}) {
   if (goalFor(thread)?.status !== "active") return;
   // You (or a chain) already have something on its way in this conversation: how that run ends decides.
-  if (threadBusy(thread, run.id)) return;
+  if (threadGoing(thread, run)) return;
   const turn = turnOf(run.id);
   // A plan you approved to start later is yours to start: no round is sent past it.
   const next = await afterRound(thread, run, { project: projectOf(thread).id, paused: isPaused(), waiting: !!turn?.parked && !turn.parked.aside, ...o });
   // (The judge took a moment, and the outpost began closing meanwhile: the round is on record as due, and the next start sends it.)
   if (closed) return;
   const goal = goalFor(thread);
-  const started = next && !threadBusy(thread, run.id) ? sendGoalRound(next, run.id) : null;
+  const started = next && !threadGoing(thread, run) ? sendGoalRound(next, run.id) : null;
   if (goal?.lastReason && !goal.owed) {
     const text = started ? `Not there yet: ${goal.lastReason} Round ${goal.rounds} of ${goal.maxRounds} is starting.`
       : goal.status === "done" ? `Goal reached. ${goal.lastReason}`
@@ -536,7 +569,7 @@ function sendGoalRound(goal: Goal, lastRun: string): string | null {
 }
 // Start a round yourself: a goal set on a conversation that's standing still, or one taken up again.
 export function kickGoal(thread: string): boolean {
-  if (threadBusy(thread)) return false;
+  if (threadGoing(thread)) return false;
   const last = lastRunOf(thread);
   const goal = last ? nextRound(thread, last.expedition) : null;
   return !!goal && !!sendGoalRound(goal, last!.expedition);
@@ -546,35 +579,57 @@ const lastRunOf = (thread: string) => allTurns().filter((t) => t.thread === thre
 // A goal carries on across a restart, and across a pause. Its rounds aren't kept in the queue's
 // file (a round is made from the goal, not from a request), and the judge is asked in the moment
 // after a run ends, so going down at either point used to leave the goal active with nothing left
-// to move it. Each active goal with nothing of its conversation going or waiting is looked at here,
-// by how the conversation's last run stands:
+// to move it. Each active goal with nothing of its conversation going is looked at here, at a
+// start and when a pause is lifted, by how the conversation's last run stands and what the goal
+// has on record about it:
+//   - a round was counted after it and never started (`due`: it was waiting its turn, or the
+//     outpost went down in the moment between): the round is sent, and not counted again.
+//   - its verdict is owed (`checking`: the outpost went down while the judge was being asked, or
+//     the run ended as the outpost closed; `owed`: it ended while the outpost was paused): it is
+//     judged now, as it would have been.
+//   - you stopped it, and the outpost went down before the run had wound down: the goal stops
+//     with it, as it does while the outpost is up.
 //   - it broke off (the restart cut it off, the outpost closed under it): the goal waits with it,
 //     and goes on when the run does. The outpost picking the run up by itself, your Resume, or a
 //     reply to it, each end in a run of this conversation, and the judge is asked after that as after
 //     any run. A run left for you is never started from here: a goal starts no work that the run's
 //     own rule (kept.service.ts) wouldn't.
-//   - a round was counted after it and never started (`due`: it was waiting its turn, or the
-//     outpost went down in the moment between): the round is sent, and not counted again.
-//   - else it ended and was never judged (the outpost went down while the judge was being asked, or
-//     it ended while the outpost was paused or closing): it is judged now, as it would have been.
-// A run you stopped is one that ended: the goal stops with it, as it does while the outpost is up.
-export function settleGoals() {
+//   - none of those, at a start: nothing on record says what the goal was waiting for (one left
+//     active by a version that lost goals across a restart, or one whose round couldn't be made).
+//     Judging it now could start rounds of work on a conversation nobody has touched since, so
+//     it waits for you instead, and says so.
+// atStart: a start is the outpost's own doing, so it sends a round or asks the judge by itself
+// only where it would pick a cut-off run up by itself (the pick-up setting); set to ask first or
+// to leave runs alone, the goal waits for you. A pause lifted is your doing, and settles what the
+// pause held.
+export function settleGoals(atStart = false) {
+  const byItself = !atStart || pickUpMode() === "on";
   for (const g of loadGoals()) {
-    if (g.status !== "active" || threadBusy(g.thread)) continue;
+    if (g.status !== "active" || threadGoing(g.thread)) continue;
     const last = lastRunOf(g.thread);
-    if (!last || brokeOff(last)) continue;
-    if (g.due === last.expedition) {
+    if (!last) continue;
+    const yours = stoppedByYou(last.thread, last.expedition);
+    const due = g.due === last.expedition, owed = g.owed === last.expedition || g.checking === last.expedition;
+    if (!due && !owed) {
+      if (yours && (cutOffStatus(last.status) || last.status === "stopped")) { stopGoal(g.thread, runEndsGoal("stopped")!); continue; }
+      if (brokeOff(last)) continue;
+      if (last.parked && !last.parked.aside) continue; // (a plan you set to start later: the goal waits for you to start it, as it did)
+      if (atStart) needsYou(g.thread, "A restart came before this goal's last run was checked. Take the goal up again to carry it on.");
+      continue;
+    }
+    if (!byItself) { needsYou(g.thread, "A restart came before this goal's next step. Take the goal up again to carry it on."); continue; }
+    if (due) {
       if (!isPaused()) sendGoalRound(g, last.expedition);
       continue;
     }
-    void goalCheck(g.thread, { id: last.expedition, status: last.status, text: last.reply }).catch((e) => failed("goal", e));
+    void goalCheck(g.thread, { id: last.expedition, status: last.status, text: last.reply }, { notYours: last.status === "stopped" && !yours }).catch((e) => failed("goal", e));
   }
 }
 // A run that didn't end on its own terms and wasn't stopped by you: on record as still running or
 // interrupted, or as stopped with no Stop of yours on its conversation's chain (how a run the
 // outpost closed under is written down in the moment it has left).
 const brokeOff = (t: { thread: string; expedition: string; status: string }) =>
-  cutOffStatus(t.status) || (t.status === "stopped" && !stoppedByYou(t.thread, t.expedition));
+  (cutOffStatus(t.status) || t.status === "stopped") && !stoppedByYou(t.thread, t.expedition);
 // The pause is lifted: the queue starts again, and runs that ended meanwhile get their verdict.
 export function afterResume() {
   drain();
@@ -606,6 +661,7 @@ export function closeQueue(): { stopped: string[]; waiting: number } {
   // transcript open, as a camp that was killed would leave them, so it can be picked up again.
   markCampClosing();
   keepQueue(); queueKept = false; // what's waiting, and what was running, as the next start finds it
+  for (const w of running.values()) w.shut = true;
   const stopped = stopWork();
   void stopProcs("all").catch(() => 0); // the crew's background processes (the exit hook finishes off any still there)
   const waiting = queue.length;

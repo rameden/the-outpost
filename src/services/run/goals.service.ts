@@ -42,6 +42,7 @@ export type Goal = {
   lastReason?: string;  // the judge's one line, or why the loop ended
   misses?: number;      // judge replies in a row that couldn't be read
   owed?: string;        // a run that ended while the outpost was paused: judged when you resume
+  checking?: string;    // the run whose verdict is owed: the judge was being asked about it, or it ended as the outpost closed (a restart asks again)
   due?: string;         // the run a round was counted after: while that is still the conversation's last run, the round hasn't started (a restart sends it again, without counting it twice)
 };
 
@@ -82,7 +83,7 @@ export function clearGoal(thread: string): boolean {
 export function stopGoal(thread: string, reason: string): Goal | null {
   const goal = goalFor(thread);
   if (!goal || goal.status !== "active") return null;
-  const { owed: _o, due: _d, ...rest } = goal;
+  const { owed: _o, due: _d, checking: _c, ...rest } = goal;
   return put({ ...rest, status: "stopped", lastReason: reason });
 }
 // An active goal can't go on without you (a card of its run went unanswered): it says so, and
@@ -90,7 +91,7 @@ export function stopGoal(thread: string, reason: string): Goal | null {
 export function needsYou(thread: string, reason: string): Goal | null {
   const goal = goalFor(thread);
   if (!goal || goal.status !== "active") return null;
-  const { owed: _o, due: _d, ...rest } = goal;
+  const { owed: _o, due: _d, checking: _c, ...rest } = goal;
   return put({ ...rest, status: "blocked", lastReason: reason });
 }
 // An active goal waits with its run, and says why (its run was cut off and is left for you). It
@@ -104,8 +105,15 @@ export function goalWaits(thread: string, reason: string): Goal | null {
 export function resumeGoal(thread: string, maxRounds?: unknown): Goal | null {
   const goal = goalFor(thread);
   if (!goal) return null;
-  const { lastVerdict: _v, lastReason: _r, misses: _m, owed: _o, due: _d, ...rest } = goal;
+  const { lastVerdict: _v, lastReason: _r, misses: _m, owed: _o, due: _d, checking: _c, ...rest } = goal;
   return put({ ...rest, status: "active", rounds: 0, maxRounds: maxRounds === undefined ? goal.maxRounds : roundsFrom(maxRounds) });
+}
+// A run of the goal's conversation ended by itself just as the outpost closed, so nobody asked the
+// judge: noted, for the next start to ask (queue.service.ts, settleGoals).
+export function checkOwed(thread: string, run: string): Goal | null {
+  const goal = goalFor(thread);
+  if (!goal || goal.status !== "active") return null;
+  return put({ ...goal, checking: run });
 }
 // Count one more round as sent, when you start one yourself (setting a goal on a conversation
 // that's standing still, or resuming one). null: there's no active goal, or no round left.
@@ -113,7 +121,7 @@ export function resumeGoal(thread: string, maxRounds?: unknown): Goal | null {
 export function nextRound(thread: string, after?: string): Goal | null {
   const goal = goalFor(thread);
   if (!goal || goal.status !== "active" || goal.rounds >= goal.maxRounds) return null;
-  const { owed: _o, due: _d, ...rest } = goal;
+  const { owed: _o, due: _d, checking: _c, ...rest } = goal;
   return put({ ...rest, rounds: goal.rounds + 1, ...(after ? { due: after } : {}) });
 }
 
@@ -180,7 +188,7 @@ export function runEndsGoal(status: string, yours = true): string | null {
 // another round goes out.
 export function decide(goal: Goal, judged: Judged): { goal: Goal; next: boolean } {
   if (goal.status !== "active") return { goal, next: false };
-  const { owed: _owed, due: _due, ...kept } = goal;
+  const { owed: _owed, due: _due, checking: _checking, ...kept } = goal;
   const misses = judged.missed ? (goal.misses ?? 0) + 1 : 0;
   const g: Goal = { ...kept, misses, lastVerdict: judged.verdict, lastReason: judged.reason };
   if (misses >= MAX_JUDGE_MISSES) return { goal: { ...g, status: "stopped", lastReason: `The judge couldn't be read ${MAX_JUDGE_MISSES} times running, so the goal stopped here.` }, next: false };
@@ -214,8 +222,10 @@ export async function afterRound(thread: string, run: { id: string; status: stri
   if (!goal || goal.status !== "active") return null;
   if (o.paused) { put({ ...goal, owed: run.id }); return null; }
   const ended = runEndsGoal(run.status, !o.notYours);
-  if (ended) { const { owed: _o, due: _d, ...rest } = goal; put({ ...rest, status: "stopped", lastReason: ended }); return null; }
+  if (ended) { const { owed: _o, due: _d, checking: _c, ...rest } = goal; put({ ...rest, status: "stopped", lastReason: ended }); return null; }
   if (o.waiting) return null;
+  // On record before the judge is asked: if the outpost goes down while he is, the next start asks again.
+  put({ ...goal, checking: run.id });
   const judged = await judgeGoal(goal.goal, run.text, o);
   // The judge took a moment: the goal may have been cleared, replaced or resumed meanwhile.
   const now = goalFor(thread);
