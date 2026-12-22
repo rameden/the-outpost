@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join } from "node:path";
-import type { Language, Parser, Query, Tree } from "web-tree-sitter";
+import type { Language, Parser, Query, QueryMatch, Tree } from "web-tree-sitter";
 
 export type Lang = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "java" | "c_sharp" | "ruby" | "php" | "c" | "cpp";
 
@@ -110,21 +110,58 @@ function load(lang: Lang): Promise<Loaded | null> {
 export async function treeSitterReady(): Promise<boolean> { return !!(await loadEngine()); }
 export const treeSitterProblems = (): string[] => [...failures];
 
-const PARSE_MS = 3000; // a file that takes longer than this to parse is left out
+// Both the parse and the query run on the server's own thread, so each has a limit: a file that
+// takes longer is given up. (A very long call chain parses at once but is quadratic to query, and
+// so is very deep nesting.) What was given up is left out for days, so a machine that slept,
+// stalled or was busy for a moment mustn't be what decides it:
+// - Time is counted between one report of progress and the next, and a gap counts for no more than
+//   GAP_MS, however long it was: a pause is one gap.
+// - Past its time, a file is given up once it has also reported more progress than any ordinary
+//   one does. One of 1 MB reports about 9,000 times to be parsed (50,000 if it's all one list of
+//   digits) and 5,000 to be queried.
+// - Deep nesting is slow with few reports (80 in a second and a half), so at three times its time
+//   a file is given up whatever it reported.
+const GAP_MS = 250;
+const PARSE = { ms: 3000, steps: 60_000 };
+const QUERY = { ms: 1000, steps: 10_000 };
+/** A progress callback that says when to stop, by the limit's time and steps. */
+function overLimit(limit: { ms: number; steps: number }): () => boolean {
+  let last = clock(), spent = 0, steps = 0;
+  return () => {
+    const now = clock();
+    spent += Math.min(GAP_MS, Math.max(0, now - last));
+    last = now;
+    return (++steps > limit.steps && spent > limit.ms) || spent > 3 * limit.ms;
+  };
+}
+let clock: () => number = Date.now;
+/** For tests: the clock the limits are read from (none: the real one). */
+export function setParseClock(now?: () => number): void { clock = now ?? Date.now; }
 
-// Parse text as lang and hand the tree and the language's tags query to fn. The tree is freed
-// when fn returns, so fn must copy out what it keeps. null: no grammar for it, it didn't load,
-// or the parse was given up.
-export async function parseWith<T>(lang: Lang, text: string, fn: (tree: Tree, query: Query) => T): Promise<T | null> {
+/** What parseWith answers for a file whose parse or query was given up. */
+export const TOO_SLOW = Symbol("too slow");
+
+// Parse text as lang and hand the tree to fn, with matches() to run the language's tags query over
+// it. The tree is freed when fn returns, so fn must copy out what it keeps. null: no grammar for
+// it, or it didn't load. TOO_SLOW: the parse or the query took too long and was given up, and
+// most likely would be again for the same text.
+export async function parseWith<T>(lang: Lang, text: string, fn: (tree: Tree, matches: () => QueryMatch[]) => T): Promise<T | null | typeof TOO_SLOW> {
   const l = await load(lang);
   if (!l) return null;
-  const deadline = Date.now() + PARSE_MS;
   let tree: Tree | null = null;
+  let stopped = false;
   try {
-    // (The progress callback stops the parse when it returns true; the types say void.)
-    tree = l.parser.parse(text, null, { progressCallback: (() => Date.now() > deadline) as any });
-    if (!tree) return null;
-    return fn(tree, l.query);
+    // (The progress callback stops the parse, or the query, when it returns true; the types say void.)
+    tree = l.parser.parse(text, null, { progressCallback: overLimit(PARSE) as any });
+    if (!tree) return TOO_SLOW;
+    const parsed = tree;
+    const out = fn(parsed, () => {
+      const over = overLimit(QUERY);
+      // A query that's stopped answers with what it had found so far, and says nothing of it.
+      const found = l.query.matches(parsed.rootNode, { progressCallback: (() => (stopped = over())) as any });
+      return stopped ? [] : found;
+    });
+    return stopped ? TOO_SLOW : out;
   } finally {
     tree?.delete();
     l.parser.reset();
