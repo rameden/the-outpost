@@ -139,6 +139,44 @@ test("your checks run by themselves after a quest changes files in that folder",
   git(repo, "checkout", "-q", "app.txt");
 });
 
+test("with nobody here a new worktree's setup runs in the sandbox, and not at all on a machine with none", async () => {
+  // (Outside the worktree and the temp folders, as the sandbox probe below has it. Only ever written if the sandbox fails.)
+  const outside = join(homedir(), `.outpost-setup-probe-${process.pid}`);
+  const inTemp = join(realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-setup-out-"))), "reached.txt");
+  setLinkSetup(link.name, ["echo installed > .setup-ran", `echo out > ${outside}`, "echo never > .after-fail"]);
+  const who = { who: "Artificer", emoji: "🔨" };
+  const notices: string[] = [];
+  const { onEvent } = await import("../../src/services/run/events.service.ts");
+  const off = onEvent((e) => { if (e.type === "notice") notices.push(e.text); });
+  try {
+    // No sandbox: nothing runs, in an unattended run or outside any run (where nothing says who is there).
+    for (const [id, unattended] of [["5e7b0x01", true], ["5e7b0x02", undefined]] as const) {
+      const ws = await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "Set it up unwatched", id);
+      const note = unattended ? await withExpedition({ id: `exp-${id}`, unattended: true, workspaces: ws } as any, () => setUpWorkspaces(ws, who, { sandbox: false })) : await setUpWorkspaces(ws, who, { sandbox: false });
+      assert.match(note, /wasn't run\. Nobody is watching this run, so the setup of a new worktree runs only inside the sandbox, and this machine has none\. The sandbox needs /);
+      assert.match(note, /⊘ echo installed > \.setup-ran/);
+      assert.ok(!existsSync(join(ws[link.name].path, ".setup-ran")));
+      assert.ok(ws[link.name].ready, "once, whatever happened");
+    }
+    assert.match(notices.join("\n"), /^⊘ setup: echo installed > \.setup-ran \(not run: nobody is watching this run/m);
+    // With one: the worktree is written, what's outside it isn't, and the crew is told the sandbox may be why.
+    if (sandboxAvailable()) {
+      const ws = await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "Set it up in the sandbox", "5e7b0x03");
+      const note = await withExpedition({ id: "exp-5e7b0x03", unattended: true, workspaces: ws } as any, () => setUpWorkspaces(ws, who));
+      assert.equal(readFileSync(join(ws[link.name].path, ".setup-ran"), "utf8"), "installed\n");
+      assert.ok(!existsSync(outside), "it wrote outside the worktree");
+      assert.ok(!existsSync(join(ws[link.name].path, ".after-fail")));
+      assert.match(note, /✓ echo installed[\s\S]*✗ echo out > .*\n\(This run is unattended, so the setup ran in the sandbox/);
+    }
+    // With you here it runs as it always did: outside the sandbox.
+    setLinkSetup(link.name, ["echo installed > .setup-ran", `echo out > ${inTemp}`, "echo more > .after"]);
+    const ws = await repos.prepareWorkspaces({ [link.name]: { mode: "new" } }, "Set it up watched", "5e7b0x04");
+    const note = await withExpedition({ id: "exp-5e7b0x04", workspaces: ws }, () => setUpWorkspaces(ws, who, { sandbox: false }));
+    assert.ok(existsSync(inTemp) && existsSync(join(ws[link.name].path, ".after")));
+    assert.doesNotMatch(note, /sandbox/);
+  } finally { off(); setLinkSetup(link.name, []); rmSync(outside, { force: true }); }
+});
+
 test("a new worktree gets the folder's setup once, before work starts; your checkout and picked worktrees never do", async () => {
   setLinkSetup(link.name, ["echo installed > .setup-ran", "  ", "false", "echo never > .after-fail"]);
   assert.deepEqual(findLink(link.name)!.setup, ["echo installed > .setup-ran", "false", "echo never > .after-fail"], "blank lines are dropped");

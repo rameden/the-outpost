@@ -190,9 +190,9 @@ test("settings: nothing a caller does to what it's handed changes what the next 
   assert.deepEqual(settings.providersApproved(), ["openai"]);
   assert.deepEqual(settings.alwaysSkills(), { scout: ["a"] });
   // A setter builds on what's in the file, not on anything changed above.
-  settings.allowShellCommand("npm test");
-  assert.deepEqual(settings.shellSettings(), { allow: ["git status"], exact: ["ls", "npm test"] });
-  assert.deepEqual(JSON.parse(readFileSync(settings.SETTINGS_PATH, "utf8")).shell, { allow: ["git status"], exact: ["ls", "npm test"] });
+  settings.allowShellCommand("npm test", "/code/app");
+  assert.deepEqual(settings.shellSettings(), { allow: ["git status"], exact: ["ls"], folders: { "/code/app": { exact: ["npm test"] } } });
+  assert.deepEqual(JSON.parse(readFileSync(settings.SETTINGS_PATH, "utf8")).shell, { allow: ["git status"], exact: ["ls"], folders: { "/code/app": { exact: ["npm test"] } } });
 });
 
 test("settings: a camp somewhere else has its own", () => {

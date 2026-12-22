@@ -32,7 +32,11 @@ export const TURN_EXTENSIONS = 2;
 // in the sandbox. reviewer: the smallest model clears routine commands before you're asked (reviewer.service.ts).
 // allowHosts: hosts a sandboxed command may reach, through the camp's proxy (netproxy.service.ts; macOS).
 // god: every command runs without asking, outside the sandbox (your deny and ask rules still hold).
-export type ShellSettings = { autoApprove?: boolean; allow?: string[]; exact?: string[]; sandbox?: boolean; god?: boolean; deny?: string[]; ask?: string[]; reviewer?: boolean; explain?: boolean; allowHosts?: string[] };
+// folders: what "Always allow" on an approval card kept, by the folder it was approved for: there it
+// runs unasked, and nowhere else. allow / exact themselves have no folder (the lines you write in
+// Settings, and what was kept before folders were saved): see approvalOf in shell.service.ts.
+export type FolderAllowed = { allow?: string[]; exact?: string[] };
+export type ShellSettings = { autoApprove?: boolean; allow?: string[]; exact?: string[]; folders?: Record<string, FolderAllowed>; sandbox?: boolean; god?: boolean; deny?: string[]; ask?: string[]; reviewer?: boolean; explain?: boolean; allowHosts?: string[] };
 // Phone notifications through an ntfy server (see phone.service.ts). Off unless a topic is set.
 export type PhoneSettings = { server?: string; topic?: string; approve?: string[] };
 type Settings = {
@@ -47,7 +51,7 @@ type Settings = {
   parallel?: number;      // how many expeditions mission control runs at once (the rest wait)
   questsAtOnce?: number;  // how many dispatched quests run at once, across every expedition
   pickUp?: PickUpMode;    // a run a restart cut off: picked up by itself ("on", unless set), offered on a card ("ask"), or left ("off")
-  selfEdit?: boolean;     // let agents edit the camp's own source (src/, tests/, evals/, package.json)
+  selfEdit?: boolean;     // let agents change files in the folder the camp's own code is in (read-only to them otherwise: see isOwnCode in tools.tool.ts)
   autoTitles?: boolean;   // name new conversations with the smallest model (titles.service.ts)
   adhdReplies?: boolean;  // the crew writes ADHD-style replies (config/replystyle.ts, added to every prompt in agent.service.ts)
   pack?: string;          // the theme pack: what the crew are called, in the page and in their own prompts (packs.ts)
@@ -265,25 +269,41 @@ export function setPackId(id: string) {
   });
 }
 
-// "Always allow" on a shell approval: that exact command runs without asking from now on.
-export function allowShellCommand(command: string) {
+// "Always allow" on a shell approval: that exact command runs without asking from now on, in the
+// folder it was approved for (approvalFolder in tools.tool.ts: the outpost's folder, or the linked
+// folder the command ran in) and nowhere else. Kept under "shell": { "folders": { "<folder>": … } }.
+function keepForFolder(folder: string, kind: "allow" | "exact", line: string) {
   return changingFile(SETTINGS_PATH, () => {
     const s = load();
-    const exact = new Set(s.shell?.exact ?? []);
-    exact.add(command.trim());
-    s.shell = { ...(s.shell ?? {}), exact: [...exact] };
+    const folders = { ...(s.shell?.folders ?? {}) };
+    const lines = new Set(folders[folder]?.[kind] ?? []);
+    lines.add(line);
+    folders[folder] = { ...(folders[folder] ?? {}), [kind]: [...lines] };
+    s.shell = { ...(s.shell ?? {}), folders };
     save(s);
   });
 }
+export const allowShellCommand = (command: string, folder: string) => keepForFolder(folder, "exact", command.trim());
 
-// "Always allow commands like this": a pattern you agreed to on an approval card joins your
-// allow-list (shell.service.ts decides which patterns may be kept this way, before this is called).
-export function allowShellPattern(pattern: string) {
+// "Always allow commands like this": a pattern you agreed to on an approval card joins that
+// folder's allow-list (shell.service.ts decides which patterns may be kept this way, before this is called).
+export const allowShellPattern = (pattern: string, folder: string) => keepForFolder(folder, "allow", pattern.trim().replace(/\s+/g, " "));
+
+// Take back what "Always allow" kept: one line of one folder, or (with no line) all of them, in
+// every folder. Only ever makes the crew ask more, so it's taken from any machine.
+export function forgetShellAllowed(which?: { folder: string; kind: "allow" | "exact"; line: string }) {
   return changingFile(SETTINGS_PATH, () => {
     const s = load();
-    const allow = new Set(s.shell?.allow ?? []);
-    allow.add(pattern.trim().replace(/\s+/g, " "));
-    s.shell = { ...(s.shell ?? {}), allow: [...allow] };
+    if (!s.shell?.folders) return;
+    const folders = { ...s.shell.folders };
+    if (!which) for (const f of Object.keys(folders)) delete folders[f];
+    else if (folders[which.folder]) {
+      const left = { ...folders[which.folder], [which.kind]: (folders[which.folder][which.kind] ?? []).filter((l) => l !== which.line) };
+      if (!left[which.kind]!.length) delete left[which.kind];
+      if (Object.keys(left).length) folders[which.folder] = left; else delete folders[which.folder];
+    }
+    s.shell = { ...s.shell, folders };
+    if (!Object.keys(folders).length) delete s.shell.folders;
     save(s);
   });
 }

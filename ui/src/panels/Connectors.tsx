@@ -27,7 +27,7 @@ const COMMANDS = {
   verify: { title: "Checks after changes", noun: "checks", example: "npm run typecheck",
     get hint() { return `Commands the ${w("camp")} runs by itself after ${an("quest")} changes files here, one per line. Results go into the ${w("quest")}'s report.`; } },
   setup: { title: "Setup for new worktrees", noun: "setup", example: "npm ci",
-    get hint() { return `Commands the ${w("camp")} runs once in each new worktree it makes for this repository, before the ${w("crew")} starts there, one per line. They run without the sandbox, since installs need the network.`; } },
+    get hint() { return `Commands the ${w("camp")} runs once in each new worktree it makes for this repository, before the ${w("crew")} starts there, one per line. They run without the sandbox, since installs need the network. In a scheduled job or a trigger, with nobody here, they run inside it: an install that needs a host you haven't allowed fails there, and on a machine with no sandbox they aren't run.`; } },
 } as const;
 // A fold that opens by itself when what it holds asks for it (open), as a details element did: it's drawn
 // again when that changes, so it follows, and in between it stays as you left it.

@@ -10,8 +10,9 @@ import { enterSandbox } from "../helpers/sandbox.ts";
 
 enterSandbox("approval-patterns");
 
-const { splitWrapped, autoApproval, shellRule, proposePattern, patternProblem, patternCovers } = await import("../../src/services/run/shell.service.ts");
-const { setShellLists, allowShellPattern, shellSettings, setApprovalLevel } = await import("../../src/services/outposts/settings.service.ts");
+const { splitWrapped, autoApproval, approvalOf, coveredBy, shellRule, proposePattern, patternProblem, patternCovers } = await import("../../src/services/run/shell.service.ts");
+const { setShellLists, allowShellPattern, allowShellCommand, forgetShellAllowed, shellSettings, setApprovalLevel } = await import("../../src/services/outposts/settings.service.ts");
+const { withExpedition } = await import("../../src/services/run/context.service.ts");
 
 const REPO_DIR = "/Users/me/code/app";
 const cdOk = (to: string) => to === REPO_DIR; // the one folder this run may work in
@@ -180,10 +181,171 @@ test("a pattern you edited on the card is checked again before it's kept", () =>
   assert.ok(!patternCovers("pnpm exec jest *", "pnpm exec jest a; pnpm exec jest b; rm x"));
 });
 
-test("a kept pattern joins the allow-list once, with its spaces collapsed", () => {
-  lists({});
-  allowShellPattern("  pnpm  exec jest   * ");
-  allowShellPattern("pnpm exec jest *");
-  assert.deepEqual(shellSettings().allow, ["pnpm exec jest *"]);
+test("a kept pattern joins its folder's list once, with its spaces collapsed, and the lines with no folder are left alone", async () => {
+  lists({ allow: ["npm run build"] });
+  await forgetShellAllowed();
+  await allowShellPattern("  pnpm  exec jest   * ", REPO_DIR);
+  await allowShellPattern("pnpm exec jest *", REPO_DIR);
+  await allowShellCommand("  npm test ", REPO_DIR);
+  assert.deepEqual(shellSettings().folders, { [REPO_DIR]: { allow: ["pnpm exec jest *"], exact: ["npm test"] } });
+  assert.deepEqual(shellSettings().allow, ["npm run build"]);
   assert.deepEqual(shellSettings().exact ?? [], []);
+});
+
+// ---------- 6a: what no pattern covers ----------
+test("no pattern is offered or kept for git rebase, apply or mv", () => {
+  for (const cmd of ["git rebase main", "git rebase --onto a b c", "git apply fix.patch", "git mv a b"]) assert.equal(proposePattern(cmd), null, cmd);
+  for (const p of ["git rebase *", "git rebase", "git apply *", "git mv *"]) assert.match(patternProblem(p) ?? "", /aren't kept for git/, p);
+  // The ones still offered don't take a program to run or a place to write as an argument.
+  for (const cmd of ["git add -A", "git commit -m x", "git switch main", "git checkout main", "git merge main", "git cherry-pick abc"]) assert.notEqual(proposePattern(cmd), null, cmd);
+});
+
+test("a line already kept for git rebase covers no rebase any more: each form can run a program", () => {
+  lists({ allow: ["git rebase *", "git rebase"] });
+  // The forms that carry on with the steps an earlier rebase left in .git, where an "exec" line
+  // runs a program (one started in the sandbox can leave them): nothing in the words says so.
+  for (const cmd of ["git rebase --continue", "git rebase --skip", "git rebase --edit-todo", "git rebase --cont", "git rebase -i main", "git rebase main", "git rebase --onto a b c", "git rebase"]) assert.equal(auto(cmd), null, cmd);
+  const runs = [
+    "git rebase -x ./x.sh main", "git rebase --exec ./x.sh main", "git rebase --exec=./x.sh main", "git rebase --ex ./x.sh main",
+    "git rebase -x./x.sh main", "git rebase -ix ./x.sh main", "git rebase main -x ./x.sh", 'git rebase "-x" ./x.sh main', "git rebase '-x ./x.sh' main",
+    `cd ${REPO_DIR} && git rebase -x ./x.sh main 2>&1 | tail -5`,
+  ];
+  for (const cmd of runs) assert.equal(auto(cmd), null, cmd);
+  // However wide the line you wrote yourself.
+  lists({ allow: ["git *"] });
+  assert.equal(auto("git rebase -x ./x.sh main"), null);
+  assert.equal(auto("git -C web rebase -x ./x.sh main"), null);
+  assert.equal(auto("git rebase --continue"), null);
+  assert.equal(auto("git cherry-pick --continue"), "yours", "git refuses an exec line in a cherry-pick's list");
+  // The exact command, which you saw whole, is still yours to allow.
+  lists({ exact: ["git rebase -x ./x.sh main"] });
+  assert.equal(auto("git rebase -x ./x.sh main"), "yours");
+});
+
+test("nor does a line cover git apply outside the folder, git mv, or a word that names git's own data", () => {
+  lists({ allow: ["git apply *", "git mv *", "cp *", "git checkout *", "tee *"] });
+  assert.equal(auto("git apply fix.patch"), "yours");
+  for (const cmd of ["git apply --unsafe-paths fix.patch", "git apply --unsafe fix.patch", "git apply --build-fake-ancestor=x fix.patch"]) assert.equal(auto(cmd), null, cmd);
+  for (const cmd of ["git mv a b", "git mv hook.sh .git/hooks/pre-commit", "git mv -f a b"]) assert.equal(auto(cmd), null, cmd);
+  for (const cmd of ["cp hook.sh .git/hooks/pre-commit", "cp x .GIT/config", "cp x sub/.git/config", "tee .git/config", "git checkout --pathspec-from-file=.git/x"]) assert.equal(auto(cmd), null, cmd);
+  for (const cmd of ["cp a .gitignore", "cp a .github/x.yml", "git checkout main"]) assert.equal(auto(cmd), "yours", cmd);
+});
+
+// ---------- 6b: a folder with each approval ----------
+const OTHER = "/Users/me/code/other";
+test("what \"Always allow\" kept holds in the folder it was kept for, and nowhere else", async () => {
+  lists({});
+  await forgetShellAllowed();
+  await allowShellCommand("npm test", REPO_DIR);
+  await allowShellPattern("pnpm exec jest *", REPO_DIR);
+  const at = (cmd: string, folder?: string) => approvalOf(cmd, { cdOk, folder });
+  assert.deepEqual(at("npm test", REPO_DIR), { by: "yours", scope: "folder" });
+  assert.deepEqual(at("pnpm exec jest a.test.ts", REPO_DIR), { by: "yours", scope: "folder" });
+  assert.deepEqual(at(REAL, REPO_DIR), { by: "yours", scope: "folder" });
+  for (const cmd of ["npm test", "pnpm exec jest a.test.ts", REAL]) {
+    assert.equal(at(cmd, OTHER), null, `${cmd} in another folder`);
+    assert.equal(at(cmd), null, `${cmd} with no folder named`);
+  }
+  // Built-in read-only commands need no folder.
+  assert.deepEqual(at("git status", OTHER), { by: "builtin" });
+  // "Never run" and "Always ask" still win.
+  lists({ ask: ["npm test*"] });
+  assert.equal(at("npm test", REPO_DIR), null);
+  lists({});
+  // Taken back one at a time, or all at once.
+  await forgetShellAllowed({ folder: REPO_DIR, kind: "exact", line: "npm test" });
+  assert.equal(at("npm test", REPO_DIR), null);
+  assert.deepEqual(shellSettings().folders, { [REPO_DIR]: { allow: ["pnpm exec jest *"] } });
+  await forgetShellAllowed();
+  assert.equal(shellSettings().folders, undefined);
+  assert.equal(at("pnpm exec jest a.test.ts", REPO_DIR), null);
+});
+
+test("a line with no folder holds in every folder while you're here", () => {
+  lists({ allow: ["pnpm exec jest *"], exact: ["npm test"] });
+  for (const folder of [REPO_DIR, OTHER, undefined]) {
+    assert.deepEqual(approvalOf("npm test", { folder }), { by: "yours", scope: "everywhere" });
+    assert.deepEqual(approvalOf("pnpm exec jest a", { folder }), { by: "yours", scope: "everywhere" });
+  }
+});
+
+test("with nobody here, what you allowed holds only where the machine has a sandbox to run it in", async () => {
+  lists({ allow: ["pnpm exec jest *"], exact: ["npm test"] });
+  await forgetShellAllowed();
+  await allowShellCommand("npm run lint", REPO_DIR);
+  await withExpedition({ id: "job", unattended: true } as any, async () => {
+    for (const cmd of ["npm test", "pnpm exec jest a"]) {
+      assert.deepEqual(approvalOf(cmd, { folder: REPO_DIR, sandbox: true }), { by: "yours", scope: "everywhere" }, cmd);
+      assert.equal(approvalOf(cmd, { folder: REPO_DIR, sandbox: false }), null, `${cmd} on a machine with no sandbox`);
+      assert.equal(autoApproval(cmd, { sandbox: false }), null);
+    }
+    // One kept for this folder is no different: with no sandbox to run it in, it doesn't apply.
+    assert.deepEqual(approvalOf("npm run lint", { folder: REPO_DIR, sandbox: true }), { by: "yours", scope: "folder" });
+    assert.equal(approvalOf("npm run lint", { folder: REPO_DIR, sandbox: false }), null);
+    assert.equal(approvalOf("npm run lint", { folder: OTHER, sandbox: true }), null);
+    // What covers it is still known, for saying why it wasn't run.
+    assert.deepEqual(coveredBy("npm run lint", { folder: REPO_DIR, sandbox: false }), { by: "yours", scope: "folder" });
+    // Built-in read-only commands run unattended as they did.
+    assert.deepEqual(approvalOf("git status", { sandbox: false }), { by: "builtin" });
+  });
+  await forgetShellAllowed();
+});
+
+test("a settings file edited by hand allows nothing by a line that isn't one", async () => {
+  lists({});
+  const { SETTINGS_PATH } = await import("../../src/services/outposts/settings.service.ts");
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const s = JSON.parse(readFileSync(SETTINGS_PATH, "utf8"));
+  s.shell.folders = { [REPO_DIR]: { exact: "npm test -- everything", allow: { 0: "npm" } }, [OTHER]: "npm test" };
+  writeFileSync(SETTINGS_PATH, JSON.stringify(s));
+  for (const folder of [REPO_DIR, OTHER, "__proto__", "constructor"]) for (const cmd of ["npm test", "npm", "t"]) assert.equal(approvalOf(cmd, { folder }), null, `${cmd} in ${folder}`);
+  delete s.shell.folders;
+  writeFileSync(SETTINGS_PATH, JSON.stringify(s));
+});
+
+// ---------- git's own options, and the git commands that run what they're told ----------
+test("a line doesn't cover git with a setting on it, wherever the setting sits before the command", async () => {
+  await lists({ allow: ["git *"] }); await forgetShellAllowed();
+  // (Once only "-C <folder>" was stepped over on the way to the command, so "rebase" behind any other option went unseen.)
+  for (const cmd of [
+    "git -c a=b rebase -x 'touch m' main", "git --work-tree . rebase -x true main", "git --git-dir .git --work-tree . rebase main", "git --namespace n rebase main",
+    "git --no-pager -C web rebase -x true main", "git -c alias.x=!touch x", "git -c core.pager=less log", "git -c core.hooksPath=hooks commit -m x",
+    "git --config-env=core.pager=PAGER log", "git --config-env core.pager=PAGER log", "git --exec-path=/tmp/bin status", "git --exec-path /tmp/bin status",
+  ]) assert.equal(auto(cmd), null, cmd);
+  // The options that only say where to work or how to print still pass.
+  for (const cmd of ["git -C web commit -m x", "git --no-pager log", "git -C web --no-pager diff"]) assert.notEqual(auto(cmd), null, cmd);
+  await lists({});
+});
+
+test("nor the git commands that write where they're told, run a program they're handed or set one up", async () => {
+  await lists({ allow: ["git *", "git archive *", "git config *", "git bisect *"] }); await forgetShellAllowed();
+  for (const cmd of [
+    "git archive -o notes/x HEAD", "git archive --output=notes/x HEAD", "git archive HEAD", "git format-patch -o out HEAD~1", "git bundle create x.bundle HEAD",
+    "git bisect run ./check.sh", "git submodule foreach touch x", "git filter-branch --tree-filter true", "git difftool -x cat", "git mergetool",
+    "git config core.pager cat", "git config alias.x !touch", "git hook run pre-commit", "git maintenance start", "git for-each-repo --config=x status",
+    "git ls-remote ext::sh", "git fetch ext::sh", "git clone --template=notes/t url there", "git init --templ=notes/t", "git grep -Oless needle", "git grep -nOless needle",
+  ]) assert.equal(auto(cmd), null, cmd);
+  // What a broad line is for still runs on it: options that look alike elsewhere aren't taken for these.
+  for (const cmd of ["git add -A", "git commit -m x", "git commit -c HEAD", "git checkout main", "git fetch origin", "git grep -n needle", "git stash", "git log -c -3", "git ls-files -o --exclude-standard", "git switch -c topic"]) assert.notEqual(auto(cmd), null, cmd);
+  // (wc -c counts bytes: the word isn't git's setting there.)
+  assert.equal(auto("wc -c a.txt"), "builtin");
+  await lists({});
+});
+
+// ---------- where a line runs ----------
+test("where a line runs is read one way: it stays, it goes to one folder first, or it can't be told", async () => {
+  const { placeOf } = await import("../../src/services/run/shell.service.ts");
+  for (const cmd of ["npm test", "npm test 2>&1 | tail -3; echo done", "echo a > b.txt", "ls $(pwd)", "echo cdrom", "npm run cd:check"]) assert.deepEqual(placeOf(cmd), { stays: true }, cmd);
+  for (const cmd of ["cd web && npm test", "cd web 2>/dev/null && npm test", "cd web >/dev/null && npm test", "cd web 2>&1 && npm test", "cd web'' && npm test", "cd 'web' && npm test",
+    "cd web && a && b | c", "cd web && npm test; echo \"EXIT: $?\"", "cd web && npm test || echo failed"]) assert.deepEqual(placeOf(cmd), { cd: "web" }, cmd);
+  for (const cmd of ["cd web; npm test", "cd web >/dev/null; npm test", "cd web || npm test", "cd web | npm test", "cd web", "cd web && true; npm test", "cd web && a || b",
+    "cd web && npm test && cd .. && npm test", "npm test && cd web", "pushd web && npm test", "cd web && popd", "cd web\nnpm test", "cd $HOME && ls", "cd ~ && ls", "cd - && ls", "cd a b && ls",
+    "(cd web && npm test)", "echo $(cd web && pwd)", "cd web && npm test > out.txt", "env cd web && ls"]) assert.equal(placeOf(cmd), null, cmd);
+  // A cd in any shape but the one is no wrapper, whatever the caller says of its folder.
+  await lists({ allow: ["npm test"] }); await forgetShellAllowed();
+  const anywhere = (cmd: string) => autoApproval(cmd, { cdOk: () => true });
+  assert.equal(anywhere("cd web && npm test"), "yours");
+  assert.equal(anywhere("cd web 2>/dev/null && npm test"), "yours");
+  for (const cmd of ["cd web; npm test", "cd web >/dev/null; npm test", "cd web || npm test", "cd web && true; npm test", "npm test && cd web && npm test"]) assert.equal(anywhere(cmd), null, cmd);
+  await lists({});
 });

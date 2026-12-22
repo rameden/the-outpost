@@ -3,7 +3,7 @@
 import { emit } from "../services/run/events.service.js";
 import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service.js";
 import { listModels } from "../providers/models.provider.js";
-import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, phoneSettings, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
+import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, forgetShellAllowed, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, phoneSettings, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
 import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "../providers/acp.provider.js";
 import { runnerState, runnersState } from "../providers/runners.provider.js";
@@ -21,7 +21,7 @@ import { OUTPOST, describeOutpost, renameOutpost } from "../config/outpost.js";
 import { drain } from "../services/run/queue.service.js";
 import { questLimitChanged } from "../services/run/questslots.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
-import { flag, isTrue, sent, strings, text, whole } from "../utils/body.js";
+import { flag, isTrue, optionalText, sent, strings, text, whole } from "../utils/body.js";
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, notFound, post, type Route } from "./router.js";
 
@@ -93,6 +93,17 @@ export const settingsRoutes: Route[] = [
     // From another machine the rules only get stricter (see loosensShell).
     if (!fromHere(req) && loosensShell(lists)) throw refuse(403, onlyHere("The shell rules are loosened (a line added to the allow-list, the always-allowed commands or the sandbox's hosts, or one changed or taken out of “Never run” or “Always ask”)", "From here you can make them stricter: take lines off the first three, add lines to the last two."));
     setShellLists(lists);
+    return send(res, 200, { ok: true });
+  }),
+
+  // Take back what "Always allow" kept for a folder ({ folder, kind: "allow" | "exact", line }), or
+  // all of it in every folder ({ all: true }). It only makes the crew ask more, so it's taken from any machine.
+  post("/api/shell/forget", { folder: optionalText, kind: optionalText, line: optionalText, all: isTrue }, ({ res, body }) => {
+    if (body.all) forgetShellAllowed();
+    else {
+      if (!body.folder || !body.line || (body.kind !== "allow" && body.kind !== "exact")) throw refuse(400, "Say which: folder, kind (allow or exact) and line, or all: true.");
+      forgetShellAllowed({ folder: body.folder, kind: body.kind, line: body.line });
+    }
     return send(res, 200, { ok: true });
   }),
 
