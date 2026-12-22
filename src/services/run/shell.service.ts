@@ -155,35 +155,47 @@ function flagsFirstRule(rule: string): string | null {
 // Could the rule match once the command's unknown stretches are filled in? Both sides have a
 // wildcard: the rule's *, and the command's HOLE (any text) and QHOLE (a quoted variable: text
 // that stays inside its one word, so it can't stand for a space between two of the rule's words).
-function mayMatch(rule: string, text: string): boolean {
+// written: only where one of the rule's own characters is met by one the command has written out,
+// so a rule that the unknown stretches would have to spell all by themselves doesn't match.
+function mayMatch(rule: string, text: string, written = false): boolean {
   if (text.length > 4000) return true;
   const n = rule.length, m = text.length;
-  const seen = new Int8Array((n + 1) * (m + 1)); // 0 not tried, 1 yes, 2 no
-  const go = (i: number, j: number): boolean => {
-    const at = i * (m + 1) + j;
+  const seen = new Int8Array((n + 1) * (m + 1) * 2); // 0 not tried, 1 yes, 2 no
+  const go = (i: number, j: number, met: boolean): boolean => {
+    const at = (i * (m + 1) + j) * 2 + (met ? 1 : 0);
     if (seen[at]) return seen[at] === 1;
     let ok: boolean;
-    if (i === n && j === m) ok = true;
-    else if (i < n && rule[i] === "*") ok = go(i + 1, j) || (j < m && go(i, j + 1));
-    else if (j < m && text[j] === HOLE) ok = go(i, j + 1) || (i < n && go(i + 1, j));
-    else if (j < m && text[j] === QHOLE) ok = go(i, j + 1) || (i < n && rule[i] !== " " && go(i + 1, j));
-    else ok = i < n && j < m && rule[i] === text[j] && go(i + 1, j + 1);
+    if (i === n && j === m) ok = met || !written;
+    else if (i < n && rule[i] === "*") ok = go(i + 1, j, met) || (j < m && go(i, j + 1, met));
+    else if (j < m && text[j] === HOLE) ok = go(i, j + 1, met) || (i < n && go(i + 1, j, met));
+    else if (j < m && text[j] === QHOLE) ok = go(i, j + 1, met) || (i < n && rule[i] !== " " && go(i + 1, j, met));
+    else ok = i < n && j < m && rule[i] === text[j] && go(i + 1, j + 1, true);
     seen[at] = ok ? 1 : 2;
     return ok;
   };
-  return go(0, 0);
+  return go(0, 0, false);
 }
+// export NAME=$(…), local dir="$x": every stretch that isn't known is a value put in a variable.
+// A value isn't run by being kept (what's inside its $( ) is a command of its own to the reader,
+// which also says so where the variable is one a program runs, like GIT_SSH_COMMAND), so such a
+// line is tried on a rule with "written" above: "export AWS_PROFILE=prod*" could be about
+// export AWS_PROFILE=$P, and "*:production*" isn't about export TOKEN=$(…). With a flag
+// (declare -i works its value out, -n makes it another variable's name) it's read like any other.
+const KEEPS = /^(export|readonly|declare|typeset|local)$/;
+const KEPT = /^[A-Za-z_]\w*\+?=/;
+const onlyKeeps = (words: string[]): boolean => KEEPS.test(words[0] ?? "") && words.length > 1 && words.slice(1).every((w) => !w.startsWith("-") && (!holed(w) || (KEPT.test(w) && !holed(w.slice(0, w.indexOf("="))))));
 // What a rule is tried on. sure: the line's own spellings (commandParts) and every command the
 // reader finds in it, at each layer (sudo -E git push, then git push), as written and with its
 // flags in one order. starts and maybe are the commands with a stretch that isn't known until the
 // line runs: starts is each one's text up to that stretch, maybe the whole of it with HOLE where
-// the stretch is (a word that is all HOLE may turn out to be no word, or several).
+// the stretch is (a word that is all HOLE may turn out to be no word, or several). kept is the
+// same as maybe for a line that only puts what isn't known into variables (onlyKeeps).
 // said: commands named inside another program's arguments, in code handed to it on the line or fed
 // to it, or in a value put in a variable (ssh host git push, python3 -c '…"git push"…', a here-document
 // fed to python3). The reader can't tell whether they run, so a rule they match asks. saidMaybe is
 // the same with a word that isn't known yet beside the program's name (ssh host git $g).
-function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure: string[]; starts: string[]; maybe: string[]; said: string[]; saidMaybe: string[] } {
-  const sure = new Set<string>(), starts = new Set<string>(), maybe = new Set<string>(), said = new Set<string>(), saidMaybe = new Set<string>();
+function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure: string[]; starts: string[]; maybe: string[]; kept: string[]; said: string[]; saidMaybe: string[] } {
+  const sure = new Set<string>(), starts = new Set<string>(), maybe = new Set<string>(), kept = new Set<string>(), said = new Set<string>(), saidMaybe = new Set<string>();
   // A text with stretches that aren't known, for mayMatch: a word that is all HOLE may be no word, or several.
   const loose = (t: string): string => {
     let m = t.replace(/\0+/g, HOLE);
@@ -199,7 +211,7 @@ function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure:
     for (const t of flags ? [words.join(" "), flagsFirst(words, keep)] : [words.join(" ")]) {
       if (!holed(t)) { sure.add(t); continue; }
       starts.add(t.slice(0, t.search(/[\0\x01]/)));
-      maybe.add(loose(t));
+      (onlyKeeps(words) ? kept : maybe).add(loose(t));
     }
   };
   const reading = readCommand(command);
@@ -229,7 +241,7 @@ function ruleTexts(command: string, also: string[], keep?: Set<string>): { sure:
     for (const seq of namedIn(run)) name(seq);
   }
   for (const set of reading.sets ?? []) for (const seq of wordsIn(set.slice(set.indexOf("=") + 1))) name(seq);
-  return { sure: [...sure], starts: [...starts], maybe: [...maybe], said: [...said], saidMaybe: [...saidMaybe] };
+  return { sure: [...sure], starts: [...starts], maybe: [...maybe], kept: [...kept], said: [...said], saidMaybe: [...saidMaybe] };
 }
 // Programs whose words are only shown, searched for or taken as file names: a command named in
 // them isn't run. (rg --pre runs a program, so it isn't one of these then. [[, [, test and read can
@@ -304,7 +316,7 @@ export function shellRule(command: string, also: string[] = []): RuleHit | null 
     }
   }
   for (const { rule, forms } of rules) {
-    if (forms.some((form) => textsFor(form).maybe.some((t) => mayMatch(form, t)))) return { verdict: "ask", rule, unsure: true };
+    if (forms.some((form) => { const texts = textsFor(form); return texts.maybe.some((t) => mayMatch(form, t)) || texts.kept.some((t) => mayMatch(form, t, true)); })) return { verdict: "ask", rule, unsure: true };
   }
   for (const { rule, forms } of rules) {
     if (forms.some((form) => { const re = globToRegex(form), texts = textsFor(form); return texts.said.some((t) => re.test(t)) || texts.saidMaybe.some((t) => mayMatch(form, t)); })) return { verdict: "ask", rule, unsure: true, said: true };

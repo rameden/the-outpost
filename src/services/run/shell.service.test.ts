@@ -82,6 +82,27 @@ test("SAF-4: where what will run can't be told and a rule could be about it, the
   for (const cmd of ["$CMD", "eval $X", "git push", "f() { git push; }; f"]) assert.equal(shellRule(cmd), null, cmd);
 });
 
+test("a value that isn't known, put in a variable, is no reason to ask unless the rule names what's written", () => {
+  lists({ ask: ["git push*", "*:production*", "*backfill:*:prod*", "export AWS_PROFILE=prod*"] });
+  const unsure = (cmd: string) => { const hit = shellRule(cmd); return hit?.verdict === "ask" && hit.unsure === true ? hit.rule : null; };
+  // The rule's own words would all have to come out of the value, and a value kept isn't run.
+  for (const cmd of [
+    "export GH_TOKEN=$(gh auth token --user someone); gh api repos/o/r/contents/src/a.ts --jq .content | base64 -d; echo ---; gh run view 1 -R o/r --json jobs --jq '.jobs[]|select(.name|test(\"Apply\"))|[.name,.conclusion]|@tsv'",
+    "export GH_TOKEN=$(gh auth token)", "export A=$X B=\"$Y\" C=1; ls", "export KUBECONFIG=$HOME/.kube/dev && ls", "f() { local dir=\"$(pwd)\"; ls; }; f", "readonly T=$X", "declare V=$(date)", "export N+=$X",
+  ]) assert.equal(shellRule(cmd), null, JSON.stringify(cmd));
+  // A rule with words of its own in what's written could be about it.
+  assert.equal(unsure("export AWS_PROFILE=$P"), "export AWS_PROFILE=prod*");
+  assert.equal(unsure("export AWS_PROFILE=\"$P\" B=1"), "export AWS_PROFILE=prod*");
+  // Anything else that isn't known asks as before: an argument, a name, a flag, a variable a program runs.
+  for (const cmd of ["pnpm $SCRIPT", "export T=$X; pnpm $SCRIPT", "export $(cat .env)", "export T=$X $Y", "export \"$N=1\"", "declare -i T=$X", "declare -n T=$X"]) {
+    assert.equal(unsure(cmd), "*:production*", JSON.stringify(cmd));
+  }
+  assert.equal(unsure("export GIT_SSH_COMMAND=$X; ls"), "git push*"); // what git would run isn't known: any rule could be about it
+  // What's written still meets the rule outright, in the value or inside its $( ).
+  for (const cmd of ["export NODE_ENV=x:production", "export T=$(pnpm dev:production)", "export T=$X U=a:production"]) assert.deepEqual(shellRule(cmd), { verdict: "ask", rule: "*:production*" }, JSON.stringify(cmd));
+  assert.deepEqual(shellRule("export AWS_PROFILE=prod-eu"), { verdict: "ask", rule: "export AWS_PROFILE=prod*" });
+});
+
 test("SAF-4: a rule that could be about a command keeps it from running unasked, whatever allows it", () => {
   setApprovalLevel("safe");
   lists({ allow: ["git *", "npm *", "eval *"], deny: ["git push*"], ask: ["npm install*"] });
