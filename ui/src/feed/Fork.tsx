@@ -4,7 +4,8 @@
 
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { say } from "../services/bus.service.ts";
 import { Confirm } from "../components/Confirm.tsx";
 import { plural } from "../utils/format.ts";
@@ -23,7 +24,7 @@ export function ForkButton({ expId }: { expId: string }) {
   async function fork(rewind: boolean) {
     setBusy(true);
     try {
-      const r = await api<ForkResult>("/api/fork", { id: expId, rewind });
+      const r = await sendOnce<ForkResult>("/api/fork", { id: expId, rewind });
       setOpen(false); setAsking(false);
       if (rewind && (r.restored.length || r.skipped.length)) {
         setMessage(`↩ Put back ${r.restored.length} ${plural(r.restored.length, "file")}.${r.skipped.length ? ` Left alone: ${r.skipped.join(", ")}.` : ""}`);

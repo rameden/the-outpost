@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { plural } from "../utils/format.ts";
 import type { CheckpointDiff, UndoResult } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
@@ -61,7 +62,7 @@ export function Changes({ expId }: { expId: string }) {
     if (!await ask({ title: `Put ${n} ${plural(n, "file")} back the way ${n === 1 ? "it was" : "they were"} before this ${w("expedition")}?`, action: "Put back", danger: true })) return;
     setUndoing(true);
     try {
-      const r = await api<UndoResult>("/api/checkpoint/undo", { id: expId });
+      const r = await sendOnce<UndoResult>("/api/checkpoint/undo", { id: expId });
       setDiff(null);
       setMessage(`↩ Put back ${r.restored.length} ${plural(r.restored.length, "file")}.${r.skipped.length ? ` Left alone: ${r.skipped.join(", ")}.` : ""}`);
     } catch (e) { setUndoing(false); complain(errorText(e)); }

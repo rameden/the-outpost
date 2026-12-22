@@ -30,6 +30,7 @@ function RestartSays({ u }: { u: Updates }) {
   const runs = u.stops.reduce((n, x) => n + x.runs, 0);
   return <>
     <p className="hub-quiet">Restarting stops the star chart and the outposts it started, then starts them all again{u.stops.length ? `: ${u.stops.map((x) => x.name).join(", ")}` : ""}. It takes a minute or so.</p>
+    {u.stopsUnread && <Banner tone="bad" title="What's going in the outposts couldn't be read, so a restart now might cut a run off.">{u.stopsUnread} Look again reads it once more.</Banner>}
     {runs > 0 && <Banner tone="bad" title={`${runs} ${plural(runs, "run")} ${runs === 1 ? "is" : "are"} going, and restarting now would cut ${runs === 1 ? "it" : "them"} off.`} />}
   </>;
 }

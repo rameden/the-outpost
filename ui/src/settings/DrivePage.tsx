@@ -7,6 +7,7 @@
 
 import { useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { Icon } from "../components/bits.tsx";
 import { Banner, Button, Disclosure, LinkButton, Plate, PlateBody, SettingRow, Stamp, TimeInput, Toggle } from "../parts/parts.tsx";
 import { leadName, nameNow, plural, weekRange, when } from "../utils/format.ts";
@@ -49,7 +50,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
       <SettingRow label="Morning brief" help="Each weekday, where your work stands: what's waiting on you, your tickets and your latest notes.">
         <Toggle kind="switch" label={d.brief ? "On, at" : "Off"} checked={d.brief} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { brief: ev.target.checked }))} />
         {d.brief && <TimeInput label="When the morning brief is written" value={d.briefAt} disabled={busy === "drive"} onChange={(v) => doing("drive", () => api("/api/drive", { briefAt: v }))} />}
-        <Button small disabled={busy === "brief"} onClick={() => doing("brief", () => api("/api/brief", {}))}>{busy === "brief" ? "Writing…" : "Write one now"}</Button>
+        <Button small disabled={busy === "brief"} onClick={() => doing("brief", () => sendOnce("/api/brief", {}))}>{busy === "brief" ? "Writing…" : "Write one now"}</Button>
         <More>Written from the {w("camp")}'s record and one look at GitHub, Jira and Linear; no model is called. It lists what's waiting on you, your tickets, what's upcoming and your latest notes. It opens on Today, and goes to the inbox and your phone (without your notes).</More>
       </SettingRow>
 
@@ -63,7 +64,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
       <SettingRow label="Weekly retro" help="On Friday afternoon, up to five things from the week worth keeping, for you to approve.">
         <Toggle kind="switch" label={d.retro ? "On" : "Off"} checked={d.retro} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { retro: ev.target.checked }))} />
         {projects.map((p) => (
-          <Button key={p.id} small disabled={busy === `retro:${p.id}`} onClick={() => doing(`retro:${p.id}`, () => api("/api/retro", { id: p.id }))}>{busy === `retro:${p.id}` ? "Reading the week…" : `Hold ${p.name}'s now`}</Button>
+          <Button key={p.id} small disabled={busy === `retro:${p.id}`} onClick={() => doing(`retro:${p.id}`, () => sendOnce("/api/retro", { id: p.id }))}>{busy === `retro:${p.id}` ? "Reading the week…" : `Hold ${p.name}'s now`}</Button>
         ))}
         <More>The smallest model reads what you asked for that week and what reviewers said on your pull requests, and proposes up to five things worth keeping. If you asked for the same kind of work three times or more in the last four weeks, it also drafts a how-to for it. Two small calls per project per week; nothing is kept until you approve it in the Inbox.</More>
         {home.retros.length > 0 && (
@@ -89,7 +90,7 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
           <span className="pc-meta">to</span>
           <TimeInput label="When the night shift stops" value={d.nightTo ?? "05:00"} disabled={busy === "drive"} onChange={(v) => doing("drive", () => api("/api/drive", { nightTo: v }))} />
         </>}
-        <Button small disabled={busy === "night"} onClick={() => doing("night", () => api("/api/night", {}))}>{busy === "night" ? "Working…" : "Run it now"}</Button>
+        <Button small disabled={busy === "night"} onClick={() => doing("night", () => sendOnce("/api/night", {}))}>{busy === "night" ? "Working…" : "Run it now"}</Button>
         <More>Off unless you turn it on. Between these hours, once the {w("camp")} has sat idle for half an hour, it drafts shorter versions of the memories that are getting full, and the rule engine looks for rules in your notes and feedback and over the rules in force. It archives notes nobody has used in 45 days (90 for a project's notes): recall still finds them, and you can undo that for 7 days or restore them from a place's Archived fold. It also notes what housekeeping could clear and unchecks the note checklists you've set to "Uncheck every night". Small changes to memory happen on their own and can be undone for 7 days; the rest wait for you to approve. It makes at most eight small model calls a night, and waits while your usage limit is used up.</More>
         {home.lastNight && <div className="unasked-more"><p className="pc-hint night-last">Last night shift, {when(home.lastNight.finished)}: {home.lastNight.line}</p></div>}
       </SettingRow>

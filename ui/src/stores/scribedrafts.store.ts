@@ -7,7 +7,8 @@
 // so a reload mid-draft still hears the Scribe's turn end.
 
 import { useSyncExternalStore } from "react";
-import { api, errorText } from "../services/api.service.ts";
+import { errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { REPO_CHANGED, RUN_ENDED, type RunEnded } from "../services/bus.service.ts";
 import { draftFromReply, type CommitDraft, type DraftKind, type PrText } from "../../../src/shared/drafts.ts";
 import type { SendResult } from "../types/camp.ts";
@@ -62,7 +63,7 @@ export function startScribe(kind: DraftKind, path: string, brief: string, replyT
   const now = entries[key];
   if (now && now.stage !== "failed") return;
   set(key, { stage: "writing", id: null, queued: false });
-  api<SendResult>("/api/send", { text: brief, replyTo, aside: true }).then((r) => {
+  sendOnce<SendResult>("/api/send", { text: brief, replyTo, aside: true }).then((r) => {
     if (entries[key]?.stage !== "writing") return; // dropped meanwhile (the worktree changed)
     const early = ended.get(r.id);
     ended.delete(r.id);

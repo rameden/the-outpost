@@ -17,7 +17,7 @@ const { readAbout, writeAbout } = await import("../../stores/memlog.store.ts");
 const { projectNotes, setProjectNotes } = await import("../projects/projects.service.ts");
 const { setMemoryCare } = await import("../outposts/settings.service.ts");
 const { loadAuto } = await import("../../stores/memauto.store.ts");
-const { RECALL_LOG } = await import("../../stores/recalllog.store.ts");
+const { RECALL_LOG, RECALL_MAX, logRecalls, readRecalls } = await import("../../stores/recalllog.store.ts");
 const { recallFor } = await import("./recall.service.ts");
 const { searchDocs, syncIndex, resetIndexDriver } = await import("./searchindex.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
@@ -82,6 +82,22 @@ test("the clock starts no earlier than the recall log: a new log archives nothin
   assert.deepEqual(due(), ["agent:scout Water the tomatoes at dawn"], "two months: past 45 days, not yet 90");
   assert.equal(A.clockStart({ date: "2026-01-01", began: Date.parse("2026-03-01") }), Date.parse("2026-03-01"));
   assert.equal(A.clockStart({ date: "2026-05-01", began: Date.parse("2026-03-01"), used: Date.parse("2026-06-01T10:00:00Z") }), Date.parse("2026-06-01T10:00:00Z"));
+});
+
+test("however quickly a busy outpost fills the log, an unused note is due on time, and a used one isn't", () => {
+  writeMemory("scout", `- ${ago(200)} The old staging box is called heron\n- ${ago(200)} Mulch keeps the beds damp`);
+  // 60 days of log, cut to its newest again and again: those only go back a few days.
+  const busy = (from: number, to: number, n: number, name: string) => Array.from({ length: n }, (_, i): [string, string, number] => ["agent:scribe", `${name} ${i}`, from - ((from - to) * i) / n]);
+  logged(["about", "starts the log", 60], ["agent:scout", "mulch keeps the beds damp", 30], ...busy(20, 10, RECALL_MAX, "a"), ...busy(9, 5, 600, "b"));
+  logRecalls("agent:scribe", [{ text: "one more" }], "relevant", "r1");
+  const now = readRecalls();
+  assert.equal(now.filter((r) => !r.carried).length, RECALL_MAX, "it was cut");
+  assert.ok(now.filter((r) => !r.carried).every((r) => r.time > at(20)), "to lines newer than either date that counts");
+  assert.deepEqual(due(), ["agent:scout The old staging box is called heron"]);
+  // Again, from the log as the first cut left it.
+  logRecalls("agent:scribe", Array.from({ length: 501 }, (_, i) => ({ text: `later ${i}` })), "relevant", "r2");
+  assert.deepEqual(due(), ["agent:scout The old staging box is called heron"]);
+  assert.deepEqual(A.dueNotes(NOW + 16 * DAY).map((n) => n.text).sort(), ["Mulch keeps the beds damp", "The old staging box is called heron"], "its own time comes 45 days after its use");
 });
 
 test("a note used within its limit stays", () => {

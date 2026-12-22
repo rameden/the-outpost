@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sendOnce } from "../services/sendonce.service.ts";
 import { Banner, Button, CodeBlock, Disclosure, EmptyState, Plate, PlateBody, Stamp, Toggle } from "../parts/parts.tsx";
 import { ReadAloud } from "../components/ReadAloud.tsx";
 import { leadName, when } from "../utils/format.ts";
@@ -18,7 +19,7 @@ import type { Panel } from "./types.ts";
 
 // onOpenConversation: opens the conversation a job's runs all happen in (a job set to "Same conversation each run").
 export function Jobs({ S, refresh, onOpenConversation }: Panel & { onOpenConversation?: (id: string) => void }) {
-  const act = (name: string, action: string) => api("/api/jobs", { name, action }).then(refresh, (e) => complain(errorText(e)));
+  const act = (name: string, action: string) => (action === "run" ? sendOnce : api)("/api/jobs", { name, action }).then(refresh, (e) => complain(errorText(e)));
   const [editing, setEditing] = useState<string | null>(null); // a job's name, or "" for a new one
   const closeForm = () => { setEditing(null); refresh(); };
   return (

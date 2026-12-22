@@ -25,7 +25,7 @@
 
 import { memo, useEffect, useMemo, useState } from "react";
 import { cx, plural, when } from "../utils/format.ts";
-import { isWriting, loadNotes, newNote, openNote, suggestIdeas, titleOf, useNotes } from "../stores/notes.store.ts";
+import { flushNotes, isWriting, loadNotes, newNote, openNote, suggestIdeas, titleOf, useNotes } from "../stores/notes.store.ts";
 import type { Note } from "../types/camp.ts";
 import { Drawer } from "./bits.tsx";
 import { Banner, Button, EmptyState, IconButton, Input, LinkButton, Pill, Plate, PlateBody, Rail } from "../parts/parts.tsx";
@@ -45,7 +45,8 @@ export function NotesRail({ onShow, side = "end" }: { onShow: () => void; side?:
 export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach, onOpenConversation, project }: {
   onHide: () => void; onInsert?: (text: string) => void; onAttach?: (note: Note) => void; onOpenConversation?: (id: string) => void; project?: { id: string; name: string };
 }) {
-  const { notes, loaded, open, unsaved, error, nightShift } = useNotes();
+  const { notes, loaded, open, unsaved, error, retrying, nightShift } = useNotes();
+  const owed = unsaved && !!error; // a save failed, and what it carried is still only here
   const [words, setWords] = useState("");
   // Asking for ideas: while the camp thinks, and what came of it.
   const [thinking, setThinking] = useState(false);
@@ -76,9 +77,15 @@ export const NotesPanel = memo(function NotesPanel({ onHide, onInsert, onAttach,
       // (While a note is open its list, and the list's own New note button, are out of sight: the rail carries one.)
       tools={note && <IconButton icon="plus" label="New note" title="Start another note" onClick={() => newNote()} />}>
       <aside className="notes" aria-label="Notes">
-        {error && <div className="notes-error"><Banner tone="bad" title={error} /></div>}
+        {error && (
+          <div className="notes-error">
+            <Banner tone="bad" title={error} actions={owed ? <Button small onClick={() => void flushNotes()}>Try now</Button> : undefined}>
+              {owed && (retrying ? "What you wrote isn't saved yet. It's tried again by itself while this page stays open." : "What you wrote isn't saved yet.")}
+            </Banner>
+          </div>
+        )}
         {note ? (
-          <NoteEditor key={note.id} note={note} unsaved={unsaved} failed={!!error} nightShift={nightShift} onInsert={onInsert} onAttach={onAttach} onOpenConversation={onOpenConversation} project={project} />
+          <NoteEditor key={note.id} note={note} unsaved={unsaved} failed={owed} retrying={retrying} nightShift={nightShift} onInsert={onInsert} onAttach={onAttach} onOpenConversation={onOpenConversation} project={project} />
         ) : (
           <>
             <div className="notes-top">

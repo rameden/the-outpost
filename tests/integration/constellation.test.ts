@@ -56,20 +56,25 @@ test("a project note each crew member reads in one run is written down once for 
   assert.deepEqual(rlog.readRecalls().map((r) => [r.where, r.run, r.agent]), [["project:shop", "run1", "scout"], ["project:shop", "run1", "artificer"]]);
 });
 
-test("the log keeps its newest entries and lets the oldest go", () => {
+test("the log keeps its newest entries, and of the older ones the first and each line's last use", () => {
   clear();
   const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ text: `line number ${from + i}` }));
-  rlog.logRecalls("agent:scout", many(0, rlog.RECALL_MAX), "relevant", "big");
+  rlog.logRecalls("agent:scout", [{ text: "line number 0" }], "relevant", "first");
+  rlog.logRecalls("agent:scout", many(5000, 10), "relevant", "early"); // used again below
+  rlog.logRecalls("agent:scout", many(0, rlog.RECALL_MAX - 11), "relevant", "big");
   assert.equal(rlog.readRecalls().length, rlog.RECALL_MAX); // at the bound: nothing's dropped yet
   rlog.logRecalls("agent:scout", many(rlog.RECALL_MAX, 600), "relevant", "big");
   const now = rlog.readRecalls();
-  assert.equal(now.length, rlog.RECALL_MAX);
+  const own = now.filter((r) => !r.carried), carried = now.filter((r) => r.carried);
+  assert.equal(own.length, rlog.RECALL_MAX);
   assert.equal(now.at(-1)!.key, `line number ${rlog.RECALL_MAX + 599}`);
-  assert.equal(now[0].key, "line number 600");
-  assert.equal(readFileSync(rlog.RECALL_LOG, "utf8").trim().split("\n").length, rlog.RECALL_MAX);
-  // A line that was dropped can be written down again in the same run; one that's still there can't.
-  rlog.logRecalls("agent:scout", [{ text: "line number 0" }, { text: "line number 600" }], "relevant", "big");
-  assert.equal(rlog.readRecalls().length, rlog.RECALL_MAX + 1);
+  assert.equal(own[0].key, "line number 589");
+  // The first of all, then the last use of each line the newest don't name (5000 to 5009 are named again).
+  assert.deepEqual([carried[0].key, carried[0].run, carried.length], ["line number 0", "first", 1 + 589]);
+  assert.equal(readFileSync(rlog.RECALL_LOG, "utf8").trim().split("\n").length, now.length);
+  // Neither a use that's still among the newest nor one carried is written down twice in a run.
+  rlog.logRecalls("agent:scout", [{ text: "line number 1" }, { text: "line number 600" }], "relevant", "big");
+  assert.equal(rlog.readRecalls().length, now.length);
 });
 
 test("a log that can't be read or written never gets in a prompt's way", () => {

@@ -1,11 +1,11 @@
 // The record of every run: nothing written before is lost when a run is added or the file is tidied.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("threads");
-const { closeCutOff, recordTurn, copyTurns, allTurns, compactThreads, threadLines, turnsOf, turnOf, turnsByThread, threadFor, THREADS_PATH } = await import("./threads.store.ts");
+const { closeCutOff, recordTurn, copyTurns, allTurns, compactThreads, threadLines, turnsOf, turnOf, turnsByThread, threadFor, THREADS_PATH, recordSide, compactSides, sideTurns, SIDES_PATH } = await import("./threads.store.ts");
 
 const turn = (i: number, status = "done") => ({ thread: `t${i}`, expedition: `r${i}`, agent: "scout", direct: true, task: `ask ${i}`, reply: status === "done" ? `answer ${i}` : "", status });
 const line = (i: number, status = "done") => JSON.stringify({ ...turn(i, status), time: new Date(1_700_000_000_000 + i * 1000).toISOString() });
@@ -241,4 +241,29 @@ test("a run the outpost went down under is closed on the record at the next star
   assert.match(ctx.history, /The last run below was cut off part-way/);
   assert.match(ctx.history, /That run was cut off before it finished/);
   assert.equal(ctx.unfinished, true);
+});
+
+test("side questions: the lines that no longer count are dropped, and no question ever is", () => {
+  const ask = (i: number) => ({ id: `s${i}`, thread: `t${i % 3}`, question: `Q${i}`, answer: "", status: "running" as const });
+  const old = "2025-01-01T00:00:00.000Z";
+  for (let i = 0; i < 150; i++) {
+    recordSide({ ...ask(i), time: old });
+    recordSide({ ...ask(i), status: "done", answer: `A${i}` });
+    if (i % 2) recordSide({ ...ask(i), status: "done", answer: `A${i}`, added: "2025-01-02T00:00:00.000Z" });
+  }
+  const before = [0, 1, 2].map((t) => sideTurns(`t${t}`));
+  assert.equal(before.flat().length, 150);
+  assert.ok(readFileSync(SIDES_PATH, "utf8").split("\n").length < 375, "some went along the way");
+  compactSides(1);
+  assert.equal(readFileSync(SIDES_PATH, "utf8").trim().split("\n").length, 150, "one line each");
+  assert.deepEqual([0, 1, 2].map((t) => sideTurns(`t${t}`)), before, "and they read as they did");
+  assert.ok(sideTurns("t0").every((s) => s.time === old && s.status === "done"), "asked when they were asked");
+  assert.equal(compactSides(1), 0, "nothing left to drop");
+});
+
+test("a side question's answer is written down when another process holds the lock", () => {
+  writeFileSync("camp/sides.lock", `${process.ppid} someone-else\n`);
+  try { recordSide({ id: "held", thread: "t-held", question: "Q", answer: "A", status: "done" }); }
+  finally { rmSync("camp/sides.lock", { force: true }); }
+  assert.deepEqual(sideTurns("t-held").map((s) => s.answer), ["A"]);
 });

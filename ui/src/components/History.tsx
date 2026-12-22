@@ -110,14 +110,14 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen]);
   // Search looks inside conversations too (their requests and answers), so it asks the camp.
-  const [found, setFound] = useState<{ query: string; results: { id: string; snippet: string }[] } | null>(null);
+  const [found, setFound] = useState<{ query: string; results: { id: string; snippet: string }[]; failed?: string } | null>(null);
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) return void setFound(null);
     let current = true;
     const t = setTimeout(() => {
       api<{ results: { id: string; snippet: string }[] }>(`/api/history/search?q=${encodeURIComponent(q)}`)
-        .then((r) => { if (current) setFound({ query: q, results: r.results }); }, () => { if (current) setFound({ query: q, results: [] }); });
+        .then((r) => { if (current) setFound({ query: q, results: r.results }); }, (e) => { if (current) setFound({ query: q, results: [], failed: errorText(e) }); });
     }, 180);
     return () => { current = false; clearTimeout(t); };
   }, [query]);
@@ -527,7 +527,9 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       <div className="hist-projects">
         {found ? (
           <>
-            {found.results.length === 0 && <div className="hist-empty"><EmptyState quiet title={`Nothing mentions "${found.query}".`} /></div>}
+            {found.results.length === 0 && <div className="hist-empty">{found.failed
+              ? <EmptyState quiet title={`The search for "${found.query}" didn't come back.`}>{found.failed} Change what you typed to look again.</EmptyState>
+              : <EmptyState quiet title={`Nothing mentions "${found.query}".`} />}</div>}
             <NavList label="Found">
               {found.results.map((r) => {
                 const c = history?.conversations.find((x) => x.id === r.id);

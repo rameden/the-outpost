@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { eventsUrl } from "../services/api.service.ts";
+import { CAMP_HEARD, eventsUrl } from "../services/api.service.ts";
 import { handleEvent, type Connection } from "../services/camp.service.ts";
 import { noteServerBuild } from "../services/build.service.ts";
 import type { FeedStore } from "../feed/store.ts";
@@ -96,6 +96,7 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
         down = false;
         clearTimeout(giveUp);
         setConn("live");
+        window.dispatchEvent(new Event(CAMP_HEARD)); // what waited for the camp (a note's save) goes now
         replaying = true;
         // Runs open here that the camp says have finished, though their end isn't in the replay (a
         // conversation moved to another outpost takes its runs' events with it). Remember them now

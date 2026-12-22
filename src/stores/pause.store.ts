@@ -40,6 +40,7 @@ export function pause(reason?: string): PauseState {
   if (!isPaused()) {
     makeStateDir(campDir());
     const state: PauseState = { since: new Date().toISOString(), ...(reason?.trim() ? { reason: reason.trim().slice(0, 300) } : {}) };
+    // Written in place on purpose: on a full disk the empty file still pauses, where a swap would leave work running.
     writeFileSync(PAUSE_PATH, JSON.stringify(state) + "\n", { mode: PRIVATE_FILE });
     emit({ type: "changed", what: "pause" });
   }

@@ -74,9 +74,9 @@ export const listening = (port: number) => new Promise<boolean>((done) => {
 // folder, and nothing is overwritten after.
 function syncSkills(dir: string, code = ROOT) {
   if (dir === code || dir === ROOT) return; // this checkout's outpost has them already, and a branch's never go over this checkout's own
-  const tracked = spawnSync("git", ["-C", code, "ls-files", "skills"], { encoding: "utf8", env: gitSafe(process.env), timeout: 30_000 });
+  const tracked = spawnSync("git", ["-C", code, "ls-files", "-z", "skills"], { encoding: "utf8", env: gitSafe(process.env), timeout: 30_000 });
   if (tracked.status !== 0) return void cpSync(join(code, "skills"), join(dir, "skills"), { recursive: true, force: false });
-  for (const rel of tracked.stdout.split("\n").filter(Boolean)) {
+  for (const rel of tracked.stdout.split("\0").filter(Boolean)) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     copyFileSync(join(code, rel), join(dir, rel));
   }

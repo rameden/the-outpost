@@ -5,14 +5,14 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("watcher");
-const { MAE_WATCH_LABEL, OLD_MAE_LABELS, installCommand, plistPath, sh, watchAgent, watchCommand, watchLabel, watchLabels, watchLog, watchPlist, watcherInstalled, watcherStatus } = await import("./watcher.service.ts");
+const { MAE_WATCH_LABEL, OLD_MAE_LABELS, installCommand, logSaysLast, plistPath, rotateWatchLog, sh, watchAgent, watchCommand, watchLabel, watchLabels, watchLog, watchPlist, watcherInstalled, watcherStatus } = await import("./watcher.service.ts");
 const { claimScheduler, releaseScheduler, SCHEDULER_LOCK } = await import("./scheduler.service.ts");
 const { processStart } = await import("../../utils/procstart.ts");
 const { printsSignInLink, SIGN_IN_LINK_ENV } = await import("../outposts/signin-print.service.ts");
@@ -121,4 +121,44 @@ test("a sign-in code is printed for a terminal or for what says it reads the lin
   assert.equal(printsSignInLink({ CAMP_SIGN_IN_LINK: "0" }, false), false);
   // The line without a code: the star chart finds no link in it (and sends the plain address instead).
   assert.equal(signInLinkIn("🏕️  Outpost Work is up: http://localhost:4748/"), null);
+});
+
+test("the watch's log is moved aside once it's big, and only the last one is kept", () => {
+  const log = join(scratch("log"), "watch.log");
+  // As a run whose output is that file (launchd's), or this one, whose output isn't.
+  const rotate = (path: string) => { const fd = openSync(path, "a"); try { return rotateWatchLog(path, 100, fd); } finally { closeSync(fd); } };
+  assert.equal(rotateWatchLog(log, 100), false, "none yet");
+  writeFileSync(log, "a".repeat(100));
+  assert.equal(rotate(log), false, "not over the limit");
+  writeFileSync(log, "b".repeat(101));
+  assert.equal(rotateWatchLog(log, 100), false, "a run in a terminal leaves it");
+  assert.equal(rotate(log), true);
+  assert.ok(!existsSync(log), "the next run starts a new one");
+  assert.equal(readFileSync(`${log}.1`, "utf8"), "b".repeat(101));
+  writeFileSync(log, "c".repeat(101));
+  assert.equal(rotate(log), true);
+  assert.equal(readFileSync(`${log}.1`, "utf8"), "c".repeat(101), "the one before is let go");
+  assert.deepEqual(readdirSync(dirname(log)), ["watch.log.1"]);
+  // One that can't be moved never stops the watch.
+  const stuck = join(scratch("stuck"), "watch.log");
+  writeFileSync(stuck, "d".repeat(101));
+  mkdirSync(join(`${stuck}.1`, "in the way"), { recursive: true });
+  assert.equal(rotate(stuck), false);
+  assert.equal(readFileSync(stuck, "utf8"), "d".repeat(101));
+});
+
+test("a line is only left out when this run writes to the log and it's the last thing there", () => {
+  const log = join(scratch("last"), "watch.log");
+  const fd = openSync(log, "a"), other = openSync(join(dirname(log), "elsewhere"), "a");
+  const says = (text: string) => { writeFileSync(log, text); return logSaysLast("⏸  standing by.", log, fd); };
+  try {
+    assert.equal(says(""), false);
+    assert.equal(says("⏸  standing by.\n"), true);
+    assert.equal(says("ran a job\n⏸  standing by.\n"), true);
+    assert.equal(says("⏸  standing by.\nran a job\n"), false, "something was said since");
+    assert.equal(says("not ⏸  standing by.\n"), false, "the whole line, not its end");
+    says("⏸  standing by.\n");
+    assert.equal(logSaysLast("⏸  standing by.", log, other), false, "a terminal, or cron's mail, hasn't been told");
+    assert.equal(logSaysLast("⏸  standing by.", join(dirname(log), "none"), fd), false);
+  } finally { closeSync(fd); closeSync(other); }
 });

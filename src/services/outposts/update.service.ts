@@ -265,10 +265,10 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
       }
       did.push(`Moved ${BRANCH} forward ${before.behind} ${before.behind === 1 ? "commit" : "commits"}, to ${before.upstream}.`);
     }
-    const diff = left.from ? await git("diff", "--name-only", left.from, "HEAD") : { ok: false, out: "" };
+    const diff = left.from ? await git("diff", "--name-only", "-z", left.from, "HEAD") : { ok: false, out: "" };
     if (diff.cut) throw unfinished("git couldn't say which files changed", `But git couldn't say which files changed, so run npm install in the checkout, or update again, then restart:\n${lastLines(diff.out, 3)}`);
     // Where it set out from isn't known (any more): then everything may have changed.
-    const changed = diff.ok ? diff.out.split("\n").filter(Boolean) : null;
+    const changed = diff.ok ? diff.out.split("\0").filter(Boolean) : null;
     const any = (what: RegExp) => !changed || changed.some((f) => what.test(f));
 
     if (any(PACKAGES)) {

@@ -30,16 +30,18 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [history, setHistory] = useState<Why[] | null>(null);
+  const [unread, setUnread] = useState(""); // why its history couldn't be read: not the same as having none
+  const [again, setAgain] = useState(0);
   const [drafted, setDrafted] = useState(false);
   useEffect(() => { setError(""); setBusy(""); setDrafted(false); }, [node.id]);
   // Its history is asked for when the star is picked, and again when it's been used since.
   useEffect(() => {
     let live = true;
-    setHistory(null);
+    setHistory(null); setUnread("");
     api<{ history: Why[] }>(`/api/memory/why?where=${encodeURIComponent(node.where)}&line=${encodeURIComponent(node.text)}`)
-      .then((r) => { if (live) setHistory(Array.isArray(r.history) ? r.history : []); }, () => { if (live) setHistory([]); });
+      .then((r) => { if (live) setHistory(Array.isArray(r.history) ? r.history : []); }, (e) => { if (live) setUnread(errorText(e)); });
     return () => { live = false; };
-  }, [node.id, node.where, node.text, node.recalls]);
+  }, [node.id, node.where, node.text, node.recalls, again]);
 
   // A rule drafted from this line by the smallest model, waiting with that place's rules to edit and approve.
   const makeRule = async () => {
@@ -100,7 +102,8 @@ export function LinePanel({ node, cls, edges, nodes, merge, onClose, onSelect, o
 
         {!picking && <>
           <h4>When it was used</h4>
-          {history === null ? <p className="con-quiet">Looking…</p>
+          {unread ? <p className="con-quiet" role="alert">When it was used couldn't be read: {unread} <Button small variant="quiet" onClick={() => setAgain((n) => n + 1)}>Try again</Button></p>
+            : history === null ? <p className="con-quiet">Looking…</p>
             : history.length === 0 ? <p className="con-quiet">Nothing on record yet. It's written down each time this line bears on a request or comes back from recall.</p>
             : <ol className="con-history">{history.map((h, i) => (
                 <li key={`${h.time}${i}`}>

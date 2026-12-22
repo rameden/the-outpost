@@ -39,12 +39,12 @@ Everything in `camp/` is local to you and gitignored. The main files:
 | `camp/cache/code/` | What each file in a linked folder defines and uses, for the code map and the `symbols` tools. A cache: delete it at any time |
 | `camp/conversations.json` · `camp/projects/<id>/` | Projects and conversation filing; each project's survey, notes and chronicle |
 | `camp/agents/<id>/` | Each agent's memory, sessions, and outputs |
-| `camp/wiki/` · `camp/inbox.md` · `camp/quest-log.jsonl` | Shared knowledge, job reports, run history |
+| `camp/wiki/` · `camp/inbox.md` · `camp/quest-log.jsonl` | Shared knowledge; job reports (the newest 500 or so, older ones in `camp/archive/inbox/`); run history, kept whole |
 | `camp/feed.jsonl` | The saved feed, reloaded on restart |
 | `camp/runs/` · `camp/spill/` · `camp/ops/` | A run's messages as it goes, so one that broke off can be picked up (removed when it finishes, or after 7 days); tool output too long for a prompt (7 days); the journal of side effects, so a resumed run never repeats one |
 | `camp/index.db` | The search index for recall and the conversation search. Built from the other files, so it can be deleted at any time |
 | `camp/jobs.json` · `camp/job-scripts.json` · `camp/PAUSE` | Scheduled jobs; each job's script as you last approved it; present while everything is paused (`/pause`) |
-| `camp/skill-usage.json` · `camp/review-log.jsonl` · `camp/skill-backups/` | How often each skill is used (for the curator); what each learning review cost and proposed; a copy of the skills before each curator pass (the last 5) |
+| `camp/skill-usage.json` · `camp/review-log.jsonl` · `camp/skill-backups/` | How often each skill is used (for the curator); what each learning review cost and proposed (the newest 2,000 or so, with one line for what the older ones cost and the lines themselves in `camp/archive/review-log/`); a copy of the skills before each curator pass (the last 5) |
 | `camp/briefs/` · `camp/pulls.json` · `camp/releases.json` | Each day's brief; your pull requests in linked repositories, as last read; the release notes the star chart shows |
 | `camp/notes.json` | Your own notes (the Notes panel): off limits to the crew unless you put one in a message |
 | `camp/tickets.json` · `camp/packs.json` · `camp/night/` | The outpost's own tickets; theme packs you made; what each night shift left |
