@@ -8,17 +8,19 @@
 // about with the clock set back, since a row that had left a window may be in it again.
 import { createHash } from "node:crypto";
 import { currentName } from "../crew/crew.service.js";
+import { priceKnown } from "../run/costs.service.js";
 import { expeditionsFinished, isSmall, questCost, type QuestEntry } from "../../stores/questlog.store.js";
 
 const WEEK_MS = 7 * 86_400_000;
 const FORTNIGHT_MS = 14 * 86_400_000;
 
-type Row = { t: number; cost: number; character: string; small?: string }; // small: which of the camp's own small jobs it was
+type Row = { t: number; cost: number; character: string; small?: string; guessed?: true }; // small: which of the camp's own small jobs it was; guessed: its model's price isn't known (costs.service.ts)
 type Tally = {
   rows: number; first?: QuestEntry; last?: QuestEntry; // what's been counted: how many, and the rows at either end
   at: number;                                          // when it was last asked for
   total: number;
   small: { total: number; count: number };             // how much of the total was small jobs, and how many
+  guessed: number;                                     // how much of it was counted at the stand-in price
   done: Map<string, number>;                           // quests done, by the name on the row
   week: Row[];                                         // the last seven days' rows (and any dated later), in the log's order
   finished: QuestEntry[];                              // the expeditions that finished in the last fortnight, in the log's order
@@ -31,15 +33,17 @@ const goesOn = (t: Tally, all: readonly QuestEntry[], now: number) =>
   now >= t.at && all.length >= t.rows && (t.rows === 0 || (all[0] === t.first && all[t.rows - 1] === t.last));
 
 function broughtUpTo(all: readonly QuestEntry[], now: number): Tally {
-  const t: Tally = tally && goesOn(tally, all, now) ? tally : { rows: 0, at: now, total: 0, small: { total: 0, count: 0 }, done: new Map(), week: [], finished: [] };
+  const t: Tally = tally && goesOn(tally, all, now) ? tally : { rows: 0, at: now, total: 0, small: { total: 0, count: 0 }, guessed: 0, done: new Map(), week: [], finished: [] };
   tally = undefined; // (a row that throws half way leaves nothing half counted)
   if (all.length > t.rows) for (const q of all.slice(t.rows)) {
     const cost = questCost(q), at = new Date(q.time).getTime();
     t.total += cost;
+    const guessed = cost > 0 && !priceKnown(q.model); // (a runner on its own sign-in costs nothing, whatever its model)
+    if (guessed) t.guessed += cost;
     const small = isSmall(q); // (nobody's work, so no XP in it)
     if (small) { t.small.total += cost; t.small.count++; }
     else if (q.status === "done") t.done.set(q.character, (t.done.get(q.character) ?? 0) + 1);
-    if (now - at < WEEK_MS) t.week.push({ t: at, cost, character: q.character, ...(small ? { small: q.task } : {}) });
+    if (now - at < WEEK_MS) t.week.push({ t: at, cost, character: q.character, ...(small ? { small: q.task } : {}), ...(guessed ? { guessed } : {}) });
     if (q.kind === "expedition" && q.status === "done" && endOf(q) >= now - FORTNIGHT_MS) { t.finished.push(q); t.sent = undefined; }
   }
   if (t.week.some((r) => now - r.t >= WEEK_MS)) t.week = t.week.filter((r) => now - r.t < WEEK_MS);
@@ -56,8 +60,10 @@ export function questTally(all: readonly QuestEntry[], now = Date.now()) {
   let today = 0, week = 0;
   const byAgent: Record<string, number> = {}; // today's, by whose calls they were (Orbit's gauge on each planet)
   const small = { today: 0, week: 0, ...t.small }, jobs = new Map<string, { what: string; count: number; cost: number }>();
+  const guessed = { today: 0, week: 0, total: t.guessed };
   for (const r of t.week) {
     week += r.cost;
+    if (r.guessed) { guessed.week += r.cost; if (r.t >= day) guessed.today += r.cost; }
     if (r.small != null) {
       small.week += r.cost;
       const j = jobs.get(r.small) ?? { what: r.small, count: 0, cost: 0 };
@@ -75,5 +81,5 @@ export function questTally(all: readonly QuestEntry[], now = Date.now()) {
     const ends = expeditionsFinished(t.finished, now - FORTNIGHT_MS);
     t.sent = { ends, version: createHash("sha256").update(ends.join()).digest("hex").slice(0, 12) };
   }
-  return { today, week, total: t.total, small: { ...small, jobs: [...jobs.values()].sort((a, b) => b.cost - a.cost) }, byAgent, xp, finishedLately: t.sent.ends, finishedVersion: t.sent.version };
+  return { today, week, total: t.total, small: { ...small, jobs: [...jobs.values()].sort((a, b) => b.cost - a.cost) }, guessed, byAgent, xp, finishedLately: t.sent.ends, finishedVersion: t.sent.version };
 }

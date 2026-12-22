@@ -15,7 +15,7 @@ import { ProviderError, anthropicKey, maySend, otherModel, providerChat } from "
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
 import { addUsage, costOf, usageFrom, type Usage } from "../services/run/costs.service.js";
-import { currentLedger } from "../services/run/context.service.js";
+import { currentLedger, noteUnpriced } from "../services/run/context.service.js";
 import { logSmall } from "../stores/questlog.store.js";
 
 export const SMALL_MODEL = "claude-haiku-5-5";
@@ -177,7 +177,7 @@ export function spentTally(): { add: (s: Spent) => void; total: () => Spent | nu
 // nobody, and still counts in the day's total. (A reply that can't be used has been paid for too.)
 export function countSmall(s: Spent, o: SmallJob, started: Date, ended: SmallEnd | "error") {
   const ledger = currentLedger();
-  if (ledger) ledger.spent += s.costUsd;
+  if (ledger) { ledger.spent += s.costUsd; noteUnpriced(s.model, ledger); }
   if (o.onSpent) return o.onSpent(s);
   try { logSmall(o.what ?? "A small job", started, { ...s, ended, ...(campRuntime() === "claude-code" && !otherModel(s.model) ? { runtime: "claude-code" as const } : {}) }, o.project, o.run); }
   catch (e) { console.warn(`A small job's cost couldn't be put on the log: ${(e as Error).message}`); } // its answer is still good

@@ -17,7 +17,7 @@ export function Limits({ S, refresh, onOpenModels }: { S: CampState; refresh: ()
   }
   return (
     <>
-      <SettingRow label={`Budget per ${w("expedition")}`} help={S.budgetUsd ? `Stops ${an("expedition")} at ${money(S.budgetUsd)}, the whole ${w("crew")} together.` : `No limit.${sub ? " On your subscription, costs are estimates at API prices." : ""}`}>
+      <SettingRow label={`Budget per ${w("expedition")}`} help={S.budgetUsd ? `Stops ${an("expedition")} at ${money(S.budgetUsd)}, the whole ${w("crew")} together. A model whose price isn't known counts at ${S.spend.guessed.at}, the dearest listed.` : `No limit.${sub ? " On your subscription, costs are estimates at API prices." : ""}`}>
         <form onSubmit={saveBudget}>
           <span>$</span><Input key={S.budgetUsd ?? "none"} name="budget" aria-label={`Budget per ${w("expedition")}`} type="number" min="0" step="0.25" placeholder="none" defaultValue={S.budgetUsd ?? ""} />
           <Button small variant="primary" type="submit">Save</Button>

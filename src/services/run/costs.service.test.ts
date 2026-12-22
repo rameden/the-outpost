@@ -1,7 +1,7 @@
 // What a run cost: Haiku 5.5's dearer price for a long prompt, and web searches beside the tokens.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costOf, plainCostOf, rateAt, rateOf, searchCost, usageFrom, type Usage } from "./costs.service.js";
+import { costOf, plainCostOf, priceKnown, rateAt, rateOf, searchCost, STAND_IN_RATE, usageFrom, type Usage } from "./costs.service.js";
 
 const near = (a: number, b: number, why?: string) => assert.ok(Math.abs(a - b) < 1e-9, `${why ?? ""} ${a} is not ${b}`);
 const use = (u: Partial<Usage>): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, ...u });
@@ -44,4 +44,27 @@ test("a reply's usage is read with its searches, and without them when it made n
     { input: 5, output: 6, cacheRead: 7, cacheWrite: 8, searches: 2 });
   assert.deepEqual(usageFrom({ input_tokens: 5, output_tokens: 6, cache_read_input_tokens: null, server_tool_use: null }), { input: 5, output: 6, cacheRead: 0, cacheWrite: 0 });
   assert.deepEqual(usageFrom({ input_tokens: 5, output_tokens: 6, server_tool_use: { web_search_requests: 0 } }), { input: 5, output: 6, cacheRead: 0, cacheWrite: 0 });
+});
+
+test("a model whose price isn't known is counted at the dearest listed, never at nothing", () => {
+  const u = use({ input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000 });
+  for (const m of ["groq:llama-fast", "gemini:gemini-pro", "openrouter:maker/model", "a-model-nobody-knows", "free", "groq:something:free"]) {
+    assert.equal(priceKnown(m), false, m);
+    near(costOf(m, u), STAND_IN_RATE.input + STAND_IN_RATE.output + STAND_IN_RATE.cacheRead!, m);
+    near(plainCostOf(m, u), costOf(m, u), m);
+  }
+  for (const m of ["claude-fable-5-1", "claude-opus-5-5", "claude-haiku-5-5", "openai:gpt-6", "deepseek:deepseek-v4-pro"]) {
+    assert.equal(priceKnown(m), true, m);
+    assert.ok(costOf(m, u) <= costOf("groq:llama-fast", u), `${m} is no dearer than the stand-in`);
+  }
+});
+
+test("a family's unlisted model still goes by the family, and OpenRouter's free ones cost nothing", () => {
+  const u = use({ input: 1_000_000, output: 1_000_000 });
+  assert.ok(priceKnown("openai:gpt-9-unlisted") && priceKnown("deepseek:new") && priceKnown("claude-opus-9"));
+  assert.ok(costOf("openai:gpt-9-unlisted", u) > 0);
+  for (const m of ["openrouter:maker/model:free", "openrouter:openrouter/free"]) {
+    assert.equal(priceKnown(m), true, m);
+    assert.equal(costOf(m, u), 0, m);
+  }
 });

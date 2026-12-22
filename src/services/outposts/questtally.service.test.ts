@@ -19,7 +19,7 @@ const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
 const NAMES = ["Scout", "Scribe", "Artificer", "Someone Gone", ""];
 const row = (now: number, ago = rand(20 * DAY)) => ({
   time: new Date(now - ago).toISOString(), kind: (["expedition", "quest", "job", "velocity", "small"] as const)[rand(5)], character: NAMES[rand(NAMES.length)],
-  task: ["t", "Naming the conversation"][rand(2)], result: "r", status: rand(4) ? "done" : "error", model: rand(3) ? "claude-opus-5-5" : "openai:gpt-4o", turns: 1, seconds: rand(4000),
+  task: ["t", "Naming the conversation"][rand(2)], result: "r", status: rand(4) ? "done" : "error", model: ["claude-opus-5-5", "openai:gpt-4o", "groq:some-model"][rand(3)], turns: 1, seconds: rand(4000),
   usage: { input: rand(9000), output: rand(900), cacheRead: rand(90000), cacheWrite: rand(900) }, ...(rand(5) ? {} : { costUsd: rand(100) / 7 }),
 });
 const lines = (rows: object[]) => rows.map((r) => JSON.stringify(r) + "\n").join("");
@@ -29,10 +29,12 @@ function recount(all: readonly any[], now: number) {
   const day = new Date(now).setHours(0, 0, 0, 0);
   let today = 0, week = 0, total = 0;
   const small = { today: 0, week: 0, total: 0, count: 0 }, jobs: { what: string; count: number; cost: number }[] = [];
+  const guessed = { today: 0, week: 0, total: 0 };
   const byAgent: Record<string, number> = {}, xp: Record<string, number> = {};
   for (const q of all) {
     const c = log.questCost(q), t = Date.parse(q.time);
     total += c;
+    if (q.model === "groq:some-model") { guessed.total += c; if (t >= day) guessed.today += c; if (now - t < 7 * DAY) guessed.week += c; }
     if (q.kind === "small") { // money, and nobody's work
       small.total += c; small.count++;
       if (t >= day) { today += c; small.today += c; }
@@ -47,7 +49,7 @@ function recount(all: readonly any[], now: number) {
     if (now - t < 7 * DAY) week += c;
     if (q.status === "done") { const who = currentName(q.character); xp[who] = (xp[who] ?? 0) + 10; }
   }
-  return { today, week, total, small: { ...small, jobs: jobs.sort((a, b) => b.cost - a.cost) }, byAgent, xp, finishedLately: log.expeditionsFinished(all, now - 14 * DAY) };
+  return { today, week, total, small: { ...small, jobs: jobs.sort((a, b) => b.cost - a.cost) }, guessed, byAgent, xp, finishedLately: log.expeditionsFinished(all, now - 14 * DAY) };
 }
 function same(now: number, when: string) {
   const all = log.allQuests();

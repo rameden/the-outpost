@@ -13,9 +13,9 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 // the camp starts are used instead.
 //
 // What these providers don't have: Claude's web search and fetch (those tools are left out for a
-// crew member running on one), and a cost estimate (their usage counts as $0 here). Effort levels
+// crew member running on one), and mostly a listed price (costs.service.ts: DeepSeek's and OpenAI's
+// models have one, and the rest are counted at the dearest listed for any, so a budget holds). Effort levels
 // only where a model takes reasoning_effort (OpenAI's reasoning models, Groq's gpt-oss): efforts below.
-// DeepSeek is the exception on cost: it sells its own two models at listed prices, so costs.service.ts has them.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { rmSync } from "node:fs";

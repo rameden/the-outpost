@@ -3,7 +3,7 @@
 
 import { costWords } from "../../../src/shared/runners.ts";
 import { useState } from "react";
-import { ReviewSpend, SmallSpend } from "../components/ReviewSpend.tsx";
+import { GuessedSpend, ReviewSpend, SmallSpend } from "../components/ReviewSpend.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { SAME_TWICE, sendOnce } from "../services/sendonce.service.ts";
 import { Clamp } from "../components/bits.tsx";
@@ -104,6 +104,7 @@ export function Usage({ S, refresh, onOpenSettings }: { S: CampState; refresh: (
       <SpendCard S={S} refresh={refresh} onOpenSettings={onOpenSettings} />
       <ReviewSpend S={S} />
       <SmallSpend S={S} />
+      <GuessedSpend S={S} />
       {!S.quests.length ? <EmptyState no="LOG 00" title={`Nothing in the ${w("log")} yet`}>Every {w("expedition")}, {w("quest")} and job run is logged here with its time and cost.</EmptyState> : (
         <>
           <p className="panel-note">Newest first. Costs are estimates from token counts. Click a line to expand it.</p>
