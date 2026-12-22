@@ -292,3 +292,26 @@ test("who may stand in as the reviewer is who's approved under Settings → Mode
   assert.deepEqual(await approved(), []);
   await allowed("here", "/api/providers/approve", { id: "groq", on: false });
 });
+
+test("whose tickets count: someone is added only on the camp's machine, and taken off from anywhere", async () => {
+  for (const tracker of ["jira", "linear"] as const) {
+    const list = async () => (await ask("here", "/api/state")).json.ticketPeople[tracker];
+    const sam = { id: "sam-2", name: "Sam" };
+    assert.deepEqual(await list(), [], "nobody listed to begin with: only your own tickets count");
+    const away = await ask("away", `/api/${tracker}/people`, { add: sam });
+    assert.equal(away.status, 403, JSON.stringify(away.json));
+    assert.match(away.json.error, /only on the outpost's own machine/);
+    assert.deepEqual(await list(), [], "nothing changed by trying");
+    // Not a person the tracker could have listed: turned down here too.
+    for (const add of [{ name: "Sam" }, { id: "two words" }, "sam-2"]) assert.equal((await ask("here", `/api/${tracker}/people`, { add })).status, 400, JSON.stringify(add));
+    await allowed("here", `/api/${tracker}/people`, { add: sam });
+    assert.deepEqual(await list(), [sam]);
+    // The list is read from anywhere, linked or not; who the tracker has to offer isn't, while it isn't linked.
+    const read = await ask("away", `/api/${tracker}/people`);
+    assert.equal(read.status, 200);
+    assert.deepEqual([read.json.people, read.json.me, read.json.found], [[sam], null, []]);
+    assert.ok(read.json.problem, "and it says why nobody is offered");
+    await allowed("away", `/api/${tracker}/people`, { remove: sam.id });
+    assert.deepEqual(await list(), []);
+  }
+});

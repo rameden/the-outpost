@@ -16,7 +16,7 @@ type Answer = { people: Person[]; me: Person | null; found: Person[]; problem?: 
 
 export function TicketPeople({ S, tracker, refresh }: { S: CampState; tracker: "jira" | "linear"; refresh: () => void }) {
   const name = tracker === "jira" ? "Jira" : "Linear", noun = tracker === "jira" ? "ticket" : "issue";
-  const kept: Person[] = (tracker === "jira" ? S.jira?.people : S.linear?.people) ?? [];
+  const kept: Person[] = S.ticketPeople?.[tracker] ?? [];
   const [q, setQ] = useState("");
   const [me, setMe] = useState<Person | null>(null);
   const [found, setFound] = useState<Person[] | null>(null);

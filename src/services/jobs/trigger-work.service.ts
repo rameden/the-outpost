@@ -27,7 +27,9 @@ import { failed } from "../../stores/errlog.store.js";
 // while it waits starts it again (queue.service.ts: restoreQueue, which calls back here).
 export async function startFromTrigger(t: Trigger, item: TriggerItem) {
   // pollTrigger never hands one of these on; nothing else may either.
-  if (item.outside) throw new Error(`${item.id} is from outside the repository, so it doesn't start work by itself.`);
+  // A ticket left alone says why, and may name nobody (nobody on record made it match).
+  if (item.why) throw new Error(`${item.id} isn't yours or your listed people's alone (${item.why}), so it doesn't start work by itself.`);
+  if (item.outside !== undefined) throw new Error(`${item.id} is from outside the repository, so it doesn't start work by itself.`);
   if (t.kind === "github-pr" && item.pr) return startFromPull(t, item, await briefFor(t, item));
   let workspaces: Record<string, Workspace> | undefined;
   if (t.worktree) {
