@@ -75,7 +75,11 @@ export type CampEventBody =
   // says how. notify: on a failure, one worth a notification on your phone: the first of a job's that a phone can
   // hear of, then one a day while it goes on failing, and never a run that was stopped or put off.
   // (A job that's due and isn't started says so in a notice, under its own name.)
-  | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string; notify?: boolean }
+  // away: what a notification that leaves the outpost (the phone) may say of it, decided by whoever
+  // sends the event, who knows which project it belongs to: true, its text as it is; a string, that
+  // and nothing of the text (a project marked confidential). Left out, the phone looks the job up
+  // itself and says only that it happened when it can't tell.
+  | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string; notify?: boolean; away?: true | string }
   | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" | "side" | "velocity" };
 
 export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you. browser: clicking and typing on a site (browser.tool.ts)

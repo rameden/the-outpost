@@ -601,6 +601,31 @@ test("hours changed after a night has run: the night the new hours name isn't wr
   } finally { setDrive(on); }
 });
 
+test("a night written up as never started isn't a night that was done, and its line stays on the card when another night follows", () => {
+  nightsFrom(at(12, 20));
+  const missed = N.watchNight(at(13, 6), "outside")!;
+  assert.equal(missed.missed, "down");
+  assert.equal(N.nightDone("2026-11-13"), false, "if its hours come round again (they were changed), the shift runs");
+  // The next night runs, before you've looked: its notes lead, and the line for the night before is still there.
+  mkdirSync(N.NIGHT_DIR, { recursive: true });
+  writeFileSync(nightFile("2026-11-14"), JSON.stringify({ day: "2026-11-14", started: at(14, 1).toISOString(), finished: at(14, 1, 2).toISOString(), tidied: [], stale: [], housekeeping: null, notes: ["One memory file couldn't be read."], calls: 0 }));
+  const card = N.nightCard(N.nights(5, at(14, 7)))!;
+  assert.deepEqual(card.notes.map((n) => n.slice(0, 33)), ["One memory file couldn't be read.", "The night shift didn't run on the"]);
+});
+
+test("a watch that can't be kept on file goes on in memory, and still writes up a night that never started", () => {
+  empty();
+  rmSync(`${N.NIGHT_DIR}/watch.json`, { recursive: true, force: true });
+  setDrive(on);
+  mkdirSync(`${N.NIGHT_DIR}/watch.json`, { recursive: true }); // a folder where the file goes: it can be neither read nor written, whoever runs this
+  try {
+    assert.equal(N.watchNight(at(12, 20), "outside"), null);
+    for (let m = 0; m < 240; m++) assert.equal(N.watchNight(new Date(at(13, 1).getTime() + m * 60_000), "limit"), null); // every minute of the night, without a throw
+    const missed = N.watchNight(at(13, 6), "outside")!;
+    assert.equal(missed.missed, "limit", "what held it back was kept, though not on file");
+  } finally { rmSync(`${N.NIGHT_DIR}/watch.json`, { recursive: true, force: true }); }
+});
+
 test("hours that cross midnight: the night is the day its hours began", () => {
   empty();
   rmSync(`${N.NIGHT_DIR}/watch.json`, { force: true });

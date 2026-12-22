@@ -82,3 +82,28 @@ test("a failed search is a note on the brief, not a failed brief", async () => {
   setDrive({ briefNews: false });
   assert.equal(drive().briefNews, false);
 });
+
+// ---------- What the morning brief may say away from the outpost ----------
+test("the morning brief says on its event what a phone may be sent: all of it, or only the counts while a project is marked confidential", async () => {
+  const { onEvent } = await import("../run/events.service.ts");
+  const { addProject, updateProject } = await import("../projects/conversations.service.ts");
+  setDrive({ ...drive(), news: false });
+  const pulls = async () => ({ fetched: new Date().toISOString(), login: "me", pulls: [{ number: 7, title: "Payroll export", url: "https://example.com/pull/7", repo: "acme/books", link: "", branch: "payroll", head: "abc", state: "OPEN", draft: false, created: new Date().toISOString(),
+    review: null, conflicts: false, failing: [], pending: 1, said: [], unresolved: 0, earlier: 0, heard: [], rounds: 0, mark: "" }] });
+  const announced = async (now: Date) => {
+    const seen: any[] = [];
+    const off = onEvent((e) => { if (e.type === "job" && e.name === "morning-brief") seen.push(e); });
+    try { await B.writeBrief({ now, announce: true, read: { ...read(async () => []), pulls: pulls as any } }); } finally { off(); }
+    return seen[0];
+  };
+  const open = await announced(new Date(2026, 10, 20, 8, 0));
+  assert.equal(open.away, true, "no project is confidential: the brief may go as it is");
+  const sealed = addProject("Sealed books");
+  assert.ok(updateProject(sealed.id, { settings: { web: "off" } }));
+  const kept = await announced(new Date(2026, 10, 21, 8, 0));
+  assert.equal(typeof kept.away, "string");
+  assert.match(kept.away, /waiting on you/, "the counts");
+  assert.match(kept.away, /A project here is marked confidential, so the brief itself stays in /);
+  assert.equal(kept.away.includes("Payroll") || kept.away.includes("example.com"), false, "and none of its lines");
+  assert.match(kept.text, /Payroll export/, "the page's own copy is whole");
+});

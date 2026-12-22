@@ -31,8 +31,9 @@
 import { randomBytes } from "node:crypto";
 import { emit, onEvent, type CampEvent } from "../run/events.service.js";
 import { openAsks, refusedFromAway, type Question } from "../run/ask.service.js";
-import { getProject, projectOf } from "../projects/conversations.service.js";
-import { loadJobs } from "../jobs/jobs.service.js";
+import { getProject, history, projectOf } from "../projects/conversations.service.js";
+import { loadJobs, TELL_AGAIN_MS, toldOnPhone } from "../jobs/jobs.service.js";
+import { failed } from "../../stores/errlog.store.js";
 import { dateTime } from "../../shared/dates.js";
 import { phoneSettings } from "../outposts/settings.service.js";
 import { CREW } from "../crew/crew.service.js";
@@ -54,10 +55,13 @@ type Notice = { title: string; message: string; extra?: Record<string, unknown> 
 // it said. pressed: the cards answered by a press on theirs. triggers: the triggers whose runs have
 // been failing, so one that fails on every item is one notification and not one an item.
 type Bridge = { started: Map<string, { at: number; by?: string; thread: string }>; notified: Map<string, { title: string; body: string }>; pressed: Set<string>;
-  triggers: Map<string, { times: number; told: number }>; out: Outbox };
+  triggers: Map<string, { times: number; bad: number; told: number }>; out: Outbox; live: Live };
+// The reply stream as it stands: which topic it reads, and how to end the request (or the wait) it's
+// in, so it opens again on the topic the settings name now.
+type Live = { topic: string; drop: () => void };
 // What a test may shorten: the waits before a refused notification is tried again, how long the
 // reply stream may say nothing before it's opened again, and the first wait before a reconnect.
-export type BridgeOptions = { retryMs?: readonly number[]; idleMs?: number; reconnectMs?: number };
+export type BridgeOptions = { retryMs?: readonly number[]; idleMs?: number; reconnectMs?: number; refusedMs?: number };
 
 // Whether a phone's button may give this answer to this ask. First the rule for every answer from off
 // the outpost's machine, the same one the page opened on another machine goes through
@@ -112,11 +116,16 @@ async function publish(cfg: Config, n: Notice): Promise<Sent> {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ topic: cfg.topic, title: n.title, message: n.message.replace(/\s+\n/g, "\n").slice(0, 1500), ...n.extra }),
       signal: AbortSignal.timeout(15_000),
+      redirect: "manual", // followed, a POST can come back as a GET of some page that answers 200: nothing was published
     });
   } catch (e: any) {
     return { ok: false, again: true, why: e?.name === "TimeoutError" ? "the ntfy server didn't answer in time" : "the ntfy server couldn't be reached" };
   }
   if (res.ok) { void res.body?.cancel().catch(() => {}); return { ok: true }; }
+  if (res.status >= 300 && res.status < 400) {
+    void res.body?.cancel().catch(() => {});
+    return { ok: false, again: false, why: `the ntfy server sent it on to another address (${res.status}), so nothing was published: check the server's address` };
+  }
   let said = "";
   try { said = String(JSON.parse((await res.text()).slice(0, 2000))?.error ?? "").replace(/\s+/g, " ").slice(0, 120); } catch { /* no reason given */ }
   const secs = Number(res.headers.get("retry-after"));
@@ -136,12 +145,26 @@ let waiting = 0;
 // Whether a phone is there to be told: one is set up, and this process runs the bridge to it (the
 // outpost's server does; the watcher, which runs jobs while the outpost is closed, doesn't).
 let bridges = 0;
-export const phoneReaches = (): boolean => bridges > 0 && !!phoneConfig();
+// What the phone is owed and hasn't had, by what it's about ("job:<name>", "trigger:<name>"): one
+// on its way (flying), or one given up on, and when. A failure isn't told twice while the first
+// telling is still being tried; and one that was given up on isn't tried again for each failure
+// that follows, only once something has got through since, or the day is over.
+const untold = new Map<string, { flying: boolean; gaveUp: number }>();
+const held = (key: string) => {
+  const u = untold.get(key);
+  if (!u) return false;
+  if (u.flying || (health && Date.now() - u.gaveUp < TELL_AGAIN_MS)) return true;
+  untold.delete(key);
+  return false;
+};
+// job: a job whose failure would be told: not while an earlier telling of it is on its way or was given up on.
+export const phoneReaches = (job?: string): boolean => bridges > 0 && !!phoneConfig() && !(job && held(`job:${job}`));
 export const phoneStatus = (): { failing?: Health & { waiting: number } } => (health && phoneConfig() ? { failing: { ...health, waiting } } : {});
 
 // What's being sent, by key: a card's id (a later notification for the same card takes the
 // earlier one's place, and its retries) or a key of its own. got: one under this key was taken.
-type Parcel = { notice: Notice; n: number; got: boolean; quiet: boolean; card: boolean; timer?: ReturnType<typeof setTimeout>; flying?: Promise<void> };
+// at: when it was first sent. then: told once how it ended, taken (true) or not.
+type Parcel = { notice: Notice; n: number; at: number; got: boolean; quiet: boolean; card: boolean; then?: (got: boolean) => void; timer?: ReturnType<typeof setTimeout>; flying?: Promise<void> };
 class Outbox {
   private parcels = new Map<string, Parcel>();
   private count = 0;
@@ -150,12 +173,13 @@ class Outbox {
 
   // card: the id of the card it stands for, while that card is open: it's kept once sent, until
   // end() is asked whether it got through. after: the id of a card that's over, whose notification
-  // this takes the place of. quiet: giving up on it isn't worth a line in the feed.
-  send(notice: Notice, o: { card?: string; after?: string; quiet?: boolean } = {}) {
+  // this takes the place of. quiet: giving up on it isn't worth a line in the feed. then: called
+  // once with whether ntfy took it, when it has, or when it's given up on or the bridge stops.
+  send(notice: Notice, o: { card?: string; after?: string; quiet?: boolean; then?: (got: boolean) => void } = {}) {
     const key = o.card ?? o.after ?? `n${++this.count}`;
     const was = this.parcels.get(key);
     this.drop(key);
-    const parcel: Parcel = { notice, n: 0, got: was?.got ?? false, quiet: !!o.quiet, card: !!o.card };
+    const parcel: Parcel = { notice, n: 0, at: Date.now(), got: was?.got ?? false, quiet: !!o.quiet, card: !!o.card, ...(o.then ? { then: o.then } : {}) };
     this.parcels.set(key, parcel);
     this.go(key, parcel);
   }
@@ -174,13 +198,21 @@ class Outbox {
     const parcel = this.parcels.get(key);
     if (parcel?.timer) { clearTimeout(parcel.timer); waiting = Math.max(0, waiting - 1); }
     this.parcels.delete(key);
+    if (parcel) this.ended(parcel, parcel.got);
+  }
+  private ended(parcel: Parcel, got: boolean) {
+    const then = parcel.then;
+    parcel.then = undefined;
+    try { then?.(got); } catch (e) { failed("phone", e); }
   }
   private go(key: string, parcel: Parcel) {
     parcel.flying = (async () => {
       const cfg = phoneConfig();
-      if (!cfg) return void this.parcels.delete(key); // switched off meanwhile: nothing to send, nothing lost
-      const sent = await publish(cfg, parcel.notice);
-      if (sent.ok) parcel.got = true;
+      if (!cfg) { this.parcels.delete(key); return this.ended(parcel, false); } // switched off meanwhile: nothing to send, nothing lost
+      // One that's late says from when: tried again, it can land most of an hour after what it tells of.
+      const late = parcel.n ? { ...parcel.notice, message: `(From ${dateTime(new Date(parcel.at))}: it couldn't be sent until now.)\n\n${parcel.notice.message}` } : parcel.notice;
+      const sent = await publish(cfg, late);
+      if (sent.ok) { parcel.got = true; this.ended(parcel, true); }
       if (this.stopped || this.parcels.get(key) !== parcel) return; // a later one took its place, or the card ended
       if (sent.ok) {
         if (!parcel.card) this.parcels.delete(key);
@@ -192,6 +224,7 @@ class Outbox {
       if (began) emit({ type: "changed", what: "settings" }); // Settings → Phone says so
       if (wait === undefined) {
         this.parcels.delete(key);
+        this.ended(parcel, false);
         health.lost++;
         if (!parcel.quiet) lost(parcel.notice, sent.why, sent.again);
         return;
@@ -224,9 +257,23 @@ function lost(n: Notice, why: string, tried: boolean) {
 // under a project marked confidential, the rule a chat app's answers go by (gateway-host.service.ts).
 const hush = (project: { settings?: { web?: string } } | undefined) => project?.settings?.web === "careful" || project?.settings?.web === "off";
 // (If that can't be read, nothing it said is sent: better a notification that says too little.)
-const hushedJob = (name: string) => { try { return hush(getProject(loadJobs().find((j) => j.name === name)?.project)); } catch { return true; } };
 const hushedRun = (thread: string) => { try { return hush(projectOf(thread)); } catch { return true; } };
-const KEPT_IN = () => `It's in a project marked confidential, so what it said stays in ${OUTPOST.name}.`;
+// For whoever sends a `job` event, which says itself what may leave (`away`, events.service.ts):
+// whether a job filed under this project keeps what it says here, and whether any project does.
+export const keptFromPhone = (project: string | undefined): boolean => { try { return hush(getProject(project)); } catch { return true; } };
+export const anyKeptFromPhone = (): boolean => { try { return history().projects.some(hush); } catch { return true; } };
+export const KEPT_IN = () => `It's in a project marked confidential, so what it said stays in ${OUTPOST.name}.`;
+// What a job's event may say on the phone. The sender's word comes first: it knew the job's project
+// when the run ended. Without it, the job is looked up as it stands now, and one that isn't there
+// (deleted while it ran, a file that can't be read, a name no job has) says only that it happened.
+function jobSays(e: Extract<CampEvent, { type: "job" }>, kept: string): string {
+  if (typeof e.away === "string") return e.away;
+  if (e.away === true) return e.text || kept;
+  let job: ReturnType<typeof loadJobs>[number] | undefined;
+  try { job = loadJobs().find((j) => j.name === e.name); } catch { /* not known */ }
+  if (!job) return `${kept} What it said is in ${OUTPOST.name}.`;
+  return keptFromPhone(job.project) ? `${kept} ${KEPT_IN()}` : e.text || kept;
+}
 
 const ASK_TITLES: Record<string, string> = { plan: "Plan to approve", shell: "Shell command waiting", job: "New scheduled job", tool: "Connector call waiting" };
 const askTitle = (kind: string) => (kind === "question" ? `The ${CREW.quartermaster.name} has a question` : ASK_TITLES[kind] ?? "Decision needed");
@@ -252,8 +299,8 @@ const ENDED: Record<AskEnd, () => string> = {
   lapsed: () => "Lapsed: nobody answered it in time, so nothing was done.",
 };
 
-// A trigger whose runs keep failing: told of the first, then once a day while it goes on.
-const TELL_AGAIN_MS = 24 * 3_600_000;
+// A trigger whose runs keep failing: told of the first, then once a day while it goes on (the
+// scheduler's day for a failing job, and for the same reason: jobs.service.ts).
 
 function onCampEvent(e: CampEvent, { started, notified, pressed, triggers, out }: Bridge) {
   const cfg = phoneConfig();
@@ -271,10 +318,17 @@ function onCampEvent(e: CampEvent, { started, notified, pressed, triggers, out }
       if (was && !taken && got) out.send({ title: was.title, message: `${ENDED[askEnd(e)]()}\n\n${was.body}`, extra: { sequence_id: e.id, priority: 2 } }, { after: e.id, quiet: true });
     });
   } else if (e.type === "job" && e.outcome === "reported") {
-    out.send({ title: `${OUTPOST.name}: ${e.name}`, message: hushedJob(e.name) ? `It left a report. ${KEPT_IN()}` : e.text ?? "", extra: { tags: ["incoming_envelope"] } });
+    out.send({ title: `${OUTPOST.name}: ${e.name}`, message: jobSays(e, "It left a report."), extra: { tags: ["incoming_envelope"] } });
   } else if (e.type === "job" && e.outcome === "failed" && e.notify) {
-    // (Only a failure the scheduler marks: the first of a job's, then one a day while it keeps failing.)
-    out.send({ title: `${OUTPOST.name}: ${e.name} failed`, message: hushedJob(e.name) ? `It failed. ${KEPT_IN()}` : e.text || "It failed.", extra: { priority: 4, tags: ["warning"] } });
+    // (Only a failure the scheduler marks: the first of a job's, then one a day while it keeps
+    // failing. The day starts when ntfy has taken it: one it never took leaves the phone untold.)
+    const key = `job:${e.name}`;
+    untold.set(key, { flying: true, gaveUp: 0 });
+    out.send({ title: `${OUTPOST.name}: ${e.name} failed`, message: jobSays(e, "It failed."), extra: { priority: 4, tags: ["warning"] } }, { then: (got) => {
+      if (!got) return void untold.set(key, { flying: false, gaveUp: Date.now() });
+      untold.delete(key);
+      try { toldOnPhone(e.name); } catch (err) { failed("phone", err); }
+    } });
   } else if (e.type === "expedition_start" && e.source !== "job") started.set(e.id, { at: Date.now(), ...(e.by ? { by: e.by } : {}), thread: e.thread ?? e.id });
   else if (e.type === "expedition_end") {
     const s = started.get(e.id);
@@ -287,16 +341,23 @@ function onCampEvent(e: CampEvent, { started, notified, pressed, triggers, out }
     // (stopped is you, or the outpost closing, which isn't a failure.)
     const trigger = s.by?.startsWith("trigger:") ? s.by.slice("trigger:".length) : null;
     if (trigger && e.status !== "done" && e.status !== "stopped") {
-      const now = Date.now();
-      const t = triggers.get(trigger) ?? { times: 0, told: 0 };
+      const key = `trigger:${trigger}`;
+      const t = triggers.get(trigger) ?? { times: 0, bad: 0, told: 0 };
       t.times++;
+      t.bad++;
       triggers.set(trigger, t);
-      if (t.times > 1 && Math.abs(now - t.told) < TELL_AGAIN_MS) return;
-      t.told = now;
-      const run = t.times > 1 ? `\n\n(${t.times} runs this trigger started have failed in a row.)` : "";
-      return out.send({ title: `${OUTPOST.name}: ${w("expedition")} ${how}`, message: `Started by the trigger "${trigger}".\n\n${said}${run}`, extra: { priority: 4, tags: ["warning"] } });
+      if (held(key) || Math.abs(Date.now() - t.told) < TELL_AGAIN_MS) return;
+      untold.set(key, { flying: true, gaveUp: 0 });
+      const run = t.times > 1 ? `\n\n(${t.times} runs this trigger started have failed in a row.)`
+        : t.bad > 1 ? `\n\n(Runs this trigger starts have been failing on and off: ${t.bad} lately.)` : "";
+      return out.send({ title: `${OUTPOST.name}: ${w("expedition")} ${how}`, message: `Started by the trigger "${trigger}".\n\n${said}${run}`, extra: { priority: 4, tags: ["warning"] } }, { then: (got) => {
+        if (!got) return void untold.set(key, { flying: false, gaveUp: Date.now() });
+        untold.delete(key);
+        t.told = Date.now();
+      } });
     }
-    if (trigger && e.status === "done") triggers.delete(trigger);
+    // One that ends well ends the run of failures; what you were told stays for its day, as a job's does.
+    if (trigger && e.status === "done") { const t = triggers.get(trigger); if (t && (held(`trigger:${trigger}`) || Math.abs(Date.now() - t.told) < TELL_AGAIN_MS)) t.times = 0; else triggers.delete(trigger); }
     if (long) out.send({ title: `${OUTPOST.name}: ${w("expedition")} ${how}`, message: said, extra: { tags: ["tent"] } });
   }
 }
@@ -313,31 +374,50 @@ function onCampEvent(e: CampEvent, { started, notified, pressed, triggers, out }
 // A connection that has died without saying so (the machine slept, the network changed) would be
 // waited on for ever: ntfy sends a line every 45 seconds, so one that has said nothing for IDLE_MS
 // is closed and opened again.
+//
+// It reads the topic the settings name. When they change (or the phone is switched off, or on) the
+// request it's in is ended and the next is opened at once: the buttons on new notifications post
+// to the new reply topic, and a topic changed because it leaked must stop being listened to.
+//
+// A server that refuses the request (the topic needs a sign-in, the address is some other site) is
+// asked again far less often, and the feed says once that presses aren't being read.
 const IDLE_MS = 3 * 60_000;
+const REFUSED_MS = 10 * 60_000;
 const SEEN_MAX = 500;
-async function listen(answer: Answerer, stop: AbortSignal, pressed: Set<string>, o: BridgeOptions = {}) {
+const replyTopic = (cfg: Config | null) => (cfg ? `${cfg.server}/${cfg.topic}-reply` : "");
+async function listen(answer: Answerer, stop: AbortSignal, pressed: Set<string>, live: Live, o: BridgeOptions = {}) {
   const first = o.reconnectMs ?? 2000;
   let wait = first;
-  let from = "", last = "";      // the reply topic being read, and the last press read from it
+  let last = "";                  // the last press read from the topic being read
   const seen = new Set<string>(); // the presses already read, by ntfy's id
+  let refusedSaid = false;
   while (!stop.aborted) {
     const cfg = phoneConfig();
-    if (!cfg) { await sleep(30_000, stop); continue; }
-    const topic = `${cfg.server}/${cfg.topic}-reply`;
-    if (topic !== from) { from = topic; last = ""; seen.clear(); }
+    const topic = replyTopic(cfg);
+    if (topic !== live.topic) { live.topic = topic; last = ""; seen.clear(); wait = first; refusedSaid = false; }
     const conn = new AbortController();
     const end = () => conn.abort();
     stop.addEventListener("abort", end, { once: true });
+    live.drop = end;
+    const moved = () => replyTopic(phoneConfig()) !== topic;
     let idle: ReturnType<typeof setTimeout> | undefined;
     const heard = () => { clearTimeout(idle); idle = setTimeout(end, o.idleMs ?? IDLE_MS); idle.unref(); };
+    let refused = 0;
     try {
+      if (!cfg) { await sleep(30_000, conn.signal); continue; } // off: looked at again in a while, or as soon as it's switched on
       heard();
-      const res = await fetch(`${topic}/json?since=${encodeURIComponent(last || "all")}`, { signal: conn.signal });
-      if (!res.ok || !res.body) throw new Error(`ntfy answered ${res.status}`);
+      const res = await fetch(`${topic}/json?since=${encodeURIComponent(last || "all")}`, { signal: conn.signal, redirect: "manual" });
+      if (!res.ok || !res.body) {
+        void res.body?.cancel().catch(() => {});
+        if (res.status >= 300 && res.status < 500 && res.status !== 408 && res.status !== 429) refused = res.status;
+        throw new Error(`ntfy answered ${res.status}`);
+      }
       wait = first;
+      refusedSaid = false;
       let pending = "";
       const decoder = new TextDecoder();
       for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        if (moved()) break; // (settings changed by hand, with no event to say so: seen at ntfy's next line)
         heard();
         pending += decoder.decode(chunk, { stream: true });
         const lines = pending.split("\n");
@@ -365,7 +445,19 @@ async function listen(answer: Answerer, stop: AbortSignal, pressed: Set<string>,
       }
     } catch { /* dropped: try again */ }
     finally { clearTimeout(idle); stop.removeEventListener("abort", end); }
-    await sleep(wait, stop);
+    if (stop.aborted) return;
+    if (moved()) continue; // the settings name another topic (or none): that one, now
+    if (refused && !refusedSaid) {
+      refusedSaid = true;
+      emit({ type: "notice", who: "Phone", emoji: "📱", depth: 0, text: `Approve and Decline pressed on your phone aren't being read: the ntfy server answered ${refused} for the reply topic. Check the topic and the server in Settings, Phone.` });
+    }
+    // (The wait ends early when the settings change: live.drop is this wait's too.)
+    const pause = new AbortController();
+    const wake = () => pause.abort();
+    stop.addEventListener("abort", wake, { once: true });
+    live.drop = wake;
+    await sleep(refused ? o.refusedMs ?? REFUSED_MS : wait, pause.signal);
+    stop.removeEventListener("abort", wake);
     wait = Math.min(wait * 2, 60_000);
   }
 }
@@ -382,11 +474,21 @@ export const sleep = (ms: number, stop: AbortSignal) => new Promise<void>((ok) =
 
 // Mission control calls this once. Returns a function that stops it.
 export function startPhoneBridge(answer: Answerer, o: BridgeOptions = {}): () => void {
-  const bridge: Bridge = { started: new Map(), notified: new Map(), pressed: new Set(), triggers: new Map(), out: new Outbox(o.retryMs) };
+  const bridge: Bridge = { started: new Map(), notified: new Map(), pressed: new Set(), triggers: new Map(), out: new Outbox(o.retryMs), live: { topic: "", drop: () => {} } };
   const stop = new AbortController();
-  const off = onEvent((e) => onCampEvent(e, bridge));
-  void listen(answer, stop.signal, bridge.pressed, o);
+  const off = onEvent((e) => {
+    // The phone's settings changed: the reply stream moves to the topic they name now, and what
+    // was failing under the old ones is forgotten (what's waiting is sent the new way when its turn comes).
+    if (e.type === "changed" && e.what === "settings") {
+      if (replyTopic(phoneConfig()) === bridge.live.topic) return;
+      health = null;
+      untold.clear();
+      return bridge.live.drop();
+    }
+    onCampEvent(e, bridge);
+  });
+  void listen(answer, stop.signal, bridge.pressed, bridge.live, o);
   bridges++;
   let stopped = false;
-  return () => { if (stopped) return; stopped = true; bridges--; off(); stop.abort(); bridge.out.stop(); health = null; waiting = 0; };
+  return () => { if (stopped) return; stopped = true; bridges--; off(); stop.abort(); bridge.out.stop(); health = null; waiting = 0; untold.clear(); };
 }

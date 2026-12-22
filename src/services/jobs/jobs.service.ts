@@ -70,10 +70,12 @@ export type Job = {
   // later run's stamp stood over it (giveBackSlot).
   ahead?: Record<string, string>;
   handedBack?: { stamp: string; before?: string };
-  // failing: its runs have been failing: since when, how many in a row, and when you were last told
-  // of it by the system's notification (told) and on your phone (toldPhone): ranBadly. Gone once a
-  // run ends well, and when you save the job again.
-  failing?: { since: string; times: number; told?: string; toldPhone?: string };
+  // failing: its runs have been failing (ranBadly). since, times: the runs in a row that have, up
+  // to now (0: its last run went well). first, bad: since when it has been failing on and off, and
+  // how many runs have. told, toldPhone: when you were last told of it by the system's notification
+  // and on your phone. Gone when you save the job again, and once a run ends well a day after you
+  // were last told.
+  failing?: { since: string; times: number; first?: string; bad?: number; told?: string; toldPhone?: string };
   // scriptSkips: its script has had nothing for it: how (it printed nothing, or gave the job's skip
   // code), since when and how many runs in a row. Gone once the script prints something.
   scriptSkips?: { why: string; since: string; times: number };
@@ -249,39 +251,58 @@ export function tellJobProblems(tell: (name: string, problem: string) => void) {
 // ---------- How a job's runs have been going ----------
 // A job that fails on every run is in the inbox every time, but you're told of it away from the page
 // for the first failure only, then once a day for as long as it goes on: one broken job mustn't
-// become a notification every five minutes. What says so is kept on the job, so a restart, or the
-// watcher taking over, doesn't tell of it afresh. The system's notification and the phone are
-// counted apart: the watcher shows the one and has no phone, so a job that began failing while the
-// outpost was closed still reaches the phone with its first failure once the outpost is open.
-export const TELL_AGAIN_MS = 24 * 3_600_000;
+// become a notification every five minutes. Nor must one that fails on and off: a run that ends
+// well between two that fail doesn't make the next failure news again that day. What says so is
+// kept on the job, so a restart, or the watcher taking over, doesn't tell of it afresh. The
+// system's notification and the phone are counted apart: the watcher shows the one and has no
+// phone, so a job that began failing while the outpost was closed still reaches the phone with
+// its first failure once the outpost is open.
+//
+// "Once a day" is twenty hours: a daily job's run starts a little earlier or later each day (where
+// in the minute the clock's look falls, a wait behind another run, a restart, a laptop that woke
+// late), and a full day's wait would pass over every day it started sooner than the day before.
+export const TELL_AGAIN_MS = 20 * 3_600_000;
+// (A date that's ahead of the clock was written by a clock that has since been put back: it's no reason for silence.)
+const toldLately = (told: string | undefined, at: Date) => { const then = dateOf(told); return !!then && Math.abs(at.getTime() - then.getTime()) < TELL_AGAIN_MS; };
 // A run failed. times: how many in a row that makes. since: when the first of them started.
-// tell: whether this one is worth the system's notification. phone: whether it's worth the phone's,
-// which it can only be when there is one to hear it (`reaches`).
-export function ranBadly(name: string, at = new Date(), reaches = false): { times: number; since: string; tell: boolean; phone: boolean } {
+// bad, first: how many have failed, runs that went well between them or not, and since when.
+// tell: whether this one is worth the system's notification, which is then counted as shown.
+// phone: whether it's worth the phone's, which it can only be when there is one to hear it
+// (`reaches`); that one is counted when ntfy has taken it (toldOnPhone), not here.
+export function ranBadly(name: string, at = new Date(), reaches = false): { times: number; since: string; bad: number; first: string; tell: boolean; phone: boolean } {
   return changingJobs(() => {
     const jobs = loadJobs();
     const was = jobs.find((j) => j.name === name)?.failing;
-    const before = Number.isInteger(was?.times) && was!.times > 0 ? was!.times : 0;
+    const count = (n: unknown) => (Number.isInteger(n) && (n as number) > 0 ? (n as number) : 0);
+    const before = count(was?.times);
     const times = before + 1;
     const since = before && dateOf(was!.since) ? was!.since : at.toISOString();
-    // (A date that's ahead of the clock was written by a clock that has since been put back: it's no reason for silence.)
-    const due = (last?: string) => { const then = dateOf(last); return !then || Math.abs(at.getTime() - then.getTime()) >= TELL_AGAIN_MS; };
-    const tell = due(was?.told), phone = reaches && due(was?.toldPhone);
-    const told = tell ? at.toISOString() : was?.told, toldPhone = phone ? at.toISOString() : was?.toldPhone;
+    const bad = Math.max(count(was?.bad), before) + 1;
+    const first = was && dateOf(was.first) ? was.first! : since;
+    const tell = !toldLately(was?.told, at), phone = reaches && !toldLately(was?.toldPhone, at);
+    const told = tell ? at.toISOString() : was?.told;
     // (A run that failed wasn't skipped by its script: what the card says of its skips ends here.)
-    const now = ({ scriptSkips: _, ...j }: Job): Job => ({ ...j, failing: { since, times, ...(told ? { told } : {}), ...(toldPhone ? { toldPhone } : {}) } });
+    const now = ({ scriptSkips: _, ...j }: Job): Job => ({ ...j, failing: { since, times, first, bad, ...(told ? { told } : {}), ...(was?.toldPhone ? { toldPhone: was.toldPhone } : {}) } });
     if (jobs.some((j) => j.name === name)) saveJobs(jobs.map((j) => (j.name === name ? now(j) : j)));
-    return { times, since, tell, phone };
+    return { times, since, bad, first, tell, phone };
+  });
+}
+// The phone has the notification of a job's failure: ntfy took it (phone.service.ts). Until then
+// the phone hasn't been told, whatever was sent its way.
+export function toldOnPhone(name: string, at = new Date()) {
+  changingJobs(() => {
+    const jobs = loadJobs();
+    if (jobs.some((j) => j.name === name && j.failing)) saveJobs(jobs.map((j) => (j.name === name && j.failing ? { ...j, failing: { ...j.failing, toldPhone: at.toISOString() } } : j)));
   });
 }
 // A run ended well, or as far as its script goes: what the job remembers is brought up to date.
 // patch: what the run leaves on the job (its report, how far it has looked). script: how its
-// script went this time, when it has one: "output", or why it skipped. A run that ended well is
-// no longer failing; a script that printed something is no longer skipping. A run its script
-// skipped got no further than the script, so it isn't failing now, but it's no proof that what
-// failed is mended either: the count ends and when you were last told stays for its day, or a job
-// that skips on some runs and fails on the rest would be a notification every time it fails.
-// Nothing is written when nothing changes, which is most quiet runs. Returns the job's skips as they now stand.
+// script went this time, when it has one: "output", or why it skipped. A script that printed
+// something is no longer skipping. A run that ended well (or that its script skipped) ends the
+// count of runs that have failed in a row, and when you were last told stays for its day: a job
+// that fails on and off would otherwise be a notification every time it fails. Once that day is
+// over, a run that ends well leaves nothing of it. Nothing is written when nothing changes, which
+// is most quiet runs. Returns the job's skips as they now stand.
 export function ranWell(name: string, at: Date, o: { patch?: Partial<Job>; script?: string; ended?: boolean } = {}): Job["scriptSkips"] {
   return changingJobs(() => {
     const jobs = loadJobs();
@@ -291,9 +312,8 @@ export function ranWell(name: string, at: Date, o: { patch?: Partial<Job>; scrip
     const same = scriptSkips && scriptSkips.why === o.script && Number.isInteger(scriptSkips.times) && scriptSkips.times > 0;
     const skips = o.script === undefined ? scriptSkips : o.script === "output" ? undefined
       : { why: o.script, since: same ? scriptSkips.since : at.toISOString(), times: same ? scriptSkips.times + 1 : 1 };
-    const lately = (told?: string) => { const then = dateOf(told); return !!then && Math.abs(at.getTime() - then.getTime()) < TELL_AGAIN_MS; };
     const still = !failing ? undefined : o.ended === false ? failing
-      : skips && (lately(failing.told) || lately(failing.toldPhone)) ? { ...failing, times: 0 } : undefined;
+      : toldLately(failing.told, at) || toldLately(failing.toldPhone, at) ? { ...failing, times: 0 } : undefined;
     const now: Job = { ...rest, ...o.patch, ...(still ? { failing: still } : {}), ...(skips ? { scriptSkips: skips } : {}) };
     if (JSON.stringify(now) !== JSON.stringify(job)) saveJobs(jobs.map((j) => (j.name === name ? now : j)));
     return skips;

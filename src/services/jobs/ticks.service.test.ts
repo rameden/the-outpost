@@ -9,7 +9,7 @@ enterSandbox("ticks");
 const T = await import("./ticks.service.ts");
 const N = await import("./nightshift.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
-const { INBOX_PATH } = await import("./scheduler.service.ts");
+const { INBOX_PATH, cutOffHere } = await import("./scheduler.service.ts");
 const { setDrive } = await import("../outposts/settings.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
 after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
@@ -188,14 +188,15 @@ const jobsOnly = () => { resume(); resetLimitsForTests(); setDrive({ night: fals
 
 test("U16: a job that comes due while the outpost is closing says it wasn't started, once", () => {
   jobsOnly();
-  saveJobs([dueJob("at-closing")]);
+  saveJobs([dueJob("at-closing"), dueJob("cut-off")]);
+  cutOffHere.add("cut-off"); // its run was under way when the close came, and has said it was cut off (runJob): it isn't one that "wasn't started"
   markCampClosing(true);
   try {
     const fed = fedBy(() => { for (let i = 0; i < 4; i++) T.jobTick(); });
     assert.deepEqual(fed.jobs.map((j) => [j.name, j.outcome]), [["at-closing", "notice"]], "one line for four ticks");
     assert.match(fed.jobs[0].text, /^Scheduled job "at-closing" came due while the outpost was closing, so it wasn't started\. It's still due/);
     assert.equal(loadJobs()[0].lastRun, "2026-03-01T09:00:00.000Z", "its slot isn't used: it's still due at the next start");
-  } finally { markCampClosing(false); saveJobs([]); }
+  } finally { markCampClosing(false); saveJobs([]); cutOffHere.clear(); }
 });
 
 test("U16: while another process holds the scheduler's lock, the feed says who runs the jobs, once per holder", () => {
@@ -223,22 +224,29 @@ test("U16: a job that comes due again while its last run is still going says so 
     assert.deepEqual(fed.jobs.map((j) => [j.name, j.outcome]), [["slow", "notice"]], "one line for four ticks");
     assert.equal(fed.jobs[0].text, 'Scheduled job "slow" came due again before its last run had ended. It runs once more when that has.');
     assert.equal(loadJobs()[0].lastRun, "2026-03-01T09:00:00.000Z", "the slot is still to be run");
+    // A job that always outlasts its interval: its next run is still going at the slot after, and that isn't a line a run.
+    end(); await going; await new Promise((ok) => setImmediate(ok));
+    let endNext = () => {};
+    const next = new Promise<void>((ok) => { endNext = ok; });
+    enqueue({ label: "job:slow", run: () => next });
+    try { assert.deepEqual(fedBy(() => { for (let i = 0; i < 4; i++) T.jobTick(); }).jobs, [], "said once today already"); }
+    finally { endNext(); await next; await new Promise((ok) => setImmediate(ok)); }
   } finally { saveJobs([]); end(); await going; await new Promise((ok) => setImmediate(ok)); releaseScheduler(); }
 });
 
 test("U16: one that comes due again while its run is still waiting its turn says that, and not again when the run starts", async () => {
   jobsOnly();
-  saveJobs([dueJob("slow")]);
+  saveJobs([dueJob("queued")]);
   const { parallelLimit } = await import("../outposts/settings.service.ts");
   const ends: (() => void)[] = [], all: Promise<void>[] = [];
   const held = () => { const p = new Promise<void>((ok) => ends.push(ok)); all.push(p); return p; };
   for (let i = 0; i < parallelLimit(); i++) enqueue({ label: `busy-${i}`, run: held }); // everything that may run at once is running
   let started = false;
-  enqueue({ label: "job:slow", run: () => { started = true; return held(); } });         // so its last run waits its turn
+  enqueue({ label: "job:queued", run: () => { started = true; return held(); } });         // so its last run waits its turn
   try {
     assert.equal(started, false);
     const waiting = fedBy(() => { for (let i = 0; i < 3; i++) T.jobTick(); });
-    assert.deepEqual(waiting.jobs.map((j) => j.text), ['Scheduled job "slow" came due again while its last run was still waiting its turn. It runs once more when that one has ended.']);
+    assert.deepEqual(waiting.jobs.map((j) => j.text), ['Scheduled job "queued" came due again while its last run was still waiting its turn. It runs once more when that one has ended.']);
     ends[0](); await all[0]; await new Promise((ok) => setImmediate(ok));                  // room is made, and it starts
     assert.equal(started, true);
     assert.deepEqual(fedBy(() => { for (let i = 0; i < 3; i++) T.jobTick(); }).jobs, [], "the same run: it was said already");

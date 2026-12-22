@@ -52,3 +52,12 @@ test("a job whose script had nothing for it says which kind of nothing: its skip
   expect(screen.getByText(/^Its script printed nothing on its last 6 runs \(since .+\) and gave no skip code, so there was nothing to report\. If it should have had something, run the script by hand\.$/)).toBeTruthy();
   expect(screen.queryAllByText(/^Its script /)).toHaveLength(2);
 });
+
+test("a job that has been failing on and off, whose last run went well, says so quietly and not as a job that's failing", () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+  const first = new Date(Date.now() - 5 * 3_600_000).toISOString();
+  const S = { jobs: [row({ name: "flaky", failing: { since: first, first, times: 0, bad: 3 } })], triggers: [] } as unknown as CampState;
+  render(<Jobs S={S} refresh={() => {}} onOpenConversation={() => {}} />);
+  expect(screen.queryByText(/^Its last .*failed\.$/)).toBeNull();
+  expect(screen.getByText(/^Its last run went well\. 3 runs have failed since .+: what went wrong is in the inbox\.$/)).toBeTruthy();
+});

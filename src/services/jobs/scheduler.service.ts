@@ -28,7 +28,7 @@ import { maybeWriteWeeklyReview } from "../reports/weekly.service.js";
 import { campDir, campFile } from "../../config/paths.js";
 import { processName, processStart } from "../../utils/procstart.js";
 import { w } from "../crew/words.service.js";
-import { phoneReaches } from "../integrations/phone.service.js";
+import { KEPT_IN, keptFromPhone, phoneReaches } from "../integrations/phone.service.js";
 import type { Steering } from "../run/context.service.js";
 
 // Only one process runs scheduled jobs at a time, so mission control, `npm run watch`, and a
@@ -344,7 +344,9 @@ export function handBackLeftSlot(): boolean {
   return returnSlot(slot, true, "watcher");
 }
 // What a run that was stopped says. The outpost closing isn't you stopping it: that run comes back.
-const stoppedNote = () => (campClosing() ? "cut off: the outpost closed. It runs again when the outpost is back up." : "stopped by you");
+// (cutOffHere: the jobs this outpost's closing cut off, which have said so: ticks.service.ts doesn't then say they were never started.)
+export const cutOffHere = new Set<string>();
+const stoppedNote = (name: string) => { if (!campClosing()) return "stopped by you"; cutOffHere.add(name); return "cut off: the outpost closed. It runs again when the outpost is back up."; };
 
 // A run that didn't finish its job: what its inbox entry is headed (after the job's name) and the
 // line it opens with. What it did say comes below, but isn't its report: the next run isn't given
@@ -362,7 +364,10 @@ const UNFINISHED: Record<Exclude<AgentResult["status"], "done" | "stopped" | "er
 // What runJob runs a job's task with, and how it tells you of a report. A seam for the tests,
 // which stand in a result and see what would have been notified.
 // phone: whether a phone is there to hear of a failure (the outpost's server with one set up; never the watcher).
-export const jobRunner = { runExpedition, notify, phone: phoneReaches };
+export const jobRunner = { runExpedition, notify, phone: phoneReaches as (job: string) => boolean };
+// What a notification that leaves the outpost may say of a job's run (the `job` event's `away`):
+// its text, or for a job filed under a project marked confidential, only that it happened.
+const awayFor = (job: Pick<Job, "project">, did: string): { away: true | string } => ({ away: keptFromPhone(job.project) ? `${did} ${KEPT_IN()}` : true });
 
 // asked: you started this run yourself ("Run now", or by name from the terminal). A run you asked
 // for always happens; only a run that came due on its own can be skipped as having nothing to see.
@@ -408,7 +413,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     toInbox(`${dateTime(started)} · ${job.name}`, text);
     ranWell(job.name, started, { patch: { lastReport: text.slice(0, 3000), lastReportAt: started.toISOString(), ...seen } });
     jobRunner.notify(`${OUTPOST.name}: ${job.name}`, text);
-    emit({ type: "job", name: job.name, outcome: "reported", text });
+    emit({ type: "job", name: job.name, outcome: "reported", text, ...awayFor(job, "It left a report.") });
   };
   // The run failed, or didn't finish its job. It's in the inbox each time; you're told of it away
   // from the page (the system's notification, and the phone through `notify` on the event) the
@@ -416,11 +421,13 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
   const fail = (heading: string, entry: string, why: string) => {
     // (An inbox that can't be written is logged and no more: the feed and the notification still say it failed.)
     try { toInbox(`${dateTime(started)} · ${job.name} (${heading})`, entry); } catch (e) { failed(`job ${job.name}: its inbox entry`, e); }
-    let run = { times: 1, since: started.toISOString(), tell: true, phone: true };
-    try { run = ranBadly(job.name, started, jobRunner.phone()); } catch (e) { failed(`job ${job.name}`, e); } // can't be counted: told, rather than not
-    const text = run.times > 1 ? `${why}${/[.!?]$/.test(why.trim()) ? "" : "."} (${run.times} runs in a row have failed, since ${dateTime(run.since)}.)` : why;
+    let run = { times: 1, since: started.toISOString(), bad: 1, first: started.toISOString(), tell: true, phone: true };
+    try { run = ranBadly(job.name, started, jobRunner.phone(job.name)); } catch (e) { failed(`job ${job.name}`, e); } // can't be counted: told, rather than not
+    const more = run.times > 1 ? `${run.times} runs in a row have failed, since ${dateTime(run.since)}.`
+      : run.bad > 1 ? `It has been failing on and off: ${run.bad} runs have failed since ${dateTime(run.first)}.` : "";
+    const text = more ? `${why}${/[.!?]$/.test(why.trim()) ? "" : "."} (${more})` : why;
     if (run.tell) jobRunner.notify(`${OUTPOST.name}: ${job.name} failed`, text);
-    emit({ type: "job", name: job.name, outcome: "failed", text, ...(run.phone ? { notify: true } : {}) });
+    emit({ type: "job", name: job.name, outcome: "failed", text, ...(run.phone ? { notify: true, ...awayFor(job, "It failed.") } : {}) });
   };
   let outOfUsage = false; // the run itself said the plan is used up
   try {
@@ -429,7 +436,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     if (job.script?.trim()) {
       const ran = await runJobScript(job, signal, previousRun);
       if (signal?.aborted) {
-        emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
+        emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote(job.name) });
         return;
       }
       if (ran.kind === "failed") throw new Error(ran.why);
@@ -474,7 +481,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     });
     const result = await run.catch((err: any) => { outOfUsage = saysUsedUp(String(err?.message)); throw err; });
     if (result.status === "stopped") {
-      emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
+      emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote(job.name) });
       return; // a half-finished run isn't a report
     }
     // Only a run that finished is a report (or a quiet run). One that failed goes the way of a
@@ -505,7 +512,7 @@ export async function runJob(job: Job, signal?: AbortSignal, id?: string, opts: 
     }
     // Stopped under it by the outpost closing: not a failure of the job's, and it runs again.
     if (signal?.aborted && campClosing()) {
-      emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote() });
+      emit({ type: "job", name: job.name, outcome: "failed", text: stoppedNote(job.name) });
       return;
     }
     fail("failed", err.message, err.message);
@@ -532,7 +539,8 @@ export function dueJobs(): Job[] {
     tellJobProblems((name, problem) => {
       toInbox(`${dateTime(new Date())} · ${name} (check its schedule)`, problem);
       jobRunner.notify(`${OUTPOST.name}: ${name} can't run`, problem);
-      emit({ type: "job", name, outcome: "failed", text: problem, notify: true });
+      // (What's wrong is its schedule or its timezone, which says nothing of what the job does: it may leave.)
+      emit({ type: "job", name, outcome: "failed", text: problem, notify: true, away: true });
     });
   } catch (e) { failed("checking the jobs' schedules", e); }
   // The weekly review rides on this check: mission control's tick and the watcher's both come

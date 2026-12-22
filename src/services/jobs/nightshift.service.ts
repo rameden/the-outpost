@@ -48,6 +48,7 @@
 // too, saying it didn't run and why (watchNight): the outpost wasn't up, it was never idle, the
 // plan's limit was used up. The card and the Settings row say so, once for a run of such nights.
 
+import { failed } from "../../stores/errlog.store.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { posix } from "node:path";
 import { archiveDue } from "../memory/notearchive.service.js";
@@ -165,7 +166,8 @@ export function nightHeld(now = new Date(), o: { drive?: Drive; busy?: boolean; 
 const failedTries = new Map<string, number>();
 export function nightDone(day: string): boolean {
   const r = readRecord(day);
-  return !!r?.finished || Math.max(r?.tries ?? 0, failedTries.get(day) ?? 0) >= NIGHT_TRIES;
+  // (A night written up as never started isn't a night that was done: if its hours come round again, it runs.)
+  return (!!r?.finished && !r.missed) || Math.max(r?.tries ?? 0, failedTries.get(day) ?? 0) >= NIGHT_TRIES;
 }
 // What a failed shift says, for the page: whether it tries again, and how often it has.
 export function nightFailure(e: unknown, now = new Date()): { text: string; last: boolean } {
@@ -241,12 +243,13 @@ const WHY: Record<NightHeld | "down", string> = {
 const isHeld = (x: unknown): x is NightHeld => x === "busy" || x === "asked" || x === "limit" || x === "paused" || x === "failed";
 const hoursOf = (day: string, clock: string, next = false) => { const [y, m, d] = day.split("-").map(Number), at = minutes(clock); return new Date(y, m - 1, d + (next ? 1 : 0), Math.floor(at / 60), at % 60); };
 const missedFailed = new Set<string>(); // a record that couldn't be written is tried once per start, not once a minute
+let watchHere: NightWatch | null = null; // the watch, while its file can't be written: gone on, and the failure logged, once
 // Called every minute by the clock (ticks.service.ts) with what holds tonight's shift back, if
 // anything does. Returns the record of a night it has just written up as never started.
 export function watchNight(now = new Date(), held: ReturnType<typeof nightHeld> | "paused" = nightHeld(now)): NightRecord | null {
   const h = hours(drive());
-  if (!h.on) { if (existsSync(WATCH)) rmSync(WATCH, { force: true }); return null; } // switched off: the next time it's on counts from then
-  const kept = readJsonOr(WATCH, null) as Partial<NightWatch> | null;
+  if (!h.on) { watchHere = null; if (existsSync(WATCH)) rmSync(WATCH, { force: true }); return null; } // switched off: the next time it's on counts from then
+  const kept = watchHere ?? (readJsonOr(WATCH, null) as Partial<NightWatch> | null);
   const set = `${h.from}-${h.to}`;
   const was: NightWatch | null = kept && typeof kept.on === "string" && Number.isFinite(Date.parse(kept.on)) && typeof kept.hours === "string"
     ? { on: kept.on, hours: kept.hours, ...(typeof kept.day === "string" && DAY.test(kept.day) && isHeld(kept.why) ? { day: kept.day, why: kept.why, ...(typeof kept.at === "string" ? { at: kept.at } : {}) } : {}) } : null;
@@ -258,7 +261,10 @@ export function watchNight(now = new Date(), held: ReturnType<typeof nightHeld> 
     const stale = !watch.at || Math.abs(now.getTime() - Date.parse(watch.at)) >= SEEN_EVERY;
     if (watch.day !== tonight || watch.why !== why || stale) watch = { on: watch.on, hours: set, day: tonight, why, at: now.toISOString() };
   }
-  if (JSON.stringify(watch) !== JSON.stringify(was)) { mkdirSync(NIGHT_DIR, { recursive: true }); writeJsonAtomic(WATCH, watch); }
+  if (JSON.stringify(watch) !== JSON.stringify(was)) {
+    try { mkdirSync(NIGHT_DIR, { recursive: true }); writeJsonAtomic(WATCH, watch); watchHere = null; }
+    catch (e) { if (!watchHere) failed("the night shift's watch", e); watchHere = watch; } // kept here instead, and said once
+  }
 
   // The latest night whose hours are over.
   const day = [0, 1, 2].map((back) => dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back))).find((d) => hoursPast(d, now));
@@ -448,7 +454,10 @@ export function nightCard(all: NightRecord[] = nights()): NightCard | null {
     .sort((a, b) => staleRank(a) - staleRank(b) || a.date.localeCompare(b.date));
   const housekeeping = !ran || sameReport(ran.housekeeping, all.find((r) => r.seen && !r.missed)?.housekeeping) ? [] : ran.housekeeping ?? [];
   const bytes = housekeeping.reduce((n, f) => n + f.bytes, 0);
-  const notes = latest.missed && ran ? [...latest.notes, ...ran.notes] : latest.notes;
+  // The latest night's notes; with them, what the last night that ran left when the latest never
+  // started, and the line of each earlier night that never started: a night that follows doesn't take it away.
+  const before = unseen.filter((r) => r.missed && r !== latest).flatMap((r) => r.notes.slice(0, 1));
+  const notes = [...latest.notes, ...(latest.missed && ran ? ran.notes : []), ...before.slice(0, 3)];
   if (!tidied.length && !stale.length && !housekeeping.length && !notes.length) return null;
   return { day: latest.day, finished: latest.finished, nights: unseen.length, tidied, stale, housekeeping, frees: bytes ? size(bytes) : "", notes };
 }

@@ -66,6 +66,9 @@ export function Jobs({ S, refresh, onOpenConversation }: Panel & { onOpenConvers
                       {j.failing.times === 1 ? `That was ${when(j.failing.since)}.` : `The first of them was ${when(j.failing.since)}.`} What went wrong each time is in the inbox. While it goes on failing you're notified once a day, not every run.
                     </Banner>
                   )}
+                  {j.failing && !(j.failing.times > 0) && (j.failing.bad ?? 0) > 0 && (
+                    <div className="meta">Its last run went well. {j.failing.bad === 1 ? "One run has" : `${j.failing.bad} runs have`} failed since {when(j.failing.first ?? j.failing.since)}: what went wrong is in the inbox.</div>
+                  )}
                   {j.script && j.scriptSkips && j.scriptSkips.times > 0 && <div className="meta">{skipsLine(j.scriptSkips, !!j.noAgent)}</div>}
                   {j.script && j.scriptApproved === false && (
                     <Banner tone="bad" title="This script won't run." actions={<Button small onClick={() => act(j.name, "approve")}>Approve the script</Button>}>
