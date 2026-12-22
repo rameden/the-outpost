@@ -66,7 +66,8 @@ export type BrowserBookmark = { id: string; url: string; title: string; added: s
 export type BrowserBookmarks = { bookmarks: BrowserBookmark[] };
 
 // Who is acting on the page: you, or a crew member on their own tab (tab), from their first
-// browser tool call until 30 seconds after their last, or until their run ends.
+// browser tool call until 30 seconds after their last, or until their run ends. (With several at it at
+// once, the one on the tab in front, else the latest.)
 export type BrowserDriver = { kind: "you" } | ({ kind: "crew"; tab: string } & BrowserCrew);
 
 export type BrowserState = {
@@ -155,7 +156,7 @@ export type BrowserInput =
   | { kind: "text"; text: string };
 
 // POST /api/browser/driver: { take: true } takes the page from the crew member using it (or, with
-// tab, from the one whose tab that is); { take: false } gives it back. Answers with the state.
+// tab, from the run whose tab that is); { take: false } gives it back (tab: the one that was taken). Answers with the state.
 export type BrowserDriverRequest = { take: boolean; tab?: string };
 
 // Named events on GET /api/browser/stream, each with JSON data:

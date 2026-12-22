@@ -216,6 +216,8 @@ test("the crew: a tab of their own, the driver while they act, taking over and g
 
   // Closing their tab: they're not driving it any more, and they'd open a new one.
   await b.closeTab(tab.id);
+  assert.equal((b.browserState().driver as { tab?: string }).tab, other.tab.id, "(the other's still going)");
+  b.crewDone("artificer");
   assert.deepEqual(b.browserState().driver, { kind: "you" });
   await assert.rejects(b.crewText(pilot), /open one with browser_open first/);
   b.stopBrowser();

@@ -25,7 +25,7 @@ export const screenshot = (tab: string, full = false) => api<BrowserScreenshot>(
 // Answer the dialog a tab's page is showing: OK (with what was typed, for a prompt) or Cancel.
 export const answerDialog = (tab: string, accept: boolean, text?: string) => api<{ tab: BrowserTab }>("/api/browser/dialog", { tab, accept, ...(text !== undefined ? { text } : {}) });
 export const takeOver = (tab?: string) => api<BrowserState>("/api/browser/driver", tab ? { take: true, tab } : { take: true });
-export const giveBack = () => api<BrowserState>("/api/browser/driver", { take: false });
+export const giveBack = (tab?: string) => api<BrowserState>("/api/browser/driver", tab ? { take: false, tab } : { take: false });
 // Draw a tab at a fixed size or fitted to the panel, and light or dark (either or both).
 export const emulate = (tab: string, change: { size?: BrowserSize; scheme?: BrowserScheme }) => api<{ tab: BrowserTab }>("/api/browser/emulate", { tab, ...change });
 // The dev servers this outpost's terminals and the crew's commands have up, for the address bar.

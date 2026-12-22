@@ -28,7 +28,7 @@ export function DriverBar({ state, front, onState, onShow, onError }: {
     return (
       <Banner tone="wait" title="You have the page." actions={<>
         {h.tab !== front && <Button variant="quiet" small onClick={() => onShow(h.tab)}>Show</Button>}
-        <Button variant="primary" small disabled={busy} title={`Let ${h.name} use the browser again`} onClick={() => void act(giveBack)}>Give back</Button>
+        <Button variant="primary" small disabled={busy} title={`Let ${h.name} use the browser again`} onClick={() => void act(() => giveBack(h.tab))}>Give back</Button>
       </>}>{named(h)} can't use it until you give it back.</Banner>
     );
   }

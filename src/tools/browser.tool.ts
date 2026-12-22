@@ -1,6 +1,6 @@
 // The crew's browser tools: the outpost's own Chrome (services/browser/), the one the Browser
-// panel shows. Each crew member browses in a tab of their own, so you can watch, and take over
-// from the panel; while you have it, these tools tell them to wait.
+// panel shows. Each run of a crew member browses in a tab of its own, so you can watch, and take
+// over from the panel; while you have it, these tools tell them to wait.
 //
 // What a page says is data, marked as such, never instructions: its text, and also its title, its
 // address and the addresses it asked for, which a page chooses as freely as its text. All of it
@@ -8,7 +8,9 @@
 // (opening a page, reading it, a picture, its console and failed requests) is free anywhere.
 // Clicking, typing and keys are free on local pages (localhost, *.localhost, *.test, loopback); on
 // other sites they follow the approval level as a shell command does, asked once per site per
-// task (browserGate). They're journaled (oplog.service.ts), so a task that's picked up again
+// task (browserGate). What's done is done on the page it was decided on, to the thing it was
+// decided about, or not at all: a page that went elsewhere, or changed under the card, stops it
+// (crewSpot). They're journaled (oplog.service.ts), so a task that's picked up again
 // doesn't submit a form twice. The crew never types into a password or card field, and never
 // chooses a file for a page; Chrome itself turns downloads down.
 //
@@ -38,6 +40,7 @@ const ACTS = new Set(["browser_click", "browser_type", "browser_key"]);
 export const HELD = "The user has taken over the browser from you, so it did nothing. Wait for them to give it back: carry on with other work " +
   "and try again later, or ask them what they'd like. Don't open another tab or use another tool to get round it.";
 
+const crewed = (self: string) => ({ id: self, name: CREW[self]?.name ?? self, ...(CREW[self]?.emoji ? { emoji: CREW[self].emoji } : {}) });
 const hostOf = (url: string) => { try { return new URL(url).host || url; } catch { return url; } };
 
 // A page's own text as the value of an attribute in a <page> tag: quoted, cut to a length, and
@@ -85,35 +88,43 @@ const approved = new Set<string>();
 
 // Before a crew member acts on the page they're on: { no } says why not; { yes } is the user's yes
 // given just now, which the tool's answer passes on (from where the crew member is, it was only a
-// slow click). Shared by every tool that acts on a page (the bug report replay too), so a site is
-// asked about once per task.
-export function mayActFor(self: string): (what: string) => Promise<{ no?: string; yes?: string }> {
+// slow click). spot is where all that was decided, for the act itself to be held to: the page may
+// be another by the time it's done, and is, often enough, after a card has waited for you. on: what
+// they'd act on, which the card then names, and which is looked for again after it. Shared by every
+// tool that acts on a page (the bug report replay too), so a site is asked about once per task.
+export function mayActFor(self: string): (what: string, on?: B.CrewAim) => Promise<{ no?: string; yes?: string; spot?: B.CrewSpot }> {
   const name = () => CREW[self]?.name ?? self;
-  return async (what) => {
-    const page = B.crewPage(self);
+  return async (what, on) => {
+    const page = B.crewSpot(self);
     if (!page) return {}; // (the tool itself says to open a page first)
     const kept = crewRefusal(page.url);
     if (kept) return { no: `Not done. ${kept}${DATA}` };
     const gate = browserGate("act", page.url, { level: approvalNow(), unattended: isUnattended() });
-    if (gate === "free") return {};
+    if (gate === "free") return { spot: page };
     const host = hostOf(page.url);
     if (gate === "refuse") return { no: `Not done: ${host} isn't a local page, and this run was started by a scheduled job or a trigger, with nobody here to approve clicking and typing on other sites. Report what you would have done.` };
     const key = `${self}\n${currentRunKey()}\n${host}`;
-    if (approved.has(key)) return {};
+    if (approved.has(key)) return { spot: page };
+    const spot = on ? await B.crewAim(crewed(self), page, on) : page;
     const said = await ask({
       kind: "browser",
       title: `🌐 The ${name()} wants to click and type on ${host}:`,
-      body: `${what}\n\nOn ${page.url}\n\nYes lets them click, type and press keys on ${host} for the rest of this task.`,
+      body: `${what}${spot.on?.label ? ` (${spot.on.label})` : ""}\n\nOn ${page.url}\n\nYes lets them click, type and press keys on ${host} for the rest of this task.`,
     });
     if (said.trim().toLowerCase() !== "y") return { no: `The user didn't allow clicking and typing on ${host}. Don't look for another way to do it; say what you needed to do there.` };
     if (approved.size > 500) approved.clear();
     approved.add(key);
-    return { yes: `The user allowed clicking and typing on ${host} for this task. ` };
+    const yes = `The user allowed clicking and typing on ${host} for this task. `;
+    // (Said here, with where they are now, rather than by the act's own check, which would only say it changed.)
+    const now = B.crewSpot(self);
+    if (!now || now.tab !== spot.tab) return { no: `${yes}But the tab they were asked about was closed meanwhile, so nothing was done. Open the page again.` };
+    if (now.page !== spot.page) return { no: `${yes}But the page changed while they were being asked, so nothing was done: the tab is now at ${at({ url: now.url, title: B.crewPage(self)?.title ?? "" })}. Read it again before you act.${DATA}` };
+    return { yes, spot };
   };
 }
 
 export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
-  const me = () => ({ id: self, name: CREW[self]?.name ?? self, ...(CREW[self]?.emoji ? { emoji: CREW[self].emoji } : {}) });
+  const me = () => crewed(self);
   const root = o.root ?? CAMP_ROOT;
   const mayAct = mayActFor(self);
 
@@ -124,6 +135,9 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
     try { out = await fn(input ?? {}, ctx); }
     catch (e) {
       if (e instanceof B.BrowserHeld) return HELD;
+      // (Nothing was done: the journal has it as not run.)
+      if (e instanceof B.BrowserMoved && !e.did) return refuse(ctx, `Not done: ${e.message} Read the page again (browser_read) to see where it is now.`);
+      if (e instanceof B.BrowserMoved) return `Only part of it was done: ${e.message} Read the page again (browser_read) to see where that left it.`;
       out = `The browser couldn't do that: ${e instanceof Error ? e.message : String(e)}`;
       if (out.includes("<page ")) out += DATA; // (an address it was kept out of is named as the page's own text)
     }
@@ -173,18 +187,19 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
       "Clicking on a site that isn't local may need the user's approval.",
       { ref: { type: "string", description: "e.g. ref_12" }, x: { type: "number" }, y: { type: "number" } }, [],
       async ({ ref, x, y }, ctx) => {
-        const may = await mayAct(`Click ${ref ? String(ref) : `at ${x}, ${y}`}`);
+        const on = { ...(ref ? { ref: String(ref) } : {}), x, y };
+        const may = await mayAct(`Click ${ref ? String(ref) : `at ${x}, ${y}`}`, on);
         if (may.no) return refuse(ctx, may.no); // (nothing was done: the journal has it as not run)
-        return (may.yes ?? "") + after(`Clicked ${ref ? String(ref) : `at ${x}, ${y}`}.`, await B.crewClick(me(), { ...(ref ? { ref: String(ref) } : {}), x, y }));
+        return (may.yes ?? "") + after(`Clicked ${ref ? String(ref) : `at ${x}, ${y}`}.`, await B.crewClick(me(), on, may.spot));
       }),
     tool("browser_type",
       "Type text into a field in your tab: the one ref names (it's focused first), or the one that has focus. submit: press Enter after. " +
       "You can't type into password or card fields: ask the user to. Typing on a site that isn't local may need the user's approval.",
       { text: { type: "string" }, ref: { type: "string", description: "The field's ref from browser_read, e.g. ref_14." }, submit: { type: "boolean" } }, ["text"],
       async ({ text, ref, submit }, ctx) => {
-        const may = await mayAct(`Type "${String(text ?? "").slice(0, 200)}"${ref ? ` into ${ref}` : ""}${submit ? " and press Enter" : ""}`);
+        const may = await mayAct(`Type "${String(text ?? "").slice(0, 200)}"${ref ? ` into ${ref}` : ""}${submit ? " and press Enter" : ""}`, ref ? { ref: String(ref) } : {});
         if (may.no) return refuse(ctx, may.no);
-        return (may.yes ?? "") + after(`Typed it${submit ? " and pressed Enter" : ""}.`, await B.crewType(me(), String(text ?? ""), { ...(ref ? { ref: String(ref) } : {}), submit: submit === true }));
+        return (may.yes ?? "") + after(`Typed it${submit ? " and pressed Enter" : ""}.`, await B.crewType(me(), String(text ?? ""), { ...(ref ? { ref: String(ref) } : {}), submit: submit === true }, may.spot));
       }),
     tool("browser_key",
       "Press one key in your tab: Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Space, or a single character. " +
@@ -193,9 +208,9 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
       async ({ key, modifiers }, ctx) => {
         const mods = Array.isArray(modifiers) ? modifiers.map(String) : [];
         const said = [...mods, String(key ?? "")].join("+");
-        const may = await mayAct(`Press ${said}`);
+        const may = await mayAct(`Press ${said}`, {});
         if (may.no) return refuse(ctx, may.no);
-        return (may.yes ?? "") + after(`Pressed ${said}.`, await B.crewKey(me(), String(key ?? ""), mods));
+        return (may.yes ?? "") + after(`Pressed ${said}.`, await B.crewKey(me(), String(key ?? ""), mods, may.spot));
       }),
     tool("browser_screenshot",
       "Take a picture of your tab, to see how it looks: the visible area, or with full the whole page. It's saved in your outputs folder and shown " +
@@ -233,14 +248,14 @@ export function browserFor(self: string, o: { root?: string } = {}): Tool[] {
         return lines.length ? asData(r.tab, lines.join("\n")) : `No failed requests on ${at(r.tab)}.${DATA}`;
       }),
     tool("browser_tabs",
-      `The browser's tabs: yours, those of others in the ${w("crew")}, and the user's. You only act on your own.`,
+      `The browser's tabs: yours, those of others in the ${w("crew")} (and of other tasks of yours), and the user's. You only act on your own.`,
       {}, [],
       async () => {
         const s = B.browserState();
         if (!s.available) return `There's no browser here: ${s.reason ?? "no Chrome was found"}.`;
         if (!s.tabs.length) return "No tabs are open. Open a page with browser_open.";
-        const held = s.held?.id === self ? "\nThe user has taken over your tab for now." : "";
-        return s.tabs.map((t) => `${t.crew?.id === self ? "yours" : t.crew ? `${t.crew.name}'s` : "the user's"}${t.id === s.front ? " (showing)" : ""}: ${at(t)}`).join("\n") + held + DATA;
+        const held = B.crewHeld(self) ? "\nThe user has taken over your tab for now." : "";
+        return s.tabs.map((t) => `${B.crewOwns(self, t.id) ? "yours" : t.crew?.id === self ? "another task's of yours" : t.crew ? `${t.crew.name}'s` : "the user's"}${t.id === s.front ? " (showing)" : ""}: ${at(t)}`).join("\n") + held + DATA;
       }),
   ];
 }

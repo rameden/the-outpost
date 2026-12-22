@@ -373,7 +373,7 @@ test("a crew member's tab wears their mark; while they use it you watch, and Tak
 
   fireEvent.click(screen.getByRole("button", { name: "Give back" }));
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Give back" })).toBeNull());
-  expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: false } });
+  expect(posts.at(-1)).toEqual({ path: "/api/browser/driver", body: { take: false, tab: "tp" } });
 });
 
 test("a page's dialog is shown above it in the page's own words, as text; OK or Cancel answers it, and a prompt takes what you type", async () => {

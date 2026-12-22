@@ -73,7 +73,7 @@ export const browserRoutes: Route[] = [
   post("/api/browser/bookmarks/remove", { id: sent }, ({ res, body }) => send(res, 200, changed(removeBookmark(body.id))), { localOnly: true }),
   post("/api/browser/bookmarks/move", { id: sent, to: sent }, ({ res, body }) => send(res, 200, changed(moveBookmark(body.id, body.to))), { localOnly: true }),
   // { take: true, tab? }: take the page from the crew member using it; { take: false }: give it back (BrowserDriverRequest).
-  post("/api/browser/driver", { take: sent, tab: sent }, ({ res, body }) => send(res, 200, body.take === true ? takeOver(body.tab) : giveBack()), { localOnly: true }),
+  post("/api/browser/driver", { take: sent, tab: sent }, ({ res, body }) => send(res, 200, body.take === true ? takeOver(body.tab) : giveBack(body.tab)), { localOnly: true }),
   // Bug reports (src/shared/bugreport.ts): record what you do on a tab, then keep it as a report.
   post("/api/browser/record/start", { tab: sent }, async ({ res, body }) => send(res, 200, { recording: await startRecording(body.tab) }), { localOnly: true }),
   post("/api/browser/record/note", { tab: sent, text: sent, wrong: sent }, ({ res, body }) => send(res, 200, { recording: noteRecording(body.tab, body.text, body.wrong) }), { localOnly: true }),

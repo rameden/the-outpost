@@ -55,7 +55,7 @@
 
 import type { BrowserCrew } from "../../shared/browser.js";
 import type { BugReport, StepLocator } from "../../shared/bugreport.js";
-import { BrowserHeld, crewDriver, crewLogs, crewOpen, crewPage, sensitiveField, tabDriver, type FieldInfo } from "./browser.service.js";
+import { BrowserHeld, crewDriver, crewLogs, crewOpen, crewPage, crewSpot, sensitiveField, tabDriver, type FieldInfo } from "./browser.service.js";
 import { failuresOf, requestLine, stepLine } from "./bugreport.service.js";
 import { actExpression, focusInFrameExpression, sayLocator, setFocusedExpression } from "./locators.service.js";
 
@@ -216,16 +216,33 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
     try { return await p; } finally { asking += Date.now() - t; stepBegan += Date.now() - t; }
   };
   const wait = (ms: number) => guard(() => pause(ms));
+  // The site the step in hand was allowed at (gate). A step waits for its thing to be there, and the
+  // tab can be somewhere else by then: another site is asked about before anything is done to it, and
+  // straight before a click or a key, nothing is done on one that wasn't.
+  let allowed: string | undefined;
+  const siteNow = () => { const url = crewSpot(who.id)?.url ?? ""; return hostOf(url) || url; };
+  const elsewhere = () => (allowed !== undefined && siteNow() !== allowed ? `The tab went on to ${siteNow() || "a page that has no site"} before it could be done.` : undefined);
+  const gated = async (did: string): Promise<string | undefined> => {
+    if (!o.gate) return undefined;
+    for (let tries = 0; tries < 3; tries++) {
+      allowed = siteNow();
+      const no = await asked(o.gate(did));
+      if (no) return no;
+      if (!elsewhere()) return undefined;
+    }
+    return "The page kept going from site to site, so the step wasn't done.";
+  };
   // The crew member's tab, every call to it guarded.
   const driver = async (): Promise<Driver> => {
-    const d = await guard(() => crewDriver(who));
+    const d = await guard(() => crewDriver(who, elsewhere));
     hadTab = true;
     // (A click and a key are the step itself: let land.)
-    return { send: (method, params) => guard(() => d.send(method, params)), tab: d.tab, clickAt: (x, y) => acts(() => d.clickAt(x, y)), press: (key, mods, code) => acts(() => d.press(key, mods, code)), settle: (ms, gap) => guard(() => d.settle(ms, gap)) };
+    return { send: (method, params) => guard(() => d.send(method, params)), tab: d.tab, here: d.here, clickAt: (x, y) => acts(() => d.clickAt(x, y)), press: (key, mods, code) => acts(() => d.press(key, mods, code)), settle: (ms, gap) => guard(() => d.settle(ms, gap)) };
   };
   // Asked of the page in a world of the replay's own, made again when the page is another document.
   let world: number | undefined;
-  const inPage = async (d: Driver, expression: string): Promise<any> => {
+  // (once: it does something, so it's done in the document it was just looked for in, or not at all.)
+  const inPage = async (d: Driver, expression: string, once = false): Promise<any> => {
     for (let again = false; ; again = true) {
       try {
         if (world === undefined) {
@@ -235,7 +252,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         return await d.send("Runtime.evaluate", { expression, contextId: world, returnByValue: true, awaitPromise: true });
       } catch (e) {
         world = undefined;
-        if (again || e instanceof Cut) throw e;
+        if (again || once || e instanceof Cut) throw e;
       }
     }
   };
@@ -305,7 +322,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
       }
       // (A report from outside always starts on its own first page, never on what the tab was showing.)
       if (!opened && (from > 1 || named)) { await open(s.url); opened = true; }
-      const no = o.gate ? await asked(o.gate(did)) : undefined;
+      const no = await gated(did);
       if (no) { out.stopped = { n: s.n, kind: "refused", why: no }; break; }
       const d = await driver();
       opened = true;
@@ -358,13 +375,17 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         const no = await stranger(after);
         if (no && after && out.steps.at(-1)?.n === s.n) out.steps.pop(); // (said once, as the step it stopped at)
         if (no) out.stopped = { n: s.n, kind: "refused", why: after ? `${no} It wasn't there before this step, which was done; the replay stops here.` : `${no} The step wasn't done.`, ...(after ? { ran: "yes" as const } : {}) };
-        return !!no;
+        if (no || after || !elsewhere()) return !!no;
+        // (It's on a site that may be acted on, but not the one this step was allowed at.)
+        const refused = await gated(did);
+        if (refused) out.stopped = { n: s.n, kind: "refused", why: refused };
+        return !!refused;
       };
       if (await strange()) break;
       type Acted = { found: boolean; by?: string; many?: number; moved?: boolean; x?: number; y?: number; shown?: boolean; covered?: string; out?: boolean; frame?: boolean; self?: boolean; has?: boolean; field?: FieldInfo; value?: string; wrong?: string };
       const once = async (what: Parameters<typeof actExpression>[1], value?: unknown) => {
         const target = (s as { target?: StepLocator }).target;
-        const r = await inPage(d, actExpression(target!, what, value));
+        const r = await inPage(d, actExpression(target!, what, value), what !== "point");
         return (r?.result?.value ?? { found: false }) as Acted;
       };
       // The thing is waited for until it's found and ready for what's done to it: showing, for a
@@ -372,18 +393,22 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
       // has its data, or is under a notice that goes away, is there before it can be clicked).
       // (Nothing is done to a thing that isn't ready, so looking again does it once at most.)
       const showing = (r: Acted) => !!r.shown;
-      // (For a report from outside, asking that does something (the keyboard given, a choice made,
-      // a scroll) is done only once the thing is there and the tab and its frames have just been
-      // read: until then it's only looked for.)
+      // (Asking that does something (the keyboard given, a choice made, a scroll) is done only once
+      // the thing is there and where the tab is has just been read, with its frames for a report
+      // from outside: until then it's only looked for.)
       const act = async (what: Parameters<typeof actExpression>[1], value: unknown, ready: (r: Acted) => boolean) => {
-        const until = Date.now() + FIND_MS;
+        let until = Date.now() + FIND_MS;
+        // (Its thing may have turned up on another site than the step was allowed at: asked about, and looked for again.)
+        const moved = async () => { const went = !!elsewhere(); if (await strange()) throw new Halt(); if (went) until = Date.now() + FIND_MS; return went; };
         for (;;) {
-          if (named && what !== "point") {
+          d.here();
+          if (what !== "point") {
             const seen = await once("point").catch((e) => { if (e instanceof Cut || Date.now() >= until) throw e; return { found: false } as Acted; });
             if (!seen.found) { if (Date.now() >= until) return seen; await wait(100); continue; }
-            if (await strange()) throw new Halt();
+            if (await moved()) continue;
           }
           const r = await once(what, value).catch((e) => { if (e instanceof Cut || Date.now() >= until) throw e; return { found: false } as Acted; }); // (a page between two documents can't answer)
+          if (what === "point" && r.found && elsewhere() && await moved()) continue;
           if ((r.found && (ready(r) || r.wrong)) || Date.now() >= until) return r;
           await wait(100);
         }
@@ -444,7 +469,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
         const now = await act("point", undefined, () => true);
         if (now.found && now.has && now.field?.tag !== "div" && now.value !== undefined && now.value !== s.text && /^(input|textarea)$/.test(now.field?.tag ?? "")) {
           if (await strange() || await inFrame("What was typed wasn't set again.")) break;
-          await inPage(d, setFocusedExpression(s.text));
+          await inPage(d, setFocusedExpression(s.text), true);
         }
       } else if (s.kind === "select") {
         ran = "unknown"; // (chosen by the asking itself, once it's showing)
@@ -483,7 +508,7 @@ export async function replayReport(who: BrowserCrew, report: BugReport, o: Repla
           if (!r.found) { lost(); break; }
           if (!r.shown) { hidden("it couldn't be scrolled"); break; }
         } else if (await strange()) break;
-        else await acts(() => inPage(d, `window.scrollTo(${Number(s.x) || 0}, ${Number(s.y) || 0})`));
+        else await acts(() => inPage(d, `window.scrollTo(${Number(s.x) || 0}, ${Number(s.y) || 0})`, true));
       }
       ran = "yes";
       out.steps.push({ n: s.n, did, ok: true, ...(said ? { said } : {}) });
