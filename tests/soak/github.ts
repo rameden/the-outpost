@@ -1,7 +1,7 @@
 // The stand-in GitHub the soak's outpost talks to, through the stand-in gh (gh.mjs).
 //
 // It holds a few repositories, each with issues and the outpost's own pull requests, and answers
-// the calls the outpost makes of gh while nobody is watching: `gh issue list` (a github-issue
+// the calls the outpost makes of gh while nobody is watching: `gh api repos/…/issues` (a github-issue
 // trigger), `gh api graphql` with the pull-request search (pulls.service.ts, which the github-pr
 // triggers read; teampulls asks the same way), `gh pr view` (the watch on the crew's worktrees).
 // The soak changes it on a timetable: an issue labelled, a comment left, a commit pushed. Each of
@@ -58,7 +58,7 @@ export async function startGithub(dir: string, o: { me?: string; log?: (line: st
     number: p.number, title: p.title, url: `https://github.com/${r.name}/pull/${p.number}`, state: "OPEN", isDraft: false,
     createdAt: p.opened, mergedAt: null, headRefName: p.branch, headRefOid: p.head, reviewDecision: null, mergeable: "MERGEABLE",
     repository: { nameWithOwner: r.name },
-    comments: { nodes: p.comments.map((c) => ({ author: { login: c.who, __typename: "User" }, createdAt: c.at, body: c.body })) },
+    comments: { nodes: p.comments.map((c) => ({ author: { login: c.who, __typename: "User" }, authorAssociation: "COLLABORATOR", createdAt: c.at, body: c.body })) },
     reviews: { nodes: [] }, reviewThreads: { nodes: [] },
     commits: { nodes: p.pushes.map((at) => ({ commit: { committedDate: at } })) },
     latest: { nodes: [{ commit: { statusCheckRollup: null } }] },
@@ -79,12 +79,12 @@ export async function startGithub(dir: string, o: { me?: string; log?: (line: st
       // What it was shown, for check.ts: each pull request, the head it was at, and the comments on it.
       return { code: 0, stdout: JSON.stringify({ data: { viewer: { login: me }, search: { nodes } } }), items: shown.map(({ r, p }) => ({ pr: `${r.name}#${p.number}`, head: p.head.slice(0, 12), comments: p.comments.map((c) => c.token) })) };
     }
-    if (a === "issue" && b === "list") {
+    if (a === "api" && /^repos\/\{owner\}\/\{repo\}\/issues\?/.test(b)) {
       const r = repoAt(cwd);
       if (!r) return { code: 1, stderr: "none of the git remotes configured for this repository point to a known GitHub host\n" };
-      const label = args[args.indexOf("--label") + 1];
-      const list = r.issues.filter((i) => !label || i.labels.includes(label));
-      return { code: 0, stdout: JSON.stringify(list.map((i) => ({ number: i.number, title: i.title, body: i.body, url: `https://github.com/${r.name}/issues/${i.number}`, updatedAt: i.updated }))), items: list.map((i) => ({ issue: `${r.name}#${i.number}`, token: i.token })) };
+      const asked = new URLSearchParams(b.split("?")[1]), label = asked.get("labels");
+      const list = Number(asked.get("page") ?? 1) > 1 ? [] : r.issues.filter((i) => !label || i.labels.includes(label));
+      return { code: 0, stdout: JSON.stringify(list.map((i) => ({ number: i.number, title: i.title, body: i.body, html_url: `https://github.com/${r.name}/issues/${i.number}`, updated_at: i.updated, user: { login: me }, author_association: "OWNER" }))), items: list.map((i) => ({ issue: `${r.name}#${i.number}`, token: i.token })) };
     }
     if (a === "pr" && b === "view") return { code: 1, stderr: "no pull requests found for branch\n" };
     return { code: 1, stderr: `soak: the stand-in GitHub doesn't answer \`gh ${args.slice(0, 3).join(" ")}\`\n` };

@@ -134,7 +134,7 @@ test("your checks run by themselves after a quest changes files in that folder",
   }));
   assert.match(out, new RegExp(`Automatic checks in ${L}`));
   assert.match(out, /✓ test -f app\.txt/);
-  assert.match(out, /✗ grep -q NEVER app\.txt\nExit code 1/);
+  assert.match(out, /✗ grep -q NEVER app\.txt\n  Exit code 1/);
   setLinkVerify(link.name, []);
   git(repo, "checkout", "-q", "app.txt");
 });

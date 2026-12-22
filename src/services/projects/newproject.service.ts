@@ -33,7 +33,7 @@ import { campMode, godOn, sandboxOn } from "../../tools/tools.tool.js";
 import { w } from "../crew/words.service.js";
 import { CREW } from "../crew/crew.service.js";
 import { gitRunner, isGitCut } from "../../utils/gitrun.js";
-import { currentSignal } from "../run/context.service.js";
+import { currentSignal, wouldHaveAsked } from "../run/context.service.js";
 import { CAMP, SKILLS } from "../../config/paths.js";
 
 // Where new projects go: beside the outposts, in a folder of this outpost's own.
@@ -190,6 +190,7 @@ export async function agreeCommands(link: Link, want: { checks?: unknown[]; setu
   if (!asked.length) return lines.join("\n");
   const labels = cap(asked.map((x) => x.label).join(" and "));
   if (campMode.unattended) {
+    wouldHaveAsked("shell", asked.flatMap((x) => x.list).join("\n"));
     lines.push(`${labels}: not set, because nobody is here to agree to commands the ${w("camp")} would run by itself. Say in your summary which you'd suggest, so the user can add them on the project's page.`);
     return lines.join("\n");
   }

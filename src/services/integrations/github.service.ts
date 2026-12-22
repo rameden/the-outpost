@@ -31,6 +31,15 @@ export type GithubStatus =
   | { available: true; accounts: GithubAccount[]; login: string | null; pinned: boolean; signedOut: boolean }
   | { available: false; reason: string };
 
+// ---------- Who counts as one of the repository's own ----------
+// Whoever owns the repository, its organisation's members, and the collaborators given access to it,
+// by the authorAssociation GitHub gives with a comment, a review or an issue. A contributor, a
+// first-timer or anyone else isn't, and nor is anyone GitHub didn't say it of. It's the one rule for
+// whose words may start work with nobody watching (triggers.service.ts) and whose comments are
+// studied for a project's rules (prstudy.service.ts).
+const REVIEWERS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+export const isReviewer = (association: unknown): boolean => REVIEWERS.has(String(association ?? "").toUpperCase());
+
 // ---------- Running gh ----------
 // Every place the camp runs the GitHub CLI goes through here: the same program (CAMP_GH points at
 // another gh; the tests use a stand-in), the same environment (it never stops to ask, pages

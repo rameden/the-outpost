@@ -55,7 +55,7 @@ npm run headless -- --json --approve-plan --worktree web "Fix the flaky date tes
 echo "Tidy the README" | npm run headless -- --agent scribe -
 ```
 
-- `--approve-plan` approves the plan; nothing else is approved for you. Shell commands run only if your allow-list or the sandbox lets them, and each decline is listed.
+- `--approve-plan` approves the plan; nothing else is approved for you. Shell commands run only if your allow-list or the sandbox lets them, and each decline is listed. The folder's checks and hooks run in the sandbox, or not at all where there is none.
 - `--json` prints one object at the end (`id`, `status`, `text`, `costUsd`, `changed`, `worktrees`, `declined`); progress goes to stderr.
 - `--project <id>`, `--worktree <link>` and `--agent <name>` work as they do in the page.
 - Exit codes: 0 finished, 1 failed or refused, 2 stopped short (budget, turn limit, cut off).

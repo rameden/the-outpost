@@ -32,6 +32,7 @@ import { prStates } from "../projects/pulls.service.js";
 import { askGit, git, linkedRepos, removeWorkspace, tryGit } from "../projects/repos.service.js";
 import { allTurns, compactThreads, threadLines } from "../../stores/threads.store.js";
 import { campMode, type Tool } from "../../tools/tools.tool.js";
+import { wouldHaveAsked } from "../run/context.service.js";
 import { canon } from "../../utils/platform.js";
 import { ignoredFiles, nameFiles } from "../../utils/ignoredfiles.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
@@ -328,6 +329,7 @@ export const housekeeping: Tool = {
     }
     if (action !== "clean") return `Unknown action "${action}". Use "report" or "clean".`;
     if (!(STEPS as readonly string[]).includes(step)) return `Give the step to clean: one of ${STEPS.join(", ")}.`;
+    if (campMode.unattended) wouldHaveAsked("tool", `Clean up: ${step}`);
     if (campMode.unattended) return "Not done: this run was started by a scheduled job or a trigger, and nobody is here to approve a clean-up. Report what could be cleaned instead.";
     // Worked out afresh: what's approved is what's there now.
     const [found] = await findings(step as Step);

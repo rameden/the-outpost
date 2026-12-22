@@ -35,6 +35,8 @@ const DRAWER_WINDOW_MS = 6 * 3_600_000;
 // camp goes down in between, the next start writes the second line itself, as "interrupted"
 // (closeCutOff), and a reply to it becomes a resume: the agent gets what the feed recorded of that
 // run instead of a final answer. (A "running" line nothing has closed reads the same way.)
+// ✓ passed. ✗ failed. ⚠ failing as it was before the work. ⊘ not run, or stopped by the sandbox.
+export type CheckRan = { mark: "✓" | "✗" | "⚠" | "⊘"; command: string };
 export type Turn = { thread: string; expedition: string; agent: string; direct: boolean; time: string; task: string; reply: string; status: string;
   workspaces?: Record<string, Workspace>;
   links?: string[];   // linked folders attached along the way, beyond its project's own
@@ -61,6 +63,9 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // carriedOnBy: the later run that took this one up where it ended (its Resume, or a reply that
   // picked it up), so it isn't resumed a second time (runchain.store.ts, carryOn).
   carriedOnBy?: string;
+  // checks: the project's checks after this run's last change to each folder, and how each ended, as
+  // the camp ran them (verify.service.ts). A pull request's description lists these.
+  checks?: Record<string, CheckRan[]>;
   // choices: what was offered at the end of this run for the user to pick from with a button (choices.service.ts).
   choices?: ChoicesOffer };
 

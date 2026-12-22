@@ -1,6 +1,7 @@
 // The Expedition: one run of the Quartermaster's state, and how it crosses a restart, a Stop and a
 // Resume on the plan's board (planboard.store.ts). Plain functions of the record: the tools that
 // change it (submit_plan, dispatch, start_project) close over it in quartermaster.service.ts.
+import type { CheckRan } from "../../stores/threads.store.js";
 import { ROSTER } from "../../config/roster.js";
 import type { CrewId } from "../crew/crew.service.js";
 import { readSession } from "../memory/memory.service.js";
@@ -22,12 +23,13 @@ import { forgetBoard, saveBoard, type KeptReview, type KeptSession, type SavedBo
 // one picked its plan up from, oldest first: their changes are this work's too, and are reviewed
 // with it. These (and full and authors) cross a restart on the board (planboard.store.ts, review),
 // as do where each step's transcript was kept (sessions) and who was named (carrySessions).
+// checks: each folder's checks after the last change to it, and how each ended (verify.service.ts), for the run's turn.
 // out: how many quests this run has out now. linked: folders this run linked itself (start_project),
 // kept with the conversation so its next turns have them too.
 export type Expedition = { planApproved: boolean; job?: string; parked?: { text: string; ask: string }; thread?: string; id?: string; project?: string; shown?: string;
   board?: PlanBoard; reviewed?: boolean; authors?: Set<string>; full?: boolean; // full: a {quest} went out that wasn't sent as a small change
   earlier?: string[];
-  unchecked?: Map<string, string[]>; out?: number; linked?: string[];
+  unchecked?: Map<string, string[]>; checks?: Map<string, CheckRan[]>; out?: number; linked?: string[];
   // What each plan step's {member} had in front of them when they finished it (their transcript),
   // so a fix to that step goes back to whoever did it, with it (dispatch's "follows"). file: where
   // that transcript was kept (memory.service.ts, recordSession), which crosses a restart on the board;
@@ -52,7 +54,7 @@ export type Reentry = { enter: <R>(fn: () => R) => R; steering?: Steering;
   sent: Map<number, { who: string; task: string; size?: string }>; again: Set<number>;
   out: Set<Promise<void>>; closed?: boolean; late: string[] };  // repositories a dispatch was held for because a pull request in them can't be read (not linked): held once each
 // What one {quest} needs of the run that sent it (quartermaster.service.ts, sendQuest).
-export type QuestHome = Pick<Expedition, "job" | "unchecked" | "reviewed" | "authors" | "earlier" | "carrying">;
+export type QuestHome = Pick<Expedition, "job" | "unchecked" | "checks" | "reviewed" | "authors" | "earlier" | "carrying">;
 
 // A plan stands (approved now, or held earlier and started now). A revised plan keeps as done the
 // steps that are in it unchanged (same number, same words) and had finished under the last one.
