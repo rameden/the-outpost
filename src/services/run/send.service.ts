@@ -326,6 +326,18 @@ export function steerRun(id: string, text: string): { id: string; carried?: true
   return { id: w.id, ...(late ? { carried: true as const } : {}) };
 }
 
+// Say a message that waits in the queue to a run that's working, now, and take it off the queue:
+// one step, so it's never said and still waiting to run as well (the status stack's Steer now).
+// What the run can't take is refused as steerRun refuses it, and the message stays where it was.
+export function steerQueued(id: string, run: string): { id: string; carried?: true } {
+  const w = queuedWork().find((q) => q.id === id);
+  if (!w) throw refuse(404, "That one has already started, was said or was taken off.");
+  if (w.request?.attachments?.length) throw refuse(409, `This one has attachments, which a run that's working can't take. It goes once the ${word("expedition")} has finished.`);
+  const said = steerRun(run, w.retext ? w.said ?? "" : w.task ?? "");
+  stopWork(id);
+  return said;
+}
+
 // Stop one run, or with no id everything that's running. Answers what was stopped, by label.
 export function stopRuns(id?: string): string[] {
   // On record (signals.store.ts): each run you stopped while it was going, and how far in it was.

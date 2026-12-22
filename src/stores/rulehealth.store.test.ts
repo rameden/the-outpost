@@ -1,7 +1,7 @@
 // Rule health, worked out from the lines in camp/rule-health.jsonl.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { rmSync, statSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
 
 enterSandbox("rulehealth");
@@ -49,4 +49,22 @@ test("a rule's health by its id, and every rule's in a place, read from the file
 test("with no health file, every rule has nothing yet", () => {
   const r = addRule({ place: "camp", text: "Keep answers short" });
   assert.deepEqual(h.ruleHealth(r.id, NOW), { id: r.id, boreOn: 0, held: 0, broke: 0, lastRelevant: null, evidence: 0 });
+});
+
+test("after a cut each rule's last date is still there, and through the cuts after it", () => {
+  const line = (rule: string, days: number, i: number, more = {}) => ({ time: ago(days), rule, run: `${rule}-${days}-${i}`, by: "bearing", score: 1, ...more });
+  const quiet = Array.from({ length: 30 }, (_, i) => `r_quiet${i}`);
+  const put = (rows: object[]) => writeFileSync(h.HEALTH_PATH, rows.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const last = () => quiet.map((id) => h.healthOf({ id, evidence: [] }, h.healthLines(), NOW).lastRelevant);
+  put([...quiet.map((r, i) => line(r, 300, i)), ...quiet.map((r, i) => line(r, 200, i)), ...quiet.map((r, i) => line(r, 200, i, { by: "review", score: undefined, verdict: "held" })),
+    ...Array.from({ length: 600 }, (_, i) => line("r_busy", 20, i))]);
+  const was = last();
+  assert.ok(was.every((t) => t === ago(200)));
+  for (const round of [1, 2, 3]) {
+    const { size } = statSync(h.HEALTH_PATH);
+    assert.ok(h.trimHealth(1000));
+    assert.ok(statSync(h.HEALTH_PATH).size < size, `cut ${round}`);
+    assert.deepEqual(last(), was, `cut ${round}`);
+    put([...h.healthLines(), ...Array.from({ length: 600 }, (_, i) => line("r_busy", 10 - round, i))]);
+  }
 });

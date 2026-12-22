@@ -5,7 +5,8 @@
 
 import { useContext, useState, type KeyboardEvent } from "react";
 import { Resend } from "../context/Resend.tsx";
-import { api, errorText } from "../../services/api.service.ts";
+import { errorText, statusOf } from "../../services/api.service.ts";
+import { SURE_FOR_MS, sendOnce } from "../../services/sendonce.service.ts";
 import { say } from "../../services/bus.service.ts";
 import { Confirm } from "../../components/Confirm.tsx";
 import { plural } from "../../utils/format.ts";
@@ -15,6 +16,11 @@ import type { Attached, SendResult } from "../../types/camp.ts";
 import type { ExpNode } from "../reducer.ts";
 
 type ForkResult = { ok: true; thread: string; expedition: string; restored: string[]; skipped: string[] };
+// The copy made for an edit whose send hasn't gone through yet, by the run it was taken at and
+// whether the files went back with it. Kept in the page until the send lands.
+const forks = new Map<string, { f: ForkResult; at: number }>();
+// For tests: forget them.
+export function forgetEditForks() { forks.clear(); }
 
 // What can be sent again: files, folders and links attached to it (not a pasted note's text, say,
 // which the message itself carries).
@@ -47,11 +53,27 @@ export function useEditAsk(exp: ExpNode) {
       const attachments = again(exp.attachments);
       let thread: string;
       if (before) {
-        const f = await api<ForkResult>("/api/fork", { id: before, rewind });
-        const r = await api<SendResult>("/api/send", { text: said, attachments, replyTo: f.expedition });
-        thread = r.thread;
+        // The copy is made once: if the send into it fails, the next try goes into the same copy
+        // instead of leaving a spare conversation behind for every try.
+        // The same words into the same copy only, and not long after: other words go into a copy of their
+        // own (the first may have been taken, its answer lost), and an old copy's files may have moved on.
+        const slot = `${before}\u0000${rewind}\u0000${said}`;
+        for (const [k, v] of forks) if (Date.now() - v.at > SURE_FOR_MS) forks.delete(k); // (old ones aren't used again, so they go)
+        const kept = forks.get(slot);
+        const had = kept && Date.now() - kept.at <= SURE_FOR_MS ? kept.f : undefined;
+        const f = had ?? await sendOnce<ForkResult>("/api/fork", { id: before, rewind });
+        if (!had) forks.set(slot, { f, at: Date.now() });
+        try {
+          const r = await sendOnce<SendResult>("/api/send", { text: said, attachments, replyTo: f.expedition });
+          thread = r.thread;
+        } catch (e) {
+          // A copy from an earlier try that the camp no longer has (it was deleted meanwhile) isn't tried again.
+          if (had && statusOf(e) === 404) forks.delete(slot);
+          throw e;
+        }
+        forks.delete(slot);
       } else {
-        const r = await api<SendResult>("/api/send", { text: said, attachments, ...(from.project ? { project: from.project } : {}) });
+        const r = await sendOnce<SendResult>("/api/send", { text: said, attachments, ...(from.project ? { project: from.project } : {}) });
         thread = r.thread;
       }
       setText(null); setAsking(false);

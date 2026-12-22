@@ -1,11 +1,12 @@
 // Settings → Devices & uploads: signing in another browser, and the files you've attached.
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { w } from "../utils/words.ts";
 import type { CampState } from "../types/camp.ts";
 import { MAX_REPORTS, MAX_REPORT_BYTES, MAX_REPORT_DAYS, REPORT_KEEPING } from "../../../src/shared/bugreport.ts";
 import { Confirm } from "../components/Confirm.tsx";
 import { tryIt } from "../components/StatusLine.tsx";
+import { useRead } from "../hooks/useRead.ts";
 import { Button, Input, Select, SettingRow } from "../parts/parts.tsx";
 
 // The files you've attached, and clearing out the ones nothing uses any more. Nothing is deleted
@@ -13,12 +14,17 @@ import { Button, Input, Select, SettingRow } from "../parts/parts.tsx";
 type UploadsUsage = { files: number; bytes: number; clearable: { batches: number; files: number; bytes: number } };
 const mb = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(bytes ? 1 : 0, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 export function Uploads({ S, refresh }: { S: CampState; refresh: () => void }) {
-  const [u, setU] = useState<UploadsUsage | null>(null);
+  // (A count that couldn't be read is said to be unknown, not "nothing to delete".)
+  const usage = useRead(async () => {
+    const r = await api<UploadsUsage>("/api/uploads/usage");
+    if (!r?.clearable) throw new Error("The answer wasn't a count of your uploads.");
+    return r;
+  }, []);
+  const u = usage.value;
+  const load = usage.again;
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
-  const load = useCallback(() => { api<UploadsUsage>("/api/uploads/usage").then((r) => setU(r?.clearable ? r : null)).catch(() => setU(null)); }, []);
-  useEffect(load, [load]);
   const keep = S.settings.uploadKeepDays;
   const clear = async () => {
     setBusy(true);
@@ -40,8 +46,9 @@ export function Uploads({ S, refresh }: { S: CampState; refresh: () => void }) {
           <option value="365">Delete unused ones after a year</option>
           {keep && ![30, 90, 365].includes(keep) && <option value={keep}>Delete unused ones after {keep} days</option>}
         </Select>
-        <Button small disabled={!n || busy} onClick={() => { setSaid(""); setAsking(true); }}>{n ? `Delete ${n} unused now…` : "Nothing unused to delete"}</Button>
+        <Button small disabled={!n || busy} onClick={() => { setSaid(""); setAsking(true); }}>{n ? `Delete ${n} unused now…` : u ? "Nothing unused to delete" : usage.error ? "Unused files not counted" : "Counting unused files…"}</Button>
         </div>
+        {!u && usage.error && <span className="meta" role="alert"> Your uploads couldn't be counted: {usage.error} <Button small variant="quiet" onClick={load}>Try again</Button></span>}
         {said && <span className="meta" role="status"> {said}</span>}
       </SettingRow>
       <SettingRow label="Bug reports" wide help={<>Reports recorded in the browser, or sent in to it, are kept in <code>camp/bugreports</code>. {REPORT_KEEPING}</>}>

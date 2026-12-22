@@ -474,3 +474,13 @@ test("Today carries the notice above everything else, and not on an earlier day'
   await screen.findByText("The brief for 11/12/2026.");
   expect(screen.queryByRole("region", { name: "What the crew runs on" })).toBeNull();
 });
+
+test("an earlier day's brief that couldn't be read is said, and the page goes back to the latest", async () => {
+  camp({ "/api/home": page() }); // nothing answers /api/brief
+  show();
+  const picker = await screen.findByRole("combobox", { name: "Which day's brief" }) as HTMLSelectElement;
+  fireEvent.change(picker, { target: { value: "2026-11-12" } });
+  expect(await screen.findByText(/^The brief for 11\/12\/2026 couldn't be read, so this is the latest one\. /)).toBeTruthy();
+  expect(picker.value).toBe("");
+  expect(screen.queryByText(/There's no brief yet/)).toBeNull();
+});

@@ -163,6 +163,68 @@ describe("moving between people, spoken tracking, and parking lot", () => {
     expect(card.getAttribute("aria-disabled")).toBeNull();
   });
 
+  test("an assignment made while a refresh is reading Jira is kept when the read comes back, with its Undo", async () => {
+    const fixture = makeStandup();
+    mockedFetch.mockResolvedValueOnce(fixture);
+    const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
+    let readBack!: (d: StandupData) => void;
+    let jiraAnswers!: (val: StandupAssignResult) => void;
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+    const whoSection = screen.getByRole("region", { name: "Ryley Ameden" });
+
+    // The refresh goes out; Jira is read before the assignment lands there.
+    mockedFetch.mockImplementationOnce(() => new Promise((resolve) => { readBack = resolve; }));
+    mockedAssign.mockImplementationOnce(() => new Promise((resolve) => { jiraAnswers = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ }));
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+
+    // The read comes back with the ticket still unassigned: it doesn't speak for a change made after it began.
+    await act(async () => { readBack(makeStandup()); });
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+    expect(within(whoSection).getByText("Skill builder: preview pane")).toBeTruthy();
+    await act(async () => { jiraAnswers({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: null }); });
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+    expect(within(whoSection).getByText("Skill builder: preview pane")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // The next read, taken after Jira had it, speaks for it again.
+    const after = makeStandup();
+    mockedFetch.mockResolvedValueOnce({ ...after, tickets: after.tickets.map((t) => (t.key === "MP-863" ? { ...t, assignee: null } : t)) });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Refresh/ })); });
+    await waitFor(() => expect(within(openPanel).getByText("MP-863")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  test("an assignment still waiting on Jira when a refresh starts is kept too; one Jira had answered is the read's to say", async () => {
+    const fixture = makeStandup();
+    mockedFetch.mockResolvedValueOnce(fixture);
+    const mp863 = fixture.tickets.find((t) => t.key === "MP-863")!;
+    const mp862 = fixture.tickets.find((t) => t.key === "MP-862")!;
+    let readBack!: (d: StandupData) => void;
+    let jiraAnswers!: (val: StandupAssignResult) => void;
+    render(<Standup S={makeStandupCamp()} onClose={() => {}} now={STANDUP_NOW} />);
+    await screen.findByRole("heading", { level: 3, name: "Ryley Ameden" });
+    const openPanel = screen.getByRole("complementary", { name: "Open work" });
+
+    // MP-862 is assigned and answered before the refresh; MP-863 is assigned and still out when it starts.
+    mockedAssign.mockResolvedValueOnce({ ticket: { ...mp862, assignee: "acc-ra" }, previousAssignee: null });
+    await act(async () => { fireEvent.click(within(openPanel).getByRole("button", { name: /Library: move prompt card actions into a kebab menu/ })); });
+    mockedAssign.mockImplementationOnce(() => new Promise((resolve) => { jiraAnswers = resolve; }));
+    fireEvent.click(within(openPanel).getByRole("button", { name: /Skill builder: preview pane/ }));
+    mockedFetch.mockImplementationOnce(() => new Promise((resolve) => { readBack = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+
+    // The read has neither (say someone took MP-862 back in Jira): MP-862 follows the read, MP-863 stays as changed here.
+    await act(async () => { readBack(makeStandup()); });
+    expect(within(openPanel).getByText("MP-862")).toBeTruthy();
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+    await act(async () => { jiraAnswers({ ticket: { ...mp863, assignee: "acc-ra" }, previousAssignee: null }); });
+    expect(within(openPanel).queryByText("MP-863")).toBeNull();
+  });
+
   test("assigning moves the ticket at once, highlights it, shows Undo, and clears Undo on next assignment or moving person", async () => {
     const fixture = makeStandup();
     mockedFetch.mockResolvedValue(fixture);

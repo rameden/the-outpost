@@ -15,6 +15,7 @@ import { readFileSync, statSync } from "node:fs";
 import { archiveText } from "./archive.store.js";
 import { loadRules, type Rule, type RulePlace } from "./rules.store.js";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { cutTo, ownCount } from "../utils/carried.js";
 import { campFile } from "../config/paths.js";
 
 export const HEALTH_PATH = campFile("rule-health.jsonl");
@@ -29,6 +30,7 @@ export type HealthLine = {
   by: "bearing" | "review";
   score?: number;      // by bearing: how strongly it bore on the run
   verdict?: Verdict;   // by review
+  carried?: true;      // kept from before a cut, for its date (trimHealth)
 };
 export type RuleHealth = {
   id: string;
@@ -46,15 +48,17 @@ export function recordHealth(lines: HealthLine[]): void {
   } catch { /* never throws: a run's health lost is no reason to fail the run */ }
 }
 
-// Once the file is large, keep its newer half and put the older half in the archive. A rule's
-// last relevant date then reads from what's kept: at 5 MB, that's still many months of runs.
+// Once the file is large, keep its newer half and put the older half in the archive. Of the older half
+// the first line stays (when the log began) and the last one about each rule the newer half doesn't name
+// (carried.ts), so "the last time it bore on a run, ever" holds however busy the outpost is.
 export function trimHealth(maxBytes = MAX_FILE_BYTES): boolean {
   try {
     if (statSync(HEALTH_PATH).size <= maxBytes) return false;
     const lines = readFileSync(HEALTH_PATH, "utf8").split("\n").filter(Boolean);
-    const keep = Math.ceil(lines.length / 2);
-    if (keep < lines.length) archiveText("rule-health", "rule-health", lines.slice(0, lines.length - keep).join("\n") + "\n");
-    writeAtomic(HEALTH_PATH, lines.slice(-keep).join("\n") + "\n");
+    const all = lines.flatMap((l) => { try { return [JSON.parse(l) as HealthLine]; } catch { return []; } }); // (a torn line says nothing)
+    const { kept, dropped } = cutTo(all, Math.ceil(ownCount(all) / 2), (l) => l.rule);
+    if (dropped.length) archiveText("rule-health", "rule-health", dropped.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    writeAtomic(HEALTH_PATH, kept.map((l) => JSON.stringify(l)).join("\n") + "\n");
     return true;
   } catch { return false; }
 }

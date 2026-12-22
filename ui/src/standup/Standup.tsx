@@ -172,6 +172,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
   const [popBlocked, setPopBlocked] = useState(false);
   const opSeqRef = useRef(0);
   const ticketOpRef = useRef<Map<string, number>>(new Map());
+  // Changes to a ticket still waiting for Jira's answer, by ticket: a read that comes back meanwhile
+  // may have been taken before the change landed there, so it doesn't speak for these.
+  const pendingOpRef = useRef<Map<string, number>>(new Map());
+  const settleOp = useCallback((key: string, seq: number) => { if (pendingOpRef.current.get(key) === seq) pendingOpRef.current.delete(key); }, []);
   const noticeOpRef = useRef(0);
   const refreshingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -248,6 +252,10 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     if (isRefresh && refreshingRef.current) return;
 
     refreshingRef.current = true;
+    // What you change while this read is out (or changed just before, with Jira's answer still to
+    // come) is newer than what the read can know: those tickets stay as they are here.
+    const began = opSeqRef.current;
+    const pendingAtStart = new Map(pendingOpRef.current);
     setLoad((prev) => {
       if (isRefresh && prev.kind === "ready") {
         return { ...prev, refreshing: true, refreshError: null };
@@ -268,11 +276,21 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
         return next;
       });
       setAt((prev) => clampStop(prev, data.people.length));
-      noticeOpRef.current = ++opSeqRef.current;
-      ticketOpRef.current.clear();
-      setFresh(null);
-      setNotice(null);
-      setLoad({ kind: "ready", data, readAt: stamp, refreshing: false, refreshError: null });
+      const newer = (seq: number | undefined, key?: string) => seq !== undefined && (seq > began || (key !== undefined && pendingAtStart.get(key) === seq));
+      for (const [key, seq] of ticketOpRef.current) if (!newer(seq, key)) ticketOpRef.current.delete(key);
+      const mine = new Set(ticketOpRef.current.keys());
+      // The notice (and its Undo) goes with the read unless it's for one of those changes.
+      const noticeKept = [...mine].some((key) => ticketOpRef.current.get(key) === noticeOpRef.current);
+      if (!noticeKept) {
+        noticeOpRef.current = ++opSeqRef.current;
+        setFresh(null);
+        setNotice(null);
+      }
+      setLoad((prev) => {
+        const kept = prev.kind === "ready" ? prev.data.tickets.filter((t) => mine.has(t.key)) : [];
+        const tickets = kept.length ? data.tickets.map((t) => kept.find((k) => k.key === t.key) ?? t) : data.tickets;
+        return { kind: "ready", data: kept.length ? { ...data, tickets } : data, readAt: stamp, refreshing: false, refreshError: null };
+      });
     } catch (err) {
       if (!mountedRef.current) return;
       setLoad((prev) => {
@@ -444,6 +462,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     const localPrev = existing.assignee;
     const seq = ++opSeqRef.current;
     ticketOpRef.current.set(key, seq);
+    pendingOpRef.current.set(key, seq);
     noticeOpRef.current = seq;
 
     setTicketAssignee(key, targetId);
@@ -459,6 +478,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
 
     void assignStandupTicket(key, targetId).then(
       (res) => {
+        settleOp(key, seq);
         if (ticketOpRef.current.get(key) === seq) replaceTicket(res.ticket);
         if (noticeOpRef.current === seq) {
           setNotice({
@@ -472,18 +492,20 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
         }
       },
       (err) => {
+        settleOp(key, seq);
         if (ticketOpRef.current.get(key) === seq) setTicketAssignee(key, localPrev);
         setFresh((prev) => (prev && prev.key === key && prev.seq === seq ? null : prev));
         setNotice({ kind: "error", key, action: "assign", message: errorText(err) });
       },
     );
-  }, [data, assignTarget, setTicketAssignee, replaceTicket]);
+  }, [data, assignTarget, setTicketAssignee, replaceTicket, settleOp]);
 
   const handleUndo = useCallback(() => {
     if (!notice || notice.kind !== "assigned" || notice.pending) return;
     const { key, personId, previousAssignee } = notice;
     const seq = ++opSeqRef.current;
     ticketOpRef.current.set(key, seq);
+    pendingOpRef.current.set(key, seq);
     noticeOpRef.current = seq;
 
     setTicketAssignee(key, previousAssignee);
@@ -493,9 +515,11 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
     // Sends who the assign set (personId): if Jira has someone else now, the camp changes nothing.
     void undoStandupAssign(key, previousAssignee, personId).then(
       (res) => {
+        settleOp(key, seq);
         if (ticketOpRef.current.get(key) === seq) replaceTicket(res.ticket);
       },
       (err) => {
+        settleOp(key, seq);
         const conflict = undoConflictOf(err);
         if (!conflict) {
           if (ticketOpRef.current.get(key) === seq) setTicketAssignee(key, personId);
@@ -509,7 +533,7 @@ export function Standup({ S, onClose, onOpenConnectors, onRefreshCamp, initialAt
         setNotice({ kind: "changed", key, currentName: current?.name ?? null });
       },
     );
-  }, [notice, setTicketAssignee, replaceTicket]);
+  }, [notice, setTicketAssignee, replaceTicket, settleOp]);
 
   const parkTopic = useCallback(() => {
     const clean = parkText.trim();

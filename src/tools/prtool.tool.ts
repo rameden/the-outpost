@@ -37,6 +37,7 @@ import { gitSafeEnv } from "../services/run/sandbox.service.js";
 import { checkFailed, checkPending, gh } from "../services/integrations/github.service.js";
 import { w } from "../services/crew/words.service.js";
 import { clip } from "../utils/helpers.js";
+import { diffNames } from "../utils/gitnames.js";
 
 export const PR_ACTIONS = ["view", "diff", "list"] as const;
 type Action = (typeof PR_ACTIONS)[number];
@@ -104,9 +105,9 @@ export function withoutSecrets(diff: string): string {
   const parts = diff.split(/^(?=diff --git )/m);
   let hidden = 0;
   const kept = parts.filter((p) => {
-    const m = p.match(/^diff --git a\/(.+?) b\/(.+)$/m);
-    if (!m) return true;
-    const secret = [m[1], m[2]].some((path) => path.split("/").some((seg) => SECRET_NAME.test(seg)));
+    const names = diffNames(p);
+    if (!names) return true;
+    const secret = names.some((path) => path.split("/").some((seg) => SECRET_NAME.test(seg)));
     if (secret) hidden++;
     return !secret;
   });
@@ -117,8 +118,8 @@ export function withoutSecrets(diff: string): string {
 function onlyPath(diff: string, path: string): string {
   const want = path.replace(/^\.?\//, "");
   const parts = diff.split(/^(?=diff --git )/m).filter((p) => {
-    const m = p.match(/^diff --git a\/(.+?) b\/(.+)$/m);
-    return m && [m[1], m[2]].some((f) => f === want || f.startsWith(want.endsWith("/") ? want : `${want}/`));
+    const names = diffNames(p);
+    return names?.some((f) => f === want || f.startsWith(want.endsWith("/") ? want : `${want}/`));
   });
   return parts.length ? parts.join("") : `Nothing in this pull request changes ${path}.`;
 }

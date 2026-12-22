@@ -17,13 +17,14 @@
 // chaining or redirection, nothing outside the camp, nothing near a secret.
 
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, posix, resolve, sep } from "node:path";
 import { readArchive as readZip, type ArchiveLimits, type Entry } from "../../utils/zip.js";
 import { emit } from "../run/events.service.js";
 import { ROSTER } from "../../config/roster.js";
 import { alwaysSkills, setAlwaysSkills, setSkillCommands, skillCommands, type SkillCommand } from "../outposts/settings.service.js";
 import { w } from "../crew/words.service.js";
+import { writeAtomic } from "../../utils/atomic.js";
 import { fixable as bad } from "../../utils/errors.js";
 import { sha256 } from "../../utils/hash.js";
 import { skillsDir } from "../../config/paths.js";
@@ -267,7 +268,10 @@ export function saveSkillFile(owner: string, name: string, path: string, text: u
     if (fm.name !== name) throw bad(`The \`name:\` in SKILL.md has to stay "${name}" (it's the skill's folder). To rename a skill, import or propose it under the new name.`);
   }
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, body, { mode: 0o644 });
+  // (Written whole beside it and swapped in, so a script keeps the mode it has.)
+  const had = existsSync(file) ? statSync(file).mode & 0o777 : null;
+  writeAtomic(file, body, { mode: had ?? 0o644 });
+  if (had !== null) chmodSync(file, had); // (a new file's mode is cut by the umask)
   // Pinned to the file as it was: pin it to the file as it is now.
   const key = `${owner}/${name}`;
   const mine = skillCommands()[key] ?? [];

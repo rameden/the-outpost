@@ -9,14 +9,17 @@
 // A line that is in a prompt only because it's pinned or among the newest is not written down:
 // that would be every line on every prompt, and would say nothing about which ones earn their keep.
 //
-// The same line is written once per run, the file keeps its newest RECALL_MAX entries, and nothing
-// here ever throws: a prompt is never held up for the sake of this log.
+// The same line is written once per run, and nothing here ever throws: a prompt is never held up for
+// the sake of this log. The file keeps its newest RECALL_MAX entries, and of the older ones the first
+// (when the log began) and the last use of each line the newest don't name, for a year (carried.ts):
+// the note archive goes by both (notearchive.service.ts), however quickly a busy outpost fills this.
 //
 // To read it: readRecalls() (everything, oldest first) and recallsOf(where, line) (one line's,
 // newest first). It depends only on memlog.store.ts, rules.store.ts, memfit.service.ts and atomic.ts.
 
 import { existsSync, statSync } from "node:fs";
 import { appendLine, readJsonl, writeAtomic } from "../utils/atomic.js";
+import { cutTo, ownCount } from "../utils/carried.js";
 import { archiveText } from "./archive.store.js";
 import { fitMemory, parseEntry, type Meaning } from "../services/memory/memfit.service.js";
 import { aboutRoom, norm, readAbout, type Where } from "./memlog.store.js";
@@ -24,10 +27,11 @@ import { rulesBlock } from "./rules.store.js";
 import { campFile } from "../config/paths.js";
 
 export type RecallHow = "relevant" | "recall";
-export type Recall = { time: string; where: Where; key: string; how: RecallHow; score?: number; run?: string; agent?: string };
+export type Recall = { time: string; where: Where; key: string; how: RecallHow; score?: number; run?: string; agent?: string; carried?: true };
 
 export const RECALL_LOG = campFile("recall-log.jsonl");
 export const RECALL_MAX = 5000;  // entries kept: the oldest make way
+const CARRY_DAYS = 365;          // how long an older line's last use is kept past that
 const SLACK = 500;               // how far past that the file may grow before it's cut back (so it isn't rewritten on every prompt)
 
 // One (line, run, crew member) is written once. Without a run to go by (the terminal camp), once a day.
@@ -71,9 +75,10 @@ export function logRecalls(where: Where, lines: { text: string; score?: number }
     }
     if (!fresh.length) return;
     have.list.push(...fresh);
-    if (have.list.length > RECALL_MAX + SLACK) {
-      archiveText("recall", "recall", have.list.slice(0, -RECALL_MAX).map((r) => JSON.stringify(r)).join("\n") + "\n");
-      have.list = have.list.slice(-RECALL_MAX);
+    if (ownCount(have.list) > RECALL_MAX + SLACK) {
+      const { kept, dropped } = cutTo(have.list, RECALL_MAX, (r) => `${r.where}\n${r.key}`, { days: CARRY_DAYS });
+      archiveText("recall", "recall", dropped.map((r) => JSON.stringify(r)).join("\n") + "\n");
+      have.list = kept;
       have.seen = new Set(have.list.map(once));
       writeAtomic(RECALL_LOG, have.list.map((r) => JSON.stringify(r)).join("\n") + "\n");
     } else appendLine(RECALL_LOG, fresh.map((r) => JSON.stringify(r)).join("\n"));

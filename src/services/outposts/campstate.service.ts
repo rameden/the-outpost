@@ -98,7 +98,7 @@ function spending(all: ReturnType<typeof recentQuests>) {
   const reviews = { today: 0, week: 0, total: 0, count: 0 };
   for (const r of part(() => learningReviews(), [])) {
     const c = r.costUsd, t = new Date(r.time).getTime();
-    total += c; reviews.total += c; reviews.count++;
+    total += c; reviews.total += c; reviews.count += r.count ?? 1;
     if (t >= day.getTime()) { today += c; reviews.today += c; const who = CREW[r.agent as CrewId]?.name; if (who) byAgent[who] = (byAgent[who] ?? 0) + c; }
     if (now - t < 7 * 86_400_000) { week += c; reviews.week += c; }
   }
@@ -322,7 +322,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     installedSkills: none(() => part(() => installedSkills(), [])),
     archivedSkills: none(() => part(() => archivedSkills(), [])), // skills the curator set aside (skills/_archive): kept, and one click to restore
     curator: none(() => lastPass()),               // its last look: when, and what it moved
-    reviews: none(() => part(() => learningReviews().slice(-40).reverse(), [])), // the latest learning reviews, for Usage
+    reviews: none(() => part(() => learningReviews().filter((r) => r.kind !== "past").slice(-40).reverse(), [])), // the latest learning reviews, for Usage
     limits: campRuntime() === "claude-code" ? planLimits().map((l) => ({ ...l, label: limitLabel(l.type) })) : [],
     credit: campRuntime() === "claude-code" ? creditState() : null, // extra usage: running on credit, and how much is left
     limitsMeasured: usageMeasuredAt() || null, // when the plan's own usage figures were last read

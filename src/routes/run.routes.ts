@@ -1,7 +1,7 @@
 // Work under way: steering, stopping, pausing and answering it, the queue, goals, limits, and how a reply was rated.
 
 import { emit } from "../services/run/events.service.js";
-import { answerCard, sendMessage, SENT, steerRun, stopRuns } from "../services/run/send.service.js";
+import { answerCard, sendMessage, SENT, steerQueued, steerRun, stopRuns } from "../services/run/send.service.js";
 import { retryStep } from "../services/run/quartermaster.service.js";
 import { campRuntime } from "../services/outposts/settings.service.js";
 import { refreshPlanUsage } from "../providers/claude-code.provider.js";
@@ -33,7 +33,7 @@ export const runRoutes: Route[] = [
   post("/api/send", SENT, async ({ req, res, body }) => {
     const answer = await once.run(keyOf(req.headers["x-idempotency-key"]), "send", () => sendMessage(body), (via) => (via === "steer" ? STEERED : null));
     return send(res, answer.status, answer.body);
-  }),
+  }, { ownKey: true }),
 
   // The ADHD version of a reply ({ text }), or with regular: true the regular version of one written
   // ADHD-style: kept once written, so asking again costs nothing (adhdversion.service.ts).
@@ -86,7 +86,7 @@ export const runRoutes: Route[] = [
       return { status: 200, body: { ok: true, ...(said.carried ? { carried: true } : {}) } };
     }, (via) => (via === "send" ? { status: 200, body: { ok: true } } : null));
     return send(res, answer.status, answer.body);
-  }),
+  }, { ownKey: true }),
 
   // Read your plan's usage figures now (it sends no message, so it uses none of your plan).
   post("/api/limits/refresh", async ({ res }) => {
@@ -162,6 +162,14 @@ export const runRoutes: Route[] = [
     keepQueue();
     emit({ type: "changed", what: "queue" });
     return send(res, 200, { ok: true });
+  }),
+
+  // Say a queued message to the working run it waits behind ({ id, run }) and take it off the queue,
+  // in one step (send.service.ts, steerQueued): the status stack's Steer now. 404 once it's gone
+  // from the queue, so a second press can't say it twice.
+  post("/api/queue/steer", { id: sent, run: sent }, ({ res, body }) => {
+    const said = steerQueued(String(body.id), String(body.run));
+    return send(res, 200, { ok: true, ...(said.carried ? { carried: true } : {}) });
   }),
 
   // Stop a run ({ id }), or with no id everything that's running (send.service.ts, stopRuns).

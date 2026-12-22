@@ -3,11 +3,11 @@
 // until you approve it with /review. Nothing in _pending is ever shown to a character.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { skillsStamp } from "../../utils/helpers.js";
 import { posix } from "node:path";
 import type { Interface } from "node:readline/promises";
-import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
+import { readJsonFile, writeAtomic, writeJsonAtomic } from "../../utils/atomic.js";
 import { ROSTER } from "../../config/roster.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { emit } from "../run/events.service.js";
@@ -134,6 +134,9 @@ function skillText({ name, description, triggers, instructions, reason, by }: Sk
     (review ? `proposed: ${new Date().toISOString().slice(0, 10)}\nreason: ${why}\n` : "") + `---\n\n${body}\n`;
 }
 
+// A skill is part of the repo, not private state: its file is an ordinary one.
+const SKILL_FILE = 0o644;
+
 // Put a skill in the waiting pile. The Quartermaster does it through propose_skill; the weekly
 // retro does it when the same kind of work keeps being asked for (reports.service.ts). Either way it waits
 // for you.
@@ -144,7 +147,7 @@ export function draftSkill(draft: SkillDraft): { ok: true; replaces: boolean } |
   const flag = skillFlag(draft);
   if (flag) return { ok: false, error: `Refused: skill can't be proposed because ${FLAG_SAYS[flag]}.` };
   mkdirSync(join(PENDING_DIR, owner, name), { recursive: true });
-  writeFileSync(pendingPath(owner, name), skillText(draft, true));
+  writeAtomic(pendingPath(owner, name), skillText(draft, true), { mode: SKILL_FILE });
   const replaces = existsSync(livePath(owner, name));
   emit({ type: "notice", who: "Forge", emoji: "📥", depth: 0, text: `Skill proposed: ${owner}/${name}.${replaces ? " It would replace the current version." : ""} Review it to approve.` });
   emit({ type: "changed", what: "skills" });
@@ -155,7 +158,7 @@ export function draftSkill(draft: SkillDraft): { ok: true; replaces: boolean } |
 // the ones you turned down. Approving a waiting skill and installing a rule's steps both end here.
 function goLive(owner: string, name: string, text: string) {
   mkdirSync(join(SKILLS_DIR, owner, name), { recursive: true });
-  writeFileSync(livePath(owner, name), text);
+  writeAtomic(livePath(owner, name), text, { mode: SKILL_FILE });
   noteSkillCreated(`${owner}/${name}`); // its unused clock starts now, not at the curator's next look
   // The skill is live by now, so a list of turned-down ones that can't be read or saved is logged, not
   // thrown: the approval stands, and the skill doesn't go on waiting for review as well.

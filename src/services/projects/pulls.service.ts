@@ -96,6 +96,19 @@ export async function draftCommit(w: Where, opts: { expedition?: string } = {}):
   return { message: clip(commitStart(subject, key).replace(/\s+/g, " ").trim(), 72) };
 }
 
+// What `git diff --numstat -z` says of each file. A renamed one has no name on its line: the old and
+// the new one follow it.
+export function numstat(out: string) {
+  const fields = out.split("\0"), stats: { path: string; added: number; removed: number; binary: boolean }[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const m = fields[i].match(/^(\d+|-)\t(\d+|-)\t(.*)$/s);
+    if (!m) continue;
+    const path = m[3] || `${fields[++i]} => ${fields[++i]}`;
+    stats.push({ path, added: Number(m[1]) || 0, removed: Number(m[2]) || 0, binary: m[1] === "-" });
+  }
+  return stats;
+}
+
 export async function draftPullRequest(w: Where, opts: { expedition?: string; base?: string; ask?: typeof askSmall } = {}): Promise<PrDraft> {
   const dir = await checked(w);
   // (A git that gives no answer fails the draft: one that says nothing changed would be sent as it stands.)
@@ -111,7 +124,7 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
 
   const base = opts.base || hit?.workspaces?.[w.link]?.base || (await askGit(dir, ["merge-base", "HEAD", "origin/HEAD"]));
   const range = base ? `${base}..HEAD` : "HEAD~1..HEAD";
-  const stats = (await askGit(dir, ["diff", "--numstat", range])).split("\n").filter(Boolean).map((l) => { const [a, d, ...p] = l.split("\t"); return { path: p.join("\t"), added: Number(a) || 0, removed: Number(d) || 0, binary: a === "-" }; });
+  const stats = numstat(await askGit(dir, ["diff", "--numstat", "-z", range]));
   const commits = (await askGit(dir, ["log", "--format=%s", "--reverse", range])).split("\n").filter(Boolean);
 
   const titled = hit ? history().conversations.find((c) => c.id === hit.thread)?.title : undefined;

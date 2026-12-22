@@ -156,3 +156,11 @@ test("a read that changes nothing writes nothing, but the time it was read moves
   await P.checkPulls(async () => { throw new Error("gh: connection refused"); }, new Date("2026-12-16T13:03:00Z"));
   assert.equal(readFileSync(P.PULLS_PATH, "utf8"), failed);
 });
+
+test("the files a draft lists keep their names, accents, quotes and renames included", () => {
+  assert.deepEqual(P.numstat("3\t1\tcaf\u00e9.md\x00-\t-\ta \"b\".png\x000\t2\t\x00old \u00e9.ts\x00new.ts\x00"), [
+    { path: "caf\u00e9.md", added: 3, removed: 1, binary: false },
+    { path: "a \"b\".png", added: 0, removed: 0, binary: true },
+    { path: "old \u00e9.ts => new.ts", added: 0, removed: 2, binary: false },
+  ]);
+});
