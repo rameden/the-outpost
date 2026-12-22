@@ -697,7 +697,7 @@ export function diagnosticsFor(self: string): Tool {
         const importers: string[] = [];
         const realRoot = (() => { try { return realpathSync.native(root); } catch { return root; } })();
         for (const f of changed.slice(0, MAX_DIAG_FILES)) {
-          for (const imp of importersOf(join(realRoot, relative(root, f)), realRoot, 200)) {
+          for (const imp of await importersOf(join(realRoot, relative(root, f)), realRoot, 200)) {
             const back = fromServer(imp, root, realRoot);
             if (back && allowed(rel(back)) && !changed.includes(back) && !importers.includes(back)) importers.push(back);
           }
