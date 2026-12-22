@@ -19,6 +19,7 @@ mkdirSync("camp/agents/scout/sessions", { recursive: true });
 writeFileSync("camp/agents/scout/sessions/notes.ts", "export function scoutSecret() { greet(); }\n");
 
 const { symbolsFor, findReferencesFor, outlineFor, treeOutlineOf, outlineOf, diagnosticsFor, changedUnder, forkPoint } = await import("./codetools.tool.ts");
+const { setParseClock } = await import("../services/code/treesitter.service.ts");
 const { rl } = await import("./tools.tool.ts");
 after(() => rl.close());
 
@@ -69,12 +70,28 @@ test("paths go through campPath: secrets, other agents' private files and places
 test("outline: parsed where there's a grammar, nested as the code is; patterns otherwise", async () => {
   const src = "export const api = {\n  get: () => 1,\n};\nclass K {\n  run() {}\n}\n";
   const parsed = await treeOutlineOf("a.ts", src);
-  assert.ok(parsed);
-  assert.match(parsed!, /^\s+2 {4}get: \(\) => 1,$/m); // a function in an object, one level in: patterns miss it
-  assert.match(parsed!, /^\s+5 {4}run\(\)/m);
+  assert.ok(typeof parsed === "string");
+  assert.match(parsed, /^\s+2 {4}get: \(\) => 1,$/m); // a function in an object, one level in: patterns miss it
+  assert.match(parsed, /^\s+5 {4}run\(\)/m);
   assert.doesNotMatch(outlineOf("a.ts", src), /get:/);
   assert.equal(await treeOutlineOf("a.md", "# Title"), null);
   assert.match(String(await outline({ path: "src/greet.ts" })), /src\/greet\.ts \(4 lines\)\n\s+1 {2}export function greet/);
+});
+
+test("a file that takes too long to parse is named in every answer it's missing from, and grep is the way to it", async () => {
+  const dir = resolve("src/slow");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(resolve(dir, "chain.ts"), `export function chained() {}\nx${".then(a)".repeat(2000)};\n`);
+  writeFileSync(resolve(dir, "near.ts"), "export function nearby() {}\n");
+  let now = 0;
+  setParseClock(() => now++); // a tick each time it's read: the chain's query reads it about 28,000 times
+  try {
+    for (const out of [String(await symbols({ query: "nearby", path: "src/slow" })), String(await symbols({ query: "chained", path: "src/slow" })), String(await refs({ name: "nearby", path: "src/slow" }))])
+      assert.match(out, /not searched, since parsing took too long: src\/slow\/chain\.ts; grep works on it, and it's tried again when it changes/);
+    assert.match(String(await symbols({ query: "nearby", path: "src/slow" })), /near\.ts/);
+    // The outline still answers, from patterns, and says that's what it did.
+    assert.match(String(await outline({ path: "src/slow/chain.ts" })), /1 {2}export function chained[\s\S]*parsing this file took too long/);
+  } finally { setParseClock(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("without tree-sitter, the outline falls back to patterns and the new tools say so", async () => {

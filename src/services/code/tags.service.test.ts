@@ -9,7 +9,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("codetags");
 const { extractTags, codeIndex, refresh, definitions, references, gitBlobSha } = await import("./tags.service.ts");
-const { langOf, LANGS } = await import("./treesitter.service.ts");
+const { langOf, LANGS, setParseClock } = await import("./treesitter.service.ts");
 const { resetCodeTags } = await import("../../stores/codetags.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => { resetCodeTags(); rl.close(); });
@@ -260,6 +260,68 @@ test("re-indexing reads only what changed, and parses only content it hasn't see
   // A refresh of one file looks only at it.
   s = await refresh(ix, { abs: join(root, "src/a.ts"), isFile: true }, everything);
   assert.equal(s.files, 1);
+});
+
+// A chain of calls long enough to be given up: its query is quadratic (2,000 links read the clock about 28,000 times).
+const CHAIN = `export function chained() {}\nx${".then(a)".repeat(2000)};\n`;
+/** A clock that moves on a millisecond each time it's read, and how often it was. */
+const ticking = () => { const c = { reads: 0 }; setParseClock(() => c.reads++); return c; };
+
+for (const kept of ["on disk", "in memory"]) test(`a file whose query takes too long is given up, named, and not tried again until it changes (${kept})`, async () => {
+  if (kept === "in memory") { process.env.CAMP_CODE_INDEX = "memory"; resetCodeTags(); }
+  try {
+    const root = join(camp, `chain-${kept.replace(" ", "-")}`);
+    const chain = join(root, "src/chain.ts");
+    put(chain, CHAIN);
+    put(join(root, "src/plain.ts"), "export function plain() {}\n");
+    const ix = codeIndex(`chain-${kept}`, root), scope = { abs: root, isFile: false };
+    let clock = ticking();
+    let s = await refresh(ix, scope, everything);
+    assert.deepEqual({ parsed: s.parsed, slow: s.slow }, { parsed: 2, slow: [chain] });
+    assert.ok(clock.reads < 15_000, `stopped at its limit, not at the end (${clock.reads} reads)`);
+    assert.equal(definitions(ix, scope, { name: "chained", limit: 5 }).total, 0); // no half of its tags
+    assert.equal(definitions(ix, scope, { name: "plain", limit: 5 }).total, 1);
+
+    // Not parsed again, by its time or by its content, but still named; to an agent that may not read it, it isn't.
+    clock = ticking();
+    s = await refresh(ix, scope, everything);
+    assert.deepEqual({ reused: s.reused, parsed: s.parsed, slow: s.slow }, { reused: 2, parsed: 0, slow: [chain] });
+    put(chain, CHAIN, 30);
+    s = await refresh(ix, scope, everything);
+    assert.deepEqual({ hashed: s.hashed, parsed: s.parsed, slow: s.slow }, { hashed: 1, parsed: 0, slow: [chain] });
+    assert.equal(clock.reads, 0);
+    assert.deepEqual((await refresh(ix, scope, { accept: (abs) => abs !== chain })).slow, []);
+    if (kept === "on disk") { // a restart remembers too
+      resetCodeTags();
+      s = await refresh(codeIndex(`chain-${kept}`, root), scope, everything);
+      assert.deepEqual({ parsed: s.parsed, slow: s.slow }, { parsed: 0, slow: [chain] });
+    }
+
+    put(chain, "export function chained() {}\n", 20);
+    const again = codeIndex(`chain-${kept}`, root);
+    s = await refresh(again, scope, everything);
+    assert.deepEqual({ parsed: s.parsed, slow: s.slow }, { parsed: 1, slow: [] });
+    assert.equal(definitions(again, scope, { name: "chained", limit: 5 }).total, 1);
+  } finally { setParseClock(); delete process.env.CAMP_CODE_INDEX; resetCodeTags(); }
+});
+
+test("a parse given up is remembered too, and a pause in an ordinary file's query isn't taken for a slow one", async () => {
+  const root = join(camp, "slow-parse");
+  put(join(root, "a.ts"), "export function a() { b(); }\n".repeat(500));
+  const ix = codeIndex("slow-parse", root), scope = { abs: root, isFile: false };
+  let now = 0;
+  setParseClock(() => (now += 5000));
+  try {
+    let s = await refresh(ix, scope, everything);
+    assert.deepEqual(s.slow, [join(root, "a.ts")]);
+    s = await refresh(ix, scope, everything);
+    assert.equal(s.parsed, 0);
+    // The clock jumps an hour while the query runs: the parse asks once to start, and nothing small asks again.
+    let reads = 0;
+    setParseClock(() => (++reads === 1 ? 0 : reads * 3_600_000));
+    const { parseWith } = await import("./treesitter.service.ts");
+    assert.ok(Array.isArray(await parseWith("typescript", "a();", (_tree, matches) => matches())));
+  } finally { setParseClock(); }
 });
 
 test("a time budget: what's left is counted and done next time", async () => {

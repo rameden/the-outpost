@@ -44,7 +44,8 @@ export interface CodeTags {
   readonly file: string; // the database's path, or "" when it's kept in memory
   stamps(range: PathRange): Map<string, Stamp>;
   hasBlob(sha: string): boolean;
-  putBlob(sha: string, lang: string, tags: StoredTag[]): void;
+  putBlob(sha: string, lang: string, tags: StoredTag[] | null): void; // null: reading it was given up, so it has none
+  slow(range: PathRange): string[]; // the paths whose content was given up
   setFile(path: string, stamp: Stamp): void;
   dropFiles(paths: string[]): void;
   dropRange(range: PathRange): number; // drops the path rows in range; how many went
@@ -119,6 +120,7 @@ CREATE INDEX tags_blob ON tags(blob);
 `;
 // (Tags are kept in name order, with a blob's number rather than its SHA: a repository has a
 // few hundred tags per file, so what each row repeats is what the file's size is made of.)
+const GIVEN_UP = -1; // blobs.ntags of a file whose reading was given up
 const DAMAGED = /malformed|corrupt|not a database|no such table|no such column|disk image/i;
 
 function sqliteStore(d: Sqlite, file: string, engine: string): CodeTags {
@@ -170,13 +172,15 @@ function sqliteStore(d: Sqlite, file: string, engine: string): CodeTags {
       return out;
     }),
     hasBlob: (sha) => guard(() => !!db.prepare("SELECT 1 FROM blobs WHERE sha = ?").get(sha)),
+    // (A blob that was given up has ntags -1.)
     putBlob: (sha, lang, tags) => guard(() => {
       const had = db.prepare("SELECT id FROM blobs WHERE sha = ?").get(sha) as any;
       if (had) db.prepare("DELETE FROM tags WHERE blob = ?").run(had.id);
-      const id = had ? had.id : Number(db.prepare("INSERT INTO blobs(sha, lang, ntags) VALUES (?, ?, ?)").run(sha, lang, tags.length).lastInsertRowid);
+      const id = had ? had.id : Number(db.prepare("INSERT INTO blobs(sha, lang, ntags) VALUES (?, ?, ?)").run(sha, lang, tags?.length ?? GIVEN_UP).lastInsertRowid);
       const add = db.prepare("INSERT OR IGNORE INTO tags(name, def, blob, line, col, kind, end_line, depth) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-      for (const t of tags) add.run(t.name, t.def ? 1 : 0, id, t.line, t.col, t.kind, t.endLine, t.depth);
+      for (const t of tags ?? []) add.run(t.name, t.def ? 1 : 0, id, t.line, t.col, t.kind, t.endLine, t.depth);
     }),
+    slow: (range) => guard(() => (db.prepare(`SELECT path FROM files f WHERE ${IN} AND sha IN (SELECT sha FROM blobs WHERE ntags = ${GIVEN_UP}) ORDER BY path`).all(range.lo, range.hi) as any[]).map((r) => r.path)),
     setFile: (path, s) => guard(() => { db.prepare("INSERT OR REPLACE INTO files(path, size, mtime, sha) VALUES (?, ?, ?, ?)").run(path, s.size, s.mtime, s.sha); }),
     dropFiles: (paths) => guard(() => { const del = db.prepare("DELETE FROM files WHERE path = ?"); for (const p of paths) del.run(p); }),
     dropRange: (range) => guard(() => Number(db.prepare(`DELETE FROM files WHERE path BETWEEN ? AND ?`).run(range.lo, range.hi).changes)),
@@ -240,7 +244,7 @@ function sqliteStore(d: Sqlite, file: string, engine: string): CodeTags {
 // ---------- In memory (no node:sqlite) ----------
 function memoryStore(): CodeTags {
   const files = new Map<string, Stamp>();
-  const blobs = new Map<string, StoredTag[]>();
+  const blobs = new Map<string, StoredTag[] | null>();
   const inRange = (p: string, r: PathRange) => p >= r.lo && p <= r.hi;
   const all = (range: PathRange, keep: (t: StoredTag) => boolean): TagRow[] => {
     const out: TagRow[] = [];
@@ -256,6 +260,7 @@ function memoryStore(): CodeTags {
     stamps: (range) => new Map([...files].filter(([p]) => inRange(p, range))),
     hasBlob: (sha) => blobs.has(sha),
     putBlob: (sha, _lang, tags) => { blobs.set(sha, tags); },
+    slow: (range) => [...files].filter(([p, s]) => inRange(p, range) && blobs.get(s.sha) === null).map(([p]) => p).sort(),
     setFile: (path, s) => { files.set(path, s); },
     dropFiles: (paths) => { for (const p of paths) files.delete(p); },
     dropRange: (range) => { let n = 0; for (const p of [...files.keys()]) if (inRange(p, range)) { files.delete(p); n++; } return n; },

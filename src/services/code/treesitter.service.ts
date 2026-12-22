@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join } from "node:path";
-import type { Language, Parser, Query, Tree } from "web-tree-sitter";
+import type { Language, Parser, Query, QueryMatch, Tree } from "web-tree-sitter";
 
 export type Lang = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "java" | "c_sharp" | "ruby" | "php" | "c" | "cpp";
 
@@ -110,21 +110,44 @@ function load(lang: Lang): Promise<Loaded | null> {
 export async function treeSitterReady(): Promise<boolean> { return !!(await loadEngine()); }
 export const treeSitterProblems = (): string[] => [...failures];
 
-const PARSE_MS = 3000; // a file that takes longer than this to parse is left out
+// Both the parse and the query run on the server's own thread, so each has a limit: a file that
+// takes longer is given up. A very long call chain parses at once but is quadratic to query.
+const PARSE_MS = 3000;
+const QUERY_MS = 1000;
+// The query is only given up once it has also done more than any ordinary file asks of it (one of
+// 1 MB reports progress about 2,500 times): the file stays left out until it changes, so a machine
+// that slept or stalled for a second mustn't be what decides it.
+const QUERY_STEPS = 10_000;
+let clock: () => number = Date.now;
+/** For tests: the clock the limits are read from (none: the real one). */
+export function setParseClock(now?: () => number): void { clock = now ?? Date.now; }
 
-// Parse text as lang and hand the tree and the language's tags query to fn. The tree is freed
-// when fn returns, so fn must copy out what it keeps. null: no grammar for it, it didn't load,
-// or the parse was given up.
-export async function parseWith<T>(lang: Lang, text: string, fn: (tree: Tree, query: Query) => T): Promise<T | null> {
+/** What parseWith answers for a file whose parse or query was given up. */
+export const TOO_SLOW = Symbol("too slow");
+
+// Parse text as lang and hand the tree to fn, with matches() to run the language's tags query over
+// it. The tree is freed when fn returns, so fn must copy out what it keeps. null: no grammar for
+// it, or it didn't load. TOO_SLOW: the parse or the query took too long and was given up, and
+// would be again for the same text.
+export async function parseWith<T>(lang: Lang, text: string, fn: (tree: Tree, matches: () => QueryMatch[]) => T): Promise<T | null | typeof TOO_SLOW> {
   const l = await load(lang);
   if (!l) return null;
-  const deadline = Date.now() + PARSE_MS;
+  const started = clock();
   let tree: Tree | null = null;
+  let stopped = false;
   try {
-    // (The progress callback stops the parse when it returns true; the types say void.)
-    tree = l.parser.parse(text, null, { progressCallback: (() => Date.now() > deadline) as any });
-    if (!tree) return null;
-    return fn(tree, l.query);
+    // (The progress callback stops the parse, or the query, when it returns true; the types say void.)
+    tree = l.parser.parse(text, null, { progressCallback: (() => clock() - started > PARSE_MS) as any });
+    if (!tree) return TOO_SLOW;
+    const parsed = tree;
+    const out = fn(parsed, () => {
+      const from = clock();
+      let steps = 0;
+      // A query that's stopped answers with what it had found so far, and says nothing of it.
+      const found = l.query.matches(parsed.rootNode, { progressCallback: (() => (stopped = ++steps > QUERY_STEPS && clock() - from > QUERY_MS)) as any });
+      return stopped ? [] : found;
+    });
+    return stopped ? TOO_SLOW : out;
   } finally {
     tree?.delete();
     l.parser.reset();

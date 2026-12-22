@@ -7,8 +7,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, sep } from "nod
 import { listFiles, searchText, SKIP_DIRS as SKIP } from "../services/projects/search.service.js";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "./tools.tool.js";
 import { afterWrite, beforeWrite } from "../services/run/checkpoints.service.js";
-import { codeIndex, definitions, extractTags, references, refresh, type RefreshStats, type Scope } from "../services/code/tags.service.js";
-import { langOf, languagesCovered, treeSitterProblems, treeSitterReady } from "../services/code/treesitter.service.js";
+import { codeIndex, definitions, readTags, references, refresh, type RefreshStats, type Scope } from "../services/code/tags.service.js";
+import { langOf, languagesCovered, TOO_SLOW, treeSitterProblems, treeSitterReady } from "../services/code/treesitter.service.js";
 import type { TagRow } from "../stores/codetags.store.js";
 import { importersOf, LANGS, langOf as serverLangOf, lspDiagnostics, lspNav, lspOn, NAMES, type Diag, type Lang, type Nav, type Place } from "../services/code/lsp.service.js";
 import { findLink, type Link } from "../services/projects/links.service.js";
@@ -294,7 +294,9 @@ export function outlineFor(self: string): Tool {
       if (st.size > 3_000_000) return `${path} is ${Math.round(st.size / 1_000_000)} MB: too large to outline. Use grep.`;
       const text = readFileSync(abs, "utf8");
       if (text.includes("\u0000")) return `${path} is a binary file.`;
-      return (await treeOutlineOf(rel(abs), text)) ?? outlineOf(rel(abs), text);
+      const tree = await treeOutlineOf(rel(abs), text);
+      if (tree === TOO_SLOW) return outlineOf(rel(abs), text) + "\n(Read by patterns in the text: parsing this file took too long, so this may miss definitions.)";
+      return tree ?? outlineOf(rel(abs), text);
     },
   };
 }
@@ -306,10 +308,12 @@ const signature = (line: string) => {
 };
 
 // The outline from a parse: each definition at its name's line, indented by how deep it sits.
-// null when there's no grammar for the file, tree-sitter isn't there, or it found no definitions.
-export async function treeOutlineOf(name: string, text: string): Promise<string | null> {
+// null when there's no grammar for the file, tree-sitter isn't there, or it found no definitions;
+// TOO_SLOW when parsing it was given up.
+export async function treeOutlineOf(name: string, text: string): Promise<string | null | typeof TOO_SLOW> {
   if (!langOf(name)) return null;
-  const tags = await extractTags(name, text);
+  const tags = await readTags(name, text);
+  if (tags === TOO_SLOW) return tags;
   const defs = tags?.filter((t) => t.def);
   if (!defs?.length) return null;
   const lines = text.split("\n");
@@ -363,6 +367,10 @@ function indexNotes(stats: RefreshStats): string {
   const notes: string[] = [];
   if (stats.pending) notes.push(`…(still indexing: ${stats.pending} file${stats.pending === 1 ? "" : "s"} not looked at yet, so this may be incomplete; ask again to finish)`);
   if (stats.truncated) notes.push("…(the folder has more files than are indexed; narrow it with path)");
+  if (stats.slow.length) {
+    const [one, many] = [stats.slow.length === 1, stats.slow.length > 5];
+    notes.push(`…(not searched, since parsing took too long: ${stats.slow.slice(0, 5).map(rel).join(", ")}${many ? ` and ${stats.slow.length - 5} more` : ""}; grep works on ${one ? "it, and it's" : "them, and each is"} tried again when it changes)`);
+  }
   return notes.length ? "\n" + notes.join("\n") : "";
 }
 

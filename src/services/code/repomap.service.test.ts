@@ -9,6 +9,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("repomap");
 const M = await import("./repomap.service.ts");
+const { setParseClock } = await import("./treesitter.service.ts");
 const { resetCodeTags } = await import("../../stores/codetags.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => { resetCodeTags(); rl.close(); });
@@ -127,6 +128,32 @@ test("the block splits the budget between folders, labels it as of HEAD, and is 
     stop.abort();
     assert.deepEqual(await waiting, { text: "", why: "stopped" });
   } finally { a.done(); b.done(); }
+});
+
+test("a file too slow to parse is left out of the map once, by name, and isn't parsed for the next commit", async () => {
+  const r = repo({ ...SMALL, "src/billing/chain.ts": `export const chained = x${".then(invoiceTotal)".repeat(2000)};\n` });
+  let reads = 0;
+  setParseClock(() => reads++);
+  try {
+    const store = M.storeFor(r.root), places = [{ name: "shop", root: r.root }];
+    const block = () => M.codeMapBlock(places, "fix the rounding in invoiceTotal", { store: () => store });
+    assert.match(await block(), /invoiceTotal[\s\S]*Not in this map, since parsing took too long: src\/billing\/chain\.ts\. grep and read_file work on it/);
+    assert.deepEqual((await M.graphOf(r.root, store)).slow?.map((f) => f.path), ["src/billing/chain.ts"]);
+    const told = await M.slowNews(places);
+    assert.equal(told.length, 1);
+    assert.match(told[0], /links\/shop\/src\/billing\/chain\.ts took too long to parse.*split it up/);
+    writeFileSync(join(r.root, "README.md"), "# changed\n");
+    r.git("commit", "-qam", "two");
+    reads = 0;
+    assert.match(await block(), /chain\.ts/);
+    assert.equal(reads, 0); // nothing parsed: the chain's content is the same
+    assert.deepEqual(await M.slowNews(places), []); // the user was told
+  } finally { setParseClock(); r.done(); }
+});
+
+test("each re-export keeps its line, however many there are", () => {
+  const { reexports } = M.parseBindings('export { a } from "./a"; export { b } from "./b";\n\n// c\nexport { c } from "./c";\nexport {\n  d,\n} from "./d";\nexport { e } from "./e";\n');
+  assert.deepEqual(reexports.map((x) => [x[0], x[3]]), [["a", 1], ["b", 1], ["c", 4], ["d", 5], ["e", 8]]);
 });
 
 test("only a folder in a git checkout is warmed", () => {
