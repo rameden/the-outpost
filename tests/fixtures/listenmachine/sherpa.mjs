@@ -8,14 +8,17 @@
 //   2000  the process ends mid-clip
 //   3000  never answered
 //   else  "a piece of <n> samples at <rate>", one for each piece the clip was cut into
-// A model whose tokens.txt holds "won't load" doesn't.
+// A model whose tokens.txt holds "won't load" doesn't; one that holds "loads in <n> ms" takes that long to.
 import { readFileSync } from "node:fs";
 
 export const OfflineRecognizer = {
   async createAsync(config) {
     const m = config?.modelConfig;
     if (!m?.tokens || !(m.moonshine || m.transducer) || !m.numThreads) throw new Error("the stand-in wants a model's settings");
-    if (readFileSync(m.tokens, "utf8").includes("won't load")) throw new Error("this model won't load here");
+    const tokens = readFileSync(m.tokens, "utf8");
+    const slow = /loads in (\d+) ms/.exec(tokens);
+    if (slow) await new Promise((r) => setTimeout(r, Number(slow[1])));
+    if (tokens.includes("won't load")) throw new Error("this model won't load here");
     return {
       createStream(hotwords) {
         const s = { hotwords, samples: new Float32Array(0), rate: 0 };

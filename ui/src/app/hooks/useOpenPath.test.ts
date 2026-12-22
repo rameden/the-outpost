@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CAMP_FILES } from "../../components/Files.tsx";
 import type { FileRoot } from "../../components/Files.tsx";
 import { createFeedStore } from "../../feed/store.ts";
+import { unsaved } from "../../stores/unsaved.store.ts";
 import { camp, said } from "../app.fixtures.ts";
 import { useOpenPath } from "./useOpenPath.ts";
 
@@ -98,4 +99,41 @@ test("an open file can be closed, and a file can be opened directly", () => {
   expect(h.result.current.opened).toEqual({ root: { link: "api" }, rel: "a.ts", line: 3 });
   act(() => h.result.current.closeOpened());
   expect(h.result.current.opened).toBeNull();
+});
+
+test("a folder that couldn't be read isn't taken as not having the file: no other folder's is opened", async () => {
+  const h = setup([{ link: "api", path: "/wt/api" }, { link: "web" }]);
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("link=api")) throw new TypeError("Failed to fetch");
+    return new Response("{}");
+  }));
+  await open(h, "README.md");
+  expect(h.result.current.opened).toBeNull();
+  expect(said(h.store).join()).toContain("Couldn't read README.md: Failed to fetch");
+});
+
+test("a folder the server couldn't look into stops the search too, and so does a file it won't open", async () => {
+  for (const status of [500, 400]) {
+    const h = setup([{ link: "api", path: "/wt/api" }, { link: "web" }]);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("link=api") ? new Response(JSON.stringify({ error: "Git couldn't say." }), { status }) : new Response("{}")));
+    await open(h, "README.md");
+    expect(h.result.current.opened).toBeNull();
+    expect(said(h.store).join()).toContain("Couldn't read README.md: Git couldn't say.");
+  }
+});
+
+test("opening another file asks about the one open here with changes unsaved; the same file again doesn't", () => {
+  const h = setup();
+  act(() => h.result.current.openFile({ link: "api" }, "a.ts"));
+  let answer: ((go: boolean) => void) | null = null;
+  const off = unsaved({ inPanel: false, ask: (a) => { answer = a; } });
+  act(() => h.result.current.openFile({ link: "api" }, "a.ts", 4));
+  expect(answer).toBeNull();
+  act(() => h.result.current.openFile({ link: "api", path: "/wt/api" }, "a.ts")); // a worktree's copy is another file
+  expect(h.result.current.opened?.root.path).toBeUndefined();
+  act(() => answer!(false));
+  expect(h.result.current.opened?.root.path).toBeUndefined();
+  act(() => h.result.current.openFile({ link: "web" }, "b.ts"));
+  act(() => { off(); answer!(true); });
+  expect(h.result.current.opened).toMatchObject({ root: { link: "web" }, rel: "b.ts" });
 });

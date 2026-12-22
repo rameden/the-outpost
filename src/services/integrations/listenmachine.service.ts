@@ -99,7 +99,13 @@ export const MACHINE_LANGUAGES = "English only for now.";
 const IDLE_MS = 5 * 60_000;    // the helper is ended once it has gone this long unheard
 const LOAD_MS = 2 * 60_000;    // a model that hasn't loaded in this long won't (Parakeet takes about a second)
 const ANSWER_MS = 60_000;      // a clip the helper hasn't answered in this long is given up on, and the helper with it
-const RETRY_MS = 10 * 60_000;  // after a model wouldn't load: not tried again before this, unless Settings is touched
+// After a model really wouldn't load (its process failed, or never got ready): not tried again
+// before this, unless Settings is touched (it's chosen or fetched again). Half a minute: a load
+// that fails costs a process and up to 1.3 GB read from disk, and a key held again and again
+// would start one per clip, so there is a pause; but what fails is as often passing (memory that's
+// short for a moment) as lasting, and a lasting one fails again quickly and says why, so the pause
+// is no longer than it takes to read the line. A helper Outpost ended itself is no failure at all.
+const RETRY_MS = 30_000;
 const PIECE_MOST_S = 20, PIECE_LEAST_S = 12; // a long clip is cut into pieces of at most 20 s, at the quietest 50 ms past 12 s
 const HOTWORD_BOOST = 1.5;
 // Beside this file: src/services/integrations/ from source, dist/ in the built server (scripts/server-build.ts copies it there).
@@ -109,7 +115,7 @@ const HELPER = fileURLToPath(new URL("./listenmachine.helper.mjs", import.meta.u
 // A stand-in fetch, sherpa-onnx by another name (a module of the test's own, or one that isn't
 // there), other pinned models, shorter waits. Setting any lets the real path run inside a test run;
 // undefined puts everything back. Either way the engine starts again from nothing.
-export type MachineSeams = { fetch?: typeof fetch; pkg?: string; models?: readonly MachineModel[]; idleMs?: number; answerMs?: number; loadMs?: number; stallMs?: number };
+export type MachineSeams = { fetch?: typeof fetch; pkg?: string; models?: readonly MachineModel[]; idleMs?: number; answerMs?: number; loadMs?: number; stallMs?: number; retryMs?: number };
 let seams: MachineSeams | undefined;
 export async function setMachineSeams(s: MachineSeams | undefined): Promise<void> {
   await shut();
@@ -161,6 +167,12 @@ function got(m: MachineModel): number {
   return m.files.reduce((n, f) => { const p = fileOf(m, f.path); return n + (existsSync(p) ? f.bytes : Math.min(f.bytes, sizeOf(`${p}.part`))); }, 0);
 }
 
+// A start that failed, in one line: what failed, and when it's tried again.
+const wouldnt = (m: MachineModel, reason: string) => `${m.name} wouldn't start on this machine: ${reason.replace(/\.?$/, ".")} It's tried again in half a minute, or at once when you choose it again in Settings → Voice.`;
+// Settings was touched (the listener was chosen, or a model asked for): a start that failed is
+// forgotten, and the next clip tries again.
+export function tryMachineAgain(): void { loadFailed = undefined; }
+
 // The engine as it is for the model chosen. Never loads or fetches anything.
 export function machineState(chosen: MachineModelId): MachineState {
   const m = modelOf(chosen), p = pkg();
@@ -172,7 +184,7 @@ export function machineState(chosen: MachineModelId): MachineState {
   if (p.why) return not("unavailable", p.why);
   if (fetching?.model === m.id) return not("fetching", `${m.name} is still coming in. It can listen once it's here.`);
   if (!machineFetched(m.id)) return not("missing", `Download ${m.name} in Settings → Voice to dictate on this machine.`);
-  if (loadFailed?.model === m.id && Date.now() < loadFailed.until) return not("failed", `${m.name} wouldn't start on this machine: ${loadFailed.reason.replace(/\.?$/, ".")}`);
+  if (loadFailed?.model === m.id && Date.now() < loadFailed.until) return not("failed", wouldnt(m, loadFailed.reason));
   const state: MachineStateName = helper?.model === m.id ? (helper.ready ? "ready" : "loading") : "idle";
   return { ready: true, state, ...base };
 }
@@ -187,9 +199,10 @@ const sha256Of = (path: string) => new Promise<string>((done, wrong) => {
 export function fetchModel(id: MachineModelId): void {
   const m = modelOf(id), p = pkg();
   if (p.why) throw new ProviderError(p.why);
+  // Asked for, whether or not it's here already: a start of it that failed is tried again.
+  if (loadFailed?.model === m.id) loadFailed = undefined;
   if (fetching?.model === m.id || machineFetched(m.id)) return;
   if (fetching) throw new ProviderError(`${modelOf(fetching.model).name} is still coming in. Wait for it, or remove it, before fetching another.`);
-  if (loadFailed?.model === m.id) loadFailed = undefined;
   fetchFailed = undefined;
   const stop = new AbortController();
   // Each request is stopped with the fetch when the model is removed meanwhile.
@@ -241,7 +254,9 @@ async function verified(m: MachineModel): Promise<void> {
 }
 
 // ---------- The helper ----------
-type Helper = { model: MachineModelId; child: ChildProcess; ready: boolean; started: Promise<void>; asked: Map<number, { done: (t: string[]) => void; wrong: (e: Error) => void }>; gone?: Error };
+// ended: Outpost ended it itself (idle, another model wanted, the model removed, shutting down).
+// Its going is then no failure of the model's, whatever its process says on the way out.
+type Helper = { model: MachineModelId; child: ChildProcess; ready: boolean; started: Promise<void>; asked: Map<number, { done: (t: string[]) => void; wrong: (e: Error) => void }>; gone?: Error; ended?: boolean };
 let helper: Helper | undefined;
 let next = 0;
 let idle: ReturnType<typeof setTimeout> | undefined;
@@ -310,17 +325,24 @@ async function helperFor(m: MachineModel): Promise<Helper> {
   if (!helper) {
     const p = pkg();
     if (p.why) throw new ProviderError(p.why);
-    if (loadFailed?.model === m.id && Date.now() < loadFailed.until) throw new ProviderError(machineState(m.id).reason ?? `${m.name} wouldn't start.`);
+    if (loadFailed?.model === m.id && Date.now() < loadFailed.until) throw new ProviderError(wouldnt(m, loadFailed.reason));
     await verified(m);
     if (helper) return helperFor(m); // (another clip started it meanwhile)
+    // The idle timer left by a helper that died is for that one: it mustn't end this one as it loads.
+    clearTimeout(idle);
     helper = start(m, p.url!);
   }
   const h = helper;
   try { await h.started; }
   catch (err: any) {
-    loadFailed = { model: m.id, until: Date.now() + RETRY_MS, reason: String(err?.message ?? err).slice(0, 300) };
     if (helper === h) helper = undefined;
-    throw new ProviderError(`${m.name} wouldn't start on this machine: ${loadFailed.reason.replace(/\.?$/, ".")}`);
+    // Ended by Outpost while it loaded (another model was chosen, this one removed, the outpost
+    // closing): the model didn't fail, so nothing is held against it. This clip is lost to it.
+    if (h.ended) throw new ProviderError(`${m.name} was stopped while it was starting (another model was chosen, or Outpost is closing). Try again.`, { passing: true });
+    // Every clip that waited on this start gets here: the first sets the pause, the rest keep it.
+    const failed = loadFailed?.model === m.id && Date.now() < loadFailed.until ? loadFailed : { model: m.id, until: Date.now() + (seams?.retryMs ?? RETRY_MS), reason: String(err?.message ?? err).slice(0, 300) };
+    loadFailed = failed;
+    throw new ProviderError(wouldnt(m, failed.reason));
   }
   return h;
 }
@@ -331,6 +353,7 @@ async function shut(): Promise<void> {
   const h = helper;
   helper = undefined;
   if (!h || h.child.exitCode !== null || h.child.signalCode !== null) return;
+  h.ended = true;
   const ended = new Promise<void>((done) => h.child.once("exit", () => done()));
   try { h.child.send({ close: true }); } catch { /* already going */ }
   const late = setTimeout(() => h.child.kill("SIGKILL"), 3000);
@@ -344,7 +367,8 @@ export const machinePid = (): number | undefined => helper?.child.pid;
 function rest() {
   clearTimeout(idle);
   idle = setTimeout(() => {
-    if (helper?.asked.size) return rest();
+    // Not one that has a clip, nor one still loading for a clip that waits on it.
+    if (helper && (helper.asked.size || !helper.ready)) return rest();
     void shut();
   }, seams?.idleMs ?? IDLE_MS);
   idle.unref?.();

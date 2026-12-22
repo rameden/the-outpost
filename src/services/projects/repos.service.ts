@@ -36,8 +36,11 @@ export type Worktree = { path: string; branch: string; head: string; main: boole
 export type RepoInfo = { link: string; access: Link["access"]; branch: string; worktrees: Worktree[]; branches: string[] };
 const MAX_BRANCHES = 40;
 
-export async function listWorktrees(repo: string): Promise<Worktree[]> {
-  const out = await tryGit(repo, ["worktree", "list", "--porcelain"]);
+// A git call that failed says nothing about which worktrees there are: this throws it, for a caller
+// that has to tell the two apart, and listWorktrees takes it as none.
+export const listWorktrees = (repo: string): Promise<Worktree[]> => worktreesOf(repo).catch(() => []);
+export async function worktreesOf(repo: string): Promise<Worktree[]> {
+  const out = await git(repo, ["worktree", "list", "--porcelain"]);
   const list: Worktree[] = [];
   for (const block of out.split("\n\n")) {
     const path = block.match(/^worktree (.+)$/m)?.[1];

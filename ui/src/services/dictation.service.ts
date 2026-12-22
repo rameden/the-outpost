@@ -4,8 +4,14 @@
 // camp holds the speech provider's key, the page never does).
 //
 // Nothing is recorded outside that hold, the microphone is let go the moment listening ends, and
-// the sound is never kept: the samples live in this page's memory until the clip is sent or thrown
-// away, and nowhere else. Every browser sends the same thing, whatever rate its microphone runs at:
+// the sound is never kept: the samples live in this page's memory until the clip is answered or
+// thrown away, and nowhere else. A clip the camp couldn't write down (its request failed) stays in
+// that memory, with its line, until you try it again or discard it (keptClip below): saying five
+// minutes over again is the worse loss.
+//
+// The microphone goes off when the page is hidden or closed, whoever was listening (the message
+// box's listen sends what it heard; Velocity's is thrown away, since half a command is no command).
+// Leaving the conversation is the box's own to notice (components/Dictate.tsx). Every browser sends the same thing, whatever rate its microphone runs at:
 // the samples are brought to 16 kHz here (resample), not by the browser.
 //
 // One listen at a time. What the message box shows of it is dictation() below; the words go to
@@ -187,7 +193,9 @@ export type ListenProvider = { id: string; name: string; ready: boolean; reason?
 // and provider "machine", named "this machine").
 // live: the chosen provider has words as you speak, and the camp has the routes for them. A camp
 // from before them, a provider without them and the model on this machine all leave it out or false.
-export type ListenState = { ready: boolean; engine?: string; provider?: string; providerName?: string; reason?: string; where?: string; providers?: ListenProvider[]; machine?: ListenMachine; live?: boolean };
+// unread: the camp's record of who hears (camp/listen.json) can't be read, so nobody does: engine
+// and provider are "none", and reason says why, naming the file. Choosing again puts it right.
+export type ListenState = { ready: boolean; engine?: string; provider?: string; providerName?: string; reason?: string; where?: string; providers?: ListenProvider[]; machine?: ListenMachine; live?: boolean; unread?: boolean };
 
 // The chosen provider, as one of them.
 export function chosenOf(s: ListenState): ListenProvider {
@@ -231,9 +239,11 @@ async function answer<T>(r: Response, missing: string): Promise<T> {
 // (a WAV file; the answer is { text }, empty for silence). With a provider: POST /api/listen/set
 // (the answer is { ok, listen }, the state as it is now). With neither: GET /api/listen/state.
 // velocity: a clip of Velocity's (?velocity=1), which the camp hears with Velocity's words as well.
-async function ear<T>(send?: ArrayBuffer | { provider: string }, signal?: AbortSignal, velocity?: boolean): Promise<T> {
+// spokenFor: who the page said would hear a clip (?for=): the camp sends it to nobody else (a 409).
+async function ear<T>(send?: ArrayBuffer | { provider: string }, signal?: AbortSignal, velocity?: boolean, spokenFor?: string): Promise<T> {
   const choice = send && "provider" in send ? send : undefined, clip = send && !choice ? (send as ArrayBuffer) : undefined;
-  const r = await fetch(clip ? `/api/listen/clip${velocity ? "?velocity=1" : ""}` : choice ? "/api/listen/set" : "/api/listen/state", clip
+  const query = [velocity ? "velocity=1" : "", spokenFor ? `for=${encodeURIComponent(spokenFor)}` : ""].filter(Boolean).join("&");
+  const r = await fetch(clip ? `/api/listen/clip${query ? `?${query}` : ""}` : choice ? "/api/listen/set" : "/api/listen/state", clip
     ? { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "audio/wav" }, body: clip, signal }
     : choice ? { method: "POST", headers: { "x-camp-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(choice), signal }
     : { headers: { "x-camp-token": TOKEN }, signal });
@@ -301,12 +311,15 @@ export async function chooseProvider(id: string): Promise<ListenState> {
 // plain HTTP), there's no microphone, this browser can't record, the words would go into a key or
 // password field, nothing was said, or something else went wrong. Each is a line that says what
 // to do next.
-export type Trouble = { what: "refused" | "insecure" | "no-mic" | "unsupported" | "secret" | "nothing" | "failed"; line: string };
+// elsewhere: nothing went wrong, and the words went (or couldn't go) somewhere other than the box in front of you.
+// keep: the line holds something of yours (words that had nowhere to go), so it stays until it's closed.
+export type Trouble = { what: "refused" | "insecure" | "no-mic" | "unsupported" | "secret" | "nothing" | "failed" | "elsewhere"; line: string; keep?: boolean };
 // The chosen provider can't hear (no key, or the model on this machine isn't here yet): what the
 // box offers in place of listening. chosen: who it is, and the camp's line on why not. others: the
 // providers the outpost already holds a key for. machine: the model on this machine, from a camp
 // that has one, as its state tells of it.
-export type Setup = { chosen: ListenProvider; others: ListenProvider[]; machine?: ListenMachine; error?: string };
+// unread: nobody is chosen, because the camp's record of the choice can't be read (chosen.reason says so).
+export type Setup = { chosen: ListenProvider; others: ListenProvider[]; machine?: ListenMachine; error?: string; unread?: boolean };
 // asking: the press is in, and the microphone (or the camp) hasn't answered yet. sending: you've let
 // go, and the clip is with the camp (or a live listen's final text is on its way). by: what started it: the key held (ended by letting go), the
 // key tapped or the button (ended by the next press).
@@ -326,13 +339,18 @@ const set = (d: Dictation) => {
   now = d;
   clearTimeout(fade);
   const said = d.trouble;
-  if (said) fade = setTimeout(() => { if (now.trouble === said) set({ state: "idle" }); }, TROUBLE_MS);
+  if (said && !said.keep) fade = setTimeout(() => { if (now.trouble === said) set({ state: "idle" }); }, TROUBLE_MS);
   for (const f of watching) f();
 };
 export const dictation = () => now;
 // Whose it is, carried on every state of a listen and what it ends with.
 const mine = (o: { velocity?: boolean }): { velocity?: true } => (o.velocity ? { velocity: true } : {});
 export const onDictation = (f: () => void) => { watching.add(f); return () => { watching.delete(f); }; };
+
+// Say a line in the box's snackbar, when nothing is listening: where the words went, when it wasn't the box.
+export function note(trouble: Trouble): void {
+  if (!current) set({ state: "idle", trouble });
+}
 
 // The meter's level (0 to 1), apart from the rest: it moves many times a second, and only the meter draws it.
 let loud = 0;
@@ -405,6 +423,7 @@ type Listen = {
   into: (text: string) => void;
   over: boolean;                    // let go, ended or thrown away: nothing more is taken from the microphone
   cleared?: boolean;                // the camp has said it can hear, and you know who will
+  spokenFor?: string;               // who that is (a provider's id, or "machine"): its sound goes to nobody else
   stream?: MediaStream;
   ctx?: AudioContext;
   node?: AudioWorkletNode;
@@ -415,6 +434,7 @@ type Listen = {
   limit?: ReturnType<typeof setTimeout>;
   sending?: AbortController;
   live?: Live;                      // set while the sound also goes to the camp as it's spoken
+  again?: Keeping;                  // not a listen at all: a kept clip, with the camp again
 };
 // A listen's live half: the camp's listen that hears the same sound as it's spoken.
 type Live = {
@@ -431,6 +451,76 @@ type Live = {
   clip?: Promise<void>;             // it became a clip after you let go: that clip, on its way
 };
 let current: Listen | null = null;
+
+// ---------- A clip the camp couldn't write down ----------
+// Kept in this page's memory, with the line on what went wrong, until it's tried again (the same
+// clip, to whoever hears now) or discarded. One for the message box and one for Velocity: each is
+// drawn by its own (Dictate.tsx's snackbar, the Velocity bar). While the box has one, the mic
+// starts nothing new: the clip is tried or discarded first, so a slip of the key can't lose it. A
+// new hold of Velocity's discards Velocity's: speaking again is how a command is said again.
+// seconds: how long it is. trying: it's with the camp again now.
+//
+// A kept clip is for whoever was chosen to hear when it was spoken. Trying it again asks the camp
+// who hears now first: if that's someone else (the choice was changed since, or the file that
+// holds it was removed and the default stepped in), the box's clip isn't sent until you've read
+// where your voice would go and said yes (ask); Velocity's is let go, to be said again. The camp
+// checks the same on its side (?for=), so a change between the ask and the send is refused there.
+export type KeptClip = { line: string; seconds: number; trying?: boolean; ask?: { id: string; name: string; where: string } };
+type Keeping = { clip: ArrayBuffer; into: (text: string) => void; velocity?: boolean; spokenFor?: string; view: KeptClip };
+const keeping: { box?: Keeping; velocity?: Keeping } = {};
+const keepWatch = new Set<() => void>();
+const slot = (velocity?: boolean) => (velocity ? "velocity" : "box") as "velocity" | "box";
+const keptChanged = () => { for (const f of keepWatch) f(); };
+export const keptClip = (velocity = false): KeptClip | undefined => keeping[slot(velocity)]?.view;
+export const onKept = (f: () => void) => { keepWatch.add(f); return () => { keepWatch.delete(f); }; };
+function keep(l: Listen, clip: ArrayBuffer, line: string) {
+  keeping[slot(l.velocity)] = { clip, into: l.into, ...(l.velocity ? { velocity: true } : {}), spokenFor: l.spokenFor, view: { line, seconds: Math.max(1, Math.round((clip.byteLength - 44) / 2 / RATE)) } };
+  keptChanged();
+}
+// Throw a kept clip away. One that's with the camp again right now is given up on too.
+export function discard(velocity = false): void {
+  const k = keeping[slot(velocity)];
+  if (!k) return;
+  delete keeping[slot(velocity)];
+  if (current?.again === k) cancel();
+  keptChanged();
+}
+// Send a kept clip again: the same sound, its words to where the listen that made it would have
+// put them. It stays kept until the camp has answered, so Esc or another failure loses nothing.
+// agree: yes to the ask (the one named in it hears this clip, and is who you've been told of).
+export async function tryAgain(velocity = false, o: { agree?: boolean } = {}): Promise<void> {
+  const who = slot(velocity), k = keeping[who];
+  if (!k || current || k.view.trying) return;
+  const show = (view: KeptClip) => { if (keeping[who] === k) { k.view = view; keptChanged(); } };
+  const { line, seconds } = k.view, asked = k.view.ask;
+  show({ ...k.view, trying: true });
+  // Who hears now: never taken from what the page knew when the clip was made.
+  let state: ListenState;
+  try { state = await listenState(); }
+  catch (e) { return show({ line: troubleOf(e).line, seconds, ...(asked ? { ask: asked } : {}) }); }
+  if (keeping[who] !== k) return; // discarded meanwhile
+  if (current) return show({ line, seconds, ...(asked ? { ask: asked } : {}) });
+  const chosen = chosenOf(state);
+  if (!state.ready) return show({ line: chosen.reason || `${chosen.name} can't hear right now.`, seconds });
+  if (k.spokenFor !== chosen.id) {
+    if (!(o.agree && asked?.id === chosen.id)) {
+      if (!velocity) return show({ line, seconds, ask: { id: chosen.id, name: chosen.name, where: whereOf(chosen) } });
+      delete keeping[who];
+      keptChanged();
+      return set({ state: "idle", velocity: true, trouble: { what: "failed", line: "Who hears you changed since you said that, so it wasn't sent. Say it again." } });
+    }
+    k.spokenFor = chosen.id;
+    toldHere = chosen.name;
+    storeSet(TOLD_KEY, chosen.name);
+  }
+  const l: Listen = { by: "button", into: k.into, over: true, rate: RATE, heard: [], frames: 0, again: k, spokenFor: k.spokenFor, ...(k.velocity ? { velocity: true } : {}) };
+  current = l;
+  set({ state: "sending", by: "button", ...mine(l) });
+  try { await deliver(l, k.clip); }
+  finally {
+    if (keeping[who] === k && k.view.trying) show({ line: k.view.line, seconds: k.view.seconds });
+  }
+}
 
 // The microphone itself: let go (its light goes out) without waiting for anything else.
 function letGo(l: Listen) {
@@ -495,8 +585,17 @@ function open(l: Listen): Promise<void> {
 // anything is heard. A press while a listen is on, or its clip is being sent, does nothing, so a
 // key that repeats while held can't start another. o.velocity: a listen of Velocity's, clip or live,
 // which the camp hears with Velocity's words (its views and the crew's names) as well as dictation's.
-export async function start(by: "key" | "tap" | "button", into: (text: string) => void, field?: Element | null, o: { velocity?: boolean } = {}): Promise<void> {
+// o.here: whether the box the words belong to is on screen (components/Dictate.tsx). The microphone
+// is never opened, and never left open, for a box that isn't: whatever brought this start about
+// (a press, a yes, a provider switched in the setup) may have been answered after you left.
+export async function start(by: "key" | "tap" | "button", into: (text: string) => void, field?: Element | null, o: { velocity?: boolean; here?: () => boolean } = {}): Promise<void> {
   if (current) return;
+  const there = () => !o.here || o.here();
+  if (!there()) return;
+  // A clip that's kept: the box's is tried again or discarded before the box listens again;
+  // Velocity's gives way to the new hold.
+  if (o.velocity) discard(true);
+  else if (keeping.box) return;
   if (secretField(field)) return set({ state: "idle", trouble: SECRET, ...mine(o) });
   const cant = support();
   if (cant) return set({ state: "idle", trouble: cant, ...mine(o) });
@@ -512,14 +611,17 @@ export async function start(by: "key" | "tap" | "button", into: (text: string) =
     mic?.catch(() => {}); // read below, if it gets that far
     const state = await listenState();
     if (current !== l) return; // thrown away meanwhile
+    if (!there()) return end(l); // you've left: no microphone, and nothing said about it where you are now
     // (A key let go already still gets its answer here: what the outpost needs to hear, or who would.)
     const chosen = chosenOf(state);
-    if (!state.ready) return end(l, { setup: { chosen, others: providersOf(state).filter((p) => p.ready && p.id !== chosen.id), machine: state.machine } });
+    l.spokenFor = chosen.id;
+    if (!state.ready) return end(l, { setup: { chosen, others: providersOf(state).filter((p) => p.ready && p.id !== chosen.id), machine: state.machine, ...(state.unread ? { unread: true } : {}) } });
     if (before !== chosen.name) return end(l, { tell: chosen.name, where: whereOf(chosen) });
     if (l.over) return end(l); // let go before the microphone had opened
     l.cleared = true;
     await mic;
     if (current !== l || l.over) return;
+    if (!there()) return end(l);
     set({ state: "listening", by, ...mine(l) });
     l.limit = setTimeout(() => { if (current === l) void stop(); }, MAX_SECONDS * 1000);
     if (state.live === true && dictateLive.get()) goLive(l);
@@ -537,7 +639,7 @@ function goLive(l: Listen) {
   const calls = new AbortController();
   const v: Live = l.live = { cut: pieces(l.rate), waiting: [], sent: 0, words: "", calls, started: Promise.resolve() };
   for (const part of l.heard) feed(v, part); // what the microphone gave before now
-  v.started = live.call<{ id?: string }>("start", l.velocity ? { velocity: true } : {}, calls.signal).then(({ id }) => {
+  v.started = live.call<{ id?: string }>("start", { ...(l.velocity ? { velocity: true } : {}), ...(l.spokenFor ? { for: l.spokenFor } : {}) }, calls.signal).then(({ id }) => {
     if (!id) throw new ApiError(NO_LISTEN, 0);
     if (v.over) return void live.call("cancel", { id }).catch(() => {}); // thrown away meanwhile: the camp drops it too
     v.id = id;
@@ -588,13 +690,21 @@ const lineOf = (e: unknown) => ((e as { name?: string })?.name === "AbortError" 
 // How a live listen ended, from whichever says so first: its event stream, stop's answer, or a
 // sound post. With a final text, that's the listen's words, wherever it had got to (the camp ends
 // one itself at its cap). Without one: before any words had shown, the same recording goes as a
-// clip; after, it says what went wrong and that the words so far are gone.
+// clip; after, the recording is kept as a clip to try again, with what went wrong (too short a
+// one to hold a word isn't, and it says the words so far weren't kept).
 function settle(l: Listen, v: Live, how: { text: string } | { error: string }) {
   if (v.over || current !== l) return;
   if ("error" in how && !v.words) return fallBack(l, v);
   v.over = true;
   v.calls.abort(); // the stream is closed; the camp's listen is already over
-  if ("error" in how) return end(l, { trouble: { what: "failed", line: `${how.error} ${NOT_KEPT}` } });
+  if ("error" in how) {
+    // The words that showed are gone with the live listen, but the page has all of the sound:
+    // it's kept as a clip, to try again.
+    const clip = l.frames >= MIN_SECONDS * l.rate ? clipOf(l) : null;
+    if (!clip) return end(l, { trouble: { what: "failed", line: `${how.error} ${NOT_KEPT}` } });
+    keep(l, clip, how.error);
+    return end(l);
+  }
   const said = how.text.trim();
   end(l, said ? {} : { trouble: { what: "nothing", line: "Nothing was heard." } });
   if (said) l.into(said);
@@ -640,8 +750,9 @@ async function finish(l: Listen, v: Live): Promise<void> {
 // In the setup: use a provider the outpost already holds a key for. The camp is told, and the press
 // that brought the setup up goes ahead with it (as the button's: the box says where your voice
 // goes with it first, as for any provider you haven't used here).
-export async function switchTo(id: string, into: (text: string) => void, field?: Element | null): Promise<void> {
-  const setup = now.setup, o = mine(now);
+// here: as start's. Once you've left, the choice still stands (it's the outpost's), but nothing listens.
+export async function switchTo(id: string, into: (text: string) => void, field?: Element | null, here?: () => boolean): Promise<void> {
+  const setup = now.setup, o = { ...mine(now), here };
   if (!setup || current) return;
   try {
     await chooseProvider(id);
@@ -658,8 +769,8 @@ export async function switchTo(id: string, into: (text: string) => void, field?:
 // far it's got). The answer: "heard" when the machine can hear now, and the press has gone ahead as
 // switchTo's does; "settings" when it can't yet, the setup is put away and the caller sends you to
 // Settings → Voice; "" when nothing came of it (the setup says why, or was put away meanwhile).
-export async function switchToMachine(into: (text: string) => void, field?: Element | null): Promise<"heard" | "settings" | ""> {
-  const setup = now.setup, machine = setup?.machine, o = mine(now);
+export async function switchToMachine(into: (text: string) => void, field?: Element | null, here?: () => boolean): Promise<"heard" | "settings" | ""> {
+  const setup = now.setup, machine = setup?.machine, o = { ...mine(now), here };
   if (!setup || !machine || current) return "";
   try {
     let state = await chooseProvider("machine");
@@ -668,6 +779,7 @@ export async function switchToMachine(into: (text: string) => void, field?: Elem
     if (now.setup !== setup) return ""; // put away meanwhile
     set({ state: "idle" });
     if (!state.ready) return "settings";
+    if (here && !here()) return "";
     void start("button", into, field, o);
     return "heard";
   } catch (e) {
@@ -678,8 +790,8 @@ export async function switchToMachine(into: (text: string) => void, field?: Elem
 
 // Yes to "Your voice goes to …": remembered, and the listen it was holding up starts (as the button's:
 // it's on until pressed again).
-export function agree(into: (text: string) => void, field?: Element | null): Promise<void> {
-  const name = now.tell, o = mine(now);
+export function agree(into: (text: string) => void, field?: Element | null, here?: () => boolean): Promise<void> {
+  const name = now.tell, o = { ...mine(now), here };
   if (!name || current) return Promise.resolve();
   toldHere = name;
   storeSet(TOLD_KEY, name);
@@ -724,23 +836,39 @@ export async function stop(): Promise<void> {
   return l.live ? finish(l, l.live) : sendClip(l);
 }
 
-// What was heard, as one clip to the camp, and its words to `into`.
-async function sendClip(l: Listen): Promise<void> {
+// What a listen heard, as one clip: a WAV file at the rate the camp takes.
+function clipOf(l: Listen): ArrayBuffer {
   const sound = new Float32Array(l.frames);
   let at = 0;
   for (const part of l.heard) { sound.set(part, at); at += part.length; }
+  return wav(resample(sound, l.rate));
+}
+// What was heard, as one clip to the camp, and its words to `into`.
+function sendClip(l: Listen): Promise<void> {
+  const clip = clipOf(l);
   l.heard = [];
-  const clip = wav(resample(sound, l.rate));
+  return deliver(l, clip);
+}
+// A clip to the camp, and its words to `into`. If the request fails (the provider, the
+// connection, a wait that ran out, a choice that can't be read), the clip is kept to try again.
+// One too long to send would be too long again, so that one isn't.
+async function deliver(l: Listen, clip: ArrayBuffer): Promise<void> {
   const sending = l.sending = new AbortController();
   const late = setTimeout(() => sending.abort(), SEND_TIMEOUT_MS);
+  const forget = () => { if (l.again && keeping[slot(l.velocity)] === l.again) { delete keeping[slot(l.velocity)]; keptChanged(); } };
   try {
-    const { text } = await ear<{ text?: string }>(clip, sending.signal, l.velocity);
+    const { text } = await ear<{ text?: string }>(clip, sending.signal, l.velocity, l.spokenFor);
     if (current !== l) return;
+    forget();
     const said = String(text ?? "").trim();
     end(l, said ? {} : { trouble: { what: "nothing", line: "Nothing was heard." } });
     if (said) l.into(said);
   } catch (e) {
-    if (current === l) end(l, { trouble: troubleOf(e) });
+    if (current !== l) return; // thrown away meanwhile (Esc): a new clip is gone, a kept one stays kept
+    const trouble = troubleOf(e);
+    if (e instanceof ApiError && e.status === 413) { forget(); return end(l, { trouble }); }
+    keep(l, clip, trouble.line);
+    end(l);
   } finally { clearTimeout(late); }
 }
 
@@ -753,9 +881,30 @@ export function cancel(): void {
   l.sending?.abort();
 }
 
+// The page is hidden (another tab, the window put away) or going: the microphone goes off. The
+// message box's listen ends as letting go ends it, so what was said gets to the box; Velocity's is
+// thrown away. A clip already on its way is left to arrive.
+function pageHidden() {
+  const l = current;
+  if (!l || l.again || (now.state !== "asking" && now.state !== "listening")) return;
+  if (l.velocity) cancel(); else void stop();
+}
+// The page is going for good: nothing can come back to it, so everything is let go (a live listen
+// is cancelled at the camp, with a request that outlives the page).
+function pageGone() {
+  if (current && !current.again) cancel();
+}
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") pageHidden(); });
+  window.addEventListener("pagehide", pageGone);
+}
+
 // For tests: as the page is when it's first opened (nothing on, nobody told who hears them).
 export function forgetDictation(): void {
   cancel();
+  delete keeping.box;
+  delete keeping.velocity;
+  keptChanged();
   toldHere = null;
   set({ state: "idle" });
 }

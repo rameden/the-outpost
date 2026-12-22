@@ -10,22 +10,24 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, posix, relative, resolve, sep } from "node:path";
 import { imageType } from "../run/attachments.service.js";
 import { findLink, inside, SECRET_NAME } from "./links.service.js";
-import { listWorktrees } from "./repos.service.js";
+import { fail, worktreesOf } from "./repos.service.js";
 import { samePath } from "../../utils/platform.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
 import { w } from "../crew/words.service.js";
 import { CAMP, outpostDir } from "../../config/paths.js";
 import { writeAtomic } from "../../utils/atomic.js";
+import { refuse } from "../../utils/http.js";
 
 // secret: listed, but not opened. outside: a symlink that leads out of the folder.
 export type TreeEntry = { name: string; dir: boolean; size?: number; secret?: true; outside?: true };
 // changed: files git reports as changed, by path from the top of the folder ("M" modified,
 // "A" added, "D" deleted, "U" untracked). A path ending in / is a whole untracked folder.
-export type Listing = { root: string; entries: TreeEntry[]; more?: number; changed?: Record<string, string> };
+// unmarked: why there are none, when git couldn't say.
+export type Listing = { root: string; entries: TreeEntry[]; more?: number; changed?: Record<string, string>; unmarked?: string };
 // version: what the text was when it was read, which a save sends back (saveFile).
 export type FilePreview = { path: string; abs: string; size: number } & ({ text: string; version: string } | { image: true } | { video: true } | { pdf: true } | { binary: true } | { tooLarge: true });
 
@@ -35,14 +37,28 @@ const MAX_IMAGE = 15 * 1024 * 1024;
 const MAX_CHANGED = 3000;
 const HIDDEN = new Set([".git", ".DS_Store"]);
 
+// "It isn't there" (404) is kept apart from "couldn't find out" (500: git failed, or the disk
+// wouldn't say), since the page looks in the next folder after the first and must stop at the
+// second: a file of the same name somewhere else isn't the one asked for. What is there and isn't
+// opened (a secret, a path that leads out) is neither, and is the route's 400.
+const GONE = new Set(["ENOENT", "ENOTDIR", "ENAMETOOLONG"]);
+export const explorerFails = (e: unknown): number => {
+  const { code, syscall } = (e ?? {}) as NodeJS.ErrnoException;
+  return typeof code !== "string" || !syscall ? 400 : GONE.has(code) ? 404 : 500;
+};
+function mustBeThere(path: string, gone: string) {
+  try { statSync(path); } catch (e) { throw explorerFails(e) === 404 ? refuse(404, gone) : e; }
+}
+
 // The real folder behind a link, or behind one of that repository's worktrees.
 export async function explorerRoot(linkName: string, worktree?: string): Promise<string> {
   const link = findLink(linkName);
-  if (!link) throw new Error(`No linked folder named "${linkName}".`);
-  if (!existsSync(link.path)) throw new Error(`${link.path} isn't there any more.`);
+  if (!link) throw refuse(404, `No linked folder named "${linkName}".`);
+  mustBeThere(link.path, `${link.path} isn't there any more.`);
   if (!worktree || samePath(worktree, link.path)) return link.path;
-  const hit = (await listWorktrees(link.path)).find((w) => samePath(w.path, worktree));
-  if (!hit) throw new Error(`That isn't a worktree of links/${link.name}.`);
+  const trees = await worktreesOf(link.path).catch((e) => { throw refuse(500, `Git couldn't list the worktrees of links/${link.name}: ${fail(e).message}`); });
+  const hit = trees.find((w) => samePath(w.path, worktree));
+  if (!hit) throw refuse(404, `That isn't a worktree of links/${link.name}.`);
   return hit.path;
 }
 
@@ -90,7 +106,7 @@ function locate(root: string, rel: string): { abs: string; real: string; parts: 
   if (!inside(abs, root)) throw new Error("That path leaves the folder.");
   const parts = relative(root, abs).split(sep).filter(Boolean);
   if (isGit(parts)) throw new Error("Git's own data isn't shown here.");
-  if (!existsSync(abs)) throw new Error("That's no longer there.");
+  mustBeThere(abs, "That's no longer there.");
   const realRoot = realOf(root), real = realOf(abs);
   if (!inside(real, realRoot)) throw new Error("That points outside the folder.");
   const realParts = relative(realRoot, real).split(sep).filter(Boolean);
@@ -136,7 +152,7 @@ function checkedFile(root: string, rel: string) {
   if (secretIn(parts, realParts)) throw new Error("That looks like a secret (keys, .env, credentials), so it isn't opened here.");
   if (inPrivateCamp(real)) throw new Error("That's one of the outpost's own private files (its token, keys, records), so it isn't opened here.");
   const st = statSync(abs);
-  if (!st.isFile()) throw new Error("That isn't a file.");
+  if (!st.isFile()) throw refuse(404, "That isn't a file.");
   return { abs, real, size: st.size, mode: st.mode, path: parts.join("/") };
 }
 const versionOf = (buf: Buffer) => createHash("sha256").update(buf).digest("hex").slice(0, 16);
@@ -221,12 +237,23 @@ export function pageAsset(root: string, rel: string): { media: string; abs: stri
 // have written. So nothing that config names is run: no fsmonitor, hooks, external diff or
 // textconv (gitSafeEnv, and the flags on each call), and for the calls that compare working files
 // (status, diff) no clean/smudge filters and no look inside submodules. No secrets are passed on.
-const run = (cwd: string, args: string[], filters = false) => new Promise<string>((done) => {
-  void (filters ? gitFilterOverrides(cwd) : Promise.resolve([])).then((more) => {
-    execFile("git", args, { cwd, timeout: 8000, maxBuffer: 8 * 1024 * 1024, env: gitSafeEnv(more) },
-      (err, stdout) => done(err ? "" : String(stdout)));
-  }).catch(() => done("")); // (settings that couldn't be read: no environment, so git isn't run, utils/gitsafe.ts)
-});
+// A call that fails throws, settings that couldn't be read included (utils/gitsafe.ts): no answer
+// isn't the answer "nothing". (LC_ALL: its own words are read below, so they're asked for in English.)
+const run = async (cwd: string, args: string[], filters = false): Promise<string> => {
+  const env = { ...gitSafeEnv(filters ? await gitFilterOverrides(cwd) : []), LC_ALL: "C" };
+  return new Promise((done, failed) => {
+    execFile("git", args, { cwd, timeout: 8000, maxBuffer: 8 * 1024 * 1024, env }, (err, stdout) => (err ? failed(err) : done(String(stdout))));
+  });
+};
+const gitSaid = (e: unknown) => String((e as Error | null)?.message ?? e);
+// In no repository at all, where nothing can have changed. (A worktree whose repository is gone is
+// worded otherwise, and is a failure.)
+const noRepo = (e: unknown) => /not a git repository \(or any/.test(gitSaid(e));
+const noCommits = (e: unknown) => /(ambiguous argument|bad revision) 'HEAD'/.test(gitSaid(e));
+// What git says of the working files: null when the folder isn't in a repository.
+const status = (root: string, args: string[]): Promise<string | null> =>
+  run(root, ["status", "--porcelain=v1", "--ignore-submodules=dirty", ...args], true)
+    .catch((e) => { if (noRepo(e)) return null; throw refuse(500, `Git couldn't say what changed: ${fail(e).message}`); });
 
 // Files under the folder whose path matches what was typed, best first. Git's own list is used
 // where there is one (quick, and it leaves out what .gitignore leaves out); otherwise the folder
@@ -236,7 +263,7 @@ const MAX_WALK = 20_000;
 export async function findFiles(root: string, query: string): Promise<string[]> {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  let all = (await run(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."])).split("\0").filter(Boolean);
+  let all = (await run(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."]).catch(() => "")).split("\0").filter(Boolean);
   if (!all.length) {
     const stack = [""];
     while (stack.length && all.length < MAX_WALK) {
@@ -265,24 +292,32 @@ export async function findFiles(root: string, query: string): Promise<string[]> 
 }
 
 // What has changed in one file since the last commit, as a unified diff ("" when nothing has,
-// or the folder isn't a repository). A file git doesn't know yet is all additions.
+// or the folder isn't a repository). A file git doesn't know yet is all additions, as is one in a
+// repository with no commit yet. When git fails, so does this: that isn't "nothing has changed".
 const MAX_DIFF = 400_000;
 export async function fileDiff(root: string, rel: string): Promise<{ diff: string; untracked: boolean }> {
   const { path } = checkedFile(root, rel);
-  const status = await run(root, ["status", "--porcelain=v1", "--ignore-submodules=dirty", "--", path], true);
-  if (status.startsWith("??")) {
+  const allNew = () => {
     const { abs, size } = checkedFile(root, rel);
     if (size > MAX_DIFF) return { diff: "", untracked: true };
     const lines = readFileSync(abs, "utf8").replace(/\n$/, "").split("\n");
     return { diff: `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join("\n")}`, untracked: true };
+  };
+  const said = await status(root, ["--", path]);
+  if (said === null) return { diff: "", untracked: false };
+  if (said.startsWith("??")) return allNew();
+  let diff: string;
+  try { diff = await run(root, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "HEAD", "--", path], true); }
+  catch (e) {
+    if (noCommits(e)) return said ? allNew() : { diff: "", untracked: false };
+    throw refuse(500, `Git couldn't say what changed: ${fail(e).message}`);
   }
-  const diff = await run(root, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "HEAD", "--", path], true);
   return { diff: diff.length > MAX_DIFF ? "" : diff, untracked: false };
 }
 
-// What git reports as changed under the folder, or nothing when it isn't a repository.
+// What git reports as changed under the folder, or nothing when it isn't a repository. Throws when git fails.
 export async function changedFiles(root: string): Promise<Record<string, string>> {
-  const out = await run(root, ["status", "--porcelain=v1", "-z", "--ignore-submodules=dirty", "--", "."], true);
+  const out = await status(root, ["-z", "--", "."]);
   if (!out) return {};
   // Git names paths from the top of the repository; the folder may sit below it.
   const prefix = (await run(root, ["rev-parse", "--show-prefix"])).trim();

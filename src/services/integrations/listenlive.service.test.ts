@@ -6,7 +6,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -239,6 +239,101 @@ test("no live words to start: no key says the provider's own line, and one with 
   assert.deepEqual([got.status, got.json.error], [400, "OpenAI has no live words in Outpost yet. Dictation with it sends a clip when you let go."]);
   assert.equal(sockets.length, 0, "nothing was reached");
   assert.throws(() => startListening(), /no live words/);
+});
+
+test("a choice that can't be read: no live listen is started, for dictation or Velocity, and no line is opened to anyone", async (t) => {
+  t.after(() => { try { chmodSync(LISTEN_PATH, 0o600); } catch { /* gone */ } });
+  const state = async () => (await (await fetch(`${base}/api/listen/state`, { headers: { "x-camp-token": TOKEN } })).json()) as any;
+  const spoiled: [string, () => void, RegExp][] = [
+    ["cut short", () => writeFileSync(LISTEN_PATH, '{"provider":"gemini","engine":"mach'), /is damaged/],
+    ["not a choice", () => writeFileSync(LISTEN_PATH, '"gemini"'), /doesn't hold a choice/],
+    ["a provider this version doesn't know", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "whisper" })), /names a provider this version of Outpost doesn't know/],
+    ["an engine this version doesn't know", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "gemini", engine: "here" })), /names a way of hearing/],
+  ];
+  if (process.getuid?.() !== 0) spoiled.push(["can't be opened", () => { chooseListener("gemini"); chmodSync(LISTEN_PATH, 0o000); }, /couldn't be read/]);
+  for (const [what, spoil, why] of spoiled) {
+    // Gemini's key is held and it was the one chosen: live words were on offer a moment ago.
+    rmSync(LISTEN_PATH, { force: true });
+    assert.equal((await state()).live, true, what);
+    spoil();
+    const s = await state();
+    assert.deepEqual([s.ready, s.live, s.engine, s.provider, s.unread], [false, false, "none", "none", true], what);
+    assert.equal(liveOffered(), false, what);
+    for (const body of [{}, { velocity: true }]) {
+      const got = await call("/api/listen/live/start", body);
+      assert.equal(got.status, 400, what);
+      assert.match(got.json.error, why, what);
+      assert.ok(got.json.error.startsWith("Dictation is off: ") && got.json.error.includes(LISTEN_PATH), what);
+    }
+    assert.throws(() => startListening(), why, what);
+    assert.throws(() => startListening({ velocity: true }), why, what);
+    assert.equal(sockets.length, 0, `${what}: nothing was reached`);
+    assert.equal(heardAll.length, 0, `${what}: no listen began`);
+    try { chmodSync(LISTEN_PATH, 0o600); } catch { /* gone */ }
+  }
+  // Whatever a caller hands in as the state, "none" is nobody.
+  assert.equal(liveOffered({ engine: "none", provider: "none", ready: true }), false);
+  assert.equal(liveOffered({ engine: "provider", provider: "gemini", ready: true, unread: true }), false);
+  // Chosen again, they're on offer again.
+  writeFileSync(LISTEN_PATH, "{");
+  assert.equal((await call("/api/listen/set", { provider: "gemini" })).json.listen.live, true);
+  assert.ok((await start()).id);
+});
+
+// ---------- A listen is for whoever was chosen when it began ----------
+// Each thing that can take the listener away while a listen is open.
+const TAKEN: [string, () => unknown][] = [
+  ["this machine is chosen", () => call("/api/listen/set", { engine: "machine" })],
+  ["another provider is chosen", () => call("/api/listen/set", { provider: "openai" })],
+  ["the choice is damaged where it's kept", () => writeFileSync(LISTEN_PATH, '{"provider":"gemini","engi')],
+  ["the choice names a provider this version doesn't know", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "whisper" }))],
+  ["the choice is changed in the file, by another process", () => writeFileSync(LISTEN_PATH, JSON.stringify({ provider: "gemini", engine: "machine", model: "moonshine-base" }))],
+];
+for (const [what, take] of TAKEN) {
+  test(`an open live listen gets no more sound to Gemini once ${what}: it fails with a line, and the page is told`, async () => {
+    setLiveTimingsForTests({ hearerCheckMs: 0 });
+    useKeys({ gemini: KEY, openai: "sk-good-openai-key-1234567890" });
+    const l = await start();
+    const ev = events(l.id);
+    for (let seq = 0; seq < 3; seq++) assert.equal((await send(l.id, seq, piece())).status, 200);
+    await until(() => socket().pieces.length === 3);
+    await take();
+    // Sound that comes after: none of it reaches the provider.
+    for (let seq = 3; seq < 8; seq++) await send(l.id, seq, piece());
+    await sleep(30);
+    assert.equal(socket().pieces.length, 3, "no piece after the change reached Gemini");
+    assert.deepEqual((await ev.until("failed")), { error: "Who hears you changed while you were speaking, so Gemini was sent no more of it." });
+    await until(() => socket().closedWith !== undefined || socket().readyState === 3);
+    // The listen is over: more sound is turned away, and a stop says why.
+    assert.equal((await send(l.id, 8, piece())).status, 409);
+    const stopped = await stop(l.id, 9);
+    assert.equal(stopped.status, 400);
+    assert.match(stopped.json.error, /Who hears you changed while you were speaking/);
+    assert.equal(socket().pieces.length, 3);
+  });
+}
+
+test("choosing the same listener again leaves an open live listen alone", async () => {
+  setLiveTimingsForTests({ hearerCheckMs: 0 });
+  const l = await start();
+  await send(l.id, 0, piece());
+  await call("/api/listen/set", { provider: "gemini" });
+  for (let seq = 1; seq < 4; seq++) assert.equal((await send(l.id, seq, piece())).status, 200);
+  await until(() => socket().pieces.length === 4);
+  assert.equal((await stop(l.id, 4)).status, 200);
+});
+
+test("a live listen says who it's for: one for anyone but who'd hear now isn't started, and nothing is reached", async () => {
+  useKeys({ gemini: KEY, openai: "sk-good-openai-key-1234567890" });
+  for (const who of ["machine", "openai", "elevenlabs"]) {
+    const got = await call("/api/listen/live/start", { for: who });
+    assert.equal(got.status, 400, who);
+    assert.match(got.json.error, /Gemini hears now, and that isn't who this was to be said to/, who);
+    assert.throws(() => startListening({ spokenFor: who }), /isn't who this was to be said to/);
+  }
+  assert.equal(sockets.length, 0);
+  assert.ok((await call("/api/listen/live/start", { for: "gemini" })).json.id);
+  assert.ok((await call("/api/listen/live/start", {})).json.id, "a page from before this says nothing, and is heard as before");
 });
 
 // ---------- A listen ----------

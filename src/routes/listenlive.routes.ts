@@ -19,8 +19,9 @@ export const listenLiveRoutes: Route[] = [
   // Start a listen with the chosen provider: { id, provider, providerName, maxSeconds }. A 400 with
   // one line when it has no live words or no key (the page then sends a clip instead). { velocity:
   // true }: a listen of Velocity's, heard with its words (the crew's names now) as well as dictation's.
-  post("/api/listen/live/start", { velocity: isTrue }, ({ res, body }) => {
-    const { id, provider, providerName, maxSeconds } = startListening({ velocity: body.velocity });
+  // { for: <provider id> }: who the page said would hear. A 400 when someone else would now.
+  post("/api/listen/live/start", { velocity: isTrue, for: sent }, ({ res, body }) => {
+    const { id, provider, providerName, maxSeconds } = startListening({ velocity: body.velocity, spokenFor: typeof body.for === "string" && body.for ? body.for : undefined });
     return send(res, 200, { id, provider, providerName, maxSeconds });
   }, { fails }),
 

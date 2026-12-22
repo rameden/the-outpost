@@ -200,23 +200,99 @@ test("closing with changes unsaved asks first: keep editing, discard, or save an
   const onClose = vi.fn(), onMention = vi.fn();
   render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" onClose={onClose} onMention={onMention} />);
   const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+  const answer = (name: string) => fireEvent.click(within(screen.getByRole("dialog", { name: /Unsaved changes/ })).getByRole("button", { name }));
   typeIn(box, "b\n");
   fireEvent.keyDown(document, { key: "Escape" });
   expect(onClose).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  answer("Keep editing");
   expect(box.value).toBe("b\n");
 
   fireEvent.click(screen.getByRole("button", { name: "Mention in message" }));
   expect(onMention).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  answer("Save");
   await waitFor(() => expect(onMention).toHaveBeenCalledWith("links/demo/src/app.ts"));
   expect(posts.map((p) => p.text)).toEqual(["b\n"]);
 
   typeIn(box, "c\n");
   fireEvent.click(screen.getByRole("button", { name: "Close the file" }));
-  fireEvent.click(screen.getByRole("button", { name: "Discard them" }));
+  answer("Discard them");
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(posts.length).toBe(1);
+});
+
+test("text typed while the question's Save is being written keeps the question up", async () => {
+  const { posts } = campWith("a\n");
+  const onClose = vi.fn();
+  render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" onClose={onClose} onMention={() => {}} />);
+  const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+  typeIn(box, "b\n");
+  fireEvent.keyDown(document, { key: "Escape" });
+  const asked = screen.getByRole("dialog", { name: /Unsaved changes/ });
+  fireEvent.click(within(asked).getByRole("button", { name: "Save" }));
+  typeIn(box, "c\n");
+  await waitFor(() => expect(within(asked).getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false));
+  expect(posts.map((p) => p.text)).toEqual(["b\n"]);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(box.value).toBe("c\n");
+});
+
+test("a save that fails from the question keeps the file open, with the edit and why", async () => {
+  campWith("a\n", () => new Response(JSON.stringify({ error: "The disk is full." }), { status: 500 }));
+  const onClose = vi.fn();
+  render(<FileViewer root={{ link: "demo" }} rel="src/app.ts" onClose={onClose} onMention={() => {}} />);
+  const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+  typeIn(box, "b\n");
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(within(screen.getByRole("dialog", { name: /Unsaved changes/ })).getByRole("button", { name: "Save" }));
+  await screen.findByText("The disk is full.");
+  expect(screen.queryByRole("dialog", { name: /Unsaved changes/ })).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(box.value).toBe("b\n");
+});
+
+test("while the file's folder can't be read, nothing is saved: not by Save, ⌘S or the question", async () => {
+  const { posts } = campWith("a\n");
+  const again = vi.fn();
+  const at = (unread?: string) => <FileViewer root={{ link: "demo", path: "/wt" }} rel="src/app.ts" unread={unread} onReadAgain={again} onClose={() => {}} onMention={() => {}} />;
+  const { rerender } = render(at());
+  const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+  typeIn(box, "b\n");
+  rerender(at("Failed to fetch"));
+  expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.keyDown(box, { key: "s", metaKey: true });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(again).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(document, { key: "Escape" });
+  const asked = within(screen.getByRole("dialog", { name: /Unsaved changes/ }));
+  expect(asked.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(asked.getByRole("button", { name: "Keep editing" }));
+  expect(posts).toEqual([]);
+  rerender(at());
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(posts.map((p) => p.text)).toEqual(["b\n"]));
+});
+
+test("a file, or its changes, that couldn't be read says so, and is read again when you ask", async () => {
+  let down = true;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (down) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(url.startsWith("/api/tree/diff") ? { diff: "", untracked: false } : { path: "a.ts", abs: "/r/a.ts", size: 2, text: "a\n", version: "v1" }));
+  }));
+  render(<FileViewer root={{ link: "demo" }} rel="a.ts" onClose={() => {}} onMention={() => {}} />);
+  await screen.findByText(/^Couldn't read this file/);
+  down = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+  typeIn(box, "b\n");
+  down = true;
+  fireEvent.click(screen.getByRole("tab", { name: "Changes" }));
+  await screen.findByText(/^Couldn't read what's changed/);
+  expect(screen.queryByText(/Nothing has changed/)).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "File" }));
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("b\n"); // the edit is still there
+  down = false;
+  fireEvent.click(screen.getByRole("tab", { name: "Changes" }));
+  await screen.findByText(/Nothing has changed/);
 });
 
 test("the camp's own files are read, not edited", async () => {

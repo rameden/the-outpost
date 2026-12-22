@@ -51,6 +51,8 @@ export function useNavigation(composer: RefObject<ComposerHandle | null>) {
   const toggleStandup = useCallback(() => { setOrbit(false); setTrail(false); setMapFull(false); setStandup((on) => !on); }, []);
   const closeStandup = useCallback(() => setStandup(false), []);
 
+  // Going to another page never asks about a file with changes unsaved: it stays open over the page you
+  // come to (the Files panel is kept for it, usePanels), so nothing is lost.
   const setView = useCallback((v: View) => {
     setOrbit(false);
     setTrail(false);
