@@ -252,16 +252,19 @@ async function share(dir: string, getReady: (signal: AbortSignal) => Promise<Cod
     it = { ending, askers: 0, code: getReady(ending.signal).finally(() => getting.delete(dir)) };
     getting.set(dir, it);
   }
-  it.askers++;
-  let leave = () => {};
-  const left = new Promise<never>((_, fail) => { leave = () => fail(signal!.reason); });
+  const at = it;
+  at.askers++;
+  let gone = false, leave = () => {};
+  // The last one out ends it there and then, so no step of it starts after.
+  const left = new Promise<never>((_, fail) => {
+    leave = () => { gone = true; if (--at.askers === 0) at.ending.abort(signal!.reason); fail(signal!.reason); };
+  });
   signal?.addEventListener("abort", leave, { once: true });
-  try { return await Promise.race([it.code, left]); }
+  try { return await Promise.race([at.code, left]); }
   catch (e) {
-    // The last one out ends it, and sees it ended.
-    if (signal?.aborted && it.askers === 1) { it.ending.abort(signal.reason); await it.code.catch(() => {}); }
+    if (gone && at.ending.signal.aborted) await at.code.catch(() => {}); // and sees it ended
     throw e;
-  } finally { signal?.removeEventListener("abort", leave); it.askers--; }
+  } finally { signal?.removeEventListener("abort", leave); if (!gone) at.askers--; }
 }
 export type PrepareOptions = {
   home?: string; build?: Build; say?: (s: string) => void; pull?: boolean; expect?: string;

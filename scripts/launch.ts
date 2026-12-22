@@ -575,8 +575,9 @@ export function startHub({
   // After a restart (or, kept as a job, whenever it starts): start the outposts it had going again,
   // each on its own, so one that fails doesn't hold up the rest. What it started, by name. One that
   // fails, or that the chart ends in the middle of, stays listed for the next time, and so does one
-  // whose folder isn't there just now (its disk may not be mounted yet). Each on this checkout's code: a run on a branch was a test, and
-  // ends with the outpost (a note from before that says which branch one was on is read only to say so).
+  // whose folder isn't there just now (its disk may not be mounted yet). Each on this checkout's
+  // code: a run on a branch was a test, and ends with the outpost (a note from before that says
+  // which branch one was on is read only to say so).
   const bringBack = async () => {
     const was = readNote();
     if (!was || closing) return [];
