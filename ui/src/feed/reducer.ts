@@ -10,6 +10,7 @@ import type { AskKind, Attached, CampEvent, EventOf, Workspaces } from "../types
 import { choicesThen, type ChoicesOffer, type ChoicesThen } from "../../../src/shared/choices.ts";
 import { askOutcome, heldAnswer } from "./asks.ts";
 import { askEnd, type AskEnd } from "../../../src/shared/askend.ts";
+import { endedInRepo, readsPullRequest } from "../../../src/shared/inrepo.ts";
 
 import { w, atCamp } from "../utils/words.ts";
 import { leadName, shown } from "../utils/format.ts";
@@ -526,8 +527,8 @@ export function applyEvent(state: FeedState, e: CampEvent): FeedState {
   return s;
 }
 
-// The live feed: applyEvent, then kept within its bounds (trimFeed). History read back
-// (cardsFrom) uses applyEvent alone: a conversation's past is shown whole.
+// The live feed: applyEvent, then kept within its bounds (trimFeed). History read back uses
+// applyEvent alone: what's read of a conversation's past is bounded by how much is asked for (past.ts).
 // Only a card finishing or a new card at the top can take the feed past its bounds: words
 // streaming into a card that's already there never trim (so they cost nothing extra).
 export function applyLive(state: FeedState, e: CampEvent): FeedState {
@@ -607,13 +608,11 @@ export function addSysLine(state: FeedState, text: string): FeedState {
   return { ...state, localSeq, items: [...state.items, { kind: "sys", id: `local${localSeq}`, text }] };
 }
 
-// Whether a conversation could have a pull request to post on: one of its runs had a linked git
-// repository with a remote to work in (for runs recorded before that was noted: a worktree), or
-// read a pull request. One that built something in a plain folder, or in a new project that has
-// nowhere to push to yet, has none.
+// Whether a conversation could have a pull request to post on, going by the runs drawn here. The
+// rule is the camp's too, for the runs of a long conversation it hasn't sent: src/shared/inrepo.ts.
 export function worksInRepo(nodes: FeedNode[]): boolean {
-  return findNodes(nodes, "exp").some((x) => !!x.end && (x.end.repo ?? x.end.workspaces.length > 0)) ||
-    findNodes(nodes, "tool").some((t) => t.tool === "pull_request");
+  return findNodes(nodes, "exp").some((x) => !!x.end && endedInRepo(x.end)) ||
+    findNodes(nodes, "tool").some((t) => readsPullRequest(t.tool));
 }
 
 // Every ask node in the feed, in order (for tests and for finding a card on screen).

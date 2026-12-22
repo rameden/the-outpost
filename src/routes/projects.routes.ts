@@ -13,7 +13,7 @@ import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkH
 import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.service.js";
 import { CLAUDE_SETTINGS_PATH, claudeHooksOf } from "../services/run/claudehooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
-import { history, conversationEvents, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
+import { history, conversationEvents, conversationPart, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
 import { indexBuilding, indexTrouble } from "../services/memory/searchindex.service.js";
 import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
 import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
@@ -92,8 +92,17 @@ export const projectsRoutes: Route[] = [
     return send(res, 200, { results, ...(indexBuilding() ? { building: true } : trouble ? { trouble } : {}) });
   }),
 
+  // A conversation, read back as the feed's events. Whole when nothing more is asked (the Markdown
+  // export, and a page from before parts). ?last=<n>: its newest n runs, with any earlier run that's
+  // still going or waiting on you; &before=<run>: the n runs before that one ("Load older"). A
+  // part also says where each run sits and how many the conversation has (conversationPart).
   get("/api/conversation", ({ res, url }) => {
-    return send(res, 200, { events: conversationEvents(String(url.searchParams.get("id") ?? ""), feedbackFor) });
+    const id = String(url.searchParams.get("id") ?? "");
+    const before = url.searchParams.get("before") || undefined;
+    if (!url.searchParams.has("last") && !before) return send(res, 200, { events: conversationEvents(id, feedbackFor) });
+    const part = conversationPart(id, { last: Number(url.searchParams.get("last")) || undefined, before }, feedbackFor);
+    if (!part) throw refuse(404, "That run isn't in this conversation.");
+    return send(res, 200, part);
   }),
 
   // A conversation's Status tab: cost, time, who did the work, and what fills its latest run's context.
