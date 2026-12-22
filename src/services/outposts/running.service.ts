@@ -6,7 +6,9 @@
 // (claim.service.ts), so one that isn't listening yet, or listens on another port, is found too.
 // Being on the port isn't enough to be stopped: any program may have taken it. A process counts as
 // Outpost's when it holds the claim, or its command names one of our entry points in a checkout of
-// ours. Anything else on one of those ports is handed back as `left`, to be said and not touched.
+// ours as the script being run: one only handed to some other program (a proxy, a watcher), or a
+// command where which word is the script can't be told, isn't. Anything not shown to be Outpost's on
+// one of those ports is handed back as `left`, to be said and not touched.
 //
 // The deciding (appsAmong, serversAmong, jobsAmong) is apart from the looking (look), so the tests
 // feed it made-up listings.
@@ -37,27 +39,76 @@ const CHART = "scripts/launch.ts";
 const APP = "desktop/dist/main.cjs";
 const isNode = (command: string) => /\bnode\b|tsx/.test(command);
 
-// Whether a command names `entry` in a checkout of Outpost's: by its full path, or as npm's scripts
-// do, relative to the folder it runs in. ps doesn't quote, so a folder with spaces in its name is
-// tried from each place the path could begin. Answers with where in the command the path begins.
-function namesOurs(pid: number, command: string, entry: string, seen: Pick<Seen, "cwdOf" | "isCheckout">): number | null {
+// ---- What a command runs. ps gives its words with nothing to show where one ends, so this reads
+// only what the launchers write and what's plain beside it, and anything else is "can't tell".
+
+// Node's options (tsx takes them too) that are whole in one word, and those whose value is the next.
+const ALONE = /^--(?:no-[\w-]+|inspect(?:-brk)?|watch|enable-source-maps|preserve-symlinks(?:-main)?|expose-gc|trace-(?:warnings|deprecation|uncaught|exit)|throw-deprecation|pending-deprecation|experimental-(?:strip-types|transform-types))$/;
+const TAKES_NEXT = /^(?:--(?:import|require|loader|experimental-loader|env-file(?:-if-exists)?|conditions)|-r|-C)$/;
+const NO_SCRIPT = /^--(?:eval|print|run|test)\b/; // with these the words after are its arguments
+// tsx's own two, which every one of our processes is given: by full path, so with any space in it.
+const TSX_OWN = /^\/(?:(?!\s[-/]|\.[cm]?[jt]sx?\s).)*?\/tsx\/dist\/(?:preflight\.cjs|loader\.mjs)(?=\s|$)/;
+
+// What follows the program `name` in a command that starts with it, by its name alone or its full
+// path; null when it doesn't. A path may have spaces (fnm keeps Node in "Application Support"), but
+// a word that starts with / or - begins something else, and one that ends as a script does was one.
+function afterProgram(command: string, name: string): string | null {
+  const m = command.match(new RegExp(`^(?:\\/(?:(?!\\s[-/]|\\.[cm]?[jt]sx?\\s).)*?\\/|\\/)?(?:${name})(?=\\s|$)`, "i"));
+  return m ? command.slice(m[0].length).trim() : null;
+}
+
+// Whether these words are options and nothing else, so that what comes next is the script.
+function onlyOptions(words: string): boolean {
+  let rest = words.trim();
+  while (rest) {
+    const word = rest.match(/^\S+/)![0];
+    rest = rest.slice(word.length).trim();
+    if (TAKES_NEXT.test(word)) {
+      const value = rest.match(TSX_OWN)?.[0] ?? rest.match(/^[^\s-]\S*/)?.[0];
+      if (!value) return false;
+      rest = rest.slice(value.length).trim();
+    } else if (!ALONE.test(word) && !(/^--[\w-]+=\S+$/.test(word) && !NO_SCRIPT.test(word))) return false;
+  }
+  return true;
+}
+
+// Whether what comes before a path in a command makes that path the script Node is running:
+// node, tsx, npx tsx, or node running tsx's own command, then only options.
+function runsNext(before: string): boolean {
+  const node = afterProgram(before, "node");
+  if (node !== null) {
+    if (onlyOptions(node)) return true;
+    const cli = node.match(/(?:^|\s)\/(?:(?!\s[-/]|\.[cm]?[jt]sx?\s).)*?\/(?:\.bin\/tsx|tsx\/dist\/cli\.mjs)(?=\s|$)/);
+    return !!cli && onlyOptions(node.slice(0, cli.index)) && onlyOptions(node.slice(cli.index! + cli[0].length));
+  }
+  const words = afterProgram(before, "tsx") ?? afterProgram(before, "npx")?.match(/^tsx(?=\s|$)(.*)/)?.[1];
+  return words != null && onlyOptions(words);
+}
+
+// The same for Electron and the app it's given.
+const electronRunsNext = (before: string): boolean => /^(?:--(?!require\b)[\w-]+(?:=\S+)?(?:\s+|$))*$/.test(afterProgram(before, "electron") ?? "no");
+
+// Whether a command runs `entry` from a checkout of Outpost's: by its full path, or as npm's scripts
+// do, relative to the folder it runs in. A folder with spaces in its name is tried from each place
+// the path could begin. runs: whether what comes before the path makes it what's run.
+function runsOurs(pid: number, command: string, entry: string, runs: (before: string) => boolean, seen: Pick<Seen, "cwdOf" | "isCheckout">): boolean {
   for (let at = command.indexOf(entry); at >= 0; at = command.indexOf(entry, at + 1)) {
     const after = command[at + entry.length];
     if (after !== undefined && !/\s/.test(after)) continue;
     const before = command.slice(0, at);
-    const relative = before.match(/(^|\s)(\.\/)?$/);
+    const relative = before.match(/\s(\.\/)?$/);
     if (relative) {
+      if (!runs(before.slice(0, relative.index).trim())) continue;
       const cwd = seen.cwdOf(pid);
-      if (cwd && seen.isCheckout(cwd)) return relative.index!;
+      if (cwd && seen.isCheckout(cwd)) return true;
       continue;
     }
     if (!before.endsWith("/")) continue;
-    for (const m of before.matchAll(/(?:^|\s)(?=\/)/g)) {
-      const from = m.index + m[0].length;
-      if (seen.isCheckout(before.slice(from, -1) || "/")) return from;
+    for (const m of before.matchAll(/\s(?=\/)/g)) {
+      if (seen.isCheckout(before.slice(m.index + 1, -1) || "/") && runs(before.slice(0, m.index).trim())) return true;
     }
   }
-  return null;
+  return false;
 }
 
 // The desktop app's main process, however it was opened: Outpost.app (from Finder, or started again
@@ -69,9 +120,7 @@ export function appsAmong(seen: Pick<Seen, "processes" | "cwdOf" | "isCheckout" 
     if (/\s--type=/.test(command)) continue;
     const bundle = command.match(/^(\/.*?)\/Contents\/MacOS\/Outpost(?=\s|$)/)?.[1];
     if (bundle) { if (seen.isOurApp(bundle)) apps.push(pid); continue; }
-    if (!command.includes(APP)) continue;
-    const from = namesOurs(pid, command, APP, seen);
-    if (from !== null && /(^|\/)electron(\s|$)/i.test(command.slice(0, from))) apps.push(pid);
+    if (runsOurs(pid, command, APP, electronRunsNext, seen)) apps.push(pid);
   }
   return apps;
 }
@@ -82,7 +131,7 @@ export function serversAmong(seen: Omit<Seen, "isOurApp">, hubPort: number, plac
   const left = new Map<number, Left>();
   const ours = (pid: number) => {
     const command = seen.processes.get(pid) ?? "";
-    return isNode(command) && [CHART, ...SERVERS].some((entry) => namesOurs(pid, command, entry, seen) !== null);
+    return [CHART, ...SERVERS].some((entry) => runsOurs(pid, command, entry, runsNext, seen));
   };
   const onPort = (port: number, label: string) => {
     for (const pid of seen.listeners?.get(port) ?? []) {

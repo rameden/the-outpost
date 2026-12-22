@@ -142,6 +142,58 @@ test("a server is Outpost's by the entry point its command names, in a checkout 
   }
 });
 
+test("an entry point only handed to another program isn't what's running: it's left, and named", () => {
+  const server = `${OURS}/src/server.ts`;
+  const others = [
+    `node /Users/me/tools/proxy.js --upstream-src ${server}`,
+    "node /tmp/x.js src/server.ts",
+    `${NODE} /Users/me/tools/proxy.js ${server}`,
+    `/usr/local/bin/node --require /x/pre tools/proxy.js ${server}`,
+    `/usr/local/bin/node --require ${server}`,
+    `/usr/local/bin/node --env-file ${server} /Users/me/tools/proxy.js`,
+    `/usr/local/bin/node -e setInterval(f) ${server}`,
+    `/usr/local/bin/node --eval=f() ${server}`,
+    `/usr/local/bin/node --some-new-option ${server}`,
+    `/usr/local/bin/node ${OURS}/node_modules/.bin/tsx /tmp/x.js src/server.ts`,
+    `/usr/local/bin/node /tmp/x.js ${OURS}/node_modules/.bin/tsx src/server.ts`,
+    "/usr/local/bin/node /tmp/x.js tools/node_modules/.bin/tsx src/server.ts",
+    `tsx /tmp/x.ts ${server}`,
+    "npx nodemon src/server.ts",
+    `/usr/bin/python3 /x/node ${server}`,
+    `/usr/bin/watcher --run /x/node ${server}`,
+  ];
+  for (const command of others) {
+    const { found, left } = serversAmong(madeUp({ 7: command }, { ports: { 4747: [7] }, cwds: { 7: OURS } }), 4700, [ALPHA]);
+    assert.equal(found.size, 0, command);
+    assert.deepEqual(left, [{ pid: 7, port: 4747, command }], command);
+  }
+});
+
+test("a server is found in every form the launchers and npm's scripts start it", () => {
+  const own = `--require ${OURS}/node_modules/tsx/dist/preflight.cjs --import file:///Users/me/My%20Code/outpost/node_modules/tsx/dist/loader.mjs`;
+  const fnm = "/Users/me/Library/Application Support/fnm/node-versions/v24.1.0/installation/bin/node";
+  const ours = {
+    "npm start, and its job": `/opt/homebrew/bin/node ${own} scripts/launch.ts --no-open`,
+    "the desktop app's chart": `${fnm} ${own} scripts/launch.ts --no-open --in-app --dev`,
+    "npm run ui": `/usr/local/bin/node ${own} --import ./scripts/env.mjs scripts/ui-dev.ts`,
+    "ui-dev's own server": `/usr/local/bin/node --import file:///x/tsx/dist/loader.mjs ${OURS}/src/server.ts`,
+    "npm run ui:serve": `/usr/local/bin/node ${own} --import ./scripts/env.mjs src/server.ts`,
+    "an outpost from src": `${fnm} --import file:///x/env.mjs --import file:///x/tsx/dist/loader.mjs ${OURS}/src/server.ts`,
+    "an outpost in dev": `${NODE} ${OURS}/scripts/ui-dev.ts`,
+    "an outpost's production build": `${fnm} --import file:///x/env.mjs ${OURS}/dist/server.js`,
+    "node with tsx by name": "node --import tsx scripts/launch.ts",
+    "with other options": `node --env-file=.env --env-file .env.local -r ./a.cjs --loader=x --no-warnings --inspect=9229 --max-old-space-size=4096 ./src/server.ts`,
+    "tsx": "tsx --import ./scripts/env.mjs src/server.ts",
+    "npx tsx": "npx tsx scripts/launch.ts",
+    "tsx's own command": `/usr/local/bin/node ${OURS}/node_modules/.bin/tsx --import ./scripts/env.mjs src/server.ts`,
+    "tsx's own command, by its file": `node ${OURS}/node_modules/tsx/dist/cli.mjs scripts/launch.ts`,
+  };
+  for (const [what, command] of Object.entries(ours)) {
+    const { found, left } = serversAmong(madeUp({ 7: command }, { ports: { 4747: [7] }, cwds: { 7: OURS } }), 4700, [ALPHA]);
+    assert.deepEqual([[...found.keys()], left], [[7], []], `${what}: ${command}`);
+  }
+});
+
 test("npm start's chart, named by a relative path, is known by the folder it runs in", () => {
   const command = "/usr/local/bin/node --require /x/tsx/preflight.cjs scripts/launch.ts --no-open";
   const at = (cwd?: string) => serversAmong(madeUp({ 9: command }, { ports: { 4700: [9] }, cwds: cwd ? { 9: cwd } : {} }), 4700, []);
@@ -175,6 +227,8 @@ test("the desktop app is found however it was opened, and not its helpers, the p
     "/x/electron /Users/me/shop/desktop/dist/main.cjs",
     `vim ${main}`,
     `node ${OURS}/node_modules/electron/cli.js ${main}`,
+    `/x/electron /Users/me/tools/other.js ${main}`,
+    `/x/electron --require ${main}`,
   ];
   for (const command of ours) assert.deepEqual(appsAmong(madeUp({ 3: command })), [3], command);
   for (const command of others) assert.deepEqual(appsAmong(madeUp({ 3: command })), [], command);
