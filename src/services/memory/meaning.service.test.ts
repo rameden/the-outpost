@@ -3,7 +3,7 @@
 // A stand-in embedder is used throughout: no model is fetched or loaded here.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { statSync } from "node:fs";
+import { rmSync, statSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("meaning");
@@ -265,4 +265,21 @@ test("likenessTo and pairsByMeaning keep probe vectors in memory and never write
   assert.deepEqual(embedded, [], "reused vector from ephemeral cache without calling embedder again");
   closeVectors();
   assert.equal(vectors(MODEL_KEY, MODEL.dims).has(probe), true, "saved note is now persisted in vectors.bin");
+});
+
+test("catching up while the index is being built waits for it, and then embeds what it holds", async () => {
+  ix.closeIndex();
+  for (const tail of ["", "-wal", "-shm"]) rmSync(ix.INDEX_PATH + tail, { force: true });
+  for (let i = 0; i < 300; i++) appendMemory("scout", `Late ${i}: ${"a long line about nothing much, ".repeat(20)}`);
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  ix.holdRebuild(() => gate);
+  try {
+    const caughtUp = m.catchUp();
+    assert.equal(ix.indexBuilding(), true);
+    embedded = [];
+    open();
+    assert.ok((await caughtUp) > 0);
+    assert.ok(embedded.some((t) => t.includes("Late 299")));
+  } finally { open(); ix.holdRebuild(); }
 });

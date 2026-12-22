@@ -18,6 +18,7 @@ import { isPaused, pausedNote } from "./stores/pause.store.js";
 import { claimScheduler, dropWatchSlot, dueJobs, handBackLeftSlot, holderText, keepWatchSlot, runJob, schedulerOwner } from "./services/jobs/scheduler.service.js";
 import { logSaysLast, rotateWatchLog, watchLog } from "./services/jobs/watcher.service.js";
 import { failed } from "./stores/errlog.store.js";
+import { finishIndex } from "./services/memory/searchindex.service.js";
 
 const TICK_MS = 30_000;
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
@@ -73,7 +74,9 @@ async function main() {
 
 main()
   .catch((e) => console.error(e))
-  .finally(() => {
+  .finally(async () => {
     rl.close();
-    if (process.argv.includes("--once") || process.argv.includes("--run")) process.exit(0);
+    if (!process.argv.includes("--once") && !process.argv.includes("--run")) return;
+    await finishIndex(); // one a job's search started building: left half made, the next pass would start it again
+    process.exit(0);
   });

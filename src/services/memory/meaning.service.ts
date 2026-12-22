@@ -26,7 +26,7 @@
 
 import { cosine, embedTexts, embedderEpoch, embedderResting, embedderState, modelFetched, modelsDir, MODEL, MODEL_BYTES, MODEL_KEY } from "./embedder.service.js";
 import { parseEntry, type Meaning } from "./memfit.service.js";
-import { indexAvailable, indexStamp, meantDocs, turnParts, type Doc, type Scope } from "./searchindex.service.js";
+import { indexAvailable, indexBuilding, indexBuilt, indexStamp, meantDocs, turnParts, type Doc, type Scope } from "./searchindex.service.js";
 import { semanticRecall } from "../outposts/settings.service.js";
 import { dropVectors, keepOnly, putVectors, vectorKey, vectorStats, vectors } from "../../stores/vectors.store.js";
 
@@ -127,7 +127,13 @@ const stampNow = () => `${indexStamp()}\n${store().count}`;
 export function catchUp(): Promise<number> {
   if (catching) return catching;
   const camp = process.cwd();
-  try { if (!semanticOn() || caught.get(camp) === stampNow()) return Promise.resolve(0); } catch { return Promise.resolve(0); }
+  try { if (!semanticOn() || caught.get(camp) === stampNow()) return Promise.resolve(0); }
+  catch {
+    if (!indexBuilding()) return Promise.resolve(0);
+    // The index is still being built, and it's what says which pieces there are: once it's there.
+    catching = indexBuilt().then((built) => { catching = undefined; return built && process.cwd() === camp ? catchUp() : 0; });
+    return catching;
+  }
   catching = (async () => {
     syncCaches();
     const epoch = cacheEpoch;
