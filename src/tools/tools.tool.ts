@@ -663,6 +663,21 @@ const SANDBOX_HINT = "\n\n[Ran in the sandbox: no network (beyond any hosts the 
 const OPEN_REFUSED = /LSOpen\w*\(\) failed.*error -54/;
 const OPEN_HINT = "\n\n[The sandbox doesn't let a command open an app, a file or a link (macOS's `open`): what it opened would run outside the sandbox. " +
   "If opening it is the point, call bash again with unsandboxed: true and the user will be asked.]";
+// A .env file refused by its name (sandbox.service.ts) says only "Operation not permitted" (macOS)
+// or "busy" (Linux), and a folder still holding one only that it isn't empty.
+const ENV_REFUSED = /(^|[\s/'"`])\.env.*(Operation not permitted|resource busy)|(EPERM|EBUSY)\b.*[\s/'"`]\.env/im;
+const NOT_EMPTY = /ENOTEMPTY|Directory not empty/i;
+export function envHint(out: string, kind = sandboxKind()): string {
+  const named = ENV_REFUSED.test(out);
+  if (!named && !NOT_EMPTY.test(out)) return "";
+  return "\n\n[" + (named ? "The" : "If the folder that isn't empty holds a .env file, this is why: the") +
+    " sandbox keeps files whose name starts with .env (.env.example too) from being read, so " +
+    (kind === "seatbelt"
+      ? "they can't be renamed or replaced in it either, and one is removed only with the folder it's in, by /bin/rm -rf: a program's own clean-up can't. " +
+        "If an install stops on a package that ships one, /bin/rm -rf node_modules and install again. A .env can be written in place. "
+      : "they can't be renamed, replaced or removed in it either, and what's written to one is lost. ") +
+    "If the step is needed as it was, call bash again with unsandboxed: true and the user will be asked.]";
+}
 
 // Commands don't see the camp's secrets: API keys, tokens and passwords in its environment are
 // left out (childEnv in sandbox.service.ts). The owner can let a name through on purpose with
@@ -855,7 +870,7 @@ function shellFor(self: string, was: string): Tool & { reconcile: (input: unknow
         if (!/^(Exit code|Couldn't run)/.test(out)) return out;
         const hosts = refusedSince(from);
         if (OPEN_REFUSED.test(out)) return out + OPEN_HINT;
-        return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + SANDBOX_HINT;
+        return out + (hosts.length ? `\n\n[Ran in the sandbox, where only the user's allowed hosts can be reached. It tried: ${hosts.join(", ")}.]` : "") + (envHint(out) || SANDBOX_HINT);
       }
       if (campMode.unattended) {
         return refuse(ctx, "Not run: this run was started by a scheduled job or a trigger, with nobody here to approve that command. " + (leaves ? LISTEN_WHY + " " : "") +

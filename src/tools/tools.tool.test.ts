@@ -10,7 +10,7 @@ mkdirSync("src", { recursive: true });
 writeFileSync("src/sample.ts", 'export function greet(name: string) {\n  return "hello " + name;\n}\n');
 const { editFileFor, grepFor, globFor, listDirFor, globToRegex } = await import("./codetools.tool.ts");
 const { saveUpload, buildRequest, findFileRefs } = await import("../services/run/attachments.service.ts");
-const { rl } = await import("./tools.tool.ts");
+const { rl, envHint } = await import("./tools.tool.ts");
 after(() => rl.close());
 
 const edit = editFileFor("artificer").run!;
@@ -96,4 +96,17 @@ test("bash: a command your rules don't allow is on record as not run", async () 
     assert.deepEqual(kinds, ["run_start", "started", "not_run"]);
     j.end();
   } finally { setShellLists({ deny: [] }); }
+});
+
+test("bash: a refusal that comes from a .env file's name says so, and what to do instead", () => {
+  for (const out of [
+    "Exit code 1\nmv: rename .env to x: Operation not permitted",
+    "Exit code 1\nmv: cannot move '.env.local' to 'x': Device or resource busy",
+    "Exit code 1\nrm: dist/.env.example: Operation not permitted\nrm: dist: Directory not empty",
+    "Exit code 1\nnpm error [Error: EPERM: operation not permitted, unlink '/p/node_modules/dep/.env'] {",
+  ]) assert.match(envHint(out, "seatbelt"), /^\n\n\[The sandbox keeps files whose name starts with \.env .*rm -rf node_modules and install again.*unsandboxed: true/, out);
+  assert.match(envHint("Exit code 1\nError: ENOTEMPTY, Directory not empty: /tmp/t", "seatbelt"), /^\n\n\[If the folder that isn't empty holds a \.env file/);
+  assert.doesNotMatch(envHint("Exit code 1\nmv: cannot move '.env' to 'x': Device or resource busy", "bwrap"), /rm -rf|in place/);
+  for (const out of ["Exit code 1\nmv: rename a to b: Operation not permitted", "Exit code 1\n.env.example is out of date", "Exit code 1\ncat: x.env: Operation not permitted"])
+    assert.equal(envHint(out, "seatbelt"), "", out);
 });

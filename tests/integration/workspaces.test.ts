@@ -248,6 +248,7 @@ test("sandbox: no network, no writes outside the project, no reading secrets; co
   assert.equal(await bash({ command: "echo hi | tr a-z A-Z", cwd: L }), "HI");
   assert.equal(asked.length, 0);
   assert.match(String(await bash({ command: "false", cwd: L })), /Ran in the sandbox.*unsandboxed: true/s);
+  assert.match(String(await bash({ command: "mv .env x", cwd: L })), /(not permitted|busy)\n\n\[The sandbox keeps files whose name starts with \.env .*unsandboxed: true/is);
   assert.match(String(await bash({ command: "npm install", cwd: L, unsandboxed: true })), /declined/);
   assert.equal(asked.length, 1);
   setShellSandbox(false);
