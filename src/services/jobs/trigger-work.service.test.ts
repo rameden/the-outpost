@@ -194,6 +194,27 @@ test("a run on the queue counts as started, even when filing its conversation un
   }
 });
 
+test("a trigger's run names the model it goes to, so a weekly limit on that one holds it on the queue", async () => {
+  const { pause, resume } = await import("../../stores/pause.store.ts");
+  const { queuedWork, stopWork } = await import("../run/queue.service.ts");
+  const { addProject } = await import("../projects/conversations.service.ts");
+  const { setAgentSettings } = await import("../outposts/settings.service.ts");
+  const { startFromPull } = await import("./trigger-work.service.ts");
+  const project = addProject("Gates").id;
+  setAgentSettings("quartermaster", { model: "claude-opus-5-5" });
+  pause("test: nothing starts");
+  const before = queuedWork().length;
+  try {
+    await startFromTrigger({ name: "gates", kind: "jira", task: "Fix it.", enabled: true, created: new Date().toISOString(), project }, { id: "APP-12", title: "Stuck", url: "u", body: "", jira: "APP-12" });
+    startFromPull({ name: "pulls", kind: "github-pr", task: "Address it.", enabled: true, created: new Date().toISOString(), project }, { id: "#12", title: "Free it", url: "u", body: "", pr: { number: 12, branch: "mp-12" } }, "the brief");
+    assert.deepEqual(queuedWork().slice(before).map((w) => w.model?.()), ["claude-opus-5-5", "claude-opus-5-5"]);
+  } finally {
+    for (const w of queuedWork().slice(before)) stopWork(w.id);
+    setAgentSettings("quartermaster", { model: null });
+    resume();
+  }
+});
+
 test("a linked folder git gives no answer about fails the item: it never runs in the folder itself", async () => {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-trigger-")));
   for (const a of [["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]]) execFileSync("git", a, { cwd: dir });

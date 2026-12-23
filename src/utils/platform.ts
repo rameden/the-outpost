@@ -60,13 +60,13 @@ async function groupGone(pgid: number, ms: number): Promise<boolean> {
   return !groupAlive(pgid);
 }
 
-// Stops process group pgid. Done when it's gone, or when even SIGKILL hasn't been enough a
-// second later (a process stuck in the kernel).
-export async function stopGroup(pgid: number, graceMs = STOP_GRACE_MS): Promise<void> {
-  try { process.kill(-pgid, "SIGTERM"); } catch { return; } // nothing left in it
-  if (await groupGone(pgid, graceMs)) return;
-  try { process.kill(-pgid, "SIGKILL"); } catch { return; }
-  await groupGone(pgid, 1_000);
+// Stops process group pgid, and says whether it's gone: false when even SIGKILL hasn't been enough
+// a second later (a process stuck in the kernel), or it may not be signalled.
+export async function stopGroup(pgid: number, graceMs = STOP_GRACE_MS): Promise<boolean> {
+  try { process.kill(-pgid, "SIGTERM"); } catch { return !groupAlive(pgid); } // nothing left in it, or not ours to signal
+  if (await groupGone(pgid, graceMs)) return true;
+  try { process.kill(-pgid, "SIGKILL"); } catch { return !groupAlive(pgid); }
+  return groupGone(pgid, 1_000);
 }
 
 // The same, at once and without waiting on anything, for an exit hook: SIGKILL to the group.

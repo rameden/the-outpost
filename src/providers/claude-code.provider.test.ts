@@ -354,6 +354,21 @@ test("any other error result is still a failure, and says why", async () => {
   await assert.rejects(() => runDirect("scribe", "Doomed") as Promise<unknown>, /the model went away/);
 });
 
+test("a run that failed is put down to a plan limit only where the limit holds its own model", async () => {
+  const { noteRateLimit, resetLimitsForTests, LIMITS_PATH } = await import("../stores/limits.store.ts");
+  const { agentSettings } = await import("../services/outposts/settings.service.ts");
+  const scribes = agentSettings("scribe").model ?? "claude-sonnet-5-5";
+  const [its, other] = scribes.includes("opus") ? ["seven_day_opus", "seven_day_sonnet"] : ["seven_day_sonnet", "seven_day_opus"];
+  useQueryForTests(endsWith("error_during_execution", "the model went away") as any);
+  try {
+    for (const [type, says] of [[other, /the model went away/], [its, /weekly (Opus|Sonnet) limit is used up/]] as const) {
+      rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests();
+      noteRateLimit({ status: "rejected", rateLimitType: type, resetsAt: Math.floor(Date.now() / 1000) + 3600 });
+      await assert.rejects(() => runDirect("scribe", "Doomed") as Promise<unknown>, says, type);
+    }
+  } finally { rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests(); }
+});
+
 test("a run that fails part-way is still logged, with what it spent", async () => {
   useQueryForTests(meteredSession(1, "connection lost") as any);
   const before = recentQuests(1000).length;

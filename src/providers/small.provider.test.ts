@@ -30,7 +30,7 @@ const slow = http.createServer((req, res) => {
 process.env.PROVIDER_BASE_URL_GROQ = await listenLocally(slow);
 delete process.env.GROQ_API_KEY;
 
-const { askSmall, askSmallFully, smallRoutes, SmallJobEnded, thinksHow, SMALL_MODEL, THINKING_ROOM } = await import("./small.provider.ts");
+const { askSmall, askSmallFully, smallHeldUntil, smallModelFor, smallRoutes, SmallJobEnded, thinksHow, SMALL_MODEL, THINKING_ROOM } = await import("./small.provider.ts");
 const { useQueryForTests } = await import("./claude-code.provider.ts");
 const { connectProvider, disconnectProvider } = await import("./providers.provider.ts");
 const { listModels } = await import("./models.provider.ts");
@@ -116,6 +116,30 @@ test("a small job's refused key sets the provider aside as refused, which no run
   const health = (await healthNow());
   assert.equal(health["provider:anthropic"], undefined);
   assert.ok(Object.values(health).some((h) => h.reason === "failed a small job"));
+});
+
+test("a project that can't be found counts as Web access off: its small jobs aren't said to go to another provider", () => {
+  setSmallModel("groq:llama-fast");
+  assert.equal(smallModelFor(), "groq:llama-fast", "no project: nothing turns the web off");
+  assert.equal(smallModelFor("gone-project"), SMALL_MODEL);
+});
+
+test("what holds small jobs back is a limit on the whole plan, or a weekly one on the model they go to", async (t) => {
+  const { noteRateLimit, resetLimitsForTests } = await import("../stores/limits.store.ts");
+  t.after(() => resetLimitsForTests());
+  process.env.CAMP_RUNTIME = "claude-code";
+  const resetsAt = Math.floor(Date.now() / 1000) + 24 * 3600, until = resetsAt * 1000;
+  noteRateLimit({ status: "rejected", rateLimitType: "seven_day_sonnet", resetsAt });
+  assert.equal(smallModelFor(), SMALL_MODEL);
+  assert.equal(smallHeldUntil(), null);
+  setSmallModel("claude-sonnet-5-5");
+  assert.equal(smallModelFor(), "claude-sonnet-5-5");
+  assert.equal(smallHeldUntil(), until);
+  setSmallModel("auto");
+  assert.equal(smallModelFor(), undefined, "Auto sends each where there's room");
+  assert.equal(smallHeldUntil(), null);
+  noteRateLimit({ status: "rejected", rateLimitType: "seven_day", resetsAt });
+  assert.equal(smallHeldUntil(), until, "but not round a limit on the whole plan");
 });
 
 // ---------- How a reply ended ----------
@@ -226,6 +250,49 @@ test("on Auto, a reply that was refused or came back empty goes to the next rout
     const both = await ask("refused", "refused");
     assert.deepEqual([both[0], both[2]], ["refused", 2], "two in a row is the answer: whoever asked falls back");
   } finally { disconnectProvider("groq"); setSmallModel(null); auto.resetHealthForTests(); }
+});
+
+test("on Auto, the next route is held to its own limit on your plan, though the limit came in after the routes were listed", async (t) => {
+  const { noteRateLimit, resetLimitsForTests } = await import("../stores/limits.store.ts");
+  const { setModelPrice } = await import("../services/outposts/settings.service.ts");
+  const other = ROUTES.find((r) => r.name === "another provider")!;
+  let asked = 0;
+  const count = () => useQueryForTests((async function* () { asked++; throw new Error("asked"); }) as any);
+  const limit = (type: string) => noteRateLimit({ status: "rejected", rateLimitType: type, resetsAt: Math.floor(Date.now() / 1000) + 24 * 3600 });
+  const was = globalThis.fetch;
+  t.after(() => { globalThis.fetch = was; useQueryForTests(null); resetLimitsForTests(); disconnectProvider("groq"); setModelPrice("groq:llama-fast", null); setSmallModel(null); auto.resetHealthForTests(); });
+  await other.on();
+  process.env.CAMP_RUNTIME = "claude-code";
+  setSmallModel("auto:economy");
+  setModelPrice("groq:llama-fast", { input: 0, output: 0 }); // free, so it's asked before Claude
+  for (const type of ["model:Haiku", "seven_day"]) {
+    resetLimitsForTests(); auto.resetHealthForTests(); count(); asked = 0;
+    const routes = (await smallRoutes("Name it.", "The words", 40)).map((r) => r.model);
+    assert.equal(routes.length, 2, JSON.stringify(routes));
+    assert.ok(!/^claude-/.test(routes[0]), `the test needs the other provider first: ${routes}`);
+    other.ways.refused();
+    globalThis.fetch = (async (...a: Parameters<typeof fetch>) => { limit(type); return was(...a); }) as typeof fetch;
+    assert.equal((await askSmallFully("Name it.", "The words", 40)).ended, "refused", "the one answer there was");
+    globalThis.fetch = was;
+    assert.equal(asked, 0, `${type}: Claude isn't asked`);
+  }
+});
+
+test("a small job isn't sent to a Claude model your plan holds back, on Auto's default or a model you chose", async (t) => {
+  const { noteRateLimit, resetLimitsForTests } = await import("../stores/limits.store.ts");
+  let asked = 0;
+  t.after(() => { useQueryForTests(null); resetLimitsForTests(); setSmallModel(null); auto.resetHealthForTests(); });
+  useQueryForTests((async function* () { asked++; throw new Error("asked"); }) as any);
+  process.env.CAMP_RUNTIME = "claude-code";
+  noteRateLimit({ status: "rejected", rateLimitType: "model:Haiku", resetsAt: Math.floor(Date.now() / 1000) + 24 * 3600 });
+  for (const choice of ["auto:economy", null]) {
+    setSmallModel(choice);
+    await assert.rejects(askSmallFully("Name it.", "The words", 40), /is used up\. It resets /);
+  }
+  assert.equal(asked, 0);
+  setSmallModel("claude-sonnet-5-5");
+  await assert.rejects(askSmallFully("Name it.", "The words", 40), /asked/, "a limit on Haiku says nothing about another model");
+  assert.equal(asked, 1);
 });
 
 test("on Auto, a refusal is still what's said when the next route can't be reached", async () => {

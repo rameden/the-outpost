@@ -5,7 +5,7 @@ import { changingJobs, loadJobs, saveJobs, approveScript, saveJobByHand, scriptA
 import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { isPaused } from "../stores/pause.store.js";
 import { cleanTrigger, clearGaveUp, loadTriggers, saveTriggers, setTriggerEnabled } from "../services/jobs/triggers.service.js";
-import { runJob, inboxUnread, markInboxSeen } from "../services/jobs/scheduler.service.js";
+import { jobModel, runJob, inboxUnread, markInboxSeen } from "../services/jobs/scheduler.service.js";
 import { OUTPOST } from "../config/outpost.js";
 import { watcherStatus } from "../services/jobs/watcher.service.js";
 import { enqueue, queuedJob } from "../services/run/queue.service.js";
@@ -78,7 +78,7 @@ export const jobsRoutes: Route[] = [
       emit({ type: "changed", what: "jobs" });
     } else if (action === "run") {
       if (isPaused()) throw refuse(409, "Outpost is paused: resume it to run a job.");
-      if (!queuedJob(name)) enqueue({ label: `job:${name}`, run: (signal, id, steering) => runJob(job, signal, id, { asked: true, steering }) });
+      if (!queuedJob(name)) enqueue({ label: `job:${name}`, model: () => jobModel(job), run: (signal, id, steering) => runJob(job, signal, id, { asked: true, steering }) });
     } else {
       throw refuse(400, "Unknown action");
     }

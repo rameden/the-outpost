@@ -6,7 +6,7 @@ import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, type Reply } from "../helpers/fake-api.ts";
 import { listenLocally } from "../helpers/stand-in.ts";
@@ -468,4 +468,55 @@ test("a model taken out of Auto's choices in settings is excluded from its snaps
   if (d.kind === "selected") assert.ok(!d.primary.model.startsWith("claude-fable"));
   setAutoExcluded("claude-fable-5-2", true);
   assert.deepEqual(autoExcluded(), []);
+});
+
+test("a weekly limit on one model takes that model out of Auto's choices, and leaves the plan's others in", async () => {
+  const { noteRateLimit, resetLimitsForTests, LIMITS_PATH } = await import("../../src/stores/limits.store.ts");
+  const { snapshot } = auto;
+  const models = [{ id: "claude-opus-5-5", name: "Claude Opus 5.5", efforts: [] }, { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", efforts: [] }];
+  const runtime = process.env.CAMP_RUNTIME;
+  process.env.CAMP_RUNTIME = "claude-code";
+  const resets = Math.floor(Date.now() / 1000) + 3600;
+  const cooling = (type: string) => {
+    rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests();
+    noteRateLimit({ status: "rejected", rateLimitType: type, resetsAt: resets });
+    const h = snapshot(models, { confidential: false }).health;
+    return ["provider:anthropic", "model:claude-opus-5-5", "model:claude-sonnet-5-5"].filter((k) => (h[k]?.cooldownUntil ?? 0) >= resets * 1000);
+  };
+  try {
+    assert.deepEqual(cooling("seven_day_opus"), ["model:claude-opus-5-5"]);
+    assert.deepEqual(cooling("seven_day"), ["provider:anthropic"]);
+  } finally {
+    rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests();
+    if (runtime === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = runtime;
+  }
+});
+
+test("a task Auto moves off a model at its weekly limit says so once, and one it wouldn't have put there says nothing", async (t) => {
+  const { noteRateLimit, resetLimitsForTests, LIMITS_PATH } = await import("../../src/stores/limits.store.ts");
+  const runtime = process.env.CAMP_RUNTIME;
+  const clear = () => { rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests(); };
+  t.after(() => { clear(); if (runtime === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = runtime; });
+  clear();
+  const pick = (run: string) => { const router = routerFor(run); const d = router.decide("new_task", 5_000, 0); assert.equal(d.kind, "selected"); return { router, model: d.kind === "selected" ? d.primary.model : "" }; };
+  process.env.CAMP_RUNTIME = "claude-code";
+  const usual = pick("held0");
+  assert.equal(usual.router.heldToTell(), "", "nothing is held");
+  const name = MODELS.find((m) => m.id === usual.model)!.name.replace(/^Claude /, "");
+  const other = MODELS.find((m) => m.id.startsWith("claude-") && m.id !== usual.model)!.name.replace(/^Claude /, "");
+  const resetsAt = Math.floor(Date.now() / 1000) + 24 * 3600;
+
+  noteRateLimit({ status: "rejected", rateLimitType: `model:${name}`, resetsAt });
+  const moved = pick("held1");
+  assert.notEqual(moved.model, usual.model);
+  const said = moved.router.heldToTell();
+  assert.ok(said.startsWith(`Your Claude plan's weekly ${name} limit is used up. It resets `), said);
+  moved.router.decide("new_task", 5_000, 0);
+  assert.equal(moved.router.heldToTell(), "", "once for a task");
+
+  clear();
+  noteRateLimit({ status: "rejected", rateLimitType: `model:${other}`, resetsAt });
+  const same = pick("held2");
+  assert.equal(same.model, usual.model);
+  assert.equal(same.router.heldToTell(), "");
 });

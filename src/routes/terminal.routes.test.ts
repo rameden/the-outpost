@@ -18,7 +18,7 @@ process.env.CAMP_PORT = String(port);
 const { listener } = await import("./router.ts");
 const { terminalRoutes } = await import("./terminal.routes.ts");
 const { TOKEN } = await import("../services/outposts/key.service.ts");
-const { startProc, localSpawner, resetProcsForTests, stopProcs, forgetEnded, KEEP_AFTER_RUN_MS } = await import("../services/run/procs.service.ts");
+const { startProc, localSpawner, resetProcsForTests, stopProcs, forgetEnded, sweepOrphans, PROCS_FILE, KEEP_AFTER_RUN_MS } = await import("../services/run/procs.service.ts");
 const { onEvent } = await import("../services/run/events.service.ts");
 // (the settings the routes reach load the crew's tools, and with them the terminal's readline: let it go, or the test never exits)
 const { rl } = await import("../services/run/terminal.service.ts");
@@ -39,13 +39,14 @@ async function ask(method: "GET" | "POST", path: string, body?: unknown, away = 
 test("from another machine, none of them answers", async () => {
   for (const path of ["/api/term/procs", "/api/term/procs/output?id=p1"]) assert.equal((await ask("GET", path, undefined, true))[0], 403, `GET ${path}`);
   assert.equal((await ask("POST", "/api/term/procs/stop", { id: "p1" }, true))[0], 403);
+  assert.equal((await ask("POST", "/api/term/procs/seen", { id: "p1" }, true))[0], 403);
 });
 
 test("a process is listed, its output read, and it's stopped; each step is a process event", async () => {
   const events: any[] = [];
   const off = onEvent((e) => { if (e.type === "process") events.push(e); });
   after(off);
-  assert.deepEqual(await ask("GET", "/api/term/procs"), [200, { procs: [] }]);
+  assert.deepEqual(await ask("GET", "/api/term/procs"), [200, { procs: [], left: [] }]);
 
   // A script of its own.
   writeFileSync(join(camp, "serve.js"), "console.log('up and listening'); setInterval(() => {}, 1000);\n");
@@ -91,4 +92,17 @@ test("one that ended and is no longer kept is a 410 that says where its log is",
   assert.equal(status, 410);
   assert.match(body.error, new RegExp(`no longer kept here; all of it is in .*${started.proc.id}\\.log`));
   assert.equal((await ask("POST", "/api/term/procs/stop", { id: started.proc.id }))[0], 410);
+});
+
+test("one a killed outpost left that isn't known to have gone is listed with why, until you take it off", async () => {
+  writeFileSync(PROCS_FILE, JSON.stringify({ next: 71, procs: [{ id: "p70", command: "npm run dev", cwd: camp, owner: { agent: "artificer", expedition: "e-left" }, scope: "expedition", startedAt: Date.now(), log: "", seen: Date.now(), by: { pid: 2 ** 30, start: "never", run: "another life" } }] }));
+  await sweepOrphans(100);
+  const [, list] = await ask("GET", "/api/term/procs");
+  assert.deepEqual(list.left.map((k: any) => [k.id, k.command, k.agent]), [["p70", "npm run dev", "artificer"]]);
+  assert.ok(list.left[0].note);
+  assert.deepEqual(list.procs.filter((p: any) => p.id === "p70"), [], "it isn't one of this outpost's own");
+  assert.equal((await ask("POST", "/api/term/procs/seen", { id: "p70" }))[0], 200);
+  assert.deepEqual((await ask("GET", "/api/term/procs"))[1].left, []);
+  const [status, body] = await ask("POST", "/api/term/procs/seen", { id: "p70" });
+  assert.deepEqual([status, body.error], [404, "That process isn't on the list any more."]);
 });

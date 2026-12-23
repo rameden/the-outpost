@@ -56,3 +56,60 @@ test("a limits file that can't be opened leaves what's known here in force, and 
   assert.equal(readFileSync(L.LIMITS_PATH, "utf8"), was);
   assert.equal(L.planUsedUpUntil(), until + HOUR, "both hold once it can be read");
 });
+
+// ---------- whose work a limit holds ----------
+
+// Clock held; the crew on Claude Code, the runtime a plan's limit holds up.
+const NOW = Date.parse("2026-12-22T12:00:00Z"), DAY = 24 * HOUR;
+const OPUS = "claude-opus-5-5", SONNET = "claude-sonnet-5-5";
+function onThePlan(t: { mock: any; after: (fn: () => void) => void }) {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const { CAMP_RUNTIME } = process.env;
+  process.env.CAMP_RUNTIME = "claude-code";
+  t.after(() => { if (CAMP_RUNTIME === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = CAMP_RUNTIME; });
+}
+
+test("a weekly limit on one model holds that model's work and nothing else", (t) => {
+  onThePlan(t);
+  const until = NOW + 5 * DAY;
+  for (const [type, its, others] of [
+    ["seven_day_opus", ["claude-opus-5-5", "claude-opus-5-6[1m]", "opus", "opusplan", "default", ""], [SONNET, "claude-haiku-5-5", "auto", undefined]],
+    ["seven_day_sonnet", [SONNET, "Sonnet", "opusplan", "default", ""], [OPUS, "claude-fable-5-2", "auto", undefined]],
+    ["model:Fable", ["claude-fable-5-2", "fable", "default"], [OPUS, SONNET, "opusplan"]],
+    ["model:Opus 5.5", [OPUS, "opus", "opusplan"], ["claude-opus-5-6", SONNET, "sonnet"]],
+  ] as const) {
+    rmSync(L.LIMITS_PATH, { force: true });
+    L.resetLimitsForTests();
+    L.noteRateLimit({ status: "allowed", resetsAt: (NOW + HOUR) / 1000, rateLimitType: "five_hour" });
+    refuse(type, until);
+    assert.equal(L.pausedUntil(), null, `${type}: the plan has room, so nothing as a whole waits`);
+    assert.equal(L.planUsedUpUntil(), null, type);
+    for (const m of its) assert.equal(L.pausedUntil(NOW, m), until, `${type} holds ${m}`);
+    for (const m of others) assert.equal(L.pausedUntil(NOW, m), null, `${type} leaves ${m}`);
+    assert.equal(L.pausedUntil(NOW, `copilot:${its[0]}`), null, "a model reached some other way isn't on the plan");
+    assert.equal(L.pausedUntil(until + 1, its[0]), null, "and its own is over at its reset");
+  }
+});
+
+test("a limit on the whole plan, or of a kind nobody here knows, holds everything", (t) => {
+  onThePlan(t);
+  for (const type of ["five_hour", "seven_day", "seven_day_overage_included", "something_new"]) {
+    rmSync(L.LIMITS_PATH, { force: true });
+    L.resetLimitsForTests();
+    refuse(type, NOW + HOUR);
+    for (const m of [undefined, OPUS, SONNET]) assert.equal(L.pausedUntil(NOW, m), NOW + HOUR, `${type}, ${m}`);
+  }
+});
+
+test("with both, a model waits for the later of the two, and is told of the ones that hold it", (t) => {
+  onThePlan(t);
+  refuse("five_hour", NOW + HOUR);
+  refuse("seven_day_opus", NOW + 5 * DAY);
+  assert.equal(L.pausedUntil(NOW, OPUS), NOW + 5 * DAY);
+  assert.equal(L.pausedUntil(NOW, SONNET), NOW + HOUR);
+  assert.equal(L.pausedUntil(), NOW + HOUR);
+  assert.match(L.pauseMessage(NOW + 5 * DAY, OPUS), /weekly Opus limit/);
+  assert.doesNotMatch(L.pauseMessage(NOW + HOUR, SONNET), /Opus/);
+  assert.doesNotMatch(L.pauseMessage(NOW + HOUR), /Opus/);
+  assert.match(L.pauseMessage(NOW + HOUR), /5-hour limit/);
+});

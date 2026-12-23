@@ -392,7 +392,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     abort.abort();
   }, quietCheck);
   quietWatch.unref();
-  const quiet = () => failure(new Error(`Claude Code went quiet: nothing came back from the model for ${Math.round(quietLimit / 60_000)} minutes, so this run was ended. Send it again, or reply to carry on from where it stopped.`), soFar());
+  const quiet = () => failure(new Error(`Claude Code went quiet: nothing came back from the model for ${Math.round(quietLimit / 60_000)} minutes, so this run was ended. Send it again, or reply to carry on from where it stopped.`), soFar(), r.model);
   try {
     for await (const m of query({ prompt: prompt(), options })) {
       hear(m);
@@ -474,7 +474,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     // below, so reaching a budget or running out of turns ends the run cleanly, not as a failure.
     // That includes a session that closed after its turn limit when it was asked to carry on.
     resultMsg ??= lastOutOfTurns();
-    if (!resultMsg) throw failure(withStderr(err, stderr), soFar());
+    if (!resultMsg) throw failure(withStderr(err, stderr), soFar(), r.model);
   } finally {
     finished();
     endReply();
@@ -487,7 +487,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   if (wentQuiet) throw quiet();
   if (abort.signal.aborted) return stopped();
   resultMsg ??= lastOutOfTurns();
-  if (!resultMsg) throw failure(new Error("Claude Code ended without a result."), soFar());
+  if (!resultMsg) throw failure(new Error("Claude Code ended without a result."), soFar(), r.model);
   // A streaming session reports usage and turns per turn of its own (one per message it was sent),
   // so a run that carried on adds them up; its cost is a running total, so the last one is the whole.
   const usage = zero();
@@ -508,9 +508,9 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   if (end === "refused") return { ...base, status: "refused", said: text, text: text + "\n\n[Stopped: the model declined this request.]" };
   if (end === "cut_off") return { ...base, status: "cut_off", said: text, text: text + "\n\n[Stopped: the model reached its token limit before it finished. Reply to carry on from here.]" };
   if (end === "full") return { ...base, status: "cut_off", said: text, text: text + "\n\n[Stopped: the conversation filled the model's context window. Reply to carry on from here.]" };
-  if (end !== "error") throw failure(new Error(`Claude Code stopped for a reason this run doesn't handle (${end.unknown}).`), { ...base, text });
+  if (end !== "error") throw failure(new Error(`Claude Code stopped for a reason this run doesn't handle (${end.unknown}).`), { ...base, text }, r.model);
   const why = ("errors" in resultMsg ? resultMsg.errors : []).join("; ") || ("result" in resultMsg && resultMsg.result) || resultMsg.subtype;
-  throw failure(new Error(`Claude Code stopped with an error: ${why}`), { ...base, text });
+  throw failure(new Error(`Claude Code stopped with an error: ${why}`), { ...base, text }, r.model);
 }
 
 // ---------- How a session ended ----------
@@ -540,9 +540,10 @@ export function endOf(res: Ending, saw: Seen = {}): "done" | "refused" | "cut_of
 }
 
 // If the plan's usage limit is why it failed, say that (and when it resets) instead of a raw error.
-function failure(err: any, partial: CliFailure["partial"]): CliFailure {
-  const until = pausedUntil();
-  const e: CliFailure = until ? new Error(pauseMessage(until)) : err instanceof Error ? err : new Error(String(err));
+// (model: the one it ran on, whose own weekly limit may be what's used up.)
+function failure(err: any, partial: CliFailure["partial"], model: string): CliFailure {
+  const until = pausedUntil(Date.now(), model);
+  const e: CliFailure = until ? new Error(pauseMessage(until, model)) : err instanceof Error ? err : new Error(String(err));
   e.partial = partial;
   return e;
 }
@@ -687,9 +688,9 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
   const partial = () => ({ text, turns: replies.size, usage: total(), ...cost(), spentLive: 0 });
   // At the plan's usage limit: said as the outpost says it, with when it resets if that's known.
   const limit = (fallback?: string): OneCallLimit | null => {
-    const until = planUsedUpUntil();
+    const until = planUsedUpUntil(Date.now(), o.model);
     if (!until && !fallback) return null;
-    const e = new Error(until ? pauseMessage(until) : `Your Claude plan's usage limit is used up (Claude Code said: ${oneLineOf(fallback!)}).`) as OneCallLimit;
+    const e = new Error(until ? pauseMessage(until, o.model) : `Your Claude plan's usage limit is used up (Claude Code said: ${oneLineOf(fallback!)}).`) as OneCallLimit;
     e.partial = partial();
     e.limit = until ?? true;
     return e;
@@ -721,7 +722,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
           const why = ("errors" in m ? m.errors : []).join("; ") || ("result" in m && m.result) || m.subtype;
           const no = limit(said === "rate_limit" ? String(why) : undefined);
           if (no) throw no;
-          throw failure(new Error(`Claude Code stopped with an error: ${why}`), partial());
+          throw failure(new Error(`Claude Code stopped with an error: ${why}`), partial(), o.model);
         }
         return;
       }
@@ -736,7 +737,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
     await Promise.race([reading, stopped]);
   } catch (err: any) {
     if (err?.partial) throw err;
-    if (!o.signal.aborted) throw failure(withStderr(err, stderr), partial());
+    if (!o.signal.aborted) throw failure(withStderr(err, stderr), partial(), o.model);
   } finally {
     o.signal.removeEventListener("abort", end);
     end();

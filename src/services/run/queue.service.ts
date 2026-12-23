@@ -18,12 +18,14 @@ import { titleConversation } from "./titles.service.js";
 import { recentEvents } from "./livefeed.service.js";
 import { findCrew } from "../crew/crew.service.js";
 import { parallelLimit, pickUpMode } from "../outposts/settings.service.js";
-import { projectOf } from "../projects/conversations.service.js";
+import { GENERAL, projectOf } from "../projects/conversations.service.js";
 import { loadLinks } from "../projects/links.service.js";
 import { afterRun } from "../memory/keeping.service.js";
 import { runFinished } from "../integrations/jiramoments.service.js";
 import { isPaused } from "../../stores/pause.store.js";
-import { pausedUntil } from "../../stores/limits.store.js";
+import { pausedUntil, pauseMessage } from "../../stores/limits.store.js";
+import { modelFor } from "../../providers/models.provider.js";
+import { specOf } from "../../config/roster.js";
 import { allQuests, isSmall } from "../../stores/questlog.store.js";
 import { allTurns, carriedOnBy, cutOffStatus, threadFor, turnOf, turnsOf } from "../../stores/threads.store.js";
 import { followResume, loadQueue, planRestore, RESTARTED, saveQueue, type PickUp, type SavedTrigger, type SavedWork, type SentRequest } from "../../stores/queuefile.store.js";
@@ -54,6 +56,10 @@ export type Work = { id: string; label: string; run: (signal: AbortSignal, id: s
   request?: SentRequest; // a message sent from the page, as asked: what's kept on disk to start it after a restart
   trigger?: SavedTrigger; // a trigger's run, as asked for: the same, for work a trigger started (trigger-work.service.ts)
   job?: JobSlot; // a scheduled job's run: the slot it was handed, given back if the outpost closes or goes down under it
+  // The model it runs on, as things are set when it's asked: a weekly limit on that one model holds
+  // this and nothing else. Left out (or undefined), only the limits on the whole plan do.
+  model?: () => string | undefined;
+  toldWaiting?: number; // the reset it was last said to be waiting for
   // A run the outpost picked up by itself after a restart cut one off (queuefile.store.ts says what each is).
   resumedFrom?: number; resumedAt?: number; restored?: number };
 const queue: Work[] = [];
@@ -176,6 +182,23 @@ function carryUnread(w: Work) {
 // The same while everything is paused (camp/PAUSE, pause.store.ts): what's queued, chained or sent
 // meanwhile waits here, what's running runs on, and it all starts when you resume.
 let resumeTimer: NodeJS.Timeout | null = null;
+const LOOK_AGAIN = 60_000;
+// Until when one piece of work waits for your plan (null: it can start). A model that can't be
+// worked out leaves it to the whole plan's limits, and to the run itself to say what it met.
+function waitsUntil(w: Work): number | null {
+  return pausedUntil(Date.now(), modelOf(w));
+}
+function modelOf(w: Work): string | undefined {
+  try { return w.model?.(); } catch { return undefined; }
+}
+// Work held back by its own model's limit is passed over, and what's behind it goes on. Nothing on
+// the page says so by itself (the pause it shows is the whole plan's), so it's said here, once.
+function sayWaitsForModel(w: Work, until: number) {
+  if (w.toldWaiting === until) return;
+  w.toldWaiting = until;
+  emit({ type: "notice", who: "Queue", emoji: "⏳", depth: 0,
+    text: `"${w.task ?? w.label}" is waiting: ${pauseMessage(until, modelOf(w))} It starts by itself after that. For sooner, give whoever it's for another model, or take it off the queue and send it again on one.` });
+}
 export function drain() {
   if (closed) return; // the camp is closing: nothing new starts, and the queue file stays as the next start should find it
   const paused = pausedUntil();
@@ -185,7 +208,7 @@ export function drain() {
     resumeTimer.unref();
   }
   while (!paused && !isPaused() && running.size + beside.size < parallelLimit()) {
-    const at = queue.findIndex(ready);
+    const at = queue.findIndex((w) => ready(w) && !waitsUntil(w));
     if (at < 0) break;
     const w = queue.splice(at, 1)[0];
     w.controller = new AbortController();
@@ -206,6 +229,16 @@ export function drain() {
         emit({ type: "changed", what: "queue" });
         drain();
       });
+  }
+  if (!paused && !isPaused()) {
+    // What's left waiting for its own model. Looked at again each minute as well as at the reset:
+    // you may have given it another model meanwhile.
+    const waits = queue.filter(ready).flatMap((w) => { const until = waitsUntil(w); return until ? [{ w, until }] : []; });
+    for (const { w, until } of waits) sayWaitsForModel(w, until);
+    if (waits.length) {
+      resumeTimer = setTimeout(drain, Math.min(...waits.map(({ until }) => until - Date.now() + 1000), LOOK_AGAIN));
+      resumeTimer.unref();
+    }
   }
   keepQueue();
   emit({ type: "changed", what: "queue" });
@@ -251,6 +284,13 @@ function sayPickedUp(w: Work): () => void {
 export const inFlight = (id: string) => running.has(id) || queue.some((q) => q.id === id);
 const ready = (w: Work) => chainReady(w, inFlight);
 
+// Which model a run led by this crew member is on (Work.model): the conversation's own, else as that
+// member is set in the project. Someone who isn't on the crew any more has none to wait for.
+export const ledBy = (who: string, project?: string | null, run?: string) => (): string | undefined => {
+  const spec = who === CHAT || who === "quartermaster" ? { id: who } : specOf(who);
+  return run ?? (spec && modelFor(spec, { project }));
+};
+
 // A message sent from the page, as a piece of work, made from what was asked: so it starts the
 // same way whether it was sent just now or brought back from camp/queue.json after a restart.
 // built: what it says, as read when it was sent; left out, it's read when it starts.
@@ -289,13 +329,16 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   const base = { task, after: r.after, said: r.text, retext, request: r };
   // A Resume of a run a trigger or a job started: on record as theirs, and unattended as it was (send.service.ts).
   const startedBy = { ...(r.by ? { by: r.by } : {}), ...(r.unattended ? { unattended: true } : {}) };
-  if (r.kind === "chat") return { ...base, label: "chat", run: async (signal, id, steering) => {
+  // (A next step goes straight to the member it names, on the model that member is set to.)
+  const model = r.kind === "chat" ? ledBy(CHAT, GENERAL, where.model) : r.kind === "direct" ? ledBy(r.to!, where.project, where.model)
+    : r.step ? ledBy(r.step.who, where.project) : ledBy("quartermaster", where.project, where.model);
+  if (r.kind === "chat") return { ...base, model, label: "chat", run: async (signal, id, steering) => {
     const c = chained();
     const res = await runChat(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, steering, stillRunning: inFlight, links: c.links, without: where.without, model: where.model, extraSystem: c.extraSystem });
     if (r.isNew) void titleConversation(id, r.text, res.text);
     return res;
   } };
-  if (r.kind === "direct") return { ...base, label: `@${r.to}`, run: async (signal, id, steering) => {
+  if (r.kind === "direct") return { ...base, model, label: `@${r.to}`, run: async (signal, id, steering) => {
     const c = chained();
     const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside, resume: r.resume, ...startedBy });
     if (r.isNew && res) void titleConversation(id, r.text, res.text);
@@ -303,7 +346,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
     if (res && !r.aside) void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });
     return res;
   } };
-  return { ...base, label: "expedition", run: async (signal, id, steering) => {
+  return { ...base, model, label: "expedition", run: async (signal, id, steering) => {
     const c = chained();
     // review: have this run's changes reviewed before it reports, whatever the project and camp are set to.
     const res = await runExpedition(request().content, { attached: request().attached, signal, id, replyTo: r.replyTo, resume: r.resume, workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem,
@@ -553,18 +596,19 @@ function sendGoalRound(goal: Goal, lastRun: string): string | null {
   const brief = continuationPrompt(goal);
   const shown = `Goal, round ${goal.rounds} of ${goal.maxRounds}: ${goal.goal}`;
   const where = { project, links: found.links ?? [], ...(found.without?.length ? { without: found.without } : {}), ...(found.model ? { model: found.model } : {}) };
+  const model = found.agent === CHAT ? ledBy(CHAT, GENERAL, where.model) : ledBy(found.direct ? found.agent : "quartermaster", project, where.model);
   const label = "goal", task = shown.replace(/\s+/g, " ").slice(0, 90);
   const w = found.agent === CHAT
-    ? enqueue({ label, task, thread: found.thread, run: (signal, id, steering) =>
+    ? enqueue({ label, task, model, thread: found.thread, run: (signal, id, steering) =>
         runChat(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, links: where.links, without: where.without, model: where.model, by: "goal" }) })
     : found.direct
-    ? enqueue({ label, task, thread: found.thread, run: async (signal, id, steering) => {
+    ? enqueue({ label, task, model, thread: found.thread, run: async (signal, id, steering) => {
         const r = await runDirect(found.agent, brief, "direct", undefined, signal, id, lastRun, { steering, stillRunning: isRunning, ...where, by: "goal" });
         if (r) void afterRun({ run: id, who: found.agent, project, task: goal.goal, reply: r.text });
         if (r) void runFinished(id, r.status).catch(() => { /* the ticket goes without */ });
         return r;
       } })
-    : enqueue({ label, task, thread: found.thread, run: async (signal, id, steering) => {
+    : enqueue({ label, task, model, thread: found.thread, run: async (signal, id, steering) => {
         const r = await runExpedition(brief, { signal, id, replyTo: lastRun, steering, stillRunning: isRunning, displayTask: shown, ...where, by: "goal" });
         void afterRun({ run: id, who: "quartermaster", project, task: goal.goal, reply: r.text });
         void runFinished(id, r.status).catch(() => { /* the ticket goes without */ });

@@ -24,9 +24,11 @@ const proc = (id: string, over: Record<string, unknown> = {}) => ({
   startedAt: 0, log: "", state: "running", exitCode: null, port: 3101, listening: 5173, ...over,
 });
 let procs: ReturnType<typeof proc>[] = [];
+let left: { id: string; command: string; agent: string; note: string }[] = [];
 const posts: { path: string; body: any }[] = [];
 beforeEach(() => {
   procs = [proc("p1"), proc("p2", { command: "npm run watch", state: "exited", exitCode: 0, why: "stopped when its quest ended", listening: undefined })];
+  left = [];
   posts.length = 0;
   localStorage.clear();
   vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
@@ -34,7 +36,8 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (init?.method === "POST") posts.push({ path, body });
     if (path === "/api/term") return new Response(JSON.stringify({ terminals: [{ id: "t1", title: "mae", cwd: "/x", exited: null }] }));
-    if (path === "/api/term/procs") return new Response(JSON.stringify({ procs }));
+    if (path === "/api/term/procs") return new Response(JSON.stringify({ procs, left }));
+    if (path === "/api/term/procs/seen") { left = left.filter((p) => p.id !== body.id); return new Response(JSON.stringify({ ok: true })); }
     if (path.startsWith("/api/term/procs/output")) return new Response(JSON.stringify({ text: "  VITE ready\n  ➜ Local: http://localhost:5173/\n", lost: 0, total: 40 }));
     if (path === "/api/term/procs/stop") { procs = procs.map((p) => (p.id === body.id ? { ...p, state: "stopped", why: "stopped by you" } : p)); return new Response(JSON.stringify({ proc: procs[0] })); }
     return new Response(JSON.stringify({ ok: true }));
@@ -92,6 +95,24 @@ test("an ended one says how it ended, and has no Stop", async () => {
   fireEvent.click(await screen.findByRole("tab", { name: /^p2:/ }));
   expect(await screen.findByText("stopped when its quest ended")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+});
+
+test("one that wouldn't all stop says so", async () => {
+  procs[1] = proc("p2", { state: "stopped", why: "stopped by you", unstopped: true });
+  render(<TerminalPanel onHide={() => {}} />);
+  await openGroup();
+  fireEvent.click(await screen.findByRole("tab", { name: /^p2:/ }));
+  expect(await screen.findByText("stopped by you, but not all of it would stop")).toBeTruthy();
+});
+
+test("one the outpost left running when it went down is over the terminal with why, until you take it off the list", async () => {
+  left = [{ id: "p70", command: "npm run dev", agent: "artificer", note: "it may still be running" }];
+  render(<TerminalPanel onHide={() => {}} />);
+  expect(await screen.findByText("p70: npm run dev")).toBeTruthy();
+  expect(screen.getByText("Started by artificer: it may still be running.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Take off the list" }));
+  await vi.waitFor(() => expect(screen.queryByText("p70: npm run dev")).toBeNull());
+  expect(posts).toContainEqual({ path: "/api/term/procs/seen", body: { id: "p70" } });
 });
 
 test("the feed's Output opens that process's tab, even when it asked before the pane was there", async () => {

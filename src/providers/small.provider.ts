@@ -14,6 +14,7 @@ import { webAccessOf } from "../services/run/webaccess.service.js";
 import { ProviderError, anthropicKey, maySend, otherModel, providerChat } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
+import { pausedUntil, pauseMessage } from "../stores/limits.store.js";
 import { addUsage, costOf, guessed, guessOf, usageFrom, type Usage } from "../services/run/costs.service.js";
 import { currentLedger, noteUnpriced } from "../services/run/context.service.js";
 import { logSmall } from "../stores/questlog.store.js";
@@ -148,6 +149,27 @@ export async function smallRoutes(system: string, prompt: string, maxTokens: num
   return d.kind === "selected" ? [d.primary, ...d.fallbacks].slice(0, AUTO_TRIES) : [];
 }
 
+// The model a small job for this project goes to, as Settings → Models has it. Under Auto there's none
+// to name: it goes to whichever can take it.
+export function smallModelFor(project?: string): string | undefined {
+  const chosen = smallModel();
+  if (isAutoChoice(chosen)) return undefined;
+  const other = otherModel(chosen ?? undefined);
+  return other && !maySend(other.provider, webAccessOf(project)) ? SMALL_MODEL : chosen ?? SMALL_MODEL;
+}
+// Until when your plan holds small jobs back (null: they can go): a limit on the whole plan, or a
+// weekly one on the model they go to. For what does its small jobs unasked, and can wait.
+export const smallHeldUntil = (project?: string, now = Date.now()) => pausedUntil(now, smallModelFor(project));
+
+// Why a model can't be asked right now, if it can't: a limit on your plan that covers it. Looked at as
+// each model is about to be asked, not only when Auto lists its routes: the limit may have come in
+// since, with the last one's answer as like as not.
+function planHolds(model: string): Error | null {
+  if (otherModel(model) || campRuntime() !== "claude-code") return null;
+  const until = pausedUntil(Date.now(), model);
+  return until ? new Error(pauseMessage(until, model)) : null;
+}
+
 // What a small job used, for whoever keeps count of it.
 export type Spent = Pick<SmallReply, "model" | "usage" | "costUsd" | "guessedUsd">;
 export type SmallJob = {
@@ -191,6 +213,8 @@ export function countSmall(s: Spent, o: SmallJob, started: Date, ended: SmallEnd
 export async function askSmallFully(system: string, prompt: string, maxTokens = 1500, o: SmallJob = {}): Promise<SmallReply> {
   legacyOnly();
   const on = async (model: string) => {
+    const held = planHolds(model);
+    if (held) throw held;
     const started = new Date();
     const r = await askOn(model, system, prompt, maxTokens, o.signal, (s) => countSmall(s, o, started, "error"));
     countSmall(r, o, started, r.ended);
@@ -202,6 +226,8 @@ export async function askSmallFully(system: string, prompt: string, maxTokens = 
     const routes = await smallRoutes(system, prompt, maxTokens, o.project).catch((): Route[] => []);
     let failed: unknown, none: SmallReply | undefined;
     for (const r of routes) {
+      const held = planHolds(r.model);
+      if (held) { failed = held; continue; } // (it hasn't failed a job, so it isn't set aside for one: the plan's limit does that)
       try {
         const reply = await on(r.model);
         // Declined, or nothing said: the next one's asked, once. (That says nothing against the route, so
@@ -223,9 +249,7 @@ export async function askSmallFully(system: string, prompt: string, maxTokens = 
     if (failed) throw failed;
     return on(SMALL_MODEL); // nothing could be chosen: the default, as if Auto were off
   }
-  const other = otherModel(chosen ?? undefined);
-  if (other && maySend(other.provider, webAccessOf(o.project))) return on(chosen!);
-  return on(other ? SMALL_MODEL : chosen ?? SMALL_MODEL);
+  return on(smallModelFor(o.project)!);
 }
 
 // The answer alone. One that didn't finish isn't an answer, so the ask fails with SmallJobEnded and

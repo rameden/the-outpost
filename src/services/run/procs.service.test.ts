@@ -4,13 +4,14 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("procs");
 const P = await import("./procs.service.ts");
 const { groupAlive } = await import("../../utils/platform.ts");
+const { processStart } = await import("../../utils/procstart.ts");
 const { setAsker } = await import("./ask.service.ts");
 const { bashFor, runShell, rl } = await import("../../tools/tools.tool.ts");
 const { procToolsFor } = await import("../../tools/procs.tool.ts");
@@ -25,13 +26,22 @@ async function start(command: string, o: { expedition?: string; quest?: string; 
   return r as { proc: import("./procs.service.ts").Proc; first: string };
 }
 
+// Stopped, and seen to be: a stop that couldn't be seen to finish (a busy machine takes its time
+// over a kill) leaves it on record and is tried again, as the minute's look does.
+async function stopFully(id: string, why = "done") {
+  const end = Date.now() + 30_000;
+  let p = await P.stopProc(id, why, 300);
+  while (p?.unstopped && Date.now() < end) p = await P.stopProc(id, why, 300);
+  return p;
+}
+
 test("a process starts in the background: its first output comes back, colour codes are stripped, and the log keeps it all", async () => {
   const { proc, first } = await start("printf '\\033[32mready\\033[0m on 5173\\n'; sleep 30");
   assert.equal(proc.state, "running");
   assert.match(proc.id, /^p\d+$/);
   assert.equal(first, "ready on 5173\n");
   assert.ok(groupAlive(proc.pid), "it leads a process group of its own");
-  const done = await P.stopProc(proc.id, "done here", 300);
+  const done = await stopFully(proc.id, "done here");
   assert.equal(done!.state, "stopped");
   assert.equal(readFileSync(proc.log, "utf8"), "ready on 5173\n");
   assert.deepEqual(JSON.parse(readFileSync(P.PROCS_FILE, "utf8")).procs, [], "procs.json lists only what's running");
@@ -161,6 +171,182 @@ test("at boot, what a killed camp left running is stopped, checked by pid and st
     try { process.kill(-stranger.pid!, "SIGKILL"); } catch { /* gone */ }
     try { process.kill(-orphan.pid!, "SIGKILL"); } catch { /* gone */ }
   }
+});
+
+// ---------- the record, and what a killed outpost leaves on it ----------
+
+type Entry = import("./procs.service.ts").OnRecord;
+const onRecord = (): Entry[] => JSON.parse(readFileSync(P.PROCS_FILE, "utf8")).procs;
+const putOnRecord = (procs: Entry[], next = 100) => writeFileSync(P.PROCS_FILE, JSON.stringify({ next, procs }));
+const entryOf = (id: string, o: Partial<Entry> = {}): Entry => ({ id, command: "npm run dev", cwd: process.cwd(), owner: owner("old"), scope: "expedition", startedAt: Date.now(), log: `camp/procs/old/${id}.log`, ...o });
+// A process of the test's own, leading a group of its own; it says when it's up.
+async function standIn(): Promise<{ pid: number; end: () => void }> {
+  const c = spawn("/bin/sh", ["-c", "echo up; sleep 60"], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise<void>((ok) => c.stdout!.once("data", () => ok()));
+  return { pid: c.pid!, end: () => { try { process.kill(-c.pid!, "SIGKILL"); } catch { /* gone */ } } };
+}
+const gone = async (pid: number, ms = 10_000) => { const until = Date.now() + ms; while (groupAlive(pid) && Date.now() < until) await new Promise((ok) => setTimeout(ok, 20)); return !groupAlive(pid); };
+
+test("a reset between tests leaves nothing of its own on record, even one whose stop couldn't be seen to finish", async () => {
+  await P.resetProcsForTests();
+  putOnRecord([]);
+  const { proc } = await start("sleep 60");
+  P.setGroupStopForTests(async () => false);
+  try {
+    await P.resetProcsForTests();
+    assert.deepEqual(onRecord(), []);
+  } finally {
+    P.setGroupStopForTests(null);
+    endOwn(proc.pid);
+  }
+});
+
+test("it's on record before it's started, with its port, so an outpost killed in between leaves a trace; one that never starts comes off", async () => {
+  await P.resetProcsForTests();
+  putOnRecord([]);
+  let before: Entry | undefined;
+  const spawner = P.localSpawner("sleep 30", process.cwd());
+  const r = await P.startProc({ command: "sleep 30", cwd: process.cwd(), owner: owner(), spawn: (port, id) => { before = onRecord().find((k) => k.id === id); return spawner(port, id); } });
+  assert.ok("proc" in r);
+  assert.ok(before, "there as it's being started");
+  assert.equal(before.pid, undefined, "with no number yet");
+  assert.equal(before.by?.pid, process.pid);
+  assert.equal(before.port, r.proc.port);
+  assert.equal(onRecord().find((k) => k.id === r.proc.id)?.pid, r.proc.pid, "filled in once it has one");
+  await stopFully(r.proc.id);
+  const failed = await P.startProc({ command: "x", cwd: process.cwd(), owner: owner(), spawn: () => { throw new Error("no such thing"); } });
+  assert.ok("refused" in failed);
+  assert.deepEqual(onRecord(), []);
+});
+
+test("an outpost killed as it was starting one: nothing is known to stop, so it's kept on record and said, until you've seen to it", async () => {
+  await P.resetProcsForTests();
+  const dead = { pid: 2 ** 30, start: "never", run: "another life" };
+  putOnRecord([entryOf("p50", { by: dead, seen: Date.now(), port: 3456 })]);
+  assert.equal(await P.sweepOrphans(200), 0);
+  assert.deepEqual(P.stillLeft().map((k) => [k.id, k.fate]), [["p50", "unknown"]]);
+  const [output] = procToolsFor("artificer");
+  const said = String(await output.run!({ id: "p50" }));
+  assert.match(said, /whether it did start isn't known: if so it's still running, most likely on port 3456/);
+  assert.match(said, /Look at what's running before you start it again/);
+  // Another member's, from another run, isn't told of it.
+  assert.match(String(await procToolsFor("scout")[0].run!({ id: "p50" })), /There's no background process p50 in this run/);
+  assert.equal(P.dismissLeft("p50"), true);
+  assert.deepEqual([onRecord(), P.stillLeft(), P.dismissLeft("p50")], [[], [], false]);
+});
+
+test("one that can't be told from a stranger is left alone and stays on record, through every write that follows", async () => {
+  await P.resetProcsForTests();
+  const it = await standIn();
+  try {
+    // Last seen a minute before what has its number now was started, and its own start was never read.
+    putOnRecord([entryOf("p60", { pid: it.pid, seen: Date.now() - 60_000 })]);
+    assert.equal(await P.sweepOrphans(200), 0);
+    assert.equal(groupAlive(it.pid), true, "not signalled");
+    const { proc } = await start("sleep 30");
+    assert.equal(proc.id, "p101", "ids are counted in the file");
+    assert.deepEqual(onRecord().map((k) => k.id), ["p60", proc.id], "a start keeps it");
+    await P.stopProc(proc.id, "done", 300);
+    assert.equal(await P.sweepOrphans(200), 0);
+    assert.deepEqual(onRecord().map((k) => k.id), ["p60"], "a stop and a second sweep do too");
+    assert.match(String(await procToolsFor("artificer")[0].run!({ id: "p60" })), /it may still be running.*left alone/);
+    it.end();
+    assert.ok(await gone(it.pid));
+    await P.sweepOrphans(200);
+    assert.deepEqual([onRecord(), P.stillLeft()], [[], []], "it comes off once nothing has its number");
+  } finally { it.end(); }
+});
+
+test("a write while the sweep is half-way loses nothing", async () => {
+  await P.resetProcsForTests();
+  const it = await standIn();
+  let letIt!: () => void;
+  const held = new Promise<void>((ok) => { letIt = ok; });
+  P.setGroupStopForTests(async (pid) => { await held; it.end(); return gone(pid); });
+  try {
+    putOnRecord([entryOf("p70", { pid: it.pid, start: processStart(it.pid) ?? undefined, seen: Date.now() }), entryOf("p71", { by: { pid: 2 ** 30, start: "never", run: "another life" }, seen: Date.now() })]);
+    const sweep = P.sweepOrphans();
+    assert.equal(P.sweepOrphans(), sweep, "a second sweep joins the first");
+    const { proc } = await start("sleep 30");
+    assert.deepEqual(onRecord().map((k) => k.id).sort(), [proc.id, "p70", "p71"].sort());
+    letIt();
+    assert.equal(await sweep, 1);
+    assert.deepEqual(onRecord().map((k) => k.id).sort(), [proc.id, "p71"].sort(), "only the one that was stopped came off");
+    P.setGroupStopForTests(null);
+    await P.stopProc(proc.id, "done", 300);
+  } finally { letIt(); P.setGroupStopForTests(null); it.end(); }
+});
+
+test("a stop that doesn't take keeps the entry, says so, and is tried again", async () => {
+  await P.resetProcsForTests();
+  const it = await standIn();
+  try {
+    putOnRecord([entryOf("p80", { pid: it.pid, start: processStart(it.pid) ?? undefined, seen: Date.now() })]);
+    P.setGroupStopForTests(async () => false);
+    assert.equal(await P.sweepOrphans(), 0);
+    assert.deepEqual(P.stillLeft().map((k) => [k.id, k.fate]), [["p80", "unstopped"]]);
+    assert.deepEqual(onRecord().map((k) => k.id), ["p80"]);
+    assert.match(String(await procToolsFor("artificer")[0].run!({ id: "p80" })), /wouldn't stop.*tried again every minute/);
+    P.setGroupStopForTests(null);
+    assert.equal(await P.sweepOrphans(300), 1);
+    assert.deepEqual([onRecord(), groupAlive(it.pid)], [[], false]);
+    // One of this outpost's own, the same.
+    const { proc } = await start("sleep 30");
+    P.setGroupStopForTests(async () => false);
+    assert.equal((await P.stopProc(proc.id, "done here"))!.unstopped, true);
+    assert.deepEqual(onRecord().map((k) => k.id), [proc.id]);
+    const stop = procToolsFor("artificer")[3];
+    assert.match(String(await withExpedition({ id: "e1" }, () => stop.run!({ id: proc.id }))), /still/);
+    P.setGroupStopForTests(null);
+    assert.equal((await P.stopProc(proc.id, "again", 300))!.unstopped, undefined);
+    assert.deepEqual([onRecord(), groupAlive(proc.pid)], [[], false]);
+  } finally { P.setGroupStopForTests(null); it.end(); }
+});
+
+// Two outposts' processes on one camp, each starting its own at the same moment: a script of its own
+// that starts three, says so, and waits.
+async function another(run: string): Promise<{ pid: number; ids: string[]; pids: number[]; kill: () => Promise<void> }> {
+  const script = join(process.cwd(), `writer-${run}.mts`);
+  writeFileSync(script, [
+    `const P = await import(${JSON.stringify(new URL("./procs.service.ts", import.meta.url).href)});`,
+    `const one = () => P.startProc({ command: "sleep 120", cwd: process.cwd(), port: false, owner: { expedition: ${JSON.stringify(run)}, agent: "artificer" } });`,
+    `const rs = await Promise.all([one(), one(), one()]);`,
+    `console.log("up " + JSON.stringify(rs.map((r) => [r.proc.id, r.proc.pid])));`,
+    `setInterval(() => {}, 1000);`,
+  ].join("\n"));
+  const child = spawn(process.execPath, ["--import", "tsx", script], { cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"] });
+  const exited = new Promise<void>((ok) => child.once("exit", () => ok()));
+  let out = "", err = "";
+  child.stderr.on("data", (d: Buffer) => { err += d; });
+  await new Promise<void>((ok) => { child.stdout.on("data", (d: Buffer) => { out += d; if (/^up .*\n/m.test(out)) ok(); }); void exited.then(ok); });
+  const said = out.match(/^up (.*)$/m)?.[1];
+  assert.ok(said, `it started them: ${err}`);
+  const started = JSON.parse(said) as [string, number][];
+  return { pid: child.pid!, ids: started.map(([id]) => id), pids: started.map(([, pid]) => pid), kill: async () => { child.kill("SIGKILL"); await exited; } };
+}
+
+test("two outpost processes on one camp keep each other's entries; the sweep leaves a live one's alone, and stops them once it was killed", async () => {
+  await P.resetProcsForTests();
+  putOnRecord([]);
+  const [a, b] = await Promise.all([another("run-a"), another("run-b")]);
+  const all = [...a.pids, ...b.pids];
+  try {
+    assert.equal(new Set([...a.ids, ...b.ids]).size, 6, "no id twice");
+    assert.deepEqual(onRecord().map((k) => k.pid).sort(), [...all].sort(), "all six are on record");
+    assert.equal(await P.sweepOrphans(300), 0, "both are still going");
+    assert.ok(all.every((pid) => groupAlive(pid)));
+    assert.match(String(await procToolsFor("artificer")[0].run!({ id: a.ids[0] })), /started by another outpost process on this same folder.*still going/);
+    await a.kill();
+    assert.equal(await P.sweepOrphans(300), 3);
+    assert.ok(a.pids.every((pid) => !groupAlive(pid)), "the killed one's are stopped");
+    assert.ok(b.pids.every((pid) => groupAlive(pid)), "the other's go on");
+    assert.deepEqual(onRecord().map((k) => k.id).sort(), [...b.ids].sort());
+  } finally {
+    await a.kill(); await b.kill();
+    for (const pid of all) try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
+  }
+  await P.sweepOrphans(300);
+  assert.deepEqual(onRecord(), []);
 });
 
 test("bash with background: true asks as any command does, says so on the card, and the process tools work with what it started", async () => {
@@ -314,6 +500,80 @@ test("a stop that has finished isn't killed again on exit (its pid may belong to
   assert.deepEqual(killed, []);
 });
 
+// One whose shell has exited, leaving something running in its group (its output elsewhere, so that
+// starting it needn't wait). What a look at its group finds is stood in for; the signals are counted.
+async function leaderless(expedition: string) {
+  const { proc } = await start("sleep 300 >/dev/null 2>&1 & exit 0", { expedition });
+  assert.deepEqual([proc.state, groupAlive(proc.pid)], ["running", true], "it goes on while its group does");
+  return proc;
+}
+// What has its number now started long after it was last known to be its own.
+const strangers = async (pgids: number[]) => new Map(pgids.map((g) => [g, [{ pid: g + 1, started: Date.now() + 3_600_000 }]]));
+const endOwn = (pid: number) => { try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ } };
+const until = async (what: () => boolean) => { const end = Date.now() + 20_000; while (!what() && Date.now() < end) await new Promise((ok) => setTimeout(ok, 20)); assert.ok(what(), "it came to that"); };
+
+test("once its shell has exited, a group that can't be told from a stranger's is never signalled: not by a stop, the run's end, the minute's retry or the exit hook", async () => {
+  await P.resetProcsForTests();
+  const proc = await leaderless("e-stranger");
+  const signalled: number[] = [];
+  try {
+    P.setGroupStopForTests(async (pid) => { signalled.push(pid); return true; });
+    P.setGroupLookForTests(strangers);
+    await P.stopProcs({ expedition: "e-stranger" });
+    const p = P.getProc(proc.id)!;
+    assert.deepEqual([p.state, p.unstopped, p.unsure], ["stopped", true, true]);
+    assert.match(P.describeEnd(p), /can't be told from something else, so it has been left alone, and it's looked at again every minute/);
+    await P.stopProc(proc.id); // (as the minute's look does)
+    P.killProcsNow((pid) => signalled.push(pid));
+    assert.deepEqual(signalled, []);
+    assert.deepEqual(onRecord().map((k) => k.id), [proc.id], "it stays on record for the next start");
+    // Once what's there is known to be its own again, it's stopped and comes off.
+    P.setGroupLookForTests(null);
+    P.setGroupStopForTests(null);
+    assert.equal((await P.stopProc(proc.id, "stopped", 300))!.unsure, undefined);
+    assert.deepEqual([onRecord(), groupAlive(proc.pid)], [[], false]);
+  } finally { P.setGroupLookForTests(null); P.setGroupStopForTests(null); endOwn(proc.pid); }
+});
+
+test("a running one whose number has gone to a stranger's group is ended, left alone and kept on record; ps not answering ends nothing", async () => {
+  await P.resetProcsForTests();
+  const proc = await leaderless("e-taken");
+  const signalled: number[] = [];
+  try {
+    P.setGroupStopForTests(async (pid) => { signalled.push(pid); return true; });
+    let asked = 0;
+    P.setGroupLookForTests(async () => { asked++; return null; });
+    await until(() => asked >= 2);
+    assert.equal(P.getProc(proc.id)!.state, "running");
+    P.setGroupLookForTests(strangers);
+    await until(() => P.getProc(proc.id)!.unsure === true);
+    assert.match(P.describeEnd(P.getProc(proc.id)!), /^exited with code 0, but something may be left of it/);
+    assert.deepEqual([signalled, onRecord().map((k) => k.id)], [[], [proc.id]]);
+    endOwn(proc.pid);
+    assert.ok(await gone(proc.pid));
+    await P.stopProc(proc.id); // (the minute's look)
+    assert.deepEqual([signalled, onRecord()], [[], []], "it comes off once the number is nobody's");
+  } finally { P.setGroupLookForTests(null); P.setGroupStopForTests(null); endOwn(proc.pid); }
+});
+
+test("the record says a group was seen only when it was proven its own, and the exit hook goes by a proof no older than a few seconds", async () => {
+  await P.resetProcsForTests();
+  const proc = await leaderless("e-proof");
+  try {
+    P.setGroupLookForTests(async () => null); // (ps says nothing from here on)
+    P.stillRunning();
+    const proven = onRecord()[0]!.seen!;
+    P.stillRunning(proven + 3_600_000);
+    assert.equal(onRecord()[0]!.seen, proven, "there being a group isn't proof");
+    const killed: number[] = [];
+    P.killProcsNow((pid) => { killed.push(pid); }, proven + 60_000);
+    assert.equal(killed.length, 0, "too long ago: left on record for the next start");
+    assert.equal(onRecord().length, 1);
+    P.killProcsNow((pid) => killed.push(pid), proven + 1_000);
+    assert.deepEqual(killed, [proc.pid], "proven a moment ago");
+  } finally { P.setGroupLookForTests(null); endOwn(proc.pid); }
+});
+
 // The terminal, a headless run and the watch hook nothing of their own: what starts a process hooks
 // the process's exit. Each way a process like theirs ends, in a process of its own.
 for (const [how, end] of [
@@ -343,6 +603,111 @@ for (const [how, end] of [
       assert.equal(groupAlive(pid), false, "nothing of it is left");
       assert.notEqual(code, null, "the process ended by exiting, so its exit hooks ran");
     } finally { try { process.kill(-pid, "SIGKILL"); } catch { /* gone, as it should be */ } }
+  });
+}
+
+test("entries that can't be right are set aside and said once; what's good in the file is kept, and nothing is signalled by a number that names no process", async () => {
+  await P.resetProcsForTests();
+  const it = await standIn();
+  const said: string[] = [], was = console.error;
+  console.error = (...a: unknown[]) => { said.push(a.join(" ")); };
+  const copies = () => readdirSync("camp").filter((n) => n.startsWith("procs.json.damaged-"));
+  const before = copies().length;
+  try {
+    const dead = { pid: 2 ** 30, start: "never", run: "another life" };
+    const odd = [null, "p1", 7, {}, { id: 5, pid: it.pid }, ...[0, 1, -1, 1.5, "12", null, -it.pid].map((pid, i) => ({ ...entryOf(`p7${i}`), pid })),
+      { ...entryOf("p80", { pid: it.pid }), by: { pid: 0, start: "x", run: "r" } }, { ...entryOf("p81", { pid: it.pid }), by: "me" }];
+    const bare = { id: "p90", pid: it.pid, owner: { agent: "artificer" } }; // (no command, no times: kept, and proven by nothing)
+    const noNumber = { ...entryOf("p91", { by: dead }), pid: -1 };
+    writeFileSync(P.PROCS_FILE, JSON.stringify({ next: 95, procs: [...odd, bare, noNumber] }));
+    const signalled: number[] = [], kill = process.kill;
+    process.kill = ((pid: number, sig?: string | number) => { if (sig !== 0) signalled.push(pid); return sig === 0 ? kill.call(process, pid, sig) : true; }) as typeof process.kill;
+    try { assert.equal(await P.sweepOrphans(100), 0); } finally { process.kill = kill; }
+    assert.deepEqual(signalled, []);
+    assert.deepEqual(P.stillLeft().map((k) => [k.id, k.fate, typeof k.command]), [["p90", "unknown", "string"], ["p91", "unknown", "string"]]);
+    assert.deepEqual(onRecord().map((k) => k.id), ["p90", "p91"]);
+    await P.sweepOrphans(100);
+    assert.equal(copies().length, before + 1, "one copy of the file as it was");
+    assert.equal(said.length, 1);
+    assert.match(said[0]!, new RegExp(`${odd.length} of the background processes on record can't be made out, so if they're still running, they won't be found and stopped.*kept at`));
+    const { proc } = await start("sleep 30");
+    assert.equal(proc.id, "p96");
+    await P.stopProc(proc.id, "done", 300);
+  } finally {
+    console.error = was;
+    it.end();
+    for (const n of copies().slice(before)) rmSync(join("camp", n));
+  }
+  assert.ok(await gone(it.pid));
+  P.dismissLeft("p91");
+  await P.sweepOrphans(100);
+  assert.deepEqual(onRecord(), []);
+});
+
+test("an owner on record with no start is told by its pid: one that's going keeps its processes", async () => {
+  await P.resetProcsForTests();
+  const [it, by] = [await standIn(), await standIn()];
+  try {
+    putOnRecord([entryOf("p30", { pid: it.pid, start: processStart(it.pid)!, by: { pid: by.pid, run: "another" } })]);
+    assert.equal(await P.sweepOrphans(200), 0);
+    assert.ok(groupAlive(it.pid), "its owner is still going");
+    by.end();
+    assert.ok(await gone(by.pid));
+    assert.equal(await P.sweepOrphans(200), 1);
+    assert.ok(await gone(it.pid));
+  } finally { it.end(); by.end(); }
+});
+
+test("ids go on past every one there's a trace of when the record is damaged or gone, so none names two processes", async () => {
+  const mine = join("camp", "procs", "ids-run"), aside = join("camp", "procs.json.damaged-2026-01-01");
+  const was = console.error;
+  console.error = () => {};
+  try {
+    await P.resetProcsForTests();
+    mkdirSync(mine, { recursive: true });
+    writeFileSync(join(mine, "p700.log"), "an earlier one's output");
+    writeFileSync(P.PROCS_FILE, '{"next": 650, "procs": [{"id": "p6');
+    const one = await start("sleep 30");
+    assert.equal(one.proc.id, "p701", "past the logs");
+    await P.stopProc(one.proc.id, "done", 300);
+    await P.resetProcsForTests();
+    rmSync(P.PROCS_FILE, { force: true });
+    writeFileSync(aside, '{"next": 800, "procs": [{"id": "p6');
+    const two = await start("sleep 30");
+    assert.equal(two.proc.id, "p801", "and past what was set aside");
+    await P.stopProc(two.proc.id, "done", 300);
+  } finally {
+    console.error = was;
+    for (const n of readdirSync("camp")) if (n.startsWith("procs.json.damaged-")) rmSync(join("camp", n));
+    rmSync(mine, { recursive: true, force: true });
+    await P.resetProcsForTests();
+    putOnRecord([]);
+  }
+});
+
+for (const [what, clears] of [["a terminal's or a headless run's own come off the record as it exits, others' stay", true], ["the server's stay for its next start to say", false]] as const) {
+  test(`at a camp with no server: ${what}`, async () => {
+    await P.resetProcsForTests();
+    putOnRecord([entryOf("p20", { by: { pid: 2 ** 30, start: "never", run: "another life" } })]);
+    const script = join(process.cwd(), `leaver-${clears}.mts`);
+    writeFileSync(script, [
+      `const P = await import(${JSON.stringify(new URL("./procs.service.ts", import.meta.url).href)});`,
+      clears ? "P.clearRecordOnExit();" : "",
+      `const r = await P.startProc({ command: "sleep 120", cwd: process.cwd(), port: false, owner: { expedition: "leaver", agent: "artificer" } });`,
+      `console.log("pid " + r.proc.pid);`,
+      `process.exit(0);`,
+    ].join("\n"));
+    const child = spawn(process.execPath, ["--import", "tsx", script], { cwd: process.cwd(), stdio: ["ignore", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => { out += d; });
+    await new Promise<void>((ok) => child.once("close", () => ok()));
+    const pid = Number(out.match(/pid (\d+)/)?.[1]);
+    assert.ok(pid > 0, out);
+    try {
+      assert.ok(await gone(pid));
+      assert.deepEqual(onRecord().map((k) => k.pid), clears ? [undefined] : [undefined, pid]);
+    } finally { try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ } }
+    putOnRecord([]);
   });
 }
 
