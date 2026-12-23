@@ -314,12 +314,15 @@ test("with the piles off (Settings → Appearance) nothing builds up along the b
   localStorage.removeItem("camp-decor-piles");
 });
 
-test("Winter has a bank of snow for the message box, apart from the piles and for ambient too, until it's turned off (Settings → Appearance); a decoration without one has none", async () => {
+test("Winter has a bank of snow for the message box, apart from the piles and for ambient too, until it's turned off (Settings → Appearance); Autumn has one of leaves, and a decoration without one has none", async () => {
   motion(false);
-  await act(async () => { await Promise.all([loadPack("winter"), loadPack("autumn")]); });
+  await act(async () => { await Promise.all([loadPack("winter"), loadPack("autumn"), loadPack("halloween")]); });
   const bank = () => !!document.querySelector("canvas.scene-bank");
-  const autumn = render(<Decor season="autumn" />);
+  const halloween = render(<Decor season="halloween" />);
   expect(bank()).toBe(false);
+  halloween.unmount();
+  const autumn = render(<Decor season="autumn" />);
+  expect(document.querySelector<HTMLCanvasElement>("canvas.scene-bank")?.dataset.scene).toBe("autumn");
   autumn.unmount();
   const winter = render(<Decor season="winter" />);
   expect(bank()).toBe(true);
@@ -465,7 +468,7 @@ test("Autumn's leaves pile up along the bottom; for less motion nothing falls, b
   moving.unmount();
   motion(true);
   render(<Decor season="autumn" />);
-  expect(document.querySelector("canvas")).toBeNull();
+  expect(document.querySelector("canvas.decor-fall")).toBeNull(); // (the bank on the message box is a canvas too, and stays: it lies still)
   expect(document.querySelector<SVGElement>(".scene-ground")?.dataset.scene).toBe("autumn");
   expect(document.querySelector(".visitors")).toBeNull();
 });

@@ -44,6 +44,7 @@ export const AUTUMN: Pack = {
   flecks: LEAF_COLOURS,
   fleckCount: 60,
   gathers: { rows: 2, load: 90 }, // (6 page px of leaves lying at most; a heap for each 90 pixels raked, about 9 high) // (a leaf in most of every few pixels, so it reads as leaves rather than earth)
+  bank: { kept: "camp-leafbank", rows: [3, 6], kick: { up: 0.22, along: 0.35, sink: 0.06, sway: 4 } }, // (leaves on the message box, kicked up by the pointer: they flutter down)
   goes: "blow",
   words: {
     what: "leaves",

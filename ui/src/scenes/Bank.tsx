@@ -1,10 +1,15 @@
-// A bank of snow on the top edge of the Composer's box (a pack that has one says so: Pack.bank;
-// Winter's does), which the pointer rolls into a snowball (touch.ts has the rules). What falls settles
-// along the box's top edge a pixel at a time, quicker than on the drift and faster still while the
-// crew are at work, as deep as the day of the season allows, and is kept between reloads. A pointer
-// going along through it gathers what it passes into a ball that grows and leaves the edge bare
+// A bank of what falls on the top edge of the Composer's box (a pack that has one says so:
+// Pack.bank), which the pointer going along through it moves (touch.ts has the rules). What falls
+// settles along the box's top edge a pixel at a time, quicker than on the drift and faster still
+// while the crew are at work, as deep as the day of the season allows, and is kept between reloads.
+//
+// Winter's snow is rolled into a ball: it gathers what it passes, grows, and leaves the edge bare
 // behind it, to fill again as more falls. Left alone a few seconds the ball sinks back into the bank
 // where it stands; rolled to either end of the box it drops off the corner and breaks up.
+//
+// Autumn's leaves, Spring's petals and New Year's confetti are kicked up: the top of what the
+// pointer goes through flies up the way it was going, flutters down and settles a little way on, so
+// a stretch is thinned and never bared. What's kicked past either end of the box is gone.
 //
 // It's a thing of its own: the drift along the bottom of the window (Ground.tsx) is neither read nor
 // changed by it. One canvas, placed over the box's top edge from where the box is measured to be, at
@@ -14,15 +19,15 @@
 //
 // Only for looks: it takes no clicks, changes no cursor, and screen readers skip it. It moves for a
 // mouse or a pen with no button held, and not while the pointer's over a control, a menu or a dialog,
-// or anything laid over the page. For anyone who has asked for less motion the snow gathers in a lump
-// every half minute and the pointer moves none of it.
+// or anything laid over the page. For anyone who has asked for less motion it gathers in a lump every
+// half minute and the pointer moves none of it.
 
 import { useEffect, useRef } from "react";
 import { storeGet, storeSet } from "../services/api.service.ts";
 import { DRIFT_PX as PX } from "../utils/snowdrift.ts";
 import { fall, fallPerSecond, resample } from "./drift.ts";
 import type { Pack } from "./scene.ts";
-import { ballCells, bankCaps, bankRows, inSnow, leaving, put, radius, reach, roll, slump, take, type Ball, type Hand } from "./touch.ts";
+import { ballCells, bankCaps, bankRows, inSnow, kick, leaving, put, radius, reach, roll, slump, take, type Ball, type Hand } from "./touch.ts";
 import { dayOf } from "./useDrift.ts";
 import { KEEP_CLEAR, useDepth } from "./useRoom.ts";
 import "../styles/scenes.css";
@@ -46,6 +51,12 @@ const BURSTS_AT = 30;                  // px below the box's top edge that a fal
 const BITS_MOST = 48, BIT_MS = [320, 620] as const;
 const BELOW = 6, ABOVE = 12;           // px under the edge and over the snow (or the ball) that the pointer still has it
 const SIDE = 60, DROP = 110;           // the canvas's room beside the bank and below the edge, for a ball going off the end
+const KICK_REACH = 2 * PX;             // a kick takes the top of what's this near the pointer's way, either side
+const KICK_ROOM = 84;                  // the canvas's room over the edge for what's kicked up
+const KICK_GRAVITY = 0.0009;           // page px a ms, each ms: lighter than a ball's, and it only comes down as fast as the pack says
+const KICK_DRAG = 0.003;               // how much of its way along it loses each ms
+const KICK_FASTEST = 2;                // a pointer going faster than this (page px a ms) kicks no harder
+const FLYING_MOST = 140;               // this many in the air at once: past it, nothing more is kicked up
 
 // What the pointer's over that nothing's to move under.
 const CONTROLS = [
@@ -53,6 +64,19 @@ const CONTROLS = [
   '[tabindex]:not([tabindex="-1"])', '[aria-modal="true"]',
   ...["button", "link", "menu", "menuitem", "menuitemradio", "dialog", "alertdialog", "listbox", "option", "tab", "switch", "slider", "textbox", "combobox", "treeitem"].map((r) => `[role="${r}"]`),
 ].join(", ");
+
+// The colours scattered through it (a pack's flecks), as GroundView.tsx scatters them through the
+// drift: the same seeded pattern over and over, a tile twelve pixels square with `count` of them in
+// it. The colour at a column and a row up from the edge, or none there.
+const FLECK_TILE = 12, FLECKS = 16;
+export function flecked(colours: readonly string[] | undefined, count = FLECKS): (column: number, row: number) => string | null {
+  if (!colours?.length) return () => null;
+  let seed = 7;
+  const roll = (n: number) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
+  const tile = new Map<number, string>();
+  for (let i = 0; i < count; i++) tile.set(roll(FLECK_TILE) * FLECK_TILE + roll(FLECK_TILE), colours[i % colours.length]);
+  return (column, row) => tile.get((((column % FLECK_TILE) + FLECK_TILE) % FLECK_TILE) * FLECK_TILE + (((row % FLECK_TILE) + FLECK_TILE) % FLECK_TILE)) ?? null;
+}
 
 // Where the box is, in page px: its sides, its top edge, and how round its corners are (the bank
 // keeps that far in from each side).
@@ -94,9 +118,10 @@ export interface BankRun {
 }
 
 // Keep a bank on a canvas until stop(). busy: how many of the crew are at work this moment. still: less
-// motion. Exported for the tests.
-export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, still = false }: { busy?: () => number; still?: boolean } = {}): BankRun {
-  const most = of.ball, over = (most * 2 + 1) * PX; // (the canvas's room over the edge: a ball at its biggest, and a pixel)
+// motion. fleck: the colour scattered through it at a column and a row, if any. Exported for the tests.
+export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, still = false, fleck = () => null }: { busy?: () => number; still?: boolean; fleck?: ReturnType<typeof flecked> } = {}): BankRun {
+  const most = "ball" in of ? of.ball : 0, kicks = "kick" in of ? of.kick : null;
+  const over = kicks ? KICK_ROOM : (most * 2 + 1) * PX; // (the canvas's room over the edge: a ball at its biggest and a pixel, or what's kicked up)
   let heights: number[] | null = null, caps: number[] = [];
   let box: Box | null = null, rows = 0, left = 0, width = 0; // where the bank's own left end is on the page, and how long it is
   let ball: Ball | null = null;
@@ -106,7 +131,8 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
   let movedAt = 0, sinking = 0;           // when it was last rolled; how fast it's sinking back (pixels a ms), once it is
   let dropped: { ball: Ball; y: number; vx: number; vy: number } | null = null; // one off the end, falling: its foot's height over the edge
   let bits: { x: number; y: number; vx: number; vy: number; born: number; life: number; lit: boolean }[] = [];
-  let was: { x: number; y: number } | null = null; // where the pointer last was, while it was by the edge
+  let flying: { x: number; y: number; vx: number; vy: number; born: number; phase: number; colour: string | null }[] = []; // kicked up, and coming down (colour: a fleck's, or the body's own)
+  let was: { x: number; y: number; t: number } | null = null; // where the pointer last was, and when, while it was by the edge
   let frame = 0, last = 0, lastTick = Date.now(), owed = 0, dirty = false, stopped = false;
   let ctx: CanvasRenderingContext2D | null | undefined;
   let body = "#fbfdff", rim = "#c3d9ea";
@@ -118,11 +144,14 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
     put: (column, count) => { const n = put(lying(), column, count); if (n) dirty = true; return n; },
   };
 
-  // The snow's own colours, from the scene's stylesheet: they differ light and dark, and are read again when the theme changes.
+  // Its own colours, from the scene's stylesheet: they differ light and dark, so they're read again
+  // when the theme changes, and each time the box is looked for (a pack's stylesheet comes with the
+  // pack, and may not be in yet when the bank starts).
   const colours = () => {
     const style = getComputedStyle(canvas);
-    body = style.getPropertyValue("--ground-body").trim() || body;
-    rim = style.getPropertyValue("--ground-rim").trim() || rim;
+    const b = style.getPropertyValue("--ground-body").trim() || body, r = style.getPropertyValue("--ground-rim").trim() || rim;
+    if (b === body && r === rim) return;
+    body = b; rim = r;
     draw();
   };
 
@@ -165,7 +194,11 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
       if (h <= 0) return;
       c.fillStyle = body;
       c.fillRect(SIDE + i * PX, over - h * PX, PX, h * PX);
-      c.fillStyle = rim;
+      for (let j = 0; j < h - 1; j++) {
+        const f = fleck(i, j);
+        if (f) { c.fillStyle = f; c.fillRect(SIDE + i * PX, over - (j + 1) * PX, PX, PX); }
+      }
+      c.fillStyle = fleck(i, h - 1) ?? rim; // (its top pixel: the rim, or a fleck lying on it)
       c.fillRect(SIDE + i * PX, over - h * PX, PX, PX);
     });
     if (ball) drawBall(c, ball, 0);
@@ -177,7 +210,34 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
       c.fillRect(SIDE + Math.round(b.x), over - Math.round(b.y) - PX, PX, PX);
     }
     c.globalAlpha = 1;
+    for (const f of flying) {
+      c.fillStyle = f.colour ?? body;
+      c.fillRect(SIDE + Math.round(swayed(f, now) / PX) * PX, over - Math.round(f.y / PX) * PX - PX, PX, PX); // (on the bank's own grid, so it's a pixel of it in the air)
+    }
   }
+
+  // Where one that's flying is, side to side: it sways as it comes down.
+  const swayed = (f: (typeof flying)[number], now: number) => f.x + (kicks && f.vy < 0 ? Math.sin((now - f.born) / 90 + f.phase) * kicks.sway * Math.min(1, -f.vy / kicks.sink) : 0);
+
+  // Kicked up from where the pointer went, the way it was going and as hard as it went.
+  const fling = (from: number, to: number, speed: number) => {
+    if (!kicks || !heights) return;
+    const dir = Math.sign(to - from), hard = Math.min(KICK_FASTEST, speed) / KICK_FASTEST, now = performance.now();
+    const off = new Map<number, number>(); // (how many have come off each column so far: kick takes a column's from its top down)
+    for (const column of kick(lying(), from, to, KICK_REACH, FLYING_MOST - flying.length)) {
+      const row = heights[column] + (off.get(column) ?? 0);
+      off.set(column, (off.get(column) ?? 0) + 1);
+      flying.push({
+        x: column * PX + PX / 2, y: row * PX, born: now, phase: Math.random() * 6.28, colour: fleck(column, row),
+        vx: dir * hard * KICK_FASTEST * kicks.along * (0.4 + Math.random() * 0.6),
+        vy: kicks.up * (0.45 + hard * 0.3 + Math.random() * 0.25),
+      });
+      dirty = true;
+    }
+    if (flying.length) run();
+  };
+  // One that's come down lands where it is, at the nearest column with room (in a full bank it's gone).
+  const land = (x: number) => { hand.put(Math.min(caps.length - 1, Math.max(0, Math.floor(x / PX))), 1); };
 
   // Off the end: it falls past the corner, and breaks up a little way down.
   const drop = (b: Ball, dir: -1 | 1) => { dropped = { ball: b, y: 0, vx: dir * OFF_PX_MS, vy: 0 }; };
@@ -223,8 +283,23 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
     }
     for (const b of bits) { b.vy -= GRAVITY * dt; b.x += b.vx * dt; b.y += b.vy * dt; }
     bits = bits.filter((b) => now - b.born < b.life);
+    if (kicks && flying.length) {
+      const still: typeof flying = [];
+      for (const f of flying) {
+        f.vy = Math.max(-kicks.sink, f.vy - KICK_GRAVITY * dt);
+        f.vx *= Math.max(0, 1 - KICK_DRAG * dt);
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        // Past an end of the box (beyond its corner) there's nothing to land on: it falls by, and is gone.
+        const x = swayed(f, now), past = x < -(box?.inset ?? 0) || x > width + (box?.inset ?? 0);
+        if (past) { if (f.y > -BURSTS_AT) still.push(f); continue; }
+        if (f.vy < 0 && f.y <= (heights?.[Math.min(caps.length - 1, Math.max(0, Math.floor(x / PX)))] ?? 0) * PX) land(x);
+        else still.push(f);
+      }
+      flying = still;
+    }
     draw();
-    if (ball || dropped || bits.length) frame = requestAnimationFrame(tick);
+    if (ball || dropped || bits.length || flying.length) frame = requestAnimationFrame(tick);
   };
   const run = () => { if (!frame && !stopped) { last = performance.now(); frame = requestAnimationFrame(tick); } };
 
@@ -255,7 +330,7 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
     const r = ball ? radius(ball.mass, most) * PX : 0;
     const by = y >= -BELOW && y < Math.max(rows * PX, r * 2) + ABOVE && x >= -SIDE / 2 && x <= width + SIDE / 2;
     const before = was;
-    was = by ? { x, y } : null;
+    was = by ? { x, y, t: performance.now() } : null;
     if (!by || off) { holding = false; return; }
     // Under a control or a button held nothing moves: a ball it had waits where it is.
     if (ev.buttons || blocked(ev.target)) { holding = false; return; }
@@ -269,8 +344,10 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
       if (holding || on || along) push(x);
       return;
     }
-    // A ball starts where the pointer goes along through the snow.
-    if (along && inSnow(heights, PX, x, y)) push(x);
+    if (!along || !(inSnow(heights, PX, x, y) || (kicks && inSnow(heights, PX, before!.x, before!.y)))) return;
+    // Going along through it: it's kicked up, or a ball starts.
+    if (kicks) fling(before!.x, x, Math.abs(x - before!.x) / Math.max(1, was!.t - before!.t));
+    else push(x);
   };
 
   // What's fallen since the last look lands (it waits while the page is hidden, and lands when it's seen).
@@ -284,9 +361,11 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
     if (n && fall(heights, n, caps)) { dirty = true; if (!frame) draw(); }
   };
 
-  // Kept now and then, and as the page goes (a ball that's out goes back first, so its snow is kept too).
+  // What's in the air comes down where it is (what's past the box's ends is gone).
+  const down = () => { if (heights) for (const f of flying) if (f.x >= 0 && f.x <= width) land(f.x); flying = []; };
+  // Kept now and then, and as the page goes (a ball that's out goes back first, and what's kicked up comes down, so they're kept too).
   const save = () => { if (dirty && heights) { dirty = false; storeSet(of.kept, JSON.stringify({ h: heights, day: dayOf(new Date()) })); } };
-  const leave = () => { if (ball && heights) { slump(ball, hand, PX); ball = null; } save(); };
+  const leave = () => { if (ball && heights) { slump(ball, hand, PX); ball = null; } down(); save(); };
 
   const falling = setInterval(lands, still ? STILL_TICK_MS : TICK_MS), saving = setInterval(save, SAVE_MS);
   window.addEventListener("pagehide", leave);
@@ -299,10 +378,12 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
   return {
     place(to, deep) {
       if (stopped) return;
+      colours();
       if (box && to && rows === deep && box.left === to.left && box.right === to.right && box.top === to.top && box.inset === to.inset) return;
       if (!to) {
         // Nowhere to show: a ball that's out goes back, and what's in the air is gone.
         if (ball && heights) slump(ball, hand, PX);
+        down();
         ball = null; dropped = null; bits = []; was = null; holding = false; off = 0;
         box = null;
         canvas.style.display = "none";
@@ -347,7 +428,7 @@ export function Bank({ pack, busy = 0, still = false }: { pack: Pack; busy?: num
   deep.current = rows;
   useEffect(() => {
     if (!ref.current || !of) return;
-    const bank = startBank(ref.current, of, { busy: () => crew.current, still });
+    const bank = startBank(ref.current, of, { busy: () => crew.current, still, fleck: flecked(pack.flecks, pack.fleckCount) });
     // The box is measured when the window changes size, when it or its dock does (the box grows as
     // you type; a run's status comes and goes over it), and now and then besides: it's another box
     // on another page. Only what's measured is watched.

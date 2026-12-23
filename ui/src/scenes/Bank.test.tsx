@@ -1,16 +1,23 @@
-// A bank of snow on the Composer's box (Winter's), and the ball the pointer rolls it into: it lies
-// along the box's top edge, builds up as snow falls and is kept; a pointer going along through it
-// takes it up and leaves the edge bare, and the ball sinks back when it's left or goes off the end;
-// it keeps out of the way of everything that takes a click, and React draws none of it.
+// A bank of what falls on the Composer's box, and what the pointer does with it: it lies along the
+// box's top edge, builds up and is kept. Winter's snow a pointer going along through it rolls into a
+// ball that leaves the edge bare, and sinks back when it's left or goes off the end; Autumn's leaves,
+// Spring's petals and New Year's confetti it kicks up, to come down a little way on. It keeps out of
+// the way of everything that takes a click, and React draws none of it.
 import { Profiler } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Bank, REST_MS, SLUMP_MS } from "./Bank.tsx";
+import { AUTUMN } from "./autumn/pack.ts";
+import { Bank, REST_MS, SLUMP_MS, flecked } from "./Bank.tsx";
+import { HALLOWEEN } from "./halloween/pack.ts";
+import { NEW_YEAR } from "./newyear/pack.ts";
+import { SPRING } from "./spring/pack.ts";
 import { bankCaps } from "./touch.ts";
 import { WINTER } from "./winter/pack.ts";
 import type { Pack } from "./scene.ts";
 
-const KEPT = "camp-snowbank", TOP = 600, LEFT = 200, RIGHT = 800, COLUMNS = 200;
+const SNOW = "camp-snowbank", LEAVES = "camp-leafbank";
+let KEPT = SNOW; // (which bank a test is about: where it's kept)
+const TOP = 600, LEFT = 200, RIGHT = 800, COLUMNS = 200;
 const rect = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top }) as DOMRect;
 let fills: ReturnType<typeof vi.fn>;
 // The page: a thread, and the dock with the message box in it. full: a bank kept from before, as deep as it goes.
@@ -21,6 +28,7 @@ function page(full = true) {
 }
 beforeEach(() => {
   fills = vi.fn();
+  KEPT = SNOW;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ setTransform: vi.fn(), clearRect: vi.fn(), fillRect: fills, fillStyle: "", globalAlpha: 1 } as unknown as CanvasRenderingContext2D);
   clock = 0;
   vi.useFakeTimers();
@@ -260,4 +268,89 @@ test("none of it is drawn by React: a ball on the move commits nothing", () => {
   for (let x = 300; x < 560; x += 6) { point(x, 5); pass(16); }
   pass(REST_MS + SLUMP_MS + 500);
   expect(commits).toBe(0);
+});
+
+// ---------- Kicked up: the packs whose bank isn't snow ----------
+
+// Autumn on its last day: its leaves as deep on the box as they get.
+const LAST_DAY: Pack = { ...AUTUMN, depth: () => 1 };
+const leafCaps = bankCaps(COLUMNS, 6), leaves = leafCaps.reduce((a, b) => a + b, 0);
+
+test("Winter's bank is rolled into a ball; Autumn's, Spring's and New Year's are kicked up; Halloween has none; each is kept apart from its drift", () => {
+  expect("ball" in WINTER.bank!).toBe(true);
+  for (const pack of [AUTUMN, SPRING, NEW_YEAR]) expect("kick" in pack.bank!).toBe(true);
+  expect(HALLOWEEN.bank).toBeUndefined();
+  const keys = [WINTER, AUTUMN, SPRING, NEW_YEAR].flatMap((p) => [p.kept, p.bank!.kept]);
+  expect(new Set(keys).size).toBe(8);
+});
+
+test("the pointer going along through the leaves kicks the top of them up and never bares the edge; they come down a little way on, and none is lost", () => {
+  KEPT = LEAVES;
+  page();
+  render(<Bank pack={LAST_DAY} />);
+  nearKeeping();
+  sweep(300, 500, 2);
+  pass(400); // (kept at five seconds, with them in the air)
+  const up = keptNow();
+  expect(total()).toBeLessThan(leaves - 40);
+  up.forEach((h, i) => {
+    expect(leafCaps[i] - h).toBeLessThanOrEqual(2);
+    expect(h).toBeGreaterThan(0);
+  });
+  expect(up.slice(0, 30)).toEqual(leafCaps.slice(0, 30));
+  expect(up.slice(108)).toEqual(leafCaps.slice(108));
+  // Down again: the bank is whole.
+  pass(5_000);
+  expect(total()).toBe(leaves);
+  // No ball comes of it, however long the pointer's at it.
+  fills.mockClear();
+  pass(REST_MS + SLUMP_MS + 5_000);
+  expect(total()).toBe(leaves);
+});
+
+test("kicked past the end of the box they're gone", () => {
+  KEPT = LEAVES;
+  page();
+  render(<Bank pack={LAST_DAY} />);
+  pass(3_800);
+  sweep(600, 800, 2);
+  pass(1_300); // (kept at five seconds: what was coming down is down, and little has fallen since)
+  expect(total()).toBeLessThan(leaves - 8);
+});
+
+test("they're kicked for a mouse going along the edge only: not across it, by touch, with a button held or over a control, and not at all for less motion", () => {
+  KEPT = LEAVES;
+  page();
+  const { unmount } = render(<Bank pack={LAST_DAY} />);
+  for (const y of [40, 22, 11, 6, 2, -3]) point(400 + (40 - y) / 20, y);
+  sweep(300, 500, 2, { type: "touch" });
+  sweep(300, 500, 2, { buttons: 1 });
+  sweep(300, 500, 2, { over: document.getElementById("jump")! });
+  pass(6_000);
+  expect(JSON.parse(localStorage.getItem(KEPT)!).h).toEqual(Array(COLUMNS).fill(9)); // (nothing changed, so nothing kept anew)
+  unmount();
+  const added = vi.spyOn(window, "addEventListener");
+  render(<Bank pack={LAST_DAY} still />);
+  expect(listening(added)).toBe(0);
+});
+
+test("taken away with leaves in the air, they come down and are kept", () => {
+  KEPT = LEAVES;
+  page();
+  const { unmount } = render(<Bank pack={LAST_DAY} />);
+  sweep(300, 500, 2);
+  unmount();
+  expect(total()).toBe(leaves);
+});
+
+test("a pack's flecks lie through its bank in the pattern its drift has: the same every time, and only its own colours", () => {
+  const at = flecked(AUTUMN.flecks, AUTUMN.fleckCount), again = flecked(AUTUMN.flecks, AUTUMN.fleckCount);
+  const tile = Array.from({ length: 144 }, (_, i) => at(i % 12, Math.floor(i / 12)));
+  expect(tile.map((_, i) => again(i % 12, Math.floor(i / 12)))).toEqual(tile);
+  const lying = tile.filter((c): c is string => c !== null);
+  expect(lying.length).toBeGreaterThan(30);
+  expect(lying.length).toBeLessThanOrEqual(AUTUMN.fleckCount!);
+  expect(lying.every((c) => AUTUMN.flecks!.includes(c))).toBe(true);
+  expect(at(5, 7)).toBe(at(5 + 12, 7 + 24));
+  expect(flecked(undefined)(3, 3)).toBeNull(); // (snow has none)
 });

@@ -40,6 +40,7 @@ export const NEW_YEAR: Pack = {
   depth: () => DEPTH,
   cap: false,
   flecks: ["#e0409a", "#35c4c9", "#ffd84a", "#7d48c4", "#5cc96b", "#ff8a3d"],
+  bank: { kept: "camp-confettibank", rows: [3, 6], kick: { up: 0.3, along: 0.45, sink: 0.11, sway: 1.5 } }, // (confetti on the message box: flicked up, and straight down again)
   goes: "blow",
   words: {
     what: "confetti",

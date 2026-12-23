@@ -1,7 +1,7 @@
 // A bank of snow rolled into a ball by the pointer (Winter's, on the Composer's box): what's taken
 // is in the ball, what a ball puts back is no more than it had, and none of it goes over the caps.
 import { describe, expect, it } from "vitest";
-import { PACKED, ballCells, bankCaps, bankRows, inSnow, leaving, put, radius, reach, roll, slump, take, type Ball, type Hand, type Lying } from "./touch.ts";
+import { PACKED, ballCells, bankCaps, bankRows, inSnow, kick, leaving, put, radius, reach, roll, slump, take, type Ball, type Hand, type Lying } from "./touch.ts";
 
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 const PX = 3, MOST = 9;
@@ -150,5 +150,42 @@ describe("a ball as it's drawn", () => {
   it("a small one is a block or two", () => {
     expect(ballCells({ x: 30, mass: 6, turned: 0 }, MOST, PX)).toEqual({ left: 9, cells: 2, rows: ["ll", "XX"] });
     expect(ballCells({ x: 30, mass: 0, turned: 0 }, MOST, PX).rows).toEqual([]);
+  });
+});
+
+describe("kicked up", () => {
+  const lying = (heights: number[]): Lying => ({ heights, caps: heights.map(() => 8), px: PX });
+
+  it("the top comes off the columns the pointer comes to: a pixel each, two where it's deep, and the rest lies as it was", () => {
+    const l = lying([3, 3, 3, 3, 3, 6, 6, 3, 3, 3, 3, 3]);
+    const up = kick(l, 2 * PX, 6 * PX, PX); // (its leading side, a pixel ahead, goes from column 3 to column 7)
+    expect(l.heights).toEqual([3, 3, 3, 3, 2, 4, 4, 2, 3, 3, 3, 3]);
+    expect(up).toEqual([4, 5, 5, 6, 6, 7]); // (the column each came off: as many as were taken)
+  });
+
+  it("one pass takes a column's top once, however many moves it's made in; the way back takes it again", () => {
+    const whole = lying(Array(12).fill(6)), bitByBit = lying(Array(12).fill(6));
+    kick(whole, 0, 10 * PX, PX);
+    for (let x = 0; x < 10 * PX; x += 2) kick(bitByBit, x, x + 2, PX);
+    expect(bitByBit.heights).toEqual(whole.heights);
+    expect(whole.heights).toEqual([6, 6, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]);
+    kick(whole, 10 * PX, 0, PX);
+    expect(whole.heights).toEqual([4, 4, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4]);
+    expect(kick(whole, 30, 30, PX)).toEqual([]); // (going nowhere, nothing)
+  });
+
+  it("never takes a column's last pixel, however often it's kicked, and takes nothing from bare ground", () => {
+    const l = lying([0, 1, 2, 5, 0]);
+    let taken = 0;
+    for (let i = 0; i < 10; i++) taken += kick(l, -PX * 2, 5 * PX, PX).length;
+    expect(l.heights).toEqual([0, 1, 1, 1, 0]);
+    expect(taken).toBe(5);
+  });
+
+  it("takes no more than it's allowed, and what it doesn't take stays", () => {
+    const l = lying([6, 6, 6, 6]);
+    expect(kick(l, -PX * 2, 4 * PX, PX, 3)).toEqual([0, 0, 1]);
+    expect(l.heights).toEqual([4, 5, 6, 6]);
+    expect(kick(l, -PX * 2, 4 * PX, PX, 0)).toEqual([]);
   });
 });

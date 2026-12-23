@@ -40,6 +40,7 @@ export const SPRING: Pack = {
   cap: false,
   flecks: PETAL_COLOURS,
   fleckCount: 40, // (petals scattered through it, fewer than Autumn's leaves, so it reads as soft)
+  bank: { kept: "camp-petalbank", rows: [2, 5], kick: { up: 0.16, along: 0.25, sink: 0.035, sway: 6 } }, // (petals on the message box: a puff, and they settle slowly)
   goes: "blow",
   words: {
     what: "petals",

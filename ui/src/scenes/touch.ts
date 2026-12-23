@@ -111,6 +111,25 @@ export function leaving(ball: Ball, from: number, width: number, most: number, p
   return 0;
 }
 
+// ---------- Kicked up ----------
+
+// The pointer going along from `from` to `to` kicks up the top of what it comes to: the columns its
+// leading side (`reach` px ahead of it) passes on the way, a pixel off each (two where it's four deep
+// or more), and never a column's last. So one pass takes a column's top once, however many moves it
+// was made in, and a stretch gone through is thinned and not bared. Which column each pixel taken
+// came off, in the order it came to them, up to `most` of them.
+export function kick(l: Lying, from: number, to: number, reach: number, most = Infinity): number[] {
+  const n = l.heights.length, dir = Math.sign(to - from), up: number[] = [];
+  const lead = (x: number) => Math.floor((x + dir * reach) / l.px);
+  for (let c = lead(from) + dir; dir && (lead(to) - c) * dir >= 0 && up.length < most; c += dir) {
+    if (c < 0 || c >= n) continue;
+    const take = Math.min(l.heights[c] >= 4 ? 2 : 1, l.heights[c] - 1, most - up.length);
+    for (let i = 0; i < take; i++) up.push(c);
+    if (take > 0) l.heights[c] -= take;
+  }
+  return up;
+}
+
 // ---------- As it's drawn ----------
 
 // A ball as square pixels: its size across (`cells`, of the bank's pixels), the column its left

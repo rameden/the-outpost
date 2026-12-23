@@ -222,9 +222,9 @@ test("the Decorations sheet can keep the snow off the message box, whatever pile
   localStorage.clear();
   show("appearance");
   const sheet = open("decorations");
-  expect(within(sheet).queryByRole("checkbox", { name: "Snow on the message box" })).toBeNull();
+  expect(within(sheet).queryByRole("checkbox", { name: "Piles on the message box" })).toBeNull();
   fireEvent.click(within(sheet).getByRole("button", { name: /Winter/ }));
-  const bank = within(sheet).getByRole("checkbox", { name: "Snow on the message box" }) as HTMLInputElement;
+  const bank = within(sheet).getByRole("checkbox", { name: "Piles on the message box" }) as HTMLInputElement;
   expect([bank.checked, bank.closest("label")?.textContent?.trim()]).toEqual([true, "On"]);
   act(() => { fireEvent.click(bank); });
   expect([bank.checked, bank.closest("label")?.textContent?.trim(), localStorage.getItem("camp-decor-bank")]).toEqual([false, "Off", "0"]);
@@ -232,7 +232,7 @@ test("the Decorations sheet can keep the snow off the message box, whatever pile
   expect([bank.checked, localStorage.getItem("camp-decor-bank")]).toEqual([true, "1"]);
   // It's apart from the piles: with those off it's still there to choose, and stays as it was.
   act(() => { fireEvent.click(within(sheet).getByRole("checkbox", { name: "Piles along the bottom" })); });
-  expect((within(sheet).getByRole("checkbox", { name: "Snow on the message box" }) as HTMLInputElement).checked).toBe(true);
+  expect((within(sheet).getByRole("checkbox", { name: "Piles on the message box" }) as HTMLInputElement).checked).toBe(true);
   expect(posts).toEqual([]);
   localStorage.clear();
 });
