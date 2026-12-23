@@ -14,13 +14,14 @@ import { clipOutput } from "../utils/tool-output.js";
 import { canonical } from "../services/run/oplog.service.js";
 import { askingFor } from "../services/run/context.service.js";
 import { noSuchTool } from "../services/run/webaccess.service.js";
+import { pdfTextKnown, readPdfs } from "../services/run/pdftext.service.js";
 
 export function toMcpContent(out: ToolOutput) {
   if (typeof out === "string") return [{ type: "text" as const, text: out }];
   return out.map((b: any) => {
     if (b.type === "text") return { type: "text" as const, text: b.text };
     if (b.type === "image" && b.source?.type === "base64") return { type: "image" as const, data: b.source.data, mimeType: b.source.media_type };
-    if (b.type === "document") return { type: "text" as const, text: "[A PDF was attached. PDFs can't be shown on this runtime; read its text another way or ask the user.]" };
+    if (b.type === "document") return { type: "text" as const, text: pdfTextKnown(b.source?.data) ?? "[A PDF was attached. PDFs can't be shown on this runtime; read its text another way or ask the user.]" };
     return { type: "text" as const, text: JSON.stringify(b).slice(0, 2000) };
   });
 }
@@ -110,6 +111,8 @@ export function campMcp(tools: Tool[], o: CampMcpOptions, line: CampLine = campL
     o.after?.(call, out, undefined, gone());
     // (Nobody is waiting for this result any more: nothing rides along with it, to be counted as read.)
     const extra = gone() ? null : o.note?.() ?? null;
+    // A PDF can't ride an MCP result, so it goes as its text, read here before the result is put together.
+    if (Array.isArray(out)) await readPdfs([{ content: out }]);
     return { content: [...toMcpContent(o.spillAs ? spillOutput(out, o.spillAs) : clipOutput(out)), ...(extra ? [{ type: "text" as const, text: extra }] : [])] };
   };
   const inLine = async (name: string, input: unknown, gone: () => boolean, cut: AbortSignal, me?: Holder): Promise<Answer> => {
