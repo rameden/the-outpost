@@ -455,6 +455,16 @@ test("/parallel puts one member on several models: a seat each, with its model",
   await land(1);
 });
 
+test("/parallel takes names written into the sentence: the seats beside the text, which goes whole", async () => {
+  const { write, submit } = setup(undefined, "new:", crewed);
+  write("/parallel can we send @scout and @wizard to review this?");
+  submit();
+  await waitFor(() => expect(sends.length).toBe(1));
+  expect(sends[0].text).toBe("can we send @scout and @wizard to review this?");
+  expect(sends[0].panel).toEqual([{ name: "scout" }, { name: "wizard" }]);
+  await land(0);
+});
+
 test("/parallel with fewer than two seats, or no brief, isn't sent: the box says what's missing", async () => {
   const { write, submit, container } = setup(undefined, "new:", crewed);
   for (const line of ["/parallel", "/parallel is the importer safe?", "/parallel @scout is the importer safe?", "/parallel @scout @scout is the importer safe?", "/parallel @wizard:gpt-6.2-sol @wizard:gpt-6.2-sol is the importer safe?"]) {

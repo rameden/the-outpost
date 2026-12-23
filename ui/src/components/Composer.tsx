@@ -708,10 +708,10 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       } catch (e) { notSent(errorText(e)); }
       return null;
     }
-    // /parallel @scout @wizard:gpt-6.2-sol <brief>: the brief goes as the message and the seats beside it (parallel.ts),
+    // /parallel @scout @wizard:gpt-6.2-sol <brief>, or a brief that names them: the brief goes as the message and the seats beside it (parallel.ts),
     // never in front of it, where a message that starts with @name is for that one member alone.
     const panel = given === undefined ? parseParallel(said) : null;
-    if (panel && panel.seats.length < 2) { setError(`/parallel is for at least two of the ${w("crew")}, or one of them on two models (@name:model): name them first, then say what to review.`); return null; }
+    if (panel && panel.seats.length < 2) { setError(`/parallel is for at least two of the ${w("crew")}, or one of them on two models (@name:model): name them with @, first or in what you ask.`); return null; }
     if (panel && !panel.brief) { setError(`Say what they're to review, after the names.`); return null; }
     let message = typed ? typed.goal : panel ? panel.brief : said;
     if (typed || panel) now = false; // a goal is a turn of its own, judged when it ends, and so is a brief for several: neither is said into a run that's going

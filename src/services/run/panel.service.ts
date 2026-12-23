@@ -104,7 +104,7 @@ export async function pickPanel(asked: Seat[]): Promise<{ seats: Seat[]; notes: 
   }
   if (seats.length < 2) {
     return { error: seats.length ? `A panel needs at least two different ${w("crew")} members, or one of them on two models, and only ${seatName(seats[0]!)} was named.`
-      : `A panel needs at least two ${w("crew")} members: name them after /parallel.` };
+      : `A panel needs at least two ${w("crew")} members: name them with @ after /parallel.` };
   }
   return { seats, notes };
 }
