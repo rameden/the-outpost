@@ -7,9 +7,10 @@
 // behind it, to fill again as more falls. Left alone a few seconds the ball sinks back into the bank
 // where it stands; rolled to either end of the box it drops off the corner and breaks up.
 //
-// Autumn's leaves, Spring's petals and New Year's confetti are kicked up: the top of what the
-// pointer goes through flies up the way it was going, flutters down and settles a little way on, so
-// a stretch is thinned and never bared. What's kicked past either end of the box is gone.
+// Autumn's leaves, Spring's petals, New Year's confetti and Halloween's sweets are kicked up: the
+// top of what the pointer goes through flies up the way it was going and comes down a little way
+// on (the light ones flutter, the sweets drop and bounce), so a stretch is thinned and never bared.
+// What's kicked past either end of the box is gone.
 //
 // It's a thing of its own: the drift along the bottom of the window (Ground.tsx) is neither read nor
 // changed by it. One canvas, placed over the box's top edge from where the box is measured to be, at
@@ -27,7 +28,7 @@ import { storeGet, storeSet } from "../services/api.service.ts";
 import { DRIFT_PX as PX } from "../utils/snowdrift.ts";
 import { fall, fallPerSecond, resample } from "./drift.ts";
 import type { Pack } from "./scene.ts";
-import { ballCells, bankCaps, bankRows, inSnow, kick, leaving, put, radius, reach, roll, slump, take, type Ball, type Hand } from "./touch.ts";
+import { ballCells, bankCaps, bankRows, bounced, inSnow, kick, leaving, put, radius, reach, roll, slump, take, type Ball, type Hand } from "./touch.ts";
 import { dayOf } from "./useDrift.ts";
 import { KEEP_CLEAR, useDepth } from "./useRoom.ts";
 import "../styles/scenes.css";
@@ -293,8 +294,12 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
         // Past an end of the box (beyond its corner) there's nothing to land on: it falls by, and is gone.
         const x = swayed(f, now), past = x < -(box?.inset ?? 0) || x > width + (box?.inset ?? 0);
         if (past) { if (f.y > -BURSTS_AT) still.push(f); continue; }
-        if (f.vy < 0 && f.y <= (heights?.[Math.min(caps.length - 1, Math.max(0, Math.floor(x / PX)))] ?? 0) * PX) land(x);
-        else still.push(f);
+        const top = (heights?.[Math.min(caps.length - 1, Math.max(0, Math.floor(x / PX)))] ?? 0) * PX;
+        if (f.vy >= 0 || f.y > top) { still.push(f); continue; }
+        // Down: what's hard comes back up off it, lower each time, and lands when it's too slow to.
+        const up = bounced(f.vy, kicks.bounce);
+        if (up) { f.vy = up; f.y = top; f.vx *= 0.6; still.push(f); }
+        else land(x);
       }
       flying = still;
     }

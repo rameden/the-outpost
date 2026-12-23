@@ -314,13 +314,13 @@ test("with the piles off (Settings → Appearance) nothing builds up along the b
   localStorage.removeItem("camp-decor-piles");
 });
 
-test("Winter has a bank of snow for the message box, apart from the piles and for ambient too, until it's turned off (Settings → Appearance); Autumn has one of leaves, and a decoration without one has none", async () => {
+test("Winter has a bank of snow for the message box, apart from the piles and for ambient too, until it's turned off (Settings → Appearance); Autumn has one of leaves, and the Retro Arcade has none", async () => {
   motion(false);
-  await act(async () => { await Promise.all([loadPack("winter"), loadPack("autumn"), loadPack("halloween")]); });
+  await act(async () => { await Promise.all([loadPack("winter"), loadPack("autumn"), import("../scenes/arcade/Stack.tsx")]); });
   const bank = () => !!document.querySelector("canvas.scene-bank");
-  const halloween = render(<Decor season="halloween" />);
+  const arcade = render(<Decor season="arcade" />);
   expect(bank()).toBe(false);
-  halloween.unmount();
+  arcade.unmount();
   const autumn = render(<Decor season="autumn" />);
   expect(document.querySelector<HTMLCanvasElement>("canvas.scene-bank")?.dataset.scene).toBe("autumn");
   autumn.unmount();

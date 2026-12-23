@@ -130,6 +130,11 @@ export function kick(l: Lying, from: number, to: number, reach: number, most = I
   return up;
 }
 
+// Something hard that's come down at `speed` (page px a ms) comes back up with `keep` of it, till
+// it's too slow to: how fast it goes up again, or 0 when it stays where it landed.
+export const BOUNCE_LEAST = 0.05;
+export const bounced = (speed: number, keep = 0): number => { const up = Math.abs(speed) * keep; return up >= BOUNCE_LEAST ? up : 0; };
+
 // ---------- As it's drawn ----------
 
 // A ball as square pixels: its size across (`cells`, of the bank's pixels), the column its left

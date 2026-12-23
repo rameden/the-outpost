@@ -17,8 +17,9 @@ export const PX = 3; // page px to one of the drift's pixels (and a visitor's)
 
 // How what's kicked up off a bank flies (page px a ms): the fastest it leaves upward, how much of the
 // pointer's own speed it goes along with, the fastest it comes down, and how far it sways side to
-// side on the way (page px).
-export interface Kick { up: number; along: number; sink: number; sway: number }
+// side on the way (page px). What's light flutters down; what's hard (Halloween's sweets) says
+// `bounce`: how much of its speed it comes back up with where it lands, till it's too slow to.
+export interface Kick { up: number; along: number; sink: number; sway: number; bounce?: number }
 
 // What the visitors have built, while it stands (a pack's Build is its shape).
 export interface BuildAt {

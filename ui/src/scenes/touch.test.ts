@@ -1,7 +1,7 @@
 // A bank of snow rolled into a ball by the pointer (Winter's, on the Composer's box): what's taken
 // is in the ball, what a ball puts back is no more than it had, and none of it goes over the caps.
 import { describe, expect, it } from "vitest";
-import { PACKED, ballCells, bankCaps, bankRows, inSnow, kick, leaving, put, radius, reach, roll, slump, take, type Ball, type Hand, type Lying } from "./touch.ts";
+import { BOUNCE_LEAST, PACKED, ballCells, bankCaps, bankRows, bounced, inSnow, kick, leaving, put, radius, reach, roll, slump, take, type Ball, type Hand, type Lying } from "./touch.ts";
 
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 const PX = 3, MOST = 9;
@@ -187,5 +187,14 @@ describe("kicked up", () => {
     expect(kick(l, -PX * 2, 4 * PX, PX, 3)).toEqual([0, 0, 1]);
     expect(l.heights).toEqual([4, 5, 6, 6]);
     expect(kick(l, -PX * 2, 4 * PX, PX, 0)).toEqual([]);
+  });
+
+  it("what's hard bounces lower each time and then stays; what's light doesn't bounce at all", () => {
+    let speed = 0.26, times = 0;
+    for (let up = bounced(-speed, 0.45); up; up = bounced(-speed, 0.45)) { expect(up).toBeLessThan(speed); speed = up; times++; }
+    expect(times).toBe(2);
+    expect(speed * 0.45).toBeLessThan(BOUNCE_LEAST);
+    expect(bounced(-0.3)).toBe(0);
+    expect(bounced(-0.3, 0)).toBe(0);
   });
 });

@@ -94,7 +94,7 @@ function DecorOptions() {
         <Toggle kind="switch" label={piles ? "On" : "Off"} checked={piles} aria-label="Piles along the bottom" onChange={(ev) => decorPiles.set(ev.target.checked)} />
       </div>
       <div className="look-option">
-        <span className="look-option-text"><b>Piles on the message box</b><small>The snow, leaves, petals or confetti also builds up along the top of the message box, and moving the pointer along through it moves it: snow rolls into a snowball that sinks back when it's left, and the rest is kicked up and comes down a little way on. Pushed off either end of the box it's gone. It takes no clicks, and shows only while nothing else sits on the box. Off keeps the box clear.</small></span>
+        <span className="look-option-text"><b>Piles on the message box</b><small>The snow, leaves, petals, sweets or confetti also builds up along the top of the message box, and moving the pointer along through it moves it: snow rolls into a snowball that sinks back when it's left, and the rest is kicked up and comes down a little way on. Pushed off either end of the box it's gone. It takes no clicks, and shows only while nothing else sits on the box. Off keeps the box clear.</small></span>
         <Toggle kind="switch" label={banked ? "On" : "Off"} checked={banked} aria-label="Piles on the message box" onChange={(ev) => decorBank.set(ev.target.checked)} />
       </div>
       {!ambient && (

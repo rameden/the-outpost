@@ -276,12 +276,29 @@ test("none of it is drawn by React: a ball on the move commits nothing", () => {
 const LAST_DAY: Pack = { ...AUTUMN, depth: () => 1 };
 const leafCaps = bankCaps(COLUMNS, 6), leaves = leafCaps.reduce((a, b) => a + b, 0);
 
-test("Winter's bank is rolled into a ball; Autumn's, Spring's and New Year's are kicked up; Halloween has none; each is kept apart from its drift", () => {
+test("Winter's bank is rolled into a ball; Autumn's, Spring's, New Year's and Halloween's are kicked up, and only Halloween's sweets bounce; each is kept apart from its drift", () => {
   expect("ball" in WINTER.bank!).toBe(true);
-  for (const pack of [AUTUMN, SPRING, NEW_YEAR]) expect("kick" in pack.bank!).toBe(true);
-  expect(HALLOWEEN.bank).toBeUndefined();
-  const keys = [WINTER, AUTUMN, SPRING, NEW_YEAR].flatMap((p) => [p.kept, p.bank!.kept]);
-  expect(new Set(keys).size).toBe(8);
+  const kicked = [AUTUMN, SPRING, NEW_YEAR, HALLOWEEN].map((p) => ("kick" in p.bank! ? p.bank.kick : null));
+  expect(kicked.every((k) => !!k)).toBe(true);
+  expect(kicked.map((k) => !!k?.bounce)).toEqual([false, false, false, true]);
+  const keys = [WINTER, AUTUMN, SPRING, NEW_YEAR, HALLOWEEN].flatMap((p) => [p.kept, p.bank!.kept]);
+  expect(new Set(keys).size).toBe(10);
+});
+
+test("Halloween's sweets are knocked up, bounce where they come down and stay: none is left in the air, and none is lost", () => {
+  KEPT = "camp-candybank";
+  page();
+  render(<Bank pack={{ ...HALLOWEEN, depth: () => 1 }} />);
+  nearKeeping();
+  sweep(300, 500, 2);
+  pass(400); // (kept at five seconds, with them in the air)
+  expect(total()).toBeLessThan(leaves - 40);
+  expect(Math.min(...keptNow())).toBeGreaterThan(0);
+  pass(5_000);
+  expect(total()).toBe(leaves); // (as deep as Autumn's on its last day)
+  fills.mockClear();
+  pass(2_000);
+  expect(fills).not.toHaveBeenCalled(); // (nothing still moving)
 });
 
 test("the pointer going along through the leaves kicks the top of them up and never bares the edge; they come down a little way on, and none is lost", () => {

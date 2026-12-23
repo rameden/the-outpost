@@ -41,6 +41,7 @@ export const HALLOWEEN: Pack = {
   cap: false,
   flecks: CANDY_COLOURS,
   fleckCount: 40,
+  bank: { kept: "camp-candybank", rows: [3, 6], kick: { up: 0.26, along: 0.4, sink: 0.4, sway: 0, bounce: 0.45 } }, // (sweets on the message box: knocked up by the pointer, they drop and bounce)
   goes: "fade",
   words: {
     what: "sweets",
