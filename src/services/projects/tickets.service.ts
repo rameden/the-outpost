@@ -26,11 +26,10 @@ import { notDone } from "../../tools/outcome.js";
 import { flatTrim as flat, jsonIn } from "../../utils/helpers.js";
 import { say } from "../crew/words.service.js";
 import { fixable } from "../../utils/errors.js";
-import { campFile, outpostDir } from "../../config/paths.js";
+import { campDir, campFile, outpostDir } from "../../config/paths.js";
 import { statSync } from "node:fs";
 import { normalize, resolve } from "node:path";
 import { realUnder } from "../../utils/paths.js";
-import { UPLOADS_DIR } from "../run/attachments.service.js";
 
 export const TICKETS_PATH = campFile("tickets.json");
 export const OUTPOST_KEY = /^(?:OP|MAE)-\d{1,7}$/;
@@ -56,6 +55,8 @@ type Kept = { next: number; tickets: OutpostTicket[] };
 export const MAX_TICKETS = 2000;
 const MAX_TITLE = 200, MAX_DESCRIPTION = 50_000, MAX_CRITERIA = 12, MAX_CRITERION = 300, MAX_LABELS = 8, MAX_LABEL = 32;
 export const MAX_TICKET_FILES = 20;
+// (Where uploads are kept, as attachments.service.ts has it: not imported from there, which would bring the tools and their terminal with it.)
+const UPLOADS_DIR = campDir("uploads");
 const keyNumber = (key: string) => Number(key.slice(key.indexOf("-") + 1)) || 0;
 
 const isTicket = (t: any): t is OutpostTicket => !!t && typeof t === "object" && typeof t.key === "string" && OUTPOST_KEY.test(t.key)

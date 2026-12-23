@@ -56,7 +56,7 @@ export const ticketsRoutes: Route[] = [
     if (!t) throw refuse(404, "That ticket isn't there any more.");
     const projectName = t.project ? getProject(t.project)?.name : undefined;
     // images: the ticket's own files, which go beside it as attachments (the name is the trackers': theirs are screenshots).
-    return send(res, 200, { ...attachTicket(t.key, `${OUTPOST_NOTE}\n\n${outpostTicketMarkdown(t, projectName)}`, body.batch), summary: t.title, images: t.files ?? [] });
+    return send(res, 200, { ...attachTicket(t.key, `${OUTPOST_NOTE}\n\n${outpostTicketMarkdown(t, projectName)}`, body.batch), summary: t.title, ...(t.files?.length ? { images: t.files } : {}) });
   }),
 
   // Ideas for a project ({ project, replace? }): the camp asks the smallest model what the project's
