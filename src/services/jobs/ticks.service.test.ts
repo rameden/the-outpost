@@ -2,7 +2,7 @@
 // last try for the night in the inbox too, not only in errors.jsonl.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("ticks");
@@ -10,7 +10,7 @@ const T = await import("./ticks.service.ts");
 const N = await import("./nightshift.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { INBOX_PATH, cutOffHere } = await import("./scheduler.service.ts");
-const { setDrive } = await import("../outposts/settings.service.ts");
+const { parallelLimit, setDrive, setParallelLimit, setUploadKeepDays } = await import("../outposts/settings.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
 after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
@@ -36,6 +36,33 @@ test("a night shift that couldn't finish says so on the page, and in the inbox o
   assert.ok(notices.every((t) => t.startsWith("The night shift couldn't finish")));
   assert.match(notices.at(-1)!, /waits for the next night/);
   assert.ok(existsSync(INBOX_PATH) && /## Night shift didn't finish/.test(readFileSync(INBOX_PATH, "utf8")), "the last one is in the inbox");
+});
+
+test("a clean-up that can't tell what's safe to delete says so in the feed once, with the file and why, and again only when it's news", async () => {
+  const { saveUpload } = await import("../run/attachments.service.ts");
+  const batch = "2026-01-01-abcdef", then = new Date(Date.now() - 400 * 86_400_000);
+  const { path } = saveUpload({ name: "a.png", data: "eA==", batch });
+  utimesSync(path, then, then); utimesSync(`camp/uploads/${batch}`, then, then);
+  setUploadKeepDays(30);
+  const notices: string[] = [];
+  const off = onEvent((e) => { if (e.type === "notice" && e.who === "Housekeeping") notices.push(e.text); });
+  const archive = "camp/archive/feed/2026.jsonl.gz";
+  mkdirSync("camp/archive/feed", { recursive: true });
+  const twice = async () => { for (let i = 0; i < 2; i++) { await T.tidyUploads(); await T.tidyOldReports(); } return notices.splice(0); };
+  try {
+    writeFileSync(archive, "half");
+    const said = await twice();
+    assert.equal(said.length, 2, "once for the uploads and once for the reports");
+    assert.match(said[0], /^Unused uploads weren't all cleared\. .*camp\/archive\/feed\/2026\.jsonl\.gz can't be read right: /);
+    assert.match(said[1], /^Couldn't work out which bug reports are still referred to.*camp\/archive\/feed\/2026\.jsonl\.gz can't be read right: /);
+    assert.ok(existsSync(path));
+    rmSync(archive);
+    utimesSync(path, new Date(), new Date()); // (kept for another day, to be asked about again)
+    assert.deepEqual(await twice(), [], "put right: nothing to say");
+    utimesSync(path, then, then); utimesSync(`camp/uploads/${batch}`, then, then);
+    writeFileSync(archive, "half");
+    assert.equal((await twice()).length, 2, "and the same trouble again is news");
+  } finally { off(); rmSync(archive, { force: true }); setUploadKeepDays(null); }
 });
 
 // ---------- Unasked work that keeps failing ----------
@@ -164,13 +191,40 @@ test("one brief that fails after many ticks is one failure, and during a usage l
   assert.deepEqual(more(), [2, 2], "tried once while it's used up, not every minute");
 });
 
+test("a weekly limit on the one model small jobs go to holds the retros and debriefs, and they go at the reset with no wait on top", async (t) => {
+  const week = friday + 21 * 24 * HOUR;
+  t.mock.timers.enable({ apis: ["Date"], now: week - HOUR });
+  for (const id of projects) for (let n = 0; n < 3; n++) work(`${id}-held-${n}`, id);
+  const ticket = createTicket({ title: "Oil the hinge", status: "done", project: projects[0] });
+  work("hinge", projects[0], { ticket: ticket.key });
+  const { CAMP_RUNTIME } = process.env;
+  t.after(() => {
+    if (CAMP_RUNTIME === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = CAMP_RUNTIME;
+    resetLimitsForTests(); setDrive({ retro: false, debrief: false });
+  });
+  setDrive({ retro: true, brief: false, debrief: true });
+  process.env.CAMP_RUNTIME = "claude-code"; // the only one with a plan to use up
+  noteRateLimit({ status: "rejected", rateLimitType: "model:Haiku 5.5", resetsAt: (week + 2 * HOUR) / 1000 });
+  assert.equal(pausedUntil(), null, "the plan as a whole has room");
+  const before = api.seen.length, failed = readFileSync("camp/errors.jsonl", "utf8").length;
+  const held = () => projects.filter((id) => readRetro(id, weekOf(new Date(week)))).length;
+  for (let i = 0; i < 3; i++) { t.mock.timers.setTime(week + i * 2 * MIN); T.unaskedTick(); await settled(); }
+  assert.equal(held(), 0);
+  assert.equal(api.seen.length, before, "nothing was asked");
+  assert.equal(readFileSync("camp/errors.jsonl", "utf8").length, failed, "and nothing failed");
+  for (const id of projects) assert.equal(T.unaskedWaits.waiting(`retro:${id}:${weekOf(new Date(week))}`), 0);
+  process.env.CAMP_RUNTIME = "api";
+  t.mock.timers.setTime(week + 3 * HOUR);
+  T.unaskedTick(); await settled();
+  assert.equal(held(), 2);
+});
+
 // ---------- A job that's due and isn't started says why, once (U16) ----------
 const { loadJobs, saveJobs } = await import("./jobs.service.ts");
 const { SCHEDULER_LOCK, releaseScheduler } = await import("./scheduler.service.ts");
 const { markCampClosing } = await import("../run/oplog.service.ts");
-const { enqueue } = await import("../run/queue.service.ts");
+const { enqueue, queuedWork, stopWork } = await import("../run/queue.service.ts");
 const { processStart } = await import("../../utils/procstart.ts");
-const { rmSync } = await import("node:fs");
 const dueJob = (name: string) => ({ name, schedule: "every 1h", task: "Read it.", created: "2026-01-01T00:00:00.000Z", enabled: true, lastRun: "2026-03-01T09:00:00.000Z" });
 // What the feed gets while `fn` runs: a job's own lines (how a run ended, or a notice under its name), and the other notices.
 function fedBy(fn: () => void): { jobs: { name: string; outcome: string; text: string }[]; notices: string[] } {
@@ -197,6 +251,34 @@ test("U16: a job that comes due while the outpost is closing says it wasn't star
     assert.match(fed.jobs[0].text, /^Scheduled job "at-closing" came due while the outpost was closing, so it wasn't started\. It's still due/);
     assert.equal(loadJobs()[0].lastRun, "2026-03-01T09:00:00.000Z", "its slot isn't used: it's still due at the next start");
   } finally { markCampClosing(false); saveJobs([]); cutOffHere.clear(); }
+});
+
+test("a job that reaches the front of the queue once its own model is at its weekly limit waits for the reset, instead of failing", async (t) => {
+  jobsOnly();
+  const limit = parallelLimit();
+  const { CAMP_RUNTIME } = process.env;
+  t.after(() => {
+    if (CAMP_RUNTIME === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = CAMP_RUNTIME;
+    for (const w of [...queuedWork()]) stopWork(w.id);
+    setParallelLimit(limit); resetLimitsForTests(); saveJobs([]); releaseScheduler();
+  });
+  process.env.CAMP_RUNTIME = "claude-code";
+  setParallelLimit(1);
+  let done = () => {};
+  enqueue({ label: "ahead", run: () => new Promise<void>((ok) => { done = ok; }) });
+  saveJobs([{ ...dueJob("on-opus"), model: "claude-opus-5-5" }]);
+  const waiting = () => queuedWork().map((w) => w.label);
+  T.jobTick();
+  assert.deepEqual(waiting(), ["job:on-opus"], "handed out while its model had room");
+  const notices: string[] = [];
+  const off = onEvent((e) => { if (e.type === "notice" && e.who === "Queue") notices.push(e.text); });
+  noteRateLimit({ status: "rejected", rateLimitType: "seven_day_opus", resetsAt: Math.floor(Date.now() / 1000) + 24 * 3600 });
+  done();
+  await new Promise((ok) => setImmediate(() => setImmediate(ok)));
+  off();
+  assert.deepEqual(waiting(), ["job:on-opus"], "its turn has come, and it's waiting");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /weekly Opus limit/);
 });
 
 test("U16: while another process holds the scheduler's lock, the feed says who runs the jobs, once per holder", () => {
@@ -268,4 +350,32 @@ test("N-1125-a: a night whose hours passed with the shift on and nothing started
     assert.equal(N.nightPage().lastNight?.line, "Didn't run: the outpost wasn't running, or this machine was asleep, during its hours.");
     assert.deepEqual(N.nightPage().night?.notes, fed.notices, "and the morning's card has the same line");
   } finally { t.mock.timers.reset(); setDrive({ night: false }); rmSync(N.NIGHT_DIR, { recursive: true, force: true }); }
+});
+
+test("the minute's sweeps start even if the first word on what was left can't be said", async (t) => {
+  const P = await import("../run/procs.service.ts");
+  mkdirSync("camp", { recursive: true });
+  writeFileSync(P.PROCS_FILE, JSON.stringify({ next: 9, procs: [{ id: "p7", command: "npm run dev", owner: { agent: "artificer" }, by: { pid: 2 ** 30, start: "never", run: "another life" } }] }));
+  await P.sweepOrphans(100);
+  const off = onEvent((e) => { if (e.type === "notice" && e.who === "Left running") throw new Error("the feed is gone"); });
+  const every: unknown[] = [];
+  t.mock.method(globalThis, "setInterval", (_: unknown, ms: number) => { every.push(ms); return { unref() {} }; });
+  try { T.startLeftoverSweeps(); } finally { off(); t.mock.restoreAll(); }
+  assert.deepEqual(every, [60_000]);
+  assert.match(readFileSync("camp/errors.jsonl", "utf8"), /the feed is gone/);
+  assert.ok(P.dismissLeft("p7"));
+});
+
+test("a process a killed outpost left that isn't known to have gone is said in the feed, once", async () => {
+  const P = await import("../run/procs.service.ts");
+  mkdirSync("camp", { recursive: true });
+  // The outpost went down between putting it on record and starting it: there's no number to look for.
+  writeFileSync(P.PROCS_FILE, JSON.stringify({ next: 9, procs: [{ id: "p8", command: "npm run dev\n# more", cwd: process.cwd(), owner: { agent: "artificer", expedition: "e1" }, scope: "expedition", startedAt: Date.now(), log: "", seen: Date.now(), by: { pid: 2 ** 30, start: "never", run: "another life" } }] }));
+  await P.sweepOrphans(100);
+  const notices: { who: string; text: string }[] = [];
+  const off = onEvent((e) => { if (e.type === "notice") notices.push({ who: e.who, text: e.text }); });
+  try { T.sayLeftBehind(); T.sayLeftBehind(); } finally { off(); }
+  assert.deepEqual(notices.map((e) => e.who), ["Left running"], "once, however often it's looked at");
+  assert.match(notices[0]!.text, /^npm run dev: .+ The Terminal pane lists it until it's gone or you take it off\.$/);
+  assert.ok(P.dismissLeft("p8"));
 });

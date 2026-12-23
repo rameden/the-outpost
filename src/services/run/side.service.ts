@@ -13,20 +13,22 @@ import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { emit, onEvent } from "./events.service.js";
 import { withExpedition } from "./context.service.js";
-import { runAgent, type AgentResult, type AgentSpec } from "./agent.service.js";
+import { runAgent, type AgentFailure, type AgentResult, type AgentSpec } from "./agent.service.js";
 import { placeOf } from "./quartermaster.service.js";
 import { besideWork, inFlight, startBeside, stopBeside } from "./queue.service.js";
 import { webSearch, readFileFor } from "../../tools/tools.tool.js";
 import { findReferencesFor, grepFor, outlineFor, symbolsFor } from "../../tools/codetools.tool.js";
 import { gitFor } from "../../tools/git.tool.js";
 import { allTurns, recordSide, sideStatus, sideTurns, threadFor, type SideTurn, turnsOf } from "../../stores/threads.store.js";
+import { logSmall } from "../../stores/questlog.store.js";
+import { costKept } from "./costs.service.js";
 import { liveTranscripts } from "../../stores/runstore.store.js";
 import { projectOf } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
 import { smallModel } from "../outposts/settings.service.js";
 import { SMALL_MODEL } from "../../providers/small.provider.js";
 import { isPaused } from "../../stores/pause.store.js";
-import { pausedUntil } from "../../stores/limits.store.js";
+import { pauseMessage, pausedUntil } from "../../stores/limits.store.js";
 import { bareToolName, textOf } from "../../utils/messages.js";
 import { refuse } from "../../utils/http.js";
 import { w } from "../crew/words.service.js";
@@ -116,8 +118,13 @@ const realRun: Runner = async ({ id, thread, question, signal, model }) => {
   if (!told) throw new Error("That conversation can't be found any more.");
   const where = placeOf({ project: projectOf(thread).id, links: told.ctx.links, without: told.ctx.without });
   // (No thread and no replyTo: it keeps no transcript of its own and picks up nobody's work.)
+  // What it cost goes on the log as the outpost's own, however it ended: in the day's total, and under no
+  // run (""), so the one it was asked beside is neither charged for it nor said to have asked it.
+  const started = new Date();
+  const log = (r?: AgentResult) => { if (r && (r.turns || costKept(r).costUsd > 0)) logSmall("A question asked on the side (/btw)", started, { ...r, ...costKept(r), ended: r.status === "stopped" ? "you_stopped" : r.status }, where.project ?? "general", ""); };
   return withExpedition({ id, budget: where.budget, signal, project: where.project, scope: where.scope, without: told.ctx.without, workspaces: told.ctx.workspaces, model, side: true }, () =>
-    runAgent(sideSpec(), question, { plain: true, source: "direct", extraSystem: told.system }));
+    runAgent(sideSpec(), question, { plain: true, source: "direct", extraSystem: told.system }))
+    .then((r) => { log(r); return r; }, (err: AgentFailure) => { log(err?.partial); throw err; });
 };
 let run = realRun;
 export const setSideRunnerForTests = (fn: Runner | null) => { run = fn ?? realRun; };
@@ -134,9 +141,10 @@ export function askSide(thread: string, asked: string): SideTurn {
   const turns = turnsOf(thread);
   if (!turns.length) throw refuse(404, "There's no conversation here to ask about yet. Send a message first.");
   if (isPaused()) throw refuse(409, "Everything is paused, side questions too. /resume to carry on.");
-  if (pausedUntil()) throw refuse(409, "Your usage limit is used up for now, so a side question can't be answered until it resets.");
-  const id = randomUUID();
   const model = sideModel();
+  const until = pausedUntil(Date.now(), model);
+  if (until) throw refuse(409, `${pauseMessage(until, model)} A side question can't be answered until then.`);
+  const id = randomUUID();
   const about = [...turns].reverse().find((t) => inFlight(t.expedition))?.expedition;
   const turn = recordSide({ id, thread, question, answer: "", status: "running", model, ...(about ? { about } : {}) });
   startBeside(async (signal) => {

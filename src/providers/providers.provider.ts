@@ -14,7 +14,8 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 //
 // What these providers don't have: Claude's web search and fetch (those tools are left out for a
 // crew member running on one), and mostly a listed price (costs.service.ts: DeepSeek's and OpenAI's
-// models have one, and the rest are counted at the dearest listed for any, so a budget holds). Effort levels
+// models have one, and the rest are counted at the dearest listed for any, so a budget holds, until you
+// say what they cost in Settings → Models). Effort levels
 // only where a model takes reasoning_effort (OpenAI's reasoning models, Groq's gpt-oss): efforts below.
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -26,6 +27,7 @@ import { fileStamp } from "../utils/helpers.js";
 import { campFile } from "../config/paths.js";
 import { registerSecret } from "../utils/redact.js";
 import { retryAfterMs } from "../utils/retryafter.js";
+import { noteFree } from "../services/run/costs.service.js";
 
 export const PROVIDERS_PATH = campFile("providers.json");
 export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter";
@@ -373,6 +375,11 @@ async function fetchModels(p: Preset, key: string): Promise<ProviderModel[]> {
     return [{ id, name: String(m?.name ?? m?.display_name ?? p.title?.(id) ?? id), ...(free ? { free: true } : {}), ...(blind ? { noImages: true as const } : Array.isArray(takes) ? { images: true as const } : {}) }];
   }).sort((a, b) => Number(!!b.free) - Number(!!a.free) || a.id.localeCompare(b.id));
 }
+// The ones marked free are told to costs.service.ts, so using one is counted at nothing.
+function keepModels(id: string, models: ProviderModel[]) {
+  modelCache.set(`${process.cwd()}|${id}`, { at: Date.now(), models });
+  noteFree(id, models.filter((m) => m.free).map((m) => m.id));
+}
 // A provider's conversational models (cached for ten minutes). Empty if it isn't connected.
 export async function providerModels(id: string): Promise<ProviderModel[]> {
   const p = preset(id);
@@ -382,7 +389,7 @@ export async function providerModels(id: string): Promise<ProviderModel[]> {
   const hit = modelCache.get(at);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.models;
   const models = await fetchModels(p, k.key);
-  modelCache.set(at, { at: Date.now(), models });
+  keepModels(id, models);
   return models;
 }
 
@@ -409,7 +416,7 @@ export async function connectProvider(id: string, key: unknown): Promise<Provide
   }
   const models = await fetchModels(p, k);
   save({ ...load(), [p.id]: { key: k, connected: new Date().toISOString() } });
-  modelCache.set(`${process.cwd()}|${p.id}`, { at: Date.now(), models });
+  keepModels(p.id, models);
   emit({ type: "changed", what: "settings" });
   return providersState().find((s) => s.id === p.id)!;
 }
@@ -445,17 +452,44 @@ export function otherModel(model: string | undefined): { provider: ProviderId; n
 
 // ---------- One reply ----------
 // The camp speaks Anthropic's message shape; these turn it into the provider's and back.
-type Call = { at: number; id: string; name: string; args: string; signature?: string };
-// Whether this piece starts another call under an index that's already in use. Some models' hosts
-// send every call of a reply under index 0, whole or in pieces, and joining them up made one call
-// nobody could read. A piece that names a tool is another call once the one before it has all of its
-// input, or under a new id when that one has none. While its input is still only part of one, the
-// piece goes on with it, whatever id it carries.
-function another(slot: Call, tc: any): boolean {
-  if (!tc.function?.name || !slot.name) return false;
-  if (tc.id && tc.id === slot.id) return false;
-  if (!slot.args.trim()) return !!tc.id && !!slot.id;
-  try { JSON.parse(slot.args); return true; } catch { return false; }
+// `again`: opened by a piece with no input, for a tool already called under its index: another call
+// if input follows, else only the end of that one. `unsure`: pieces that don't fit together.
+type Call = { at: number; id: string; name: string; args: string; signature?: string; again?: boolean; unsure?: boolean };
+const inputOf = (args: string): object | null => {
+  try { const v = JSON.parse(args); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
+};
+// The call a streamed piece belongs to, among those under its index. Some models' hosts send every
+// call of a reply under index 0, and joining them up made one call nobody could read; others put a
+// name, or a new id, on every piece of one call, so neither of those says that another has begun.
+// One has when the piece names another tool, or when the call before has all of its input and the
+// piece starts an input of its own. A call must never be made up here: it would be run.
+function callFor(calls: Call[], at: number, tc: any): Call {
+  const mine = calls.filter((c) => c.at === at), last = mine.at(-1);
+  const name: string | undefined = tc.function?.name, args = String(tc.function?.arguments ?? "").trim();
+  const open = (again = false) => { const c: Call = { at, id: "", name: "", args: "", again }; calls.push(c); return c; };
+  if (!last) return open();
+  const known = tc.id && mine.find((c) => c.id === tc.id);
+  if (known) return known;
+  if (!name || !last.name) return last;
+  const other = name !== last.name;
+  if (last.args.trim() && !inputOf(last.args)) { if (other) last.unsure = true; return last; }
+  if (other || (last.args.trim() && (!args || args.startsWith("{")))) return open(!args && mine.some((c) => c.name === name));
+  return last;
+}
+// The calls a finished reply made. Two of one tool under one index, where one has no input or both
+// have the same, may as well be one call sent twice over: they're marked, so that none of them runs.
+function settled(calls: Call[]): Call[] {
+  const kept = calls.filter((c) => {
+    if (!c.again || c.args.trim()) return true;
+    const before = calls.find((b) => b !== c && b.at === c.at && b.name === c.name);
+    if (before && c.signature) before.signature ??= c.signature;
+    return !before;
+  });
+  const input = (c: Call) => JSON.stringify(inputOf(c.args.trim() || "{}"));
+  for (const c of kept) for (const b of kept) {
+    if (b !== c && b.at === c.at && b.name === c.name && (input(b) === "{}" || input(b) === input(c))) b.unsure = c.unsure = true;
+  }
+  return kept.sort((a, b) => a.at - b.at); // (a stable sort: two under one index stay as they came)
 }
 type Block = { type: string; [k: string]: any };
 type Msg = { role: "user" | "assistant"; content: string | Block[] };
@@ -649,8 +683,7 @@ export async function providerChat(o: { provider: string; model: string; system:
         throw new ProviderError(`${p.name} sent a damaged stream event.`, { passing: true });
       }
       const at = typeof tc.index === "number" ? tc.index : Math.max(-1, ...calls.map((c) => c.at)) + 1;
-      let slot = calls.filter((c) => c.at === at).at(-1);
-      if (!slot || another(slot, tc)) calls.push((slot = { at, id: "", name: "", args: "" }));
+      const slot = callFor(calls, at, tc);
       if (tc.id) slot.id = tc.id;
       if (tc.function?.name) slot.name = tc.function.name;
       if (typeof tc.function?.arguments === "string") slot.args += tc.function.arguments;
@@ -678,8 +711,9 @@ export async function providerChat(o: { provider: string; model: string; system:
   if (thought) content.push({ type: "thinking", thinking: thought }); // kept with the reply, so the next request can send it back
   if (text.trim()) content.push({ type: "text", text });
   if (declined.trim()) content.push({ type: "text", text: declined });
-  let cut = false;
-  for (const [i, c] of calls.sort((a, b) => a.at - b.at).entries()) { // (a stable sort: two under one index stay as they came)
+  const made = settled(calls);
+  let cut = made.some((c) => c.unsure);
+  for (const [i, c] of made.entries()) {
     if (!c.name.trim()) throw new ProviderError(`${p.name} sent an incomplete tool call.`, { passing: true });
     let input: unknown = {};
     try {
@@ -968,9 +1002,3 @@ async function respond(p: Preset, key: string, o: { model: string; system: strin
   return { content, stop_reason, usage };
 }
 
-// One short answer, no tools (the camp's own small jobs).
-export async function providerAsk(ref: { provider: string; model: string }, system: string, prompt: string, maxTokens = 1500): Promise<string> {
-  legacyOnly();
-  const r = await providerChat({ ...ref, system, messages: [{ role: "user", content: prompt }], maxTokens, quick: true });
-  return r.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-}

@@ -27,7 +27,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { examples } from "../feed/Feed.tsx";
-import { briefFrom, clock, cx, date, money, plural, weekday, when } from "../utils/format.ts";
+import { briefFrom, clock, cx, date, plural, weekday, when, moneySaid } from "../utils/format.ts";
 import { briefOnly, inboxLabel, inboxPreview, NO_INBOX, type InboxCount } from "../utils/inbox.ts";
 import type { Need } from "../utils/needs.ts";
 import { switchRuntime } from "../services/runtime.service.ts";
@@ -429,7 +429,7 @@ export function Home({ S, setView, onStartTicket, onOpenNote, onOpenMemory, refr
                 {brief.done.finished.map((f) => <LinkButton icon={false} inherit key={f.conversation} className="home-since-item" onClick={() => setView({ kind: "conversation", id: f.conversation })}><Pill>{f.title} · {f.runs} {plural(f.runs, "run")} finished</Pill></LinkButton>)}
                 {brief.done.merged.map((m) => <a key={m.url} className="home-since-item" href={m.url} target="_blank" rel="noopener noreferrer"><Pill>{m.title} · merged</Pill></a>)}
               </div>
-              <div className="meta">{brief.done.requests} {plural(brief.done.requests, "request")}{brief.done.byMae ? `, ${brief.done.byMae} of them started by ${outpostName()}` : ""}{brief.done.cost ? ` · ${money(brief.done.cost)} at API prices` : ""}</div>
+              <div className="meta">{brief.done.requests} {plural(brief.done.requests, "request")}{brief.done.byMae ? `, ${brief.done.byMae} of them started by ${outpostName()}` : ""}{brief.done.cost ? ` · ${moneySaid(brief.done.cost, brief.done.guessed)} at API prices` : ""}</div>
             </section>
           )}
           <BriefMemory memory={brief.memory} S={S} refresh={refresh} onOpenMemory={onOpenMemory} />

@@ -751,3 +751,41 @@ test("a finished job's report is in the inbox, and the job isn't failed, when an
   assert.match(inboxEntries(1)[0].body, /the kiln is at 900/);
   rmSync(INBOX_PATH, { force: true });
 });
+
+// ---------- A weekly limit on one model ----------
+
+const useUpOpus = () => noteRateLimit({ status: "rejected", rateLimitType: "seven_day_opus", resetsAt: Date.now() + 5 * 24 * HOUR });
+
+test("a weekly limit on one model holds the jobs that run on it, says so once, and the rest go on", async () => {
+  await onThePlan(async (failures) => {
+    saveJobs([every1h({ name: "on-opus", model: "claude-opus-5-5" }), every1h({ name: "on-sonnet", model: "claude-sonnet-5-5" }), every1h({ name: "a-script", script: "echo hi", noAgent: true, model: "claude-opus-5-5" })]);
+    useUpOpus();
+    let due: string[] = [];
+    const said = await saidOf("on-opus", () => { for (let i = 0; i < 3; i++) due = dueJobs().map((j) => j.name); });
+    assert.deepEqual(due, ["on-sonnet", "a-script"], "a script asks no model");
+    assert.equal(said.events.length, 1, "once for three looks");
+    assert.match(said.events[0].text ?? "", /came due while your Claude plan's weekly Opus limit is used up \(it resets .*\)\. It runs after the reset, or sooner if you give it another model\.$/);
+    assert.deepEqual(waitsOnFile(), { "on-opus": "limit" });
+    assert.deepEqual(failures, []);
+    // Given another model, it isn't held any more.
+    saveJobs(loadJobs().map((j) => (j.name === "on-opus" ? { ...j, model: "claude-sonnet-5-5" } : j)));
+    assert.ok(dueJobs().some((j) => j.name === "on-opus"));
+    assert.deepEqual(waitsOnFile(), {});
+  });
+  dueJobs();
+});
+
+test("a run that fails over another model's limit is a failure, not put back to come due again at once", async () => {
+  for (const [model, back] of [["claude-opus-5-5", true], ["claude-sonnet-5-5", false]] as const) await onThePlan(async () => {
+    saveJobs([every1h({ model })]);
+    const claim = claimSlot("digest")!;
+    jobRunner.runExpedition = (async () => {
+      useUpOpus();
+      throw new Error(pauseMessage(pausedUntil(Date.now(), "claude-opus-5-5")!, "claude-opus-5-5"));
+    }) as any;
+    await runJob(claim.job, undefined, undefined, { claimed: claim.slot });
+    assert.equal(jobNow("digest").lastRun, back ? "2026-03-01T09:00:00.000Z" : claim.slot.stamp, model);
+    if (back) assert.equal(inboxText(), "", "it runs after the reset");
+    else assert.match(inboxText(), /digest \(failed\)[\s\S]*weekly Opus limit/, "reported");
+  });
+});

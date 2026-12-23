@@ -5,7 +5,7 @@
 import type { CampState, Conversation } from "../types/camp.ts";
 import { showMeter } from "../stores/prefs.store.ts";
 import { say } from "../services/bus.service.ts";
-import { kTok, shortModel } from "../utils/format.ts";
+import { kTok, shortModel, moneyShort } from "../utils/format.ts";
 import { ContextMeter } from "../parts/parts.tsx";
 import { shortDate, timeOfDay } from "../../../src/shared/dates.ts";
 
@@ -66,9 +66,10 @@ export function meterFigures(S: CampState, conversation?: MeterConversation, now
     if (budget) {
       const run = conversation?.expeditions.at(-1);
       const spent = run ? (S.quests ?? []).reduce((sum, q) => sum + (q.expedition === run ? q.cost : 0), 0) : 0;
+      const part = run ? (S.quests ?? []).reduce((sum, q) => sum + (q.expedition === run ? q.guessedUsd ?? 0 : 0), 0) : 0;
       out.push({
         key: "budget", fraction: spent / budget,
-        short: `Budget ${money(spent)} of ${money(budget)}`,
+        short: `Budget ${moneyShort(spent, part)} of ${money(budget)}`,
         lines: [run
           ? `Budget: the latest run here spent ${money(spent)} of the ${money(budget)} a run may spend.`
           : `Budget: a run may spend ${money(budget)}.`],

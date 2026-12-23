@@ -5,7 +5,7 @@
 // the real thing.
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -53,6 +53,34 @@ test("off unless the folder opts in: nothing starts", async () => {
   assert.equal(await lsp.lspBeforeEdit(link, [at("a.ts")]), null);
   lsp.lspWarm(link, [at("a.ts")]);
   assert.deepEqual(lsp.lspServers(), []);
+});
+
+test("an outpost killed outright takes its language servers with it, though one doesn't end on its stdin closing", async () => {
+  const { link, at } = folder({ "tsconfig.json": "{}", "a.ts": "x\n" });
+  const log = at("stub.log");
+  const url = (p: string) => new URL(p, import.meta.url).href;
+  const outpost = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    const { enterSandbox } = await import(${JSON.stringify(url("../../../tests/helpers/sandbox.ts"))});
+    enterSandbox("lsp-leash");
+    const lsp = await import(${JSON.stringify(url("./lsp.service.ts"))});
+    lsp.setLspSeams({ detect: () => ({ bin: process.execPath, args: [${JSON.stringify(STUB)}] }), kind: null, quietMs: 40, noNewsMs: 300 });
+    const edit = await lsp.lspBeforeEdit(${JSON.stringify(link)}, [${JSON.stringify(at("a.ts"))}]);
+    await edit?.after([${JSON.stringify(at("a.ts"))}]);
+    console.log("going " + lsp.lspProcesses().join());
+    setInterval(() => {}, 1000);`],
+  { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, STUB_LSP_LOG: log, STUB_LSP_KEEP_ON_END: "1" } });
+  const pids = await new Promise<number[]>((ok, no) => {
+    outpost.stdout!.on("data", (d) => { const m = /going ([\d,]*)/.exec(String(d)); if (m) ok(m[1]!.split(",").filter(Boolean).map(Number)); });
+    outpost.once("exit", () => no(new Error("the outpost ended first")));
+  });
+  try {
+    assert.ok(pids.length && pids.every(alive), "a server is running");
+    outpost.kill("SIGKILL");
+    assert.ok(await until(() => !pids.some(alive), 10_000), "none is left once the outpost is gone");
+  } finally {
+    outpost.kill("SIGKILL");
+    for (const pid of pids.filter(alive)) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+  }
 });
 
 test("the default: on for TypeScript with TypeScript 5 or 6 of its own, opt-in elsewhere; the folder's own setting wins", () => {

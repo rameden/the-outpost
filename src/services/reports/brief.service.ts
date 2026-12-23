@@ -43,13 +43,14 @@ import { connectedTrackers } from "../integrations/trackers.service.js";
 import { loadJobs, type Job } from "../jobs/jobs.service.js";
 import { loadNotes, type Note } from "../../stores/notes.store.js";
 import { checkPulls, conversationOf, pullSays, pulls as knownPulls, readyToMerge, waitsOnYou, type Pulls } from "../projects/pulls.service.js";
-import { questCost, recentQuests } from "../../stores/questlog.store.js";
+import { recentQuests, spendOf } from "../../stores/questlog.store.js";
 import { notify, toInbox } from "../jobs/scheduler.service.js";
 import { drive, type Drive } from "../outposts/settings.service.js";
 import { allTurns } from "../../stores/threads.store.js";
 import { dayOf } from "../../utils/helpers.js";
 import { gatherNews, type NewsItem } from "./briefnews.service.js";
 import { pausedUntil } from "../../stores/limits.store.js";
+import { SMALL_MODEL } from "../../providers/small.provider.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { namesKey, quietFor, waitsOnOthers } from "../../shared/ticketstate.js";
 import { calendarConnected, weekEvents, type WeekEvent } from "../integrations/gcal.service.js";
@@ -87,7 +88,7 @@ export type Brief = {
   next: BriefLine[];      // upcoming: tickets nothing has picked up, and scheduled jobs
   yourNotes: BriefNote[]; // your latest notes (shown on the page only)
   calendar?: { events: WeekEvent[]; timeZone: string | null; more: boolean }; // today on your picked calendars (page only; left out when it isn't linked)
-  done: { finished: { conversation: string; title: string; runs: number }[]; merged: { title: string; url: string }[]; requests: number; byMae: number; cost: number };
+  done: { finished: { conversation: string; title: string; runs: number }[]; merged: { title: string; url: string }[]; requests: number; byMae: number; cost: number; guessed?: number }; // guessed: how much of the cost is on a model whose price wasn't known
   waiting: { memory: number; skills: number }; // proposals waiting for your say
   memory?: MemoryBrief;   // memory's upkeep: what changed on its own (undo on the page), what waits out its veto window, what asks
   news?: NewsItem[];      // AI news that could help the outpost (only when you've turned it on)
@@ -174,13 +175,13 @@ export function gatherBrief(o: { now?: Date; pulls: Pulls; tickets: BriefTicket[
   const ended = after.filter((t) => t.status === "done");
   const byThread = new Map<string, number>();
   for (const t of ended) if (title.has(t.thread)) byThread.set(t.thread, (byThread.get(t.thread) ?? 0) + 1);
-  const cost = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.time > since).reduce((s, q) => s + questCost(q), 0);
+  const spent = spendOf(recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.time > since));
   return {
     day, written: now.toISOString(), since, needs, moving, tickets, others, next, yourNotes,
     done: {
       finished: [...byThread].map(([conversation, runs]) => ({ conversation, title: title.get(conversation)!, runs })),
       merged: o.pulls.pulls.filter((p) => p.merged && p.merged > since).map((p) => ({ title: `#${p.number} ${p.title}`, url: p.url })),
-      requests: after.length, byMae: after.filter((t) => t.by).length, cost: Math.round(cost * 100) / 100,
+      requests: after.length, byMae: after.filter((t) => t.by).length, cost: Math.round(spent.usd * 100) / 100, ...(spent.guessed > 0 ? { guessed: spent.guessed } : {}),
     },
     waiting: o.waiting ?? { memory: 0, skills: 0 },
     ...(o.memory && (o.memory.changed.length || o.memory.held.length) ? { memory: o.memory } : {}),
@@ -290,7 +291,7 @@ async function briefNews(now: Date, d: Drive, read: ((since: string, seen: strin
   if (!d.briefNews) return null;
   const today = readBrief(dayOf(now));
   if (today?.news) return today.news;
-  if (!read && pausedUntil(now.getTime())) { notes.push("AI news was skipped: your plan's usage limit is used up for now."); return null; }
+  if (!read && pausedUntil(now.getTime(), SMALL_MODEL)) { notes.push("AI news was skipped: your plan's usage limit is used up for now."); return null; }
   const past = briefDays(NEWS_SEEN_DAYS).map(readBrief).filter((b): b is Brief => !!b);
   const seen = past.flatMap((b) => (b.news ?? []).map((x) => x.url));
   const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();

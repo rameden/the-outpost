@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import { Banner, BarList, Bone, EmptyState, Field, Select, Skeleton, SpecTable, Stat, StatRow } from "../parts/parts.tsx";
-import { money, plural, weekRange } from "../utils/format.ts";
+import { plural, weekRange, moneySaid, moneyShort } from "../utils/format.ts";
 import type { CampState, Kind, WeekScore } from "../types/camp.ts";
 
 import { w } from "../utils/words.ts";
@@ -56,7 +56,7 @@ export function StatsPage({ S }: { S: CampState }) {
             {shown.week.perTicket !== null && <Stat label="Requests per ticket" value={String(Math.round(shown.week.perTicket * 10) / 10)} foot="the typical ticket this week" />}
             <Stat label="Pull requests merged" value={String(shown.week.prs.merged)}
               foot={shown.week.prs.merged ? [shown.week.prs.rounds !== null ? `${shown.week.prs.rounds} ${plural(shown.week.prs.rounds, "round")} of review` : "", shown.week.prs.hoursToMerge !== null ? `${Math.round(shown.week.prs.hoursToMerge)} h open` : ""].filter(Boolean).join(", ") : `${shown.week.prs.opened} opened`} />
-            <Stat label={`${w("Crew")} time`} value={hours(shown.week.seconds)} foot={`${money(shown.week.cost)} at API prices`} />
+            <Stat label={`${w("Crew")} time`} value={hours(shown.week.seconds)} foot={`${moneySaid(shown.week.cost, shown.week.guessed)} at API prices`} />
           </StatRow>
           <p className="pc-hint">Spent operating is the share of what you typed that was running the pipeline (bringing in review feedback, asking for a write-up, saying go ahead) rather than deciding something. Lower is better.</p>
           <div className="stats-bars">
@@ -76,7 +76,7 @@ export function StatsPage({ S }: { S: CampState }) {
             { key: "time", label: `${w("Crew")} time`, num: true }, { key: "used", label: "Used", num: true },
           ]} rows={[...home.board.weeks].reverse().map((k) => ({
             week: weekRange(k.week, false), requests: k.requests, operating: k.requests ? `${k.operating}%` : "–", started: k.byMae,
-            merged: k.prs.merged, time: k.seconds ? hours(k.seconds) : "–", used: k.cost ? money(k.cost) : "–",
+            merged: k.prs.merged, time: k.seconds ? hours(k.seconds) : "–", used: k.cost ? moneyShort(k.cost, k.guessed) : "–",
           }))} />
         </>
       )}

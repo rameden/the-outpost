@@ -293,6 +293,26 @@ test("with your usage limit used up it calls no model, and still reports", async
   assert.deepEqual(next.tidied, ["agent:scout"]);
 });
 
+test("a weekly limit on the one model small jobs go to drafts no tidies, and one on another model holds nothing back", async (t) => {
+  const { noteRateLimit, resetLimitsForTests } = await import("../../stores/limits.store.ts");
+  const { CAMP_RUNTIME } = process.env;
+  t.after(() => { resetLimitsForTests(); if (CAMP_RUNTIME === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = CAMP_RUNTIME; });
+  process.env.CAMP_RUNTIME = "claude-code"; // the only one with a plan to use up
+  const night = async (type: string) => {
+    empty();
+    writeMemory("scribe", notes("scribe", 4500));
+    resetLimitsForTests();
+    noteRateLimit({ status: "rejected", rateLimitType: type, resetsAt: Math.floor(Date.now() / 1000) + 24 * 3600 });
+    const seen: string[] = [];
+    const record = await N.runNight({ now: at(14, 2), ask: tenthOff(seen, 0.5), report: async () => [], engine: false });
+    return { asked: seen.length, tidied: record.tidied, notes: record.notes };
+  };
+  const held = await night("model:Haiku 5.5");
+  assert.deepEqual([held.asked, held.tidied], [0, []]);
+  assert.match(held.notes.join(" "), /no shorter version was drafted for/);
+  assert.deepEqual(await night("seven_day_opus"), { asked: 1, tidied: ["agent:scribe"], notes: [] });
+});
+
 test("housekeeping is reported and never cleaned, and the same report twice isn't news", async () => {
   empty();
   const found = [{ step: "uploads" as const, title: "delete 3 uploaded files nothing uses any more", count: 3, bytes: 4096, items: ["a.png", "b.png", "c.png"], lost: "The files themselves." }];

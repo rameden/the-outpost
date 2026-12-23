@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText, statusOf } from "../services/api.service.ts";
-import { Banner, ProcChips } from "../parts/parts.tsx";
+import { Banner, Button, ProcChips } from "../parts/parts.tsx";
 import { PROCS_CHANGED } from "../services/bus.service.ts";
 import type { Proc } from "../types/camp.ts";
 
@@ -14,16 +14,28 @@ export const portOf = (p: Pick<Proc, "listening" | "port">) => p.listening ?? p.
 export const procLabel = (p: Pick<Proc, "id" | "command">) => `${p.id}: ${p.command.length > 40 ? `${p.command.slice(0, 39)}…` : p.command}`;
 export const stopProcNow = (id: string) => api<{ proc: Proc }>("/api/term/procs/stop", { id });
 
+// One an outpost that went down left, that isn't known to have gone: why, in the camp's words.
+export type LeftProc = { id: string; command: string; agent: string; note: string };
+
 // What the camp has, kept fresh as processes start and end.
-export function useCrewProcs(): { procs: Proc[]; refresh: () => void } {
+export function useCrewProcs(): { procs: Proc[]; left: LeftProc[]; refresh: () => void } {
   const [procs, setProcs] = useState<Proc[]>([]);
-  const refresh = useCallback(() => { api<{ procs: Proc[] }>("/api/term/procs").then((r) => setProcs(Array.isArray(r.procs) ? r.procs : []), () => { /* not from this machine, or the camp is restarting */ }); }, []);
+  const [left, setLeft] = useState<LeftProc[]>([]);
+  const refresh = useCallback(() => { api<{ procs: Proc[]; left?: LeftProc[] }>("/api/term/procs").then((r) => { setProcs(Array.isArray(r.procs) ? r.procs : []); setLeft(Array.isArray(r.left) ? r.left : []); }, () => { /* not from this machine, or the camp is restarting */ }); }, []);
   useEffect(() => {
     refresh();
     addEventListener(PROCS_CHANGED, refresh);
     return () => removeEventListener(PROCS_CHANGED, refresh);
   }, [refresh]);
-  return { procs, refresh };
+  return { procs, left, refresh };
+}
+
+// What was left running when the outpost went down, over the terminal, until it's gone or you've seen to it.
+export function LeftProcs({ left, onChanged }: { left: LeftProc[]; onChanged: () => void }) {
+  const seen = (id: string) => void api("/api/term/procs/seen", { id }).then(onChanged, onChanged);
+  return <>{left.map((p) => (
+    <Banner key={p.id} tone="wait" title={procLabel(p)} actions={<Button small onClick={() => seen(p.id)}>Take off the list</Button>}>Started by {p.agent}: {p.note}.</Banner>
+  ))}</>;
 }
 
 const EVERY_MS = 1_500;
@@ -110,4 +122,4 @@ export function ProcOutput({ proc, onChanged }: { proc: Proc; onChanged: () => v
   );
 }
 
-const endOf = (p: Proc) => p.why ?? (p.exitCode === null ? "ended" : `exited with code ${p.exitCode}`);
+const endOf = (p: Proc) => (p.why ?? (p.exitCode === null ? "ended" : `exited with code ${p.exitCode}`)) + (p.unstopped ? ", but not all of it would stop" : "");

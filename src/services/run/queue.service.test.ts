@@ -2,12 +2,12 @@
 // chained piece waits for the one it follows, and stopping takes a waiting piece off.
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("queue");
 
-const { enqueue, queuedWork, runningWork, stopWork, isRunning, inFlight, endOf, planStarted, markPlanStarted, queuedJob, threadBusy, followResumed, closeQueue, restoreQueue, onLostSlot } = await import("./queue.service.ts");
+const { enqueue, queuedWork, runningWork, stopWork, isRunning, inFlight, endOf, planStarted, markPlanStarted, queuedJob, threadBusy, followResumed, closeQueue, restoreQueue, onLostSlot, drain, ledBy, sentWork } = await import("./queue.service.ts");
 const { campClosing, markCampClosing } = await import("./oplog.service.ts");
 after(() => markCampClosing(false));
 const { setParallelLimit } = await import("../outposts/settings.service.ts");
@@ -272,6 +272,53 @@ test("U7: a trigger's run waiting in the queue is kept with what it was for, and
   void a;
 });
 
+
+// ---------- A weekly limit on one model ----------
+const { noteRateLimit, resetLimitsForTests, LIMITS_PATH } = await import("../../stores/limits.store.ts");
+const { onEvent } = await import("./events.service.ts");
+const { setAgentSettings } = await import("../outposts/settings.service.ts");
+
+test("work whose own model is at its weekly limit waits, said once, while what's behind it on another model starts", async (t) => {
+  const { CAMP_RUNTIME } = process.env;
+  process.env.CAMP_RUNTIME = "claude-code";
+  const said: string[] = [];
+  const off = onEvent((e) => { if (e.type === "notice" && e.who === "Queue") said.push(e.text); });
+  t.after(() => {
+    off(); rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests(); setAgentSettings("scout", { model: null });
+    if (CAMP_RUNTIME === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = CAMP_RUNTIME;
+  });
+  setParallelLimit(1);
+  noteRateLimit({ status: "rejected", rateLimitType: "seven_day_opus", resetsAt: Math.floor(Date.now() / 1000) + 3 * 24 * 3600 });
+  setAgentSettings("scout", { model: "claude-opus-5-5" });
+  const started: string[] = [];
+  const held = piece("held", started, { model: ledBy("scout") });
+  const goes = piece("goes", started, { model: ledBy("scout", null, "claude-sonnet-5-5") });
+  piece("behind", started, { after: held.w.id });
+  const unnamed = piece("unnamed", started);
+  assert.deepEqual(started, ["goes"], "the one held back keeps nobody's place");
+  await goes.finish();
+  assert.deepEqual(started, ["goes", "unnamed"], "one that names no model waits only for the whole plan");
+  await unnamed.finish();
+  assert.deepEqual(queuedWork().map((w) => w.label), ["held", "behind"], "and what's chained to it still comes after it");
+  assert.equal(said.length, 1, "said once, however often the queue is looked at");
+  assert.match(said[0], /^"held" is waiting: Your Claude plan's weekly Opus limit is used up\. It resets .+ It starts by itself after that\./);
+
+  setAgentSettings("scout", { model: "claude-sonnet-5-5" });
+  drain();
+  assert.deepEqual(started, ["goes", "unnamed", "held"], "given another model, it goes");
+});
+
+test("which model a piece of work is on: what it was given, else the member's own, and none for someone who has left", () => {
+  setAgentSettings("scribe", { model: "claude-haiku-5-5" });
+  assert.equal(ledBy("scribe")(), "claude-haiku-5-5");
+  assert.equal(ledBy("scribe", null, "claude-opus-5-5")(), "claude-opus-5-5");
+  assert.ok(ledBy("quartermaster")());
+  assert.equal(ledBy("nobody-here")(), undefined);
+  setAgentSettings("scribe", { model: null });
+  const sent = (more: object) => sentWork({ kind: "direct", to: "scribe", text: "hello", attachments: [], editable: false, isNew: true, where: { project: "general", links: [] }, ...more } as any, { content: "hello" } as any).model!();
+  assert.equal(sent({}), ledBy("scribe")());
+  assert.equal(sent({ kind: "expedition", to: undefined }), ledBy("quartermaster")());
+});
 
 test("closing stops what's running, empties the queue and says how many of each", async () => {
   setParallelLimit(1);

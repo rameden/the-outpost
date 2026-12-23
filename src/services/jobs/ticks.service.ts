@@ -4,19 +4,21 @@
 import { emit } from "../run/events.service.js";
 import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
 import { campClosing } from "../run/oplog.service.js";
+import { commandsLeft, sweepForeground } from "../run/foreground.service.js";
+import { describeLeft, stillLeft, sweepOrphans } from "../run/procs.service.js";
 import { claimSlot, isDue, loadJobs } from "./jobs.service.js";
-import { cutOffHere, dueJobs, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
+import { cutOffHere, dueJobs, jobModel, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
 import { IDLE_FOR, lastAsked, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
-import { scanUploadRefs } from "../outposts/uploadrefs.service.js";
+import { BUSY, scanFeed } from "../outposts/uploadrefs.service.js";
 import { tidyReports } from "../browser/reportkeeping.service.js";
 import { freshPulls } from "../projects/pulls.service.js";
 import { freshTeamPulls } from "../projects/teampulls.service.js";
 import { markClosedTickets } from "../projects/donechats.service.js";
 import { briefDue, writeBrief } from "../reports/brief.service.js";
-import { debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
-import { applyDue, memoryBrief, proposals } from "../memory/keeping.service.js";
+import { debriefProject, debriefsDue, retrosDue, rulesReportsDue, runDebrief, runRetro, writeRulesReport } from "../reports/reports.service.js";
+import { applyDue, memoryBrief, proposals, sayUnseen } from "../memory/keeping.service.js";
 import { checkpointIndex, flushIndex } from "../memory/searchindex.service.js";
 import { installSkill, pendingDetails } from "../skills/forge.service.js";
 import { curatorTick } from "../skills/curator.service.js";
@@ -25,7 +27,9 @@ import { date } from "../../shared/dates.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { pausedUntil } from "../../stores/limits.store.js";
 import { trimFeed } from "../../stores/feed.store.js";
+import { newlyStuck, type Tidy } from "../../stores/tidysaid.store.js";
 import { failed } from "../../stores/errlog.store.js";
+import { smallHeldUntil } from "../../providers/small.provider.js";
 import { Backoffs } from "../../utils/backoff.js";
 
 const TICK_MS = 30_000;
@@ -101,22 +105,59 @@ export function jobTick() { // (exported for its test)
     for (const due of dueJobs()) {
       if (queuedJob(due.name)) { sayStillGoing(due.name); continue; }
       const claim = claimSlot(due.name);
-      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: claim.slot, steering }) });
+      if (claim) enqueue({ label: `job:${claim.job.name}`, job: claim.slot, model: () => jobModel(claim.job), run: (signal, id, steering) => runJob(claim.job, signal, id, { claimed: claim.slot, steering }) });
     }
   } catch (e: any) {
     failed("scheduled jobs", e); // a timer has nobody to catch for it: one bad tick mustn't end the camp
   }
 }
 
+// What an outpost that went down left running (procs.service.ts, foreground.service.ts), looked at
+// again every minute after server.ts has swept it at start: a stop that didn't take is tried
+// again, and a terminal or a headless run killed meanwhile has left its own. What can't be stopped
+// or told from something else is said in the feed, once for each.
+const leftSaid = new Set<string>();
+export function sayLeftBehind(): void { // (exported for its test)
+  const left = [
+    ...stillLeft().map((k) => ({ key: `${k.id}:${k.pid ?? ""}:${k.fate}`, command: k.command, note: `${describeLeft(k)}. The Terminal pane lists it until it's gone or you take it off` })),
+    ...commandsLeft().map((c) => ({ key: `${c.key}:${c.how}`, command: c.command, note: c.how === "unstopped"
+      ? `it was still running when the outpost restarted, and wouldn't stop: something in its process group (${c.pid}) is still there, and it's tried again every minute`
+      : `it may still be running: the outpost went down with it, and what has its process group's number now (${c.pid}) can't be told from something else, so it has been left alone` })),
+  ];
+  for (const k of left) {
+    if (leftSaid.has(k.key)) continue;
+    leftSaid.add(k.key);
+    emit({ type: "notice", who: "Left running", emoji: "⚠️", depth: 0, text: `${k.command.split("\n")[0]!.slice(0, 120)}: ${k.note}.` });
+  }
+}
+export function startLeftoverSweeps(): void {
+  try { sayLeftBehind(); } catch (e) { failed("saying what was left running", e); } // (the sweeps start whatever it was)
+  setInterval(() => {
+    void Promise.all([sweepOrphans(), sweepForeground()]).then(([procs, commands]) => {
+      const n = procs + commands;
+      if (n) console.log(`🧹 Stopped ${n} process${n === 1 ? "" : "es"} an outpost that went down had left running.`);
+      sayLeftBehind();
+    }).catch((e) => failed("stopping what was left running", e));
+  }, 60_000).unref();
+}
+
+// A clean-up that can't tell what's safe to delete says so in the feed, with the file and why: once,
+// not every day, until it can again or it's another reason. (One that only met a file as it was being
+// written says nothing: the next day's settles it.)
+function sayStuck(tidy: Tidy, why: string | undefined, text: string) {
+  if (why?.includes(BUSY)) return;
+  if (newlyStuck(tidy, why)) emit({ type: "notice", who: "Housekeeping", emoji: "🧹", depth: 0, text });
+}
+
 // Uploads nothing uses any more are deleted once they're as old as you said (Settings → General),
 // a little after start-up and then once a day. Never, unless you set a number of days.
-async function tidyUploads() {
+export async function tidyUploads() {
   const days = uploadKeepDays();
   if (!days) return;
   try {
     const gone = await pruneUploads(days);
     if (gone.batches) console.log(`🧹 Cleared ${gone.files} upload${gone.files === 1 ? "" : "s"} nothing uses any more (older than ${days} days).`);
-    if (gone.unsure) console.error(`⚠️ ${gone.unsure}`);
+    sayStuck("uploads", gone.unsure, `Unused uploads weren't all cleared. ${gone.unsure}`);
   } catch (e: any) { failed("clearing uploads", e); }
 }
 export function startUploadTidy() {
@@ -127,11 +168,11 @@ export function startUploadTidy() {
 // Bug reports this outpost has had for 90 days are deleted, unless a ticket or a conversation still
 // refers to one (reportkeeping.service.ts, which says what went in the feed): a little after
 // start-up and then once a day, and never from inside a save or a listing.
-async function tidyOldReports() {
+export async function tidyOldReports() {
   try {
-    await scanUploadRefs(); // (the feed's archive read a piece at a time, so the sweep has only what's new to read)
+    await scanFeed(); // (the feed and its archive read a piece at a time, so the sweep has only what's new to read)
     const { unsure } = tidyReports();
-    if (unsure) console.log(`🧹 Couldn't work out which bug reports are still referred to, so none was deleted for its age this time: ${unsure}.`);
+    sayStuck("reports", unsure, `Couldn't work out which bug reports are still referred to, so none is deleted for its age until this is put right: ${unsure}.`);
   } catch (e: any) { failed("clearing old bug reports", e); }
 }
 export function startReportTidy() {
@@ -170,10 +211,11 @@ function putOff(key: string, what: string, e: unknown) {
   failed(what, e);
 }
 // The plan's limit running out part-way through a retro or a debrief isn't the work's fault, and
-// neither starts while it's used up: they go on at the reset, with no wait on top. (The brief and
+// neither starts while it's used up: they go on at the reset, with no wait on top. The same for a
+// weekly limit on the one model small jobs go to (small.provider.ts: smallHeldUntil). (The brief and
 // the rules report ask no such leave: they're written during a limit too, so they always wait.)
-function putOffAsked(key: string, what: string, e: unknown) {
-  if (pausedUntil()) failed(what, e);
+function putOffAsked(key: string, what: string, e: unknown, project?: string) {
+  if (smallHeldUntil(project)) failed(what, e);
   else putOff(key, what, e);
 }
 const lessonsLine = (n: number) => (n ? ` ${n} ${n === 1 ? "lesson is" : "lessons are"} waiting for your say in Settings, Memory.` : "");
@@ -185,6 +227,8 @@ export function unaskedTick() { // (exported for its test)
   try {
     // Level-2 memory changes whose 24 hours since you were shown them are up, unless you said no (keeping.service.ts). No model, a few file reads.
     try { applyDue(undefined, { installSkill }); } catch (e) { failed("memory changes due", e); }
+    // And once in the feed, when held ones pile up with nobody to see them.
+    try { sayUnseen(); } catch (e) { failed("memory changes waiting unseen", e); }
     const brief = `brief:${date(new Date())}`;
     if (!briefing && !isPaused() && briefDue() && !unaskedWaits.waiting(brief)) {
       briefing = true;
@@ -195,13 +239,14 @@ export function unaskedTick() { // (exported for its test)
       // (Each of these looks at files of its own: one that can't be read is told of, and the rest still go.)
       let due: ReturnType<typeof retrosDue> = [];
       const key = (r: { id: string; week: string }) => `retro:${r.id}:${r.week}`;
-      try { due = retrosDue().filter((r) => !unaskedWaits.waiting(key(r))); } catch (e) { failed("retro", e); }
+      try { due = retrosDue().filter((r) => !unaskedWaits.waiting(key(r)) && !smallHeldUntil(r.id)); } catch (e) { failed("retro", e); }
       if (due.length) {
         retroing = true;
         void (async () => {
           for (const r of due) {
             if (pausedUntil() || isPaused()) return; // since the last one: the rest are still due after it
-            await runRetro(r.id, r.week).then(() => unaskedWaits.succeeded(key(r)), (e) => putOffAsked(key(r), "retro", e));
+            if (smallHeldUntil(r.id)) continue; // (another project's may go to a model that isn't held)
+            await runRetro(r.id, r.week).then(() => unaskedWaits.succeeded(key(r)), (e) => putOffAsked(key(r), "retro", e, r.id));
           }
         })().finally(() => { retroing = false; });
       }
@@ -217,17 +262,18 @@ export function unaskedTick() { // (exported for its test)
     if (!debriefing && !pausedUntil() && !isPaused()) {
       const id = (d: { key: string; tracker?: string }) => `debrief:${d.tracker ?? ""}:${d.key}`;
       let due: ReturnType<typeof debriefsDue> = [];
-      try { due = debriefsDue().filter((d) => !unaskedWaits.waiting(id(d))); } catch (e) { failed("debriefs", e); }
+      try { due = debriefsDue().filter((d) => !unaskedWaits.waiting(id(d)) && !smallHeldUntil(debriefProject(d))); } catch (e) { failed("debriefs", e); }
       if (due.length) {
         debriefing = true;
         void (async () => {
           for (const one of due) {
             if (pausedUntil() || isPaused()) return;
+            if (smallHeldUntil(debriefProject(one))) continue;
             try {
               const d = await runDebrief(one.key, undefined, undefined, one.tracker);
               unaskedWaits.succeeded(id(one));
               emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${one.key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
-            } catch (e: any) { putOffAsked(id(one), `debrief ${one.key}`, e); }
+            } catch (e: any) { putOffAsked(id(one), `debrief ${one.key}`, e, debriefProject(one)); }
           }
         })().finally(() => { debriefing = false; });
       }

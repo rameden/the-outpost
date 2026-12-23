@@ -14,7 +14,7 @@ const server = http.createServer((_req, res) => {
   res.end(JSON.stringify(offered ? { data, has_more: false, first_id: data[0]?.id ?? null, last_id: data.at(-1)?.id ?? null } : {}));
 });
 process.env.ANTHROPIC_BASE_URL = await listenLocally(server);
-const { claudeModels, resolveModel } = await import("./models.provider.ts");
+const { claudeModels, modelFor, resolveModel } = await import("./models.provider.ts");
 const { setAgentSettings } = await import("../services/outposts/settings.service.ts");
 const { ROSTER } = await import("../config/roster.ts");
 const { rl } = await import("../tools/tools.tool.ts");
@@ -42,4 +42,17 @@ test("a model you picked yourself is never swapped, and the rest of the crew's d
   assert.equal(await wizardWith(["claude-opus-5-5", "claude-sonnet-5-5"]), "claude-opus-5-6");
   setAgentSettings("wizard", { model: null });
   for (const id of ["scout", "scribe", "artificer", "warden"]) assert.equal(resolveModel(ROSTER[id]).model, "claude-sonnet-5-5", id);
+});
+
+test("the model work will run on is known before it starts: its own, else the project's, else yours, else the default", async () => {
+  const { addProject, updateProject } = await import("../services/projects/conversations.service.ts");
+  const project = addProject("Lanterns").id;
+  assert.equal(modelFor(ROSTER.scout, { project }), resolveModel(ROSTER.scout).model);
+  setAgentSettings("scout", { model: "claude-opus-5-5" });
+  assert.equal(modelFor(ROSTER.scout, { project }), "claude-opus-5-5");
+  updateProject(project, { settings: { agents: { scout: { model: "claude-haiku-5-5" } } } });
+  assert.equal(modelFor(ROSTER.scout, { project }), "claude-haiku-5-5");
+  assert.equal(modelFor(ROSTER.scout), "claude-opus-5-5", "elsewhere it's still yours");
+  assert.equal(modelFor(ROSTER.scout, { project, run: "claude-sonnet-5-5" }), "claude-sonnet-5-5");
+  setAgentSettings("scout", { model: null });
 });

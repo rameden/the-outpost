@@ -4,7 +4,7 @@
 // checked by itself.
 
 import { statusLine, type CrewStatus, type QuestOut } from "../feed/reducer.ts";
-import { money, plural, took } from "../utils/format.ts";
+import { plural, took, moneyShort } from "../utils/format.ts";
 import type { CampState } from "../types/camp.ts";
 
 import { w } from "../utils/words.ts";
@@ -43,13 +43,14 @@ export function arc(r: number, share: number): string {
   const a = s * 2 * Math.PI;
   return `M0 ${(-r).toFixed(2)}A${r} ${r} 0 ${s > 0.5 ? 1 : 0} 1 ${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
 }
-type Spend = { today: number; byAgent?: Record<string, number> } | null | undefined;
+type Spend = { today: number; byAgent?: Record<string, number>; guessed?: { byAgent?: Record<string, number> } } | null | undefined;
 // What one of the crew has cost today, and what share of the camp's day that is.
-export function spendOf(spend: Spend, name: string): { cost: number; share: number } {
+export function spendOf(spend: Spend, name: string): { cost: number; share: number; guessed?: number } {
   const cost = spend?.byAgent?.[name] ?? 0;
-  return { cost, share: spend && spend.today > 0 ? Math.min(1, cost / spend.today) : 0 };
+  const guessed = spend?.guessed?.byAgent?.[name];
+  return { cost, share: spend && spend.today > 0 ? Math.min(1, cost / spend.today) : 0, ...(guessed ? { guessed } : {}) };
 }
-export const spendLine = (s: { cost: number; share: number }) => (s.cost > 0 ? `${money(s.cost)} · ${Math.round(s.share * 100)}% of the ${w("camp")}'s day` : "Nothing yet");
+export const spendLine = (s: { cost: number; share: number; guessed?: number }) => (s.cost > 0 ? `${moneyShort(s.cost, s.guessed)} · ${Math.round(s.share * 100)}% of the ${w("camp")}'s day` : "Nothing yet");
 // The plan limit that's nearest to full (the sun's gauge), if the camp is on a plan that has them.
 export function tightest(limits: { label?: string; type: string; utilization?: number }[] | null | undefined): { label: string; used: number } | null {
   const known = (limits ?? []).filter((l) => typeof l.utilization === "number");

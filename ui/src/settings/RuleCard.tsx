@@ -79,36 +79,38 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
         </>}>
         <PlateBody>
           <div className="mem-card">
-            <p className="pc-meta">{p.name}{p.to && <> to {p.toName === "everyone" ? "everyone's rules" : `${p.toName}'s rules`}</>}{p.by && <> · proposed by {BY[p.by] ?? p.by}</>}</p>
-            {writes && p.before.length > 0 ? (
-              // A rewrite of rules already in force: shown as a diff against them.
-              <div className="rule-side">
-                <DraftDiff before={p.before.join("\n")} text={text} onText={setText} name={p.name} field="The rule" rows={2} />
-                <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
-              </div>
-            ) : (
-              <>
-                {p.before.length > 0 && side(p.before.length > 1 ? "The rules now" : "The rule now", <ul className="rule-before">{p.before.map((b, i) => <li key={i}>{b}</li>)}</ul>)}
-                {side(p.change === "retire" ? "After" : p.change === "add" ? "The rule" : "Becomes", writes ? (
-                  <>
-                    <TextArea rows={2} value={text} aria-label="The rule" onChange={(ev) => setText(ev.target.value)} />
-                    <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
-                  </>
-                ) : p.change === "retire" ? <p className="rule-gone">No longer loaded. It waits a week in the archive in case it's needed again.</p>
-                  : <p className="rule-after">{p.after}</p>)}
-              </>
-            )}
-            {writes && (
-              <Field label={<>Why <span className="pc-meta">(shown here, never in a prompt)</span></>}>
-                <Input type="text" value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder="The reason for it, in a sentence" />
-              </Field>
-            )}
-            {p.change === "retire" && p.rules?.length === 1 && <NeverRetire id={p.rules[0]} on={false} then={() => settle("dismiss", "You marked it never to retire on its own.")} />}
-            {p.reason && <p className="mem-wait-note">Why {p.change === "trade" ? "retire the old one" : p.change === "reword" ? "reword it" : "retire it"}: {p.reason}</p>}
-            {!writes && p.why && <p className="mem-wait-note">Its why: {p.why}</p>}
-            {p.skill && side(`${p.change === "split" ? "Approving moves its steps into a skill" : "Approving adds its steps as a skill too"}: ${p.skill.owner}/${p.skill.name}`, <CodeBlock lang="Skill steps">{p.skill.instructions}</CodeBlock>)}
-            {p.replaces.length > 0 && side(p.replaces.length === 1 ? "Approving takes out this note" : `Approving takes out these ${p.replaces.length} notes`,
-              <ul className="mem-left">{p.replaces.map((n, i) => <li key={i}>{n.text} <span className="meta">({whereName(n.where)})</span></li>)}</ul>)}
+            <HoldNote p={p}>
+              <p className="pc-meta">{p.name}{p.to && <> to {p.toName === "everyone" ? "everyone's rules" : `${p.toName}'s rules`}</>}{p.by && <> · proposed by {BY[p.by] ?? p.by}</>}</p>
+              {writes && p.before.length > 0 ? (
+                // A rewrite of rules already in force: shown as a diff against them.
+                <div className="rule-side">
+                  <DraftDiff before={p.before.join("\n")} text={text} onText={setText} name={p.name} field="The rule" rows={2} />
+                  <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
+                </div>
+              ) : (
+                <>
+                  {p.before.length > 0 && side(p.before.length > 1 ? "The rules now" : "The rule now", <ul className="rule-before">{p.before.map((b, i) => <li key={i}>{b}</li>)}</ul>)}
+                  {side(p.change === "retire" ? "After" : p.change === "add" ? "The rule" : "Becomes", writes ? (
+                    <>
+                      <TextArea rows={2} value={text} aria-label="The rule" onChange={(ev) => setText(ev.target.value)} />
+                      <span className={long ? "rule-count over" : "rule-count"}>{text.trim().length} of {RULE_MAX} characters{long && ": a rule is one short line. Put the reason in its why."}</span>
+                    </>
+                  ) : p.change === "retire" ? <p className="rule-gone">No longer loaded. It waits a week in the archive in case it's needed again.</p>
+                    : <p className="rule-after">{p.after}</p>)}
+                </>
+              )}
+              {writes && (
+                <Field label={<>Why <span className="pc-meta">(shown here, never in a prompt)</span></>}>
+                  <Input type="text" value={why} onChange={(ev) => setWhy(ev.target.value)} placeholder="The reason for it, in a sentence" />
+                </Field>
+              )}
+              {p.change === "retire" && p.rules?.length === 1 && <NeverRetire id={p.rules[0]} on={false} then={() => settle("dismiss", "You marked it never to retire on its own.")} />}
+              {p.reason && <p className="mem-wait-note">Why {p.change === "trade" ? "retire the old one" : p.change === "reword" ? "reword it" : "retire it"}: {p.reason}</p>}
+              {!writes && p.why && <p className="mem-wait-note">Its why: {p.why}</p>}
+              {p.skill && side(`${p.change === "split" ? "Approving moves its steps into a skill" : "Approving adds its steps as a skill too"}: ${p.skill.owner}/${p.skill.name}`, <CodeBlock lang="Skill steps">{p.skill.instructions}</CodeBlock>)}
+              {p.replaces.length > 0 && side(p.replaces.length === 1 ? "Approving takes out this note" : `Approving takes out these ${p.replaces.length} notes`,
+                <ul className="mem-left">{p.replaces.map((n, i) => <li key={i}>{n.text} <span className="meta">({whereName(n.where)})</span></li>)}</ul>)}
+            </HoldNote>
             {p.evidence.length > 0 && side("From", (
               <ul className="mem-left rule-evidence">{p.evidence.map((e, i) => (
                 <li key={i}>
@@ -117,7 +119,6 @@ export function RuleCard({ p, refresh }: { p: RuleProposal; refresh: () => void 
                 </li>
               ))}</ul>
             ))}
-            <HoldNote p={p} />
             {failed && <Banner tone="bad" title={failed} />}
           </div>
         </PlateBody>

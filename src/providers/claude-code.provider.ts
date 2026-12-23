@@ -24,11 +24,19 @@ import { campMcp, NOT_RUN_STOPPED, SIDE_BY_SIDE } from "./camptools.provider.js"
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
 import { listener, steerChanges } from "../services/run/context.service.js";
 import { w } from "../services/crew/words.service.js";
-import { costOf } from "../services/run/costs.service.js";
+import { costOf, counted, guessed, guessOf, priceKnown } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, planUsedUpUntil, type UsageWindow } from "../stores/limits.store.js";
 import { zeroUsage as zero } from "../utils/usage.js";
 import { inReply } from "../services/run/replyin.service.js";
 import { leash } from "../utils/leash.js";
+
+// The model a reply is priced as: the one asked for, or the one that answered when no price is known for
+// that (a run that named no model gets Claude Code's own default, and only its replies say which). Before
+// anything has answered, a run that named none is priced as the dearest of the family that default is of.
+export function pricedBy(asked: string, answered?: string): string {
+  if (priceKnown(asked)) return asked;
+  return answered && priceKnown(answered) ? answered : asked || "claude-sonnet-";
+}
 
 const run = promisify(execFile);
 export const LOGIN_HELP = "Run `claude auth login` in a terminal and sign in with your Claude account (Pro or Max), then try again.";
@@ -345,11 +353,11 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   let turnSaw: Seen = {}, endSaw: Seen = {};
   // Usage so far, by model reply (a reply can arrive in several pieces with the same id and usage).
   const replies = new Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>();
-  let spentLive = 0;
+  let spentLive = 0, guessedLive = 0;
   const soFar = () => {
     const usage = zero();
     for (const u of replies.values()) { usage.input += u.input; usage.output += u.output; usage.cacheRead += u.cacheRead; usage.cacheWrite += u.cacheWrite; }
-    return { text, turns: replies.size, usage, costUsd: spentLive, spentLive };
+    return { text, turns: replies.size, usage, costUsd: spentLive, ...guessed(guessedLive), spentLive };
   };
   const noteUsage = (message: any) => {
     const u = message?.usage;
@@ -358,8 +366,9 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     const now = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 };
     replies.set(message.id, now);
     r.onReply?.({ id: message.id, model: message.model, stop: message.stop_reason ?? null, usage: now });
-    const delta = costOf(r.model, now) - (before ? costOf(r.model, before) : 0);
-    if (delta > 0) { spentLive += delta; r.onSpend?.(delta); }
+    const by = pricedBy(r.model, message.model);
+    const delta = costOf(by, now) - (before ? costOf(by, before) : 0);
+    if (delta > 0) { spentLive += delta; guessedLive += guessOf(by, delta); r.onSpend?.(delta); }
     if (r.overBudget?.() && !abort.signal.aborted) { budgetStop = true; abort.abort(); }
   };
   const stopped = (): CliResult => budgetStop
@@ -383,7 +392,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     abort.abort();
   }, quietCheck);
   quietWatch.unref();
-  const quiet = () => failure(new Error(`Claude Code went quiet: nothing came back from the model for ${Math.round(quietLimit / 60_000)} minutes, so this run was ended. Send it again, or reply to carry on from where it stopped.`), soFar());
+  const quiet = () => failure(new Error(`Claude Code went quiet: nothing came back from the model for ${Math.round(quietLimit / 60_000)} minutes, so this run was ended. Send it again, or reply to carry on from where it stopped.`), soFar(), r.model);
   try {
     for await (const m of query({ prompt: prompt(), options })) {
       hear(m);
@@ -465,7 +474,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     // below, so reaching a budget or running out of turns ends the run cleanly, not as a failure.
     // That includes a session that closed after its turn limit when it was asked to carry on.
     resultMsg ??= lastOutOfTurns();
-    if (!resultMsg) throw failure(withStderr(err, stderr), soFar());
+    if (!resultMsg) throw failure(withStderr(err, stderr), soFar(), r.model);
   } finally {
     finished();
     endReply();
@@ -478,7 +487,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   if (wentQuiet) throw quiet();
   if (abort.signal.aborted) return stopped();
   resultMsg ??= lastOutOfTurns();
-  if (!resultMsg) throw failure(new Error("Claude Code ended without a result."), soFar());
+  if (!resultMsg) throw failure(new Error("Claude Code ended without a result."), soFar(), r.model);
   // A streaming session reports usage and turns per turn of its own (one per message it was sent),
   // so a run that carried on adds them up; its cost is a running total, so the last one is the whole.
   const usage = zero();
@@ -491,7 +500,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     usage.cacheWrite += u?.cache_creation_input_tokens ?? 0;
     turns += res.num_turns ?? 0;
   }
-  const base = { turns, usage, costUsd: resultMsg.total_cost_usd ?? spentLive, spentLive };
+  const base = { turns, usage, costUsd: resultMsg.total_cost_usd ?? spentLive, ...guessed(resultMsg.total_cost_usd == null ? guessedLive : 0), spentLive };
   const end = endOf(resultMsg, endSaw);
   if (end === "done") return { ...base, status: "done", text: (("result" in resultMsg && resultMsg.result) || text).trim() };
   if (end === "out_of_turns") return { ...base, status: "out_of_turns", said: text, text }; // agent.service.ts adds the note
@@ -499,9 +508,9 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   if (end === "refused") return { ...base, status: "refused", said: text, text: text + "\n\n[Stopped: the model declined this request.]" };
   if (end === "cut_off") return { ...base, status: "cut_off", said: text, text: text + "\n\n[Stopped: the model reached its token limit before it finished. Reply to carry on from here.]" };
   if (end === "full") return { ...base, status: "cut_off", said: text, text: text + "\n\n[Stopped: the conversation filled the model's context window. Reply to carry on from here.]" };
-  if (end !== "error") throw failure(new Error(`Claude Code stopped for a reason this run doesn't handle (${end.unknown}).`), { ...base, text });
+  if (end !== "error") throw failure(new Error(`Claude Code stopped for a reason this run doesn't handle (${end.unknown}).`), { ...base, text }, r.model);
   const why = ("errors" in resultMsg ? resultMsg.errors : []).join("; ") || ("result" in resultMsg && resultMsg.result) || resultMsg.subtype;
-  throw failure(new Error(`Claude Code stopped with an error: ${why}`), { ...base, text });
+  throw failure(new Error(`Claude Code stopped with an error: ${why}`), { ...base, text }, r.model);
 }
 
 // ---------- How a session ended ----------
@@ -531,9 +540,10 @@ export function endOf(res: Ending, saw: Seen = {}): "done" | "refused" | "cut_of
 }
 
 // If the plan's usage limit is why it failed, say that (and when it resets) instead of a raw error.
-function failure(err: any, partial: CliFailure["partial"]): CliFailure {
-  const until = pausedUntil();
-  const e: CliFailure = until ? new Error(pauseMessage(until)) : err instanceof Error ? err : new Error(String(err));
+// (model: the one it ran on, whose own weekly limit may be what's used up.)
+function failure(err: any, partial: CliFailure["partial"], model: string): CliFailure {
+  const until = pausedUntil(Date.now(), model);
+  const e: CliFailure = until ? new Error(pauseMessage(until, model)) : err instanceof Error ? err : new Error(String(err));
   e.partial = partial;
   return e;
 }
@@ -554,7 +564,8 @@ function failure(err: any, partial: CliFailure["partial"]): CliFailure {
 // What's left is the model's first byte, about 0.7 s, and its call, about 0.15 s.
 // It ends as soon as the call has been carried out (ask.end), with no second reply, and at once at
 // the plan's usage limit, with what that says: nothing is carried out.
-export type OneCall = { model: string; system: string; tools: Tool[] };
+// thinkingOff: whether the model takes thinking off (small.provider.ts, thinksHow).
+export type OneCall = { model: string; system: string; tools: Tool[]; thinkingOff: boolean };
 export type OneCallAsk = {
   task: string;
   signal: AbortSignal;                         // cancelled, or the call is done: the session ends
@@ -562,7 +573,7 @@ export type OneCallAsk = {
   onTool: (name: string, input: unknown) => void;
   onFirstByte?: () => void;                    // the model's reply has begun
 };
-export type OneCallResult = { text: string; usage: CliUsage; costUsd: number; warm: boolean };
+export type OneCallResult = { text: string; usage: CliUsage; costUsd: number; guessedUsd?: number; warm: boolean };
 // The plan is used up: limit is when it resets (ms), or true when Claude Code didn't say.
 export type OneCallLimit = CliFailure & { limit: number | true };
 const oneLineOf = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 160);
@@ -572,12 +583,14 @@ export const NO_THINKING_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_THINKING: "1",
   CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ thinking: { type: "disabled" } }),
 };
-const ONE_CALL_ENV: Record<string, string> = {
+// A model that always thinks refuses a request that says not to, and some of those refuse a forced call
+// as well: it's asked for little effort, and left to make the call itself (the prompt asks for one).
+const oneCallEnv = (thinkingOff: boolean): Record<string, string> => ({
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   ENABLE_TOOL_SEARCH: "false",
-  CLAUDE_CODE_DISABLE_THINKING: "1",
-  CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ thinking: { type: "disabled" }, tool_choice: { type: "any", disable_parallel_tool_use: true } }),
-};
+  ...(thinkingOff ? { CLAUDE_CODE_DISABLE_THINKING: "1" } : {}),
+  CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ ...(thinkingOff ? { thinking: { type: "disabled" } } : {}), tool_choice: { type: thinkingOff ? "any" : "auto", disable_parallel_tool_use: true } }),
+});
 
 type Warm = { query(prompt: AsyncIterable<SDKUserMessage>): AsyncIterable<SDKMessage> & { close?: () => void }; close(): void };
 type StartFn = (p: { options: Options }) => Promise<Warm>;
@@ -600,7 +613,8 @@ function oneCallOptions(o: OneCall, turn: () => (<R>(fn: () => R) => R) | null, 
     persistSession: false,
     includePartialMessages: true,
     maxTurns: 1,
-    env: { ...cliEnv(), ...ONE_CALL_ENV },
+    ...(o.thinkingOff ? {} : { effort: "low" as const }),
+    env: { ...cliEnv(), ...oneCallEnv(o.thinkingOff) },
   };
 }
 
@@ -667,14 +681,16 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
   let text = "", costUsd = 0, said = "";
   const usage = zero();
   const replies = new Map<string, CliUsage>();
+  let by: string | undefined; // the model that answered, as its replies name it
   const total = () => { const u = zero(); for (const r of replies.values()) { u.input += r.input; u.output += r.output; u.cacheRead += r.cacheRead; u.cacheWrite += r.cacheWrite; } return u; };
-  const spent = () => [...replies.values()].reduce((usd, u) => usd + costOf(o.model, u), 0); // reply by reply: a price can go up with a prompt's length
-  const partial = () => ({ text, turns: replies.size, usage: total(), costUsd: costUsd || spent(), spentLive: 0 });
+  const spent = () => [...replies.values()].reduce((usd, u) => usd + costOf(pricedBy(o.model, by), u), 0); // reply by reply: a price can go up with a prompt's length
+  const cost = () => (costUsd ? { costUsd } : counted(pricedBy(o.model, by), spent()));
+  const partial = () => ({ text, turns: replies.size, usage: total(), ...cost(), spentLive: 0 });
   // At the plan's usage limit: said as the outpost says it, with when it resets if that's known.
   const limit = (fallback?: string): OneCallLimit | null => {
-    const until = planUsedUpUntil();
+    const until = planUsedUpUntil(Date.now(), o.model);
     if (!until && !fallback) return null;
-    const e = new Error(until ? pauseMessage(until) : `Your Claude plan's usage limit is used up (Claude Code said: ${oneLineOf(fallback!)}).`) as OneCallLimit;
+    const e = new Error(until ? pauseMessage(until, o.model) : `Your Claude plan's usage limit is used up (Claude Code said: ${oneLineOf(fallback!)}).`) as OneCallLimit;
     e.partial = partial();
     e.limit = until ?? true;
     return e;
@@ -694,6 +710,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
       } else if (m.type === "assistant" && !m.parent_tool_use_id) {
         const blocks = (m.message.content ?? []) as any[];
         const u = (m.message as any).usage;
+        by = m.message.model ?? by;
         if (m.message.id && u) replies.set(m.message.id, { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 });
         for (const b of blocks) {
           if (b.type === "text" && b.text.trim()) text = b.text.trim();
@@ -705,7 +722,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
           const why = ("errors" in m ? m.errors : []).join("; ") || ("result" in m && m.result) || m.subtype;
           const no = limit(said === "rate_limit" ? String(why) : undefined);
           if (no) throw no;
-          throw failure(new Error(`Claude Code stopped with an error: ${why}`), partial());
+          throw failure(new Error(`Claude Code stopped with an error: ${why}`), partial(), o.model);
         }
         return;
       }
@@ -720,14 +737,14 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
     await Promise.race([reading, stopped]);
   } catch (err: any) {
     if (err?.partial) throw err;
-    if (!o.signal.aborted) throw failure(withStderr(err, stderr), partial());
+    if (!o.signal.aborted) throw failure(withStderr(err, stderr), partial(), o.model);
   } finally {
     o.signal.removeEventListener("abort", end);
     end();
     void refreshPlanUsage(); // it used some of your plan: read how full its windows are now
   }
   Object.assign(usage, total());
-  return { text, usage, costUsd: costUsd || spent(), warm: !!got };
+  return { text, usage, ...cost(), warm: !!got };
 }
 
 // A single question with no tools (the eval judge, on the subscription). The camp's own small jobs go through small.provider.ts.

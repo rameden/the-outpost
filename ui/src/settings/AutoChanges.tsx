@@ -3,9 +3,9 @@
 // their 24 hours (from when you were first shown them), each with a way to stop it or apply it now; and
 // the kinds and sources that are asking again since you undid or vetoed two of theirs, each with a way
 // to let it act again.
-// HoldNote is the line a waiting card carries when the levels decided on it, and HeldLine a held
-// change in a list: what it is (children) and when it applies. Having either on screen, the whole of it,
-// is what starts its 24 hours.
+// HoldNote goes round what a waiting card says the change is (children) and adds the line it carries
+// when the levels decided on it; HeldLine is a held change in a list: what it is (children) and when it
+// applies. Having either in front of you, the whole of it, is what starts its 24 hours (useShownHeld).
 
 import { useState, type ReactNode } from "react";
 import { api, errorText } from "../services/api.service.ts";
@@ -25,11 +25,10 @@ export function HeldLine({ id, until, says, className, children }: { id: string;
   return <span className={className} ref={line}>{children} <span className="meta">{`${says} ${appliesWhen(until)} unless you say no`}</span></span>;
 }
 
-export function HoldNote({ p }: { p: Proposal }) {
-  const line = useShownHeld<HTMLParagraphElement>(p.id, !!p.hold && !p.hold.until);
-  if (p.hold) return <p className="mem-wait-note upkeep-hold" ref={line}>Applies on its own {appliesWhen(p.hold.until)} unless you turn it down ({p.hold.why}).</p>;
-  if (p.mark && p.level === 3 && p.levelWhy) return <p className="mem-wait-note">Put to you because {p.levelWhy}.</p>;
-  return null;
+export function HoldNote({ p, children }: { p: Proposal; children: ReactNode }) {
+  const whole = useShownHeld<HTMLDivElement>(p.id, !!p.hold && !p.hold.until);
+  if (p.hold) return <div className="mem-card" ref={whole}>{children}<p className="mem-wait-note upkeep-hold">Applies on its own {appliesWhen(p.hold.until)} unless you turn it down ({p.hold.why}).</p></div>;
+  return <>{children}{p.mark && p.level === 3 && p.levelWhy && <p className="mem-wait-note">Put to you because {p.levelWhy}.</p>}</>;
 }
 
 export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => void }) {
@@ -41,10 +40,10 @@ export function AutoChanges({ auto, refresh }: { auto?: Auto; refresh: () => voi
     try { await api(path, body); } catch (e) { setError(errorText(e)); }
     setBusy(""); refresh();
   };
-  const live = auto.changes.filter((c) => !c.undone).length;
+  const live = auto.changes.filter((c) => !c.undone).length, unseen = auto.held.filter((h) => !h.until).length;
   return (
     <section className="upkeep-strip" aria-label="Changed on its own">
-      <SettingsSub>Changed on its own <span className="meta">last 7 days{live ? ` · ${live}` : ""}</span></SettingsSub>
+      <SettingsSub>Changed on its own <span className="meta">last 7 days{live ? ` · ${live}` : ""}{unseen ? ` · ${unseen} waiting for you to see ${unseen === 1 ? "it" : "them"}` : ""}</span></SettingsSub>
       {auto.setting === "off" && <SettingsNote>Changes on their own are off in Settings → Memory: everything asks you.</SettingsNote>}
       {auto.breakers.length > 0 && (
         <ul className="upkeep-list" aria-label="Asking again">

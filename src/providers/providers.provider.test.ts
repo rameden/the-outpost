@@ -26,6 +26,9 @@ type Said = { text?: string; think?: string; calls?: { name: string; args: strin
   broke?: unknown; wrapped?: true; groq?: true; sealed?: string; incomplete?: string; refusal?: string; cut?: true };
 let say: (body: any) => Said = () => ({ text: "ok" });
 const seen: { path: string; auth: string; body: any }[] = [];
+// A small job's request (no tools, "quick"), as small.provider.ts sends it.
+const smallAsk = async (provider: string, model: string, maxTokens = 1500) =>
+  (await import("./providers.provider.ts")).providerChat({ provider, model, system: "S", messages: [{ role: "user", content: "name this" }], maxTokens, quick: true });
 let models: any = { data: [{ id: "llama-fast", name: "Llama Fast" }, { id: "text-embedding-1" }, { id: "whisper-large" }] };
 const provider = http.createServer((req, res) => {
   let raw = "";
@@ -657,7 +660,7 @@ test("DeepSeek: its thinking goes back with every later request, small jobs skip
   assert.deepEqual([seen.at(-1)!.body.model, seen.at(-1)!.body.max_tokens, seen.at(-1)!.body.thinking], ["deepseek-flash", 40, { type: "disabled" }]);
   setSmallModel(null);
   say = () => ({ text: "ok" });
-  await p.providerAsk({ provider: "groq", model: "llama-fast" }, "S", "x");
+  await smallAsk("groq", "llama-fast");
   assert.equal(seen.at(-1)!.body.thinking, undefined, "a provider that doesn't think isn't told anything");
 
   // A picture: shown to the model that takes images, named in words to the one that's text only.
@@ -730,12 +733,12 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
     [["low", "medium", "high"], ["low", "medium", "high", "xhigh"], [], ["low", "medium", "high"], [], []]);
   assert.deepEqual((await listModels()).models.find((m) => m.id === "openai:gpt-5")?.efforts, ["low", "medium", "high"], "the pickers offer its levels");
   // A small job on a reasoning model: think briefly, with room to.
-  await p.providerAsk({ provider: "openai", model: "gpt-5-mini" }, "S", "name this", 40);
+  await smallAsk("openai", "gpt-5-mini", 40);
   assert.deepEqual([seen.at(-1)!.body.max_completion_tokens, seen.at(-1)!.body.reasoning_effort, seen.at(-1)!.body.thinking], [2048, "low", undefined]);
-  await p.providerAsk({ provider: "openai", model: "gpt-4o" }, "S", "name this", 40);
+  await smallAsk("openai", "gpt-4o", 40);
   assert.deepEqual([seen.at(-1)!.body.max_completion_tokens, seen.at(-1)!.body.reasoning_effort], [40, undefined], "one that doesn't reason is asked as usual");
   // Other providers still get max_tokens.
-  await p.providerAsk({ provider: "groq", model: "llama-fast" }, "S", "x", 40);
+  await smallAsk("groq", "llama-fast", 40);
   assert.deepEqual([seen.at(-1)!.body.max_tokens, seen.at(-1)!.body.max_completion_tokens], [40, undefined]);
 
   // No credit left isn't a rate limit to wait out.
@@ -781,7 +784,7 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
   say = () => ({ text: "Done." });
   await work("gpt-6.1-terra");
   assert.equal(seen.at(-1)!.path, "/responses");
-  await p.providerAsk({ provider: "openai", model: "gpt-6.1-terra" }, "S", "name this", 40);
+  await smallAsk("openai", "gpt-6.1-terra", 40);
   assert.deepEqual([seen.at(-1)!.path, seen.at(-1)!.body.reasoning_effort], ["/chat/completions", "low"], "a small job without tools stays on chat completions");
   assert.deepEqual(["openai:gpt-6.2-astra", "openai:gpt-6.2-sol", "openai:gpt-6-luna", "openai:gpt-5.6-luna"].map(tierOf), ["open-strong", "open-strong", "open-fast", "open-fast"]);
   assert.equal(PROVIDER_CAPS.openai.tools, undefined, "every OpenAI model calls tools, one way or another");

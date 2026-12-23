@@ -26,11 +26,12 @@ import { join } from "node:path";
 import { archiveSize } from "../../stores/archive.store.js";
 import { readJsonl, writeAtomic } from "../../utils/atomic.js";
 import { usd } from "../run/costs.service.js";
+import { guessNote } from "../../shared/guess.js";
 import { currentName } from "../crew/crew.service.js";
 import { allFeedback, type Feedback } from "../memory/feedback.service.js";
 import { flat } from "../../utils/helpers.js";
 import { plural as count } from "../../utils/text.js";
-import { allQuests, isSmall, isWork, questCost, QUEST_LOG_PATH, type QuestEntry } from "../../stores/questlog.store.js";
+import { allQuests, isSmall, isWork, questCost, QUEST_LOG_PATH, withGuess, type QuestEntry } from "../../stores/questlog.store.js";
 import { ERRORS_PATH } from "../../stores/errlog.store.js";
 import { CAPTURED_DIR } from "./promote.service.js"; // one folder per captured case, each with a case.json
 import { SIGNALS_PATH } from "../../stores/signals.store.js";
@@ -114,6 +115,7 @@ export type Run = {
   status: string;        // how the lead's run ended (or the last line's, when there's no lead)
   cost: number;          // everyone's, added up
   estimated: number;     // how much of that is an estimate for work done on your Claude subscription
+  guessed: number;       // how much of it is on a model whose price wasn't known (costs.service.ts)
   turns: number;         // everyone's, added up
   seconds: number;       // the lead's time (the crew's is inside it)
   started: number;
@@ -128,6 +130,7 @@ const isLead = (q: QuestEntry) => q.kind === "expedition" || q.kind === "job";
 const costOfLine = (q: QuestEntry) => { try { const c = questCost(q); return Number.isFinite(c) ? c : 0; } catch { return 0; } };
 const costOfLines = (lines: QuestEntry[]) => lines.reduce((sum, q) => sum + costOfLine(q), 0);
 const estimatedOf = (lines: QuestEntry[]) => costOfLines(lines.filter((q) => q.runtime === "claude-code"));
+const guessedOf = (lines: QuestEntry[]) => lines.reduce((sum, q) => sum + (Number(q.guessedUsd) || 0), 0);
 const names = (list: string[]) => (list.length <= 1 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 
 // small: the camp's own small jobs done for the run, which add to what it cost and nothing else.
@@ -152,6 +155,7 @@ function runOf(lines: QuestEntry[], rated: Map<string, Feedback>, small: QuestEn
     status: String(last.status ?? "unknown"),
     cost: costOfLines(all),
     estimated: estimatedOf(all),
+    guessed: guessedOf(all),
     turns: lines.reduce((sum, q) => sum + (Number(q.turns) || 0), 0),
     seconds: (leads.length ? leads : lines).reduce((sum, q) => sum + (Number(q.seconds) || 0), 0),
     started: starts.length ? Math.min(...starts) : 0,
@@ -184,7 +188,7 @@ export type Named = { expedition: string; task: string; who: string; run?: Run }
 export type RatedDown = Named & { note?: string; ratedAt: number; earlier: boolean };   // earlier: it ran before this week
 export type Troubled = Named & { trouble: Counts; count: number; said?: string };        // said: what you wrote when you corrected it
 export type Candidate = Named & { why: string; score: number };
-export type Build = { commit: string; runs: number; done: number; cost: number; turns: number; down: number; edited: number; errors: number };
+export type Build = { commit: string; runs: number; done: number; cost: number; guessed: number; turns: number; down: number; edited: number; errors: number };
 export type ErrorKind = { source: string; message: string; count: number; last: number };
 
 export type WeeklyReview = {
@@ -194,7 +198,7 @@ export type WeeklyReview = {
   totals: {
     runs: number; jobs: number;
     byStatus: Record<string, number>;
-    cost: number; estimated: number; turns: number; seconds: number;
+    cost: number; estimated: number; guessed: number; turns: number; seconds: number;
     small: number;                               // how much of the cost was the camp's own small jobs that were for no run (ideas, tidying notes, the brief)
     up: number; down: number; unrated: number;   // of this week's runs (a scheduled job can't be rated, so it's in none of these)
   };
@@ -263,6 +267,7 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
   const totals = {
     runs: runs.length, jobs: runs.length - asked.length, byStatus,
     cost: runs.reduce((s, r) => s + r.cost, 0) + costOfLines(small), estimated: runs.reduce((s, r) => s + r.estimated, 0) + estimatedOf(small),
+    guessed: runs.reduce((s, r) => s + r.guessed, 0) + guessedOf(small),
     small: costOfLines(small),
     turns: runs.reduce((s, r) => s + r.turns, 0), seconds: runs.reduce((s, r) => s + r.seconds, 0),
     up: asked.filter((r) => r.rating === "up").length, down: asked.filter((r) => r.rating === "down").length,
@@ -333,8 +338,8 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
   for (const r of [...runs].sort((a, b) => a.ended - b.ended)) {
     const commit = r.commit ? baseCommit(r.commit) : "";
     let b = buildOf.get(commit);
-    if (!b) buildOf.set(commit, (b = { commit, runs: 0, done: 0, cost: 0, turns: 0, down: 0, edited: 0, errors: commit ? errorsOn.get(commit) ?? 0 : 0 }));
-    b.runs++; b.cost += r.cost; b.turns += r.turns;
+    if (!b) buildOf.set(commit, (b = { commit, runs: 0, done: 0, cost: 0, guessed: 0, turns: 0, down: 0, edited: 0, errors: commit ? errorsOn.get(commit) ?? 0 : 0 }));
+    b.runs++; b.cost += r.cost; b.guessed += r.guessed; b.turns += r.turns;
     if (r.status === "done") b.done++;
     if (r.rating === "down") b.down++;
     if (r.commit?.includes("+")) b.edited++;
@@ -369,7 +374,7 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
     if (t.steered) why.push([1, "you steered it while it ran"]);
     if (t.plan_edited) why.push([1, "you changed its plan"]);
     if (!why.length || f?.rating === "up") return null;
-    if (who.run && dear.has(id)) why.push([1, `one of the week's most expensive (${usd(who.run.cost)})`]);
+    if (who.run && dear.has(id)) why.push([1, `one of the week's most expensive (${usd(who.run.cost)}${who.run.guessed > 0 ? `, ${guessNote(usd(who.run.guessed))}` : ""})`]);
     why.sort((a, b) => b[0] - a[0]);
     return { ...who, why: why.slice(0, 3).map(([, text]) => text).join("; "), score: why.reduce((s, [n]) => s + n, 0) };
   }).filter((c): c is Candidate => c !== null)
@@ -427,7 +432,7 @@ function runLines(n: Named | Run): string[] {
   const run: Run | undefined = "status" in n ? n : n.run;
   const who = n.who || "someone";
   const lines = run
-    ? [`   - ${run.job ? `${who}, scheduled job "${run.job}"` : who}: ${usd(run.cost)}, ${count(run.turns, "turn")}, ${took(run.seconds)}, ${endedAs(run.status)}`]
+    ? [`   - ${run.job ? `${who}, scheduled job "${run.job}"` : who}: ${withGuess(usd(run.cost), run.guessed)}, ${count(run.turns, "turn")}, ${took(run.seconds)}, ${endedAs(run.status)}`]
     : [`   - ${who}: not in the log, so there are no numbers for it`];
   if (n.expedition) lines.push(`   - Run: \`${n.expedition}\``);
   return lines;
@@ -453,7 +458,7 @@ export function renderWeeklyReview(r: WeeklyReview): string {
     section("The week in numbers", [
       `- Runs: ${t.runs}${t.jobs ? ` (${count(t.jobs, "scheduled job")}, ${t.runs - t.jobs} you asked for)` : ""}`,
       `- How they ended: ${ended.join(", ")}`,
-      `- Cost: ${usd(t.cost)}${t.estimated > 0 ? ` (${usd(t.estimated)} of it is an estimate for work done on your Claude subscription, not a bill)` : ""}${t.small > 0 ? `, with ${usd(t.small)} for the camp's own small jobs (tidying notes, ideas, the brief)` : ""}`,
+      `- Cost: ${usd(t.cost)}${t.estimated > 0 ? ` (${usd(t.estimated)} of it is an estimate for work done on your Claude subscription, not a bill)` : ""}${t.guessed > 0 ? ` (${guessNote(usd(t.guessed))})` : ""}${t.small > 0 ? `, with ${usd(t.small)} for the camp's own small jobs (tidying notes, ideas, the brief)` : ""}`,
       `- Turns: ${t.turns}`,
       `- Time working: ${took(t.seconds)}`,
       `- Rated: ${t.up} up, ${t.down} down, ${t.unrated} not rated${t.jobs ? " (scheduled jobs can't be rated)" : ""}`,
@@ -472,7 +477,7 @@ export function renderWeeklyReview(r: WeeklyReview): string {
   // ----- Most expensive, most turns -----
   if (t.runs) {
     section("Most expensive", r.costliest.length
-      ? r.costliest.flatMap((run, i) => [`${i + 1}. ${usd(run.cost)}: ${asRequest(run.task)}`, ...runLines(run)])
+      ? r.costliest.flatMap((run, i) => [`${i + 1}. ${withGuess(usd(run.cost), run.guessed)}: ${asRequest(run.task)}`, ...runLines(run)])
       : ["No run cost anything."]);
     section("Most turns", r.mostTurns.length
       ? r.mostTurns.flatMap((run, i) => [`${i + 1}. ${count(run.turns, "turn")}: ${asRequest(run.task)}`, ...runLines(run)])
@@ -512,7 +517,7 @@ export function renderWeeklyReview(r: WeeklyReview): string {
   // ----- By build -----
   if (r.builds.length) {
     section("By build", r.builds.map((b) =>
-      `- ${b.commit || "Build not recorded"}: ${count(b.runs, "run")}, ${b.done} finished, ${usd(b.cost)} (${usd(b.cost / b.runs)} a run), ${b.down} rated down` +
+      `- ${b.commit || "Build not recorded"}: ${count(b.runs, "run")}, ${b.done} finished, ${usd(b.cost)} (${usd(b.cost / b.runs)} a run${b.guessed > 0 ? `; ${guessNote(usd(b.guessed))}` : ""}), ${b.down} rated down` +
       `${b.commit ? `, ${count(b.errors, "error")}` : ""}${b.edited ? ` (${b.edited} ran with uncommitted edits)` : ""}`));
   }
 

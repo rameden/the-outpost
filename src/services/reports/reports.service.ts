@@ -22,7 +22,7 @@ import { TRACKERS, trackerNamed } from "../integrations/trackers.service.js";
 import { alreadyKept, proposeKeeps } from "../memory/keeping.service.js";
 import { PROJECTS_DIR } from "../projects/projects.service.js";
 import { conversationOf, prStates, pulls as knownPulls, type Pull } from "../projects/pulls.service.js";
-import { isSmall, isWork, questCost, recentQuests, type QuestEntry } from "../../stores/questlog.store.js";
+import { isSmall, isWork, questCost, recentQuests, spendOf, withGuess, type QuestEntry } from "../../stores/questlog.store.js";
 import { ROSTER } from "../../config/roster.js";
 import { drive } from "../outposts/settings.service.js";
 import { allSignals, sendsFindingsBack, signalsBegan } from "../../stores/signals.store.js";
@@ -109,7 +109,7 @@ export function weekFacts(project: Project, week = weekOf()): { week: string; co
   const quests = recentQuests(Number.MAX_SAFE_INTEGER).filter((q) => q.project === project.id && inWeek(q.time));
   const by = new Map<string, { n: number; ok: number }>();
   for (const q of quests) if (isWork(q)) { const who = currentName(q.character), b = by.get(who) ?? { n: 0, ok: 0 }; b.n++; if (q.status === "done") b.ok++; by.set(who, b); }
-  const cost = quests.reduce((s, q) => s + questCost(q), 0);
+  const spent = spendOf(quests);
   const facts = [
     `Project: ${project.name}`,
     `Week: ${weekLabel(week)}`,
@@ -118,7 +118,7 @@ export function weekFacts(project: Project, week = weekOf()): { week: string; co
     blocks.join("\n"),
     "",
     by.size ? `Who worked: ${[...by].map(([who, b]) => `${who} ${b.n} ${b.n === 1 ? "run" : "runs"} (${b.ok} finished)`).join(", ")}` : "",
-    quests.length ? `Estimated cost at API prices: $${cost.toFixed(2)}` : "",
+    quests.length ? `Estimated cost at API prices: ${withGuess(`$${spent.usd.toFixed(2)}`, spent.guessed)}` : "",
   ].filter((l, i, a) => l || a[i - 1]).join("\n").trim();
   return { week, conversations: blocks.length, facts };
 }
@@ -236,13 +236,14 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
   const rounds = turns.filter((t) => spentOn(t.task) === "feedback").length;
 
   // Where the usage went, from the quest log (every model call is logged once).
-  const usage: Record<Spent | "small", { runs: number; cost: number }> = { small: { runs: 0, cost: 0 }, work: { runs: 0, cost: 0 }, review: { runs: 0, cost: 0 }, opinion: { runs: 0, cost: 0 }, fixup: { runs: 0, cost: 0 }, feedback: { runs: 0, cost: 0 }, chronicle: { runs: 0, cost: 0 } };
+  const usage: Record<Spent | "small", { runs: number; cost: number; guessed: number }> = { small: { runs: 0, cost: 0, guessed: 0 }, work: { runs: 0, cost: 0, guessed: 0 }, review: { runs: 0, cost: 0, guessed: 0 }, opinion: { runs: 0, cost: 0, guessed: 0 }, fixup: { runs: 0, cost: 0, guessed: 0 }, feedback: { runs: 0, cost: 0, guessed: 0 }, chronicle: { runs: 0, cost: 0, guessed: 0 } };
   for (const q of recentQuests(Number.MAX_SAFE_INTEGER)) {
     if (q.project !== id || !recent(q.time)) continue;
     const u = usage[isSmall(q) ? "small" : spentOn(q.task)];
-    u.runs++; u.cost += questCost(q);
+    u.runs++; u.cost += questCost(q); u.guessed += q.guessedUsd ?? 0;
   }
   const total = Object.values(usage).reduce((s, u) => s + u.cost, 0);
+  const guessed = Object.values(usage).reduce((s, u) => s + u.guessed, 0); // (how much of it is on a model whose price wasn't known)
   const checking = usage.review.cost + usage.opinion.cost + usage.fixup.cost;
   // Sent back after a failed check: each time on record, and from before that, each fix-up in
   // the quest log (told by its brief). What they used is the quest log's either way (above).
@@ -253,7 +254,7 @@ export function projectPayoff(id: string, days = 30, now = Date.now()) {
   return {
     days,
     conversations: new Set(turns.map((t) => t.thread)).size,
-    usage, total,
+    usage, total, guessed,
     checkingShare: total > 0 ? Math.round((100 * checking) / total) : 0, // percent of usage that went on reviews, second opinions and fix-ups
     reviews: { asked: reviews.length, findings, blockers, sentBack, clean },
     opinions: turns.filter((t) => spentOn(t.task) === "opinion").length,
@@ -320,7 +321,7 @@ export type WeekScore = {
   operating: number;                // percent of what you typed that was running the pipeline
   perTicket: number | null;         // requests a ticket took (the median, over tickets worked on that week)
   crew: { who: string; runs: number; seconds: number }[];
-  seconds: number; cost: number;
+  seconds: number; cost: number; guessed: number; // guessed: how much of the cost is on a model whose price wasn't known
   finished: number | null;          // percent of runs that ended cleanly
   prs: { opened: number; merged: number; rounds: number | null; hoursToMerge: number | null };
   ratings: { up: number; down: number };
@@ -371,7 +372,7 @@ export function scoreboard(o: { project?: string; weeks?: number; now?: Date; pu
       crew: [...crew].map(([who, c]) => ({ who, ...c })).sort((a, b) => b.runs - a.runs),
       // The Quartermaster's own run spans its quests': only expeditions and direct chats are wall-clock time.
       seconds: ran.filter((q) => q.kind !== "quest" || !q.expedition).reduce((n, q) => n + q.seconds, 0),
-      cost: Math.round(logged.reduce((n, q) => n + questCost(q), 0) * 100) / 100,
+      cost: Math.round(spendOf(logged).usd * 100) / 100, guessed: spendOf(logged).guessed,
       finished: ran.length ? Math.round((100 * ran.filter((q) => q.status === "done").length) / ran.length) : null,
       prs: {
         opened: prs.filter((p) => inWeek(p.created)).length, merged: merged.length,
@@ -733,7 +734,7 @@ export type Lesson = { where: string; name: string; text: string };
 // runs: every run in its conversations. asks: the ones you typed. quests: crew sent out. cost: what the quests used.
 // proposed: the lessons put in front of you (ones already kept or already waiting aren't put there twice).
 export type Debrief = { key: string; source: Source; title: string; project?: string; written: string;
-  conversations: number; runs: number; asks: number; quests: number; cost: number;
+  conversations: number; runs: number; asks: number; quests: number; cost: number; guessed?: number;
   well: string[]; better: string[]; proposed: Lesson[] };
 
 export function readDebrief(key: string, tracker?: Tracker): Debrief | null {
@@ -786,7 +787,7 @@ export function workedOn(key: string, tracker?: Tracker): boolean {
 }
 
 // What the record says about the work on one ticket.
-export function debriefFacts(t: Subject): { conversations: number; runs: number; asks: number; quests: number; cost: number; last?: string; running: boolean; facts: string } {
+export function debriefFacts(t: Subject): { conversations: number; runs: number; asks: number; quests: number; cost: number; guessed?: number; last?: string; running: boolean; facts: string } {
   const mine = history().conversations.filter(worksOn(t));
   const ids = new Set(mine.map((c) => c.id));
   const turns = allTurns().filter((x) => ids.has(x.thread));
@@ -797,10 +798,10 @@ export function debriefFacts(t: Subject): { conversations: number; runs: number;
     sent.set(q.expedition, [...(sent.get(q.expedition) ?? []), q]);
   }
   const quests = [...sent.values()].flat();
-  const cost = quests.reduce((s, q) => s + questCost(q), 0);
+  const { usd: cost, guessed } = spendOf(quests);
   const rated = new Map(allFeedback().filter((f) => runs.has(f.expedition)).map((f) => [f.expedition, f]));
   const typed = turns.filter((x) => spentOn(x.task) === "work" && !x.aside && !x.by);
-  const count = { conversations: mine.length, runs: turns.length, asks: typed.length, quests: quests.length, cost, last: turns.at(-1)?.expedition, running: turns.some((x) => x.status === "running") };
+  const count = { conversations: mine.length, runs: turns.length, asks: typed.length, quests: quests.length, cost, ...(guessed > 0 ? { guessed } : {}), last: turns.at(-1)?.expedition, running: turns.some((x) => x.status === "running") };
   if (!turns.length) return { ...count, facts: "" };
 
   const blocks: string[] = [];
@@ -812,7 +813,7 @@ export function debriefFacts(t: Subject): { conversations: number; runs: number;
       lines.push(`  Run ${i + 1} (${x.by ? `started by ${x.by}` : KIND[kind]}; answered by ${who}${x.direct ? ", asked directly" : ""}): ${flat(x.task, kind === "work" ? 400 : 120)}`);
       for (const q of sent.get(x.expedition) ?? []) {
         const moved = q.route && q.route.steps.length > 1 ? `, moved between models ${q.route.steps.length - 1} time(s)` : "";
-        lines.push(`    - ${q.character} sent (${q.model}${q.effort ? `, ${q.effort} effort` : ""}, ${q.turns} turns, ${q.seconds}s, ${money(questCost(q))}${moved}), ended ${q.status.replace(/_/g, " ")}. Brief: ${flat(q.task, 200)} Report: ${flat(q.result, 200)}`);
+        lines.push(`    - ${q.character} sent (${q.model}${q.effort ? `, ${q.effort} effort` : ""}, ${q.turns} turns, ${q.seconds}s, ${withGuess(money(questCost(q)), q.guessedUsd ?? 0)}${moved}), ended ${q.status.replace(/_/g, " ")}. Brief: ${flat(q.task, 200)} Report: ${flat(q.result, 200)}`);
       }
       if (kind === "review" && x.status === "done") { const f = findingsIn(x.reply); lines.push(`    The review found ${f.n} thing(s), ${f.blockers} of them blocking.`); }
       lines.push(`    Ended ${x.status.replace(/_/g, " ")}. Answer: ${flat(x.reply, 300) || "(none)"}`);
@@ -834,7 +835,7 @@ export function debriefFacts(t: Subject): { conversations: number; runs: number;
     `Ticket ${t.key}: ${t.title}`,
     t.criteria.length ? `Done means:\n${t.criteria.map((c) => `- ${c}`).join("\n")}` : "No acceptance criteria are on record for it.",
     "",
-    `The work: ${mine.length} conversation(s), ${turns.length} run(s), ${typed.length} of them typed by the user; ${quests.length} ${quests.length === 1 ? w("quest") : w("quests")} sent, costing ${money(cost)}.`,
+    `The work: ${mine.length} conversation(s), ${turns.length} run(s), ${typed.length} of them typed by the user; ${quests.length} ${quests.length === 1 ? w("quest") : w("quests")} sent, costing ${withGuess(money(cost), guessed)}.`,
     record,
     "",
     prs.length ? `Pull requests:\n${prs.join("\n")}` : "No pull request is on record for it.",
@@ -891,7 +892,7 @@ export async function runDebrief(key: string, ask?: (system: string, prompt: str
   const proposed = (await proposeKeeps(read.lessons.map((l) => ({ where: whereOf(l.for), text: l.text })), f.last, { from: "debrief" }))
     .flatMap((p) => (p.kind === "keep" ? [{ where: p.where, name: p.name, text: p.text }] : []));
   const debrief: Debrief = { key: t.key, source: t.source, title: t.title, ...(t.project ? { project: t.project } : {}), written: new Date().toISOString(),
-    conversations: f.conversations, runs: f.runs, asks: f.asks, quests: f.quests, cost: f.cost, well: read.well, better: read.better, proposed };
+    conversations: f.conversations, runs: f.runs, asks: f.asks, quests: f.quests, cost: f.cost, ...(f.guessed ? { guessed: f.guessed } : {}), well: read.well, better: read.better, proposed };
   mkdirSync(DEBRIEFS_DIR, { recursive: true });
   writeJsonAtomic(debriefFile(t.key, t.source === "linear" ? "linear" : undefined), debrief);
   emit({ type: "changed", what: "tickets" });
@@ -903,6 +904,11 @@ export async function runDebrief(key: string, ask?: (system: string, prompt: str
 // still running on them, and not debriefed before. A Jira or Linear ticket: one whose conversation
 // was last touched in the last week and has a merged pull request.
 export type DueDebrief = { key: string; tracker?: Tracker };
+// The project a due debrief's text comes from (runDebrief asks its model with it): an Outpost ticket's own.
+export const debriefProject = (d: DueDebrief): string | undefined => {
+  const project = d.tracker ? undefined : loadTickets().find((t) => t.key === d.key)?.project;
+  return project && project !== GENERAL && getProject(project) ? project : undefined;
+};
 export function debriefsDue(now = new Date()): DueDebrief[] {
   if (!drive().debrief) return [];
   const recent = (iso: string) => now.getTime() - new Date(iso).getTime() <= DUE_WITHIN;

@@ -3,7 +3,7 @@
 import { emit } from "../services/run/events.service.js";
 import { sandboxAvailable, SANDBOX_NEEDS } from "../services/run/sandbox.service.js";
 import { listModels } from "../providers/models.provider.js";
-import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, forgetShellAllowed, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, phoneSettings, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded } from "../services/outposts/settings.service.js";
+import { budgetUsd, setBudgetUsd, setRuntime, parallelLimit, setParallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, setApprovalLevel, setShellLists, forgetShellAllowed, loosensApproval, loosensShell, setShellReviewer, setPlainApprovals, questLimit, setQuestLimit, QUESTS_MAX, selfEditAllowed, setSelfEdit, autoTitlesOn, setAutoTitles, adhdRepliesOn, setAdhdReplies, fixAttempts, setFixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, setReviewChanges, reviewOtherProviderOn, setReviewOtherProvider, reviewProviders, pickUpMode, setPickUpMode, isPickUpMode, phoneSettings, setPhoneSettings, smallModel, setSmallModel, autoExcluded, setAutoExcluded, setModelPrice, modelPrices } from "../services/outposts/settings.service.js";
 import { claudeLogin } from "../providers/claude-code.provider.js";
 import { forgetRunnerProbes, runnerConfig, runnerModel, type RunnerId } from "../providers/acp.provider.js";
 import { runnerState, runnersState } from "../providers/runners.provider.js";
@@ -12,7 +12,7 @@ import { w as word } from "../services/crew/words.service.js";
 import { drive, setDrive, setCampHooks } from "../services/outposts/settings.service.js";
 import { campHooks, cleanHooks, CAMP_HOOK_EVENTS } from "../services/run/hooks.service.js";
 import { DEFAULT_SERVER, isTopic, ntfyOrigin, phoneConfig } from "../services/integrations/phone.service.js";
-import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider } from "../providers/providers.provider.js";
+import { setAnthropicKey, approveProvider, connectProvider, disconnectProvider, PROVIDERS } from "../providers/providers.provider.js";
 import { connectVoice, disconnectVoice, listVoices, setVoice, speak } from "../services/integrations/voice.service.js";
 import { writeModelGuide } from "../services/routing/modelguide.service.js";
 import { isAutoChoice, POLICY } from "../services/routing/routing.service.js";
@@ -264,6 +264,16 @@ export const settingsRoutes: Route[] = [
     setAutoExcluded(body.model, body.on);
     emit({ type: "changed", what: "settings" });
     return send(res, 200, { ok: true, autoExclude: autoExcluded() });
+  }, { fails: fixableOr(500) }),
+  // What another provider's model costs you, per million tokens ({ model: "groq:kimi-k3", or "groq:" for all of
+  // them, input, output }); input null takes the price back out. Zero and zero is free, so a run's
+  // budget no longer counts it: a runner's models and Claude's aren't priced here.
+  post("/api/providers/price", { model: text, input: sent, output: sent }, ({ res, body }) => {
+    if (!PROVIDERS.some((p) => body.model.startsWith(`${p.id}:`))) throw refuse(400, "Pick a model from a provider you've connected, or all of a provider's.");
+    try { setModelPrice(body.model, body.input === null ? null : { input: body.input, output: body.output }); }
+    catch (e: any) { throw refuse(400, e.message); }
+    emit({ type: "changed", what: "settings" });
+    return send(res, 200, { ok: true, modelPrices: modelPrices() });
   }, { fails: fixableOr(500) }),
 
   // Runners: other companies' coding CLIs (acp.provider.ts). The list says, for each, whether it's

@@ -54,6 +54,7 @@ import { PIN, alike, alikeWords, cleanEntry, fitMemory, parseEntry, undated, wit
 import { likenessTo, pairsByMeaning } from "./meaning.service.js";
 import { jsonIn, today } from "../../utils/helpers.js";
 import { headTail } from "../../utils/text.js";
+import { date } from "../../shared/dates.js";
 import { lossless, specificsOf, type LosslessResult } from "./lossless.service.js";
 import { FROM_SAYS, LEVELS, UNDO_DAYS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
 import { clockNow, leftOf, rightNow, shownBy, tick, wasShown, type Clock, type Instant, type Waiting } from "./vetoclock.service.js";
@@ -1568,14 +1569,17 @@ export function migratePins(): RuleProposal[] {
 // level 3 waits for you, as every proposal did before.
 
 const DAY = 86_400_000;
-function ctxOf(f: AutoFile) {
-  const now = Date.now();
-  const recent = f.changes.filter((c) => !c.dropped && !c.waited && now - Date.parse(c.time) < DAY).length + load().filter((p) => p.hold).length;
-  return { setting: memoryAuto(), decisions: f.decisions, tripped: new Set(f.breakers.map((b) => b.key)), recent };
+// Held changes you haven't been shown: nothing starts their day but being shown, so they can wait for good.
+const unseenIn = (list: Proposal[], clock = clockNow()) => list.filter((p) => p.hold && !wasShown(p.hold, clock));
+// self: the proposal being decided on, which may be held already and isn't one of the others.
+function ctxOf(f: AutoFile, self?: string) {
+  const now = Date.now(), others = load().filter((p) => p.hold && p.id !== self), unseen = unseenIn(others).length, soon = others.length - unseen;
+  const recent = f.changes.filter((c) => !c.dropped && !c.waited && now - Date.parse(c.time) < DAY).length + soon;
+  return { setting: memoryAuto(), decisions: f.decisions, tripped: new Set(f.breakers.map((b) => b.key)), recent, soon, unseen };
 }
 // The level a change would get now.
-export function decide(mark: Mark): { level: Level; why: string } {
-  return levelOf(mark, ctxOf(loadAuto()));
+export function decide(mark: Mark, self?: string): { level: Level; why: string } {
+  return levelOf(mark, ctxOf(loadAuto(), self));
 }
 
 // A saved proposal, through the levels: applied now (1), held for your veto (2), or left for you (3),
@@ -1597,7 +1601,7 @@ export function gateProposal(id: string, mark: Mark, more: Pick<Settle, "install
     }
     // A project's rule with steps always asks, whoever marked it (there are no project skills: they'd be everyone's).
     if (p.kind === "rule" && p.skill && p.place.startsWith("project:")) mark = { ...mark, projectSteps: true };
-    const { level, why } = decide(mark);
+    const { level, why } = decide(mark, id);
     Object.assign(p, { mark, level, levelWhy: why });
     // Its day starts when it's shown to you (markShown), so one that was already waiting out its day keeps where it was.
     if (level === 2) p.hold = { ...p.hold, why };
@@ -1629,15 +1633,19 @@ function diffRules(was: Rule[], now: Rule[]): { before: Rule[]; after: Rule[] } 
   if (!touched.size) return undefined;
   return { before: was.filter((r) => touched.has(r.id)), after: now.filter((r) => touched.has(r.id)) };
 }
+// whole: every word of it, for a change that applies on its own once you've been shown it. What you're
+// shown has to be all of it.
 const quote = (t: string, n = 90) => `"${t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t}"`;
-function saysOf(p: Proposal): string {
-  if (p.kind === "keep") return p.updates ? `Updated ${quote(p.updates, 60)} to ${quote(p.text)}` : `Kept ${quote(p.text)}`;
-  if (p.kind === "merge") return `Merged ${p.lines.length} notes into ${quote(p.text.replace(/\n/g, " · "))}`;
-  if (p.kind === "drop") return `Dropped ${p.notes.length === 1 ? quote(p.notes[0].text, 60) : `${p.notes.length} notes`}: a rule says ${p.notes.length === 1 ? "it" : "them"} (${quote(p.rule.text, 60)})`;
+function saysOf(p: Proposal, whole = false): string {
+  const q = (t: string, n?: number) => quote(t, whole ? Infinity : n);
+  const each = (many: string, texts: string[]) => texts.length === 1 ? q(texts[0], 60) : whole ? `${many}: ${texts.map((t) => q(t)).join(", ")}` : many;
+  if (p.kind === "keep") return p.updates ? `Updated ${q(p.updates, 60)} to ${q(p.text)}` : `Kept ${q(p.text)}`;
+  if (p.kind === "merge") return `Merged ${whole ? each(`${p.lines.length} notes`, p.lines) : `${p.lines.length} notes`} into ${q(p.text.replace(/\n/g, " · "))}`;
+  if (p.kind === "drop") return `Dropped ${each(`${p.notes.length} notes`, p.notes.map((n) => n.text))}: a rule says ${p.notes.length === 1 ? "it" : "them"} (${q(p.rule.text, 60)})`;
   if (p.kind === "tidy") return `Tidied ${p.name}`;
-  if (p.kind === "archive") return `Archived ${p.notes.length === 1 ? quote(p.notes[0].text, 60) : `${p.notes.length} unused notes`}`;
-  const kind = p.mark?.kind;
-  return `${kind ? LEVELS[kind].says : "Changed a rule"}: ${quote(p.after || p.before[0] || "")}`;
+  if (p.kind === "archive") return `Archived ${each(`${p.notes.length} unused notes`, p.notes.map((n) => n.text))}`;
+  const kind = p.mark?.kind, was = whole && p.after ? p.before.filter((t) => t !== p.after) : [];
+  return `${kind ? LEVELS[kind].says : "Changed a rule"}: ${q(p.after || p.before[0] || "")}${was.length ? `, in place of ${was.map((t) => q(t)).join(", ")}` : ""}${whole && p.toName ? `, now in ${p.toName}` : ""}${whole && p.skill ? `, with its steps as the skill ${p.skill.owner}/${p.skill.name} (${p.skill.description})` : ""}`;
 }
 
 // Apply a proposal on its own (level 1 now, or level 2 once its 24 hours are up), and log what it did.
@@ -1931,6 +1939,24 @@ export function markShown(ids: string[], by: "page" | "phone", at: Instant = rig
   });
 }
 
+// Held changes piling up with nobody to see them, as on an outpost whose page is seldom open and that has
+// no phone to tell: the feed says so once, when UNSEEN_SAY of them wait or one has for UNSEEN_DAYS, and not
+// again until none does. Asked every minute (ticks.service.ts).
+export const UNSEEN_SAY = 5, UNSEEN_DAYS = 3;
+export function sayUnseen(now = Date.now()): boolean {
+  const waiting = unseenIn(load()), oldest = Math.min(...waiting.map((p) => Date.parse(p.created) || now));
+  const piling = waiting.length >= UNSEEN_SAY || now - oldest > UNSEEN_DAYS * DAY;
+  if (waiting.length ? !piling || loadAuto().unseenSaid : !loadAuto().unseenSaid) return false;
+  let say = false;
+  changeAuto((f) => {
+    if (!waiting.length) delete f.unseenSaid;
+    else if (!f.unseenSaid) { f.unseenSaid = new Date(now).toISOString(); say = true; }
+  });
+  const one = waiting.length === 1;
+  if (say) emit({ type: "notice", who: "Memory", emoji: "🧠", depth: 0, text: `${waiting.length} ${one ? "change" : "changes"} to memory ${one ? "is" : "are"} waiting for you to see ${one ? "it" : "them"}, the oldest since ${date(oldest)}. ${one ? "It isn't" : "None is"} applied until 24 hours after it's been in front of you: open the Memory page, where you can also apply or stop ${one ? "it" : "each one"} now.` });
+  return say;
+}
+
 // Level-2 changes whose 24 hours are up, applied (each "unvetoed"). One that can't be applied now
 // stays, waiting for you, with the reason on its card. Called every minute (ticks.service.ts), which is
 // also what counts the day (vetoclock.service.ts), with the forge's installSkill for a rule whose steps
@@ -1998,7 +2024,7 @@ export type AutoState = {
   breakers: { key: string; says: string; since: string }[]; // kinds and sources down a level
   trust: { from: KeepFrom; says: string; rate: number; n: number; earned: boolean }[]; // each source's record
 };
-const held = (clock = clockNow()): HeldChange[] => load().filter((p) => p.hold).map((p) => ({ id: p.id, where: p.where, name: p.name, says: saysOf(p).replace(/^(Kept|Updated|Merged|Archived)/, (m) => ({ Kept: "Keep", Updated: "Update", Merged: "Merge", Archived: "Archive" }[m] ?? m)), until: untilOf(p.hold!, clock), why: p.hold!.why }));
+const held = (clock = clockNow()): HeldChange[] => load().filter((p) => p.hold).map((p) => ({ id: p.id, where: p.where, name: p.name, says: saysOf(p, true).replace(/^(Kept|Updated|Merged|Archived)/, (m) => ({ Kept: "Keep", Updated: "Update", Merged: "Merge", Archived: "Archive" }[m] ?? m)), until: untilOf(p.hold!, clock), why: p.hold!.why }));
 const breakerSays = (key: string) => {
   const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
   return kind === "kind" ? `Changes like “${LEVELS[id as AutoKind]?.says ?? id}”` : `Notes from ${FROM_SAYS[id as KeepFrom] ?? id}`;

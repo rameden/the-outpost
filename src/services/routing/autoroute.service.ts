@@ -13,7 +13,7 @@ import { rateOf } from "../run/costs.service.js";
 import { newestOver, trimLog } from "../../stores/archive.store.js";
 import { anthropicKey, providersState, seesByName } from "../../providers/providers.provider.js";
 import { autoExcluded, campRuntime, compactAt, type Effort } from "../outposts/settings.service.js";
-import { pausedUntil } from "../../stores/limits.store.js";
+import { pausedUntil, pauseMessage } from "../../stores/limits.store.js";
 import { verifies } from "../run/oplog.service.js";
 import { AttemptTracker, carried, failureLines, materialChange, priorSuccess, profileTask, repeatedFailureEvidence, selectRoute, showsRisk, type AutoPreference, type ProfileInput } from "./routing.service.js";
 import { POLICY, routeId, type CandidateSnapshot, type Decision, type Estimate, type EstimateOverride, type Evidence, type Health, type Policy, type Route, type TaskFamily, type TaskProfile, type Tier, type Trigger } from "./routing.service.js";
@@ -131,12 +131,17 @@ export function orRefused(snap: CandidateSnapshot, select: () => Decision): Deci
   snap.health = Object.fromEntries(Object.entries(snap.health).filter(([, h]) => !h.refused));
   return select();
 }
-function healthNow(): Record<string, Health> {
+// models: the ones being chosen between, each of which may have a weekly limit of its own.
+function healthNow(models: string[]): Record<string, Health> {
   const out: Record<string, Health> = Object.fromEntries(health);
   // On your subscription the plan's limit is the provider's cooldown.
   if (campRuntime() === "claude-code") {
     const until = pausedUntil(clock());
     if (until) out["provider:anthropic"] = { cooldownUntil: until, reason: "your plan's limit" };
+    for (const m of new Set(models)) {
+      const own = pausedUntil(clock(), m);
+      if (own && own > (until ?? 0) && own > (out[`model:${m}`]?.cooldownUntil ?? 0)) out[`model:${m}`] = { cooldownUntil: own, reason: "your plan's limit on this model", plan: true };
+    }
   }
   return out;
 }
@@ -213,7 +218,7 @@ export function snapshot(models: ModelInfo[], o: { confidential: boolean; budget
     routes,
     ...(Object.keys(unavailable).length ? { unavailable } : {}),
     now: clock(),
-    health: healthNow(),
+    health: healthNow(routes.map((r) => r.model)),
     credentials,
     workspace: { confidential: o.confidential, approvedProviders: approved, exclude: autoExcluded() },
     ...(o.budgetLeftUsd != null ? { budgetLeftUsd: o.budgetLeftUsd } : {}),
@@ -453,6 +458,20 @@ export class TaskRouter {
   }
   // Told once in the conversation, as the task goes on without it; and in full when it can't go on.
   refusalToTell(): string { return this.unsaid.splice(0).join(" "); }
+  // The model it would be on, but for a weekly limit your plan has on that one alone. Said once for each
+  // model in a task: a task moved off a model you'd expect it on otherwise looks like Auto's own choice.
+  private heldUnsaid: string | null = null;
+  private heldSaid = new Set<string>();
+  heldToTell(): string { const s = this.heldUnsaid; this.heldUnsaid = null; return s ?? ""; }
+  private noteHeld(d: Decision, snap: CandidateSnapshot, select: (s: CandidateSnapshot) => Decision) {
+    if (d.kind !== "selected" || !Object.values(snap.health).some((h) => h.plan)) return;
+    const free = select({ ...snap, health: Object.fromEntries(Object.entries(snap.health).filter(([, h]) => !h.plan)) });
+    if (free.kind !== "selected" || free.primary.model === d.primary.model) return;
+    const model = free.primary.model, hold = snap.health[`model:${model}`];
+    if (!hold?.plan || !hold.cooldownUntil || this.heldSaid.has(model)) return;
+    this.heldSaid.add(model);
+    this.heldUnsaid = pauseMessage(hold.cooldownUntil, model);
+  }
   refusalWords(): string { return [...new Set(this.refusals.values())].join(" "); }
 
   // Choose (or keep) a route. historyTokens: what a new route would have to read again.
@@ -461,7 +480,9 @@ export class TaskRouter {
     this.reprofile(requestTokens);
     const snap = snapshot(this.o.models, { confidential: this.o.confidential, budgetLeftUsd: this.o.budgetLeft(), noRunners: !!this.route });
     if (this.refusals.size) snap.unavailable = { ...snap.unavailable, ...Object.fromEntries([...this.refusals.keys()].map((p) => [p, "refused this task"])) };
-    const d = orRefused(snap, () => selectRoute(this.profile, { trigger, incumbent, historyTokens, repeatedFailures: incumbent === this.route?.id ? this.repeated : 0, penalties: this.penalties, evidence, deadlineAt: this.deadlineAt }, snap, routingPolicy(), this.mode));
+    const select = (s: CandidateSnapshot) => selectRoute(this.profile, { trigger, incumbent, historyTokens, repeatedFailures: incumbent === this.route?.id ? this.repeated : 0, penalties: this.penalties, evidence, deadlineAt: this.deadlineAt }, s, routingPolicy(), this.mode);
+    const d = orRefused(snap, () => select(snap));
+    this.noteHeld(d, snap, select);
     logDecision(d, { task: this.o.task, run: this.o.run, agent: this.o.agent, mode: autoMode(this.mode), profile: this.profile, candidates: snap.routes.map((r) => r.id) });
     if (d.kind === "selected") {
       this.chosen.set(d.primary.id, { route: d.primary, difficulty: this.profile.difficulty });
@@ -493,10 +514,10 @@ export class TaskRouter {
     if (!r) return null;
     const size = carried(r, { requestTokens, managedTokens: this.managed(requestTokens) });
     if (size + r.caps.maxOutput > r.caps.contextTokens) return { trigger: "capacity", evidence: `the conversation (~${Math.round(size / 1000)}k tokens) outgrew ${r.model}'s ${Math.round(r.caps.contextTokens / 1000)}k context` };
-    const h = healthNow();
-    const provider = h[`provider:${r.provider}`];
+    const h = healthNow([r.model]);
+    const provider = h[`provider:${r.provider}`], model = h[`model:${r.model}`];
     // (Refused another task: this one is told so itself, if it's still so, when it next asks.)
-    const until = Math.max(h[r.id]?.cooldownUntil ?? 0, provider?.refused ? 0 : provider?.cooldownUntil ?? 0);
+    const until = Math.max(h[r.id]?.cooldownUntil ?? 0, provider?.refused ? 0 : provider?.cooldownUntil ?? 0, model?.refused ? 0 : model?.cooldownUntil ?? 0);
     if (until > clock()) return { trigger: "provider_unavailable", evidence: `${r.model} is cooling down` };
     return null;
   }

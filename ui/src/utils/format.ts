@@ -2,6 +2,7 @@
 
 import { fillWords } from "./words.ts";
 import { date, dateTime, timeOfDay, weekday } from "../../../src/shared/dates.ts";
+import { guessNote } from "../../../src/shared/guess.ts";
 
 export function slug(name: string | undefined | null) { return String(name || "").toLowerCase().replace(/[^a-z]/g, ""); }
 // Crew members you added, by name: the colour you picked for each (the page sets this when the
@@ -146,6 +147,12 @@ export function took(seconds: number) {
 }
 export function kTok(n: number) { return n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n); }
 export const money = (n: number | undefined | null) => (!n ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
+// An amount that may be partly a guess (a model whose price isn't known: src/shared/guess.ts). Spelled out
+// where there's room for it, and in two words in a table or a big figure.
+export const moneySaid = (n: number | undefined | null, part?: number) => (part ? `${money(n)} (${guessNote(money(part))})` : money(n));
+export const moneyShort = (n: number | undefined | null, part?: number) => (part ? `${money(n)} (${part >= (n ?? 0) ? "a guess" : "part guess"})` : money(n));
+// The same, as a line of its own under figures: "It includes a guess: $0.50 on a model…". Nothing when none is.
+export const guessLine = (part?: number) => (part ? `It ${guessNote(money(part))}.` : "");
 // An amount in a given currency (credit from your plan): "$12.40", "€8.00".
 export const cash = (n: number, currency = "USD") => {
   try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(n); } catch { return `${n.toFixed(2)} ${currency}`; }

@@ -5,7 +5,8 @@
 // running run is left alone; and with Velocity off nothing is asked.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
+import { join } from "node:path";
+import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, systemText, type Reply } from "../../../tests/helpers/fake-api.ts";
 
 enterSandbox("velocity-turn");
@@ -46,6 +47,8 @@ const { keepVelocity } = await import("../../stores/velocity.store.ts");
 const { allQuests } = await import("../../stores/questlog.store.ts");
 const { noteRateLimit, resetLimitsForTests } = await import("../../stores/limits.store.ts");
 const { VELOCITY_PHRASES } = await import("../../shared/velocity.fixtures.ts");
+const { useQueryForTests } = await import("../../providers/claude-code.provider.ts");
+const { THINKING_ROOM } = await import("../../providers/small.provider.ts");
 const { rl } = await import("./terminal.service.ts");
 after(async () => { stopWork(); rl.close(); await api.close(); });
 
@@ -84,6 +87,14 @@ test("one request a turn: a tool call forced, one at a time, the five app tools 
   assert.deepEqual([body.system[0].cache_control, body.system[1].cache_control, body.system[2].cache_control], [{ type: "ephemeral" }, { type: "ephemeral" }, undefined], "who they are and the places are cached; what's on screen isn't");
   assert.equal(api.seen.at(-1)!.who, "Outrider");
   assert.deepEqual([r.status, r.tool, r.runtime], ["said", "app_say", "api"]);
+});
+
+test("a turn's thinking is off where the model lets it be, and has room of its own where it doesn't", async () => {
+  const sent = async (model: string) => { keepVelocity({ model }); await asked(said(30)); const b = api.seen.at(-1)!.body; assert.equal(b.model, model); return [b.max_tokens, b.thinking, b.output_config]; };
+  try {
+    assert.deepEqual(await sent("claude-haiku-5-5"), [1024, { type: "disabled" }, undefined]);
+    assert.deepEqual(await sent("claude-opus-5-6"), [1024 + THINKING_ROOM, undefined, { effort: "low" }], "one that always thinks refuses a request that says not to");
+  } finally { keepVelocity({ model: "" }); }
 });
 
 test("23: the launch plan conversation opens in the page", async () => {
@@ -279,7 +290,7 @@ test("a turn past Haiku 5.5's price step is logged at the dearer price: it's one
 });
 
 test("on the Claude plan, a turn holds at a usage limit", async () => {
-  const key = process.env.ANTHROPIC_API_KEY, runtime = process.env.CAMP_RUNTIME;
+  const key = process.env.ANTHROPIC_API_KEY, runtime = process.env.CAMP_RUNTIME, cli = process.env.CLAUDE_CODE_EXECUTABLE;
   delete process.env.ANTHROPIC_API_KEY;
   process.env.CAMP_RUNTIME = "claude-code";
   try {
@@ -288,7 +299,18 @@ test("on the Claude plan, a turn holds at a usage limit", async () => {
     const seen = api.seen.length;
     await assert.rejects(asked(said(23)), /used up[\s\S]*commands it knows by name/);
     assert.equal(api.seen.length, seen);
+    // Another model's weekly limit says nothing about hers: the ask gets as far as Claude Code (a stand-in).
+    resetLimitsForTests();
+    noteRateLimit({ status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: "seven_day_opus" });
+    let reached = 0;
+    process.env.CLAUDE_CODE_EXECUTABLE = join(REPO, "tests/fixtures/fake-claude.sh");
+    useQueryForTests((() => { reached++; throw new Error("the stand-in was asked"); }) as any);
+    const end = await asked(said(23)).then((r) => JSON.stringify(r) ?? "", String);
+    assert.doesNotMatch(end, /used up/);
+    assert.ok(reached > 0);
   } finally {
+    useQueryForTests(null);
+    if (cli === undefined) delete process.env.CLAUDE_CODE_EXECUTABLE; else process.env.CLAUDE_CODE_EXECUTABLE = cli;
     process.env.ANTHROPIC_API_KEY = key; process.env.CAMP_RUNTIME = runtime;
     resetLimitsForTests();
   }

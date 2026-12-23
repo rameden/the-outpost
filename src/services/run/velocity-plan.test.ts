@@ -124,6 +124,21 @@ test("on the plan: one call, with thinking off and the tool forced, from a Claud
   assert.equal(v.velocitySpares().length, 2, "and two are ready for the next ask");
 });
 
+test("on the plan, a model that always thinks isn't told not to, nor is a tool call forced on it", async () => {
+  try {
+    await v.setVelocity({ on: false });
+    keepVelocity({ model: "claude-opus-5-6" });
+    await v.setVelocity({ on: true });
+    await until(() => v.velocitySpares().length > 0 && v.velocitySpares().every((s) => s.ready()));
+    assert.equal((await asked(said(30))).status, "said");
+    const { options } = sessions.at(-1)!;
+    assert.equal(options.model, "claude-opus-5-6");
+    assert.deepEqual(JSON.parse(options.env.CLAUDE_CODE_EXTRA_BODY), { tool_choice: { type: "auto", disable_parallel_tool_use: true } });
+    assert.equal(options.env.CLAUDE_CODE_DISABLE_THINKING, undefined);
+    assert.equal(options.effort, "low");
+  } finally { await v.setVelocity({ on: false }); keepVelocity({ model: "" }); }
+});
+
 test("a read-back on the plan: the call is carried out in the turn, and nothing is sent before the yes", async () => {
   const r = await asked(said(25));
   assert.equal(r.status, "confirm");

@@ -354,6 +354,21 @@ test("any other error result is still a failure, and says why", async () => {
   await assert.rejects(() => runDirect("scribe", "Doomed") as Promise<unknown>, /the model went away/);
 });
 
+test("a run that failed is put down to a plan limit only where the limit holds its own model", async () => {
+  const { noteRateLimit, resetLimitsForTests, LIMITS_PATH } = await import("../stores/limits.store.ts");
+  const { agentSettings } = await import("../services/outposts/settings.service.ts");
+  const scribes = agentSettings("scribe").model ?? "claude-sonnet-5-5";
+  const [its, other] = scribes.includes("opus") ? ["seven_day_opus", "seven_day_sonnet"] : ["seven_day_sonnet", "seven_day_opus"];
+  useQueryForTests(endsWith("error_during_execution", "the model went away") as any);
+  try {
+    for (const [type, says] of [[other, /the model went away/], [its, /weekly (Opus|Sonnet) limit is used up/]] as const) {
+      rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests();
+      noteRateLimit({ status: "rejected", rateLimitType: type, resetsAt: Math.floor(Date.now() / 1000) + 3600 });
+      await assert.rejects(() => runDirect("scribe", "Doomed") as Promise<unknown>, says, type);
+    }
+  } finally { rmSync(LIMITS_PATH, { force: true }); resetLimitsForTests(); }
+});
+
 test("a run that fails part-way is still logged, with what it spent", async () => {
   useQueryForTests(meteredSession(1, "connection lost") as any);
   const before = recentQuests(1000).length;
@@ -699,7 +714,16 @@ test("a refused or cut-off session ends the crew member's run that way, saying s
 test("one call that ends with no total from Claude Code is costed reply by reply, not as one long prompt", async () => {
   const reply = (id: string) => ({ type: "assistant", parent_tool_use_id: null, message: { id, content: [{ type: "text", text: id }], usage: { input_tokens: 0, output_tokens: 1_000, cache_read_input_tokens: 60_000, cache_creation_input_tokens: 0 } } });
   useQueryForTests((async function* () { yield reply("one"); yield reply("two"); }) as any);
-  const r = await oneCall({ model: "claude-haiku-5-5", system: "s", tools: [], task: "t", signal: new AbortController().signal, inContext: (fn) => fn(), onTool: () => {} });
+  const r = await oneCall({ model: "claude-haiku-5-5", system: "s", tools: [], thinkingOff: true, task: "t", signal: new AbortController().signal, inContext: (fn) => fn(), onTool: () => {} });
   assert.equal(r.usage.cacheRead, 120_000);
   assert.ok(Math.abs(r.costUsd - 2 * (60_000 * 0.01 + 1_000 * 0.5) / 1e6) < 1e-9, `${r.costUsd}`);
+});
+
+test("what a reply is priced by: the model asked for, else the one that answered, else the subscription's own default", async () => {
+  const { pricedBy } = await import("./claude-code.provider.ts");
+  const { costOf, STAND_IN_RATE } = await import("../services/run/costs.service.ts");
+  assert.equal(pricedBy("claude-opus-5-6", "claude-haiku-5-5"), "claude-opus-5-6");
+  assert.equal(pricedBy("", "claude-haiku-5-5"), "claude-haiku-5-5");
+  const million = { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 };
+  assert.ok(costOf(pricedBy(""), million) < STAND_IN_RATE.input, "with neither known, not the price of a model nobody's heard of");
 });
