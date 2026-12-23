@@ -111,6 +111,58 @@ test("moving a conversation to another project asks the camp, and the list comes
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+test("deleting a conversation asks at once, reads what it left behind while the question shows, and stays up busy until it's gone", async () => {
+  vi.useRealTimers();
+  const inner = fetch as unknown as (path: string, init?: RequestInit) => Promise<Response>;
+  let footprint!: (r: Response) => void, removed!: (r: Response) => void;
+  vi.stubGlobal("fetch", vi.fn((path: string, init?: RequestInit) => {
+    if (String(path).startsWith("/api/conversation/footprint")) return new Promise<Response>((r) => { footprint = r; });
+    if (init?.body && JSON.parse(String(init.body)).action === "conversation.remove") { void inner(path, init); return new Promise<Response>((r) => { removed = r; }); }
+    return inner(path, init);
+  }));
+  const { patch, setView } = setup({ kind: "conversation", id: "c1" });
+  fireEvent.click(screen.getByRole("button", { name: "Options for Rebuild the UI" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+
+  // Up before the footprint is back: it says it's looking, and Delete waits.
+  const box = screen.getByRole("alertdialog", { name: 'Delete "Rebuild the UI"?' });
+  expect(within(box).getByRole("status").textContent).toContain("Looking at what it left behind");
+  const go = within(box).getByRole("button", { name: "Delete" }) as HTMLButtonElement;
+  expect(go.disabled).toBe(true);
+  expect(go.getAttribute("aria-busy")).toBeNull();
+
+  await act(async () => { footprint(new Response(JSON.stringify({ worktrees: [], files: [], uploads: [], records: 2 }), { status: 200 })); await Promise.resolve(); });
+  await vi.waitFor(() => expect(box.textContent).toContain("2 records of its runs"));
+  expect(go.disabled).toBe(false);
+
+  // Said yes: the question stays, busy and not to be cancelled, until the camp has answered.
+  fireEvent.click(go);
+  await vi.waitFor(() => expect(go.getAttribute("aria-busy")).toBe("true"));
+  expect((within(box).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(posts.at(-1)).toEqual({ path: "/api/history", body: { action: "conversation.remove", id: "c1", clean: true } });
+  expect(setView).not.toHaveBeenCalled();
+
+  await act(async () => { removed(new Response(JSON.stringify({ ok: true, history: HISTORY }), { status: 200 })); await Promise.resolve(); });
+  await vi.waitFor(() => expect(patch).toHaveBeenCalled());
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(setView).toHaveBeenCalledWith({ kind: "new" });
+});
+
+test("a delete cancelled while it was still looking deletes nothing, and a late answer doesn't bring the question back", async () => {
+  vi.useRealTimers();
+  const inner = fetch as unknown as (path: string, init?: RequestInit) => Promise<Response>;
+  let footprint!: (r: Response) => void;
+  vi.stubGlobal("fetch", vi.fn((path: string, init?: RequestInit) =>
+    String(path).startsWith("/api/conversation/footprint") ? new Promise<Response>((r) => { footprint = r; }) : inner(path, init)));
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "Options for Rebuild the UI" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+  await act(async () => { footprint(new Response(JSON.stringify({ worktrees: [], files: [], uploads: [], records: 2 }), { status: 200 })); await new Promise((r) => setTimeout(r, 20)); });
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(posts.some((p) => p.body?.action === "conversation.remove")).toBe(false);
+});
+
 test("a done conversation sits at the bottom of its project, faded with a check, and its menu marks it done or not", async () => {
   vi.useRealTimers();
   const done = { ...HISTORY, conversations: [conv("d1", "Ship the release", "general", { updated: "2026-11-11T09:00:00Z", done: { at: "2026-11-11T10:00:00Z", by: "ticket" } }), ...HISTORY.conversations] };
