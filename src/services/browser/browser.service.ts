@@ -54,6 +54,7 @@ import { currentCallGone, currentQuestId, currentRunKey, currentSignal, currentT
 import { shownBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
+import { onEvent } from "../run/events.service.js";
 import { crewRefusal, toAddress } from "./address.service.js";
 import { OFF_LINE, limitsHere, mayGoOn, pageRefusalAt, strictEnough, wayFor, wayRoute, webRefusal, type WebLimits, type WebWay } from "../run/webaccess.service.js";
 import { startCrewProxy, type CrewProxy } from "./crewproxy.service.js";
@@ -161,6 +162,8 @@ let lookback: BrowserLookback | undefined; // the last five minutes being kept (
 // that needs it is opened. proxy: what its requests go out through, for as long as this Chrome runs.
 type CrewSpace = { way: WebWay; context?: string; making?: { c: Chrome; id: Promise<string> }; proxy?: CrewProxy };
 const crewSpaces = new Map<string, CrewSpace>();
+// (A project's settings are saved with the history: what one that's just been turned off has open is closed there and then.)
+onEvent((e) => { if (e.type === "changed" && e.what === "history") for (const space of crewSpaces.values()) space.proxy?.sweep(); });
 const spaceFor = (limits: WebLimits): string => { const way = wayFor(limits); return way === "local" ? way : `${way} ${limits.project ?? ""}`; };
 const spaceOf = (context: string | undefined): string | undefined => {
   if (context) for (const [key, space] of crewSpaces) if (space.context === context) return key;
