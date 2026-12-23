@@ -43,7 +43,7 @@ npm run app:install -- --to ~/Applications   # or in another folder
 - **macOS may ask about a folder.** With the checkout under Documents, Desktop or Downloads, the first open asks whether Outpost may read that folder, and asks again after the app is made again. Allow it, or turn it on later under System Settings → Privacy & Security → Files and Folders.
 - **Windows keep their places.** Each window reopens at the size and place it was left, kept per outpost. The title bar follows the page's light or dark.
 - **Menus of its own:** Outpost, File, Edit, View and Window. Star Chart (⌘⇧O) is in the Window menu and the Dock menu, with every open outpost listed beside it.
-- **Closing a window leaves its outpost running.** Quitting stops the outposts the chart started, and warns first when one of them has a run going.
+- **Closing a window leaves its outpost running.** Quitting stops the outposts the chart started, and warns first when one of them has a run going. If the app is force-quit or crashes, the chart and its outposts keep running, so no run is cut off; until the app is opened again the chart's Updates panel won't restart it, since nothing would start it again. The next time the app opens it takes that chart over, and quitting and Restart work as before. A chart you started in a terminal, or one kept as a job, is never taken over.
 - **Links that lead outside** open in your own browser.
 - **Remote mode** (Outpost → Star Chart on Another Machine) opens another machine's star chart and outposts instead of this one's, through an SSH tunnel the app runs itself: at home on its home address, and away over Tailscale. [Remote access](remote-access.md#from-your-laptop-at-home-or-away) has the setup.
 

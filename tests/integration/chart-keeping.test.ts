@@ -1,0 +1,196 @@
+// Who keeps the star chart running (desktop/keeping.ts, scripts/launch.ts): a chart the desktop
+// app started learns that its app has gone and carries on, stops saying it can restart, and is
+// taken over by the next app that asks. The last test starts a real chart under a stand-in for the
+// app, kills the stand-in outright, and sees the chart notice. Every chart here is a throwaway on
+// a free port, with its key in a temp folder.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { keepChart, restartRefusal, type KeepAnswer, type Kept } from "../../desktop/keeping.ts";
+import { CHART_PROOF, chartKeyIn } from "../../desktop/quitting.ts";
+import { PassThrough } from "node:stream";
+import { askChart, startHub, watchApp } from "../../scripts/launch.ts";
+
+const HERE = resolve(import.meta.dirname, "..", "..");
+const ORPHAN = restartRefusal({ keeper: "app", held: false })!;
+const until = async (is: () => boolean | Promise<boolean>, ms = 10_000) => {
+  const by = Date.now() + ms;
+  while (!(await is())) { if (Date.now() > by) throw new Error("waited too long"); await new Promise((done) => setTimeout(done, 20)); }
+};
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const portOf = (url: string) => Number(new URL(url).port);
+const canRestart = async (port: number, key: string) => (await askChart(port, key, "/api/update")).body as { canRestart: boolean; cantRestart?: string };
+
+// A chart in this process, as startHub makes one, in a folder of its own.
+function chartHere(o: { keeper?: "app" | "job" | "terminal"; restart?: boolean } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "outpost-keeping-"));
+  const logged: string[] = [];
+  let restarted = 0;
+  const hub = startHub({
+    port: 0, root: dir, keyFile: join(dir, ".chart-key"), againFile: join(dir, ".chart-again.json"), log: (s) => logged.push(s), probe: async () => false,
+    ...(o.keeper ? { keeper: o.keeper } : {}),
+    restart: o.restart === false ? null : () => { restarted++; void hub.close(); },
+  });
+  return { hub, dir, logged, restarted: () => restarted, close: async () => { await hub.close(); rmSync(dir, { recursive: true, force: true }); } };
+}
+// Ask to keep it, as the app does, and note when the answer closes.
+function keeping(port: number, key: string) {
+  const ended: { restarting: boolean }[] = [];
+  return { ended, answer: keepChart({ port, key, header: CHART_PROOF, ended: (how) => ended.push(how) }) };
+}
+const keptIn = (a: KeepAnswer): Kept => { assert.ok("kept" in a, JSON.stringify(a)); return a.kept; };
+
+test("a chart whose app has gone carries on, says it can't restart and refuses one, until an app takes it over", async () => {
+  const c = chartHere({ keeper: "app" });
+  const port = portOf(await c.hub.listen()), key = c.hub.key();
+  try {
+    assert.deepEqual(await canRestart(port, key).then((s) => [s.canRestart, s.cantRestart]), [true, undefined]);
+    // An app that's still there keeps it: nobody else may.
+    assert.match((await keeping(port, key).answer as { refused: string }).refused, /still open/);
+
+    c.hub.appWent();
+    assert.deepEqual(c.hub.keeping(), { keeper: "app", held: false });
+    assert.equal(c.logged.filter((l) => /has gone/.test(l)).length, 1);
+    assert.deepEqual(await canRestart(port, key).then((s) => [s.canRestart, s.cantRestart]), [false, ORPHAN]);
+    const no = await askChart(port, key, "/api/restart", {});
+    assert.deepEqual([no.status, no.body.error], [409, ORPHAN]);
+    assert.equal((await askChart(port, key, "/api/restart", { anyway: true })).status, 409); // nor anyway: nothing would start it again
+    assert.equal(c.restarted(), 0);
+    assert.equal(existsSync(join(c.dir, ".chart-again.json")), false); // refused: nothing noted, nothing stopped
+    assert.equal((await askChart(port, key, "/api/quitting")).status, 200); // still answering
+
+    // Not for the key itself, as a page holds it: a proof of it, from this machine.
+    const byKey = await fetch(`http://localhost:${port}/api/keep`, { method: "POST", headers: { "x-hub-token": key, "content-type": "application/json" }, body: "{}" });
+    assert.equal(byKey.status, 403);
+    // Nor for another checkout's key: that app is told nothing, and leaves the chart alone.
+    assert.deepEqual(await keeping(port, "f".repeat(48)).answer, { down: true });
+    assert.deepEqual(c.hub.keeping(), { keeper: "app", held: false });
+
+    const first = keeping(port, key);
+    const kept = keptIn(await first.answer);
+    assert.equal(kept.pid, process.pid);
+    assert.equal(kept.open(), true);
+    assert.deepEqual(await canRestart(port, key).then((s) => [s.canRestart, s.cantRestart]), [true, undefined]);
+    assert.match((await keeping(port, key).answer as { refused: string }).refused, /still open/);
+
+    // That app goes too (the answer closes): on its own again, and the next one may take it.
+    kept.drop();
+    await until(() => !c.hub.keeping().held);
+    assert.deepEqual(first.ended, [{ restarting: false }]);
+    assert.equal(kept.open(), false);
+    assert.equal((await canRestart(port, key)).canRestart, false);
+
+    // Taken over again, a restart goes ahead, and the app is told it's one before the answer closes.
+    const second = keeping(port, key);
+    keptIn(await second.answer);
+    const yes = await askChart(port, key, "/api/restart", {});
+    assert.equal(yes.status, 200);
+    await until(() => second.ended.length > 0);
+    assert.deepEqual(second.ended, [{ restarting: true }]);
+    assert.equal(c.restarted(), 1);
+    assert.deepEqual(JSON.parse(readFileSync(join(c.dir, ".chart-again.json"), "utf8")), { ids: [] });
+  } finally { await c.close(); }
+});
+
+test("closing a chart an app took over closes the answer, without calling it a restart", async () => {
+  const c = chartHere({ keeper: "app" });
+  const port = portOf(await c.hub.listen()), key = c.hub.key();
+  try {
+    c.hub.appWent();
+    const k = keeping(port, key);
+    keptIn(await k.answer);
+    await c.hub.close(); // would wait for good on an answer left open
+    await until(() => k.ended.length > 0);
+    assert.deepEqual(k.ended, [{ restarting: false }]);
+    assert.equal(c.logged.filter((l) => /has gone/.test(l)).length, 1); // the first app's going, not this close
+  } finally { await c.close(); }
+});
+
+test("a chart in a terminal, and a job's, are never taken over, and their input ending changes nothing", async () => {
+  for (const [o, why, restarts] of [[{ restart: false }, /terminal/, false], [{ keeper: "job" }, /job/, true], [{}, /job/, true]] as const) {
+    const c = chartHere(o);
+    const port = portOf(await c.hub.listen()), key = c.hub.key();
+    try {
+      c.hub.appWent();
+      assert.equal((await canRestart(port, key)).canRestart, restarts);
+      assert.equal((await canRestart(port, key)).cantRestart, undefined);
+      assert.match((await keeping(port, key).answer as { refused: string }).refused, why);
+      assert.equal(c.logged.some((l) => /has gone|taken the star chart over/.test(l)), false);
+    } finally { await c.close(); }
+  }
+});
+
+test("watchApp: the chart's input ending is the app going, told once, and only an input that can tell is read", async () => {
+  const kind = (fifo: boolean, socket: boolean) => () => ({ isFIFO: () => fifo, isSocket: () => socket });
+  const flush = () => new Promise((done) => setImmediate(done));
+  let went = 0;
+  const hub = { appWent: () => { went++; } };
+
+  // A terminal, or /dev/null from a shell that doesn't hold the input: never read, so never "gone".
+  const tty = new PassThrough(), out = new PassThrough();
+  assert.equal(watchApp(hub, tty as unknown as NodeJS.ReadStream, kind(false, false), [out]), false);
+  tty.end(); await flush();
+  assert.equal(went, 0);
+  assert.equal(out.listenerCount("error"), 0);
+  // No input at all (the descriptor is closed): the same.
+  assert.equal(watchApp(hub, new PassThrough() as unknown as NodeJS.ReadStream, () => { throw new Error("EBADF"); }, [out]), false);
+
+  // The pipe the app holds: its end is the app going, however many ways the stream says so.
+  const pipe = new PassThrough();
+  assert.equal(watchApp(hub, pipe as unknown as NodeJS.ReadStream, kind(false, true), [out]), true);
+  await flush();
+  assert.equal(went, 0);
+  pipe.end(); await flush(); pipe.destroy(new Error("ECONNRESET")); await flush();
+  assert.equal(went, 1);
+  // What it prints has nowhere to go from then on: a write that fails is let go, not thrown.
+  out.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+});
+
+test("a real chart notices its app was killed outright: it stays up, won't restart, and is taken over and stopped by the next app", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "outpost-keeping-real-"));
+  const app = spawn(process.execPath, [join(HERE, "tests", "fixtures", "app-standin.mjs"), join(HERE, "node_modules", ".bin", "tsx"), join(HERE, "tests", "fixtures", "kept-chart.ts"), dir],
+    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, OUTPOSTS_DIR: join(dir, "outposts"), OUTPOST_SUPERVISED: "" } });
+  let out = "";
+  app.stdout.on("data", (d) => { out += d; });
+  app.stderr.on("data", (d) => { out += d; });
+  let chart = 0;
+  try {
+    await until(() => /^CHART \S+ \d+ \w+$/m.test(out) || app.exitCode !== null, 60_000);
+    const said = out.match(/^CHART (\S+) (\d+) (\w+)$/m);
+    assert.ok(said, `the chart never said where it is:\n${out}`);
+    const port = portOf(said[1]);
+    chart = Number(said[2]);
+    assert.equal(said[3], "watched"); // its input is the pipe the stand-in holds
+    const key = chartKeyIn(readFileSync(join(dir, ".chart-key"), "utf8"))!;
+    assert.equal((await canRestart(port, key)).canRestart, true);
+
+    app.kill("SIGKILL"); // a force-quit: no handler runs, nothing is said to the chart
+    await until(() => app.exitCode !== null || app.signalCode !== null);
+    await until(async () => !(await canRestart(port, key)).canRestart);
+    assert.equal(alive(chart), true); // it wasn't stopped, and neither is anything it started
+    assert.deepEqual(await canRestart(port, key).then((s) => [s.canRestart, s.cantRestart]), [false, ORPHAN]);
+    assert.equal((await askChart(port, key, "/api/restart", {})).status, 409);
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(alive(chart), true);
+    // It goes on answering though what it prints has nowhere to go (its log's pipe went with the app).
+    assert.equal((await askChart(port, key, "/api/quitting")).status, 200);
+
+    // The next app takes it over, and stops it as it quits: the pid the chart gave, while the answer is open.
+    const k = keeping(port, key);
+    const kept = keptIn(await k.answer);
+    assert.equal(kept.pid, chart);
+    assert.equal((await canRestart(port, key)).canRestart, true);
+    assert.equal(kept.open(), true);
+    process.kill(kept.pid, "SIGTERM");
+    await until(() => k.ended.length > 0);
+    assert.deepEqual(k.ended, [{ restarting: false }]);
+    await until(() => !alive(chart));
+  } finally {
+    if (app.exitCode === null && app.signalCode === null) app.kill("SIGKILL");
+    if (chart && alive(chart)) process.kill(chart, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

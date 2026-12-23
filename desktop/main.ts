@@ -13,6 +13,15 @@
 // with it the outposts it started) when the app quits, asking first if that would cut a run off.
 // Closing a window never stops anything.
 //
+// The chart the app starts is kept by it only while the app lives: the app holds the chart's
+// input, and when the app goes without stopping it (force-quit, a crash) the chart reads the end
+// and carries on with its outposts, no longer offering to restart (keeping.ts). So a chart found
+// already up on this machine is asked whether it was an app's and that app has gone, with a proof
+// of this checkout's chart key. One that says yes is taken over, and from then on is the app's
+// own: quitting stops it, with the same question first, and Restart in its Updates panel starts
+// the app again. Any other chart (a terminal's, a job's, one whose app is still open, another
+// checkout's) says no or nothing and is left alone; another machine's is never asked.
+//
 // In remote mode (Outpost → Star Chart on Another Machine; remote.ts) the chart is another
 // machine's, reaching this one's port through an SSH tunnel, and the app never starts one. Given
 // the tunnel's alias, the app runs the tunnel itself (ssh -N, started again with a growing wait
@@ -20,7 +29,7 @@
 // port as it opens (a tunnel started by hand), which it uses as it is. With the chart not answering
 // it shows the waiting window, with what ssh said went wrong under its line, until it does; then
 // says the chart was loaded from off world (there and in the chart window's title) and opens it.
-// A chart that isn't the app's (remote or already up) is watched while its windows are open: when
+// A chart that isn't the app's (remote, or already up and not taken over) is watched while its windows are open: when
 // its port goes and comes back (the tunnel dropped and was made again), the windows whose page
 // didn't load meanwhile are loaded again. Quitting leaves such a chart alone, as it always has;
 // the only thing it stops is the app's own tunnel.
@@ -37,7 +46,8 @@
 // (what to say before a quit that would cut a run off), contextmenu.ts (what a right-click on a
 // page offers: spelling fixes, cut, copy and paste), find.ts (Edit → Find's bar), recover.ts (a
 // page that crashes or hangs), theme.ts (the title bar's light or dark), dockicon.ts (the Dock's
-// icon for the window in front),
+// icon for the window in front), keeping.ts (who keeps the chart running, and taking over one
+// whose app has gone),
 // starting.ts (the page to look at while the chart starts), remote.ts (remote mode: whether to start
 // the chart, wait for it or open it), built.ts (whether this file is behind the checkout it was
 // built from, which is looked at first: see catchUp), shellpath.ts and log.ts.
@@ -57,6 +67,7 @@ import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
 import { sayingNow, startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
+import { afterKept, asksToKeep, keepChart, signalKept, type Kept } from "./keeping.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { askWithKey } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
@@ -106,6 +117,10 @@ const outpostWins = new Map<number, BrowserWindow>(); // by port
 
 // The chart, when the app started it.
 let chart: ChildProcess | null = null;
+// The chart, when the app found it up and took it over (keeping.ts): its app had gone.
+let kept: Kept | null = null;
+// The app's own chart, either way: what a quit stops, and what remote mode leaves up until then.
+const ownChart = () => !!chart || !!kept?.open();
 // Remote mode (remote.ts), and the window shown while waiting for a remote chart's port to answer.
 let remote: Remote = LOCAL;
 let waitWin: BrowserWindow | null = null;
@@ -154,7 +169,7 @@ function watchThemes() {
 
 // Each page asks, as it opens, whether it's another machine's (remote.ts, OFF_WORLD_CHANNEL).
 function answerOffWorld() {
-  ipcMain.on(OFF_WORLD_CHANNEL, (e) => { e.returnValue = offWorld(remote, !!chart); });
+  ipcMain.on(OFF_WORLD_CHANNEL, (e) => { e.returnValue = offWorld(remote, ownChart()); });
 }
 
 // ---------- The Dock's icon (dockicon.ts) ----------
@@ -295,7 +310,7 @@ function toggleRemote() {
   keep(remoteFile(), remoteText(remote), "remote mode");
   log?.say(`Remote mode turned ${remote.on ? "on" : "off"}.`);
   setMenus();
-  const box = afterToggle(remote, { waiting: !!waitWin && !waitWin.isDestroyed(), ownChart: !!chart, fromAfar });
+  const box = afterToggle(remote, { waiting: !!waitWin && !waitWin.isDestroyed(), ownChart: ownChart(), fromAfar });
   if (box && dialog.showMessageBoxSync({ type: "info", title: "Outpost", ...box, buttons: ["Restart Now", "Later"], defaultId: 0, cancelId: 1 }) === 0) void restart();
 }
 
@@ -385,12 +400,13 @@ function stopTunnel(): Promise<void> {
 }
 
 // A chart that isn't the app's, watched while the app is open. (The app's own chart is a child of
-// it: when that goes, the app closes.) Nothing is ever started here when it goes.
+// it, or one it took over and holds an open answer from: when that goes, the app closes.) Nothing
+// is ever started here when it goes.
 function watchChart() {
   let up = true;
   let looking = false;
   setInterval(() => {
-    if (chart || looking) return;
+    if (ownChart() || looking) return;
     looking = true;
     void answers(HUB).then((now) => {
       looking = false;
@@ -481,7 +497,7 @@ function openChart() {
   guard(chartWin.webContents, HUB);
   // Another machine's chart says so in its title bar: the chart's own title, then "Star Chart loaded from off world".
   chartWin.on("page-title-updated", (e, title) => {
-    if (!offWorld(remote, !!chart)) return;
+    if (!offWorld(remote, ownChart())) return;
     e.preventDefault();
     chartWin?.setTitle(offWorldTitle(title));
   });
@@ -874,11 +890,14 @@ async function catchUp(): Promise<boolean> {
 // PATH), and resolve with its address once it has said it. Opened from Finder the app's PATH is
 // the system's bare one, with neither your node nor claude on it, so there the chart (and through
 // it the outposts) gets your login shell's instead (desktop/shellpath.ts).
+// The app holds the chart's input and never writes to it or closes it: its closing, when the app
+// goes however it goes, is how the chart knows nothing would start it again (keeping.ts).
 async function startChart(): Promise<string> {
   const tsx = join(ROOT, "node_modules", ".bin", "tsx");
   if (!existsSync(tsx)) throw new Error(`${tsx} isn't there: run npm install first.`);
   await takeLoginPath();
-  const child = spawn(tsx, ["scripts/launch.ts", "--no-open", "--in-app", ...FLAGS], { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(tsx, ["scripts/launch.ts", "--no-open", "--in-app", ...FLAGS], { cwd: ROOT, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+  child.stdin?.on("error", () => {}); // the chart went first: nothing was ever written
   chart = child;
   const tail: string[] = [];
   return new Promise((done, fail) => {
@@ -924,6 +943,49 @@ function chartKeyHere(): string | null {
   try { return chartKeyIn(readFileSync(join(ROOT, ...CHART_KEY_FILE), "utf8")); } catch { return null; }
 }
 
+// A chart found already up on this machine: ask to keep it (keeping.ts). It says yes only if it's
+// this checkout's own (it answers a proof of the key in this checkout's file), was started for
+// the app, and that app has gone; then it's the app's from here on, as one it started is. Why it
+// said no, or null when it said yes; "" when nothing that holds the key answered, or it wasn't asked.
+async function takeOver(): Promise<string | null> {
+  const key = chartKeyHere();
+  if (!key || !asksToKeep({ remote: remote.on, key: !!key })) return "";
+  const a = await keepChart({ port: HUB, key, header: CHART_PROOF, timeoutMs: ANSWER_WAIT, ended: (how) => void keptEnded(how) });
+  if ("refused" in a) return a.refused;
+  if (!("kept" in a) || !a.kept.open()) return ""; // (or it went again as it said yes)
+  kept = a.kept;
+  return null;
+}
+
+// The chart the app took over has closed its answer: it has gone, or (never seen) only the answer
+// has. What the app does is what it does when a chart it started exits (keeping.ts afterKept).
+async function keptEnded(how: { restarting: boolean }) {
+  kept = null;
+  const then = afterKept({ quitting, restarting: how.restarting, answers: !quitting && !how.restarting && await answers(HUB) });
+  log?.say(`The star chart ${how.restarting ? "is starting again" : then === "leave" ? "let go of the app, and is still up" : "stopped"}.`);
+  if (then === "quit") return app.quit(); // the quit that was waiting on it (before-quit)
+  if (then === "relaunch") {
+    log?.say("Starting again after an update.");
+    app.relaunch({ args: again(AGAIN_FLAG) });
+    app.exit(0);
+    return;
+  }
+  if (then === "leave") return; // watched from here on, as a chart that isn't the app's
+  tell("The star chart stopped", "The star chart stopped, so Outpost will close.");
+  app.quit();
+}
+
+// The app's own chart while it's up, to stop as the app quits: the one it started, signalled as its
+// child, or the one it took over, signalled by the pid it gave while its answer is open.
+function chartToStop(): { up: () => boolean; signal: (how: "SIGTERM" | "SIGKILL") => void } | null {
+  const kid = chart, held = kept;
+  if (kid) {
+    const up = () => kid.exitCode === null && kid.signalCode === null;
+    return up() ? { up, signal: (how) => { kid.kill(how); } } : null;
+  }
+  return held?.open() ? { up: held.open, signal: (how) => { signalKept(held, how); } } : null;
+}
+
 // A one-time sign-in link for the chart's window, asked of the chart with a proof of its key (never
 // the key: whatever has the port may not be the chart; src/utils/keyedask.ts): its page comes
 // with nothing to ask with, and a window has no other way to be handed a link. Never asked of
@@ -944,7 +1006,7 @@ async function chartSignIn(): Promise<string | null> {
 // What quitting would stop, as the chart tells it, asked the way its own page asks but with a proof
 // of the chart's key rather than the key (scripts/launch.ts). A chart that doesn't answer, or takes long, or is an older one
 // without the route, is no reason to hold a quit up: nothing to warn of. (Only ever asked of the
-// chart the app started.)
+// app's own chart: the one it started, or took over.)
 async function stops(): Promise<Stop[]> {
   try {
     const key = chartKeyHere();
@@ -969,7 +1031,7 @@ async function askToQuit() {
 // app's own chart started) and open once it has gone, saying "Restarting Outpost…" while it starts.
 async function restart() {
   if (asking || quitting) return;
-  if (chart) {
+  if (chartToStop()) {
     asking = true;
     const warning = quitWarning(await stops(), "Restarting");
     const go = !warning || dialog.showMessageBoxSync({ type: "warning", title: "Outpost", ...warning, buttons: ["Restart", "Cancel"], defaultId: 1, cancelId: 1 }) === 0;
@@ -989,18 +1051,19 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", () => { if (waitWin && !waitWin.isDestroyed()) show(waitWin); else openChart(); });
 
-  // Quitting with the chart ours: ask first if it would cut a run off, then hold the quit until
-  // the chart has stopped its outposts and gone. (A chart that was already up, or another
-  // machine's in remote mode, is left as it is, so there's nothing to ask and nothing to wait for.)
+  // Quitting with the chart ours (started here, or taken over): ask first if it would cut a run
+  // off, then hold the quit until the chart has stopped its outposts and gone. (A chart that was
+  // already up and stays someone else's, or another machine's in remote mode, is left as it is, so
+  // there's nothing to ask and nothing to wait for.)
   app.on("before-quit", (e) => {
-    if (!chart || chart.exitCode !== null || chart.signalCode !== null) { leaving = true; return; }
+    const ours = chartToStop();
+    if (!ours) { leaving = true; return; }
     e.preventDefault();
     if (quitting || asking) return;
     if (!sure) { void askToQuit(); return; }
     quitting = true;
-    const kid = chart;
-    setTimeout(() => { if (kid.exitCode === null && kid.signalCode === null) kid.kill("SIGKILL"); }, STOP_WAIT).unref();
-    kid.kill("SIGTERM");
+    setTimeout(() => { if (ours.up()) ours.signal("SIGKILL"); }, STOP_WAIT).unref();
+    ours.signal("SIGTERM");
   });
   // The app's own tunnel goes with it. (Nothing on the other machine is touched.)
   app.on("will-quit", () => { void stopTunnel(); });
@@ -1039,9 +1102,13 @@ if (!app.requestSingleInstanceLock()) {
     if (plan === "open") {
       chartUrl = `http://localhost:${HUB}/`;
       fromAfar = remote.on;
+      // One on this machine that was an app's, and whose app has gone, becomes this app's (keeping.ts).
+      const no = await takeOver();
       log.say(remote.on
         ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
-        : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
+        : no === null
+          ? `The star chart was already up on port ${HUB}, started for the app by one that has gone: this app keeps it now, stops it when it quits and starts again when it restarts. What it prints has nowhere to go, so it isn't here.`
+          : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.${no ? ` It isn't taken over: ${no}` : ""}`);
     } else {
       const wait = startingWindow();
       try { chartUrl = await startChart(); }
