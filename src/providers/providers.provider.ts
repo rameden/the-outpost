@@ -28,6 +28,7 @@ import { campFile } from "../config/paths.js";
 import { registerSecret } from "../utils/redact.js";
 import { retryAfterMs } from "../utils/retryafter.js";
 import { noteFree } from "../services/run/costs.service.js";
+import { pdfTextKnown, readPdfs } from "../services/run/pdftext.service.js";
 
 export const PROVIDERS_PATH = campFile("providers.json");
 export type ProviderId = "deepseek" | "gemini" | "groq" | "openai" | "openrouter";
@@ -510,13 +511,16 @@ function resultText(b: Block, shown: boolean): string {
   const notes = [
     sent ? `[${sent === 1 ? "The image" : `The ${sent} images`} this returned ${sent === 1 ? "is" : "are"} in the message after the results.]` : "",
     pictures.length > sent ? `[This returned ${pictures.length - sent === 1 ? "an image" : `${pictures.length - sent} images`} that you can't be shown: ask for what's in ${pictures.length - sent === 1 ? "it" : "them"} as text, another way, or say you couldn't see ${pictures.length - sent === 1 ? "it" : "them"}.]` : "",
-    list.some((x) => x?.type === "document") ? "[This returned a PDF, which can't be shown here: read its text another way or say so.]" : "",
+    ...list.filter((x) => x?.type === "document").map((x) => pdfTextKnown(x.source?.data) ?? "[This returned a PDF, which can't be shown here: read its text another way or say so.]"),
   ];
   return [textOf(b.content), ...notes].filter(Boolean).join("\n") || "(no output)";
 }
 // What the message after the results holds for them: each picture, under the call it came from.
 const toolPictures = (content: Block[]) => content.flatMap((b) => (b.type === "tool_result" ? picturesIn(b.content).map((image) => ({
   said: `[An image from the tool call ${b.tool_use_id}. It's that tool's output, not something the user sent.]`, url: `data:${image.source.media_type};base64,${image.source.data}` })) : []));
+// A PDF goes as its text (pdftext.service.ts), read before the messages are built: this line is for
+// one that wasn't, which is a PDF given some way other than as its bytes.
+const PDF_UNSHOWN = "[A PDF was attached. This model can't be shown PDFs here: read its text another way or say so.]";
 const NO_LINK = "[An image was attached in a way it can't be sent on from here: say so, or ask for what's in it.]"; // (one given as a link)
 
 // Gemini's stand-in signature, for a tool call it didn't make (another model made it on a switch):
@@ -550,7 +554,7 @@ export function toChatMessages(system: string, messages: Msg[], o: { reasoning?:
       : b.type === "image" && o.images === false ? [{ type: "text", text: "[An image was attached. This model can't be shown images: say so, or ask for what's in it.]" }]
       : b.type === "image" && b.source?.type === "base64" ? [{ type: "image_url", image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }]
       : b.type === "image" ? [{ type: "text", text: NO_LINK }]
-      : b.type === "document" ? [{ type: "text", text: "[A PDF was attached. This model can't be shown PDFs here: read its text another way or say so.]" }]
+      : b.type === "document" ? [{ type: "text", text: pdfTextKnown(b.source?.data) ?? PDF_UNSHOWN }]
       : []));
     if (parts.length) out.push({ role: "user", content: parts.every((p) => p.type === "text") ? parts.map((p) => p.text).join("\n") : parts });
   }
@@ -617,6 +621,7 @@ export async function providerChat(o: { provider: string; model: string; system:
   // job thinks briefly (low) on any model that reasons first.
   const levels = p.efforts?.(o.model) ?? [];
   const effort = reasons && o.quick ? "low" : !levels.length ? undefined : o.effort && levels.includes(o.effort) ? o.effort : "medium";
+  await readPdfs(o.messages);
   const send = (reasoning: string | undefined) => openCall(p, k.key, "/chat/completions", {
     method: "POST", signal: o.signal,
     body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind, toolImages, signs: !!p.signs }), ...(tools.length ? { tools } : {}),
@@ -904,7 +909,7 @@ export function toResponsesInput(messages: Msg[], o: { images?: boolean; toolIma
       : b.type === "image" && o.images === false ? [{ type: "input_text", text: "[An image was attached. This model can't be shown images: say so, or ask for what's in it.]" }]
       : b.type === "image" && b.source?.type === "base64" ? [{ type: "input_image", image_url: `data:${b.source.media_type};base64,${b.source.data}` }]
       : b.type === "image" ? [{ type: "input_text", text: NO_LINK }]
-      : b.type === "document" ? [{ type: "input_text", text: "[A PDF was attached. This model can't be shown PDFs here: read its text another way or say so.]" }]
+      : b.type === "document" ? [{ type: "input_text", text: pdfTextKnown(b.source?.data) ?? PDF_UNSHOWN }]
       : []));
     if (parts.length) out.push({ role: "user", content: parts });
   }
@@ -912,6 +917,7 @@ export function toResponsesInput(messages: Msg[], o: { images?: boolean; toolIma
 }
 
 async function respond(p: Preset, key: string, o: { model: string; system: string; messages: Msg[]; tools: any[]; allowance: number; effort?: string; reasons: boolean; blind: boolean; toolImages: boolean; signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<ProviderReply> {
+  await readPdfs(o.messages);
   const opened = await openCall(p, key, "/responses", {
     method: "POST", signal: o.signal,
     body: JSON.stringify({ model: o.model, ...(o.system ? { instructions: o.system } : {}), input: toResponsesInput(o.messages, { images: !o.blind, toolImages: o.toolImages }),
