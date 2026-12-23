@@ -11,7 +11,7 @@ import { ELVES } from "../visitors/elves.ts";
 import { SPOOKS } from "../visitors/spooks.ts";
 import { CRITTERS } from "../visitors/critters.ts";
 import { BUNNIES } from "../visitors/bunnies.ts";
-import { decorAmbient, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, decorBank, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
 import { LOOKS, scatter } from "./Garlands.tsx";
 import { loadPack } from "../scenes/packs.ts";
@@ -288,6 +288,25 @@ test("with the piles off (Settings → Appearance) nothing builds up along the b
   expect(document.querySelector(".scene-ground")).toBeTruthy();
   winter.unmount();
   localStorage.removeItem("camp-decor-piles");
+});
+
+test("Winter has a bank of snow for the message box, apart from the piles and for ambient too, until it's turned off (Settings → Appearance); a decoration without one has none", async () => {
+  motion(false);
+  await act(async () => { await Promise.all([loadPack("winter"), loadPack("autumn")]); });
+  const bank = () => !!document.querySelector("canvas.scene-bank");
+  const autumn = render(<Decor season="autumn" />);
+  expect(bank()).toBe(false);
+  autumn.unmount();
+  const winter = render(<Decor season="winter" />);
+  expect(bank()).toBe(true);
+  act(() => { decorPiles.set(false); decorAmbient.set(true); });
+  expect([bank(), !!document.querySelector(".scene-ground")]).toEqual([true, false]);
+  act(() => { decorBank.set(false); });
+  expect(bank()).toBe(false);
+  act(() => { decorBank.set(true); });
+  expect(bank()).toBe(true);
+  winter.unmount();
+  for (const key of ["camp-decor-piles", "camp-decor-ambient", "camp-decor-bank"]) localStorage.removeItem(key);
 });
 
 test("the lights show who's working: every third bulb in their colours, with a title, and the season's again when all are idle", () => {

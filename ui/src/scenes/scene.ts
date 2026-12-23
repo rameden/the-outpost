@@ -125,6 +125,10 @@ export interface Pack {
   // into piles, a heap each `load` pixels they gather (drift.ts), rather than taking it away (Autumn's
   // leaves). The top bar's first button gathers what's lying; the second takes piles and all.
   gathers?: { rows: number; load: number };
+  // A bank of it on the top edge of the Composer's box as well (Bank.tsx), which the pointer rolls into
+  // a ball (touch.ts): where it's kept between reloads, how deep it may get (pixels: on the first day
+  // of the season and on the last), and the ball's radius at its biggest. Apart from the drift.
+  bank?: { kept: string; rows: readonly [number, number]; ball: number };
   goes?: "fade" | "blow";        // how the top bar's second button takes it away: fading where it lies (as unless said: Winter's melts), or blown off the window's right edge
   words: {                       // the top bar's buttons: their names, and what they say while at it and when there's nothing to do
     what: string;                // what's in the drift ("snow")
