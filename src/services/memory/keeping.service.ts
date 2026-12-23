@@ -38,6 +38,7 @@ import { statSync } from "node:fs";
 import { posix } from "node:path";
 import { CREW, CREW_IDS, type CrewId } from "../crew/crew.service.js";
 import { CONVERSATIONS_PATH, GENERAL, getProject, history } from "../projects/conversations.service.js";
+import { currentProjectId } from "../run/context.service.js";
 import { emit, onEvent } from "../run/events.service.js";
 import { MEMORY_MAX_CHARS, appendMemory, changingMemory, fullMemory, sessionText, writeMemory, type Near } from "./memory.service.js";
 import { ABOUT_MAX, ABOUT_PATH, aboutRoom, addAbout, carryOrigin, changingAbout, logKept, norm, originsOf, readAbout, writeAbout, type KeptHow, type KeptSource, type Where } from "../../stores/memlog.store.js";
@@ -718,7 +719,7 @@ export async function suggestKeeps(o: { run: string; who: CrewId; project?: stri
   const places = { me: `agent:${o.who}`, user: "about", project: inProject ? `project:${o.project}` : `agent:${o.who}` };
   const known = alreadyKept(Object.values(places), o.task, { agent: o.who, project: inProject ? o.project : null });
   const raw = await ask(KEEP_SYSTEM, `The user asked:\n${o.task.slice(0, 3000)}\n\nThe assistant (${CREW[o.who].name}) answered:\n${headTail(o.reply, 5000)}\n\nAlready in the notes:\n${known}`);
-  return proposeKeeps(parseKeeps(raw).map((k) => ({ where: places[k.where], text: k.text, ...(k.updates ? { updates: k.updates } : {}) })), o.run, { from: "suggestion", ask: o.foldAsk });
+  return proposeKeeps(parseKeeps(raw).map((k) => ({ where: places[k.where], text: k.text, ...(k.updates ? { updates: k.updates } : {}) })), o.run, { from: "suggestion", ask: o.foldAsk, project: o.project });
 }
 
 // ---------- What the crew learned ----------
@@ -770,7 +771,7 @@ export async function suggestCrewKeeps(o: { run: string; project?: string; foldA
   return proposeKeeps(itemsIn(raw).flatMap((x) => {
     const text = lineIn(x);
     return text && work.has(x?.who) ? [{ where: `agent:${x.who}`, text, ...updatesIn(x) }] : [];
-  }).slice(0, 3), o.run, { from: "crew", ask: o.foldAsk });
+  }).slice(0, 3), o.run, { from: "crew", ask: o.foldAsk, project: o.project });
 }
 
 // Suggestions and rule changes you said no to, so the same one isn't put in front of you again.
@@ -852,6 +853,10 @@ async function readVerdict(existing: string, incoming: string, ask: Ask): Promis
 // (roster.ts, the Quartermaster's): this module reads that one, so it can't import these itself.
 export const keeper = { proposeRule, proposeKeeps, againstOwn };
 
+// The small model, for checking a new note against the ones there are. project: the one the text comes
+// from; when nobody says, the run's. It's named as every other small job names its own (small.provider.ts).
+const checking = (project?: string): Ask => (s, p, max = 400) => askSmall(s, p, max, { project: project ?? currentProjectId(), what: "Checking a note against the old ones" });
+
 // What a line a crew member is about to add to its own memory (the remember tool's append,
 // memory.service.ts) does to the one line already there it comes closest to: by meaning (MEANS_FOLD and
 // up) where that's had, else by words (alike, SAME_AT and up). One line, so one model call at most, and
@@ -864,7 +869,7 @@ export const keeper = { proposeRule, proposeKeeps, againstOwn };
 //            npm run typecheck before committing").
 // Reads no files: lines are the memory's notes, as they are now.
 const COVERED_AT = 0.85;
-export async function againstOwn(lines: string[], text: string, near: Near = likenessTo, ask: Ask = (s, p, max = 400) => askSmall(s, p, max, { what: "Checking a note against the old ones" })): Promise<{ verdict: "same" | "updates"; line: string } | null> {
+export async function againstOwn(lines: string[], text: string, near: Near = likenessTo, ask: Ask = checking()): Promise<{ verdict: "same" | "updates"; line: string } | null> {
   if (!lines.length) return null;
   const scores = await near(text, lines).catch(() => []);
   let best = -1;
@@ -1018,7 +1023,8 @@ async function foldText(line: string, lesson: string, ask: Ask, supersede = fals
 // agent: the crew member who put it forward (a learning review), kept with the line in the memory log.
 // flag: why it read like an instruction to its reader (utils/injection.ts); it's put to you, never folded into a note or kept on its own.
 export type KeepAsk = { where: Where; text: string; source?: KeptSource; why?: string; updates?: string; agent?: string; flag?: InjectionFlag };
-export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: KeepFrom; near?: Near; ask?: Ask } = {}): Promise<Proposal[]> {
+// o.project: the project the suggestions come from, for one that isn't for a project's own notes.
+export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: KeepFrom; near?: Near; ask?: Ask; project?: string } = {}): Promise<Proposal[]> {
   // Checked for hidden text and injection phrases before invisible characters are taken out, and
   // redacted before anything else, so nothing below sees a credential or invisible payload: every
   // background source (suggestion, crew, review, pr-study, debrief, retro) goes through here.
@@ -1032,7 +1038,6 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
     return [{ ...rest, text, ...(updates ? { updates } : {}), ...(why ? { why } : {}), ...(flag ? { flag } : {}) }];
   });
   const near = o.near ?? likenessTo;
-  const ask: Ask = o.ask ?? ((s, p, max = 400) => askSmall(s, p, max, { what: "Checking a note against the old ones" }));
   const gone = dismissed();
   const thread = run ? turnOf(run)?.thread : undefined;
   const title = thread ? history().conversations.find((c) => c.id === thread)?.title : undefined;
@@ -1041,7 +1046,8 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
   const swaps: { old: Proposal & { kind: "keep" }; by: Proposal }[] = [];
   const drops: { where: Where; text: string; like: string; rule: boolean; flag?: InjectionFlag }[] = [];
   for (const k of list) {
-    try { place(k.where); } catch { continue; }
+    let ask: Ask;
+    try { const at = place(k.where); ask = o.ask ?? checking(at.kind === "project" ? at.id : o.project); } catch { continue; }
     // A fold it asked for: the note it updates, in that place or in the note about you.
     // Never fold a flagged suggestion: it must wait for the user with its warning visible.
     let fold: Fold | null = null, against: string | undefined;
