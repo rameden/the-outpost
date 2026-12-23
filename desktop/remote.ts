@@ -77,17 +77,15 @@ export const offWorldTitle = (title: string) => (title.trim() ? `${title.trim()}
 // address is localhost, as this machine's own would be.
 export const OFF_WORLD_CHANNEL = "outpost:off-world";
 
-// Remote mode, and no chart of the app's own still up (turned on while one was, it waits for the next start).
-export const offWorld = (r: Remote, ownChart: boolean) => r.on && !ownChart;
-
 // What to say after remote mode is turned on or off (r is as it is now), when the change waits for
 // the next start, so the box can offer to restart now; null when there's nothing to wait for.
 // While the app waits for the chart, turning it off ends the wait at once (main.ts waitForChart).
 // Turned on with the app's own chart up, that chart stays until the app starts again; turned off
-// with the windows on another machine's chart, they stay on it until then. Any other change (on
-// with a chart that was up already, here) would open the same chart again, so there's no restart
-// to offer.
-export type AppState = { waiting: boolean; ownChart: boolean; fromAfar: boolean };
+// with the windows on another machine's chart, they stay on it until then. Turned on with a chart
+// that was up already as the app opened, the windows are taken as this machine's until then too
+// (sessions.ts), and from then as another's: the app can't tell which it is, so the box says to
+// stop one that's this machine's own. `open` is whether a chart is open at all yet.
+export type AppState = { waiting: boolean; ownChart: boolean; fromAfar: boolean; open: boolean };
 export function afterToggle(r: Remote, now: AppState): { message: string; detail: string } | null {
   if (now.waiting) return null;
   const there = r.machine ? `on ${r.machine}` : "on the other machine";
@@ -95,6 +93,12 @@ export function afterToggle(r: Remote, now: AppState): { message: string; detail
     return {
       message: "Remote mode is on from the next start",
       detail: `The star chart this app started stays up until Outpost starts again. Restart now to stop it and open the star chart ${there} instead.`,
+    };
+  }
+  if (r.on && now.open && !now.fromAfar) {
+    return {
+      message: "Remote mode is on from the next start",
+      detail: `The star chart open now was already running when Outpost opened, and counts as this machine's until Outpost starts again. If it is this machine's own, stop it first. Then restart to open the star chart ${there}.`,
     };
   }
   if (!r.on && now.fromAfar) {

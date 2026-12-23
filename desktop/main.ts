@@ -25,6 +25,11 @@
 // didn't load meanwhile are loaded again. Quitting leaves such a chart alone, as it always has;
 // the only thing it stops is the app's own tunnel.
 //
+// Another machine's pages have a session of their own (sessions.ts): through the tunnel they have
+// the same addresses as this machine's, so in one session each would find what the other stored
+// (its sign-in key, its calendar, your page settings). Which one is settled when the chart is
+// opened, and a window a page opens has that page's.
+//
 // This same file is what Outpost.app runs, the app you open from Finder (npm run app:build): its
 // loader (loader.ts) finds the checkout and loads this from it. Nothing has a terminal then, so
 // two things differ: the chart is started with the PATH of your login shell (shellpath.ts), not
@@ -39,14 +44,15 @@
 // page that crashes or hangs), theme.ts (the title bar's light or dark), dockicon.ts (the Dock's
 // icon for the window in front),
 // starting.ts (the page to look at while the chart starts), remote.ts (remote mode: whether to start
-// the chart, wait for it or open it), built.ts (whether this file is behind the checkout it was
-// built from, which is looked at first: see catchUp), shellpath.ts and log.ts.
+// the chart, wait for it or open it), sessions.ts (whose storage a window has), built.ts (whether
+// this file is behind the checkout it was built from, which is looked at first: see catchUp),
+// shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type WebContents } from "electron";
+import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type Session, type WebContents } from "electron";
 import { argsAgain, behindLine, behindOf, BUILD_WAIT, BUILT_FROM, REBUILT_FLAG } from "./built.ts";
 import { STARTED_BY } from "./checkout.ts";
 import { contextTemplate } from "./contextmenu.ts";
@@ -61,7 +67,8 @@ import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn, quitWarning, stop
 import { askWithKey } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
-import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
+import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
+import { keeperText, partitionOf, readKeeper, sideOf } from "./sessions.ts";
 import { loginPath } from "./shellpath.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
@@ -99,7 +106,10 @@ const REDRAWN_WAIT = 1_000;  // a maximized window whose page doesn't say it has
 
 app.setName("Outpost");
 
-// The windows. All share the default session, so a sign-in lasts from one run to the next.
+// The windows. The chart's and the outposts' share one session, kept on disk so a sign-in lasts
+// from one run to the next: this machine's or another's (settleSession). A page that isn't an
+// outpost's (the waiting window, the find bar, the Dock's icon) stores nothing and has the default.
+let pagesSession: Session | null = null;
 let chartUrl = "";
 let chartWin: BrowserWindow | null = null;
 const outpostWins = new Map<number, BrowserWindow>(); // by port
@@ -154,7 +164,7 @@ function watchThemes() {
 
 // Each page asks, as it opens, whether it's another machine's (remote.ts, OFF_WORLD_CHANNEL).
 function answerOffWorld() {
-  ipcMain.on(OFF_WORLD_CHANNEL, (e) => { e.returnValue = offWorld(remote, !!chart); });
+  ipcMain.on(OFF_WORLD_CHANNEL, (e) => { e.returnValue = fromAfar; });
 }
 
 // ---------- The Dock's icon (dockicon.ts) ----------
@@ -287,7 +297,7 @@ function loadRemote() {
 }
 
 // Outpost → Star Chart on Another Machine. Turned off while waiting, the wait ends and the chart is
-// started here (waitForChart). Turned on with the app's own chart running, or off with the windows
+// started here (waitForChart). Turned on with this machine's chart open, or off with the windows
 // on another machine's chart, it changes nothing until the app starts again, so the box says so
 // and offers to restart now (remote.ts afterToggle).
 function toggleRemote() {
@@ -295,9 +305,45 @@ function toggleRemote() {
   keep(remoteFile(), remoteText(remote), "remote mode");
   log?.say(`Remote mode turned ${remote.on ? "on" : "off"}.`);
   setMenus();
-  const box = afterToggle(remote, { waiting: !!waitWin && !waitWin.isDestroyed(), ownChart: !!chart, fromAfar });
+  const box = afterToggle(remote, { waiting: !!waitWin && !waitWin.isDestroyed(), ownChart: !!chart, fromAfar, open: !!chartUrl });
   if (box && dialog.showMessageBoxSync({ type: "info", title: "Outpost", ...box, buttons: ["Restart Now", "Later"], defaultId: 0, cancelId: 1 }) === 0) void restart();
 }
+
+// ---------- Whose storage the windows have (sessions.ts) ----------
+
+const sessionsFile = () => join(app.getPath("userData"), "sessions.json");
+
+// Called once the chart is up and it's known whose it is, before its window opens. The first time,
+// the side that's open keeps the default session and what's in it, and that's written down.
+function settleSession() {
+  const side = sideOf(fromAfar, remote);
+  let keeper = null;
+  try { keeper = readKeeper(readFileSync(sessionsFile(), "utf8")); } catch { /* none kept: the first time */ }
+  if (!keeper) { keeper = side; keep(sessionsFile(), keeperText(side), "which side has the default session"); }
+  const partition = partitionOf(side, keeper);
+  pagesSession = partition ? session.fromPartition(partition) : session.defaultSession;
+  log?.say(`Pages are kept in ${partition ? `a session of their own (${partition})` : "the default session"}.`);
+  if (partition) { asks(pagesSession); void shareWords(pagesSession); }
+}
+
+// What a page may ask for (windows.ts, permitted), the microphone among them. Set on each session.
+function asks(of: Session) {
+  of.setPermissionRequestHandler((_wc, permission, answer, details) =>
+    answer(permitted(permission, details.requestingUrl, "mediaTypes" in details ? details.mediaTypes ?? [] : [])));
+  of.setPermissionCheckHandler((_wc, permission, origin, details) =>
+    permitted(permission, origin, details.mediaType ? [details.mediaType] : []));
+}
+
+// The words you've taught the spell-checker are yours, not a machine's: one learnt anywhere goes
+// into the default session too (rightClicks), and from there into the others as they open. macOS
+// keeps them itself, for every session.
+async function shareWords(to: Session) {
+  if (process.platform === "darwin") return;
+  const [all, has] = await Promise.all([session.defaultSession.listWordsInSpellCheckerDictionary(), to.listWordsInSpellCheckerDictionary()]);
+  for (const word of all) if (!has.includes(word)) to.addWordToSpellCheckerDictionary(word);
+}
+
+// ---------- Waiting for another machine's chart ----------
 
 // Remote mode with the chart not answering: the tunnel started (given its alias), and the waiting
 // window until the chart answers, or until remote mode is turned off (then the tunnel is stopped
@@ -318,7 +364,7 @@ async function waitForChart(): Promise<Exclude<ChartPlan, "wait">> {
       trouble = "";
       say(OFF_WORLD);
       await new Promise((done) => setTimeout(done, HANDOVER_WAIT));
-      return plan;
+      if (remote.on) return plan; // turned off just then: the next look round ends the wait, so that chart isn't opened as this machine's
     }
   } finally {
     if (!waitWin.isDestroyed()) waitWin.destroy();
@@ -398,8 +444,9 @@ function watchChart() {
       up = now;
       if (change === "lost") {
         log?.say(`The star chart on port ${HUB} stopped answering${remote.on ? " (remote mode: the tunnel is down?)" : ""}. Nothing is started here; its windows are loaded again when it's back.`);
-        // A tunnel started by hand that has gone: the app keeps its own up from here.
-        if (wantsTunnel(remote, false)) keepTunnel();
+        // A tunnel started by hand that has gone: the app keeps its own up from here. Not when remote
+        // mode was turned on since: these windows are this machine's until the app starts again.
+        if (fromAfar && wantsTunnel(remote, false)) keepTunnel();
       }
       if (change === "back") {
         const again = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && unloaded.has(w.webContents.id));
@@ -432,7 +479,7 @@ function tracksLoads(contents: WebContents) {
 // launch's mark slides and swells before it bursts. Its ordinary size is kept for when it's restored.
 function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => void, shown?: () => void): BrowserWindow {
   const { maximized, ...bounds } = placeFor(kept, screen.getAllDisplays().map((d) => d.workArea), fresh);
-  const win = new BrowserWindow({ ...bounds, show: false, icon: ICON, webPreferences: SAFE });
+  const win = new BrowserWindow({ ...bounds, show: false, icon: ICON, webPreferences: { ...SAFE, session: pagesSession ?? session.defaultSession } });
   let drawn = false;
   const reveal = () => {
     if (drawn || win.isDestroyed()) return;
@@ -481,7 +528,7 @@ function openChart() {
   guard(chartWin.webContents, HUB);
   // Another machine's chart says so in its title bar: the chart's own title, then "Star Chart loaded from off world".
   chartWin.on("page-title-updated", (e, title) => {
-    if (!offWorld(remote, !!chart)) return;
+    if (!fromAfar) return;
     e.preventDefault();
     chartWin?.setTitle(offWorldTitle(title));
   });
@@ -519,7 +566,7 @@ function rightClicks(contents: WebContents) {
   contents.on("context-menu", (_ev, at) => {
     const items = contextTemplate(at, {
       replace: (word) => contents.replaceMisspelling(word),
-      learn: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+      learn: (word) => { for (const s of new Set([contents.session, session.defaultSession])) s.addWordToSpellCheckerDictionary(word); },
       copyLink: (url) => clipboard.writeText(url),
     });
     const win = BrowserWindow.fromWebContents(contents);
@@ -758,7 +805,7 @@ function watchBlank(win: BrowserWindow, openerPort: number) {
     done = true;
     prevent?.();
     if (v.act === "child") {
-      const shown = new BrowserWindow({ width: 1100, height: 800, icon: ICON, webPreferences: SAFE });
+      const shown = new BrowserWindow({ width: 1100, height: 800, icon: ICON, webPreferences: { ...SAFE, session: win.webContents.session } });
       guard(shown.webContents, openerPort);
       void shown.loadURL(to);
     } else if (v.act === "browser") external(v.url);
@@ -1014,10 +1061,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("web-contents-created", (_e, contents) => { rightClicks(contents); recovers(contents); tracksLoads(contents); });
 
   void app.whenReady().then(async () => {
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) =>
-      answer(permitted(permission, details.requestingUrl, "mediaTypes" in details ? details.mediaTypes ?? [] : [])));
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, origin, details) =>
-      permitted(permission, origin, details.mediaType ? [details.mediaType] : []));
+    asks(session.defaultSession);
     log = openLog(app.getPath("userData"));
     log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
     if (await catchUp()) return;
@@ -1055,6 +1099,7 @@ if (!app.requestSingleInstanceLock()) {
       }
       wait.destroy();
     }
+    settleSession();
     openChart();
     watchChart();
   });
