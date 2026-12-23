@@ -111,6 +111,19 @@ test("the browser's three ways out: how strict each is, and where each lets a co
   assert.equal(await no("web", "93.184.216.34"), null);
 });
 
+test("a connection that's already open goes by the setting as it is now: Off leaves only this machine's, whatever name led there", () => {
+  const id = project(), limits = { project: id, gitHubShut: false };
+  const may = () => [["example.com", ["93.184.216.34"]], ["localhost", ["0:0:0:0:0:0:0:1", "127.0.0.1"]], ["::1", ["0:0:0:0:0:0:0:1"]], ["localhost", ["127.0.0.1", "10.0.0.8"]], ["here.example.com", ["127.0.0.1"]]]
+    .map(([host, to]) => W.mayGoOn(limits, host as string, to as string[]));
+  assert.deepEqual(may(), [true, true, true, true, true]);
+  updateProject(id, { settings: { web: "off" } });
+  assert.deepEqual(may(), [false, true, true, false, false]);
+  updateProject(id, { settings: { web: "careful" } });
+  assert.deepEqual(may(), [true, true, true, true, true]);
+  assert.equal(W.mayGoOn({ project: "gone", gitHubShut: false }, "example.com", ["93.184.216.34"]), false, "a project that's been taken away");
+  assert.equal(W.mayGoOn({ project: null, gitHubShut: false }, "example.com", ["93.184.216.34"]), false, "no run to go by");
+});
+
 test("Claude Code's own web tools: refused with the setting's line, kept off GitHub, and no other tool is touched", async () => {
   const call = (o: Parameters<typeof inRun>[0], tool: string, input: Record<string, unknown>) => inRun(o, () => W.cliWebCall(tool, input)) as Promise<any>;
   const trigger = { project: on, unattended: true, startedBy: "trigger:pr" };

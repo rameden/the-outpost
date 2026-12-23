@@ -55,7 +55,7 @@ import { shownBookmarks } from "../../stores/bookmarks.store.js";
 import { endLaunches, findChrome, launchChrome, stopChrome, type Chrome } from "./chrome.service.js";
 import { CdpError, type Cdp } from "./cdp.service.js";
 import { crewRefusal, toAddress } from "./address.service.js";
-import { OFF_LINE, limitsHere, pageRefusalAt, strictEnough, wayFor, wayRoute, webRefusal, type WebLimits, type WebWay } from "../run/webaccess.service.js";
+import { OFF_LINE, limitsHere, mayGoOn, pageRefusalAt, strictEnough, wayFor, wayRoute, webRefusal, type WebLimits, type WebWay } from "../run/webaccess.service.js";
 import { startCrewProxy, type CrewProxy } from "./crewproxy.service.js";
 import { calledIt, FIELD_INFO, labelOf, landing, siteOf, type Far, type Landing, type LandingFrame, type Send } from "./landing.service.js";
 import { apiLine, bodyOf, describe, exceptionLine, keptLine, logLine, Requests, type BrowserFailedRequest } from "./devtools.service.js";
@@ -156,15 +156,17 @@ let idle: NodeJS.Timeout | null = null;
 let found: ReturnType<typeof findChrome> | null = null;
 let recording: BrowserRecording | undefined; // a bug report being recorded (recorder.service.ts keeps the rest)
 let lookback: BrowserLookback | undefined; // the last five minutes being kept (lookback.service.ts keeps them)
-// The browser contexts the crew's tabs are in, one for each way a run may reach the web (WebWay),
-// each made when the first tab that needs it is opened. proxy: what its requests go out through,
-// for as long as this Chrome runs.
-type CrewSpace = { context?: string; making?: { c: Chrome; id: Promise<string> }; proxy?: CrewProxy };
-const crewSpaces = new Map<WebWay, CrewSpace>();
-const wayOf = (context: string | undefined): WebWay | undefined => {
-  if (context) for (const [way, space] of crewSpaces) if (space.context === context) return way;
+// The browser contexts the crew's tabs are in, one for each way a run may reach the web (WebWay)
+// and, where that's past this machine, for each project (spaceFor), each made when the first tab
+// that needs it is opened. proxy: what its requests go out through, for as long as this Chrome runs.
+type CrewSpace = { way: WebWay; context?: string; making?: { c: Chrome; id: Promise<string> }; proxy?: CrewProxy };
+const crewSpaces = new Map<string, CrewSpace>();
+const spaceFor = (limits: WebLimits): string => { const way = wayFor(limits); return way === "local" ? way : `${way} ${limits.project ?? ""}`; };
+const spaceOf = (context: string | undefined): string | undefined => {
+  if (context) for (const [key, space] of crewSpaces) if (space.context === context) return key;
   return undefined;
 };
+const wayOf = (context: string | undefined): WebWay | undefined => crewSpaces.get(spaceOf(context) ?? "")?.way;
 // A new crew tab Chrome is holding before its first request, by target: the session to let it go
 // on with once the tab's own session has the gate on.
 const holds = new Map<string, string>();
@@ -1830,7 +1832,9 @@ const workKey = (id: string, thread: string | undefined, work: string | undefine
 function crewTabOf(id: string): Tab | undefined {
   const own = tabsOf(runOf(id)).at(-1), thread = currentThread();
   if (own || !thread) return own;
-  const left = [...tabs.values()].filter((t) => t.crew?.id === id && t.left !== undefined && t.thread === thread);
+  // (Nor is a page left by another project's work, the conversation having been moved since: it goes out by that project's setting.)
+  const project = limitsHere().project;
+  const left = [...tabs.values()].filter((t) => t.crew?.id === id && t.left !== undefined && t.thread === thread && t.limits?.project === project);
   left.sort((a, b) => a.left! - b.left!);
   const work = workNow(), same = left.filter((t) => t.work === work);
   const its = same.length ? same : tabbed.has(workKey(id, thread, work)) ? [] : left;
@@ -1924,7 +1928,7 @@ async function crewSession(who: BrowserCrew, spot?: CrewSpot, check?: () => stri
   return { t, send, still, here };
 }
 
-// The browser context for a crew tab that reaches the web this way, made when the first of them is opened. It goes when
+// The browser context for a crew tab of a run with these limits, made when the first of them is opened. It goes when
 // this connection to Chrome does (disposeOnDetach), and Chrome turns its downloads down as it does
 // the default context's.
 let contextWait = 0;
@@ -1935,9 +1939,10 @@ let proxyStarts: typeof startCrewProxy = startCrewProxy;
 // gate on, "refused" its page, "closed". The tab is named by its id, which is its page's frame's too.)
 let shutSeen: ((step: "let go" | "refused" | "closed", tab: string) => void) | undefined;
 export const crewWithin = (o: { tabs?: number; contextAfter?: number; proxy?: typeof startCrewProxy; shut?: typeof shutSeen } = {}) => { MAX_TABS = o.tabs ?? 30; contextWait = o.contextAfter ?? 0; proxyStarts = o.proxy ?? startCrewProxy; shutSeen = o.shut; };
-async function crewContextOf(c: Chrome, way: WebWay): Promise<string> {
-  const it: CrewSpace = crewSpaces.get(way) ?? {};
-  crewSpaces.set(way, it);
+async function crewContextOf(c: Chrome, limits: WebLimits): Promise<string> {
+  const key = spaceFor(limits), way = wayFor(limits);
+  const it: CrewSpace = crewSpaces.get(key) ?? { way };
+  crewSpaces.set(key, it);
   if (it.context && chrome === c) return it.context;
   // (One being made is this Chrome's only: an earlier Chrome's went with it.)
   if (it.making?.c === c) return it.making.id;
@@ -1945,7 +1950,12 @@ async function crewContextOf(c: Chrome, way: WebWay): Promise<string> {
     // (Everything it asks for goes through the crew's proxy, this machine's own addresses too:
     // Chrome leaves those out of a proxy unless told otherwise, which is what <-loopback> says.)
     // (No proxy, no context: a crew tab is never opened with the network straight ahead of it.)
-    const proxy = await proxyStarts(way === "web" ? {} : { route: (host, port) => wayRoute(way, host, port) }).catch((e) => { throw refuse(503, `Your browser couldn't be opened: the proxy its pages go out through didn't start (${e instanceof Error ? e.message : String(e)}).`); });
+    // (The project's setting is read at each request, and for each piece a connection carries: a page
+    // that was opened before it was turned off asks the web for nothing more, and hears nothing more.)
+    const proxy = await proxyStarts({
+      route: async (host, port) => wayRoute(way === "local" ? way : wayFor(limits), host, port),
+      goesOn: (host, to) => way === "local" || mayGoOn(limits, host, to),
+    }).catch((e) => { throw refuse(503, `Your browser couldn't be opened: the proxy its pages go out through didn't start (${e instanceof Error ? e.message : String(e)}).`); });
     if (contextWait) await new Promise((ok) => setTimeout(ok, contextWait));
     if (chrome !== c) { proxy.stop(); throw refuse(503, "Chrome stopped as the tab was being opened."); }
     it.proxy?.stop();
@@ -1971,7 +1981,7 @@ async function crewTabMade(who: BrowserCrew): Promise<Tab> {
   let t = claimed(who);
   // (A tab whose page crashed is closed, and they get a new one: Chrome doesn't always take a crashed one somewhere new.)
   // (Nor is one that reaches the web another way than this run is to: a tab stays in the context it was made in.)
-  while (t && (t.crashed || wayOf(t.context) !== wayFor(limitsOf(t)))) { await chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {}); dropTab(t.id); t = claimed(who); }
+  while (t && (t.crashed || spaceOf(t.context) !== spaceFor(limitsOf(t)))) { await chrome?.cdp.send("Target.closeTarget", { targetId: t.id }).catch(() => {}); dropTab(t.id); t = claimed(who); }
   if (t) return t;
   const run = runOf(who.id);
   let making = tabMaking.get(run);
@@ -1988,7 +1998,7 @@ async function newCrewTab(who: BrowserCrew, run: string, thread: string | undefi
   let t: Tab;
   crewMaking++;
   try {
-    const limits = limitsHere(), browserContextId = await crewContextOf(c, wayFor(limits));
+    const limits = limitsHere(), browserContextId = await crewContextOf(c, limits);
     const { targetId } = await c.cdp.send("Target.createTarget", { url: "about:blank", browserContextId });
     t = tabs.get(targetId) ?? adopt({ targetId, url: "about:blank", title: "", browserContextId });
     delete t.spare;

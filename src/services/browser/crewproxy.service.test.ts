@@ -358,6 +358,56 @@ test("stopped while a connection is still being made, it keeps nothing waiting: 
   assert.ok(ended - stopped < 3000, `the process ended ${ended - stopped} ms after the stop`);
 });
 
+test("what's allowed is asked again while a connection is open: the first piece that isn't to pass ends it, and is passed on to neither side", async () => {
+  // A server that says what it was sent, sends when it's told to, and says when it was hung up on.
+  const heard: string[] = [], there: Socket[] = [];
+  const far = createTcpServer((s) => { there.push(s); s.on("error", () => {}); s.on("data", (d) => heard.push(String(d))); });
+  await new Promise<void>((ok) => far.listen(0, "127.0.0.1", ok));
+  closers.push(() => { for (const s of there) s.destroy(); far.close(); });
+  const at = `127.0.0.1:${(far.address() as { port: number }).port}`;
+  let may: () => boolean = () => true;
+  const asked: [string, string[]][] = [];
+  const p = await started({ goesOn: (host, to) => { asked.push([host, to]); return may(); } });
+  const gone = (s: Socket) => new Promise<void>((ok) => { if (s.destroyed) ok(); else s.once("close", () => ok()); });
+  const until = async (ok: () => boolean) => { while (!ok()) await new Promise((r) => setTimeout(r, 5)); };
+  // One of each, open and already used: a tunnel, and a page whose answer is still coming.
+  const opened = async (kind: "tunnel" | "page") => {
+    may = () => true; heard.length = 0;
+    const n = there.length;
+    let got = "";
+    const near = kind === "tunnel" ? (await tunnel(p, at)).socket : connect(p.port, "127.0.0.1");
+    near.on("error", () => {});
+    near.on("data", (d) => { got += d; });
+    near.write(kind === "tunnel" ? "before" : `POST http://${at}/ HTTP/1.1\r\nHost: ${at}\r\nProxy-Authorization: ${auth(p)}\r\nContent-Length: 100\r\n\r\nbefore`);
+    await until(() => heard.join("").endsWith("before"));
+    there[n].write(kind === "tunnel" ? "answer" : "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nanswer");
+    await until(() => got.endsWith("answer"));
+    return { near, far: there[n], got: () => got };
+  };
+  for (const kind of ["tunnel", "page"] as const) {
+    for (const [how, no] of [["no", () => false], ["it can't be known", () => { throw new Error("the settings can't be read"); }]] as const) {
+      const out = await opened(kind);
+      may = no;
+      out.near.write("after");
+      await Promise.all([gone(out.near), gone(out.far)]);
+      assert.ok(heard.join("").endsWith("before"), `${kind}, ${how}: sent on`);
+      const back = await opened(kind);
+      may = no;
+      back.far.write("after");
+      await Promise.all([gone(back.near), gone(back.far)]);
+      assert.ok(back.got().endsWith("answer"), `${kind}, ${how}: handed back`);
+    }
+  }
+  assert.deepEqual(asked[0], ["127.0.0.1", ["127.0.0.1"]]);
+
+  // And once the connection is made, before anything is said on it: it was allowed when it was asked for.
+  const site = await serve();
+  may = () => false;
+  assert.deepEqual(await through(p, `http://127.0.0.1:${site.port}/x`), { closed: true });
+  await assert.rejects(tunnel(p, `127.0.0.1:${site.port}`));
+  assert.equal(site.asked.length, 0);
+});
+
 test("stopped, it's gone: nothing listens, what was open through it is closed, and its port is no longer a door", async () => {
   const site = await serve();
   const p = await startCrewProxy();

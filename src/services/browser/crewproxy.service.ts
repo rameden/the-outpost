@@ -13,6 +13,10 @@
 // context is given (browser.service.ts answers the proxy's first challenge with them). Its own
 // port is one of the addresses the crew is kept out of.
 //
+// Where a request may go can change while its connection is open (a project's web access turned off),
+// so that's asked again once the connection is made and for every piece it carries, either way
+// (goesOn): the first piece that isn't to pass ends it, and nothing of that piece is passed on.
+//
 // What it doesn't see: anything that isn't TCP by way of an HTTP proxy. WebRTC's UDP would
 // go straight out, so Chrome is started with it off (chromeArgs, chrome.service.ts). And it
 // connects straight out itself: on a machine that reaches the web only through a proxy of its own,
@@ -33,8 +37,10 @@ export type CrewProxy = {
   stop(): void;
 };
 
-// (For tests: where a name leads, how a connection is made, and how long one is waited for.)
-export type CrewProxySeams = { route?: (host: string, port: number) => Promise<CrewRoute>; dial?: (address: string, port: number) => Socket; within?: number };
+// route: where a name leads, and whether it may be gone to. goesOn: whether a connection made to that
+// host, at those addresses, may still carry anything. (dial and within are for tests: how a connection
+// is made, and how long one is waited for.)
+export type CrewProxySeams = { route?: (host: string, port: number) => Promise<CrewRoute>; goesOn?: (host: string, to: string[]) => boolean; dial?: (address: string, port: number) => Socket; within?: number };
 
 const DIAL_MS = 10_000;
 const HEADERS_MAX = 256 * 1024; // (what Chrome itself will send)
@@ -70,6 +76,10 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
     return said.length === expected.length && timingSafeEqual(said, expected);
   };
   const route = seams.route ?? ((host: string, port: number) => crewRoute(host, port));
+  // (Not known is no.)
+  const goesOn = (host: string, to: string[]) => { try { return seams.goesOn?.(host, to) ?? true; } catch { return false; } };
+  // Heard before the pipe it's put on is: what's destroyed here is written nothing.
+  const gate = (from: { on(event: "data", heard: () => void): unknown }, may: () => boolean, end: () => void) => void from.on("data", () => { if (!may()) end(); });
   const dialOne = seams.dial ?? ((address: string, port: number) => connect({ host: address, port }));
   const within = seams.within ?? DIAL_MS;
   const open = new Set<Duplex>();
@@ -141,6 +151,8 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
       up = await dial(r.to, port);
     } catch (e) { return answer(502, `The outpost couldn't reach ${at}: ${why(e)}.`); }
     if (res.destroyed) return void up.destroy();
+    const may = () => goesOn(u.hostname, r.to), end = () => { answered = true; up.destroy(); req.socket.destroy(); };
+    if (!may()) return end();
     const rest = req.url!.replace(/^http:\/\/[^/?#]*/i, "");
     let out: ClientRequest;
     try {
@@ -154,6 +166,7 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
     // (Gone with nothing said: a server that hung up, or one that changed protocol unasked.)
     out.on("close", () => { if (!res.headersSent && !res.destroyed) answer(502, `The outpost couldn't reach ${at}: it closed the connection without an answer.`); });
     out.on("response", (got) => {
+      if (!may()) return end();
       got.on("error", () => { if (!answered) res.destroy(); });
       got.on("aborted", () => { if (!answered) res.destroy(); });
       // The server's answer is forgiven a lot on the way in, and what's handed on has to be an
@@ -164,6 +177,7 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
         if (got.statusCode === 407) throw new Error("it asked for a proxy's password, which isn't its to ask for");
         res.writeHead(got.statusCode ?? 502, got.statusMessage, passed(got.rawHeaders, NOT_PASSED_BACK));
         res.flushHeaders(); // (an event stream's headers go before its first event)
+        gate(got, may, end);
         got.pipe(res);
       } catch (e) {
         // The proxy's own answer first: letting go of theirs is heard above as an answer cut short.
@@ -173,6 +187,7 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
       }
     });
     res.once("close", () => { answered = true; out.destroy(); up.destroy(); });
+    gate(req, may, end);
     req.pipe(out);
   };
   server.on("request", (req, res) => void plain(req, res).catch(() => res.destroy()));
@@ -194,8 +209,12 @@ export async function startCrewProxy(seams: CrewProxySeams = {}): Promise<CrewPr
       up = await dial(r.to, port);
     } catch { return say("502 Bad Gateway"); }
     if (client.destroyed) return void up.destroy();
+    const may = () => goesOn(host, r.to), end = () => { up.destroy(); client.destroy(); };
+    if (!may()) return end();
     client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length) up.write(head);
+    gate(up, may, end);
+    gate(client, may, end);
     up.pipe(client);
     client.pipe(up);
     up.once("close", () => client.destroy());
