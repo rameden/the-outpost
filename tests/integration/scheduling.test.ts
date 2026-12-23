@@ -20,6 +20,10 @@ const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { campPath, rl } = await import("../../src/tools/tools.tool.ts");
 const { setShellLists } = await import("../../src/services/outposts/settings.service.ts");
+const { sandboxAvailable } = await import("../../src/services/run/sandbox.service.ts");
+// Nobody is watching a job, so its script runs only in the sandbox: with none here, a test of one is
+// skipped. CI has one (ci.yml) and sets OUTPOST_EXPECT_BWRAP, so there they fail and never skip.
+const boxed = { skip: !sandboxAvailable() && !process.env.OUTPOST_EXPECT_BWRAP && "no sandbox here" };
 after(async () => { rl.close(); await api.close(); });
 
 const HOUR = 3_600_000;
@@ -253,7 +257,7 @@ test("the crew can't pause, resume, or approve a script for themselves", () => {
 
 // ---------- The script step ----------
 
-test("a script's output is added to the task", async () => {
+test("a script's output is added to the task", boxed, async () => {
   saveJobs([job("prs", { task: "Summarize the open pull requests.", script: `echo "PR 12: fix the flaky test"; echo "job=$OUTPOST_JOB"` })]);
   approveScript("prs", held("prs").script);
   script = () => ({ text: "One pull request is open: #12." });
@@ -269,7 +273,7 @@ test("a script's output is added to the task", async () => {
   assert.ok(held("prs").lastReportAt);
 });
 
-test("a script that prints nothing, or exits with the agreed code, skips the model", async () => {
+test("a script that prints nothing, or exits with the agreed code, skips the model", boxed, async () => {
   saveJobs([
     job("silent", { script: "true" }),
     job("blank", { script: "echo '   '; echo >&2 only-on-stderr" }),
@@ -287,7 +291,7 @@ test("a script that prints nothing, or exits with the agreed code, skips the mod
   assert.deepEqual(await runJobScript(held("agreed")), { kind: "skip", why: "exit code 3" });
 });
 
-test("a script that fails is reported, and the model isn't called", async () => {
+test("a script that fails is reported, and the model isn't called", boxed, async () => {
   saveJobs([job("broken", { script: "echo half; exit 2", skipExit: 3 })]);
   approveScript("broken", held("broken").script);
   assert.deepEqual(await outcomes(() => runJob(held("broken"))), ["running", "failed"]);
@@ -326,7 +330,7 @@ test("a job's script runs in the sandbox whatever the approval level, and not at
   } finally { setApprovalLevel(was); }
 });
 
-test("no_agent: what the script prints is the report, word for word", async () => {
+test("no_agent: what the script prints is the report, word for word", boxed, async () => {
   saveJobs([job("disk", { script: "echo 'Disk is 91% full.'", noAgent: true }), job("calm", { script: "echo NOTHING_NEW", noAgent: true })]);
   for (const j of loadJobs()) approveScript(j.name, j.script);
   assert.deepEqual(await outcomes(() => runJob(held("disk"))), ["running", "reported"]);
@@ -342,7 +346,7 @@ test("no_agent: what the script prints is the report, word for word", async () =
   assert.equal(api.seen.length, 0);
 });
 
-test("a script only ever runs as you approved it", async () => {
+test("a script only ever runs as you approved it", boxed, async () => {
   saveJobs([job("sly", { script: "touch not-approved.txt; echo hi" })]);
   assert.equal(scriptApproved(held("sly")), false);
   const ran = await runJobScript(held("sly"));
@@ -366,7 +370,7 @@ test("a script only ever runs as you approved it", async () => {
   assert.equal(readFileSync(JOB_SCRIPTS_PATH, "utf8").includes("sly"), false);
 });
 
-test("your deny rules hold for a job's script, even an approved one", async () => {
+test("your deny rules hold for a job's script, even an approved one", boxed, async () => {
   saveJobs([job("cleanup", { script: "echo start; touch denied-ran.txt; rm -rf ./build" }), job("fine", { script: "echo ok" })]);
   for (const j of loadJobs()) approveScript(j.name, j.script);
   const fine = held("fine");

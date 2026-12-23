@@ -90,7 +90,7 @@ test("what's kept of hooks sent in, and which tools a matcher picks", () => {
 
 test("a hook gets the call as JSON on stdin, in the folder, with its event and folder in the environment", async () => {
   const command = script("echo", `writeFileSync(process.cwd() + "/seen.json", JSON.stringify({ call, env: { e: process.env.OUTPOST_HOOK_EVENT, p: process.env.OUTPOST_PROJECT_DIR, c: process.env.CLAUDE_PROJECT_DIR } }));`);
-  const out = await runHook({ event: "PreToolUse", command }, { event: "PreToolUse", tool: "bash", input: { command: "ls" }, files: [], cwd: folder, run: { crew: "artificer" } }, folder);
+  const out = await inQuest(() => runHook({ event: "PreToolUse", command }, { event: "PreToolUse", tool: "bash", input: { command: "ls" }, files: [], cwd: folder, run: { crew: "artificer" } }, folder));
   assert.deepEqual(out, { kind: "ok", said: "" });
   const seen = JSON.parse(readFileSync(join(folder, "seen.json"), "utf8"));
   rmSync(join(folder, "seen.json"));
@@ -105,7 +105,7 @@ test("a hook gets the call as JSON on stdin, in the folder, with its event and f
 test("a hook that runs past its time is stopped, and counts as its own failure", async () => {
   const command = script("slow", "await new Promise((r) => setTimeout(r, 10_000));");
   const started = Date.now();
-  const out = await runHook({ event: "PreToolUse", command, timeout: 1 }, { event: "PreToolUse", tool: "bash", input: {}, files: [], cwd: folder, run: {} }, folder);
+  const out = await inQuest(() => runHook({ event: "PreToolUse", command, timeout: 1 }, { event: "PreToolUse", tool: "bash", input: {}, files: [], cwd: folder, run: {} }, folder));
   assert.equal(out.kind, "error");
   assert.match((out as { why: string }).why, /Stopped after 1s/);
   assert.ok(Date.now() - started < 8_000);

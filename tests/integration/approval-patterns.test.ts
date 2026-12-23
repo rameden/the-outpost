@@ -16,7 +16,7 @@ const { withExpedition } = await import("../../src/services/run/context.service.
 
 const REPO_DIR = "/Users/me/code/app";
 const cdOk = (to: string) => to === REPO_DIR; // the one folder this run may work in
-const auto = (cmd: string) => autoApproval(cmd, { cdOk });
+const auto = (cmd: string) => autoApproval(cmd, { cdOk, sandbox: true });
 // The command that filled a real outpost's "Always allowed" list, one test file at a time.
 const REAL = `cd ${REPO_DIR} && export PATH=/opt/homebrew/bin:$PATH && TZ=UTC pnpm exec jest "src/a.test.ts" 2>&1 | tail -30; echo "EXIT: $?"`;
 const lists = (l: { allow?: string[]; deny?: string[]; ask?: string[]; exact?: string[] }) => setShellLists({ allow: [], deny: [], ask: [], exact: [], ...l });
@@ -238,7 +238,7 @@ test("what \"Always allow\" kept holds in the folder it was kept for, and nowher
   await forgetShellAllowed();
   await allowShellCommand("npm test", REPO_DIR);
   await allowShellPattern("pnpm exec jest *", REPO_DIR);
-  const at = (cmd: string, folder?: string) => approvalOf(cmd, { cdOk, folder });
+  const at = (cmd: string, folder?: string) => approvalOf(cmd, { cdOk, folder, sandbox: true });
   assert.deepEqual(at("npm test", REPO_DIR), { by: "yours", scope: "folder" });
   assert.deepEqual(at("pnpm exec jest a.test.ts", REPO_DIR), { by: "yours", scope: "folder" });
   assert.deepEqual(at(REAL, REPO_DIR), { by: "yours", scope: "folder" });
@@ -264,8 +264,8 @@ test("what \"Always allow\" kept holds in the folder it was kept for, and nowher
 test("a line with no folder holds in every folder while you're here", () => {
   lists({ allow: ["pnpm exec jest *"], exact: ["npm test"] });
   for (const folder of [REPO_DIR, OTHER, undefined]) {
-    assert.deepEqual(approvalOf("npm test", { folder }), { by: "yours", scope: "everywhere" });
-    assert.deepEqual(approvalOf("pnpm exec jest a", { folder }), { by: "yours", scope: "everywhere" });
+    assert.deepEqual(approvalOf("npm test", { folder, sandbox: true }), { by: "yours", scope: "everywhere" });
+    assert.deepEqual(approvalOf("pnpm exec jest a", { folder, sandbox: true }), { by: "yours", scope: "everywhere" });
   }
 });
 
@@ -343,7 +343,7 @@ test("where a line runs is read one way: it stays, it goes to one folder first, 
     "(cd web && npm test)", "echo $(cd web && pwd)", "cd web && npm test > out.txt", "env cd web && ls"]) assert.equal(placeOf(cmd), null, cmd);
   // A cd in any shape but the one is no wrapper, whatever the caller says of its folder.
   await lists({ allow: ["npm test"] }); await forgetShellAllowed();
-  const anywhere = (cmd: string) => autoApproval(cmd, { cdOk: () => true });
+  const anywhere = (cmd: string) => autoApproval(cmd, { cdOk: () => true, sandbox: true });
   assert.equal(anywhere("cd web && npm test"), "yours");
   assert.equal(anywhere("cd web 2>/dev/null && npm test"), "yours");
   for (const cmd of ["cd web; npm test", "cd web >/dev/null; npm test", "cd web || npm test", "cd web && true; npm test", "npm test && cd web && npm test"]) assert.equal(anywhere(cmd), null, cmd);

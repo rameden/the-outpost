@@ -183,7 +183,7 @@ test("deny and ask rules win over every allow, and each part of a chained comman
   assert.deepEqual(shellRule("npm install left-pad"), { verdict: "ask", rule: "npm install*" });
   assert.equal(shellRule("git pushy-thing")?.verdict, "deny", "* is anything, so name a rule as narrowly as you mean it");
   assert.equal(shellRule("npm test"), null);
-  assert.equal(isAutoApproved("npm run test:unit"), true, "a * in your allow-list matches");
+  assert.equal(autoApproval("npm run test:unit", { sandbox: true }), "yours", "a * in your allow-list matches");
   assert.equal(isAutoApproved("npm run test:unit && rm x"), false, "but only for a single simple command");
   await allowShellCommand("npm install left-pad", process.cwd());
   assert.equal(autoApproval("npm install left-pad", { folder: process.cwd() }), null, "an ask rule beats \"always allow\"");

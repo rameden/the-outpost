@@ -215,17 +215,17 @@ test("a command the user's rules deny is refused without asking; one they say to
 test("god mode with someone here, or commands all on the allow list: kept without asking", async () => {
   const { link } = await startProject({ name: "agree-god" });
   setApprovalLevel("god");
-  assert.match(await agreeCommands(link, { checks: ["make test"], setup: ["npm ci"] }), /set, with the user's say-so/);
+  assert.match(await withExpedition({ id: "here" }, () => agreeCommands(link, { checks: ["make test"], setup: ["npm ci"] })), /set, with the user's say-so/);
   assert.equal(shellAsks.length, 0);
   assert.deepEqual(findLink("agree-god")?.setup, ["npm ci"]);
 
   setApprovalLevel("safe");
   setShellLists({ allow: ["make test", "make lint"] });
   const other = (await startProject({ name: "agree-allowed" })).link;
-  await agreeCommands(other, { checks: ["make test", "make lint"] });
+  await withExpedition({ id: "here" }, () => agreeCommands(other, { checks: ["make test", "make lint"] }));
   assert.equal(shellAsks.length, 0, "your allow list already lets them run as they are");
   assert.deepEqual(findLink("agree-allowed")?.verify, ["make test", "make lint"]);
-  await agreeCommands(findLink("agree-allowed")!, { checks: ["make test", "rm -rf build"] });
+  await withExpedition({ id: "here" }, () => agreeCommands(findLink("agree-allowed")!, { checks: ["make test", "rm -rf build"] }));
   assert.equal(shellAsks.length, 1, "one that isn't on it is asked about");
 });
 
