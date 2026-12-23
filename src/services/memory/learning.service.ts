@@ -196,7 +196,7 @@ async function proposeMemory(where: string, text: string, scope: ReviewScope, ou
   const line = oneLine(stripInvisible(text)).slice(0, 400);
   if (!line) return "Nothing to save.";
   const { proposeKeeps } = await import("./keeping.service.js");
-  const added = await proposeKeeps([{ where, text: line, agent: scope.agent, ...(flag ? { flag } : {}) }], scope.run, { from: "review" });
+  const added = await proposeKeeps([{ where, text: line, agent: scope.agent, ...(flag ? { flag } : {}) }], scope.run, { from: "review", project: scope.project });
   if (!added.length) return "That's already kept, or already waiting for the user. Nothing was added.";
   const kept = added[0].kind === "keep" ? added[0].text : line;
   out.memory.push(`${where}: ${kept}`);

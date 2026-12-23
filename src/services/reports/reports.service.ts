@@ -571,7 +571,7 @@ export async function runRetro(id: string, week = weekOf(), ask: (system: string
     // The notes about this week's work (not the newest 3,000 characters), and the rules in force.
     const known = alreadyKept(Object.values(where), f.facts, { project: id });
     const raw = await ask(say(SYSTEM), `${f.facts}\n\nAlready in the notes:\n${known}`);
-    proposed = (await proposeKeeps(parseRetro(raw).map((k) => ({ where: where[k.where], text: k.text })), undefined, { from: "retro" })).flatMap((p) => (p.kind === "keep" ? [p.text] : []));
+    proposed = (await proposeKeeps(parseRetro(raw).map((k) => ({ where: where[k.where], text: k.text })), undefined, { from: "retro", project: id })).flatMap((p) => (p.kind === "keep" ? [p.text] : []));
     // A how-to is extra: if drafting one fails, the retro is still written.
     skill = await draftFromRepeats(project, week, ask).catch((e) => { console.error(`💥 retro, drafting a skill: ${e?.message ?? e}`); return undefined; });
   }
@@ -889,7 +889,7 @@ export async function runDebrief(key: string, ask?: (system: string, prompt: str
   const known = alreadyKept(places, `${t.title}\n${f.facts}`, { agent: "quartermaster", project: inProject ? t.project : null });
   const call = ask ?? ((s: string, p: string) => askSmall(s, p, 3000, { project: inProject ? t.project : undefined, what: "A ticket's debrief" }));
   const read = parseDebrief(await call(system(), `${f.facts}\n\nAlready in the notes:\n${known}`));
-  const proposed = (await proposeKeeps(read.lessons.map((l) => ({ where: whereOf(l.for), text: l.text })), f.last, { from: "debrief" }))
+  const proposed = (await proposeKeeps(read.lessons.map((l) => ({ where: whereOf(l.for), text: l.text })), f.last, { from: "debrief", project: inProject ? t.project : undefined }))
     .flatMap((p) => (p.kind === "keep" ? [{ where: p.where, name: p.name, text: p.text }] : []));
   const debrief: Debrief = { key: t.key, source: t.source, title: t.title, ...(t.project ? { project: t.project } : {}), written: new Date().toISOString(),
     conversations: f.conversations, runs: f.runs, asks: f.asks, quests: f.quests, cost: f.cost, ...(f.guessed ? { guessed: f.guessed } : {}), well: read.well, better: read.better, proposed };
