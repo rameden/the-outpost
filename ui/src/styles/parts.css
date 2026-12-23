@@ -110,6 +110,7 @@ textarea.pc-input { font: 14px/1.5 var(--font-sans); padding: 8px 10px; min-heig
 .pc-crew[data-crew="artificer"] { --c: var(--c-artificer); --ci: var(--c-artificer-ink); }
 .pc-crew[data-crew="warden"] { --c: var(--c-warden); --ci: var(--c-warden-ink); }
 .pc-crew[data-crew="wizard"] { --c: var(--c-wizard); --ci: var(--c-wizard-ink); }
+.pc-crew[data-crew="surveyor"] { --c: var(--c-surveyor); --ci: var(--c-surveyor-ink); } /* App patch (parts-sync.ts) */
 .pc-crew[data-crew="outrider"] { --c: var(--c-outrider); --ci: var(--c-outrider-ink); } /* App patch (parts-sync.ts) */
 
 /* PC-06 Plate: the app's .card, a 1px border at 10px with no lift; a plate that waits on you is the .ask card, a 2px accent edge on accent-soft with --shadow-lg. */
@@ -145,6 +146,7 @@ textarea.pc-input { font: 14px/1.5 var(--font-sans); padding: 8px 10px; min-heig
 .pc-who[data-crew="warden"] { --c: var(--c-warden); }
 .pc-who[data-crew="artificer"] { --c: var(--c-artificer); }
 .pc-who[data-crew="wizard"] { --c: var(--c-wizard); }
+.pc-who[data-crew="surveyor"] { --c: var(--c-surveyor); } /* App patch (parts-sync.ts) */
 .pc-who[data-crew="outrider"] { --c: var(--c-outrider); } /* App patch (parts-sync.ts) */
 .pc-plate__foot .pc-input { flex: 1 1 200px; min-width: 0; background: var(--surface); }
 
@@ -160,6 +162,7 @@ textarea.pc-input { font: 14px/1.5 var(--font-sans); padding: 8px 10px; min-heig
 .pc-entry__who b[data-crew="artificer"] { --c: var(--c-artificer-ink); }
 .pc-entry__who b[data-crew="warden"] { --c: var(--c-warden-ink); }
 .pc-entry__who b[data-crew="wizard"] { --c: var(--c-wizard-ink); }
+.pc-entry__who b[data-crew="surveyor"] { --c: var(--c-surveyor-ink); } /* App patch (parts-sync.ts) */
 .pc-entry__who b[data-crew="outrider"] { --c: var(--c-outrider-ink); } /* App patch (parts-sync.ts) */
 .pc-entry__who b[data-crew="other"] { --c: var(--c-other-ink); }
 .pc-entry__body { font: 15px/1.55 var(--font-sans); margin: 0; }
@@ -305,6 +308,7 @@ textarea.pc-input { font: 14px/1.5 var(--font-sans); padding: 8px 10px; min-heig
 .pc-drawer[data-crew="artificer"] { --c: var(--c-artificer); }
 .pc-drawer[data-crew="warden"] { --c: var(--c-warden); }
 .pc-drawer[data-crew="wizard"] { --c: var(--c-wizard); }
+.pc-drawer[data-crew="surveyor"] { --c: var(--c-surveyor); } /* App patch (parts-sync.ts) */
 .pc-drawer[data-crew="outrider"] { --c: var(--c-outrider); } /* App patch (parts-sync.ts) */
 .pc-drawer__head { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 18px 20px 14px; border-bottom: var(--stroke-hair) solid var(--border); }
 .pc-drawer__name { margin: 0; font: 700 22px/1.2 var(--font-display); }
@@ -726,6 +730,7 @@ a.pc-chip__name { color: var(--accent); }
 .pc-prov__stamp[data-crew="artificer"] { --c: var(--c-artificer); }
 .pc-prov__stamp[data-crew="warden"] { --c: var(--c-warden); }
 .pc-prov__stamp[data-crew="wizard"] { --c: var(--c-wizard); }
+.pc-prov__stamp[data-crew="surveyor"] { --c: var(--c-surveyor); } /* App patch (parts-sync.ts) */
 .pc-prov__stamp[data-crew="outrider"] { --c: var(--c-outrider); } /* App patch (parts-sync.ts) */
 .pc-prov__sheet { position: absolute; left: 0; top: calc(100% + 6px); z-index: 10; width: 300px; padding: 6px 0; background: var(--surface); border: var(--stroke-hair) solid var(--border-strong); box-shadow: var(--shadow-menu); border-radius: var(--radius-lg); }
 .pc-prov__sheet[hidden] { display: none; }
@@ -989,6 +994,7 @@ a.pc-chip__name { color: var(--accent); }
 :is(.pc-token, .pc-suggest__mark, .pc-status-stack__crew, .pc-mark, .pc-week__ev)[data-crew="artificer"] { --c: var(--c-artificer); --ci: var(--c-artificer-ink); }
 :is(.pc-token, .pc-suggest__mark, .pc-status-stack__crew, .pc-mark, .pc-week__ev)[data-crew="warden"] { --c: var(--c-warden); --ci: var(--c-warden-ink); }
 :is(.pc-token, .pc-suggest__mark, .pc-status-stack__crew, .pc-mark, .pc-week__ev)[data-crew="wizard"] { --c: var(--c-wizard); --ci: var(--c-wizard-ink); }
+:is(.pc-token, .pc-suggest__mark, .pc-status-stack__crew, .pc-mark, .pc-week__ev)[data-crew="surveyor"] { --c: var(--c-surveyor); --ci: var(--c-surveyor-ink); } /* App patch (parts-sync.ts) */
 :is(.pc-token, .pc-suggest__mark, .pc-status-stack__crew, .pc-mark, .pc-week__ev)[data-crew="outrider"] { --c: var(--c-outrider); --ci: var(--c-outrider-ink); } /* App patch (parts-sync.ts) */
 :is(.pc-token, .pc-suggest__mark, .pc-status-stack__crew, .pc-mark, .pc-week__ev)[data-crew="other"] { --c: var(--c-other); --ci: var(--c-other-ink); }
 
@@ -1308,6 +1314,7 @@ button.pc-week__ev:hover .pc-week__ev-title { text-decoration: underline; }
 .pc-avatar[data-crew="artificer"] { --c: var(--c-artificer); --ci: var(--c-artificer-ink); }
 .pc-avatar[data-crew="warden"] { --c: var(--c-warden); --ci: var(--c-warden-ink); }
 .pc-avatar[data-crew="wizard"] { --c: var(--c-wizard); --ci: var(--c-wizard-ink); }
+.pc-avatar[data-crew="surveyor"] { --c: var(--c-surveyor); --ci: var(--c-surveyor-ink); } /* App patch (parts-sync.ts) */
 .pc-avatar[data-crew="outrider"] { --c: var(--c-outrider); --ci: var(--c-outrider-ink); } /* App patch (parts-sync.ts) */
 
 /* PC-78 Crew bar: the crew across the top, a slim strip of names with no boxes or opened into 8px cards, and the flat Crew rail under it that folds it. */
@@ -1378,6 +1385,7 @@ button.pc-week__ev:hover .pc-week__ev-title { text-decoration: underline; }
 .pc-crewbar__member[data-crew="artificer"] { --c: var(--c-artificer); }
 .pc-crewbar__member[data-crew="warden"] { --c: var(--c-warden); }
 .pc-crewbar__member[data-crew="wizard"] { --c: var(--c-wizard); }
+.pc-crewbar__member[data-crew="surveyor"] { --c: var(--c-surveyor); } /* App patch (parts-sync.ts) */
 .pc-crewbar__member[data-crew="outrider"] { --c: var(--c-outrider); } /* App patch (parts-sync.ts) */
 
 /* PC-79 Settings frame: a 14px panel over a dimmed backdrop, the sections down a 220px nav on surface, a 52px crumb head and rows between hairlines. */
@@ -1670,6 +1678,7 @@ button.pc-workcard__fold:focus-visible { outline: var(--stroke-mark) solid var(-
 :is(.pc-msg, .pc-bubble, .pc-toolline, .pc-qrow__who)[data-crew="artificer"] { --c: var(--c-artificer); --ci: var(--c-artificer-ink); }
 :is(.pc-msg, .pc-bubble, .pc-toolline, .pc-qrow__who)[data-crew="warden"] { --c: var(--c-warden); --ci: var(--c-warden-ink); }
 :is(.pc-msg, .pc-bubble, .pc-toolline, .pc-qrow__who)[data-crew="wizard"] { --c: var(--c-wizard); --ci: var(--c-wizard-ink); }
+:is(.pc-msg, .pc-bubble, .pc-toolline, .pc-qrow__who)[data-crew="surveyor"] { --c: var(--c-surveyor); --ci: var(--c-surveyor-ink); } /* App patch (parts-sync.ts) */
 :is(.pc-msg, .pc-bubble, .pc-toolline, .pc-qrow__who)[data-crew="outrider"] { --c: var(--c-outrider); --ci: var(--c-outrider-ink); } /* App patch (parts-sync.ts) */
 
 /* PC-80 Dock: the foot of a conversation floats over the thread, which scrolls on underneath; only its own pieces take clicks. */

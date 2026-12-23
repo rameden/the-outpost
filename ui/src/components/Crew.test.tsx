@@ -300,7 +300,7 @@ test("toggling between slim and cards slides crew members and the rail, and resp
   }
 });
 
-// Velocity's crew member is drawn as the six are: the pack's mark, in a colour of their own.
+// Velocity's crew member is drawn as the seven are: the pack's mark, in a colour of their own.
 test("while Velocity is on its crew member is in the row, shown by the pack's drawing of them in their own colour", () => {
   const outrider = { id: "outrider", name: "Outrider", emoji: "🐎", role: "Works the app for you", model: "claude-haiku-5-5", effort: "", maxTurns: 4, defaultMaxTurns: 4, velocity: true };
   const on = { ...S, characters: [...S.characters, outrider] } as unknown as CampState;

@@ -46,10 +46,10 @@ export type Language = "en";
 const LANGUAGE: Language = "en";
 // Outpost's own words, which a speech model would otherwise hear as others ("work tree",
 // "quarter master"). Crew, pack and project names come later.
-export const OUR_WORDS = ["Outpost", "Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Wizard", "worktree", "Barnstorm", "Orbit"];
+export const OUR_WORDS = ["Outpost", "Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Wizard", "Surveyor", "worktree", "Barnstorm", "Orbit"];
 
 // What Velocity listens for besides: its own views and words, and the crew by the names they go by
-// now (the six and Velocity's crew member as the pack in use calls them, and anyone you added), so
+// now (the seven and Velocity's crew member as the pack in use calls them, and anyone you added), so
 // a renamed crew is heard right too. Of the Velocity spike's 153 synthetic clips Gemini missed 8
 // with OUR_WORDS alone ("hair" for Hare, "wipeout" for Whiteout) and none of them with these added.
 export const VELOCITY_WORDS = ["Velocity", "Constellation", "Whiteout", "standup", "Today"];

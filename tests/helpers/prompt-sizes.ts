@@ -1,4 +1,4 @@
-// What each of the six crew members is sent on the first turn of a run in a plain camp (default
+// What each of the seven crew members is sent on the first turn of a run in a plain camp (default
 // settings, no linked folder, no connectors, nothing in memory), measured in characters: the
 // system prompt by its three parts and the tool definitions as the JSON the API is sent. Each is
 // run for real (runDirect, the Quartermaster through its expedition) against the fake API, so the
@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { enterSandbox } from "./sandbox.ts";
 import { startFakeApi } from "./fake-api.ts";
 
-export const CREW_IDS = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
+export const CREW_IDS = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor"] as const;
 export type CrewId = (typeof CREW_IDS)[number];
 export type PartName = "fixed" | "steady" | "moving" | "tools";
 export const PARTS: PartName[] = ["fixed", "steady", "moving", "tools"];
@@ -109,10 +109,14 @@ export const BUDGETS: Record<CrewId, Record<PartName, number>> = {
   // The crew's fixed parts, set again the same day for "Saying where you are" (465 characters, agent.service.ts):
   // measured 6,644 · 7,051 · 7,886 · 10,640 · 8,994, plus 5%.
   // The Quartermaster's tools, raised by 1,000 on 12/20/2026 for offer_choices (choices to pick from with a button, choices.service.ts).
-  quartermaster: { fixed: 19_200, steady: 400, moving: 5_400, tools: 30_200 },
-  scout:         { fixed:  7_000, steady: 400, moving: 1_500, tools: 16_300 },
+  // 12/22/2026, the Surveyor joins the crew (a line more in everyone's "Your crew", and in the Quartermaster's
+  // dispatch): the parts that went over are set again (Quartermaster fixed 19,499, tools 30,730; Scout fixed
+  // 7,045), and the Surveyor's own are measured (12,454 · 324 · 1,491 · 15,610), each plus 5% as above.
+  quartermaster: { fixed: 20_500, steady: 400, moving: 5_400, tools: 32_300 },
+  scout:         { fixed:  7_400, steady: 400, moving: 1_500, tools: 16_300 },
   scribe:        { fixed:  7_500, steady: 400, moving: 1_500, tools: 17_600 },
   artificer:     { fixed:  8_300, steady: 400, moving: 1_500, tools: 28_300 },
   warden:        { fixed: 11_200, steady: 400, moving: 1_500, tools: 17_900 },
   wizard:        { fixed:  9_500, steady: 400, moving: 1_500, tools: 29_200 },
+  surveyor:      { fixed: 13_100, steady: 400, moving: 1_500, tools: 16_400 },
 };

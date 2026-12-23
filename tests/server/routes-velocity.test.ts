@@ -10,7 +10,7 @@ import { GATE, startRouteServer } from "../helpers/route-server.ts";
 const camp = enterSandbox("routes-velocity");
 const s = await startRouteServer(camp);
 
-const SIX = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
+const SEVEN = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor"];
 const KEYS = ["crew", "defaultModel", "defaultTalkKey", "kinds", "model", "modelNow", "on", "readBack", "spokenReplies", "spokenYes", "talkKey"];
 const crewNow = async () => ((await s.get("/api/state")).json.characters as { id: string }[]).map((c) => c.id);
 const kept = () => JSON.parse(readFileSync(join(camp, "camp", "velocity.json"), "utf8"));
@@ -28,7 +28,7 @@ test("the state as an outpost starts: off, with its defaults, and nothing writte
   assert.ok(!existsSync(join(camp, "camp", "velocity.json")));
   const state = (await s.get("/api/state")).json;
   assert.deepEqual(state.velocity, r.json, "/api/state carries the same");
-  assert.deepEqual(state.characters.map((c: { id: string }) => c.id), SIX);
+  assert.deepEqual(state.characters.map((c: { id: string }) => c.id), SEVEN);
 });
 
 test("turning it on puts its crew member in the crew the page is sent, and turning it off takes them out", async () => {
@@ -40,7 +40,7 @@ test("turning it on puts its crew member in the crew the page is sent, and turni
   assert.equal(kept().on, true);
   const state = (await s.get("/api/state")).json;
   assert.equal(state.velocity.on, true);
-  assert.deepEqual(state.characters.map((c: { id: string }) => c.id), [...SIX, "outrider"]);
+  assert.deepEqual(state.characters.map((c: { id: string }) => c.id), [...SEVEN, "outrider"]);
   const shown = state.characters.at(-1);
   assert.deepEqual([shown.name, shown.emoji, shown.custom, shown.velocity, shown.model], ["Outrider", "🐎", false, true, state.velocity.modelNow]);
   // Their page opens, as anyone's in the crew does, and lists the tools that work the app, and none of a quest.
@@ -50,7 +50,7 @@ test("turning it on puts its crew member in the crew the page is sent, and turni
 
   const off = await s.post("/api/velocity/set", { on: false });
   assert.equal(off.json.velocity.on, false);
-  assert.deepEqual(await crewNow(), SIX);
+  assert.deepEqual(await crewNow(), SEVEN);
   assert.equal((await s.get("/api/agent?id=outrider")).status, 404);
   assert.equal((await s.post("/api/agents", { id: "outrider", reset: true })).status, 404);
 });
@@ -107,7 +107,7 @@ test("only from the outpost's own machine, and only with the key", async () => {
     assert.equal((await s.send("POST", path, { body: JSON.stringify(body), headers: relay })).status, 403, path);
     assert.deepEqual((await s.post(path, body, null)).json, GATE, path);
   }
-  assert.deepEqual(await crewNow(), SIX);
+  assert.deepEqual(await crewNow(), SEVEN);
 });
 
 test("while it's off, its turn's routes refuse: nothing is asked, confirmed or cancelled", async () => {

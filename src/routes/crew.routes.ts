@@ -114,7 +114,7 @@ export const crewRoutes: Route[] = [
     return send(res, 200, { ok: true });
   }, { fails: 400 }),
 
-  // The theme pack ({ id }): what the six are called, on the page and in their own prompts.
+  // The theme pack ({ id }): what the seven are called, on the page and in their own prompts.
   post("/api/pack", { id: text }, ({ res, body }) => {
     setPack(body.id);
     return send(res, 200, { ok: true, pack: activePack().id });

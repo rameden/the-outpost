@@ -29,7 +29,7 @@ test("a new crew member joins the crew and the roster, with the abilities you ti
   });
   assert.deepEqual([m.id, m.name, m.color, m.custom], ["testrunner", "Test Runner", "rose", true]);
   assert.deepEqual(m.abilities, { write: "project", shell: true });
-  assert.deepEqual(crew.CREW_IDS, ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "testrunner"]);
+  assert.deepEqual(crew.CREW_IDS, ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor", "testrunner"]);
   assert.equal(crew.findCrew("@testrunner")?.id, "testrunner");
   assert.equal(crew.findCrew("QA")?.id, "testrunner", "aliases work");
   assert.deepEqual(toolNames("testrunner"), ["bash", "calendar", "edit_file", "find_references", "git", "glob", "grep", "jira", "linear", "list_dir", "outline", "process_input", "process_list", "process_output", "process_stop", "process_wait", "read_file", "recall", "remember", "symbols", "view_file", "write_file"]);
@@ -98,6 +98,6 @@ test("changing, removing, and reloading", () => {
   assert.equal(crew.findCrew("reader"), undefined);
   // Another process (the terminal camp, the watcher) reads the same file.
   crew.loadCrew();
-  assert.deepEqual(crew.CREW_IDS, ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "testrunner", "librarian"]);
+  assert.deepEqual(crew.CREW_IDS, ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor", "testrunner", "librarian"]);
   assert.equal(ROSTER.testrunner.role, "Testing, now with flight checks.");
 });

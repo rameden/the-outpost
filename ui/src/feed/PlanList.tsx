@@ -20,7 +20,7 @@ import { Loose, looseOf, TrailGround } from "../trail/Ground.tsx";
 type PlanView = "list" | "trail";
 const PLAN_VIEW = "camp-plan-view";
 const goToQuest = (id: string) => document.getElementById(`quest-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-// Any name one of the six has had, in any pack (so a trail drawn after a switch keeps its colours), or someone you added.
+// Any name one of the seven has had, in any pack (so a trail drawn after a switch keeps its colours), or someone you added.
 const crewIdOf = (who: string) => crewId(who) ?? crewNow().find((c) => c.name === who)?.id;
 const openQuest = (_expId: string, node: string) => goToQuest(node);
 // children: the plan's rows (log/Log.tsx). whoWidth: how wide their who column is.

@@ -24,7 +24,7 @@ const KIND_LABEL: Record<SpokenKind, string> = { plan: "Plan cards", question: "
 const KIND_HELP: Record<SpokenKind, string> = { plan: "Approve or turn down a plan.", question: "Answer a question one of them asks." };
 const open = (section: string) => say({ do: "command", name: "settings", arg: section });
 
-// The seventh's name as a sentence says it: "the Outrider", "Turbo".
+// The eighth's name as a sentence says it: "the Outrider", "Turbo".
 const calledOf = (v: VelocityState) => v.crew.called ?? `the ${v.crew.name}`;
 
 export function VelocityPage({ S, refresh }: { S: CampState; refresh: () => void }) {

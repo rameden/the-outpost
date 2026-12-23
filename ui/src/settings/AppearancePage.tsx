@@ -16,9 +16,9 @@ import { Button, Segmented, Select, SettingRow, Slider, Toggle, type IconName } 
 import { CrewPicture } from "../components/CrewPicture.tsx";
 import { LookCard, LookGroup, LookNow, LookSheet } from "./LookSheet.tsx";
 
-const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard"] as const; // in the order the crew is listed
+const PACK_CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard", "surveyor"] as const; // in the order the crew is listed
 
-// A pack's card shows its six by their pictures and names: the marks drawn for that pack, each in its
+// A pack's card shows its seven by their pictures and names: the marks drawn for that pack, each in its
 // member's colour, or the pack's emoji when it's one of yours.
 // They sit on the pack's own colours (the page's, for a pack that suggests none), on the side showing.
 const crewArt = (p: PackLine, side: Side) => {
@@ -150,7 +150,7 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
           <option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option>
         </Select>
       </SettingRow>
-      <SettingRow label="Theme pack" wide help={<>Renames the {w("camp")}'s own six, for you <b>and for the {w("crew")} too</b>: from the next run on they call themselves and each other by the pack's names in what they write. It also changes a few of the page's words and the orb's colours, and puts its colours on (choose others below whenever you like). Winter, Halloween and New Year put their decoration on as well. Old names still work after @, and history keeps the names it was written with. You can make a pack of your own: it's kept in <code>camp/packs.json</code>, and it leaves the orb's colours as they are.</>}>
+      <SettingRow label="Theme pack" wide help={<>Renames the {w("camp")}'s own seven, for you <b>and for the {w("crew")} too</b>: from the next run on they call themselves and each other by the pack's names in what they write. It also changes a few of the page's words and the orb's colours, and puts its colours on (choose others below whenever you like). Winter, Halloween and New Year put their decoration on as well. Old names still work after @, and history keeps the names it was written with. You can make a pack of your own: it's kept in <code>camp/packs.json</code>, and it leaves the orb's colours as they are.</>}>
         <LookNow art={packNow && crewArt(packNow, look.side)} name={packNow?.name ?? "Guild"} about={packNow && crewNames(packNow)} change="Change theme pack" onChange={() => setSheet("pack")} />
         {(S.packsLeftOut ?? []).map((p) => (
           <p key={p.id} className="pc-hint pack-left-out" role="note">The pack "{p.id}" in <code>camp/packs.json</code> was left out. {p.why}</p>

@@ -133,7 +133,7 @@ const mtime = (file: string) => { try { return statSync(file).mtimeMs; } catch {
 
 // What the chart says about an outpost before you enter it: how many are in its crew, when it
 // last did anything, and when it was made. Counts and dates only, never what its records say.
-// The crew is the six built in (src/config/builtin.ts) plus the ones you added, which are all that
+// The crew is the seven built in (src/config/builtin.ts) plus the ones you added, which are all that
 // camp/crew.json holds; an entry there with a built-in's handle goes on as that one (crew.service.ts).
 export function outpostFacts(dir: string): OutpostFacts {
   let crew: number | null = null;

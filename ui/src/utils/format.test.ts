@@ -126,7 +126,7 @@ test("a line written on the starship reads in the Guild's words after a switch, 
   } finally { setWords(undefined); }
 });
 
-test("someone you added keeps their name, even one a pack gives one of the six", () => {
+test("someone you added keeps their name, even one a pack gives one of the seven", () => {
   setCrewColors([...crewOf("guild"), { id: "nav", name: "Navigator", emoji: "🧿", role: "", custom: true, color: "teal" }], PACKS);
   expect(namesNow("The Navigator and the Commander")).toBe("The Navigator and the Quartermaster");
 });
@@ -148,6 +148,19 @@ test("on a weekend, Home calls the latest brief Friday's; an older one goes by i
   expect(briefFrom("2026-11-28", "2026-11-28")).toBe("the brief from 11/28/2026");
 });
 
+test("the Surveyor has a colour of their own under every pack's name for them", () => {
+  const names = [...new Set(PACKS.map((p) => p.crew.surveyor.name))];
+  expect(names).toHaveLength(12);
+  setCrewColors(crewOf("starship"), PACKS);
+  expect(["surveyor", ...names].map(cClass)).toEqual(Array(13).fill("c-surveyor"));
+  expect(["Surveyor", "Old Oak", "chief"].map((n) => crewId(n))).toEqual(Array(3).fill("surveyor"));
+  expect([nameNow("Surveyor"), nameNow("Butler"), cClass("Engineer")]).toEqual(["Chief Engineer", "Chief Engineer", "c-artificer"]);
+  expect(calledEver("surveyor")).toEqual(names);
+  // Before the page knows its crew, the Guild's name for them still finds the colour.
+  setCrewColors([]);
+  expect([cClass("surveyor"), cClass("Surveyor"), calledEver("surveyor")]).toEqual(["c-surveyor", "c-surveyor", ["Surveyor"]]);
+});
+
 // Velocity's crew member is with the crew only while Velocity is on, and is never sent a quest.
 test("the Outrider has a colour of their own under every pack's name for them, and is nobody a quest goes to", () => {
   const outrider = (pack: string) => { const p = PACKS.find((x) => x.id === pack)!; return { id: "outrider", name: p.outrider.name, emoji: p.outrider.emoji, role: "", velocity: true }; };
@@ -156,7 +169,7 @@ test("the Outrider has a colour of their own under every pack's name for them, a
   expect(["Outrider", "Anchor", "Elf"].map((n) => crewId(n))).toEqual(Array(3).fill("outrider"));
   expect([nameNow("Outrider"), nameNow("Helmsman"), isLead("Elf")]).toEqual(["Elf", "Elf", false]);
   expect(calledEver("outrider")).toEqual([...new Set(PACKS.map((p) => p.outrider.name))]); // the Guild and the starship both say Outrider
-  // The six stay the six: nobody else's names moved.
+  // The seven stay the seven: nobody else's names moved.
   expect(calledEver("wizard")).toHaveLength(12);
   expect([takesQuests(outrider("winter")), takesQuests({ id: "outrider" }), takesQuests({ id: "scout" }), takesQuests({ id: "cartographer" })]).toEqual([false, false, true, true]);
   // With Velocity off they're not in the crew, and history that names them keeps its colour.

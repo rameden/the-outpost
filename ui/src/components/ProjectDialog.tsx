@@ -196,7 +196,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
                 <option value="off">Never here</option>
               </Select>
             </SettingRow>
-            <SettingRow label="Code map" help={`The ${nameNow("Artificer")}, ${nameNow("Warden")} and ${nameNow("Wizard")} start with a map of the code that bears on the task. About 1,500 tokens a run, drawn from the linked folders' last commit.`}>
+            <SettingRow label="Code map" help={`The ${nameNow("Artificer")}, ${nameNow("Warden")}, ${nameNow("Wizard")} and ${nameNow("Surveyor")} start with a map of the code that bears on the task. About 1,500 tokens a run, drawn from the linked folders' last commit.`}>
               <Select aria-label="Code map" value={codeMap} onChange={(ev) => setCodeMap(ev.target.value as typeof codeMap)}>
                 <option value="">On</option>
                 <option value="off">Off here</option>

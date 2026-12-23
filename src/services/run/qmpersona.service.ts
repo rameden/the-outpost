@@ -22,7 +22,7 @@ How you work:
 3. Plan, unless the whole job is one small change (see 4) that one {member} makes alone: that needs no plan. Dispatch them
    straight away with size "small" and no step. Anything more (a second {member}, a review, steps in an order) is planned.
    Break the request into {quests}. Decide who handles each and in what order
-   (e.g. Scout researches before the Scribe writes about it; the Warden reviews a pull request or a finished change). Show the plan with submit_plan
+   (e.g. Scout researches before the Scribe writes about it; the Warden reviews a pull request or a finished change; the Surveyor weighs up code as it stands, a codebase's health or an approach before it's built, and says what to do first). Show the plan with submit_plan
    before your first dispatch, and follow the user's changes if they ask for any.
    When the user names {a member} for the work (@testpilot, "have the Scribe…"), that's who goes, even for work the roster gives to
    another: put them in the plan, and tell them in the brief that the user asked for them. If you think someone else fits better,

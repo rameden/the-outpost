@@ -30,6 +30,9 @@
 .look-crew { display: flex; align-items: center; justify-content: center; gap: 2px; width: 100%; height: 100%; }
 .look-crew > span { display: inline-flex; }
 .look-crew .avatar-mark { width: 15px; height: 15px; margin: 0 1px; }
+/* On the row, the box is as wide as the seven marks need (the palette's and the decoration's boxes with it, so the rows line up). */
+.look-now .look-art { width: 128px; }
+.look-now .look-crew .avatar-mark { margin: 0; }
 /* A palette's four chips, page, panel, words and accent: their colours are set where they're drawn. */
 .look-swatch { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; width: 100%; height: 100%; border-radius: var(--radius-sm); overflow: hidden; border: var(--stroke-hair) solid var(--border-strong); }
 .look-group { display: flex; flex-direction: column; gap: 8px; }

@@ -1,6 +1,6 @@
 // The pack dialog: make a theme pack of your own, or change one you made.
 //
-// A pack is a set of names: what it calls each of the camp's own six (and, if it likes, Velocity's
+// A pack is a set of names: what it calls each of the camp's own seven (and, if it likes, Velocity's
 // crew member, who is the Guild's Outrider in a pack that doesn't say), five of the page's words and eight phrases that go with them,
 // the line the crew reads about where they work, and the colours
 // it suggests. The camp keeps yours in camp/packs.json, beside the ones it comes with, and checks
@@ -25,7 +25,7 @@ type Named = { name: string; emoji: string };
 type WordKey = "crew" | "quest" | "quests" | "camp" | "expedition";
 type PhraseKey = "member" | "log" | "ready" | "close" | "closing" | "back" | "depart" | "hq";
 
-const CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard"] as const; // in the order the crew is listed
+const CREW = ["quartermaster", "scout", "artificer", "scribe", "warden", "wizard", "surveyor"] as const; // in the order the crew is listed
 const WORDS: WordKey[] = ["crew", "quest", "quests", "camp", "expedition"];
 const GUILD_WORDS: Record<WordKey, string> = { crew: "crew", quest: "quest", quests: "quests", camp: "camp", expedition: "expedition" };
 // The phrases that go with the words, each optional: what a pack that leaves it out gets. This mirrors
@@ -65,7 +65,7 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
   const [name, setName] = useState(pack?.name ?? "");
   const [about, setAbout] = useState(pack?.about ?? "");
   const [names, setNames] = useState(() => namesFrom(pack ?? guild, !pack));
-  // Velocity's crew member: not one of the six, and a pack may leave them unnamed (they're the Guild's Outrider then).
+  // Velocity's crew member: not one of the seven, and a pack may leave them unnamed (they're the Guild's Outrider then).
   const seventhOf = (p: PackLine | null | undefined, blank = false): Named => ({ name: blank ? "" : p?.outrider?.name ?? "", emoji: p?.outrider?.emoji ?? guild?.outrider?.emoji ?? "" });
   const [seventh, setSeventh] = useState(() => seventhOf(pack ?? guild, !pack));
   const [words, setWords] = useState<Record<WordKey, string>>(() => wordsOf(pack?.words ?? guild?.words));

@@ -114,7 +114,7 @@ export const VELOCITY_PHRASES: readonly VelocityPhrase[] = [
 
 // Names said on their own, and what Gemini gave for each: Samantha, Daniel and Karen's clips, then
 // Samantha's live (notes/velocity-spike.md). The crew's, two of Velocity's views, Velocity, Whiteout,
-// and the seventh crew member's name in each pack. "hair", "huntsman" and "wipeout" are as heard.
+// and the eighth crew member's name in each pack. "hair", "huntsman" and "wipeout" are as heard.
 export const VELOCITY_HEARD_NAMES: readonly { said: string; gemini: readonly string[] }[] = [
   { said: "Orbit", gemini: ["Orbit", "orbit", "Orbit", "Orbit"] },
   { said: "Quartermaster", gemini: ["Quartermaster", "Quartermaster", "Quartermaster", "Quartermaster"] },
@@ -173,4 +173,5 @@ export const VELOCITY_GUILD_CREW: readonly { id: string; name: string; aliases: 
   { id: "quartermaster", name: "Quartermaster", aliases: [] }, { id: "scout", name: "Scout", aliases: [] },
   { id: "scribe", name: "Scribe", aliases: [] }, { id: "artificer", name: "Artificer", aliases: [] },
   { id: "warden", name: "Warden", aliases: [] }, { id: "wizard", name: "Wizard", aliases: ["Test Pilot"] },
+  { id: "surveyor", name: "Surveyor", aliases: [] },
 ];

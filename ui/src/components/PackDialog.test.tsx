@@ -12,6 +12,7 @@ const PIRATES = {
   crew: {
     quartermaster: { name: "Captain", emoji: "🦜" }, scout: { name: "Lookout", emoji: "🔭", short: ["spy"] }, scribe: { name: "Chronicler", emoji: "📜" },
     artificer: { name: "Shipwright", emoji: "🪚" }, warden: { name: "Bosun", emoji: "⚓"}, wizard: { name: "Sea Witch", emoji: "🌊" },
+    surveyor: { name: "Sailmaker", emoji: "🧵" },
   },
   words: { crew: "hands", quest: "errand", quests: "errands", camp: "ship", expedition: "voyage" },
   place: "the good ship Mae", palette: "harbor",
@@ -38,20 +39,20 @@ const phrase = (key: string) => `Name for ${PHRASES.find(([k]) => k === key)![1]
 // The colours are radio cards, each named by the palette and its line of help.
 const palette = (d: HTMLElement, name: string) => within(d).getByRole("radio", { name: new RegExp(`^${name}`) }) as HTMLInputElement;
 
-test("a new pack: a name for it and for each of the six, its words and colours, and what you fill in is sent", async () => {
+test("a new pack: a name for it and for each of the seven, its words and colours, and what you fill in is sent", async () => {
   const onSaved = vi.fn();
   render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={onSaved} />);
   const d = screen.getByRole("dialog", { name: "New theme pack" });
-  // Each of the six is labelled with their Guild name, in the order the crew is listed, with the
+  // Each of the seven is labelled with their Guild name, in the order the crew is listed, with the
   // Guild's icon to start from and no name yet; the Wizard has a row like the others.
   const names = within(within(d).getByRole("group", { name: "What it calls the crew" }));
   expect(names.getAllByLabelText(/^Name for /).map((i) => [i.getAttribute("aria-label"), (i as HTMLInputElement).value]))
-    .toEqual([["Name for Quartermaster", ""], ["Name for Scout", ""], ["Name for Artificer", ""], ["Name for Scribe", ""], ["Name for Warden", ""], ["Name for Wizard", ""]]);
+    .toEqual([["Name for Quartermaster", ""], ["Name for Scout", ""], ["Name for Artificer", ""], ["Name for Scribe", ""], ["Name for Warden", ""], ["Name for Wizard", ""], ["Name for Surveyor", ""]]);
   expect(field(d, "Icon for Scout").value).toBe("🏹");
   expect(WORDS.map((k) => field(d, word(k)).value)).toEqual(["crew", "quest", "quests", "camp", "expedition"]);
   expect(palette(d, "Camp").checked).toBe(true);
 
-  // Nothing is sent until the pack and all six have a name.
+  // Nothing is sent until the pack and all seven have a name.
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
   expect(within(d).getByRole("alert").textContent).toBe("Give the pack a name.");
   type(d, "Pack name", "Pirates");
@@ -66,6 +67,9 @@ test("a new pack: a name for it and for each of the six, its words and colours, 
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
   expect(within(d).getByRole("alert").textContent).toBe("The Wizard needs a name in this pack.");
   type(d, "Name for Wizard", "Sea Witch");
+  fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
+  expect(within(d).getByRole("alert").textContent).toBe("The Surveyor needs a name in this pack.");
+  type(d, "Name for Surveyor", "Sailmaker");
   // More than one quest follows the word for one, until you say otherwise.
   type(d, word("quest"), "story");
   expect(field(d, word("quests")).value).toBe("stories");
@@ -86,7 +90,7 @@ test("a new pack: a name for it and for each of the six, its words and colours, 
   expect(posts).toEqual([{ path: "/api/packs", body: { action: "add", pack: {
     name: "Pirates", about: "A ship and her hands.", place: "the good ship Mae", palette: "moss",
     words: { crew: "crew", quest: "errand", quests: "tales", camp: "ship", expedition: "expedition" },
-    crew: { quartermaster: { name: "Captain", emoji: "🧭" }, scout: { name: "Lookout", emoji: "🔭" }, artificer: { name: "Shipwright", emoji: "🔨" }, scribe: { name: "Chronicler", emoji: "🪶" }, warden: { name: "Bosun", emoji: "🛡️" }, wizard: { name: "Sea Witch", emoji: "🪄" } },
+    crew: { quartermaster: { name: "Captain", emoji: "🧭" }, scout: { name: "Lookout", emoji: "🔭" }, artificer: { name: "Shipwright", emoji: "🔨" }, scribe: { name: "Chronicler", emoji: "🪶" }, warden: { name: "Bosun", emoji: "🛡️" }, wizard: { name: "Sea Witch", emoji: "🪄" }, surveyor: { name: "Sailmaker", emoji: "📐" } },
   } } }]);
 });
 const WORDS = ["crew", "quest", "quests", "camp", "expedition"];
@@ -99,8 +103,8 @@ test("Start from another pack fills in its names, words, place and colours, the 
   const from = field(d, "Start from") as unknown as HTMLSelectElement;
   expect([...from.options].map((o) => o.textContent).slice(1)).toEqual(["Guild", "Starship", "Newsroom", "Studio", "Lab", "Pirate", "Winter", "Halloween", "New Year", "Spring", "Autumn", "Retro Arcade"]);
   fireEvent.change(from, { target: { value: "starship" } });
-  expect(["Quartermaster", "Scout", "Artificer", "Scribe", "Warden", "Wizard"].map((who) => [field(d, `Name for ${who}`).value, field(d, `Icon for ${who}`).value]))
-    .toEqual([["Commander", "🚀"], ["Navigator", "🔭"], ["Engineer", "🔧"], ["Comms Officer", "📡"], ["Security Chief", "🛡️"], ["Test Pilot", "🛸"]]);
+  expect(["Quartermaster", "Scout", "Artificer", "Scribe", "Warden", "Wizard", "Surveyor"].map((who) => [field(d, `Name for ${who}`).value, field(d, `Icon for ${who}`).value]))
+    .toEqual([["Commander", "🚀"], ["Navigator", "🔭"], ["Engineer", "🔧"], ["Comms Officer", "📡"], ["Security Chief", "🛡️"], ["Test Pilot", "🛸"], ["Chief Engineer", "⚛️"]]);
   const starship = PACKS.find((p) => p.id === "starship")!;
   expect(WORDS.map((k) => field(d, word(k)).value)).toEqual(WORDS.map((k) => (starship.words as Record<string, string>)[k]));
   expect(field(d, "Where the crew works").value).toBe(starship.place);
@@ -147,6 +151,7 @@ test("a pack of yours can be changed: it opens as it is, and what the camp says 
   expect(sent.pack.crew.scribe).toEqual({ name: "Purser", emoji: "📜" });
   expect(sent.pack.words).toMatchObject({ quest: "job", quests: "jobs" });
   expect(sent.pack.crew.wizard).toEqual({ name: "Sea Witch", emoji: "🌊" });
+  expect(sent.pack.crew.surveyor).toEqual({ name: "Sailmaker", emoji: "🧵" });
   expect(sent.pack.extras).toBeUndefined();
 
   fireEvent.keyDown(document, { key: "Escape" });
@@ -189,7 +194,7 @@ test("the phrases that go with the words are optional: blank ones show what woul
   expect([field(d, phrase("ready")).placeholder, field(d, phrase("member")).placeholder, field(d, phrase("log")).placeholder]).toEqual(["The ship is set", "hands member", "errand log"]);
   type(d, phrase("close"), "drop anchor");
   type(d, "Pack name", "Pirates");
-  for (const who of ["Quartermaster", "Scout", "Artificer", "Scribe", "Warden", "Wizard"]) type(d, `Name for ${who}`, `${who} of the sea`);
+  for (const who of ["Quartermaster", "Scout", "Artificer", "Scribe", "Warden", "Wizard", "Surveyor"]) type(d, `Name for ${who}`, `${who} of the sea`);
   fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
   await vi.waitFor(() => expect(posts.length).toBe(1));
   expect(posts[0].body.pack.words).toEqual({ crew: "hands", quest: "errand", quests: "errands", camp: "ship", expedition: "expedition", close: "drop anchor" });
@@ -211,12 +216,12 @@ test("renaming the place drops the phrases copied for the old one, and the new w
   expect([field(d, phrase("back")).value, field(d, phrase("back")).placeholder, field(d, phrase("hq")).value]).toEqual(["", "returns to the base", "the deck"]);
 });
 
-// Velocity's crew member is the seventh a pack names, in a field of their own below the six.
+// Velocity's crew member is the eighth a pack names, in a field of their own below the seven.
 test("a pack may name Velocity's crew member: blank, nothing is sent and they're the Guild's Outrider", async () => {
   const fill = () => {
     const d = screen.getByRole("dialog", { name: "New theme pack" });
     type(d, "Pack name", "Pirates");
-    for (const [who, name] of [["Quartermaster", "Captain"], ["Scout", "Lookout"], ["Scribe", "Chronicler"], ["Artificer", "Shipwright"], ["Warden", "Bosun"], ["Wizard", "Sea Witch"]]) type(d, `Name for ${who}`, name);
+    for (const [who, name] of [["Quartermaster", "Captain"], ["Scout", "Lookout"], ["Scribe", "Chronicler"], ["Artificer", "Shipwright"], ["Warden", "Bosun"], ["Wizard", "Sea Witch"], ["Surveyor", "Sailmaker"]]) type(d, `Name for ${who}`, name);
     return d;
   };
   const blank = render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={() => {}} />);
@@ -241,7 +246,7 @@ test("a pack's own name for Velocity's crew member opens with it, and Start from
   const d = screen.getByRole("dialog");
   expect([field(d, "Name for Outrider").value, field(d, "Icon for Outrider").value]).toEqual(["Cabin Boy", "🪢"]);
   r.unmount();
-  // One made before Velocity has no seventh name: the field is blank and shows who they'd be.
+  // One made before Velocity has no eighth name: the field is blank and shows who they'd be.
   render(<PackDialog pack={PIRATES} packs={[...packs, PIRATES]} onClose={() => {}} onSaved={() => {}} />);
   const old = screen.getByRole("dialog");
   expect([field(old, "Name for Outrider").value, field(old, "Name for Outrider").placeholder]).toEqual(["", "Outrider"]);
