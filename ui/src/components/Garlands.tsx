@@ -39,7 +39,7 @@ export function drop(i: number, min: number, spread: number): number { return mi
 // The top bar, once the page has one, for a strip to hang from.
 export function useTopBar(): Element | null {
   const [bar, setBar] = useState<Element | null>(null);
-  useEffect(() => { setBar(document.querySelector("header.top")); }, []);
+  useEffect(() => { setBar(document.querySelector("header.pc-top")); }, []);
   return bar;
 }
 // Wide enough for the widest this window can get on this screen.

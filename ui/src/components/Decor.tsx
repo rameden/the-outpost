@@ -146,7 +146,7 @@ function useChase(on: boolean): Chase | null {
 
 function Lights({ working, marquee = false }: { working: string[]; marquee?: boolean }) {
   const [bar, setBar] = useState<Element | null>(null);
-  useEffect(() => { setBar(document.querySelector("header.top")); }, []);
+  useEffect(() => { setBar(document.querySelector("header.pc-top")); }, []);
   const chase = useChase(marquee);
   if (!bar) return null;
   // Enough bulbs for the widest this window can get on this screen.
