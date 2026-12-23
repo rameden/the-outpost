@@ -39,6 +39,8 @@ const KEEP_DAYS = 3;                   // a bank kept longer ago than this start
 export const REST_MS = 3_000;          // a ball left alone stands this long, then sinks back into the bank...
 export const SLUMP_MS = 450;           // ...over this long
 const OFF_PX_MS = 0.22;                // how fast one rolls on off the end by itself (page px a ms)
+const CATCH_PX_MS = 1.4;               // how fast one left standing rolls over to a pointer that's gone along the edge somewhere else,
+const CATCH_FROM = 24;                 // when that's further off than this beyond its reach (nearer, it's there at once)
 const GRAVITY = 0.0014;                // page px a ms, each ms: a ball off the end, and its bits
 const BURSTS_AT = 30;                  // px below the box's top edge that a falling ball breaks up
 const BITS_MOST = 48, BIT_MS = [320, 620] as const;
@@ -99,6 +101,7 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
   let box: Box | null = null, rows = 0, left = 0, width = 0; // where the bank's own left end is on the page, and how long it is
   let ball: Ball | null = null;
   let holding = false;                    // the pointer has it, and keeps it while it stays by the edge
+  let aim: number | null = null;          // where one left standing is rolling over to: where the pointer was last, along the edge
   let off: -1 | 0 | 1 = 0;                // rolling on off an end by itself
   let movedAt = 0, sinking = 0;           // when it was last rolled; how fast it's sinking back (pixels a ms), once it is
   let dropped: { ball: Ball; y: number; vx: number; vy: number } | null = null; // one off the end, falling: its foot's height over the edge
@@ -197,13 +200,20 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
       if (off) {
         roll(ball, ball.x + off * OFF_PX_MS * dt, hand, most, PX);
         if (ball.x < 0 || ball.x > width) { drop(ball, off); ball = null; }
+      } else if (aim !== null) {
+        const from = ball.x, step = CATCH_PX_MS * dt, to = Math.abs(aim - from) <= step ? aim : from + Math.sign(aim - from) * step;
+        roll(ball, to, hand, most, PX);
+        movedAt = now;
+        off = leaving(ball, from, width, most, PX);
+        if (to === aim) { aim = null; holding = !!was; } // (there: the pointer has it, if it's still by the edge)
+        if (off) { aim = null; holding = false; }
       } else if (now - movedAt >= REST_MS) {
         // It sinks back a share at a time; with nowhere left to put it, what's left is gone.
         sinking ||= Math.max(1, ball.mass) / SLUMP_MS;
         if (!slump(ball, hand, PX, Math.max(1, Math.ceil(sinking * dt))) || ball.mass <= 0) ball = null;
       }
     }
-    if (!ball) { holding = false; off = 0; sinking = 0; }
+    if (!ball) { holding = false; off = 0; sinking = 0; aim = null; }
     if (dropped) {
       dropped.vy -= GRAVITY * dt;
       dropped.ball.x += dropped.vx * dt;
@@ -218,8 +228,14 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
   };
   const run = () => { if (!frame && !stopped) { last = performance.now(); frame = requestAnimationFrame(tick); } };
 
-  // The pointer has it: it rolls to x.
+  // The pointer has it: it rolls to x. One that was left standing some way off rolls over to it first.
   const push = (x: number) => {
+    if (ball && (aim !== null || (!holding && Math.abs(x - ball.x) > reach(ball.mass, most, PX) + CATCH_FROM))) {
+      aim = x;
+      movedAt = performance.now();
+      sinking = 0;
+      return run();
+    }
     ball ??= { x, mass: 0, turned: 0 };
     const from = ball.x;
     roll(ball, x, hand, most, PX);
@@ -241,19 +257,20 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
     const before = was;
     was = by ? { x, y } : null;
     if (!by || off) { holding = false; return; }
+    // Under a control or a button held nothing moves: a ball it had waits where it is.
     if (ev.buttons || blocked(ev.target)) { holding = false; return; }
-    // A ball starts where the pointer goes along through the snow (one only crossing it, on its way to the box, starts none).
-    const starts = !!before && x !== before.x && Math.abs(x - before.x) >= Math.abs(y - before.y) && inSnow(heights, PX, x, y);
+    // Going along the edge, not only crossing it on the way to the box.
+    const along = !!before && x !== before.x && Math.abs(x - before.x) >= Math.abs(y - before.y);
     if (ball) {
-      // It keeps one it has while it stays by the edge; one left standing it takes up again by coming to it.
+      // It keeps one it has while it stays by the edge. One left standing it takes up again by coming
+      // to it, or by going along the edge anywhere: there's the one ball, and it comes over (so what
+      // it has cleared stays clear, however the pointer wandered off and back).
       const on = Math.abs(x - ball.x) <= reach(ball.mass, most, PX) + PX && y < r * 2 + PX;
-      if (holding || on) return push(x);
-      if (!starts) return;
-      // Into the snow somewhere else: the one left behind goes back at once.
-      slump(ball, hand, PX);
-      ball = null;
+      if (holding || on || along) push(x);
+      return;
     }
-    if (starts) push(x);
+    // A ball starts where the pointer goes along through the snow.
+    if (along && inSnow(heights, PX, x, y)) push(x);
   };
 
   // What's fallen since the last look lands (it waits while the page is hidden, and lands when it's seen).

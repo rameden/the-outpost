@@ -34,6 +34,8 @@ let clock = 0; // ms since the test began (the bank's drawn at its start, and ke
 const pass = (ms: number) => { clock += ms; act(() => { vi.advanceTimersByTime(ms); }); };
 // To just before it's next kept, so what's done now is kept as it stands (a ball still out) by a `pass(400)` after.
 const nearKeeping = () => pass(5_000 - (clock % 5_000) - 300);
+// The pointer stays with the ball at x, shifting a little now and then so it isn't left to sink, until just before the bank's next kept.
+const stay = (x: number, y = 5) => { for (let i = 0; 5_000 - (clock % 5_000) > 2_300; i++) { pass(2_000); point(x + (i % 2 ? 0 : 3), y); } nearKeeping(); };
 const listening = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([type]) => type === "pointermove").length;
 // The bank as it's kept (every five seconds, a ball that's out not counted): each column's depth.
 const keptNow = () => (JSON.parse(localStorage.getItem(KEPT)!) as { h: number[] }).h;
@@ -144,13 +146,55 @@ test("it keeps the ball while the pointer stays by the edge, and takes one left 
   point(526, 4);
   pass(400);
   expect(bare(36, 106)).toBe(true);
-  // Into the snow somewhere else: the one left behind goes back at once, where it stood.
+});
+
+test("there's the one ball: let go and gone along the edge somewhere else, it rolls over to the pointer and puts nothing back", () => {
+  page();
+  render(<Bank pack={WINTER} />);
   nearKeeping();
+  sweep(300, 400);
+  // Off the edge (a wobble of the hand does it) and back along it a little way on: it's there at once.
+  point(410, -30);
+  sweep(416, 440, 4);
+  pass(400);
+  expect(bare(36, 78)).toBe(true);
+  // Away, and into the snow far along: the one left standing rolls over, taking what's between, and none of it goes back.
+  stay(440, 4);
+  pass(260);
   point(600, 200);
   sweep(660, 700);
+  pass(60); // (kept on its way there)
+  expect(keptNow().slice(150)).toEqual(caps.slice(150));
+  pass(340);
+  stay(700);
   pass(400);
-  expect(bare(156, 166)).toBe(true);
-  expect(keptNow().slice(96, 112)).toEqual(caps.slice(96, 112));
+  expect(bare(36, 164)).toBe(true);
+  expect(keptNow().slice(180)).toEqual(caps.slice(180));
+  // It's the pointer's again once there.
+  sweep(700, 640);
+  stay(640);
+  pass(400);
+  expect(bare(36, 164)).toBe(true);
+  // Left alone at last, the one ball sinks back and the bank is whole.
+  pass(REST_MS + SLUMP_MS + 5_000);
+  expect(total()).toBe(whole);
+});
+
+test("over a control on its way along, the ball waits where it is, and carries on when the pointer's clear of it", () => {
+  page();
+  render(<Bank pack={WINTER} />);
+  nearKeeping();
+  sweep(300, 400);
+  sweep(406, 460, 5, { over: document.getElementById("jump")! });
+  pass(400);
+  expect(bare(36, 64)).toBe(true);
+  expect(keptNow().slice(76)).toEqual(caps.slice(76)); // (it hasn't followed)
+  sweep(466, 500);
+  pass(400);
+  stay(500);
+  pass(400);
+  expect(bare(36, 98)).toBe(true); // (nothing went back where it had been)
+  expect(keptNow().slice(112)).toEqual(caps.slice(112));
 });
 
 test("rolled to the end of the box the ball goes on off it, and its snow with it", () => {
