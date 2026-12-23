@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../services/api.service.ts";
-import { when } from "../utils/format.ts";
+import { isImagePath, when } from "../utils/format.ts";
 import { cap } from "../utils/words.ts";
 import { Markdown } from "./Markdown.tsx";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
-import type { CampState, TicketRef, OutpostTicket, TicketFrom, TicketStatus } from "../types/camp.ts";
+import type { CampState, PendingAttachment, TicketRef, OutpostTicket, TicketFrom, TicketStatus } from "../types/camp.ts";
+import { uploadFile } from "../services/upload.service.ts";
+import { useHeldUploads } from "../hooks/useHeldUploads.ts";
+import { AttachmentChip } from "./AttachmentChip.tsx";
 import {
   STATUS_NAMES, STATUS_ORDER, closeTicket, createTicket, draftTicket, loadPlans, removeTicket, roughTicket, showTicket, turnIntoTickets, updateTicket, useTickets,
   type PlanSource, type TicketInput,
 } from "../stores/tickets.store.ts";
-import { Button, CriteriaList, Dialog, Facts, Field, IconButton, Input, LinkButton, Segmented, Select, Tag, TagList, TextArea, type CriteriaItem } from "../parts/parts.tsx";
+import { Button, CriteriaList, Dialog, Facts, Field, FileDrop, IconButton, Input, LinkButton, Segmented, Select, Tag, TagList, TextArea, type CriteriaItem } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import type { TicketStart } from "./JiraPage.tsx";
 import { TicketDebrief } from "./TicketDebrief.tsx";
@@ -22,7 +25,8 @@ import { outpostName } from "../config/outpost.ts";
 export function ticketMarkdown(t: OutpostTicket, projectName?: string): string {
   const facts = [`Status: ${STATUS_NAMES[t.status]}`, t.priority && `Priority: ${t.priority}`, projectName && `Project: ${projectName}`, t.labels.length && `Labels: ${t.labels.join(", ")}`].filter(Boolean).join(" · ");
   const criteria = t.criteria.length ? `## Acceptance criteria\n${t.criteria.map((c) => `- [ ] ${c}`).join("\n")}\n\n` : "";
-  return `# ${t.key}: ${t.title}\n\n${facts}\n\n${criteria}${t.description ? `${t.description}\n` : ""}`;
+  const files = t.files?.length ? `\n## Attached files\n${t.files.map((f) => `- ${f.name}: ${f.path}`).join("\n")}\n` : "";
+  return `# ${t.key}: ${t.title}\n\n${facts}\n\n${criteria}${t.description ? `${t.description}\n` : ""}${files}`;
 }
 
 // One Outpost ticket over the page: read it, move it along, change it, or pick it up.
@@ -106,6 +110,14 @@ export function OutpostTicketDialog({ S, onAttach, onStart, onOpenConversation }
         {t.criteria.length ? <ul className="pc-crit">{t.criteria.map((c, i) => <li key={i}>{c}</li>)}</ul> : <p className="pc-ticket__none">None yet: say what done means, so the {w("crew")} can check its work against it.</p>}
         <h3 className="pc-ticket__h">Description</h3>
         {t.description ? <div className="pc-ticket__desc"><Markdown text={t.description} /></div> : <p className="pc-ticket__none">No description.</p>}
+        {!!t.files?.length && (
+          <>
+            <h3 className="pc-ticket__h">Files ({t.files.length})</h3>
+            <div className="pc-wizard__row" aria-label="Attached files">
+              {t.files.map((f) => <AttachmentChip key={f.path} a={{ kind: "file", name: f.name, path: f.path, image: isImagePath(f.path) }} big />)}
+            </div>
+          </>
+        )}
         {worked.length > 0 && (
           <>
             <h3 className="pc-ticket__h">Worked on in</h3>
@@ -141,10 +153,31 @@ function TicketForm({ start, projects, busy, error, onSave, onCancel }: {
   const isNew = !("key" in start);
   const [from, setFrom] = useState<TicketFrom | undefined>(isNew ? start.from : undefined);
   const [untitled, setUntitled] = useState(false); // filed with no title: the foot says so
+  // Its files: uploaded as you add them (one batch for the form), and kept on the ticket when it's saved.
+  const nextKey = useRef(0);
+  const [files, setFiles] = useState<PendingAttachment[]>(() => (start.files ?? []).map((x) => ({ kind: "file", name: x.name, path: x.path, image: isImagePath(x.path), status: "ready" as const, key: nextKey.current++ })));
+  useHeldUploads(files.map((a) => a.path));
+  const batch = useRef<string | undefined>(undefined);
+  const [fileError, setFileError] = useState("");
+  async function addFiles(picked: File[]) {
+    setFileError("");
+    for (const file of picked) {
+      const key = nextKey.current++;
+      setFiles((l) => [...l, { kind: "file", name: file.name, status: "uploading", image: (file.type || "").startsWith("image/"), key }]);
+      try {
+        const r = await uploadFile(file, batch.current);
+        batch.current = r.batch;
+        setFiles((l) => l.map((a) => (a.key === key ? { ...a, path: r.path, name: r.name, status: "ready" } : a)));
+      } catch (e) { setFiles((l) => l.map((a) => (a.key === key ? { ...a, status: "error" } : a))); setFileError(errorText(e)); }
+    }
+  }
+  const uploading = files.some((a) => a.status === "uploading");
   const submit = () => {
     if (busy) return;
     if (!f.title.trim()) { setUntitled(true); return; }
-    onSave({ ...f, criteria: f.criteria.filter((c) => c.on && c.text.trim()).map((c) => c.text.trim()), priority: f.priority || null, project: f.project || null, ...(from ? { from } : {}) });
+    if (uploading) { setFileError("A file is still on its way: wait for it, or take it off."); return; }
+    onSave({ ...f, criteria: f.criteria.filter((c) => c.on && c.text.trim()).map((c) => c.text.trim()), priority: f.priority || null, project: f.project || null, ...(from ? { from } : {}),
+      files: files.flatMap((a) => (a.status === "ready" && a.path ? [{ name: a.name, path: a.path }] : [])) });
   };
 
   // What a new ticket can start from: your notes, and the plans ready to start.
@@ -217,7 +250,7 @@ function TicketForm({ start, projects, busy, error, onSave, onCancel }: {
   const split = () => { if (!source) return; closeTicket(); turnIntoTickets({ text: source.text, kind: source.kind, title: source.title, project: source.project, from: source.from }); };
   const what = source?.kind === "plan" ? "plan" : "note";
   const offer = isNew && (shownNotes.length > 0 || !!plans?.length);
-  const said = untitled ? "Give the ticket a title." : error;
+  const said = untitled ? "Give the ticket a title." : fileError || error;
 
   return (
     <Layer>
@@ -228,6 +261,7 @@ function TicketForm({ start, projects, busy, error, onSave, onCancel }: {
           <Button variant="quiet" onClick={onCancel}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : isNew ? "File the ticket" : "Save"}</Button>
         </>}>
+        <div style={{ display: "contents" }} onPaste={(ev) => { const pasted = [...ev.clipboardData.files]; if (pasted.length) { ev.preventDefault(); void addFiles(pasted); } }}>
         {offer && (
           <Field label="Start from" hint={<>One of your notes or a plan ready to start: {outpostName()} fills in what it can.</>}>
             <Select value={picked} onChange={(ev) => choose(ev.target.value)}>
@@ -271,6 +305,15 @@ function TicketForm({ start, projects, busy, error, onSave, onCancel }: {
         <Field label="Description" hint="Markdown. Why it's wanted, what's known, links.">
           <TextArea rows={6} value={f.description} onChange={field("description")} />
         </Field>
+        <Field label="Files" hint={`Designs, screenshots, a spec. They stay with the ticket, and go to the ${w("crew")} with it when work starts. You can also paste an image anywhere in this form.`}>
+          <FileDrop compact buttonLabel="Files or images…" onFiles={(picked) => void addFiles(picked)} />
+        </Field>
+        {files.length > 0 && (
+          <div className="pc-wizard__row" aria-label="Attached files">
+            {files.map((a) => <AttachmentChip key={a.key} a={a} big status={a.status} onRemove={() => { setFiles((l) => l.filter((x) => x.key !== a.key)); setFileError(""); }} />)}
+          </div>
+        )}
+        </div>
       </Dialog>
     </Layer>
   );
