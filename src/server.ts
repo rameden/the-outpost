@@ -49,7 +49,7 @@ import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
 import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
 import { takesSignal } from "./utils/signals.js";
-import { tightenStateFolder } from "./utils/atomic.js";
+import { tightenStateFolder, UnreadableFile } from "./utils/atomic.js";
 import { CAMP, campFile, outpostPath } from "./config/paths.js";
 import { closePlan } from "./routes/plan-owner.routes.js";
 import { listener } from "./routes/router.js";
@@ -214,7 +214,13 @@ server.listen(PORT, ACCESS.listen, () => {
   warmVelocity();
   // What was waiting before a restart (queuefile.store.ts): only once this is the camp that's up, so a
   // second start that finds the port taken never runs it beside the first.
-  try { restoreQueue(); } catch (e: any) { console.error(`💥 bringing back the queue: ${e?.message ?? e}`); }
+  // (Its file there but unreadable: the outpost is up all the same, so the page can say what's
+  // wrong, and each send is refused until the file can be read: queue.service.ts, queueTakesNothing.)
+  try { restoreQueue(); } catch (e: any) {
+    console.error(e instanceof UnreadableFile
+      ? `💥 The queue wasn't brought back: ${e.message} Until then nothing new is taken: a message sent is refused, since it couldn't be kept across a restart.`
+      : `💥 bringing back the queue: ${e?.message ?? e}`);
+  }
   if (PRINT_CODES) {
     console.log(`${sign()}  Outpost ${OUTPOST.name} is up: ${newSignInLink()}`);
     console.log(`   That link signs one browser in, once. After that, the plain address opens by itself there.`);

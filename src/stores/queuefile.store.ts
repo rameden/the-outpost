@@ -98,11 +98,13 @@ export function loadQueue(path = QUEUE_PATH): SavedQueue {
   return { queued: list(raw?.queued), running: list(raw?.running) };
 }
 
-// Written only when something changed, so a queue that's quiet costs nothing.
+// Written only when something changed, so a queue that's quiet costs nothing. again: written all
+// the same, for whoever needs to know the file can be written now (a send, before it's taken).
+// Throws when it can't be written: the file is as it was.
 let last = new Map<string, string>();
-export function saveQueue(q: SavedQueue, path = QUEUE_PATH) {
+export function saveQueue(q: SavedQueue, path = QUEUE_PATH, again = false) {
   const text = JSON.stringify(q);
-  if (last.get(path) === text) return;
+  if (!again && last.get(path) === text) return;
   writeJsonAtomic(path, q);
   last.set(path, text);
 }

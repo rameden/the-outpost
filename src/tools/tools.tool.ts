@@ -380,6 +380,7 @@ export function writeFileFor(self: string, opts: { outputsOnly?: boolean } = {})
 const SHELL_TIMEOUT_MS = Number(process.env.CAMP_CMD_TIMEOUT) > 0 ? Number(process.env.CAMP_CMD_TIMEOUT) * 1000 : 120_000;
 const SHELL_LIMIT = SHELL_TIMEOUT_MS % 60_000 ? `${SHELL_TIMEOUT_MS / 1000} seconds` : SHELL_TIMEOUT_MS === 60_000 ? "1 minute" : `${SHELL_TIMEOUT_MS / 60_000} minutes`;
 const SHELL_MAX_BYTES = 2_000_000;
+const SHELL_KEEP_EACH = SHELL_MAX_BYTES / 2; // of output over that: this much of its start, and of its end
 // env: extra variables for this one command, on top of the camp's environment without its secrets.
 // onExit: told how the command ended, with what it printed to stdout alone, for a caller that has
 // to tell output from complaint and one exit code from another (a job's script: see scheduler.service.ts).
@@ -459,7 +460,25 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     // (and kept on disk while it runs: an outpost killed outright has the next start stop it)
     noteForeground(child.pid, { command, cwd, op: o.op });
     let settled = false;
-    const take = (chunk: Buffer) => { if (!settled && out.length < SHELL_MAX_BYTES) out += chunk.toString("utf8"); };
+    // More than a call keeps: the start and the end of it come back (a test run's summary or a
+    // verdict is at the end), with a line between them saying how much was left out.
+    let tail = "";
+    let cut = 0;
+    const take = (chunk: Buffer) => {
+      if (settled) return;
+      const text = chunk.toString("utf8");
+      if (!tail && out.length + text.length <= SHELL_MAX_BYTES) { out += text; return; }
+      if (!tail) { tail = (out + text).slice(SHELL_KEEP_EACH); out = (out + text).slice(0, SHELL_KEEP_EACH); }
+      else tail += text;
+      if (tail.length > SHELL_KEEP_EACH * 2) { cut += tail.length - SHELL_KEEP_EACH; tail = tail.slice(-SHELL_KEEP_EACH); }
+    };
+    const kept = () => {
+      if (!tail) return out.trim();
+      const left = cut + Math.max(0, tail.length - SHELL_KEEP_EACH);
+      const end = tail.slice(-SHELL_KEEP_EACH);
+      if (!left) return (out + end).trim();
+      return `${out.trimStart()}\n[… ${left.toLocaleString("en-US")} characters of output left out here: it printed more than one call keeps, so this is its first ${out.length.toLocaleString("en-US")} and its last ${end.length.toLocaleString("en-US")}. Send it to a file and read the part you need for the rest. …]\n${end.trimEnd()}`;
+    };
     child.stdout!.on("data", take);
     if (o.onExit) child.stdout!.on("data", (chunk: Buffer) => { if (!settled && stdout.length < SHELL_MAX_BYTES) stdout += chunk.toString("utf8"); });
     let stderr = "";
@@ -504,7 +523,7 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
       // read and dropped, so the pipe never fills and stalls what it left running (or kills it, as
       // a closed pipe would on its next write).
       if (left === "stopped") { child.stdout?.destroy(); child.stderr?.destroy(); }
-      const body = out.trim();
+      const body = kept();
       const moved = lookedAfter(look);
       const note = (left ? leftNote(left) : "") + (moved ? `\n${moved}` : "");
       if (ended) return finish(`${ended}\n${body}`.trim() + note);

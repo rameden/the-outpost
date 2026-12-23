@@ -35,7 +35,7 @@ import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.se
 import { pickPanel, readSeats, type Panel } from "./panel.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
-import { aboutWork, carryOver, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, runningWork, sentWork, stopWork, threadBusy, threadGoing, type Work } from "./queue.service.js";
+import { aboutWork, carryOver, endOf, enqueue, followResumed, inFlight, keepQueue, markPlanStarted, onPickUp, planStarted, queuedWork, queueTakesNothing, queueUnsaved, runningWork, sentWork, stopWork, threadBusy, threadGoing, type Work } from "./queue.service.js";
 
 export interface Answer { status: number; body: unknown }
 const answer = (status: number, body: unknown): Answer => ({ status, body });
@@ -50,6 +50,7 @@ export const SENT = {
 };
 export type Sent = Body<typeof SENT>;
 
+const notKept = (why?: string) => `This wasn't sent: the outpost can't keep its queue on disk just now, so a restart would lose it, and nothing was started. ${why ?? "The queue's file couldn't be written."} Send it again once that file can be read and written.`;
 export async function sendMessage(body: Sent): Promise<Answer> {
   // Never let the legacy shape reader silently discard plan intent and bill a default provider.
   if (body.planSelection !== undefined || body.policy !== undefined || body.providerPolicy !== undefined
@@ -282,7 +283,14 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
     ...(held ? { plan: held } : {}), ...(step ? { step } : {}), ...(aside ? { aside } : {}), editable: !held && !step && !resume && !aside, ...(hookContext ? { hookContext } : {}),
     ...(panel ? { panel } : {}),
   };
+  // A message answered as taken is in the queue's file, so a crash right after the answer doesn't
+  // lose it. Where that file can't be written the message is refused instead, before anything of
+  // it is on record: asked now, and again once it's in the queue (below).
+  const unkept = queueTakesNothing();
+  if (unkept) return answer(503, { error: notKept(unkept) });
   const w = enqueue({ ...sentWork(request, built), ...(resume && auto ? { resumedFrom: auto, resumedAt: Date.now(), restored: keptMessages(thread ? pickUpFrom(thread.thread, resume) : resume) } : {}) });
+  // (The save with this message in it failed, though the one just before worked: it's taken back off, or stopped if it had started.)
+  if (queueUnsaved()) { const why = queueUnsaved(); stopWork(w.id); return answer(503, { error: notKept(why) }); }
   if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
   if (step) markStepSent(step.id);
   // Resuming a run the restart cut off: what was queued behind it waits for this run instead.
