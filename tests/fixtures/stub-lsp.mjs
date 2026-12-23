@@ -163,4 +163,7 @@ process.stdin.on("data", (chunk) => {
     handle(msg);
   }
 });
-process.stdin.on("end", () => process.exit(0));
+process.stdin.on("end", () => {
+  if (!process.env.STUB_LSP_KEEP_ON_END) process.exit(0);
+  setInterval(() => {}, 1000); // one that doesn't end with its stdin
+});

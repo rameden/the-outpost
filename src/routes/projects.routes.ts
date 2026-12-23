@@ -24,7 +24,7 @@ import { retireProjectRules } from "../services/memory/ruleopt.service.js";
 import { recordSignal } from "../stores/signals.store.js";
 import { pickFolder } from "../services/projects/picker.service.js";
 import { forgetRuns } from "../services/run/livefeed.service.js";
-import { busyToMove, enqueue, queuedWork, runningWork } from "../services/run/queue.service.js";
+import { busyToMove, enqueue, ledBy, queuedWork, runningWork } from "../services/run/queue.service.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
 import { studyPullRequests, weeklyStudy } from "../services/projects/prstudy.service.js";
 import { flag, optionalText, sent, text, whole } from "../utils/body.js";
@@ -195,7 +195,7 @@ export const projectsRoutes: Route[] = [
     const p = getProject(body.id);
     if (!p || !p.links?.length) throw refuse(400, "Give the project a folder first: there's nothing to survey.");
     const request = surveyRequest(p);
-    const w = enqueue({ label: "@scout", run: (signal, id, steering) => runDirect("scout", request, "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] }) });
+    const w = enqueue({ label: "@scout", model: ledBy("scout", p.id), run: (signal, id, steering) => runDirect("scout", request, "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] }) });
     fileConversation(w.id, p.id);
     renameConversation(w.id, `Survey of ${p.name}`);
     return send(res, 200, { ok: true, id: w.id, thread: w.id, position: queuedWork().indexOf(w) + 1 });
@@ -218,7 +218,7 @@ export const projectsRoutes: Route[] = [
     try { ({ week, facts, conversations } = weekFacts(p, body.week || weekOf())); }
     catch (e: any) { throw refuse(400, e.message); }
     if (!conversations) throw refuse(400, `Nothing happened in ${p.name} in the week of ${weekRange(week)}, so there's nothing to write up.`);
-    const w = enqueue({ label: "@scribe", task: `Chronicle of ${p.name}`, run: async (signal, id, steering) => {
+    const w = enqueue({ label: "@scribe", task: `Chronicle of ${p.name}`, model: ledBy("scribe", p.id), run: async (signal, id, steering) => {
       const r = await runDirect("scribe", chronicleRequest(p, week, facts), "direct", undefined, signal, id, undefined, { steering, project: p.id, links: [] });
       if (r?.status === "done" && r.text.trim()) saveChronicle(p.id, week, r.text);
       return r;

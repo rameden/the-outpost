@@ -5,7 +5,7 @@
 import { setTermActions } from "../services/outposts/settings.service.js";
 import { listTerminals, openTerminal, streamTerminal, writeTerminal, resizeTerminal, closeTerminal, lockTerminal, type ShellAccount } from "../services/outposts/term.service.js";
 import { githubShellEnv } from "../services/integrations/github.service.js";
-import { forgottenProc, getProc, listProcs, readOutput, stopProc } from "../services/run/procs.service.js";
+import { describeLeft, dismissLeft, forgottenProc, getProc, listProcs, readOutput, stopProc, stillLeft } from "../services/run/procs.service.js";
 import { refuse, send } from "../utils/http.js";
 import { isTrue, sent } from "../utils/body.js";
 import { get, post, guard, type Route } from "./router.js";
@@ -44,8 +44,9 @@ export const terminalRoutes: Route[] = [
 
   // The crew's background processes (procs.service.ts), for the Terminal pane's "Crew processes" tabs
   // and the feed's chips: what's there, what one printed (all that's kept of it), and stopping one.
-  // Read-only otherwise: nothing here types into one.
-  get("/api/term/procs", ({ res }) => send(res, 200, { procs: listProcs() }), { localOnly: true }),
+  // Read-only otherwise: nothing here types into one. left: what an outpost that went down left
+  // that isn't known to have gone, for you to see to, and to take off the list once you have.
+  get("/api/term/procs", ({ res }) => send(res, 200, { procs: listProcs(), left: stillLeft().map((k) => ({ id: k.id, command: k.command, agent: k.owner.agent, note: describeLeft(k) })) }), { localOnly: true }),
   // from: only what's kept from that offset on (the page's tab asks for what's new since what it
   // has); the answer's start says where its text begins, total where it ends.
   get("/api/term/procs/output", ({ res, url }) => {
@@ -62,6 +63,10 @@ export const terminalRoutes: Route[] = [
     if (!p && forgottenProc(String(body.id))) throw refuse(410, "That process has already ended.");
     if (!p) throw refuse(404, "That process has gone: the outpost restarted since it ran.");
     return send(res, 200, { proc: p });
+  }, { localOnly: true }),
+  post("/api/term/procs/seen", { id: sent }, ({ res, body }) => {
+    if (!dismissLeft(String(body.id))) throw refuse(404, "That process isn't on the list any more.");
+    return send(res, 200, { ok: true });
   }, { localOnly: true }),
   // Whatever else is asked of the terminal, by any method, is refused from another machine before it is not found.
   guard("/api/term"),

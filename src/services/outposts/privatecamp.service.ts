@@ -21,6 +21,7 @@ export const PRIVATE_CAMP_FILES = new Set([
   "notes.json", // your own notes (notes.store.ts): the crew sees one only when you put it in a message
   "tickets.json", // Outpost tickets (tickets.service.ts): the crew reads and files them through its `tickets` tool, which checks what it writes
   "job-scripts.json", // which job scripts you approved (jobs.service.ts): only your say-so writes it, so nothing else can make a script run
+  "procs.json", // the background processes and what each runs (procs.service.ts): it says which process groups a sweep stops, so one written by hand could have it stop something else
   "PAUSE", // the switch that stops new work (pause.store.ts): yours to lift, not a running agent's
   "errors.jsonl", "signals.jsonl", // what went wrong and what you corrected, across every project (errlog.store.ts, signals.store.ts)
   // Pull requests as last read (pulls.service.ts, teampulls.service.ts), with what anyone at all wrote on

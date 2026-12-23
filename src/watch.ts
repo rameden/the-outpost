@@ -18,10 +18,12 @@ import { isPaused, pausedNote } from "./stores/pause.store.js";
 import { claimScheduler, dropWatchSlot, dueJobs, handBackLeftSlot, holderText, keepWatchSlot, runJob, schedulerOwner } from "./services/jobs/scheduler.service.js";
 import { logSaysLast, rotateWatchLog, watchLog } from "./services/jobs/watcher.service.js";
 import { failed } from "./stores/errlog.store.js";
+import { clearRecordOnExit } from "./services/run/procs.service.js";
 import { finishIndex } from "./services/memory/searchindex.service.js";
 
 const TICK_MS = 30_000;
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
+clearRecordOnExit();
 
 // Mission control (or another watcher) may already be running jobs: then this one stands by.
 let standingBy = false;

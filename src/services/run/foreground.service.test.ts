@@ -69,7 +69,7 @@ test("the next start stops what a killed outpost left running, checked by pid an
   mkdirSync(dir(), { recursive: true, mode: 0o700 });
   writeFileSync(join(dir(), `${owner.pid}-old.json`), JSON.stringify({ owner, commands: [
     { pid: left.pid, start: processStart(left.pid!), command: "npm test", cwd: process.cwd(), at: 1, op: "op_left" },
-    { pid: strayed.pid, start: "whatever it was", command: "npm run dev &", cwd: process.cwd(), at: 1, op: "op_strayed" },
+    { pid: strayed.pid, start: "whatever it was", command: "npm run dev &", cwd: process.cwd(), at: Date.now(), op: "op_strayed" },
     { pid: stranger.pid, start: "Mon Jan  1 00:00:00 2001", command: "make", cwd: process.cwd(), at: 1, op: "op_stranger" },
     { pid: finished, start: "Mon Jan  1 00:00:00 2001", command: "git push", cwd: process.cwd(), at: 1, op: "op_finished" },
   ] }));
@@ -93,6 +93,56 @@ test("the next start stops what a killed outpost left running, checked by pid an
   } finally {
     kill(left.pid); kill(strayed.pid); kill(stranger.pid);
   }
+});
+
+test("one that can't be told from something else with its number is left alone, kept on record, and the run is told so", async () => {
+  F.resetForegroundForTests();
+  // No start on record (the outpost went down before it had one), and what has the number now started well after.
+  const other = group("sleep 60");
+  await wait(200);
+  const owner = { pid: await deadPid(), start: "Mon Jan  1 00:00:00 2001" };
+  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  const file = join(dir(), `${owner.pid}-unsure.json`);
+  const minuteAgo = Date.now() - 60_000;
+  writeFileSync(file, JSON.stringify({ owner, commands: [
+    { pid: other.pid, command: "npm run build", cwd: process.cwd(), at: minuteAgo, seen: minuteAgo, op: "op_unsure" },
+    { pid: await deadPid(), command: "npm test", cwd: process.cwd(), at: minuteAgo, op: "op_over" },
+  ] }));
+  try {
+    for (const time of ["the start", "a minute later"]) {
+      assert.equal(await F.sweepForeground(300), 0, time);
+      assert.equal(groupAlive(other.pid!), true, "never signalled");
+      assert.deepEqual(commandsOnRecord().map((c) => c.op), ["op_unsure"], "what's known to be over goes, and the other stays");
+      assert.deepEqual(F.commandsLeft(), [{ key: `${owner.pid}-unsure.json:${other.pid}`, how: "unknown", pid: other.pid, command: "npm run build" }]);
+    }
+    const told = await reconcileShell("op_unsure");
+    assert.equal(told.state, "unknown");
+    assert.match(told.why!, new RegExp(`may still be running: .*\\(${other.pid}\\) couldn't be told from something else.*left alone.*Don't run it again before you've looked`));
+  } finally { kill(other.pid); }
+  await new Promise<void>((ok) => (other.exitCode === null && other.signalCode === null ? other.once("exit", () => ok()) : ok()));
+  await F.sweepForeground(300);
+  assert.deepEqual([records(), F.commandsLeft()], [[], []], "once nothing has the number, it's let go of");
+});
+
+test("one that wouldn't stop stays on record, the run is told, and the next sweep tries again", async () => {
+  F.resetForegroundForTests();
+  const left = group("sleep 60");
+  await wait(200);
+  const owner = { pid: await deadPid(), start: "Mon Jan  1 00:00:00 2001" };
+  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir(), `${owner.pid}-stuck.json`), JSON.stringify({ owner, commands: [{ pid: left.pid, start: processStart(left.pid!), command: "make", cwd: process.cwd(), at: Date.now(), op: "op_stuck" }] }));
+  try {
+    F.setGroupStopForTests(async () => false);
+    assert.equal(await F.sweepForeground(300), 0, "not counted as stopped");
+    assert.deepEqual(commandsOnRecord().map((c) => c.op), ["op_stuck"]);
+    assert.deepEqual(F.commandsLeft().map((c) => c.how), ["unstopped"]);
+    assert.match((await reconcileShell("op_stuck")).why!, new RegExp(`wouldn't stop, so it may be running still \\(process group ${left.pid}\\)\\. Don't run it again before you've looked`));
+    F.setGroupStopForTests(null);
+    assert.equal(await F.sweepForeground(300), 1);
+    assert.equal(groupAlive(left.pid!), false);
+    assert.deepEqual([records(), F.commandsLeft()], [[], []]);
+    assert.match((await reconcileShell("op_stuck")).why!, /was stopped then, part-way through/);
+  } finally { F.setGroupStopForTests(null); kill(left.pid); }
 });
 
 test("a record whose owner is still running is that one's own, and is left alone", async () => {

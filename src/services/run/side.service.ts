@@ -28,7 +28,7 @@ import { isAutoChoice } from "../routing/routing.service.js";
 import { smallModel } from "../outposts/settings.service.js";
 import { SMALL_MODEL } from "../../providers/small.provider.js";
 import { isPaused } from "../../stores/pause.store.js";
-import { pausedUntil } from "../../stores/limits.store.js";
+import { pauseMessage, pausedUntil } from "../../stores/limits.store.js";
 import { bareToolName, textOf } from "../../utils/messages.js";
 import { refuse } from "../../utils/http.js";
 import { w } from "../crew/words.service.js";
@@ -141,9 +141,10 @@ export function askSide(thread: string, asked: string): SideTurn {
   const turns = turnsOf(thread);
   if (!turns.length) throw refuse(404, "There's no conversation here to ask about yet. Send a message first.");
   if (isPaused()) throw refuse(409, "Everything is paused, side questions too. /resume to carry on.");
-  if (pausedUntil()) throw refuse(409, "Your usage limit is used up for now, so a side question can't be answered until it resets.");
-  const id = randomUUID();
   const model = sideModel();
+  const until = pausedUntil(Date.now(), model);
+  if (until) throw refuse(409, `${pauseMessage(until, model)} A side question can't be answered until then.`);
+  const id = randomUUID();
   const about = [...turns].reverse().find((t) => inFlight(t.expedition))?.expedition;
   const turn = recordSide({ id, thread, question, answer: "", status: "running", model, ...(about ? { about } : {}) });
   startBeside(async (signal) => {

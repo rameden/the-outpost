@@ -904,6 +904,11 @@ export async function runDebrief(key: string, ask?: (system: string, prompt: str
 // still running on them, and not debriefed before. A Jira or Linear ticket: one whose conversation
 // was last touched in the last week and has a merged pull request.
 export type DueDebrief = { key: string; tracker?: Tracker };
+// The project a due debrief's text comes from (runDebrief asks its model with it): an Outpost ticket's own.
+export const debriefProject = (d: DueDebrief): string | undefined => {
+  const project = d.tracker ? undefined : loadTickets().find((t) => t.key === d.key)?.project;
+  return project && project !== GENERAL && getProject(project) ? project : undefined;
+};
 export function debriefsDue(now = new Date()): DueDebrief[] {
   if (!drive().debrief) return [];
   const recent = (iso: string) => now.getTime() - new Date(iso).getTime() <= DUE_WITHIN;

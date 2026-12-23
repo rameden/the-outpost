@@ -43,7 +43,7 @@ import { sweepForeground } from "./services/run/foreground.service.js";
 import { movedAsideAtStart, sweepGitLooks } from "./services/run/sandbox.service.js";
 import { startCodeCacheSweeps } from "./services/code/codecache.service.js";
 import { warmAtStart } from "./services/code/repomap.service.js";
-import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
+import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startLeftoverSweeps, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
@@ -199,6 +199,8 @@ server.listen(PORT, ACCESS.listen, () => {
   // below that asks after one of those is answered once it's gone (the bash tool's reconcile).
   const orphans = sweepOrphans().then((n) => { if (n) console.log(`${sign()}  Stopped ${n} background process${n === 1 ? "" : "es"} the last run of this ${word("camp")} left running.`); }).catch(() => {});
   const leftovers = sweepForeground().then((n) => { if (n) console.log(`${sign()}  Stopped ${n} command${n === 1 ? "" : "s"} the last run of this ${word("camp")} left running when it went down.`); }).catch(() => {});
+  // What wouldn't stop or couldn't be told is said in the feed, and looked at again every minute.
+  void Promise.all([orphans, leftovers]).then(startLeftoverSweeps);
   // Then (Linux) what those sandboxed commands made where git looks, which they never got to look after (sandbox.service.ts).
   void Promise.all([orphans, leftovers]).then(() => { const moved = sweepGitLooks(); if (moved.length) console.log(`${sign()}  ${movedAsideAtStart(moved)}`); }).catch(() => {});
   // What the code cache still keeps of worktrees that are gone, and of folders no longer linked:

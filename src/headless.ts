@@ -182,6 +182,8 @@ async function main() {
   const { say, w } = await import("./services/crew/words.service.js");
   const { takesSignal } = await import("./utils/signals.js");
   const { youStopped } = await import("./services/run/kept.service.js");
+  const { clearRecordOnExit } = await import("./services/run/procs.service.js");
+  clearRecordOnExit();
   // Progress on stderr, so stdout is only the answer (written with process.stdout below).
   console.log = (...args: unknown[]) => console.error(...args);
   if (!a.quiet) attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));

@@ -7,7 +7,7 @@ import type { Tool } from "./tools.tool.js";
 import { w } from "../services/crew/words.service.js";
 import { displayPath } from "./tools.tool.js";
 import { currentExpeditionId, currentSignal } from "../services/run/context.service.js";
-import { WAIT_MAX_SEC, describeEnd, endedOnRestart, endedOnRestartList, forgottenList, forgottenProc, getProc, listProcs, readOutput, stopProc, waitFor, writeInput, type Forgotten, type Proc } from "../services/run/procs.service.js";
+import { WAIT_MAX_SEC, describeEnd, describeLeft, elsewhere, endedOnRestart, endedOnRestartList, forgottenList, forgottenProc, getProc, listProcs, readOutput, stopProc, sweepSettled, waitFor, writeInput, type Forgotten, type LeftBehind, type Proc } from "../services/run/procs.service.js";
 
 // Whether this caller may see process p: the same run, or (outside any run) its own.
 export const visible = (p: Pick<Proc, "owner">, self: string) => {
@@ -23,14 +23,25 @@ const age = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)}s` : ms < 5_
 // What's said of one that ended and was let go of (procs.service.ts, forgetEnded).
 const forgottenNote = (p: Forgotten) => `${label(p)} has ended (${describeEnd(p)}) and its output is no longer kept; all of it is in ${displayPath(p.log)}, which read_file can read.`;
 
-// The process by id, or why there's none to work with.
-function find(id: unknown, self: string): Proc | string {
+// One an outpost that's gone left behind: ended when it restarted, or not known to have gone.
+const stillThere = (k: LeftBehind) => k.fate === "unknown" || k.fate === "unstopped" || k.fate === "stopping";
+const leftNote = (k: LeftBehind) => `${describeLeft(k)}. Nothing here can read from it or stop it any more. Look at what's running before you start it again, so there aren't two; what it printed until then is in ${displayPath(k.log)}`;
+
+// The process by id, or why there's none to work with. (After a restart, once the sweep of what
+// the last run left has settled: until then nothing true could be said of one from before.)
+async function find(id: unknown, self: string): Promise<Proc | string> {
   const key = String(id ?? "").trim();
   const p = getProc(key);
   if (p && visible(p, self)) return p;
   const old = forgottenProc(key);
   if (old && visible(old, self)) return `${forgottenNote(old)} If you need it running again, start it with bash and background: true.`;
+  await sweepSettled();
   const gone = endedOnRestart(key);
+  const theirs = (k: Pick<Proc, "owner">) => visible(k, self) || k.owner.agent === self;
+  if (gone && !theirs(gone)) return `There's no background process ${key} in this run. process_list shows the ones there are.`;
+  if (gone && stillThere(gone)) return `${label(gone)} was started before the outpost restarted: ${leftNote(gone)}.`;
+  const other = gone ? undefined : elsewhere(key);
+  if (other && theirs(other)) return `${label(other)} was started by another outpost process on this same folder (a terminal, or a headless run), which is still going: only that one can read from it or stop it.`;
   if (gone) return `${key} (${gone.command.split("\n")[0].slice(0, 80)}) isn't running any more: it ended when the outpost restarted. If you still need it, start it again with bash and background: true.`;
   return `There's no background process ${key || "(no id given)"} in this run. process_list shows the ones there are.`;
 }
@@ -66,7 +77,7 @@ export function procToolsFor(self: string): Tool[] {
       },
     },
     run: async ({ id, since, tail, grep }) => {
-      const p = find(id, self);
+      const p = await find(id, self);
       if (typeof p === "string") return p;
       const re = regex(grep);
       if (typeof re === "string") return re;
@@ -89,7 +100,7 @@ export function procToolsFor(self: string): Tool[] {
       },
     },
     run: async ({ id, text, eof }) => {
-      const p = find(id, self);
+      const p = await find(id, self);
       if (typeof p === "string") return p;
       const said = writeInput(p.id, String(text ?? ""), eof === true);
       if (said) return said;
@@ -117,7 +128,7 @@ export function procToolsFor(self: string): Tool[] {
       },
     },
     run: async ({ id, line, port, timeoutSec }) => {
-      const p = find(id, self);
+      const p = await find(id, self);
       if (typeof p === "string") return p;
       const re = regex(line);
       if (typeof re === "string") return re;
@@ -149,11 +160,12 @@ export function procToolsFor(self: string): Tool[] {
       input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
     },
     run: async ({ id }) => {
-      const p = find(id, self);
+      const p = await find(id, self);
       if (typeof p === "string") return p;
-      if (p.state !== "running") return `${label(p)} had already ${p.state === "stopped" ? "been stopped" : "ended"}: ${describeEnd(p)}.`;
+      if (p.state !== "running" && !p.unstopped) return `${label(p)} had already ${p.state === "stopped" ? "been stopped" : "ended"}: ${describeEnd(p)}.`;
       const done = (await stopProc(p.id, "stopped with process_stop"))!;
       const tail = readOutput(p.id, self, { tail: 10 })?.text.trimEnd() ?? "";
+      if (done.unstopped) return `${label(done)}: ${describeEnd(done)}. Its port and files may still be in use.`;
       return `Stopped ${label(done)}.${tail ? `\nWhat it printed last (that you hadn't read):\n${tail}` : ""}`;
     },
   };
@@ -168,12 +180,17 @@ export function procToolsFor(self: string): Tool[] {
       const mine = listProcs((p) => visible(p, self));
       const exp = currentExpeditionId();
       // (what this crew member had running before the outpost last restarted, from the day before)
-      const gone = endedOnRestartList().filter((k) => k.owner.agent === self && (exp || !k.owner.expedition) && Date.now() - k.startedAt < 86_400_000).slice(-5);
+      // (the ones not known to have gone whatever their age)
+      await sweepSettled();
+      const before = endedOnRestartList().filter((k) => visible(k, self) || (k.owner.agent === self && (exp || !k.owner.expedition)));
+      const left = before.filter(stillThere);
+      const gone = before.filter((k) => !stillThere(k) && Date.now() - k.startedAt < 86_400_000).slice(-5);
       const old = forgottenList().filter((k) => visible(k, self)).slice(-5);
-      if (!mine.length && !gone.length && !old.length) return "No background processes in this run. Start one with bash and background: true.";
+      if (!mine.length && !gone.length && !left.length && !old.length) return "No background processes in this run. Start one with bash and background: true.";
       const lines = mine.map((p) => `- ${label(p)} in ${displayPath(p.cwd)}, ${p.owner.agent === self ? "yours" : `the ${p.owner.agent}'s`}, ${p.scope === "quest" ? `until its ${w("quest")} ends` : "until the run ends"}: ` +
         (p.state === "running" ? `running for ${age(Date.now() - p.startedAt)} (pid ${p.pid}${ports(p)})` : describeEnd(p)));
       for (const k of old) lines.push(`- ${label(k)}: ${describeEnd(k)}; its output is no longer kept (all of it is in ${displayPath(k.log)}).`);
+      for (const k of left) lines.push(`- ${label(k)}, from before the outpost restarted: ${leftNote(k)}.`);
       for (const k of gone) lines.push(`- ${k.id} (${k.command.split("\n")[0].slice(0, 80)}): ended when the outpost restarted; start it again if you still need it.`);
       return lines.join("\n");
     },
