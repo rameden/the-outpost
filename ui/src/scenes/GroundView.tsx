@@ -51,7 +51,7 @@ export interface GroundViewProps {
 
 export function GroundView({ pack, still, depth, width, rows, tall, under, drift, built: up, at, foot, spot, side, crewGround, forts, stage, doing, building, playing, act }: GroundViewProps) {
   const [bar, setBar] = useState<Element | null>(null);
-  useEffect(() => { setBar(document.querySelector("header.top")); }, []);
+  useEffect(() => { setBar(document.querySelector("header.pc-top")); }, []);
   const B = pack.build, F = pack.forts, ROWS = B?.shape.length ?? 0;
   const shown = B ? B.shape.slice(ROWS - up) : [];
   const capTall = capRows(depth) * CAP_PX;

@@ -46,7 +46,7 @@ test("it's the falling leaves' colours: flecked with the same four, on a pile of
   const css = readFileSync(join(import.meta.dirname, "../../styles/decorations.css"), "utf8");
   const rule = /:root\[data-season="autumn"\] \{([^}]*)\}/.exec(css)![1];
   expect([1, 2, 3, 4].map((n) => new RegExp(`--decor-bit-${n}: (#[0-9a-f]{6})`).exec(rule)?.[1])).toEqual([...LEAF_COLOURS]);
-  document.body.innerHTML = '<header class="top"></header>';
+  document.body.innerHTML = '<header class="pc-top"></header>';
   ticking(2026, 10, 10);
   render(<Ground pack={AUTUMN} />);
   expect(pile().dataset.scene).toBe("autumn");

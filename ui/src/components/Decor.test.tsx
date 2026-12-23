@@ -15,6 +15,7 @@ import { decorAmbient, decorPiles, garland, visitorPace, visitorsAtOnce } from "
 import { GARLANDS } from "../utils/garlands.ts";
 import { LOOKS, scatter } from "./Garlands.tsx";
 import { loadPack } from "../scenes/packs.ts";
+import { TopBar } from "../parts/parts.tsx";
 
 // A canvas that counts what's drawn on it (jsdom has none of its own).
 const drawn = { arc: 0, fill: 0, fillRect: 0 };
@@ -41,7 +42,7 @@ beforeEach(() => {
   vi.spyOn(performance, "now").mockReturnValue(0);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-  document.body.innerHTML = '<header class="top"><button>Mae</button></header>';
+  document.body.innerHTML = '<header class="pc-top"><button>Mae</button></header>';
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); document.body.innerHTML = ""; });
 
@@ -60,7 +61,15 @@ test("with less motion asked for, nothing falls and no animation starts; the lig
   expect(document.querySelector("canvas")).toBeNull();
   expect(raf).not.toHaveBeenCalled();
   expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
-  expect(document.querySelector("header.top > .decor-lights")).not.toBeNull(); // (their twinkle is CSS, off under the same setting)
+  expect(document.querySelector("header.pc-top > .decor-lights")).not.toBeNull(); // (their twinkle is CSS, off under the same setting)
+});
+
+// (Every other test here hangs things from a bar it wrote itself. This one is the bar the page really has.)
+test("the lights hang from the top bar the page draws", () => {
+  motion(true);
+  document.body.innerHTML = "";
+  render(<><TopBar place="Mae" /><Decor season="winter" /></>);
+  expect(document.querySelector("header > .decor-lights")).not.toBeNull();
 });
 
 test("a page that can't say whether motion is wanted counts as less motion", () => {
@@ -77,11 +86,11 @@ test("Winter: one canvas over the window that screen readers and clicks skip, an
   expect([all[0].className, all[0].getAttribute("aria-hidden"), all[0].dataset.effect]).toEqual(["decor-fall", "true", "snow"]);
   expect(raf).toHaveBeenCalledTimes(1);
   // The lights are inside the top bar, hidden from screen readers, in the crew's six colours.
-  const lights = document.querySelector("header.top > .decor-lights")!;
+  const lights = document.querySelector("header.pc-top > .decor-lights")!;
   expect(lights.getAttribute("aria-hidden")).toBe("true");
   expect(lights.querySelectorAll(".decor-wire")).toHaveLength(1);
   expect(new Set(Array.from(lights.querySelectorAll(".decor-bulb")).map((b) => b.getAttribute("class"))).size).toBe(6);
-  expect(document.querySelector("header.top button")?.textContent).toBe("Mae"); // the bar's own things are untouched
+  expect(document.querySelector("header.pc-top button")?.textContent).toBe("Mae"); // the bar's own things are untouched
   // Turned off: it stops and leaves nothing behind.
   unmount();
   expect(cancel).toHaveBeenCalled();
@@ -308,7 +317,7 @@ test("Winter's garland: holly with the string's bulbs among it, hung from the to
   motion(false);
   garland.set("winter", "garland");
   const { rerender } = render(<Decor season="winter" working={["Scout"]} />);
-  const strip = document.querySelector("header.top > .decor-garland")!;
+  const strip = document.querySelector("header.pc-top > .decor-garland")!;
   expect(strip.getAttribute("aria-hidden")).toBe("true");
   expect(document.querySelectorAll(".decor-lights").length).toBe(1);
   const sprigs = strip.querySelectorAll(".decor-sprig"), bulbs = strip.querySelectorAll(".decor-bulb"), busy = strip.querySelectorAll(".decor-bulb.busy");
@@ -331,7 +340,7 @@ test("every decoration hangs what you chose for it, or its own until you choose:
   for (const [season, { options, fallback }] of Object.entries(GARLANDS)) {
     localStorage.removeItem(`camp-garland-${season}`);
     const { unmount } = render(<Decor season={season} />);
-    const hung = () => [...document.querySelectorAll("header.top > .decor-lights")];
+    const hung = () => [...document.querySelectorAll("header.pc-top > .decor-lights")];
     expect([season, hung().length]).toEqual([season, 1]);
     if (fallback in LOOKS) expect(hung()[0].getAttribute("data-kind")).toBe(fallback);
     for (const o of options) {
@@ -431,7 +440,7 @@ test("the Retro Arcade's lights are a marquee: square neon LEDs in sockets, stil
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   motion(false);
   render(<Decor season="arcade" working={["Scout"]} />);
-  const lights = () => document.querySelector<HTMLElement>("header.top > .decor-lights")!;
+  const lights = () => document.querySelector<HTMLElement>("header.pc-top > .decor-lights")!;
   const leds = () => [...lights().querySelectorAll<SVGGElement>(".decor-led")];
   expect(lights().classList.contains("decor-marquee")).toBe(true);
   expect(lights().getAttribute("aria-hidden")).toBe("true");

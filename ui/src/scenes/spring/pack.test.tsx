@@ -42,7 +42,7 @@ test("it's the falling petals' colours, on a pink of its own, with no cap or for
   const own = readFileSync(join(import.meta.dirname, "../../styles/spring.css"), "utf8");
   expect(own).toContain('[data-scene="spring"] { --ground-body: var(--petals-body); --ground-rim: var(--petals-rim); }');
   expect(own).toMatch(/\[data-theme="dark"\] \{ --petals-body: #[0-9a-f]{6}; --petals-rim: #[0-9a-f]{6}; \}/);
-  document.body.innerHTML = '<header class="top"></header>';
+  document.body.innerHTML = '<header class="pc-top"></header>';
   ticking(2026, 4, 10);
   render(<Ground pack={SPRING} />);
   expect(pile().dataset.scene).toBe("spring");
