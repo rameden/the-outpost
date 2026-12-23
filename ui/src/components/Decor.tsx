@@ -34,7 +34,7 @@ import { createPortal } from "react-dom";
 import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
 import { decorAmbient, decorBank, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
-import { BULB_GAP, HollyLights, STATUS, Strip, isStrip, twinkleTiming, workingLine } from "./Garlands.tsx";
+import { BULB_GAP, HollyLights, LOOKS, STATUS, Strip, isStrip, twinkleTiming, workingLine } from "./Garlands.tsx";
 export { twinkleTiming, workingLine } from "./Garlands.tsx";
 import { motionOK } from "../utils/motion.ts";
 import { cClass, cx } from "../utils/format.ts";
@@ -88,6 +88,15 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   const banked = decorBank.use(); // a bank of it on the message box, for the pointer to roll (Settings → Appearance)
   const hung = garland.use(s ? s.id : null); // what hangs under the top bar (utils/garlands.ts; Settings → Appearance)
   const scene = usePack(s ? s.id : null); // a scene along the bottom (scenes/packs.ts), once it's loaded
+  // How far what's hung reaches below the top bar, told to the page as --rail-drop so the crew bar
+  // under it can start lower (styles/decorations.css) and the two don't sit on each other.
+  const hang = hangOf(s ? s.id : null, hung);
+  useEffect(() => {
+    if (!hang) return;
+    const root = document.documentElement;
+    root.style.setProperty("--rail-drop", `${hang}px`);
+    return () => { root.style.removeProperty("--rail-drop"); };
+  }, [hang]);
   if (!s) return null;
   const visitors = ambient ? undefined : s.visitors;
   return (
@@ -105,6 +114,16 @@ export function Decor({ season, working = [], finished }: { season: string | nul
       {visitors === "dwarves" && pace > 0 && <Midnight still={less} />}
     </>
   );
+}
+
+// The height of what a decoration hangs, in px: a strip's own, and for the string of lights, the
+// marquee and the garland what styles/decorations.css gives .decor-lights (Winter's is taller, for
+// its bulbs' glow). 0 when nothing hangs.
+export function hangOf(season: string | null, hung: string | null): number {
+  if (!season || !hung) return 0;
+  if (isStrip(hung)) return LOOKS[hung].height;
+  if (hung === "marquee") return 14;
+  return season === "winter" ? 17 : 12;
 }
 
 // ---------- The lights ----------
@@ -149,7 +168,7 @@ function useChase(on: boolean): Chase | null {
 
 function Lights({ working, marquee = false }: { working: string[]; marquee?: boolean }) {
   const [bar, setBar] = useState<Element | null>(null);
-  useEffect(() => { setBar(document.querySelector("header.top")); }, []);
+  useEffect(() => { setBar(document.querySelector("header.pc-top")); }, []);
   const chase = useChase(marquee);
   if (!bar) return null;
   // Enough bulbs for the widest this window can get on this screen.

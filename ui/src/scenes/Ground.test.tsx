@@ -32,11 +32,11 @@ test("it may get deeper as the season goes on", () => {
 });
 
 test("it takes no clicks and screen readers skip it, and the top bar gets a cap", () => {
-  document.body.innerHTML = `<header class="top"></header>`;
+  document.body.innerHTML = `<header class="pc-top"></header>`;
   on(2026, 12, 20);
   render(<Ground pack={WINTER} />);
   expect(drift().getAttribute("aria-hidden")).toBe("true");
-  expect(document.querySelector("header.top .scene-cap")).not.toBeNull();
+  expect(document.querySelector("header.pc-top .scene-cap")).not.toBeNull();
 });
 
 test("over the Composer's box it comes no higher than the box's bottom", () => {
@@ -327,7 +327,7 @@ test("the elves shovel it and build with it along the bottom of the window", () 
 test("a pack with no build, no forts and no cap: just the drift, its own visitors to clear it, and its own words", () => {
   const bare: Pack = { ...WINTER, id: "bare", kept: "camp-bare", clearJob: "sweep", cap: false, build: undefined, forts: undefined, activities: [],
     cast: { ...ELVES, event: "camp:bare" }, words: { ...WINTER.words, what: "confetti", clear: "Sweep" } };
-  document.body.innerHTML = '<header class="top"></header>';
+  document.body.innerHTML = '<header class="pc-top"></header>';
   localStorage.setItem("camp-bare", JSON.stringify({ h: Array(400).fill(30) }));
   const asked: unknown[] = [];
   const heard = (ev: Event) => asked.push((ev as CustomEvent).detail);

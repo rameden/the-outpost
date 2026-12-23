@@ -11,7 +11,7 @@ export type { ContextPrompt, ContextResource } from "../../../src/services/integ
 export type { HeldToolDetail } from "../../../src/services/integrations/mcp.service.ts";
 export type { ToolView } from "../../../src/services/integrations/mcppins.service.ts";
 export type { Note } from "../../../src/stores/notes.store.ts";
-export type { OutpostTicket, TicketDraft, TicketFrom, TicketPriority, TicketStatus } from "../../../src/services/projects/tickets.service.ts";
+export type { OutpostTicket, TicketDraft, TicketFile, TicketFrom, TicketPriority, TicketStatus } from "../../../src/services/projects/tickets.service.ts";
 export type { PickResult } from "../../../src/services/projects/picker.service.ts";
 export type { GithubStatus } from "../../../src/services/integrations/github.service.ts";
 export type { SessionLine } from "../../../src/services/memory/memory.service.ts";

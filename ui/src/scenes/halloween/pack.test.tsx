@@ -43,7 +43,7 @@ test("it's a plum heap flecked with candy corn and wrappers, in a colour of its 
   expect(own).toMatch(/\[data-theme="dark"\] \{ --candy-body: #[0-9a-f]{6}; --candy-rim: #[0-9a-f]{6}; \}/);
   expect(own).not.toMatch(/animation|@keyframes/); // nothing in it pulses
   expect(own).toContain(".decor-pumpkins .pumpkin:not(.carved) { opacity: 1; }"); // the pumpkins sit solid on it
-  document.body.innerHTML = '<header class="top"></header>';
+  document.body.innerHTML = '<header class="pc-top"></header>';
   ticking(2026, 10, 28);
   render(<Ground pack={HALLOWEEN} />);
   expect(pile().dataset.scene).toBe("halloween");
