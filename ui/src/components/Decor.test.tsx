@@ -4,7 +4,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
-import { CHASE, Decor, MAX_PARTICLES, MIDNIGHT_WAVES_MS, startFall, twinkleTiming, workingLine } from "./Decor.tsx";
+import { CHASE, Decor, hangOf, MAX_PARTICLES, MIDNIGHT_WAVES_MS, startFall, twinkleTiming, workingLine } from "./Decor.tsx";
 import { MIDNIGHT } from "../visitors/midnight.ts";
 import { DWARVES } from "../visitors/dwarves.ts";
 import { ELVES } from "../visitors/elves.ts";
@@ -70,6 +70,21 @@ test("the lights hang from the top bar the page draws", () => {
   document.body.innerHTML = "";
   render(<><TopBar place="Mae" /><Decor season="winter" /></>);
   expect(document.querySelector("header > .decor-lights")).not.toBeNull();
+});
+
+test("while something hangs the page knows how far down it reaches, and forgets when it's taken down", () => {
+  motion(true);
+  const drop = () => document.documentElement.style.getPropertyValue("--rail-drop");
+  const r = render(<Decor season="winter" />);
+  expect(drop()).toBe("17px"); // Winter's lights, with their glow
+  act(() => garland.set("winter", "icicles"));
+  expect(drop()).toBe(`${LOOKS.icicles.height}px`);
+  r.rerender(<Decor season="arcade" />);
+  expect(drop()).toBe("14px"); // the marquee
+  r.rerender(<Decor season={null} />);
+  expect(drop()).toBe("");
+  garland.set("winter", "lights"); // (as the other tests expect to find it)
+  expect([hangOf("halloween", "lights"), hangOf("newyear", "disco"), hangOf(null, null)]).toEqual([12, LOOKS.disco.height, 0]);
 });
 
 test("a page that can't say whether motion is wanted counts as less motion", () => {
