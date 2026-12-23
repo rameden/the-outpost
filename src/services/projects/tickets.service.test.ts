@@ -1,7 +1,7 @@
 // Outpost tickets: kept in camp/tickets.json under keys that are never reused, moved along only forward by the camp.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("tickets");
@@ -126,4 +126,28 @@ test("an update to a ticket that isn't there yet changed nothing: picked up, it'
   const again = String(await journaled(t, two, () => {}).run!(input));
   assert.doesNotMatch(again, /Recorded result reused/, again);
   two.end();
+});
+
+test("a ticket keeps the uploads attached to it, and only uploads", async () => {
+  const { saveUpload } = await import("../run/attachments.service.ts");
+  const shot = saveUpload({ name: "shot.png", data: Buffer.from("png").toString("base64") });
+  const spec = saveUpload({ name: "spec.md", data: Buffer.from("# Spec").toString("base64"), batch: shot.batch });
+  const t = createTicket({ title: "With files", files: [{ name: "shot.png", path: shot.path }, { path: spec.path }, { name: "again", path: shot.path }] });
+  assert.deepEqual(t.files, [{ name: "shot.png", path: shot.path }, { name: "spec.md", path: spec.path }]);
+  assert.match(outpostTicketMarkdown(t), new RegExp(`## Attached files\\n- shot\\.png: ${shot.path}\\n- spec\\.md: ${spec.path}\\n$`));
+  // Anything that isn't an upload that's there is refused, and nothing is filed.
+  const refused = (path: string) => assert.throws(() => createTicket({ title: "x", files: [{ name: "x", path }] }), (e: any) => e.fixable === true && /uploads/.test(e.message));
+  refused(TICKETS_PATH); refused("camp/uploads/../tickets.json"); refused(`${shot.path}.gone`); refused("camp/uploads"); refused("/etc/hosts");
+  // A change to something else leaves them; a new list replaces them; an empty one clears them.
+  assert.deepEqual(updateTicket(t.key, { title: "Still with files" })!.files, t.files);
+  assert.deepEqual(updateTicket(t.key, { files: [{ name: "spec.md", path: spec.path }] })!.files, [{ name: "spec.md", path: spec.path }]);
+  // One it already had stays when its upload has gone: a save isn't refused over it.
+  rmSync(spec.path);
+  assert.deepEqual(updateTicket(t.key, { files: [{ name: "spec.md", path: spec.path }], title: "Kept" })!.files, [{ name: "spec.md", path: spec.path }]);
+  assert.equal(updateTicket(t.key, { files: [] })!.files, undefined);
+  assert.equal(getTicket(t.key)!.files, undefined);
+  // The crew's tool files and changes tickets, never their files.
+  const tool = ticketsTool();
+  await tool.run!({ action: "update", key: t.key, files: [{ name: "shot.png", path: shot.path }] }, {} as any);
+  assert.equal(getTicket(t.key)!.files, undefined);
 });

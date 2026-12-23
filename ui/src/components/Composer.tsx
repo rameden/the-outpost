@@ -22,7 +22,7 @@ import { useRepos } from "../hooks/useRepos.ts";
 import { useHeldUploads } from "../hooks/useHeldUploads.ts";
 import { Icon } from "./bits.tsx";
 import { Banner, Button, Composer as ComposerBox, Input, LinkButton, Menu, MenuItem, MenuLabel, Popover, SuggestList, type Crew } from "../parts/parts.tsx";
-import { cx, handleOf, LEAD, leadName, takesQuests } from "../utils/format.ts";
+import { cx, handleOf, isImagePath, LEAD, leadName, takesQuests } from "../utils/format.ts";
 import { w, cap, a as an } from "../utils/words.ts";
 import { ChatModel } from "./ChatModel.tsx";
 import { PlanPilot } from "../settings/PlanPilot.tsx";
@@ -361,8 +361,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
       // An Outpost ticket (OP-3) is the camp's own; any other key is the tracker it was picked from.
       const r = await api<TicketAttached>(tracker === "jira" && isOutpostKey(issue.key) ? "/api/tickets/attach" : `${TRACKERS[tracker].api}/attach`, { key: issue.key, batch: batches.current[at] });
       batches.current[at] = r.batch;
-      // The ticket's screenshots, each its own attachment beside it (the crew sees them).
-      const shots = (r.images ?? []).map((img): PendingAttachment => ({ key: nextKey.current++, kind: "file", name: img.name, path: img.path, status: "ready", image: true }));
+      // The ticket's screenshots (an Outpost ticket's own files), each its own attachment beside it (the crew sees them).
+      const shots = (r.images ?? []).map((img): PendingAttachment => ({ key: nextKey.current++, kind: "file", name: img.name, path: img.path, status: "ready", image: isImagePath(img.path) }));
       everywhere((list) => list.flatMap((a) => (a.key === key ? [{ ...a, path: r.path, status: "ready" as const }, ...shots] : [a])));
     } catch (e) { failed(key, e, at); }
   }

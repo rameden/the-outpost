@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { SAME_TWICE, fromRepeat, sendOnce } from "../services/sendonce.service.ts";
-import type { OutpostTicket, TicketDraft, TicketFrom, TicketStatus } from "../types/camp.ts";
+import type { OutpostTicket, TicketDraft, TicketFile, TicketFrom, TicketStatus } from "../types/camp.ts";
 import type { Tracker } from "../utils/tracker.ts";
 
 // showing: the ticket open over the page (or a new one being written, with what it starts with).
@@ -43,6 +43,7 @@ export async function loadTickets() {
 export type TicketInput = {
   title?: string; criteria?: string | string[]; description?: string; status?: TicketStatus;
   labels?: string | string[]; priority?: string | null; project?: string | null; from?: TicketFrom;
+  files?: TicketFile[]; // uploads attached to it (camp/uploads/…): the whole list, as it should be now
 };
 
 type Answer = { tickets: OutpostTicket[] };

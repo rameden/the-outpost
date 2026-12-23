@@ -164,3 +164,36 @@ test("the quick fill: a title, the checklist or list as the criteria, and the re
   expect(roughTicket("Plan: Banner toggle\n\n1. Add it", "lets write up a plan").title).toBe("Banner toggle");
   expect(roughTicket("## Banner toggle\n- Add it", "lets write up a plan")).toEqual({ title: "Banner toggle", criteria: ["Add it"], description: "- Add it" });
 });
+
+test("a new ticket takes files: each is uploaded as it's added, filed with the ticket, and shown on it", async () => {
+  const sent: any[] = [];
+  let uploads = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/api/upload")) {
+      const name = decodeURIComponent((init!.headers as Record<string, string>)["x-upload-name"]);
+      uploads++;
+      return new Response(JSON.stringify({ path: `camp/uploads/2026-12-23-abc123/${name}`, name, size: 3, batch: "2026-12-23-abc123", image: name.endsWith(".png") }));
+    }
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    if (body?.action) sent.push(body);
+    const made = { ...MAE[0], key: "OP-9", title: body?.title, files: body?.files };
+    return new Response(JSON.stringify(body?.action === "create" ? { ticket: made, tickets: [made, ...MAE] } : { tickets: MAE, plans: [], notes: [] }));
+  }));
+  render(<OutpostTicketDialog S={S(false)} onOpenConversation={() => {}} />);
+  act(() => newTicket());
+  const form = screen.getByRole("dialog", { name: "New ticket" });
+  fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Match the design" } });
+  const pick = form.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(pick, { target: { files: [new File(["png"], "design.png", { type: "image/png" }), new File(["# Spec"], "spec.md", { type: "text/markdown" })] } });
+  const chips = () => within(within(screen.getByRole("dialog")).getByLabelText("Attached files"));
+  await waitFor(() => expect(uploads).toBe(2));
+  await waitFor(() => expect(chips().getByText("spec.md")).toBeTruthy());
+  // One taken off before filing isn't filed.
+  fireEvent.click(chips().getAllByRole("button", { name: /remove/i })[1]);
+  fireEvent.submit(form);
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ action: "create", title: "Match the design", files: [{ name: "design.png", path: "camp/uploads/2026-12-23-abc123/design.png" }] }));
+  // Filed: the ticket opens, with its file on it.
+  const open = await screen.findByRole("dialog", { name: "Match the design" });
+  expect(within(open).getByText("Files (1)")).toBeTruthy();
+  expect(within(open).getByLabelText("Attached files").textContent).toContain("design.png");
+});

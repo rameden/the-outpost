@@ -20,7 +20,7 @@ export const ticketsRoutes: Route[] = [
     return send(res, 200, { plans });
   }),
 
-  // Outpost tickets (tickets.service.ts). { action: "create", title, criteria, description, status?, labels?, priority?, project?, from? },
+  // Outpost tickets (tickets.service.ts). { action: "create", title, criteria, description, status?, labels?, priority?, project?, from?, files? },
   // { action: "createMany", tickets: [...], project?, from? } (drafts you chose to keep, filed together),
   // { action: "update", key, ...fields }, { action: "remove", key }.
   post("/api/tickets", whole, ({ res, body }) => {
@@ -55,7 +55,8 @@ export const ticketsRoutes: Route[] = [
     const t = getTicket(body.key);
     if (!t) throw refuse(404, "That ticket isn't there any more.");
     const projectName = t.project ? getProject(t.project)?.name : undefined;
-    return send(res, 200, { ...attachTicket(t.key, `${OUTPOST_NOTE}\n\n${outpostTicketMarkdown(t, projectName)}`, body.batch), summary: t.title });
+    // images: the ticket's own files, which go beside it as attachments (the name is the trackers': theirs are screenshots).
+    return send(res, 200, { ...attachTicket(t.key, `${OUTPOST_NOTE}\n\n${outpostTicketMarkdown(t, projectName)}`, body.batch), summary: t.title, images: t.files ?? [] });
   }),
 
   // Ideas for a project ({ project, replace? }): the camp asks the smallest model what the project's
