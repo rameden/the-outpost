@@ -44,6 +44,9 @@
 :where([data-season]) .pc-top { position: relative; }
 .decor-lights { position: absolute; left: 0; right: 0; top: 100%; height: 12px; overflow: hidden; pointer-events: none; z-index: 2; }
 .decor-lights svg { display: block; }
+/* The crew bar starts lower by what hangs (--rail-drop, set by Decor.tsx while something does), less
+   a little of its own 10px of room above the crew, so there's 6px clear between the two. */
+.crew-zone { padding-top: max(0px, calc(var(--rail-drop, 0px) - 4px)); }
 .decor-wire { stroke: var(--border-strong); stroke-width: 1; }
 .decor-cap { fill: var(--border-strong); }
 .decor-bulb ellipse { animation: decor-twinkle 3.8s ease-in-out infinite; }
