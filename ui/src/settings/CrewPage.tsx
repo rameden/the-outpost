@@ -95,6 +95,9 @@ export function Crew({ S, refresh }: { S: CampState; refresh: () => void }) {
         <NavList>{S.characters.map((x) => <RailItem key={x.id} c={x} on={x.id === c.id} onPick={pick} />)}</NavList>
       </nav>
       <section className={cx("set-crew__place", cClass(c.name))} aria-label={c.name}>
+        {(S.crewLeftOut ?? []).map((m, i) => (
+          <p key={i} className="pc-hint" role="note">"{m.id}" in <code>camp/crew.json</code> was left out. {m.why} The entry is still in the file: copy what you want from it, or take it out to stop this note.</p>
+        ))}
         <h4 className="set-crew__name">{c.name}</h4>
         <SettingsNote>{c.role}</SettingsNote>
         <SettingsSub>Model</SettingsSub>

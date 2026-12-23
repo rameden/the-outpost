@@ -221,12 +221,12 @@ test("the Wizard is one of the crew: every pack names them, and an old added Wiz
   assert.throws(() => crew.addMember({ name: "Pilot", role: "Flies." }), /already a crew member/);
   assert.throws(() => crew.addMember({ name: "Other", id: "wizard", role: "x" }), /already a crew member/);
 
-  // A camp that added them before they were one of the crew: the file's entry goes, the kit is the built-in one.
+  // A camp that added them before they were one of the crew: the kit is the built-in one, and the file keeps what you wrote.
   writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: [{ id: "wizard", name: "Wizard", emoji: "🧙", role: "Hackathon work.", persona: "You are the Wizard." }, { name: "Cook", role: "Feeds everyone." }] }));
   crew.loadCrew();
   assert.deepEqual([crew.CREW.wizard.name, crew.CREW.wizard.custom, crew.CREW.cook.name], ["Wizard", undefined, "Cook"]);
   assert.match(ROSTER.wizard.persona, /hardest (quests|\{quests\})/);
-  assert.deepEqual(JSON.parse(readFileSync(crew.CREW_PATH, "utf8")).crew.map((c: { id: string }) => c.id), ["cook"], "and the file is tidied");
+  assert.deepEqual(JSON.parse(readFileSync(crew.CREW_PATH, "utf8")).crew.map((c: { name: string }) => c.name), ["Wizard", "Cook"], "the file is as it was");
   crew.removeMember("cook");
   assert.equal(prompts(), asWritten);
 });

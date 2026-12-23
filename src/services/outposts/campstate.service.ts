@@ -22,7 +22,7 @@ import { sandboxAvailable, sandboxKind } from "../run/sandbox.service.js";
 import { DEFAULT_ALLOW } from "../run/shell.service.js";
 import { canon } from "../../utils/platform.js";
 import { loadGoals } from "../run/goals.service.js";
-import { CREW, CREW_IDS, ownOf, activePack, packsLeftOut, currentName, takesQuests, type CrewId } from "../crew/crew.service.js";
+import { CREW, CREW_IDS, ownOf, activePack, crewLeftOut, packsLeftOut, currentName, takesQuests, type CrewId } from "../crew/crew.service.js";
 import { readMemory, recentSessions, listOutputs, workspace, ensureWorkspace } from "../memory/memory.service.js";
 import { autoState, fixDates, memoryOverview, migratePins, proposals, type AutoState } from "../memory/keeping.service.js";
 import { reviews as learningReviews } from "../memory/learning.service.js";
@@ -262,6 +262,8 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     // Packs of yours in camp/packs.json that didn't pass the check, and why (Settings says so), and
     // the names your packs used to give, by crew id: old history is still written with them.
     packsLeftOut: packsLeftOut(),
+    // The same for crew members you added, in camp/crew.json (Settings → Crew says so).
+    crewLeftOut: crewLeftOut(),
     packNamesBefore: RETIRED,
     // Other models you've connected (DeepSeek, Gemini, Groq, OpenAI, OpenRouter): which, and how many models each offers. Never a key.
     providers: none(() => providersState()),
