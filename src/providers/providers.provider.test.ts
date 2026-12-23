@@ -852,6 +852,18 @@ test("OpenAI's Responses API: Sol and Terra call tools through it, with their re
   assert.equal((await vega()).stop_reason, "end_turn");
   await vega();
   assert.deepEqual(seen.slice(before).map((s) => s.path), ["/chat/completions", "/chat/completions", "/responses", "/responses"]);
+  // A refusal of tools with an effort that doesn't offer none goes straight to the Responses API.
+  const conflict = "On this model, function tools conflict with the requested 'reasoning_effort' in Chat Completions. For reasoning across tool turns, check whether /v1/responses supports your model and settings.";
+  say = (body) => (body.input ? { text: "Done." } : { status: 400, error: conflict });
+  const lyra = () => p.providerChat({ provider: "openai", model: "gpt-6.5-lyra", system: "S", messages: [{ role: "user", content: "go" }], tools, effort: "high" });
+  before = seen.length;
+  assert.equal((await lyra()).stop_reason, "end_turn");
+  await lyra();
+  assert.deepEqual(seen.slice(before).map((s) => s.path), ["/chat/completions", "/responses", "/responses"]);
+  // Astra is known to take its tools that way: no first ask on chat completions.
+  before = seen.length;
+  await p.providerChat({ provider: "openai", model: "gpt-6.3-astra", system: "S", messages: [{ role: "user", content: "go" }], tools, effort: "high" });
+  assert.deepEqual(seen.slice(before).map((s) => [s.path, s.body.reasoning?.effort]), [["/responses", "high"]]);
   // Another provider has no Responses API: its refusal stands.
   const groqWas = stateOf("groq").connected;
   await p.connectProvider("groq", "good-key-123456");

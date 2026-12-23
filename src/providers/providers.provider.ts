@@ -64,10 +64,11 @@ const openaiChat = (id: string) => /^(gpt-\d|chatgpt-|o[1-9])/.test(id) && !/^gp
 // From OpenAI's model pages (developers.openai.com/api/docs/models, November 2026): GPT-6.1 Terra
 // calls tools only through the Responses API; GPT-6 Luna, through chat completions, only with its
 // reasoning effort set to none. GPT-6.2 Sol was the same as Luna until December 2026, when it
-// began refusing none as well as tools while it reasons: it goes through the Responses API too. A
+// began refusing none as well as tools while it reasons: it goes through the Responses API too.
+// GPT-6.3 Astra is here by its own refusal (December 2026), which names only /v1/responses. A
 // model not named here that refuses tools one way is asked again the other way, and if it refuses
 // both, through the Responses API; the camp remembers which way it took (providerChat).
-export const openaiTools = (id: string): "plain" | "responses" | undefined => (/^gpt-6(\.\d+)?-(terra|sol)/.test(id) ? "responses" : /^gpt-6(\.\d+)?-luna/.test(id) ? "plain" : undefined);
+export const openaiTools = (id: string): "plain" | "responses" | undefined => (/^gpt-6(\.\d+)?-(terra|sol|astra)/.test(id) ? "responses" : /^gpt-6(\.\d+)?-luna/.test(id) ? "plain" : undefined);
 const openaiReasons = (id: string) => /^(o[1-9]|gpt-([5-9]|\d{2}))/.test(id) && !/chat/.test(id);
 // OpenAI's reasoning models take low, medium and high; GPT-5.2 and later take xhigh too.
 const openaiEfforts = (id: string): Effort[] => (!openaiReasons(id) ? [] : /^gpt-(5\.[2-9]|[6-9]|\d{2})/.test(id) ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]);
@@ -626,7 +627,8 @@ export async function providerChat(o: { provider: string; model: string; system:
   // With tools, some of OpenAI's models want their reasoning off (they answer 400 and say to set
   // reasoning_effort to 'none'), and some refuse none: whichever way the first ask went, a 400
   // about reasoning_effort is asked once more the other way (at medium when no effort was picked).
-  // One that refuses both ways takes its tools only through the Responses API, where the provider has one.
+  // One that refuses both ways takes its tools only through the Responses API, where the provider has one,
+  // and so does one whose refusal of an effort doesn't offer none (OpenAI's wording changes).
   const took = `${p.id}:${o.model}`;
   const viaResponses = () => respond(p, k.key, { ...o, tools, allowance, effort, reasons, blind, toolImages });
   if (tools.length && p.responses && (toolsTook.get(took) ?? toolWay) === "responses") return viaResponses();
@@ -636,7 +638,12 @@ export async function providerChat(o: { provider: string; model: string; system:
   try {
     opened = await send(off ? "none" : effort);
   } catch (e) {
-    if (!refusedTools(e) || (!off && !/'none'|"none"|\bnone\b/.test((e as Error).message))) throw e;
+    if (!refusedTools(e)) throw e;
+    if (!off && !/'none'|"none"|\bnone\b/.test((e as Error).message)) {
+      if (!p.responses) throw e;
+      toolsTook.set(took, "responses");
+      return viaResponses();
+    }
     toolsTook.set(took, off ? "effort" : "none");
     try {
       opened = await send(off ? effort ?? "medium" : "none");
