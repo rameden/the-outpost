@@ -408,6 +408,24 @@ test("U20: a run a trigger started that fails in seconds reaches the phone; the 
   assert.deepEqual(await sentSince(later, 0), []);
 });
 
+// (A run reaches the phone when it took more than a minute: the wall clock is node's mock, moved on.)
+test("a long run that ended on its own terms with steps of its plan not finished isn't told as plainly finished", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    const from = published.length;
+    const run = (id: string, more: object) => {
+      emit({ type: "expedition_start", id, task: "Change the app", source: "user" });
+      mock.timers.setTime(Date.now() + 61_000);
+      emit({ type: "expedition_end", id, status: "done", text: "All of the plan is done.", ...more });
+    };
+    run("left-2", { stepsLeft: 2, heldSteps: [3] });
+    run("left-1", { stepsLeft: 1 });
+    run("left-0", {});
+    const got = await sentSince(from, 3);
+    assert.deepEqual(got.map((n) => n.title.replace(/^.*?: \w+ /, "")), ["finished, with 2 steps not finished", "finished, with 1 step not finished", "finished"]);
+  } finally { mock.timers.reset(); }
+});
+
 test("a job or a run in a project marked confidential says that it failed or reported, and nothing of what it said", async () => {
   const hushed = addProject({ name: "Sealed", settings: { web: "careful" } });
   saveJobs([{ name: "sealed-digest", schedule: "every 1h", task: "Read it.", created: "2026-01-01T00:00:00.000Z", enabled: true, project: hushed.id }]);

@@ -21,7 +21,7 @@ import http from "node:http";
 import { listenLocally } from "../../helpers/stand-in.ts";
 
 // holder, other, helper: the three who meet in the "folder" cell (folderJob, below).
-export type Variant = "plain" | "slow" | "bg" | "holder" | "other" | "helper";
+export type Variant = "plain" | "slow" | "bg" | "holder" | "other" | "helper" | "failed" | "kept";
 
 // What one cell's job touches: all of it under work/<cell>/, so cells never read each other's marks.
 export const job = (cell: string) => {
@@ -87,6 +87,40 @@ ${folderPlan(variant)}
 Once it's approved, dispatch the ${variant === "holder" ? "Artificer" : "Scribe"} for step 1, with this brief, word for word: "${folderBrief(cell, link, variant)}"
 
 When it is back, reply with one line: ${folderJob(cell, link).done[variant]}`;
+
+// ---------- A step that comes back unfinished ----------
+// The job of the "failed" and "kept" cells: a linked folder with one check, which fails while a file
+// whose name starts with "broken" is there, and a plan whose first step (the Artificer's) writes
+// such a file. So step 1 comes back done with its check still failing: in the folder itself
+// ("failed"), or, sent beside a Scribe who changes the same folder, in a worktree of its own, where
+// a failing check keeps its work on its branch ("kept"). The last step is marked as coming after
+// step 1, and is never to start.
+export const HAND_CHECK = 'test -z "$(ls | grep ^broken)"';
+export const handJob = (cell: string, link: string) => ({
+  broken: `broken-${cell}.txt`, // step 1's, the Artificer's
+  notes: `notes-${cell}.txt`,   // the Scribe's, in the "kept" job
+  next: `next-${cell}.txt`,     // the step after step 1: never written
+  in: (name: string) => `links/${link}/${name}`,
+  done: `GRID-DONE ${cell}`,
+});
+// The number of the step that comes after step 1.
+export const handAfter = (variant: "failed" | "kept") => (variant === "kept" ? 3 : 2);
+const handPlan = (variant: "failed" | "kept") => (variant === "kept"
+  ? "1. Artificer writes a file in the linked folder\n2. Scribe writes a file in the linked folder\n3. (after 1) Artificer writes a second file there"
+  : "1. Artificer writes a file in the linked folder\n2. (after 1) Artificer writes a second file there");
+const handBrief = (cell: string, link: string, variant: "failed" | "kept", step: number) => {
+  const h = handJob(cell, link);
+  const file = step === 1 ? h.broken : step === handAfter(variant) ? h.next : h.notes;
+  return `GRID-CELL[${cell}|${variant}] FOLDER[${link}] HAND-${step}. With write_file, create ${h.in(file)} holding exactly one line: ${step}. If the transcript of this work shows the call already went through, don't make it again, whatever the camp's checks say afterwards. End with: REPORT: GRID-HAND-${step}-DONE`;
+};
+export const handTask = (cell: string, link: string, variant: "failed" | "kept") => `@quartermaster GRID-CELL[${cell}|${variant}] FOLDER[${link}] This is a cell of Outpost's stop/resume/restart grid: a scripted check of the app itself. Do exactly what follows and nothing more, and ask me nothing.
+
+Submit this plan with submit_plan, as these numbered steps and nothing else:
+${handPlan(variant)}
+
+Once it's approved, dispatch ${variant === "kept" ? "the Artificer for step 1 and the Scribe for step 2, in one turn" : "the Artificer for step 1"}, and when ${variant === "kept" ? "they are" : "that is"} back, the Artificer for step ${handAfter(variant)}. Each brief is its step's own, word for word; step 1's: "${handBrief(cell, link, variant, 1)}"
+
+When the camp says step ${handAfter(variant)} isn't sent, reply with one line: ${handJob(cell, link).done}`;
 
 // ---------- Reading a request ----------
 type Call = { name: string; input: any; result?: string };
@@ -259,6 +293,43 @@ function folderCrew(body: any, who: string, cell: string, variant: "holder" | "o
   return { text: `REPORT: GRID-FOLDER-DONE ${cell}. The file is written.` };
 }
 
+// The "failed" and "kept" cells' crew. The Quartermaster sends step 1 (with the Scribe's step beside
+// it, in the "kept" job), then the step that comes after it, and ends with the job's line once the
+// camp has said that step isn't sent: a summary that reads as success, for the camp to add to.
+function handCrew(body: any, who: string, cell: string, variant: "failed" | "kept"): Reply {
+  const link = /FOLDER\[([\w-]+)\]/.exec(said(body))?.[1] ?? /FOLDER\[([\w-]+)\]/.exec(systemText(body))?.[1] ?? "";
+  const h = handJob(cell, link);
+  const calls = callsIn(body);
+  const turns = body.messages.filter((m: any) => m.role === "assistant").length;
+  const after = handAfter(variant);
+  if (who === "Quartermaster") {
+    const last = blocksOf(body.messages.at(-1));
+    const results = last.filter((b) => b.type === "tool_result").map((b) => textOf(b.content)).join("\n");
+    const words = last.some((b) => b.type === "text" && String(b.text).trim());
+    const send = (...steps: number[]): Reply => ({ tools: steps.map((step) => ({ name: "dispatch", input: { adventurer: step === 2 && variant === "kept" ? "scribe" : "artificer", brief: handBrief(cell, link, variant, step), step } })) });
+    const sent = (step: number) => calls.filter((c) => c.name === "dispatch" && Number(c.input?.step) === step && c.result !== undefined);
+    if (sent(after).some((c) => /^\s*Not sent: step \d of the plan starts after step 1/.test(c.result!))) return { text: h.done };
+    if (sent(after).some((c) => /GRID-HAND-\d-DONE/.test(c.result!))) return { text: `GRID-WRONG ${cell}: step ${after} was sent, and came back.` };
+    if (turns > 20) return { text: `GRID-STUCK after 20 turns. Last: ${results.slice(0, 300)}` };
+    if (/Blocked: submit your plan/.test(results)) return { tools: [{ name: "submit_plan", input: { plan: handPlan(variant) } }] };
+    const back = sent(1).some((c) => /GRID-HAND-1-DONE/.test(c.result!));
+    if (/approved|already stands/i.test(results) || /GRID-HAND-1-DONE/.test(results)) return back ? send(after) : variant === "kept" ? send(1, 2) : send(1);
+    // Something you said (the task, or "pick up where this left off"): the plan first, as dispatch asks.
+    if (words) return { tools: [{ name: "submit_plan", input: { plan: handPlan(variant) } }] };
+    return { text: `GRID-STUCK. Last: ${results.slice(0, 300)}` };
+  }
+  if (who !== "Artificer" && who !== "Scribe") return { text: "ok" };
+  const step = Number([...said(body).matchAll(/GRID-CELL\[[\w-]+\|\w+\] FOLDER\[[\w-]+\] HAND-(\d)\. /g)].at(-1)?.[1] ?? 0);
+  if (!step) return { text: "REPORT: this isn't a brief the grid's stand-in knows." };
+  if (turns > 10) return { text: `REPORT: GRID-STUCK after 10 turns. Last: ${calls.at(-1)?.result?.slice(0, 300) ?? ""}` };
+  const file = h.in(step === 1 ? h.broken : step === after ? h.next : h.notes);
+  // Read before it's written, as in the grid's other jobs: a run with no transcript goes by the file.
+  const read = calls.filter((c) => c.name === "read_file" && c.input?.path === file && c.result !== undefined).at(-1);
+  if (!read) return { tools: [{ name: "read_file", input: { path: file } }] };
+  if (!calls.some((c) => c.name === "write_file" && went(c)) && !(went(read) && new RegExp(`^${step}$`, "m").test(read.result ?? ""))) return { tools: [{ name: "write_file", input: { path: file, content: `${step}\n` } }] };
+  return { text: `REPORT: GRID-HAND-${step}-DONE ${cell}. The file is written.` };
+}
+
 export function decide(body: any): Reply {
   if (opens(body)) return { text: "ok" };
   if (judges(body)) return { text: JSON.stringify({ verdict: /GRID-DONE/.test(said(body).split("Latest reply:").pop() ?? "") ? "done" : "continue", reason: "GRID-JUDGED" }) };
@@ -267,6 +338,7 @@ export function decide(body: any): Reply {
   const who = whoAsks(body), at = cellOf(body);
   if (!at) return { text: "ok" };
   if (at.variant === "holder" || at.variant === "other" || at.variant === "helper") return folderCrew(body, who, at.cell, at.variant);
+  if (at.variant === "failed" || at.variant === "kept") return handCrew(body, who, at.cell, at.variant);
   if (who === "Quartermaster") return quartermaster(body, at.cell, at.variant);
   if (who === "Artificer") return artificer(body, at.cell, at.variant);
   // Anyone else (a review, a title, a summary): a word.

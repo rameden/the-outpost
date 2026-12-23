@@ -125,7 +125,8 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
   const byHand = await handEdits(dir, w.link, mine.filter((t) => !t.aside && t.workspaces?.[w.link]?.path === w.path).map((t) => t.expedition)).catch((e): HandEdits => { if (isGitCut(e)) throw e; return { files: [], since: null }; });
   let rewritten = false, notes = "";
   if (last) {
-    const raw = shortened(last.reply.replace(/\n*Automatic checks in links\/[\s\S]*$/, ""), 1500);
+    // (The camp's own notes under the summary are said from the run's record below, not from its reply.)
+    const raw = shortened(last.reply.replace(/\n*## Not finished\n[^\n]*\n(?:- [^\n]*(?:\n|$))+/, "\n").replace(/\n*Automatic checks in links\/[\s\S]*$/, ""), 1500);
     const after = byHand.files.length ? await notesAfterEdits(dir, raw, byHand, { project, ask: opts.ask }) : { notes: raw, rewritten: false };
     rewritten = after.rewritten;
     notes = after.notes;
@@ -144,6 +145,9 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
   const checks = last?.checks?.[w.link] ?? [];
   parts.push("## Checks\n" + (checks.length ? checks.map((c) => `- ${c.mark === "✓" ? "Passed" : c.mark === "⚠" ? "Failing, as it was before this change" : c.mark === "⊘" ? "Not known" : "FAILED"}: \`${c.command}\``).join("\n") + `\n\n(Run by Outpost ${OUTPOST.name} after the last change.)`
     : "No automatic checks are on record for this change."));
+  // The plan's steps that weren't finished when the run ended (a check that still failed, work kept on
+  // a branch of its own and so not in this one): said, so the description doesn't read as all of it.
+  if (last?.unfinished?.length) parts.push("## Not finished\n" + last.unfinished.map((l) => `- ${l}`).join("\n") + `\n\n(As Outpost ${OUTPOST.name} left the plan when the run ended.)`);
   if (byHand.files.length) parts.push(handEditsSection(byHand.files));
   // Without a write-up, the crew's reply as it was, under its own heading.
   if (!written && notes) parts.push("## Notes from the run\n" + notes);

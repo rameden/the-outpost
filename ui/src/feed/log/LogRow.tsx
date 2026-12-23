@@ -47,9 +47,10 @@ export function LogRow({ quest, trees, procs, view }: { quest: QuestNode; trees?
       tags={<>
         {quest.step && !step && <QuestTag title={`Step ${quest.step} of the plan`}>Step {quest.step}</QuestTag>}
         {quest.helper && <QuestTag title={`Sent by another ${w("quest")} as its helper`}>Helper</QuestTag>}
+        {quest.unfinished && <QuestTag title={`It came back, and this isn't finished: ${quest.unfinished}`}>Not finished</QuestTag>}
         {trees}
       </>}
-      says={quest.status && quest.status !== "done" ? spaced(quest.status) : SAYS[state]}
+      says={quest.status && quest.status !== "done" ? spaced(quest.status) : quest.unfinished ? "not finished" : SAYS[state]}
       seconds={secondsBetween(quest.started, quest.ended ?? (out ? now : undefined))}
       open={open}
       onToggle={() => setMine(!open)}

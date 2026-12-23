@@ -25,6 +25,15 @@
 //             with Stop then Resume done to the run that holds the folder.
 //   check     the run has ended and its goal is being checked: the judge's answer is held. A job of
 //             its own (walkGoalCheckCell, at the foot), on the API loop, with the outpost killed there.
+//   failed    step 1 is back with the folder's check still failing, its work in the folder itself, and
+//             the Quartermaster hasn't sent the step that comes after it. A job of its own
+//             (walkHandOnCell, at the foot), with the outpost restarted there.
+//   kept      the same, with step 1 done in a worktree of its own (a Scribe changes the folder beside
+//             it), so the failing check keeps its work on its branch. Restarted there, or stopped and
+//             resumed. Not on the runner: the grid's stand-in for one makes a turn's calls one after
+//             another, so two quests never want the folder at once and no worktree is cut. What is
+//             checked after the point (the board on disk, the pick-up, git asked, the step after
+//             held) is the Quartermaster's own, whatever runs the crew.
 // The things done:
 //   stop       Stop, then Resume: the run you stopped keeps its transcripts, its journal and its
 //              plan, as one a restart cut off does, and Resume carries on from them
@@ -63,22 +72,26 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { carries, folderJob, folderTask, goal as goalOf, heard, job, judges, opener as opening, said as wordsTo, saying, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
+import { carries, folderJob, folderTask, goal as goalOf, handAfter, handJob, handTask, HAND_CHECK, heard, job, judges, opener as opening, said as wordsTo, saying, task, type Asked, type GridModel, type Hold, type Variant } from "./model.ts";
 import { PATH_NAMES, type PathId, type PathSetup } from "./paths.ts";
 import { SmokeFailure, listening, type Ask, type Seen, type Throwaway } from "../throwaway.ts";
 
-export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between" | "folder" | "check";
+export type Point = "plan" | "approval" | "tool" | "stream" | "bg" | "between" | "folder" | "check" | "failed" | "kept";
 export type Action = "stop" | "twice" | "restart" | "kill" | "reconnect" | "crash" | "goback" | "said" | "goal";
-export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between", "folder", "check"];
+export const POINTS: Point[] = ["plan", "approval", "tool", "stream", "bg", "between", "folder", "check", "failed", "kept"];
 export const ACTIONS: Action[] = ["stop", "twice", "restart", "kill", "reconnect", "crash", "goback", "said", "goal"];
-export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members", folder: "another run at its folder", check: "its goal being checked" };
+export const POINT_NAMES: Record<Point, string> = { plan: "planning", approval: "waiting on an approval", tool: "mid tool call", stream: "mid stream", bg: "background process going", between: "between crew members", folder: "another run at its folder", check: "its goal being checked", failed: "a step's checks failing", kept: "a step kept on a branch" };
 export const ACTION_NAMES: Record<Action, string> = { stop: "Stop, then Resume", twice: "Resume pressed twice", restart: "restart, picked up", kill: "killed outright, picked up", reconnect: "connection dropped and back", crash: "CLI killed, a reply carries on", goback: "killed outright, picked up, then Go back past it", said: "something said to it, then the outpost down and up", goal: "a goal set, then the outpost down and up" };
 // The cells there are: every point and thing done on every path, but a CLI dying only where one
 // runs, Resume twice only once, two runs at one folder only once, and Go back once (what it checks
 // is the checkpoint's, the same on every path). Something said: mid tool call (unread) and between
 // crew members (read), on every path. A goal: on the API loop, mid tool call and while it's checked.
+// A step back with its checks failing: restarted, on every path. A step kept on its branch:
+// restarted, and stopped and resumed, where two quests go out at once (not the stand-in runner).
 export const inGrid = (path: PathId, point: Point, action: Action) =>
   point === "folder" ? path === "api" && action === "stop"
+  : point === "failed" ? action === "restart"
+  : point === "kept" ? path !== "acp" && (action === "restart" || action === "stop")
   : point === "check" || action === "goal" ? path === "api" && action === "goal" && (point === "check" || point === "tool")
   : action === "said" ? point === "tool" || point === "between"
   : action === "crash" ? path !== "api" && point === "tool" : action === "twice" ? path === "api" && point === "between" : action === "goback" ? path === "api" && point === "tool" : true;
@@ -106,6 +119,7 @@ export type Walk = { t: Throwaway; model: GridModel; path: PathSetup; say?: (lin
 export async function walkCell(w: Walk, asked: Cell): Promise<CellOutcome> {
   if (asked.point === "folder") return walkFolderCell(w, asked);
   if (asked.point === "check") return walkGoalCheckCell(w, asked);
+  if (asked.point === "failed" || asked.point === "kept") return walkHandOnCell(w, asked);
   const { t, model, path } = w;
   // Go back is the "kill" cell with an answer before it and the going back after it: walked as that.
   const goBack = asked.action === "goback";
@@ -792,6 +806,180 @@ async function walkFolderCell(w: Walk, cell: Cell): Promise<CellOutcome> {
     await tidy(w, job(cell.id).dir, job(cell.id).go).catch((e) => note(`tidying up after the cell failed: ${e?.message ?? e}`));
     await t.outpost.post("/api/quests-at-once", { n: 4 }).catch(() => null);
     await t.outpost.post("/api/agents", { id: "artificer", helpers: false }).catch(() => null);
+    if (link) await t.outpost.post("/api/links/remove", { name: link }).catch(() => null);
+  }
+  out.ms = Date.now() - began;
+  return out;
+}
+
+// ---------- A step that came back unfinished (the "failed" and "kept" points) ----------
+// Step 1 comes back "done" from its crew member with the folder's check still failing: its work in
+// the folder itself ("failed"), or kept on its own branch, because it was done in a worktree beside
+// another quest ("kept"). It is not a finished step, and where its work is has to outlast the
+// outpost going down or a Stop: the board on disk says so, the run that carries on asks git, the
+// step marked as coming after it doesn't start, step 1 isn't done a second time, and the summary
+// has the camp's own words under it, whatever the Quartermaster wrote.
+async function walkHandOnCell(w: Walk, cell: Cell): Promise<CellOutcome> {
+  const { t, model, path } = w;
+  const out: CellOutcome = { cell, ok: true, ms: 0, checks: 0, known: [], notes: [] };
+  const began = Date.now();
+  const check = (what: string, ok: unknown, found?: unknown) => { out.checks++; if (!ok) throw new SmokeFailure(`${what}${found === undefined ? "" : `\n      found: ${show(found)}`}`); };
+  const variant = cell.point as "failed" | "kept";
+  const after = handAfter(variant);
+  const events = t.outpost.events;
+  const ended = (run: string) => events.find((e) => e.type === "expedition_end" && e.id === run);
+  const answered = (id: unknown) => events.some((e) => e.type === "answered" && e.id === id);
+  const drive = async <T>(run: string, to: string, there: () => T | undefined | null | false): Promise<T> => {
+    let asked = 0;
+    return t.until(to, async () => {
+      for (const a of events.filter((e) => e.type === "ask" && e.expeditionId === run && !answered(e.id)) as unknown as (Ask & Seen)[]) {
+        if (++asked > 12) check(`${to}: the run doesn't keep asking`, false, a);
+        const yes = await t.outpost.post("/api/answer", { id: a.id, answer: "y" });
+        if (yes.status !== 200 && !answered(a.id)) check(`the ${a.kind} card takes a yes`, false, yes);
+        await t.event(`the answer to ${a.id} on the event stream`, (x) => x.type === "answered" && x.id === a.id);
+      }
+      const got = there();
+      if (got) return got;
+      const end = ended(run);
+      if (end) check(`${to}: the run gets there before it ends`, false, { status: end.status, text: end.text });
+      return null;
+    }, 60_000);
+  };
+  const repo = join(t.tmp, "folders", `${cell.id}-${Math.random().toString(36).slice(2, 6)}`);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  const fileIn = (name: string): string | null => { try { return readFileSync(join(repo, name), "utf8"); } catch { return null; } };
+  const branches = () => git("branch", "--list", "outpost/*", "--format=%(refname:short)").split("\n").filter(Boolean);
+  let link = "";
+  let hold: Hold | null = null;
+  try {
+    // ---------- A folder with one check ----------
+    mkdirSync(repo, { recursive: true });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "grid@example.com");
+    git("config", "user.name", "Grid");
+    writeFileSync(join(repo, "app.txt"), "v1\n");
+    git("add", "-A");
+    git("commit", "-qm", "first");
+    const linked = await t.outpost.post("/api/links", { path: repo, access: "write" });
+    check("the folder is linked for writing", linked.status === 200 && typeof linked.body?.name === "string", linked);
+    link = linked.body.name;
+    const h = handJob(cell.id, link);
+    const checks = await t.outpost.post("/api/links/verify", { name: link, commands: [HAND_CHECK] });
+    check("the folder is given its check", checks.status === 200, checks);
+
+    // ---------- To the point ----------
+    const mine = (a: Asked) => a.cell === cell.id;
+    const sendsAfter = (a: Asked) => mine(a) && a.who === "Quartermaster" && a.reply.tools?.[0]?.name === "dispatch" && (a.reply.tools[0].input as any).step === after;
+    hold = model.hold(sendsAfter);
+    const at0 = events.length;
+    const sent = await t.outpost.post("/api/send", { text: handTask(cell.id, link, variant), use: [link] });
+    check("the task is taken", sent.status === 200 && typeof sent.body?.id === "string", sent);
+    const first: string = sent.body.id;
+    const start = await t.event("the run's start on the event stream", (e) => e.type === "expedition_start" && e.id === first, at0);
+    const thread = String(start.thread ?? first);
+    const held = await drive(first, `the Quartermaster about to send step ${after}, with step 1 back`, () => hold!.hit());
+    const asked = model.seen.filter((a) => mine(a) && (a.who === "Quartermaster" || a.who === "Artificer"));
+    const camps = (a: Asked) => (a.body.tools ?? []).some((x: any) => String(x?.name).startsWith("mcp__camp__"));
+    check(`the crew is running on ${PATH_NAMES[cell.path]}`, asked.length > 0 && asked.every((a) => (cell.path === "acp" ? a.body.model === "grid-runner" : cell.path === "claude-code" ? camps(a) : a.body.model !== "grid-runner" && !camps(a))),
+      asked.map((a) => `${a.who} ${a.body.model} ${camps(a) ? "mcp" : "own"}`));
+    const since = (at: number, fits: (e: Seen) => boolean) => events.slice(at).filter(fits);
+    const back = since(at0, (e) => e.type === "return" && e.expeditionId === first && e.who === "Artificer").at(-1);
+    check("step 1 came back from the Artificer, and is marked as not finished", typeof back?.unfinished === "string" && back.unfinished.length > 0, back);
+    const board = () => { try { return JSON.parse(t.outpost.read(`camp/runs/${thread}_plan-board.json`) ?? "null") as { done?: { n: number }[]; unfinished?: { n: number; why: string; work?: { places?: { at: string; branch?: string; tip?: string }[]; checks?: Record<string, { mark: string }[]> } }[] } | null; } catch { return null; } };
+    const onDisk = await t.until("the plan on disk to have step 1 as back and not finished", () => { const b = board(); return b?.unfinished?.some((u) => u.n === 1) ? b : null; }, 5_000)
+      .catch(() => check("the plan on disk has step 1 as back and not finished", false, board()));
+    out.checks++;
+    const left = onDisk!.unfinished!.find((u) => u.n === 1)!;
+    check("and not among its finished steps", !onDisk!.done?.some((d) => d.n === 1), onDisk!.done);
+    check("with the check that failed", Object.values(left.work?.checks ?? {}).flat().some((c) => c.mark === "✗"), left.work);
+    const listAt = (at: number) => since(at, (e) => e.type === "plan").at(-1) as (Seen & { done?: number[]; unfinished?: { n: number }[] }) | undefined;
+    // (The page's list goes by the quest that came back, marked above, until a run that carries on sends the list again.)
+    let branch = "";
+    if (variant === "failed") {
+      check("its work is in the folder itself, and on record as there", fileIn(h.broken) === "1\n" && left.work?.places?.[0]?.at === "folder", { file: fileIn(h.broken), work: left.work });
+      check("no branch of a quest was made", branches().length === 0, branches());
+    } else {
+      const trees = since(at0, (e) => e.type === "quest_tree" && e.expeditionId === first && e.state !== "working").map((e) => `${e.who} ${e.state}`).sort();
+      check("the Artificer's worktree was kept, and the Scribe's merged", trees.join() === "Artificer kept,Scribe merged", trees);
+      const place = left.work?.places?.[0];
+      check("its work is on record as kept on a branch, at a commit", place?.at === "branch" && !!place.branch && !!place.tip, left.work);
+      branch = place!.branch!;
+      check("the branch on record is the one in the repository, at that commit", branches().join() === branch && git("rev-parse", branch) === place!.tip, { branches: branches(), place });
+      check("the folder has the Scribe's file and not the Artificer's", fileIn(h.notes) === "2\n" && fileIn(h.broken) === null, [fileIn(h.notes), fileIn(h.broken)]);
+      check("the Scribe's step is among the finished ones on disk", !!onDisk!.done?.some((d) => d.n === 2), onDisk!.done);
+    }
+
+    // ---------- The thing done ----------
+    let at = events.length;
+    let last = first;
+    if (cell.action === "stop") {
+      const stop = await t.outpost.post("/api/stop", { id: first });
+      check("the stop is taken, for that one run", stop.status === 200 && stop.body?.stopped?.length === 1, stop);
+      const end = await t.event("the run's end on the event stream", (e) => e.type === "expedition_end" && e.id === first, at);
+      check("it ended as stopped", end.status === "stopped", { status: end.status, text: end.text });
+      await t.until("the reply being waited for to be hung up on after Stop", () => held.gone, 8_000).catch(() => check("the model request that was under way is dropped after Stop", false, { who: held.who, sent: held.sent }));
+      out.checks++;
+      hold.release();
+      check("the stopped run's plan is kept, with step 1 still not finished", !!board()?.unfinished?.some((u) => u.n === 1), board());
+      at = events.length;
+      const r = await t.outpost.post("/api/send", { resume: first });
+      check("Resume is taken, as a run of its own", r.status === 200 && typeof r.body?.id === "string" && r.body.id !== first, r);
+      last = r.body.id;
+    } else {
+      const pid = t.outpost.pid();
+      const stopped = await t.outpost.stop();
+      check("the chart stopped the outpost", stopped.status === 200, stopped);
+      check("its port is closed, and its process gone", !(await listening(t.outpost.port)) && pid !== null && t.outpost.pid() === null, pid);
+      await t.until("the reply being waited for to be hung up on once the outpost is down", () => held.gone, 8_000).catch(() => check("the model request that was under way is dropped once the outpost is down", false, { who: held.who, sent: held.sent }));
+      out.checks++;
+      await t.until("no CLI started for the run to be left once the outpost is down", () => path.alive().length === 0, 8_000).catch(() => check("no CLI started for the run is left once the outpost is down", false, path.alive()));
+      out.checks++;
+      hold.release();
+      check("the plan is on disk with the outpost down, step 1 still not finished", !!board()?.unfinished?.some((u) => u.n === 1) && !board()?.done?.some((d) => d.n === 1), board());
+      at = events.length;
+      const up = await t.outpost.launch();
+      check("the chart launched it again", up.status === 200, up);
+      t.notePid(t.outpost.pid());
+      const picked = await t.until("the run picked up after the restart", async () => (await t.outpost.state()).running.find((r) => r.id !== first));
+      last = picked.id;
+      check("picked up once", (await t.outpost.state()).running.length === 1);
+    }
+    const fromHere = model.seen.length;
+    const end = await drive(last, "the run that carried on to finish", () => ended(last));
+
+    // ---------- What the run that carried on was told, and what it says ----------
+    check("the run that carried on ended", end.status === "done", { status: end.status, text: end.text });
+    const text = String(end.text);
+    check("with the Quartermaster's own last line", text.includes(h.done), text);
+    check("and under it the camp's own words: not every step is finished", /## Not finished\n/.test(text) && /- Step 1 \(Artificer\) is not finished: /.test(text), text);
+    check(`which name step ${after} as never started`, new RegExp(`- Step ${after} wasn't started: it comes after step 1\\.`).test(text), text);
+    if (variant === "failed") check("and say its checks still fail", /- Step 1 \(Artificer\) is not finished: its checks still fail/.test(text), text);
+    else check("and name the branch its work is kept on", new RegExp(`- Step 1 \\(Artificer\\) is not finished: [^\\n]*kept on the branch ${branch.replace("/", "\\/")}`).test(text), text);
+    const told = model.seen.slice(fromHere).filter((a) => mine(a) && a.who === "Quartermaster");
+    const refusal = `Not sent: step ${after} of the plan starts after step 1 (came back without finishing: `;
+    check(`the Quartermaster asked for step ${after}, and was told it isn't sent and why`, told.some((a) => carries(a.body, refusal + (variant === "failed" ? "its checks still fail" : "what it changed in"))), told.map((a) => show(a.body.messages.at(-1))));
+    if (variant === "kept") check("naming the branch", told.some((a) => carries(a.body, `it is kept on the branch ${branch}`)));
+    check(`step ${after} never started`, !model.seen.some((a) => mine(a) && a.who === "Artificer" && wordsTo(a.body).includes(`HAND-${after}. `)) && fileIn(h.next) === null, fileIn(h.next));
+    const wrote = model.seen.filter((a) => mine(a) && a.who === "Artificer" && a.reply.tools?.some((x) => x.name === "write_file"));
+    check("step 1 wasn't done a second time", wrote.length === 1 && since(at, (e) => e.type === "dispatch" && e.step === 1).length === 0, { wrote: wrote.length, sent: since(at, (e) => e.type === "dispatch") });
+    check("the plan's list still has step 1 as not finished", !listAt(at)?.done?.includes(1) && !!listAt(at)?.unfinished?.some((u) => u.n === 1), listAt(at));
+    if (cell.action === "stop") check("the plan approved before the Stop isn't put to you again", since(at, (e) => e.type === "ask" && e.kind === "plan" && e.expeditionId === last).length === 0);
+    if (variant === "kept") {
+      check("the branch is still there, at the commit on record", branches().join() === branch && git("rev-parse", branch) === left.work!.places![0]!.tip, branches());
+      check("and the folder still doesn't have its work", fileIn(h.broken) === null && fileIn(h.notes) === "2\n", [fileIn(h.broken), fileIn(h.notes)]);
+      check("its worktree is gone", git("worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).length === 1, git("worktree", "list"));
+    } else check("its work is in the folder as it was written", fileIn(h.broken) === "1\n", fileIn(h.broken));
+    const state = await t.until("the state to settle", async () => { const st = await t.outpost.state(); return st.running.length === 0 ? st : null; });
+    check("nothing is running, waiting, asked or cut off", state.queued.length === 0 && state.asks.length === 0 && (state.cutOff ?? []).length === 0, { queued: state.queued, asks: state.asks, cutOff: state.cutOff });
+    const turn = await t.until("the conversation on disk to have the run as it ended", () => { const x = turnOf(t, last) as { status: string; unfinished?: string[] } | undefined; return x?.status === "done" ? x : null; }, 5_000);
+    check("the conversation on disk has what isn't finished with the run's reply", Array.isArray(turn.unfinished) && turn.unfinished.some((l) => /^Step 1 \(Artificer\) is not finished/.test(l)), turn.unfinished);
+  } catch (e) {
+    out.ok = false;
+    out.failed = e instanceof SmokeFailure ? e.message : e instanceof Error ? e.stack ?? e.message : String(e);
+  } finally {
+    hold?.release();
+    const note = (line: string) => { out.notes.push(line); };
+    await tidy(w, job(cell.id).dir, job(cell.id).go).catch((e) => note(`tidying up after the cell failed: ${e?.message ?? e}`));
     if (link) await t.outpost.post("/api/links/remove", { name: link }).catch(() => null);
   }
   out.ms = Date.now() - began;

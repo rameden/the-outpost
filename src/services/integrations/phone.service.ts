@@ -356,7 +356,8 @@ function onCampEvent(e: CampEvent, { started, notified, pressed, triggers, out }
     started.delete(e.id);
     if (!s) return;
     const long = Date.now() - s.at > 60_000;
-    const how = e.status === "done" ? "finished" : e.status.replace(/_/g, " ");
+    // (Ended on its own terms with steps of its plan not finished: that isn't "finished" with nothing more to say.)
+    const how = e.status === "done" ? (e.stepsLeft ? `finished, with ${e.stepsLeft} ${e.stepsLeft > 1 ? "steps" : "step"} not finished` : "finished") : e.status.replace(/_/g, " ");
     const said = hushedRun(s.thread) ? KEPT_IN() : e.text;
     // A trigger's run has nobody watching it start: one that fails says so however short it was.
     // (stopped is you, or the outpost closing, which isn't a failure.)

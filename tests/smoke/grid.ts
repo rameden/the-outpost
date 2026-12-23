@@ -29,7 +29,7 @@
 // One outpost per path, its cells one after another. No key, no network, nothing spent: on the
 // Claude Code path the CLI is the real one the Agent SDK ships, pointed at the stand-in.
 //
-//   npm run smoke:grid                             all 85 cells
+//   npm run smoke:grid                             all 92 cells
 //   npm run smoke:grid -- --path api,acp           only those paths (api, claude-code, acp)
 //   npm run smoke:grid -- --point tool --action restart    only those points and things done
 //   npm run smoke:grid -- --cell cc-stream-stop    only those cells, by id

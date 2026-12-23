@@ -607,7 +607,7 @@ test("a plan picked up after its run broke off: the step that finished isn't sen
   assert.deepEqual(kept(), ["pick-1_plan-board.json", "pick-1_quartermaster.json", "pick-1_scribe.json"], "the board is left with the transcripts of what broke off");
   const board = JSON.parse(readFileSync(`${RUNS_DIR}/pick-1_plan-board.json`, "utf8"));
   assert.equal(board.run, "pick-1");
-  assert.deepEqual(board.done, [{ n: 1, who: "Scribe", report: "Scribe: draft, done." }]);
+  assert.deepEqual(board.done, [{ n: 1, who: "Scribe", report: "Scribe: draft, done.", work: { status: "done", places: [] } }]);
   assert.equal(savedRun(`${RUNS_DIR}/pick-1_scribe.json`)?.work, "step:2", "the saved transcript says which step it was for");
 
   // The reply that picks it up. Its Quartermaster asks for step 1 again (twice), then for step 2.
@@ -666,7 +666,7 @@ test("a small change sent straight out with no plan is kept as a plan of one ste
   assert.ok(!events.some((e) => e.type === "plan" || (e.type === "tool" && e.tool === "submit_plan")), "no plan was drawn up");
   const board = JSON.parse(readFileSync(`${RUNS_DIR}/straight-1_plan-board.json`, "utf8"));
   assert.deepEqual(board.steps, [{ n: 1, text: "Scribe: Fix the typo in the README" }]);
-  assert.deepEqual(board.done, [{ n: 1, who: "Scribe", report: "Scribe: fixed." }]);
+  assert.deepEqual(board.done, [{ n: 1, who: "Scribe", report: "Scribe: fixed.", work: { status: "done", places: [] } }]);
 
   // Picked up (its transcript restored): the same small change asked for again is answered with its record, with no plan asked for.
   events.length = 0; api.seen.length = 0;

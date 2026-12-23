@@ -16,7 +16,7 @@ const waitsOnYou = (n: FeedNode) => n.kind === "ask" && n.outcome === null;
 // run ended with it still out was cut short.
 export function questState(quest: QuestNode): RowState {
   if (quest.status === null) return quest.ended ? "stopped" : quest.nodes.some(waitsOnYou) ? "waiting" : "working";
-  if (quest.status === "done") return "done";
+  if (quest.status === "done") return quest.unfinished ? "failed" : "done"; // (back, with a check still failing or its work not in the folder)
   return /stop|interrupt|cancel/.test(quest.status) ? "stopped" : "failed";
 }
 
