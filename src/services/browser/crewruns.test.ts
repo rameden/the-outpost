@@ -43,7 +43,7 @@ const srv = http.createServer((q, r) => {
 });
 await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
 const at = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
-b.crewWithin({ proxy: async () => ({ server: at, stop: () => {} }) as never });
+b.crewWithin({ proxy: async () => ({ server: at, sweep: () => {}, stop: () => {} }) as never });
 after(() => { b.stopBrowser(); b.crewWithin(); srv.close(); srv.closeAllConnections(); });
 
 const text = (out: unknown) => (typeof out === "string" ? out : JSON.stringify(out));
@@ -88,7 +88,7 @@ test("two runs of one crew member: a click lands on the page its own run read", 
   await A.end(); await B.end();
 });
 
-const fresh = () => { b.stopBrowser(); hits = []; b.crewWithin({ proxy: async () => ({ server: at, stop: () => {} }) as never }); setAsker(async () => { throw new Error("nobody should be asked"); }); };
+const fresh = () => { b.stopBrowser(); hits = []; b.crewWithin({ proxy: async () => ({ server: at, sweep: () => {}, stop: () => {} }) as never }); setAsker(async () => { throw new Error("nobody should be asked"); }); };
 const opt = { skip: NO_CHROME, timeout: 90_000 };
 // (With no Chrome all of these are skipped, which reads as a pass: not on CI, where there is one.)
 test("CI has a Chrome for these to run in", { skip: process.env.CI ? false : "only on CI" }, () => assert.equal(NO_CHROME, false));
@@ -255,7 +255,7 @@ test("a page's dialog is told to the run whose page asked, and a tab it opens is
 
 test("the crew's tabs are full: the ones runs left are closed for a new one, the one you're on and the ones in use never", opt, async () => {
   fresh();
-  b.crewWithin({ tabs: 3, proxy: async () => ({ server: at, stop: () => {} }) as never });
+  b.crewWithin({ tabs: 3, proxy: async () => ({ server: at, sweep: () => {}, stop: () => {} }) as never });
   const [A, B, C, D, E] = ["a", "b", "c", "d", "e"].map((id) => run(id));
   for (const r of [A, B, C]) { await r.begin(); await r.use("browser_open", { url: `${at}/one` }); }
   await D.begin();

@@ -367,7 +367,9 @@ test("what's allowed is asked again while a connection is open: the first piece 
   const at = `127.0.0.1:${(far.address() as { port: number }).port}`;
   let may: () => boolean = () => true;
   const asked: [string, string[]][] = [];
-  const p = await started({ goesOn: (host, to) => { asked.push([host, to]); return may(); } });
+  const HOUR = 3_600_000; // (its own look each second is kept out of what's told apart here)
+  const goesOn = (host: string, to: string[]) => { asked.push([host, to]); return may(); };
+  let p = await started({ goesOn, every: HOUR });
   const gone = (s: Socket) => new Promise<void>((ok) => { if (s.destroyed) ok(); else s.once("close", () => ok()); });
   const until = async (ok: () => boolean) => { while (!ok()) await new Promise((r) => setTimeout(r, 5)); };
   // One of each, open and already used: a tunnel, and a page whose answer is still coming.
@@ -400,11 +402,60 @@ test("what's allowed is asked again while a connection is open: the first piece 
   }
   assert.deepEqual(asked[0], ["127.0.0.1", ["127.0.0.1"]]);
 
-  // And once the connection is made, before anything is said on it: it was allowed when it was asked for.
+  // And told that it has changed, with nothing being said on either: both are closed there and then.
+  for (const kind of ["tunnel", "page"] as const) {
+    const idle = await opened(kind);
+    p.sweep();
+    assert.ok(!idle.near.destroyed && !idle.far.destroyed, `${kind}: still allowed, it's left alone`);
+    may = () => false;
+    p.sweep();
+    await Promise.all([gone(idle.near), gone(idle.far)]);
+    assert.ok(heard.join("").endsWith("before") && idle.got().endsWith("answer"), kind);
+  }
+  // And told nothing, with nothing said: its own look finds it.
+  p = await started({ goesOn, every: 5 });
+  for (const kind of ["tunnel", "page"] as const) {
+    const idle = await opened(kind);
+    may = () => false;
+    await Promise.all([gone(idle.near), gone(idle.far)]);
+  }
+});
+
+test("a request let through isn't connected for once it's not allowed any more, and one that's just been connected for says nothing", async () => {
   const site = await serve();
-  may = () => false;
-  assert.deepEqual(await through(p, `http://127.0.0.1:${site.port}/x`), { closed: true });
-  await assert.rejects(tunnel(p, `127.0.0.1:${site.port}`));
+  const at = `127.0.0.1:${site.port}`;
+  const dialed: string[] = [];
+  // Which goes first is said here and not by the clock: `asked` turns it off as the route is answered, `made` as a connection is made.
+  let allowed = true, asked = () => {}, made = (_s: Socket) => {}, lost = false;
+  const p = await started({
+    route: async () => { asked(); return { to: lost ? ["127.0.0.2", "127.0.0.1"] : ["127.0.0.1"] }; },
+    goesOn: () => allowed,
+    dial: (address, port) => {
+      dialed.push(address);
+      const s = address === "127.0.0.2" ? new Socket() : connect({ host: address, port });
+      made(s);
+      return s;
+    },
+  });
+  const both = async (what: string) => {
+    for (const kind of ["page", "tunnel"] as const) {
+      allowed = true; dialed.length = 0;
+      if (kind === "page") assert.deepEqual(await through(p, `http://${at}/x`), { closed: true }, `${what}, ${kind}`);
+      else await assert.rejects(tunnel(p, at), `${what}, ${kind}`);
+    }
+  };
+  asked = () => { allowed = false; };
+  await both("off before it's connected for");
+  assert.deepEqual(dialed, []);
+  asked = () => {};
+  made = (s) => { s.once("connect", () => { allowed = false; }); };
+  await both("off as it's connected");
+  assert.deepEqual(dialed, ["127.0.0.1"]);
+  // Off while the first of two addresses is waited for: that wait ends, and the second isn't tried.
+  lost = true;
+  made = () => { setImmediate(() => { allowed = false; p.sweep(); }); };
+  await both("off with an address left to try");
+  assert.deepEqual(dialed, ["127.0.0.2"]);
   assert.equal(site.asked.length, 0);
 });
 
