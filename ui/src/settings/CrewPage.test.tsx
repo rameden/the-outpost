@@ -51,6 +51,13 @@ test("the crew down a rail; picking one shows their page, with helpers for all b
   expect(posts.at(-1)).toEqual({ path: "/api/agents", body: { id: "scout", helpers: true } });
 });
 
+test("someone in the file who couldn't be taken on is named, with why", async () => {
+  const s = { ...S(), crewLeftOut: [{ id: "surveyor", why: "The Surveyor has the handle @surveyor now, and goes on with its memory and history." }] } as unknown as CampState;
+  render(<Settings S={s} section="crew" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
+  expect(screen.getByRole("note").textContent).toBe(`"surveyor" in camp/crew.json was left out. The Surveyor has the handle @surveyor now, and goes on with its memory and history. The entry is still in the file: copy what you want from it, or take it out to stop this note.`);
+  await screen.findByText("Calm.");
+});
+
 test("Save is off until something changes, and says when it applies", async () => {
   render(<Settings S={S()} section="crew" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} />);
   const save = await screen.findByRole("button", { name: "Save" }) as HTMLButtonElement;

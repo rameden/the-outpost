@@ -198,8 +198,8 @@ const worded = (text: string): string => inPack(fill(pack.words, text));
 
 // Put the active pack on the seven, and on Velocity's crew member. A crew member you added always
 // keeps their name and handles: if one is already called what the pack would call someone, that
-// one of the camp's own keeps their Guild name, and a pack's short handle you've used elsewhere is
-// simply left off.
+// one of the camp's own keeps their Guild name, and a short handle you've used elsewhere, the
+// Guild's or a pack's, is simply left off.
 function dress() {
   const yours = new Set(customMembers().flatMap((c) => [c.id, c.name.toLowerCase(), oneWord(c.name), ...c.aliases,
     ...Object.values(c.themed ?? {}).flatMap((t) => [t.name.toLowerCase(), oneWord(t.name)])]));
@@ -217,7 +217,7 @@ function dress() {
     Object.assign(mine(id), {
       name, emoji: worn[id].emoji,
       role: worded(g.role), personality: worded(g.personality), handles: worded(g.handles), notFor: worded(g.notFor),
-      aliases: [...new Set([...g.aliases, ...others])],
+      aliases: [...new Set([...g.aliases.filter((a) => !yours.has(a)), ...others])],
     });
   }
 }
@@ -359,7 +359,9 @@ const listeners = new Set<() => void>();
 export function onCrewChange(fn: () => void) { listeners.add(fn); }
 
 // Check what was typed and turn it into an identity. Throws with a message for the dialog.
-export function memberFrom(input: NewMember, editing?: string): Identity {
+// others: whose names are taken. Everyone's for what's typed; someone read back from the file is
+// held only to the rest of the file (loadCrew).
+export function memberFrom(input: NewMember, editing?: string, others: () => Identity[] = everyone): Identity {
   const name = line(input.name, 24);
   if (!name) throw new Error(worded("Give the {crew} member a name."));
   const id = editing ?? (line(input.id, 20) || name).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20);
@@ -368,7 +370,7 @@ export function memberFrom(input: NewMember, editing?: string): Identity {
   const old = new Set(Object.keys(RETIRED).flatMap(retiredAliases));
   const answers = (c: Identity, a: string) => c.aliases.includes(a) && !old.has(a);
   const taken = (c: Identity) => c.id !== editing && (c.id === id || answers(c, id) || c.name.toLowerCase() === name.toLowerCase() || c.name.toLowerCase() === id);
-  if (everyone().some(taken)) throw new Error(`There's already a ${pack.words.crew} member called "${name}" or answering to @${id}. Pick another name or handle.`);
+  if (others().some(taken)) throw new Error(`There's already a ${pack.words.crew} member called "${name}" or answering to @${id}. Pick another name or handle.`);
   if (["shared", "all", "everyone", "you", "me", "links", "camp"].includes(id)) throw new Error(`@${id} is reserved. Pick another handle.`);
   const role = line(input.role, 160);
   if (!role) throw new Error(inPack("Say in one line what they're for: the Quartermaster reads this when choosing who to send."));
@@ -389,13 +391,13 @@ export function memberFrom(input: NewMember, editing?: string): Identity {
   for (const [packKey, t] of Object.entries(rawThemed).slice(0, 24)) {
     const tName = line(t?.name, 24);
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(packKey) || !tName) continue;
-    const clash = everyone().find((c) => c.id !== editing && (c.name.toLowerCase() === tName.toLowerCase() || c.id === oneWord(tName) || answers(c, oneWord(tName))));
+    const clash = others().find((c) => c.id !== editing && (c.name.toLowerCase() === tName.toLowerCase() || c.id === oneWord(tName) || answers(c, oneWord(tName))));
     if (clash) throw new Error(`"${tName}" is already what the ${clash.name} goes by. Pick another themed name.`);
     themed[packKey] = { name: tName, emoji: [...String(t?.emoji ?? "").trim()].slice(0, 4).join("") };
   }
   const aliases = (Array.isArray(input.aliases) ? input.aliases : String(input.aliases ?? "").split(/[,\s]+/))
     .map((x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((x) => x && x !== id).slice(0, 6)
-    .filter((x) => !everyone().some((c) => c.id !== editing && (c.id === x || answers(c, x))));
+    .filter((x) => !others().some((c) => c.id !== editing && (c.id === x || answers(c, x))));
   return {
     id, name, emoji, role,
     personality: line(input.personality, 240) || "Focused and plain-spoken.",
@@ -425,8 +427,14 @@ function apply(members: Identity[]) {
   for (const fn of listeners) fn();
 }
 
+// Entries in the file that couldn't be taken on, each with the reason (Settings → Crew says so).
+// They stay in the file as they were written: it's the only place who they were is kept.
+let notTaken: { id: string; why: string; raw: unknown }[] = [];
+export const crewLeftOut = () => notTaken.map(({ id, why }) => ({ id, why: inPack(why) }));
+
+const crewNow = () => ({ crew: [...customMembers(), ...notTaken.map((x) => x.raw)] });
 function save() {
-  writeJsonAtomic(CREW_PATH, { crew: customMembers() });
+  writeJsonAtomic(CREW_PATH, crewNow());
 }
 
 // Read camp/crew.json again (at start, and when another process may have changed it).
@@ -435,25 +443,37 @@ export function loadCrew() {
   // Unreadable: just the built-in crew, with the damaged file kept aside (atomic.ts). One that can't
   // be opened: whoever was here already (at start, the built-in crew).
   behind = false;
-  saved = (readJsonOr(CREW_PATH, {}, () => { behind = true; return { crew: customMembers() }; }) as { crew?: unknown[] } | null)?.crew ?? [];
+  saved = (readJsonOr(CREW_PATH, {}, () => { behind = true; return crewNow(); }) as { crew?: unknown[] } | null)?.crew ?? [];
   undress();
   OWN.clear();
   for (const id of Object.keys(CREW)) if (!isBuiltIn(id)) delete CREW[id];
   seated = velocityOn();
   const members: Identity[] = [];
-  // Someone you added who is one of the camp's own now (the Test Pilot, @wizard) is left out of the
-  // file, and goes on as the built-in one: same handle, so the same memory and history.
-  const list = Array.isArray(saved) ? saved : [];
-  const kept = list.filter((raw) => !isBuiltIn(String((raw as { id?: unknown })?.id ?? "")));
-  for (const raw of kept) {
-    try { const m = memberFrom(raw as NewMember); CREW[m.id] = m; members.push(m); } catch { /* skip an entry that no longer makes sense */ }
+  // Someone you added keeps their name and handles when the camp's own crew grows into one of them:
+  // they're checked against the others in the file, and dress() takes what they use off the camp's
+  // own. Only a handle can't be shared, since memory and history are filed under it: an added
+  // @wizard goes on as the built-in one, and what you wrote for them stays in the file.
+  const yours = () => Object.values(CREW).filter((c) => c.custom);
+  notTaken = [];
+  for (const raw of Array.isArray(saved) ? saved : []) {
+    try {
+      const m = memberFrom((raw ?? {}) as NewMember, undefined, yours);
+      if (OWN_IDS.includes(m.id)) throw new Error(`The ${GUILD[m.id].name} has the handle @${m.id} now, and goes on with its memory and history.`);
+      CREW[m.id] = m;
+      members.push(m);
+    } catch (e) {
+      const r = (raw ?? {}) as { id?: unknown; name?: unknown };
+      const id = String(r.id ?? r.name ?? "(no name)").slice(0, 40), why = (e as Error).message;
+      notTaken.push({ id, why, raw });
+      const said = `⚠️  ${CREW_PATH}: "${id}" was left out, and stays in the file. ${why}`;
+      if (!logged.has(said)) { logged.add(said); console.error(said); }
+    }
   }
   // Your own packs are checked against the crew you added (theirs wins), so they're read after it;
   // and the pack that's on may be one of them, so it's chosen after that.
   readPacks(members);
   pack = packById(packId());
   apply(members);
-  if (kept.length < list.length && !behind) save();
 }
 
 export function addMember(input: NewMember): Identity {

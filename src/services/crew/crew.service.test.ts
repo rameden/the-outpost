@@ -2,7 +2,7 @@
 // Quartermaster can send them, you can message them directly, and they persist in camp/crew.json.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi } from "../../../tests/helpers/fake-api.ts";
 
@@ -100,4 +100,61 @@ test("changing, removing, and reloading", () => {
   crew.loadCrew();
   assert.deepEqual(crew.CREW_IDS, ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor", "testrunner", "librarian"]);
   assert.equal(ROSTER.testrunner.role, "Testing, now with flight checks.");
+});
+
+// ---------- When the camp's own crew grows into a name you use ----------
+const inFile = () => JSON.parse(readFileSync(crew.CREW_PATH, "utf8")).crew as { id: string; name: string; persona?: string; aliases?: string[] }[];
+const added = () => Object.values(crew.CREW).filter((c) => c.custom).map((c) => c.id);
+const them = (id: string, name: string, more = {}) => ({ id, name, role: `${name}'s work.`, persona: `You are ${name}, as I wrote you.`, abilities: { shell: true }, ...more });
+
+test("someone you added before the Surveyor keeps their name and handles, and nothing is lost from the file", () => {
+  const team = [
+    them("architect", "Ada"), // a handle that is one of the Surveyor's other names
+    them("auditor", "Auditor"), // and one that is their name too
+    them("mapper", "Surveyor"), // the Surveyor's own name, under another handle
+    them("themey", "Themey", { matchTheme: true, themed: { starship: { name: "Senior", emoji: "⭐" } } }), // one of them as a themed name
+    them("checker", "Checker", { aliases: ["audit", "qa"] }), // one as a short handle
+    them("librarian", "Librarian"),
+  ];
+  writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: team }));
+  crew.loadCrew();
+  const ids = team.map((m) => m.id);
+  assert.deepEqual(added(), ids);
+  assert.deepEqual(crew.crewLeftOut(), []);
+  assert.deepEqual(["@architect", "Ada", "auditor", "@mapper", "audit", "qa"].map((n) => crew.findCrew(n)?.id), ["architect", "architect", "auditor", "mapper", "checker", "checker"]);
+  assert.deepEqual(["surveyor", "@seniorengineer"].map((n) => crew.findCrew(n)?.id), ["surveyor", "surveyor"], "the Surveyor keeps the rest of their names");
+  crew.setPack("starship");
+  assert.equal(crew.CREW.themey.name, "Senior");
+  assert.equal(crew.findCrew("senior")?.id, "themey");
+  crew.setPack("guild");
+  // A change to one of them saves the file, and the next start reads it again.
+  crew.updateMember("librarian", them("librarian", "Librarian", { role: "Shelves things." }));
+  crew.loadCrew();
+  assert.deepEqual(added(), ids);
+  assert.deepEqual(inFile().map((m) => [m.id, m.persona]), team.map((m) => [m.id, m.persona]));
+  assert.deepEqual(inFile().find((m) => m.id === "checker")?.aliases, ["audit", "qa"]);
+  // What's typed is still held to everyone's names, and a name let go goes back to the Surveyor.
+  assert.throws(() => crew.addMember({ name: "Senior Engineer", role: "x" }), /already a crew member/);
+  assert.ok(crew.removeMember("architect"));
+  assert.equal(crew.findCrew("architect")?.id, "surveyor");
+});
+
+test("an entry that can't be taken on stays in the file as you wrote it, with the reason", () => {
+  const mine = them("surveyor", "Land Surveyor"), torn = { id: "norole", name: "No Role", persona: "Half written." };
+  writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: [mine, them("architect", "Ada"), torn, { name: "Surveyor", role: "x" }] }));
+  const before = readFileSync(crew.CREW_PATH, "utf8");
+  crew.loadCrew();
+  assert.equal(readFileSync(crew.CREW_PATH, "utf8"), before, "reading the file never writes it");
+  assert.deepEqual([crew.CREW.surveyor.name, crew.CREW.surveyor.custom], ["Surveyor", undefined], "the handle is the built-in one's");
+  assert.deepEqual(added(), ["architect"]);
+  assert.deepEqual(crew.crewLeftOut().map((x) => x.id), ["surveyor", "norole", "Surveyor"]);
+  assert.match(crew.crewLeftOut()[0].why, /^The Surveyor has the handle @surveyor now/);
+  assert.match(crew.crewLeftOut()[1].why, /what they're for/);
+  crew.setPack("starship");
+  assert.match(crew.crewLeftOut()[0].why, /^The Chief Engineer has the handle/, "said with the names in use");
+  crew.setPack("guild");
+  crew.addMember({ name: "Newcomer", role: "Joins later." });
+  crew.loadCrew();
+  assert.deepEqual(added(), ["architect", "newcomer"]);
+  assert.deepEqual(inFile().filter((m) => m.id === "surveyor" || m.id === "norole"), [mine, torn]);
 });
