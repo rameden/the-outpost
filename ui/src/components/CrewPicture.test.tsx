@@ -1,5 +1,5 @@
 // A crew member's picture: Velocity's crew member is drawn under every pack the camp comes with, as the
-// six are, and keeps their emoji under a pack of your own.
+// seven are, and keeps their emoji under a pack of your own.
 import { cleanup, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

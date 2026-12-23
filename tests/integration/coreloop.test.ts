@@ -371,9 +371,9 @@ test("quests that only read stay side by side with one that writes", async () =>
 
 test("who takes a folder: those who can change files in it, and only for folders linked with edit access", async () => {
   assert.deepEqual(
-    Object.fromEntries(["scout", "scribe", "artificer", "warden", "wizard"].map((id) => [id, canChangeFolders(ROSTER[id])])),
-    { scout: false, scribe: true, artificer: true, warden: false, wizard: true },
-    "the Scout's write_file is kept to its own outputs; the Warden has nothing that writes");
+    Object.fromEntries(["scout", "scribe", "artificer", "warden", "wizard", "surveyor"].map((id) => [id, canChangeFolders(ROSTER[id])])),
+    { scout: false, scribe: true, artificer: true, warden: false, wizard: true, surveyor: false },
+    "the Scout's write_file is kept to its own outputs; the Warden and the Surveyor have nothing that writes");
   const seen = await withExpedition({ id: "exp-folders" }, async () => ({ writer: foldersToLock(ROSTER.artificer), reader: foldersToLock(ROSTER.warden) }));
   assert.deepEqual(seen.writer, [{ name: link.name, root: repo }]);
   assert.deepEqual(seen.reader, []);

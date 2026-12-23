@@ -141,6 +141,19 @@ if (!tsx.includes('"outrider"')) tsx = swap(tsx, 'export type Crew = "quartermas
     tsx = tsx.slice(0, end) + '\n  outrider: <><path d="M7.6 20.8 C8.4 18 9.4 16 9 14.2 L5.4 14.4 C3.8 14.4 3 13 3.6 11.6 L5.2 9.2 C6.4 7.2 8 5.6 9.8 4.8 L11 2.6 L12.6 4.6 C16.6 5 19.2 8.6 19.2 13.6 C19.2 16.4 18.6 18.8 18 20.8 Z" /><path d="M10.2 8.6 V8.8" /></>, // App patch (parts-sync.ts): Velocity\'s crew member' + tsx.slice(end);
   }
 }
+// App patch (parts-sync.ts): the Surveyor (id "surveyor"), the seventh of the camp's own, whom the catalog
+// doesn't draw yet. Added to Crew beside the Outrider, with their Guild drawing (a set square, the same paths
+// as PACK_MARKS.guild.surveyor in ui/src/config/marks.tsx; a test holds the two together) and a colour of
+// their own (--c-surveyor and --c-surveyor-ink in tokens.css; the rules are added to the stylesheet below).
+// Dropped once the catalog has them.
+if (!tsx.includes('"surveyor"')) tsx = swap(tsx, '"wizard" | "outrider"', '"wizard" | "surveyor" /* App patch (parts-sync.ts): the senior engineer */ | "outrider"', "the Crew type, for the Surveyor");
+{
+  const at = tsx.indexOf("export const CREW_MARKS"), end = tsx.indexOf("\n};", at);
+  if (at < 0 || end < 0) throw new Error("Can't find CREW_MARKS in the catalog: has it moved?");
+  if (!tsx.slice(at, end).includes("surveyor:")) {
+    tsx = tsx.slice(0, end) + '\n  surveyor: <><path d="M2.8 2.4 V21.4 H21.8 Z" /><path d="M7 12 V17.2 H12.2 Z" /></>, // App patch (parts-sync.ts): the senior engineer' + tsx.slice(end);
+  }
+}
 tsx = swap(tsx, "  /** A letter in the ring for a member with no drawing (anyone outside the six). */\n  initial?: string;\n",
   "  /** A letter in the ring for a member with no drawing (anyone outside the six). */\n  initial?: string;\n  /** App patch (parts-sync.ts). Paths in a 24-unit box to draw in place of the default mark, as on Avatar: the pack's picture of them. */\n  mark?: React.ReactNode;\n", "CrewMark's initial prop");
 tsx = swap(tsx, "export function CrewMark({ crew, label, size = 16, initial, state }: CrewMarkProps) {\n  return (\n    <Avatar crew={crew} label=",
@@ -1331,6 +1344,10 @@ if (!css.includes('[data-crew="outrider"]')) {
   const lines = css.split("\n");
   if (!lines.some((l) => l.includes('[data-crew="wizard"]'))) throw new Error("Can't find the crew's colour rules in the catalog: have they changed? (Check by hand and update this script.)");
   css = lines.flatMap((l) => (l.includes('[data-crew="wizard"]') ? [l, `${l.replaceAll("wizard", "outrider")} /* App patch (parts-sync.ts) */`] : [l])).join("\n");
+}
+// App patch (parts-sync.ts): and the Surveyor's, the same way (see their patch to the Crew type above).
+if (!css.includes('[data-crew="surveyor"]')) {
+  css = css.split("\n").flatMap((l) => (l.includes('[data-crew="wizard"]') ? [l, `${l.replaceAll("wizard", "surveyor")} /* App patch (parts-sync.ts) */`] : [l])).join("\n");
 }
 // Dictation (TalkButton, Waveform and the Composer's listening line: see their patch above). The pressed
 // button's edge is a solid 2px ring all round, drawn inside it so nothing moves.

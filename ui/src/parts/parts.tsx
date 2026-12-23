@@ -107,7 +107,7 @@ export type IconName = keyof typeof ICONS;
 
 
 /** The crew colours. Anything else draws in c-other. */
-export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "outrider" /* App patch (parts-sync.ts): Velocity's crew member */ | "other";
+export type Crew = "quartermaster" | "scout" | "scribe" | "artificer" | "warden" | "wizard" | "surveyor" /* App patch (parts-sync.ts): the senior engineer */ | "outrider" /* App patch (parts-sync.ts): Velocity's crew member */ | "other";
 
 // ---------------------------------------------------------------------------
 // PC-12 Icon
@@ -4666,6 +4666,7 @@ export const CREW_MARKS: Partial<Record<Crew, React.ReactNode>> = {
   warden: <><path d="M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z" /><path d="M8.8 11.9 L11.2 14.3 L15.4 9.9" /></>,
   wizard: <g transform="translate(-0.25 0.5)"><path d="M4 20 L14.5 9.5" /><path d="M17.5 3 V8 M15 5.5 H20" /><path d="M19.5 11.5 V13.5 M18.5 12.5 H20.5" /></g>,
   outrider: <><path d="M7.6 20.8 C8.4 18 9.4 16 9 14.2 L5.4 14.4 C3.8 14.4 3 13 3.6 11.6 L5.2 9.2 C6.4 7.2 8 5.6 9.8 4.8 L11 2.6 L12.6 4.6 C16.6 5 19.2 8.6 19.2 13.6 C19.2 16.4 18.6 18.8 18 20.8 Z" /><path d="M10.2 8.6 V8.8" /></>, // App patch (parts-sync.ts): Velocity's crew member
+  surveyor: <><path d="M2.8 2.4 V21.4 H21.8 Z" /><path d="M7 12 V17.2 H12.2 Z" /></>, // App patch (parts-sync.ts): the senior engineer
 };
 
 /** The ring sizes the app draws: 22 in the crew bar, 30 beside a message, 34 in a Settings or Memory rail, 44 on its own, 56 in a drawer's head. */

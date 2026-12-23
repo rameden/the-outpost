@@ -12,10 +12,10 @@ import { OUTPOST } from "../config/outpost.js"; // the packs' places are named f
 import { OUTRIDER } from "../config/builtin.js";
 import { oneLine as line, oneWord } from "../utils/text.js";
 
-export const PACK_CREW = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"] as const;
+export const PACK_CREW = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor"] as const;
 export type PackCrewId = (typeof PACK_CREW)[number];
-// Everyone a pack names: the six, and Velocity's crew member, who is with the crew only while
-// Velocity is on and so is kept apart from the six (`outrider`, beside `crew`).
+// Everyone a pack names: the seven, and Velocity's crew member, who is with the crew only while
+// Velocity is on and so is kept apart from the seven (`outrider`, beside `crew`).
 export const PACK_NAMED = [...PACK_CREW, OUTRIDER] as const;
 
 export type PackWords = {
@@ -64,8 +64,8 @@ export type Pack = {
   id: string;
   name: string;
   about: string;                 // one line for the settings row
-  crew: Record<PackCrewId, PackName>;   // what each of the six is called
-  outrider: PackName;            // what Velocity's crew member is called, while Velocity is on (not one of the six)
+  crew: Record<PackCrewId, PackName>;   // what each of the seven is called
+  outrider: PackName;            // what Velocity's crew member is called, while Velocity is on (not one of the seven)
   words: PackWords;
   place: string;                 // "You are the Scout of <place>."
   palette?: string;              // the colours this pack puts on when you choose it (colours you choose afterwards win)
@@ -90,6 +90,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Artificer", emoji: "🔨" },
       warden: { name: "Warden", emoji: "🛡️" },
       wizard: { name: "Wizard", emoji: "🪄", was: ["Test Pilot"] },
+      surveyor: { name: "Surveyor", emoji: "📐" },
     },
     outrider: { name: "Outrider", emoji: "🐎" },
     words: {
@@ -109,6 +110,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Engineer", emoji: "🔧" },
       warden: { name: "Security Chief", emoji: "🛡️", short: ["security"] },
       wizard: { name: "Test Pilot", emoji: "🛸", short: ["pilot"] },
+      surveyor: { name: "Chief Engineer", emoji: "⚛️", short: ["chief"] },
     },
     outrider: { name: "Outrider", emoji: "🎛️" },
     words: {
@@ -130,6 +132,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Typesetter", emoji: "🖨️" },
       warden: { name: "Fact Checker", emoji: "✅", short: ["checker"] },
       wizard: { name: "Stringer", emoji: "⚡" },
+      surveyor: { name: "Ombudsman", emoji: "⚖️" },
     },
     outrider: { name: "Anchor", emoji: "🎙️" },
     words: {
@@ -151,6 +154,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Set Builder", emoji: "🛠️", short: ["builder"] },
       warden: { name: "Script Supervisor", emoji: "📋", short: ["continuity"] },
       wizard: { name: "Stunt Double", emoji: "🤸", short: ["stunt"] },
+      surveyor: { name: "Script Doctor", emoji: "🩺", short: ["doctor"] },
     },
     outrider: { name: "Camera Operator", emoji: "🎥" },
     words: {
@@ -172,6 +176,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Technician", emoji: "⚙️", short: ["tech"] },
       warden: { name: "Peer Reviewer", emoji: "🧐", short: ["peer"] },
       wizard: { name: "Tinkerer", emoji: "⚗️" },
+      surveyor: { name: "Professor", emoji: "🎓", short: ["prof"] },
     },
     outrider: { name: "Lab Assistant", emoji: "🥼" },
     words: {
@@ -193,6 +198,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Rigger", emoji: "🪢" },
       warden: { name: "First Mate", emoji: "⚓", short: ["mate"] },
       wizard: { name: "Powder Monkey", emoji: "🧨", short: ["monkey"] },
+      surveyor: { name: "Carpenter", emoji: "🪚" },
     },
     outrider: { name: "Helmsman", emoji: "☸️" },
     words: {
@@ -216,6 +222,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Toymaker", emoji: "🧸" },
       warden: { name: "Nutcracker", emoji: "💂" },
       wizard: { name: "Sleigh Pilot", emoji: "🛷", short: ["pilot"] },
+      surveyor: { name: "Mrs Claus", emoji: "🤶", bare: true },
     },
     outrider: { name: "Elf", emoji: "🧝" },
     words: {
@@ -237,6 +244,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Mad Scientist", emoji: "🧟", short: ["scientist"] },
       warden: { name: "Gravekeeper", emoji: "🪦" },
       wizard: { name: "Black Cat", emoji: "🐈‍⬛", short: ["cat"] },
+      surveyor: { name: "Butler", emoji: "🗝️" },
     },
     outrider: { name: "Poltergeist", emoji: "🕯️" },
     words: {
@@ -258,6 +266,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Firework Maker", emoji: "🎆", short: ["fireworks"] },
       warden: { name: "Timekeeper", emoji: "⏳" },
       wizard: { name: "Bell Ringer", emoji: "🔔", short: ["ringer"] },
+      surveyor: { name: "Sommelier", emoji: "🍾" },
     },
     outrider: { name: "DJ", emoji: "🎧" },
     words: {
@@ -279,6 +288,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Potter", emoji: "🪴" },
       warden: { name: "Weeder", emoji: "🌿" },
       wizard: { name: "Kite Flyer", emoji: "🪁", short: ["kite"] },
+      surveyor: { name: "Pruner", emoji: "✂️" },
     },
     outrider: { name: "Hare", emoji: "🐇" },
     words: {
@@ -300,6 +310,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Cider Maker", emoji: "🍎", short: ["cider"] },
       warden: { name: "Owl", emoji: "🦉" },
       wizard: { name: "Leaf Jumper", emoji: "🍂", short: ["jumper"] },
+      surveyor: { name: "Old Oak", emoji: "🌳", short: ["oak"] },
     },
     outrider: { name: "Sheepdog", emoji: "🐕" },
     words: {
@@ -323,6 +334,7 @@ export const PACKS: Pack[] = [
       artificer: { name: "Cabinet Tech", emoji: "🔧", short: ["tech"] },
       warden: { name: "Referee", emoji: "🏁", short: ["ref"] },
       wizard: { name: "Player Two", emoji: "👾", short: ["p2"], bare: true },
+      surveyor: { name: "Final Boss", emoji: "👑", short: ["boss"] },
     },
     outrider: { name: "Turbo", emoji: "🏎️", bare: true },
     words: {
@@ -352,7 +364,7 @@ export function nameAliases(c: PackName): string[] {
   const said = c.name.toLowerCase();
   return [...new Set([said, said.replace(/[^a-z0-9]/g, ""), ...(c.short ?? [])])];
 }
-// What a pack calls one of the camp's own: one of the six, or Velocity's crew member.
+// What a pack calls one of the camp's own: one of the seven, or Velocity's crew member.
 export const packName = (id: string, pack: Pack): PackName | undefined => (id === OUTRIDER ? pack.outrider : (pack.crew as Record<string, PackName>)[id]);
 export const packAliases = (id: string, pack: Pack): string[] => { const c = packName(id, pack); return c ? nameAliases(c) : []; };
 
@@ -362,7 +374,7 @@ export const packAliases = (id: string, pack: Pack): string[] => { const c = pac
 // (outrider: Velocity's crew member, { name, emoji, short }. A pack that leaves them out, as every pack
 // from before Velocity does, gets the Guild's name for them.)
 export type PackInput = { id?: unknown; name?: unknown; about?: unknown; crew?: unknown; outrider?: unknown; extras?: unknown; words?: unknown; place?: unknown; palette?: unknown };
-// A name that's spoken for outside the packs: one of the six's own handles, someone you added,
+// A name that's spoken for outside the packs: one of the seven's own handles, someone you added,
 // a reserved word. id: whose it is ("" for nobody's). why: the rest of the sentence, given the
 // handle, e.g. "@dev already finds the Artificer".
 export type Taken = { id: string; forms: string[]; why: (form: string) => string };
@@ -429,6 +441,8 @@ export function packFrom(input: PackInput, opts: { packs: Pack[]; taken?: Taken[
   const given = { ...obj(raw.crew) };
   const before = obj(obj(raw.extras).wizard);
   if (!line(obj(given.wizard).name, 24)) given.wizard = line(before.name, 24) ? before : guild.crew.wizard;
+  // The Surveyor joined the camp's own after packs were being written: one from before calls them what the Guild does.
+  if (!line(obj(given.surveyor).name, 24)) given.surveyor = guild.crew.surveyor;
   const crew = Object.fromEntries(PACK_CREW.map((who) => [who, nameFrom(given[who], guildSays(who), guild.crew[who].emoji)])) as Record<PackCrewId, PackName>;
   // Velocity's crew member: the name given, or else the Guild's, so a pack from before Velocity still reads.
   const outrider = nameFrom(line(obj(raw.outrider).name, 24) ? raw.outrider : guild.outrider, guildSays(OUTRIDER), guild.outrider.emoji);

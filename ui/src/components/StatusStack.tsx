@@ -12,7 +12,7 @@ import { useFeed, type FeedStore } from "../feed/store.ts";
 import { findNodes, stepState, type ExpNode, type PlanNode } from "../feed/reducer.ts";
 import { StatusStack as StatusStackPart, type Crew as PartCrew } from "../parts/parts.tsx";
 import type { CampState } from "../types/camp.ts";
-import { crewId } from "../utils/format.ts";
+import { BUILT_IN, crewId } from "../utils/format.ts";
 import { wordsNow } from "../utils/words.ts";
 import { heldNote } from "../utils/held.ts";
 
@@ -34,8 +34,8 @@ export function queueBehind(queued: Queued[] | undefined, run: string | null | u
 }
 
 const stackKey = (draftKey?: string) => `camp-stack:${draftKey ?? ""}`;
-// The six the catalog has a line mark for; anyone else keeps their emoji.
-const SIX = new Set(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
+// The seven the catalog has a line mark for; anyone else keeps their emoji.
+const SIX = new Set(BUILT_IN);
 
 // The card itself is the catalog's StatusStack: this reads the run's plan, its quests and the queue behind
 // it, keeps the fold per conversation, and does what a queued row's buttons ask.

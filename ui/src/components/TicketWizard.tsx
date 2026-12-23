@@ -15,7 +15,7 @@ import { Bone, Skeleton } from "./Skeleton.tsx";
 import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { sendOnce } from "../services/sendonce.service.ts";
-import { cClass, cx, nameNow, plural, takesQuests } from "../utils/format.ts";
+import { BUILT_IN, cClass, cx, nameNow, plural, takesQuests } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, TicketDetail, PendingAttachment, SendResult, TicketAttached } from "../types/camp.ts";
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
@@ -31,8 +31,8 @@ import { useHeldUploads } from "../hooks/useHeldUploads.ts";
 import { w } from "../utils/words.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 export const WIZARD_STEPS = ["Ticket", "Details", "Where", "Who", "Start"] as const;
-// The camp's own six, drawn with their own mark and colour; anyone added is "other" in a colour of their own.
-const CREW_SIX = new Set<string>(["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"]);
+// The camp's own seven, drawn with their own mark and colour; anyone added is "other" in a colour of their own.
+const CREW_SIX = new Set<string>(BUILT_IN);
 type Criterion = { text: string; on: boolean };
 // What the details step shows: a Jira ticket's, or an Outpost ticket's made to look the same.
 type Detail = Pick<TicketDetail, "summary" | "description" | "criteria" | "type" | "status" | "priority" | "assignee" | "epic">;

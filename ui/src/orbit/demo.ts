@@ -18,7 +18,7 @@ import type { Ship } from "./meaning.ts";
 import { crewId, crewNow, nameNow, slug } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 
-// id: which of the camp's six they are, if known. Names change with the theme pack, ids never do.
+// id: which of the camp's seven they are, if known. Names change with the theme pack, ids never do.
 export type Actor = { id?: string; name: string; emoji?: string };
 
 // What a pretend camp reports besides its work, so the demo shows everything the view can draw: how far
@@ -72,6 +72,7 @@ export const DEMO_CREW = [
   guildMember("scribe", "Scribe", "🪶", () => "Writes it up"),
   guildMember("warden", "Warden", "🛡️", () => "Reviews and checks"),
   guildMember("wizard", "Wizard", "🪄", () => "Takes the most challenging work"),
+  guildMember("surveyor", "Surveyor", "📐", () => "Weighs up the code and says what to do first"),
 ];
 
 // Whose part each is. A crew without one of these has someone else stand in (see castFor).

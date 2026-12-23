@@ -7,7 +7,7 @@ import { CREW_MARKS } from "../parts/parts.tsx";
 import { OUTRIDER } from "../utils/format.ts";
 import { EMOJI_MARKS, PACK_MARKS } from "./marks.tsx";
 
-test("every theme pack the camp comes with has a drawing for each of its six, and there are none for a pack that's gone", () => {
+test("every theme pack the camp comes with has a drawing for each of its seven, and there are none for a pack that's gone", () => {
   const packs = PACKS.filter((p) => !p.custom);
   for (const p of packs) for (const id of PACK_CREW) expect(PACK_MARKS[p.id]?.[id], `${p.name}: ${id}`).toBeTruthy();
   expect(Object.keys(PACK_MARKS).sort()).toEqual(packs.map((p) => p.id).sort());
@@ -25,11 +25,11 @@ test("an emoji's drawing is found however the emoji was written, and only when i
     expect(markFor("designer", emoji, "guild")).toBe(EMOJI_MARKS[code]);
   }
   expect(markFor(undefined, undefined)).toBeNull();
-  // One of the six keeps the pack's drawing, whatever their emoji.
+  // One of the seven keeps the pack's drawing, whatever their emoji.
   expect(markFor("scout", "🎨", "starship")).toBe(PACK_MARKS.starship!.scout);
 });
 
-test("every theme pack the camp comes with has a drawing for Velocity's crew member too, unlike any of its six", () => {
+test("every theme pack the camp comes with has a drawing for Velocity's crew member too, unlike any of its seven", () => {
   const drawn = (m: unknown) => renderToStaticMarkup(<svg>{m as ReactNode}</svg>);
   for (const p of PACKS.filter((x) => !x.custom)) {
     const outrider = PACK_MARKS[p.id]?.outrider;
@@ -37,8 +37,20 @@ test("every theme pack the camp comes with has a drawing for Velocity's crew mem
     for (const id of PACK_CREW) expect(drawn(outrider), `${p.name}: ${p.outrider.name} and the ${id}`).not.toBe(drawn(PACK_MARKS[p.id]![id]));
     expect(markFor(OUTRIDER, p.outrider.emoji, p.id)).toBe(outrider);
   }
-  // A pack of your own has none, so they keep their emoji, as the six do.
+  // A pack of your own has none, so they keep their emoji, as the seven do.
   expect(markFor(OUTRIDER, "🐎", "mine")).toBeNull();
+});
+
+test("under every theme pack the camp comes with, the Surveyor's drawing is unlike any other member's", () => {
+  const drawn = (m: unknown) => renderToStaticMarkup(<svg>{m as ReactNode}</svg>);
+  for (const p of PACKS.filter((x) => !x.custom)) {
+    for (const id of PACK_CREW.filter((x) => x !== "surveyor")) expect(drawn(PACK_MARKS[p.id]!.surveyor), `${p.name}: ${p.crew.surveyor.name} and the ${id}`).not.toBe(drawn(PACK_MARKS[p.id]![id]));
+  }
+});
+
+test("the catalog's own drawing of the Surveyor is the Guild's", () => {
+  const drawn = (m: unknown) => renderToStaticMarkup(<svg>{m as ReactNode}</svg>);
+  expect(drawn(CREW_MARKS.surveyor)).toBe(drawn(PACK_MARKS.guild!.surveyor));
 });
 
 test("the catalog's own drawing of Velocity's crew member is the Guild's", () => {

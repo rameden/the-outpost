@@ -1,5 +1,5 @@
 // Velocity's crew member (id "outrider"): with the crew only while Velocity is on, never someone
-// work is sent to, called what each theme pack calls them, and counted nowhere the six are counted.
+// work is sent to, called what each theme pack calls them, and counted nowhere the seven are counted.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,10 +24,10 @@ const { PACKS, PACK_CREW, PACK_NAMED, packFrom, packName, theName } = await impo
 const { rl } = await import("../../src/tools/tools.tool.ts");
 after(() => rl.close());
 
-const SIX = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
+const SEVEN = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor"];
 const tool = (name: string) => quartermasterSpec().tools.find((t) => "name" in t.def && t.def.name === name)!.def as any;
 const characters = async () => (await state(false, undefined, true, null)).characters;
-// Everything about the six that reaches a prompt: what must not move when Velocity is turned on or off.
+// Everything about the seven that reaches a prompt: what must not move when Velocity is turned on or off.
 const prompts = () => JSON.stringify([
   ...BUILT_IN.map((id) => crew.identityBlock(id)),
   ...BUILT_IN.map((id) => (id === "quartermaster" ? quartermasterSpec() : ROSTER[id]).persona),
@@ -41,20 +41,20 @@ const NAMES: Record<string, [string, string]> = {
   newyear: ["DJ", "🎧"], spring: ["Hare", "🐇"], autumn: ["Sheepdog", "🐕"], arcade: ["Turbo", "🏎️"],
 };
 
-test("off, as an outpost starts: they are nowhere, and the crew is the six", async () => {
+test("off, as an outpost starts: they are nowhere, and the crew is the seven", async () => {
   assert.equal(velocityState().on, false);
-  assert.deepEqual(crew.CREW_IDS, SIX);
-  assert.deepEqual(Object.keys(crew.CREW), SIX);
+  assert.deepEqual(crew.CREW_IDS, SEVEN);
+  assert.deepEqual(Object.keys(crew.CREW), SEVEN);
   assert.equal(crew.CREW[OUTRIDER], undefined);
   assert.equal(specOf(OUTRIDER), undefined);
-  assert.deepEqual((await characters()).map((c) => c.id), SIX);
+  assert.deepEqual((await characters()).map((c) => c.id), SEVEN);
   for (const name of ["outrider", "@outrider", "Outrider", "Anchor", "Elf", "DJ", "Camera Operator", "cameraoperator"]) assert.equal(crew.findCrew(name), undefined, name);
   assert.deepEqual(crew.mentionedCrewAll("@outrider open Orbit, and @scout look into it").map((c) => c.id), ["scout"]);
   for (const id of BUILT_IN) assert.doesNotMatch(crew.identityBlock(id), /Outrider|🐎/, id);
   assert.doesNotMatch(JSON.stringify(tool("dispatch")), /outrider/i);
 });
 
-test("turning it on seats them after everyone else, tells the page, and changes nothing the six are told", async () => {
+test("turning it on seats them after everyone else, tells the page, and changes nothing the seven are told", async () => {
   crew.addMember({ name: "Cook", role: "Feeds everyone." });
   const before = prompts();
   const told: string[] = [];
@@ -65,15 +65,15 @@ test("turning it on seats them after everyone else, tells the page, and changes 
   assert.equal(now.on, true);
   assert.deepEqual(now.crew, { id: "outrider", name: "Outrider", called: "the Outrider", emoji: "🐎" });
   assert.equal(JSON.parse(readFileSync(VELOCITY_PATH, "utf8")).on, true);
-  assert.deepEqual(crew.CREW_IDS, [...SIX, "cook", "outrider"], "listed, and last");
+  assert.deepEqual(crew.CREW_IDS, [...SEVEN, "cook", "outrider"], "listed, and last");
   const me = crew.CREW[OUTRIDER];
   assert.deepEqual([me.name, me.emoji, me.custom], ["Outrider", "🐎", undefined]);
   assert.match(me.role, /^Works the camp's own interface for you when you ask by voice/);
-  assert.equal(prompts(), before, "the six's prompts and the Quartermaster's dispatch are what they were");
+  assert.equal(prompts(), before, "the seven's prompts and the Quartermaster's dispatch are what they were");
 
   // The page's crew has them, marked as Velocity's, on Velocity's model.
   const list = await characters();
-  assert.deepEqual(list.map((c) => c.id), [...SIX, "cook", "outrider"]);
+  assert.deepEqual(list.map((c) => c.id), [...SEVEN, "cook", "outrider"]);
   const shown = list.at(-1)!;
   assert.deepEqual([shown.name, shown.emoji, shown.custom, shown.velocity, shown.model, shown.helpers], ["Outrider", "🐎", false, true, SMALL_MODEL, false]);
   assert.ok(list.slice(0, -1).every((c) => c.velocity === undefined), "and nobody else is");
@@ -83,7 +83,7 @@ test("turning it on seats them after everyone else, tells the page, and changes 
 test("on, they are still never someone work is sent to", () => {
   // Not in the roster, which is who the Quartermaster plans for, dispatches to and offers a next step for.
   assert.equal(ROSTER[OUTRIDER], undefined);
-  assert.deepEqual(Object.keys(ROSTER), ["scout", "scribe", "artificer", "warden", "wizard", "cook"]);
+  assert.deepEqual(Object.keys(ROSTER), ["scout", "scribe", "artificer", "warden", "wizard", "surveyor", "cook"]);
   const dispatch = tool("dispatch");
   assert.deepEqual(dispatch.input_schema.properties.adventurer.enum, Object.keys(ROSTER));
   assert.doesNotMatch(JSON.stringify(dispatch), /outrider/i);
@@ -96,12 +96,12 @@ test("on, they are still never someone work is sent to", () => {
   assert.equal(crew.mentionedCrew("@outrider review the open pull request"), undefined);
   assert.deepEqual(crew.mentionedCrewAll("@outrider and @cook, look at this").map((c) => c.id), ["cook"]);
   assert.equal(crew.takesQuests("outrider"), false);
-  assert.ok([...SIX, "cook"].every(crew.takesQuests));
+  assert.ok([...SEVEN, "cook"].every(crew.takesQuests));
   // A member who turns work down "for the Outrider" sends the Quartermaster nowhere.
   assert.equal(crew.turnedDownFor("That's the Outrider's job.", "scout"), undefined);
   assert.equal(crew.turnedDownFor("That's the Warden's job.", "scout")?.id, "warden");
   // The others aren't told of them as a teammate; they are told who they are and who the crew is.
-  for (const id of [...SIX, "cook"]) assert.doesNotMatch(crew.identityBlock(id), /Outrider|🐎/, id);
+  for (const id of [...SEVEN, "cook"]) assert.doesNotMatch(crew.identityBlock(id), /Outrider|🐎/, id);
   const mine = crew.identityBlock(OUTRIDER);
   assert.match(mine, /^You are the Outrider 🐎 of the Adventurer's Guild camp\.$/m);
   assert.match(mine, /^- 🐎 Outrider \(you\): Works the camp's own interface/m);
@@ -129,7 +129,7 @@ test("their name is taken, on or off: nobody you add can have it or their handle
   // One written into camp/crew.json by hand is skipped, as any entry that no longer makes sense is.
   writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: [{ id: "outrider", name: "Mine", role: "Mine." }, { name: "Cook", role: "Feeds everyone." }] }));
   crew.loadCrew();
-  assert.deepEqual(crew.CREW_IDS, [...SIX, "cook"]);
+  assert.deepEqual(crew.CREW_IDS, [...SEVEN, "cook"]);
   await setVelocity({ on: true });
   assert.deepEqual([crew.CREW_IDS.at(-1), crew.CREW[OUTRIDER].name, crew.CREW[OUTRIDER].custom], ["outrider", "Outrider", undefined]);
 });
@@ -137,33 +137,33 @@ test("their name is taken, on or off: nobody you add can have it or their handle
 test("turning it off takes them out again, and a camp started with it on has them from the start", async () => {
   const before = prompts();
   await setVelocity({ on: false });
-  assert.deepEqual(crew.CREW_IDS, [...SIX, "cook"]);
+  assert.deepEqual(crew.CREW_IDS, [...SEVEN, "cook"]);
   assert.equal(crew.CREW[OUTRIDER], undefined);
   assert.equal(specOf(OUTRIDER), undefined);
-  assert.deepEqual((await characters()).map((c) => c.id), [...SIX, "cook"]);
+  assert.deepEqual((await characters()).map((c) => c.id), [...SEVEN, "cook"]);
   assert.equal(prompts(), before);
   // Their name is still theirs to be found by where history keeps it, though no message reaches them.
   assert.equal(crew.currentName("Outrider"), "Outrider");
   // The file is what says so: a camp that reads it on has them, and one that reads it off doesn't.
   writeFileSync(VELOCITY_PATH, JSON.stringify({ on: true }));
   crew.loadCrew();
-  assert.deepEqual(crew.CREW_IDS, [...SIX, "cook", "outrider"]);
+  assert.deepEqual(crew.CREW_IDS, [...SEVEN, "cook", "outrider"]);
   writeFileSync(VELOCITY_PATH, JSON.stringify({ on: false }));
   crew.loadCrew();
-  assert.deepEqual(crew.CREW_IDS, [...SIX, "cook"]);
+  assert.deepEqual(crew.CREW_IDS, [...SEVEN, "cook"]);
   crew.removeMember("cook");
 });
 
-test("every pack the camp comes with names them as the plan has it, and the six stay six", () => {
+test("every pack the camp comes with names them as the plan has it, and the seven stay seven", () => {
   assert.deepEqual(PACKS.map((p) => p.id), Object.keys(NAMES));
   for (const p of PACKS) {
     assert.deepEqual([p.outrider.name, p.outrider.emoji], NAMES[p.id], p.id);
     assert.deepEqual(packName(OUTRIDER, p), p.outrider);
-    assert.deepEqual(Object.keys(p.crew), SIX, `${p.id}: the six, and only the six, are its crew`);
+    assert.deepEqual(Object.keys(p.crew), SEVEN, `${p.id}: the seven, and only the seven, are its crew`);
   }
-  assert.deepEqual([...BUILT_IN], SIX);
-  assert.deepEqual([...PACK_CREW], SIX);
-  assert.deepEqual([...PACK_NAMED], [...SIX, "outrider"]);
+  assert.deepEqual([...BUILT_IN], SEVEN);
+  assert.deepEqual([...PACK_CREW], SEVEN);
+  assert.deepEqual([...PACK_NAMED], [...SEVEN, "outrider"]);
 });
 
 test("no name of theirs is anyone else's, in any pack, and each pack's name is worn when it's on", async () => {
@@ -202,13 +202,13 @@ test("no name of theirs is anyone else's, in any pack, and each pack's name is w
 });
 
 test("someone you added before keeps a name a pack would give them, and they go by the Guild's", async () => {
-  // Every pack's name for them is spoken for, as the six's are: nobody new can take one.
+  // Every pack's name for them is spoken for, as the seven's are: nobody new can take one.
   assert.throws(() => crew.addMember({ name: "Elf", role: "Wraps things." }), /already a crew member/);
   assert.throws(() => crew.addMember({ name: "Helper", id: "dj", role: "Plays things." }), /already a crew member/);
-  // Someone already in camp/crew.json under one, from before Velocity, stays: theirs wins, as it does over the six.
+  // Someone already in camp/crew.json under one, from before Velocity, stays: theirs wins, as it does over the seven.
   writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: [{ name: "Elf", role: "Wraps things." }] }));
   crew.loadCrew();
-  assert.deepEqual(crew.CREW_IDS, [...SIX, "elf"]);
+  assert.deepEqual(crew.CREW_IDS, [...SEVEN, "elf"]);
   await setVelocity({ on: true });
   crew.setPack("winter");
   assert.equal(crew.CREW.elf.name, "Elf");
@@ -230,10 +230,10 @@ const OWN = {
   words: { crew: "brigade", quest: "order", quests: "orders", camp: "kitchen", expedition: "service" },
 };
 
-test("a pack of your own that gives no seventh name gets the Guild's, as a pack from before Velocity does", async () => {
+test("a pack of your own that gives no eighth name gets the Guild's, as a pack from before Velocity does", async () => {
   const old = packFrom(OWN, { packs: PACKS });
   assert.deepEqual(old.outrider, { name: "Outrider", emoji: "🐎" });
-  assert.deepEqual(Object.keys(old.crew), SIX);
+  assert.deepEqual(Object.keys(old.crew), SEVEN);
   // Read from camp/packs.json as an outpost from before would have left it, and worn.
   writeFileSync(crew.PACKS_PATH, JSON.stringify({ packs: [{ id: "kitchen", ...OWN }] }));
   crew.loadCrew();
@@ -245,7 +245,7 @@ test("a pack of your own that gives no seventh name gets the Guild's, as a pack 
   await setVelocity({ on: false });
 });
 
-test("a pack of your own may name them, held to the same rule as the six", async () => {
+test("a pack of your own may name them, held to the same rule as the seven", async () => {
   const p = crew.updatePack("kitchen", { ...OWN, outrider: { name: "Expediter", emoji: "🛎️", short: ["expo"] } });
   assert.deepEqual(p.outrider, { name: "Expediter", emoji: "🛎️", short: ["expo"] });
   assert.deepEqual(JSON.parse(readFileSync(crew.PACKS_PATH, "utf8")).packs[0].outrider, { name: "Expediter", emoji: "🛎️", short: ["expo"] }, "and it's kept in the file");
@@ -260,22 +260,22 @@ test("a pack of your own may name them, held to the same rule as the six", async
   const beside = PACKS.filter((x) => x.id !== "kitchen");
   assert.throws(() => packFrom({ ...OWN, outrider: { name: "Navigator" } }, { packs: beside }), /^Error: The Outrider can't be called "Navigator": the Starship pack calls the Scout Navigator\.$/);
   assert.throws(() => packFrom({ ...OWN, outrider: { name: "Forager" } }, { packs: beside }), /^Error: The Outrider can't be called "Forager": the Scout is called Forager in this pack\.$/);
-  // And the other way round: none of the six may take a name that is theirs in a pack the camp comes with.
+  // And the other way round: none of the seven may take a name that is theirs in a pack the camp comes with.
   assert.throws(() => packFrom({ ...OWN, crew: { ...OWN.crew, scout: { name: "Helmsman" } } }, { packs: beside }), /^Error: The Scout can't be called "Helmsman": the Pirate pack calls the Outrider Helmsman\.$/);
   assert.throws(() => packFrom({ ...OWN, crew: { ...OWN.crew, scout: { name: "Outrider" } } }, { packs: beside }), /^Error: The Scout can't be called "Outrider": that's the Outrider's own name\.$/);
   crew.removePack("kitchen");
 });
 
-test("the star chart counts the six every outpost starts with, and whoever you added: never them", async () => {
+test("the star chart counts the seven every outpost starts with, and whoever you added: never them", async () => {
   const dir = join(camp, "elsewhere", "an-outpost");
   mkdirSync(join(dir, "camp"), { recursive: true });
-  assert.equal(outpostFacts(dir).crew, 6, "set up, nobody added");
+  assert.equal(outpostFacts(dir).crew, 7, "set up, nobody added");
   writeFileSync(join(dir, "camp", "velocity.json"), JSON.stringify({ on: true }));
-  assert.equal(outpostFacts(dir).crew, 6, "Velocity on: still six");
+  assert.equal(outpostFacts(dir).crew, 7, "Velocity on: still seven");
   writeFileSync(join(dir, "camp", "crew.json"), JSON.stringify({ crew: [{ id: "cook", name: "Cook", role: "Feeds everyone." }] }));
-  assert.equal(outpostFacts(dir).crew, 7, "six and the one you added");
+  assert.equal(outpostFacts(dir).crew, 8, "seven and the one you added");
   rmSync(dir, { recursive: true, force: true });
-  assert.equal(BUILT_IN.length, 6);
+  assert.equal(BUILT_IN.length, 7);
 });
 
 test("a name as a sentence says it: \"the\" before most, none before a name the pack marks bare", async () => {

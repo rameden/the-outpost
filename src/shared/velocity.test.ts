@@ -43,22 +43,22 @@ test("each phrase as Gemini heard it, in three voices and live, comes out as the
 });
 
 test("names as Gemini heard them on their own", () => {
-  const seventh = (name: string): VelocityContext => ({ crew: [...VELOCITY_GUILD_CREW, { id: "outrider", name }], sections: VELOCITY_SECTIONS });
+  const eighth = (name: string): VelocityContext => ({ crew: [...VELOCITY_GUILD_CREW, { id: "outrider", name }], sections: VELOCITY_SECTIONS });
   const crewIds: Record<string, string> = Object.fromEntries(VELOCITY_GUILD_CREW.map((c) => [c.name, c.id]));
   const views: Record<string, string | null> = { Orbit: "orbit", Constellation: "constellation", Velocity: null, Whiteout: null };
   for (const { said, gemini } of VELOCITY_HEARD_NAMES) {
     for (const g of gemini) {
       if (said in views) assert.equal(matchVelocity(`open ${g}`, guild)?.command ?? null, views[said], `"open ${g}"`);
       else if (said in crewIds) assert.equal(matchVelocity(`Open memory for the ${g}.`, guild)?.arg, crewIds[said], `"${g}"`);
-      // The seventh crew member's name in each pack, with them in the crew under it.
-      else assert.equal(matchVelocity(`Open memory for the ${g}.`, seventh(said))?.arg, "outrider", `${said}: "${g}"`);
+      // The eighth crew member's name in each pack, with them in the crew under it.
+      else assert.equal(matchVelocity(`Open memory for the ${g}.`, eighth(said))?.arg, "outrider", `${said}: "${g}"`);
     }
   }
   // "hair" and "huntsman" are a name only where someone is called Hare or Helmsman, and never anything on their own.
-  for (const s of ["hair", "huntsman", "wipeout", "open hair", "open wipeout", "show the huntsman"]) assert.equal(matchVelocity(s, seventh("Hare")), null, s);
+  for (const s of ["hair", "huntsman", "wipeout", "open hair", "open wipeout", "show the huntsman"]) assert.equal(matchVelocity(s, eighth("Hare")), null, s);
   assert.equal(matchVelocity("open memory for the hair", guild), null);
-  assert.equal(matchVelocity("open memory for the huntsman", seventh("Hare")), null);
-  assert.equal(matchVelocity("open the hair's memory", seventh("Hare"))?.arg, "outrider");
+  assert.equal(matchVelocity("open memory for the huntsman", eighth("Hare")), null);
+  assert.equal(matchVelocity("open the hair's memory", eighth("Hare"))?.arg, "outrider");
 });
 
 test("what it filled in is given back with the words it came from", () => {

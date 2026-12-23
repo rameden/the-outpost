@@ -227,7 +227,7 @@ test("dictation's own listens send its words alone; Velocity's add its own and t
   assert.equal(wordsFor(), OUR_WORDS);
   assert.equal(wordsFor({ velocity: false }), OUR_WORDS);
   const v = wordsFor({ velocity: true });
-  // The Guild's six are dictation's words already: only the Outrider is new.
+  // The Guild's seven are dictation's words already: only the Outrider is new.
   assert.deepEqual(v, [...OUR_WORDS, ...VELOCITY_WORDS, "Outrider"]);
   assert.deepEqual(VELOCITY_WORDS, ["Velocity", "Constellation", "Whiteout", "standup", "Today"]);
   once(v);
@@ -238,7 +238,7 @@ test("Velocity's words follow the pack in use, its name for the Outrider too, an
   const m = crew.addMember({ name: "Librarian", role: "Finds and summarizes documents.", abilities: { web: true } });
   try {
     const v = wordsFor({ velocity: true });
-    for (const name of ["Head Gardener", "Bumblebee", "Songbird", "Potter", "Weeder", "Kite Flyer", "Hare", "Librarian"]) assert.ok(v.includes(name), `${name} is in`);
+    for (const name of ["Head Gardener", "Bumblebee", "Songbird", "Potter", "Weeder", "Kite Flyer", "Pruner", "Hare", "Librarian"]) assert.ok(v.includes(name), `${name} is in`);
     for (const w of [...OUR_WORDS, ...VELOCITY_WORDS]) assert.ok(v.includes(w), `${w} is in`);
     once(v);
     assert.deepEqual(wordsFor(), OUR_WORDS, "dictation's own are as they were");

@@ -13,7 +13,7 @@ import type { FeedNode } from "./reducer.ts";
 
 type Msg = Extract<FeedNode, { kind: "msg" }>;
 
-// Whose colour a part draws in: one of the six by name, someone you added by their own colour class.
+// Whose colour a part draws in: one of the seven by name, someone you added by their own colour class.
 export function crewOf(who: string): { crew?: Crew; crewClass?: string } {
   const crew = crewId(who) as Crew | undefined;
   return crew ? { crew } : { crewClass: cClass(who) || undefined };

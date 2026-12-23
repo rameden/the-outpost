@@ -1,4 +1,4 @@
-// Theme packs: the six the camp starts with can go by another set of names (and emoji), on the
+// Theme packs: the seven the camp starts with can go by another set of names (and emoji), on the
 // page and in their own prompts. Ids never change, every pack's names keep resolving, and with
 // the Guild pack on the prompts are exactly what they were before packs existed.
 import { test, after } from "node:test";
@@ -21,7 +21,7 @@ const { rl } = await import("../../src/tools/tools.tool.ts");
 const started: ChildProcess[] = [];
 after(() => { rl.close(); for (const c of started) if (c.exitCode === null) c.kill("SIGKILL"); });
 
-// Everything about the six that reaches a prompt.
+// Everything about the seven that reaches a prompt.
 const prompts = () => JSON.stringify([
   ...crew.BUILT_IN.map((id) => crew.identityBlock(id)),
   ...crew.BUILT_IN.map((id) => (id === "quartermaster" ? quartermasterSpec() : ROSTER[id]).persona),
@@ -44,6 +44,7 @@ If someone asks who you are, answer in one line: your name, your role, and a tou
 - 🔨 Artificer: Development: reads, writes, runs, and tests code; uses the shell with your approval.
 - 🛡️ Warden: Review: reads a pull request or a change as a whole and says what would matter if it shipped.
 - 🪄 Wizard: Takes the hardest quests: the bug nobody can reproduce, the migration with no clean path, the problem nobody has mapped yet.
+- 📐 Surveyor: Senior engineering: weighs up code as it stands and recommends a clear, maintainable way forward, in the smallest steps that get there.
 (Older notes and history use the crew's earlier names: the Test Pilot is the Wizard. Same crew members; use the names above.)
 
 ## Your boundaries
@@ -57,8 +58,8 @@ test("the Guild pack is the default, and its prompts are byte for byte what they
   assert.equal(settings.packId(), "guild");
   assert.equal(crew.activePack().id, "guild");
   assert.equal(crew.identityBlock("scout"), SCOUT_AS_IT_WAS);
-  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].name), ["Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Wizard"]);
-  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].emoji), ["🧭", "🏹", "🪶", "🔨", "🛡️", "🪄"]);
+  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].name), ["Quartermaster", "Scout", "Scribe", "Artificer", "Warden", "Wizard", "Surveyor"]);
+  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].emoji), ["🧭", "🏹", "🪶", "🔨", "🛡️", "🪄", "📐"]);
   assert.match(ROSTER.scout.persona, /briefed by the Quartermaster or messaged directly/);
   assert.match(ROSTER.warden.persona, /fixes are the Artificer's/);
   assert.match(quartermasterSpec().persona, /Scout researches before the Scribe writes about it; the Warden reviews/);
@@ -67,10 +68,10 @@ test("the Guild pack is the default, and its prompts are byte for byte what they
   assert.equal(crew.inPack("The Test Pilot and the Warden"), "The Wizard and the Warden", "a name the Guild had before is the one it has now");
 });
 
-test("Starship renames the six everywhere, prompts included, and leaves ids and everything else alone", () => {
+test("Starship renames the seven everywhere, prompts included, and leaves ids and everything else alone", () => {
   assert.equal(crew.setPack("starship").id, "starship");
-  assert.deepEqual(crew.CREW_IDS.slice(0, 6), ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"], "ids never change");
-  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].name), ["Commander", "Navigator", "Comms Officer", "Engineer", "Security Chief", "Test Pilot"]);
+  assert.deepEqual(crew.CREW_IDS.slice(0, 7), ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor"], "ids never change");
+  assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].name), ["Commander", "Navigator", "Comms Officer", "Engineer", "Security Chief", "Test Pilot", "Chief Engineer"]);
   assert.deepEqual(crew.BUILT_IN.map((id) => crew.CREW[id].id), [...crew.BUILT_IN]);
   assert.equal(crew.CREW.scout.emoji, "🔭");
   // What they do is the same; only the names inside it follow.
@@ -86,7 +87,7 @@ test("Starship renames the six everywhere, prompts included, and leaves ids and 
   // The old names appear once, in the line that says who they are now.
   const once = me.split("\n").filter((l) => /Quartermaster|Scout|Scribe|Artificer|Warden/.test(l));
   assert.equal(once.length, 1);
-  assert.match(once[0], /earlier names: the Quartermaster is the Commander, the Scout is the Navigator, the Scribe is the Comms Officer, the Artificer is the Engineer, the Warden is the Security Chief, the Wizard is the Test Pilot\./);
+  assert.match(once[0], /earlier names: the Quartermaster is the Commander, the Scout is the Navigator, the Scribe is the Comms Officer, the Artificer is the Engineer, the Warden is the Security Chief, the Wizard is the Test Pilot, the Surveyor is the Chief Engineer\./);
 
   // The roster and the Quartermaster's own prompt follow, without a restart.
   assert.deepEqual([ROSTER.scout.name, ROSTER.scout.emoji, ROSTER.warden.name], ["Navigator", "🔭", "Security Chief"]);
@@ -131,8 +132,8 @@ test("crew members you added keep their names, and win when a pack would take on
   assert.match(ROSTER.testrunner.persona, /briefed by the Commander/, "the camp's own rules use the names in use");
   assert.match(crew.identityBlock("testrunner"), /^- 🧪 Test Runner \(you\): Testing: runs the tests\.$/m);
 
-  // Someone you added before packs existed who is already called what a pack calls one of the six:
-  // yours keeps the name and the handle, and that one of the six keeps their Guild name.
+  // Someone you added before packs existed who is already called what a pack calls one of the seven:
+  // yours keeps the name and the handle, and that one of the seven keeps their Guild name.
   writeFileSync(crew.CREW_PATH, JSON.stringify({ crew: [{ name: "Navigator", role: "Steers the release train.", aliases: "comms" }] }));
   crew.loadCrew();
   assert.equal(crew.CREW.navigator?.name, "Navigator", "still there");
@@ -167,7 +168,7 @@ test("the choice is kept in camp/settings.json, and going back to the Guild rest
   assert.deepEqual(crew.CREW.scout.aliases.slice(0, 2), ["research", "researcher"]);
 });
 
-test("packs say what the page needs: names for all six, the nouns, and a palette that exists", () => {
+test("packs say what the page needs: names for all seven, the nouns, and a palette that exists", () => {
   assert.deepEqual(PACKS.map((p) => p.id), ["guild", "starship", "newsroom", "studio", "lab", "pirate", "winter", "halloween", "newyear", "spring", "autumn", "arcade"]);
   for (const p of PACKS) {
     assert.deepEqual(Object.keys(p.crew), [...crew.BUILT_IN], p.id);
@@ -240,7 +241,7 @@ const PIRATES = {
   words: { crew: "hands", quest: "errand", quests: "errands", camp: "ship", expedition: "voyage" },
   place: "the good ship Mae", palette: "harbor",
 };
-// The same pack with some of it changed: other names for some of the six, or anything else.
+// The same pack with some of it changed: other names for some of the seven, or anything else.
 const pirates = (names: Record<string, string | { name: string; short?: string[] }> = {}, more: object = {}) => ({
   ...PIRATES, ...more,
   crew: { ...PIRATES.crew, ...Object.fromEntries(Object.entries(names).map(([who, n]) => [who, { emoji: (PIRATES.crew as Record<string, { emoji: string }>)[who].emoji, ...(typeof n === "string" ? { name: n } : n) }])) },
@@ -271,7 +272,7 @@ test("a pack of your own in camp/packs.json is read at start, after the six the 
   assert.deepEqual(crew.packsLeftOut(), []);
 
   crew.setPack("pirates");
-  assert.deepEqual(crew.BUILT_IN.map((id) => [crew.CREW[id].name, crew.CREW[id].emoji]), [["Captain", "🦜"], ["Lookout", "🔭"], ["Chronicler", "📜"], ["Shipwright", "🪚"], ["Bosun", "⚓"], ["Wizard", "🪄"]], "a pack that leaves one out gives them the Guild's name");
+  assert.deepEqual(crew.BUILT_IN.map((id) => [crew.CREW[id].name, crew.CREW[id].emoji]), [["Captain", "🦜"], ["Lookout", "🔭"], ["Chronicler", "📜"], ["Shipwright", "🪚"], ["Bosun", "⚓"], ["Wizard", "🪄"], ["Surveyor", "📐"]], "a pack that leaves one out gives them the Guild's name");
   // The prompts use its names and its place, and none of the Guild's.
   assert.match(crew.identityBlock("scout"), /^You are the Lookout 🔭 of the good ship Mae\.$/m);
   assert.match(crew.identityBlock("artificer"), /open-ended research \(the Lookout\), planning \(the Captain\)/);
@@ -302,7 +303,7 @@ test("a pack that can't be worn is left out with a reason, and never stops the c
   const said = logged(() => fresh({ packs: [
     pirates({ scribe: "Navigator" }, { id: "mutiny", name: "Mutiny" }),   // Starship's name for the Scout
     { id: "pirates", ...PIRATES },
-    { name: "Half", crew: { scout: { name: "Rover" } } },                // five of the six have no name
+    { name: "Half", crew: { scout: { name: "Rover" } } },                // only the Scout is named
     "not a pack at all",
   ] }));
   assert.deepEqual(PACKS.map((p) => p.id), [...BUILT_IN_PACKS, "pirates"], "the good one is there");
@@ -320,7 +321,7 @@ test("a pack that can't be worn is left out with a reason, and never stops the c
   assert.equal(crew.activePack().id, "guild");
   assert.equal(prompts(), asWritten);
   // Saving another pack keeps what you wrote by hand, to be fixed, rather than deleting it.
-  crew.addPack(pirates({ quartermaster: "Skipper", scout: "Spotter", scribe: "Purser", artificer: "Carpenter", warden: "Gunner" }, { name: "Second Ship" }));
+  crew.addPack(pirates({ quartermaster: "Skipper", scout: "Spotter", scribe: "Purser", artificer: "Joiner", warden: "Gunner" }, { name: "Second Ship" }));
   assert.deepEqual(packsFile().packs.map((p) => p?.id ?? p?.name ?? p), ["pirates", "second-ship", "mutiny", "Half", "not a pack at all"]);
   assert.equal(packsFile().packs[0].custom, undefined, "the file says nothing the camp works out itself");
 
@@ -338,7 +339,7 @@ test("what's wrong with a pack is said in words you can act on: names, clashes a
   crew.addMember({ name: "Cartographer", role: "Maps: draws them." });
   const refused = (input: object, why: RegExp | string) => assert.throws(() => crew.addPack(input), (e: Error) => (typeof why === "string" ? e.message === why : why.test(e.message)) || assert.fail(`said: ${e.message}`));
 
-  // Every one of the six it names needs a name, and one that can be typed after @.
+  // Every one of the crew it has to name needs a name, and one that can be typed after @.
   refused({ ...PIRATES, crew: { ...PIRATES.crew, warden: { name: "  ", emoji: "⚓" } } }, "The Warden needs a name in this pack.");
   refused({ ...PIRATES, crew: { quartermaster: PIRATES.crew.quartermaster } }, "The Scout needs a name in this pack.");
   refused(pirates({ scout: "7 of 9" }), /^The Scout can't be called "7 of 9": a name starts with a letter/);

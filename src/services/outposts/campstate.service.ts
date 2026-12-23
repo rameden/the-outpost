@@ -256,7 +256,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       };
     }),
     // The theme pack that's on, and every pack there is: the page needs the others' names for the
-    // six too, to know whose an old name in the history is.
+    // seven too, to know whose an old name in the history is.
     pack: activePack().id,
     packs: PACKS,
     // Packs of yours in camp/packs.json that didn't pass the check, and why (Settings says so), and

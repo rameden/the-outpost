@@ -67,7 +67,7 @@ export type ComposerHandle = {
 // A row of the @ or / list: a crew member (by their mark), a project file or folder, a command (its / is the list's),
 // or a model for one of /parallel's seats (bare: it goes in after the seat's colon as it is, with no @).
 type MentionItem = { value: string; label: string; hint: string; icon?: "file" | "folder"; crew?: string; bare?: true };
-const CREW_IDS = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard"];
+const CREW_IDS = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor"];
 type Mention = { items: MentionItem[]; index: number; start: number };
 
 // The @word the caret is in, if any: crew at the start of a message and among /parallel's seats

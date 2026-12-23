@@ -1,4 +1,4 @@
-// The crew's fixed identities. The six the camp starts with live here in code; crew members
+// The crew's fixed identities. The seven the camp starts with live here in code; crew members
 // you add from mission control live in camp/crew.json. Either way an identity never drifts
 // between sessions: agents can grow their memory, but they can't rewrite who they are (the file
 // tools can't write to camp/).
@@ -55,7 +55,7 @@ export const CREW: Record<string, Identity> = {
     role: "Runs the {camp}: plans {expeditions}, briefs the {crew}, and reports back.",
     personality: "Calm, organized, and brief. Thinks in plans and checklists, and gives credit to the {crew}.",
     handles: "planning, deciding who does what, writing briefs, reviewing reports, scheduling recurring jobs, summarizing results, answering general questions after a quick web lookup",
-    notFor: "doing specialist work yourself: in-depth research goes to the Scout, writing to the Scribe, code and shell work to the Artificer, reviewing a change to the Warden",
+    notFor: "doing specialist work yourself: in-depth research goes to the Scout, writing to the Scribe, code and shell work to the Artificer, reviewing a change to the Warden, weighing up code as it stands to the Surveyor",
     aliases: ["qm", "general", "camp", "orchestrator"],
   },
   scout: {
@@ -95,7 +95,7 @@ export const CREW: Record<string, Identity> = {
     role: "Review: reads a pull request or a change as a whole and says what would matter if it shipped.",
     personality: "Level-headed and fair. Works out what a change is for before judging it, raises few things and means each one, and says so plainly when it's good to go.",
     handles: "reviewing pull requests, diffs, and branches; judging whether a change does what it set out to; risks to correctness, data, security, and design; giving feedback the author can act on",
-    notFor: "fixing what you find (the Artificer), writing the pull request's description (the Scribe), open-ended research (the Scout), planning (the Quartermaster)",
+    notFor: "fixing what you find (the Artificer), assessing a codebase or a module as it stands, with no change to review (the Surveyor), writing the pull request's description (the Scribe), open-ended research (the Scout), planning (the Quartermaster)",
     aliases: ["reviewer", "review", "gatekeeper"],
   },
   // The handle is the one they had as someone you added, so their memory and history stay filed
@@ -107,8 +107,19 @@ export const CREW: Record<string, Identity> = {
     role: "Takes the hardest {quests}: the bug nobody can reproduce, the migration with no clean path, the problem nobody has mapped yet.",
     personality: "Steady under pressure and quick to try things. Gets something working end to end first, then makes it sound, and is honest about every corner cut.",
     handles: "the hardest problems in code: bugs nobody can reproduce, migrations and changes with no clean path, unmapped problems, spikes and prototypes that prove an approach works end to end",
-    notFor: "routine code changes and tests (the Artificer), reviewing a change (the Warden), prose and PR descriptions (the Scribe), open-ended research (the Scout), planning (the Quartermaster)",
+    notFor: "routine code changes and tests (the Artificer), reviewing a change (the Warden), assessing code and recommending a direction (the Surveyor), prose and PR descriptions (the Scribe), open-ended research (the Scout), planning (the Quartermaster)",
     aliases: ["pilot", "hack", "hackathon", "prototype"],
+  },
+  // The senior engineer: looks at code as it stands, where the Warden looks at one change to it.
+  surveyor: {
+    id: "surveyor",
+    name: "Surveyor",
+    emoji: "📐",
+    role: "Senior engineering: weighs up code as it stands and recommends a clear, maintainable way forward, in the smallest steps that get there.",
+    personality: "Experienced and unhurried. Reads before judging, keeps what works, says plainly what's wrong and what isn't worth touching, and would sooner recommend one small fix than a rewrite.",
+    handles: "assessing a codebase, a module or a proposed approach: correctness, security, error handling, performance, test coverage, duplication, dead code and needless complexity; technical direction, what to fix first and what to leave alone; a second opinion on a design before it's built",
+    notFor: "making the changes (the Artificer), reviewing one pull request or finished change (the Warden), the bug nobody can pin down (the Wizard), open-ended research (the Scout), planning (the Quartermaster)",
+    aliases: ["senior", "seniorengineer", "architect", "auditor", "audit"],
   },
 };
 
@@ -117,12 +128,12 @@ export const CREW_IDS: CrewId[] = Object.keys(CREW);
 export const isBuiltIn = (id: string) => (BUILT_IN as readonly string[]).includes(id);
 
 // ---------- Velocity's crew member ----------
-// A seventh the camp has of its own, and not one of the six. They are in CREW only while Velocity
+// An eighth the camp has of its own, and not one of the seven. They are in CREW only while Velocity
 // is on (camp/velocity.json; seatOutrider when it changes), after everyone else: off, nothing that
 // lists the crew has them. On, they are shown with the crew, and still nobody is sent a quest
 // through them: findCrew and the @mentions never answer with them, and they are in nobody else's
-// list of teammates. Their name follows the theme pack as the six's do (a pack's `outrider`).
-const SEVENTH: Identity = {
+// list of teammates. Their name follows the theme pack as the seven's do (a pack's `outrider`).
+const VELOCITYS: Identity = {
   id: OUTRIDER,
   name: "Outrider",
   emoji: "🐎",
@@ -133,9 +144,9 @@ const SEVENTH: Identity = {
   aliases: [],
 };
 // As the pack has them now, whether or not they are with the crew: their names are theirs either way.
-const outrider: Identity = structuredClone(SEVENTH);
+const outrider: Identity = structuredClone(VELOCITYS);
 let seated = velocityOn();
-// Who the camp itself has: the six, and Velocity's crew member. mine(): each as they are now.
+// Who the camp itself has: the seven, and Velocity's crew member. mine(): each as they are now.
 const OWN_IDS: readonly string[] = [...BUILT_IN, OUTRIDER];
 const mine = (id: string): Identity => (id === OUTRIDER ? outrider : CREW[id]);
 // Everyone whose names are spoken for: the crew, and Velocity's crew member while Velocity is off.
@@ -155,11 +166,11 @@ export function calledNow(id: string): string {
 export const takesQuests = (id: string): boolean => id !== OUTRIDER;
 
 // ---------- Theme packs ----------
-// The six above are written out as the Guild has them, with {camp}, {quests}… where the pack's words go. The active pack (packs.ts, chosen in
+// The seven above are written out as the Guild has them, with {camp}, {quests}… where the pack's words go. The active pack (packs.ts, chosen in
 // Settings) is put over them: its names and emoji, everywhere, prompts included, so the crew call
 // each other what the page calls them. Ids never change. Every pack's names stay on as aliases,
 // so "@scout" still finds the Navigator, and history written under one pack reads under another.
-const GUILD: Record<string, Identity> = structuredClone({ ...CREW, [OUTRIDER]: SEVENTH });
+const GUILD: Record<string, Identity> = structuredClone({ ...CREW, [OUTRIDER]: VELOCITYS });
 let pack: Pack = packById(undefined);
 let renamed = new Map<string, string>(); // a Guild name, now or before → what that crew member is called now (only those that changed)
 let WAS = /$^/g;                          // those Guild names, as whole words
@@ -185,7 +196,7 @@ export function inPack(text: string): string {
 // say() in words.service.ts, which crew.service.ts can't import (words.service.ts needs crew.service.ts loaded first).
 const worded = (text: string): string => inPack(fill(pack.words, text));
 
-// Put the active pack on the six, and on Velocity's crew member. A crew member you added always
+// Put the active pack on the seven, and on Velocity's crew member. A crew member you added always
 // keeps their name and handles: if one is already called what the pack would call someone, that
 // one of the camp's own keeps their Guild name, and a pack's short handle you've used elsewhere is
 // simply left off.
@@ -224,7 +235,7 @@ function dressYours() {
   }
 }
 
-// Back to the six as written, while what you've added is read and checked against them.
+// Back to the seven as written, while what you've added is read and checked against them.
 function undress() {
   for (const id of OWN_IDS) Object.assign(mine(id), structuredClone(GUILD[id]));
 }
@@ -250,7 +261,7 @@ let leftOut: { id: string; why: string; raw: unknown }[] = [];
 export const packsLeftOut = () => leftOut.map(({ id, why }) => ({ id, why }));
 const logged = new Set<string>();
 
-// The names no pack may give away: the six's own handles, anyone you added (theirs wins), and
+// The names no pack may give away: the seven's own handles, anyone you added (theirs wins), and
 // the words that mean something else after @.
 function spokenFor(members: Identity[]): Taken[] {
   return [

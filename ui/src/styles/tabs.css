@@ -39,6 +39,7 @@
 .c-artificer { --c: var(--c-artificer); }
 .c-warden { --c: var(--c-warden); }
 .c-wizard { --c: var(--c-wizard); }
+.c-surveyor { --c: var(--c-surveyor); }
 .c-outrider { --c: var(--c-outrider); } /* Velocity's crew member, with the crew while Velocity is on */
 /* Crew members you added pick one of these (each a token too, for the swatches in the crew dialog). */
 :root { --c-x-teal: #3c8f9f; --c-x-rose: #c2577a; --c-x-blue: #4a7fd6; --c-x-gold: #b8902a; --c-x-green: #4f9a6a; --c-x-violet: #8a6fd6; --c-x-slate: #7d8794; }

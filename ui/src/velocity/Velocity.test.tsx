@@ -214,7 +214,7 @@ test("the ring is the pack's own Outrider: each pack the camp comes with draws t
   wearPack(undefined);
 });
 
-test("the bar says the seventh's name the way the server's lines do: \"Turbo\", not \"the Turbo\"", () => {
+test("the bar says the eighth's name the way the server's lines do: \"Turbo\", not \"the Turbo\"", () => {
   const turbo = S(true);
   turbo.velocity = { ...turbo.velocity!, crew: { id: "outrider", name: "Turbo", called: "Turbo", emoji: "" } };
   show(turbo);

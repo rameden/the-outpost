@@ -23,7 +23,7 @@ import { About } from "./About.tsx";
 
 import { w, a as an, atCamp } from "../utils/words.ts";
 export type AgentTab = "chat" | "runs" | "memory" | "outputs" | "about";
-// The colour a part draws them in: their own if they're one of the six, and otherwise the class of a
+// The colour a part draws them in: their own if they're one of the seven, and otherwise the class of a
 // member you added (cClass), which the drawer and their bubbles carry.
 const TABS: [AgentTab, string][] = [["chat", "Chat"], ["runs", "Runs"], ["memory", "Memory"], ["outputs", "Outputs"], ["about", "About"]];
 const sourceLabel = (source: string): string | undefined => ({ user: "You", direct: "You", discord: "You (Discord)", brief: `${leadName()}'s brief`, job: "Scheduled job" } as Record<string, string>)[source];

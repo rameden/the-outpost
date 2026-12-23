@@ -60,9 +60,9 @@ test("Appearance has a theme pack row above the colours: it says the crew is ren
   const row = rowOf("Theme pack");
   expect(row.compareDocumentPosition(rowOf("Colours")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(row.textContent).toMatch(/and for the crew too/);
-  // The six are shown by the marks drawn for the pack, one each.
-  expect(row.querySelectorAll(".look-now .look-crew svg.avatar-mark").length).toBe(6);
-  expect(row.querySelector(".look-now")?.textContent).toBe("GuildQuartermaster, Scout, Artificer, Scribe, Warden, WizardChange");
+  // The seven are shown by the marks drawn for the pack, one each.
+  expect(row.querySelectorAll(".look-now .look-crew svg.avatar-mark").length).toBe(7);
+  expect(row.querySelector(".look-now")?.textContent).toBe("GuildQuartermaster, Scout, Artificer, Scribe, Warden, Wizard, SurveyorChange");
   // The sheet: the everyday packs, then the ones that bring a decoration, then a place for yours.
   const sheet = open("theme pack");
   expect(within(sheet).getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(["Everyday", "With a decoration", "Your own"]);
@@ -108,7 +108,7 @@ test("the theme pack sheet makes packs of your own: New pack… opens the dialog
   const { PACKS } = await import("../../../src/shared/packs.ts");
   const pirates = {
     id: "pirates", name: "Pirates", about: "A ship and her hands.", custom: true, palette: "moss",
-    crew: { quartermaster: { name: "Captain", emoji: "🦜" }, scout: { name: "Lookout", emoji: "🔭" }, scribe: { name: "Chronicler", emoji: "📜" }, artificer: { name: "Shipwright", emoji: "🪚" }, warden: { name: "Bosun", emoji: "⚓" }, wizard: { name: "Sea Witch", emoji: "🌊" } },
+    crew: { quartermaster: { name: "Captain", emoji: "🦜" }, scout: { name: "Lookout", emoji: "🔭" }, scribe: { name: "Chronicler", emoji: "📜" }, artificer: { name: "Shipwright", emoji: "🪚" }, warden: { name: "Bosun", emoji: "⚓" }, wizard: { name: "Sea Witch", emoji: "🌊" }, surveyor: { name: "Sailmaker", emoji: "🧵" } },
     words: { crew: "hands", quest: "errand", quests: "errands", camp: "ship", expedition: "voyage" }, place: "the good ship Mae",
   };
   const S = { ...camp(), pack: "guild", packs: [...PACKS, pirates], packsLeftOut: [{ id: "mutiny", why: "The Scout needs a name in this pack." }] } as unknown as CampState;
@@ -119,7 +119,7 @@ test("the theme pack sheet makes packs of your own: New pack… opens the dialog
   // Yours has a group of its own, with a pencil beside it and New pack… after it; the camp's have none.
   let sheet = open("theme pack");
   const mine = within(sheet).getByRole("group", { name: "Your own" });
-  expect([...mine.querySelectorAll(".look-card")].map((b) => b.textContent)).toEqual(["🦜🔭🪚📜⚓🌊PiratesCaptain, Lookout, Shipwright, Chronicler, Bosun, Sea Witch", "New pack…"]);
+  expect([...mine.querySelectorAll(".look-card")].map((b) => b.textContent)).toEqual(["🦜🔭🪚📜⚓🌊🧵PiratesCaptain, Lookout, Shipwright, Chronicler, Bosun, Sea Witch, Sailmaker", "New pack…"]);
   expect(within(sheet).getAllByRole("button", { name: /^Edit the / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Edit the Pirates pack"]);
   expect(within(mine).getByRole("button", { name: /^Pirates/ }).title).toBe("A ship and her hands.");
 

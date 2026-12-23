@@ -1,6 +1,6 @@
 // One aligned row of the log: time, who, what, how it stands, how long it took, and a mark. It is
 // the catalog's QuestRow; this says who went in the pack's name for them and in their colour (one
-// of the six by name, someone you added by their own colour class). A row that opens is a button
+// of the seven by name, someone you added by their own colour class). A row that opens is a button
 // that says whether it's open; one that can't (a step nobody has been sent on, the run's total) is
 // plain.
 
