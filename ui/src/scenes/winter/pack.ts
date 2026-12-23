@@ -1,7 +1,8 @@
 // Winter's scene (scene.ts says what a pack is): snow that settles into mounds with two snow forts
 // in them, a cap of it on the top bar, the elves (visitors/elves.ts) who shovel it, build an igloo
 // camp in it (Igloo.tsx; utils/igloo.ts is its shape) and get up to one thing after another until a
-// housewarming brings the igloo down and they build it again. The igloo, the toboggan run and the tree
+// housewarming brings the igloo down and they build it again. A bank of it lies on the Composer's
+// box too, for the pointer to roll into a snowball (Bank.tsx). The igloo, the toboggan run and the tree
 // raising each come round once every 5 to 10 minutes; the rest as they're picked.
 import { BUILD, FLAG_COLUMN, IGLOO, IGLOO_COLUMNS, IGLOO_HOLDS, WINDOWS, WINDOW_TALL, iglooBase, iglooSpot, roofRow, wantsBuild } from "../../utils/igloo.ts";
 import { snowDepth } from "../../utils/snowdrift.ts";
@@ -37,6 +38,7 @@ export const WINTER: Pack = {
   clearJob: "shovel",
   depth: snowDepth,
   cap: true,
+  bank: { kept: "camp-snowbank", rows: [4, 8], ball: 7 },
   words: {
     what: "snow",
     clear: "Clear", clearing: "Clearing…", clearTitle: "Clear: call the elves out to shovel the snow away", clearingTitle: "The elves are out clearing the snow",

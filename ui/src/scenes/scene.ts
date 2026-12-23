@@ -15,6 +15,12 @@ import type { Cast, Look } from "../visitors/visit.ts";
 
 export const PX = 3; // page px to one of the drift's pixels (and a visitor's)
 
+// How what's kicked up off a bank flies (page px a ms): the fastest it leaves upward, how much of the
+// pointer's own speed it goes along with, the fastest it comes down, and how far it sways side to
+// side on the way (page px). What's light flutters down; what's hard (Halloween's sweets) says
+// `bounce`: how much of its speed it comes back up with where it lands, till it's too slow to.
+export interface Kick { up: number; along: number; sink: number; sway: number; bounce?: number }
+
 // What the visitors have built, while it stands (a pack's Build is its shape).
 export interface BuildAt {
   left: number; right: number;   // its sides
@@ -125,6 +131,11 @@ export interface Pack {
   // into piles, a heap each `load` pixels they gather (drift.ts), rather than taking it away (Autumn's
   // leaves). The top bar's first button gathers what's lying; the second takes piles and all.
   gathers?: { rows: number; load: number };
+  // A bank of it on the top edge of the Composer's box as well (Bank.tsx), apart from the drift: where
+  // it's kept, how deep it may get (in its pixels: on the first day of the season and on the last),
+  // and what the pointer going along through it does. Snow is rolled into a ball (`ball`: its radius
+  // at its biggest); the rest is kicked up, to come down a little way on (`kick`: how).
+  bank?: { kept: string; rows: readonly [number, number] } & ({ ball: number } | { kick: Kick });
   goes?: "fade" | "blow";        // how the top bar's second button takes it away: fading where it lies (as unless said: Winter's melts), or blown off the window's right edge
   words: {                       // the top bar's buttons: their names, and what they say while at it and when there's nothing to do
     what: string;                // what's in the drift ("snow")

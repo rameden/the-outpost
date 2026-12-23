@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { api } from "../services/api.service.ts";
-import { decorAmbient, decorPiles, garland, showMeter, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, decorBank, decorPiles, garland, showMeter, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { GARLANDS } from "../utils/garlands.ts";
 import { GarlandIcon } from "../components/GarlandIcon.tsx";
 import { PALETTES, choosePack, modeNow, seasonChoice, seasonNow, setMode, setPalette, setSeason, useLook, type Look, type Mode, type PaletteId, type SeasonChoice, type Side } from "../stores/themes.store.ts";
@@ -75,10 +75,10 @@ function GarlandPick({ season, name }: { season: SeasonId; name: string }) {
 }
 
 // How a decoration shows, under its cards in the sheet while one is on: how much of it, whether
-// anything piles up along the bottom, and its visitors (while it isn't ambient). Each is the same
+// anything piles up along the bottom or on the message box, and its visitors (while it isn't ambient). Each is the same
 // for every decoration, and kept in this browser.
 function DecorOptions() {
-  const ambient = decorAmbient.use(), piles = decorPiles.use();
+  const ambient = decorAmbient.use(), piles = decorPiles.use(), banked = decorBank.use();
   const pace = visitorPace.use(), many = visitorsAtOnce.use();
   const paceName = VISIT_PACES[pace]?.name ?? "Never";
   return (
@@ -92,6 +92,10 @@ function DecorOptions() {
       <div className="look-option">
         <span className="look-option-text"><b>Piles along the bottom</b><small>The snow, leaves, petals, confetti or blocks that build up along the bottom of the window, and the scene the visitors build and play in. Off keeps the bottom clear; what falls, the lights and the visitors stay.</small></span>
         <Toggle kind="switch" label={piles ? "On" : "Off"} checked={piles} aria-label="Piles along the bottom" onChange={(ev) => decorPiles.set(ev.target.checked)} />
+      </div>
+      <div className="look-option">
+        <span className="look-option-text"><b>Piles on the message box</b><small>The snow, leaves, petals, sweets or confetti also builds up along the top of the message box, and moving the pointer along through it moves it: snow rolls into a snowball that sinks back when it's left, and the rest is kicked up and comes down a little way on. Pushed off either end of the box it's gone. It takes no clicks, and shows only while nothing else sits on the box. Off keeps the box clear.</small></span>
+        <Toggle kind="switch" label={banked ? "On" : "Off"} checked={banked} aria-label="Piles on the message box" onChange={(ev) => decorBank.set(ev.target.checked)} />
       </div>
       {!ambient && (
         <div className="look-option">

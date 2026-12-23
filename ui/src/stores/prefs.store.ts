@@ -56,6 +56,11 @@ export const decorAmbient = flag("camp-decor-ambient", false);
 // turn it off; the falling, the lights and the visitors stay as they are.
 export const decorPiles = flag("camp-decor-piles", true);
 
+// A bank of it on the top edge of the message box too, where the decoration's scene has one
+// (scenes/Bank.tsx: Winter's snow, which the pointer rolls into a snowball). On until you turn it
+// off; apart from what piles up along the bottom.
+export const decorBank = flag("camp-decor-bank", true);
+
 // What each decoration hangs under the top bar (utils/garlands.ts has the choices): what you chose
 // for it, or its own until you choose. Kept per decoration.
 const garlandKey = (season: string) => `camp-garland-${season}`;

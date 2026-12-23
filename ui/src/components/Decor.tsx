@@ -33,7 +33,7 @@ import { Suspense, useEffect, useRef, useState, type CSSProperties } from "react
 import { createPortal } from "react-dom";
 import { Finds } from "../finds/Finds.tsx";
 import { MOMENT, RUN_DONE } from "../services/bus.service.ts";
-import { decorAmbient, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
+import { decorAmbient, decorBank, decorPiles, garland, visitorPace, visitorsAtOnce } from "../stores/prefs.store.ts";
 import { BULB_GAP, HollyLights, LOOKS, STATUS, Strip, isStrip, twinkleTiming, workingLine } from "./Garlands.tsx";
 export { twinkleTiming, workingLine } from "./Garlands.tsx";
 import { motionOK } from "../utils/motion.ts";
@@ -50,6 +50,7 @@ import { MIDNIGHT } from "../visitors/midnight.ts";
 import { Midnight } from "../visitors/Midnight.tsx";
 import { Visitors } from "../visitors/Visitors.tsx";
 import { Ground } from "../scenes/Ground.tsx";
+import { Bank } from "../scenes/Bank.tsx";
 import { usePack } from "../scenes/packs.ts";
 import { lazyView } from "../services/build.service.ts";
 import { Pumpkins } from "../visitors/Pumpkins.tsx";
@@ -84,6 +85,7 @@ export function Decor({ season, working = [], finished }: { season: string | nul
   const pace = visitorPace.use(), many = visitorsAtOnce.use(); // (Settings → Appearance)
   const ambient = decorAmbient.use(); // the falling, the lights and the piles, nobody about (Settings → Appearance)
   const piles = decorPiles.use(); // what builds up along the bottom, and the scene in it (Settings → Appearance)
+  const banked = decorBank.use(); // a bank of it on the message box, for the pointer to roll (Settings → Appearance)
   const hung = garland.use(s ? s.id : null); // what hangs under the top bar (utils/garlands.ts; Settings → Appearance)
   const scene = usePack(s ? s.id : null); // a scene along the bottom (scenes/packs.ts), once it's loaded
   // How far what's hung reaches below the top bar, told to the page as --rail-drop so the crew bar
@@ -105,6 +107,7 @@ export function Decor({ season, working = [], finished }: { season: string | nul
       {hung === "garland" && <HollyLights working={working} />}
       {isStrip(hung) && <Strip kind={hung} working={working} />}
       {scene && piles && <Ground pack={scene} busy={working.length} visitors={!!visitors && !less && pace > 0} still={less} />}
+      {scene?.bank && banked && <Bank pack={scene} busy={working.length} still={less} />}
       {s.id === "arcade" && !less && piles && <Suspense fallback={null}><Stack busy={working.length} /></Suspense>}
       {s.id === "halloween" && !ambient && <Pumpkins finished={finished} />}
       {visitors && !less && pace > 0 && <Visitors cast={CASTS[visitors]} pace={pace} many={many} />}
