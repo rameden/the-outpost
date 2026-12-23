@@ -81,7 +81,7 @@ export type UpdateResult = { status: UpdateStatus; did: string[]; appAgain?: str
 export class WorkGoing extends Error {
   readonly going: Going[];
   constructor(going: Going[]) {
-    super(`${goingLine(going)}, so nothing was updated.`);
+    super(`${goingLine(going)}. Nothing was updated.`);
     this.going = going;
   }
 }

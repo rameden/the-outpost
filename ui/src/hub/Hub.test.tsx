@@ -567,7 +567,7 @@ describe("the star chart's Updates", () => {
     const calls = serve([outpost({ running: true, ours: true })], {
       "/api/update": (body) => !body ? waiting()
         : (body as { anyway?: boolean }).anyway ? { json: { did: ["Moved main forward 1 commit, to origin/main."], status: status({ head: "bbbbbbbbbbbb", restart: true }) } }
-        : { status: 409, json: { error: "A run is going in Mae, so nothing was updated.", going: [{ name: "Mae", running: 1, queued: 0 }, { name: "Lab", running: 0, queued: 0, unsure: true }] } },
+        : { status: 409, json: { error: "A run is going in Mae. Nothing was updated.", going: [{ name: "Mae", running: 1, queued: 0 }, { name: "Lab", running: 0, queued: 0, unsure: true }] } },
       "/api/update?fresh=1": waiting,
       "/api/quitting": () => ({ json: { stops: [{ name: "Mae", runs: 1 }] } }),
     });

@@ -375,7 +375,7 @@ test("with work going an update says what's going and moves nothing, until it's 
   const refused = (e: unknown) => {
     assert.ok(e instanceof WorkGoing);
     assert.deepEqual(e.going, going);
-    assert.equal(e.message, "A run is going in Mae. What's going in Lab can't be read, so nothing was updated.");
+    assert.equal(e.message, "A run is going in Mae. What's going in Lab can't be read. Nothing was updated.");
     return true;
   };
   await assert.rejects(u.apply(), refused);
