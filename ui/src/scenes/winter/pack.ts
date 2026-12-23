@@ -38,7 +38,7 @@ export const WINTER: Pack = {
   clearJob: "shovel",
   depth: snowDepth,
   cap: true,
-  bank: { kept: "camp-snowbank", rows: [2, 6], ball: 6 },
+  bank: { kept: "camp-snowbank", rows: [4, 8], ball: 7 },
   words: {
     what: "snow",
     clear: "Clear", clearing: "Clearing…", clearTitle: "Clear: call the elves out to shovel the snow away", clearingTitle: "The elves are out clearing the snow",

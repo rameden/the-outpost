@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ""; localStorage.clear(); });
 
-const caps = bankCaps(COLUMNS, 6), whole = caps.reduce((a, b) => a + b, 0);
+const caps = bankCaps(COLUMNS, 8), whole = caps.reduce((a, b) => a + b, 0);
 const canvas = () => document.querySelector<HTMLCanvasElement>("canvas.scene-bank");
 let clock = 0; // ms since the test began (the bank's drawn at its start, and kept every five seconds from then)
 const pass = (ms: number) => { clock += ms; act(() => { vi.advanceTimersByTime(ms); }); };
@@ -38,8 +38,8 @@ const listening = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filt
 // The bank as it's kept (every five seconds, a ball that's out not counted): each column's depth.
 const keptNow = () => (JSON.parse(localStorage.getItem(KEPT)!) as { h: number[] }).h;
 const total = () => keptNow().reduce((a, b) => a + b, 0);
-// Whether a stretch of it is as good as bare (a pixel here and there may have fallen on it since: it was three deep at least).
-const bare = (from: number, to: number) => keptNow().slice(from, to).reduce((a, b) => a + b, 0) <= (to - from) / 4;
+// Whether a stretch of it is as good as bare (a pixel here and there may have fallen on it since: it was four deep at least).
+const bare = (from: number, to: number) => keptNow().slice(from, to).reduce((a, b) => a + b, 0) <= to - from;
 // The pointer at x on the page, y px over the box's top edge, over `over` (the page itself unless said).
 function point(x: number, y: number, o: { buttons?: number; type?: string; over?: EventTarget } = {}) {
   const ev = new MouseEvent("pointermove", { clientX: x, clientY: TOP - y, buttons: o.buttons ?? 0, bubbles: true });
@@ -57,7 +57,7 @@ test("it lies along the top edge of the message box, takes no part in the page, 
   const c = canvas()!;
   expect([c.getAttribute("aria-hidden"), c.dataset.scene]).toEqual(["true", "winter"]);
   // Over the edge by a ball's height, with room at each end for one going off it.
-  expect([c.style.display, c.style.left, c.style.top, c.style.width]).toEqual(["block", "140px", "561px", "720px"]);
+  expect([c.style.display, c.style.left, c.style.top, c.style.width]).toEqual(["block", "140px", "555px", "720px"]);
   expect(fills).toHaveBeenCalled();
 });
 
@@ -161,7 +161,7 @@ test("rolled to the end of the box the ball goes on off it, and its snow with it
   fills.mockClear();
   pass(6_000);
   const left = keptNow();
-  expect(left.slice(144, 200).reduce((a, b) => a + b, 0)).toBeLessThan(20); // (a little has fallen there since)
+  expect(left.slice(144, 196).reduce((a, b) => a + b, 0)).toBeLessThan(caps.slice(144, 196).reduce((a, b) => a + b, 0) / 2); // (a little has fallen there since)
   expect(total()).toBeLessThan(whole - 150);
 });
 

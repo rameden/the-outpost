@@ -1,10 +1,10 @@
 // A bank of snow on the top edge of the Composer's box (a pack that has one says so: Pack.bank;
 // Winter's does), which the pointer rolls into a snowball (touch.ts has the rules). What falls settles
-// along the box's top edge a pixel at a time, faster while the crew are at work, as deep as the day of
-// the season allows, and is kept between reloads. A pointer going along through it gathers what it
-// passes into a ball that grows and leaves the edge bare behind it, to fill again as more falls. Left
-// alone a few seconds the ball sinks back into the bank where it stands; rolled to either end of the
-// box it drops off the corner and breaks up.
+// along the box's top edge a pixel at a time, quicker than on the drift and faster still while the
+// crew are at work, as deep as the day of the season allows, and is kept between reloads. A pointer
+// going along through it gathers what it passes into a ball that grows and leaves the edge bare
+// behind it, to fill again as more falls. Left alone a few seconds the ball sinks back into the bank
+// where it stands; rolled to either end of the box it drops off the corner and breaks up.
 //
 // It's a thing of its own: the drift along the bottom of the window (Ground.tsx) is neither read nor
 // changed by it. One canvas, placed over the box's top edge from where the box is measured to be, at
@@ -30,6 +30,8 @@ import "../styles/scenes.css";
 type Of = NonNullable<Pack["bank"]>;
 
 const TICK_MS = 400, STILL_TICK_MS = 30_000; // how often what falls lands (less motion: in a lump, now and then)
+const FALLS = 3;                       // it builds up this many times as fast as the drift along the bottom does: a pixel's depth all
+                                       // along the box every fifty seconds idle, every thirteen with one of the crew at work
 const SAVE_MS = 5_000;
 const LOOK_MS = 1_000;                 // the box is looked for again this often (it comes and goes with the page)
 const MOST_AWAY_MS = 600_000;          // what fell while the page was hidden, counted up to this long
@@ -259,7 +261,7 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
     if (document.hidden || !heights) return;
     const t = Date.now(), dt = Math.min(MOST_AWAY_MS, t - lastTick);
     lastTick = t;
-    owed += (fallPerSecond(heights.length, busy()) * dt) / 1000;
+    owed += (FALLS * fallPerSecond(heights.length, busy()) * dt) / 1000;
     const n = Math.floor(owed);
     owed -= n;
     if (n && fall(heights, n, caps)) { dirty = true; if (!frame) draw(); }
