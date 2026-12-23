@@ -864,6 +864,48 @@ test("OpenAI's Responses API: Sol and Terra call tools through it, with their re
   before = seen.length;
   await p.providerChat({ provider: "openai", model: "gpt-6.3-astra", system: "S", messages: [{ role: "user", content: "go" }], tools, effort: "high" });
   assert.deepEqual(seen.slice(before).map((s) => [s.path, s.body.reasoning?.effort]), [["/responses", "high"]]);
+  // The way that worked is kept on disk: after a start of the server there's no first ask to refuse.
+  const { forgetToolRoutes, toolRoutesPath } = await import("../stores/toolroutes.store.ts");
+  const kept = () => JSON.parse(readFileSync(toolRoutesPath(), "utf8"));
+  assert.deepEqual([kept()["openai:gpt-6.5-lyra"], kept()["openai:gpt-6.4-vega"], kept()["openai:gpt-6.3-astra"]], ["responses", "responses", undefined], "a model the camp already knows isn't written down");
+  forgetToolRoutes();
+  before = seen.length;
+  await lyra();
+  assert.deepEqual(seen.slice(before).map((s) => s.path), ["/responses"]);
+  // A route that failed isn't kept: the next ask starts where this one did.
+  say = () => ({ status: 400, error: conflict });
+  const mira = () => p.providerChat({ provider: "openai", model: "gpt-6.5-mira", system: "S", messages: [{ role: "user", content: "go" }], tools });
+  await assert.rejects(mira(), /conflict with the requested/);
+  assert.equal(kept()["openai:gpt-6.5-mira"], undefined);
+  // The refusal worded without the effort's name, about tools and the Responses API, counts too.
+  say = (body) => (body.input ? { text: "Done." } : { status: 400, error: "Function tools aren't available while this model reasons in Chat Completions. Use the Responses API." });
+  before = seen.length;
+  await mira();
+  await mira();
+  assert.deepEqual(seen.slice(before).map((s) => s.path), ["/chat/completions", "/responses", "/responses"]);
+  // A 400 about something else is no reason to go anywhere.
+  say = () => ({ status: 400, error: "Invalid schema for function 'read': see the Responses API guide." });
+  before = seen.length;
+  await assert.rejects(p.providerChat({ provider: "openai", model: "gpt-5", system: "S", messages: [{ role: "user", content: "go" }], tools }), /Invalid schema/);
+  assert.deepEqual(seen.slice(before).map((s) => s.path), ["/chat/completions", "/responses"], "asked once through the Responses API, whose answer stands");
+  assert.equal(kept()["openai:gpt-5"], undefined);
+  // A model served only by the Responses API has every call sent there, tools or none.
+  say = (body) => (body.input ? { text: "Done." } : { status: 404, error: "This model is only supported in v1/responses and not in v1/chat/completions." });
+  const solo = (withTools: boolean) => p.providerChat({ provider: "openai", model: "gpt-6.5-solo", system: "S", messages: [{ role: "user", content: "go" }], ...(withTools ? { tools } : {}) });
+  before = seen.length;
+  assert.equal((await solo(false)).stop_reason, "end_turn");
+  await solo(true);
+  forgetToolRoutes();
+  await solo(false);
+  assert.deepEqual(seen.slice(before).map((s) => s.path), ["/chat/completions", "/responses", "/responses", "/responses"]);
+  assert.equal(kept()["openai:gpt-6.5-solo"], "responses-only");
+  // A file that can't be read is no routes, and the next one learned is written over it.
+  writeFileSync(toolRoutesPath(), "{ not json");
+  forgetToolRoutes();
+  before = seen.length;
+  await solo(false);
+  assert.deepEqual(seen.slice(before).map((s) => s.path), ["/chat/completions", "/responses"]);
+  assert.deepEqual(kept(), { "openai:gpt-6.5-solo": "responses-only" });
   // Another provider has no Responses API: its refusal stands.
   const groqWas = stateOf("groq").connected;
   await p.connectProvider("groq", "good-key-123456");

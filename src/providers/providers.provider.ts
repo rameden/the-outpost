@@ -25,6 +25,7 @@ import { providerApproved, setProviderApproved, type Effort } from "../services/
 import { mustHaveRead, readJsonFile, readJsonOr, writeJsonAtomic } from "../utils/atomic.js";
 import { fileStamp } from "../utils/helpers.js";
 import { campFile } from "../config/paths.js";
+import { rememberToolRoute, toolRoute } from "../stores/toolroutes.store.js";
 import { registerSecret } from "../utils/redact.js";
 import { retryAfterMs } from "../utils/retryafter.js";
 import { noteFree } from "../services/run/costs.service.js";
@@ -97,10 +98,6 @@ const preset = (id: string) => PROVIDERS.find((p) => p.id === id);
 export const seesByName = (provider: string, model: string): boolean => preset(provider)?.sees(model) ?? false;
 // The effort levels a provider's model takes (none for most).
 export const providerEfforts = (provider: string, model: string): Effort[] => preset(provider)?.efforts?.(model) ?? [];
-// Which way a model took its tools the last time it refused another ("none": with its reasoning
-// off; "effort": at an effort level; "responses": through the Responses API), so each later turn
-// of a run doesn't pay for the same 400.
-const toolsTook = new Map<string, "none" | "effort" | "responses">();
 // Tests and the throwaway camp point a provider at a stand-in (PROVIDER_BASE_URL_GROQ=http://127.0.0.1:…).
 const baseUrl = (p: Preset) => (process.env[`PROVIDER_BASE_URL_${p.id.toUpperCase()}`] ?? p.baseUrl).replace(/\/+$/, "");
 
@@ -632,30 +629,41 @@ export async function providerChat(o: { provider: string; model: string; system:
   // With tools, some of OpenAI's models want their reasoning off (they answer 400 and say to set
   // reasoning_effort to 'none'), and some refuse none: whichever way the first ask went, a 400
   // about reasoning_effort is asked once more the other way (at medium when no effort was picked).
-  // One that refuses both ways takes its tools only through the Responses API, where the provider has one,
-  // and so does one whose refusal of an effort doesn't offer none (OpenAI's wording changes).
+  // One that refuses both ways takes its tools only through the Responses API, where the provider
+  // has one, and so does one whose refusal doesn't offer none. OpenAI's wording changes, so a
+  // refusal counts when it's about tools and names either the effort or the Responses API. A model
+  // that says it's served only there has every call sent there, tools or none. The way that worked
+  // is kept (stores/toolroutes.store.ts), once it has worked, so it's the first way asked after.
   const took = `${p.id}:${o.model}`;
-  const viaResponses = () => respond(p, k.key, { ...o, tools, allowance, effort, reasons, blind, toolImages });
-  if (tools.length && p.responses && (toolsTook.get(took) ?? toolWay) === "responses") return viaResponses();
-  const off = !!tools.length && (toolsTook.get(took) ?? (toolWay === "plain" ? "none" : "effort")) === "none";
-  const refusedTools = (e: unknown) => e instanceof ProviderError && e.status === 400 && !!tools.length && /reasoning_effort/.test(e.message);
+  const known = toolRoute(took);
+  const viaResponses = async (way: "responses" | "responses-only") => {
+    const reply = await respond(p, k.key, { ...o, tools, allowance, effort, reasons, blind, toolImages });
+    if (way !== "responses" || toolWay !== "responses") rememberToolRoute(took, way);
+    return reply;
+  };
+  if (p.responses && known === "responses-only") return viaResponses("responses-only");
+  if (tools.length && p.responses && (known ?? toolWay) === "responses") return viaResponses("responses");
+  const off = !!tools.length && (known && known !== "responses-only" ? known : toolWay === "plain" ? "none" : "effort") === "none";
+  const said = (e: unknown, status: number[]) => (e instanceof ProviderError && status.includes(e.status ?? 0) ? e.message : "");
+  const refusedTools = (e: unknown) => !!tools.length && (/reasoning[_ ]effort/i.test(said(e, [400])) || (/\b(tools?|function)\b/i.test(said(e, [400])) && /\/responses\b|responses api/i.test(said(e, [400]))));
+  const onlyResponses = (e: unknown) => /only (supported|available) (in|on|through|via) (the )?(\/?v1\/responses|responses api)|not (supported )?in (the )?\/?v1\/chat\/completions/i.test(said(e, [400, 404]));
   let opened: OpenedCall;
   try {
     opened = await send(off ? "none" : effort);
   } catch (e) {
+    if (p.responses && onlyResponses(e)) return viaResponses("responses-only");
     if (!refusedTools(e)) throw e;
-    if (!off && !/'none'|"none"|\bnone\b/.test((e as Error).message)) {
+    if (!off && !/\bnone\b/.test((e as Error).message)) {
       if (!p.responses) throw e;
-      toolsTook.set(took, "responses");
-      return viaResponses();
+      return viaResponses("responses");
     }
-    toolsTook.set(took, off ? "effort" : "none");
     try {
       opened = await send(off ? effort ?? "medium" : "none");
+      rememberToolRoute(took, off ? "effort" : "none");
     } catch (again) {
+      if (p.responses && onlyResponses(again)) return viaResponses("responses-only");
       if (!refusedTools(again) || !p.responses) throw again;
-      toolsTook.set(took, "responses");
-      return viaResponses();
+      return viaResponses("responses");
     }
   }
   let text = "", thought = "", finish = "", declined = "";
