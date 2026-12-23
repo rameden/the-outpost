@@ -16,7 +16,9 @@ const { journals } = await import("./oplog.service.ts");
 
 const lists = (l: { allow?: string[]; deny?: string[]; ask?: string[]; exact?: string[] }) => setShellLists({ allow: [], deny: [], ask: [], exact: [], ...l });
 const REPO_DIR = "/Users/me/code/app";
-const auto = (cmd: string) => autoApproval(cmd, { cdOk: (to) => to === REPO_DIR });
+// sandbox: true: these are about the rules and the patterns, whatever machine this is. With no sandbox,
+// nothing you allowed runs with nobody here (allowed-commands.test.ts).
+const auto = (cmd: string) => autoApproval(cmd, { sandbox: true, cdOk: (to) => to === REPO_DIR });
 
 test("SAF-4: a Never run rule meets the command however it is spelled", () => {
   lists({ deny: ["git push*", "rm -rf *"], ask: ["npm install*"] });

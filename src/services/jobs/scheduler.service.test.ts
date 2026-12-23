@@ -16,6 +16,10 @@ const { onEvent } = await import("../run/events.service.ts");
 const { markCampClosing } = await import("../run/oplog.service.ts");
 const { processName, processStart } = await import("../../utils/procstart.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
+const { sandboxAvailable } = await import("../run/sandbox.service.ts");
+// Nobody is watching a job, so its script runs only in the sandbox: with none here, a test of one is
+// skipped. CI has one (ci.yml) and sets OUTPOST_EXPECT_BWRAP, so there they fail and never skip.
+const boxed = { skip: !sandboxAvailable() && !process.env.OUTPOST_EXPECT_BWRAP && "no sandbox here" };
 const { recordTurn } = await import("../../stores/threads.store.ts");
 
 const children: ChildProcess[] = [];
@@ -168,14 +172,14 @@ async function pass(name: string, signal?: AbortSignal): Promise<string> {
   return outcome;
 }
 
-test("a watch job whose run ended well isn't run again until what it watches changes", async () => {
+test("a watch job whose run ended well isn't run again until what it watches changes", boxed, async () => {
   watchJob("w-ok");
   setScript("w-ok", "echo all looked at");
   assert.equal(await pass("w-ok"), "reported");
   assert.equal(await pass("w-ok"), "quiet", "nothing changed since: skipped");
 });
 
-test("a watch job whose run failed sees the same change on the next pass", async () => {
+test("a watch job whose run failed sees the same change on the next pass", boxed, async () => {
   watchJob("w-fail"); // no agent and no script: the run fails
   assert.equal(await pass("w-fail"), "failed");
   setScript("w-fail", "echo looked at it now");
@@ -183,7 +187,7 @@ test("a watch job whose run failed sees the same change on the next pass", async
   assert.equal(await pass("w-fail"), "quiet");
 });
 
-test("a watch job whose run was stopped sees the same change on the next pass", async () => {
+test("a watch job whose run was stopped sees the same change on the next pass", boxed, async () => {
   watchJob("w-stop");
   setScript("w-stop", "sleep 5");
   const stop = new AbortController();
@@ -193,7 +197,7 @@ test("a watch job whose run was stopped sees the same change on the next pass", 
   assert.equal(await pass("w-stop"), "reported");
 });
 
-test("a watch job cut off by the outpost closing sees the same change on the next pass", async () => {
+test("a watch job cut off by the outpost closing sees the same change on the next pass", boxed, async () => {
   watchJob("w-closed");
   setScript("w-closed", "sleep 5");
   const stop = new AbortController();
@@ -206,7 +210,7 @@ test("a watch job cut off by the outpost closing sees the same change on the nex
   assert.equal(await pass("w-closed"), "reported");
 });
 
-test("a watch job the outpost went down under after its slot was stamped sees the change when it next runs", async () => {
+test("a watch job the outpost went down under after its slot was stamped sees the change when it next runs", boxed, async () => {
   watchJob("w-down");
   setScript("w-down", "echo looked at it now");
   const before = claimJob("w-down");
@@ -380,7 +384,7 @@ test("a run the plan's limit stopped gives its slot back and isn't reported as a
   });
 });
 
-test("a run that failed for a reason of its own while the limit is in force is reported, and its slot is spent", async () => {
+test("a run that failed for a reason of its own while the limit is in force is reported, and its slot is spent", boxed, async () => {
   await onThePlan(async (said) => {
     saveJobs([every1h()]);
     const claim = claimSlot("digest")!;
@@ -459,7 +463,7 @@ const scripted = (name: string, script: string, more: Record<string, unknown> = 
   approveScript(name, script);
 };
 
-test("U1: a job that fails tells you, by the system's notification and an event marked for the phone", async () => {
+test("U1: a job that fails tells you, by the system's notification and an event marked for the phone", boxed, async () => {
   scripted("breaks", "echo the feed is gone >&2; exit 2", { noAgent: true });
   const first = await saidOf("breaks", () => runJob(jobNow("breaks")));
   assert.equal(first.events.length, 1);
@@ -471,7 +475,7 @@ test("U1: a job that fails tells you, by the system's notification and an event 
   assert.deepEqual({ times: jobNow("breaks").failing?.times, told: !!jobNow("breaks").failing?.told }, { times: 1, told: true });
 });
 
-test("U1: a job that fails on every run is in the inbox every time, and one notification a day", async () => {
+test("U1: a job that fails on every run is in the inbox every time, and one notification a day", boxed, async () => {
   rmSync(INBOX_PATH, { force: true });
   scripted("stuck", "exit 2", { noAgent: true });
   const runs = await saidOf("stuck", async () => { for (let i = 0; i < 4; i++) await runJob(jobNow("stuck")); });
@@ -530,7 +534,7 @@ test("U1: a phone notification ntfy never took doesn't count as told: the next f
   } finally { phoneTakes = true; }
 });
 
-test("a confidential project's job says on the event what may leave the outpost; any other job's text may", async () => {
+test("a confidential project's job says on the event what may leave the outpost; any other job's text may", boxed, async () => {
   const { addProject, updateProject } = await import("../projects/conversations.service.ts");
   const sealed = addProject("Sealed books");
   assert.ok(updateProject(sealed.id, { settings: { web: "careful" } }));
@@ -581,7 +585,7 @@ test("U1: a job that can't run as it's written tells you once, by notification t
   saveJobs([]);
 });
 
-test("U14: a script that printed nothing says so, apart from one that gave its skip code, and the job keeps how long it has gone on", async () => {
+test("U14: a script that printed nothing says so, apart from one that gave its skip code, and the job keeps how long it has gone on", boxed, async () => {
   scripted("silent", "true");
   const first = await saidOf("silent", () => runJob(jobNow("silent")));
   assert.deepEqual(first.events.map((e) => e.outcome), ["quiet"]);
@@ -604,7 +608,7 @@ test("U14: a script that printed nothing says so, apart from one that gave its s
   assert.equal(jobNow("silent").scriptSkips, undefined);
 });
 
-test("U14: a run whose model found nothing new gives no reason of the script's", async () => {
+test("U14: a run whose model found nothing new gives no reason of the script's", boxed, async () => {
   scripted("nothing-new", "echo the same as before");
   const real = jobRunner.runExpedition;
   jobRunner.runExpedition = (async () => ({ text: "NOTHING_NEW", status: "done", turns: 1 })) as any;
@@ -659,7 +663,7 @@ test("U16: a job that starts has nothing holding it any more", async () => {
   saveJobs([]);
 });
 
-test("U1: a run the script skipped, between failures, doesn't make the next failure news again", async () => {
+test("U1: a run the script skipped, between failures, doesn't make the next failure news again", boxed, async () => {
   scripted("patchy", "exit 2", { noAgent: true, skipExit: 3 });
   const first = await saidOf("patchy", () => runJob(jobNow("patchy")));
   assert.deepEqual(first.events.map((e) => !!e.notify), [true]);
@@ -681,7 +685,7 @@ test("U1: a run the script skipped, between failures, doesn't make the next fail
   assert.equal(jobNow("patchy").failing, undefined);
 });
 
-test("U14: a script that fails after skipping isn't still said to be skipping", async () => {
+test("U14: a script that fails after skipping isn't still said to be skipping", boxed, async () => {
   scripted("turned", "true", { noAgent: true });
   await runJob(jobNow("turned"));
   await runJob(jobNow("turned"));
@@ -743,7 +747,7 @@ test("a cut of the inbox never falls inside a report's code block", () => {
   rmSync(INBOX_PATH, { force: true });
 });
 
-test("a finished job's report is in the inbox, and the job isn't failed, when another process holds the inbox's lock", async () => {
+test("a finished job's report is in the inbox, and the job isn't failed, when another process holds the inbox's lock", boxed, async () => {
   watchJob("w-held");
   setScript("w-held", "echo the kiln is at 900");
   writeFileSync("camp/inbox.lock", `${process.ppid} someone-else\n`);

@@ -13,6 +13,10 @@ const { loadJobs, saveJobs, approveScript, isDue } = await import("./services/jo
 const { claimScheduler, releaseScheduler, handBackLeftSlot, inboxEntries, SCHEDULER_LOCK, WATCH_SLOT } = await import("./services/jobs/scheduler.service.ts");
 const { watchLog, WATCH_LOG_MAX } = await import("./services/jobs/watcher.service.ts");
 const { rl } = await import("./tools/tools.tool.ts");
+const { sandboxAvailable } = await import("./services/run/sandbox.service.ts");
+// Nobody is watching a job, so its script runs only in the sandbox: with none here, a test of one is
+// skipped. CI has one (ci.yml) and sets OUTPOST_EXPECT_BWRAP, so there they fail and never skip.
+const boxed = { skip: !sandboxAvailable() && !process.env.OUTPOST_EXPECT_BWRAP && "no sandbox here" };
 
 const children: ChildProcess[] = [];
 const killAll = (c: ChildProcess) => { try { process.kill(-c.pid!, "SIGKILL"); } catch { /* gone */ } };
@@ -47,7 +51,7 @@ async function until(what: string, ok: () => boolean, ms = 30_000) {
   }
 }
 
-test("a job the watcher was killed under runs once more on its next start, with one (cut off) in the inbox", { timeout: 120_000 }, async () => {
+test("a job the watcher was killed under runs once more on its next start, with one (cut off) in the inbox", { ...boxed, timeout: 120_000 }, async () => {
   slowJob("slow");
   const first = watcher();
   await until("the first run to start", () => runs() === 1);
@@ -66,7 +70,7 @@ test("a job the watcher was killed under runs once more on its next start, with 
   assert.equal(cutOff("slow"), 1);
 });
 
-test("mission control hands back a slot a dead watcher left, once, and leaves a live one's alone", { timeout: 120_000 }, async () => {
+test("mission control hands back a slot a dead watcher left, once, and leaves a live one's alone", { ...boxed, timeout: 120_000 }, async () => {
   rmSync(ran, { force: true });
   slowJob("slow2");
   const first = watcher();

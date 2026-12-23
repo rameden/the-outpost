@@ -11,7 +11,8 @@ import { zip, type ZipFile as File } from "../../../tests/helpers/zip.ts";
 
 const camp = enterSandbox("skillpacks");
 const packs = await import("./skillpacks.service.ts");
-const { isAutoApproved, approvedSkillPrefixes } = await import("../run/shell.service.ts");
+const { autoApproval, approvedSkillPrefixes } = await import("../run/shell.service.ts");
+const isAutoApproved = (cmd: string) => autoApproval(cmd, { sandbox: true }) !== null; // as with you here
 const { skillCommands } = await import("../outposts/settings.service.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());

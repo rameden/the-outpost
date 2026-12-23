@@ -93,7 +93,7 @@ test("shell commands don't block the camp, and Stop ends them", async () => {
 });
 
 test("\"always allow\" covers that exact command only", async () => {
-  const here = { folder: process.cwd() };
+  const here = { folder: process.cwd(), sandbox: true };
   assert.equal(autoApproval("npm test -- --grep x | tail", here), null);
   await allowShellCommand("npm test -- --grep x | tail", here.folder);
   assert.equal(autoApproval("npm test -- --grep x | tail", here), "yours");

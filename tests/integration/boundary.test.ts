@@ -307,8 +307,8 @@ test("runs without asking: not with a URL or another registry, and git branch on
   for (const cmd of runs) assert.equal(autoApproval(cmd), "builtin", cmd);
   // Your own allow list still says what you want it to.
   setShellLists({ allow: ["git branch -D*", "npm run build"] });
-  assert.equal(autoApproval("git branch -D old"), "yours");
-  assert.equal(autoApproval("npm run build"), "yours");
+  assert.equal(autoApproval("git branch -D old", { sandbox: true }), "yours");
+  assert.equal(autoApproval("npm run build", { sandbox: true }), "yours");
   assert.equal(autoApproval("npm run build --prefix sub"), null);
   setShellLists({ allow: [] });
   assert.ok(!isAutoApproved("git branch -D old"));
