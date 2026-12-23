@@ -19,12 +19,13 @@ import { exportConversation } from "../feed/exportMarkdown.ts";
 import { useFeed, type FeedStore } from "../feed/store.ts";
 import { cClass, crewName, cx, when } from "../utils/format.ts";
 import { Drawer } from "./bits.tsx";
-import { Button, Count, Dot, EmptyState, Icon as PartIcon, Input, LinkButton, Menu, MenuItem, MenuLabel, MenuSeparator, NavItem, NavList, NavSection, Popover, Rail } from "../parts/parts.tsx";
+import { Button, Count, Dot, EmptyState, Icon as PartIcon, Input, LinkButton, Menu, MenuItem, MenuLabel, MenuSeparator, NavItem, NavList, NavSection, Popover, Rail, Spinner } from "../parts/parts.tsx";
 import type { RailSide } from "./Zones.tsx";
 import type { CampState, Conversation, Footprint, History as HistoryData, Project } from "../types/camp.ts";
 import { FootprintList, footprintEmpty } from "./Footprint.tsx";
 type Category = NonNullable<Project["categories"]>[number];
-import { ask } from "./Confirm.tsx";
+import { ask, Confirm } from "./Confirm.tsx";
+import { Presence } from "./Presence.tsx";
 import { complain, tell } from "./StatusLine.tsx";
 import { say } from "../services/bus.service.ts";
 import { addressOf } from "../utils/address.ts";
@@ -282,6 +283,28 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     tell(store, `Moved "${was?.title}" to ${to}.`);
   };
 
+  // Deleting one. The question is up at once; what the conversation left behind is read while it
+  // shows (that can take a while), and Delete waits for it. What's listed goes with it; if it
+  // can't be read, only the conversation goes. Once you've said yes it stays up, busy, until it's gone.
+  // footprint: undefined while it's being read, null when it couldn't be.
+  const [deleting, setDeleting] = useState<{ id: string; title: string; footprint?: Footprint | null; busy?: boolean } | null>(null);
+  const deletingRef = useRef(deleting);
+  const setDeletingNow = (d: typeof deleting) => { deletingRef.current = d; setDeleting(d); };
+  const askDelete = (c: Conversation) => {
+    const asked = { id: c.id, title: c.title };
+    setDeletingNow(asked);
+    void api<Footprint>(`/api/conversation/footprint?id=${encodeURIComponent(c.id)}`, undefined, { timeoutMs: SLOW_API_TIMEOUT_MS }).catch(() => null)
+      .then((f) => { if (deletingRef.current === asked) setDeletingNow({ ...asked, footprint: f }); }); // not if it was cancelled meanwhile
+  };
+  const confirmDelete = async () => {
+    const d = deletingRef.current;
+    if (!d || d.busy || d.footprint === undefined) return;
+    setDeletingNow({ ...d, busy: true });
+    const gone = await change({ action: "conversation.remove", id: d.id, clean: !!d.footprint && !footprintEmpty(d.footprint) });
+    setDeletingNow(null);
+    if (gone && selected === d.id) setView({ kind: "new" });
+  };
+
   // grouped: it sits under its crew member's name already, so the title doesn't repeat it.
   const row = (c: Conversation, grouped = false) => {
     const a = activity[c.id];
@@ -323,12 +346,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           ))}
           <MenuItem onClick={() => setMoving({ id: c.id, title: c.title })}>Move to another outpost…</MenuItem>
           <MenuSeparator />
-          <MenuItem danger onClick={async () => {
-            // What it left behind is listed first, and goes with it; if that can't be read, only the conversation goes.
-            const f = await api<Footprint>(`/api/conversation/footprint?id=${encodeURIComponent(c.id)}`, undefined, { timeoutMs: SLOW_API_TIMEOUT_MS }).catch(() => null);
-            if (!await ask({ title: `Delete "${c.title}"?`, body: f ? undefined : `The ${w("crew")}'s files and its record in the ${w("camp")} folder stay.`, more: f && <FootprintList f={f} />, action: "Delete", danger: true })) return;
-            if (await change({ action: "conversation.remove", id: c.id, clean: !!f && !footprintEmpty(f) }) && selected === c.id) setView({ kind: "new" });
-          }}>Delete…</MenuItem>
+          <MenuItem danger onClick={() => askDelete(c)}>Delete…</MenuItem>
         </RowMenu>}>
         {c.done && !a?.running && <span className="hist-done" title={doneSays(c.done)}><PartIcon name="check" /><span className="pc-sr">{doneSays(c.done)}</span></span>}
         {c.direct && !grouped ? `${crewName(c.agent)} · ` : ""}{c.title}
@@ -570,6 +588,14 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       {/* Behind the open menu on a narrow window: a press there closes it (so does Esc). */}
       {navOpen && <div className="hist-scrim" aria-hidden="true" onClick={() => setNavOpen(false)} />}
       {panel}
+      <Presence>{deleting && (
+        <Confirm title={`Delete "${deleting.title}"?`} action="Delete" danger busy={deleting.busy} ready={deleting.footprint !== undefined}
+          onConfirm={() => void confirmDelete()} onCancel={() => setDeletingNow(null)}>
+          {deleting.footprint === undefined ? <Spinner label="Looking at what it left behind…" />
+            : deleting.footprint ? <FootprintList f={deleting.footprint} />
+            : <p>The {w("crew")}'s files and its record in the {w("camp")} folder stay.</p>}
+        </Confirm>
+      )}</Presence>
       {moving && <MoveOutpost id={moving.id} title={moving.title} onMoved={moved} onClose={() => setMoving(null)} />}
     </>
   );
