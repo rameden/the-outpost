@@ -20,6 +20,7 @@ import { logSaysLast, rotateWatchLog, watchLog } from "./services/jobs/watcher.s
 import { failed } from "./stores/errlog.store.js";
 import { clearRecordOnExit } from "./services/run/procs.service.js";
 import { finishIndex } from "./services/memory/searchindex.service.js";
+import { holdLater } from "./utils/later.js";
 
 const TICK_MS = 30_000;
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
@@ -65,6 +66,7 @@ async function main() {
   }
   if (args.includes("--once")) return runDue();
 
+  holdLater(); // (an update may move the checkout while this is watching)
   const jobs = loadJobs();
   console.log(`🔭 Watching ${jobs.length} job${jobs.length === 1 ? "" : "s"}. Ctrl+C to stop.`);
   for (;;) {

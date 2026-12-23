@@ -36,6 +36,10 @@ import type { QuestEntry } from "../../stores/questlog.store.js";
 import { noteRuleVerdicts } from "./rulehealth.service.js";
 import type { Verdict } from "../../stores/rulehealth.store.js";
 import { campFile } from "../../config/paths.js";
+import { later } from "../../utils/later.js";
+
+const keeping = later(() => import("./keeping.service.js"));
+const forge = later(() => import("../skills/forge.service.js"));
 
 export const REVIEW_LOG = campFile("review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
@@ -195,7 +199,7 @@ async function proposeMemory(where: string, text: string, scope: ReviewScope, ou
   const flag = flagInjection(text);
   const line = oneLine(stripInvisible(text)).slice(0, 400);
   if (!line) return "Nothing to save.";
-  const { proposeKeeps } = await import("./keeping.service.js");
+  const { proposeKeeps } = await keeping();
   const added = await proposeKeeps([{ where, text: line, agent: scope.agent, ...(flag ? { flag } : {}) }], scope.run, { from: "review", project: scope.project });
   if (!added.length) return "That's already kept, or already waiting for the user. Nothing was added.";
   const kept = added[0].kind === "keep" ? added[0].text : line;
@@ -210,7 +214,7 @@ async function proposeSkillDraft(input: any, scope: ReviewScope, out: ReviewOutc
   // A skill that exists is replaced only by something written with it in view.
   if (existsSync(posix.join("skills", owner, name, "SKILL.md")) && !out.read.has(key))
     return `Refused: ${key} already exists. Read skills/${key}/SKILL.md first (read_file), then propose the improved version once.`;
-  const { draftSkill } = await import("../skills/forge.service.js");
+  const { draftSkill } = await forge();
   const done = draftSkill({ owner, name, description: String(input?.description ?? ""), triggers: input?.triggers, instructions: String(input?.instructions ?? ""),
     reason: oneLine(input?.reason) || "Came out of a learning review.", by: `${scope.agent} (learning review)` });
   if (!done.ok) return done.error;

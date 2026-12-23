@@ -92,7 +92,8 @@ import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.
 import { readLines } from "../src/utils/lines.ts";
 import { takesSignal } from "../src/utils/signals.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
-import { headNow, updater } from "../src/services/outposts/update.service.ts";
+import { WorkGoing, headNow, updater } from "../src/services/outposts/update.service.ts";
+import { workGoing } from "../src/services/outposts/going.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
 import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, prepareFor, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
 import { checkBranch, listBranches, pullBranch, type BranchInfo, type Code } from "./branches.ts";
@@ -178,7 +179,7 @@ export function startHub({
   const takeCode = (code: string) => { const until = codes.get(code); codes.delete(code); return until !== undefined && Date.now() < until; };
   // In LAN mode the outposts it starts are on the network too, under the same names.
   const lanFor = access.lan ? { CAMP_LAN: "1", ...(lan.CAMP_NAMES ? { CAMP_NAMES: lan.CAMP_NAMES } : {}) } : {};
-  const updates = updater({ root, running: headNow(root), canRestart: !!restart });
+  const updates = updater({ root, running: headNow(root), canRestart: !!restart, work: () => workGoing(outposts(), (o) => kids.has(idOf(o))) });
   const kids = new Map<string, Kid>();
   const starting = new Map<string, Start>();
   const wanted = new Map<string, string>(); // the branch each one starting was asked for
@@ -475,8 +476,9 @@ export function startHub({
       if (path === "/api/update") {
         if (closing) return send(res, 409, { error: "The star chart is closing: update once it's up again." });
         asIs = false;
-        try { return send(res, 200, await updates.apply()); }
-        catch (e) { return send(res, 409, { error: e instanceof Error ? e.message : String(e), status: await updates.status() }); }
+        // anyway: the go-ahead, once whoever asked has been told what's going (sent back as `going`).
+        try { return send(res, 200, await updates.apply({ anyway: body.anyway === true })); }
+        catch (e) { return send(res, 409, { error: e instanceof Error ? e.message : String(e), ...(e instanceof WorkGoing ? { going: e.going } : {}), status: await updates.status() }); }
       }
       if (path === "/api/restart") {
         if (!restart) return send(res, 409, { error: "The star chart was started in a terminal: stop it there (Ctrl-C) and run npm start again." });

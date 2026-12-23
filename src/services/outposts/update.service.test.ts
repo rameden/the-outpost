@@ -7,10 +7,13 @@ import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { headNow, packagesInDoubt, runIn, updater, type Run } from "./update.service.ts";
+import { WorkGoing, headNow, packagesInDoubt, runIn, updater, type Run } from "./update.service.ts";
+import type { Going } from "../../shared/going.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const ident = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+
+const idle = () => [];
 
 function world() {
   const top = mkdtempSync(join(tmpdir(), "outpost-update-"));
@@ -41,7 +44,7 @@ function world() {
 
 test("a checkout that's caught up says so, and updating does nothing", async () => {
   const w = world();
-  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: w.run });
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run: w.run });
   const s = await u.status(true);
   assert.equal(s.branch, "main");
   assert.equal(s.upstream, "origin/main");
@@ -56,7 +59,7 @@ test("what's been merged is listed, and updating moves main forward and asks for
   const running = headNow(w.checkout);
   w.commit("src/a.ts", "a\n", "Adds a");
   w.commit("src/b.ts", "b\n", "Adds b");
-  const u = updater({ root: w.checkout, running, canRestart: false, run: w.run });
+  const u = updater({ root: w.checkout, running, canRestart: false, work: idle, run: w.run });
   const s = await u.status();
   assert.equal(s.behind, 2);
   assert.deepEqual(s.commits.map((c) => c.subject), ["Adds b", "Adds a"]);
@@ -77,7 +80,7 @@ test("packages are installed when package.json changed, and the desktop shell bu
   writeFileSync(join(w.checkout, "desktop", "dist", "main.cjs"), ""); // the app has been built here
   w.commit("package.json", "{}\n", "Bumps a package");
   w.commit("desktop/menu.ts", "//\n", "Changes a menu");
-  const r = await updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: w.run }).apply();
+  const r = await updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run: w.run }).apply();
   assert.deepEqual(w.ran, ["npm install --no-audit --no-fund", `node --import tsx ${join("scripts", "desktop-build.ts")}`]);
   assert.equal(r.did.length, 3);
   assert.equal(r.appAgain, undefined, "the bundle itself didn't change");
@@ -87,7 +90,7 @@ test("a change to the loader says the app's bundle has to be made again", async 
   const w = world();
   mkdirSync(join(w.checkout, "desktop", "dist", "Outpost.app"), { recursive: true });
   w.commit("desktop/loader.ts", "//\n", "Changes the loader");
-  const r = await updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: w.run }).apply();
+  const r = await updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run: w.run }).apply();
   assert.match(r.appAgain ?? "", /npm run app:install/);
   assert.deepEqual(w.ran, [], "no main.cjs here, so the shell isn't built");
 });
@@ -96,7 +99,7 @@ test("a checkout on another branch is left alone, and says how far main is behin
   const w = world();
   git(w.checkout, "switch", "--quiet", "-c", "feature");
   w.commit("src/a.ts", "a\n", "Adds a");
-  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: w.run });
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run: w.run });
   const s = await u.status(true);
   assert.equal(s.behind, 1);
   assert.match(s.blocked ?? "", /the branch feature, not main/);
@@ -109,7 +112,7 @@ test("main with commits of its own isn't merged or rebased", async () => {
   git(w.checkout, "add", "mine.txt");
   git(w.checkout, ...ident, "commit", "--quiet", "-m", "Mine");
   w.commit("src/a.ts", "a\n", "Adds a");
-  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: w.run });
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run: w.run });
   const s = await u.status(true);
   assert.equal(s.ahead, 1);
   assert.equal(s.behind, 1);
@@ -121,7 +124,7 @@ test("an edit that isn't committed in a file the update changes stops it, and no
   w.commit("README.md", "two\n", "Changes the readme");
   writeFileSync(join(w.checkout, "README.md"), "my edit\n");
   const before = headNow(w.checkout);
-  const u = updater({ root: w.checkout, running: before, canRestart: true, run: w.run });
+  const u = updater({ root: w.checkout, running: before, canRestart: true, work: idle, run: w.run });
   await assert.rejects(u.apply(), /Git wouldn't move main forward/);
   assert.equal(headNow(w.checkout), before);
   assert.equal(readFileSync(join(w.checkout, "README.md"), "utf8"), "my edit\n");
@@ -133,7 +136,7 @@ test("a repository that can't be reached is said, and the fetch isn't repeated w
   let t = 1_000_000;
   let fetches = 0;
   const run: Run = (cmd, args, ms) => { if (args[0] === "fetch") fetches++; return w.run(cmd, args, ms); };
-  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run, now: () => t });
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run, now: () => t });
   const s = await u.status();
   assert.ok(s.error);
   await u.status();
@@ -155,7 +158,7 @@ test("a git that never answers while looking isn't 'up to date', nor 'nowhere to
   const w = world();
   w.commit("a.txt", "1\n", "Second");
   for (const [at, says] of [[["symbolic-ref"], /couldn't say where/], [["--short=12"], /couldn't say where/], [["main@{upstream}"], /couldn't say where/], [["fetch"], /longer than/], [["rev-list"], /couldn't say how far main is behind/]] as const) {
-    const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: cutAt(w.run, [...at]) });
+    const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run: cutAt(w.run, [...at]) });
     const s = await u.status(true);
     assert.match(s.error ?? "", says, at[0]);
     assert.equal(s.blocked, undefined, at[0]);
@@ -168,7 +171,7 @@ test("an update cut off while main moves, or before it's known what changed, say
   const w = world();
   w.commit("package.json", "{}\n", "Second");
   const from = headNow(w.checkout);
-  const u = (words: string[], after = false) => updater({ root: w.checkout, running: from, canRestart: true, run: cutAt(w.run, words, after) });
+  const u = (words: string[], after = false) => updater({ root: w.checkout, running: from, canRestart: true, work: idle, run: cutAt(w.run, words, after) });
   await assert.rejects(u(["merge"]).apply(), /cut off .*Run git status/);
   assert.equal(headNow(w.checkout), from);
   await assert.rejects(u(["diff"]).apply(), /couldn't say which files changed, so run npm install/);
@@ -188,7 +191,7 @@ test("an install that failed is known until one works, across a restart of the c
   const old = headNow(w.checkout);
   w.commit("package.json", "{}\n", "Bumps a package");
   const npm = npmFails(w);
-  const chart = (running = old) => updater({ root: w.checkout, running, canRestart: true, run: npm.run });
+  const chart = (running = old) => updater({ root: w.checkout, running, canRestart: true, work: idle, run: npm.run });
   const u = chart();
   await assert.rejects(u.apply(), /Moved main forward 1 commit.* But npm install failed.*Update again/s);
   assert.match((await u.status()).unfinished ?? "", /didn't finish: npm install failed/);
@@ -231,8 +234,8 @@ test("an install another updater is at is under way there too: no second one, an
   const running = headNow(w.checkout);
   w.commit("package.json", "{}\n", "Bumps a package");
   const npm = heldNpm(w);
-  const first = updater({ root: w.checkout, running, canRestart: true, run: npm.run });
-  const second = updater({ root: w.checkout, running, canRestart: true, run: w.run });
+  const first = updater({ root: w.checkout, running, canRestart: true, work: idle, run: npm.run });
+  const second = updater({ root: w.checkout, running, canRestart: true, work: idle, run: w.run });
   const done = first.apply();
   await npm.installing;
   for (const u of [first, second]) {
@@ -256,7 +259,7 @@ test("an update that finds the note is somebody else's now leaves it", async () 
   const w = world();
   w.commit("package.json", "{}\n", "Bumps a package");
   const npm = heldNpm(w);
-  const done = updater({ root: w.checkout, running: "", canRestart: true, run: npm.run }).apply();
+  const done = updater({ root: w.checkout, running: "", canRestart: true, work: idle, run: npm.run }).apply();
   await npm.installing;
   const theirs = JSON.stringify({ from: "", electron: "", why: "theirs", by: { ...DEAD, token: "theirs" } });
   writeFileSync(leftFile(w), theirs);
@@ -273,13 +276,13 @@ test("an install that outlives the chart that started it is waited for, and what
   try {
     let begun = () => {};
     const installing = new Promise<void>((done) => { begun = done; });
-    void updater({ root: w.checkout, running, canRestart: true, run: (cmd, args, ms, began) => (cmd === "npm" ? (began?.(left.pid!), begun(), new Promise(() => {})) : w.run(cmd, args, ms)) }).apply();
+    void updater({ root: w.checkout, running, canRestart: true, work: idle, run: (cmd, args, ms, began) => (cmd === "npm" ? (began?.(left.pid!), begun(), new Promise(() => {})) : w.run(cmd, args, ms)) }).apply();
     await installing;
     // The chart is killed: its own process is gone, and the npm it started isn't.
     const note = JSON.parse(readFileSync(leftFile(w), "utf8"));
     assert.equal(note.child.pid, left.pid);
     writeFileSync(leftFile(w), JSON.stringify({ ...note, by: { ...DEAD, token: note.by.token } }));
-    const next = updater({ root: w.checkout, running, canRestart: true, run: w.run });
+    const next = updater({ root: w.checkout, running, canRestart: true, work: idle, run: w.run });
     assert.equal((await next.status()).underway, true);
     await assert.rejects(next.apply(), new RegExp(`process ${left.pid}`));
     const gone = once(left, "exit");
@@ -304,7 +307,7 @@ test("an update that's still looking for what's new is under way already", async
   const w = world();
   let begun = () => {}, letGo = () => {};
   const fetching = new Promise<void>((done) => { begun = done; }), go = new Promise<void>((done) => { letGo = done; });
-  const u = updater({ root: w.checkout, running: "", canRestart: true, run: async (cmd, args, ms) => { if (args[0] === "fetch") { begun(); await go; } return w.run(cmd, args, ms); } });
+  const u = updater({ root: w.checkout, running: "", canRestart: true, work: idle, run: async (cmd, args, ms) => { if (args[0] === "fetch") { begun(); await go; } return w.run(cmd, args, ms); } });
   assert.equal(await u.unfinished(), undefined);
   const done = u.apply();
   await fetching;
@@ -318,7 +321,7 @@ test("with no network, what an update left is finished, and main stays where it 
   const w = world();
   w.commit("package.json", "{}\n", "Bumps a package");
   const npm = npmFails(w);
-  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: npm.run });
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run: npm.run });
   await assert.rejects(u.apply(), /npm install failed/);
   w.commit("src/a.ts", "a\n", "Adds a");
   await u.status(true); // known to be there, and then out of reach
@@ -339,7 +342,7 @@ test("a shell that didn't build, and a diff that never came, are tried again too
   writeFileSync(join(w.checkout, "desktop", "dist", "main.cjs"), "");
   const running = headNow(w.checkout);
   w.commit("desktop/menu.ts", "//\n", "Changes a menu");
-  const u = (run: Run) => updater({ root: w.checkout, running, canRestart: true, run });
+  const u = (run: Run) => updater({ root: w.checkout, running, canRestart: true, work: idle, run });
   await assert.rejects(u(cutAt(w.run, ["diff"])).apply(), /couldn't say which files changed/);
   await assert.rejects(u((cmd, args, ms) => (cmd === process.execPath ? Promise.resolve({ ok: false, out: "broken" }) : w.run(cmd, args, ms))).apply(), /shell didn't build/);
   assert.equal(packagesInDoubt(w.checkout), null, "the packages are in: only the shell is owed");
@@ -351,7 +354,7 @@ test("an update git refused leaves nothing to finish, and a damaged note of one 
   const w = world();
   w.commit("README.md", "two\n", "Changes the readme");
   writeFileSync(join(w.checkout, "README.md"), "my edit\n");
-  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, run: w.run });
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run: w.run });
   await assert.rejects(u.apply(), /Git wouldn't move main forward/);
   assert.equal((await u.status()).unfinished, undefined);
   git(w.checkout, "checkout", "--quiet", "--", "README.md");
@@ -361,4 +364,48 @@ test("an update git refused leaves nothing to finish, and a damaged note of one 
   await u.apply();
   assert.deepEqual(w.ran, ["npm install --no-audit --no-fund"]);
   assert.equal((await u.status()).unfinished, undefined);
+});
+
+test("with work going an update says what's going and moves nothing, until it's told to go ahead", async () => {
+  const w = world();
+  const running = headNow(w.checkout);
+  w.commit("package.json", "{}\n", "Adds packages");
+  let going: Going[] = [{ name: "Mae", running: 1, queued: 0 }, { name: "Lab", running: 0, queued: 0, unsure: true }];
+  const u = updater({ root: w.checkout, running, canRestart: true, work: () => going, run: w.run });
+  const refused = (e: unknown) => {
+    assert.ok(e instanceof WorkGoing);
+    assert.deepEqual(e.going, going);
+    assert.equal(e.message, "A run is going in Mae. What's going in Lab can't be read, so nothing was updated.");
+    return true;
+  };
+  await assert.rejects(u.apply(), refused);
+  assert.equal(headNow(w.checkout), running);
+  assert.equal(existsSync(join(w.checkout, "camp", ".update-unfinished.json")), false);
+  assert.equal(w.ran.length, 0);
+  assert.equal((await u.status()).behind, 1, "and it's still there to update to");
+
+  const r = await u.apply({ anyway: true });
+  assert.equal(r.status.behind, 0);
+  assert.ok(w.ran.some((c) => c.startsWith("npm install")));
+
+  // Once the work is done, nothing is asked.
+  going = [];
+  w.commit("src/a.ts", "a\n", "Adds a");
+  assert.equal((await u.apply()).status.behind, 0);
+});
+
+test("a go-ahead that comes while an update is still being refused goes itself", async () => {
+  const w = world();
+  w.commit("src/a.ts", "a\n", "Adds a");
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: () => [{ name: "Mae", running: 0, queued: 1 }], run: w.run });
+  const [asked, told] = await Promise.allSettled([u.apply(), u.apply({ anyway: true })]);
+  assert.equal(asked.status, "rejected");
+  assert.equal(told.status, "fulfilled");
+  assert.equal((await u.status()).behind, 0);
+});
+
+test("with nothing to update to, nothing is asked about what's going", async () => {
+  const w = world();
+  const u = updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: () => { throw new Error("asked"); }, run: w.run });
+  assert.deepEqual((await u.apply()).did, ["Already up to date."]);
 });

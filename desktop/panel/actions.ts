@@ -5,6 +5,7 @@
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/actions.test.ts).
 
 import type { UpdateStatus } from "../../src/services/outposts/update.service.ts";
+import { UPDATE_UNDER_WORK, goingLine, type Going } from "../../src/shared/going.ts";
 import { roleOf, type PanelState, type Outpost, type Unit } from "./state.ts";
 
 export type Verb = "start" | "stop" | "restart";
@@ -85,7 +86,8 @@ export function cutWarning(verb: "stop" | "restart", outposts: Outpost[]): { mes
 }
 
 // A question before an action goes: what's asked, why, and the word on the button that goes ahead.
-export type Asking = { action: Action; message: string; detail: string; go: string };
+// anyway: it says which runs are going, so a yes is also the go-ahead to update under them.
+export type Asking = { action: Action; message: string; detail: string; go: string; anyway?: true };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -112,10 +114,22 @@ export function askingFor(a: Action, s: PanelState, kiosk: boolean): Asking | nu
     case "restart": return cut(cutRestart, "Restart Outpost", { message: "Restart Outpost?", detail: "The star chart is back in about 15 seconds, with the outposts it had started." });
     case "pull-restart": {
       const n = s.code?.behind ?? 0;
-      return cut(cutRestart, "Pull and restart", { message: "Pull and restart?", detail: n ? `Pulls ${plural(n, "commit")} into main, then restarts Outpost to run ${n === 1 ? "it" : "them"}.` : "Finishes the last update, then restarts Outpost to run it." });
+      const q = cut(cutRestart, "Pull and restart", { message: "Pull and restart?", detail: n ? `Pulls ${plural(n, "commit")} into main, then restarts Outpost to run ${n === 1 ? "it" : "them"}.` : "Finishes the last update, then restarts Outpost to run it." });
+      return q && cutRestart ? { ...q, anyway: true } : q;
     }
     case "checkout":
       return kiosk ? { action: a, message: "Check out main?", detail: `The checkout goes from ${s.code?.branch || "where it is"} to main. Outpost runs what it runs now until it's restarted.`, go: "Check out main" } : null;
     default: return null;
   }
+}
+
+// What to ask when a pull was refused because work is going in an outpost (WorkGoing, in
+// update.service.ts): nothing has moved, and a yes pulls all the same.
+export function goingAsk(a: "pull" | "pull-restart", going: Going[]): Asking {
+  return {
+    action: a, message: goingLine(going), anyway: true,
+    ...(a === "pull"
+      ? { detail: UPDATE_UNDER_WORK, go: "Pull anyway" }
+      : { detail: "Pulling and restarting Outpost cuts off any run that's going. It stays on record: Resume picks it up where it stopped. Requests that are waiting start once Outpost is back.", go: "Pull and restart" }),
+  };
 }

@@ -65,6 +65,9 @@ import { announcingFiles } from "./filecards.service.js";
 import { apiToolWaiting, runTurnTools } from "./turntools.service.js";
 import { RouteTranscript } from "./transcript.service.js";
 import { crewBegan, crewDone, crewPage } from "../browser/browser.service.js";
+import { later } from "../../utils/later.js";
+
+const smallModel = later(() => import("../../providers/small.provider.js"));
 
 // A crew member on a long quest is watched through its words: the feed keeps a quest that's out
 // as one closed row, with the last thing it said under it. One that only makes calls says nothing
@@ -751,7 +754,7 @@ export async function runAgent(
     if (signal?.aborted) return true;
     const done = await compact(messages, {
       limit: msgLimit, keep, spillAs: spec.id, signal,
-      summarise: async (system, prompt, asking) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project, signal: asking, what: "Summarising a long run", ifCut: SUMMARY_CUT }),
+      summarise: async (system, prompt, asking) => (await smallModel()).askSmall(system, prompt, 2_000, { project, signal: asking, what: "Summarising a long run", ifCut: SUMMARY_CUT }),
     }).catch(() => null);
     if (signal?.aborted) return true;
     if (done) {

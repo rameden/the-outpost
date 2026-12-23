@@ -11,6 +11,9 @@ import { OUTPOST } from "../../config/outpost.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import type { WriteInput } from "../outposts/settings.service.js";
 import type { Person, Standing } from "./ticketpeople.service.js";
+import { later } from "../../utils/later.js";
+
+const attachments = later(() => import("../run/attachments.service.js"));
 
 export type TrackerId = "jira" | "linear";
 
@@ -116,7 +119,7 @@ export function extractCriteria(text: string): string[] {
 // A ticket's images, saved in a message's uploads (batch: that message's; none, a new one) under
 // the ticket's key. (Imported when it's used: the uploads' module reaches much of the camp.)
 export async function uploadSaver(key: string, batch?: unknown): Promise<SaveImage & { batch: string }> {
-  const { saveUpload, newBatch } = await import("../run/attachments.service.js");
+  const { saveUpload, newBatch } = await attachments();
   const into = typeof batch === "string" && /^[\w-]{6,40}$/.test(batch) ? batch : newBatch(), folder = key.trim().toUpperCase().replace(/[^\w-]/g, "_");
   return Object.assign((name: string, bytes: Buffer) => saveUpload({ name, relPath: `${folder}/${name}`, data: bytes.toString("base64"), batch: into }).path, { batch: into });
 }

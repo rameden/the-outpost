@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionFrom, appUnits, askingFor, checkoutRefusal, cutWarning, doingLine, pullRefusal, refreshedLine, systemctlArgs } from "./actions.ts";
+import { actionFrom, appUnits, askingFor, checkoutRefusal, cutWarning, doingLine, goingAsk, pullRefusal, refreshedLine, systemctlArgs } from "./actions.ts";
 import { demoState } from "./demo.ts";
 
 const s = demoState();
@@ -91,4 +91,17 @@ test("an update that didn't finish is said on a refresh, and can be pulled again
 test("a pull waits for an update that's still under way", () => {
   assert.equal(pullRefusal({ ...s.code!, unfinished: "An update is under way.", underway: true }), "An update is under way.");
   assert.equal(checkoutRefusal({ ...s.code!, branch: "feature", unfinished: "An update is under way.", underway: true }), "An update is under way.");
+});
+
+test("a pull refused because work is going asks, and only a question that named the runs carries the go-ahead", () => {
+  const q = goingAsk("pull", [{ name: "Mae", running: 1, queued: 0 }]);
+  assert.equal(q.action, "pull");
+  assert.equal(q.message, "A run is going in Mae");
+  assert.equal(q.go, "Pull anyway");
+  assert.equal(q.anyway, true);
+  assert.match(goingAsk("pull-restart", [{ name: "Mae", running: 0, queued: 0, unsure: true }]).detail, /cuts off any run/);
+  assert.equal(askingFor("pull", s, false), null, "a pull asks nothing until it's refused");
+  assert.equal(askingFor("pull-restart", s, false)!.anyway, true, "it says which runs it cuts off");
+  const idle = { ...s, outposts: s.outposts.map((o) => ({ ...o, runs: [] })) };
+  assert.equal(askingFor("pull-restart", idle, true)!.anyway, undefined);
 });

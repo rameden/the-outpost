@@ -562,6 +562,33 @@ describe("the star chart's Updates", () => {
     expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
   });
 
+  it("with work going in an outpost, says what's going and updates only once told to", async () => {
+    const waiting = () => ({ json: status({ behind: 1, commits: [{ sha: "bbbbbbb", subject: "Adds b", when: new Date().toISOString() }] }) });
+    const calls = serve([outpost({ running: true, ours: true })], {
+      "/api/update": (body) => !body ? waiting()
+        : (body as { anyway?: boolean }).anyway ? { json: { did: ["Moved main forward 1 commit, to origin/main."], status: status({ head: "bbbbbbbbbbbb", restart: true }) } }
+        : { status: 409, json: { error: "A run is going in Mae, so nothing was updated.", going: [{ name: "Mae", running: 1, queued: 0 }, { name: "Lab", running: 0, queued: 0, unsure: true }] } },
+      "/api/update?fresh=1": waiting,
+      "/api/quitting": () => ({ json: { stops: [{ name: "Mae", runs: 1 }] } }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    const asked = () => calls.filter((c) => c.path === "/api/update" && c.body).map((c) => c.body);
+    const update = await within(panel).findByRole("button", { name: "Update" });
+    await waitFor(() => expect((update as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(update);
+    expect(await within(panel).findByText("A run is going in Mae. What's going in Lab can't be read.")).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Not now" }));
+    expect(within(panel).queryByText(/can't be read/)).toBeNull();
+    expect(asked()).toEqual([{}]);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Update" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Update anyway" }));
+    expect(await within(panel).findByText("Moved main forward 1 commit, to origin/main.")).toBeTruthy();
+    expect(asked()).toEqual([{}, {}, { anyway: true }]);
+  });
+
   it("after an update that didn't finish, offers it again and holds the restart back until it has", async () => {
     const unfinished = "The last update didn't finish: npm install failed. Update again to finish it, before Outpost restarts.";
     let left: string | undefined = unfinished;
