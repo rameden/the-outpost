@@ -175,7 +175,7 @@ export function keepChart(o: { port: number; key: string; header: string; timeou
       res.on("error", () => {});
     });
     // Until the chart has answered, it gets only so long; after that the answer may sit for days.
-    const timer = setTimeout(() => { if (!settled) req.destroy(); }, o.timeoutMs ?? 3_000);
+    const timer = setTimeout(() => { if (!settled) { settle({ down: true }); req.destroy(); } }, o.timeoutMs ?? 3_000);
     req.on("error", () => { if (open) { open = false; o.ended({ restarting }); } else settle({ down: true }); });
     req.end("{}");
   });

@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import http from "node:http";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -121,6 +122,30 @@ test("a chart in a terminal, and a job's, are never taken over, and their input 
       assert.equal(c.logged.some((l) => /has gone|taken the star chart over/.test(l)), false);
     } finally { await c.close(); }
   }
+});
+
+test("what has the chart's port and isn't the chart gets a proof it can't use, and the app doesn't wait on it for long", async () => {
+  const key = "0123456789abcdef".repeat(3);
+  const heard: string[] = [];
+  // One that never answers, one that answers 200 with lines of its own, one that says no unsealed.
+  const ways: ((res: http.ServerResponse) => void)[] = [
+    () => {},
+    (res) => { res.writeHead(200); res.write(`${JSON.stringify({ kept: true, pid: process.pid })}\n${JSON.stringify({ restarting: true })}\n`); },
+    (res) => { res.writeHead(409, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "The desktop app that keeps the star chart is still open." })); },
+  ];
+  for (const way of ways) {
+    const server = http.createServer((req, res) => { heard.push(JSON.stringify(req.headers)); way(res); });
+    const port = await new Promise<number>((done) => server.listen(0, "127.0.0.1", () => done((server.address() as { port: number }).port)));
+    try {
+      const ended: unknown[] = [];
+      const began = Date.now();
+      assert.deepEqual(await keepChart({ port, key, header: CHART_PROOF, timeoutMs: 300, ended: (how) => ended.push(how) }), { down: true });
+      assert.ok(Date.now() - began < 3_000);
+      assert.deepEqual(ended, []); // never kept, so nothing ended
+    } finally { server.closeAllConnections(); await new Promise((done) => server.close(done)); }
+  }
+  assert.equal(heard.length, ways.length);
+  for (const h of heard) assert.ok(!h.includes(key), h);
 });
 
 test("watchApp: the chart's input ending is the app going, told once, and only an input that can tell is read", async () => {
