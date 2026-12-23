@@ -2,6 +2,18 @@
    The bar is the catalog's CrewBar (Crew.tsx, parts.css). What's here is the page's own: the pencil on a card
    of a member you added, which sits over the card's own button as the model line does. */
 .pc-crewbar__name > .pc-btn { position: relative; z-index: 1; margin: -4px -6px -4px 0; }
+/* Folded, the crew keeps to one row for as long as the names fit side by side: a member is as wide as
+   their name and grows to the catalog's 200px where there's room, where the catalog gives each a fixed
+   200px and wraps the eighth. What a busy one is doing asks for no width of its own, but takes most of
+   what's spare. A narrow window or zone keeps its own rules (responsive.css, layout.css). */
+@media (min-width: 761px) {
+  @container (min-width: 561px) {
+    .pc-crewbar__list--slim > .pc-crewbar__member { flex: 1 1 auto; width: auto; max-width: 200px; }
+    .pc-crewbar__list--slim > .pc-crewbar__member:is([data-status="active"], [data-status="waiting"]) { flex-grow: 8; }
+    .pc-crewbar__list--slim .pc-crewbar__name { flex: 0 1 auto; }
+    .pc-crewbar__list--slim .pc-crewbar__status { width: 0; flex: 1 1 auto; }
+  }
+}
 /* The small uppercase label, one style wherever it's used: page sections, menus, Settings groups, question cards, the home date */
 .section-label, .menu-label, .home-date { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 .section-label { margin: 4px 4px 2px; }
