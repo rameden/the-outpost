@@ -42,7 +42,7 @@ The desktop app's remote mode (Outpost → Star Chart on Another Machine) opens 
 
 In remote mode the app never starts a chart of its own, since one would take the port the tunnel needs: stop this machine's own chart first (`npm run stop`, which quits the app too). Until the box's chart answers, a window says it's waiting and, when ssh fails, why. A tunnel that drops is started again, a little later each time.
 
-The first time, the chart's window asks to be signed in: run `npm start -- --link` in the checkout on the box, and paste the `http://localhost:4700/#k=…` link it prints into the field in that window. The app keeps the box's key from then on, apart from this machine's own chart's, so turning remote mode off and on doesn't ask again.
+The first time, the chart's window asks to be signed in: run `npm start -- --link` in the checkout on the box, and paste the `http://localhost:4700/#k=…` link it prints into the field in that window. The app keeps the box's key from then on, apart from this machine's own chart's, so turning remote mode off and on doesn't ask again. What the pages store (their sign-ins, page settings and unsent messages) is kept apart for each machine too, by the `machine` name in `remote.json`, or the `tunnel` when there's no name: a new name there is a new machine, and is signed in once.
 
 ### Away from home
 
