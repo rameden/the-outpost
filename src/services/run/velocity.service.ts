@@ -44,7 +44,7 @@ import { askRun, openAsks } from "./ask.service.js";
 import { answerCard, sendMessage, SENT, steerRun, stopRuns } from "./send.service.js";
 import { besideWork, runningWork, startBeside, stopBeside } from "./queue.service.js";
 import { searchFiles } from "./attachments.service.js";
-import { costOf, guessed, guessOf, plainCostOf } from "./costs.service.js";
+import { costOf, plainCostOf } from "./costs.service.js";
 import type { AgentResult, Usage } from "./agent.service.js";
 import { history } from "../projects/conversations.service.js";
 import { loadTickets } from "../projects/tickets.service.js";
@@ -188,7 +188,7 @@ How a turn goes:
 // ---------- The model's one reply ----------
 
 type Runtime = "api" | "claude-code";
-type Picked = { call?: { name: string; input: unknown }; text: string; usage: Usage; costUsd?: number; guessedUsd?: number };
+type Picked = { call?: { name: string; input: unknown }; text: string; usage: Usage; costUsd?: number };
 const noUsage = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
 // Where a turn runs, and on what: the API on the outpost's Anthropic key when it has one, else the
@@ -266,9 +266,9 @@ async function pickOnPlan(model: string, sys: ReturnType<typeof velocityPrompt>,
     clearTimeout(hedge);
     if ((("e" in one) && (one.e as OneCallLimit)?.limit)) end(); // the plan is used up: the second gets no further
     const both = second ? [one, await (second as ReturnType<typeof settle>)] : [one];
-    const spent = both.map((x) => ("r" in x ? x.r : { usage: x.e?.partial?.usage ?? noUsage(), costUsd: x.e?.partial?.costUsd ?? 0, guessedUsd: x.e?.partial?.guessedUsd, text: "" }));
+    const spent = both.map((x) => ("r" in x ? x.r : { usage: x.e?.partial?.usage ?? noUsage(), costUsd: x.e?.partial?.costUsd ?? 0, text: "" }));
     const usage = spent.reduce((u, x) => sumUsage(u, x.usage), noUsage());
-    const cost = { costUsd: spent.reduce((c, x) => c + (x.costUsd ?? 0), 0), guessedUsd: spent.reduce((c, x) => c + (x.guessedUsd ?? 0), 0) };
+    const cost = { costUsd: spent.reduce((c, x) => c + (x.costUsd ?? 0), 0) };
     if (turn.called || call) return { ...(call ? { call } : {}), text: "", usage, ...cost };
     const said = both.find((x): x is { r: OneCallResult } => "r" in x);
     if (said) return { text: said.r.text, usage, ...cost };
@@ -366,8 +366,7 @@ const replyOf = (id: string, o: Outcome): VelocityReply => ({
 function logTurn(asked: string, started: Date, line: string, status: AgentResult["status"], model: string, runtime: Runtime, picked: Picked) {
   try {
     const costUsd = picked.costUsd ?? (runtime === "api" ? costOf : plainCostOf)(model, picked.usage); // (on the API a turn is one request)
-    const guessedUsd = picked.costUsd != null ? picked.guessedUsd : guessOf(model, costUsd);
-    logQuest("velocity", outriderNow().name, asked, started, { text: line, status, turns: 1, usage: picked.usage, model, runtime, costUsd, ...guessed(guessedUsd) });
+    logQuest("velocity", outriderNow().name, asked, started, { text: line, status, turns: 1, usage: picked.usage, model, runtime, costUsd });
   } catch { /* the turn still happened */ }
 }
 

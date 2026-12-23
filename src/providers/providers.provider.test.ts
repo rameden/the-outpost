@@ -594,7 +594,7 @@ test("the models guide: every model the camp can reach, by cost, speed and what 
 });
 
 test("DeepSeek: its thinking goes back with every later request, small jobs skip it, pictures go only to the model that takes them, and its cost is counted", async () => {
-  const { costOf, STAND_IN_RATE } = await import("../services/run/costs.service.ts");
+  const { costOf } = await import("../services/run/costs.service.ts");
   const { rateModel, modelGuide } = await import("../services/routing/modelguide.service.ts");
   // Its model list says what each model can be shown. The key is checked by listing it.
   models = { object: "list", data: [
@@ -648,9 +648,9 @@ test("DeepSeek: its thinking goes back with every later request, small jobs skip
   // The run's cost, at DeepSeek's peak prices: input $0.30, cached input $0.006, output $1.20 a million.
   assert.deepEqual(run!.usage, { input: 900, output: 150, cacheRead: 500, cacheWrite: 0 });
   assert.equal(costOf(run!.model, run!.usage).toFixed(6), ((900 * 0.3 + 500 * 0.006 + 150 * 1.2) / 1_000_000).toFixed(6));
-  // One that isn't listed yet is costed at the dearest listed, so a budget still stops it. Another provider's is costed at the dearest price there is.
+  // One that isn't listed yet is costed at the dearest listed, so a budget still stops it. Another provider's has no known price, so it counts as nothing.
   assert.equal(costOf("deepseek:deepseek-v5", { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }), 1.32);
-  assert.equal(costOf("openrouter:deepseek/deepseek-flash", { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }), STAND_IN_RATE.input);
+  assert.equal(costOf("openrouter:deepseek/deepseek-flash", { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 }), 0);
   setAgentSettings("scout", { model: null });
 
   // A small job wants a few words: it's told not to think first.

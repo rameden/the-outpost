@@ -23,7 +23,7 @@ import { readTrace } from "../../stores/trace.store.js";
 import { noteRuleVerdicts, toolSummary, type RunIds } from "./rulehealth.service.js";
 import { logReview, ruleVerdicts } from "./learning.service.js";
 import { SMALL_MODEL, askSmall, spentTally, type Spent } from "../../providers/small.provider.js";
-import { costOf, guessed as guessedPart } from "../run/costs.service.js";
+import { costOf } from "../run/costs.service.js";
 import { campRuntime } from "../outposts/settings.service.js";
 
 export const SAMPLE = 0.15;
@@ -119,9 +119,9 @@ const NOTHING_SPENT: Spent = { model: SMALL_MODEL, usage: { input: 0, output: 0,
 function logCheck(run: RunIds, prompt: string, reply: string, why: CheckWhy, verdicts: number, error: string | undefined, spent: Spent | null, now = Date.now()) {
   try {
     const guessed = { input: Math.ceil((SYSTEM.length + prompt.length) / 4), output: Math.ceil(reply.length / 4), cacheRead: 0, cacheWrite: 0 };
-    const { model, usage, costUsd, guessedUsd }: Spent = spent ?? { model: SMALL_MODEL, usage: guessed, costUsd: costOf(SMALL_MODEL, guessed) };
+    const { model, usage, costUsd }: Spent = spent ?? { model: SMALL_MODEL, usage: guessed, costUsd: costOf(SMALL_MODEL, guessed) };
     logReview({ time: new Date(now).toISOString(), kind: "rules", why, agent: run.agent ?? "", model, runtime: campRuntime() === "claude-code" ? "claude-code" : "api",
-      run: run.run, ...(run.project ? { project: run.project } : {}), turns: 1, usage, costUsd, ...guessedPart(guessedUsd),
+      run: run.run, ...(run.project ? { project: run.project } : {}), turns: 1, usage, costUsd,
       memory: 0, skills: 0, refused: 0, verdicts, ...(error ? { error } : {}) });
   } catch { /* the check still happened */ }
 }

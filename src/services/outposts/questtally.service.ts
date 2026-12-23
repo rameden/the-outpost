@@ -19,7 +19,7 @@ type Tally = {
   at: number;                                          // when it was last asked for
   total: number;
   small: { total: number; count: number };             // how much of the total was small jobs, and how many
-  guessed: number;                                     // how much of it was counted at the stand-in price
+  guessed: number;                                     // how much of it is a guess, on lines from before 12/23/2026 (costs.service.ts)
   done: Map<string, number>;                           // quests done, by the name on the row
   week: Row[];                                         // the last seven days' rows (and any dated later), in the log's order
   finished: QuestEntry[];                              // the expeditions that finished in the last fortnight, in the log's order

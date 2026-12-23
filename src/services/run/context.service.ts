@@ -7,9 +7,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { priceKnown } from "./costs.service.js";
 
-// unpriced: the models used so far whose price isn't known, so what they spent is counted at the
-// stand-in price (costs.service.ts) and the run says so.
-export type Ledger = { spent: number; budget?: number; unpriced?: string[] };
+// unpriced: the models used so far whose price isn't known, so what they spent counts as
+// nothing (costs.service.ts), no budget can stop it, and the run says so.
+// unpricedSaid: those of them a run has said it of (a small job only notes the model).
+export type Ledger = { spent: number; budget?: number; unpriced?: string[]; unpricedSaid?: string[] };
 // Where an expedition works inside a linked repo: its own worktree and branch instead of the
 // folder that was linked. Keyed by link name; the file tools and the shell follow it.
 // ready: the camp has run the link's setup commands in this (new) worktree, so a follow-up doesn't run them again.
@@ -67,10 +68,15 @@ const store = new AsyncLocalStorage<RunContext>();
 export const currentExpeditionId = () => store.getStore()?.expeditionId;
 export const currentQuestId = () => store.getStore()?.questId;
 export const currentLedger = () => store.getStore()?.ledger;
-// This run is about to ask a model. True the first time it's one with no known price.
-export function noteUnpriced(model: string, ledger = currentLedger()): boolean {
-  if (!ledger || priceKnown(model) || ledger.unpriced?.includes(model)) return false;
-  (ledger.unpriced ??= []).push(model);
+// A model is asked in this run. Kept on its ledger when no price is known for it.
+export function noteUnpriced(model: string, ledger = currentLedger()) {
+  if (ledger && !priceKnown(model) && !ledger.unpriced?.includes(model)) (ledger.unpriced ??= []).push(model);
+}
+// A crew member is about to ask a model. True when no price is known for it, the budget can't count it, and nobody in this run has said so yet.
+export function toSayUnpriced(model: string, ledger = currentLedger()): ledger is Ledger & { budget: number } {
+  noteUnpriced(model, ledger);
+  if (!ledger?.budget || !ledger.unpriced?.includes(model) || ledger.unpricedSaid?.includes(model)) return false;
+  (ledger.unpricedSaid ??= []).push(model);
   return true;
 }
 export const currentSignal = () => store.getStore()?.signal;

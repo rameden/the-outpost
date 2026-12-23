@@ -32,7 +32,7 @@ const prov = (id: string, name: string, more: Partial<ProviderState> = {}): Prov
 // Click a plan's or key's tile, which opens its panel (and shuts any other).
 const tile = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
 const openTile = (name: string) => fireEvent.click(tile(name));
-const spend = { guessed: { today: 0, week: 0, total: 0, at: "$10 in / $50 out per million tokens" } };
+const spend = { guessed: { today: 0, week: 0, total: 0 } };
 const state = (providers: ProviderState[], smallModel: string | null = null) => ({ runtime: "claude-code", providers, settings: { smallModel }, spend }) as unknown as CampState;
 
 test("no plan by default, remotely or when disabled; separate metered label only when enabled", async () => {
@@ -356,10 +356,9 @@ test("with CAMP_RUNTIME set for the server, the panel says why it can't be switc
 });
 
 test("a model's price: said for one or a whole provider, free with its own button, and forgotten", async () => {
-  const at = "$10 in / $50 out per million tokens";
   const priced = (modelPrices: object, smallModel: string | null = null) => ({ ...state([prov("groq", "Groq", { connected: true, models: 1 })], smallModel), settings: { smallModel, modelPrices } }) as unknown as CampState;
   const view = render(<ModelsPage S={priced({}, "groq:llama-fast")} refresh={vi.fn()} />);
-  expect(await screen.findByText(new RegExp(`No price is known for Llama Fast, so each small job counts towards a budget at .*${at.slice(1, 6)}`))).toBeTruthy();
+  expect(await screen.findByText(/No price is known for Llama Fast, so each small job counts as \$0 and no budget can stop it/)).toBeTruthy();
   const pick = async (name: string) => {
     fireEvent.click(screen.getByRole("button", { name: /^Model to price:/ }));
     fireEvent.click(await within(screen.getByRole("dialog", { name: "Model to price" })).findByText(name));

@@ -374,14 +374,16 @@ test("Haiku 5.5's estimate stops growing where its run is made smaller, unless n
   assert.ok(usdOf({ compactShare: 0.7 }, 85_000) > kept, "with 85,000 tokens of system prompt and tools it does go past the step");
 });
 
-test("a route whose price isn't known has to fit the budget at what the run would be charged for it", () => {
+test("a route whose price isn't known fits the budget by what the run would be charged for it: nothing, or its family's dearest", () => {
   const p = task("Rename the helper in utils"), r = open("groq:x"), free = { ...open("openrouter:x:free"), free: true };
   const e = estimateRoutes([r], p, fresh, snap([r]), POLICY, "economy")[0];
-  const at = (routes: Route[], budgetLeftUsd: number) => selectRoute(p, fresh, { ...snap(routes, { credentials: { groq: true, openrouter: true } }), budgetLeftUsd }, POLICY, "economy");
-  assert.notEqual(at([r], e.attemptUsd * 1.5).kind, "selected", "the guess it's compared at would fit, but not the stand-in price");
-  assert.equal(at([r], e.attemptUsd * 4).kind, "selected");
+  const at = (routes: Route[], budgetLeftUsd: number) => selectRoute(p, fresh, { ...snap(routes, { credentials: { groq: true, openrouter: true, openai: true } }), budgetLeftUsd }, POLICY, "economy");
+  assert.ok(e.attemptUsd > 0, "it's still compared at an assumed price");
+  assert.equal(at([r], 0.000001).kind, "selected", "but the run is charged nothing for it");
   assert.equal(at([free], 0.000001).kind, "selected", "a free one always fits");
-  assert.notEqual(at([{ ...free, id: "openrouter:x@default", model: "openrouter:x" }], 0.000001).kind, "selected", "listed at nothing, but the run would be charged for it");
+  const unlisted = { ...open("openai:gpt-9-unlisted") };
+  assert.notEqual(at([unlisted], 0.000001).kind, "selected", "a new model of a known family is charged at the family's dearest");
+  assert.equal(at([unlisted], 100).kind, "selected");
 });
 
 test("names and small sums: labels, replay cost, and a free route replays for nothing", () => {
