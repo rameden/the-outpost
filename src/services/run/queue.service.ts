@@ -80,10 +80,25 @@ const keptAs = (w: Work): SavedWork => ({ id: w.id, label: w.label, ...(w.task ?
   ...(w.controller && lapsedRun(w.controller.signal) ? { lapsed: true } : {}),
   ...(w.resumedFrom ? { resumedFrom: w.resumedFrom, resumedAt: w.resumedAt, ...(w.restored ? { restored: w.restored } : {}) } : {}),
   ...(unkeptIn(w.steering).length ? { unread: unkeptIn(w.steering) } : {}) });
-export function keepQueue() {
-  if (!queueKept) return;
-  try { saveQueue({ queued: queue.map(keptAs), running: [...running.values()].map(keptAs) }); }
-  catch (e: any) { console.error(`💥 saving the queue: ${e?.message ?? e}`); }
+// Whether the queue as it is now is on disk: false when the save failed (said in the terminal),
+// which a send goes by (send.service.ts). again: written even if nothing changed since the last save.
+let unsaved: string | undefined;
+export function keepQueue(again = false): boolean {
+  if (!queueKept) return true;
+  try { saveQueue({ queued: queue.map(keptAs), running: [...running.values()].map(keptAs) }, undefined, again); unsaved = undefined; return true; }
+  catch (e: any) { unsaved = String(e?.message ?? e); console.error(`💥 saving the queue: ${unsaved}`); return false; }
+}
+// Why the queue's last save failed, if it did: what's waiting now isn't all on disk.
+export const queueUnsaved = (): string | undefined => (queueKept ? unsaved : undefined);
+// Asked before a message is taken (send.service.ts): why it can't be kept on disk just now, if it
+// can't. The queue's file couldn't be read as the outpost started (it's up all the same, so the
+// page can say what's wrong): read again here, and once that works what it holds is brought back
+// as a start would have. Or it can't be written: tried now, changed or not.
+let unrestored: string | undefined;
+export function queueTakesNothing(): string | undefined {
+  if (unrestored) { try { restoreQueue(); } catch { /* still can't be read: said below */ } }
+  if (unrestored) return unrestored;
+  return keepQueue(true) ? undefined : unsaved;
 }
 
 // When each run ended (since this start): a conversation's record keeps when a run began, not
@@ -363,7 +378,9 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
 // that run is resumed (or you start it anyway); the rest carries on by itself (queuefile.store.ts).
 export function restoreQueue() {
   if (closed) return;
-  const saved = loadQueue();
+  let saved: ReturnType<typeof loadQueue>;
+  // (Can't be read: nothing is kept from here, since a file that wasn't read is never saved over (atomic.ts), and sends are refused until it can be.)
+  try { saved = loadQueue(); unrestored = undefined; } catch (e: any) { unrestored = String(e?.message ?? e); throw e; }
   queueKept = true;
   if (!saved.queued.length && !saved.running.length) { keepQueue(); settleGoals(true); return; }
   const all = allTurns();
@@ -707,7 +724,7 @@ export function followResumed(cutOff: string, resumedAs: string) {
 let closed = false;
 // (For tests that go through a close and a start in one process: the queue as a fresh start has it.)
 export function reopenQueueForTests() {
-  closed = false; queueKept = false;
+  closed = false; queueKept = false; unsaved = undefined; unrestored = undefined;
   queue.length = 0; running.clear(); waitingOnYou.clear();
   markCampClosing(false);
 }
