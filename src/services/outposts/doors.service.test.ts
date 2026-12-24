@@ -15,6 +15,9 @@ test("a door is open while its note is there and the process that left it runs",
   assert.deepEqual(openDoors(home).sort((a, b) => a.port - b.port), [{ port: 4801, what: "chart" }, { port: 5217, what: "page", name: "Work" }]);
   chart();
   chart();
+  const ours = openDoor({ port: 4801, what: "chart", root: "/a/checkout" }, home);
+  assert.equal(openDoors(home).find((d) => d.port === 4801)?.root, "/a/checkout", "and which checkout's it is, for one that says");
+  ours();
   assert.deepEqual(openDoors(home), [{ port: 5217, what: "page", name: "Work" }]);
 
   // A process that has ended left its note behind: it counts for nothing.

@@ -8,7 +8,8 @@
 //   npm start -- --no-open  just print its address (in a terminal, as a one-time sign-in link)
 //   npm start -- --dev      outposts start with the page reloading as you edit (like npm run ui)
 //   npm start -- --prod     outposts start from the production build, dist/server.js under plain
-//                           node (npm run prod builds it, then runs this)
+//                           node (built first when the code has changed since; npm run prod
+//                           typechecks, builds it, then runs this)
 //   --in-app                the desktop app started it (desktop/main.ts), so it may ask the app
 //                           to start again after an update, for as long as that app is there
 //
@@ -104,7 +105,7 @@ import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { WorkGoing, headNow, updater } from "../src/services/outposts/update.service.ts";
 import { workGoing } from "../src/services/outposts/going.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
-import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, prepareFor, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
+import { ROOT, prepareBuilds, writeReleaseNotesNow, create, listening, outposts, prepareFor, signInLink, spawnOutpost, type Place, type RunMode } from "./outpost.ts";
 import { checkBranch, listBranches, pullBranch, type BranchInfo, type Code } from "./branches.ts";
 
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
@@ -167,6 +168,7 @@ export function startHub({
   lan = hubLanSettings(root), reachable = answersAt, remember = false,
   // Who keeps it (desktop/keeping.ts): with a way to restart and nothing said, something that always starts it again.
   keeper = (restart ? "job" : "terminal") as Keeper, pid = process.pid,
+  unbuilt = false, // the production build couldn't be made as it started, so it runs the one from before
   probe = listening, spawnIt = spawnOutpost, prepare = prepareFor, writeNotes = writeReleaseNotesNow, // the tests' own
 } = {}) {
   const access = hubAccess(lan);
@@ -190,7 +192,9 @@ export function startHub({
   const takeCode = (code: string) => { const until = codes.get(code); codes.delete(code); return until !== undefined && Date.now() < until; };
   // In LAN mode the outposts it starts are on the network too, under the same names.
   const lanFor = access.lan ? { CAMP_LAN: "1", ...(lan.CAMP_NAMES ? { CAMP_NAMES: lan.CAMP_NAMES } : {}) } : {};
-  const updates = updater({ root, running: headNow(root), canRestart: !!restart, work: () => workGoing(outposts(), (o) => kids.has(idOf(o))) });
+  const updates = updater({ root, running: headNow(root), canRestart: !!restart, work: () => workGoing(outposts(), (o) => kids.has(idOf(o))),
+    // What an update builds for the next start. (With --dev the outposts' page comes from Vite, and is built from every edit.)
+    builds: mode === "prod" ? ["page", "server"] : mode === "dev" ? [] : ["page"], unbuilt });
   // Whether whoever keeps the chart is still there to start it again (desktop/keeping.ts), which
   // is what a restart goes by. An app's chart learns its app has gone (appWent: the pipe from it
   // closed) and carries on; `holder` is the open answer to an app that took it over since.
@@ -591,8 +595,9 @@ export function startHub({
 
   // Every outpost it started is stopped, and every one it was starting: those not begun yet are
   // refused (begin's goOn), those begun are stopped with the rest. A branch being got ready is ended,
-  // and waited on for a few seconds (git finishes what it's putting in place), never for longer: the
-  // desktop app and a job both kill a chart that takes too long (desktop/main.ts's STOP_WAIT).
+  // and waited on for a few seconds (git finishes what it's putting in place), never for longer: a job
+  // kills a chart that takes too long, and the desktop app waits only so long before it quits without it
+  // (desktop/main.ts's STOP_WAIT).
   const close = async () => {
     closing = true;
     ending.abort();
@@ -790,18 +795,19 @@ async function main(args: string[]) {
   const taken = outposts().find((o) => o.port === port);
   if (taken) throw new Error(`Port ${port} is Outpost ${taken.name}'s. Set HUB_PORT to another.`);
   const mode: RunMode = args.includes("--dev") ? "dev" : args.includes("--prod") ? "prod" : "src";
-  if (mode === "prod") needServerBuild(); // npm run prod has just built the page and the server
-  else { const built = buildPage(); if (built !== 0) process.exit(built); }
+  const inUse = `Port ${port} is taken: the star chart may already be up at http://localhost:${port}/. Or set HUB_PORT to another.`;
+  if (await listening(port)) throw new Error(inUse); // before the builds: a chart that's up is on the ones in place
+  const unbuilt = prepareBuilds(mode) === "before"; // the page, and for --prod the server: built when they aren't from the code here now
   // Kept by whoever started it: a terminal, a job, or the desktop app while that app lives (keptHub).
-  const { hub } = keptHub(args, process.env, { port, mode });
+  const { hub } = keptHub(args, process.env, { port, mode, unbuilt });
   let url: string;
   try { url = await hub.listen(); }
   catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") throw new Error(`Port ${port} is taken: the star chart may already be up at http://localhost:${port}/. Or set HUB_PORT to another.`);
+    if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") throw new Error(inUse);
     throw e;
   }
   // Where it is, for the outposts it didn't start (HUB_PORT may be anything): their crews' browsers are kept out of it.
-  openDoor({ port, what: "chart" });
+  openDoor({ port, what: "chart", root: ROOT }); // (and which checkout's, for a start of one outpost beside it: prepareBuilds)
   // Not opened for you, in a terminal: the address printed is a sign-in link, for you to open.
   // Anywhere else what's printed is a log (a job's, the desktop app's), and a code would sit in it.
   const opens = !args.includes("--no-open");

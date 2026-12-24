@@ -89,7 +89,9 @@ function bundles() {
   const sum = (ext: string) => { const s = named.filter((f) => f.endsWith(ext)).map(size), of = (k: "raw" | "gz" | "br") => (s.length ? s.reduce((t, x) => t + x[k], 0) : NaN); return { raw: of("raw"), gz: of("gz"), br: of("br") }; };
   const js = sum(".js"), css = sum(".css");
   const index = named.find((f) => /assets\/index-[^/]+\.js$/.test(f));
-  const all = readdirSync(join(dist, "assets")).filter((f) => /\.js$/.test(f));
+  // This build's own scripts, by its record: those of the build before are kept beside them (builds.service.ts).
+  const { outputs } = JSON.parse(readFileSync(join(dist, "built-from.json"), "utf8")) as { outputs: string[] };
+  const all = outputs.filter((f) => /^assets\/[^/]+\.js$/.test(f));
   return { named, js, css, index: index ? size(index) : null, chunks: all.length };
 }
 

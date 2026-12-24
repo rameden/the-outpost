@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync }
 import { join } from "node:path";
 import { outpostsHome } from "../../config/outpost.js";
 
-export type Door = { port: number; what: "chart" | "page" | "outpost"; name?: string };
+export type Door = { port: number; what: "chart" | "page" | "outpost"; name?: string; root?: string }; // (root: the checkout a chart runs from)
 
 const folder = (home: string) => join(home, ".doors");
 const alive = (pid: number) => {
@@ -41,7 +41,7 @@ export function openDoor(door: Door, home = outpostsHome(), pid = process.pid): 
     // (Removed first if one is there, a note some process left behind: a file written over leaves
     // the folder's time as it was, and nobody would know to look again.)
     rmSync(file, { force: true });
-    writeFileSync(file, JSON.stringify({ pid, what: door.what, ...(door.name ? { name: door.name.slice(0, 80) } : {}), at: Date.now() }));
+    writeFileSync(file, JSON.stringify({ pid, what: door.what, ...(door.name ? { name: door.name.slice(0, 80) } : {}), ...(door.root ? { root: door.root } : {}), at: Date.now() }));
   } catch { return () => {}; }
   changes++;
   let shut = false;
@@ -64,10 +64,10 @@ export function openDoors(home = outpostsHome()): Door[] {
     const m = /^(\d{1,5})\.json$/.exec(n);
     if (!m) continue;
     try {
-      const note = JSON.parse(readFileSync(join(folder(home), n), "utf8")) as { pid?: unknown; what?: unknown; name?: unknown };
+      const note = JSON.parse(readFileSync(join(folder(home), n), "utf8")) as { pid?: unknown; what?: unknown; name?: unknown; root?: unknown };
       if (typeof note.pid !== "number" || !alive(note.pid)) continue;
       if (note.what !== "chart" && note.what !== "page" && note.what !== "outpost") continue;
-      out.push({ port: Number(m[1]), what: note.what, ...(typeof note.name === "string" ? { name: note.name.slice(0, 80) } : {}) });
+      out.push({ port: Number(m[1]), what: note.what, ...(typeof note.name === "string" ? { name: note.name.slice(0, 80) } : {}), ...(typeof note.root === "string" ? { root: note.root } : {}) });
     } catch { /* half-written, or not a note */ }
   }
   return out;

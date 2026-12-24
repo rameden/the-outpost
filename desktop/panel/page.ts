@@ -164,7 +164,7 @@ export function panelBody(s: PanelState, o: { kiosk?: boolean } = {}): string {
       + (c.behind ? ` · <span class="warn">${c.behind} behind${kiosk ? "" : ` ${esc(c.upstream)}`}</span>` : c.upstream && !c.error ? ` · <span class="muted">up to date</span>` : "")
       + (c.ahead ? ` · <span class="muted">${c.ahead} ahead</span>` : "") + `</div>`];
     if (c.unfinished) lines.push(`<div class="warn">${esc(c.unfinished)}</div>`);
-    else if (c.restart) lines.push(`<div class="warn">Restart due: running ${esc(c.running.slice(0, 7))}</div>`);
+    else if (c.restart) lines.push(`<div class="warn">Restart due${c.running === c.head ? "" : `: running ${esc(c.running.slice(0, 7))}`}</div>`);
     if (c.error) lines.push(`<div class="bad">Couldn't fetch: ${esc(c.error)}</div>`);
     else if (c.blocked && c.branch === "main") lines.push(`<div class="muted">${esc(c.blocked)}</div>`);
     const commits = c.commits.slice(0, shown).map((x) => `<li><span class="mono">${esc(x.sha.slice(0, 7))}</span> ${esc(x.subject)}</li>`).join("");

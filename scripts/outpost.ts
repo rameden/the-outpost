@@ -5,7 +5,7 @@
 //                                        --about "what it's for" to describe it for the crew)
 //   npm run outpost -- start Work        run it, serving the last build of the page (like ui:serve)
 //   npm run outpost -- start Work --dev  run it with the page reloading as you edit (like npm run ui)
-//   npm run outpost -- start Work --prod run the last production build (dist/server.js, from npm run build)
+//   npm run outpost -- start Work --prod run the production build (dist/server.js), built first when the code has changed
 //   npm run outpost -- start Work --branch claude/voice-key-card
 //                                        run it on a branch's code instead of this checkout's, against
 //                                        its own (real) data, as a test: a worktree for it at the
@@ -35,11 +35,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, outpostsOf, readOutpost, type Outpost } from "../src/config/outpost.ts";
 import { campFile, campOf } from "../src/config/paths.ts";
+import { BUILD_SCRIPT, isLive, mixed, readyToStart, type Part } from "../src/services/outposts/builds.service.ts";
+import { openDoors } from "../src/services/outposts/doors.service.ts";
 import { AskError, askWithKey } from "../src/utils/keyedask.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
 import { readLines } from "../src/utils/lines.ts";
 import { takesSignal } from "../src/utils/signals.ts";
-import { branchWorktrees, dropBranch, prepareBranch, type Code } from "./branches.ts";
+import { branchWorktrees, dropBranch, prepareBranch, runsFrom, type Code } from "./branches.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -94,10 +96,38 @@ export function create(rawName: string, port?: number, rawDescription?: string):
   return { name, port: p, ...(description ? { description } : {}), dir };
 }
 
-// Bring the page's build up to date (when it's stale), as `npm run ui:serve` does before it serves.
-export function buildPage(): number {
-  return spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, "scripts", "ui-build.ts"), "--if-stale"], { cwd: ROOT, stdio: "inherit" }).status ?? 1;
+// What this way of running is built from here, made current before anything is started on it
+// (src/services/outposts/builds.service.ts): the page, and for `prod` the server too. It costs a
+// look at the files when both are current, and a build made by an update goes in place.
+// A page that won't build stops the start, as it says why. For `prod` the page and server of before
+// are run instead, when they're there: "before", for the star chart to say so on its page.
+// `alone`: this is one outpost's start, not the chart's. With others up, or the chart they'd be
+// started from, all of them read the one page in ui/dist, so it stays the one they have ("held"), as
+// when the chart starts one after an update; the new builds go in when the chart starts again, or
+// with nothing up. A chart's own start is that moment: it puts them in place whatever else runs.
+export function prepareBuilds(mode: RunMode, alone = false, by: Partial<Preparing> = {}): "ready" | "held" | "before" {
+  const { root, make, servers, chart, say } = { ...PREPARING, ...by };
+  const prod = mode === "prod", parts: Part[] = prod ? ["page", "server"] : ["page"];
+  const moves = parts.some((p) => !isLive(root, p));
+  const ready = readyToStart(root, parts, make, moves && alone && (servers() || chart()));
+  if (ready === "none" || (ready === "before" && !prod)) throw new Error(`${prod ? "The production build" : "The page"} couldn't be built, so nothing was started. What went wrong is above.`);
+  if (ready === "before") say("⚠️  The production build couldn't be made from the code here now (what went wrong is above), so this runs the one from before. The next start tries again.");
+  if (ready === "held") say(`⚠️  Outpost is already running from this checkout, so ${prod ? "this runs the build that's in place, which isn't of the code here now" : "the page stays the one that's in place, which isn't of the code here now (this outpost's server is)"}. The new one goes in when the star chart starts again, or at a start with nothing running.`);
+  if (ready === "ready" && moves && servers()) say("⚠️  An outpost started earlier is still running from this checkout. It has the new page now, but its server is the old one until it's started again.");
+  if (prod && ready !== "ready" && mixed(root)) say("⚠️  The page in place and the server's build aren't from the same code, so parts of the page may not work until both are built again.");
+  return ready;
 }
+
+// What it goes by, for a test to stand in for.
+type Preparing = { root: string; make: (part: Part) => boolean; servers: () => boolean; chart: () => boolean; say: (line: string) => void };
+const PREPARING: Preparing = {
+  root: ROOT,
+  make: (part) => spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, BUILD_SCRIPT[part]), "--next", "--if-stale"], { cwd: ROOT, stdio: "inherit" }).status === 0,
+  // Whether an outpost's server runs from this checkout (one that can't be told is taken for one that does), or its chart.
+  servers: () => { try { return runsFrom(ROOT); } catch { return true; } },
+  chart: () => openDoors().some((d) => d.what === "chart" && d.root === ROOT),
+  say: (line) => console.error(line),
+};
 
 // The next release notes, written in this checkout by a process of their own (scripts/release-notes.ts). Resolves when it's done.
 // show: where what it says goes, a line at a time, in place of this process's own output: the star
@@ -111,10 +141,8 @@ export function writeReleaseNotesNow(show?: (line: string) => void): Promise<voi
 
 // How an outpost's server runs: "src" is the camp from src/ through tsx, serving the last build of
 // the page (like ui:serve); "dev" puts Vite in front, the page reloading as you edit (like npm run
-// ui); "prod" is the production build, dist/server.js under plain node (npm run build makes it).
+// ui); "prod" is the production build, dist/server.js under plain node (built as it starts, when it isn't from the code here now).
 export type RunMode = "src" | "dev" | "prod";
-
-export const SERVER_BUILD = join(ROOT, "dist", "server.js");
 
 // The outpost's own server, running in its own folder.
 // `more`: anything else to tell it (the star chart says where it is, so the outpost can link back).
@@ -128,11 +156,6 @@ export function spawnOutpost(o: Place, mode: RunMode, stdio: StdioOptions = "inh
   if (mode === "prod") return spawn(process.execPath, ["--import", env, join(code, "dist", "server.js")], { cwd: o.dir, env: vars, stdio });
   const entry = dev ? join(code, "scripts", "ui-dev.ts") : join(code, "src", "server.ts");
   return spawn(process.execPath, ["--import", env, "--import", import.meta.resolve("tsx"), entry], { cwd: o.dir, env: vars, stdio });
-}
-
-// The production build has to be there before an outpost can run it.
-export function needServerBuild() {
-  if (!existsSync(SERVER_BUILD)) throw new Error("There's no production build yet (dist/server.js): run npm run prod, or npm run build first.");
 }
 
 // A branch's worktree made ready for this way of running: the page built (from src/), the server
@@ -167,8 +190,7 @@ async function start(o: Place, mode: RunMode, branch?: string, { pull = false, y
     code = c.dir;
     console.log(`Outpost ${o.name} on ${c.branch} (${c.commit}: ${c.subject}), from ${c.dir}.\n   It's the outpost's real data: what this branch writes there stays when it goes back to main.\n   ${pull ? "That's its newest commit." : "That's the commit last pulled: --pull brings in newer ones."} The next start without --branch is on this checkout's code.`);
   } else {
-    if (mode === "prod") needServerBuild();
-    if (mode === "src") { const built = buildPage(); if (built !== 0) process.exit(built); }
+    if (mode !== "dev") prepareBuilds(mode, true);
   }
   const child = spawnOutpost(o, mode, "inherit", {}, code);
   for (const sig of ["SIGINT", "SIGTERM"] as const) { takesSignal(sig); process.on(sig, () => child.kill(sig)); }
