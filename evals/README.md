@@ -189,7 +189,7 @@ And about the whole run:
 - **Tokens in, all cases**: the middle trial's tokens in, added up over the cases both have, against the baseline's: `Tokens in over the 26 cases both have: 2,102,260 → 2,612,648 (1.24×, well above the baseline's).` Always shown when they have cases in common, and pointed out (and put in the verdict) above 1.1×. Shown, never fails. A rise spread thin over every case shows here when no one case is up by 1.5×: the 12/11/2026 recording read 1.24× the 11/29 one's tokens in, and nothing said so.
 - **Another CLI**: on the `claude-code` runtime, when the `claude` CLI's version isn't the baseline's (both known), it says so, as it does for other models. Never fails.
 
-One bad run is not a regression. With `--compare`, a case that fails and passes in the baseline is run again, up to three trials in all, before anything is said about it. So a weekly run can use one trial per case and pay for more only where something failed.
+One bad run is not a regression. With `--compare`, a case that fails and passes in the baseline is run again, up to three trials in all, before anything is said about it. So a run can use one trial per case and pay for more only where something failed.
 
 With no baseline recorded, `--compare` has nothing to compare with and a failed case fails the run, as it does without the flag.
 
@@ -233,10 +233,11 @@ What the first five-trial run found, and what was changed for it:
 
 To record one or two cases again and leave the other lines as they are, name them: `EVAL_PLAIN=1 npm run eval -- --trials 5 --write-baseline scribe-summary`.
 
-The baseline says which runtime and models it was recorded with. If CI is given an `ANTHROPIC_API_KEY`, record it again the way CI runs (the API, default models), or the weekly comparison is against a different setup:
+The baseline says which runtime and models it was recorded with. Compare on the same runtime (`CAMP_RUNTIME=claude-code`), or the comparison is against a different setup. To move the baseline to the API, record it again with your own `ANTHROPIC_API_KEY` in `.env`, then commit `evals/baseline.json`:
 
-- In GitHub: Actions → Evals → Run workflow, tick **baseline**. It runs every case three times. Download `baseline.json` from the run's artifact and commit it as `evals/baseline.json`.
-- Or on your machine, with the key in `.env`: `CAMP_RUNTIME=api npm run eval -- --trials 3 --write-baseline`, then commit the file.
+```bash
+CAMP_RUNTIME=api EVAL_PLAIN=1 npm run eval -- --trials 3 --write-baseline
+```
 
 ### Re-baselining
 
@@ -261,4 +262,4 @@ Commit `evals/baseline.json` with the change that caused it, and say why in the 
 
 ## In CI
 
-`.github/workflows/evals.yml` runs the cases weekly and by hand on the repository's `ANTHROPIC_API_KEY` secret (a run without one fails at its first step rather than passing having run nothing), compares with the baseline, puts the comparison table in the job summary, and fails only on a clear regression. The offline parts (`--dry`, the routing floor, the comparison's own tests) run on every pull request as part of `npm test`.
+Only the offline parts (`--dry`, the routing floor, the comparison's own tests) run in CI, on every pull request as part of `npm test`. The cases themselves call a paid model, so they are run by hand: `npm run eval -- --compare` runs them all and fails only on a clear regression from the baseline.

@@ -1,5 +1,5 @@
 // The eval set, offline: every case loads and is well formed, and the runner's --dry mode says so
-// without a key, a camp or a model. (The real evals spend money: .github/workflows/evals.yml runs them.)
+// without a key, a camp or a model. (The real evals spend money: you run them by hand, with `npm run eval`.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
