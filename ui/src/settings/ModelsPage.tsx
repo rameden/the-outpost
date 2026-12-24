@@ -231,7 +231,7 @@ export function ModelsPage({ S, refresh, plan, locked }: { S: CampState; refresh
   const excluded = S.settings.autoExclude ?? [];
   const models = (list?.models ?? []).filter((m) => !m.runner);
   const autoFor = (pick: (m: Models[number]) => boolean) => <AutoModels models={models.filter(pick)} excluded={excluded} refresh={refresh} onError={setError} />;
-  const unpricedSmall = models.find((m) => m.id === small && m.provider && !m.price); // the small-jobs model, when it's counted at the stand-in
+  const unpricedSmall = models.find((m) => m.id === small && m.provider && !m.price); // the small-jobs model, when nothing says what it costs
   const claudeAuto = autoFor((m) => !m.provider);
   const known = (x: string) => models.some((m) => m.id === x || m.id.startsWith(x));
   const gone = list ? excluded.filter((x) => !known(x)) : [];
@@ -296,7 +296,7 @@ export function ModelsPage({ S, refresh, plan, locked }: { S: CampState; refresh
             <ModelSelect label="Model for small jobs" value={small} models={list?.models} onChange={(v) => void setSmall(v)}
               extras={[{ value: "", label: "Claude Haiku (the default)" }, { value: "auto", label: "Auto (the cheapest model that's up to it)" }]} />
           </div>}>
-          {unpricedSmall && <SettingsNote>No price is known for {unpricedSmall.name}, so each small job counts towards a budget at {S.spend.guessed.at}. If it's free for you, or you know what it costs, say so under Prices you've set.</SettingsNote>}
+          {unpricedSmall && <SettingsNote>No price is known for {unpricedSmall.name}, so each small job counts as $0 and no budget can stop it. If you know what it costs, or it's free for you, say so under Prices you've set.</SettingsNote>}
           {small === "auto" && <SettingsNote>Auto sends each small job to the cheapest model that's connected and up to it (a free one, if you've connected one), and to the next best when that one fails or is rate limited. It chooses among Claude Haiku and other providers' models, never a large one.</SettingsNote>}
         </SettingsListRow>
         <ModelPrices S={S} models={list ? models : undefined} providers={providers.filter((p) => p.connected)} refresh={refresh} />
@@ -311,7 +311,7 @@ export function ModelsPage({ S, refresh, plan, locked }: { S: CampState; refresh
           <li><b>Confidential projects stay with Claude unless you approve a provider.</b> In a project whose web setting is "careful" or "off", {an("crew")} member set to another provider's model won't run, and that project's small jobs go to Claude whatever you chose{other ? " above" : ""}. Ticking "approved for confidential projects" in a key's panel lifts that for that provider only.</li>
           <li><b>These models don't have Claude's web search or fetch.</b> {cap(an("crew"))} member running on one works from files and the tools the {w("camp")} gives it.</li>
           <li><b>Long, many-step work is where they struggle.</b> Planning and editing code depend on calling tools reliably over many turns. Summaries, lookups and reviews are a better fit.</li>
-          <li><b>Only DeepSeek's and OpenAI's costs are estimated.</b> DeepSeek's is counted at its listed peak-hour prices; off-peak is half that, so the estimate runs high. OpenAI's are counted at its listed standard prices; one it hasn't listed yet is counted at the dearest, which runs high. The {w("camp")} doesn't know the others' prices, so their usage is counted at the dearest price it has for any model ({S.spend.guessed.at}): a budget then stops a run early rather than never, and a free tier is counted as if you paid until you say it's free, or what it costs, under Prices you've set. OpenRouter's free models count as $0 already. Free tiers also limit how many requests you can make a minute.</li>
+          <li><b>Only DeepSeek's and OpenAI's costs are estimated.</b> DeepSeek's is counted at its listed peak-hour prices; off-peak is half that, so the estimate runs high. OpenAI's are counted at its listed standard prices; one it hasn't listed yet is counted at the dearest, which runs high. The {w("camp")} doesn't know the others' prices, so their usage counts as $0 and no budget can stop a run on one, until you say what it costs under Prices you've set. OpenRouter's free models count as $0 already. Free tiers also limit how many requests you can make a minute.</li>
           <li><b>DeepSeek thinks before it answers.</b> That thinking is billed as output and isn't shown in the feed, so a reply can take a while to start. The {w("camp")}'s small jobs ask it not to.</li>
           <li><b>OpenAI's API is billed apart from ChatGPT.</b> A key from platform.openai.com is paid for by the token; a ChatGPT Plus or Pro subscription doesn't cover it. GPT-6, GPT-5 and the o-series think before they answer, and that thinking is billed as output. GPT-6.1 Terra can't call tools here, so it suits small jobs, not {w("crew")} work.</li>
           <li><b>OpenRouter lists hundreds of models.</b> Only its free ones are offered in the pickers.</li>

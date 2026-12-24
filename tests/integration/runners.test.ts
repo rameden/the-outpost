@@ -131,6 +131,18 @@ test("on an attached key the run is metered at the key's prices and counted agai
   assert.doesNotMatch(formatQuests(recentQuests(1)), /subscription \(GitHub Copilot\)/);
 });
 
+test("on a key and under a budget, a runner's model with no known price runs, counts as $0, and the run says the budget can't stop it", async () => {
+  setRunnerSettings("copilot", { on: true, connect: "anthropic" }); // (the sandbox's own stand-in key)
+  setAgentSettings("scout", { model: "copilot:claude-mystery-1" });
+  setBudgetUsd(0.01);
+  fake({ steps: [{ say: "Hi." }], usage: { inputTokens: 2_000_000, outputTokens: 10_000 } });
+  const r = await runDirect("scout", "Say hi.");
+  assert.deepEqual([r?.status, r?.costUsd ?? 0], ["done", 0]);
+  const said = events.filter((e) => e.type === "notice" && /price of/.test(e.text)).map((e) => e.text);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^The price of claude-mystery-1 isn't known, so its use counts as \$0 and the \$0\.01 budget can't stop it\./);
+});
+
 test("a confidential project is never sent to a runner", async () => {
   setRunnerSettings("copilot", { on: true });
   const { maySend } = await import("../../src/providers/providers.provider.ts");

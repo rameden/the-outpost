@@ -46,5 +46,5 @@ test("a line and the total each say when they hold a guess", async () => {
   render(<PayoffSection project={{ id: "p1" }} reloadKey="1" estimated />);
   expect((await screen.findByRole("row", { name: /Reviews you asked for/ })).textContent).toContain("$2.00 (part guess)");
   expect(screen.getByRole("row", { name: /The work itself/ }).textContent).not.toMatch(/guess/);
-  expect(screen.getByText(/The total includes a guess: \$1\.50 on a model whose price isn't known/)).toBeTruthy();
+  expect(screen.getByText(/The total includes a guess: \$1\.50 on a model whose price wasn't known/)).toBeTruthy();
 });

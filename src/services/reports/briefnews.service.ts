@@ -80,7 +80,7 @@ export async function askWithWeb(prompt: string): Promise<string> {
     const r = await runClaudeCode({
       model: SMALL_MODEL, system: SYSTEM, task: prompt, tools: [webSearch, webFetch], maxTurns: 10, messages: [],
       onDelta: () => {}, onText: () => {}, onTool: () => {}, ...(thinksHow(SMALL_MODEL) === "off" ? { env: NO_THINKING_ENV } : { effort: "low" }),
-    }).catch((e: CliFailure) => { if (e?.partial) countSmall({ model: SMALL_MODEL, usage: e.partial.usage, costUsd: e.partial.costUsd, guessedUsd: e.partial.guessedUsd }, job, started, "error"); throw e; });
+    }).catch((e: CliFailure) => { if (e?.partial) countSmall({ model: SMALL_MODEL, usage: e.partial.usage, costUsd: e.partial.costUsd }, job, started, "error"); throw e; });
     return answer(replyFromPlan(SMALL_MODEL, r));
   }
   const client = new Anthropic({ apiKey: anthropicKey() });
