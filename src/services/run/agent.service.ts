@@ -54,7 +54,7 @@ import { NOTES_MAX, leftOutBlock, projectNotesBlock, projectRememberFor, project
 import { keeper } from "../memory/keeping.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
-import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, HELD_WHY, isConfidential, sharedHeldFrom, webAccess, withNotes, type NotesHeld } from "./webaccess.service.js";
+import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, HELD_WHY, isConfidential, sharedHeld, sharedHeldFrom, webAccess, withNotes, type NotesHeld } from "./webaccess.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
@@ -669,8 +669,13 @@ export async function runAgent(
   // happens with. (Not in a confidential project: there such a model doesn't run at all, and says so.)
   const notes: NotesHeld = { from: null };
   const toldHeld = new Set<string>();
+  // Once a model that gets the notes has had this task, its transcript may hold them (what recall
+  // answered, what the model said of its memory). Auto is told, so it doesn't then move the task to
+  // a provider they're held from (routing.service.ts, exclusionOf).
+  let notesGiven = false;
   const noteHeld = (m: string) => {
     const name = (notes.from = heldFrom(m));
+    if (!name) notesGiven = true;
     if (!name || confidential || toldHeld.has(name)) return;
     toldHeld.add(name);
     const lacks = opts.plain ? "the note about you" : "its memory, the note about you and the wiki", back = opts.plain ? "it" : "them";
@@ -724,6 +729,7 @@ export async function runAgent(
     const text = requestText(task);
     router = new TaskRouter({
       mode: choice.preference, task: `${thread ?? currentExpeditionId() ?? "solo"}:${spec.id}`, run: runId, agent: spec.id, models, confidential,
+      notesGiven: () => notesGiven && sharedHeld(),
       budgetLeft: () => (ledger?.budget != null ? ledger.budget - ledger.spent : undefined),
       profile: { text, fixedTokens: sizer.fixed(), context: opts.extraSystem, role: spec.id, mentions: othersMentioned(text, spec.id), hasImages: Array.isArray(task) && task.some((b: any) => b?.type === "image"), tools: tools.some((t) => !!t.run),
         serverTools: tools.some(isWeb) && /\b(web|online|internet|latest|news|website|search the)\b|https?:\/\//i.test(text) },
@@ -1024,6 +1030,9 @@ export async function runAgent(
   const work = async (): Promise<AgentResult> => {
     if (router) {
       const was = thread ? lastRouteOf(`${thread}:${spec.id}`, spec.id) : undefined;
+      // A transcript this run starts from (picked up again, or sent back to its work) counts as
+      // having had the notes, unless the route it was last on is one they were held from.
+      if ((restored || prior) && !(was && heldFrom(was.replace(/@[^@]*$/, "")))) notesGiven = true;
       const stopped = await reroute(was ? "resume" : "new_task", was ? "the task was picked up again" : undefined, was);
       if (stopped) return stopped;
     }

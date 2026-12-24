@@ -214,7 +214,7 @@ export const resetHealthForTests = () => { health.clear(); spentOuts.clear(); };
 // ---------- The snapshot ----------
 // noRunners: a runner takes a whole task from its start (its CLI holds the conversation), so it
 // isn't a route a run already under way can change to, and the camp's small jobs don't go to one.
-export function snapshot(models: ModelInfo[], o: { confidential: boolean; budgetLeftUsd?: number; noRunners?: boolean }): CandidateSnapshot {
+export function snapshot(models: ModelInfo[], o: { confidential: boolean; notesGiven?: boolean; budgetLeftUsd?: number; noRunners?: boolean }): CandidateSnapshot {
   legacyOnly();
   const credentials: Record<string, boolean> = { anthropic: campRuntime() === "claude-code" || !!anthropicKey() };
   let approved: string[] = [];
@@ -238,7 +238,7 @@ export function snapshot(models: ModelInfo[], o: { confidential: boolean; budget
     now: clock(),
     health: healthNow(routes.map((r) => r.model)),
     credentials,
-    workspace: { confidential: o.confidential, approvedProviders: approved, exclude: autoExcluded() },
+    workspace: { confidential: o.confidential, approvedProviders: approved, exclude: autoExcluded(), ...(o.notesGiven ? { notesGiven: true } : {}) },
     ...(o.budgetLeftUsd != null ? { budgetLeftUsd: o.budgetLeftUsd } : {}),
     evidence: loadEvidence(),
     ...(testHooks.estimates ? { estimates: testHooks.estimates } : {}),
@@ -430,6 +430,7 @@ export class TaskRouter {
   readonly use = new Map<string, RouteUse>();
 
   constructor(private o: { mode: AutoPreference; task: string; run: string; agent: string; models: ModelInfo[]; confidential: boolean;
+    notesGiven?: () => boolean; // asked at each choice: the run says once it has been sent the notes kept across projects
     budgetLeft: () => number | undefined; profile: Omit<ProfileInput, "requestTokens" | "evidence" | "repeatedFailures">; requestTokens: number }) {
     this.mode = o.mode;
     this.profile = this.initial = profileTask({ ...o.profile, requestTokens: o.requestTokens });
@@ -496,7 +497,7 @@ export class TaskRouter {
   decide(trigger: Trigger, requestTokens: number, historyTokens: number, evidence?: string, incumbent = this.route?.id): Decision {
     this.sent = requestTokens;
     this.reprofile(requestTokens);
-    const snap = snapshot(this.o.models, { confidential: this.o.confidential, budgetLeftUsd: this.o.budgetLeft(), noRunners: !!this.route });
+    const snap = snapshot(this.o.models, { confidential: this.o.confidential, notesGiven: this.o.notesGiven?.(), budgetLeftUsd: this.o.budgetLeft(), noRunners: !!this.route });
     if (this.refusals.size) snap.unavailable = { ...snap.unavailable, ...Object.fromEntries([...this.refusals.keys()].map((p) => [p, "refused this task"])) };
     const select = (s: CandidateSnapshot) => selectRoute(this.profile, { trigger, incumbent, historyTokens, repeatedFailures: incumbent === this.route?.id ? this.repeated : 0, penalties: this.penalties, evidence, deadlineAt: this.deadlineAt }, s, routingPolicy(), this.mode);
     const d = orRefused(snap, () => select(snap));

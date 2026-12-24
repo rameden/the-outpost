@@ -354,7 +354,9 @@ export type CandidateSnapshot = {
   health: Record<string, Health>;             // by route id, or by provider ("provider:<id>")
   credentials: Record<string, boolean>;       // provider → usable
   unavailable?: Record<string, string>;       // provider, or model → why it can't be used now, in plain words (a runner whose CLI is missing or signed out)
-  workspace: { confidential: boolean; approvedProviders: string[]; exclude?: string[] };
+  // notesGiven: the task has already been sent the notes kept across projects while a project is
+  // confidential (webaccess.service.ts), so it stays where they may go: its transcript holds them.
+  workspace: { confidential: boolean; approvedProviders: string[]; exclude?: string[]; notesGiven?: boolean };
   budgetLeftUsd?: number;
   evidence?: Evidence;
   estimates?: Record<string, EstimateOverride | ((profile: TaskProfile) => EstimateOverride)>;
@@ -407,6 +409,7 @@ export const carried = (r: Pick<Route, "caps">, needs: Pick<TaskProfile["needs"]
 export function exclusionOf(r: Route, p: TaskProfile, s: CandidateSnapshot): string | null {
   if (s.workspace.exclude?.some((x) => r.model === x || r.model.startsWith(`${x}`))) return "excluded by your model policy";
   if (r.provider !== "anthropic" && s.workspace.confidential && !s.workspace.approvedProviders.includes(r.provider)) return "this project is confidential and the provider isn't approved for it";
+  if (r.provider !== "anthropic" && s.workspace.notesGiven && !s.workspace.approvedProviders.includes(r.provider)) return "this task has had the notes kept across projects, and the provider isn't approved for confidential projects";
   const out = s.unavailable?.[r.provider] ?? s.unavailable?.[r.model];
   if (out) return out;
   if (!s.credentials[r.provider]) return "not connected";
