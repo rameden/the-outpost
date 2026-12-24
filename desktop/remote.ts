@@ -8,7 +8,9 @@
 // the chart's and the outposts' ports, the app runs `ssh -N <alias>` while it's open (keeping it up,
 // and starting it again a little later each time it goes) and stops it when it quits. Something
 // already answering on the chart's port as the app opens (a tunnel started by hand) is used as it
-// is, with no second one. Without "tunnel" the app only waits, for a tunnel kept up some other way.
+// is, with no second one, unless it's this checkout's own chart: that's told by the id its page
+// carries (sessions.ts whoseChart), and is waited out. Without "tunnel" the app only waits, for a
+// tunnel kept up some other way.
 //
 // It's kept in remote.json in the app's own folder (beside windows.json), since Outpost.app opened
 // from Finder gets no environment to be told in: Outpost → Star Chart on Another Machine turns it
@@ -28,8 +30,10 @@ export const LOCAL: Remote = { on: false };
 export const WAIT_EVERY = 2_000;
 export const WATCH_EVERY = 3_000;
 
-// The longest machine name the waiting window shows; past that it's cut short.
+// The longest machine name the app shows; past that it's cut short. Only what's shown: the name is
+// kept whole, since it also says which machine's storage the pages have (sessions.ts).
 const LONGEST_NAME = 40;
+const named = (r: Remote) => (r.machine && r.machine.length > LONGEST_NAME ? `${r.machine.slice(0, LONGEST_NAME - 1)}…` : r.machine);
 
 // An ssh alias, as ssh would take it from the command line: a host name's letters, nothing that
 // could be read as one of its options (a leading "-") or as a user or a port.
@@ -42,7 +46,7 @@ export function readRemote(text: string): Remote {
   try { raw = JSON.parse(text); } catch { return LOCAL; }
   if (!raw || typeof raw !== "object") return LOCAL;
   const r = raw as { remote?: unknown; machine?: unknown; tunnel?: unknown };
-  const machine = typeof r.machine === "string" ? r.machine.trim().slice(0, LONGEST_NAME) : "";
+  const machine = typeof r.machine === "string" ? r.machine.trim() : "";
   const tunnel = typeof r.tunnel === "string" && ALIAS.test(r.tunnel.trim()) ? r.tunnel.trim() : "";
   return { on: r.remote === true, ...(machine ? { machine } : {}), ...(tunnel ? { tunnel } : {}) };
 }
@@ -51,20 +55,50 @@ export function readRemote(text: string): Remote {
 // turning it on again needs no writing by hand.
 export const remoteText = (r: Remote) => `${JSON.stringify({ remote: r.on, ...(r.machine ? { machine: r.machine } : {}), ...(r.tunnel ? { tunnel: r.tunnel } : {}) }, null, 2)}\n`;
 
-// What to do about the chart, given whether it's up: open a window on it, start one here, or wait
-// for it to come through the tunnel. In remote mode "up" is the chart answering, not only its port
-// taking a connection: the tunnel holds this machine's end of the port whether or not anything
-// answers at the other.
+// What's on the chart's port: nothing; something that takes a connection and doesn't answer ("mute":
+// a tunnel holds this machine's end of the port whether or not anything answers at the other); this
+// checkout's own chart; one that isn't (another machine's, or another checkout's); or something
+// that answers without saying which it is ("unknown": a chart from before they did, or one whose
+// page isn't built). sessions.ts, whoseChart, tells the last three apart.
+export type Found = "nothing" | "mute" | "ours" | "theirs" | "unknown";
+
+// What to do about it: open a window on it, start a chart here, or wait. In remote mode this
+// checkout's own chart is never opened, and with it off one that isn't this checkout's never is: its
+// pages would have the wrong machine's storage (sessions.ts). The app waits for the port instead,
+// and says so (heldBy). One that doesn't say which it is goes by the setting.
 export type ChartPlan = "open" | "start" | "wait";
-export function chartPlan(remote: Remote, up: boolean): ChartPlan {
-  if (up) return "open";
-  return remote.on ? "wait" : "start";
+export function chartPlan(remote: Remote, found: Found): ChartPlan {
+  if (found === "nothing") return remote.on ? "wait" : "start";
+  if (found === "mute" || found === (remote.on ? "ours" : "theirs")) return "wait";
+  return "open";
 }
 
 // The line under the mark while the app waits: contacting the machine through its tunnel, or (with
 // no tunnel of the app's) waiting for the chart to come through one.
 export const waitingLine = (r: Remote) =>
-  r.tunnel ? `Contacting ${r.machine ? `${r.machine} (ssh ${r.tunnel})` : `ssh ${r.tunnel}`}…` : `Waiting for the star chart${r.machine ? ` on ${r.machine}` : ""}…`;
+  r.tunnel ? `Contacting ${r.machine ? `${named(r)} (ssh ${r.tunnel})` : `ssh ${r.tunnel}`}…` : `Waiting for the star chart${r.machine ? ` on ${named(r)}` : ""}…`;
+
+// The line and the smaller one under it while the app waits for something to let go of the chart's
+// port: the wrong chart, or (remote mode off) something that doesn't answer. Null when that isn't
+// what it's waiting for.
+export function heldBy(r: Remote, found: Found, port: number): { line: string; detail: string } | null {
+  if (r.on) {
+    return found !== "ours" ? null : {
+      line: "Waiting for this machine's own star chart to stop…",
+      detail: `It has port ${port}, which the one ${r.machine ? `on ${named(r)}` : "on the other machine"} needs. Stop it where it was started, or turn off Star Chart on Another Machine to open it.`,
+    };
+  }
+  if (found === "theirs") {
+    return {
+      line: `Waiting for port ${port}…`,
+      detail: "The star chart there isn't this checkout's: a tunnel to another machine, or another checkout's. Stop it, or turn on Star Chart on Another Machine to open it.",
+    };
+  }
+  return found !== "mute" ? null : {
+    line: `Waiting for port ${port}…`,
+    detail: "Something has it and isn't answering: a tunnel whose other end is away, perhaps. The star chart starts here once it's free.",
+  };
+}
 
 // What the app says once a remote chart is open: on the waiting page as it hands over, and after
 // the chart's own title in its window's title bar.
@@ -79,32 +113,39 @@ export const OFF_WORLD_CHANNEL = "outpost:off-world";
 
 // What to say after remote mode is turned on or off (r is as it is now), when the change waits for
 // the next start, so the box can offer to restart now; null when there's nothing to wait for.
-// While the app waits for the chart, turning it off ends the wait at once (main.ts waitForChart).
+// While the app waits for the chart there's nothing to say: the wait goes on by the new setting
+// (main.ts findChart).
 // Turned on with the app's own chart up, that chart stays until the app starts again; turned off
-// with the windows on another machine's chart, they stay on it until then. Turned on with a chart
-// that was up already as the app opened, the windows are taken as this machine's until then too
-// (sessions.ts), and from then as another's: the app can't tell which it is, so the box says to
-// stop one that's this machine's own. `open` is whether a chart is open at all yet.
-export type AppState = { waiting: boolean; ownChart: boolean; fromAfar: boolean; open: boolean };
-export function afterToggle(r: Remote, now: AppState): { message: string; detail: string } | null {
+// with the windows on another machine's chart, they stay on it until then. A chart or a tunnel the
+// app didn't start goes on having the port after a restart, so there it has to be stopped first,
+// and `restart` is false: Later is the button to have ready, not Restart Now.
+// `open` is what was found on the port when its chart was opened there (null: none open yet, or the
+// app started it), and `ownTunnel` whether the tunnel is the app's.
+export type AppState = { waiting: boolean; ownChart: boolean; fromAfar: boolean; open: Found | null; ownTunnel: boolean };
+export function afterToggle(r: Remote, now: AppState): { message: string; detail: string; restart: boolean } | null {
   if (now.waiting) return null;
-  const there = r.machine ? `on ${r.machine}` : "on the other machine";
+  const there = r.machine ? `on ${named(r)}` : "on the other machine";
   if (r.on && now.ownChart) {
     return {
       message: "Remote mode is on from the next start",
       detail: `The star chart this app started stays up until Outpost starts again. Restart now to stop it and open the star chart ${there} instead.`,
+      restart: true,
     };
   }
   if (r.on && now.open && !now.fromAfar) {
     return {
       message: "Remote mode is on from the next start",
-      detail: `The star chart open now was already running when Outpost opened, and counts as this machine's until Outpost starts again. If it is this machine's own, stop it first. Then restart to open the star chart ${there}.`,
+      detail: now.open === "ours"
+        ? `The star chart open now is this machine's own, and Outpost didn't start it, so it stays up when Outpost restarts. Stop it where it was started, then restart to open the star chart ${there}.`
+        : `The star chart open now was already running when Outpost opened, and doesn't say whose it is. If it's this machine's own, stop it first. Then restart to open the star chart ${there}.`,
+      restart: false,
     };
   }
   if (!r.on && now.fromAfar) {
     return {
       message: "Remote mode is off from the next start",
-      detail: `The windows stay on the star chart ${there} until Outpost starts again. Restart now to start one on this machine instead.`,
+      detail: `The windows stay on the star chart ${there} until Outpost starts again. ${now.ownTunnel ? "Restart now to start one on this machine instead." : "Outpost didn't start the tunnel to it, which has the port this machine's own needs: stop that, then restart to start one here."}`,
+      restart: now.ownTunnel,
     };
   }
   return null;
@@ -142,7 +183,7 @@ const LONGEST_TROUBLE = 160;
 export function troubleLine(line: string, r: Remote): string | null {
   const said = line.trim();
   if (!said || /^(Warning: Permanently added|debug\d?:|Authenticated to|Transferred:|Bytes per second)/.test(said)) return null;
-  const where = r.machine ?? r.tunnel ?? "the other machine";
+  const where = named(r) ?? r.tunnel ?? "the other machine";
   if (forwardFailed(said)) return "Another tunnel already holds the star chart's port here. Stop it, or quit Outpost and use that one.";
   if (/Permission denied|Too many authentication failures|no such identity/i.test(said)) return `${where} refused the key. Is it loaded (ssh-add)?`;
   if (/Could not resolve hostname|Name or service not known|nodename nor servname/i.test(said)) return `No such host for ${r.tunnel ? `ssh ${r.tunnel}` : "the tunnel"}: check ~/.ssh/config.`;

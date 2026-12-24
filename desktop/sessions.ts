@@ -15,10 +15,30 @@
 // and nothing goes back to how it came; any other side starts with an empty one of its own, once.
 // Nothing is copied across: what's stored is a mix of both sides', keys included, and which is
 // whose can't be told. Which side kept it is written in the app's own sessions.json, beside
-// remote.json. If that's lost, it's settled again the same way.
+// remote.json, and only a side that file names is given the default session (settle).
+//
+// The setting alone doesn't say whose chart is on the port: with remote mode on it may be this
+// machine's own, still up, and with it off another machine's, through a tunnel started by hand. So
+// the chart is asked which it is before anything is settled (whoseChart, and remote.ts chartPlan).
 
 import { createHash } from "node:crypto";
-import type { Remote } from "./remote.ts";
+import type { Found, Remote } from "./remote.ts";
+
+// The id a chart has from its key, and its page carries (<meta name="chart-id">):
+// src/services/outposts/hub.service.ts's chartId, written again here because importing it would
+// bring the server's own files into the app's bundle (sessions.test.ts holds the two alike).
+export const chartIdOf = (key: string): string => createHash("sha256").update(`star-chart:${key}`).digest("hex").slice(0, 12);
+export const chartIdIn = (page: string): string | null => /<meta name="chart-id" content="([0-9a-f]{6,64})">/.exec(page)?.[1] ?? null;
+
+// Whose the chart that answered is, from its page and the id of this checkout's own: null when
+// this checkout has never had a chart (no key was ever made, so none of its own can be up), and
+// undefined when that can't be told (its key can't be read). It tells charts apart and proves
+// nothing: anyone who can see the page can read its id.
+export function whoseChart(page: string, here: string | null | undefined): Found {
+  const id = chartIdIn(page);
+  if (!id || here === undefined) return "unknown";
+  return id === here ? "ours" : "theirs";
+}
 
 // "here", or another machine's: "afar:op-nuc", or just "afar" when remote.json names none.
 export type Side = string;
@@ -44,11 +64,27 @@ export function readKeeper(text: string): Side | null {
 
 export const keeperText = (side: Side) => `${JSON.stringify({ default: side }, null, 2)}\n`;
 
-// The Electron partition a side's windows are given, kept on disk between starts ("persist:");
-// undefined is the default session. A machine's name can be anything, and the partition names a
-// folder, so it goes in as a short hash of it.
-export function partitionOf(side: Side, keeper: Side): string | undefined {
-  if (side === keeper) return undefined;
+// The Electron partition of a side's own, kept on disk between starts ("persist:"). A machine's
+// name can be anything, and the partition names a folder, so it goes in as a short hash of it.
+export function ownPartition(side: Side): string {
   const name = side.startsWith(`${AFAR}:`) ? side.slice(AFAR.length + 1) : "";
   return `persist:${name ? `${AFAR}-${createHash("sha256").update(name).digest("hex").slice(0, 12)}` : side}`;
+}
+// The folder it's kept in, under the app's own.
+export const partitionFolder = (partition: string): string[] => ["Partitions", partition.replace(/^persist:/, "")];
+
+// sessions.json as it was found: its text, not there, or there and not readable.
+export type KeeperFile = { text: string } | "missing" | "unreadable";
+
+// Which partition a side's windows are given (undefined is the default session), and whether to
+// write down that this side keeps the default one: `keep`, the first time. When it can't be
+// written, or the file is there and doesn't say, the side gets a session of its own: that may ask
+// it to sign in again, where the default one could hand it another machine's. The file gone from
+// where there was one is settled again, except for a side that has a session of its own already
+// (`hasOwn`), which can't be the one that kept the default.
+export function settle(side: Side, file: KeeperFile, hasOwn: boolean): { partition: string | undefined; keep: boolean; unsaid: boolean } {
+  const own = ownPartition(side);
+  if (file === "missing") return { partition: hasOwn ? own : undefined, keep: !hasOwn, unsaid: false };
+  const keeper = file === "unreadable" ? null : readKeeper(file.text);
+  return { partition: keeper === side ? undefined : own, keep: false, unsaid: !keeper };
 }
