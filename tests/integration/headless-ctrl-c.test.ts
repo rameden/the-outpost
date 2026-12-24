@@ -5,7 +5,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { enterSandbox, REPO } from "../helpers/sandbox.ts";
@@ -35,12 +35,26 @@ const held = new Promise<void>((done) => { letGo = done; });
 const api = await startFakeApi(async () => { await held; return { text: "Too late." }; });
 after(async () => { letGo(); await api.close(); });
 
+// The run's own end, beside the command's: npm can be gone before it, or end some other way. A run
+// that was killed leaves its start here and no exit.
+const RECORD = `
+import { appendFileSync } from "node:fs";
+if (process.argv[1]?.endsWith("src/headless.ts")) {
+  const say = (what) => appendFileSync(process.env.RUN_ENDS, what + "\\n");
+  say("pid " + process.pid);
+  process.on("exit", (code) => say("exit " + code));
+}
+`;
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
 /** The run in an outpost of its own, Ctrl+C pressed while the Quartermaster is thinking: once, or `times` in one go. */
 async function press(name: string, command: string[], times = 1) {
   const dir = enterSandbox(name);
   for (const f of ["src", "scripts", "package.json"]) symlinkSync(join(REPO, f), join(dir, f));
   api.seen.length = 0;
-  const child = spawn("python3", ["-c", TERMINAL, ...command], { cwd: dir, env: { ...process.env, ANTHROPIC_BASE_URL: api.url }, stdio: ["pipe", "pipe", "inherit"] });
+  const ends = join(dir, "run-ends.txt"), record = join(dir, "record.mjs");
+  writeFileSync(record, RECORD);
+  const child = spawn("python3", ["-c", TERMINAL, ...command], { cwd: dir, env: { ...process.env, ANTHROPIC_BASE_URL: api.url, RUN_ENDS: ends, NODE_OPTIONS: `--import ${record}` }, stdio: ["pipe", "pipe", "inherit"] });
   const ended = once(child, "close") /* (its output is all in by then) */;
   let out = "";
   child.stdout.on("data", (d) => { out += d; });
@@ -51,8 +65,11 @@ async function press(name: string, command: string[], times = 1) {
     await wait(100);
     child.stdin.write("c".repeat(times));
     const [status] = await ended;
+    const pid = Number(/^pid (\d+)/.exec(readFileSync(ends, "utf8"))?.[1]);
+    for (let i = 0; i < 500 && alive(pid); i++) await wait(20);
+    const own = /^exit (\d+)$/m.exec(readFileSync(ends, "utf8"))?.[1] ?? "none: it was killed";
     const log = join(dir, "camp", "quest-log.jsonl");
-    return { status, out, dir, log: existsSync(log) ? readFileSync(log, "utf8") : "" };
+    return { status, own, out, dir, log: existsSync(log) ? readFileSync(log, "utf8") : "" };
   } finally { clearTimeout(giveUp); child.kill("SIGKILL"); }
 }
 
@@ -60,7 +77,7 @@ const HEADLESS = [process.execPath, "--import", "tsx", "src/headless.ts", "hello
 
 test("one Ctrl+C stops a headless run with a terminal at both ends, where it comes as a key", { skip }, async () => {
   const r = await press("ctrl-c-key", HEADLESS);
-  assert.equal(r.status, 2, r.out);
+  assert.deepEqual({ run: r.own, command: r.status }, { run: "2", command: 2 }, `${r.out}\non the quest log: ${/"status":"\w+"/.exec(r.log)?.[0] ?? "nothing"}`);
   assert.match(r.out, /Ctrl\+C again to end it now/);
   assert.match(r.out, /Stopped by the user/);
   assert.match(r.log, /"stopped"/, "the run is on the quest log as stopped");
@@ -68,14 +85,14 @@ test("one Ctrl+C stops a headless run with a terminal at both ends, where it com
 
 test("two keys at once are one press", { skip }, async () => {
   const r = await press("ctrl-c-keys", HEADLESS, 2);
-  assert.equal(r.status, 2, r.out);
+  assert.deepEqual({ run: r.own, command: r.status }, { run: "2", command: 2 }, `${r.out}\non the quest log: ${/"status":"\w+"/.exec(r.log)?.[0] ?? "nothing"}`);
   assert.match(r.out, /Stopped by the user/);
 });
 
 test("one Ctrl+C stops it under npm with its answer sent to a file, where it comes as two signals", { skip }, async () => {
   // (exec: a shell left in front of it, as Linux's sh can be, dies of the Ctrl+C itself and its end is what's seen.)
   const r = await press("ctrl-c-npm", ["sh", "-c", "exec npm run headless -- hello > answer.txt"]);
-  assert.equal(r.status, 2, r.out);
+  assert.deepEqual({ run: r.own, command: r.status }, { run: "2", command: 2 }, `${r.out}\non the quest log: ${/"status":"\w+"/.exec(r.log)?.[0] ?? "nothing"}`);
   assert.equal(r.out.split("Ctrl+C again to end it now").length - 1, 1, "said once, for the two signals");
   assert.match(readFileSync(join(r.dir, "answer.txt"), "utf8"), /Stopped by the user/);
   assert.match(r.log, /"stopped"/, "the run is on the quest log as stopped");
