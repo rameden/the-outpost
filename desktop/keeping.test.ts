@@ -184,6 +184,10 @@ test("asksAgain: a miss as the app opens is asked again, but not of a chart that
   // Nothing that holds the key answered: a few times, then it's left alone.
   for (let missed = 1; missed < ASK_TRIES; missed++) assert.equal(asksAgain({ down: true }, missed), true);
   assert.equal(asksAgain({ down: true }, ASK_TRIES), false);
+  // Unless it's this checkout's and had said it's closing: then until it has gone, or answers.
+  assert.equal(asksAgain({ down: true }, ASK_TRIES * 10, true), true);
+  assert.equal(asksAgain({ kept }, 0, true), false);
+  assert.equal(asksAgain({ refused: "The star chart was started in a terminal, and stays that terminal's.", never: true, closing: false }, 0, true), false);
   // And the chart's own refusals say which they are.
   const ask = { here: true, proven: true, closing: false };
   assert.equal(keepRefusal(keepingFor("terminal"), ask)?.never, true);

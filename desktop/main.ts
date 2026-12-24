@@ -1050,10 +1050,11 @@ function chartKeyHere(): string | null {
 // this checkout's own (it answers a proof of the key in this checkout's file), was started for
 // the app, and that app has gone; then it's the app's from here on, as one it started is. Says
 // whether it did, or that the chart is closing (keeping.ts waitsOut; `stopping`, it had said so). A
-// miss isn't the end of it: while the app's windows are on a chart that isn't its own it asks again each time it looks at the chart (watchChart), unless the chart said it never would,
-// or nothing that holds the key has answered a few times running (asksAgain). What it's told is
-// logged when it changes. Never asked of a chart that came through remote mode (it's another
-// machine's), or of one whose page says it isn't this checkout's (`found`, from the look just taken).
+// miss isn't the end of it: while the app's windows are on a chart that isn't its own it asks again
+// each time it looks at the chart (watchChart), unless the chart said it never would, or nothing
+// that holds the key has answered a few times running (asksAgain). What it's told is logged when it
+// changes. Never asked of a chart that came through remote mode (it's another machine's), or of one
+// whose page says it isn't this checkout's (`found`, from the look just taken).
 const keepAsk = { again: true, missed: 0, going: false, said: "" };
 async function takeOver(found: Found, stopping = false): Promise<"kept" | "closing" | null> {
   const key = chartKeyHere();
@@ -1062,7 +1063,7 @@ async function takeOver(found: Found, stopping = false): Promise<"kept" | "closi
   const a = await keepChart({ port: HUB, key, header: CHART_PROOF, timeoutMs: ANSWER_WAIT, ended: (how) => void keptEnded(how) });
   keepAsk.going = false;
   keepAsk.missed = "down" in a ? keepAsk.missed + 1 : 0;
-  keepAsk.again = asksAgain(a, keepAsk.missed);
+  keepAsk.again = asksAgain(a, keepAsk.missed, stopping && found === "ours");
   if ("kept" in a && a.kept.open()) {
     kept = a.kept;
     keepAsk.said = "";
@@ -1214,24 +1215,23 @@ if (!app.requestSingleInstanceLock()) {
     setMenus();
     app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
 
-    // Up already: opened, its session settled with it, before anything else is waited for. Not up:
+    // Up already: opened, once it has answered whether it's this app's to keep (takeOver). Not up:
     // started here, or in remote mode waited for (findChart). Up but closing: waited out, and then
-    // it's as if it had never been up.
+    // it's as if it had never been up. No window opens on a chart before that's settled, however
+    // it's asked for: openChart has no address until then.
     for (let stopping = false; ; stopping = true) {
       const { plan, found, afar } = await findChart(stopping);
       if (plan === "open") {
-        chartUrl = `http://localhost:${HUB}/`;
         fromAfar = afar;
         openedOn = found;
+        // One on this machine that was an app's, and whose app has gone, becomes this app's (takeOver says).
+        if (await takeOver(found, stopping) === "closing") { openedOn = null; continue; }
+        chartUrl = `http://localhost:${HUB}/`;
         settleSession();
         log.say(afar
           ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
           : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
-        // One on this machine that was an app's, and whose app has gone, becomes this app's (takeOver says).
-        if (await takeOver(found, stopping) !== "closing") break;
-        chartUrl = "";
-        openedOn = null;
-        continue;
+        break;
       }
       const wait = startingWindow();
       try { chartUrl = await startChart(); }

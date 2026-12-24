@@ -157,11 +157,14 @@ export const STILL_STOPPING = {
 // closing), and a few times when nothing that holds the key answered (it was busy; or it's another
 // checkout's chart, which is then left in peace). Never again of one that says it isn't an app's.
 // missed: how many times in a row nothing answered. A chart that went and came back is asked afresh.
+// sure: the chart had said it's closing (waitsOut) and its page still says it's this checkout's, so
+// it's asked until it answers or has gone, however many it misses. Anything less sure on the port
+// has its few times and no more, or it might be waited on for ever.
 export const ASK_TRIES = 3;
-export function asksAgain(a: KeepAnswer, missed: number): boolean {
+export function asksAgain(a: KeepAnswer, missed: number, sure = false): boolean {
   if ("kept" in a) return false;
   if ("refused" in a) return !a.never;
-  return missed < ASK_TRIES;
+  return sure || missed < ASK_TRIES;
 }
 
 // Tell a chart the app took over to stop (SIGTERM, as the app quits), only while the answer is
