@@ -79,16 +79,28 @@ export function sourcesOf(root: string, read: Iterable<string>): string[] {
 const heldNow = (root: string, part: Part) => new Map(
   [liveDir(root, part), nextDir(root, part)].flatMap((dir) => Object.keys(recordIn(dir)?.inputs ?? {})).concat(PACKAGES).map((f) => [f, hashOf(join(root, f))]));
 
+// The time as the disk the checkout is on keeps it, which is what its files are dated by: on Linux
+// that runs a few milliseconds behind the clock, so by the clock a file changed just after a build
+// began would be dated before it. Read off a file written there and then: the record's own, in the
+// folder a build is being made in, which says nothing until the build is done.
+function diskTime(out: string): number {
+  const file = join(out, RECORD);
+  writeFileSync(file, "{}");
+  return statSync(file).mtimeMs;
+}
+
 // A file changed while the build went on may have been read before or after: it's recorded as
 // neither, so the build isn't taken for one of the code as it is now. One the build before was made
 // of too is told by what it held as this one began; a new one, by a time of its own within the
-// build. (A date still to come, from a clock that was wrong, says nothing about that.)
-function recordOf(root: string, read: Iterable<string>, held: Map<string, string>, since: number): Record<string, string> {
-  const until = Date.now() + 1;
+// build, both ends of which are the disk's (diskTime). (A date still to come, from a clock that was
+// wrong, says nothing about that.)
+function recordOf(root: string, read: Iterable<string>, held: Map<string, string>, since: number, time: () => number): Record<string, string> {
+  const now = [...sourcesOf(root, read), ...PACKAGES].map((f) => [f, hashOf(join(root, f))] as const);
+  const until = time(); // once they've all been read here: one changed since then isn't what's recorded
   const written = (file: string) => { try { const at = statSync(join(root, file)).mtimeMs; return at >= since && at <= until; } catch { return false; } };
-  return Object.fromEntries([...sourcesOf(root, read), ...PACKAGES].map((f) => {
-    const now = hashOf(join(root, f)), was = held.get(f);
-    return [f, (was === undefined ? written(f) : was !== now) ? "changed while it was being built" : now];
+  return Object.fromEntries(now.map(([f, hash]) => {
+    const was = held.get(f);
+    return [f, (was === undefined ? written(f) : was !== hash) ? "changed while it was being built" : hash];
   }));
 }
 
@@ -216,12 +228,12 @@ export async function build(root: string, part: Part, o: { next: boolean; ifStal
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   try {
-    const held = heldNow(root, part), since = Date.now();
+    const held = heldNow(root, part), since = diskTime(out);
     const read = await o.make(out);
     const outputs = filesIn(out).sort();
     const missing = ENTRIES[part].filter((f) => !outputs.includes(f));
     if (missing.length) throw new Error(`The build made no ${missing.join(" or ")}.`);
-    writeFileSync(join(out, RECORD), JSON.stringify({ commit: o.commit, inputs: recordOf(root, read, held, since), outputs, before: [] } satisfies BuildRecord));
+    writeFileSync(join(out, RECORD), JSON.stringify({ commit: o.commit, inputs: recordOf(root, read, held, since, () => diskTime(out)), outputs, before: [] } satisfies BuildRecord));
     rmSync(next, { recursive: true, force: true }); // of older code than this one
     if (o.next) renameSync(out, next); else settle(root, part, out);
     return true;

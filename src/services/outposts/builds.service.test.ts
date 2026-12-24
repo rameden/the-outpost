@@ -60,6 +60,17 @@ test("a file changed while it was being built leaves a build that isn't taken fo
   assert.equal(w.served(), "assets/main-one-hello.js", "it's a whole page all the same");
 });
 
+// Linux dates files by a clock that runs a few milliseconds behind the one a program reads. Here it's
+// the program's that is put ahead, so that a file is dated before the build began by it, every time.
+test("a file changed while it was being built counts where the disk's time runs behind the clock", async (t) => {
+  const w = world(), clock = Date.now;
+  t.mock.method(Date, "now", () => clock() + 5_000);
+  await w.make("page", { make: async (out) => { const read = await w.page(out); writeFileSync(join(w.root, "ui/src/main.tsx"), "one, edited"); return read; } });
+  assert.equal(isLive(w.root, "page"), false);
+  await w.make("page");
+  assert.equal(isLive(w.root, "page"), true, "and the next build is of the code as it is");
+});
+
 test("a date still to come, from a clock that was wrong, doesn't make a build stale for good", async () => {
   const w = world();
   const ahead = new Date(Date.now() + 3_600_000);
