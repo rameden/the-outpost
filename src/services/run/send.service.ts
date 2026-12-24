@@ -136,16 +136,20 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
   // { next: <step id> }: send the next step offered at the end of a run, with its button
   // (nextstep.service.ts). It carries on that conversation, goes once, and only while that run is
   // still the conversation's latest, with nothing else going or waiting in it.
+  // Offered by a crew member you wrote to yourself, who said it was a teammate's job (redirectStep):
+  // that one has no Quartermaster in it, so the request goes to the teammate as a message from you
+  // would, stepping into the conversation for the turn (handed).
   let step: NextStep | undefined;
+  let handed: NextStep | undefined;
   if (body.next !== undefined) {
     const id = body.next;
-    const check = stepToSend(allTurns(), id, (s) => stepSent(s) || queuedWork().some((q) => q.request?.step?.id === s));
+    const check = stepToSend(allTurns(), id, (s) => stepSent(s) || queuedWork().some((q) => q.request?.step?.id === s || q.request?.handed === s));
     if (!check.ok) return answer(check.status, { error: check.error });
     const from = turnOf(check.expedition);
     if (from && threadGoing(from.thread)) return answer(409, { error: "Something else is going in this conversation, so this wasn't sent. Reply instead, or send it once that's done." });
-    step = check.step;
     carriesOn = check.expedition;
-    text ||= step.label;
+    if (from?.direct) { handed = check.step; text = `@${handed.who} ${handed.brief}`; }
+    else { step = check.step; text ||= step.label; }
   }
   // { aside: true, brief: "opinion" | "review" }, with "@who" as the text: the standing brief for a second opinion or a review (review.ts).
   const brief: unknown = body.brief;
@@ -195,7 +199,7 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
   if (handOff) who = handOff;
   // { aside: true }: someone else steps into the conversation for this one turn (a second
   // opinion, a review): it reads the conversation, and the conversation stays who it was with.
-  const aside = (body.aside || !!handOff) && !!thread && !!who && who.id !== "quartermaster";
+  const aside = (body.aside || !!handOff || !!handed) && !!thread && !!who && who.id !== "quartermaster";
   // "@quartermaster" in a plain chat that's going puts the crew on that conversation: he takes it
   // over from there, reading what was said, rather than starting a conversation of his own.
   // A panel sent in one does the same: it is the crew's work from there.
@@ -280,7 +284,7 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
     ...(target && target.id !== "quartermaster" ? { to: target.id } : {}), ...(direct ? { named: direct[1] } : {}),
     text, attachments, ...(replyTo ? { replyTo } : {}), ...(resumes ? { resume: true } : {}), ...(startedUnattended(by) ? { by, unattended: true } : {}), ...(after ? { after } : {}), ...(thread ? { inThread: thread.thread } : {}),
     isNew, where, ...(workspaces ? { workspaces } : {}), ...(typeof body.review === "boolean" ? { review: body.review } : {}),
-    ...(held ? { plan: held } : {}), ...(step ? { step } : {}), ...(aside ? { aside } : {}), editable: !held && !step && !resume && !aside, ...(hookContext ? { hookContext } : {}),
+    ...(held ? { plan: held } : {}), ...(step ? { step } : {}), ...(handed ? { handed: handed.id } : {}), ...(aside ? { aside } : {}), editable: !held && !step && !resume && !aside, ...(hookContext ? { hookContext } : {}),
     ...(panel ? { panel } : {}),
   };
   // A message answered as taken is in the queue's file, so a crash right after the answer doesn't
@@ -292,7 +296,7 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
   // (The save with this message in it failed, though the one just before worked: it's taken back off, or stopped if it had started.)
   if (queueUnsaved()) { const why = queueUnsaved(); stopWork(w.id); return answer(503, { error: notKept(why) }); }
   if (held) { markPlanStarted(held.ask); emit({ type: "plan_started", ask: held.ask, run: w.id }); }
-  if (step) markStepSent(step.id);
+  if (step || handed) markStepSent((step ?? handed)!.id);
   // Resuming a run the restart cut off: what was queued behind it waits for this run instead.
   if (resume) followResumed(resume, w.id);
   const position = queuedWork().indexOf(w) + 1; // 0: it started right away

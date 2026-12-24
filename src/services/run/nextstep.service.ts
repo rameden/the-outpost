@@ -4,9 +4,11 @@
 // (quartermaster.service.ts, runExpedition), with no turn of the Quartermaster's to read the yes and
 // send it again, nor one to retell their report. Offered steps are kept on the run's turn
 // (threads.store.ts, next); the run that carries one out says which (carriedOut).
+// A crew member you wrote to yourself offers one too, without a tool: a reply that only says the
+// request is a teammate's gets a button that puts the same request to that teammate (redirectStep).
 import { randomUUID } from "node:crypto";
 import { ROSTER } from "../../config/roster.js";
-import { CREW } from "../crew/crew.service.js";
+import { CREW, turnedDownFor } from "../crew/crew.service.js";
 import { say, w } from "../crew/words.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 
@@ -55,6 +57,24 @@ export function makeOfferNextStep(exp: Offers): Tool {
       return `Offered: a "${shown}" button under your reply sends this to ${spec.name}. End your turn now, with the question in your reply.`;
     },
   };
+}
+
+// A {member} you wrote to yourself (@wizard …) who answers only that it's a teammate's job, as their
+// boundaries tell them to: the same request, offered to that teammate with a button under the
+// reply. Nobody reads a direct reply and sends the work on, as the Quartermaster does with a
+// dispatch that's turned down, so without it the conversation ends at "That's the Scribe's job."
+// Only where that line is all they did (one turn, nothing run), and the request was words alone:
+// what was attached isn't sent on, so a request that came with files is left for you to send again.
+export function redirectStep(o: { me: string; asked: string; reply: { text: string; status: string; turns: number }; attachments?: number }): NextStep | undefined {
+  const brief = o.asked.trim();
+  if (o.reply.status !== "done" || o.reply.turns > 1 || o.attachments || !brief) return undefined;
+  if (o.reply.text.trim().split(/\n+/).length > 2) return undefined;
+  const theirs = turnedDownFor(o.reply.text, o.me, { anyWording: true });
+  if (!theirs) return undefined;
+  // ("Ask the Scribe", as the reply put it; a member who goes by a name of their own is "Ask Ada".)
+  const the = new RegExp(`\\bthe\\s+${theirs.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(o.reply.text);
+  const label = buttonLabel(`Ask ${the ? "the " : ""}${theirs.name}`);
+  return label ? { id: randomUUID(), who: theirs.id, brief, label } : undefined;
 }
 
 // Whether an offered step can still be sent, from the conversation's runs as they stand. It goes

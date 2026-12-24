@@ -68,7 +68,7 @@ import { campReviewBrief, codeChanged, REVIEW_RULE, reviewsHere, smallChange, wo
 import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
 import { backInSlot, leaveSlot } from "./questslots.service.js";
-import { makeOfferNextStep, type NextStep } from "./nextstep.service.js";
+import { makeOfferNextStep, redirectStep, type NextStep } from "./nextstep.service.js";
 import { makeOfferChoices } from "./choices.service.js";
 import { panelBriefOf, panelMembers, runPanel, type Panel } from "./panel.service.js";
 import { zeroUsage } from "../../utils/usage.js";
@@ -1535,6 +1535,7 @@ export async function runDirect(
   more: { workspaces?: Record<string, Workspace>; steering?: Steering; extraSystem?: string; stillRunning?: (expedition: string) => boolean;
     project?: string; links?: string[]; without?: string[]; jira?: string; linear?: string; ticket?: string; model?: string; by?: string;
     aside?: boolean;    // aside: stepping into someone else's conversation for one turn
+    carriedOut?: string; // the request a teammate passed on to them, sent with its button (nextstep.service.ts, redirectStep): that offer's id
     resume?: boolean;   // resume: a Resume of the run it replies to (see runExpedition)
     headless?: Headless; // from the command line (headless.ts)
     unattended?: boolean } = {} // unattended: nobody is at the page (a trigger fired it): what needs a yes is refused, as on a scheduled job
@@ -1553,6 +1554,7 @@ export async function runDirect(
   const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread, ...(more.by ? { by: more.by } : {}) });
   for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, text: `${text}` });
+  if (more.carriedOut) Object.assign(turn, { carriedOut: more.carriedOut });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();
   let ran: ChecksReport["ran"] = {};
@@ -1593,10 +1595,13 @@ export async function runDirect(
       }
     }, true)); // you're talking to them yourself: the conversation's model is theirs
     closeRun(turn.thread, id, leftBy(result.status, signal));
-    recordTurn({ ...turn, reply: result.text, status: result.status, ...(Object.keys(ran).length ? { checks: ran } : {}) });
+    // All they said is whose job it is: the same request, offered to that teammate under the reply.
+    const next = source === "direct" && !more.unattended && !more.headless
+      ? redirectStep({ me: spec.id, asked: shown, reply: result, attachments: attached?.length }) : undefined;
+    recordTurn({ ...turn, reply: result.text, status: result.status, ...(Object.keys(ran).length ? { checks: ran } : {}), ...(next ? { next } : {}) });
     emit({ type: "return", who: spec.name, emoji: spec.emoji, status: result.status, questId, expeditionId: id });
     await endOfRun(id);
-    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope)) });
+    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, workspaces: await standing(workspaces), ...(await hadRepo(where.scope)), ...(next ? { next: { id: next.id, label: next.label, who: next.who } } : {}) });
     return result;
   } catch (err: any) {
     logFailure("quest", spec.name, shown, started, err, undefined, where.project);
