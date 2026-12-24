@@ -37,7 +37,7 @@ const HELD: Record<RestartHeld, string> = {
   paused: "everything was paused",
   runs: "a run was going, or waiting for your answer",
   queued: "work was waiting its turn",
-  commands: "a background process the crew started was running",
+  commands: "a background process was still running",
   terminal: "a command was running in the Terminal pane",
   upkeep: "the night shift, or other upkeep, was under way",
   update: "an update of Outpost wasn't finished",
