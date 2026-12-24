@@ -32,7 +32,7 @@
   .top-chips { flex: 1; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .top-chips > .pc-btn { flex: none; white-space: nowrap; }
   /* The crew wraps onto as many lines as it needs and never scrolls sideways: a chip is as wide as
-     what it says (a name, and a status while there is one), up to the whole line. */
+     what it says (a name, and a status while there is one), up to the whole line. On a phone it's a grid (below). */
   .pc-crewbar__list--slim { padding: 8px 12px; }
   .pc-crewbar__list--slim > .pc-crewbar__member { width: auto; }
   /* A page's title has the line to itself, and its buttons the next. */
@@ -42,6 +42,25 @@
   .feed { padding: 16px clamp(16px, 3vw, 32px) 12px; }
   .exp-ask { max-width: 92%; }
   .browsing { margin-left: 0; width: 100%; }
+}
+/* The crew on a phone. Folded, it's an even grid, each one's ring over their name (and what they're
+   doing, while they're doing it): four across, and as many rows as the crew needs. A name too long for
+   its place ends in dots. The + sits at the end of the Crew rail, so it takes no width from the names.
+   Opened up, the cards stand two to a row with the whole width between them; the + comes last, beside
+   an odd card or on a row of its own. */
+@media (max-width: 560px) {
+  .pc-crewbar { position: relative; }
+  .pc-crewbar__half { padding: 0; }
+  .pc-crewbar__list--slim { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); padding: 6px 8px; }
+  .pc-crewbar__list--slim > .pc-crewbar__member { min-height: 44px; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 2px; padding: 3px 0; }
+  .pc-crewbar__list--slim .pc-crewbar__main { flex-direction: column; gap: 0; max-width: 100%; }
+  .pc-crewbar__list--slim .pc-crewbar__name { max-width: 100%; font-size: 12px; }
+  .pc-crewbar__list--slim .pc-crewbar__status { flex: none; max-width: 100%; font-size: 11px; line-height: 1.25; }
+  .pc-crewbar__add { position: absolute; right: 0; bottom: 0; z-index: 1; width: 44px; height: 28px; margin: 0; }
+  .pc-crewbar__half--opened { padding: 12px; }
+  .pc-crewbar__half--opened > .pc-crewbar__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pc-crewbar__half--opened .pc-crewbar__member, .pc-crewbar__addcard { width: auto; }
+  .pc-crewbar__addcard:nth-child(odd) { grid-column: 1 / -1; }
 }
 /* A strip of tabs wider than a phone scrolls sideways in place, as the page's old tabs did, where it
    would otherwise widen the whole page (Activity's six). */
