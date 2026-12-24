@@ -23,7 +23,7 @@
 //   camp/providers.json or OPENAI_API_KEY.
 // Connecting a key is Settings → Models' and Settings → Voice's job, not this file's.
 
-import { ProviderError, providerKey } from "../../providers/providers.provider.js";
+import { ProviderError, SPEND_LIMITS, providerKey } from "../../providers/providers.provider.js";
 import { campFile } from "../../config/paths.js";
 import { existsSync } from "node:fs";
 import { readJsonFile, writeJsonAtomic } from "../../utils/atomic.js";
@@ -205,8 +205,6 @@ const elevenlabs: Speech = {
 // gpt-transcribe on POST /v1/audio/transcriptions, a multipart form. Tests point it at a stand-in
 // (PROVIDER_BASE_URL_OPENAI, the one chat and pictures use).
 const openaiBase = () => (process.env.PROVIDER_BASE_URL_OPENAI ?? "https://api.openai.com/v1").replace(/\/+$/, "");
-// OpenAI's 429s that a wait won't clear: a limit someone set, or no credit left.
-const SPEND_LIMITS = ["project_spend_limit_exceeded", "organization_spend_limit_exceeded", "api_key_spend_limit_exceeded", "organization_usage_limit_exceeded"];
 
 const openai: Speech = {
   id: "openai",

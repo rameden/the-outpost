@@ -323,3 +323,94 @@ test("on Auto, a refusal is still what's said when the next route can't be reach
     assert.equal((await askSmallFully("Name it.", "The words", 40)).ended, "refused");
   } finally { disconnectProvider("groq"); setSmallModel(null); auto.resetHealthForTests(); }
 });
+
+// ---------- Auto: a provider that's out of money ----------
+// OpenAI's models, beside Claude on your plan. With its larger ones on the list too, as a real key's
+// are, the three cheapest a small job can go to are all OpenAI's.
+const OPENAI_MODELS = ["gpt-6.3-astra", "gpt-6.1-sol", "gpt-6-luna", "gpt-5.5", "gpt-5.4-mini", "gpt-5-mini", "gpt-5-nano", "gpt-4o", "gpt-4o-mini"];
+const HOUR = 3_600_000;
+type Said = { status: number; type?: string; code?: string; message: string } | "answers";
+async function withOpenAI(t: any, first: Said) {
+  const o = { says: first, asked: [] as string[], claude: 0, claudeSays: "a small answer" as string | null };
+  const server = http.createServer((req, res) => {
+    const send = (status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+    if (req.url!.endsWith("/models")) return send(200, { data: OPENAI_MODELS.map((id) => ({ id })) });
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      o.asked.push(JSON.parse(raw).model);
+      if (o.says !== "answers") { const { status, ...error } = o.says; return send(status, { error }); }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end([{ choices: [{ delta: { content: "from OpenAI" } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n");
+    });
+  });
+  process.env.PROVIDER_BASE_URL_OPENAI = await listenLocally(server);
+  t.after(() => { disconnectProvider("openai"); delete process.env.PROVIDER_BASE_URL_OPENAI; setSmallModel(null); auto.setRoutingForTests(null); useQueryForTests(null); server.closeAllConnections(); server.close(); });
+  disconnectProvider("groq");
+  process.env.CAMP_RUNTIME = "claude-code";
+  useQueryForTests((async function* ({ prompt }: any) {
+    for await (const _first of prompt) break;
+    o.claude++;
+    if (o.claudeSays === null) throw new Error("Claude Code couldn't be reached");
+    yield { type: "assistant", message: { content: [{ type: "text", text: o.claudeSays }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: null };
+    yield { type: "result", subtype: "success", is_error: false, result: o.claudeSays, stop_reason: "end_turn", num_turns: 1, total_cost_usd: 0.002, usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } };
+  }) as any);
+  await connectProvider("openai", "good-key-123456");
+  setSmallModel("auto:economy");
+  return o;
+}
+// What came back, how many times OpenAI was asked, and how many times Claude was.
+const ask = async (o: { asked: string[]; claude: number }) => {
+  o.asked.length = 0; o.claude = 0;
+  const text = await askSmall("Name it.", "The words", 40).catch((e) => `failed: ${e.message}`);
+  return [text, o.asked.length, o.claude];
+};
+
+for (const [name, says] of [
+  ["a spend limit", { status: 429, type: "insufficient_quota", code: "project_spend_limit_exceeded", message: "Your project has reached its configured enforced spend limit." }],
+  ["a spend limit under its code alone", { status: 429, type: "requests", code: "organization_spend_limit_exceeded", message: "Your organization has reached its spend limit." }],
+  ["no credit", { status: 429, type: "insufficient_quota", code: "insufficient_quota", message: "You exceeded your current quota." }],
+  ["an empty balance", { status: 402, message: "Insufficient balance" }],
+] as [string, Said][]) test(`on Auto, a provider that answers with ${name} is asked once, the same job ends on another provider, and small jobs leave it for hours`, async (t) => {
+  const o = await withOpenAI(t, says);
+  const start = Date.now();
+  let now = start;
+  auto.setRoutingForTests({ now: () => now });
+  assert.match((await smallRoutes("Name it.", "The words", 40))[0].model, /^openai:/, "the test needs OpenAI first");
+  assert.deepEqual(await ask(o), ["a small answer", 1, 1]);
+  for (const later of [60_000, HOUR, 5 * HOUR]) {
+    now = start + later;
+    assert.deepEqual(await ask(o), ["a small answer", 0, 1], `${later / 60_000} minutes on`);
+  }
+  // Hours on it's tried again, once; and when the money's there it's a choice like any other.
+  now = start + 7 * HOUR;
+  assert.deepEqual(await ask(o), ["a small answer", 1, 1]);
+  o.says = "answers";
+  now = start + 14 * HOUR;
+  assert.deepEqual(await ask(o), ["from OpenAI", 1, 0]);
+  assert.deepEqual(await ask(o), ["from OpenAI", 1, 0]);
+});
+
+test("on Auto, one small job's tries don't all go to one provider when another is connected, whatever the first one's trouble is", async (t) => {
+  const o = await withOpenAI(t, { status: 400, message: "no" });
+  assert.deepEqual(await ask(o), ["a small answer", 2, 1], "two of OpenAI's models, then Claude");
+});
+
+test("on Auto, a provider that's out of money is still asked when no other can take the job, and is back in once it answers", async (t) => {
+  const o = await withOpenAI(t, { status: 429, type: "insufficient_quota", code: "insufficient_quota", message: "You exceeded your current quota." });
+  o.claudeSays = null;
+  assert.match((await ask(o))[0] as string, /^failed: /);
+  o.says = "answers";
+  assert.deepEqual(await ask(o), ["from OpenAI", 1, 0], "nothing else is left, so it's asked after all");
+  o.claudeSays = "a small answer";
+  assert.deepEqual(await ask(o), ["from OpenAI", 1, 0]);
+});
+
+test("the API key's money running out isn't held against Claude once it's on your plan", (t) => {
+  t.after(() => auto.setRoutingForTests(null));
+  auto.spentOut("anthropic");
+  process.env.CAMP_RUNTIME = "api";
+  assert.equal(auto.isSpentOut("anthropic"), true);
+  process.env.CAMP_RUNTIME = "claude-code";
+  assert.equal(auto.isSpentOut("anthropic"), false);
+});

@@ -49,4 +49,5 @@ export class Backoffs {
     this.held.set(key, { failures, at: this.clock(), wait: Math.min(this.first * 2 ** (failures - 1), this.most) });
   }
   succeeded(key: string): void { this.held.delete(key); }
+  clear(): void { this.held.clear(); }
 }

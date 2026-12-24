@@ -745,8 +745,16 @@ test("OpenAI: only its chat models are offered, the allowance goes as max_comple
   const ask = () => p.providerChat({ provider: "openai", model: "gpt-5", system: "", messages: [{ role: "user", content: "x" }] });
   say = () => ({ status: 429, error: "You exceeded your current quota.", code: "insufficient_quota" });
   await assert.rejects(ask(), (e: any) => /OpenAI says your account has no credit left: You exceeded your current quota\. Add credit with OpenAI/.test(e.message) && !e.passing);
+  // Nor is a spend limit, which is told as what it is.
+  for (const code of ["project_spend_limit_exceeded", "organization_spend_limit_exceeded", "api_key_spend_limit_exceeded", "organization_usage_limit_exceeded", "billing_hard_limit_reached"]) {
+    say = () => ({ status: 429, error: "Your project has reached its configured enforced spend limit.", code });
+    await assert.rejects(ask(), (e: any) => /OpenAI says you've reached a spend limit: Your project has reached its configured enforced spend limit\. Raise it with OpenAI/.test(e.message) && !e.passing && e.account && e.spent, code);
+    const broke = p.streamError("OpenAI", { message: "The limit was reached.", code });
+    assert.deepEqual([broke.passing, broke.account, broke.spent], [false, true, true], `${code}, part-way through a reply`);
+  }
+  assert.deepEqual((({ passing, account, spent }) => [passing, account, spent])(p.streamError("OpenAI", { message: "No such key.", code: 401 })), [false, true, undefined], "a refused key isn't about the money");
   say = () => ({ status: 429, error: "Rate limit reached" });
-  await assert.rejects(ask(), (e: any) => /OpenAI says you've hit its rate limit/.test(e.message) && e.passing);
+  await assert.rejects(ask(), (e: any) => /OpenAI says you've hit its rate limit/.test(e.message) && e.passing && !e.spent);
 
   // Auto and the guide place its models.
   assert.deepEqual(["openai:gpt-5", "openai:gpt-5-mini", "openai:gpt-4o"].map(tierOf), ["open-strong", "open-fast", "open-unknown"]);

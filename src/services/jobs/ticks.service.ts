@@ -29,7 +29,8 @@ import { pausedUntil } from "../../stores/limits.store.js";
 import { trimFeed } from "../../stores/feed.store.js";
 import { newlyStuck, type Tidy } from "../../stores/tidysaid.store.js";
 import { failed } from "../../stores/errlog.store.js";
-import { smallHeldUntil } from "../../providers/small.provider.js";
+import { smallHeldUntil, smallOutOfMoney } from "../../providers/small.provider.js";
+import { ProviderError } from "../../providers/providers.provider.js";
 import { Backoffs } from "../../utils/backoff.js";
 
 const TICK_MS = 30_000;
@@ -212,11 +213,25 @@ function putOff(key: string, what: string, e: unknown) {
 }
 // The plan's limit running out part-way through a retro or a debrief isn't the work's fault, and
 // neither starts while it's used up: they go on at the reset, with no wait on top. The same for a
-// weekly limit on the one model small jobs go to (small.provider.ts: smallHeldUntil). (The brief and
-// the rules report ask no such leave: they're written during a limit too, so they always wait.)
+// weekly limit on the one model small jobs go to (small.provider.ts: smallHeldUntil), and for a
+// provider that's out of money with no other to go to (smallOutOfMoney), which is tried again every few
+// hours. (The brief and the rules report ask no such leave: they're written during a limit too, so
+// they always wait.)
+const smallWaits = (project?: string) => !!smallHeldUntil(project) || smallOutOfMoney(project);
+// Out of money is one error, however many retros and debriefs it stops and however long it lasts: what
+// each provider said of it, until one of them is written again.
+const spentTold = new Set<string>();
 function putOffAsked(key: string, what: string, e: unknown, project?: string) {
-  if (smallHeldUntil(project)) failed(what, e);
-  else putOff(key, what, e);
+  if (!smallWaits(project)) unaskedWaits.failed(key);
+  if (e instanceof ProviderError && e.spent) {
+    if (spentTold.has(e.message)) return;
+    spentTold.add(e.message);
+  }
+  failed(what, e);
+}
+function wasWritten(key: string) {
+  unaskedWaits.succeeded(key);
+  spentTold.clear();
 }
 const lessonsLine = (n: number) => (n ? ` ${n} ${n === 1 ? "lesson is" : "lessons are"} waiting for your say in Settings, Memory.` : "");
 let nighting = false;
@@ -239,14 +254,14 @@ export function unaskedTick() { // (exported for its test)
       // (Each of these looks at files of its own: one that can't be read is told of, and the rest still go.)
       let due: ReturnType<typeof retrosDue> = [];
       const key = (r: { id: string; week: string }) => `retro:${r.id}:${r.week}`;
-      try { due = retrosDue().filter((r) => !unaskedWaits.waiting(key(r)) && !smallHeldUntil(r.id)); } catch (e) { failed("retro", e); }
+      try { due = retrosDue().filter((r) => !unaskedWaits.waiting(key(r)) && !smallWaits(r.id)); } catch (e) { failed("retro", e); }
       if (due.length) {
         retroing = true;
         void (async () => {
           for (const r of due) {
             if (pausedUntil() || isPaused()) return; // since the last one: the rest are still due after it
-            if (smallHeldUntil(r.id)) continue; // (another project's may go to a model that isn't held)
-            await runRetro(r.id, r.week).then(() => unaskedWaits.succeeded(key(r)), (e) => putOffAsked(key(r), "retro", e, r.id));
+            if (smallWaits(r.id)) continue; // (another project's may go to a model that isn't held)
+            await runRetro(r.id, r.week).then(() => wasWritten(key(r)), (e) => putOffAsked(key(r), "retro", e, r.id));
           }
         })().finally(() => { retroing = false; });
       }
@@ -262,16 +277,16 @@ export function unaskedTick() { // (exported for its test)
     if (!debriefing && !pausedUntil() && !isPaused()) {
       const id = (d: { key: string; tracker?: string }) => `debrief:${d.tracker ?? ""}:${d.key}`;
       let due: ReturnType<typeof debriefsDue> = [];
-      try { due = debriefsDue().filter((d) => !unaskedWaits.waiting(id(d)) && !smallHeldUntil(debriefProject(d))); } catch (e) { failed("debriefs", e); }
+      try { due = debriefsDue().filter((d) => !unaskedWaits.waiting(id(d)) && !smallWaits(debriefProject(d))); } catch (e) { failed("debriefs", e); }
       if (due.length) {
         debriefing = true;
         void (async () => {
           for (const one of due) {
             if (pausedUntil() || isPaused()) return;
-            if (smallHeldUntil(debriefProject(one))) continue;
+            if (smallWaits(debriefProject(one))) continue;
             try {
               const d = await runDebrief(one.key, undefined, undefined, one.tracker);
-              unaskedWaits.succeeded(id(one));
+              wasWritten(id(one));
               emit({ type: "notice", who: "Tickets", emoji: "🎫", depth: 0, text: `${one.key} is debriefed: how the ${word("crew")} did on it is on the ticket.${lessonsLine(d.proposed.length)}` });
             } catch (e: any) { putOffAsked(id(one), `debrief ${one.key}`, e, debriefProject(one)); }
           }
