@@ -507,6 +507,34 @@ describe("the star chart's Updates", () => {
     expect((within(panel).getByRole("button", { name: "Update" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("with what's built behind the code here, says so and offers a restart, though the commit is the one running", async () => {
+    const stale = () => ({ json: status({ restart: true, builds: { needed: ["page", "server"], says: "The page and server aren't built from the code here now." } }) });
+    serve([outpost({})], { "/api/update": stale, "/api/update?fresh=1": stale, "/api/quitting": () => ({ json: { stops: [] } }) });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText(/The page and server aren't built from the code here now/)).toBeTruthy();
+    expect(within(panel).getByText("Restart Outpost to use the new code.")).toBeTruthy();
+    expect(within(panel).queryByText(/up to date/)).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Restart" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Update" })).toBeNull();
+  });
+
+  it("with a restart due, still updates past code that isn't built, and otherwise waits for the restart", async () => {
+    for (const needed of [["page"], []]) {
+      const due = () => ({ json: status({ head: "bbbbbbbbbbbb", restart: true, behind: 1, commits: [{ sha: "ccccccc", subject: "Mends the page", when: new Date().toISOString() }], builds: { needed, says: "What the builds say." } }) });
+      serve([outpost({})], { "/api/update": due, "/api/update?fresh=1": due, "/api/quitting": () => ({ json: { stops: [] } }) });
+      const { unmount } = render(<Hub />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+      const panel = await screen.findByRole("complementary", { name: "Updates" });
+      expect(await within(panel).findByText(/What the builds say\./)).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: "Restart" })).toBeTruthy();
+      expect(!!within(panel).queryByRole("button", { name: "Update" })).toBe(needed.length > 0);
+      expect(!!within(panel).queryByText("Mends the page")).toBe(needed.length > 0);
+      unmount();
+    }
+  });
+
   it("under npm start, says how to restart instead of offering to", async () => {
     serve([outpost({})], {
       "/api/update": () => ({ json: status({ head: "bbbbbbbbbbbb", restart: true, canRestart: false }) }),

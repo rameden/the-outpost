@@ -9,9 +9,13 @@
 // commits of its own on main, or on another branch, is left alone and says why. Git itself
 // refuses when an edit that isn't committed is in a file the update changes. After the move it
 // installs packages when package.json or its lock changed, and builds the desktop app's main
-// process again when the desktop shell changed (it's what the app loads as it starts). The page
-// isn't built here: the chart builds it as it starts again, and building it now would hand the
-// outposts still running the old server a page made for the new one.
+// process again when the desktop shell changed (it's what the app loads as it starts). Last, it
+// builds what the next start runs from the new code: the page, and with `npm run prod` the server
+// too. Both are left beside the ones in use and put in place by that start (builds.service.ts), so
+// the outposts still running the old server go on with the page made for it. A start builds
+// whatever isn't there by then, too: that's for a checkout moved by hand, and for an update made
+// by an Outpost from before this. Building here as well means a build that fails is known while
+// what's running still runs.
 //
 // What an update has left to do is kept on disk from before main moves until every step after it
 // has worked (camp/.update-unfinished.json: the commit it set out from). So an install that failed,
@@ -36,7 +40,8 @@
 // What's running doesn't change until it starts again: the chart and every outpost hold the code
 // they started with (what they load later than that, they hold from soon after they start:
 // utils/later.ts). `running` is the commit the chart started on, so the page can say a restart
-// is due even after a `git pull` made in a terminal.
+// is due even after a `git pull` made in a terminal. What's built has a record of the code it was
+// built from, so the status also says when that isn't the code here now (`builds`), whatever moved it.
 //
 // Next to nothing from the rest of the camp: the chart (scripts/launch.ts) and the Linux box's panel
 // use it. (utils/gitsafe.ts knows nothing of the camp: git here runs nothing the checkout's own
@@ -53,6 +58,7 @@ import { readJsonOr, writeAtomic } from "../../utils/atomic.js";
 import { withFileLock } from "../../utils/filelock.js";
 import { loadLater } from "../../utils/later.js";
 import { processStart, stillGoing } from "../../utils/procstart.js";
+import { BUILD_SCRIPT, buildId, builtAt, isBuilt, isLive, isReady, type Part } from "./builds.service.js";
 import { goingLine, type Going } from "../../shared/going.js";
 
 export const BRANCH = "main";
@@ -69,9 +75,10 @@ export type UpdateStatus = {
   ahead: number;       // commits here that aren't on the upstream
   commits: Commit[];   // what an update brings, newest first
   checked: string;     // when the upstream was last fetched (ISO), "" if never
-  restart: boolean;    // the checkout has moved since the chart started: start again to run it
+  restart: boolean;    // the checkout has moved since the chart started: start again to run it. So is a build in place that isn't from this code
   canRestart: boolean; // the desktop app or a job (launchd, systemd) keeps the chart running, so it can start again
   unfinished?: string; // an update moved the checkout, but what comes after hasn't all worked: why. Updating again finishes it
+  builds?: { needed: Part[]; says: string }; // what's built to be run isn't from the code here, or the server's was built again: which nothing has built yet, and how it stands
   underway?: boolean;  // it isn't left: it's being done now, here or by another process, so there's nothing to do but wait
   blocked?: string;    // why this checkout can't be updated from here
   error?: string;      // why the last look failed (no network, no access)
@@ -133,6 +140,7 @@ type Proc = { pid: number; start: string | null };
 type Left = {
   from: string; electron: string; why: string;
   packages?: "in";              // nothing is owed to node_modules: only what comes after is left
+  builds?: "left";              // nothing is left but the page's and the server's builds
   by?: Proc & { token: string }; // the updater at it now
   child?: Proc;                 // and what it started
 };
@@ -150,6 +158,7 @@ function readLeft(root: string): Left | null {
   return {
     from: text(was?.from), electron: text(was?.electron), why: text(was?.why),
     ...(was?.packages === "in" ? { packages: "in" as const } : {}),
+    ...(was?.builds === "left" ? { builds: "left" as const } : {}),
     ...(by ? { by: { ...by, token: text((was?.by as { token?: unknown }).token) } } : {}), ...(child ? { child } : {}),
   };
 }
@@ -167,7 +176,23 @@ export function packagesInDoubt(root: string): "under way" | "unfinished" | null
   return !left || left.packages === "in" ? null : whoIsAt(left) ? "under way" : "unfinished";
 }
 
-export function updater(o: { root: string; running: string; canRestart: boolean; work: () => Going[] | Promise<Going[]>; run?: Run; now?: () => number }) {
+const NAMES: Record<Part, string> = { page: "page", server: "server" };
+const named = (parts: Part[]) => parts.map((p) => NAMES[p]).join(" and ");
+
+// How what's built stands against the code in the checkout: undefined when it's all of that code.
+// `stale` is what's in place and isn't; `needed` is what of that no build is waiting for.
+export function buildsSay(b: { stale: Part[]; needed: Part[]; at: string; head: string; failed: boolean; again: boolean }): UpdateStatus["builds"] {
+  const { stale, needed } = b, one = needed.length === 1;
+  const from = b.at && b.at !== b.head ? ` (what's in place is from ${b.at.slice(0, 7)})` : "";
+  if (needed.length && b.failed) return { needed, says: `The ${named(needed)} couldn't be built when Outpost started, so it's running the build from before${from}. Its log says why, and a restart tries again.` };
+  if (needed.length) return { needed, says: `The ${named(needed)} ${one ? "isn't" : "aren't"} built from the code here now${from}: ${one ? "it's" : "they're"} built as Outpost starts.` };
+  if (stale.length) return { needed, says: `The new ${named(stale)} ${stale.length === 1 ? "is built and goes" : "are built and go"} in place as Outpost starts.` };
+  return b.again ? { needed, says: "The server has been built again since what's running started." } : undefined;
+}
+
+// `builds`: what's built to be run here, the page unless told otherwise (and the server, for a chart
+// on the production build). `unbuilt`: the chart's start couldn't build it, and runs the build before.
+export function updater(o: { root: string; running: string; canRestart: boolean; work: () => Going[] | Promise<Going[]>; builds?: Part[]; unbuilt?: boolean; run?: Run; now?: () => number }) {
   const run = o.run ?? runIn(o.root);
   const now = o.now ?? Date.now;
   const git = (...args: string[]) => run("git", args);
@@ -176,6 +201,19 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
   let going: Promise<UpdateResult> | null = null;
   // What was left was done after the chart had started on this very commit: it runs with the old packages.
   let finishedSince = false;
+  // Only what has been built here: a checkout nothing was ever started in has no page to keep up.
+  const builds = o.builds ?? ["page"], had = builds.filter((p) => isBuilt(o.root, p));
+  const built = () => builds.filter((p) => had.includes(p) || isBuilt(o.root, p));
+  // The outposts hold the server they started with; the page they read afresh.
+  const serverAtStart = had.includes("server") ? buildId(o.root, "server") : "";
+  const buildsNow = (head: string) => {
+    const parts = built(), stale = parts.filter((p) => !isLive(o.root, p));
+    return buildsSay({
+      stale, needed: stale.filter((p) => !isReady(o.root, p)), head, failed: !!o.unbuilt,
+      at: stale.map((p) => builtAt(o.root, p)).find(Boolean) ?? "",
+      again: had.includes("server") && buildId(o.root, "server") !== serverAtStart,
+    });
+  };
 
   const leftFile = leftIn(o.root);
   const noting = <T>(fn: () => T): T => withFileLock(`${leftFile}.lock`, fn);
@@ -186,6 +224,8 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     if (!left) return {};
     if (whoIsAt(left)) return UNDERWAY;
     if (branch !== BRANCH) return {}; // what's installed for another branch is its owner's business
+    // Only builds were left, and they've been made since: by a start, or by hand.
+    if (left.builds && built().every((p) => isReady(o.root, p))) return {};
     return { unfinished: `The last update didn't finish: ${left.why || "it was cut off partway"}. Update again to finish it, before Outpost restarts.` };
   };
 
@@ -200,7 +240,8 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     const branch = on.ok ? on.out : "", head = at.ok ? at.out : "";
     const up = await git("rev-parse", "--abbrev-ref", "--symbolic-full-name", `${BRANCH}@{upstream}`);
     const upstream = up.ok ? up.out : "";
-    const base: UpdateStatus = { branch, upstream, head, running: o.running, behind: 0, ahead: 0, commits: [], checked: fetchedAt ? new Date(fetchedAt).toISOString() : "", restart: !!o.running && !!head && (head !== o.running || finishedSince), canRestart: o.canRestart };
+    const builds = buildsNow(head);
+    const base: UpdateStatus = { branch, upstream, head, running: o.running, behind: 0, ahead: 0, commits: [], checked: fetchedAt ? new Date(fetchedAt).toISOString() : "", restart: !!o.running && !!head && (head !== o.running || finishedSince || !!builds), canRestart: o.canRestart, ...(builds ? { builds } : {}) };
     const unsaid = [on, at, up].find((r) => r.cut);
     if (unsaid) return { ...base, error: `Git couldn't say where this checkout is: ${lastLines(unsaid.out, 3)}` };
     if (!upstream) return { ...base, blocked: `${BRANCH} here doesn't follow a branch anywhere else, so there's nowhere to update it from.` };
@@ -259,7 +300,7 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
       const was = leftBefore();
       const left: Left = { from: was ? was.from : start.out, electron: was ? was.electron : electronVersion(o.root), why: "" };
       writeLeft({ ...left, by });
-      return { was: was && { ...left, why: was.why, ...(was.packages ? { packages: was.packages } : {}) }, left };
+      return { was: was && { ...left, why: was.why, ...(was.packages ? { packages: was.packages } : {}), ...(was.builds ? { builds: was.builds } : {}) }, left };
     });
     let took: ReturnType<typeof take>;
     try { took = take(); }
@@ -312,8 +353,18 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
       if (!built.ok) throw unfinished("the desktop app's shell didn't build", `${did.length ? "But the" : "The"} desktop app's shell didn't build. Update again to try it again (npm run app builds it too):\n${lastLines(built.out)}`);
       did.push("Built the desktop app's shell again.");
     }
+    left.builds = "left";
+    note({ ...left, by });
+    const made: Part[] = [];
+    for (const part of built()) {
+      if (isReady(o.root, part)) continue;
+      const ran = await run(process.execPath, ["--import", "tsx", BUILD_SCRIPT[part], "--next", "--if-stale"], 10 * 60_000, began);
+      if (!ran.ok) throw unfinished(`the new ${NAMES[part]} didn't build`, `${did.length ? "But the" : "The"} new ${NAMES[part]} didn't build, so restart only once it has. What's running keeps the one it has. Update again to try it again:\n${lastLines(ran.out)}`);
+      made.push(part);
+    }
+    if (made.length) did.push(`Built the new ${named(made)}, for when Outpost starts again.`);
     note(null);
-    if (was) finishedSince = true;
+    if (was && !was.builds) finishedSince = true; // (new builds waiting say so themselves)
     if (!did.length) did.push("Nothing was left to do from the last update.");
     if (offline) did.push(`Couldn't reach ${before.upstream} to look for anything newer.`);
     const bundleChanged = any(BUNDLE) || (!!left.electron && electronVersion(o.root) !== left.electron);

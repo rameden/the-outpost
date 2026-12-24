@@ -5,7 +5,7 @@
 //                                        --about "what it's for" to describe it for the crew)
 //   npm run outpost -- start Work        run it, serving the last build of the page (like ui:serve)
 //   npm run outpost -- start Work --dev  run it with the page reloading as you edit (like npm run ui)
-//   npm run outpost -- start Work --prod run the last production build (dist/server.js, from npm run build)
+//   npm run outpost -- start Work --prod run the production build (dist/server.js), built first when the code has changed
 //   npm run outpost -- start Work --branch claude/voice-key-card
 //                                        run it on a branch's code instead of this checkout's, against
 //                                        its own (real) data, as a test: a worktree for it at the
@@ -35,6 +35,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, outpostsOf, readOutpost, type Outpost } from "../src/config/outpost.ts";
 import { campFile, campOf } from "../src/config/paths.ts";
+import { BUILD_SCRIPT, readyToStart } from "../src/services/outposts/builds.service.ts";
 import { AskError, askWithKey } from "../src/utils/keyedask.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
 import { readLines } from "../src/utils/lines.ts";
@@ -94,9 +95,18 @@ export function create(rawName: string, port?: number, rawDescription?: string):
   return { name, port: p, ...(description ? { description } : {}), dir };
 }
 
-// Bring the page's build up to date (when it's stale), as `npm run ui:serve` does before it serves.
-export function buildPage(): number {
-  return spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, "scripts", "ui-build.ts"), "--if-stale"], { cwd: ROOT, stdio: "inherit" }).status ?? 1;
+// What this way of running is built from here, made current before anything is started on it
+// (src/services/outposts/builds.service.ts): the page, and for `prod` the server too. It costs a
+// look at the files when both are current, and a build made by an update goes in place.
+// A page that won't build stops the start, as it says why. For `prod` the page and server of before
+// are run instead, when they're there: false, for the star chart to say so on its page.
+export function prepareBuilds(mode: RunMode): boolean {
+  const ready = readyToStart(ROOT, mode === "prod" ? ["page", "server"] : ["page"], (part) =>
+    spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, BUILD_SCRIPT[part]), "--next", "--if-stale"], { cwd: ROOT, stdio: "inherit" }).status === 0);
+  if (ready === "ready") return true;
+  if (mode !== "prod" || ready === "none") throw new Error(`${mode === "prod" ? "The production build" : "The page"} couldn't be built, so nothing was started. What went wrong is above.`);
+  console.error("⚠️  The production build couldn't be made from the code here now (what went wrong is above), so this runs the one from before. The next start tries again.");
+  return false;
 }
 
 // The next release notes, written in this checkout by a process of their own (scripts/release-notes.ts). Resolves when it's done.
@@ -111,10 +121,8 @@ export function writeReleaseNotesNow(show?: (line: string) => void): Promise<voi
 
 // How an outpost's server runs: "src" is the camp from src/ through tsx, serving the last build of
 // the page (like ui:serve); "dev" puts Vite in front, the page reloading as you edit (like npm run
-// ui); "prod" is the production build, dist/server.js under plain node (npm run build makes it).
+// ui); "prod" is the production build, dist/server.js under plain node (built as it starts, when it isn't from the code here now).
 export type RunMode = "src" | "dev" | "prod";
-
-export const SERVER_BUILD = join(ROOT, "dist", "server.js");
 
 // The outpost's own server, running in its own folder.
 // `more`: anything else to tell it (the star chart says where it is, so the outpost can link back).
@@ -128,11 +136,6 @@ export function spawnOutpost(o: Place, mode: RunMode, stdio: StdioOptions = "inh
   if (mode === "prod") return spawn(process.execPath, ["--import", env, join(code, "dist", "server.js")], { cwd: o.dir, env: vars, stdio });
   const entry = dev ? join(code, "scripts", "ui-dev.ts") : join(code, "src", "server.ts");
   return spawn(process.execPath, ["--import", env, "--import", import.meta.resolve("tsx"), entry], { cwd: o.dir, env: vars, stdio });
-}
-
-// The production build has to be there before an outpost can run it.
-export function needServerBuild() {
-  if (!existsSync(SERVER_BUILD)) throw new Error("There's no production build yet (dist/server.js): run npm run prod, or npm run build first.");
 }
 
 // A branch's worktree made ready for this way of running: the page built (from src/), the server
@@ -167,8 +170,7 @@ async function start(o: Place, mode: RunMode, branch?: string, { pull = false, y
     code = c.dir;
     console.log(`Outpost ${o.name} on ${c.branch} (${c.commit}: ${c.subject}), from ${c.dir}.\n   It's the outpost's real data: what this branch writes there stays when it goes back to main.\n   ${pull ? "That's its newest commit." : "That's the commit last pulled: --pull brings in newer ones."} The next start without --branch is on this checkout's code.`);
   } else {
-    if (mode === "prod") needServerBuild();
-    if (mode === "src") { const built = buildPage(); if (built !== 0) process.exit(built); }
+    if (mode !== "dev") prepareBuilds(mode);
   }
   const child = spawnOutpost(o, mode, "inherit", {}, code);
   for (const sig of ["SIGINT", "SIGTERM"] as const) { takesSignal(sig); process.on(sig, () => child.kill(sig)); }
