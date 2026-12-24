@@ -226,6 +226,22 @@ test("what a small job costs goes to the run it was asked in, and to nobody when
   assert.equal(recentQuests(50).length, before, "whoever keeps its own record gets no second line");
 });
 
+test("on the Claude plan, a small job on a Claude model with no known price costs what Claude Code says, and isn't marked as counted at $0", async () => {
+  const was = process.env.CAMP_RUNTIME;
+  process.env.CAMP_RUNTIME = "claude-code";
+  setSmallModel("claude-mystery-1");
+  planSays("Freeze dates", "end_turn")();
+  try {
+    await withExpedition({ id: "run-2", budget: 5 } as any, async () => {
+      await askSmall("S", "x", 40);
+      assert.deepEqual([currentLedger()!.spent, currentLedger()!.unpriced], [0.002, undefined]);
+    });
+  } finally {
+    useQueryForTests(null); setSmallModel(null);
+    if (was === undefined) delete process.env.CAMP_RUNTIME; else process.env.CAMP_RUNTIME = was;
+  }
+});
+
 // ---------- Auto: the next route on a reply that's no answer ----------
 test("on Auto, a reply that was refused or came back empty goes to the next route, once; one cut off is kept", async () => {
   const claude = ROUTES.find((r) => r.name === "the Anthropic API")!.ways, groq = ROUTES.find((r) => r.name === "another provider")!.ways;

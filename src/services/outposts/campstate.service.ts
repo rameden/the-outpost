@@ -1,6 +1,5 @@
 // What mission control's panels are sent: the whole state of the camp (GET /api/state) and one
 // crew member in detail (GET /api/agent). The page imports these types (ui/src/types/camp.ts).
-import { STAND_IN_LABEL } from "../run/costs.service.js";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -108,7 +107,7 @@ function spending(quests: ReturnType<typeof questTally>) {
   // Learning reviews (learning.service.ts) are logged apart from the runs they looked at, so they're added
   // here: the totals are everything spent, and `reviews` is how much of each was reviews.
   const reviews = { today: 0, week: 0, total: 0, count: 0 };
-  const guessed = { ...quests.guessed, byAgent: { ...quests.guessed.byAgent }, at: STAND_IN_LABEL }; // (how much of it is at the stand-in price)
+  const guessed = { ...quests.guessed, byAgent: { ...quests.guessed.byAgent } }; // (how much of it is a guess, in lines from before a model with no known price counted as nothing)
   for (const r of part(() => learningReviews(), [])) {
     const c = r.costUsd, t = new Date(r.time).getTime();
     total += c; reviews.total += c; reviews.count += r.count ?? 1;

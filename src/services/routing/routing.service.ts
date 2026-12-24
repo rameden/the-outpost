@@ -10,7 +10,7 @@
 // routes, with their own cost, speed and odds of finishing the task.
 
 import type { Effort } from "../outposts/settings.service.js";
-import { priceKnown, rateAt, STAND_IN_RATE, type Rate } from "../run/costs.service.js";
+import { chargedAt, rateAt, type Rate } from "../run/costs.service.js";
 import { compactionPoint } from "../../providers/windows.provider.js";
 
 // ---------- What you picked ----------
@@ -615,14 +615,14 @@ function unavailableReason(p: TaskProfile, s: CandidateSnapshot, exclusions: Exc
   return { reason: `No model can take ${needsPhrase(p)} right now (${reasons.join("; ")}).${none ? " Connect Anthropic or another provider under Settings → Models." : ""}` };
 }
 
-// What an attempt is expected to take from a budget. A price that isn't known is charged to the run at
-// the stand-in price, which is dearer than the guess routes are compared at, so that's what has to fit.
-// So is one a provider lists at nothing when its name doesn't say it's free: the run's tally goes by the name.
+// What an attempt is expected to take from a budget: what the run will be charged for it (chargedAt), which for
+// a model with no listed price isn't the guess routes are compared at. It's its family's dearest price for a new
+// Claude or OpenAI model, and nothing for one no price is known for, so any budget has room for that.
 export function budgetUsd(ests: Estimate[], routes: Route[], ...[profile, session, snapshot, policy, mode]: [TaskProfile, SessionState, CandidateSnapshot, Policy, AutoPreference]): (e: Estimate) => number {
-  const guessed = new Set(routes.filter((r) => !r.price && !(r.free && priceKnown(r.model))).map((r) => r.id));
-  if (!ests.some((e) => guessed.has(e.routeId))) return (e) => e.attemptUsd;
-  const charged = new Map(estimateRoutes(routes.map((r) => (guessed.has(r.id) ? { ...r, free: false } : r)), profile, session, snapshot, { ...policy, unknownRate: STAND_IN_RATE }, mode).map((e) => [e.routeId, e.attemptUsd]));
-  return (e) => (guessed.has(e.routeId) ? charged.get(e.routeId) ?? Infinity : e.attemptUsd);
+  const unlisted = new Set(routes.filter((r) => !r.price && !r.free).map((r) => r.id));
+  if (!unlisted.size) return (e) => e.attemptUsd;
+  const charged = new Map(estimateRoutes(routes.map((r) => (unlisted.has(r.id) ? { ...r, price: chargedAt(r.runner ? r.model.slice(r.runner.length + 1) : r.model) } : r)), profile, session, snapshot, policy, mode).map((e) => [e.routeId, e.attemptUsd]));
+  return (e) => (unlisted.has(e.routeId) ? charged.get(e.routeId) ?? Infinity : e.attemptUsd);
 }
 
 export function selectRoute(profile: TaskProfile, session: SessionState, snapshot: CandidateSnapshot, policy: Policy = POLICY, mode: AutoPreference = "balanced"): Decision {

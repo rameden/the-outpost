@@ -1,7 +1,7 @@
 // What a run cost: Haiku 5.5's dearer price for a long prompt, and web searches beside the tokens.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costOf, noteFree, oldCostOf, plainCostOf, priceKnown, pricesFrom, rateAt, rateOf, searchCost, STAND_IN_RATE, usageFrom, type Usage } from "./costs.service.js";
+import { costKept, costOf, noteFree, oldCostOf, plainCostOf, priceKnown, pricesFrom, rateAt, rateOf, searchCost, usageFrom, type Usage } from "./costs.service.js";
 
 const near = (a: number, b: number, why?: string) => assert.ok(Math.abs(a - b) < 1e-9, `${why ?? ""} ${a} is not ${b}`);
 const use = (u: Partial<Usage>): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, ...u });
@@ -46,16 +46,17 @@ test("a reply's usage is read with its searches, and without them when it made n
   assert.deepEqual(usageFrom({ input_tokens: 5, output_tokens: 6, server_tool_use: { web_search_requests: 0 } }), { input: 5, output: 6, cacheRead: 0, cacheWrite: 0 });
 });
 
-test("a model whose price isn't known is counted at the dearest listed, never at nothing", () => {
+test("a model whose price isn't known costs nothing, and none of it is a guess", () => {
   const u = use({ input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000 });
   for (const m of ["groq:llama-fast", "gemini:gemini-pro", "openrouter:maker/model", "a-model-nobody-knows", "free", "groq:something:free"]) {
     assert.equal(priceKnown(m), false, m);
-    near(costOf(m, u), STAND_IN_RATE.input + STAND_IN_RATE.output + STAND_IN_RATE.cacheRead!, m);
-    near(plainCostOf(m, u), costOf(m, u), m);
+    assert.equal(costOf(m, u), 0, m);
+    assert.equal(plainCostOf(m, u), 0, m);
+    assert.deepEqual(costKept({ model: m, usage: u }), { costUsd: 0 }, m);
   }
   for (const m of ["claude-fable-5-1", "claude-opus-5-5", "claude-haiku-5-5", "openai:gpt-6-sol", "deepseek:deepseek-v4-pro"]) {
     assert.equal(priceKnown(m), true, m);
-    assert.ok(costOf(m, u) <= costOf("groq:llama-fast", u), `${m} is no dearer than the stand-in`);
+    assert.ok(costOf(m, u) > 0, m);
   }
 });
 
@@ -91,18 +92,18 @@ test("a model its provider lists as free costs nothing, for as long as it's list
   assert.equal(costOf("openrouter:maker/quiet-model", u), 0);
   assert.equal(priceKnown("groq:maker/quiet-model"), false);
   noteFree("openrouter", []);
-  near(costOf("openrouter:maker/quiet-model", u), STAND_IN_RATE.input);
+  assert.equal(priceKnown("openrouter:maker/quiet-model"), false, "and then its price isn't known");
 });
 
 test("a Claude model by its short name, or an old way of writing one, is at its family's price", () => {
   const u = use({ input: 1_000_000, output: 1_000_000 });
   const like = (id: string, same: string) => { assert.equal(priceKnown(id), true, id); near(costOf(id, u), costOf(same, u), id); };
   for (const [short, family] of [["opus", "claude-opus-9"], ["sonnet", "claude-sonnet-9"], ["haiku", "claude-haiku-9"], ["sonnet[1m]", "claude-sonnet-9"], ["opusplan", "claude-opus-9"], ["claude-3-5-haiku-20241022", "claude-haiku-9"], ["claude-3-opus-20240229", "claude-opus-9"]]) like(short, family);
-  assert.ok(costOf("haiku", u) < STAND_IN_RATE.input + STAND_IN_RATE.output);
+  assert.ok(costOf("haiku", u) > 0);
   for (const other of ["", "default", "opusculum", "groq:opus", "openrouter:anthropic/claude-opus-5.5", "haiku/x"]) assert.equal(priceKnown(other), false, other);
 });
 
-test("a line logged without its cost shows what it did before unknown prices were counted", () => {
+test("a line logged without its cost shows what it did then: nothing for a model with no known price", () => {
   const u = use({ input: 1_000_000, output: 1_000_000 });
   for (const m of ["groq:llama-fast", "gemini:pro", "a-model-nobody-knows", ""]) assert.equal(oldCostOf(m, u), 0, m);
   for (const m of ["claude-opus-5-5", "claude-opus-9", "openai:gpt-9-unlisted", "deepseek:new"]) near(oldCostOf(m, u), plainCostOf(m, u), m);

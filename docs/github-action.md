@@ -55,7 +55,7 @@ Notes:
   sandbox there: on a Linux runner without bubblewrap they're skipped, and the report says so.
 - The issue's text goes in through the environment, never pasted into the script, so it can't
   change the command. The prompt also tells the crew it's someone else's words.
-- The JSON has `id`, `status`, `text`, `costUsd`, `changed`, `worktrees` and `declined`, and `guessedUsd` when part of the cost is on a model whose price isn't known. The exit code is 0
+- The JSON has `id`, `status`, `text`, `costUsd`, `changed`, `worktrees` and `declined`. A model whose price isn't known counts as $0 in `costUsd`. The exit code is 0
   when the run finished, 1 when it failed, and 2 when it stopped short (budget, turn limit).
 - A paused outpost (`camp/PAUSE`, from `/pause` or Settings → Automatic work) runs nothing: the run
   comes back as an error that says so.
