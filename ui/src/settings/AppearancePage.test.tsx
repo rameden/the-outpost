@@ -306,3 +306,20 @@ test("Appearance has no switch for another layout: the meter's is its only one",
   show("appearance");
   expect(screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-label"))).toEqual(["Show context and limits in the message box"]);
 });
+
+test("Appearance says where crew badges show: on until you choose, the camp keeps the choice, and Off says they're still counted", () => {
+  const { refresh } = show("appearance");
+  const row = rowOf("Crew badges");
+  expect(row.textContent).toMatch(/no model is asked, and the crew never see them/);
+  expect(row.textContent).toMatch(/Off shows nothing, and they're still counted/);
+  expect(row.textContent).toMatch(/Kept for this outpost/);
+  const where = within(row as HTMLElement).getByRole("group", { name: "Where crew badges show" });
+  const chosen = () => within(where).getAllByRole("button").map((r) => `${r.textContent}:${r.getAttribute("aria-pressed")}`);
+  expect(chosen()).toEqual(["On:true", "Quiet:false", "Off:false"]);
+  fireEvent.click(within(where).getByRole("button", { name: "Quiet" }));
+  expect(posts).toEqual([{ path: "/api/crew-badges", body: { shown: "quiet" } }]);
+  cleanup();
+  show("appearance", { ...camp(), badges: { shown: "off", members: {} } } as unknown as CampState);
+  expect(within(rowOf("Crew badges") as HTMLElement).getAllByRole("button").map((r) => r.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+  void refresh;
+});

@@ -193,3 +193,19 @@ test("the quest picked by its moon is marked and brought into view; the others a
   expect(into.mock.instances[0]).toBe(picked);
   delete (Element.prototype as Partial<Element>).scrollIntoView;
 });
+
+test("a planet's panel has a Badges row under Level: how many and the streak, with each by name on hover", () => {
+  panel(started(), { badges: { earned: [{ badge: "first", step: 1 }, { badge: "veteran", step: 2 }], newest: "veteran", streak: 7, best: 12 } });
+  const row = [...document.querySelectorAll(".orb-facts > div")].find((d) => d.querySelector("dt")?.textContent === "Badges")!;
+  expect(row.querySelector("dd")!.textContent).toBe("2 · 7 in a row, best 12");
+  expect(row.querySelector("dd")!.getAttribute("title")).toBe("2 badges: First Steps, Veteran II");
+  expect(row.previousElementSibling!.querySelector("dt")!.textContent).toBe("Level");
+});
+
+test("with no badges and no streak, or badges off, the panel has no Badges row", () => {
+  for (const badges of [null, { earned: [], streak: 0, best: 0 }]) {
+    const { unmount } = panel(started(), { badges });
+    expect([...document.querySelectorAll(".orb-facts dt")].map((d) => d.textContent)).not.toContain("Badges");
+    unmount();
+  }
+});

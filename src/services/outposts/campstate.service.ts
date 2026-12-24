@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
+import { badgesShown, memberBadges } from "../crew/crewbadges.service.js";
 import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, modelPrices, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { questTally } from "./questtally.service.js";
@@ -182,6 +183,8 @@ export async function agentDetail(id: CrewId) {
     model, effort: effort ?? "default", defaultModel: offeredDefault(spec.model ?? DEFAULT_MODEL), defaultEffort: spec.effort ?? "default",
     overridden: !!(agentSettings(id).model || agentSettings(id).effort),
     xp: done * 10,
+    // Their badges, every step with its date, and what's counted toward the next (crewbadges.service.ts). Null with badges off.
+    badges: memberBadges(id),
     stats: {
       runs: runs.length,
       done,
@@ -284,6 +287,9 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     memoryAuto: none(() => part<AutoState>(() => autoState(), { setting: memoryAuto(), changes: [], held: [], breakers: [], trust: [] })),
     memories: none(() => CREW_IDS.map((id) => ({ id, name: CREW[id].name, emoji: CREW[id].emoji, memory: part(() => readMemory(id), ""), sessions: recentSessions(id, 1000).length }))),
     xp: tally.xp,
+    // Crew badges, by crew id: what each has earned, their streak, and whether one is new to you
+    // (crewbadges.service.ts). On every refresh, as levels are: both sit on a crew card.
+    badges: badgesShown(),
     // When the expeditions of the last fortnight that went well finished (Halloween's pumpkins are carved from them).
     // Left out when the page has them already: they're most of a light answer and seldom change.
     finishedLately: sameFinished ? (undefined as unknown as string[]) : tally.finishedLately,

@@ -54,3 +54,34 @@ export const stepReached = (badge: CrewBadge, count: number): number => badge.st
 export const nextStep = (badge: CrewBadge, count: number): number | undefined => badge.steps.find((n) => count < n);
 // A step as it's written after the name: "II". A badge with one step has none.
 export const stepMark = (badge: CrewBadge, step: number): string => (badge.steps.length > 1 ? ["", "I", "II", "III"][step] ?? String(step) : "");
+
+// Where badges show (Settings → Appearance, kept for the outpost): everywhere; on the crew's cards
+// and pages only, with no line in the conversation and no dot on a ring; or nowhere. They're
+// counted all the same, so switching them on later has the whole history.
+export const BADGES_SHOWN = ["on", "quiet", "off"] as const;
+export type BadgesShown = (typeof BADGES_SHOWN)[number];
+
+// What the page is told of one crew member's badges (the camp's state, by crew id).
+//   earned  each badge they have, at the highest step reached, in the order of CREW_BADGES
+//   newest  the badge earned last
+//   streak  finished in a row now, and `best` the most ever
+//   fresh   one of them hasn't been in front of you yet (never said under "quiet")
+export type MemberBadgesShown = { earned: { badge: CrewBadgeId; step: number }[]; newest?: CrewBadgeId; streak: number; best: number; fresh?: true };
+export type CrewBadgesShown = { shown: BadgesShown; members: Record<string, MemberBadgesShown> };
+
+// One badge on a crew member's shelf: the step reached (0: not yet), when that step was earned,
+// and, short of the last step, how far along the next one is.
+export type ShelfBadge = { badge: CrewBadge; step: number; at?: string; fresh?: true; count: number; next?: number };
+// A crew member's shelf: what they've earned first, in the order of CREW_BADGES, then the rest.
+// earned: as kept (every step, each with its date). counts: as counted now.
+export function shelf(earned: readonly { badge: string; step: number; at: string; seen?: true }[], counts: Partial<Record<BadgeCount, number>>): ShelfBadge[] {
+  const all = CREW_BADGES.map((badge): ShelfBadge => {
+    const mine = earned.filter((e) => e.badge === badge.id).sort((a, b) => b.step - a.step);
+    const top = mine[0];
+    const count = counts[badge.counts] ?? 0;
+    const step = Math.min(top?.step ?? 0, badge.steps.length);
+    const next = badge.steps[step]; // (by the step that's kept, not the count: a badge is never taken back, and its next step is the one after)
+    return { badge, step, ...(top ? { at: top.at } : {}), ...(mine.some((e) => !e.seen) ? { fresh: true as const } : {}), count, ...(next !== undefined ? { next } : {}) };
+  });
+  return [...all.filter((b) => b.step > 0), ...all.filter((b) => b.step === 0)];
+}

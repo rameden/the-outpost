@@ -843,3 +843,17 @@ describe("a next step offered at the end of a run", () => {
     expect(exp(moved, "X").end?.next).toEqual({ ...next, id: "s2" }); // another conversation's stays
   });
 });
+
+describe("a line said of a run from outside it (a badge earned)", () => {
+  const earned = (expeditionId: string): Body => ({ type: "notice", who: "Badges", emoji: "🏅", depth: 0, text: "The Scout earned {Camp} Favourite II.", expeditionId });
+  test("while the run is going it's one of the run's lines, and the crew member's own words carry on", () => {
+    const s = feedOf([start("A", "Research memory"), { type: "dispatch", ...scout, questId: "q1", expeditionId: "A" }, earned("A")]);
+    expect(exp(s, "A").nodes.at(-1)).toMatchObject({ kind: "notice", text: "The Scout earned Camp Favourite II." });
+    expect(s.crew.Scout?.status).toBe("active");
+  });
+  test("after the run has ended it's a line under it", () => {
+    const s = feedOf([start("A", "Research memory"), { type: "expedition_end", id: "A", status: "done", text: "Done." }, earned("A")]);
+    expect(kinds(s.items)).toEqual(["exp", "notice"]);
+    expect(s.items.at(-1)).toMatchObject({ text: "The Scout earned Camp Favourite II.", kept: "The Scout earned {Camp} Favourite II." });
+  });
+});

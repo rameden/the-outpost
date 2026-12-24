@@ -10,7 +10,7 @@ const s = await startRouteServer(camp);
 test("a crew member: their page, a session and an output that aren't there", async () => {
   await pins(s, [
     ["GET", "/api/agent?id=nope", null, 404, ["error"]],
-    ["GET", "/api/agent?id=scout", null, 200, ["aliases", "defaultEffort", "defaultModel", "effort", "emoji", "handles", "id", "memory", "model", "name", "notFor", "outputs", "overridden", "personality", "role", "runs", "sessions", "skills", "stats", "tools", "xp"]],
+    ["GET", "/api/agent?id=scout", null, 200, ["aliases", "badges", "defaultEffort", "defaultModel", "effort", "emoji", "handles", "id", "memory", "model", "name", "notFor", "outputs", "overridden", "personality", "role", "runs", "sessions", "skills", "stats", "tools", "xp"]],
     ["GET", "/api/agent/session?id=scout&file=nope", null, 404, ["error"]],
     ["GET", "/api/agent/session?id=nope&file=nope", null, 404, ["error"]],
     ["GET", "/api/agent/output?id=nope", null, 404, ["error"]],
@@ -32,6 +32,16 @@ test("a crew member's settings, and the crew added to or taken from", async () =
     ["POST", "/api/crew", { action: "add", member: {} }, 400, ["error"]],
     // Changing one that isn't there is a 400 here, where removing one is a 404.
     ["POST", "/api/crew", { action: "update", id: "nope", member: {} }, 400, ["error"]],
+  ]);
+});
+
+test("where crew badges show, and a crew member's seen", async () => {
+  await pins(s, [
+    ["POST", "/api/crew-badges", { shown: "loud" }, 400, ["error"]],
+    ["POST", "/api/crew-badges", { shown: "quiet" }, 200, ["ok", "shown"]],
+    ["POST", "/api/crew-badges", { shown: "on" }, 200, ["ok", "shown"]],
+    ["POST", "/api/crew-badges/seen", { id: "nope" }, 404, ["error"]],
+    ["POST", "/api/crew-badges/seen", { id: "scout" }, 200, ["changed", "ok"]],
   ]);
 });
 

@@ -212,6 +212,10 @@ export function Appearance({ S, refresh }: { S: CampState; refresh: () => void }
       <SettingRow label="Show context and limits in the message box" help={`A small meter at the message box's edge: how full this conversation's context was at the end of its last run, and ${S.runtime === "claude-code" ? "how much of your plan's tightest limit is used, with when it resets" : "the latest run's spend against the budget, when one is set"}. It turns amber at 80% and red at 95%; hover it for both in full and a link to Usage. Remembered in this browser.`}>
         <Toggle kind="switch" label={meterShown ? "Shown" : "Hidden"} checked={meterShown} aria-label="Show context and limits in the message box" onChange={(ev) => showMeter.set(ev.target.checked)} />
       </SettingRow>
+      <SettingRow label={`${w("Crew")} badges`} help={`Each ${w("member")} earns badges from finished work, and a streak of ${w("quests")} finished in a row, counted from the ${w("log")} this outpost already keeps: no model is asked, and the ${w("crew")} never see them. On shows them on ${w("crew")} cards and pages, with one quiet line in the conversation when a badge is earned and a dot on that ring until you've looked. Quiet keeps to the cards and pages. Off shows nothing, and they're still counted, so switching back has the whole history. Kept for this outpost.`}>
+        <Segmented label={`Where ${w("crew")} badges show`} value={S.badges?.shown ?? "on"} onChange={(shown) => tryIt(() => api("/api/crew-badges", { shown }), refresh)}
+          options={[{ value: "on", label: "On" }, { value: "quiet", label: "Quiet" }, { value: "off", label: "Off" }]} />
+      </SettingRow>
       {sheet === "decor" && (
         <LookSheet title="Decorations" onClose={closeSheet}>
           <LookGroup label="Decorations">
