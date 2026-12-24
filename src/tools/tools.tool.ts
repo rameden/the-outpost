@@ -16,10 +16,10 @@ import { approvalOf, coveredBy, approvalNow, shellRule, ruleNote, proposePattern
 import { gitHooksDirSync } from "../utils/gitsafe.js";
 import { reviewCommand, reviewerOn } from "../services/run/reviewer.service.js";
 import { resolveLinked, linkedDisplayPath, inside, isClaudeSettings, isSymlink, realTarget, loadLinks, linkRoot } from "../services/projects/links.service.js";
-import { allowShellCommand, allowShellPattern, selfEditAllowed } from "../services/outposts/settings.service.js";
+import { allowShellCommand, allowShellPattern, githubLogin, selfEditAllowed } from "../services/outposts/settings.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
-import { SANDBOX_NEEDS, childEnv, gitLook, gitRepoSettingsSync, gitSafeEnv, hiddenFolder, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
+import { SANDBOX_NEEDS, childEnv, gitLook, gitRepoSettingsSync, gitSafeEnv, githubTokenLetThrough, hiddenFolder, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
 import { OFF_LINE, webAccess, webOff, type WebAccess } from "../services/run/webaccess.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
@@ -27,6 +27,8 @@ import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
 import { otherCampOf } from "../services/outposts/camps.service.js";
 import { PRIVATE_CAMP_DIRS, PRIVATE_CAMP_FILES, privateName } from "../services/outposts/privatecamp.service.js";
 import { secretPath } from "../utils/secretnames.js";
+import { maskStream, maskValue, type Hidden } from "../utils/redact.js";
+import { TOKEN_KIND, githubCrewEnv } from "../services/integrations/github.service.js";
 import { watchMemory } from "../services/run/memlimit.service.js";
 import { nameShell, noteShell, shellEnded } from "../services/browser/devservers.service.js";
 import { noteSkillUse, skillKeyOf } from "../services/skills/curator.service.js";
@@ -388,13 +390,15 @@ const SHELL_KEEP_EACH = SHELL_MAX_BYTES / 2; // of output over that: this much o
 // (A name given as undefined is taken out of it: gitSafeExtra.)
 // op: the journal's operation id a bash call runs under (oplog.service.ts), kept with the record of
 // the command while it runs (foreground.service.ts), so a run picked up after a kill is told what became of it.
+// hide: a secret in env that it was given on purpose (the token of the outpost's GitHub account): masked
+// in what it prints, and in the command as it's kept on record.
 export type ShellEnv = Record<string, string | undefined>;
 export type ShellExit = { code: number | null; stdout: string; stderr?: string; ended: string | null };
 // web: the Web access it goes by in the sandbox, where that isn't the run's (webaccess.service.ts). Left
 // out, it's the run's, and with that Off not even the hosts you allow are reached; so is a command
 // started outside any run. Two callers say it: a job's script, which runs before its run does (its
 // project's), and a new worktree's set-up, which has your hosts with Off too (setup.service.ts).
-export type ShellOpts = { web?: WebAccess; signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: ShellEnv; input?: string; onExit?: (exit: ShellExit) => void; op?: string };
+export type ShellOpts = { web?: WebAccess; signal?: AbortSignal; timeoutMs?: number; cwd?: string; sandbox?: SandboxPlan; env?: ShellEnv; input?: string; onExit?: (exit: ShellExit) => void; op?: string; hide?: Hidden };
 // Starts a command the way every crew command starts: in a process group of its own, with the
 // camp's environment without its secrets, in the sandbox if it's given one. stdin: "pipe" for a
 // command that's written to (a hook's input, a background process), else closed.
@@ -455,18 +459,18 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     let out = "";
     let ended: string | null = null;
     let stdout = "";
+    const recorded = maskValue(command, o.hide?.value, o.hide?.kind);
     // (a dev server it starts is one the browser can suggest, and is stopped when its run ends)
-    noteShell(child.pid, command, cwd, { expedition: currentExpeditionId(), quest: currentQuestId() });
+    noteShell(child.pid, recorded, cwd, { expedition: currentExpeditionId(), quest: currentQuestId() });
     // (and kept on disk while it runs: an outpost killed outright has the next start stop it)
-    noteForeground(child.pid, { command, cwd, op: o.op });
+    noteForeground(child.pid, { command: recorded, cwd, op: o.op });
     let settled = false;
     // More than a call keeps: the start and the end of it come back (a test run's summary or a
     // verdict is at the end), with a line between them saying how much was left out.
     let tail = "";
     let cut = 0;
-    const take = (chunk: Buffer) => {
+    const take = (text: string) => {
       if (settled) return;
-      const text = chunk.toString("utf8");
       if (!tail && out.length + text.length <= SHELL_MAX_BYTES) { out += text; return; }
       if (!tail) { tail = (out + text).slice(SHELL_KEEP_EACH); out = (out + text).slice(0, SHELL_KEEP_EACH); }
       else tail += text;
@@ -479,11 +483,13 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
       if (!left) return (out + end).trim();
       return `${out.trimStart()}\n[… ${left.toLocaleString("en-US")} characters of output left out here: it printed more than one call keeps, so this is its first ${out.length.toLocaleString("en-US")} and its last ${end.length.toLocaleString("en-US")}. Send it to a file and read the part you need for the rest. …]\n${end.trimEnd()}`;
     };
-    child.stdout!.on("data", take);
-    if (o.onExit) child.stdout!.on("data", (chunk: Buffer) => { if (!settled && stdout.length < SHELL_MAX_BYTES) stdout += chunk.toString("utf8"); });
     let stderr = "";
-    if (o.onExit) child.stderr!.on("data", (chunk: Buffer) => { if (!settled && stderr.length < SHELL_MAX_BYTES) stderr += chunk.toString("utf8"); });
-    child.stderr!.on("data", take);
+    // (Each stream masked by itself: a value cut in two is in two pieces of one stream.)
+    const outMask = maskStream(o.hide?.value, o.hide?.kind), errMask = maskStream(o.hide?.value, o.hide?.kind);
+    const fromOut = (text: string) => { take(text); if (o.onExit && !settled && stdout.length < SHELL_MAX_BYTES) stdout += text; };
+    const fromErr = (text: string) => { take(text); if (o.onExit && !settled && stderr.length < SHELL_MAX_BYTES) stderr += text; };
+    child.stdout!.on("data", (chunk: Buffer) => fromOut(outMask.push(chunk.toString("utf8"))));
+    child.stderr!.on("data", (chunk: Buffer) => fromErr(errMask.push(chunk.toString("utf8"))));
     let pipesTimer: NodeJS.Timeout | undefined;
     let stopTimer: NodeJS.Timeout | undefined;
     // The time limit and Stop: the command's process group is stopped, and if its pipes still
@@ -515,6 +521,8 @@ export async function runShell(command: string, signalOrOpts?: AbortSignal | She
     child.on("error", (err) => { if (settled) return; settled = true; foregroundEnded(child.pid); lookedAfter(look); o.onExit?.({ code: null, stdout, stderr, ended: `Couldn't run it: ${err.message}` }); finish(`Couldn't run it: ${err.message}`); });
     const settle = (code: number | null, left: LeftRunning | null) => {
       if (settled) return;
+      fromOut(outMask.end());
+      fromErr(errMask.end());
       settled = true;
       shellEnded(child.pid);
       foregroundEnded(child.pid);
@@ -820,7 +828,8 @@ export function envHint(out: string, kind = sandboxKind()): string {
 
 // Commands don't see the camp's secrets: API keys, tokens and passwords in its environment are
 // left out (childEnv in sandbox.service.ts). The owner can let a name through on purpose with
-// CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN in the camp's environment.
+// CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN in the camp's environment. The one thing given besides is
+// the GitHub account this outpost chose, to a command outside the sandbox (accountFor in shellFor below).
 // A command that begins by sleeping is waiting on something an earlier command started, and time
 // has already passed since then (the model's own turn). The wait is left out and the rest runs:
 // only a leading sleep of 2 seconds or more, never one inside the command ("server & sleep 1; curl").
@@ -838,10 +847,10 @@ export function withoutLeadingSleep(command: string): { command: string; skipped
 // bash with background: true, once it's cleared to run: started through the registry
 // (procs.service.ts), with the same sandbox and environment as any command, and stdin left open.
 // Its id goes to the sandbox's proxy, so a host refused for it shows in its output.
-async function startInBackground(command: string, dir: string, o: { sandbox?: SandboxPlan; env: ShellEnv }, self: string, scope?: ProcScope): Promise<string> {
+async function startInBackground(command: string, dir: string, o: { sandbox?: SandboxPlan; env: ShellEnv; hide?: Hidden }, self: string, scope?: ProcScope): Promise<string> {
   const owner = { expedition: currentExpeditionId(), quest: currentQuestId(), agent: self };
   const r = await startProc({
-    command, cwd: dir, owner, scope, signal: currentSignal(),
+    command, cwd: dir, owner, scope, signal: currentSignal(), hide: o.hide,
     // In bubblewrap's sandbox it has a network of its own, where nothing outside can reach a port: none is handed out.
     ...(o.sandbox && sandboxKind() === "bwrap" ? { port: false as const } : {}),
     spawn: async (port, id) => {
@@ -852,7 +861,7 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
       try { child = await spawnShell(command, { cwd: dir, sandbox: o.sandbox, env: { ...o.env, FORCE_COLOR: "0", ...(port !== undefined ? { PORT: String(port) } : {}) }, stdin: "pipe", proxyTag: id }); }
       catch (e) { look?.end(); throw e; }
       // (the address bar can suggest a server it starts)
-      noteShell(child.pid, command, dir, { expedition: owner.expedition, quest: owner.quest });
+      noteShell(child.pid, maskValue(command, o.hide?.value, o.hide?.kind), dir, { expedition: owner.expedition, quest: owner.quest });
       // (and stopped if it holds more memory than one command may: memlimit.service.ts)
       watchMemory(child, (note) => { if (id) void stopProc(id, note); else void stopTree(child); });
       if (look) {
@@ -884,11 +893,22 @@ async function startInBackground(command: string, dir: string, o: { sandbox?: Sa
 }
 const clipFirst = (text: string) => (text.length > 4_000 ? `…${text.slice(-4_000)}` : text).trimEnd();
 
+// What the tool says of GitHub once this outpost has chosen the account it works as. Without it the
+// crew fetches a token by hand in front of every push.
+const accountSaid = (login: string) => ` This outpost works on GitHub as ${login}: in a command outside the sandbox, gh, and git fetch, pull and push, ` +
+  "already go as that account, so don't fetch a token, set GH_TOKEN or switch accounts first." +
+  (githubTokenLetThrough() ? "" : " In the sandbox they have no sign-in: use unsandboxed: true for them.");
+
 // o.sandbox: whether this machine has a sandbox (named only by tests; the machine's own answer otherwise).
 export function bashFor(self: string, was = "Artificer", o: { sandbox?: () => boolean } = {}): Tool {
   const tool = shellFor(self, was, o.sandbox ?? sandboxAvailable);
   return {
     ...tool,
+    // (Read each time it's handed to a model: the account can be chosen while the outpost is up.)
+    get def() {
+      const login = githubLogin();
+      return login ? { ...tool.def, description: (tool.def as Anthropic.Tool).description + accountSaid(login) } as Anthropic.Tool : tool.def;
+    },
     run: async (input, ctx) => {
       const { command, skipped } = withoutLeadingSleep(String(input?.command ?? ""));
       if (!skipped) return tool.run!(input, ctx);
@@ -976,15 +996,25 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
       // nothing else reaches, so it asks to run outside it (decision 25), saying why.
       const leaves = sandboxOn() && !unsandboxed && mustLeaveSandbox({ background, listens });
       const noHosts = webOff(); // (the project's Web access, which spawnShell goes by; here for what's said of it)
-      const start = (o: { sandbox?: SandboxPlan; env: ShellEnv }): Promise<string> =>
+      const start = (o: { sandbox?: SandboxPlan; env: ShellEnv; hide?: Hidden }): Promise<string> =>
         bg ? startInBackground(String(command), dir, o, self, lasting) : runShell(String(command), { signal, cwd: dir, op: ctx?.opId, ...o });
+      // The GitHub account this outpost chose, for gh and git to go as with nothing to type (null when it
+      // never chose). Outside the sandbox a command could have asked gh for that token by itself; in it,
+      // it couldn't, so there only an owner who let GH_TOKEN through has it given (github.service.ts).
+      const accountFor = (o: { sandbox?: SandboxPlan; env: ShellEnv }) =>
+        o.sandbox && !githubTokenLetThrough() ? null : githubCrewEnv(childEnv(o.env), signal);
       // Looked at right before it starts, however long a card waited: a linked folder that was switched
       // to another branch since this run came to it isn't worked in any more (atwork.service.ts).
       const go = async (o: { sandbox?: SandboxPlan; env: ShellEnv }): Promise<string> => {
+        const account = await accountFor(o);
         const places = placesOf(String(command), dir);
         const moved = stopIfMoved(places, called());
         if (moved) return refuse(ctx, moved);
-        return atWorkIn(places, { command: String(command), who: called() }, () => start(o));
+        const as = account ? { ...o, env: { ...o.env, ...account.env }, ...(account.token ? { hide: { value: account.token, kind: TOKEN_KIND } } : {}) } : o;
+        const out = await atWorkIn(places, { command: String(command), who: called() }, () => start(as));
+        // (Signed out: said only where it can be why, to a gh or git command that failed.)
+        return account?.problem && /\b(gh|git)\b/.test(String(command)) && /^(Exit code|Couldn't run|\S+ ended at once)/.test(out)
+          ? `${out}\n\n[${account.problem} Tell the user if that's why this failed. Don't use another account's sign-in instead.]` : out;
       };
       // Record a linked repository's working tree before the expedition's first command there, so
       // View changes and Undo cover what commands change too (see checkpoints.service.ts).

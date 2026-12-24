@@ -29,7 +29,7 @@ Everything in `camp/` is local to you and gitignored. The main files:
 | File | Holds |
 |---|---|
 | `camp/outpost.json` | The outpost's name, port and what it's for (`description`, set in Settings → General) |
-| `camp/settings.json` | Models, budget, runtime, how much runs at once, shell rules, `selfEdit`, `phone`, terminal quick actions, `autoExclude` (models Auto never picks), `compactAt` (the share of a model's context at which a long run is compacted: 0.7 unless set, `0` for never), `githubLogin` (the GitHub account this outpost works as; `gh`'s active account unless set) |
+| `camp/settings.json` | Models, budget, runtime, how much runs at once, shell rules, `selfEdit`, `phone`, terminal quick actions, `autoExclude` (models Auto never picks), `compactAt` (the share of a model's context at which a long run is compacted: 0.7 unless set, `0` for never), `githubLogin` (the GitHub account this outpost works as, the crew's own shell commands outside the sandbox included; `gh`'s active account unless set) |
 | `camp/mcp.json` | MCP connectors, local or remote (copy `mcp.example.json`), and which agents may use each. A header's secret is put in the secret store with `npm run mcp:secret -- <name>` |
 | `camp/mcp-auth.json` · `camp/mcp-pins.json` | What a signed-in MCP server granted and when it runs out (the tokens themselves are in the secret store); a hash of each MCP tool as you accepted it. Both off limits to the crew |
 | `camp/links.json` | Linked folders, their access, their check commands and hooks, whether their language servers are on, and which hook files you trusted |
@@ -77,7 +77,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `OUTPOSTS_DIR` | Where outposts other than the first are kept. `~/Outposts` unless set. |
 | `CAMP_NEW_TOKEN` | `=1` makes a new key for the outpost on its next start, signing every browser out. |
 | `CAMP_APPROVE_PLANS` | `=0` skips plan approval. |
-| `CAMP_SHELL_ENV_ALLOW` | Names of secrets to pass to the crew's commands on purpose, comma-separated (`GH_TOKEN,DATABASE_URL`). Every other variable named like a secret, or whose value has a password in it (an address, `password=…`, `token=…`; your proxy's apart), is left out, so a test that needs one says it isn't set until it's named here. |
+| `CAMP_SHELL_ENV_ALLOW` | Names of secrets to pass to the crew's commands on purpose, comma-separated (`GH_TOKEN,DATABASE_URL`). Every other variable named like a secret, or whose value has a password in it (an address, `password=…`, `token=…`; your proxy's apart), is left out, so a test that needs one says it isn't set until it's named here. With `GH_TOKEN` named in an outpost that chose its GitHub account, sandboxed commands get that account's token as well. |
 | `CAMP_LAN` | `=1` lets your other machines at home reach the outpost, and the star chart ([Remote access](remote-access.md)). |
 | `CAMP_HOST` · `CAMP_NAMES` | With `CAMP_LAN`: listen on one address instead of all of them; extra names the outpost answers to. |
 | `CAMP_PROXY_NAMES` | The names a proxy in front of the outpost, on the same machine, serves it under. |

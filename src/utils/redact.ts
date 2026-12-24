@@ -213,4 +213,38 @@ export function redactJson(this: unknown, key: string, value: unknown): unknown 
   return redact(value);
 }
 
+// ---- one secret a command was given, out of what it prints ----
+
+// value: the secret itself. kind: what stands in for it says, [redacted:<kind>].
+export type Hidden = { value: string; kind: string };
+// The exact value of one secret replaced, and nothing else touched.
+export const maskValue = (text: string, secret: string | undefined, kind = "secret"): string =>
+  secret ? text.split(secret).join(`[redacted:${kind}]`) : text;
+
+// The same for output that arrives in pieces, where the value can be cut in two. The end of a piece
+// that could be the start of the value is held back until the next one settles it. `pause` is for
+// when nothing more has come for a moment (a prompt that happens to end in the value's first letter):
+// it gives back what's held when that's a few characters, and goes on holding more than that. `end`
+// gives back the rest once nothing more is coming, or the marker when enough of the value is there to
+// matter. With no secret it hands every piece straight through.
+const TELLING = 8;
+export type Mask = { push: (text: string) => string; pause: () => string; end: () => string; holding: () => boolean };
+export function maskStream(secret: string | undefined, kind = "secret"): Mask {
+  if (!secret) return { push: (text) => text, pause: () => "", end: () => "", holding: () => false };
+  let held = "";
+  const letGo = () => { const was = held; held = ""; return was; };
+  return {
+    push(text) {
+      const all = maskValue(held + text, secret, kind);
+      let n = Math.min(secret.length - 1, all.length);
+      while (n > 0 && !all.endsWith(secret.slice(0, n))) n--;
+      held = all.slice(all.length - n);
+      return all.slice(0, all.length - n);
+    },
+    pause: () => (held.length < TELLING ? letGo() : ""),
+    end: () => { const was = letGo(); return was.length < TELLING ? was : `[redacted:${kind}]`; },
+    holding: () => held !== "",
+  };
+}
+
 export function forgetSecretsForTests() { known.clear(); knownRe = null; knownStale = false; scanned = -Infinity; }

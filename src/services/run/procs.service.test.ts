@@ -47,6 +47,17 @@ test("a process starts in the background: its first output comes back, colour co
   assert.deepEqual(JSON.parse(readFileSync(P.PROCS_FILE, "utf8")).procs, [], "procs.json lists only what's running");
 });
 
+test("a secret it was given on purpose is masked in its record, its output and its log, and a prompt isn't held up", async () => {
+  const hide = { value: "plain-looking-value-7f3a9c", kind: "x" };
+  const command = `: ${hide.value}; printf 'plain-looking-'; sleep 0.3; echo 'value-7f3a9c'; printf 'Your name: p'; sleep 30`;
+  const r = await P.startProc({ command, cwd: process.cwd(), owner: owner(), hide });
+  assert.ok("proc" in r);
+  assert.equal(r.first, "[redacted:x]\nYour name: p");
+  assert.ok(r.proc.command.startsWith(": [redacted:x]; "));
+  for (const file of [P.PROCS_FILE, r.proc.log]) assert.ok(!readFileSync(file, "utf8").includes(hide.value), file);
+  await stopFully(r.proc.id);
+});
+
 test("each reader gets what it hasn't seen yet; since all, tail and grep", async () => {
   const { proc } = await start("echo one; echo two; read go; echo three; sleep 30");
   await P.waitFor(proc.id, { line: /two/, timeoutSec: 5 });
