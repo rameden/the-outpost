@@ -555,9 +555,12 @@ export function namesMember(text: string, who: Pick<Identity, "id" | "name">): b
 // Whose job a member says it is when they turn work down, the way their boundaries tell them to: a
 // short reply ("That's the Warden's job.") that names one other member. Not the Quartermaster, who
 // is the one reading it, and not a report that only mentions a teammate along the way.
-export function turnedDownFor(report: string, me: CrewId): Identity | undefined {
+// anyWording: the reply is known to be all they did (one turn, no tool calls: nextstep.service.ts,
+// redirectStep), so naming one teammate in a line or two is enough, however it was put ("The
+// Scribe can help you with that.").
+export function turnedDownFor(report: string, me: CrewId, o: { anyWording?: boolean } = {}): Identity | undefined {
   const text = report.trim();
-  if (!text || text.length > 300 || !/\b(job|belongs|not (mine|my)|one for|work for)\b/i.test(text)) return undefined;
+  if (!text || text.length > 300 || !(o.anyWording || /\b(job|belongs|not (mine|my)|one for|work for)\b/i.test(text))) return undefined;
   const named = Object.values(CREW).filter((c) => c.id !== me && takesQuests(c.id) && new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
   return named.length === 1 && named[0].id !== CREW.quartermaster.id ? named[0] : undefined;
 }
