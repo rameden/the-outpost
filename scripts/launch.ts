@@ -101,7 +101,8 @@ import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.
 import { readLines } from "../src/utils/lines.ts";
 import { takesSignal } from "../src/utils/signals.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
-import { headNow, updater } from "../src/services/outposts/update.service.ts";
+import { WorkGoing, headNow, updater } from "../src/services/outposts/update.service.ts";
+import { workGoing } from "../src/services/outposts/going.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
 import { ROOT, buildPage, writeReleaseNotesNow, create, listening, outposts, prepareFor, signInLink, spawnOutpost, needServerBuild, type Place, type RunMode } from "./outpost.ts";
 import { checkBranch, listBranches, pullBranch, type BranchInfo, type Code } from "./branches.ts";
@@ -189,7 +190,7 @@ export function startHub({
   const takeCode = (code: string) => { const until = codes.get(code); codes.delete(code); return until !== undefined && Date.now() < until; };
   // In LAN mode the outposts it starts are on the network too, under the same names.
   const lanFor = access.lan ? { CAMP_LAN: "1", ...(lan.CAMP_NAMES ? { CAMP_NAMES: lan.CAMP_NAMES } : {}) } : {};
-  const updates = updater({ root, running: headNow(root), canRestart: !!restart });
+  const updates = updater({ root, running: headNow(root), canRestart: !!restart, work: () => workGoing(outposts(), (o) => kids.has(idOf(o))) });
   // Whether whoever keeps the chart is still there to start it again (desktop/keeping.ts), which
   // is what a restart goes by. An app's chart learns its app has gone (appWent: the pipe from it
   // closed) and carries on; `holder` is the open answer to an app that took it over since.
@@ -500,8 +501,9 @@ export function startHub({
       if (path === "/api/update") {
         if (closing) return send(res, 409, { error: "The star chart is closing: update once it's up again." });
         asIs = false;
-        try { const did = await updates.apply(); return send(res, 200, { ...did, status: restartTold(did.status, keeping) }); }
-        catch (e) { return send(res, 409, { error: e instanceof Error ? e.message : String(e), status: restartTold(await updates.status(), keeping) }); }
+        // anyway: the go-ahead, once whoever asked has been told what's going (sent back as `going`).
+        try { const did = await updates.apply({ anyway: body.anyway === true }); return send(res, 200, { ...did, status: restartTold(did.status, keeping) }); }
+        catch (e) { return send(res, 409, { error: e instanceof Error ? e.message : String(e), ...(e instanceof WorkGoing ? { going: e.going } : {}), status: restartTold(await updates.status(), keeping) }); }
       }
       if (path === "/api/restart") {
         // Only when something will start it again: not in a terminal, and not an app's whose app has gone.

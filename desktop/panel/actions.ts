@@ -5,6 +5,7 @@
 // Nothing here imports Electron, so `node --test` runs it (desktop/panel/actions.test.ts).
 
 import type { UpdateStatus } from "../../src/services/outposts/update.service.ts";
+import { CHECKOUT_UNDER_WORK, UPDATE_UNDER_WORK, goingLine, type Going } from "../../src/shared/going.ts";
 import { roleOf, type PanelState, type Outpost, type Unit } from "./state.ts";
 
 export type Verb = "start" | "stop" | "restart";
@@ -85,7 +86,8 @@ export function cutWarning(verb: "stop" | "restart", outposts: Outpost[]): { mes
 }
 
 // A question before an action goes: what's asked, why, and the word on the button that goes ahead.
-export type Asking = { action: Action; message: string; detail: string; go: string };
+// anyway: it names everything that's going (goingAsk), so a yes is the go-ahead to move the code under it.
+export type Asking = { action: Action; message: string; detail: string; go: string; anyway?: true };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -93,7 +95,10 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // or restarting Outpost asks only when it would cut runs off (cutWarning). On the kiosk's touch
 // screen, where a tap can be a stray one, everything that stops something or changes the code asks
 // every time: stop, restart, pull and restart, check out main, and stopping or restarting one job.
-export function askingFor(a: Action, s: PanelState, kiosk: boolean): Asking | null {
+// going: what was found going just before pulling and restarting or checking out main, which both
+// ask about it wherever they're asked for from. (A pull may have nothing to move, so it asks once
+// it's refused.)
+export function askingFor(a: Action, s: PanelState, kiosk: boolean, going: Going[] = []): Asking | null {
   const cutStop = cutWarning("stop", s.outposts), cutRestart = cutWarning("restart", s.outposts);
   const cut = (w: { message: string; detail: string } | null, go: string, plain: Omit<Asking, "action" | "go">): Asking | null =>
     w ? { action: a, ...w, go } : kiosk ? { action: a, ...plain, go } : null;
@@ -111,11 +116,25 @@ export function askingFor(a: Action, s: PanelState, kiosk: boolean): Asking | nu
     case "stop": return cut(cutStop, "Stop Outpost", { message: "Stop Outpost?", detail: "The star chart and the outposts it started stop until Outpost is started again." });
     case "restart": return cut(cutRestart, "Restart Outpost", { message: "Restart Outpost?", detail: "The star chart is back in about 15 seconds, with the outposts it had started." });
     case "pull-restart": {
+      if (going.length) return goingAsk(a, going);
       const n = s.code?.behind ?? 0;
-      return cut(cutRestart, "Pull and restart", { message: "Pull and restart?", detail: n ? `Pulls ${plural(n, "commit")} into main, then restarts Outpost to run ${n === 1 ? "it" : "them"}.` : "Finishes the last update, then restarts Outpost to run it." });
+      return cut(null, "Pull and restart", { message: "Pull and restart?", detail: n ? `Pulls ${plural(n, "commit")} into main, then restarts Outpost to run ${n === 1 ? "it" : "them"}.` : "Finishes the last update, then restarts Outpost to run it." });
     }
     case "checkout":
+      if (going.length) return goingAsk(a, going);
       return kiosk ? { action: a, message: "Check out main?", detail: `The checkout goes from ${s.code?.branch || "where it is"} to main. Outpost runs what it runs now until it's restarted.`, go: "Check out main" } : null;
     default: return null;
   }
+}
+
+// What to ask before the code is moved under work that's going in an outpost: nothing has moved,
+// and a yes goes ahead all the same. It names all of it, whatever the yes covers: the runs, the
+// requests waiting, and the outposts where it can't be told.
+export function goingAsk(a: "pull" | "pull-restart" | "checkout", going: Going[]): Asking {
+  return {
+    action: a, message: goingLine(going), anyway: true,
+    ...(a === "pull" ? { detail: UPDATE_UNDER_WORK, go: "Pull anyway" }
+      : a === "checkout" ? { detail: CHECKOUT_UNDER_WORK, go: "Check out anyway" }
+      : { detail: "Pulling and restarting Outpost cuts off any run that's going. It stays on record: Resume picks it up where it stopped. Requests that are waiting start once Outpost is back.", go: "Pull and restart" }),
+  };
 }

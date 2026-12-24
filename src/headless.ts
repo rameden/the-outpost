@@ -180,6 +180,9 @@ async function main() {
   const { takesSignal } = await import("./utils/signals.js");
   const { youStopped } = await import("./services/run/kept.service.js");
   const { clearRecordOnExit } = await import("./services/run/procs.service.js");
+  const { finishIndex } = await import("./services/memory/searchindex.service.js");
+  const { holdLater } = await import("./utils/later.js");
+  holdLater(); // (an update may move the checkout while this run is going)
   clearRecordOnExit();
   // Progress on stderr, so stdout is only the answer (written with process.stdout below).
   console.log = (...args: unknown[]) => console.error(...args);
@@ -198,7 +201,6 @@ async function main() {
   }
   // The answer is out. An index a search in this run started building is finished first, or no run shorter
   // than the build would ever leave one (Ctrl+C goes without it).
-  const { finishIndex } = await import("./services/memory/searchindex.service.js");
   await finishIndex(controller.signal);
   rl.close();
   process.exit(exitCode(r.status));

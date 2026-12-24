@@ -60,6 +60,9 @@ import { OFF_LINE, limitsHere, mayGoOn, pageRefusalAt, strictEnough, wayFor, way
 import { startCrewProxy, type CrewProxy } from "./crewproxy.service.js";
 import { calledIt, FIELD_INFO, labelOf, landing, siteOf, type Far, type Landing, type LandingFrame, type Send } from "./landing.service.js";
 import { apiLine, bodyOf, describe, exceptionLine, keptLine, logLine, Requests, type BrowserFailedRequest } from "./devtools.service.js";
+import { later } from "../../utils/later.js";
+
+const attachments = later(() => import("../run/attachments.service.js"));
 export type { BrowserFailedRequest } from "./devtools.service.js";
 
 const CONSOLE_KEEP = 200;
@@ -1212,7 +1215,7 @@ export async function screenshotTab(id: unknown, { full = false }: { full?: bool
   const shot = await captureTab(id, { full });
   const name = `${shotName(shot.url, new Date())}${full ? " (full page)" : ""}.${shot.type === "png" ? "png" : "jpg"}`;
   // (Loaded only now: the uploads come with the crew's tools, which this module shouldn't need to load.)
-  const { saveUpload } = await import("../run/attachments.service.js");
+  const { saveUpload } = await attachments();
   const saved = saveUpload({ name, data: shot.data });
   return { ...saved, width: shot.width, height: shot.height, full: shot.full, cut: shot.cut };
 }

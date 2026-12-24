@@ -29,11 +29,11 @@
 // outpost learns or installs stay in that outpost.
 
 import { spawn, spawnSync, type ChildProcess, type StdioOptions } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, readOutpost, type Outpost } from "../src/config/outpost.ts";
+import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, outpostsOf, readOutpost, type Outpost } from "../src/config/outpost.ts";
 import { campFile, campOf } from "../src/config/paths.ts";
 import { AskError, askWithKey } from "../src/utils/keyedask.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
@@ -46,15 +46,7 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export type Place = Outpost & { dir: string };
 
 // Mae first (this checkout), then the rest by name.
-export function outposts(home = outpostsHome()): Place[] {
-  const others = existsSync(home)
-    ? readdirSync(home, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && existsSync(join(home, d.name, OUTPOST_FILE)))
-      .map((d) => ({ ...readOutpost(join(home, d.name)), dir: join(home, d.name) }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-    : [];
-  return [{ ...readOutpost(ROOT), dir: ROOT }, ...others];
-}
+export const outposts = (home = outpostsHome()): Place[] => outpostsOf(ROOT, home);
 
 export const find = (name: string) => {
   const want = cleanName(name).toLowerCase();

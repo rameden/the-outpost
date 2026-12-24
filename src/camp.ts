@@ -16,6 +16,7 @@ import { claudeLogin } from "./providers/claude-code.provider.js";
 import { ROSTER, specOf } from "./config/roster.js";
 import { CAMP, outpostPath } from "./config/paths.js";
 import { tightenStateFolder } from "./utils/atomic.js";
+import { holdLater } from "./utils/later.js";
 import { QM_DEFAULTS } from "./services/run/quartermaster.service.js";
 import type { CrewId } from "./services/crew/crew.service.js";
 import { runExpedition, runDirect } from "./services/run/quartermaster.service.js";
@@ -432,6 +433,7 @@ async function main() {
   tightenStateFolder(outpostPath(CAMP)); // camp/ private, once, for an outpost from before it was (atomic.ts)
   clearRecordOnExit();
   console.log(`${sign()}  ${w("ready")}. Type a request for the ${CREW.quartermaster.name}, or /help.`);
+  holdLater(); // (an update may move the checkout while this terminal is open)
   await describeRuntime();
   await joinPrompts();
   joinSkills();

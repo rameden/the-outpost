@@ -29,6 +29,9 @@ import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, planUs
 import { zeroUsage as zero } from "../utils/usage.js";
 import { inReply } from "../services/run/replyin.service.js";
 import { leash } from "../utils/leash.js";
+import { later } from "../utils/later.js";
+
+const agentSdk = later(() => import("@anthropic-ai/claude-agent-sdk"));
 
 // The model a reply is priced as: the one asked for, or the one that answered when no price is known for
 // that (a run that named no model gets Claude Code's own default, and only its replies say which). Before
@@ -251,7 +254,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   }
   if (r.signal?.aborted) return halted();
   if (!login.ok) throw new Error(login.problem);
-  const query: QueryFn = queryOverride ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as QueryFn);
+  const query: QueryFn = queryOverride ?? ((await agentSdk()).query as unknown as QueryFn);
   if (r.signal?.aborted) return halted();
 
   const inContext = AsyncLocalStorage.snapshot(); // this run's budget, quest, and Stop signal
@@ -643,7 +646,7 @@ export function startSpare(o: OneCall): Spare {
     try {
       legacyOnly();
       if (!(await claudeLogin()).ok || closed) return;
-      const start: StartFn = (queryOverride ? fakeStart(queryOverride) : (await import("@anthropic-ai/claude-agent-sdk")).startup as unknown as StartFn);
+      const start: StartFn = (queryOverride ? fakeStart(queryOverride) : (await agentSdk()).startup as unknown as StartFn);
       const w = await start({ options: oneCallOptions(o, () => ctx, stderr) });
       if (closed) { try { w.close(); } catch { /* gone */ } return; }
       warm = w;
@@ -671,7 +674,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
     const login = await claudeLogin(false, o.signal).catch((e) => { if (o.signal.aborted) return null; throw e; });
     if (!login || o.signal.aborted) return halted();
     if (!login.ok) throw new Error(login.problem);
-    const query: QueryFn = queryOverride ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as QueryFn);
+    const query: QueryFn = queryOverride ?? ((await agentSdk()).query as unknown as QueryFn);
     if (o.signal.aborted) return halted();
     q = query({ prompt: prompt(), options: oneCallOptions(o, () => o.inContext, stderr, abort) });
   }
@@ -790,7 +793,7 @@ export function refreshPlanUsage(force = false): Promise<boolean> {
   usageInFlight = (async () => {
     try {
       if (!(await claudeLogin()).ok) return false;
-      const { query } = await import("@anthropic-ai/claude-agent-sdk");
+      const { query } = await agentSdk();
       const abort = new AbortController();
       let release!: () => void;
       const held = new Promise<void>((ok) => (release = ok));
@@ -838,7 +841,7 @@ export async function claudeCodeModels(): Promise<ClaudeCodeModel[] | null> {
   if (queryOverride) return null; // tests
   try {
     if (!(await claudeLogin()).ok) return null;
-    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    const { query } = await agentSdk();
     const abort = new AbortController();
     let release!: () => void;
     const held = new Promise<void>((ok) => (release = ok));

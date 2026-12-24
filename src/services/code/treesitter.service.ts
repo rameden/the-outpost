@@ -18,6 +18,14 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join } from "node:path";
 import type { Language, Parser, Query, QueryMatch, Tree } from "web-tree-sitter";
+import { later } from "../../utils/later.js";
+
+const startEngine = later(async () => {
+  if (process.env.CAMP_TREESITTER === "off") return null;
+  const mod = await import("web-tree-sitter");
+  await mod.Parser.init();
+  return mod;
+});
 
 export type Lang = "typescript" | "tsx" | "javascript" | "python" | "go" | "rust" | "java" | "c_sharp" | "ruby" | "php" | "c" | "cpp";
 
@@ -72,16 +80,10 @@ const failures: string[] = [];
 
 function loadEngine(): Promise<Engine | null> {
   if (process.env.CAMP_TREESITTER === "off") return Promise.resolve(null);
-  return (engine ??= (async () => {
-    try {
-      const mod = await import("web-tree-sitter");
-      await mod.Parser.init();
-      return mod;
-    } catch (err: any) {
-      failures.push(`the tree-sitter engine didn't load: ${err?.message ?? err}`);
-      return null;
-    }
-  })());
+  return (engine ??= startEngine().catch((err: any) => {
+    failures.push(`the tree-sitter engine didn't load: ${err?.message ?? err}`);
+    return null;
+  }));
 }
 
 function load(lang: Lang): Promise<Loaded | null> {

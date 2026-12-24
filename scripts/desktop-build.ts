@@ -8,8 +8,8 @@
 // simplest as a plain script; electron itself is left out of the bundle, as Electron provides it.
 // Each is one file with what it imports from desktop/ in it, and nothing from src/: the shell runs
 // no server code. The panel is the one exception: it takes the updater the chart uses
-// (src/services/outposts/update.service.ts, which imports nothing of the camp's), to pull while
-// the chart is down.
+// (src/services/outposts/update.service.ts), to pull while the chart is down, and what tells it
+// which outposts have work going (going.service.ts), with the few small files those read from src/.
 //
 // That updater reads src/config/paths.ts, which finds the checkout from import.meta.url as it loads,
 // and CommonJS has none: esbuild leaves it undefined, and the panel would throw before it opened. So

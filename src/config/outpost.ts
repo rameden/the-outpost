@@ -18,7 +18,7 @@
 // star chart shows it on the outpost's card. What's true of one project goes in that project.
 // With no file it's Mae on 4747, so the checkout as it is needs nothing new.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { writeJsonAtomic } from "../utils/atomic.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -60,6 +60,17 @@ export function readOutpost(dir = process.cwd()): Outpost {
   const port = Number(raw.port);
   const description = cleanDescription(raw.description);
   return { name: cleanName(raw.name) || DEFAULT_NAME, port: Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_PORT, ...(description ? { description } : {}) };
+}
+
+// Every outpost on this machine: the one that is the checkout itself first, then the rest by name.
+export function outpostsOf(root: string, home = outpostsHome()): (Outpost & { dir: string })[] {
+  const others = existsSync(home)
+    ? readdirSync(home, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && existsSync(join(home, d.name, OUTPOST_FILE)))
+      .map((d) => ({ ...readOutpost(join(home, d.name)), dir: join(home, d.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+  return [{ ...readOutpost(root), dir: root }, ...others];
 }
 
 // This server's outpost, read as it starts. Renaming it (Settings, General) changes it in place, so
