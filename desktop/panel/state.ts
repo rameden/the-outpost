@@ -143,7 +143,7 @@ export function lightOf(s: Pick<PanelState, "units" | "answering" | "code" | "do
   if (c?.branch && c.branch !== "main") return { colour: "amber", line: `On ${c.branch}, not main` };
   if (c?.underway) return { colour: "amber", line: "An update is under way" };
   if (c?.unfinished) return { colour: "amber", line: "The last update didn't finish: pull again" };
-  if (c?.restart) return { colour: "amber", line: "Restart to run what was pulled" };
+  if (c?.restart) return { colour: "amber", line: "Restart to run the code here now" };
   if (c?.behind) return { colour: "amber", line: `${c.behind} ${c.behind === 1 ? "commit" : "commits"} to pull` };
   return { colour: "green", line: "Star chart running" };
 }
