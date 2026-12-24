@@ -33,7 +33,7 @@
 // allow list. Connector writes and new scheduled jobs are declined. Every decline is listed in
 // the output so you can see what it wanted.
 //
-// Exit codes: 0 finished, 1 failed or refused, 2 stopped short (budget, turn limit, cut off).
+// Exit codes: 0 finished, 1 failed or refused, 2 stopped short (budget, turn limit, cut off, Ctrl+C), 130 ended at once by a second Ctrl+C.
 
 // The camp's code is loaded when a run starts, not here: a bench run has to move into its own camp
 // first, and the camp's folder is fixed when that code loads (see bench.service.ts).
