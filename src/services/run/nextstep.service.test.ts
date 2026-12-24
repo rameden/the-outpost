@@ -1,7 +1,7 @@
 // A next step the Quartermaster offers: the button's words, and when an offered step can still be sent.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { buttonLabel, makeOfferNextStep, stepToSend, type NextStep, type Offers } from "./nextstep.service.ts";
+import { buttonLabel, makeOfferNextStep, redirectStep, stepToSend, type NextStep, type Offers } from "./nextstep.service.ts";
 import { rl } from "./terminal.service.ts";
 after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 
@@ -44,4 +44,28 @@ test("the tool keeps one offer, the last; it can't be for the Quartermaster or h
   await tool.run!({ adventurer: "scribe", brief: "Write it up.", label: "Write it" });
   assert.equal(exp.next!.who, "scribe");
   assert.notEqual(exp.next!.id, first.id);
+});
+
+// ---------- A direct reply that only says whose job it is ----------
+const ASKED = "How do you explain impulse control of a 3 year old to a 7 year old";
+const said = (text: string, o: Partial<{ status: string; turns: number }> = {}) => ({ text, status: "done", turns: 1, ...o });
+
+test("a one-line reply that names a teammate offers them the same request", () => {
+  const next = redirectStep({ me: "wizard", asked: ASKED, reply: said("The Scribe can help you put impulse control into words a 7-year-old will understand.") })!;
+  assert.deepEqual({ ...next, id: "" }, { id: "", who: "scribe", brief: ASKED, label: "Ask the Scribe" });
+  assert.equal(redirectStep({ me: "scout", asked: ASKED, reply: said("That's the Artificer's job.") })!.who, "artificer");
+});
+
+test("nothing is offered for an answer, for work they did, or where it isn't plain who it's for", () => {
+  const no = (reply: ReturnType<typeof said>, more: { attachments?: number; asked?: string } = {}) =>
+    assert.equal(redirectStep({ me: "wizard", asked: ASKED, reply, ...more }), undefined, reply.text);
+  no(said("Tell them a three-year-old's brakes aren't built yet: the wanting part of the brain is fast and the stopping part is still growing."));
+  no(said("I fixed the flaky test.\n\nThe docs are the Scribe's to update.\n\nNothing else changed."));
+  no(said("That's the Scribe's job.", { turns: 3 })); // they ran things first: the line isn't all they did
+  no(said("That's the Scribe's job.", { status: "stopped" }));
+  no(said("The Scribe or the Scout could take that.")); // two of them
+  no(said("That's one for the Quartermaster to plan."));
+  no(said("That's the Wizard's job.")); // themselves
+  no(said("That's the Scribe's job."), { attachments: 1 }); // what was attached wouldn't go with it
+  no(said("That's the Scribe's job."), { asked: "  " });
 });

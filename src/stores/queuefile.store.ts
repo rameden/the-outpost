@@ -58,6 +58,7 @@ export type SentRequest = {
   review?: boolean;
   plan?: { text: string; ask: string };
   step?: { id: string; who: string; brief: string; label: string; size?: "small" | "full" }; // a next step offered at the end of a run, sent with its button (nextstep.service.ts)
+  handed?: string; // the request a crew member passed on to a teammate, sent with its button: that offer's id (nextstep.service.ts, redirectStep)
   aside?: boolean;
   editable: boolean;
   goal?: { thread: string; set: string };

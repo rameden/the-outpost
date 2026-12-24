@@ -355,7 +355,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
   } };
   if (r.kind === "direct") return { ...base, model, label: `@${r.to}`, run: async (signal, id, steering) => {
     const c = chained();
-    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside, resume: r.resume, ...startedBy });
+    const res = await runDirect(r.to!, request().content, "direct", request().attached, signal, id, r.replyTo, { workspaces: c.workspaces, steering, stillRunning: inFlight, ...where, links: c.links, extraSystem: c.extraSystem, aside: !!r.aside, resume: r.resume, ...(r.handed ? { carriedOut: r.handed } : {}), ...startedBy });
     if (r.isNew && res) void titleConversation(id, r.text, res.text);
     if (res && !r.aside) void afterRun({ run: id, who: r.to!, project: where.project, task: r.text, reply: res.text });
     if (res && !r.aside) void runFinished(id, res.status).catch(() => { /* the ticket goes without */ });

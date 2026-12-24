@@ -330,6 +330,20 @@ test("a next step the reply offered: its button shows once the run is done, send
   await vi.waitFor(() => expect(within(card("Review PR 6002")).queryByRole("button", { name: "Post" })).toBeNull());
 });
 
+test("a crew member you wrote to who says it's a teammate's job: the button under the reply sends the request on", async () => {
+  vi.useRealTimers();
+  const store = createFeedStore();
+  render(<Feed store={store} onReply={() => {}} onExample={() => {}} />);
+  const apply = (...bodies: object[]) => act(() => { for (const b of bodies) store.apply({ ...b, seq: ++seq, time: new Date().toISOString() } as CampEvent); });
+  apply({ type: "expedition_start", id: "r1", task: "@wizard Explain impulse control to a 7 year old", source: "direct", expeditionId: "r1" },
+    { type: "expedition_end", id: "r1", status: "done", text: "That's the Scribe's job.", next: { id: "s9", label: "Ask the Scribe", who: "scribe" } });
+  const button = await screen.findByRole("button", { name: "Ask the Scribe" });
+  expect(button.getAttribute("title")).toMatch(/Send the same request to .+, who steps into this conversation/);
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(posts).toContainEqual({ path: "/api/send", body: { next: "s9" } }));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Ask the Scribe" })).toBeNull());
+});
+
 test("a next step whose send got no answer stays, and pressed again is the same attempt; the camp's refusal takes it away", async () => {
   vi.useRealTimers();
   const keys: (string | undefined)[] = [];
