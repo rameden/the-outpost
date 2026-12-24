@@ -8,7 +8,8 @@
 //   npm start -- --no-open  just print its address (in a terminal, as a one-time sign-in link)
 //   npm start -- --dev      outposts start with the page reloading as you edit (like npm run ui)
 //   npm start -- --prod     outposts start from the production build, dist/server.js under plain
-//                           node (npm run prod builds it, then runs this)
+//                           node (built first when the code has changed since; npm run prod
+//                           typechecks, builds it, then runs this)
 //   --in-app                the desktop app started it (desktop/main.ts), so it may ask the app
 //                           to start again after an update, for as long as that app is there
 //
