@@ -92,7 +92,8 @@
    catalog's NavItem drawn as the Memory page's rail item: a 34px ring, the name and two quiet lines, and a
    2px border in the member's colour round the one picked. */
 .set-crew { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; padding-top: 16px; }
-.set-crew__rail { display: grid; gap: 4px; position: sticky; top: 8px; }
+/* (One column no wider than the rail: left to size itself, it grew to the longest model name and lay over the settings.) */
+.set-crew__rail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; position: sticky; top: 8px; }
 .set-crew__rail h5 { margin: 10px 10px 2px; font: 600 11px/1.5 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .set-crew__rail .pc-nav { gap: 4px; }
 .pc-nav__item.set-crew__item { --c: var(--c-other); padding: 8px 10px; border: var(--stroke-mark) solid transparent; border-radius: var(--radius-md); color: var(--text); font-weight: 400; }
@@ -101,7 +102,8 @@
 .set-crew__item .pc-nav__name { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: visible; }
 .set-crew__text { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .set-crew__text b { font-size: 14px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.set-crew__text small { font-size: 12px; line-height: 1.3; color: var(--muted); }
+.set-crew__text small { font-size: 12px; line-height: 1.3; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+.set-crew__add { justify-self: start; margin: 6px 0 0 10px; }
 .set-crew__place { --c: var(--c-other); min-width: 0; padding: 0 0 8px; }
 .set-crew__name { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font: 600 15px/1.3 var(--font-display); color: color-mix(in srgb, var(--c) 60%, var(--text)); }
 .set-crew .pc-setrow__label { flex-basis: 180px; }

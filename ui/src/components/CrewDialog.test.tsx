@@ -137,3 +137,78 @@ test("matching the theme: a name for the pack that's on is sent, and names for o
   } });
   setWords(undefined);
 });
+
+const DRAFT = {
+  name: "Changelog Clerk", emoji: "📜", color: "violet", role: "Release notes: reads what merged and drafts the changelog.",
+  persona: "Read the merged pull requests first.", personality: "Brief.", handles: "changelogs", notFor: "code (the Artificer)",
+  abilities: { write: "outputs", wiki: true }, mark: [{ rect: [6, 4, 12, 16, 1.5] }, { line: [9, 9, 15, 9] }],
+};
+
+test("someone new from a line about them: the draft fills the dialog, drawing and all, and nobody is added until you say", async () => {
+  const onSaved = vi.fn();
+  render(<CrewDialog member={null} onClose={() => {}} onSaved={onSaved} />);
+  const d = screen.getByRole("dialog", { name: "New crew member" });
+  const fill = within(d).getByRole("button", { name: "Fill in the rest" }) as HTMLButtonElement;
+  expect(fill.disabled).toBe(true); // nothing to go on yet
+  fireEvent.change(within(d).getByLabelText("A line about them"), { target: { value: "Reads our release notes and drafts the changelog" } });
+  reply = { status: 200, body: { draft: DRAFT } };
+  fireEvent.click(fill);
+  await vi.waitFor(() => expect((within(d).getByLabelText(/^Name/) as HTMLInputElement).value).toBe("Changelog Clerk"));
+  expect(posts).toEqual([{ path: "/api/crew/draft", body: { about: "Reads our release notes and drafts the changelog" } }]);
+  expect((within(d).getByLabelText(/^Handle/) as HTMLInputElement).value).toBe("changelogclerk");
+  expect((within(d).getByLabelText(/^What they're for/) as HTMLInputElement).value).toBe(DRAFT.role);
+  expect((within(d).getByLabelText(/^How they work/) as HTMLTextAreaElement).value).toBe(DRAFT.persona);
+  expect((within(d).getByLabelText("Write files") as HTMLSelectElement).value).toBe("outputs");
+  expect((within(d).getByLabelText(/Search the web/) as HTMLInputElement).checked).toBe(false);
+  // Their ring has the drawing, in the colour the draft chose.
+  const ring = d.querySelector(".pc-identity > .pc-avatar") as HTMLElement;
+  expect(ring.style.getPropertyValue("--c")).toBe("var(--c-x-violet)");
+  expect(ring.querySelector("svg rect")?.getAttribute("width")).toBe("12");
+  expect(ring.querySelector("svg line")).toBeTruthy();
+  expect(within(d).getByRole("button", { name: "Draft again" })).toBeTruthy();
+  expect(onSaved).not.toHaveBeenCalled();
+
+  reply = { status: 200, body: { ok: true } };
+  fireEvent.click(within(d).getByRole("button", { name: "Add to the crew" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(posts[1].path).toBe("/api/crew");
+  expect(posts[1].body.member).toMatchObject({ id: "changelogclerk", name: "Changelog Clerk", color: "violet", mark: DRAFT.mark, abilities: { web: false, write: "outputs", shell: false, wiki: true } });
+});
+
+test("a draft that fails says so and leaves what you typed", async () => {
+  render(<CrewDialog member={null} onClose={() => {}} onSaved={() => {}} />);
+  const d = screen.getByRole("dialog", { name: "New crew member" });
+  fireEvent.change(within(d).getByLabelText(/^Name/), { target: { value: "Mine" } });
+  fireEvent.change(within(d).getByLabelText("A line about them"), { target: { value: "writes the changelog" } });
+  reply = { status: 502, body: { error: "They couldn't be drafted: the small model's answer couldn't be read. Try once more." } };
+  fireEvent.keyDown(within(d).getByLabelText("A line about them"), { key: "Enter" }); // Enter in the line drafts; it doesn't add anyone
+  expect((await within(d).findByRole("alert")).textContent).toMatch(/couldn't be drafted/);
+  expect(posts.map((p) => p.path)).toEqual(["/api/crew/draft"]);
+  expect((within(d).getByLabelText(/^Name/) as HTMLInputElement).value).toBe("Mine");
+  expect(within(d).getByRole("button", { name: "Fill in the rest" })).toBeTruthy();
+});
+
+test("the icon alone: drawn from their name and what they're for, and taken off again for the emoji", async () => {
+  const onSaved = vi.fn();
+  render(<CrewDialog member={PILOT} onClose={() => {}} onSaved={onSaved} />);
+  const d = screen.getByRole("dialog", { name: "Edit Test Pilot" });
+  expect(within(d).queryByLabelText("A line about them")).toBeNull(); // the draft is for someone new
+  reply = { status: 200, body: { mark: [{ circle: [12, 12, 7] }], emoji: "🧫" } };
+  fireEvent.click(within(d).getByRole("button", { name: "Draw an icon" }));
+  await within(d).findByRole("button", { name: "Draw another icon" });
+  expect(posts).toEqual([{ path: "/api/crew/draft", body: { about: "Test Pilot: Testing.", icon: true } }]);
+  expect(d.querySelector(".pc-identity > .pc-avatar svg circle")?.getAttribute("r")).toBe("7");
+  expect((within(d).getByLabelText("Icon (an emoji)") as HTMLInputElement).value).toBe("🧪"); // their own emoji stays
+
+  // Taken off, their emoji is back in the ring; drawn again, the drawing is what's saved.
+  fireEvent.click(within(d).getByRole("button", { name: "Use the emoji instead" }));
+  expect(d.querySelector(".pc-identity > .pc-avatar svg circle")).toBeNull();
+  fireEvent.click(within(d).getByRole("button", { name: "Draw an icon" }));
+  await within(d).findByRole("button", { name: "Draw another icon" });
+
+  reply = { status: 200, body: { ok: true } };
+  fireEvent.click(within(d).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  expect(posts.at(-1)!.path).toBe("/api/crew");
+  expect(posts.at(-1)!.body.member.mark).toEqual([{ circle: [12, 12, 7] }]);
+});

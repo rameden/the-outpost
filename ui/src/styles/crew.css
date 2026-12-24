@@ -23,3 +23,10 @@
 .avatar-mark * { fill: none; stroke: var(--c, var(--c-other)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 /* ---------- Agent drawer ---------- */
 .drawer-backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: 45; }
+
+/* The crew dialog (components/CrewDialog.tsx): a line about someone new beside the button that drafts
+   the rest, and under the identity row the buttons for the drawing in their ring. */
+.crew-draft { display: flex; gap: 8px; align-items: stretch; }
+.crew-draft > .pc-input, .crew-draft > :first-child { flex: 1; min-width: 0; }
+.crew-draft > .pc-btn { flex: none; }
+.crew-draft__icon { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
