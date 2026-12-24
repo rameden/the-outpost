@@ -19,7 +19,7 @@
 // still there says no, and the app leaves it alone as it always has. (In remote mode the app never
 // asks: the chart is another machine's.) Agreed, the answer stays open for as long as both live:
 // it's the pipe the first app's was. The chart says its pid on it, which the app tells to stop when
-// it quits (and never kills: see stopKept), and says "restarting" on it before it exits for a
+// it quits (and never kills: see stopOwn), and says "restarting" on it before it exits for a
 // restart, so the app starts again as it does for a chart of its own. When the app goes, the system
 // closes it and the chart is on its own again. An app that was told no, or nothing, as it opened
 // asks again while it's open (asksAgain).
@@ -27,6 +27,7 @@
 // Nothing here imports Electron or the server's own files, so `node --test` runs it
 // (desktop/keeping.test.ts), and both the chart and the app go by it.
 
+import type { ChildProcess } from "node:child_process";
 import http from "node:http";
 import { proofFor, unseal } from "../src/utils/keyedask.ts";
 import type { Found } from "./remote.ts";
@@ -148,11 +149,34 @@ export function asksAgain(a: KeepAnswer, missed: number): boolean {
 
 // Tell a chart the app took over to stop (SIGTERM, as the app quits), only while the answer is
 // open: once it has closed the chart has gone, and its pid may be anything's. Whether it was told.
-// It's never killed outright: a chart killed leaves the outposts it started running with nothing
-// over them. One that takes too long is let go of instead (drop), and finishes stopping by itself.
 export function stopKept(k: Kept, kill: (pid: number, signal: "SIGTERM") => unknown = (pid, sig) => process.kill(pid, sig)): boolean {
   if (!k.open()) return false;
   try { kill(k.pid, "SIGTERM"); return true; } catch { return false; }
+}
+
+// The app's own chart while it's up, for a quit to stop: the one it started, told as its child, or
+// the one it took over, told by the pid it gave while its answer is open. tell: whether it could be
+// told. drop: let go of it. (One the app started is let go of by the app going: the chart reads the
+// end of its input, which changes nothing for one already stopping, and what it still prints is lost.)
+export type Own = { up: () => boolean; tell: () => boolean; drop: () => void };
+type Started = Pick<ChildProcess, "exitCode" | "signalCode" | "kill">;
+export function ownToStop(started: Started | null, held: Kept | null): Own | null {
+  if (started) {
+    const up = () => started.exitCode === null && started.signalCode === null;
+    return up() ? { up, tell: () => started.kill("SIGTERM"), drop: () => {} } : null;
+  }
+  return held?.open() ? { up: held.open, tell: () => stopKept(held), drop: held.drop } : null;
+}
+
+// Stop it as the app quits, the same way whichever it is. It's told once and never killed: a chart
+// killed leaves the outposts it started running with nothing over them. One that's still up after
+// `wait`, or that couldn't be told at all (its process isn't one this app may signal, or has just
+// gone), is let go of, and `without` is called for the app to quit without it: a chart that was told
+// goes on stopping its outposts, and ends, by itself.
+export function stopOwn(own: Own, wait: number, without: (why: "slow" | "untold") => void): void {
+  const leave = (why: "slow" | "untold") => { own.drop(); without(why); };
+  if (own.tell()) setTimeout(() => { if (own.up()) leave("slow"); }, wait).unref();
+  else setImmediate(() => leave("untold")); // (not from inside the quit that's asking)
 }
 
 // Ask the chart on this machine's port to be kept by this process, proving the key. Resolves once
