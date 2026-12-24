@@ -27,10 +27,12 @@ delete process.env.GITHUB_TOKEN;
 delete process.env.CAMP_SHELL_ENV_ALLOW;
 
 const { gh, githubCrewEnv, githubEnv, githubGitEnv, githubIdentity, githubStatus, switchGithub } = await import("./github.service.ts");
-const { githubLogin, setApprovalLevel, setGithubLogin } = await import("../outposts/settings.service.ts");
+const { githubLogin, setApprovalLevel, setGithubLogin, setShellLists, setShellReviewer } = await import("../outposts/settings.service.ts");
 const { childEnv, sandboxAvailable } = await import("../run/sandbox.service.ts");
 const { OpJournal, OPS_DIR, journaled } = await import("../run/oplog.service.ts");
 const procs = await import("../run/procs.service.ts");
+const { setReviewModel } = await import("../run/reviewer.service.ts");
+const { setAsker } = await import("../run/ask.service.ts");
 const { withExpedition, withQuest } = await import("../run/context.service.ts");
 const { addLink } = await import("../projects/links.service.ts");
 const repos = await import("../projects/repos.service.ts");
@@ -370,3 +372,59 @@ test("in the sandbox a command gets no token, unless you let GH_TOKEN through", 
     setApprovalLevel("ask");
   }
 });
+
+// ---------- Who said yes to it ----------
+// What a program the command starts finds: a sign-in, or the word a signed-out one gets.
+const FINDS = 'case "$GH_TOKEN" in tok-*) echo a sign-in;; signed-out) echo no sign-in;; *) echo nothing;; esac';
+const withReviewer = async (work: (asked: () => number) => Promise<void>) => {
+  fresh();
+  await switchGithub("rameden-melt");
+  let asked = 0;
+  setShellReviewer(true);
+  setReviewModel(async () => '{"verdict":"clear","reason":"A plain local command."}');
+  setAsker(async () => { asked++; return "y"; });
+  try { await withExpedition({ id: "e-cleared" }, () => work(() => asked)); }
+  finally { setShellReviewer(false); setApprovalLevel("ask"); }
+};
+writeFileSync("finds.sh", `${FINDS}\n`);
+writeFileSync("asks-gh.sh", "gh api user\n");
+writeFileSync("fails.sh", 'echo "gh: Bad credentials (HTTP 401)" >&2; exit 1\n');
+
+test("a command only the reviewer cleared has no sign-in, in front, in the background or out of the sandbox", () => withReviewer(async (asked) => {
+  const tool = bashFor("artificer", "Artificer", { sandbox: () => true });
+  assert.equal(await crewRuns({ command: "sh finds.sh" }, tool), "no sign-in");
+  assert.match(await crewRuns({ command: "sh finds.sh; sleep 0.1", background: true }, tool), /no sign-in/);
+  setApprovalLevel("sandbox");
+  assert.equal(await crewRuns({ command: "sh finds.sh", unsandboxed: true }, tool), "no sign-in");
+  setApprovalLevel("ask");
+  // gh goes as nobody, never as whichever account it has active.
+  rmSync(log, { force: true });
+  await crewRuns({ command: "sh asks-gh.sh" }, tool);
+  assert.deepEqual(ranAs(), ["signed-out: api user"]);
+  // One that fetches a token by hand has it masked in what it prints, as ever.
+  writeFileSync("prints.sh", "gh auth token --user rameden-melt\n");
+  assert.equal(await crewRuns({ command: "sh prints.sh" }, tool), MASKED);
+  assert.equal(asked(), 0, "none of them was put to you");
+  // You let the token through on purpose: then it's there.
+  process.env.CAMP_SHELL_ENV_ALLOW = "GH_TOKEN";
+  try { assert.equal(await crewRuns({ command: "sh finds.sh" }, tool), "a sign-in"); }
+  finally { delete process.env.CAMP_SHELL_ENV_ALLOW; }
+}));
+
+test("a cleared script that fails over GitHub says why, and what to do about it; any other failure doesn't", () => withReviewer(async () => {
+  assert.match(await crewRuns({ command: "sh fails.sh" }), /The approval reviewer cleared this command, not the user, so gh and git commands here have no sign-in to GitHub\. .*command of its own: the user is asked/s);
+  assert.doesNotMatch(await crewRuns({ command: "echo no; false" }), /sign-in/);
+}));
+
+test("one you said yes to works as the account: on its card, always allowed, or in God mode", () => withReviewer(async (asked) => {
+  setReviewModel(async () => '{"verdict":"ask","reason":"Look at it."}');
+  assert.equal(await crewRuns({ command: "sh finds.sh" }), "a sign-in");
+  assert.equal(asked(), 1);
+  setApprovalLevel("safe");
+  setShellLists({ exact: ["sh finds.sh"] });
+  try { assert.equal(await crewRuns({ command: "sh finds.sh" }), "a sign-in"); }
+  finally { setShellLists({ exact: [] }); }
+  assert.equal(asked(), 1, "you'd allowed it already");
+  setApprovalLevel("god");
+  assert.equal(await crewRuns({ command: "sh finds.sh" }), "a sign-in");
+}));

@@ -5,7 +5,7 @@
 //
 // Some commands it can't clear however it answers, because a wrong yes would be hard to take
 // back or would reach outside this machine: anything with sudo, deleting recursively, pushing,
-// publishing, the network (curl, wget, ssh, installs), changing permissions, or piping into a
+// publishing, the network (curl, wget, ssh, installs, git fetch and pull), changing permissions, or piping into a
 // shell. These are found in the command as read (command.service.ts), so "git -C web push",
 // "rm x -rf", "npm --silent install" and "/usr/bin/sudo x" are the commands they are; and a command
 // the reader can't read in full is never cleared either. It also can't clear anything in a
@@ -26,7 +26,7 @@ export const NEVER_CLEARED = /(^|[\s;&|(`])(sudo|su|doas|rm\s+-\w*[rRf]|git\s+(p
 const NEVER_PROGRAMS = new Set(["sudo", "su", "doas", "brew", "curl", "wget", "ssh", "scp", "rsync", "nc", "ncat", "telnet", "gh", "docker", "kubectl", "chmod", "chown", "dd", "launchctl", "crontab", "osascript", "open"]);
 const NEVER_THROUGH = new Set(["sudo", "su", "doas"]);
 const NEVER_DOES: Record<string, RegExp> = {
-  git: /^(push|clean|filter-branch)$/,
+  git: /^(push|fetch|pull|clone|ls-remote|submodule|clean|filter-branch)$/,
   npm: /^(publish|install|ci|install-test|install-ci-test)$/, // npm i and npm add are read as npm install
   pnpm: /^(add|install|publish)$/,
   yarn: /^(add|publish)$/,
