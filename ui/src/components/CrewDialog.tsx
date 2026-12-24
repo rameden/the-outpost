@@ -6,6 +6,10 @@
 // send, and you can message a crew member directly with @handle.
 // Model, effort, and turn limit are set from their card afterwards, like anyone's.
 //
+// A new one can start from a line about them: "Fill in the rest" asks the small model for a draft of
+// every field here and a drawing for their ring (/api/crew/draft), which you read and change before
+// adding them. "Draw an icon" asks for the drawing alone, from the name and what they're for.
+//
 // It's the catalog's CrewDialog card: a wide Dialog, the identity row with their ring beside the icon,
 // name and handle, a SwatchPicker for the colour, and a CheckList for what they may do.
 
@@ -14,11 +18,13 @@ import { api, errorText } from "../services/api.service.ts";
 import { nameNow } from "../utils/format.ts";
 import type { Character } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
-import { markFor } from "./CrewPicture.tsx";
+import { drawn, markFor } from "./CrewPicture.tsx";
 import { Layer } from "./Dialog.tsx";
 import { Avatar, Button, CheckList, Dialog, Disclosure, EmojiInput, Field, HandleInput, Input, NameGrid, OWN_CREW_SWATCHES, Select, SwatchPicker, TextArea, Toggle, WarnNote } from "../parts/parts.tsx";
 
 import { w, a as an, packNow } from "../utils/words.ts";
+import type { Mark } from "../../../src/shared/crewmark.ts";
+import type { IconDraft, MemberDraft } from "../../../src/services/crew/draft.service.ts";
 // The colours a member of your own can take: the catalog's OWN_CREW_SWATCHES, whose values are the
 // classes' names (c-x-teal…, styles/tabs.css).
 export const CREW_COLORS = OWN_CREW_SWATCHES.map((s) => s.value);
@@ -49,6 +55,12 @@ export function CrewDialog({ member, onClose, onSaved }: {
   const [write, setWrite] = useState<Write>(a.write ?? "outputs");
   // What they may do besides: each a box in the list.
   const [can, setCan] = useState({ web: !!a.web, shell: !!a.shell, wiki: member ? !!a.wiki : true, images: !!a.images, browser: !!a.browser, design: !!a.design });
+  // The drawing made for them, if one was: it's in their ring in place of the emoji.
+  const [mark, setMark] = useState<Mark | null>(member?.mark ?? null);
+  // A line about someone new, and what's out to the small model: a whole draft, or the icon alone.
+  const [about, setAbout] = useState("");
+  const [asking, setAsking] = useState<"" | "draft" | "icon">("");
+  const [drafted, setDrafted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
@@ -66,12 +78,41 @@ export function CrewDialog({ member, onClose, onSaved }: {
     const themed = themedName.trim() ? { ...others, [pack.id]: { name: themedName.trim(), emoji: themedEmoji.trim() } } : others;
     return { ...(matchTheme ? { matchTheme } : {}), ...(Object.keys(themed).length ? { themed } : {}) };
   }
+  // Every field from a line about them. What you'd typed is replaced, the handle too unless you chose it.
+  async function draft() {
+    if (asking || saving || about.trim().length < 3) return;
+    setAsking("draft");
+    setError("");
+    try {
+      const { draft: d } = await api<{ draft: MemberDraft }>("/api/crew/draft", { about });
+      setName(d.name); if (!typedHandle) setHandle(handleFrom(d.name));
+      setEmoji(d.emoji); setColor(d.color); setRole(d.role); setPersona(d.persona);
+      setPersonality(d.personality); setHandles(d.handles); setNotFor(d.notFor); setMark(d.mark);
+      setWrite(d.abilities.write ?? "");
+      setCan((all) => ({ ...all, web: !!d.abilities.web, shell: !!d.abilities.shell, wiki: !!d.abilities.wiki }));
+      setDrafted(true);
+    } catch (e) { setError(errorText(e)); }
+    setAsking("");
+  }
+  // The icon alone, for whoever is in the fields now.
+  const iconFor = [name.trim(), role.trim() || about.trim()].filter(Boolean).join(": ");
+  async function draw() {
+    if (asking || saving || iconFor.length < 3) return;
+    setAsking("icon");
+    setError("");
+    try {
+      const icon = await api<IconDraft>("/api/crew/draft", { about: iconFor, icon: true });
+      setMark(icon.mark);
+      if (!emoji.trim() && icon.emoji) setEmoji(icon.emoji);
+    } catch (e) { setError(errorText(e)); }
+    setAsking("");
+  }
   function save() {
-    if (saving) return;
+    if (saving || asking) return;
     if (!name.trim()) { setError(`Give the ${w("crew")} member a name.`); nameInput.current?.focus(); return; }
     if (!role.trim()) { setError("Say in one line what they're for."); roleInput.current?.focus(); return; }
     const details = {
-      id: handle, name, emoji, color, role, personality, handles, notFor, persona,
+      id: handle, name, emoji, color, role, personality, handles, notFor, persona, ...(mark ? { mark } : {}),
       abilities: { web: can.web, ...(write ? { write } : {}), shell: can.shell, wiki: can.wiki, images: can.images, browser: can.browser, design: can.design },
       ...themedDetails(),
     };
@@ -95,11 +136,23 @@ export function CrewDialog({ member, onClose, onSaved }: {
           {error && <p className="pc-wizard__error" role="alert">{error}</p>}
           {member && <Button variant="danger" disabled={saving} onClick={() => void remove()} style={{ marginRight: "auto" }}>Remove from the {w("crew")}</Button>}
           <Button variant="quiet" disabled={saving} onClick={onClose} style={member ? undefined : { marginLeft: "auto" }}>Cancel</Button>
-          <Button variant="primary" type="submit" disabled={saving} onClick={(ev) => { ev.preventDefault(); save(); }}>{saving ? "Saving…" : member ? "Save" : `Add to the ${w("crew")}`}</Button>
+          <Button variant="primary" type="submit" disabled={saving || !!asking} onClick={(ev) => { ev.preventDefault(); save(); }}>{saving ? "Saving…" : member ? "Save" : `Add to the ${w("crew")}`}</Button>
         </>}>
+        {!member && (
+          <Field label="Start from a line about them" hint="Optional. The small model fills in everything below and draws their icon. Nobody is added until you say.">
+            <div className="crew-draft">
+              <Input value={about} maxLength={600} placeholder="Reads our release notes and drafts the changelog" aria-label="A line about them"
+                onChange={(ev) => { setAbout(ev.target.value); setError(""); }}
+                onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); void draft(); } }} />
+              <Button icon="spark" disabled={!!asking || saving || about.trim().length < 3} onClick={() => void draft()}>
+                {asking === "draft" ? "Drafting…" : drafted ? "Draft again" : "Fill in the rest"}
+              </Button>
+            </div>
+          </Field>
+        )}
         <div className="pc-identity">
-          {/* Who you're making, as the crew bar will draw them: the line drawing for their emoji if there is one. */}
-          <Avatar crew="other" size={56} mark={markFor(null, emoji.trim()) ?? undefined} emoji={emoji.trim() || undefined} initial={name || "?"}
+          {/* Who you're making, as the crew bar will draw them: the drawing made for them, or the line drawing for their emoji if there is one. */}
+          <Avatar crew="other" size={56} mark={(mark ? drawn(mark) : markFor(null, emoji.trim())) ?? undefined} emoji={emoji.trim() || undefined} initial={name || "?"}
             style={{ "--c": tint, "--ring": tint } as CSSProperties} />
           <Field label="Icon">
             <EmojiInput value={emoji} placeholder="✦" aria-label="Icon (an emoji)" onChange={(ev) => setEmoji(ev.target.value)} />
@@ -114,6 +167,13 @@ export function CrewDialog({ member, onClose, onSaved }: {
           </Field>
         </div>
         <div className="pc-identity__hint">{member ? `You message them with @${member.id}. The handle can't change: their memory and history are filed under it.` : `You'll message them with @${handle || "handle"}.`}</div>
+        <div className="crew-draft__icon">
+          <Button small disabled={!!asking || saving || iconFor.length < 3} title={iconFor.length < 3 ? "Give them a name or say what they're for first." : undefined} onClick={() => void draw()}>
+            {asking === "icon" ? "Drawing…" : mark ? "Draw another icon" : "Draw an icon"}
+          </Button>
+          {mark && <Button small variant="quiet" disabled={!!asking || saving} onClick={() => setMark(null)}>Use the emoji instead</Button>}
+          <span className="pc-meta">{mark ? "The drawing is in their ring. The emoji stands in where a drawing can't go." : "A line drawing for their ring, made by the small model."}</span>
+        </div>
 
         <Field label="Colour">
           <SwatchPicker label="Colour" options={OWN_CREW_SWATCHES} value={color} onChange={setColor} size={24} />

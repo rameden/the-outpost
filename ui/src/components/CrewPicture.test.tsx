@@ -48,3 +48,15 @@ test("the catalog's crew mark draws them by default as the Guild does, and takes
   const lab = render(<CrewStrip members={[{ crew: "outrider", label: "Lab Assistant", mark: PACK_MARKS.lab!.outrider }]} />);
   expect(lab.container.querySelector(".pc-avatar__mark")?.innerHTML).toBe(inner(PACK_MARKS.lab!.outrider));
 });
+
+test("a member you added is drawn from the drawing made for them, wherever they're drawn by their handle", async () => {
+  const { ownMarks } = await import("../stores/marks.store.ts");
+  ownMarks([{ id: "clerk", mark: [{ circle: [12, 12, 7] }, { path: "M8 12 H16" }] }, { id: "plain", mark: null }]);
+  const html = renderToStaticMarkup(<CrewPicture id="clerk" emoji="📜" />);
+  expect(html).toContain('<circle cx="12" cy="12" r="7"');
+  expect(html).toContain('<path d="M8 12 H16"');
+  expect(renderToStaticMarkup(<CrewPicture id="plain" emoji="📜" />)).toBe("📜"); // no drawing: their emoji, as before
+  expect("mark" in ringOf("clerk", "📜")).toBe(true);
+  ownMarks([]);
+  expect(renderToStaticMarkup(<CrewPicture id="clerk" emoji="📜" />)).toBe("📜");
+});

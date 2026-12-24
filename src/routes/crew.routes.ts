@@ -7,6 +7,7 @@ import { emit } from "../services/run/events.service.js";
 import { listModels } from "../providers/models.provider.js";
 import { setAgentSettings, EFFORTS, TURNS_MIN, TURNS_MAX, type Effort } from "../services/outposts/settings.service.js";
 import { CAMP_ROOT } from "../tools/tools.tool.js";
+import { draftMember, drawIcon } from "../services/crew/draft.service.js";
 import { CREW, addMember, updateMember, removeMember, activePack, setPack, addPack, updatePack, removePack, takesQuests, type CrewId } from "../services/crew/crew.service.js";
 import { setVelocity } from "../services/run/velocity.service.js";
 import { noSuch, say, w as word } from "../services/crew/words.service.js";
@@ -16,7 +17,7 @@ import { isAutoChoice } from "../services/routing/routing.service.js";
 import { agentDetail } from "../services/outposts/campstate.service.js";
 import { queuedWork, runningWork } from "../services/run/queue.service.js";
 import { refuse, send } from "../utils/http.js";
-import { sent, text } from "../utils/body.js";
+import { isTrue, sent, text } from "../utils/body.js";
 import { get, post, type Route } from "./router.js";
 
 export const crewRoutes: Route[] = [
@@ -113,6 +114,15 @@ export const crewRoutes: Route[] = [
     emit({ type: "changed", what: "crew" });
     return send(res, 200, { ok: true });
   }, { fails: 400 }),
+
+  // A crew member drafted from a line about them ({ about }): who they'd be and the icon for their ring,
+  // written by the small model for the dialog to show. { about, icon: true } draws the icon alone.
+  // Nobody is added: that's /api/crew, once you've read the draft.
+  post("/api/crew/draft", { about: text, icon: isTrue }, async ({ res, body }) => {
+    if (body.about.trim().length < 3) throw refuse(400, "Say in a few words what they're for.");
+    try { return send(res, 200, body.icon ? await drawIcon(body.about) : { draft: await draftMember(body.about) }); }
+    catch (e: any) { throw refuse(502, `${body.icon ? "The icon couldn't be drawn" : "They couldn't be drafted"}: ${e.message}`); }
+  }),
 
   // The theme pack ({ id }): what the seven are called, on the page and in their own prompts.
   post("/api/pack", { id: text }, ({ res, body }) => {
