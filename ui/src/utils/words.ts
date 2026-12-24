@@ -15,7 +15,14 @@ export type Words = {
   crew: string; quest: string; quests: string; camp: string; expedition: string;
   member: string; log: string; ready: string; close: string; closing: string; back: string; depart: string; hq: string;
 };
-type PackLine = { id: string; name?: string; words: Pick<Words, "crew" | "quest" | "quests" | "camp" | "expedition"> & Partial<Words>; palette?: string };
+// What a pack calls the crew's badges (src/shared/packs.ts, PackBadges): its word for one, its word for
+// finishing in a row, and the badges' names by id. A pack that names none has the Guild's.
+export type BadgeWords = { badge: string; streak: string; names: Record<string, string> };
+type PackLine = { id: string; name?: string; words: Pick<Words, "crew" | "quest" | "quests" | "camp" | "expedition"> & Partial<Words>; palette?: string; badges?: Partial<BadgeWords> };
+const GUILD_BADGES: BadgeWords = { badge: "badge", streak: "streak", names: {} };
+let badgesNow: BadgeWords = GUILD_BADGES;
+// The active pack's: a badge it doesn't name is called what the Guild calls it (crewbadges.ts fills that in).
+export const badgeWords = (): BadgeWords => badgesNow;
 
 const GUILD: Words = {
   crew: "crew", quest: "quest", quests: "quests", camp: "camp", expedition: "expedition",
@@ -42,6 +49,7 @@ export const packNow = () => packOn;
 export function setWords(pack: string | undefined, packs: PackLine[] = []) {
   const p = packs.find((x) => x.id === pack);
   packOn = p ? { id: p.id, name: p.name ?? p.id } : { id: "guild", name: "Guild" };
+  badgesNow = { badge: p?.badges?.badge || GUILD_BADGES.badge, streak: p?.badges?.streak || GUILD_BADGES.streak, names: p?.badges?.names ?? {} };
   const words = packs.find((p) => p.id === pack)?.words;
   if (!words) { now = GUILD; return; }
   const core = { ...GUILD, ...words }; // a pack from an older camp may not have every phrase: its words make them

@@ -1,8 +1,9 @@
 // Crew badges as the page words them: names in the pack's words, the card's count, the hover line and the shelf.
 import { afterEach, expect, test } from "vitest";
 import { crewBadge } from "../../../src/shared/crewbadges.ts";
-import { badgeLabel, badgesLine, cardBadges, streakLine } from "./crewbadges.ts";
+import { badgeLabel, badgesLine, badgesWord, cardBadges, streakLine, streakWord } from "./crewbadges.ts";
 import { badgeHow, shelfItems } from "./crewshelf.ts";
+import { PACKS } from "../../../src/shared/packs.ts";
 import { setWords } from "./words.ts";
 
 afterEach(() => setWords(undefined));
@@ -62,4 +63,23 @@ test("a shelf has what's earned first, each with its day, then the rest as outli
   ]);
   expect(items[6]).toMatchObject({ id: "travelled", step: 0, note: "2 of 3", how: "Finish quests in 3, 6 and 12 different projects" });
   expect(items.slice(3).every((b) => b.step === 0 && !b.fresh)).toBe(true);
+});
+
+test("a theme pack renames every badge, its word for one and its word for a streak; one it doesn't name keeps the Guild's", () => {
+  expect([badgesWord(), streakWord()]).toEqual(["Badges", "Streak"]);
+  setWords("starship", PACKS as never);
+  expect(badgeLabel(crewBadge("veteran"), 2)).toBe("Service Stripes II");
+  expect(badgeLabel(crewBadge("favourite"), 1)).toBe("Commander's Commendation I");
+  expect([badgesWord(), streakWord()]).toEqual(["Commendations", "Streak"]);
+  expect(badgesLine({ earned: [{ badge: "first", step: 1 }], streak: 1, best: 1 })).toBe("1 commendation, 1 in a row");
+  expect(cardBadges({ earned: [{ badge: "first", step: 1 }, { badge: "roll", step: 3 }], streak: 0, best: 25 })!.label).toBe("2 commendations: Maiden Voyage, Warp Streak III");
+  setWords("arcade", PACKS as never);
+  expect([badgesWord(), streakWord()]).toEqual(["Achievements", "Chain"]);
+  // A pack of your own from before badges, or one that names only some.
+  setWords("mine", [{ id: "mine", words: { crew: "hands", quest: "errand", quests: "errands", camp: "harbour", expedition: "trip" }, badges: { badge: "anchor", names: { veteran: "Old Salt" } } }]);
+  expect(badgeLabel(crewBadge("veteran"), 1)).toBe("Old Salt I");
+  expect(badgeLabel(crewBadge("favourite"), 1)).toBe("Harbour Favourite I");
+  expect([badgesWord(), streakWord()]).toEqual(["Anchors", "Streak"]);
+  setWords(undefined);
+  expect(badgeLabel(crewBadge("veteran"), 2)).toBe("Veteran II");
 });
