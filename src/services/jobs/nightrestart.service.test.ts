@@ -1,6 +1,6 @@
 // The nightly restart: when it's due, what holds it, and that it comes once. The clock, what's going
 // and the restart itself are handed in; the time is this machine's own, as it is in the app.
-import { beforeEach, test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, rmSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -9,6 +9,8 @@ enterSandbox("nightrestart");
 const R = await import("./nightrestart.service.ts");
 const { takeComesBack, comesBack } = await import("../outposts/comesback.service.ts");
 const { drive, setDrive } = await import("../outposts/settings.service.ts");
+const { rl } = await import("../run/terminal.service.ts");
+after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
 type Held = import("./nightrestart.service.ts").RestartHeld;
 
 const MIN = 60_000;

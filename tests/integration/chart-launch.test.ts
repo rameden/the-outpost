@@ -421,7 +421,7 @@ test("one that ends any other way stays down, and so does one stopped from the p
   w.how.set("ends", "fails");
   restartNow(w);
   await until(() => w.kids.length === 2 && w.running().length === 0);
-  assert.equal((await ask(hub, url, "/api/stop", { id: "ends" })).status, 200);
+  assert.equal((await ask(hub, url, "api/stop", { id: "ends" })).status, 200);
   const tries = w.kids.length;
   await new Promise((done) => setTimeout(done, 150));
   assert.equal(w.kids.length, tries, "stopped: it isn't tried again");
