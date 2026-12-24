@@ -24,11 +24,14 @@ import { campMcp, NOT_RUN_STOPPED, SIDE_BY_SIDE } from "./camptools.provider.js"
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
 import { listener, steerChanges } from "../services/run/context.service.js";
 import { w } from "../services/crew/words.service.js";
-import { costOf, counted, guessed, guessOf, priceKnown } from "../services/run/costs.service.js";
+import { costOf, priceKnown } from "../services/run/costs.service.js";
 import { noteCredit, noteRateLimit, noteUsage, pausedUntil, pauseMessage, planUsedUpUntil, type UsageWindow } from "../stores/limits.store.js";
 import { zeroUsage as zero } from "../utils/usage.js";
 import { inReply } from "../services/run/replyin.service.js";
 import { leash } from "../utils/leash.js";
+import { later } from "../utils/later.js";
+
+const agentSdk = later(() => import("@anthropic-ai/claude-agent-sdk"));
 
 // The model a reply is priced as: the one asked for, or the one that answered when no price is known for
 // that (a run that named no model gets Claude Code's own default, and only its replies say which). Before
@@ -251,7 +254,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   }
   if (r.signal?.aborted) return halted();
   if (!login.ok) throw new Error(login.problem);
-  const query: QueryFn = queryOverride ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as QueryFn);
+  const query: QueryFn = queryOverride ?? ((await agentSdk()).query as unknown as QueryFn);
   if (r.signal?.aborted) return halted();
 
   const inContext = AsyncLocalStorage.snapshot(); // this run's budget, quest, and Stop signal
@@ -353,11 +356,11 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
   let turnSaw: Seen = {}, endSaw: Seen = {};
   // Usage so far, by model reply (a reply can arrive in several pieces with the same id and usage).
   const replies = new Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>();
-  let spentLive = 0, guessedLive = 0;
+  let spentLive = 0;
   const soFar = () => {
     const usage = zero();
     for (const u of replies.values()) { usage.input += u.input; usage.output += u.output; usage.cacheRead += u.cacheRead; usage.cacheWrite += u.cacheWrite; }
-    return { text, turns: replies.size, usage, costUsd: spentLive, ...guessed(guessedLive), spentLive };
+    return { text, turns: replies.size, usage, costUsd: spentLive, spentLive };
   };
   const noteUsage = (message: any) => {
     const u = message?.usage;
@@ -368,7 +371,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     r.onReply?.({ id: message.id, model: message.model, stop: message.stop_reason ?? null, usage: now });
     const by = pricedBy(r.model, message.model);
     const delta = costOf(by, now) - (before ? costOf(by, before) : 0);
-    if (delta > 0) { spentLive += delta; guessedLive += guessOf(by, delta); r.onSpend?.(delta); }
+    if (delta > 0) { spentLive += delta; r.onSpend?.(delta); }
     if (r.overBudget?.() && !abort.signal.aborted) { budgetStop = true; abort.abort(); }
   };
   const stopped = (): CliResult => budgetStop
@@ -500,7 +503,7 @@ export async function runClaudeCode(r: ClaudeCodeRun): Promise<CliResult> {
     usage.cacheWrite += u?.cache_creation_input_tokens ?? 0;
     turns += res.num_turns ?? 0;
   }
-  const base = { turns, usage, costUsd: resultMsg.total_cost_usd ?? spentLive, ...guessed(resultMsg.total_cost_usd == null ? guessedLive : 0), spentLive };
+  const base = { turns, usage, costUsd: resultMsg.total_cost_usd ?? spentLive, spentLive };
   const end = endOf(resultMsg, endSaw);
   if (end === "done") return { ...base, status: "done", text: (("result" in resultMsg && resultMsg.result) || text).trim() };
   if (end === "out_of_turns") return { ...base, status: "out_of_turns", said: text, text }; // agent.service.ts adds the note
@@ -573,7 +576,7 @@ export type OneCallAsk = {
   onTool: (name: string, input: unknown) => void;
   onFirstByte?: () => void;                    // the model's reply has begun
 };
-export type OneCallResult = { text: string; usage: CliUsage; costUsd: number; guessedUsd?: number; warm: boolean };
+export type OneCallResult = { text: string; usage: CliUsage; costUsd: number; warm: boolean };
 // The plan is used up: limit is when it resets (ms), or true when Claude Code didn't say.
 export type OneCallLimit = CliFailure & { limit: number | true };
 const oneLineOf = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 160);
@@ -643,7 +646,7 @@ export function startSpare(o: OneCall): Spare {
     try {
       legacyOnly();
       if (!(await claudeLogin()).ok || closed) return;
-      const start: StartFn = (queryOverride ? fakeStart(queryOverride) : (await import("@anthropic-ai/claude-agent-sdk")).startup as unknown as StartFn);
+      const start: StartFn = (queryOverride ? fakeStart(queryOverride) : (await agentSdk()).startup as unknown as StartFn);
       const w = await start({ options: oneCallOptions(o, () => ctx, stderr) });
       if (closed) { try { w.close(); } catch { /* gone */ } return; }
       warm = w;
@@ -671,7 +674,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
     const login = await claudeLogin(false, o.signal).catch((e) => { if (o.signal.aborted) return null; throw e; });
     if (!login || o.signal.aborted) return halted();
     if (!login.ok) throw new Error(login.problem);
-    const query: QueryFn = queryOverride ?? ((await import("@anthropic-ai/claude-agent-sdk")).query as unknown as QueryFn);
+    const query: QueryFn = queryOverride ?? ((await agentSdk()).query as unknown as QueryFn);
     if (o.signal.aborted) return halted();
     q = query({ prompt: prompt(), options: oneCallOptions(o, () => o.inContext, stderr, abort) });
   }
@@ -684,7 +687,7 @@ export async function oneCall(o: OneCall & OneCallAsk & { spare?: Spare | null }
   let by: string | undefined; // the model that answered, as its replies name it
   const total = () => { const u = zero(); for (const r of replies.values()) { u.input += r.input; u.output += r.output; u.cacheRead += r.cacheRead; u.cacheWrite += r.cacheWrite; } return u; };
   const spent = () => [...replies.values()].reduce((usd, u) => usd + costOf(pricedBy(o.model, by), u), 0); // reply by reply: a price can go up with a prompt's length
-  const cost = () => (costUsd ? { costUsd } : counted(pricedBy(o.model, by), spent()));
+  const cost = () => ({ costUsd: costUsd || spent() });
   const partial = () => ({ text, turns: replies.size, usage: total(), ...cost(), spentLive: 0 });
   // At the plan's usage limit: said as the outpost says it, with when it resets if that's known.
   const limit = (fallback?: string): OneCallLimit | null => {
@@ -790,7 +793,7 @@ export function refreshPlanUsage(force = false): Promise<boolean> {
   usageInFlight = (async () => {
     try {
       if (!(await claudeLogin()).ok) return false;
-      const { query } = await import("@anthropic-ai/claude-agent-sdk");
+      const { query } = await agentSdk();
       const abort = new AbortController();
       let release!: () => void;
       const held = new Promise<void>((ok) => (release = ok));
@@ -838,7 +841,7 @@ export async function claudeCodeModels(): Promise<ClaudeCodeModel[] | null> {
   if (queryOverride) return null; // tests
   try {
     if (!(await claudeLogin()).ok) return null;
-    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    const { query } = await agentSdk();
     const abort = new AbortController();
     let release!: () => void;
     const held = new Promise<void>((ok) => (release = ok));

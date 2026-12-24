@@ -130,7 +130,7 @@ test("the page says which chart it is and nothing more, and is null before a bui
 // Everything the chart answers besides its page, the page's files and the trade of a sign-in code.
 const KEYED: [method: "GET" | "POST", path: string][] = [
   ["GET", "/api/outposts"], ["GET", "/api/releases"], ["GET", "/api/update"], ["GET", "/api/update?fresh=1"], ["GET", "/api/quitting"],
-  ["POST", "/api/login/link"], ["POST", "/api/releases/refresh"], ["POST", "/api/update"], ["POST", "/api/restart"],
+  ["POST", "/api/login/link"], ["POST", "/api/releases/refresh"], ["POST", "/api/update"], ["POST", "/api/restart"], ["POST", "/api/keep"],
   ["POST", "/api/launch"], ["POST", "/api/stop"], ["POST", "/api/new"], ["POST", "/api/anything-else"], ["GET", "/api/anything-else"],
 ];
 

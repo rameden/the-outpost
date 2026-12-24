@@ -1,6 +1,6 @@
 // Settings → Models → Prices you've set: what another provider's model costs you, for the ones the
-// camp has no price for (or where yours isn't the listed one). A model with no price is counted at
-// the dearest there is, so a free tier has to be said to be one: "It's free" sets both to nothing.
+// camp has no price for (or where yours isn't the listed one). A model with no price counts as
+// $0 and a run on it says the budget can't stop it: "It's free" sets both to nothing, and it's no longer said.
 
 import { useState, type FormEvent } from "react";
 import { api, errorText } from "../services/api.service.ts";
@@ -38,7 +38,7 @@ export function ModelPrices({ S, models, providers, refresh }: { S: CampState; m
     void save(model, { input: Number(input), output: Number(output) });
   };
   return (
-    <SettingsListRow title="Prices you've set" note={`What other providers' models cost you, in dollars per million tokens. One with no price here or listed is counted at ${S.spend.guessed.at}, so a budget holds. If your key is on a free tier, say so here. Counted from the next request on.`}>
+    <SettingsListRow title="Prices you've set" note={`What other providers' models cost you, in dollars per million tokens. One with no price here or listed counts as $0, so no budget can stop it. If your key is on a free tier, say so here. Counted from the next request on.`}>
       {prices.map(([id, p]) => (
         <SettingsNote key={id}>{nameOf(id)}: {p.input || p.output ? `${each(p.input)} in / ${each(p.output)} out` : "free"}{" "}
           <Button small aria-label={`Forget the price of ${nameOf(id)}`} onClick={() => void save(id, null)}>Forget</Button></SettingsNote>

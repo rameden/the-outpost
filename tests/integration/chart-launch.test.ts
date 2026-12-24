@@ -92,6 +92,22 @@ test("asked for on two sets of code at once, the second replaces the first: neve
   await hub.close();
 });
 
+test("what a branch's install and build print comes into the chart's log under the outpost's name", async () => {
+  const w = world(["shown"]);
+  const logged: string[] = [];
+  // (The real one hands `show` to npm ci and the build scripts: scripts/branches.ts.)
+  const prepare = (async (_want: string, _mode: string, say: (s: string) => void, { show }: { show?: (line: string) => void }) => {
+    say("Building main's page (when it's changed)…");
+    show?.("vite v7 building for production...");
+    return { branch: "main", dir: w.root, commit: "abc", subject: "One" };
+  }) as unknown as Prepare;
+  const hub = w.chart({ prepare, log: (s) => logged.push(s) });
+  await hub.launch(w.place("shown"), "main");
+  assert.ok(logged.includes("[shown] Building main's page (when it's changed)…"), logged.join("\n"));
+  assert.ok(logged.includes("[shown] vite v7 building for production..."), logged.join("\n"));
+  await hub.close();
+});
+
 test("a start that lost to one made elsewhere at the same moment goes into that one", async () => {
   const w = world(["lost"]);
   w.how.set("lost", "fails"); // what a server does when another has claimed the outpost

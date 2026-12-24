@@ -31,6 +31,7 @@ import { dirname, join } from "node:path";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { GIT_LIMITS, GitCut, runGit, runGitSync, type GitCutBy } from "../src/utils/gitrun.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
+import { readLines } from "../src/utils/lines.ts";
 import { packagesInDoubt } from "../src/services/outposts/update.service.ts";
 
 // What an outpost runs: this checkout's code, or a branch's.
@@ -52,14 +53,22 @@ export const branchSlug = (branch: string) => branch.toLowerCase().replace(/[^a-
 type Ran = { ok: boolean; out: string; err: string; cut?: GitCutBy };
 // A command run without holding up the process (the star chart serves every outpost while a branch
 // is got ready): what it printed, kept, or (stdio "inherit") shown as it goes. signal: ends it early.
-function run(cmd: string, args: string[], { cwd = undefined as string | undefined, stdio = "pipe" as "pipe" | "inherit", timeout = 120_000, env = process.env as NodeJS.ProcessEnv, signal = undefined as AbortSignal | undefined } = {}): Promise<Ran> {
+// show: where "shown as it goes" goes, a line at a time, when it isn't this process's own output.
+// The star chart gives its log (scripts/launch.ts): its own output is a pipe to the desktop app,
+// broken once that app has gone, and a command that inherits a broken pipe fails as soon as it prints.
+export type Show = (line: string) => void;
+function run(cmd: string, args: string[], { cwd = undefined as string | undefined, stdio = "pipe" as "pipe" | "inherit", timeout = 120_000, env = process.env as NodeJS.ProcessEnv, signal = undefined as AbortSignal | undefined, show = undefined as Show | undefined } = {}): Promise<Ran> {
   return new Promise((done) => {
     if (signal?.aborted) return done({ ok: false, out: "", err: "stopped" });
-    const io: StdioOptions = stdio === "inherit" ? ["ignore", "inherit", "inherit"] : ["ignore", "pipe", "pipe"];
+    const shown = stdio === "inherit" && show;
+    const io: StdioOptions = stdio === "inherit" && !shown ? ["ignore", "inherit", "inherit"] : ["ignore", "pipe", "pipe"];
     const child = spawn(cmd, args, { cwd, env, stdio: io });
     let out = "", err = "";
-    child.stdout?.on("data", (c: Buffer) => { out += c; });
-    child.stderr?.on("data", (c: Buffer) => { err += c; });
+    if (shown) { for (const from of [child.stdout, child.stderr]) if (from) readLines(from, shown); }
+    else {
+      child.stdout?.on("data", (c: Buffer) => { out += c; });
+      child.stderr?.on("data", (c: Buffer) => { err += c; });
+    }
     const timer = setTimeout(() => child.kill("SIGTERM"), timeout);
     let hard: NodeJS.Timeout | undefined;
     const end = () => { child.kill("SIGTERM"); hard = setTimeout(() => child.kill("SIGKILL"), 3000); };
@@ -214,15 +223,15 @@ export async function bringPackages(root: string, dir: string, say: (s: string) 
 }
 const readMark = (mods: string) => { try { return readFileSync(join(mods, MARK), "utf8").trim(); } catch { return ""; } };
 
-async function npmCi(dir: string, signal?: AbortSignal) {
-  const r = await run("npm", ["ci", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, stdio: "inherit", timeout: 15 * 60_000, signal });
+async function npmCi(dir: string, signal?: AbortSignal, show?: Show) {
+  const r = await run("npm", ["ci", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: dir, stdio: "inherit", timeout: 15 * 60_000, signal, show });
   if (!r.ok) throw new Error(`npm ci failed in ${dir}${r.err ? `: ${r.err}` : ""}.`);
 }
 
 // A script of the worktree's own (its page build, its server build), run with its own copy of tsx.
-export async function runScript(dir: string, script: string, args: string[] = [], signal?: AbortSignal): Promise<void> {
+export async function runScript(dir: string, script: string, args: string[] = [], signal?: AbortSignal, show?: Show): Promise<void> {
   const tsx = join(dir, "node_modules", "tsx", "dist", "cli.mjs");
-  const r = await run(process.execPath, [tsx, join(dir, "scripts", script), ...args], { cwd: dir, stdio: "inherit", timeout: 15 * 60_000, signal });
+  const r = await run(process.execPath, [tsx, join(dir, "scripts", script), ...args], { cwd: dir, stdio: "inherit", timeout: 15 * 60_000, signal, show });
   if (!r.ok) throw new Error(`${script} failed on this branch.`);
 }
 
@@ -269,12 +278,14 @@ async function share(dir: string, getReady: (signal: AbortSignal) => Promise<Cod
 export type PrepareOptions = {
   home?: string; build?: Build; say?: (s: string) => void; pull?: boolean; expect?: string;
   packages?: (root: string, dir: string, say: (s: string) => void, install?: (dir: string) => Promise<void>) => Promise<void>;
-  script?: (dir: string, script: string, args?: string[], signal?: AbortSignal) => Promise<void>;
+  script?: (dir: string, script: string, args?: string[], signal?: AbortSignal, show?: Show) => Promise<void>;
+  // Where an install and a build print, a line at a time, in place of this process's own output (see run).
+  show?: Show;
   // Ends getting it ready early (the star chart closing, or Stop on the outpost it's for). An install or a build going is stopped,
   // and is done over the next time; git is let finish, since a worktree cut off part way is no use.
   signal?: AbortSignal;
 };
-async function getReady(root: string, branch: string, dir: string, { build = "page", say = () => {}, pull = false, expect, packages = bringPackages, script = runScript, signal }: PrepareOptions): Promise<Code> {
+async function getReady(root: string, branch: string, dir: string, { build = "page", say = () => {}, pull = false, expect, packages = bringPackages, script = runScript, signal, show }: PrepareOptions): Promise<Code> {
   await moving.get(dir)?.catch(() => {});
   if (pull || !existsSync(join(dir, ".git"))) await moveToNewest(root, branch, dir, say);
   if (existsSync(unfinished(dir))) throw new Error(halfMoved(branch, dir));
@@ -286,11 +297,11 @@ async function getReady(root: string, branch: string, dir: string, { build = "pa
     throw new Error(`${branch} is at ${at.commit.slice(0, 7)} here (${at.subject}), not ${want.slice(0, 7)}: look at it again before you launch it. Nothing of it was run.`);
   }
   signal?.throwIfAborted();
-  await packages(root, dir, say, (d) => npmCi(d, signal));
+  await packages(root, dir, say, (d) => npmCi(d, signal, show));
   signal?.throwIfAborted();
-  if (build === "page" || build === "server") { say(`Building ${branch}'s page (when it's changed)…`); await script(dir, "ui-build.ts", ["--if-stale"], signal); }
+  if (build === "page" || build === "server") { say(`Building ${branch}'s page (when it's changed)…`); await script(dir, "ui-build.ts", ["--if-stale"], signal, show); }
   signal?.throwIfAborted();
-  if (build === "server") { say(`Building ${branch}'s server…`); await script(dir, "server-build.ts", [], signal); }
+  if (build === "server") { say(`Building ${branch}'s server…`); await script(dir, "server-build.ts", [], signal, show); }
   return { branch, dir, commit: at.commit.slice(0, 12), subject: at.subject };
 }
 

@@ -6,6 +6,10 @@
 // the words are read ahead (pdfText, readPdfs) and kept by the PDF's own bytes: pdfTextKnown then
 // has them for as long as this process lives, and readPdfs reads again after a restart.
 import { createHash } from "node:crypto";
+import { later } from "../../utils/later.js";
+
+// (With the reader it loads for itself when the first PDF is opened.)
+const unpdf = later(async () => { const m = await import("unpdf"); await m.getResolvedPDFJS(); return m; });
 
 // About 50,000 tokens: a long report whole, and a book's opening with a line saying where it stops.
 export const MAX_PDF_TEXT = 200_000;
@@ -38,7 +42,7 @@ export function pdfAsText(pages: string[]): string {
 
 async function read(data: string): Promise<string> {
   try {
-    const { extractText, getDocumentProxy } = await import("unpdf");
+    const { extractText, getDocumentProxy } = await unpdf();
     const pdf = await getDocumentProxy(new Uint8Array(Buffer.from(data, "base64")), { verbosity: 0 }); // (its warnings stay out of the log)
     const { text } = await extractText(pdf, { mergePages: false });
     return pdfAsText(text);

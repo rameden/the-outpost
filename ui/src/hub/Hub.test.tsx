@@ -522,6 +522,33 @@ describe("the star chart's Updates", () => {
     expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
   });
 
+  it("when the app that kept the chart has gone, says what the chart says instead of pointing at a terminal", async () => {
+    const cantRestart = "The desktop app that started the star chart has gone, so nothing would start it and its outposts again. Open Outpost: it takes this chart over, and Restart works from there.";
+    const orphan = () => ({ json: status({ head: "bbbbbbbbbbbb", restart: true, canRestart: false, cantRestart }) });
+    serve([outpost({})], { "/api/update": orphan, "/api/update?fresh=1": orphan, "/api/quitting": () => ({ json: { stops: [] } }) });
+    render(<Hub />);
+    const button = await screen.findByRole("button", { name: /^Updates/ });
+    await waitFor(() => expect(button.textContent).toBe("Updatesrestart"));
+    fireEvent.click(button);
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText(cantRestart)).toBeTruthy();
+    expect(within(panel).getAllByText(cantRestart).length).toBe(1);
+    expect(within(panel).queryByText(/started in a terminal/)).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
+  });
+
+  it("says why there's no Restart when the app has gone, with no update waiting on one too", async () => {
+    const cantRestart = "The desktop app that started the star chart has gone, so nothing would start it and its outposts again. Open Outpost: it takes this chart over, and Restart works from there.";
+    const orphan = () => ({ json: status({ canRestart: false, cantRestart }) });
+    serve([outpost({})], { "/api/update": orphan, "/api/update?fresh=1": orphan, "/api/quitting": () => ({ json: { stops: [] } }) });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText(cantRestart)).toBeTruthy();
+    expect(within(panel).getAllByText(cantRestart).length).toBe(1);
+    expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
+  });
+
   it("says when a stopped outpost is on the list to start again, and takes it off", async () => {
     let listed = true;
     const now = () => ({ json: { outposts: [outpost({ listed })] } });
@@ -560,6 +587,66 @@ describe("the star chart's Updates", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Look again" }));
     expect(((await within(panel).findByRole("button", { name: "Updating…" })) as HTMLButtonElement).disabled).toBe(true);
     expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
+  });
+
+  it("with work going in an outpost, says what's going and updates only once told to", async () => {
+    const waiting = () => ({ json: status({ behind: 1, commits: [{ sha: "bbbbbbb", subject: "Adds b", when: new Date().toISOString() }] }) });
+    const calls = serve([outpost({ running: true, ours: true })], {
+      "/api/update": (body) => !body ? waiting()
+        : (body as { anyway?: boolean }).anyway ? { json: { did: ["Moved main forward 1 commit, to origin/main."], status: status({ head: "bbbbbbbbbbbb", restart: true }) } }
+        : { status: 409, json: { error: "A run is going in Mae. Nothing was updated.", going: [{ name: "Mae", running: 1, queued: 0 }, { name: "Lab", running: 0, queued: 0, unsure: true }] } },
+      "/api/update?fresh=1": waiting,
+      "/api/quitting": () => ({ json: { stops: [{ name: "Mae", runs: 1 }] } }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    const asked = () => calls.filter((c) => c.path === "/api/update" && c.body).map((c) => c.body);
+    const update = await within(panel).findByRole("button", { name: "Update" });
+    await waitFor(() => expect((update as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(update);
+    expect(await within(panel).findByText("A run is going in Mae. What's going in Lab can't be told.")).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Not now" }));
+    expect(within(panel).queryByText(/can't be told/)).toBeNull();
+    expect(asked()).toEqual([{}]);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Update" }));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Update anyway" }));
+    expect(await within(panel).findByText("Moved main forward 1 commit, to origin/main.")).toBeTruthy();
+    expect(asked()).toEqual([{}, {}, { anyway: true }]);
+  });
+
+  it("asks before an update on a chart whose app has gone too, and offers no restart before or after it", async () => {
+    const cantRestart = "The desktop app that started the star chart has gone. Open Outpost: it takes this chart over, and Restart works from there.";
+    const orphan = { canRestart: false, cantRestart };
+    let done = false;
+    const now = () => ({ json: done ? status({ ...orphan, head: "bbbbbbbbbbbb", restart: true }) : status({ ...orphan, behind: 1 }) });
+    serve([outpost({ running: true, ours: true })], {
+      "/api/update": (body) => {
+        if (!body) return now();
+        if (!(body as { anyway?: boolean }).anyway) return { status: 409, json: { error: "A run is going in Mae. Nothing was updated.", going: [{ name: "Mae", running: 1, queued: 0 }], status: now().json } };
+        done = true;
+        return { json: { did: ["Moved main forward 1 commit, to origin/main."], status: now().json } };
+      },
+      "/api/update?fresh=1": now,
+      "/api/quitting": () => ({ json: { stops: [{ name: "Mae", runs: 1 }] } }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    const noRestart = () => {
+      expect(within(panel).getAllByText(cantRestart).length).toBe(1);
+      expect(within(panel).queryByText(/starts them all again/)).toBeNull();
+      expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
+    };
+    const update = await within(panel).findByRole("button", { name: "Update" });
+    await waitFor(() => expect((update as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(update);
+    expect(await within(panel).findByText("A run is going in Mae.")).toBeTruthy();
+    noRestart();
+    fireEvent.click(within(panel).getByRole("button", { name: "Update anyway" }));
+    expect(await within(panel).findByText("Moved main forward 1 commit, to origin/main.")).toBeTruthy();
+    noRestart();
   });
 
   it("after an update that didn't finish, offers it again and holds the restart back until it has", async () => {

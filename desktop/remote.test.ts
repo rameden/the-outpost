@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, troubleLine, tunnelArgs, waitingLine, wantsTunnel } from "./remote.ts";
+import { afterCheck, afterToggle, chartPlan, forwardFailed, heldBy, LOCAL, OFF_WORLD, offWorldTitle, readRemote, remoteText, retryAfter, troubleLine, tunnelArgs, waitingLine, wantsTunnel, type Found } from "./remote.ts";
 
 test("remote.json: on only when it says so; missing, broken or odd files leave remote mode off", () => {
   assert.deepEqual(readRemote(`{ "remote": true, "machine": "OP-NUC" }`), { on: true, machine: "OP-NUC" });
@@ -8,7 +8,10 @@ test("remote.json: on only when it says so; missing, broken or odd files leave r
   assert.deepEqual(readRemote(`{ "remote": "yes" }`), LOCAL);
   assert.deepEqual(readRemote(`{ "remote": false, "machine": "  OP-NUC " }`), { on: false, machine: "OP-NUC" });
   for (const text of ["", "{", "null", "[]", "42", `{ "machine": 7 }`]) assert.equal(readRemote(text).on, false, text);
-  assert.equal(readRemote(`{ "remote": true, "machine": "${"x".repeat(200)}" }`).machine?.length, 40);
+  // A long name is kept whole (it says whose storage the pages have) and cut short only where it's shown.
+  const long = readRemote(`{ "remote": true, "machine": "${"x".repeat(200)}" }`);
+  assert.equal(long.machine?.length, 200);
+  assert.equal(waitingLine(long), `Waiting for the star chart on ${"x".repeat(39)}……`);
 });
 
 test("remote.json is written so it reads back the same, the machine's name kept when it's turned off", () => {
@@ -18,11 +21,20 @@ test("remote.json is written so it reads back the same, the machine's name kept 
   assert.equal(remoteText({ on: false, machine: "OP-NUC" }), `{\n  "remote": false,\n  "machine": "OP-NUC"\n}\n`);
 });
 
-test("the chart: opened when its port answers; otherwise started here, or waited for in remote mode", () => {
-  assert.equal(chartPlan(LOCAL, true), "open");
-  assert.equal(chartPlan({ on: true }, true), "open");
-  assert.equal(chartPlan(LOCAL, false), "start");
-  assert.equal(chartPlan({ on: true, machine: "OP-NUC" }, false), "wait"); // never a chart of its own
+test("the chart: opened, started here or waited for, by what has its port", () => {
+  const plans = (on: boolean) => Object.fromEntries((["nothing", "mute", "ours", "theirs", "unknown"] as Found[]).map((f) => [f, chartPlan({ on }, f)]));
+  assert.deepEqual(plans(false), { nothing: "start", mute: "wait", ours: "open", theirs: "wait", unknown: "open" });
+  assert.deepEqual(plans(true), { nothing: "wait", mute: "wait", ours: "wait", theirs: "open", unknown: "open" }); // never a chart of its own
+});
+
+test("the waiting window says what has the port, when something else does", () => {
+  const nuc = { on: true, machine: "OP-NUC" };
+  assert.match(heldBy(nuc, "ours", 4700)!.line, /this machine's own star chart/);
+  assert.match(heldBy(nuc, "ours", 4700)!.detail, /port 4700, which the one on OP-NUC needs/);
+  assert.match(heldBy(LOCAL, "theirs", 4700)!.detail, /isn't this checkout's.*turn on Star Chart on Another Machine/);
+  assert.match(heldBy(LOCAL, "mute", 4700)!.detail, /isn't answering/);
+  for (const f of ["nothing", "mute"] as const) assert.equal(heldBy(nuc, f, 4700), null, f); // waiting for the machine, as ever
+  assert.equal(heldBy(LOCAL, "nothing", 4700), null);
 });
 
 test("the waiting window names the machine when it's known", () => {
@@ -88,25 +100,35 @@ test("the wording: contacting the machine through its alias, and the chart loade
   assert.equal(offWorldTitle(" "), "Star Chart loaded from off world");
 });
 
-test("a page is another machine's in remote mode, unless the app's own chart is still up", () => {
-  assert.equal(offWorld({ on: true, machine: "OP-NUC" }, false), true);
-  assert.equal(offWorld({ on: true }, true), false); // turned on while the app's chart ran: that chart is still this machine's
-  assert.equal(offWorld(LOCAL, false), false);
-});
-
-test("after remote mode is turned on or off: a restart is offered only when the change waits for the next start", () => {
-  const idle = { waiting: false, ownChart: false, fromAfar: false };
-  // On, with the app's own chart up: it stays until the next start.
-  const on = afterToggle({ on: true, machine: "OP-NUC" }, { ...idle, ownChart: true });
+test("after remote mode is turned on or off: a box only when the change waits for the next start", () => {
+  const idle = { waiting: false, ownChart: false, fromAfar: false, open: null, ownTunnel: false };
+  const nuc = { on: true, machine: "OP-NUC" };
+  // On, with the app's own chart up: it stays until the next start, and a restart is all it takes.
+  const on = afterToggle(nuc, { ...idle, ownChart: true });
   assert.equal(on?.message, "Remote mode is on from the next start");
   assert.match(on?.detail ?? "", /on OP-NUC/);
+  assert.equal(on?.restart, true);
   assert.match(afterToggle({ on: true }, { ...idle, ownChart: true })?.detail ?? "", /on the other machine/);
-  // Off, with the windows on another machine's chart: they stay on it until the next start.
-  assert.equal(afterToggle({ on: false, machine: "OP-NUC" }, { ...idle, fromAfar: true })?.message, "Remote mode is off from the next start");
-  // Nothing to wait for: off while waiting (the wait ends at once), or a chart that was up already here.
-  assert.equal(afterToggle({ on: false }, { ...idle, waiting: true, fromAfar: true }), null);
+  // On, with a chart that was up already: a restart alone would find it there again.
+  const ours = afterToggle(nuc, { ...idle, open: "ours" });
+  assert.match(ours?.detail ?? "", /this machine's own.*Stop it.*on OP-NUC/);
+  assert.equal(ours?.restart, false);
+  const unknown = afterToggle(nuc, { ...idle, open: "unknown" });
+  assert.match(unknown?.detail ?? "", /doesn't say whose it is/);
+  assert.equal(unknown?.restart, false);
+  // Off, with the windows on another machine's chart: a restart is enough when the tunnel is the app's.
+  const afar = { ...idle, fromAfar: true, open: "theirs" as const };
+  const off = afterToggle({ ...nuc, on: false }, { ...afar, ownTunnel: true });
+  assert.equal(off?.message, "Remote mode is off from the next start");
+  assert.equal(off?.restart, true);
+  const byHand = afterToggle({ ...nuc, on: false }, afar);
+  assert.match(byHand?.detail ?? "", /didn't start the tunnel.*stop that/);
+  assert.equal(byHand?.restart, false);
+  // Nothing to say: while waiting (the wait goes on by the new setting), no chart open yet, or back to how the windows are.
+  assert.equal(afterToggle({ on: false }, { ...afar, waiting: true }), null);
   assert.equal(afterToggle({ on: true }, { ...idle, waiting: true, ownChart: true }), null);
   assert.equal(afterToggle({ on: true }, idle), null);
-  assert.equal(afterToggle({ on: false }, idle), null);
+  assert.equal(afterToggle({ on: true }, afar), null);
+  assert.equal(afterToggle({ on: false }, { ...idle, open: "ours" }), null);
   assert.equal(afterToggle({ on: false }, { ...idle, ownChart: true }), null);
 });

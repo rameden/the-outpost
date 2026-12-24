@@ -15,7 +15,7 @@ import { ProviderError, anthropicKey, maySend, otherModel, providerChat } from "
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
 import { pausedUntil, pauseMessage } from "../stores/limits.store.js";
-import { addUsage, costOf, guessed, guessOf, usageFrom, type Usage } from "../services/run/costs.service.js";
+import { addUsage, costOf, usageFrom, type Usage } from "../services/run/costs.service.js";
 import { currentLedger, noteUnpriced } from "../services/run/context.service.js";
 import { logSmall } from "../stores/questlog.store.js";
 
@@ -32,7 +32,7 @@ const AUTO_TRIES = 3;
 export type SmallEnd = "done" | "cut_off" | "refused" | "stopped" | "empty";
 // text: the answer, or for one that was cut off as much of it as there was. What came with any other
 // ending isn't handed on, so a refusal's words can't be kept as if they were the answer.
-export type SmallReply = { text: string; ended: SmallEnd; why?: string; model: string; usage: Usage; costUsd: number; guessedUsd?: number };
+export type SmallReply = { text: string; ended: SmallEnd; why?: string; model: string; usage: Usage; costUsd: number };
 
 // A small job that got a reply it can't use. Whoever asked does what it does when no model answers.
 export class SmallJobEnded extends Error {
@@ -51,17 +51,17 @@ function ending(stop: string | null | undefined): SmallEnd {
   if (stop === "max_tokens" || stop === "model_context_window_exceeded" || stop === "server_timeout") return "cut_off";
   return stop === "refusal" ? "refused" : "stopped";
 }
-function replyOf(model: string, ended: SmallEnd, why: string | null | undefined, said: string, usage: Usage, costUsd: number, guessedUsd = guessOf(model, costUsd)): SmallReply {
+function replyOf(model: string, ended: SmallEnd, why: string | null | undefined, said: string, usage: Usage, costUsd: number): SmallReply {
   const text = (ended === "done" || ended === "cut_off") && said.trim() ? said : "";
   const end = text || (ended !== "done" && ended !== "cut_off") ? ended : "empty"; // (a cap used up before a word was written leaves nothing either)
-  return { text, ended: end, ...(end === "stopped" && why ? { why } : {}), model, usage, costUsd, ...guessed(guessedUsd) };
+  return { text, ended: end, ...(end === "stopped" && why ? { why } : {}), model, usage, costUsd };
 }
 // The same, for a small job that makes its own calls (the morning brief's news, which searches the web):
 // from the reason the API gave, and from how a run on your subscription ended.
 export const replyFromApi = (model: string, stop: string | null | undefined, said: string, usage: Usage) => replyOf(model, ending(stop), stop, said, usage, costOf(model, usage));
 export function replyFromPlan(model: string, r: CliResult): SmallReply {
   const ended = r.status === "done" || r.status === "refused" || r.status === "cut_off" ? r.status : "stopped";
-  return replyOf(model, ended, r.status, r.said ?? r.text, r.usage, r.costUsd, r.guessedUsd ?? 0);
+  return replyOf(model, ended, r.status, r.said ?? r.text, r.usage, r.costUsd);
 }
 
 // ---------- Thinking ----------
@@ -109,9 +109,9 @@ async function askPlan(model: string, system: string, prompt: string, signal: Ab
   const how = thinksHow(model);
   const r = await runClaudeCode({ model, system, task: prompt, tools: [], maxTurns: 1, messages: [], signal, onDelta: () => {}, onText: () => {}, onTool: () => {},
     ...(how === "off" ? { env: NO_THINKING_ENV } : { effort: "low" }) })
-    .catch((e: CliFailure) => { if (e?.partial) spent({ model, usage: e.partial.usage, costUsd: e.partial.costUsd, guessedUsd: e.partial.guessedUsd }); throw e; });
+    .catch((e: CliFailure) => { if (e?.partial) spent({ model, usage: e.partial.usage, costUsd: e.partial.costUsd }); throw e; });
   if (signal?.aborted) { // a stopped run comes back as a result
-    spent({ model, usage: r.usage, costUsd: r.costUsd, guessedUsd: r.guessedUsd });
+    spent({ model, usage: r.usage, costUsd: r.costUsd });
     throw new Error("The small job was stopped.");
   }
   return replyFromPlan(model, r);
@@ -171,7 +171,7 @@ function planHolds(model: string): Error | null {
 }
 
 // What a small job used, for whoever keeps count of it.
-export type Spent = Pick<SmallReply, "model" | "usage" | "costUsd" | "guessedUsd">;
+export type Spent = Pick<SmallReply, "model" | "usage" | "costUsd">;
 export type SmallJob = {
   // The project the text comes from, if any. A project you've marked confidential (web: careful, or
   // off) isn't sent to another provider unless you've approved that provider for it: otherwise its
@@ -194,7 +194,7 @@ export function spentTally(): { add: (s: Spent) => void; total: () => Spent | nu
   const all: Spent[] = [];
   return {
     add: (s) => { all.push(s); },
-    total: () => all.length ? all.reduce((a, b) => ({ model: b.model, costUsd: a.costUsd + b.costUsd, guessedUsd: (a.guessedUsd ?? 0) + (b.guessedUsd ?? 0), usage: addUsage(a.usage, b.usage) })) : null,
+    total: () => all.length ? all.reduce((a, b) => ({ model: b.model, costUsd: a.costUsd + b.costUsd, usage: addUsage(a.usage, b.usage) })) : null,
   };
 }
 
@@ -203,9 +203,10 @@ export function spentTally(): { add: (s: Spent) => void; total: () => Spent | nu
 // nobody, and still counts in the day's total. (A reply that can't be used has been paid for too.)
 export function countSmall(s: Spent, o: SmallJob, started: Date, ended: SmallEnd | "error") {
   const ledger = currentLedger();
-  if (ledger) { ledger.spent += s.costUsd; noteUnpriced(s.model, ledger); }
+  const onPlan = campRuntime() === "claude-code" && !otherModel(s.model); // (its cost is Claude Code's own figure, whether or not a price is known here)
+  if (ledger) { ledger.spent += s.costUsd; if (!onPlan) noteUnpriced(s.model, ledger); }
   if (o.onSpent) return o.onSpent(s);
-  try { logSmall(o.what ?? "A small job", started, { ...s, ended, ...(campRuntime() === "claude-code" && !otherModel(s.model) ? { runtime: "claude-code" as const } : {}) }, o.project, o.run); }
+  try { logSmall(o.what ?? "A small job", started, { ...s, ended, ...(onPlan ? { runtime: "claude-code" as const } : {}) }, o.project, o.run); }
   catch (e) { console.warn(`A small job's cost couldn't be put on the log: ${(e as Error).message}`); } // its answer is still good
 }
 

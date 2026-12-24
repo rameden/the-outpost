@@ -48,6 +48,9 @@ import { plural } from "../../utils/text.js";
 import { currentProjectId } from "../run/context.service.js";
 import type { Tool } from "../../tools/tools.tool.js";
 import { campFile } from "../../config/paths.js";
+import { later } from "../../utils/later.js";
+
+const jobsService = later(() => import("../jobs/jobs.service.js"));
 
 export const PR_STUDY_PATH = campFile("pr-study.json");
 export const PRS_READ = 30;          // merged pull requests asked for at a time (one page; the first study reads one)
@@ -450,7 +453,7 @@ export const studyJobTask = (projectName: string) =>
 export async function weeklyStudy(projectId: string, on: boolean): Promise<string> {
   const p = getProject(projectId);
   if (on) await projectRepo(projectId); // no GitHub remote: say so now, not every Monday
-  const { changingJobs, loadJobs, saveJobs, saveJobByHand } = await import("../jobs/jobs.service.js");
+  const { changingJobs, loadJobs, saveJobs, saveJobByHand } = await jobsService();
   const name = studyJobName(projectId);
   if (!on) {
     const had = changingJobs(() => {
