@@ -203,9 +203,10 @@ export function spentTally(): { add: (s: Spent) => void; total: () => Spent | nu
 // nobody, and still counts in the day's total. (A reply that can't be used has been paid for too.)
 export function countSmall(s: Spent, o: SmallJob, started: Date, ended: SmallEnd | "error") {
   const ledger = currentLedger();
-  if (ledger) { ledger.spent += s.costUsd; noteUnpriced(s.model, ledger); }
+  const onPlan = campRuntime() === "claude-code" && !otherModel(s.model); // (its cost is Claude Code's own figure, whether or not a price is known here)
+  if (ledger) { ledger.spent += s.costUsd; if (!onPlan) noteUnpriced(s.model, ledger); }
   if (o.onSpent) return o.onSpent(s);
-  try { logSmall(o.what ?? "A small job", started, { ...s, ended, ...(campRuntime() === "claude-code" && !otherModel(s.model) ? { runtime: "claude-code" as const } : {}) }, o.project, o.run); }
+  try { logSmall(o.what ?? "A small job", started, { ...s, ended, ...(onPlan ? { runtime: "claude-code" as const } : {}) }, o.project, o.run); }
   catch (e) { console.warn(`A small job's cost couldn't be put on the log: ${(e as Error).message}`); } // its answer is still good
 }
 

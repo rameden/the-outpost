@@ -187,6 +187,10 @@ test("of those strong enough, the cheapest takes the review, and none over what'
   // DeepSeek's is charged at its listed price, whether or not the route carries it.
   assert.equal(ask([SONNET, DEEP]).kind, "other");
   assert.equal(ask([SONNET, DEEP], {}, { budgetLeftUsd: 0.000001 }).kind, "kept");
+  // So is a new OpenAI model through a runner on a key: at the dearest of its family, though its id starts with the runner's name.
+  const BEHIND: Route = { ...open("copilot:openai:gpt-9-unlisted"), runner: "copilot" }, on = { credentials: { anthropic: true, copilot: true } };
+  assert.equal(ask([SONNET, BEHIND], {}, on).kind, "other");
+  assert.equal(ask([SONNET, BEHIND], {}, { ...on, budgetLeftUsd: 0.01 }).kind, "kept");
 });
 
 test("a strong open model's review isn't handed to a small fast one for being cheaper: the floor is never lower than it was", () => {

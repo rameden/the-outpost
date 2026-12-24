@@ -919,7 +919,7 @@ export async function runAgent(
   type Cli = {
     runtime: NonNullable<AgentResult["runtime"]>;
     run: (run: CliRun) => Promise<CliResult>;
-    pricedAs?: string;                                      // the model its use is priced as (none for a runner on its own sign-in, which costs nothing)
+    pricedAs?: string;                                      // the model its use is priced as here (none for a runner on its own sign-in, which costs nothing, or for Claude Code, which has prices of its own: it gives the run's total and is told the budget)
     barred?: () => string | null;                           // why this run may not go to it at all, if it may not
     onTool?: () => void;                                    // after each tool call it reports
     setAside?: (err: any) => Promise<AgentResult | null>;   // under Auto, when it couldn't be given the task: it is set aside and Auto chooses again (a result: the run ended there)
@@ -947,7 +947,6 @@ export async function runAgent(
     if (campRuntime() === "claude-code" && !other) {
       return {
         runtime: "claude-code",
-        pricedAs: m,
         run: (run) => runClaudeCode({
           ...run, effort, webCall: cliWebCall,
           onReply: (reply) => ccReplies.set(reply.id, reply),

@@ -384,6 +384,14 @@ test("a route whose price isn't known fits the budget by what the run would be c
   const unlisted = { ...open("openai:gpt-9-unlisted") };
   assert.notEqual(at([unlisted], 0.000001).kind, "selected", "a new model of a known family is charged at the family's dearest");
   assert.equal(at([unlisted], 100).kind, "selected");
+  // A runner's model on a key is charged as the model behind the runner's name, so it's checked as that one too.
+  const behind = (rest: string) => ({ ...open(`copilot:${rest}`), runner: "copilot" });
+  const withCopilot = (r: Route, budgetLeftUsd: number) => selectRoute(p, fresh, { ...snap([r], { credentials: { copilot: true } }), budgetLeftUsd }, POLICY, "economy").kind;
+  for (const rest of ["claude-opus-9", "openai:gpt-9-unlisted"]) {
+    assert.notEqual(withCopilot(behind(rest), 0.01), "selected", rest);
+    assert.equal(withCopilot(behind(rest), 100), "selected", rest);
+  }
+  assert.equal(withCopilot(behind("mystery-1"), 0.000001), "selected", "and one nothing is known of is still charged nothing");
 });
 
 test("names and small sums: labels, replay cost, and a free route replays for nothing", () => {

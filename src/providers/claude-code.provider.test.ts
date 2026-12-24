@@ -20,7 +20,7 @@ writeFileSync(".env", "SECRET=nope\n");
 const { oneCall, runClaudeCode, useQueryForTests } = await import("./claude-code.provider.ts");
 const { runDirect, runExpedition } = await import("../services/run/quartermaster.service.ts");
 const { onEvent } = await import("../services/run/events.service.ts");
-const { setBudgetUsd } = await import("../services/outposts/settings.service.ts");
+const { setAgentSettings, setBudgetUsd } = await import("../services/outposts/settings.service.ts");
 const { readMemory, recentSessions } = await import("../services/memory/memory.service.ts");
 const { recentQuests } = await import("../stores/questlog.store.ts");
 const { rl } = await import("../tools/tools.tool.ts");
@@ -222,6 +222,17 @@ test("an expedition budget becomes Claude Code's own budget cap", async () => {
   process.env.CAMP_APPROVE_PLANS = "0";
   await runExpedition("Small thing");
   assert.equal(seen.options.maxBudgetUsd, 1.5);
+});
+
+test("a Claude model with no known price costs what Claude Code says it did, and nobody is told its budget can't stop it", async () => {
+  setBudgetUsd(1.5);
+  setAgentSettings("scribe", { model: "claude-mystery-1" });
+  try {
+    useQueryForTests(fakeSession([], "ok") as any);
+    assert.equal((await runDirect("scribe", "Small thing"))?.costUsd, 0.0123);
+    assert.equal(seen.options.maxBudgetUsd, 1.5, "Claude Code holds it to the budget by its own prices");
+    assert.deepEqual(events.filter((e) => e.type === "notice" && /price of/.test(e.text)), []);
+  } finally { setAgentSettings("scribe", { model: null }); }
 });
 
 test("a missing or API-key login is refused with a clear message", async () => {
@@ -717,6 +728,10 @@ test("one call that ends with no total from Claude Code is costed reply by reply
   const r = await oneCall({ model: "claude-haiku-5-5", system: "s", tools: [], thinkingOff: true, task: "t", signal: new AbortController().signal, inContext: (fn) => fn(), onTool: () => {} });
   assert.equal(r.usage.cacheRead, 120_000);
   assert.ok(Math.abs(r.costUsd - 2 * (60_000 * 0.01 + 1_000 * 0.5) / 1e6) < 1e-9, `${r.costUsd}`);
+  // On a model with no known price there's nothing to cost them by: they count as nothing, not at the dearest price listed.
+  useQueryForTests((async function* () { yield reply("one"); yield reply("two"); }) as any);
+  const unpriced = await oneCall({ model: "claude-mystery-1", system: "s", tools: [], thinkingOff: true, task: "t", signal: new AbortController().signal, inContext: (fn) => fn(), onTool: () => {} });
+  assert.deepEqual([unpriced.usage.cacheRead, unpriced.costUsd], [120_000, 0]);
 });
 
 test("what a reply is priced by: the model asked for, else the one that answered, else the subscription's own default", async () => {

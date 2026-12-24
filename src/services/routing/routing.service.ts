@@ -621,7 +621,7 @@ function unavailableReason(p: TaskProfile, s: CandidateSnapshot, exclusions: Exc
 export function budgetUsd(ests: Estimate[], routes: Route[], ...[profile, session, snapshot, policy, mode]: [TaskProfile, SessionState, CandidateSnapshot, Policy, AutoPreference]): (e: Estimate) => number {
   const unlisted = new Set(routes.filter((r) => !r.price && !r.free).map((r) => r.id));
   if (!unlisted.size) return (e) => e.attemptUsd;
-  const charged = new Map(estimateRoutes(routes.map((r) => (unlisted.has(r.id) ? { ...r, price: chargedAt(r.model) } : r)), profile, session, snapshot, policy, mode).map((e) => [e.routeId, e.attemptUsd]));
+  const charged = new Map(estimateRoutes(routes.map((r) => (unlisted.has(r.id) ? { ...r, price: chargedAt(r.runner ? r.model.slice(r.runner.length + 1) : r.model) } : r)), profile, session, snapshot, policy, mode).map((e) => [e.routeId, e.attemptUsd]));
   return (e) => (unlisted.has(e.routeId) ? charged.get(e.routeId) ?? Infinity : e.attemptUsd);
 }
 

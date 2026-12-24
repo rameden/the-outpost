@@ -66,7 +66,7 @@ test("every total says how much of it is a guess", async () => {
   near(p.guessed, 2, "a project's payoff"); near(p.usage.small.guessed, 0.5, "its small jobs");
   const w = weeklyReview(now);
   near(w.totals.guessed, 2, "the week");
-  const said = /includes a guess: \$2\.00 on a model whose price isn't known/;
+  const said = /includes a guess: \$2\.00 on a model whose price wasn't known/;
   assert.match(renderWeeklyReview(w).split("\n").find((l) => l.startsWith("- Cost:"))!, said);
   near(gatherBrief({ now: new Date(now), pulls: { fetched: time, login: "me", pulls: [] }, tickets: null }).done.guessed, 2, "the morning brief");
   const kept = capturedCase((await promoteRun("r1")).id)!;
