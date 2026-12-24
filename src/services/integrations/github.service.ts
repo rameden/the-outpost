@@ -13,7 +13,8 @@
 // ask gh for any account's token by itself, so being handed this one's lets it at nothing new. A
 // sandboxed command can't (the keychain and gh's own folder are hidden from it), and a run nobody
 // watches is sandboxed and reads other people's words, so there it isn't given one, unless you let
-// GH_TOKEN through with CAMP_SHELL_ENV_ALLOW. Connectors, language servers, a folder's checks and
+// GH_TOKEN through with CAMP_SHELL_ENV_ALLOW. Nor is a command that only the approval reviewer cleared,
+// with the same exception. Connectors, language servers, a folder's checks and
 // hooks, and a job's script never are: they get childEnv (sandbox.service.ts) and no more.
 //
 // An outpost that has never chosen goes by whatever account gh has active, as it always did.
@@ -142,7 +143,9 @@ export async function githubShellEnv(): Promise<{ set: NodeJS.ProcessEnv; unset:
 // with GitHub, but gh and git get a token GitHub refuses, so neither goes by another account's
 // sign-in instead. problem is what to tell whoever ran it, if it was gh or git that failed.
 export type CrewAccount = { env: NodeJS.ProcessEnv; token?: string; problem?: string };
-export async function githubCrewEnv(base: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<CrewAccount | null> {
+// cleared: the approval reviewer let this one run and nobody said yes to it, so it isn't handed the
+// sign-in either. It goes the way a signed-out one does; token is still given, to mask one it fetches itself.
+export async function githubCrewEnv(base: NodeJS.ProcessEnv, signal?: AbortSignal, o: { cleared?: boolean } = {}): Promise<CrewAccount | null> {
   const login = githubLogin();
   if (!login) return null;
   const so = "so gh and git commands here have no sign-in to GitHub";
@@ -150,7 +153,8 @@ export async function githubCrewEnv(base: NodeJS.ProcessEnv, signal?: AbortSigna
   let problem: string | undefined;
   try { token = await tokenFor(login, signal, so); }
   catch (e: any) { problem = e?.code === "ENOENT" ? `This outpost works on GitHub as ${login}, through the GitHub CLI (gh), which isn't installed, ${so}.` : String(e?.message ?? e); }
-  const env: NodeJS.ProcessEnv = { GH_TOKEN: token ?? "signed-out", GIT_CONFIG_COUNT: base.GIT_CONFIG_COUNT };
+  if (o.cleared) problem ??= `The approval reviewer cleared this command, not the user, ${so}. If it needs GitHub, run the gh or git step as a command of its own: the user is asked about those.`;
+  const env: NodeJS.ProcessEnv = { GH_TOKEN: o.cleared ? "signed-out" : token ?? "signed-out", GIT_CONFIG_COUNT: base.GIT_CONFIG_COUNT };
   withGitCredentials(env);
   return { env, token, problem };
 }

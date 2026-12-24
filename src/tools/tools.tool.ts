@@ -829,7 +829,7 @@ export function envHint(out: string, kind = sandboxKind()): string {
 // Commands don't see the camp's secrets: API keys, tokens and passwords in its environment are
 // left out (childEnv in sandbox.service.ts). The owner can let a name through on purpose with
 // CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN in the camp's environment. The one thing given besides is
-// the GitHub account this outpost chose, to a command outside the sandbox (accountFor in shellFor below).
+// the GitHub account this outpost chose, to a command outside the sandbox that you approved (accountFor in shellFor below).
 // A command that begins by sleeping is waiting on something an earlier command started, and time
 // has already passed since then (the model's own turn). The wait is left out and the rest runs:
 // only a leading sleep of 2 seconds or more, never one inside the command ("server & sleep 1; curl").
@@ -1001,19 +1001,20 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
       // The GitHub account this outpost chose, for gh and git to go as with nothing to type (null when it
       // never chose). Outside the sandbox a command could have asked gh for that token by itself; in it,
       // it couldn't, so there only an owner who let GH_TOKEN through has it given (github.service.ts).
-      const accountFor = (o: { sandbox?: SandboxPlan; env: ShellEnv }) =>
-        o.sandbox && !githubTokenLetThrough() ? null : githubCrewEnv(childEnv(o.env), signal);
+      // Nor is one that only the reviewer cleared: nobody said yes to that command.
+      const accountFor = (o: { sandbox?: SandboxPlan; env: ShellEnv; cleared?: boolean }) =>
+        o.sandbox && !githubTokenLetThrough() ? null : githubCrewEnv(childEnv(o.env), signal, { cleared: o.cleared && !githubTokenLetThrough() });
       // Looked at right before it starts, however long a card waited: a linked folder that was switched
       // to another branch since this run came to it isn't worked in any more (atwork.service.ts).
-      const go = async (o: { sandbox?: SandboxPlan; env: ShellEnv }): Promise<string> => {
+      const go = async (o: { sandbox?: SandboxPlan; env: ShellEnv; cleared?: boolean }): Promise<string> => {
         const account = await accountFor(o);
         const places = placesOf(String(command), dir);
         const moved = stopIfMoved(places, called());
         if (moved) return refuse(ctx, moved);
         const as = account ? { ...o, env: { ...o.env, ...account.env }, ...(account.token ? { hide: { value: account.token, kind: TOKEN_KIND } } : {}) } : o;
         const out = await atWorkIn(places, { command: String(command), who: called() }, () => start(as));
-        // (Signed out: said only where it can be why, to a gh or git command that failed.)
-        return account?.problem && /\b(gh|git)\b/.test(String(command)) && /^(Exit code|Couldn't run|\S+ ended at once)/.test(out)
+        // (No sign-in: said only where it can be why, to a gh or git command that failed, or a cleared script that did over GitHub.)
+        return account?.problem && (/\b(gh|git)\b/.test(String(command)) || (o.cleared && /\bgh\b|github/i.test(out))) && /^(Exit code|Couldn't run|\S+ ended at once)/.test(out)
           ? `${out}\n\n[${account.problem} Tell the user if that's why this failed. Don't use another account's sign-in instead.]` : out;
       };
       // Record a linked repository's working tree before the expedition's first command there, so
@@ -1126,7 +1127,7 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
         const review = await reviewCommand(String(command), where.replace(/^\n\(in |\)$/g, ""), called());
         if (review.cleared) {
           emit({ type: "notice", who: called(), emoji: "🛡️", depth: 1, questId: currentQuestId(), text: `Reviewer cleared: ${String(command).split("\n")[0].slice(0, 120)} (${review.reason})` });
-          return go({ env });
+          return go({ env, cleared: true });
         }
         note = `\n\nReviewer: ${review.reason}`;
       }

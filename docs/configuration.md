@@ -77,7 +77,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `OUTPOSTS_DIR` | Where outposts other than the first are kept. `~/Outposts` unless set. |
 | `CAMP_NEW_TOKEN` | `=1` makes a new key for the outpost on its next start, signing every browser out. |
 | `CAMP_APPROVE_PLANS` | `=0` skips plan approval. |
-| `CAMP_SHELL_ENV_ALLOW` | Names of secrets to pass to the crew's commands on purpose, comma-separated (`GH_TOKEN,DATABASE_URL`). Every other variable named like a secret, or whose value has a password in it (an address, `password=…`, `token=…`; your proxy's apart), is left out, so a test that needs one says it isn't set until it's named here. With `GH_TOKEN` named in an outpost that chose its GitHub account, sandboxed commands get that account's token as well. |
+| `CAMP_SHELL_ENV_ALLOW` | Names of secrets to pass to the crew's commands on purpose, comma-separated (`GH_TOKEN,DATABASE_URL`). Every other variable named like a secret, or whose value has a password in it (an address, `password=…`, `token=…`; your proxy's apart), is left out, so a test that needs one says it isn't set until it's named here. With `GH_TOKEN` named in an outpost that chose its GitHub account, sandboxed commands, and ones only the approval reviewer cleared, get that account's token as well. |
 | `CAMP_LAN` | `=1` lets your other machines at home reach the outpost, and the star chart ([Remote access](remote-access.md)). |
 | `CAMP_HOST` · `CAMP_NAMES` | With `CAMP_LAN`: listen on one address instead of all of them; extra names the outpost answers to. |
 | `CAMP_PROXY_NAMES` | The names a proxy in front of the outpost, on the same machine, serves it under. |
