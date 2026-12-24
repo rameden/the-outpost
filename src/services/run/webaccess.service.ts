@@ -14,7 +14,7 @@
 // counts as Off, so does being asked from outside any run (which can't say whose project it's for),
 // and an unattended run that nothing says who started counts as a trigger's.
 
-import { getProject } from "../projects/conversations.service.js";
+import { getProject, history } from "../projects/conversations.service.js";
 import { currentProjectId, currentStarter, inRun, maybeUnattended } from "./context.service.js";
 import { crewRefusalAt, crewRoute, isLoopback, isLocalPage, type CrewRoute } from "../browser/address.service.js";
 
@@ -33,6 +33,13 @@ export const webOff = () => webAccess() === "off";
 // Careful or Off: the project is confidential, and nothing of it goes to a service you haven't
 // approved for that (a model provider, a chat app, the phone).
 export const isConfidential = (web: WebAccess | undefined) => web === "careful" || web === "off";
+// The project to go by for text that holds notes kept across projects (a crew member's memory, the
+// note about you): a line in them doesn't say which project it was learned in, so while any project is
+// confidential they're held as its own are.
+export function strictestWith(project: string | undefined): string | undefined {
+  if (isConfidential(webAccessOf(project))) return project;
+  return history().projects.find((p) => isConfidential(webAccessOf(p.id)))?.id ?? project;
+}
 
 // Every tool that can reach past this machine, and what Off does to it. A tool that isn't here
 // reaches nothing (webaccess.service.test.ts holds the crew's whole kit to that).

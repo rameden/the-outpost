@@ -36,6 +36,7 @@ const { connectProvider, disconnectProvider } = await import("./providers.provid
 const { listModels } = await import("./models.provider.ts");
 const { setSmallModel } = await import("../services/outposts/settings.service.ts");
 const auto = await import("../services/routing/autoroute.service.ts");
+const { addProject, updateProject } = await import("../services/projects/conversations.service.ts");
 const { rl } = await import("../tools/tools.tool.ts");
 after(async () => { useQueryForTests(null); rl.close(); await api.close(); slow.closeAllConnections(); slow.close(); });
 beforeEach(() => { api.seen.length = 0; hungUp = 0; asked = 0; groqSays = null; script = () => ({ whole: true, text: "a small answer" }); setSmallModel(null); process.env.CAMP_RUNTIME = "api"; auto.setRoutingForTests(null); });
@@ -265,6 +266,23 @@ test("on Auto, a reply that was refused or came back empty goes to the next rout
     assert.deepEqual(await ask("cut_off", "done"), ["cut_off", "first", 1], "it has text to use, and another model would be held to the same cap");
     const both = await ask("refused", "refused");
     assert.deepEqual([both[0], both[2]], ["refused", 2], "two in a row is the answer: whoever asked falls back");
+  } finally { disconnectProvider("groq"); setSmallModel(null); auto.resetHealthForTests(); }
+});
+
+test("on Auto, a small job over shared notes has only the routes a confidential project's text may take, and is counted under its own project", async () => {
+  try {
+    await ROUTES.find((r) => r.name === "another provider")!.on();
+    auto.resetHealthForTests();
+    setSmallModel("auto:economy");
+    const open = addProject("Open").id, careful = addProject("Careful").id;
+    updateProject(careful, { settings: { web: "careful" } });
+    assert.ok((await smallRoutes("Name it.", "The words", 40, open)).some((r) => r.provider !== "anthropic"), "an open project's could go elsewhere");
+    ROUTES.find((r) => r.name === "the Anthropic API")!.ways.refused(); // so the next route is tried too, if there's one
+    ROUTES.find((r) => r.name === "another provider")!.ways.done();
+    groqBody = undefined;
+    assert.equal((await askSmallFully("Name it.", "The words", 40, { project: open, shared: true, what: "Shared notes" })).ended, "refused");
+    assert.equal(groqBody, undefined);
+    assert.equal(recentQuests(1)[0].project, open);
   } finally { disconnectProvider("groq"); setSmallModel(null); auto.resetHealthForTests(); }
 });
 

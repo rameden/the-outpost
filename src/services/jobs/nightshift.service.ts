@@ -361,7 +361,7 @@ async function chores(o: NightOptions, now: Date, day: string): Promise<NightRec
         tried[p.where] = p.size;
         const project = projectIn(p);
         try {
-          await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project, what: "Tidying notes overnight" })), TIDY_CALLS));
+          await proposeTidy(p.where, counted(o.ask ?? ((s, q, max = 1500) => askSmall(s, q, max, { project, shared: !project, what: "Tidying notes overnight" })), TIDY_CALLS));
           tidied.push(p.where);
         } catch (e) { notes.push(`No shorter version was drafted for ${p.name}: ${errorLine(e)}`); }
       }

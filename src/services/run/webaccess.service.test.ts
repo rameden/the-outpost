@@ -29,6 +29,11 @@ test("a project's setting is what's asked, and a project nobody can find counts 
   assert.equal(await inRun({}, () => W.webOff()), false, "a conversation in no project has nothing to turn it off");
 });
 
+test("text that holds notes kept across projects goes by the strictest of them, and by its own where that's strict already", () => {
+  for (const [own, by] of [[careful, careful], [off, off], ["gone", "gone"]]) assert.equal(W.strictestWith(own), by);
+  for (const own of [on, undefined]) assert.equal(W.isConfidential(W.webAccessOf(W.strictestWith(own))), true, String(own));
+});
+
 test("asked from outside any run, nothing says whose project it's for: Off, for a tool, a command and an address alike", () => {
   assert.equal(W.webAccess(), "off");
   assert.equal(W.webOff(), true);

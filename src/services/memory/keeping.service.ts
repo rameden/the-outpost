@@ -94,6 +94,8 @@ const place = (where: Where): { kind: "agent" | "project" | "about"; id: string 
   if (where === "about") return { kind: "about", id: "" };
   throw new Error("There's no such memory.");
 };
+// What a small job over one place's notes says of where they're from.
+const placeAsk = (where: Where) => { const p = place(where); return p.kind === "project" ? { project: p.id } : { shared: true }; };
 export const limitOf = (where: Where) => { const p = place(where); return p.kind === "agent" ? MEMORY_MAX_CHARS : p.kind === "project" ? NOTES_MAX : ABOUT_MAX; };
 export function textOf(where: Where): string {
   const p = place(where);
@@ -570,7 +572,7 @@ function draftFlag(draft: string, sourceLines: string[]): InjectionFlag | null {
 
 // Draft fewer lines to take the place of a group in one place, to wait for your approval. Whether
 // every specific of the group is still in the draft (lossless.service.ts) goes on its card.
-export async function proposeMerge(where: Where, group: string[], ask: Ask = (s, p, max = 600) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined, what: "Merging notes" })): Promise<Proposal> {
+export async function proposeMerge(where: Where, group: string[], ask: Ask = (s, p, max = 600) => askSmall(s, p, max, { ...placeAsk(where), what: "Merging notes" })): Promise<Proposal> {
   const rows = textOf(where).split("\n");
   const named = [...new Map(group.map((l) => [norm(l), l])).values()];
   if (named.length < MERGE_MIN) throw fixable(`Pick at least ${MERGE_MIN} different lines to merge.`);
@@ -630,7 +632,7 @@ type Ask = (system: string, prompt: string, maxTokens?: number) => Promise<strin
 // wrong way round. Once it's short enough to read whole, a tidy brings it back inside.
 // What the draft leaves out is on the proposal: lines that aren't notes (prose), and notes whose
 // specifics it no longer has (lost).
-export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined, what: "Tidying notes" })): Promise<Proposal> {
+export async function proposeTidy(where: Where, ask: Ask = (s, p, max = 1500) => askSmall(s, p, max, { ...placeAsk(where), what: "Tidying notes" })): Promise<Proposal> {
   const before = textOf(where);
   const notesIn = (t: string) => t.split("\n").filter((l) => l.trim().startsWith("-")).length;
   if (notesIn(before) < 4) throw Object.assign(new Error("There's too little there to tidy."), { fixable: true });
@@ -713,7 +715,7 @@ export function alreadyKept(wheres: Where[], task: string, rules: { agent?: stri
 }
 
 // After a run: what might be worth keeping, to wait for your approval. Returns what it added.
-export async function suggestKeeps(o: { run: string; who: CrewId; project?: string; task: string; reply: string; foldAsk?: Ask }, ask: (system: string, prompt: string) => Promise<string> = (s, p) => askSmall(s, p, 1500, { project: o.project, run: o.run, what: "What to keep from a run" })): Promise<Proposal[]> {
+export async function suggestKeeps(o: { run: string; who: CrewId; project?: string; task: string; reply: string; foldAsk?: Ask }, ask: (system: string, prompt: string) => Promise<string> = (s, p) => askSmall(s, p, 1500, { project: o.project, shared: true, run: o.run, what: "What to keep from a run" })): Promise<Proposal[]> {
   if (!CREW[o.who] || o.reply.trim().length < 40) return [];
   const inProject = !!o.project && o.project !== GENERAL && !!getProject(o.project);
   const places = { me: `agent:${o.who}`, user: "about", project: inProject ? `project:${o.project}` : `agent:${o.who}` };
@@ -753,7 +755,7 @@ function crewWork(run: string): Map<CrewId, { task: string; result: string }[]> 
 // Each crew member is shown what they'd start a run like this with: their notes fitted to what they
 // were asked (not only the newest), the note about you, and the rules in force for them.
 const CREW_NOTES = 3000, CREW_ABOUT = 1500;
-export async function suggestCrewKeeps(o: { run: string; project?: string; foldAsk?: Ask }, ask: Ask = (s, p) => askSmall(s, p, 1500, { project: o.project, run: o.run, what: "What the crew should keep" })): Promise<Proposal[]> {
+export async function suggestCrewKeeps(o: { run: string; project?: string; foldAsk?: Ask }, ask: Ask = (s, p) => askSmall(s, p, 1500, { project: o.project, shared: true, run: o.run, what: "What the crew should keep" })): Promise<Proposal[]> {
   const work = crewWork(o.run);
   if (![...work.values()].some((runs) => runs.some((r) => r.result.trim().length >= 40))) return [];
   const inProject = !!o.project && o.project !== GENERAL && !!getProject(o.project);
@@ -855,7 +857,7 @@ export const keeper = { proposeRule, proposeKeeps, againstOwn };
 
 // The small model, for checking a new note against the ones there are. project: the one the text comes
 // from; when nobody says, the run's. It's named as every other small job names its own (small.provider.ts).
-const checking = (project?: string): Ask => (s, p, max = 400) => askSmall(s, p, max, { project: project ?? currentProjectId(), what: "Checking a note against the old ones" });
+const checking = (project?: string): Ask => (s, p, max = 400) => askSmall(s, p, max, { project: project ?? currentProjectId(), shared: true, what: "Checking a note against the old ones" });
 
 // What a line a crew member is about to add to its own memory (the remember tool's append,
 // memory.service.ts) does to the one line already there it comes closest to: by meaning (MEANS_FOLD and
@@ -1520,7 +1522,7 @@ const RULE_DRAFT =
 
 // A rule drafted from one note, as an add proposal that takes the note's place once approved. The
 // smallest model words it generally; if it can't be asked, or says nothing usable, the note's own words are the draft.
-export async function proposeRuleFromNote(where: Where, line: string, ask: Ask = (s, p, max = 300) => askSmall(s, p, max, { project: place(where).kind === "project" ? place(where).id : undefined, what: "Making a note a rule" })): Promise<RuleProposal> {
+export async function proposeRuleFromNote(where: Where, line: string, ask: Ask = (s, p, max = 300) => askSmall(s, p, max, { ...placeAsk(where), what: "Making a note a rule" })): Promise<RuleProposal> {
   const rows = textOf(where).split("\n");
   const at = noteAt(rows, line);
   if (at < 0) throw fixable("That line is no longer there.");
