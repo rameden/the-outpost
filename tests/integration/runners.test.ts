@@ -150,6 +150,33 @@ test("a confidential project is never sent to a runner", async () => {
   assert.equal(maySend("copilot", undefined), true);
 });
 
+test("while a project is confidential, a crew member on a runner works without the notes kept across projects", async () => {
+  const { addProject, removeProject } = await import("../../src/services/projects/conversations.service.ts");
+  setRunnerSettings("copilot", { on: true });
+  setAgentSettings("scout", { model: "copilot:default" });
+  writeFileSync("camp/about-you.md", "- 2026-12-01 ABOUTMARK likes the answer first\n");
+  const steps = [{ tool: { name: "read_file", args: { path: "camp/about-you.md" } } }, { tool: { name: "recall", args: { query: "answer first" } } }, { say: " Looked." }];
+  const secret = addProject({ name: "Secret", settings: { web: "careful" } } as any);
+  try {
+    fake({ steps });
+    const r = await runDirect("scout", "Look around.");
+    assert.equal(r?.status, "done");
+    const said = readFileSync(r!.session!, "utf8");
+    assert.doesNotMatch(said, /ABOUTMARK/);
+    assert.match(said, /holds notes kept across projects, which aren't sent to GitHub Copilot/);
+    assert.match(said, /weren't looked through: a project here is confidential/);
+    const told = events.filter((e) => e.type === "notice" && /works without/.test(e.text));
+    assert.equal(told.length, 1);
+    assert.match(told[0].text, /is on GitHub Copilot's CLI, which can't be approved for confidential work/);
+  } finally { removeProject(secret.id); }
+  // With no confidential project the same run reads it, as before.
+  events.length = 0;
+  fake({ steps });
+  const r = await runDirect("scout", "Look around.");
+  assert.match(readFileSync(r!.session!, "utf8"), /ABOUTMARK/);
+  assert.equal(events.filter((e) => e.type === "notice" && /works without/.test(e.text)).length, 0);
+});
+
 test("Auto only considers a runner's models you added, at no dollar cost on its sign-in", async () => {
   fake({ models: ["gpt-x", "claude-y"] });
   setRunnerSettings("copilot", { on: true });

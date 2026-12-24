@@ -90,7 +90,7 @@ export async function modelGuide(now = new Date()): Promise<string> {
   const about = (name: string) => {
     const p = providers.find((x) => x.name === name);
     if (!p) return `Used by default. Prices are this outpost's own, the ones its cost estimates use.`;
-    return `${p.approved ? "You've approved it for confidential projects." : "Not approved for confidential projects: a project marked confidential is never sent to it."} ${p.privacy} ` +
+    return `${p.approved ? "You've approved it for confidential projects." : "Not approved for confidential projects: a project marked confidential is never sent to it, and while one is, neither are the notes kept across projects."} ${p.privacy} ` +
       (p.id === "deepseek"
         ? `Its prices below are DeepSeek's listed ones, the ones this outpost's cost estimates use. Speed and fit are a rule of thumb.`
         : p.id === "openai"

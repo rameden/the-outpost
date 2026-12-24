@@ -62,7 +62,7 @@ function Provider({ p, refresh, away, label = p.name }: { p: ModelProvider; refr
             onChange={(ev) => { setError(""); api("/api/providers/approve", { id: p.id, on: ev.target.checked }).then(refresh, (e) => setError(errorText(e))); }} />
           <SettingsNote>{p.approved
             ? `Projects marked confidential (web: careful or off) may be sent to ${p.name}. This is your say-so: the ${w("camp")} can't check your agreement with them. While "Review with a different provider" is on (Limits & budget), ${p.name} may also stand in as the reviewer: it's sent the diff and bills you for that review.`
-            : `Until you tick this, a project marked confidential is never sent to ${p.name}, and it never stands in as the reviewer of the ${w("crew")}'s changes.`}</SettingsNote>
+            : `Until you tick this, a project marked confidential is never sent to ${p.name}, and it never stands in as the reviewer of the ${w("crew")}'s changes. While any project is confidential, ${an("crew")} member on ${p.name} also works without the notes kept across projects: its memory, the note about you and the wiki.`}</SettingsNote>
         </>
       )}
       {p.connected ? (
@@ -308,7 +308,7 @@ export function ModelsPage({ S, refresh, plan, locked }: { S: CampState; refresh
           </>} />
         <SettingsListRow fold title="What to know" note="Confidential projects, web search, costs and limits">
           <ul className="pc-provnotes">
-          <li><b>Confidential projects stay with Claude unless you approve a provider.</b> In a project whose web setting is "careful" or "off", {an("crew")} member set to another provider's model won't run, and that project's small jobs go to Claude whatever you chose{other ? " above" : ""}. Ticking "approved for confidential projects" in a key's panel lifts that for that provider only.</li>
+          <li><b>Confidential projects stay with Claude unless you approve a provider.</b> In a project whose web setting is "careful" or "off", {an("crew")} member set to another provider's model won't run, and that project's small jobs go to Claude whatever you chose{other ? " above" : ""}. While any project is confidential, the notes kept across projects (a {w("crew")} member's memory, the note about you, the wiki) aren't sent to another provider either, in any project: {an("crew")} member on one works from the project's own notes and your rules, and its run says so. Ticking "approved for confidential projects" in a key's panel lifts all of that for that provider only.</li>
           <li><b>These models don't have Claude's web search or fetch.</b> {cap(an("crew"))} member running on one works from files and the tools the {w("camp")} gives it.</li>
           <li><b>Long, many-step work is where they struggle.</b> Planning and editing code depend on calling tools reliably over many turns. Summaries, lookups and reviews are a better fit.</li>
           <li><b>Only DeepSeek's and OpenAI's costs are estimated.</b> DeepSeek's is counted at its listed peak-hour prices; off-peak is half that, so the estimate runs high. OpenAI's are counted at its listed standard prices; one it hasn't listed yet is counted at the dearest, which runs high. The {w("camp")} doesn't know the others' prices, so their usage counts as $0 and no budget can stop a run on one, until you say what it costs under Prices you've set. OpenRouter's free models count as $0 already. Free tiers also limit how many requests you can make a minute.</li>

@@ -21,7 +21,7 @@ import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
 import { SANDBOX_NEEDS, childEnv, gitLook, gitRepoSettingsSync, gitSafeEnv, githubTokenLetThrough, hiddenFolder, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
-import { OFF_LINE, webAccess, webOff, type WebAccess } from "../services/run/webaccess.service.js";
+import { HELD_WHY, notesHeldFrom, OFF_LINE, webAccess, webOff, type WebAccess } from "../services/run/webaccess.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
 import { otherCampOf } from "../services/outposts/camps.service.js";
@@ -230,6 +230,15 @@ function attachedOutside(abs: string): string | undefined {
   return undefined;
 }
 
+// The notes kept across projects, as files: the wiki, the note about you, what's waiting to be kept
+// in them or was recalled from them, and an agent's own memory, each with its archive and backups.
+// A run on a provider they aren't sent to doesn't read them (webaccess.service.ts, notesHeldFrom):
+// not with a file tool (campRules) and not from a sandboxed command (sandboxUnreadable).
+const SHARED_NOTE_FILES = ["about-you", "memory-proposals", "memory-dismissed", "recall-log"];
+const sharedNote = (parts: string[], self?: string): boolean =>
+  parts[0] === CAMP && (parts[1] === "wiki" || SHARED_NOTE_FILES.some((f) => parts[1]?.startsWith(`${f}.`))
+    || (parts[1] === "agents" && !!self && parts[2] === self && !!parts[3]?.startsWith("memory.")));
+
 // The camp's own rules for one place inside the camp folder. Throws when `abs` isn't allowed.
 // `path` is how the agent named it (for the message).
 function campRules(abs: string, path: string, mode: "read" | "write", self?: string): void {
@@ -260,6 +269,11 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   if (mode === "write" && parts.includes(".outpost")) throw new Error(`${path} is a repository's own Outpost settings (.outpost/), which file tools don't change. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isClaudeSettings(parts)) throw new Error(`${path} is a repository's Claude Code settings, whose hooks the ${w("camp")} runs once they're trusted, so file tools don't change it. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isOwnCode(abs) && !selfEditAllowed()) throw new Error(ownCodeRefusal(path, self));
+
+  if (mode === "read" && sharedNote(parts, self)) {
+    const name = notesHeldFrom();
+    if (name) throw new Error(`${path} holds notes kept across projects, which aren't sent to ${name}: ${HELD_WHY(name)}. Work from this project's notes and files, and say what you needed.`);
+  }
 
   // camp/agents/<owner>/<area>/...
   if (top === CAMP && parts[1] === "agents" && parts[2]) {
@@ -688,8 +702,11 @@ function sandboxUnreadable(self?: string): string[] {
   const run = currentExpeditionId();
   const hidden = [...PRIVATE_CAMP_FILES, ...PRIVATE_CAMP_DIRS, ...others].filter((name) => !run || name !== "procs").map((name) => resolve(camp, campDir(name)));
   if (run) hidden.push(...list(procs).filter((name) => name !== procsRunFolder(run)).map((name) => resolve(procs, name)));
+  // (The notes kept across projects, when they're held from this run's provider: the ones there now.)
+  if (notesHeldFrom()) hidden.push(resolve(camp, campDir("wiki")), ...list(resolve(camp, CAMP)).filter((name) => sharedNote([CAMP, name])).map((name) => resolve(camp, CAMP, name)));
   const agents = resolve(camp, agentsDir());
   if (!self || !list(agents).includes(self)) return [...hidden, agents];
+  if (notesHeldFrom()) hidden.push(...list(resolve(agents, self)).filter((area) => sharedNote([CAMP, "agents", self, area], self)).map((area) => resolve(agents, self, area)));
   for (const owner of list(agents)) {
     if (owner === self) continue;
     const theirs = resolve(agents, owner);
