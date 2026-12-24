@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ownMarks } from "../stores/marks.store.ts";
 import { api } from "../services/api.service.ts";
 import type { CampState } from "../types/camp.ts";
 
@@ -35,6 +36,7 @@ export function useCampState(records = false) {
       loaded.current = true;
       historySeen.current = next.historyVersion;
       finishedSeen.current = next.finishedVersion;
+      if (next.characters) ownMarks(next.characters); // the drawings of the members you added, before anything draws them
       // A light answer leaves the records out (undefined): keep the ones already here.
       setS((was) => (was && !full ? { ...was, ...Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)) } as CampState : next));
     } catch (e) {

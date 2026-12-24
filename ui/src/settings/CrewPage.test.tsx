@@ -120,3 +120,27 @@ test("a change to May send helpers that fails says so", async () => {
   await vi.waitFor(() => expect(told).toEqual(["The roster couldn't be saved."]));
   off();
 });
+
+test("the list names each model by its title, and someone added from under it is the one shown next", async () => {
+  const onAdd = vi.fn(), onEdit = vi.fn();
+  const crew = [member("quartermaster", "Quartermaster", { model: "auto:balanced", effort: "default" }), member("scout", "Scout", { model: "openai:gpt-6.2-astra-healthcare", effort: "high" }),
+    member("scribe", "Scribe", { model: "gemini:gemini-4-neon", effort: "default" })];
+  const view = (characters: unknown[]) => <Settings S={{ ...camp(), characters } as unknown as CampState} section="crew" setSection={() => {}} refresh={() => {}} onAttachLink={() => {}} onClose={() => {}} onAddCrew={onAdd} onEditCrew={onEdit} />;
+  const { rerender } = render(view(crew));
+  const rail = screen.getByRole("navigation", { name: "Crew" });
+  expect(within(rail).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+    "Quartermaster: Auto · Balanced, 40 turns", "Scout: GPT-6.2 Astra Healthcare · high, 40 turns", "Scribe: Gemini 4 Neon, 40 turns", null,
+  ]);
+  expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull(); // the camp's own aren't yours to change
+  await screen.findByText("Calm.");
+
+  await act(async () => { fireEvent.click(within(rail).getByRole("button", { name: "Add a crew member" })); });
+  expect(onAdd).toHaveBeenCalledTimes(1);
+  // They're on the crew when the state comes round again: theirs is the page shown, with Edit on it.
+  const clerk = member("clerk", "Clerk", { custom: true, role: "Changelogs." });
+  await act(async () => { rerender(view([...crew, clerk])); });
+  expect(screen.getByRole("region", { name: "Clerk" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Edit Clerk" }));
+  expect(onEdit).toHaveBeenCalledWith(clerk);
+  await screen.findAllByText("Calm.");
+});

@@ -11,7 +11,7 @@ import type { ActivityTab } from "../feed/conversation.ts";
 import { OwnerModels } from "./OwnerModels.tsx";
 import { VoicePage } from "./VoicePage.tsx";
 import { VelocityPage } from "./VelocityPage.tsx";
-import type { CampState, Link } from "../types/camp.ts";
+import type { CampState, Character, Link } from "../types/camp.ts";
 import { SettingsFrame } from "../parts/parts.tsx";
 import { VelocitySpot } from "../velocity/spot.tsx";
 import { SkillImport } from "./SkillImport.tsx";
@@ -35,11 +35,13 @@ import "../styles/memory-view.css";
 export { isSettingsSection, type SettingsSection } from "./sections.ts";
 
 // ---------- The page ----------
-export function Settings({ S, section, setSection, refresh, onAttachLink, onClose, onOpenActivity }: {
+export function Settings({ S, section, setSection, refresh, onAttachLink, onClose, onOpenActivity, onAddCrew, onEditCrew }: {
   S: CampState | null; section: SettingsSection; setSection: (s: SettingsSection) => void; refresh: () => void;
   onAttachLink: (link: Link) => void; onClose: () => void;
   // Ways out of Settings to the pages its lines point at: a tab of Activity (the inbox, scheduled jobs), and Memory.
   onOpenActivity?: (tab: ActivityTab) => void; // out of Settings to an Activity tab: the Inbox, Scheduled jobs
+  // The crew dialog, over Settings: for someone new, or to change one you added (Settings → Crew).
+  onAddCrew?: () => void; onEditCrew?: (c: Character) => void;
 }) {
   // The frame is on the page's one modal stack (parts.tsx's useModal hands off to hooks/useModal): Escape
   // closes a menu, a dialog or a question on top first, Tab stays inside, and focus goes back on close.
@@ -52,7 +54,7 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "appearance" ? <Appearance S={S} refresh={refresh} />
             : section === "notifications" ? <Notifications />
             : section === "devices" ? <><OtherDevices S={S} /><Uploads S={S} refresh={refresh} /></>
-            : section === "crew" ? <Crew S={S} refresh={refresh} />
+            : section === "crew" ? <Crew S={S} refresh={refresh} onAdd={onAddCrew} onEdit={onEditCrew} />
             : section === "approvals" ? <Approvals S={S} refresh={refresh} />
             : section === "limits" ? <Limits S={S} refresh={refresh} onOpenModels={() => setSection("models")} />
             : section === "terminal" ? <TerminalActions S={S} refresh={refresh} />
