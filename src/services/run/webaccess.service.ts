@@ -14,7 +14,9 @@
 // counts as Off, so does being asked from outside any run (which can't say whose project it's for),
 // and an unattended run that nothing says who started counts as a trigger's.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getProject, history } from "../projects/conversations.service.js";
+import { providerApproved } from "../outposts/settings.service.js";
 import { currentProjectId, currentStarter, inRun, maybeUnattended } from "./context.service.js";
 import { crewRefusalAt, crewRoute, isLoopback, isLocalPage, type CrewRoute } from "../browser/address.service.js";
 
@@ -40,6 +42,26 @@ export function strictestWith(project: string | undefined): string | undefined {
   if (isConfidential(webAccessOf(project))) return project;
   return history().projects.find((p) => isConfidential(webAccessOf(p.id)))?.id ?? project;
 }
+
+// ---------- Notes kept across projects ----------
+// A crew member's memory, the note about you and the wiki belong to no one project, and a line in
+// them doesn't say where it was learned. So they go where the strictest project's text may
+// (strictestWith): to Claude, and to a provider you've approved for confidential projects
+// (Settings → Models). While any project is confidential, a run on any other provider, or on a
+// runner's CLI, works without them: they're left out of its prompt (agent.service.ts), and recall
+// (recall.service.ts), the file tools and a sandboxed command (tools.tool.ts) don't hand them over.
+// provider: who the model belongs to ("groq", a runner's id); nothing or "anthropic" for a Claude model.
+export const sharedHeldFrom = (provider: string | undefined, project: string | undefined = currentProjectId()): boolean =>
+  !!provider && provider !== "anthropic" && isConfidential(webAccessOf(strictestWith(project))) && !providerApproved(provider);
+// The run that's asking: the name of whoever its model of the moment belongs to, when the notes are
+// held from them. The run keeps it (under Auto the model can change from one request to the next),
+// and its tools read it, whichever way they're called: a CLI's calls come back inside the run too.
+export type NotesHeld = { from: string | null };
+const notesOf = new AsyncLocalStorage<NotesHeld>();
+export const withNotes = <T>(held: NotesHeld, fn: () => Promise<T>): Promise<T> => notesOf.run(held, fn);
+export const notesHeldFrom = (): string | null => notesOf.getStore()?.from ?? null;
+// Why, in the words a crew member is told it in. One sentence, so a tool's refusal can end with it.
+export const HELD_WHY = (name: string) => `a project here is confidential, and ${name} isn't approved for confidential work`;
 
 // Every tool that can reach past this machine, and what Off does to it. A tool that isn't here
 // reaches nothing (webaccess.service.test.ts holds the crew's whole kit to that).

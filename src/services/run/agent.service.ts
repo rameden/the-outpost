@@ -27,7 +27,7 @@ import { NOT_RUN_STOPPED } from "../../providers/camptools.provider.js";
 import type { CliFailure, CliResult, CliRun } from "../../providers/clirun.provider.js";
 import { retryAfterMs } from "../../utils/retryafter.js";
 import { ProviderError, maySend, otherModel, providerChat } from "../../providers/providers.provider.js";
-import { forgetRunnerProbes, runAcp, runnerModel, type RunnerId } from "../../providers/acp.provider.js";
+import { forgetRunnerProbes, runAcp, runnerConfig, runnerModel, type RunnerId } from "../../providers/acp.provider.js";
 import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient, refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { compactionPoint, contextWindow } from "../../providers/windows.provider.js";
@@ -54,7 +54,7 @@ import { NOTES_MAX, leftOutBlock, projectNotesBlock, projectRememberFor, project
 import { keeper } from "../memory/keeping.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
-import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, isConfidential, webAccess } from "./webaccess.service.js";
+import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, HELD_WHY, isConfidential, sharedHeldFrom, webAccess, withNotes, type NotesHeld } from "./webaccess.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
@@ -336,6 +336,16 @@ export function systemParts(b: Partial<Record<BlockKey, Part | (() => Part)>>, p
   };
 }
 
+// What a run is told in place of the notes kept across projects, when they're held from whoever its
+// model belongs to (webaccess.service.ts): what it's without, why, and what to do about it. A plain
+// chat has only the note about you to be without.
+export const heldNotesBlock = (name: string, plain = false): string => plain
+  ? `## About the user\nNot loaded for this chat: ${HELD_WHY(name)}, so the note about the user isn't sent to it.`
+  : "## Notes kept across projects (not loaded for this run)\n" +
+    `Your memory, the note about the user and the ${w("camp")} wiki aren't sent to ${name}: ${HELD_WHY(name)}. They're not in this prompt, and recall and the file tools leave them out. ` +
+    "Work from this project's notes, its files and what the user says. remember still saves a note for later runs. " +
+    "If the task needs something those notes would have held, say so in your reply rather than guess.";
+
 // The crew members a request @mentions, by name, other than the one running it (for Auto: a lead
 // asked to send work to someone is handing it over).
 const othersMentioned = (text: string, me: CrewId) => mentionedCrewAll(text).filter((c) => c.id !== me).map((c) => c.name);
@@ -432,29 +442,62 @@ export async function runAgent(
   const rules = rulesBlock(rulePlaces);
   const rulesGiven = rulesIn(rulePlaces).map((r) => ({ id: r.id, text: r.text })); // scored after the run (rulehealth.service.ts)
   const left = (max: number, used: number) => Math.max(0, max - used);
-  const { steady, moving: movingRest } = systemParts({
+  // The notes kept across projects (this crew member's memory, the note about you, the wiki) go where
+  // the strictest project's text may (webaccess.service.ts, sharedHeldFrom). Whose a model is, by the
+  // name you know them by, when the notes are held from them; null when it gets them. Asked once
+  // for each model this run meets, so the run's prompt doesn't change under it.
+  const heldBy = new Map<string, string | null>();
+  const heldFrom = (m: string): string | null => {
+    if (!heldBy.has(m)) {
+      const o = otherModel(m), r = o ? null : runnerModel(m);
+      const who = o ? { id: o.provider, name: o.name } : r ? { id: r.runner, name: runnerConfig(r.runner)?.name ?? r.runner } : null;
+      heldBy.set(m, who && sharedHeldFrom(who.id) ? who.name : null);
+    }
+    return heldBy.get(m)!;
+  };
+  // Each block is made once, whichever form of the prompt asks for it first.
+  const once = <T,>(fn: () => T) => { let got: { v: T } | undefined; return () => (got ??= { v: fn() }).v; };
+  const shared = {
     outpost: outpostBlock(),
     instructions: projectInstructions(),
     links: linksBlock(), // the folders only: which worktree and branch this run is on moves (worktreeBlock)
-    wiki: wikiIndex,
     rules: rules.text,
     style: adhdRepliesOn() && ADHD_STYLE, // Settings → General, or /adhd: here, so switching it leaves the fixed part cached
-    project: () => projectSteadyBlock(spec.id), // steady project header, description, survey brief and pinned files/links
+    project: once(() => projectSteadyBlock(spec.id)), // steady project header, description, survey brief and pinned files/links
     fits: fits.text,
     worktrees: worktreeBlock(),
     codemap,
+    projectNotes: once(() => projectNotesBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project))),
+    leftOut: leftOutBlock(),
+    feedback: once(() => feedbackBlock(spec.id, currentProjectId())),
+    extra: opts.extraSystem,
+  };
+  // With the notes, as every run on Claude or a provider you've approved has it.
+  const withNotesParts = once(() => systemParts({
+    ...shared,
+    wiki: wikiIndex,
     continuity: () => continuityBlock(spec.id, taskText, meaning, left(MEMORY_MAX_CHARS, rules.room.agent)),
     about: aboutBlock(taskText, meaning, aboutRoom(rules.room.camp)), // never under ABOUT_FLOOR, however many camp rules
-    projectNotes: () => projectNotesBlock(spec.id, undefined, taskText, meaning, left(NOTES_MAX, rules.room.project)),
-    leftOut: leftOutBlock(),
-    feedback: () => feedbackBlock(spec.id, currentProjectId()),
-    extra: opts.extraSystem,
-  }, opts.plain);
+  }, opts.plain));
+  // Without them: no wiki index, no memory, and where the note about you would be, why.
+  const heldParts = new Map<string, { steady: string; moving: string }>();
+  const partsFor = (m: string): { steady: string; moving: string } => {
+    const name = heldFrom(m);
+    if (!name) return withNotesParts();
+    if (!heldParts.has(name)) heldParts.set(name, systemParts({
+      ...shared,
+      continuity: () => continuityBlock(spec.id, taskText, meaning, 0, true),
+      about: heldNotesBlock(name, !!opts.plain),
+    }, opts.plain));
+    return heldParts.get(name)!;
+  };
   // What's said about models names the one answering, so it's worked out for each route. It goes
   // last: an Auto route switch only invalidates that trailing piece, not the rest of the moving part.
   const without: string[] = []; // the connectors this run started without, and why (filled in below, with the tools)
-  const movingFor = (m: string) => parts([movingRest, withoutBlock(without), modelsBlock(m)]);
-  const systemFor = (m: string) => parts([fixed, steady, movingFor(m)]); // as one text, for the runtimes that take it that way (their prefix caching gains from the same order)
+  if (!(choice.kind === "manual" && heldFrom(model))) withNotesParts(); // read here, as a run's memory always was (a run pinned to a model they're held from never reads them)
+  const steadyFor = (m: string) => partsFor(m).steady;
+  const movingFor = (m: string) => parts([partsFor(m).moving, withoutBlock(without), modelsBlock(m)]);
+  const systemFor = (m: string) => parts([fixed, steadyFor(m), movingFor(m)]); // as one text, for the runtimes that take it that way (their prefix caching gains from the same order)
 
   // The character's own tools plus any MCP connectors assigned to it (camp/mcp.json).
   // In a project, the crew can keep notes about it; a project can also turn the web tools off.
@@ -525,7 +568,7 @@ export async function runAgent(
   const trace = startTrace({ run: runId, agent: spec.id, expedition: currentExpeditionId(), quest: currentQuestId(), thread, project: currentProjectId(),
     source: opts.source ?? "user", commit, skills: skillsHash, model, effort, depth: opts.depth ?? 0,
     ...(opts.plain ? { plain: true } : {}), ...(restored ? { resumed: true } : {}), ...(prior ? { sentBack: true } : {}), ...(map ? { codemap: map.note } : {}) }, startedAt);
-  const sentTo = (m: string) => trace.sent(m, () => ({ fixed, steady, moving: movingFor(m), tools: defsFor(m) }));
+  const sentTo = (m: string) => trace.sent(m, () => ({ fixed, steady: steadyFor(m), moving: movingFor(m), tools: defsFor(m) }));
   const ccReplies = new Map<string, { model?: string; stop?: string | null; usage: Usage }>(); // on the subscription: each reply's tokens, for the trace
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let stepUsd = 0;        // how much of what it cost was for prompts past their model's price step
@@ -621,13 +664,27 @@ export async function runAgent(
   const syncSize = () => sizer.setFixed(systemFor(model), defs);
   const reqTokens = () => { syncSize(); return sizer.tokens(); };
   const confidential = isConfidential(webAccess());
+  // Whether the notes kept across projects are held from the model of the moment: what this run's
+  // tools go by (webaccess.service.ts, notesHeldFrom), and said to you once for each provider it
+  // happens with. (Not in a confidential project: there such a model doesn't run at all, and says so.)
+  const notes: NotesHeld = { from: null };
+  const toldHeld = new Set<string>();
+  const noteHeld = (m: string) => {
+    const name = (notes.from = heldFrom(m));
+    if (!name || confidential || toldHeld.has(name)) return;
+    toldHeld.add(name);
+    const lacks = opts.plain ? "the note about you" : "its memory, the note about you and the wiki", back = opts.plain ? "it" : "them";
+    notice(otherModel(m)
+      ? `${spec.name} is on ${name}, which isn't approved for confidential work, so while a project here is confidential it works without ${lacks}. To give ${back} back, approve ${name} for confidential projects (Settings → Models) or put ${spec.name} on a Claude model.`
+      : `${spec.name} is on ${name}'s CLI, which can't be approved for confidential work, so while a project here is confidential it works without ${lacks}. To give ${back} back, put ${spec.name} on a Claude model or on a provider you've approved.`);
+  };
   let router: TaskRouter | null = null;
   const pinnedChecks = new Verification(); // a pinned model's run: whether it checked its own work (Auto's router keeps its own)
   let compactedAt = 0; // the size it was left at last time, so a transcript that can't shrink isn't tried every turn
   // How many tokens the provider counts for each one estimated, from the last reply. Only ever more than
   // one: it can count fewer because it cleared old tool results, which says nothing about the estimate.
   let counted = 1;
-  const applyRoute = (r: Route) => { const was = model; model = r.model; effort = r.effort; other = otherModel(model); defs = defsFor(model); compactedAt = 0; if (r.model !== was) counted = 1; syncSize(); };
+  const applyRoute = (r: Route) => { const was = model; model = r.model; effort = r.effort; other = otherModel(model); defs = defsFor(model); compactedAt = 0; if (r.model !== was) counted = 1; noteHeld(model); syncSize(); };
   const announce = (d: Extract<Decision, { kind: "selected" }>, switched: boolean) =>
     emit({ type: "route", ...me, model: d.primary.model, ...(d.primary.effort ? { effort: d.primary.effort } : {}), choice: autoMode(router!.mode), trigger: d.trigger, reason: d.reason, switched });
   // Look again (a trigger fired, or the route can't take the next request). Waits, cancellably,
@@ -834,7 +891,7 @@ export async function runAgent(
       return providerChat({ provider: other.provider, model: other.model, system: systemFor(model), messages: outgoing as any, tools: defs, maxTokens: MAX_TOKENS, signal,
         ...(effort ? { effort } : {}), ...(onDelta ? { onDelta } : {}) });
     }
-    const moving = movingFor(model);
+    const steady = steadyFor(model), moving = movingFor(model);
     const stream = anthropicClient().beta.messages.stream({
       model,
       max_tokens: MAX_TOKENS,
@@ -1377,7 +1434,8 @@ export async function runAgent(
     // transcript is let go of (nothing holds it), and so is the run.
     journal?.begin();
     saveRun();
-    const r = await work();
+    if (!router) noteHeld(model); // (Auto says so as it picks each route)
+    const r = await withNotes(notes, work);
     close(r);
     settle(r);
     return r;
