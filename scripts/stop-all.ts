@@ -19,7 +19,7 @@ import { outposts } from "./outpost.ts";
 
 const dryRun = process.argv.includes("--dry-run");
 const WAIT_MS = 10_000;
-const APP_WAIT_MS = 25_000; // the app gives its chart 20s to stop its outposts (STOP_WAIT, desktop/main.ts)
+const APP_WAIT_MS = 25_000; // the app gives its chart 20s to stop its outposts (STOP_WAIT, desktop/keeping.ts)
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 

@@ -77,7 +77,7 @@ import { sayingNow, startingBackground, startingPage, STARTING_SIZE } from "./st
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { noNode, nodeRun } from "./node.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
-import { afterKept, asksAgain, asksToKeep, keepChart, ownToStop, stopOwn, type Kept } from "./keeping.ts";
+import { afterKept, asksAgain, asksToKeep, keepChart, ownToStop, stopOwn, waitsOut, STILL_STOPPING, STOP_WAIT, type Kept } from "./keeping.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { askWithKey } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
@@ -111,7 +111,6 @@ const AGAIN_FLAG = "--restarted";
 const AGAIN = process.argv.includes(AGAIN_FLAG);
 // The app's arguments for starting itself again, without the flags it adds itself and with `add`.
 const again = (...add: string[]) => argsAgain(process.argv.slice(1), [AGAIN_FLAG, REBUILT_FLAG], add);
-const STOP_WAIT = 20_000;    // how long a quit waits for the chart to stop its outposts before it goes ahead without it
 const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
 const DRAWN_WAIT = 10_000;   // a window whose page never draws is shown anyway after this long
@@ -384,8 +383,9 @@ async function shareWords(to: Session) {
 // whether it's another machine's. Until there's an answer, the waiting window: in remote mode while
 // nothing answers (the tunnel started, given its alias), and in either while something else has the
 // port. It goes by the setting as it was when the port was looked at: switched during the look, or
-// while the window says goodbye, it looks again.
-async function findChart(): Promise<{ plan: Exclude<ChartPlan, "wait">; found: Found; afar: boolean }> {
+// while the window says goodbye, it looks again. `stopping`: the chart here was found closing
+// (takeOver), so as long as it says it still is, that's waited out too.
+async function findChart(stopping = false): Promise<{ plan: Exclude<ChartPlan, "wait">; found: Found; afar: boolean }> {
   let before: string | null = null; // what was being waited for at the last look
   try {
     for (;;) {
@@ -393,9 +393,12 @@ async function findChart(): Promise<{ plan: Exclude<ChartPlan, "wait">; found: F
       const r = remote;
       const found = await lookAtPort();
       if (remote.on !== r.on) continue;
-      const plan = chartPlan(r, found);
+      let plan = chartPlan(r, found);
+      const closing = stopping && !r.on && plan === "open" && await takeOver(found, stopping) === "closing";
+      if (remote.on !== r.on) continue;
+      if (closing) plan = "wait";
       if (plan === "wait") {
-        const held = heldBy(r, found, HUB);
+        const held = closing ? STILL_STOPPING : heldBy(r, found, HUB);
         const line = held?.line ?? waitingLine(r);
         if (held) { trouble = held.detail; void stopTunnel(); } // (a tunnel could only fail while the port is held)
         else if (before !== line) trouble = ""; // (not at each look: ssh's own complaint stays)
@@ -1045,31 +1048,32 @@ function chartKeyHere(): string | null {
 
 // A chart found already up on this machine: ask to keep it (keeping.ts). It says yes only if it's
 // this checkout's own (it answers a proof of the key in this checkout's file), was started for
-// the app, and that app has gone; then it's the app's from here on, as one it started is. Whether
-// it did. A miss isn't the end of it: while the app's windows are on a chart that isn't its own it
-// asks again each time it looks at the chart (watchChart), unless the chart said it never would,
-// or nothing that holds the key has answered a few times running (asksAgain). What it's told is
-// logged when it changes. Never asked of a chart that came through remote mode (it's another
-// machine's), or of one whose page says it isn't this checkout's (`found`, from the look just taken).
+// the app, and that app has gone; then it's the app's from here on, as one it started is. Says
+// whether it did, or that the chart is closing (keeping.ts waitsOut; `stopping`, it had said so). A
+// miss isn't the end of it: while the app's windows are on a chart that isn't its own it asks again
+// each time it looks at the chart (watchChart), unless the chart said it never would, or nothing
+// that holds the key has answered a few times running (asksAgain). What it's told is logged when it
+// changes. Never asked of a chart that came through remote mode (it's another machine's), or of one
+// whose page says it isn't this checkout's (`found`, from the look just taken).
 const keepAsk = { again: true, missed: 0, going: false, said: "" };
-async function takeOver(found: Found): Promise<boolean> {
+async function takeOver(found: Found, stopping = false): Promise<"kept" | "closing" | null> {
   const key = chartKeyHere();
-  if (keepAsk.going || !keepAsk.again || ownChart() || !asksToKeep({ remote: remote.on || fromAfar, key: !!key, found }) || !key) return false;
+  if (keepAsk.going || !keepAsk.again || ownChart() || !asksToKeep({ remote: remote.on || fromAfar, key: !!key, found }) || !key) return null;
   keepAsk.going = true;
   const a = await keepChart({ port: HUB, key, header: CHART_PROOF, timeoutMs: ANSWER_WAIT, ended: (how) => void keptEnded(how) });
   keepAsk.going = false;
   keepAsk.missed = "down" in a ? keepAsk.missed + 1 : 0;
-  keepAsk.again = asksAgain(a, keepAsk.missed);
+  keepAsk.again = asksAgain(a, keepAsk.missed, stopping && found === "ours");
   if ("kept" in a && a.kept.open()) {
     kept = a.kept;
     keepAsk.said = "";
     log?.say(`The star chart on port ${HUB} was started for the app by one that has gone: this app keeps it now, stops it when it quits and starts again when it restarts. What it prints has nowhere to go, so it isn't here.`);
-    return true;
+    return "kept";
   }
   const no = "refused" in a ? a.refused : "";
   if (no && no !== keepAsk.said) log?.say(`The star chart on port ${HUB} isn't taken over: ${no}`);
   keepAsk.said = no;
-  return false;
+  return waitsOut(a, stopping) ? "closing" : null;
 }
 
 // The chart the app took over has closed its answer: it has gone, or (never seen) only the answer
@@ -1211,20 +1215,24 @@ if (!app.requestSingleInstanceLock()) {
     setMenus();
     app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
 
-    // Up already: opened, its session settled with it, before anything else is waited for. Not up:
-    // started here, or in remote mode waited for (findChart).
-    const { plan, found, afar } = await findChart();
-    if (plan === "open") {
-      chartUrl = `http://localhost:${HUB}/`;
-      fromAfar = afar;
-      openedOn = found;
-      settleSession();
-      log.say(afar
-        ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
-        : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
-      // One on this machine that was an app's, and whose app has gone, becomes this app's (takeOver says).
-      await takeOver(found);
-    } else {
+    // Up already: opened, once it has answered whether it's this app's to keep (takeOver). Not up:
+    // started here, or in remote mode waited for (findChart). Up but closing: waited out, and then
+    // it's as if it had never been up. No window opens on a chart before that's settled, however
+    // it's asked for: openChart has no address until then.
+    for (let stopping = false; ; stopping = true) {
+      const { plan, found, afar } = await findChart(stopping);
+      if (plan === "open") {
+        fromAfar = afar;
+        openedOn = found;
+        // One on this machine that was an app's, and whose app has gone, becomes this app's (takeOver says).
+        if (await takeOver(found, stopping) === "closing") { openedOn = null; continue; }
+        chartUrl = `http://localhost:${HUB}/`;
+        settleSession();
+        log.say(afar
+          ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
+          : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
+        break;
+      }
       const wait = startingWindow();
       try { chartUrl = await startChart(); }
       catch (e) {
@@ -1237,6 +1245,7 @@ if (!app.requestSingleInstanceLock()) {
       }
       settleSession();
       wait.destroy();
+      break;
     }
     openChart();
     watchChart();

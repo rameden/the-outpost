@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterKept, appGone, asksToKeep, asksAgain, keepLineIn, keepRefusal, keeperOf, keepingFor, ownToStop, restartRefusal, restartTold, stopKept, stopOwn, takenOver, tellsWhenGone, ASK_TRIES, type Keeping } from "./keeping.ts";
+import { afterKept, appGone, asksToKeep, asksAgain, keepLineIn, keepRefusal, keeperOf, keepingFor, ownToStop, restartRefusal, restartTold, stopKept, stopOwn, takenOver, tellsWhenGone, waitsOut, ASK_TRIES, type Keeping } from "./keeping.ts";
 
 const kind = (fifo: boolean, socket: boolean) => ({ isFIFO: () => fifo, isSocket: () => socket });
 const ORPHAN: Keeping = { keeper: "app", held: false };
@@ -68,6 +68,10 @@ test("keepRefusal: only a chart started for an app whose app has gone is taken o
   // Taken over, it's held again: a second app is told no, and when that one goes it's an orphan once more.
   const taken = takenOver(ORPHAN);
   assert.match(keepRefusal(taken, ask)?.error ?? "", /still open/);
+  // One still stopping says that, whoever kept it: a taken-over chart counts as held until it has gone.
+  assert.match(keepRefusal(taken, { ...ask, closing: true })?.error ?? "", /closing/);
+  assert.match(keepRefusal(keepingFor("terminal"), { ...ask, closing: true })?.error ?? "", /terminal/);
+  assert.match(keepRefusal(keepingFor("job"), { ...ask, closing: true })?.error ?? "", /job/);
   assert.deepEqual(appGone(taken).keeping, ORPHAN);
 });
 
@@ -173,13 +177,17 @@ test("asksAgain: a miss as the app opens is asked again, but not of a chart that
   const kept = { pid: 4321, open: () => true, drop: () => {} };
   assert.equal(asksAgain({ kept }, 0), false);
   // Not now: asked each time the app looks, for as long as that's the answer.
-  assert.equal(asksAgain({ refused: "The desktop app that keeps the star chart is still open.", never: false }, 0), true);
-  assert.equal(asksAgain({ refused: "The star chart is closing.", never: false }, 9), true);
+  assert.equal(asksAgain({ refused: "The desktop app that keeps the star chart is still open.", never: false, closing: false }, 0), true);
+  assert.equal(asksAgain({ refused: "The star chart is closing.", never: false, closing: true }, 9), true);
   // Not ever: a terminal's, a job's.
-  assert.equal(asksAgain({ refused: "The star chart was started in a terminal, and stays that terminal's.", never: true }, 0), false);
+  assert.equal(asksAgain({ refused: "The star chart was started in a terminal, and stays that terminal's.", never: true, closing: false }, 0), false);
   // Nothing that holds the key answered: a few times, then it's left alone.
   for (let missed = 1; missed < ASK_TRIES; missed++) assert.equal(asksAgain({ down: true }, missed), true);
   assert.equal(asksAgain({ down: true }, ASK_TRIES), false);
+  // Unless it's this checkout's and had said it's closing: then until it has gone, or answers.
+  assert.equal(asksAgain({ down: true }, ASK_TRIES * 10, true), true);
+  assert.equal(asksAgain({ kept }, 0, true), false);
+  assert.equal(asksAgain({ refused: "The star chart was started in a terminal, and stays that terminal's.", never: true, closing: false }, 0, true), false);
   // And the chart's own refusals say which they are.
   const ask = { here: true, proven: true, closing: false };
   assert.equal(keepRefusal(keepingFor("terminal"), ask)?.never, true);
@@ -187,4 +195,16 @@ test("asksAgain: a miss as the app opens is asked again, but not of a chart that
   assert.equal(keepRefusal(keepingFor("app"), ask)?.never, false);
   assert.equal(keepRefusal(ORPHAN, { ...ask, closing: true })?.never, false);
   assert.equal(keepRefusal(ORPHAN, { ...ask, proven: false })?.never, true);
+});
+
+test("waitsOut: a chart that says it's closing isn't opened, and any other answer is no reason to wait", () => {
+  assert.equal(waitsOut({ refused: "The star chart is closing.", never: false, closing: true }), true);
+  assert.equal(waitsOut({ refused: "The desktop app that keeps the star chart is still open.", never: false, closing: false }), false);
+  assert.equal(waitsOut({ refused: "The star chart is kept running as a job (launchd or systemd), and stays the job's.", never: true, closing: false }), false);
+  assert.equal(waitsOut({ kept: { pid: 4321, open: () => true, drop: () => {} } }), false);
+  assert.equal(waitsOut({ down: true }), false);
+  // One that had said it's closing and now doesn't answer is on its way out; one that says yes or no isn't.
+  assert.equal(waitsOut({ down: true }, true), true);
+  assert.equal(waitsOut({ kept: { pid: 4321, open: () => true, drop: () => {} } }, true), false);
+  assert.equal(waitsOut({ refused: "The desktop app that keeps the star chart is still open.", never: false, closing: false }, true), false);
 });

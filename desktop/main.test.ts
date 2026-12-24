@@ -5,7 +5,7 @@
 // (sessions.ts, remote.ts, keeping.ts, node.ts), and this is that they're gone by.
 
 import assert from "node:assert/strict";
-import { fork, type ChildProcess } from "node:child_process";
+import { fork, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -16,7 +16,9 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { startHub } from "../scripts/launch.ts";
 import type { Ask, Seen } from "./electron.fixtures.ts";
-import { KEEP_PATH } from "./keeping.ts";
+import { proofChecker, seal } from "../src/utils/keyedask.ts";
+import { ASK_TRIES, KEEP_PATH, keepChart, keepingFor, keepRefusal } from "./keeping.ts";
+import { CHART_PROOF } from "./quitting.ts";
 import { chartIdOf, keeperText, ownPartition } from "./sessions.ts";
 
 const HERE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -95,6 +97,30 @@ async function chartWith(first: string | null, slow = false) {
   return chart;
 }
 
+// This checkout's chart as it stops, for as long as the test says: its page answers, and an ask to
+// keep it is told it's closing, as the real one says it (sealed), `after` this long. `quiet`: the ask
+// is dropped instead, and only the page answers.
+async function closingChart(after = 0) {
+  const chart = { port: 0, keeps: 0, quiet: false, stop: () => { server.close(); server.closeAllConnections(); } };
+  const proven = proofChecker(() => KEY);
+  const server = http.createServer((req, res) => {
+    if (req.method !== "POST" || req.url !== KEEP_PATH) return void res.end(OURS);
+    chart.keeps++;
+    if (chart.quiet) return void res.destroy();
+    let body = "";
+    req.on("data", (d) => { body += d; });
+    req.on("end", () => {
+      const key = proven(req.headers[CHART_PROOF], { method: "POST", path: KEEP_PATH, host: req.headers.host ?? "", body });
+      const no = keepRefusal(keepingFor("app"), { here: true, proven: !!key, closing: true })!;
+      setTimeout(() => res.end(JSON.stringify(key ? seal(key, no.status, no) : no)), after);
+    });
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  chart.port = (server.address() as AddressInfo).port;
+  open.push(chart.stop);
+  return chart;
+}
+
 // The app, started on a data folder with these files in it.
 function start(port: number, files: { remote?: object; sessions?: string } = {}, more: Record<string, string> = {}) {
   const data = mkdtempSync(join(made, "data-"));
@@ -130,8 +156,8 @@ function start(port: number, files: { remote?: object; sessions?: string } = {},
   const chartSaid = () => (existsSync(join(data, "chart.jsonl")) ? readFileSync(join(data, "chart.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
   return { ask, until, quit, chartSaid, pid: child.pid, data, end: () => { child.kill("SIGKILL"); }, kept: () => (existsSync(join(data, "sessions.json")) ? readFileSync(join(data, "sessions.json"), "utf8") : null) };
 }
-const soon = async (what: string, so: () => boolean) => {
-  for (let n = 0; n < 200 && !so(); n++) await new Promise((done) => setTimeout(done, 50));
+const soon = async (what: string, so: () => boolean, seconds = 10) => {
+  for (let n = 0; n < seconds * 20 && !so(); n++) await new Promise((done) => setTimeout(done, 50));
   assert.ok(so(), `Never came: ${what}`);
 };
 const PAST_A_LOOK = 4_000; // past a look at the port (WATCH_EVERY)
@@ -254,17 +280,14 @@ test("a chart that takes longer than the app waits isn't killed: the app goes, a
 
 // ---------- Taking a chart over (keeping.ts) ----------
 
-test("while a chart found up is asked to be the app's, a window opened has the session settled before the ask", async () => {
+test("while a chart found up is asked to be the app's, opening the app again opens no window; once the ask is over there's one, in its own session", async () => {
   const chart = await chartWith(OURS, true);
   const app = start(chart.port, { sessions: keeperText("afar:op-nuc") });
   await soon("the ask", () => chart.sits === 1);
-  assert.deepEqual((await app.ask({ do: "look" })).pages, []);
-  await app.ask({ do: "dock" });
+  assert.deepEqual((await app.ask({ do: "dock" })).pages, []);
+  assert.equal(chart.sits, 1, "the ask was still waiting");
   assert.deepEqual((await app.until("the chart's window", opened)).pages.map((p) => p.session), ["persist:here"]);
-  assert.equal(chart.sits, 1, "the window came while the ask was still waiting");
-  // And once the ask has given up, there's still the one window.
-  await soon("the ask given up", () => chart.sits === 0);
-  assert.deepEqual((await app.ask({ do: "look" })).pages.map((p) => p.session), ["persist:here"]);
+  assert.equal(chart.sits, 0, "the window came once the ask had been given up");
 });
 
 test("only a chart that may be this checkout's is asked to be the app's, never with remote mode on, and it's asked again at the next look", async () => {
@@ -297,4 +320,67 @@ test("this machine's chart whose app has gone is the app's before its window ope
   assert.deepEqual(hub.keeping(), { keeper: "app", held: true });
   app.end();
   await soon("the chart seeing this app go", () => !hub.keeping().held);
+});
+
+test("a chart still stopping its outposts from before isn't opened: the app waits for it to go, and starts its own", async () => {
+  const dir = mkdtempSync(join(made, "chart-"));
+  writeFileSync(join(dir, ".chart-key"), `${KEY}\n`);
+  const slow = `process.on("SIGTERM", () => setTimeout(() => process.exit(0), 4000)); console.log("Sign in: http://localhost:4999/#k=0123abcd"); setTimeout(() => process.exit(1), 30_000);`;
+  const hub = startHub({
+    port: 0, root: dir, keyFile: join(dir, ".chart-key"), againFile: join(dir, ".chart-again.json"), log: () => {}, probe: async () => false, keeper: "app", restart: () => {},
+    spawnIt: (_o, _mode, stdio) => spawn(process.execPath, ["-e", slow], { stdio }),
+  });
+  let gone: Promise<void> | null = null;
+  open.push(() => { void (gone ?? hub.close()); });
+  const port = Number(new URL(await hub.listen()).port);
+  mkdirSync(join(dir, "slow", "camp"), { recursive: true });
+  await hub.launch({ name: "slow", dir: join(dir, "slow"), port: 47_990 });
+  // Taken over by an app that told it to stop and then went without it.
+  hub.appWent();
+  const before = await keepChart({ port, key: KEY, header: CHART_PROOF, ended: () => {} });
+  assert.ok("kept" in before);
+  let closed = false;
+  gone = hub.close().then(() => { closed = true; });
+  before.kept.drop();
+
+  const app = start(port, { sessions: keeperText("here") });
+  assert.deepEqual((await app.until("the waiting window", waits(/finish stopping/))).pages, []);
+  assert.equal(closed, false, "the chart is still up");
+  assert.deepEqual((await app.ask({ do: "dock" })).pages, [], "nor by opening the app again");
+  assert.deepEqual(app.chartSaid(), [], "nor is one started beside it");
+  const seen = await app.until("the chart's window", opened);
+  assert.equal(closed, true);
+  assert.deepEqual([seen.pages.map((p) => p.session), seen.waiting], [["default"], []]);
+  assert.equal(app.chartSaid()[0].parent, app.pid, "on a chart of the app's own");
+});
+
+test("a chart slow to say it's closing gets no window meanwhile, and the one that opens is on the app's own chart", async () => {
+  const chart = await closingChart(1_500);
+  const app = start(chart.port, { sessions: keeperText("here") });
+  await soon("the ask", () => chart.keeps === 1);
+  assert.deepEqual((await app.ask({ do: "dock" })).pages, []);
+  assert.deepEqual((await app.until("the waiting window", waits(/finish stopping/))).pages, []);
+  chart.stop();
+  assert.equal((await app.until("the chart's window", opened)).pages.length, 1);
+  assert.equal(app.chartSaid()[0].parent, app.pid);
+  // What the log says of the old one is that it was closing, never that it was opened.
+  const log = readFileSync(join(app.data, "outpost.log"), "utf8");
+  assert.match(log, /finish stopping/);
+  assert.doesNotMatch(log, /already up/);
+  assert.equal(log.match(/Pages are kept in/g)?.length, 1);
+});
+
+test("a closing chart that stops answering the ask, with its page still up, is waited out however long it takes", async () => {
+  const chart = await closingChart();
+  const app = start(chart.port, { sessions: keeperText("here") });
+  await app.until("the waiting window", waits(/finish stopping/));
+  chart.quiet = true;
+  const from = chart.keeps;
+  await soon("more asks than it gives up after", () => chart.keeps > from + ASK_TRIES, 30); // (one at each look, a couple of seconds apart)
+  const seen = await app.ask({ do: "dock" });
+  assert.deepEqual(seen.pages, []);
+  assert.ok(waits(/finish stopping/)(seen));
+  chart.stop();
+  await app.until("the chart's window", opened);
+  assert.equal(app.chartSaid()[0].parent, app.pid);
 });
