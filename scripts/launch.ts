@@ -597,7 +597,7 @@ export function startHub({
   // refused (begin's goOn), those begun are stopped with the rest. A branch being got ready is ended,
   // and waited on for a few seconds (git finishes what it's putting in place), never for longer: a job
   // kills a chart that takes too long, and the desktop app waits only so long before it quits without it
-  // (desktop/main.ts's STOP_WAIT).
+  // (STOP_WAIT in desktop/keeping.ts).
   const close = async () => {
     closing = true;
     ending.abort();
