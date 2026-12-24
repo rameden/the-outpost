@@ -169,7 +169,9 @@ const took = (s: number) => s < 90 ? `${s}s` : `${Math.round(s / 60)} min`;
 // The next step the reply offered, sent with one press: straight to whoever it's for, briefed as
 // it was written, with no turn of the lead's to read the yes first (nextstep.service.ts). Gone once
 // sent, or once the conversation has moved on (the server says so if the page hadn't caught up).
-function NextStepButton({ next }: { next: NextStepOffer }) {
+// passedOn: the offer is a crew member's you wrote to yourself, who said the request was a
+// teammate's: the button puts the same request to that teammate, in this conversation.
+function NextStepButton({ next, passedOn }: { next: NextStepOffer; passedOn?: boolean }) {
   const [state, setState] = useState<"idle" | "sending" | "gone">("idle");
   if (state === "gone") return null;
   async function send() {
@@ -185,7 +187,8 @@ function NextStepButton({ next }: { next: NextStepOffer }) {
   }
   return (
     <Button small variant="primary" disabled={state === "sending"} onClick={send}
-      title={`Send this to ${crewName(next.who)} as offered, without another turn of the ${leadName()}'s`}>
+      title={passedOn ? `Send the same request to ${crewName(next.who)}, who steps into this conversation to answer it`
+        : `Send this to ${crewName(next.who)} as offered, without another turn of the ${leadName()}'s`}>
       {state === "sending" ? "Sending…" : next.label}
     </Button>
   );
@@ -254,7 +257,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
             {rated && feedback.thumbs}
             {rated && evalForm.button}
             {!ok && <Pill tone="bad">{spaced(end.status)}</Pill>}
-            {ok && end.next && <NextStepButton key={end.next.id} next={end.next} />}
+            {ok && end.next && <NextStepButton key={end.next.id} next={end.next} passedOn={exp.source === "direct"} />}
             {/* Once: a run a later one has taken up has nothing left to resume (its own Resume is the later one's). */}
             {!ok && exp.source !== "job" && !exp.carriedOnBy && (
               <Button small variant="primary" title={`Start again from what this ${w("expedition")} had done, without redoing finished work`} disabled={resuming} onClick={resume}>Resume</Button>

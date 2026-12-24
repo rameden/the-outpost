@@ -11,7 +11,7 @@ let script: (body: any) => Reply | Promise<Reply> = () => ({ text: "ok" });
 const api = await startFakeApi((body) => script(body));
 process.env.ANTHROPIC_BASE_URL = api.url;
 
-const { runExpedition } = await import("../../src/services/run/quartermaster.service.ts");
+const { runDirect, runExpedition } = await import("../../src/services/run/quartermaster.service.ts");
 const { sendMessage } = await import("../../src/services/run/send.service.ts");
 const { recordTurn, turnOf } = await import("../../src/stores/threads.store.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
@@ -93,4 +93,40 @@ test("a step that can't be sent after all goes to the Quartermaster, who is told
   assert.equal((await sendMessage({ text: "", next: "gone-1" } as any)).status, 200);
   assert.equal((await done).status, "done");
   assert.match(told, /## The step you offered[\s\S]*nobody named nobody is on the roster now/);
+});
+
+// ---------- A crew member you wrote to yourself, who says it's a teammate's job ----------
+const ASKED = "How do you explain impulse control of a 3 year old to a 7 year old";
+
+test("a direct reply that only names a teammate offers them the same request, under the reply", async () => {
+  script = () => ({ text: "The Scribe can help you put impulse control into words a 7-year-old will understand." });
+  assert.equal((await runDirect("wizard", ASKED, "direct", undefined, undefined, "rd-a"))!.status, "done");
+  const next = turnOf("rd-a")!.next!;
+  assert.deepEqual({ ...next, id: "" }, { id: "", who: "scribe", brief: ASKED, label: "Ask the Scribe" });
+  assert.deepEqual(events.find((e) => e.type === "expedition_end").next, { id: next.id, label: "Ask the Scribe", who: "scribe" });
+});
+
+test("an answer offers nothing", async () => {
+  script = () => ({ text: "Tell them a three-year-old's brakes aren't built yet." });
+  await runDirect("wizard", ASKED, "direct", undefined, undefined, "rd-b");
+  assert.equal(turnOf("rd-b")!.next, undefined);
+  assert.equal(events.find((e) => e.type === "expedition_end").next, undefined);
+});
+
+test("pressing it puts the request to that teammate in the same conversation, once", async () => {
+  script = () => ({ text: "That's the Scribe's job." });
+  await runDirect("wizard", ASKED, "direct", undefined, undefined, "rd-c");
+  const id = turnOf("rd-c")!.next!.id;
+  api.seen.length = 0; events.length = 0;
+  script = (b) => (whoAsks(b) === "Scribe" ? { text: "Their brakes are still being built." } : { text: "Only the Scribe should be asked." });
+  const done = ended("rd-c");
+  const sent = await sendMessage({ text: "", next: id } as any);
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const end = await done;
+  assert.deepEqual([end.status, end.text], ["done", "Their brakes are still being built."]);
+  assert.deepEqual([...new Set(api.seen.map((s) => whoAsks(s.body)))], ["Scribe"], "nobody but the Scribe was asked");
+  assert.ok(JSON.stringify(api.seen[0].body.messages).includes(ASKED), "given the request as it was asked");
+  const run = turnOf(end.id)!;
+  assert.deepEqual([run.thread, run.agent, run.aside, run.carriedOut, run.task], ["rd-c", "scribe", true, id, ASKED]);
+  assert.equal((await sendMessage({ text: "", next: id } as any)).status, 409);
 });
