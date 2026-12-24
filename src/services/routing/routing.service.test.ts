@@ -328,6 +328,10 @@ test("hard requirements, one at a time: each rule names its own reason, in the o
   const deep = open("deepseek:chat");
   assert.match(exclusionOf(deep, p, snap([deep], { workspace: { confidential: true, approvedProviders: [] } }))!, /confidential/);
   assert.equal(exclusionOf(deep, p, snap([deep], { workspace: { confidential: true, approvedProviders: ["deepseek"] } })), null);
+  // A task that has had the notes kept across projects stays where they may go, in an open project too.
+  assert.match(exclusionOf(deep, p, snap([deep], { workspace: { confidential: false, approvedProviders: [], notesGiven: true } }))!, /has had the notes kept across projects/);
+  assert.equal(exclusionOf(deep, p, snap([deep], { workspace: { confidential: false, approvedProviders: ["deepseek"], notesGiven: true } })), null);
+  assert.equal(exclusionOf(sonnet, p, snap([sonnet], { workspace: { confidential: false, approvedProviders: [], notesGiven: true } })), null);
   assert.equal(exclusionOf(sonnet, p, snap([sonnet], { credentials: {} })), "not connected");
   assert.equal(exclusionOf(deep, { ...p, needs: { ...p.needs, images: true } }, snap([deep])), "can't be shown images");
   assert.equal(exclusionOf(open("groq:x", { tools: false }), p, snap([])), "can't call tools");

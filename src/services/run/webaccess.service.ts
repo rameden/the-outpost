@@ -51,8 +51,9 @@ export function strictestWith(project: string | undefined): string | undefined {
 // runner's CLI, works without them: they're left out of its prompt (agent.service.ts), and recall
 // (recall.service.ts), the file tools and a sandboxed command (tools.tool.ts) don't hand them over.
 // provider: who the model belongs to ("groq", a runner's id); nothing or "anthropic" for a Claude model.
+export const sharedHeld = (project: string | undefined = currentProjectId()): boolean => isConfidential(webAccessOf(strictestWith(project)));
 export const sharedHeldFrom = (provider: string | undefined, project: string | undefined = currentProjectId()): boolean =>
-  !!provider && provider !== "anthropic" && isConfidential(webAccessOf(strictestWith(project))) && !providerApproved(provider);
+  !!provider && provider !== "anthropic" && sharedHeld(project) && !providerApproved(provider);
 // The run that's asking: the name of whoever its model of the moment belongs to, when the notes are
 // held from them. The run keeps it (under Auto the model can change from one request to the next),
 // and its tools read it, whichever way they're called: a CLI's calls come back inside the run too.

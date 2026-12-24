@@ -170,3 +170,48 @@ test("a plain chat on a provider that isn't approved goes without the note about
   assert.match(sent, /Not loaded for this chat: a project here is confidential, and Groq isn't approved/);
   assert.match(heldNotices()[0].text, /works without the note about you/);
 });
+
+// ---------- Auto ----------
+// Auto's estimates favour the provider, so a new task starts there; every Claude route is the weaker choice.
+const autoroute = await import("../routing/autoroute.service.ts");
+const strong = { attemptSuccess: 0.99, attemptUsd: 0.0001, attemptSeconds: 2 };
+const weak = { attemptSuccess: 0.2, attemptUsd: 0.5, attemptSeconds: 200, fallbackProbability: 0.7, recoverySuccess: 0.2, recoveryUsd: 0.5 };
+const providerFirst = () => autoroute.setRoutingForTests({ estimates: new Proxy({}, { get: (_t, id) => (id === "groq:llama-fast@default" ? strong : weak) }) as any });
+const turn = (id: string, thread: string, model: string, said: string, carried: any) =>
+  withExpedition({ id, thread, model, project: open.id } as any, () => runAgent(spec() as any, said, { carried }));
+const toClaude = () => claude.seen.filter((s: any) => s.body?.messages);
+
+test("Auto: a task on a provider that isn't approved goes without the notes, and one that has had them stays where they may go", async () => {
+  providerFirst();
+  try {
+    // A new task lands on the provider, with the prompt that leaves the notes out.
+    const fresh: any = {};
+    assert.equal((await turn("auto-1", "auto-a", "auto:balanced", "Write the changelog", fresh)).status, "done");
+    assert.ok(seen.length > 0);
+    assert.deepEqual(has(JSON.stringify(seen)), { memory: false, about: false, wiki: false, note: true, rule: true });
+    assert.match(JSON.stringify(seen[0]), HELD);
+    assert.equal(heldNotices().length, 1);
+    // Sent back to that work: its transcript never had the notes, so the provider may have it again.
+    seen.length = 0;
+    assert.equal((await turn("auto-2", "auto-a", "auto:balanced", "And the date?", fresh)).status, "done");
+    assert.ok(seen.length > 0);
+    assert.equal(has(JSON.stringify(seen)).memory, false);
+
+    // A task a Claude model had first, with the notes: Auto doesn't move it to the provider.
+    const had: any = {};
+    assert.equal((await turn("auto-3", "auto-b", "claude-sonnet-5-5", "Write the changelog", had)).status, "done");
+    seen.length = 0; claude.seen.length = 0;
+    assert.equal((await turn("auto-4", "auto-b", "auto:balanced", "And the date?", had)).status, "done");
+    assert.equal(seen.length, 0, "the provider isn't sent a transcript that had the notes");
+    assert.ok(toClaude().length > 0);
+    const last = autoroute.routingLog().filter((r: any) => r.kind === "decision").at(-1) as any;
+    assert.match(JSON.stringify(last), /has had the notes kept across projects/);
+
+    // Approved for confidential projects, the provider may take it, notes and all.
+    S.setProviderApproved("groq", true);
+    seen.length = 0;
+    assert.equal((await turn("auto-5", "auto-b", "auto:balanced", "And the author?", had)).status, "done");
+    assert.ok(seen.length > 0);
+    assert.equal(has(JSON.stringify(seen[0])).memory, true);
+  } finally { S.setProviderApproved("groq", false); autoroute.setRoutingForTests(null); }
+});
