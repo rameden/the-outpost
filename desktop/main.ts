@@ -54,8 +54,8 @@
 // (what to say before a quit that would cut a run off), contextmenu.ts (what a right-click on a
 // page offers: spelling fixes, cut, copy and paste), find.ts (Edit → Find's bar), recover.ts (a
 // page that crashes or hangs), theme.ts (the title bar's light or dark), dockicon.ts (the Dock's
-// icon for the window in front), keeping.ts (who keeps the chart running, and taking over one
-// whose app has gone),
+// icon for the window in front), keeping.ts (who keeps the chart running, taking over one
+// whose app has gone, and how a quit stops it), node.ts (what the checkout's scripts are run with),
 // starting.ts (the page to look at while the chart starts), remote.ts (remote mode: whether to start
 // the chart, wait for it or open it), sessions.ts (whose storage a window has), built.ts (whether
 // this file is behind the checkout it was built from, which is looked at first: see catchUp),
@@ -75,8 +75,9 @@ import { openLog, type Log } from "./log.ts";
 import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
 import { sayingNow, startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
+import { noNode, nodeRun } from "./node.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
-import { afterKept, asksAgain, asksToKeep, keepChart, stopKept, type Kept } from "./keeping.ts";
+import { afterKept, asksAgain, asksToKeep, keepChart, ownToStop, stopOwn, type Kept } from "./keeping.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { askWithKey } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
@@ -110,7 +111,7 @@ const AGAIN_FLAG = "--restarted";
 const AGAIN = process.argv.includes(AGAIN_FLAG);
 // The app's arguments for starting itself again, without the flags it adds itself and with `add`.
 const again = (...add: string[]) => argsAgain(process.argv.slice(1), [AGAIN_FLAG, REBUILT_FLAG], add);
-const STOP_WAIT = 20_000;    // how long the chart gets to stop its outposts before it's killed
+const STOP_WAIT = 20_000;    // how long a quit waits for the chart to stop its outposts before it goes ahead without it
 const ASK_WAIT = 1_500;      // how long the chart gets to say what a quit would stop
 const PLACE_WAIT = 400;      // how long a window has to sit still before its place is written down
 const DRAWN_WAIT = 10_000;   // a window whose page never draws is shown anyway after this long
@@ -156,7 +157,7 @@ let trouble = "";
 // loaded again when the port answers once more.
 const unloaded = new Set<number>();
 let quitting = false; // the chart has been told to stop, and the quit is waiting on it
-let untold = false;   // the chart couldn't be told to stop, so the quit goes ahead without it
+let letGo = false;    // the chart couldn't be told to stop, or took too long, so the quit goes ahead without it
 let asking = false;   // the quit is waiting on what the chart would stop, or on the box that asks
 let sure = false;     // the quit needs no asking: it's been agreed to, or there's no one to ask (a signal)
 let leaving = false;  // the quit is going ahead: its windows are closing, and the Dock's icon is left as it is
@@ -943,16 +944,16 @@ const readHere = (path: string) => { try { return readFileSync(join(ROOT, path))
 
 // Build the shell again, as `npm run app` does before it starts (scripts/desktop-build.ts).
 function buildShell(): Promise<{ ok: boolean; said: string }> {
-  const tsx = join(ROOT, "node_modules", ".bin", "tsx");
-  if (!existsSync(tsx)) return Promise.resolve({ ok: false, said: `${tsx} isn't there: run npm install first.` });
+  let run: ReturnType<typeof nodeRun>;
+  try { run = nodeRun(ROOT, join("scripts", "desktop-build.ts")); } catch (e) { return Promise.resolve({ ok: false, said: (e as Error).message }); }
   return new Promise((done) => {
-    const child = spawn(tsx, [join("scripts", "desktop-build.ts")], { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(run.command, run.args, { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
     let said = "";
     const keep = (chunk: Buffer) => { said = (said + chunk.toString("utf8")).slice(-4000); };
     child.stdout?.on("data", keep);
     child.stderr?.on("data", keep);
     const late = setTimeout(() => { said += "\nIt took too long, and was stopped."; child.kill("SIGKILL"); }, BUILD_WAIT);
-    child.once("error", (e) => { clearTimeout(late); done({ ok: false, said: e.message }); });
+    child.once("error", (e) => { clearTimeout(late); done({ ok: false, said: noNode(e, process.env.PATH).message }); });
     child.once("exit", (code) => { clearTimeout(late); done({ ok: code === 0, said: said.trim() }); });
   });
 }
@@ -984,17 +985,17 @@ async function catchUp(): Promise<boolean> {
   return true;
 }
 
-// Start the chart as `npm start` does, on your own Node (tsx's own launcher finds it on the
-// PATH), and resolve with its address once it has said it. Opened from Finder the app's PATH is
-// the system's bare one, with neither your node nor claude on it, so there the chart (and through
-// it the outposts) gets your login shell's instead (desktop/shellpath.ts).
+// Start the chart as `npm start` does, on your own Node, and resolve with its address once it has
+// said it. The app's child is the chart itself, not a launcher that runs it (desktop/node.ts), so
+// what the app tells it reaches it. Opened from Finder the app's PATH is the system's bare one, with
+// neither your node nor claude on it, so there the chart (and through it the outposts) gets your
+// login shell's instead (desktop/shellpath.ts).
 // The app holds the chart's input and never writes to it or closes it: its closing, when the app
 // goes however it goes, is how the chart knows nothing would start it again (keeping.ts).
 async function startChart(): Promise<string> {
-  const tsx = join(ROOT, "node_modules", ".bin", "tsx");
-  if (!existsSync(tsx)) throw new Error(`${tsx} isn't there: run npm install first.`);
+  const run = nodeRun(ROOT, "scripts/launch.ts", ["--no-open", "--in-app", ...FLAGS]);
   await takeLoginPath();
-  const child = spawn(tsx, ["scripts/launch.ts", "--no-open", "--in-app", ...FLAGS], { cwd: ROOT, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(run.command, run.args, { cwd: ROOT, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
   child.stdin?.on("error", () => {}); // the chart went first: nothing was ever written
   chart = child;
   const tail: string[] = [];
@@ -1014,7 +1015,8 @@ async function startChart(): Promise<string> {
     };
     read(child.stdout, process.stdout);
     read(child.stderr, process.stderr);
-    child.once("error", (e) => { if (!said) fail(e); });
+    // (A chart that never started has no exit to wait for: it's nobody's from here.)
+    child.once("error", (e) => { if (child.pid === undefined) chart = null; if (!said) fail(noNode(e, process.env.PATH)); });
     child.once("exit", (code, signal) => {
       chart = null;
       const how = signal ? `was stopped (${signal})` : `exited${code ? ` with code ${code}` : ""}`;
@@ -1089,20 +1091,6 @@ async function keptEnded(how: { restarting: boolean }) {
   app.quit();
 }
 
-// The app's own chart while it's up, to stop as the app quits. The one it started is told as its
-// child, and killed (through tsx's launcher, which is what the app's child is) if it takes too long.
-// The one it took over is told by the pid it gave, while its answer is open, and never killed: taking
-// too long, it's let go of (the answer dropped), and finishes stopping its outposts by itself.
-// stop: whether it could be told.
-function chartToStop(): { up: () => boolean; stop: () => boolean; giveUp: () => void } | null {
-  const kid = chart, held = kept;
-  if (kid) {
-    const up = () => kid.exitCode === null && kid.signalCode === null;
-    return up() ? { up, stop: () => kid.kill("SIGTERM"), giveUp: () => { kid.kill("SIGKILL"); } } : null;
-  }
-  return held?.open() ? { up: held.open, stop: () => stopKept(held), giveUp: held.drop } : null;
-}
-
 // The id of this checkout's own chart (sessions.ts whoseChart): null when it has never had one,
 // undefined when its key is there and can't be read.
 function chartIdHere(): string | null | undefined {
@@ -1156,7 +1144,7 @@ async function askToQuit() {
 // app's own chart started) and open once it has gone, saying "Restarting Outpost…" while it starts.
 async function restart() {
   if (asking || quitting) return;
-  if (chartToStop()) {
+  if (ownToStop(chart, kept)) {
     asking = true;
     const warning = quitWarning(await stops(), "Restarting");
     const go = !warning || dialog.showMessageBoxSync({ type: "warning", title: "Outpost", ...warning, buttons: ["Restart", "Cancel"], defaultId: 1, cancelId: 1 }) === 0;
@@ -1181,20 +1169,19 @@ if (!app.requestSingleInstanceLock()) {
   // already up and stays someone else's, or another machine's in remote mode, is left as it is, so
   // there's nothing to ask and nothing to wait for.)
   app.on("before-quit", (e) => {
-    const ours = chartToStop();
-    if (!ours || untold) { leaving = true; return; }
+    const ours = ownToStop(chart, kept);
+    if (!ours || letGo) { leaving = true; return; }
     e.preventDefault();
     if (quitting || asking) return;
     if (!sure) { void askToQuit(); return; }
     quitting = true;
-    setTimeout(() => { if (ours.up()) ours.giveUp(); }, STOP_WAIT).unref();
-    if (ours.stop()) return;
-    // It couldn't be told to stop (its process isn't one this app may signal, or has just gone):
-    // there's nothing to wait for, so the app lets go of it and quits, and the chart is left as it is.
-    log?.say("The star chart couldn't be told to stop, so it's left as it is.");
-    untold = true;
-    ours.giveUp();
-    setImmediate(() => app.quit());
+    // Stopped in time, its exit (or its answer closing) quits the app. Otherwise the app goes without
+    // it, and never kills it: told, it finishes stopping by itself (keeping.ts).
+    stopOwn(ours, STOP_WAIT, (why) => {
+      log?.say(why === "slow" ? "The star chart is still stopping its outposts, so it's left to finish by itself." : "The star chart couldn't be told to stop, so it's left as it is.");
+      letGo = true;
+      app.quit();
+    });
   });
   // The app's own tunnel goes with it. (Nothing on the other machine is touched.)
   app.on("will-quit", () => { void stopTunnel(); });

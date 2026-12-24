@@ -1,7 +1,8 @@
 // Who keeps the star chart running (desktop/keeping.ts, scripts/launch.ts): a chart the desktop
 // app started learns that its app has gone and carries on, stops saying it can restart, and is
 // taken over by the next app that asks. The last test starts a real chart under a stand-in for the
-// app, kills the stand-in outright, and sees the chart notice. Every chart here is a throwaway on
+// app, kills the stand-in outright, and sees the chart notice; the one before it has the stand-in stop
+// a chart whose outpost is slow to go. Every chart here is a throwaway on
 // a free port, with its key in a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { keepChart, restartRefusal, type KeepAnswer, type Kept } from "../../desktop/keeping.ts";
+import { nodeRun } from "../../desktop/node.ts";
 import { CHART_PROOF, chartKeyIn } from "../../desktop/quitting.ts";
 import { PassThrough } from "node:stream";
 import { askChart, startHub, watchApp } from "../../scripts/launch.ts";
@@ -193,21 +195,51 @@ test("watchApp: the chart's input ending is the app going, told once, and only a
   out.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
 });
 
-test("a real chart notices its app was killed outright: it stays up, won't restart, and is taken over and stopped by the next app", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "outpost-keeping-real-"));
-  const app = spawn(process.execPath, [join(HERE, "tests", "fixtures", "app-standin.mjs"), join(HERE, "node_modules", ".bin", "tsx"), join(HERE, "tests", "fixtures", "kept-chart.ts"), dir],
-    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, OUTPOSTS_DIR: join(dir, "outposts"), OUTPOST_SUPERVISED: "" } });
+// The stand-in for the app, with a real chart under it, started with the command the app uses.
+function appWithChart(dir: string, env: Record<string, string> = {}) {
+  const run = nodeRun(HERE, join(HERE, "tests", "fixtures", "kept-chart.ts"), [dir, "--no-open", "--in-app"]);
+  const app = spawn(process.execPath, [join(HERE, "tests", "fixtures", "app-standin.mjs"), run.command, ...run.args],
+    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, OUTPOSTS_DIR: join(dir, "outposts"), OUTPOST_SUPERVISED: "", ...env } });
   let out = "";
   app.stdout.on("data", (d) => { out += d; });
   app.stderr.on("data", (d) => { out += d; });
+  const said = async () => {
+    await until(() => /^CHART \S+ \d+ \w+$/m.test(out) || app.exitCode !== null, 60_000);
+    const m = out.match(/^CHART (\S+) (\d+) (\w+)$/m);
+    assert.ok(m, `the chart never said where it is:\n${out}`);
+    return { url: m[1], pid: Number(m[2]), watched: m[3] };
+  };
+  return { app, said, out: () => out };
+}
+
+test("a real chart the app tells to stop, busy and with an outpost that takes seconds to go, sees it out and ends cleanly", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "outpost-keeping-slow-"));
+  const { app, said, out } = appWithChart(dir, { KEPT_CHART_SLOW: "1" });
   let chart = 0;
   try {
-    await until(() => /^CHART \S+ \d+ \w+$/m.test(out) || app.exitCode !== null, 60_000);
-    const said = out.match(/^CHART (\S+) (\d+) (\w+)$/m);
-    assert.ok(said, `the chart never said where it is:\n${out}`);
-    const port = portOf(said[1]);
-    chart = Number(said[2]);
-    assert.equal(said[3], "watched"); // its input is the pipe the stand-in holds
+    chart = (await said()).pid;
+    assert.match(out(), new RegExp(`^CHILD ${chart}$`, "m"), "the app's child is the chart itself");
+    app.kill("SIGUSR2");
+    await until(() => app.exitCode !== null || app.signalCode !== null, 20_000);
+    assert.match(out(), /^CHILD ENDED 0$/m);
+    assert.equal(readFileSync(join(dir, "stopped.txt"), "utf8"), "stopped"); // the outpost had its whole stop first
+    assert.equal(alive(chart), false);
+  } finally {
+    if (app.exitCode === null && app.signalCode === null) app.kill("SIGKILL");
+    if (chart && alive(chart)) process.kill(chart, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a real chart notices its app was killed outright: it stays up, won't restart, and is taken over and stopped by the next app", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "outpost-keeping-real-"));
+  const { app, said } = appWithChart(dir);
+  let chart = 0;
+  try {
+    const up = await said();
+    const port = portOf(up.url);
+    chart = up.pid;
+    assert.equal(up.watched, "watched"); // its input is the pipe the stand-in holds
     const key = chartKeyIn(readFileSync(join(dir, ".chart-key"), "utf8"))!;
     assert.equal((await canRestart(port, key)).canRestart, true);
 
