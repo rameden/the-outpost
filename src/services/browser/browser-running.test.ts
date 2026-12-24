@@ -516,8 +516,8 @@ for (const [by, sigs] of [["node", ["SIGTERM", "SIGINT", "SIGHUP"]], ["tsx", ["S
   test(`a real Chrome: a process started by ${by} and sent ${sig} takes its Chrome with it, and its other exit hooks are run`, { skip: NO_CHROME, timeout: 90_000 }, async () => {
     // Another process that opens a tab and then waits, with an exit hook of its own (as the
     // scheduler, the terminals and the error log have) and nothing that sees to the signal. (For
-    // SIGINT it sees to the first, as a headless run does for its first Ctrl+C: that one is its
-    // own, and Chrome stays.)
+    // SIGINT it sees to the first and then lets go of the signal: that one is its own, and Chrome
+    // stays.)
     const dir = mkdtempSync(join(tmpdir(), "outpost-browser-signal-"));
     const from = (...path: string[]) => JSON.stringify(pathToFileURL(join(REPO, "src", ...path)).href);
     writeFileSync(join(dir, "run.mts"), `
