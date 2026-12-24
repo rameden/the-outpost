@@ -57,6 +57,7 @@ import { changingFile, keepDamaged, readJsonOr, writeAtomic } from "../../utils/
 import { emptyGroupsNow, endGroup, groupsMembers, hasOld, pidAlive, standingNow, standingOf, type Leftover, type Standing } from "../../utils/leftover.js";
 import { groupAlive, killGroupNow } from "../../utils/platform.js";
 import { processStart, processStartLater, startsOf, stillGoing } from "../../utils/procstart.js";
+import { maskStream, maskValue, type Hidden } from "../../utils/redact.js";
 import { endOnSignals } from "../../utils/signals.js";
 import { DAY_MS } from "../../utils/time.js";
 import { processLimits } from "../outposts/settings.service.js";
@@ -74,6 +75,8 @@ export const HARD_CAP_MS = 4 * 3_600_000;
 export const WAIT_MAX_SEC = 60;        // a CLI's MCP client may time a tool call out: process_wait is asked again
 const LOG_KEEP_DAYS = 7;               // as long as spill files (spill.store.ts)
 const FIRST_LOOK_MS = 2_000;
+// How long the end of a piece of output that could be the start of a hidden value waits for the rest.
+const HELD_MS = 100;
 // How long, and how many, ended ones are kept (the rule at the top).
 export const KEEP_AFTER_RUN_MS = 10 * 60_000;
 export const KEEP_SOLO_MS = 30 * 60_000;
@@ -400,7 +403,9 @@ export function addressIn(line: string): { port: number; url: string } | undefin
 // ---------- starting ----------
 
 // port: false for one that's handed no PORT.
-export type StartOpts = { command: string; cwd: string; owner: ProcOwner; scope?: ProcScope; spawn?: Spawner; signal?: AbortSignal; port?: false };
+// hide: a secret it was given on purpose (the token of the outpost's GitHub account): masked in the
+// command as it's kept on record, and in what it prints before that reaches the buffer or the log.
+export type StartOpts = { command: string; cwd: string; owner: ProcOwner; scope?: ProcScope; spawn?: Spawner; signal?: AbortSignal; port?: false; hide?: Hidden };
 export type Started = { proc: Proc; first: string } | { refused: string };
 
 // Why another background process can't start for this run now (the limits), or null if it can.
@@ -422,7 +427,7 @@ export async function startProc(o: StartOpts): Promise<Started> {
   if (full) return { refused: full };
 
   const scope: ProcScope = o.scope ?? (o.owner.quest ? "quest" : "expedition");
-  const command = o.command.trim().slice(0, 2_000);
+  const command = maskValue(o.command.trim(), o.hide?.value, o.hide?.kind).slice(0, 2_000);
   const dir = `${PROCS_DIR}/${procsRunFolder(o.owner.expedition)}`;
   killOnExit();
   sweepEveryMinute();
@@ -484,8 +489,14 @@ export async function startProc(o: StartOpts): Promise<Started> {
   for (const stream of [child.stdout, child.stderr]) {
     if (!stream) continue;
     const dec = new StringDecoder("utf8");
-    stream.on("data", (chunk: Buffer) => take(p, stripAnsi(dec.write(chunk))));
-    stream.on("end", () => take(p, stripAnsi(dec.end())));
+    const mask = maskStream(o.hide?.value, o.hide?.kind);
+    let quiet: NodeJS.Timeout | undefined;
+    stream.on("data", (chunk: Buffer) => {
+      clearTimeout(quiet);
+      take(p, mask.push(stripAnsi(dec.write(chunk))));
+      if (mask.holding()) quiet = setTimeout(() => take(p, mask.pause()), HELD_MS).unref();
+    });
+    stream.on("end", () => { clearTimeout(quiet); take(p, mask.push(stripAnsi(dec.end())) + mask.end()); });
     stream.on("error", () => { /* the pipe went away with it */ });
   }
   child.stdin?.on("error", () => { /* it stopped reading */ });

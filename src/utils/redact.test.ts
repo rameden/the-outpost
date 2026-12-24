@@ -3,7 +3,7 @@
 // samples are put together here, so no secret scanner stops on this file.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { redact, redactDeep, registerSecret, forgetSecretsForTests } from "./redact.ts";
+import { maskStream, maskValue, redact, redactDeep, registerSecret, forgetSecretsForTests } from "./redact.ts";
 
 beforeEach(() => forgetSecretsForTests());
 
@@ -149,4 +149,30 @@ test("a secret this process knows is redacted wherever it shows up, and its labe
 test("redactDeep reaches every string and leaves keys alone", () => {
   const out = redactDeep({ password: "password: hunter2hunter2", list: ["glpat-" + "ABCDEFGHIJKLMNOPQRST12"], n: 3 });
   assert.deepEqual(out, { password: "password: [redacted:secret]", list: ["[redacted:gitlab-token]"], n: 3 });
+});
+
+test("one secret masked in output that comes in pieces, wherever the pieces are cut, and nothing else touched", () => {
+  const secret = "plain-looking-value-7f3a9c";
+  const text = `a p plain ${secret}${secret} plain-looking-value-7f3 and the end p`;
+  const clean = `a p plain [redacted:x][redacted:x] plain-looking-value-7f3 and the end p`;
+  assert.equal(maskValue(text, secret, "x"), clean);
+  for (let size = 1; size <= text.length; size++) {
+    const m = maskStream(secret, "x");
+    let out = "";
+    for (let at = 0; at < text.length; at += size) out += m.push(text.slice(at, at + size));
+    assert.equal(out + m.end(), clean, `in pieces of ${size}`);
+  }
+});
+
+test("what could be the start of a secret is held back: a few characters are let go when nothing follows, more never are", () => {
+  const m = maskStream("plain-looking-value-7f3a9c", "x");
+  assert.equal(m.push("Your name: pl"), "Your name: ");
+  assert.ok(m.holding());
+  assert.equal(m.pause(), "pl");
+  assert.ok(!m.holding());
+  assert.equal(m.push("plain-looking-val"), "");
+  assert.equal(m.pause(), "", "most of it: still held");
+  assert.equal(m.end(), "[redacted:x]", "and masked when the output ends there");
+  const none = maskStream(undefined);
+  assert.equal(none.push("plain") + none.end(), "plain");
 });

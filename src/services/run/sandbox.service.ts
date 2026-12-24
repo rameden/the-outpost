@@ -91,8 +91,9 @@
 // everything lets it through. So a key exported in the shell you start a program from can be
 // read while that program runs. What the outpost loads from .env once it's running isn't in its own,
 // but it is in that of what it starts with its environment outside this sandbox: the Claude Code CLI
-// (all but the Anthropic key), another company's CLI, a connector's own token. On Linux a command
-// sees no process but its own.
+// (all but the Anthropic key), another company's CLI, a connector's own token, and a command of the
+// crew's that runs outside it as the outpost's GitHub account (that account's token). On Linux a
+// command sees no process but its own.
 //
 // Nor (on macOS) does it keep a command from connecting to mission control's port: localhost is
 // open so test servers work, and sandbox-exec can't reliably carve one port out of that. What
@@ -291,13 +292,20 @@ export type SandboxPlan = {
 // settings for Anthropic and Jira, secret or not. To let one through on purpose (GH_TOKEN for `gh`,
 // say), name it in CAMP_SHELL_ENV_ALLOW, comma-separated: CAMP_SHELL_ENV_ALLOW=GH_TOKEN,NPM_TOKEN
 //
+// In an outpost that chose its GitHub account, the crew's own commands get that account's token, which
+// isn't in the camp's environment to begin with: the bash tool adds it (shellFor in tools.tool.ts,
+// githubCrewEnv in github.service.ts) outside the sandbox, and in it only when GH_TOKEN or
+// GITHUB_TOKEN is named here. Never this function, which connectors and language servers go through too.
+//
 // A proxy's address stays even with a password in it (HTTPS_PROXY): git's fetches and pushes, and the
 // connectors, get this environment too, and behind such a proxy they would reach nothing without it.
 const CAMP_OWN_ENV = /^(ANTHROPIC_|JIRA_|CLAUDE_CODE_OAUTH)/i;
 const PROXY_ENV = /_PROXY$/i;
 const withheld = (name: string, value = "") => CAMP_OWN_ENV.test(name) || secretVar(name) || (!PROXY_ENV.test(name) && passwordIn(value) !== undefined);
+const letThrough = () => new Set((process.env.CAMP_SHELL_ENV_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean));
+export const githubTokenLetThrough = (): boolean => { const names = letThrough(); return names.has("GH_TOKEN") || names.has("GITHUB_TOKEN"); };
 export function childEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
-  const keep = new Set((process.env.CAMP_SHELL_ENV_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean));
+  const keep = letThrough();
   const env: NodeJS.ProcessEnv = {};
   const settings: [string, string][] = [];
   for (const [name, value] of Object.entries(process.env)) {

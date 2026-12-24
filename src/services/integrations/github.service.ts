@@ -7,8 +7,14 @@
 // camp starts, and every push, runs as that login: gh hands over that login's token
 // (`gh auth token --user <login>`) and it's given to that one child process as GH_TOKEN.
 // The token is never kept: not in a file, a log, the event stream or a tool's result, and not in
-// the camp's own environment, so a command the crew runs never sees it (see childEnv in
-// sandbox.service.ts, which leaves every *_TOKEN out besides).
+// the camp's own environment.
+//
+// A command the crew runs outside the sandbox works as that account too (githubCrewEnv). It could
+// ask gh for any account's token by itself, so being handed this one's lets it at nothing new. A
+// sandboxed command can't (the keychain and gh's own folder are hidden from it), and a run nobody
+// watches is sandboxed and reads other people's words, so there it isn't given one, unless you let
+// GH_TOKEN through with CAMP_SHELL_ENV_ALLOW. Connectors, language servers, a folder's checks and
+// hooks, and a job's script never are: they get childEnv (sandbox.service.ts) and no more.
 //
 // An outpost that has never chosen goes by whatever account gh has active, as it always did.
 // If the login it chose is no longer signed in, nothing falls back to another account: gh calls,
@@ -19,6 +25,7 @@
 import { execFile } from "node:child_process";
 import { githubLogin, setGithubLogin } from "../outposts/settings.service.js";
 import { gitSafe } from "../../utils/gitsafe.js";
+import { registerSecret } from "../../utils/redact.js";
 
 const HOST = "github.com";
 const TIMEOUT_MS = 15_000;
@@ -70,17 +77,20 @@ const signedOutWords = (login: string, so = "so nothing was sent to GitHub") =>
   `${login} is this outpost's GitHub account, but gh is no longer signed in to it, ${so}. Sign in again with \`gh auth login\`, or choose another account in the status menu.`;
 
 // The login's token, from gh's own store (your keychain), for one child process. It goes to the
-// caller and nowhere else; what gh printed never goes into an error.
-async function tokenFor(login: string, signal?: AbortSignal): Promise<string> {
+// caller and nowhere else; what gh printed never goes into an error. The redactor is told of it, so
+// every record that goes through redact has it masked, whatever a token looks like by then.
+export const TOKEN_KIND = "github-token";
+async function tokenFor(login: string, signal?: AbortSignal, so = "so nothing was sent to GitHub"): Promise<string> {
   let token = "";
   try { token = (await start(["auth", "token", "--hostname", HOST, "--user", login], { timeout: TIMEOUT_MS, signal }, plainEnv())).trim(); }
   catch (e: any) {
     if (e && typeof e === "object") e.stdout = ""; // whatever it had printed by then goes no further
     if (e?.code === "ENOENT" || signal?.aborted) throw e; // gh isn't installed, or the run was stopped: the caller says which
     const why = String(e?.stderr ?? "").trim().split("\n")[0] ?? "";
-    if (why && !/no oauth token/i.test(why)) throw new Error(`gh couldn't hand over ${login}'s sign-in (${why.slice(0, 200)}), so nothing was sent to GitHub.`);
+    if (why && !/no oauth token/i.test(why)) throw new Error(`gh couldn't hand over ${login}'s sign-in (${why.slice(0, 200)}), ${so}.`);
   }
-  if (!token) throw new Error(signedOutWords(login));
+  if (!token) throw new Error(signedOutWords(login, so));
+  registerSecret(token, TOKEN_KIND);
   return token;
 }
 
@@ -122,6 +132,27 @@ export async function githubShellEnv(): Promise<{ set: NodeJS.ProcessEnv; unset:
   const set: NodeJS.ProcessEnv = { GH_TOKEN: await tokenFor(login), GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT };
   withGitCredentials(set);
   return { set, unset: ["GITHUB_TOKEN"] };
+}
+
+// What a command the crew runs gets on top of `base`, the environment it would have had: the same
+// token and git credentials. null when this outpost never chose, and then nothing is added. token:
+// for the caller to mask in what the command prints, since what a tool returns goes to the model,
+// the feed and the journal.
+// The chosen account signed out, or no gh: the command still runs, since most have nothing to do
+// with GitHub, but gh and git get a token GitHub refuses, so neither goes by another account's
+// sign-in instead. problem is what to tell whoever ran it, if it was gh or git that failed.
+export type CrewAccount = { env: NodeJS.ProcessEnv; token?: string; problem?: string };
+export async function githubCrewEnv(base: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<CrewAccount | null> {
+  const login = githubLogin();
+  if (!login) return null;
+  const so = "so gh and git commands here have no sign-in to GitHub";
+  let token: string | undefined;
+  let problem: string | undefined;
+  try { token = await tokenFor(login, signal, so); }
+  catch (e: any) { problem = e?.code === "ENOENT" ? `This outpost works on GitHub as ${login}, through the GitHub CLI (gh), which isn't installed, ${so}.` : String(e?.message ?? e); }
+  const env: NodeJS.ProcessEnv = { GH_TOKEN: token ?? "signed-out", GIT_CONFIG_COUNT: base.GIT_CONFIG_COUNT };
+  withGitCredentials(env);
+  return { env, token, problem };
 }
 
 function withGitCredentials(env: NodeJS.ProcessEnv): void {

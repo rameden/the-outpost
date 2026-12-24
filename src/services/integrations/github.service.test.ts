@@ -6,9 +6,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { enterSandbox, REPO } from "../../../tests/helpers/sandbox.ts";
 
 
@@ -26,15 +26,18 @@ delete process.env.GH_TOKEN;
 delete process.env.GITHUB_TOKEN;
 delete process.env.CAMP_SHELL_ENV_ALLOW;
 
-const { gh, githubEnv, githubGitEnv, githubIdentity, githubStatus, switchGithub } = await import("./github.service.ts");
-const { githubLogin, setGithubLogin } = await import("../outposts/settings.service.ts");
-const { childEnv } = await import("../run/sandbox.service.ts");
+const { gh, githubCrewEnv, githubEnv, githubGitEnv, githubIdentity, githubStatus, switchGithub } = await import("./github.service.ts");
+const { githubLogin, setApprovalLevel, setGithubLogin } = await import("../outposts/settings.service.ts");
+const { childEnv, sandboxAvailable } = await import("../run/sandbox.service.ts");
+const { OpJournal, OPS_DIR, journaled } = await import("../run/oplog.service.ts");
+const procs = await import("../run/procs.service.ts");
+const { withExpedition, withQuest } = await import("../run/context.service.ts");
 const { addLink } = await import("../projects/links.service.ts");
 const repos = await import("../projects/repos.service.ts");
 const { pullRequestFor } = await import("../../tools/prtool.tool.ts");
 // The crew's tools bring the terminal's line reader with them: closed at the end, so the run can finish.
-const { rl } = await import("../../tools/tools.tool.ts");
-after(() => rl.close());
+const { bashFor, rl } = await import("../../tools/tools.tool.ts");
+after(async () => { await procs.resetProcsForTests(); rl.close(); });
 
 const ACCOUNTS = [{ login: "rameden", active: true, ok: true }, { login: "rameden-melt", active: false, ok: true }];
 const ranAs = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []);
@@ -97,10 +100,11 @@ test("the chosen account's token goes to the one gh or git child, and nowhere el
     assert.equal(env.GH_TOKEN, "tok-rameden-melt");
     assert.equal(env.GITHUB_TOKEN, undefined, "no second token for the child to go by instead");
 
-    // The camp's own environment never holds it, so a command the crew runs can't see it.
+    // The camp's own environment never holds it, so nothing it starts can see it: a connector, a
+    // language server and a sandboxed command get childEnv and no more.
     assert.equal(process.env.GH_TOKEN, undefined);
     assert.ok(!JSON.stringify(process.env).includes("tok-rameden-melt"));
-    assert.ok(!JSON.stringify(childEnv()).includes("tok-rameden"), "the crew's shell gets no GitHub token at all");
+    assert.ok(!JSON.stringify(childEnv()).includes("tok-rameden"), "what every command starts from has no GitHub token at all");
     assert.equal(childEnv().GH_TOKEN, undefined);
     // Nor is it written down: the setting is the login, and that's all.
     assert.ok(!settingsFile().includes("tok-"));
@@ -252,4 +256,117 @@ test("the crew's pull_request tool reads as the outpost's account, and says why 
   assert.match(said, /rameden-melt is this outpost's GitHub account, but gh is no longer signed in to it/);
   assert.ok(!said.includes("tok-"));
   assert.deepEqual(ranAs(), [], "nothing was asked as rameden");
+});
+
+// ---------- What the crew runs in its shell ----------
+// (By its own name, as the crew types it: the stand-in is the first gh on PATH.)
+mkdirSync(join(scratch, "bin"));
+symlinkSync(FAKE, join(scratch, "bin", "gh"));
+process.env.PATH = `${join(scratch, "bin")}${delimiter}${process.env.PATH}`;
+const TOKEN = "tok-rameden-melt";
+const MASKED = "[redacted:github-token]";
+const crewRuns = async (input: object, tool = bashFor("artificer")) => String(await tool.run!(input));
+const inGodMode = async (work: () => Promise<void>) => {
+  setApprovalLevel("god");
+  try { await work(); } finally { setApprovalLevel("ask"); }
+};
+const asked = "git ls-remote --get-url git@github.com:acme/web.git";
+const forGithub = "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill | sed 's/^password=tok-/signed in as /'";
+
+test("a command the crew runs works as the chosen account, for gh and for git, with nothing typed in front", () => inGodMode(async () => {
+  fresh();
+  await switchGithub("rameden-melt");
+  rmSync(log, { force: true });
+  assert.equal(await crewRuns({ command: 'gh api user' }), "rameden-melt");
+  assert.deepEqual(ranAs(), ["rameden-melt: api user"]);
+  assert.match(await crewRuns({ command: forGithub }), /^signed in as rameden-melt$/m, "git is handed the same account");
+  assert.equal(await crewRuns({ command: asked + " && true" }), "https://github.com/acme/web.git");
+  assert.equal(existsSync(state), false, "gh's active account was never switched");
+  // The line the crew used to need still does what it did.
+  assert.equal(await crewRuns({ command: 'export GH_TOKEN=$(gh auth token --user rameden); gh api user' }), "rameden");
+}));
+
+test("one it starts in the background does too, and its record, its output and its log never hold the token", () => inGodMode(async () => {
+  fresh();
+  await switchGithub("rameden-melt");
+  rmSync(log, { force: true });
+  await withExpedition({ id: "e-gh" }, () => withQuest("q-gh", async () => {
+    const said = await crewRuns({ command: `: ${TOKEN}; gh api user; echo "$GH_TOKEN"; printf 'tok-rame'; sleep 0.3; echo 'den-melt'; sleep 30`, background: true });
+    assert.match(said, /^Started (p\d+) in the background/);
+    assert.deepEqual(ranAs(), ["rameden-melt: api user"]);
+    const id = said.match(/^Started (p\d+)/)![1];
+    const proc = procs.listProcs().find((p) => p.id === id)!;
+    const shown = procs.readOutput(id, "test", { from: 0 })!.text;
+    const kept = [said, shown, readFileSync(proc.log, "utf8"), readFileSync(procs.PROCS_FILE, "utf8"), proc.command];
+    for (const text of kept) assert.ok(!text.includes(TOKEN), text);
+    assert.equal(shown, `rameden-melt\n${MASKED}\n${MASKED}\n`, "cut in two as it was printed, and masked all the same");
+    assert.ok(proc.command.startsWith(`: ${MASKED};`));
+    await procs.stopProc(id, "done", 300);
+  }));
+}));
+
+test("the token is masked in what a command prints before anything records it: the answer, and the run's journal", () => inGodMode(async () => {
+  fresh();
+  await switchGithub("rameden-melt");
+  const j = new OpJournal("t-gh:artificer", "e1:q1:artificer:1", undefined, "e1");
+  j.begin();
+  const tool = journaled(bashFor("artificer"), j, () => {});
+  assert.equal(await crewRuns({ command: 'echo "$GH_TOKEN"; echo "$GH_TOKEN" >&2; exit 3' }, tool), `Exit code 3\n${MASKED}\n${MASKED}`);
+  // Also when it fetches one by hand, as it was told to before.
+  assert.equal(await crewRuns({ command: 'gh auth token --user rameden-melt' }, tool), MASKED);
+  // And the record kept of a command while it runs, for a start after the outpost is killed.
+  await crewRuns({ command: `: ${TOKEN}; sleep 0.2; cp camp/foreground/*.json kept.json` }, tool);
+  const running = readFileSync("kept.json", "utf8");
+  assert.ok(running.includes(`: ${MASKED};`) && !running.includes(TOKEN), running);
+  const journal = readFileSync(`${OPS_DIR}/t-gh_artificer.jsonl`, "utf8");
+  assert.ok(journal.includes(MASKED), "the results are in it");
+  assert.ok(!journal.includes(TOKEN));
+  j.end();
+}));
+
+test("an outpost that never chose: its commands and what the crew is told of the shell are as they were", () => inGodMode(async () => {
+  fresh();
+  const before = { ...childEnv() };
+  assert.equal(await githubCrewEnv(before), null);
+  assert.equal(await crewRuns({ command: 'echo "[$GH_TOKEN][$GIT_CONFIG_COUNT]"' }), `[][${before.GIT_CONFIG_COUNT ?? ""}]`);
+  assert.equal(await crewRuns({ command: 'gh api user' }), "rameden", "gh's own active account");
+  assert.equal(await crewRuns({ command: "echo tok-rameden-melt" }), TOKEN, "and nothing is masked");
+  const tool = bashFor("artificer");
+  const said = () => (tool.def as { description: string }).description;
+  const plain = said();
+  assert.doesNotMatch(plain, /GitHub/);
+  // Chosen while the outpost is up: the crew's next look at the tool says so.
+  await switchGithub("rameden-melt");
+  assert.ok(said().startsWith(plain));
+  assert.match(said(), /works on GitHub as rameden-melt.*don't fetch a token, set GH_TOKEN or switch accounts/);
+  setGithubLogin(null);
+  assert.equal(said(), plain);
+}));
+
+test("signed out of the chosen account: a command still runs, never as another account, and a gh or git one that fails says why", () => inGodMode(async () => {
+  fresh();
+  await switchGithub("rameden-melt");
+  rmSync(log, { force: true });
+  process.env.FAKE_GH_ACCOUNTS = "rameden";
+  assert.equal(await crewRuns({ command: "echo built" }), "built");
+  const failed = await crewRuns({ command: 'gh pr view 12' });
+  assert.match(failed, /^Exit code 1/);
+  assert.match(failed, /no longer signed in to it, so gh and git commands here have no sign-in to GitHub\. .*Don't use another account's sign-in instead\.\]$/s);
+  assert.deepEqual(ranAs(), ["signed-out: pr view 12"], "not as rameden, who is signed in");
+  assert.doesNotMatch(await crewRuns({ command: "echo no; exit 1" }), /signed in/, "one that had nothing to do with GitHub isn't told");
+}));
+
+test("in the sandbox a command gets no token, unless you let GH_TOKEN through", { skip: !sandboxAvailable() && "needs a sandbox" }, async () => {
+  fresh();
+  await switchGithub("rameden-melt");
+  setApprovalLevel("sandbox");
+  const see = { command: 'echo "[${GH_TOKEN:-none}]" && true' };
+  try {
+    assert.equal(await crewRuns(see), "[none]");
+    process.env.CAMP_SHELL_ENV_ALLOW = "NPM_TOKEN, GH_TOKEN";
+    assert.equal(await crewRuns(see), `[${MASKED}]`, "it has it, and what it prints of it is masked");
+  } finally {
+    delete process.env.CAMP_SHELL_ENV_ALLOW;
+    setApprovalLevel("ask");
+  }
 });
