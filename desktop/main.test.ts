@@ -5,7 +5,7 @@
 // (sessions.ts, remote.ts, keeping.ts, node.ts), and this is that they're gone by.
 
 import assert from "node:assert/strict";
-import { fork, type ChildProcess } from "node:child_process";
+import { fork, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { startHub } from "../scripts/launch.ts";
 import type { Ask, Seen } from "./electron.fixtures.ts";
-import { KEEP_PATH } from "./keeping.ts";
+import { KEEP_PATH, keepChart } from "./keeping.ts";
+import { CHART_PROOF } from "./quitting.ts";
 import { chartIdOf, keeperText, ownPartition } from "./sessions.ts";
 
 const HERE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -297,4 +298,36 @@ test("this machine's chart whose app has gone is the app's before its window ope
   assert.deepEqual(hub.keeping(), { keeper: "app", held: true });
   app.end();
   await soon("the chart seeing this app go", () => !hub.keeping().held);
+});
+
+test("a chart still stopping its outposts from before isn't opened: the app waits for it to go, and starts its own", async () => {
+  const dir = mkdtempSync(join(made, "chart-"));
+  writeFileSync(join(dir, ".chart-key"), `${KEY}\n`);
+  const slow = `process.on("SIGTERM", () => setTimeout(() => process.exit(0), 4000)); console.log("Sign in: http://localhost:4999/#k=0123abcd"); setTimeout(() => process.exit(1), 30_000);`;
+  const hub = startHub({
+    port: 0, root: dir, keyFile: join(dir, ".chart-key"), againFile: join(dir, ".chart-again.json"), log: () => {}, probe: async () => false, keeper: "app", restart: () => {},
+    spawnIt: (_o, _mode, stdio) => spawn(process.execPath, ["-e", slow], { stdio }),
+  });
+  let gone: Promise<void> | null = null;
+  open.push(() => { void (gone ?? hub.close()); });
+  const port = Number(new URL(await hub.listen()).port);
+  mkdirSync(join(dir, "slow", "camp"), { recursive: true });
+  await hub.launch({ name: "slow", dir: join(dir, "slow"), port: 47_990 });
+  // Taken over by an app that told it to stop and then went without it.
+  hub.appWent();
+  const before = await keepChart({ port, key: KEY, header: CHART_PROOF, ended: () => {} });
+  assert.ok("kept" in before);
+  let closed = false;
+  gone = hub.close().then(() => { closed = true; });
+  before.kept.drop();
+
+  const app = start(port, { sessions: keeperText("here") });
+  assert.deepEqual((await app.until("the waiting window", waits(/finish stopping/))).pages, []);
+  assert.equal(closed, false, "the chart is still up");
+  assert.deepEqual((await app.ask({ do: "dock" })).pages, [], "nor by opening the app again");
+  assert.deepEqual(app.chartSaid(), [], "nor is one started beside it");
+  const seen = await app.until("the chart's window", opened);
+  assert.equal(closed, true);
+  assert.deepEqual([seen.pages.map((p) => p.session), seen.waiting], [["default"], []]);
+  assert.equal(app.chartSaid()[0].parent, app.pid, "on a chart of the app's own");
 });

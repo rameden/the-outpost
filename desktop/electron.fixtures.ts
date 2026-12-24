@@ -6,6 +6,7 @@
 
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
+import { STOP_WAIT } from "./keeping.ts";
 
 // What the test asks (`do`), and what it's told back.
 export type Ask = { do: "toggle" } | { do: "dock" } | { do: "look" } | { do: "quit" } | { do: "go"; url: string } | { do: "may"; partition: string; permission: string; url: string; mediaTypes?: string[] };
@@ -73,9 +74,9 @@ export class BrowserWindow extends EventEmitter {
 export class WebContentsView {}
 
 let mayQuit = false;
-// The time a quit gives the chart (main.ts STOP_WAIT) is 20 seconds, which no test sits through: here it's one.
+// The time a quit gives the chart (keeping.ts STOP_WAIT) is longer than any test sits through: here it's a second.
 const reallyLater = globalThis.setTimeout;
-globalThis.setTimeout = ((f: () => void, ms?: number, ...args: []) => reallyLater(f, ms === 20_000 ? 1_000 : ms, ...args)) as typeof setTimeout;
+globalThis.setTimeout = ((f: () => void, ms?: number, ...args: []) => reallyLater(f, ms === STOP_WAIT ? 1_000 : ms, ...args)) as typeof setTimeout;
 
 // Where the app keeps its own files: the test's folder, never the real app's.
 export const app = Object.assign(new EventEmitter(), {

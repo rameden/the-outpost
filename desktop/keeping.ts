@@ -22,7 +22,9 @@
 // it quits (and never kills: see stopOwn), and says "restarting" on it before it exits for a
 // restart, so the app starts again as it does for a chart of its own. When the app goes, the system
 // closes it and the chart is on its own again. An app that was told no, or nothing, as it opened
-// asks again while it's open (asksAgain).
+// asks again while it's open (asksAgain). One told that the chart is closing (the app before it let
+// go of a chart that was slow to stop) opens no window on it: it waits until that chart has gone, and
+// starts its own.
 //
 // Nothing here imports Electron or the server's own files, so `node --test` runs it
 // (desktop/keeping.test.ts), and both the chart and the app go by it.
@@ -84,13 +86,16 @@ export function restartTold<S extends { canRestart: boolean }>(status: S, k: Kee
 // Why an app asking to keep this chart is told no, or null when it may: asked from this machine
 // with a proof of the key, of a chart started for an app whose app has gone, and that isn't closing.
 // never: this chart won't ever say yes (it isn't an app's), so there's no use asking it again.
+// Closing goes before still being kept: the app that took a chart over goes while that chart is still
+// stopping, and it's then of no use to the next one whoever kept it.
 export type KeepNo = { status: number; error: string; never: boolean };
+const IS_CLOSING = "The star chart is closing."; // (the app knows this no by its words: keepChart)
 export function keepRefusal(k: Keeping, ask: { here: boolean; proven: boolean; closing: boolean }): KeepNo | null {
   if (!ask.here || !ask.proven) return { status: 403, error: "The star chart is taken over only by the desktop app on its own machine.", never: true };
   if (k.keeper === "terminal") return { status: 409, error: "The star chart was started in a terminal, and stays that terminal's.", never: true };
   if (k.keeper === "job") return { status: 409, error: "The star chart is kept running as a job (launchd or systemd), and stays the job's.", never: true };
+  if (ask.closing) return { status: 409, error: IS_CLOSING, never: false };
   if (k.held) return { status: 409, error: "The desktop app that keeps the star chart is still open.", never: false };
-  if (ask.closing) return { status: 409, error: "The star chart is closing.", never: false };
   return null;
 }
 export const takenOver = (k: Keeping): Keeping => ({ ...k, held: true });
@@ -130,8 +135,19 @@ export function afterKept(now: { quitting: boolean; restarting: boolean; answers
 // A chart the app has taken over: its pid (as the chart said, sealed), whether the pipe is still
 // open (so the pid is still the chart's), and letting go of it (the chart is then on its own).
 export type Kept = { pid: number; open: () => boolean; drop: () => void };
-// The chart's answer: yes; no, with why and whether it ever would; or nothing that holds the key answered.
-export type KeepAnswer = { kept: Kept } | { refused: string; never: boolean } | { down: true };
+// The chart's answer: yes; no, with why, whether it ever would, and whether that's because it's
+// closing; or nothing that holds the key answered.
+export type KeepAnswer = { kept: Kept } | { refused: string; never: boolean; closing: boolean } | { down: true };
+
+// The app opened on a chart that's still stopping: an app before it told it to and let go (stopOwn),
+// and nothing starts it again. A window opened on it would be left with no chart, so the app waits
+// for it to go and then starts one. Only a chart that was an app's says so: one in a terminal or a
+// job's says whose it is, and is opened as it always was (a job's comes back by itself).
+export const waitsOut = (a: KeepAnswer): boolean => "refused" in a && a.closing;
+export const STILL_STOPPING = {
+  line: "Waiting for the star chart to finish stopping…",
+  detail: "It's still stopping its outposts from before. A new one starts here once it has.",
+};
 
 // The app asks as it opens, and a miss then isn't the end of it: an app left open beside a chart
 // that has nobody would have the chart saying "Open Outpost" to someone who has. So while its
@@ -168,6 +184,9 @@ export function ownToStop(started: Started | null, held: Kept | null): Own | nul
   return held?.open() ? { up: held.open, tell: () => stopKept(held), drop: held.drop } : null;
 }
 
+// How long a quit waits for the chart to stop its outposts before it goes ahead without it.
+export const STOP_WAIT = 20_000;
+
 // Stop it as the app quits, the same way whichever it is. It's told once and never killed: a chart
 // killed leaves the outposts it started running with nothing over them. One that's still up after
 // `wait`, or that couldn't be told at all (its process isn't one this app may signal, or has just
@@ -201,7 +220,7 @@ export function keepChart(o: { port: number; key: string; header: string; timeou
         const said = unseal(sealKey, raw);
         const no = said?.body as { error?: unknown; never?: unknown } | null;
         // (A chart from before it took this ask answers 404: asked again once it's a newer one.)
-        settle(said ? { refused: typeof no?.error === "string" ? no.error : `The star chart answered ${said.status}.`, never: no?.never === true } : { down: true });
+        settle(said ? { refused: typeof no?.error === "string" ? no.error : `The star chart answered ${said.status}.`, never: no?.never === true, closing: no?.error === IS_CLOSING } : { down: true });
       };
       res.setEncoding("utf8");
       res.on("data", (d: string) => {
