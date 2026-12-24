@@ -54,6 +54,7 @@ async function runDue() {
 }
 
 async function main() {
+  holdLater(); // first, whichever way it was started: an update may move the checkout while a job runs
   rotateWatchLog(watchLog(process.cwd()));
   const args = process.argv.slice(2);
   const runIdx = args.indexOf("--run");
@@ -66,7 +67,6 @@ async function main() {
   }
   if (args.includes("--once")) return runDue();
 
-  holdLater(); // (an update may move the checkout while this is watching)
   const jobs = loadJobs();
   console.log(`🔭 Watching ${jobs.length} job${jobs.length === 1 ? "" : "s"}. Ctrl+C to stop.`);
   for (;;) {

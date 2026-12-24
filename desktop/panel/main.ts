@@ -16,8 +16,9 @@
 // a restart asks the chart (POST /api/restart), which notes the outposts it started so they start
 // again with it, and a pull asks the chart (POST /api/update). With the chart down, the panel does
 // them itself: systemctl for the jobs, and the same updater the chart uses
-// (src/services/outposts/update.service.ts) for a pull. Either way a pull with work going in an
-// outpost moves nothing until you've been told what's going and said to pull anyway (goingAsk).
+// (src/services/outposts/update.service.ts) for a pull. Checking out main it always does itself.
+// Whichever way, with work going in an outpost neither moves anything until you've been told what's
+// going and said to go ahead anyway (goingAsk).
 //
 // With --kiosk (kiosk.ts) the panel is the box's own screen instead: it fills a small touch screen
 // on the box, stays there, asks in the page before anything that stops something, and is opened
@@ -42,7 +43,7 @@ import { outpostsOf } from "../../src/config/outpost.ts";
 import { workGoing } from "../../src/services/outposts/going.service.ts";
 import { WorkGoing, runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn } from "../quitting.ts";
-import { goingFrom, type Going } from "../../src/shared/going.ts";
+import { goingFrom, goingLine, type Going } from "../../src/shared/going.ts";
 import { askWithKey } from "../../src/utils/keyedask.ts";
 import { runGit } from "../../src/utils/gitrun.ts";
 import { gitSafe } from "../../src/utils/gitsafe.ts";
@@ -388,9 +389,22 @@ async function pull(anyway: boolean): Promise<Said & { going?: Going[] }> {
   return { ok: true, text: [...result.did, ...(result.appAgain ? [result.appAgain] : [])].join(" ") };
 }
 
+// What's going in the outposts just now, before what would move the code under it or cut it off
+// (askingFor). Nothing when it would be refused anyway.
+async function goingUnder(a: Action): Promise<Going[]> {
+  if (a === "checkout" ? checkoutRefusal(state.code) : a !== "pull-restart" || pullRefusal(state.code)) return [];
+  if (DEMO) return state.outposts.flatMap((o) => (o.runs.length || o.queued ? [{ name: o.name, running: o.runs.length, queued: o.queued }] : []));
+  return workGoing(outpostsOf(rootOf(state)));
+}
+
 // ask: it can't go before that's answered.
 async function carryOut(a: Action, anyway: boolean): Promise<Said & { ask?: Asking } | null> {
   const units = state.units;
+  // Looked at again here: a yes to the kiosk's plain question isn't a yes to what has begun since.
+  if (!anyway && (a === "checkout" || a === "pull-restart")) {
+    const going = await goingUnder(a);
+    if (going.length) return { ok: false, text: `${goingLine(going)}. Nothing was moved.`, ask: goingAsk(a, going) };
+  }
   if (a.startsWith("unit:")) {
     const [, verb, id] = a.split(":") as [string, Verb, string];
     const r = await systemctl(verb, [id]);
@@ -444,6 +458,7 @@ async function question(q: Asking) {
   show();
 }
 
+let looking = false; // at what's going, before anything is asked
 async function act(a: Action, asked = false, anyway = false) {
   switch (a) {
     case "panel": togglePanel(); return;
@@ -467,8 +482,11 @@ async function act(a: Action, asked = false, anyway = false) {
       return;
     }
   }
-  if (state.doing || (state.asking && !asked)) return; // one thing at a time
-  const q = asked ? null : askingFor(a, state, KIOSK);
+  if (state.doing || looking || (state.asking && !asked)) return; // one thing at a time
+  looking = true;
+  const going = asked ? [] : await goingUnder(a).catch(() => []); // (carryOut looks again)
+  looking = false;
+  const q = asked ? null : askingFor(a, state, KIOSK, going);
   if (q) return question(q);
   state = { ...state, doing: doingLine(a), said: null };
   show();

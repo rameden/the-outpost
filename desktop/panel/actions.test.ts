@@ -93,15 +93,23 @@ test("a pull waits for an update that's still under way", () => {
   assert.equal(checkoutRefusal({ ...s.code!, branch: "feature", unfinished: "An update is under way.", underway: true }), "An update is under way.");
 });
 
-test("a pull refused because work is going asks, and only a question that named the runs carries the go-ahead", () => {
-  const q = goingAsk("pull", [{ name: "Mae", running: 1, queued: 0 }]);
-  assert.equal(q.action, "pull");
-  assert.equal(q.message, "A run is going in Mae");
-  assert.equal(q.go, "Pull anyway");
-  assert.equal(q.anyway, true);
-  assert.match(goingAsk("pull-restart", [{ name: "Mae", running: 0, queued: 0, unsure: true }]).detail, /cuts off any run/);
-  assert.equal(askingFor("pull", s, false), null, "a pull asks nothing until it's refused");
-  assert.equal(askingFor("pull-restart", s, false)!.anyway, true, "it says which runs it cuts off");
-  const idle = { ...s, outposts: s.outposts.map((o) => ({ ...o, runs: [] })) };
-  assert.equal(askingFor("pull-restart", idle, true)!.anyway, undefined);
+test("a question about work that's going names all of it, and only that one carries the go-ahead", () => {
+  const all = [{ name: "Mae", running: 1, queued: 0 }, { name: "Work", running: 0, queued: 2 }, { name: "Lab", running: 0, queued: 0, unsure: true as const }];
+  const says = "A run is going in Mae. 2 requests are waiting in Work. What's going in Lab can't be told";
+  for (const [a, go, why] of [["pull", "Pull anyway", /^An update changes/], ["pull-restart", "Pull and restart", /cuts off any run/], ["checkout", "Check out anyway", /^Checking out main changes/]] as const) {
+    const q = goingAsk(a, all);
+    assert.deepEqual([q.action, q.message, q.go, q.anyway], [a, says, go, true]);
+    assert.match(q.detail, why);
+  }
+  const code = { ...s.code!, branch: "off-world" };
+  for (const kiosk of [false, true]) {
+    assert.equal(askingFor("pull", s, kiosk, all), null, "a pull asks nothing until it's refused");
+    assert.deepEqual(askingFor("pull-restart", s, kiosk, all), goingAsk("pull-restart", all));
+    assert.deepEqual(askingFor("checkout", { ...s, code }, kiosk, all), goingAsk("checkout", all));
+  }
+  // With nothing found going, only the kiosk asks, and its yes is no go-ahead.
+  for (const a of ["pull-restart", "checkout"] as const) {
+    assert.equal(askingFor(a, { ...s, code }, false), null);
+    assert.equal(askingFor(a, { ...s, code }, true)!.anyway, undefined);
+  }
 });

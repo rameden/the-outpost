@@ -578,9 +578,9 @@ describe("the star chart's Updates", () => {
     const update = await within(panel).findByRole("button", { name: "Update" });
     await waitFor(() => expect((update as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(update);
-    expect(await within(panel).findByText("A run is going in Mae. What's going in Lab can't be read.")).toBeTruthy();
+    expect(await within(panel).findByText("A run is going in Mae. What's going in Lab can't be told.")).toBeTruthy();
     fireEvent.click(within(panel).getByRole("button", { name: "Not now" }));
-    expect(within(panel).queryByText(/can't be read/)).toBeNull();
+    expect(within(panel).queryByText(/can't be told/)).toBeNull();
     expect(asked()).toEqual([{}]);
 
     fireEvent.click(within(panel).getByRole("button", { name: "Update" }));

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkGoing, headNow, packagesInDoubt, runIn, updater, type Run } from "./update.service.ts";
 import type { Going } from "../../shared/going.ts";
+import { later } from "../../utils/later.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const ident = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
@@ -375,7 +376,7 @@ test("with work going an update says what's going and moves nothing, until it's 
   const refused = (e: unknown) => {
     assert.ok(e instanceof WorkGoing);
     assert.deepEqual(e.going, going);
-    assert.equal(e.message, "A run is going in Mae. What's going in Lab can't be read. Nothing was updated.");
+    assert.equal(e.message, "A run is going in Mae. What's going in Lab can't be told. Nothing was updated.");
     return true;
   };
   await assert.rejects(u.apply(), refused);
@@ -392,6 +393,34 @@ test("with work going an update says what's going and moves nothing, until it's 
   going = [];
   w.commit("src/a.ts", "a\n", "Adds a");
   assert.equal((await u.apply()).status.behind, 0);
+});
+
+test("work that begins while an update is getting ready still stops it, and what was left before is as it was", async () => {
+  const w = world();
+  w.commit("src/a.ts", "a\n", "Adds a");
+  const running = headNow(w.checkout), note = join(w.checkout, "camp", ".update-unfinished.json");
+  let looks = 0;
+  const u = updater({ root: w.checkout, running, canRestart: true, work: async () => (++looks % 2 ? [] : [{ name: "Mae", running: 1, queued: 0 }]), run: w.run });
+  await assert.rejects(u.apply(), WorkGoing);
+  assert.equal(looks, 2);
+  assert.equal(headNow(w.checkout), running);
+  assert.equal(existsSync(note), false);
+
+  mkdirSync(join(w.checkout, "camp"), { recursive: true });
+  writeFileSync(note, JSON.stringify({ from: running, electron: "", why: "npm install failed" }));
+  await assert.rejects(u.apply(), WorkGoing);
+  assert.equal(headNow(w.checkout), running);
+  assert.match((await u.status()).unfinished ?? "", /npm install failed/);
+});
+
+test("what this process has still to load is loaded before the checkout moves", async () => {
+  const w = world();
+  w.commit("src/a.ts", "a\n", "Adds a");
+  let loaded = false, atTheMove: boolean | null = null;
+  later(async () => { loaded = true; });
+  const run: typeof w.run = (cmd, args, ...rest) => { if (args[0] === "merge") atTheMove = loaded; return w.run(cmd, args, ...rest); };
+  await updater({ root: w.checkout, running: headNow(w.checkout), canRestart: true, work: idle, run }).apply();
+  assert.equal(atTheMove, true);
 });
 
 test("a go-ahead that comes while an update is still being refused goes itself", async () => {

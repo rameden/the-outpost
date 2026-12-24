@@ -27,9 +27,10 @@
 // its own updater takes the file away.
 //
 // It asks first when work is going (`work`: the outposts with a run going or a request waiting, and
-// any that can't be read). With something to do and work going, apply() moves nothing and throws
-// WorkGoing, which names them; whoever asked shows that and asks again with `anyway`, the go-ahead.
-// So an update nobody is there to answer for doesn't happen: it's refused, with why. With nothing
+// any where that can't be told), and looks once more just before anything moves. With something to do
+// and work going, apply() moves nothing and throws WorkGoing, which names them; whoever asked shows
+// that and asks again with `anyway`, the go-ahead. So an update nobody is there to answer for doesn't
+// happen: it's refused, with why. With nothing
 // going, or nothing to do, nothing is asked.
 //
 // What's running doesn't change until it starts again: the chart and every outpost hold the code
@@ -77,7 +78,7 @@ export type UpdateStatus = {
 };
 export type UpdateResult = { status: UpdateStatus; did: string[]; appAgain?: string };
 
-// Refused because work is going, before anything was moved or noted. The go-ahead is apply({ anyway: true }).
+// Refused because work is going, with nothing moved. The go-ahead is apply({ anyway: true }).
 export class WorkGoing extends Error {
   readonly going: Going[];
   constructor(going: Going[]) {
@@ -166,7 +167,7 @@ export function packagesInDoubt(root: string): "under way" | "unfinished" | null
   return !left || left.packages === "in" ? null : whoIsAt(left) ? "under way" : "unfinished";
 }
 
-export function updater(o: { root: string; running: string; canRestart: boolean; work: () => Going[]; run?: Run; now?: () => number }) {
+export function updater(o: { root: string; running: string; canRestart: boolean; work: () => Going[] | Promise<Going[]>; run?: Run; now?: () => number }) {
   const run = o.run ?? runIn(o.root);
   const now = o.now ?? Date.now;
   const git = (...args: string[]) => run("git", args);
@@ -241,8 +242,11 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     if (before.blocked && !leftBefore()) throw new Error(before.blocked);
     const move = before.behind > 0 && !before.blocked && !offline;
     if (!move && !leftBefore()) return { status: before, did: ["Already up to date."] };
-    const busy = anyway ? [] : o.work();
-    if (busy.length) throw new WorkGoing(busy);
+    const refuseUnderWork = async () => {
+      const busy = anyway ? [] : await o.work();
+      if (busy.length) throw new WorkGoing(busy);
+    };
+    await refuseUnderWork();
 
     const start = await git("rev-parse", "HEAD");
     if (!start.ok) throw new Error(`Git couldn't say which commit this checkout is on, so nothing was moved: ${lastLines(start.out, 3)}`);
@@ -277,6 +281,8 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
 
     // What this process itself (the star chart) has still to load, while its files are the ones it started from.
     await loadLater();
+    // Again, for what began meanwhile: from here on it's moving. (Only what was left before is still to do.)
+    await refuseUnderWork().catch((e) => { note(was); throw e; });
     if (move) {
       const moved = await git("merge", "--ff-only", "--quiet", before.upstream);
       if (moved.cut) throw unfinished(`moving ${BRANCH} forward was cut off`, `Moving ${BRANCH} forward was cut off (${lastLines(moved.out, 3)}), so some files may already be the new ones. Run git status in the checkout before you restart.`);
