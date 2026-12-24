@@ -82,7 +82,7 @@ export function parseArgs(argv: string[]): HeadlessArgs | { error: string } {
 }
 
 export type HeadlessResult = {
-  id: string; status: AgentResult["status"] | "error"; text: string; costUsd: number; guessedUsd?: number; // guessedUsd: how much of the cost is on a model whose price isn't known
+  id: string; status: AgentResult["status"] | "error"; text: string; costUsd: number; // a model whose price isn't known counts as nothing
   changed: { path: string; change: string }[];
   // changed, commits: null, with why in unknown, when git gave no answer about that worktree.
   worktrees: { link: string; path: string; branch: string; changed: number | null; commits: number | null; unknown?: string }[];
@@ -102,7 +102,7 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
   const { prepareWorkspaces, workspaceStatus } = await import("./services/projects/repos.service.js");
   const { changedFiles } = await import("./services/run/checkpoints.service.js");
   const { getProject } = await import("./services/projects/conversations.service.js");
-  const { costKept, guessed } = await import("./services/run/costs.service.js");
+  const { costKept } = await import("./services/run/costs.service.js");
   const { questsSpendOf } = await import("./stores/questlog.store.js");
   const { isPaused, pausedNote } = await import("./stores/pause.store.js");
   const declined: HeadlessResult["declined"] = [];
@@ -129,7 +129,6 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
   const workspaces = a.worktrees.length ? await prepareWorkspaces(choices, task, id) : undefined;
   const where = { ...(a.project ? { project: a.project } : {}), ...(workspaces ? { links: Object.keys(workspaces) } : {}) };
   const round = (n: number) => Math.round(n * 10_000) / 10_000;
-  const costing = (s: { usd: number; guessed: number }) => ({ costUsd: round(s.usd), ...guessed(round(s.guessed)) });
   let result: AgentResult | null;
   try {
     if (a.agent) {
@@ -141,7 +140,7 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
     }
   } catch (e: any) {
     if (a.trajectory) writeTrajectory(a.trajectory, id);
-    return { id, status: "error", text: e.message, ...costing(questsSpendOf(id)), changed: [], worktrees: [], declined };
+    return { id, status: "error", text: e.message, costUsd: round(questsSpendOf(id).usd), changed: [], worktrees: [], declined };
   }
   if (a.trajectory) writeTrajectory(a.trajectory, id);
   if (!result) throw new Error("Nothing ran.");
@@ -151,10 +150,8 @@ export async function runHeadless(a: HeadlessArgs, signal?: AbortSignal): Promis
     try { const s = await workspaceStatus(w); return { ...at, changed: s.changed, commits: s.commits }; }
     catch (e: any) { return { ...at, changed: null, commits: null, unknown: e.message as string }; }
   }));
-  const own = costKept(result);
-  const sent = questsSpendOf(id);
   return {
-    id, status: result.status, text: result.text, ...costing({ usd: own.costUsd + sent.usd, guessed: (own.guessedUsd ?? 0) + sent.guessed }),
+    id, status: result.status, text: result.text, costUsd: round(costKept(result).costUsd + questsSpendOf(id).usd),
     changed: changedFiles(id), worktrees, declined,
   };
 }
@@ -183,6 +180,9 @@ async function main() {
   const { takesSignal } = await import("./utils/signals.js");
   const { youStopped } = await import("./services/run/kept.service.js");
   const { clearRecordOnExit } = await import("./services/run/procs.service.js");
+  const { finishIndex } = await import("./services/memory/searchindex.service.js");
+  const { holdLater } = await import("./utils/later.js");
+  holdLater(); // (an update may move the checkout while this run is going)
   clearRecordOnExit();
   // Progress on stderr, so stdout is only the answer (written with process.stdout below).
   console.log = (...args: unknown[]) => console.error(...args);
@@ -201,7 +201,6 @@ async function main() {
   }
   // The answer is out. An index a search in this run started building is finished first, or no run shorter
   // than the build would ever leave one (Ctrl+C goes without it).
-  const { finishIndex } = await import("./services/memory/searchindex.service.js");
   await finishIndex(controller.signal);
   rl.close();
   process.exit(exitCode(r.status));

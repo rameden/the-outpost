@@ -15,7 +15,7 @@ afterEach(() => { cleanup(); setWords(undefined); vi.unstubAllGlobals(); });
 
 const S = {
   characters: [{ id: "scout", name: "Scout", role: "scout", emoji: "x", model: "claude-sonnet-5-5", effort: "high", maxTurns: 60, builtin: true, skills: [], tools: [] }], projects: [], jobs: [], history: { conversations: [], projects: [] }, skills: [], installedSkills: [], wiki: [], connectors: [], links: [], inbox: [], quests: [], limits: [],
-  parallel: 3, budgetUsd: null, runtime: "api", login: null, sandbox: { on: false, available: true }, spend: { today: 0, week: 0, total: 0, guessed: { today: 0, week: 0, total: 0, at: "$10 in / $50 out per million tokens" } },
+  parallel: 3, budgetUsd: null, runtime: "api", login: null, sandbox: { on: false, available: true }, spend: { today: 0, week: 0, total: 0, guessed: { today: 0, week: 0, total: 0 } },
   settings: {
     approval: "safe", allow: [], exact: [], allowedIn: [], deny: [], askAlways: [], reviewer: false, allowHosts: [], defaultAllow: [],
     questsAtOnce: 4, questsMax: 16, parallelMax: 8, selfEdit: false,

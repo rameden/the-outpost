@@ -26,8 +26,16 @@
 // update is under way, wherever it was started: nobody starts a second one over it, and nobody but
 // its own updater takes the file away.
 //
+// It asks first when work is going (`work`: the outposts with a run going or a request waiting, and
+// any where that can't be told), and looks once more just before anything moves. With something to do
+// and work going, apply() moves nothing and throws WorkGoing, which names them; whoever asked shows
+// that and asks again with `anyway`, the go-ahead. So an update nobody is there to answer for doesn't
+// happen: it's refused, with why. With nothing
+// going, or nothing to do, nothing is asked.
+//
 // What's running doesn't change until it starts again: the chart and every outpost hold the code
-// they started with. `running` is the commit the chart started on, so the page can say a restart
+// they started with (what they load later than that, they hold from soon after they start:
+// utils/later.ts). `running` is the commit the chart started on, so the page can say a restart
 // is due even after a `git pull` made in a terminal.
 //
 // Next to nothing from the rest of the camp: the chart (scripts/launch.ts) and the Linux box's panel
@@ -43,7 +51,9 @@ import { join } from "node:path";
 import { campFile } from "../../config/paths.js";
 import { readJsonOr, writeAtomic } from "../../utils/atomic.js";
 import { withFileLock } from "../../utils/filelock.js";
+import { loadLater } from "../../utils/later.js";
 import { processStart, stillGoing } from "../../utils/procstart.js";
+import { goingLine, type Going } from "../../shared/going.js";
 
 export const BRANCH = "main";
 export const FRESH_MS = 30 * 60_000;
@@ -67,6 +77,15 @@ export type UpdateStatus = {
   error?: string;      // why the last look failed (no network, no access)
 };
 export type UpdateResult = { status: UpdateStatus; did: string[]; appAgain?: string };
+
+// Refused because work is going, with nothing moved. The go-ahead is apply({ anyway: true }).
+export class WorkGoing extends Error {
+  readonly going: Going[];
+  constructor(going: Going[]) {
+    super(`${goingLine(going)}. Nothing was updated.`);
+    this.going = going;
+  }
+}
 
 export type Ran = { ok: boolean; out: string; cut?: boolean }; // cut: it never answered (it took too long), which isn't a no
 // (`began` hears the pid of what was started, for a command that isn't git.)
@@ -148,7 +167,7 @@ export function packagesInDoubt(root: string): "under way" | "unfinished" | null
   return !left || left.packages === "in" ? null : whoIsAt(left) ? "under way" : "unfinished";
 }
 
-export function updater(o: { root: string; running: string; canRestart: boolean; run?: Run; now?: () => number }) {
+export function updater(o: { root: string; running: string; canRestart: boolean; work: () => Going[] | Promise<Going[]>; run?: Run; now?: () => number }) {
   const run = o.run ?? runIn(o.root);
   const now = o.now ?? Date.now;
   const git = (...args: string[]) => run("git", args);
@@ -211,7 +230,7 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
 
   const elsewhere = (pid: number) => new Error(`An update of this checkout is under way already (process ${pid}). Wait for it to finish, then look again.`);
 
-  async function apply(token: string): Promise<UpdateResult> {
+  async function apply(token: string, anyway: boolean): Promise<UpdateResult> {
     const there = readLeft(o.root), other = there && whoIsAt(there);
     if (other) throw elsewhere(other);
     const before = await look(true);
@@ -223,6 +242,11 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     if (before.blocked && !leftBefore()) throw new Error(before.blocked);
     const move = before.behind > 0 && !before.blocked && !offline;
     if (!move && !leftBefore()) return { status: before, did: ["Already up to date."] };
+    const refuseUnderWork = async () => {
+      const busy = anyway ? [] : await o.work();
+      if (busy.length) throw new WorkGoing(busy);
+    };
+    await refuseUnderWork();
 
     const start = await git("rev-parse", "HEAD");
     if (!start.ok) throw new Error(`Git couldn't say which commit this checkout is on, so nothing was moved: ${lastLines(start.out, 3)}`);
@@ -255,6 +279,10 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     };
     const began = (pid: number) => { try { note({ ...left, by, child: { pid, start: processStart(pid) } }); } catch { /* this process is noted */ } };
 
+    // What this process itself (the star chart) has still to load, while its files are the ones it started from.
+    await loadLater();
+    // Again, for what began meanwhile: from here on it's moving. (Only what was left before is still to do.)
+    await refuseUnderWork().catch((e) => { note(was); throw e; });
     if (move) {
       const moved = await git("merge", "--ff-only", "--quiet", before.upstream);
       if (moved.cut) throw unfinished(`moving ${BRANCH} forward was cut off`, `Moving ${BRANCH} forward was cut off (${lastLines(moved.out, 3)}), so some files may already be the new ones. Run git status in the checkout before you restart.`);
@@ -313,14 +341,16 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
       const on = await git("symbolic-ref", "--short", "-q", "HEAD");
       return on.cut || on.out === BRANCH ? packagesInDoubt(o.root) : null;
     },
-    // One at a time: a second ask while one is going waits on that one.
-    apply: () => {
-      if (!going) {
+    // One at a time: a second ask while one is going waits on that one. (One with the go-ahead, behind
+    // one that's refused for want of it, then goes itself.)
+    apply: ({ anyway = false }: { anyway?: boolean } = {}): Promise<UpdateResult> => {
+      const start = () => {
         const token = randomUUID();
         atIt.add(token);
-        going = apply(token).finally(() => { atIt.delete(token); going = null; });
-      }
-      return going;
+        return going = apply(token, anyway).finally(() => { atIt.delete(token); going = null; });
+      };
+      if (!going) return start();
+      return anyway ? going.catch((e) => { if (e instanceof WorkGoing) return going ?? start(); throw e; }) : going;
     },
   };
 }

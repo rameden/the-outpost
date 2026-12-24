@@ -32,7 +32,7 @@ import { runnerUse } from "../../providers/runners.provider.js";
 import { anthropicClient, refusedByAnthropic } from "../../providers/anthropic.provider.js";
 import { compactionPoint, contextWindow } from "../../providers/windows.provider.js";
 import { DEFAULT_MODEL, claudeModels, knownModel, listModels, modelsBlock, resolveModel } from "../../providers/models.provider.js";
-import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, isHeadless, noteUnpriced, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
+import { currentExpeditionId, currentLedger, currentQuestId, currentCarries, currentRunKey, currentSignal, currentSteering, currentThread, currentWork, isHeadless, toSayUnpriced, conversationModel, holding, isUnattended, steerChanges, hearsForRun, listener, type Work } from "./context.service.js";
 import { autoLabel, parseChoice, profileTask, RequestSizer, routeId, type Decision, type Route } from "../routing/routing.service.js";
 import { PROVIDER_CAPS, TaskRouter, Verification, autoMode, gradeOf, lastRouteOf, logOutcome, noteOutcome, tierOf, type RouteStep, type RouteUse } from "../routing/autoroute.service.js";
 import { OpJournal, campClosing, journaled } from "./oplog.service.js";
@@ -45,7 +45,7 @@ import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
 import { allQuests } from "../../stores/questlog.store.js";
-import { rateOf, costOf, counted as costKept, guessed, guessOf, plainCostOf, searchCost, SET_PRICE, STAND_IN_LABEL, usageFrom, usd } from "./costs.service.js";
+import { rateOf, costOf, plainCostOf, searchCost, SET_PRICE, usageFrom, usd } from "./costs.service.js";
 import { connectorTrouble, connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
 import { linksBlock, projectInstructions, worktreeBlock } from "../projects/links.service.js";
 import { codeMapForRun } from "../code/repomap.service.js";
@@ -65,6 +65,9 @@ import { announcingFiles } from "./filecards.service.js";
 import { apiToolWaiting, runTurnTools } from "./turntools.service.js";
 import { RouteTranscript } from "./transcript.service.js";
 import { crewBegan, crewDone, crewPage } from "../browser/browser.service.js";
+import { later } from "../../utils/later.js";
+
+const smallModel = later(() => import("../../providers/small.provider.js"));
 
 // A crew member on a long quest is watched through its words: the feed keeps a quest that's out
 // as one closed row, with the last thing it said under it. One that only makes calls says nothing
@@ -252,7 +255,6 @@ export type AgentResult = {
   session?: string;    // where this run's full transcript was saved
   runtime?: Runtime | RunnerId;   // what ran it: your subscription (claude-code), the API, or a runner on its own sign-in (its id: no dollar cost)
   costUsd?: number;    // Claude Code's own figure at API prices (an estimate on a subscription)
-  guessedUsd?: number; // how much of costUsd was counted at the stand-in price, for a model whose price isn't known (costs.service.ts)
   // Auto: what you picked ("auto:balanced"…), each route it ran on and why, and what each one cost.
   route?: { choice: string; steps: RouteStep[]; use: RouteUse[] };
   // What it ran on, for its records: its own id, the build of the app, hashes of its prompt, tools and skills, and where its trace is.
@@ -534,7 +536,6 @@ export async function runAgent(
   let turn = 0;
   let asking = false;     // this turn's request is out and no reply has come: it isn't counted as a turn
   let spentHere = 0;      // what this run's replies cost, attempt by attempt
-  let guessedHere = 0;    // how much of that was counted at the stand-in price
   let fellBack = false;   // another model carried on for at least one reply
   let reviewAtEnd = () => {}; // the learning review, once a run has finished well (set below, with the reviewers)
   const finish = (status: AgentResult["status"], note = ""): AgentResult => {
@@ -542,7 +543,7 @@ export async function runAgent(
     // models' rates, and a price that goes up with a prompt's length goes by each request's own.)
     const lastReply = [...ccReplies.values()].at(-1);
     const lastInput = lastReply ? inputSize(lastReply.usage) : lastIn;
-    const result: AgentResult = { text: lastText + note, status, turns: asking ? turn - 1 : turn, usage, ...(lastInput ? { lastInput } : {}), model, effort, ...(fellBack || router || spentHere > 0 ? { costUsd: spentHere } : {}), ...guessed(guessedHere),
+    const result: AgentResult = { text: lastText + note, status, turns: asking ? turn - 1 : turn, usage, ...(lastInput ? { lastInput } : {}), model, effort, ...(fellBack || router || spentHere > 0 ? { costUsd: spentHere } : {}),
       ...(router ? { route: { choice: autoMode(router.mode), steps: router.steps, use: [...router.use.values()] } } : {}) };
     // Every conversation lands in this agent's own session history, so the next one can build on it.
     const asked = requestText(task).replace(/^\(Sent directly by the user[^)]*\)\s*/, "");
@@ -593,10 +594,10 @@ export async function runAgent(
       `Its last steps:\n${calls.slice(-12).map((c) => `- ${c}`).join("\n")}\nBrief the next run with this so it doesn't repeat finished work.]`;
   };
 
-  const budgetNote = () => `\n\n[Stopped: this ${w("expedition")} reached its ${usd(ledger?.budget ?? 0)} budget.${ledger?.unpriced?.length ? ` The price of ${ledger.unpriced.map((m) => m.slice(m.indexOf(":") + 1)).join(" and ")} isn't known, so its use was counted at ${STAND_IN_LABEL}, the dearest price listed: it may have cost less. Raise the budget in Settings → Limits & budget${currentProjectId() ? ", or in the project's settings" : ""}, or pick a model with a price. ${SET_PRICE}` : ""}]`;
-  // Said before the first request, so a budget that runs out early on a model with no price is no surprise.
+  const budgetNote = () => `\n\n[Stopped: this ${w("expedition")} reached its ${usd(ledger?.budget ?? 0)} budget.${ledger?.unpriced?.length ? ` The price of ${ledger.unpriced.map((m) => m.slice(m.indexOf(":") + 1)).join(" and ")} isn't known, so what it used counted as $0 and isn't in that figure. ${SET_PRICE}` : ""}]`;
+  // Said before the first request: what a model with no price uses counts as nothing, so the budget is no limit on it.
   const sayUnpriced = (m: string) => {
-    if (noteUnpriced(m, ledger) && ledger?.budget) emit({ type: "notice", ...me, text: `The price of ${m.slice(m.indexOf(":") + 1)} isn't known, so its use counts towards the ${usd(ledger.budget)} budget at ${STAND_IN_LABEL}, the dearest price listed. ${SET_PRICE}` });
+    if (toSayUnpriced(m, ledger)) emit({ type: "notice", ...me, text: `The price of ${m.slice(m.indexOf(":") + 1)} isn't known, so its use counts as $0 and the ${usd(ledger.budget)} budget can't stop it. ${SET_PRICE}` });
   };
   const signal = currentSignal(); // set when the user can press Stop
   const stoppedNote = "\n\n[Stopped by the user.]";
@@ -751,7 +752,7 @@ export async function runAgent(
     if (signal?.aborted) return true;
     const done = await compact(messages, {
       limit: msgLimit, keep, spillAs: spec.id, signal,
-      summarise: async (system, prompt, asking) => (await import("../../providers/small.provider.js")).askSmall(system, prompt, 2_000, { project, signal: asking, what: "Summarising a long run", ifCut: SUMMARY_CUT }),
+      summarise: async (system, prompt, asking) => (await smallModel()).askSmall(system, prompt, 2_000, { project, signal: asking, what: "Summarising a long run", ifCut: SUMMARY_CUT }),
     }).catch(() => null);
     if (signal?.aborted) return true;
     if (done) {
@@ -883,7 +884,7 @@ export async function runAgent(
         const by = model;
         const r = await send(msgs);
         const u = usageFrom(r.usage);
-        return { content: afterFallback(r.content).content, stop_reason: r.stop_reason, usage: u, ...costKept(by, replyCost(by, u, r.usage.iterations)) };
+        return { content: afterFallback(r.content).content, stop_reason: r.stop_reason, usage: u, costUsd: replyCost(by, u, r.usage.iterations) };
       },
     }, snapshot, already);
   });
@@ -905,7 +906,7 @@ export async function runAgent(
     spend(r.costUsd - r.spentLive); // settle up with Claude Code's own total
     await proposeFromText(r.text, sc, out); // a skill written out in the reply, for crew without propose_skill
     logReview({ time: new Date().toISOString(), agent: sc.agent, model: by, runtime: "claude-code", ...(sc.run ? { run: sc.run } : {}), ...(sc.project ? { project: sc.project } : {}),
-      turns: r.turns, usage: r.usage, costUsd: r.costUsd, ...guessed(r.guessedUsd), memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) });
+      turns: r.turns, usage: r.usage, costUsd: r.costUsd, memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) });
     reviewNotice(sc, out);
     return { proposed: [...out.memory, ...out.skills.map((k) => `skill ${k}`)] };
   });
@@ -921,6 +922,7 @@ export async function runAgent(
   type Cli = {
     runtime: NonNullable<AgentResult["runtime"]>;
     run: (run: CliRun) => Promise<CliResult>;
+    pricedAs?: string;                                      // the model its use is priced as here (none for a runner on its own sign-in, which costs nothing, or for Claude Code, which has prices of its own: it gives the run's total and is told the budget)
     barred?: () => string | null;                           // why this run may not go to it at all, if it may not
     onTool?: () => void;                                    // after each tool call it reports
     setAside?: (err: any) => Promise<AgentResult | null>;   // under Auto, when it couldn't be given the task: it is set aside and Auto chooses again (a result: the run ended there)
@@ -932,6 +934,7 @@ export async function runAgent(
       const use = runnerUse(m);
       return {
         runtime: use.metered ? "api" : use.runner,
+        pricedAs: use.metered ? use.pricedAs ?? use.model : undefined,
         barred: () => (maySend(use.runner, webAccess()) ? null
           : `${spec.name} is set to run on ${use.name} (${m}), but this project is marked confidential, so nothing from it is sent to another provider. Put ${spec.name} back on a Claude model for this project (the project's settings → Models).`),
         run: (run) => runAcp({ ...run, runner: use.runner, connect: use.connect, key: use.key, model: use.model, pricedAs: use.pricedAs }),
@@ -1024,7 +1027,7 @@ export async function runAgent(
           if (cli.runtime === "claude-code") codeReviewer?.note(apiCalls);
           apiCalls = 0;
         }
-        if (cli.runtime === "claude-code" && model) sayUnpriced(model); // (under a budget a runner on a key takes only a model with a price, and on its own sign-in it costs nothing)
+        if (cli.pricedAs) sayUnpriced(cli.pricedAs);
         saveRun();
         try {
           const r = await cli.run({
@@ -1048,7 +1051,7 @@ export async function runAgent(
           lastText = r.text;
           // (carried: the allowances a Claude Code session carried on through. A runner is never given one.)
           const result = finish(r.status, r.status === "out_of_turns" ? turnsNote(spec.name, maxTurns, 1 + carried) + handoff() : r.status === "stopped" ? (/\[Stopped/.test(r.text) ? "" : stoppedNote) + handoff() : "");
-          return { ...result, runtime: cli.runtime, costUsd: spentHere + r.costUsd, ...guessed(guessedHere + (r.guessedUsd ?? 0)) };
+          return { ...result, runtime: cli.runtime, costUsd: spentHere + r.costUsd };
         } catch (err: any) {
           const partial = (err as CliFailure).partial;
           // Auto picked a runner and it couldn't even be given the task (its CLI went missing or
@@ -1060,7 +1063,7 @@ export async function runAgent(
             onRunner = null;
             continue;
           }
-          if (partial) { tally(partial.usage); turn = done + partial.turns; asking = false; lastText = partial.text || lastText; failedCost = spentHere + partial.costUsd; guessedHere += partial.guessedUsd ?? 0; }
+          if (partial) { tally(partial.usage); turn = done + partial.turns; asking = false; lastText = partial.text || lastText; failedCost = spentHere + partial.costUsd; }
           throw err;
         }
       }
@@ -1197,7 +1200,6 @@ export async function runAgent(
       const cost = replyCost(model, turnUsage, resp.usage.iterations);
       const step = pastStep(requests);
       spentHere += cost;
-      guessedHere += guessOf(model, cost);
       stepUsd += step;
       trace.turn({ turn, model, ...(effort ? { effort } : {}), stop: resp.stop_reason, usage: turnUsage, costUsd: cost, ms: Date.now() - askedAt, ...sentTo(model),
         ...(resp.model && resp.model !== model ? { answeredBy: resp.model } : {}), ...(fellBack ? { fellBack: true } : {}) });

@@ -678,7 +678,7 @@ export function setAutoExcluded(model: string, on: boolean) {
 // What other providers' models cost you, in dollars per million tokens, for the ones no price is
 // listed for (costs.service.ts) or where yours is another: a free tier is 0 and 0. Counted from the
 // next request on; what's already in the log keeps what it cost then. One that can't be read as a
-// price is left out, so its model goes on being counted at the stand-in, never as free.
+// price is left out, so its model goes on being one whose price isn't known, never one you said is free.
 export type ModelPrice = { input: number; output: number };
 export const PRICE_MAX = 10_000;
 const isPrice = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= PRICE_MAX;

@@ -403,14 +403,13 @@ test("signed out is what the protocol's error code says, not any error that ment
 });
 
 // ---------- On a key ----------
-test("on a key and under a budget, a model with no price is refused before anything starts; with no budget it runs, its cost a guess; and an unlisted one of a known family is counted at that family's dearest rate", async () => {
+test("on a key, a model with no price runs and counts as $0, under a budget or not; and an unlisted one of a known family is counted at that family's dearest rate", async () => {
   const mystery = { connect: "anthropic", key: "sk-attached", model: "claude-mystery-1", pricedAs: "claude-mystery-1" } as const;
-  await assert.rejects(withExpedition({ id: "r-priced", budget: 5 }, () => start(mystery).p), /no price for that model.*a budget would never stop it.*Say what it costs/s);
-  assert.equal(logged().some((l) => l.start), false, "never started");
-  fake({ steps: [{ say: "Read." }] });
-  const free = await start(mystery).p; // (no budget for it to slip past)
-  assert.equal(free.status, "done");
-  assert.ok(free.costUsd! > 0 && Math.abs(free.guessedUsd! - free.costUsd!) < 1e-12, "on record, and as a guess");
+  for (const budget of [5, undefined]) {
+    fake({ steps: [{ say: "Read." }] });
+    const r = await withExpedition({ id: "r-priced", budget }, () => start(mystery).p);
+    assert.deepEqual([r.status, r.costUsd], ["done", 0], `a budget of ${budget}`);
+  }
   fake({ steps: [{ tool: { name: "read_file", args: { path: "a" } } }, { say: "Read." }] }); // (it reports no token counts)
   const { p, seen } = start({ connect: "openai", key: "sk-attached", model: "gpt-9-unlisted", pricedAs: "openai:gpt-9-unlisted" });
   const r = await p;

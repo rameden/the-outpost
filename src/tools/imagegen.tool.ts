@@ -10,6 +10,9 @@ import { webAccess } from "../services/run/webaccess.service.js";
 import { maySend, providerKey } from "../providers/providers.provider.js";
 import type { Tool } from "./tools.tool.js";
 import { campDir, outputsDir } from "../config/paths.js";
+import { later } from "../utils/later.js";
+
+const toolBelt = later(() => import("./tools.tool.js"));
 
 export const IMAGE_MODEL = process.env.OUTPOST_IMAGE_MODEL?.trim() || "gpt-image-2.6-sunburst";
 const SIZES = ["1024x1024", "1536x1024", "1024x1536", "auto"] as const;
@@ -68,7 +71,7 @@ export function generateImageFor(self: string, o: { fetch?: typeof fetch; root?:
       // picture is paid for): a link put in the outputs folder can't send it somewhere else.
       // (The rule is loaded here, not at the top: tools.tool.ts is the whole tool belt, with the
       // terminal's reader open, and this file is also used alone with a root of its own.)
-      if (!o.root) (await import("./tools.tool.js")).campPath(where.abs, "write", self);
+      if (!o.root) (await toolBelt()).campPath(where.abs, "write", self);
       const body = imageRequest(input, where.format);
       if (!body.prompt) return "Say what to draw in the prompt.";
       const key = providerKey("openai");

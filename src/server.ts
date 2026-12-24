@@ -50,6 +50,7 @@ import { ROUTES } from "./routes/table.js";
 import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
 import { takesSignal } from "./utils/signals.js";
 import { tightenStateFolder, UnreadableFile } from "./utils/atomic.js";
+import { holdLater } from "./utils/later.js";
 import { CAMP, campFile, outpostPath } from "./config/paths.js";
 import { closePlan } from "./routes/plan-owner.routes.js";
 import { listener } from "./routes/router.js";
@@ -208,6 +209,9 @@ server.listen(PORT, ACCESS.listen, () => {
   startCodeCacheSweeps((s) => console.log(`${sign()}  Code cache: let go of ${s.rows} row${s.rows === 1 ? "" : "s"} of removed folders and ${s.files} unused file${s.files === 1 ? "" : "s"}${s.bytes ? ` (${(s.bytes / 1e6).toFixed(1)} MB)` : ""}${s.vacuumed ? `; ${s.vacuumed} vacuumed` : ""}.`));
   // The linked folders' code maps, built in the background now so the first run doesn't wait for one (repomap.service.ts).
   warmAtStart();
+  // The modules loaded only when they're needed, held from here on: an update may move the checkout
+  // under this process (utils/later.ts).
+  holdLater();
   // The crew's connectors, so the first run finds them connected (mcp.service.ts).
   warmConnectors();
   // Velocity left on, its turns on the Claude plan: a Claude Code ready for the first ask (velocity.service.ts).

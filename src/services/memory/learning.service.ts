@@ -36,6 +36,10 @@ import type { QuestEntry } from "../../stores/questlog.store.js";
 import { noteRuleVerdicts } from "./rulehealth.service.js";
 import type { Verdict } from "../../stores/rulehealth.store.js";
 import { campFile } from "../../config/paths.js";
+import { later } from "../../utils/later.js";
+
+const keeping = later(() => import("./keeping.service.js"));
+const forge = later(() => import("../skills/forge.service.js"));
 
 export const REVIEW_LOG = campFile("review-log.jsonl");
 export const MAX_REVIEW_TURNS = 4;     // model replies in one review, tool round trips included
@@ -195,7 +199,7 @@ async function proposeMemory(where: string, text: string, scope: ReviewScope, ou
   const flag = flagInjection(text);
   const line = oneLine(stripInvisible(text)).slice(0, 400);
   if (!line) return "Nothing to save.";
-  const { proposeKeeps } = await import("./keeping.service.js");
+  const { proposeKeeps } = await keeping();
   const added = await proposeKeeps([{ where, text: line, agent: scope.agent, ...(flag ? { flag } : {}) }], scope.run, { from: "review", project: scope.project });
   if (!added.length) return "That's already kept, or already waiting for the user. Nothing was added.";
   const kept = added[0].kind === "keep" ? added[0].text : line;
@@ -210,7 +214,7 @@ async function proposeSkillDraft(input: any, scope: ReviewScope, out: ReviewOutc
   // A skill that exists is replaced only by something written with it in view.
   if (existsSync(posix.join("skills", owner, name, "SKILL.md")) && !out.read.has(key))
     return `Refused: ${key} already exists. Read skills/${key}/SKILL.md first (read_file), then propose the improved version once.`;
-  const { draftSkill } = await import("../skills/forge.service.js");
+  const { draftSkill } = await forge();
   const done = draftSkill({ owner, name, description: String(input?.description ?? ""), triggers: input?.triggers, instructions: String(input?.instructions ?? ""),
     reason: oneLine(input?.reason) || "Came out of a learning review.", by: `${scope.agent} (learning review)` });
   if (!done.ok) return done.error;
@@ -259,7 +263,7 @@ export function skillBlocks(text: string): { owner: string; name: string; descri
 // ---------- The log ----------
 export type ReviewEntry = {
   time: string; agent: string; model: string; runtime: "api" | "claude-code"; run?: string; project?: string;
-  turns: number; usage: Usage; costUsd: number; guessedUsd?: number; memory: number; // guessedUsd: how much of it was at the stand-in price (costs.service.ts)
+  turns: number; usage: Usage; costUsd: number; guessedUsd?: number; memory: number; // guessedUsd: how much of it is a guess, in lines from before 12/23/2026 (costs.service.ts)
   skills: number; refused: number; error?: string;
   // The light rules check (rulecheck.service.ts) is logged here too, so Usage counts it: kind "rules",
   // why it ran (correction, down, sample) and how many verdicts it gave. Auto-rate's reviews too, kind "rate" (autorate.service.ts).
@@ -297,7 +301,7 @@ export function reviews(): ReviewEntry[] {
 }
 
 // ---------- One review, on the run's own request ----------
-export type ReviewReply = { content: any[]; stop_reason: string | null; usage: Usage; costUsd: number; guessedUsd?: number };
+export type ReviewReply = { content: any[]; stop_reason: string | null; usage: Usage; costUsd: number };
 export type ReviewRun = ReviewScope & {
   model: string;
   // Send the run's own request with these messages in place of the live ones.
@@ -320,7 +324,7 @@ export const reviewNotice = (scope: ReviewScope, out: ReviewOutcome) => {
 export async function runReview(r: ReviewRun, snapshot: Message[], already: string[] = []): Promise<ReviewResult> {
   const out = emptyOutcome();
   const usage = zero();
-  let costUsd = 0, guessedUsd = 0, turns = 0, error: string | undefined;
+  let costUsd = 0, turns = 0, error: string | undefined;
   const messages = withPrompt(snapshot, reviewPrompt(r, already));
   try {
     while (turns < MAX_REVIEW_TURNS) {
@@ -328,7 +332,6 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
       const reply = await r.ask(messages);
       turns++;
       costUsd += reply.costUsd;
-      guessedUsd += reply.guessedUsd ?? 0;
       r.spend?.(reply.costUsd);
       for (const k of Object.keys(usage) as (keyof Usage)[]) usage[k] += reply.usage[k] || 0;
       for (const b of reply.content) {
@@ -349,7 +352,7 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
     if (!r.signal?.aborted) error = errorLine(e);
   }
   const entry: ReviewEntry = { time: new Date().toISOString(), agent: r.agent, model: r.model, runtime: "api", ...(r.run ? { run: r.run } : {}), ...(r.project ? { project: r.project } : {}),
-    turns, usage, costUsd, ...guessed(guessedUsd), memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) };
+    turns, usage, costUsd, memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) };
   if (turns) logReview(entry);
   reviewNotice(r, out);
   return { ...entry, proposed: [...out.memory, ...out.skills.map((s) => `skill ${s}`)] };

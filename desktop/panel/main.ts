@@ -16,7 +16,9 @@
 // a restart asks the chart (POST /api/restart), which notes the outposts it started so they start
 // again with it, and a pull asks the chart (POST /api/update). With the chart down, the panel does
 // them itself: systemctl for the jobs, and the same updater the chart uses
-// (src/services/outposts/update.service.ts, which imports nothing of the camp's) for a pull.
+// (src/services/outposts/update.service.ts) for a pull. Checking out main it always does itself.
+// Whichever way, with work going in an outpost neither moves anything until you've been told what's
+// going and said to go ahead anyway (goingAsk).
 //
 // With --kiosk (kiosk.ts) the panel is the box's own screen instead: it fills a small touch screen
 // on the box, stays there, asks in the page before anything that stops something, and is opened
@@ -37,13 +39,16 @@ import { existsSync, readdirSync, readFileSync, statfsSync } from "node:fs";
 import os from "node:os";
 import { join, resolve } from "node:path";
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, shell, type MenuItemConstructorOptions } from "electron";
-import { runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
+import { outpostsOf } from "../../src/config/outpost.ts";
+import { workGoing } from "../../src/services/outposts/going.service.ts";
+import { WorkGoing, runIn, updater, type Run, type UpdateResult, type UpdateStatus } from "../../src/services/outposts/update.service.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn } from "../quitting.ts";
+import { goingFrom, goingLine, type Going } from "../../src/shared/going.ts";
 import { askWithKey } from "../../src/utils/keyedask.ts";
 import { runGit } from "../../src/utils/gitrun.ts";
 import { gitSafe } from "../../src/utils/gitsafe.ts";
 import { takesSignal } from "../../src/utils/signals.ts";
-import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, PICTURE_CHANNEL, pullRefusal, refreshedLine, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
+import { ACT_CHANNEL, actionFrom, appUnits, askingFor, checkoutRefusal, doingLine, goingAsk, PICTURE_CHANNEL, pullRefusal, refreshedLine, SIZE_CHANNEL, STATE_CHANNEL, systemctlArgs, type Action, type Asking, type Verb } from "./actions.ts";
 import { demoState } from "./demo.ts";
 import { ASK_FOR_MS, KIOSK_SIZE, modeFrom, nextPicture, pictureType, picturesIn, reopenDelay, sceneOf, screenFor, WALLPAPER_EVERY_MS, WALLPAPERS, zoomFor } from "./kiosk.ts";
 import { panelPage, PANEL_WIDTH } from "./page.ts";
@@ -86,11 +91,11 @@ const chartKey = (units: Unit[]) => {
 // Asked with a proof of the key, never the key (src/utils/keyedask.ts): whatever has the chart's
 // port is sent nothing usable. What the chart answered, or null when nothing that holds the key did.
 type Answer = { ok: boolean; status: number; body: unknown };
-async function chartFetch(path: string, post = false, units = state.units): Promise<Answer | null> {
+async function chartFetch(path: string, post: boolean | object = false, units = state.units): Promise<Answer | null> {
   try {
     const key = chartKey(units);
     if (!key) return null;
-    const r = await askWithKey({ port: PORT, key, header: CHART_PROOF, path, ...(post ? { body: {} } : {}), timeoutMs: path === "/api/update" && post ? 15 * 60_000 : 10_000 });
+    const r = await askWithKey({ port: PORT, key, header: CHART_PROOF, path, ...(post ? { body: post === true ? {} : post } : {}), timeoutMs: path === "/api/update" && post ? 15 * 60_000 : 10_000 });
     return { ok: r.status >= 200 && r.status < 300, status: r.status, body: r.body };
   } catch { return null; }
 }
@@ -134,7 +139,7 @@ const localUpdater = (root: string) => {
     // build) goes to the node on PATH instead.
     const base = runIn(root);
     const runner: Run = (cmd, args, t, began) => base(cmd === process.execPath ? "node" : cmd, args, t, began);
-    local = { root, up: updater({ root, running: "", canRestart: true, run: runner }) };
+    local = { root, up: updater({ root, running: "", canRestart: true, work: () => workGoing(outpostsOf(root)), run: runner }) };
   }
   return local.up;
 };
@@ -363,25 +368,43 @@ async function restartOutpost(): Promise<Said> {
   return r.ok ? { ok: true, text: "Restarted." } : { ok: false, text: r.out };
 }
 
-async function pull(): Promise<Said> {
+// going: it was refused because of that, with nothing moved.
+async function pull(anyway: boolean): Promise<Said & { going?: Going[] }> {
   const why = pullRefusal(state.code);
   if (why) return { ok: false, text: why };
   let result: UpdateResult;
   if (state.answering) {
-    const res = await chartFetch("/api/update", true);
+    const res = await chartFetch("/api/update", { anyway });
     const body = res ? res.body as { error?: string; did?: string[]; appAgain?: string } | null : null;
     if (!res) return { ok: false, text: "The star chart stopped answering." };
-    if (!res.ok || !body?.did) return { ok: false, text: body?.error ?? `The star chart said ${res.status}.` };
+    if (!res.ok || !body?.did) {
+      const going = goingFrom(body);
+      return { ok: false, text: body?.error ?? `The star chart said ${res.status}.`, ...(going ? { going } : {}) };
+    }
     result = body as UpdateResult;
   } else {
-    try { result = await localUpdater(rootOf(state)).apply(); }
-    catch (e) { return { ok: false, text: e instanceof Error ? e.message : String(e) }; }
+    try { result = await localUpdater(rootOf(state)).apply({ anyway }); }
+    catch (e) { return { ok: false, text: e instanceof Error ? e.message : String(e), ...(e instanceof WorkGoing ? { going: e.going } : {}) }; }
   }
   return { ok: true, text: [...result.did, ...(result.appAgain ? [result.appAgain] : [])].join(" ") };
 }
 
-async function carryOut(a: Action): Promise<Said | null> {
+// What's going in the outposts just now, before what would move the code under it or cut it off
+// (askingFor). Nothing when it would be refused anyway.
+async function goingUnder(a: Action): Promise<Going[]> {
+  if (a === "checkout" ? checkoutRefusal(state.code) : a !== "pull-restart" || pullRefusal(state.code)) return [];
+  if (DEMO) return state.outposts.flatMap((o) => (o.runs.length || o.queued ? [{ name: o.name, running: o.runs.length, queued: o.queued }] : []));
+  return workGoing(outpostsOf(rootOf(state)));
+}
+
+// ask: it can't go before that's answered.
+async function carryOut(a: Action, anyway: boolean): Promise<Said & { ask?: Asking } | null> {
   const units = state.units;
+  // Looked at again here: a yes to the kiosk's plain question isn't a yes to what has begun since.
+  if (!anyway && (a === "checkout" || a === "pull-restart")) {
+    const going = await goingUnder(a);
+    if (going.length) return { ok: false, text: `${goingLine(going)}. Nothing was moved.`, ask: goingAsk(a, going) };
+  }
   if (a.startsWith("unit:")) {
     const [, verb, id] = a.split(":") as [string, Verb, string];
     const r = await systemctl(verb, [id]);
@@ -408,10 +431,11 @@ async function carryOut(a: Action): Promise<Said | null> {
       state = { ...state, code };
       return refreshedLine(code);
     }
-    case "pull": return pull();
+    case "pull":
     case "pull-restart": {
-      const p = await pull();
-      if (!p.ok) return p;
+      const { going, ...p } = await pull(anyway);
+      if (going) return { ...p, ask: goingAsk(a, going) };
+      if (!p.ok || a === "pull") return p;
       const r = await restartOutpost();
       return { ok: r.ok, text: `${p.text} ${r.text}` };
     }
@@ -423,7 +447,19 @@ let askedAt = 0;
 let askTimer: ReturnType<typeof setTimeout> | null = null;
 const stopAsking = () => { if (askTimer) clearTimeout(askTimer); askTimer = null; state = { ...state, asking: null }; };
 
-async function act(a: Action, asked = false) {
+// On the kiosk's screen the question stays up until it's answered or its time is out; from the
+// indicator it's a dialog, and a yes carries on.
+async function question(q: Asking) {
+  if (!KIOSK) { if (await ask(q)) await act(q.action, true, q.anyway); return; }
+  if (askTimer) clearTimeout(askTimer);
+  state = { ...state, asking: q };
+  askedAt = Date.now();
+  askTimer = setTimeout(() => { stopAsking(); show(); }, ASK_FOR_MS);
+  show();
+}
+
+let looking = false; // at what's going, before anything is asked
+async function act(a: Action, asked = false, anyway = false) {
   switch (a) {
     case "panel": togglePanel(); return;
     case "quit": app.quit(); return;
@@ -433,7 +469,7 @@ async function act(a: Action, asked = false) {
       const q = state.asking;
       if (!q || Date.now() - askedAt < 600) return;
       stopAsking();
-      await act(q.action, true);
+      await act(q.action, true, q.anyway);
       return;
     }
     // Signed in, with a one-time link asked of the chart: the browser it opens in may never have been handed one.
@@ -446,23 +482,20 @@ async function act(a: Action, asked = false) {
       return;
     }
   }
-  if (state.doing || (state.asking && !asked)) return; // one thing at a time
-  const q = asked ? null : askingFor(a, state, KIOSK);
-  if (q && KIOSK) {
-    state = { ...state, asking: q };
-    askedAt = Date.now();
-    askTimer = setTimeout(() => { stopAsking(); show(); }, ASK_FOR_MS);
-    show();
-    return;
-  }
-  if (q && !(await ask(q))) return;
+  if (state.doing || looking || (state.asking && !asked)) return; // one thing at a time
+  looking = true;
+  const going = asked ? [] : await goingUnder(a).catch(() => []); // (carryOut looks again)
+  looking = false;
+  const q = asked ? null : askingFor(a, state, KIOSK, going);
+  if (q) return question(q);
   state = { ...state, doing: doingLine(a), said: null };
   show();
-  let said: Said | null;
+  let said: Said | null, next: Asking | undefined;
   if (DEMO) { await new Promise((r) => setTimeout(r, 1200)); said = { ok: true, text: `${doingLine(a).replace("…", "")}: done (demo).` }; }
-  else { try { said = await carryOut(a); } catch (e) { said = { ok: false, text: e instanceof Error ? e.message : String(e) }; } }
+  else { try { const r = await carryOut(a, anyway); next = r?.ask; said = r && { ok: r.ok, text: r.text }; } catch (e) { said = { ok: false, text: e instanceof Error ? e.message : String(e) }; } }
   state = { ...state, doing: "", said };
   await refresh({ code: true });
+  if (next && !state.doing && !state.asking) await question(next);
 }
 
 // --- Starting --------------------------------------------------------------------------------

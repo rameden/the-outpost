@@ -20,6 +20,7 @@ import { logSaysLast, rotateWatchLog, watchLog } from "./services/jobs/watcher.s
 import { failed } from "./stores/errlog.store.js";
 import { clearRecordOnExit } from "./services/run/procs.service.js";
 import { finishIndex } from "./services/memory/searchindex.service.js";
+import { holdLater } from "./utils/later.js";
 
 const TICK_MS = 30_000;
 attachConsole(() => ({ lead: CREW.quartermaster.name, back: w("back"), say }));
@@ -53,6 +54,7 @@ async function runDue() {
 }
 
 async function main() {
+  holdLater(); // first, whichever way it was started: an update may move the checkout while a job runs
   rotateWatchLog(watchLog(process.cwd()));
   const args = process.argv.slice(2);
   const runIdx = args.indexOf("--run");

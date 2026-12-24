@@ -80,7 +80,8 @@ async function ask<T>(path: string, body?: object): Promise<T> {
   });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && j.signIn) { forgetChartKey(); throw new SignInNeeded(typeof j.error === "string" ? j.error : "Sign in to the star chart."); }
-  if (!r.ok) throw new Error(typeof j.error === "string" ? j.error : `The chart's server answered ${r.status}.`);
+  // (with all of the answer: a refused update says what's going, hooks/useUpdates.ts)
+  if (!r.ok) throw Object.assign(new Error(typeof j.error === "string" ? j.error : `The chart's server answered ${r.status}.`), { body: j });
   return j as T;
 }
 

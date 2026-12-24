@@ -19,6 +19,9 @@ import { signFlags, signUnpushed } from "./signing.service.js";
 import { gitSafeFor } from "../../utils/gitsafe.js";
 import { answered, isGitCut, runGit, type GitHow } from "../../utils/gitrun.js";
 import { ignoredFiles, nameFiles } from "../../utils/ignoredfiles.js";
+import { later } from "../../utils/later.js";
+
+const codeCache = later(() => import("../code/codecache.service.js"));
 
 // Under gitSafe (utils/gitsafe.ts), so nothing the repository's own config names runs. What you
 // ask for yourself (a commit, a push, a branch or worktree to switch to) runs the repository's
@@ -407,5 +410,5 @@ export async function removeWorkspace(w: Pick<Workspace, "link" | "path">): Prom
   catch (e) { throw isGitCut(e) && existsSync(dir) ? new Error(`${fail(e).message}. Part of ${dir} may be gone already. What was committed is safe on its branch.`) : fail(e); }
   // What the camp keeps about its code goes with it (code/codecache.service.ts; loaded when
   // needed, since the code services import this folder's modules).
-  await import("../code/codecache.service.js").then((m) => m.forgetCodeRoot(dir)).catch(() => 0);
+  await codeCache().then((m) => m.forgetCodeRoot(dir)).catch(() => 0);
 }

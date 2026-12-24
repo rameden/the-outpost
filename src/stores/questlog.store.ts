@@ -6,7 +6,7 @@ import { subscriptionOf, type RunnerId } from "../shared/runners.js";
 import { existsSync, statSync } from "node:fs";
 import type { AgentResult, RunSkills } from "../services/run/agent.service.js";
 import { emit } from "../services/run/events.service.js";
-import { costKept, guessed, oldCostOf, usd } from "../services/run/costs.service.js";
+import { costKept, oldCostOf, usd } from "../services/run/costs.service.js";
 import { currentExpeditionId, currentProjectId } from "../services/run/context.service.js";
 import { appendLine, readJsonl } from "../utils/atomic.js";
 import { flat as clip } from "../utils/helpers.js";
@@ -41,7 +41,7 @@ export type QuestEntry = {
   session?: string;                      // that run's full transcript (camp/agents/<id>/sessions/…)
   runtime?: "api" | "claude-code" | RunnerId; // API key, your Claude subscription through Claude Code, or a runner on its own sign-in (no dollar cost)
   costUsd?: number;                      // what it cost, worked out as it was logged (on a subscription, Claude Code's own figure at API prices). Older lines may have none.
-  guessedUsd?: number;                   // how much of that was counted at the stand-in price, for a model whose price wasn't known (costs.service.ts)
+  guessedUsd?: number;                   // how much of that is a guess: only on lines from before 12/23/2026, for a model whose price wasn't known (costs.service.ts)
   // Auto: what you picked, and each model it ran on with the reason (model is the last of them).
   route?: { choice: string; steps: { model: string; effort?: string; trigger: string; reason: string }[] };
   // What it ran on (trace.store.ts's RunStamp), so a change in how runs go can be put beside what changed:
@@ -112,12 +112,12 @@ export function logQuest(
 
 // One of the camp's own small jobs: what it was for, how it ended and what it cost. Its answer isn't kept here.
 export const SMALL_JOBS = "Small jobs"; // whose line it is: nobody's in the crew
-export function logSmall(what: string, started: Date, r: { model: string; usage: AgentResult["usage"]; costUsd: number; guessedUsd?: number; ended: string; turns?: number; runtime?: QuestEntry["runtime"] }, project: string | undefined = currentProjectId(), run: string | undefined = currentExpeditionId()) {
+export function logSmall(what: string, started: Date, r: { model: string; usage: AgentResult["usage"]; costUsd: number; ended: string; turns?: number; runtime?: QuestEntry["runtime"] }, project: string | undefined = currentProjectId(), run: string | undefined = currentExpeditionId()) {
   put({
     time: started.toISOString(), kind: "small", character: SMALL_JOBS,
     ...(run ? { expedition: run } : {}), ...(project && project !== "general" ? { project } : {}),
     task: redact(clip(what, 200)), result: "", status: r.ended === "done" ? "done" : r.ended === "cut_off" ? "cut_off" : r.ended === "refused" ? "refused" : r.ended === "you_stopped" ? "stopped" : "error",
-    model: r.model, turns: r.turns ?? 1, seconds: Math.round((Date.now() - started.getTime()) / 1000), usage: r.usage, costUsd: r.costUsd, ...guessed(r.guessedUsd),
+    model: r.model, turns: r.turns ?? 1, seconds: Math.round((Date.now() - started.getTime()) / 1000), usage: r.usage, costUsd: r.costUsd,
     ...(r.runtime ? { runtime: r.runtime } : {}),
   });
 }
