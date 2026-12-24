@@ -211,7 +211,10 @@ export async function setAnthropicKey(key: unknown) {
 // Connect/first-byte deadline (headers for streaming calls; total timeout for /models and /key).
 // A streamed call to a provider that holds its headers until the reply starts (headersLate) waits
 // for them as long as a first word may take instead: 20 seconds would end every turn it thinks
-// longer than that on, and asking again only starts the same thinking over.
+// longer than that on, and asking again only starts the same thinking over. The wait doesn't go by
+// the request's size: a short question can be the one it thinks longest about. A small job (quick)
+// keeps the 20 seconds even there: it wants a short answer soon, with its thinking in the same few
+// thousand tokens, and whoever asked falls back on another model or on what it does with none.
 const CALL_TIMEOUT_MS = 20_000;
 // Deadline until the first real content chunk arrives after headers: reasoning models can think
 // silently for minutes before emitting their first token.
@@ -277,9 +280,9 @@ type OpenedCall = {
   isTimedOut: () => boolean;
 };
 
-async function openCall(p: Preset, key: string, path: string, init: RequestInit = {}, retries = 0, stream = false): Promise<OpenedCall> {
+async function openCall(p: Preset, key: string, path: string, init: RequestInit = {}, retries = 0, stream = false, quick = false): Promise<OpenedCall> {
   legacyOnly();
-  const late = stream && !!p.headersLate;
+  const late = stream && !!p.headersLate && !quick;
   const connectMs = late ? streamLimitsForTests?.firstContentMs ?? STREAM_FIRST_CONTENT_MS : streamLimitsForTests?.connectMs ?? CALL_TIMEOUT_MS;
   const caller = init.signal;
   if (caller?.aborted) throw abortError();
@@ -328,7 +331,7 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
   const after = retryAfterMs(res.headers.get("retry-after"));
   if (res.status === 429 && !spent && retries > 0 && (after ?? 0) <= RATE_WAIT_MAX_MS) {
     await waitFor(Math.max(250, after ?? 0), caller);
-    return openCall(p, key, path, init, retries - 1, stream);
+    return openCall(p, key, path, init, retries - 1, stream, quick);
   }
   const passing = { passing: res.status === 429 || res.status === 408 || res.status >= 500, status: res.status, ...(after != null ? { retryAfterMs: after } : {}) };
   // Gemini answers a bad key with 400 ("Please pass a valid API key"), not 401.
@@ -624,7 +627,7 @@ export async function providerChat(o: { provider: string; model: string; system:
     body: JSON.stringify({ model: o.model, messages: toChatMessages(o.system, o.messages, { reasoning: !!p.thinks, images: !blind, toolImages, signs: !!p.signs }), ...(tools.length ? { tools } : {}),
       [p.completionTokens ? "max_completion_tokens" : "max_tokens"]: allowance,
       ...(p.thinks && o.quick ? { thinking: { type: "disabled" } } : {}), ...(reasoning ? { reasoning_effort: reasoning } : {}), stream: true, stream_options: { include_usage: true } }),
-  }, RATE_RETRIES, true);
+  }, RATE_RETRIES, true, o.quick);
   // With tools, some of OpenAI's models want their reasoning off (they answer 400 and say to set
   // reasoning_effort to 'none'), and some refuse none: whichever way the first ask went, a 400
   // about reasoning_effort is asked once more the other way (at medium when no effort was picked).

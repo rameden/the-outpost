@@ -656,6 +656,74 @@ test("a model that reasons for longer than the wait for a first word isn't cut o
   await pass(2 * MINUTE); await endless;
 });
 
+test("how long the headers are waited for goes by the provider and the job, at the limits it really runs with", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2026, 11, 22) });
+  let answer: (res: Response) => void = () => {}, calls = 0;
+  t.mock.method(globalThis, "fetch", (_url: string, init: RequestInit) => new Promise<Response>((ok, no) => {
+    calls++;
+    answer = ok;
+    init.signal!.addEventListener("abort", () => no(init.signal!.reason), { once: true });
+  }));
+  const pass = async (ms: number) => { t.mock.timers.tick(ms); await settle(); };
+  const reply = () => sse((c) => { for (const o of [{ choices: [{ delta: { content: "ok" } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }]) c.enqueue(new TextEncoder().encode(chatFrame(o))); c.close(); });
+  const ask = async (provider: string, o: { quick?: boolean; content?: string } = {}) => {
+    let ended = "";
+    const asked = p.providerChat({ provider, model: "some-thinker", system: "S", messages: [{ role: "user", content: o.content ?? "go" }], ...(o.quick ? { quick: true } : {}) });
+    asked.then(() => { ended = "answered"; }, (e) => { ended = e.message; });
+    await settle();
+    return { asked, ended: () => ended };
+  };
+
+  await asGemini(async () => {
+    // A crew member's turn with some 200,000 tokens behind it, whose headers come with its first words.
+    for (const seconds of [30, 40]) {
+      const turn = await ask("gemini", { content: "word ".repeat(200_000) });
+      await pass(seconds * 1000);
+      assert.equal(turn.ended(), "", `still waited for at ${seconds} seconds`);
+      answer(reply());
+      assert.deepEqual((await turn.asked).content, [{ type: "text", text: "ok" }]);
+    }
+
+    // The same provider asked for a small job isn't given that long, nor is one asked again after a 429.
+    const job = await ask("gemini", { quick: true });
+    await pass(19_999);
+    assert.equal(job.ended(), "");
+    await pass(1);
+    assert.equal(job.ended(), "Gemini didn't answer within 20 seconds.");
+    calls = 0;
+    const again = await ask("gemini", { quick: true });
+    answer(new Response("{}", { status: 429, headers: { "content-type": "application/json", "retry-after": "1" } }));
+    await settle(); await pass(1_000);
+    assert.equal(calls, 2);
+    await pass(20_000);
+    assert.equal(again.ended(), "Gemini didn't answer within 20 seconds.");
+  });
+
+  // One that sends its headers at once, and sends none: down, whatever it was asked for.
+  for (const quick of [false, true]) {
+    const dead = await ask("groq", { quick });
+    await pass(19_999);
+    assert.equal(dead.ended(), "");
+    await pass(1);
+    assert.equal(dead.ended(), "Groq didn't answer within 20 seconds.");
+    await assert.rejects(dead.asked, (e: any) => e instanceof p.ProviderError && e.passing === true);
+  }
+});
+
+test("a provider that can't be reached fails at once, even one given longer to start its reply", async () => {
+  await asGemini(async () => {
+    const gone = http.createServer();
+    process.env.PROVIDER_BASE_URL_GEMINI = await listenLocally(gone);
+    await new Promise((ok) => gone.close(ok)); // nothing listens there now
+    const startedAt = Date.now();
+    await assert.rejects(
+      p.providerChat({ provider: "gemini", model: "gemini-thinker", system: "S", messages: [{ role: "user", content: "go" }] }),
+      (e: any) => e instanceof p.ProviderError && /^Couldn't reach Gemini/.test(e.message) && e.passing === true,
+    );
+    assert.ok(Date.now() - startedAt < 5_000, "with none of the wait");
+  });
+});
+
 test("a 429 is asked again when the provider said, as seconds or a date, and not at all when the credit is spent", async (t) => {
   const now = Date.UTC(2026, 11, 22);
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
