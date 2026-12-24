@@ -117,6 +117,21 @@ test("the production build is made for --prod, and nothing for --dev", async () 
   assert.deepEqual(builds, []);
 });
 
+test("an install and a build are handed where to print, when whoever asked gave one", async () => {
+  const { root, home } = repo();
+  const shown: string[] = [];
+  const show = (line: string) => { shown.push(line); };
+  let got: unknown[] = [];
+  // The build is given it as it is; the install through the function packages are brought with (not run here).
+  await prepareBranch(root, "claude/feature", { home, build: "server", show, packages: async () => {}, script: async (_d, s, _a, _signal, to) => { got.push(to); to?.(`${s}: built`); } });
+  assert.deepEqual(got, [show, show]);
+  assert.deepEqual(shown, ["ui-build.ts: built", "server-build.ts: built"]);
+  // With none given (npm run outpost -- start --branch, in a terminal), they print as they always have.
+  got = [];
+  await prepareBranch(root, "claude/feature", { home, packages: async () => {}, script: async (_d, _s, _a, _signal, to) => { got.push(to); } });
+  assert.deepEqual(got, [undefined]);
+});
+
 test("packages: the checkout's linked while the lock files agree, the branch's own installed once when they don't", async () => {
   const { root, home } = repo();
   const code = await prepareBranch(root, "claude/feature", { home, ...noBuild });

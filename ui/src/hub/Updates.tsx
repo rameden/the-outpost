@@ -74,6 +74,8 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
           )}
           <p className="hub-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
           {!s.restart && !s.unfinished && s.canRestart && <RestartSays u={u} />}
+          {/* No Restart to offer, and a terminal isn't why: said whenever it's so, not only when an update waits on one (where it's said above). */}
+          {s.cantRestart && (s.unfinished || !s.restart) && <p className="hub-quiet">{s.cantRestart}</p>}
         </>}
         {u.error && <Banner tone="bad" title={u.error} />}
       </div>

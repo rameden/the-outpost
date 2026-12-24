@@ -49,8 +49,10 @@ test("a chart whose app has gone carries on, says it can't restart and refuses o
   const port = portOf(await c.hub.listen()), key = c.hub.key();
   try {
     assert.deepEqual(await canRestart(port, key).then((s) => [s.canRestart, s.cantRestart]), [true, undefined]);
-    // An app that's still there keeps it: nobody else may.
-    assert.match((await keeping(port, key).answer as { refused: string }).refused, /still open/);
+    // An app that's still there keeps it: nobody else may, for now (so it's worth asking again).
+    const notNow = await keeping(port, key).answer as { refused: string; never: boolean };
+    assert.match(notNow.refused, /still open/);
+    assert.equal(notNow.never, false);
 
     c.hub.appWent();
     assert.deepEqual(c.hub.keeping(), { keeper: "app", held: false });
@@ -118,7 +120,9 @@ test("a chart in a terminal, and a job's, are never taken over, and their input 
       c.hub.appWent();
       assert.equal((await canRestart(port, key)).canRestart, restarts);
       assert.equal((await canRestart(port, key)).cantRestart, undefined);
-      assert.match((await keeping(port, key).answer as { refused: string }).refused, why);
+      const no = await keeping(port, key).answer as { refused: string; never: boolean };
+      assert.match(no.refused, why);
+      assert.equal(no.never, true); // and there's no use asking it again
       assert.equal(c.logged.some((l) => /has gone|taken the star chart over/.test(l)), false);
     } finally { await c.close(); }
   }
@@ -146,6 +150,21 @@ test("what has the chart's port and isn't the chart gets a proof it can't use, a
   }
   assert.equal(heard.length, ways.length);
   for (const h of heard) assert.ok(!h.includes(key), h);
+});
+
+test("what the chart runs prints into its log, never to the chart's own output", async () => {
+  // The release notes' writer says what it's doing as it goes: read into the log, under its name.
+  const dir = mkdtempSync(join(tmpdir(), "outpost-keeping-"));
+  const logged: string[] = [];
+  const hub = startHub({
+    port: 0, root: dir, keyFile: join(dir, ".chart-key"), againFile: join(dir, ".chart-again.json"), log: (s) => logged.push(s), probe: async () => false,
+    writeNotes: async (show) => { assert.equal(typeof show, "function"); show?.("3 pull requests since the last notes"); },
+  });
+  const port = portOf(await hub.listen());
+  try {
+    assert.equal((await askChart(port, hub.key(), "/api/releases/refresh", {})).status, 200);
+    assert.deepEqual(logged, ["[release notes] 3 pull requests since the last notes"]);
+  } finally { await hub.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("watchApp: the chart's input ending is the app going, told once, and only an input that can tell is read", async () => {
@@ -202,6 +221,17 @@ test("a real chart notices its app was killed outright: it stays up, won't resta
     assert.equal(alive(chart), true);
     // It goes on answering though what it prints has nowhere to go (its log's pipe went with the app).
     assert.equal((await askChart(port, key, "/api/quitting")).status, 200);
+
+    // What it runs still works, though its own output is a broken pipe: a command read a line at a
+    // time (as a branch's install and build are) prints all it has to say and ends well. The same
+    // command handed the chart's own output fails at its first line, which is why none is.
+    process.kill(chart, "SIGUSR2");
+    await until(() => existsSync(join(dir, "printed.json")), 60_000);
+    const printed = JSON.parse(readFileSync(join(dir, "printed.json"), "utf8")) as { read: string; lines: string[]; inherited: string };
+    assert.equal(printed.read, "ok");
+    assert.deepEqual([...printed.lines].sort(), ["a warning", "building…", "built."]);
+    assert.match(printed.inherited, /failed/);
+    assert.equal(alive(chart), true);
 
     // The next app takes it over, and stops it as it quits: the pid the chart gave, while the answer is open.
     const k = keeping(port, key);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterKept, appGone, asksToKeep, keepLineIn, keepRefusal, keeperOf, keepingFor, restartRefusal, restartTold, signalKept, takenOver, tellsWhenGone, type Keeping } from "./keeping.ts";
+import { afterKept, appGone, asksToKeep, asksAgain, keepLineIn, keepRefusal, keeperOf, keepingFor, restartRefusal, restartTold, stopKept, takenOver, tellsWhenGone, ASK_TRIES, type Keeping } from "./keeping.ts";
 
 const kind = (fifo: boolean, socket: boolean) => ({ isFIFO: () => fifo, isSocket: () => socket });
 const ORPHAN: Keeping = { keeper: "app", held: false };
@@ -94,15 +94,35 @@ test("afterKept: what the app does when the answer closes", () => {
   assert.equal(afterKept({ quitting: false, restarting: false, answers: true }), "leave"); // only the pipe went
 });
 
-test("signalKept: the chart's pid is signalled only while its answer is open", () => {
+test("stopKept: the chart's pid is told to stop only while its answer is open, and never killed", () => {
   const sent: [number, string][] = [];
   const kill = (pid: number, signal: string) => { sent.push([pid, signal]); };
   let open = true;
   const kept = { pid: 4321, open: () => open, drop: () => {} };
-  assert.equal(signalKept(kept, "SIGTERM", kill), true);
+  assert.equal(stopKept(kept, kill), true);
   open = false; // the chart has gone: the pid may be another process's by now
-  assert.equal(signalKept(kept, "SIGKILL", kill), false);
+  assert.equal(stopKept(kept, kill), false);
   assert.deepEqual(sent, [[4321, "SIGTERM"]]);
   open = true;
-  assert.equal(signalKept(kept, "SIGTERM", () => { throw new Error("ESRCH"); }), false);
+  assert.equal(stopKept(kept, () => { throw new Error("EPERM"); }), false); // said, so a quit isn't left waiting on it
+});
+
+test("asksAgain: a miss as the app opens is asked again, but not of a chart that will never say yes", () => {
+  const kept = { pid: 4321, open: () => true, drop: () => {} };
+  assert.equal(asksAgain({ kept }, 0), false);
+  // Not now: asked each time the app looks, for as long as that's the answer.
+  assert.equal(asksAgain({ refused: "The desktop app that keeps the star chart is still open.", never: false }, 0), true);
+  assert.equal(asksAgain({ refused: "The star chart is closing.", never: false }, 9), true);
+  // Not ever: a terminal's, a job's.
+  assert.equal(asksAgain({ refused: "The star chart was started in a terminal, and stays that terminal's.", never: true }, 0), false);
+  // Nothing that holds the key answered: a few times, then it's left alone.
+  for (let missed = 1; missed < ASK_TRIES; missed++) assert.equal(asksAgain({ down: true }, missed), true);
+  assert.equal(asksAgain({ down: true }, ASK_TRIES), false);
+  // And the chart's own refusals say which they are.
+  const ask = { here: true, proven: true, closing: false };
+  assert.equal(keepRefusal(keepingFor("terminal"), ask)?.never, true);
+  assert.equal(keepRefusal(keepingFor("job"), ask)?.never, true);
+  assert.equal(keepRefusal(keepingFor("app"), ask)?.never, false);
+  assert.equal(keepRefusal(ORPHAN, { ...ask, closing: true })?.never, false);
+  assert.equal(keepRefusal(ORPHAN, { ...ask, proven: false })?.never, true);
 });

@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 
 const [tsx, chart, dir] = process.argv.slice(2);
-const child = spawn(tsx, [chart, dir], { stdio: ["pipe", "pipe", "pipe"] });
+const child = spawn(tsx, [chart, dir, "--no-open", "--in-app"], { stdio: ["pipe", "pipe", "pipe"] });
 child.stdin.on("error", () => {});
 child.stdout.pipe(process.stdout);
 child.stderr.pipe(process.stderr);

@@ -18,10 +18,11 @@
 // was started for an app and that app has gone; one in a terminal, a job's, or one whose app is
 // still there says no, and the app leaves it alone as it always has. (In remote mode the app never
 // asks: the chart is another machine's.) Agreed, the answer stays open for as long as both live:
-// it's the pipe the first app's was. The chart says its pid on it, which the app stops when it
-// quits, and says "restarting" on it before it exits for a restart, so the app starts again as it
-// does for a chart of its own. When the app goes, the system closes it and the chart is on its own
-// again.
+// it's the pipe the first app's was. The chart says its pid on it, which the app tells to stop when
+// it quits (and never kills: see stopKept), and says "restarting" on it before it exits for a
+// restart, so the app starts again as it does for a chart of its own. When the app goes, the system
+// closes it and the chart is on its own again. An app that was told no, or nothing, as it opened
+// asks again while it's open (asksAgain).
 //
 // Nothing here imports Electron or the server's own files, so `node --test` runs it
 // (desktop/keeping.test.ts), and both the chart and the app go by it.
@@ -80,12 +81,14 @@ export function restartTold<S extends { canRestart: boolean }>(status: S, k: Kee
 
 // Why an app asking to keep this chart is told no, or null when it may: asked from this machine
 // with a proof of the key, of a chart started for an app whose app has gone, and that isn't closing.
-export function keepRefusal(k: Keeping, ask: { here: boolean; proven: boolean; closing: boolean }): { status: number; error: string } | null {
-  if (!ask.here || !ask.proven) return { status: 403, error: "The star chart is taken over only by the desktop app on its own machine." };
-  if (k.keeper === "terminal") return { status: 409, error: "The star chart was started in a terminal, and stays that terminal's." };
-  if (k.keeper === "job") return { status: 409, error: "The star chart is kept running as a job (launchd or systemd), and stays the job's." };
-  if (k.held) return { status: 409, error: "The desktop app that keeps the star chart is still open." };
-  if (ask.closing) return { status: 409, error: "The star chart is closing." };
+// never: this chart won't ever say yes (it isn't an app's), so there's no use asking it again.
+export type KeepNo = { status: number; error: string; never: boolean };
+export function keepRefusal(k: Keeping, ask: { here: boolean; proven: boolean; closing: boolean }): KeepNo | null {
+  if (!ask.here || !ask.proven) return { status: 403, error: "The star chart is taken over only by the desktop app on its own machine.", never: true };
+  if (k.keeper === "terminal") return { status: 409, error: "The star chart was started in a terminal, and stays that terminal's.", never: true };
+  if (k.keeper === "job") return { status: 409, error: "The star chart is kept running as a job (launchd or systemd), and stays the job's.", never: true };
+  if (k.held) return { status: 409, error: "The desktop app that keeps the star chart is still open.", never: false };
+  if (ask.closing) return { status: 409, error: "The star chart is closing.", never: false };
   return null;
 }
 export const takenOver = (k: Keeping): Keeping => ({ ...k, held: true });
@@ -119,15 +122,32 @@ export function afterKept(now: { quitting: boolean; restarting: boolean; answers
 }
 
 // A chart the app has taken over: its pid (as the chart said, sealed), whether the pipe is still
-// open (so the pid is still the chart's), and letting go of it.
+// open (so the pid is still the chart's), and letting go of it (the chart is then on its own).
 export type Kept = { pid: number; open: () => boolean; drop: () => void };
-export type KeepAnswer = { kept: Kept } | { refused: string } | { down: true };
+// The chart's answer: yes; no, with why and whether it ever would; or nothing that holds the key answered.
+export type KeepAnswer = { kept: Kept } | { refused: string; never: boolean } | { down: true };
 
-// Signal a chart the app took over (to stop it as the app quits), only while the answer is open:
-// once it has closed the chart has gone, and its pid may be anything's. Whether it was sent.
-export function signalKept(k: Kept, signal: "SIGTERM" | "SIGKILL", kill: (pid: number, signal: string) => unknown = (pid, sig) => process.kill(pid, sig)): boolean {
+// The app asks as it opens, and a miss then isn't the end of it: an app left open beside a chart
+// that has nobody would have the chart saying "Open Outpost" to someone who has. So while its
+// windows are on a chart that isn't its own it asks again, each time it looks at the chart
+// (main.ts watchChart): for as long as the chart says "not now" (its app is still open, it's
+// closing), and a few times when nothing that holds the key answered (it was busy; or it's another
+// checkout's chart, which is then left in peace). Never again of one that says it isn't an app's.
+// missed: how many times in a row nothing answered. A chart that went and came back is asked afresh.
+export const ASK_TRIES = 3;
+export function asksAgain(a: KeepAnswer, missed: number): boolean {
+  if ("kept" in a) return false;
+  if ("refused" in a) return !a.never;
+  return missed < ASK_TRIES;
+}
+
+// Tell a chart the app took over to stop (SIGTERM, as the app quits), only while the answer is
+// open: once it has closed the chart has gone, and its pid may be anything's. Whether it was told.
+// It's never killed outright: a chart killed leaves the outposts it started running with nothing
+// over them. One that takes too long is let go of instead (drop), and finishes stopping by itself.
+export function stopKept(k: Kept, kill: (pid: number, signal: "SIGTERM") => unknown = (pid, sig) => process.kill(pid, sig)): boolean {
   if (!k.open()) return false;
-  try { kill(k.pid, signal); return true; } catch { return false; }
+  try { kill(k.pid, "SIGTERM"); return true; } catch { return false; }
 }
 
 // Ask the chart on this machine's port to be kept by this process, proving the key. Resolves once
@@ -150,8 +170,9 @@ export function keepChart(o: { port: number; key: string; header: string; timeou
         let raw: unknown = null;
         try { raw = JSON.parse(text); } catch { /* not ours */ }
         const said = unseal(sealKey, raw);
-        const error = (said?.body as { error?: unknown } | null)?.error;
-        settle(said ? { refused: typeof error === "string" ? error : `The star chart answered ${said.status}.` } : { down: true });
+        const no = said?.body as { error?: unknown; never?: unknown } | null;
+        // (A chart from before it took this ask answers 404: asked again once it's a newer one.)
+        settle(said ? { refused: typeof no?.error === "string" ? no.error : `The star chart answered ${said.status}.`, never: no?.never === true } : { down: true });
       };
       res.setEncoding("utf8");
       res.on("data", (d: string) => {

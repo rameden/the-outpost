@@ -532,7 +532,20 @@ describe("the star chart's Updates", () => {
     fireEvent.click(button);
     const panel = await screen.findByRole("complementary", { name: "Updates" });
     expect(await within(panel).findByText(cantRestart)).toBeTruthy();
+    expect(within(panel).getAllByText(cantRestart).length).toBe(1);
     expect(within(panel).queryByText(/started in a terminal/)).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
+  });
+
+  it("says why there's no Restart when the app has gone, with no update waiting on one too", async () => {
+    const cantRestart = "The desktop app that started the star chart has gone, so nothing would start it and its outposts again. Open Outpost: it takes this chart over, and Restart works from there.";
+    const orphan = () => ({ json: status({ canRestart: false, cantRestart }) });
+    serve([outpost({})], { "/api/update": orphan, "/api/update?fresh=1": orphan, "/api/quitting": () => ({ json: { stops: [] } }) });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Updates/ }));
+    const panel = await screen.findByRole("complementary", { name: "Updates" });
+    expect(await within(panel).findByText(cantRestart)).toBeTruthy();
+    expect(within(panel).getAllByText(cantRestart).length).toBe(1);
     expect(within(panel).queryByRole("button", { name: /^Restart/ })).toBeNull();
   });
 

@@ -67,7 +67,7 @@ import { dockTemplate, menuTemplate, PAGE_CHANNEL } from "./menu.ts";
 import { sayingNow, startingBackground, startingPage, STARTING_SIZE } from "./starting.ts";
 import { appearanceFor, THEME_CHANNEL, type Appearance } from "./theme.ts";
 import { placeFor, readPlaces, type Place, type Places, type Size } from "./places.ts";
-import { afterKept, asksToKeep, keepChart, signalKept, type Kept } from "./keeping.ts";
+import { afterKept, asksAgain, asksToKeep, keepChart, stopKept, type Kept } from "./keeping.ts";
 import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn, quitWarning, stopsIn, type Stop } from "./quitting.ts";
 import { askWithKey } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
@@ -138,6 +138,7 @@ let trouble = "";
 // loaded again when the port answers once more.
 const unloaded = new Set<number>();
 let quitting = false; // the chart has been told to stop, and the quit is waiting on it
+let untold = false;   // the chart couldn't be told to stop, so the quit goes ahead without it
 let asking = false;   // the quit is waiting on what the chart would stop, or on the box that asks
 let sure = false;     // the quit needs no asking: it's been agreed to, or there's no one to ask (a signal)
 let leaving = false;  // the quit is going ahead: its windows are closing, and the Dock's icon is left as it is
@@ -401,7 +402,8 @@ function stopTunnel(): Promise<void> {
 
 // A chart that isn't the app's, watched while the app is open. (The app's own chart is a child of
 // it, or one it took over and holds an open answer from: when that goes, the app closes.) Nothing
-// is ever started here when it goes.
+// is ever started here when it goes. While it's up and on this machine, it's asked again whether
+// the app may keep it (takeOver).
 function watchChart() {
   let up = true;
   let looking = false;
@@ -421,7 +423,11 @@ function watchChart() {
         const again = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && unloaded.has(w.webContents.id));
         log?.say(`The star chart on port ${HUB} is back${again.length ? `: loading ${again.length} window${again.length === 1 ? "" : "s"} again` : ""}.`);
         for (const w of again) w.webContents.reload();
+        keepAsk.again = true; keepAsk.missed = 0; // it may be another chart now: asked afresh
       }
+      // One that wasn't taken over as the app opened may be an app's that has lost its app since,
+      // or one that was busy then: asked again (takeOver knows when there's no use).
+      if (now && !quitting) void takeOver();
     });
   }, WATCH_EVERY);
 }
@@ -945,22 +951,37 @@ function chartKeyHere(): string | null {
 
 // A chart found already up on this machine: ask to keep it (keeping.ts). It says yes only if it's
 // this checkout's own (it answers a proof of the key in this checkout's file), was started for
-// the app, and that app has gone; then it's the app's from here on, as one it started is. Why it
-// said no, or null when it said yes; "" when nothing that holds the key answered, or it wasn't asked.
-async function takeOver(): Promise<string | null> {
+// the app, and that app has gone; then it's the app's from here on, as one it started is. Whether
+// it did. A miss isn't the end of it: while the app's windows are on a chart that isn't its own it
+// asks again each time it looks at the chart (watchChart), unless the chart said it never would,
+// or nothing that holds the key has answered a few times running (asksAgain). What it's told is
+// logged when it changes. Never asked of a chart that came through remote mode: it's another machine's.
+const keepAsk = { again: true, missed: 0, going: false, said: "" };
+async function takeOver(): Promise<boolean> {
   const key = chartKeyHere();
-  if (!key || !asksToKeep({ remote: remote.on, key: !!key })) return "";
+  if (keepAsk.going || !keepAsk.again || ownChart() || !asksToKeep({ remote: remote.on || fromAfar, key: !!key }) || !key) return false;
+  keepAsk.going = true;
   const a = await keepChart({ port: HUB, key, header: CHART_PROOF, timeoutMs: ANSWER_WAIT, ended: (how) => void keptEnded(how) });
-  if ("refused" in a) return a.refused;
-  if (!("kept" in a) || !a.kept.open()) return ""; // (or it went again as it said yes)
-  kept = a.kept;
-  return null;
+  keepAsk.going = false;
+  keepAsk.missed = "down" in a ? keepAsk.missed + 1 : 0;
+  keepAsk.again = asksAgain(a, keepAsk.missed);
+  if ("kept" in a && a.kept.open()) {
+    kept = a.kept;
+    keepAsk.said = "";
+    log?.say(`The star chart on port ${HUB} was started for the app by one that has gone: this app keeps it now, stops it when it quits and starts again when it restarts. What it prints has nowhere to go, so it isn't here.`);
+    return true;
+  }
+  const no = "refused" in a ? a.refused : "";
+  if (no && no !== keepAsk.said) log?.say(`The star chart on port ${HUB} isn't taken over: ${no}`);
+  keepAsk.said = no;
+  return false;
 }
 
 // The chart the app took over has closed its answer: it has gone, or (never seen) only the answer
 // has. What the app does is what it does when a chart it started exits (keeping.ts afterKept).
 async function keptEnded(how: { restarting: boolean }) {
   kept = null;
+  keepAsk.again = true; keepAsk.missed = 0;
   const then = afterKept({ quitting, restarting: how.restarting, answers: !quitting && !how.restarting && await answers(HUB) });
   log?.say(`The star chart ${how.restarting ? "is starting again" : then === "leave" ? "let go of the app, and is still up" : "stopped"}.`);
   if (then === "quit") return app.quit(); // the quit that was waiting on it (before-quit)
@@ -975,15 +996,18 @@ async function keptEnded(how: { restarting: boolean }) {
   app.quit();
 }
 
-// The app's own chart while it's up, to stop as the app quits: the one it started, signalled as its
-// child, or the one it took over, signalled by the pid it gave while its answer is open.
-function chartToStop(): { up: () => boolean; signal: (how: "SIGTERM" | "SIGKILL") => void } | null {
+// The app's own chart while it's up, to stop as the app quits. The one it started is told as its
+// child, and killed (through tsx's launcher, which is what the app's child is) if it takes too long.
+// The one it took over is told by the pid it gave, while its answer is open, and never killed: taking
+// too long, it's let go of (the answer dropped), and finishes stopping its outposts by itself.
+// stop: whether it could be told.
+function chartToStop(): { up: () => boolean; stop: () => boolean; giveUp: () => void } | null {
   const kid = chart, held = kept;
   if (kid) {
     const up = () => kid.exitCode === null && kid.signalCode === null;
-    return up() ? { up, signal: (how) => { kid.kill(how); } } : null;
+    return up() ? { up, stop: () => kid.kill("SIGTERM"), giveUp: () => { kid.kill("SIGKILL"); } } : null;
   }
-  return held?.open() ? { up: held.open, signal: (how) => { signalKept(held, how); } } : null;
+  return held?.open() ? { up: held.open, stop: () => stopKept(held), giveUp: held.drop } : null;
 }
 
 // A one-time sign-in link for the chart's window, asked of the chart with a proof of its key (never
@@ -1057,13 +1081,19 @@ if (!app.requestSingleInstanceLock()) {
   // there's nothing to ask and nothing to wait for.)
   app.on("before-quit", (e) => {
     const ours = chartToStop();
-    if (!ours) { leaving = true; return; }
+    if (!ours || untold) { leaving = true; return; }
     e.preventDefault();
     if (quitting || asking) return;
     if (!sure) { void askToQuit(); return; }
     quitting = true;
-    setTimeout(() => { if (ours.up()) ours.signal("SIGKILL"); }, STOP_WAIT).unref();
-    ours.signal("SIGTERM");
+    setTimeout(() => { if (ours.up()) ours.giveUp(); }, STOP_WAIT).unref();
+    if (ours.stop()) return;
+    // It couldn't be told to stop (its process isn't one this app may signal, or has just gone):
+    // there's nothing to wait for, so the app lets go of it and quits, and the chart is left as it is.
+    log?.say("The star chart couldn't be told to stop, so it's left as it is.");
+    untold = true;
+    ours.giveUp();
+    setImmediate(() => app.quit());
   });
   // The app's own tunnel goes with it. (Nothing on the other machine is touched.)
   app.on("will-quit", () => { void stopTunnel(); });
@@ -1102,13 +1132,11 @@ if (!app.requestSingleInstanceLock()) {
     if (plan === "open") {
       chartUrl = `http://localhost:${HUB}/`;
       fromAfar = remote.on;
-      // One on this machine that was an app's, and whose app has gone, becomes this app's (keeping.ts).
-      const no = await takeOver();
       log.say(remote.on
         ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
-        : no === null
-          ? `The star chart was already up on port ${HUB}, started for the app by one that has gone: this app keeps it now, stops it when it quits and starts again when it restarts. What it prints has nowhere to go, so it isn't here.`
-          : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.${no ? ` It isn't taken over: ${no}` : ""}`);
+        : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
+      // One on this machine that was an app's, and whose app has gone, becomes this app's (takeOver says).
+      await takeOver();
     } else {
       const wait = startingWindow();
       try { chartUrl = await startChart(); }
