@@ -6,6 +6,8 @@
 // (threads.store.ts, next); the run that carries one out says which (carriedOut).
 // A crew member you wrote to yourself offers one too, without a tool: a reply that only says the
 // request is a teammate's gets a button that puts the same request to that teammate (redirectStep).
+// And where nobody offered one, a finished run whose work leaves one obvious move in git or on GitHub
+// (commits to push, a pull request to open) has it offered by the camp: nextmove.service.ts.
 import { randomUUID } from "node:crypto";
 import { ROSTER } from "../../config/roster.js";
 import { CREW, turnedDownFor } from "../crew/crew.service.js";
@@ -30,11 +32,14 @@ export function makeOfferNextStep(exp: Offers): Tool {
     def: {
       name: "offer_next_step",
       description: say(
-        "When you end your turn asking the user to OK one piece of work for one {member} (post the review, run the fix, send it as written), " +
-        "offer it here too. The page shows a button under your reply, and pressing it sends this brief to them as it stands, " +
+        "Offer the user the next piece of work with a button. Whenever your turn ends with one obvious next move that's work for one {member} " +
+        "(push what's committed, open the pull request, post the replies, run the fix), end it with this: it's how a turn like that normally ends. " +
+        "The page shows a button under your reply, and pressing it sends this brief to them as it stands, " +
         "with no turn of yours in between: their report is the answer the user gets. So the brief must be complete, the way a dispatch brief is, " +
-        "with everything you're asking the user to OK already decided in it. Call it last, just before you end your turn, and still ask in your reply. " +
-        "Not for a plan of several steps, a choice between options, or work that needs anything from their answer but a yes. One offer a turn: a second replaces the first."),
+        "with everything the user would be saying yes to already decided in it. Call it last, just before you end your turn, and have your reply say in a line what the button does. " +
+        "Never ask them to type a word back (\"say push\") for something a button can send. " +
+        "Not for a plan of several steps, a choice between options, work that needs anything from their answer but a yes, a next move that's the user's own, " +
+        "or a reply that ends by asking them something else. One offer a turn: a second replaces the first."),
       input_schema: {
         type: "object",
         properties: {
@@ -54,7 +59,7 @@ export function makeOfferNextStep(exp: Offers): Tool {
       const shown = buttonLabel(label);
       if (!shown) return "Not offered: give the button a label.";
       exp.next = { id: randomUUID(), who: spec.id, brief: text, label: shown, ...(size === "small" || size === "full" ? { size } : {}) };
-      return `Offered: a "${shown}" button under your reply sends this to ${spec.name}. End your turn now, with the question in your reply.`;
+      return `Offered: a "${shown}" button under your reply sends this to ${spec.name}. End your turn now, with a line in your reply on what the button does.`;
     },
   };
 }

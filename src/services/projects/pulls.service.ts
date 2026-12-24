@@ -586,6 +586,59 @@ export function readPull(n: any, me: string, link: string): Pull {
   };
 }
 
+// ---------- One branch's pull request ----------
+// What a run that has just ended has to know of the branch it left (nextmove.service.ts). It's asked
+// for by the branch's own name: GitHub's search, which the list above is read with, can be minutes
+// behind, and one opened a moment ago would look like none at all.
+// unanswered: things the repository's own people said since both your last push and the last thing
+// you said yourself, there or in that thread. So what was dealt with isn't counted again, whether
+// it was answered with a commit or in words. An approval's own words ask for nothing.
+export type BranchPull = { number: number; url: string; state: Pull["state"]; head: string; mine: boolean; unanswered: number };
+const BRANCH_QUERY = (repo: string) => `query($q: String!) {
+  viewer { login }
+  repository(owner: ${JSON.stringify(repo.split("/")[0])}, name: ${JSON.stringify(repo.split("/")[1])}) {
+    isFork
+    pullRequests(headRefName: $q, first: 5, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes {
+        number url state headRefOid isCrossRepository author { login }
+        comments(last: 40) { ${COMMENTS} }
+        reviews(last: 40) { ${REVIEWS} }
+        reviewThreads(last: 60) { ${THREADS} }
+        commits(last: 1) { nodes { commit { committedDate } } }
+      }
+    }
+  }
+}`;
+function unansweredIn(n: any, me: string): number {
+  const isMe = (x: any) => String(x?.author?.login ?? "").toLowerCase() === me.toLowerCase();
+  const theirs = (x: any) => !!x?.author?.login && x.author.__typename !== "Bot" && !isMe(x) && isReviewer(x.authorAssociation);
+  const nodes = (c: any): any[] => c?.nodes ?? [];
+  const pushed = String(nodes(n.commits).at(-1)?.commit?.committedDate ?? "");
+  const threads = nodes(n.reviewThreads);
+  const spoke = [...nodes(n.comments), ...nodes(n.reviews), ...threads.flatMap((t) => nodes(t.comments))]
+    .filter(isMe).map((x) => String(x.createdAt ?? x.submittedAt ?? ""));
+  const since = [pushed, ...spoke].sort().at(-1)!;
+  return threads.filter((t) => !t.isResolved && theirs(nodes(t.comments).at(-1)) && nodes(t.comments).at(-1).createdAt > pushed).length
+    + nodes(n.reviews).filter((r) => theirs(r) && r.submittedAt > since && r.state !== "APPROVED" && (r.state === "CHANGES_REQUESTED" || String(r.body ?? "").trim())).length
+    + nodes(n.comments).filter((c) => theirs(c) && c.createdAt > since && String(c.body ?? "").trim()).length;
+}
+// The branch's pull request in `repo` ("owner/name"): the open one, else the newest. null when GitHub
+// says there is none, and undefined when that can't be told: you've turned the watch on pull requests
+// off, GitHub gave no answer or is being left alone, or the branch may go to another repository (a fork).
+export async function pullOfBranch(repo: string, branch: string, fetcher: Fetcher = ghFetcher): Promise<BranchPull | null | undefined> {
+  if (!prWatchOn() || pullsBackoff.waiting()) return undefined;
+  const data = await fetcher(BRANCH_QUERY(repo), branch).then((r) => r?.data, () => undefined);
+  const me = String(data?.viewer?.login ?? ""), found = data?.repository?.pullRequests?.nodes;
+  if (!me || !Array.isArray(found) || data.repository.isFork !== false) return undefined;
+  const here = found.filter((n: any) => n && !n.isCrossRepository);
+  const n = here.find((x: any) => x.state === "OPEN") ?? here[0];
+  if (!n) return found.length ? undefined : null;
+  return {
+    number: n.number, url: String(n.url), state: n.state === "MERGED" ? "MERGED" : n.state === "OPEN" ? "OPEN" : "CLOSED", head: String(n.headRefOid ?? ""),
+    mine: String(n.author?.login ?? "").toLowerCase() === me.toLowerCase(), unanswered: n.state === "OPEN" ? unansweredIn(n, me) : 0,
+  };
+}
+
 // ---------- The camp's copy ----------
 const none = (): Pulls => ({ fetched: "", login: "", pulls: [] });
 // A read that changed nothing isn't written: when it was read is kept here instead.

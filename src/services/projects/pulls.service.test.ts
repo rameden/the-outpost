@@ -204,3 +204,40 @@ test("reading further back stops after a few pages, and a page that can't be rea
   assert.deepEqual(await back(() => { throw new Error("HTTP 502"); }), [1, true, true]);
   assert.deepEqual(await back(() => ({ data: { pr: null } })), [1, true, true]);
 });
+
+// ---------- One branch's pull request ----------
+const person = (login: string, over: object = {}) => ({ author: { login, __typename: "User" }, authorAssociation: "MEMBER", body: "Rename this.", ...over });
+const onBranch = (over: object = {}) => ({ number: 7, url: "https://github.com/acme/web/pull/7", state: "OPEN", headRefOid: "abc", isCrossRepository: false, author: { login: "ryley" },
+  comments: { nodes: [] }, reviews: { nodes: [] }, reviewThreads: { nodes: [] }, commits: { nodes: [{ commit: { committedDate: "2026-12-10T10:00:00Z" } }] }, ...over });
+const github = (nodes: object[], over: object = {}): Fetcher => async () => ({ data: { viewer: { login: "Ryley" }, repository: { isFork: false, pullRequests: { nodes }, ...over } } });
+const ask = (f: Fetcher) => { P.pullsBackoff.succeeded(); return P.pullOfBranch("acme/web", "feed", f); };
+
+test("a branch's pull request is the open one, else the newest; none and can't tell are different answers", async () => {
+  assert.deepEqual(await ask(github([onBranch({ number: 9, state: "CLOSED" }), onBranch()])), { number: 7, url: "https://github.com/acme/web/pull/7", state: "OPEN", head: "abc", mine: true, unanswered: 0 });
+  assert.equal((await ask(github([onBranch({ number: 9, state: "MERGED" }), onBranch({ state: "CLOSED" })])))!.state, "MERGED");
+  assert.equal((await ask(github([onBranch({ author: { login: "sam" } })])))!.mine, false);
+  assert.equal(await ask(github([])), null);
+  assert.equal(await ask(github([onBranch({ isCrossRepository: true })])), undefined, "a fork's branch of the same name");
+  assert.equal(await ask(github([], { isFork: true })), undefined, "it may be opened on the repository this was forked from");
+  assert.equal(await ask(async () => { throw new Error("gh: connection refused"); }), undefined);
+  assert.equal(await ask(async () => ({ data: { viewer: { login: "ryley" }, repository: null } })), undefined);
+  let asked = "";
+  await ask(async (query, branch) => { asked = `${branch} ${query}`; return github([])("", ""); });
+  assert.match(asked, /^feed [^]*owner: "acme", name: "web"/);
+});
+
+test("feedback counts until you push or answer it, and only from the repository's people", async () => {
+  const [before, after, later] = ["2026-12-10T09:00:00Z", "2026-12-10T11:00:00Z", "2026-12-10T12:00:00Z"];
+  const count = async (over: object) => (await ask(github([onBranch(over)])))!.unanswered;
+  const thread = (nodes: object[], isResolved = false) => ({ reviewThreads: { nodes: [{ id: "t", isResolved, comments: { nodes } }] } });
+  const theirs = person("sam", { createdAt: after });
+  assert.equal(await count(thread([theirs])), 1);
+  assert.equal(await count(thread([theirs], true)), 0, "resolved");
+  assert.equal(await count(thread([person("sam", { createdAt: before })])), 0, "pushed since");
+  assert.equal(await count(thread([theirs, person("ryley", { createdAt: later })])), 0, "you answered it");
+  assert.equal(await count({ comments: { nodes: [theirs] } }), 1);
+  assert.equal(await count({ comments: { nodes: [theirs, person("ryley", { createdAt: later })] } }), 0);
+  assert.equal(await count({ comments: { nodes: [{ ...theirs, author: { login: "ci", __typename: "Bot" } }, { ...theirs, authorAssociation: "NONE" }] } }), 0, "a bot, and a passer-by");
+  assert.equal(await count({ reviews: { nodes: [person("sam", { submittedAt: after, state: "CHANGES_REQUESTED", body: "" })] } }), 1);
+  assert.equal(await count({ reviews: { nodes: [person("sam", { submittedAt: after, state: "APPROVED", body: "Nice" }), person("sam", { submittedAt: after, state: "COMMENTED", body: "" })] } }), 0);
+});

@@ -61,6 +61,9 @@ export type Turn = { thread: string; expedition: string; agent: string; direct: 
   // teammate's, offered to that teammate. carriedOut: the offered step this run was, sent that way.
   next?: { id: string; who: string; brief: string; label: string; size?: "small" | "full" };
   carriedOut?: string;
+  // leftAt: the branches this run made commits on in folders that aren't its conversation's own
+  // worktree, and the commit each was left at: how a later turn knows them for its own (nextmove.service.ts).
+  leftAt?: { link: string; path: string; branch: string; tip: string }[];
   // carriedOnBy: the later run that took this one up where it ended (its Resume, or a reply that
   // picked it up), so it isn't resumed a second time (runchain.store.ts, carryOn).
   carriedOnBy?: string;
