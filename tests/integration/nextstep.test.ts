@@ -3,6 +3,10 @@
 // Quartermaster's before or after. It goes once, and only while nothing has happened since.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, whoAsks, type Reply } from "../helpers/fake-api.ts";
 
@@ -16,6 +20,7 @@ const { sendMessage } = await import("../../src/services/run/send.service.ts");
 const { recordTurn, turnOf } = await import("../../src/stores/threads.store.ts");
 const { setAsker } = await import("../../src/services/run/ask.service.ts");
 const { onEvent } = await import("../../src/services/run/events.service.ts");
+const { addLink } = await import("../../src/services/projects/links.service.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
 after(async () => { rl.close(); await api.close(); });
 setAsker(async () => "y");
@@ -129,4 +134,53 @@ test("pressing it puts the request to that teammate in the same conversation, on
   const run = turnOf(end.id)!;
   assert.deepEqual([run.thread, run.agent, run.aside, run.carriedOut, run.task], ["rd-c", "scribe", true, id, ASKED]);
   assert.equal((await sendMessage({ text: "", next: id } as any)).status, 409);
+});
+
+// ---------- One nobody offered ----------
+// The camp offers the obvious move the work leaves in git (nextmove.service.ts). The crew's commit is
+// made here while the model answers; the origin isn't on GitHub, so nothing asks it.
+const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-nextstep-")));
+const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe" }).trim();
+git("init", "-q", "-b", "main"); git("config", "user.name", "T"); git("config", "user.email", "t@example.com");
+git("remote", "add", "origin", "/nowhere/web.git");
+git("commit", "-q", "--allow-empty", "-m", "start"); git("update-ref", "refs/remotes/origin/main", "HEAD");
+git("switch", "-qc", "feed");
+const { name: web } = addLink(repo, "write");
+const commits = (reply: string) => (): Reply => { git("commit", "-q", "--allow-empty", "-m", "work"); return { text: reply }; };
+
+test("a run that leaves commits to push ends with a button for it, though nobody offered one", async () => {
+  script = commits("Committed on feed.");
+  assert.equal((await runExpedition("Fix the feed", { id: "ns-m1" })).status, "done");
+  const turn = turnOf("ns-m1")!;
+  assert.equal(turn.next?.label, "Push");
+  assert.equal(turn.next?.who, "artificer");
+  assert.equal(turn.reply, "Committed on feed.", "the turn is kept as it was, with the step beside it");
+  assert.deepEqual(turn.leftAt?.map((l) => [l.branch, l.tip]), [["feed", git("rev-parse", "HEAD")]]);
+  assert.deepEqual(events.find((e) => e.type === "expedition_end").next, { id: turn.next!.id, label: "Push", who: "artificer" });
+});
+
+test("none is offered under a question, over one the Quartermaster offered, or when the run was stopped", async () => {
+  script = commits("Committed. Is the name right?");
+  await runExpedition("Fix the feed", { id: "ns-m2" });
+  assert.equal(turnOf("ns-m2")!.next, undefined);
+  assert.equal(turnOf("ns-m2")!.leftAt?.length, 1, "though the branch is kept as the conversation's");
+  script = (b) => (isFirstTurn(b) ? offers(b) : commits("Ready.")());
+  await runExpedition("Fix the feed", { id: "ns-m3" });
+  assert.equal(turnOf("ns-m3")!.next?.label, "Post");
+  const stop = new AbortController();
+  script = () => { const r = commits("Committed.")(); stop.abort(); return r; };
+  assert.equal((await runExpedition("Fix the feed", { id: "ns-m4", signal: stop.signal })).status, "stopped");
+  assert.equal(turnOf("ns-m4")!.next, undefined);
+});
+
+test("one sent with its button that is still there to do isn't offered straight back", async () => {
+  script = commits("Committed on feed.");
+  await runExpedition("Fix the feed", { id: "ns-m5", links: [web] });
+  script = () => ({ text: "The push was refused: no such remote." });
+  const done = ended("ns-m5");
+  assert.equal((await sendMessage({ text: "", next: turnOf("ns-m5")!.next!.id } as any)).status, 200);
+  const end = await done;
+  assert.equal(end.status, "done");
+  assert.equal(end.next, undefined);
+  assert.equal(turnOf(end.id)!.leftAt?.length, 1, "though it's still known for the conversation's own work");
 });
