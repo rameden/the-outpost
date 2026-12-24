@@ -102,6 +102,16 @@ test("changing, removing, and reloading", () => {
   assert.equal(ROSTER.testrunner.role, "Testing, now with flight checks.");
 });
 
+test("a drawing made for them is kept as shapes through a reload, and saving without one takes it off", () => {
+  const details = { name: "Test Runner", emoji: "🛩️", role: "Testing, now with flight checks.", abilities: { write: "outputs" } };
+  const m = crew.updateMember("testrunner", { ...details, mark: [{ circle: [12, 12, 7] }, { path: 'M0 0"/><script>' }, { line: [8, 12, 16, 12] }] });
+  assert.deepEqual(m.mark, [{ circle: [12, 12, 7] }, { line: [8, 12, 16, 12] }]); // what isn't a shape is dropped
+  crew.loadCrew();
+  assert.deepEqual(crew.CREW.testrunner.mark, [{ circle: [12, 12, 7] }, { line: [8, 12, 16, 12] }]);
+  assert.equal(crew.updateMember("testrunner", details).mark, undefined);
+  assert.equal("mark" in JSON.parse(readFileSync(crew.CREW_PATH, "utf8")).crew.find((c: { id: string }) => c.id === "testrunner"), false);
+});
+
 // ---------- When the camp's own crew grows into a name you use ----------
 const inFile = () => JSON.parse(readFileSync(crew.CREW_PATH, "utf8")).crew as { id: string; name: string; persona?: string; aliases?: string[] }[];
 const added = () => Object.values(crew.CREW).filter((c) => c.custom).map((c) => c.id);
