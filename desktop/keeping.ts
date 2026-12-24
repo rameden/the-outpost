@@ -142,8 +142,9 @@ export type KeepAnswer = { kept: Kept } | { refused: string; never: boolean; clo
 // The app opened on a chart that's still stopping: an app before it told it to and let go (stopOwn),
 // and nothing starts it again. A window opened on it would be left with no chart, so the app waits
 // for it to go and then starts one. Only a chart that was an app's says so: one in a terminal or a
-// job's says whose it is, and is opened as it always was (a job's comes back by itself).
-export const waitsOut = (a: KeepAnswer): boolean => "refused" in a && a.closing;
+// job's says whose it is, and is opened as it always was (a job's comes back by itself). Once it has
+// said so (`stopping`), an ask nothing answers is most likely it going, so that's waited out too.
+export const waitsOut = (a: KeepAnswer, stopping = false): boolean => "refused" in a ? a.closing : stopping && "down" in a;
 export const STILL_STOPPING = {
   line: "Waiting for the star chart to finish stopping…",
   detail: "It's still stopping its outposts from before. A new one starts here once it has.",

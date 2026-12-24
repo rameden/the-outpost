@@ -199,4 +199,8 @@ test("waitsOut: a chart that says it's closing isn't opened, and any other answe
   assert.equal(waitsOut({ refused: "The star chart is kept running as a job (launchd or systemd), and stays the job's.", never: true, closing: false }), false);
   assert.equal(waitsOut({ kept: { pid: 4321, open: () => true, drop: () => {} } }), false);
   assert.equal(waitsOut({ down: true }), false);
+  // One that had said it's closing and now doesn't answer is on its way out; one that says yes or no isn't.
+  assert.equal(waitsOut({ down: true }, true), true);
+  assert.equal(waitsOut({ kept: { pid: 4321, open: () => true, drop: () => {} } }, true), false);
+  assert.equal(waitsOut({ refused: "The desktop app that keeps the star chart is still open.", never: false, closing: false }, true), false);
 });

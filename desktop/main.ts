@@ -394,7 +394,7 @@ async function findChart(stopping = false): Promise<{ plan: Exclude<ChartPlan, "
       const found = await lookAtPort();
       if (remote.on !== r.on) continue;
       let plan = chartPlan(r, found);
-      const closing = stopping && !r.on && plan === "open" && await takeOver(found) === "closing";
+      const closing = stopping && !r.on && plan === "open" && await takeOver(found, stopping) === "closing";
       if (remote.on !== r.on) continue;
       if (closing) plan = "wait";
       if (plan === "wait") {
@@ -1049,13 +1049,13 @@ function chartKeyHere(): string | null {
 // A chart found already up on this machine: ask to keep it (keeping.ts). It says yes only if it's
 // this checkout's own (it answers a proof of the key in this checkout's file), was started for
 // the app, and that app has gone; then it's the app's from here on, as one it started is. Says
-// whether it did, or that the chart is closing (keeping.ts waitsOut). A miss isn't the end of it: while the app's windows are on a chart that isn't its own it
-// asks again each time it looks at the chart (watchChart), unless the chart said it never would,
+// whether it did, or that the chart is closing (keeping.ts waitsOut; `stopping`, it had said so). A
+// miss isn't the end of it: while the app's windows are on a chart that isn't its own it asks again each time it looks at the chart (watchChart), unless the chart said it never would,
 // or nothing that holds the key has answered a few times running (asksAgain). What it's told is
 // logged when it changes. Never asked of a chart that came through remote mode (it's another
 // machine's), or of one whose page says it isn't this checkout's (`found`, from the look just taken).
 const keepAsk = { again: true, missed: 0, going: false, said: "" };
-async function takeOver(found: Found): Promise<"kept" | "closing" | null> {
+async function takeOver(found: Found, stopping = false): Promise<"kept" | "closing" | null> {
   const key = chartKeyHere();
   if (keepAsk.going || !keepAsk.again || ownChart() || !asksToKeep({ remote: remote.on || fromAfar, key: !!key, found }) || !key) return null;
   keepAsk.going = true;
@@ -1072,7 +1072,7 @@ async function takeOver(found: Found): Promise<"kept" | "closing" | null> {
   const no = "refused" in a ? a.refused : "";
   if (no && no !== keepAsk.said) log?.say(`The star chart on port ${HUB} isn't taken over: ${no}`);
   keepAsk.said = no;
-  return waitsOut(a) ? "closing" : null;
+  return waitsOut(a, stopping) ? "closing" : null;
 }
 
 // The chart the app took over has closed its answer: it has gone, or (never seen) only the answer
@@ -1228,7 +1228,7 @@ if (!app.requestSingleInstanceLock()) {
           ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
           : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
         // One on this machine that was an app's, and whose app has gone, becomes this app's (takeOver says).
-        if (await takeOver(found) !== "closing") break;
+        if (await takeOver(found, stopping) !== "closing") break;
         chartUrl = "";
         openedOn = null;
         continue;
