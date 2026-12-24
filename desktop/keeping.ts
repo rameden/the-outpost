@@ -29,6 +29,7 @@
 
 import http from "node:http";
 import { proofFor, unseal } from "../src/utils/keyedask.ts";
+import type { Found } from "./remote.ts";
 
 // ---------- The chart's side ----------
 
@@ -97,8 +98,12 @@ export const takenOver = (k: Keeping): Keeping => ({ ...k, held: true });
 
 export const KEEP_PATH = "/api/keep";
 
-// Whether the app asks a chart it found already up to be its keeper: never another machine's.
-export const asksToKeep = (found: { remote: boolean; key: boolean }) => !found.remote && found.key;
+// Whether the app asks a chart it found already up to be its keeper: never another machine's (remote
+// mode on, or the windows on a chart that came through it), and never one whose page says it isn't
+// this checkout's (remote.ts Found; "theirs"), or a port nothing answers on. One that doesn't say
+// whose it is ("unknown": its page isn't built, say) is asked: only this checkout's own can answer
+// the proof, and the key is never sent.
+export const asksToKeep = (now: { remote: boolean; key: boolean; found: Found }) => !now.remote && now.key && (now.found === "ours" || now.found === "unknown");
 
 // What the chart says on the open answer, each a line: first that it's kept, with its pid; later,
 // if it's about to exit for a restart, that.

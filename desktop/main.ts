@@ -515,7 +515,7 @@ function watchChart() {
       }
       // One that wasn't taken over as the app opened may be an app's that has lost its app since,
       // or one that was busy then: asked again (takeOver knows when there's no use).
-      if (now && !quitting) void takeOver();
+      if (now && !quitting) void takeOver(found);
     });
   }, WATCH_EVERY);
 }
@@ -1047,11 +1047,12 @@ function chartKeyHere(): string | null {
 // it did. A miss isn't the end of it: while the app's windows are on a chart that isn't its own it
 // asks again each time it looks at the chart (watchChart), unless the chart said it never would,
 // or nothing that holds the key has answered a few times running (asksAgain). What it's told is
-// logged when it changes. Never asked of a chart that came through remote mode: it's another machine's.
+// logged when it changes. Never asked of a chart that came through remote mode (it's another
+// machine's), or of one whose page says it isn't this checkout's (`found`, from the look just taken).
 const keepAsk = { again: true, missed: 0, going: false, said: "" };
-async function takeOver(): Promise<boolean> {
+async function takeOver(found: Found): Promise<boolean> {
   const key = chartKeyHere();
-  if (keepAsk.going || !keepAsk.again || ownChart() || !asksToKeep({ remote: remote.on || fromAfar, key: !!key }) || !key) return false;
+  if (keepAsk.going || !keepAsk.again || ownChart() || !asksToKeep({ remote: remote.on || fromAfar, key: !!key, found }) || !key) return false;
   keepAsk.going = true;
   const a = await keepChart({ port: HUB, key, header: CHART_PROOF, timeoutMs: ANSWER_WAIT, ended: (how) => void keptEnded(how) });
   keepAsk.going = false;
@@ -1235,7 +1236,7 @@ if (!app.requestSingleInstanceLock()) {
         ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
         : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
       // One on this machine that was an app's, and whose app has gone, becomes this app's (takeOver says).
-      await takeOver();
+      await takeOver(found);
     } else {
       const wait = startingWindow();
       try { chartUrl = await startChart(); }

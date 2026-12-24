@@ -71,10 +71,13 @@ test("keepRefusal: only a chart started for an app whose app has gone is taken o
   assert.deepEqual(appGone(taken).keeping, ORPHAN);
 });
 
-test("asksToKeep: never another machine's chart, and not without this checkout's key", () => {
-  assert.equal(asksToKeep({ remote: false, key: true }), true);
-  assert.equal(asksToKeep({ remote: true, key: true }), false);
-  assert.equal(asksToKeep({ remote: false, key: false }), false);
+test("asksToKeep: never another machine's chart, never one that says it isn't this checkout's, and not without this checkout's key", () => {
+  assert.equal(asksToKeep({ remote: false, key: true, found: "ours" }), true);
+  assert.equal(asksToKeep({ remote: false, key: true, found: "unknown" }), true, "one that doesn't say whose it is: only this checkout's can answer the proof");
+  assert.equal(asksToKeep({ remote: true, key: true, found: "ours" }), false);
+  assert.equal(asksToKeep({ remote: true, key: true, found: "unknown" }), false);
+  assert.equal(asksToKeep({ remote: false, key: false, found: "ours" }), false);
+  for (const found of ["theirs", "mute", "nothing"] as const) assert.equal(asksToKeep({ remote: false, key: true, found }), false, found);
 });
 
 test("keepLineIn: what the chart says on the open answer, and nothing else", () => {
