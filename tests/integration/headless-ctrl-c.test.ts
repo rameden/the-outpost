@@ -1,6 +1,6 @@
 // One Ctrl+C in a real terminal, on the real headless run: it stops, and says and keeps what a stopped
-// run does. The terminal is a pty from python3's own library (on macOS with Xcode's tools and on CI's
-// Linux and macOS alike), since Node has none; without a python3 there's no terminal to press it in.
+// run does. The terminal is a pty from python3's own library (it's on CI's Linux and macOS, where ci.yml
+// names this file, and on a Mac with Xcode's tools), since Node has none; without a python3 there's no terminal to press it in.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -35,36 +35,48 @@ const held = new Promise<void>((done) => { letGo = done; });
 const api = await startFakeApi(async () => { await held; return { text: "Too late." }; });
 after(async () => { letGo(); await api.close(); });
 
-/** The run in an outpost of its own, Ctrl+C pressed once while the Quartermaster is thinking. */
-async function pressOnce(name: string, command: string[]) {
+/** The run in an outpost of its own, Ctrl+C pressed while the Quartermaster is thinking: once, or `times` in one go. */
+async function press(name: string, command: string[], times = 1) {
   const dir = enterSandbox(name);
   for (const f of ["src", "scripts", "package.json"]) symlinkSync(join(REPO, f), join(dir, f));
   api.seen.length = 0;
   const child = spawn("python3", ["-c", TERMINAL, ...command], { cwd: dir, env: { ...process.env, ANTHROPIC_BASE_URL: api.url }, stdio: ["pipe", "pipe", "inherit"] });
-  const ended = once(child, "exit");
+  const ended = once(child, "close") /* (its output is all in by then) */;
   let out = "";
   child.stdout.on("data", (d) => { out += d; });
   const giveUp = setTimeout(() => child.kill("SIGKILL"), 60_000);
   try {
-    while (!api.seen.length && child.exitCode === null) await wait(20);
+    while (!api.seen.length && child.exitCode === null && child.signalCode === null) await wait(20);
+    assert.ok(api.seen.length, `the run got as far as asking the model:\n${out}`);
     await wait(100);
-    child.stdin.write("c");
+    child.stdin.write("c".repeat(times));
     const [status] = await ended;
     const log = join(dir, "camp", "quest-log.jsonl");
     return { status, out, dir, log: existsSync(log) ? readFileSync(log, "utf8") : "" };
   } finally { clearTimeout(giveUp); child.kill("SIGKILL"); }
 }
 
+const HEADLESS = [process.execPath, "--import", "tsx", "src/headless.ts", "hello"];
+
 test("one Ctrl+C stops a headless run with a terminal at both ends, where it comes as a key", { skip }, async () => {
-  const r = await pressOnce("ctrl-c-key", [process.execPath, "--import", "tsx", "src/headless.ts", "hello"]);
+  const r = await press("ctrl-c-key", HEADLESS);
   assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /Ctrl\+C again to end it now/);
   assert.match(r.out, /Stopped by the user/);
   assert.match(r.log, /"stopped"/, "the run is on the quest log as stopped");
 });
 
-test("one Ctrl+C stops it under npm with its answer sent to a file, where it comes as two signals", { skip }, async () => {
-  const r = await pressOnce("ctrl-c-npm", ["sh", "-c", "npm run headless -- hello > answer.txt"]);
+test("two keys at once are one press", { skip }, async () => {
+  const r = await press("ctrl-c-keys", HEADLESS, 2);
   assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /Stopped by the user/);
+});
+
+test("one Ctrl+C stops it under npm with its answer sent to a file, where it comes as two signals", { skip }, async () => {
+  // (exec: a shell left in front of it, as Linux's sh can be, dies of the Ctrl+C itself and its end is what's seen.)
+  const r = await press("ctrl-c-npm", ["sh", "-c", "exec npm run headless -- hello > answer.txt"]);
+  assert.equal(r.status, 2, r.out);
+  assert.equal(r.out.split("Ctrl+C again to end it now").length - 1, 1, "said once, for the two signals");
   assert.match(readFileSync(join(r.dir, "answer.txt"), "utf8"), /Stopped by the user/);
   assert.match(r.log, /"stopped"/, "the run is on the quest log as stopped");
 });

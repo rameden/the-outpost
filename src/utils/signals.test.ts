@@ -14,13 +14,13 @@ test("a signal inside the window, or while the first is still being seen to, is 
   assert.equal(samePress(1000, 1000 + SAME_PRESS_MS), false);
 });
 
-/** A process that says "first" for a press and ends 130 on another, busy for `busy` ms in between. */
-async function pressed(busy: number, press: (kill: (s?: NodeJS.Signals) => void) => Promise<void>) {
+/** A process that says "first" for a press, is busy with it for `busy` ms, says "seen to", and ends 130 on another. */
+async function pressed(busy: number, press: (kill: (s?: NodeJS.Signals) => void, said: (text: string) => Promise<void>) => Promise<void>, endsItself = false) {
   const code = `
     import { onPress, endOnSignals } from ${JSON.stringify(new URL("./signals.ts", import.meta.url).href)};
     endOnSignals();
     const stay = setInterval(() => {}, 1000);
-    onPress(["SIGINT", "SIGTERM"], (s) => { console.log("first " + s); const to = Date.now() + ${busy}; while (Date.now() < to); }, () => process.exit(130));
+    onPress(["SIGINT", "SIGTERM"], (s) => { console.log("first " + s); const to = Date.now() + ${busy}; while (Date.now() < to); setImmediate(() => console.log("seen to")); }, () => process.exit(130));
     process.on("SIGUSR2", () => { clearInterval(stay); process.exit(0); });
     console.log("ready");`;
   const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });
@@ -30,9 +30,9 @@ async function pressed(busy: number, press: (kill: (s?: NodeJS.Signals) => void)
   const said = async (text: string) => { for (let i = 0; i < 1000 && !out.includes(text) && child.exitCode === null; i++) await wait(10); assert.ok(out.includes(text), `it said ${text}`); };
   try {
     await said("ready");
-    await press((s = "SIGINT") => child.kill(s));
-    await said("first");
-    child.kill("SIGUSR2"); // (one that ended already isn't there to hear it)
+    await press((s = "SIGINT") => child.kill(s), said);
+    await said("seen to");
+    if (!endsItself) child.kill("SIGUSR2");
     const [status] = await ended;
     return { status, firsts: out.split("first ").length - 1 };
   } finally { child.kill("SIGKILL"); }
@@ -49,5 +49,10 @@ test("a repeat that waited while the first was slow to see to is still the same 
 });
 
 test("a second press once the window is over ends it now", async () => {
-  assert.deepEqual(await pressed(0, async (kill) => { kill(); await wait(SAME_PRESS_MS + 500); kill(); await wait(300); }), { status: 130, firsts: 1 });
+  assert.deepEqual(await pressed(0, async (kill, said) => {
+    kill();
+    await said("seen to"); // the window is counted from here, however slow the process was to get here
+    await wait(SAME_PRESS_MS + 100);
+    kill();
+  }, true), { status: 130, firsts: 1 });
 });

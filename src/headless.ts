@@ -177,7 +177,6 @@ async function main() {
   const { attachConsole } = await import("./services/run/events.service.js");
   const { CREW } = await import("./services/crew/crew.service.js");
   const { say, w } = await import("./services/crew/words.service.js");
-  const { onInterrupt } = await import("./services/run/terminal.service.js");
   const { onPress } = await import("./utils/signals.js");
   const { youStopped } = await import("./services/run/kept.service.js");
   const { clearRecordOnExit } = await import("./services/run/procs.service.js");
@@ -191,10 +190,14 @@ async function main() {
   const controller = new AbortController();
   // The first Ctrl+C stops the run; one after that ends the process.
   // (Said to be yours, as Stop on the page is: what the run leaves is a stopped run's, kept.service.ts.)
-  const stop = () => { youStopped(controller.signal); controller.abort(); };
-  onPress(["SIGINT"], stop, () => process.exit(130));
-  // With a terminal at both ends there is no signal: readline reads Ctrl+C as a key (terminal.service.ts).
-  onInterrupt(() => { stop(); return true; });
+  const press = onPress(["SIGINT"], () => {
+    console.error(`\n🛑 Stopping the ${w("expedition")}… (Ctrl+C again to end it now)`);
+    youStopped(controller.signal);
+    controller.abort();
+  }, () => process.exit(130));
+  // With a terminal at both ends there is no signal: readline reads Ctrl+C as a key, which goes by the
+  // same rule here in place of the terminal's own (terminal.service.ts).
+  rl.removeAllListeners("SIGINT").on("SIGINT", () => press("SIGINT"));
   // (What stops it before it starts, a project or a --link folder that isn't there, is said in a line.)
   const r = await runHeadless(a, controller.signal).catch((e: Error) => { console.error(e.message); process.exit(1); });
   if (a.json) process.stdout.write(JSON.stringify(r, null, 2) + "\n");

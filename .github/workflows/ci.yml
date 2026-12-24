@@ -155,10 +155,11 @@ jobs:
       - name: Smoke run of an outpost
         run: npm run smoke
 
+      # (And two that need a real terminal, which macOS and Linux each make their own way.)
       - name: Tests in the macOS sandbox
         run: |
           files=$(git grep -lE 'sandboxAvailable|sandboxKind|seatbelt|sandbox-exec|darwin' -- 'src/*.test.ts' 'tests/*.test.ts' 'desktop/*.test.ts')
-          OUTPOST_EXPECT_SEATBELT=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --import ./tests/helpers/exit-watch.ts $files src/services/outposts/term.service.test.ts
+          OUTPOST_EXPECT_SEATBELT=1 npx tsx --test --test-reporter=spec --test-timeout=120000 --import ./tests/helpers/exit-watch.ts $files src/services/outposts/term.service.test.ts tests/integration/headless-ctrl-c.test.ts
 
       - name: Build Outpost.app
         run: npm run app:build
