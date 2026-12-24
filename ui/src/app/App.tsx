@@ -321,6 +321,8 @@ export function App({ store }: { store: FeedStore }) {
   // The crew dialog: a new crew member (the + at the end of the crew bar), or one you added being edited.
   const [crewDialog, setCrewDialog] = useState<{ member: Character | null } | null>(null);
   const closeCrewDialog = useCallback(() => setCrewDialog(null), []);
+  const addCrew = useCallback(() => setCrewDialog({ member: null }), []);
+  const editCrew = useCallback((c: Character) => setCrewDialog({ member: c }), []);
   // Colours of crew members you added, for their cards and messages anywhere on the page.
   useMemo(() => { setCrewColors(S?.characters ?? [], S?.packs, S?.packNamesBefore); setWords(S?.pack, S?.packs); if (S) wearPack(S.pack, S.packs); }, [S?.characters, S?.pack, S?.packs, S?.packNamesBefore]);
 
@@ -427,7 +429,7 @@ export function App({ store }: { store: FeedStore }) {
               case "roster": return (
                 <ZoneBoundary name={`The ${w("crew")} bar`}>
                   <Crew S={S} store={store} pickerFor={picker?.id ?? null} onOpenAgent={setAgentId} onOpenPicker={openPicker}
-                    onAdd={() => setCrewDialog({ member: null })} onEdit={(c) => setCrewDialog({ member: c })} />
+                    onAdd={addCrew} onEdit={editCrew} />
                 </ZoneBoundary>
               );
               // (While the browser has the stage the Workspace is its tab, whatever its own switch says: the tab closes the browser to bring it back.)
@@ -550,7 +552,8 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       <Presence>{settings && (
         <OverlayBoundary name="Settings" onClose={closeSettings}>
-          <Settings S={S} section={settings} setSection={setSection} refresh={refresh} onAttachLink={onAttachLink} onClose={closeSettings} onOpenActivity={openActivity} />
+          <Settings S={S} section={settings} setSection={setSection} refresh={refresh} onAttachLink={onAttachLink} onClose={closeSettings} onOpenActivity={openActivity}
+            onAddCrew={addCrew} onEditCrew={editCrew} />
         </OverlayBoundary>
       )}</Presence>
       <Presence>{layoutEditor && (

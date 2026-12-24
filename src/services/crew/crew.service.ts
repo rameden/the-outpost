@@ -9,6 +9,7 @@ import { DEFAULT_PACK, PACKS, RETIRED, customPacks, isPack, packAliases, packByI
 import { packId, setPackId } from "../outposts/settings.service.js";
 import { fill } from "./wordfill.service.js";
 import { oneLine as line, oneWord } from "../../utils/text.js";
+import { markFrom, type Mark } from "../../shared/crewmark.js";
 
 import { BUILT_IN, OUTRIDER } from "../../config/builtin.js";
 import { campFile } from "../../config/paths.js";
@@ -44,6 +45,7 @@ export type Identity = {
   color?: string;        // one of CREW_COLORS
   matchTheme?: boolean;  // go by the active theme pack's name for them, where they have one
   themed?: Record<string, Themed>; // pack id → their name and emoji under that pack
+  mark?: Mark;           // a drawing made for them, shown in their ring in place of the emoji (shared/crewmark.ts)
 };
 export type Themed = { name: string; emoji: string };
 
@@ -352,7 +354,7 @@ export const currentName = (name: string): string => whoIs(name)?.name ?? name;
 // ---------- Crew members you add ----------
 export const CREW_PATH = campFile("crew.json");
 export type NewMember = { id?: unknown; name?: unknown; emoji?: unknown; role?: unknown; personality?: unknown; handles?: unknown; notFor?: unknown;
-  persona?: unknown; abilities?: unknown; color?: unknown; aliases?: unknown; matchTheme?: unknown; themed?: unknown };
+  persona?: unknown; abilities?: unknown; color?: unknown; aliases?: unknown; matchTheme?: unknown; themed?: unknown; mark?: unknown };
 
 const listeners = new Set<() => void>();
 // The roster (roster.ts) rebuilds its tool kits whenever the crew changes.
@@ -398,6 +400,7 @@ export function memberFrom(input: NewMember, editing?: string, others: () => Ide
   const aliases = (Array.isArray(input.aliases) ? input.aliases : String(input.aliases ?? "").split(/[,\s]+/))
     .map((x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((x) => x && x !== id).slice(0, 6)
     .filter((x) => !others().some((c) => c.id !== editing && (c.id === x || answers(c, x))));
+  const mark = markFrom(input.mark);
   return {
     id, name, emoji, role,
     personality: line(input.personality, 240) || "Focused and plain-spoken.",
@@ -410,6 +413,7 @@ export function memberFrom(input: NewMember, editing?: string, others: () => Ide
     color: (CREW_COLORS as readonly string[]).includes(String(input.color)) ? String(input.color) : CREW_COLORS[0],
     ...(input.matchTheme ? { matchTheme: true } : {}),
     ...(Object.keys(themed).length ? { themed } : {}),
+    ...(mark ? { mark } : {}),
   };
 }
 

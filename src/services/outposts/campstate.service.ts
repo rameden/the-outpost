@@ -245,7 +245,9 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
         custom: !!c.custom, color: c.color ?? null,
         ...(c.custom ? { handles: c.handles, notFor: c.notFor, persona: (ownOf(id) ?? c).persona ?? "", abilities: c.abilities ?? {}, aliases: (ownOf(id) ?? c).aliases,
           // Their own name and icon (what the dialog edits), and their names under theme packs.
-          ownName: (ownOf(id) ?? c).name, ownEmoji: (ownOf(id) ?? c).emoji, matchTheme: !!ownOf(id)?.matchTheme, themed: ownOf(id)?.themed ?? {} } : {}),
+          ownName: (ownOf(id) ?? c).name, ownEmoji: (ownOf(id) ?? c).emoji, matchTheme: !!ownOf(id)?.matchTheme, themed: ownOf(id)?.themed ?? {},
+          // The drawing made for them, if one was: it's in their ring in place of the emoji.
+          mark: c.mark ?? null } : {}),
         model, effort: effort ?? "default",
         maxTurns: resolveTurns({ id, maxTurns: base?.maxTurns }), defaultMaxTurns: base?.maxTurns ?? DEFAULT_TURNS,
         defaultModel: offeredDefault(base?.model ?? DEFAULT_MODEL), defaultEffort: base?.effort ?? "default",
