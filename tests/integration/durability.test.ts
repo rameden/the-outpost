@@ -101,7 +101,7 @@ test("every Claude model has a cost, so a budget holds on the newest ones too", 
   assert.equal(costOf("claude-opus-9-9", u), costOf("claude-opus-5", u));
   assert.ok(costOf("claude-fable-7", u) >= costOf("claude-fable-5-2", u));
   assert.equal(priceLabel("claude-opus-9-9"), undefined, "no price is shown for a model whose price isn't known");
-  assert.ok(costOf("groq:llama-3.3-70b-versatile", u) >= costOf("claude-fable-5-2", u), "nor is one nothing is known about the price of");
+  assert.equal(costOf("groq:llama-3.3-70b-versatile", u), 0, "one whose price nothing is known about counts as nothing");
 });
 
 test("a reply cut off mid-stream is asked for again, and the run finishes", async () => {

@@ -32,12 +32,12 @@ export function ReviewSpend({ S }: { S: CampState }) {
   );
 }
 
-// What was used on models whose price isn't known: in the totals at a stand-in price (costs.service.ts),
-// so it's said how much of them that is.
+// What was used on models whose price wasn't known, back when that was counted at the dearest price listed
+// (costs.service.ts): it's still in the totals, so it's said how much of them it is.
 export function GuessedSpend({ S }: { S: CampState }) {
   const g = S.spend.guessed;
   if (!g?.total) return null;
-  return <p className="panel-note">On models whose price isn't known: <b>{money(g.today)}</b> today, <b>{money(g.week)}</b> in the last 7 days, <b>{money(g.total)}</b> in all. That's a guess at {g.at}, the dearest price listed, and is counted in the totals above. It may have cost less, or nothing on a free tier.</p>;
+  return <p className="panel-note">On models whose price wasn't known: <b>{money(g.today)}</b> today, <b>{money(g.week)}</b> in the last 7 days, <b>{money(g.total)}</b> in all. That's a guess, from when such models were counted at the dearest price listed, and is still in the totals above. It may have cost less, or nothing on a free tier. They count as $0 now.</p>;
 }
 
 // Usage: what the camp's own small jobs cost (naming a conversation, tidying notes, the brief), by what each was.

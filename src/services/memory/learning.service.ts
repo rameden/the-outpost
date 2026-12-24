@@ -263,7 +263,7 @@ export function skillBlocks(text: string): { owner: string; name: string; descri
 // ---------- The log ----------
 export type ReviewEntry = {
   time: string; agent: string; model: string; runtime: "api" | "claude-code"; run?: string; project?: string;
-  turns: number; usage: Usage; costUsd: number; guessedUsd?: number; memory: number; // guessedUsd: how much of it was at the stand-in price (costs.service.ts)
+  turns: number; usage: Usage; costUsd: number; guessedUsd?: number; memory: number; // guessedUsd: how much of it is a guess, in lines from before 12/23/2026 (costs.service.ts)
   skills: number; refused: number; error?: string;
   // The light rules check (rulecheck.service.ts) is logged here too, so Usage counts it: kind "rules",
   // why it ran (correction, down, sample) and how many verdicts it gave. Auto-rate's reviews too, kind "rate" (autorate.service.ts).
@@ -301,7 +301,7 @@ export function reviews(): ReviewEntry[] {
 }
 
 // ---------- One review, on the run's own request ----------
-export type ReviewReply = { content: any[]; stop_reason: string | null; usage: Usage; costUsd: number; guessedUsd?: number };
+export type ReviewReply = { content: any[]; stop_reason: string | null; usage: Usage; costUsd: number };
 export type ReviewRun = ReviewScope & {
   model: string;
   // Send the run's own request with these messages in place of the live ones.
@@ -324,7 +324,7 @@ export const reviewNotice = (scope: ReviewScope, out: ReviewOutcome) => {
 export async function runReview(r: ReviewRun, snapshot: Message[], already: string[] = []): Promise<ReviewResult> {
   const out = emptyOutcome();
   const usage = zero();
-  let costUsd = 0, guessedUsd = 0, turns = 0, error: string | undefined;
+  let costUsd = 0, turns = 0, error: string | undefined;
   const messages = withPrompt(snapshot, reviewPrompt(r, already));
   try {
     while (turns < MAX_REVIEW_TURNS) {
@@ -332,7 +332,6 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
       const reply = await r.ask(messages);
       turns++;
       costUsd += reply.costUsd;
-      guessedUsd += reply.guessedUsd ?? 0;
       r.spend?.(reply.costUsd);
       for (const k of Object.keys(usage) as (keyof Usage)[]) usage[k] += reply.usage[k] || 0;
       for (const b of reply.content) {
@@ -353,7 +352,7 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
     if (!r.signal?.aborted) error = errorLine(e);
   }
   const entry: ReviewEntry = { time: new Date().toISOString(), agent: r.agent, model: r.model, runtime: "api", ...(r.run ? { run: r.run } : {}), ...(r.project ? { project: r.project } : {}),
-    turns, usage, costUsd, ...guessed(guessedUsd), memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) };
+    turns, usage, costUsd, memory: out.memory.length, skills: out.skills.length, refused: out.refused.length, ...(error ? { error } : {}) };
   if (turns) logReview(entry);
   reviewNotice(r, out);
   return { ...entry, proposed: [...out.memory, ...out.skills.map((s) => `skill ${s}`)] };

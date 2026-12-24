@@ -34,13 +34,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Tool, ToolOutput } from "../tools/tools.tool.js";
 import type { RequestContent } from "../services/run/attachments.service.js";
 import type { CliFailure, CliResult, CliRun, CliUsage } from "./clirun.provider.js";
-import { costOf, counted, plainCostOf, priceKnown, SET_PRICE } from "../services/run/costs.service.js";
+import { costOf, plainCostOf } from "../services/run/costs.service.js";
 import { pairing, type CampAnswer, type Verdict } from "./pairing.provider.js";
 import { SETTINGS_PATH, runnerSettings, setRunnerSettings } from "../services/outposts/settings.service.js";
 import { changingFile } from "../utils/atomic.js";
 import { w } from "../services/crew/words.service.js";
 import { steerNote, wrapUpNote } from "../utils/run-notes.js";
-import { currentLedger, listener, steerChanges } from "../services/run/context.service.js";
+import { listener, steerChanges } from "../services/run/context.service.js";
 import { zeroUsage as zero } from "../utils/usage.js";
 import { RUNNER_NAMES, type RunnerId } from "../shared/runners.js";
 import { serveCampMcp, STDIO_BRIDGE, type CampCall, type CampMcpHttp } from "./camptools.provider.js";
@@ -484,14 +484,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
   const metered = r.connect !== "signin";
   if (metered && !cfg.key?.kinds.includes(r.connect as any)) throw new Error(`${cfg.name} can't be run on a ${r.connect} key.`);
   if (metered && !r.key) throw new Error(`${cfg.name} is set to run on your ${r.connect} key, and there isn't one connected (Settings → Models).`);
-  // On a key every request is paid for, and the budget is what stops a run. Under one, a model the camp
-  // can put no price on (none you set, not listed, and not of a family whose dearest rate can stand in)
-  // isn't run: what its CLI spent is known only roughly, so a guess at the price on top would say little.
-  // With no budget there's nothing for it to slip past: it runs, and its cost is on record as a guess.
-  const price = metered ? r.pricedAs ?? r.model : "";
-  if (metered && !priceKnown(price) && currentLedger()?.budget) {
-    throw new Error(`${cfg.name} would run ${r.model} on your ${r.connect} key, and ${w("camp")} has no price for that model: what it spent couldn't be counted, and a budget would never stop it. ${SET_PRICE} Or pick a model with a price, or connect ${cfg.name} with its own sign-in.`);
-  }
+  const price = metered ? r.pricedAs ?? r.model : ""; // (one with no known price runs all the same, and counts as nothing: agent.service.ts says so under a budget)
   const pre = await preflight(cfg, r.connect);
   if (!pre.ok) throw new Error([pre.problem, pre.hint].filter(Boolean).join(" "));
 
@@ -531,7 +524,7 @@ async function session(r: AcpRun, check?: { reported: (inFull: boolean) => void 
   const usage = () => (reported ? real : est);
   // (What a CLI reports is a whole turn's requests added up, so a price step can't be told from it.)
   const costNow = () => (!metered ? 0 : reported ? plainCostOf(price, real) : spentLive);
-  const soFar = () => ({ text: text || pendingText.trim(), turns: served + prompts, usage: { ...usage() }, ...counted(metered ? price : "", costNow()), spentLive, metered });
+  const soFar = () => ({ text: text || pendingText.trim(), turns: served + prompts, usage: { ...usage() }, costUsd: costNow(), spentLive, metered });
   const flushText = () => {
     const t = pendingText.trim();
     pendingText = "";
@@ -795,7 +788,7 @@ export type SelfTest = {
   text: string;
   version?: string;
   // What trying it used, when it got as far as a model request: recorded as a run's use is.
-  spent?: { model: string; metered: boolean; costUsd: number; guessedUsd?: number; turns: number; usage: CliUsage; status: CliResult["status"] | "error" };
+  spent?: { model: string; metered: boolean; costUsd: number; turns: number; usage: CliUsage; status: CliResult["status"] | "error" };
 };
 export const CANARY = "outpost_check";
 const selfTests = new Map<string, SelfTest>();
@@ -842,7 +835,7 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
       onDelta: () => {}, onText: () => {}, onTool: () => {},
       onStray: (what, how) => { (how === "asked" ? asked : how === "failed" ? failed : open).push(what); },
     }, { reported: (full) => { inFull = full; } });
-    spent = { model, metered: !!r.metered, costUsd: r.costUsd, guessedUsd: r.guessedUsd, turns: r.turns, usage: r.usage, status: r.status };
+    spent = { model, metered: !!r.metered, costUsd: r.costUsd, turns: r.turns, usage: r.usage, status: r.status };
     const theirs = asked.filter((x) => !x.includes(CANARY));
     if (theirs.length) return done({ ...base(), unsafe: true, text: `It asked to use a tool of its own (${theirs.join(", ")}) and was refused, so the start flags didn't leave it with ${w("camp")}'s tools alone.` });
     // A call announced that isn't the camp's test tool, and never said to have ended: with its
@@ -861,7 +854,7 @@ export async function selfTest(id: RunnerId, connect: RunnerConnect, on: { key?:
     return done({ ...base(), unsafe: false, text: `Tried on ${pre.version ?? "this CLI"}: ${w("camp")}'s test tool was reached under the name the start flags expect (${cfg.toolName(CAMP_SERVER, CANARY)}), and no tool of its own ran or asked to.${failed.length ? ` (It reported ${failed.join(", ")} as failed.)` : ""}` });
   } catch (e: any) {
     const own = (e as CliFailure)?.ownTool, partial = (e as CliFailure)?.partial;
-    if (partial?.turns) spent = { model, metered: !!partial.metered, costUsd: partial.costUsd, guessedUsd: partial.guessedUsd, turns: partial.turns, usage: partial.usage, status: "error" };
+    if (partial?.turns) spent = { model, metered: !!partial.metered, costUsd: partial.costUsd, turns: partial.turns, usage: partial.usage, status: "error" };
     if (own) return done({ ...base(), unsafe: true, text: `It used a tool of its own (${own}) although it was started with its own tools switched off.` });
     if (e instanceof AcpError && e.code === AUTH_REQUIRED) return notTried(e.message);
     return calls || asked.length || failed.length

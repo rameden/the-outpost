@@ -1,5 +1,5 @@
-// A budget on a model whose price isn't known: its use is counted at a stand-in price, so the run stops
-// at its budget, and says why. Against a stand-in provider that never stops asking for tools.
+// A budget on a model whose price isn't known: its use counts as $0, so the budget can't stop the run,
+// and the run says so when it starts. Against a stand-in provider that never stops asking for tools.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -37,7 +37,7 @@ const { setAgentSettings, setBudgetUsd, setModelPrice, setSmallModel } = await i
 const { onEvent } = await import("../../src/services/run/events.service.ts");
 const { allQuests } = await import("../../src/stores/questlog.store.ts");
 const { questTally } = await import("../../src/services/outposts/questtally.service.ts");
-const { withExpedition, currentLedger } = await import("../../src/services/run/context.service.ts");
+const { withExpedition, currentLedger, toSayUnpriced } = await import("../../src/services/run/context.service.ts");
 const { askSmall } = await import("../../src/providers/small.provider.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
 for (let i = 1; i <= LAST; i++) writeFileSync(`notes-${i}.txt`, `note ${i}\n`);
@@ -47,18 +47,16 @@ const notices = () => events.filter((e) => e.type === "notice" && /price of/.tes
 beforeEach(() => { asked = 0; events.length = 0; used = { prompt_tokens: 40_000, completion_tokens: 2_000 }; });
 after(async () => { rl.close(); server.close(); await api.close(); });
 
-test("a run on a model with no known price stops at its budget, and says what it was counted at", async () => {
+test("a run on a model with no known price isn't stopped by its budget, and says so when it starts", async () => {
   setAgentSettings("scout", { model: "groq:llama-fast" });
-  setBudgetUsd(1); // 40,000 in and 2,000 out is $0.50 at $10 / $50, so two replies reach it
+  setBudgetUsd(0.01);
   const r = (await runDirect("scout", "Read the notes"))!;
-  assert.equal(r.status, "over_budget");
-  assert.equal(asked, 2, "stopped once the budget was reached");
-  assert.match(r.text, /reached its \$1\.00 budget\. The price of llama-fast isn't known, so its use was counted at \$10 in \/ \$50 out per million tokens.*Settings → Limits & budget.*Settings → Models → Prices you've set/s);
-  assert.deepEqual(notices(), ["The price of llama-fast isn't known, so its use counts towards the $1.00 budget at $10 in / $50 out per million tokens, the dearest price listed. Say what it costs, or that it's free, in Settings → Models → Prices you've set."], "said once, at the start");
-  const cost = allQuests().filter((q) => q.model === "groq:llama-fast").reduce((n, q) => n + (q.costUsd ?? 0), 0);
-  assert.ok(Math.abs(cost - 1) < 1e-9, `logged as ${cost}, not as nothing`);
-  const t = questTally(allQuests());
-  assert.ok(Math.abs(t.guessed.total - 1) < 1e-9 && Math.abs(t.guessed.today - 1) < 1e-9, "and the totals say it's a guess");
+  assert.equal(r.status, "done");
+  assert.equal(asked, LAST);
+  assert.deepEqual(notices(), ["The price of llama-fast isn't known, so its use counts as $0 and the $0.01 budget can't stop it. Say what it costs, or that it's free, in Settings → Models → Prices you've set."], "said once, at the start");
+  const lines = allQuests().filter((q) => q.model === "groq:llama-fast");
+  assert.ok(lines.length && lines.every((q) => q.costUsd === 0 && !("guessedUsd" in q)), "logged at $0, and not as a guess");
+  assert.equal(questTally(allQuests()).guessed.total, 0);
 });
 
 test("with no budget it runs on, and nothing is said about a price", async () => {
@@ -94,12 +92,15 @@ test("a model you've said is free, or the price of, is counted at that, and noth
   setModelPrice("groq:llama-fast", null); setModelPrice("groq:", null);
 });
 
-test("a small job on such a model takes from the budget of the run it's asked in, and marks it", async () => {
+test("a small job on such a model takes nothing from the budget of the run it's asked in, and marks it; the crew member's run on it still says so, once", async () => {
   setSmallModel("groq:llama-fast");
   asked = LAST - 1; // (it answers in words)
   await withExpedition({ id: "r9", budget: 1 }, async () => {
     await askSmall("Be brief.", "Name this", 200, { what: "Naming the conversation" });
-    assert.ok(Math.abs(currentLedger()!.spent - 0.5) < 1e-9);
-    assert.deepEqual(currentLedger()!.unpriced, ["groq:llama-fast"]);
+    const l = currentLedger()!;
+    assert.equal(l.spent, 0);
+    assert.deepEqual(l.unpriced, ["groq:llama-fast"]);
+    assert.deepEqual([toSayUnpriced("groq:llama-fast", l), toSayUnpriced("groq:llama-fast", l)], [true, false]);
+    assert.equal(toSayUnpriced("claude-opus-5-6", l), false);
   });
 });
