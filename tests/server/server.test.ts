@@ -129,6 +129,14 @@ test("it stays up through bad input, and stops promptly when told to", async () 
   assert.equal((c.child as any).signalCode, null, "it exited on its own terms: the exit hooks ran");
 });
 
+test("two signals 5 ms apart are one Ctrl+C: it still stops in its own time, not cut short", async () => {
+  const c = await start();
+  c.child.kill("SIGINT");
+  await new Promise((ok) => setTimeout(ok, 5));
+  c.child.kill("SIGINT");
+  assert.equal(await c.exited, 0);
+});
+
 test("Anthropic settings import, replace, and remove keys without exposing them", async (t) => {
   const provider = http.createServer((req, res) => {
     const accepted = ["Bearer environment-key-123456", "Bearer saved-key-123456"].includes(String(req.headers.authorization));

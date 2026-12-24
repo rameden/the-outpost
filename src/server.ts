@@ -48,7 +48,7 @@ import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
 import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
-import { takesSignal } from "./utils/signals.js";
+import { onPress } from "./utils/signals.js";
 import { tightenStateFolder, UnreadableFile } from "./utils/atomic.js";
 import { holdLater } from "./utils/later.js";
 import { CAMP, campFile, outpostPath } from "./config/paths.js";
@@ -143,13 +143,10 @@ process.on("exit", () => {
   closeIndex();
   coolVelocity();
 });
-let closing = false;
 let up = false; // whether this outpost is this process's: its claim and its port are held
 function shutDown(signal: string) {
   // Stopped before it was up: nothing here is this process's to put away, and the queue on file may be a running outpost's.
   if (!up) process.exit(0);
-  if (closing) process.exit(1); // asked twice: go now
-  closing = true;
   stopSlackGateway(); // ahead of the queue: the runs it stops are picked up at the next start, and answered then
   const { stopped, waiting } = closeQueue();
   if (stopped.length || waiting) console.log(`\n${sign()}  ${word("closing")} (${signal}): stopped ${stopped.length} running, ${waiting} waiting. ${waiting ? "What's waiting goes back in the queue when you start again. " : ""}${stopped.length ? (pickUpMode() === "on" ? "What was running is picked up when you start again." : 'Reply "resume" in a conversation to pick its work back up.') : ""}`);
@@ -162,8 +159,10 @@ function shutDown(signal: string) {
   void Promise.all([closePlan(), closeConnectors()]).catch(() => {}).finally(() => setTimeout(() => process.exit(0), 300));
   setTimeout(() => process.exit(0), 3000).unref();
 }
-// (Said out loud, so nothing else that ends the process on a signal does so ahead of this.)
-for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) { takesSignal(sig); process.on(sig, () => shutDown(sig)); }
+// (Taken out loud, so nothing else that ends the process on a signal does so ahead of this. Asked twice: go now.)
+const asked = onPress(["SIGINT", "SIGTERM", "SIGHUP"], shutDown, () => process.exit(1));
+// In a terminal of its own readline reads Ctrl+C as a key, and would end the process there and then (terminal.service.ts).
+rl.removeAllListeners("SIGINT").on("SIGINT", () => asked("SIGINT"));
 
 server.on("error", (err: NodeJS.ErrnoException) => {
   console.error(err.code === "EADDRINUSE"
