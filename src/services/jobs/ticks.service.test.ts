@@ -421,3 +421,26 @@ test("a process a killed outpost left that isn't known to have gone is said in t
   assert.match(notices[0]!.text, /^npm run dev: .+ The Terminal pane lists it until it's gone or you take it off\.$/);
   assert.ok(P.dismissLeft("p8"));
 });
+
+test("what a nightly restart would cut off is seen: a run, a side question, a process the crew left going, a pause, and an ask just now", async () => {
+  const Q = await import("../run/queue.service.ts"), P = await import("../run/procs.service.ts");
+  const later = new Date(Date.now() + HOUR); // (past the half hour since anything here was asked for)
+  Q.reopenQueueForTests();
+  assert.equal(T.goingNow(later), null);
+  const held = () => { let end = () => {}; const done = new Promise<void>((ok) => { end = ok; }); return { done, end }; };
+  const run = held(), side = held();
+  Q.enqueue({ label: "you", run: () => run.done });
+  assert.equal(T.goingNow(later), "runs");
+  run.end(); await settled();
+  Q.startBeside(() => side.done);
+  assert.equal(T.goingNow(later), "runs");
+  side.end(); await settled();
+  const started = await P.startProc({ command: "sleep 30", cwd: process.cwd(), owner: { agent: "artificer" } });
+  assert.ok("proc" in started);
+  assert.equal(T.goingNow(later), "commands");
+  await P.stopProc(started.proc.id, "stopped", 100);
+  pause("a test"); assert.equal(T.goingNow(later), "paused"); resume();
+  assert.equal(T.goingNow(later), null);
+  N.noteAsked(later.getTime() - MIN);
+  assert.equal(T.goingNow(later), "asked");
+});

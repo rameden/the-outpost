@@ -1,6 +1,6 @@
 // Automatic work (Settings → Automatic work): the switches for what the outpost does without being asked.
-// The morning brief and its time, the weekly retro, the ticket debrief, the night shift, and the
-// watch on your pull requests, with the trigger that turns their feedback into work. Each says what
+// The morning brief and its time, the weekly retro, the ticket debrief, the night shift, the nightly
+// restart, and the watch on your pull requests, with the trigger that turns their feedback into work. Each says what
 // it is in a line, with how it works behind a disclosure. Nothing here starts work that doesn't then
 // wait for your OK. Activity keeps a summary of what's on, with a link here (AutomaticSummary).
 // (Stats, the other page about the camp's own initiative, is StatsPage.tsx.)
@@ -21,6 +21,13 @@ import { OfferCard } from "./OfferCard.tsx";
 function More({ children }: { children: ReactNode }) {
   return <div className="unasked-more"><Disclosure summary="How it works"><p className="pc-hint">{children}</p></Disclosure></div>;
 }
+
+// Where the nightly restart can't happen, and why (comesback.service.ts).
+const NO_RESTART = {
+  yes: "",
+  branch: " Not while it runs on a feature branch: that would end the test and put it back on main.",
+  no: " It wasn't started from the star chart, so nothing would start it again, and it won't restart until it is.",
+};
 
 export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; refresh: () => void; onOpenSection: (s: "memory" | "jobs" | "inbox" | "skills") => void }) {
   const { home, note, setNote, load } = useHome();
@@ -95,6 +102,16 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
         {home.lastNight && <div className="unasked-more"><p className="pc-hint night-last">Last night shift, {when(home.lastNight.finished)}: {home.lastNight.line}</p></div>}
       </SettingRow>
 
+      <SettingRow label="Nightly restart" help={<>Restarts this outpost once a day, so it's fresh for the morning. It never cuts a run off.{NO_RESTART[home.restart?.back ?? "yes"]}</>}>
+        <Toggle kind="switch" label={d.restart ? "On, at" : "Off"} checked={d.restart === true} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { restart: ev.target.checked }))} />
+        {d.restart && <TimeInput label="When the outpost restarts" value={d.restartAt ?? "04:00"} disabled={busy === "drive"} onChange={(v) => doing("drive", () => api("/api/drive", { restartAt: v }))} />}
+        <More>Off unless you turn it on. The time is this machine's own. If something is going then (a run, one waiting for your answer, work in the queue, a background process, a command in the Terminal pane, the night shift), or you asked for something in the last half hour, it waits until that's over, for up to two hours, and otherwise leaves it for the next day. The page is away for a few seconds and comes back by itself. Conversations, the queue and what you've typed are kept; shells open in the Terminal pane are closed. The star chart starts the outpost again, on the code as you last updated it: a restart never updates Outpost.</More>
+        {(home.restart?.last || home.restart?.skipped) && <div className="unasked-more"><p className="pc-hint">{[
+          home.restart.last && `Last restarted ${when(home.restart.last)}.`,
+          home.restart.skipped && `Not restarted ${when(home.restart.skipped.at)}: ${home.restart.skipped.why}.`,
+        ].filter(Boolean).join(" ")}</p></div>}
+      </SettingRow>
+
       <SettingRow label="Your pull requests" help={<>The {w("camp")} follows the pull requests you opened in linked repositories. {home.pulls.error ? `They couldn't be read: ${home.pulls.error}` : home.pulls.fetched ? `Last read ${when(home.pulls.fetched)}: ${home.pulls.count} open.` : "They haven't been read yet."}</>}>
         <Toggle kind="switch" label={S.settings.prWatch ? "Watching" : "Not watching"} checked={S.settings.prWatch} disabled={busy === "watch"} onChange={(ev) => doing("watch", () => api("/api/pr-watch", { on: ev.target.checked }))} />
         <More>It follows them wherever their branches live, reading them again every ten minutes. One that needs you (review comments, a failed check, ready to merge) is listed in the Inbox.</More>
@@ -133,6 +150,7 @@ export function AutomaticSummary({ S, onOpen }: { S: CampState; onOpen: () => vo
     ["Weekly retro", d.retro ? "On" : "Off", d.retro],
     ["Ticket debrief", d.debrief ? "On" : "Off", d.debrief],
     ["Night shift", d.night ? `On, from ${d.nightFrom ?? "01:00"} to ${d.nightTo ?? "05:00"}` : "Off", d.night === true],
+    ["Nightly restart", d.restart ? `On, at ${d.restartAt ?? "04:00"}` : "Off", d.restart === true],
     ["Your pull requests", S.settings.prWatch ? "Watching" : "Not watching", S.settings.prWatch],
   ];
   const triggers = (S.triggers ?? []).filter((t) => t.kind === "github-pr" && t.enabled).length;

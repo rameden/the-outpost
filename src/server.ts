@@ -33,6 +33,7 @@ import { OUTPOST } from "./config/outpost.js";
 import { claimOutpost, releaseClaim } from "./services/outposts/claim.service.js";
 import { openDoor } from "./services/outposts/doors.service.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
+import { RESTART_EXIT, takeComesBack } from "./services/outposts/comesback.service.js";
 import { isMae, sh } from "./services/jobs/watcher.service.js";
 import { keepsReleaseNotes, startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode } from "./services/outposts/signin.service.js";
@@ -43,7 +44,7 @@ import { sweepForeground } from "./services/run/foreground.service.js";
 import { movedAsideAtStart, sweepGitLooks } from "./services/run/sandbox.service.js";
 import { startCodeCacheSweeps } from "./services/code/codecache.service.js";
 import { warmAtStart } from "./services/code/repomap.service.js";
-import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startLeftoverSweeps, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
+import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startLeftoverSweeps, startNightlyRestart, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { ROUTES } from "./routes/table.js";
@@ -65,6 +66,7 @@ import { coolVelocity, warmVelocity } from "./services/run/velocity.service.js";
 // log file it would sit in plain text. The mark is this process's alone, not its children's.
 const PRINT_CODES = printsSignInLink();
 delete process.env[SIGN_IN_LINK_ENV];
+takeComesBack(); // whether the star chart starts this outpost again when it restarts itself
 const linkCommand = () => `npm run outpost -- link${isMae(process.cwd()) ? "" : ` ${sh(OUTPOST.name)}`}`;
 // One code, good once, as a link for this machine and (in LAN mode) for another.
 function newSignInLink(): string {
@@ -103,6 +105,7 @@ function startCamp() {
   // Conversations moved here from another outpost on this machine are taken in now and on a slow poll (handover.service.ts).
   startHandOvers();
   startUnasked();
+  startNightlyRestart(() => shutDown("nightly restart", RESTART_EXIT));
   startPullRefresh();
   startDoneWatch();
 
@@ -144,7 +147,8 @@ process.on("exit", () => {
   coolVelocity();
 });
 let up = false; // whether this outpost is this process's: its claim and its port are held
-function shutDown(signal: string) {
+// code: what it ends with. RESTART_EXIT asks the star chart to start it again (comesback.service.ts).
+function shutDown(signal: string, code = 0) {
   // Stopped before it was up: nothing here is this process's to put away, and the queue on file may be a running outpost's.
   if (!up) process.exit(0);
   stopSlackGateway(); // ahead of the queue: the runs it stops are picked up at the next start, and answered then
@@ -156,8 +160,8 @@ function shutDown(signal: string) {
   flushIndex();
   server.close();
   // A moment for stopped commands to end and the connectors to close, then out (the exit hooks do the rest).
-  void Promise.all([closePlan(), closeConnectors()]).catch(() => {}).finally(() => setTimeout(() => process.exit(0), 300));
-  setTimeout(() => process.exit(0), 3000).unref();
+  void Promise.all([closePlan(), closeConnectors()]).catch(() => {}).finally(() => setTimeout(() => process.exit(code), 300));
+  setTimeout(() => process.exit(code), 3000).unref();
 }
 // (Taken out loud, so nothing else that ends the process on a signal does so ahead of this. Asked twice: go now.)
 const asked = onPress(["SIGINT", "SIGTERM", "SIGHUP"], shutDown, () => process.exit(1));

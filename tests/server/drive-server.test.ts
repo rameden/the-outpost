@@ -85,6 +85,11 @@ test("today's page, a brief on request, and a pull request's feedback brought to
   assert.deepEqual((({ night, nightFrom, nightTo }) => [night, nightFrom, nightTo])((await call("/api/drive", { night: true, nightFrom: "23:00", nightTo: "6:15" })).json.drive), [true, "23:00", "06:15"]);
   assert.equal((await call("/api/drive", { night: false })).json.drive.night, false);
 
+  // The nightly restart: off at 04:00 until you switch it on, and it says that nothing would start this one again.
+  assert.deepEqual([empty.drive.restart, empty.drive.restartAt, empty.restart], [false, "04:00", { back: "no" }]);
+  assert.deepEqual((({ restart, restartAt }) => [restart, restartAt])((await call("/api/drive", { restart: true, restartAt: "5:30" })).json.drive), [true, "05:30"]);
+  assert.deepEqual((({ restart, restartAt }) => [restart, restartAt])((await call("/api/drive", { restart: false, restartAt: "25:00" })).json.drive), [false, "05:30"]);
+
   // One click: the feedback goes to the conversation that did the work, and what follows is ordinary work.
   const started = await call("/api/pulls/address", { url: "https://github.com/acme/web/pull/7" });
   assert.deepEqual([started.status, started.json.thread], [200, "open-button"]);

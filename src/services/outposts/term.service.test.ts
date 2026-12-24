@@ -200,3 +200,16 @@ test("a closed terminal's shell ends even when it doesn't hear the hang-up", { s
   if (left) process.kill(pid, "SIGKILL"); // or this file would never end
   assert.ok(!left, "the shell is gone");
 });
+
+test("a terminal counts as at work while a command has it, and not at its prompt", { skip: !works }, async () => {
+  assert.equal(await term.terminalAtWork(), false, "none open");
+  const t = term.openTerminal({ type: "echo ready-$((1+1))\r" });
+  const l = listener();
+  term.streamTerminal(t.id, l.res, () => {});
+  await l.until(/ready-2/);
+  const becomes = async (want: boolean) => { for (let i = 0; i < 100; i++) { if (await term.terminalAtWork() === want) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
+  assert.ok(await becomes(false), "at its prompt");
+  term.writeTerminal(t.id, "sleep 30\r");
+  assert.ok(await becomes(true), "with a command running");
+  term.closeTerminal(t.id);
+});

@@ -13,7 +13,7 @@ import { startHub } from "../../scripts/launch.ts";
 type HubOptions = NonNullable<Parameters<typeof startHub>[0]>;
 type Spawn = NonNullable<HubOptions["spawnIt"]>;
 type Prepare = NonNullable<HubOptions["prepare"]>;
-type How = "up" | "fails" | "stuck" | "deaf" | "missing";
+type How = "up" | "fails" | "stuck" | "deaf" | "missing" | "restarts";
 
 const LINK = "http://localhost:4999/#k=0123abcd";
 const SCRIPT = {
@@ -22,6 +22,7 @@ const SCRIPT = {
   stuck: "setInterval(() => {}, 1000)",
   deaf: `process.on("SIGTERM", () => {}); console.log("Sign in: ${LINK}"); setInterval(() => {}, 1000)`, // ends only when it's killed
   missing: "",
+  restarts: `console.log("Sign in: ${LINK}"); process.stdin.once("data", () => process.exit(75))`, // ends itself to be started again, once told
 };
 
 const held = () => { let open = () => {}; const gate = new Promise<void>((done) => { open = done; }); return { gate, open }; };
@@ -40,13 +41,13 @@ function world(names: string[]) {
   });
   process.env.OUTPOSTS_DIR = outposts;
   const againFile = join(root, "camp", ".chart-again.json");
-  const kids: Array<{ name: string; child: ChildProcess; code: string }> = [];
+  const kids: Array<{ name: string; child: ChildProcess; code: string; back?: string }> = [];
   const how = new Map<string, How>();
   let told: (() => void) | null = null;
-  const spawnIt: Spawn = (o, _mode, stdio, _more, code) => {
+  const spawnIt: Spawn = (o, _mode, stdio, more, code) => {
     const what = how.get(o.name) ?? "up";
     const child = spawn(process.execPath, ["-e", SCRIPT[what]], { stdio, ...(what === "missing" ? { cwd: join(home, "gone") } : {}) });
-    kids.push({ name: o.name, child, code: code ?? "" });
+    kids.push({ name: o.name, child, code: code ?? "", back: more?.CAMP_COMES_BACK });
     told?.();
     return child;
   };
@@ -388,4 +389,65 @@ test("a chart restarted onto an unfinished update all the same starts what it ha
   const next = w.chart();
   assert.deepEqual(await next.bringBack(), ["alpha"]);
   await next.close();
+});
+
+// ---------- An outpost that restarts itself (nightrestart.service.ts) ----------
+const restartNow = (w: ReturnType<typeof world>) => w.kids.at(-1)!.child.stdin!.write("now\n");
+
+test("an outpost that ends itself to restart is started again, and tried again until it's up", async () => {
+  const w = world(["daily"]);
+  w.how.set("daily", "restarts");
+  const logged: string[] = [];
+  const hub = w.chart({ backMs: 10, log: (s) => logged.push(s) });
+  await hub.launch(w.place("daily"));
+  assert.equal(w.kids[0].back, "yes", "it's told that it's started again");
+  w.how.set("daily", "fails");
+  restartNow(w);
+  await until(() => w.kids.length >= 3);
+  assert.deepEqual(w.note(), ["daily"], "listed until it's up, for a chart that goes meanwhile");
+  assert.ok(logged.some((l) => /Couldn't start Outpost daily again: [\s\S]*tried again in/.test(l)), logged.join("\n"));
+  w.how.set("daily", "up");
+  await until(() => w.running().length === 1 && w.note() === null);
+  await hub.close();
+  assert.deepEqual(w.running(), []);
+});
+
+test("one that ends any other way stays down, and so does one stopped from the page while it's coming back", async () => {
+  const w = world(["ends"]);
+  w.how.set("ends", "restarts");
+  const hub = w.chart({ backMs: 30 });
+  const url = await hub.listen();
+  await hub.launch(w.place("ends"));
+  w.how.set("ends", "fails");
+  restartNow(w);
+  await until(() => w.kids.length === 2 && w.running().length === 0);
+  assert.equal((await ask(hub, url, "/api/stop", { id: "ends" })).status, 200);
+  const tries = w.kids.length;
+  await new Promise((done) => setTimeout(done, 150));
+  assert.equal(w.kids.length, tries, "stopped: it isn't tried again");
+  assert.equal(w.note(), null);
+
+  w.how.set("ends", "up");
+  await hub.launch(w.place("ends"));
+  w.kids.at(-1)!.child.kill("SIGKILL");
+  await until(() => w.running().length === 0);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(w.kids.length, tries + 1, "one that was killed isn't started again");
+  await hub.close();
+});
+
+test("one on a branch is told to leave itself alone, and isn't started again if it ends itself all the same", async () => {
+  const w = world(["tested"]);
+  w.how.set("tested", "restarts");
+  const repo = (...args: string[]) => execFileSync("git", ["-C", w.root, "-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], { stdio: "ignore" });
+  repo("init", "-b", "main"); repo("commit", "--allow-empty", "-m", "One");
+  const prepare = (async () => ({ branch: "main", dir: w.root, commit: "abc", subject: "One" })) as unknown as Prepare;
+  const hub = w.chart({ prepare, backMs: 10 });
+  await hub.launch(w.place("tested"), "main");
+  assert.equal(w.kids[0].back, "branch");
+  restartNow(w);
+  await until(() => w.running().length === 0);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(w.kids.length, 1);
+  await hub.close();
 });
