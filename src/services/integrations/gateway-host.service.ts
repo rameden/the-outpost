@@ -10,6 +10,7 @@ import { isConfidential, webAccessOf } from "../run/webaccess.service.js";
 import { giveFeedback } from "../memory/feedback.service.js";
 import { describeJobs } from "../jobs/jobs.service.js";
 import { formatQuests, isWork, recentQuests } from "../../stores/questlog.store.js";
+import { badgesText } from "../crew/crewbadges.service.js";
 import { allTurns, carriedOnBy, cutOffStatus, turnOf } from "../../stores/threads.store.js";
 import { stoppedByYou } from "../../stores/runchain.store.js";
 import { say, w } from "../crew/words.service.js";
@@ -48,6 +49,8 @@ export function gatewayHandlers(label: string): GatewayHandlers {
     // The log, leaving out runs filed under a confidential project.
     log: () => block(formatQuests(recentQuests(40).filter((q) => isWork(q) && !confidentialProject(q.project)).slice(-15))),
     jobs: () => describeJobs(),
+    // The crew's badges: names, counts and streaks, nothing of what any run was about.
+    badges: () => block(badgesText()),
     reply: async (arg, ctx) => {
       const to = ctx.conversation ?? lastConversation();
       if (!to) return "There's nothing to reply to yet.";

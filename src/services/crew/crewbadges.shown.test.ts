@@ -6,7 +6,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("crewbadges-shown");
-const { badgesShown, crewBadges, keepCrewBadges, memberBadges, sawBadges } = await import("./crewbadges.service.ts");
+const { badgesShown, badgesText, crewBadges, earnedBetween, keepCrewBadges, memberBadges, sawBadges } = await import("./crewbadges.service.ts");
 const { CREW_BADGES_PATH } = await import("../../stores/crewbadges.store.ts");
 const { crewBadgesShown, setCrewBadgesShown } = await import("../outposts/settings.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
@@ -128,4 +128,28 @@ test("a new badge is said with what the theme pack that's on calls it, and whoev
   const said = during(() => { keepCrewBadges(); });
   assert.deepEqual(said.notices.map((n) => n.text).sort(), ["The Comms Officer earned Service Stripes I.", "The Comms Officer earned Warp Streak III."]);
   setPack("guild");
+});
+
+test("/badges says who has what and their streak, in the pack's words; and that they're off when they are", () => {
+  const text = badgesText();
+  assert.match(text, /^Scout: First Steps, Veteran I, On a Roll III · 25 in a row$/m);
+  assert.match(text, /^Scribe: First Steps, Veteran I, On a Roll III · 25 in a row$/m);
+  assert.doesNotMatch(text, /Quartermaster|Outrider/, "someone with no badge and no streak isn't listed");
+  setPack("starship");
+  assert.match(badgesText(), /^Navigator: Maiden Voyage, Service Stripes I, Warp Streak III · 25 in a row$/m);
+  setCrewBadgesShown("off");
+  assert.equal(badgesText(), "Crew commendations are switched off (Settings → Appearance). They're still counted, so switching them on has the whole history.");
+  setCrewBadgesShown("on");
+  setPack("guild");
+});
+
+test("what was earned in a stretch of time is listed oldest first, and not at all with badges off", () => {
+  const all = earnedBetween(0, Date.now() + 1);
+  assert.equal(all.length >= 6, true);
+  assert.deepEqual(all.map((e) => e.at), all.map((e) => e.at).sort((a, b) => a - b));
+  assert.ok(all.some((e) => e.who === "Scout" && e.badge === "On a Roll III"));
+  assert.deepEqual(earnedBetween(Date.now(), Date.now() + 1), []);
+  setCrewBadgesShown("off");
+  assert.deepEqual(earnedBetween(0, Date.now() + 1), []);
+  setCrewBadgesShown("on");
 });
