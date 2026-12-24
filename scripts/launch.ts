@@ -10,7 +10,7 @@
 //   npm start -- --prod     outposts start from the production build, dist/server.js under plain
 //                           node (npm run prod builds it, then runs this)
 //   --in-app                the desktop app started it (desktop/main.ts), so it may ask the app
-//                           to start again after an update
+//                           to start again after an update, for as long as that app is there
 //
 // Outposts started from the chart run under this command: what they print shows here with their
 // name in front, and stopping this (Ctrl-C) stops them. One that was already running by itself
@@ -48,6 +48,14 @@
 // note once it's up, so one that didn't start is tried again the next time the chart starts. Under
 // a plain npm start there's nothing to start it again, so the page says to.
 //
+// A chart the app started knows when that app has gone, however it went (quit, crashed, kill -9):
+// the app holds the other end of the chart's input, and the system closes it (desktop/keeping.ts
+// has the rules). The chart and its outposts carry on, so no run is cut off, but from then on it
+// says it can't restart and refuses one with the reason, since nothing would start it again. The
+// next app to open takes it over (POST /api/keep, from this machine with a proof of the key): the
+// answer stays open as the pipe the first app's input was, the chart restarts when asked again,
+// and that app stops it when it quits. A chart in a terminal or a job's is never taken over.
+//
 // Outposts are started from the chart and nothing else. Kept running as a job, the chart keeps
 // that note of what it has going all the time, not only as it restarts: an outpost is noted when
 // the chart starts it and dropped only when it's stopped from the page, so whatever was going
@@ -76,11 +84,12 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { createConnection } from "node:net";
-import { rmSync } from "node:fs";
+import { fstatSync, rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDoor } from "../src/services/outposts/doors.service.ts";
 import { stopsIn } from "../desktop/quitting.ts";
+import { KEEP_PATH, appGone, keepRefusal, keeperOf, keepingFor, restartRefusal, restartTold, takenOver, tellsWhenGone, type Keeper } from "../desktop/keeping.ts";
 import { HUB_PORT, atAddress, chartId, chartKey, hubAccess, hubHostOk, hubLanSettings, hubPage, hubRoute, outpostAddress, outpostFacts, runsGoing, signInLinkIn, type HubRoute } from "../src/services/outposts/hub.service.ts";
 import { addressOf } from "../src/services/outposts/access.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
@@ -156,7 +165,9 @@ export function startHub({
   port = HUB_PORT, mode = "src" as RunMode, log = (s: string) => console.log(s), root = ROOT, restart = null as (() => void) | null,
   keyFile = KEY_FILE(root), againFile = AGAIN_FILE(root),
   lan = hubLanSettings(root), reachable = answersAt, remember = false,
-  probe = listening, spawnIt = spawnOutpost, prepare = prepareFor, // the tests' own
+  // Who keeps it (desktop/keeping.ts): with a way to restart and nothing said, something that always starts it again.
+  keeper = (restart ? "job" : "terminal") as Keeper, pid = process.pid,
+  probe = listening, spawnIt = spawnOutpost, prepare = prepareFor, writeNotes = writeReleaseNotesNow, // the tests' own
 } = {}) {
   const access = hubAccess(lan);
   // This start's own mark, on every answer: a page waiting through a restart knows it's back when it changes.
@@ -180,6 +191,12 @@ export function startHub({
   // In LAN mode the outposts it starts are on the network too, under the same names.
   const lanFor = access.lan ? { CAMP_LAN: "1", ...(lan.CAMP_NAMES ? { CAMP_NAMES: lan.CAMP_NAMES } : {}) } : {};
   const updates = updater({ root, running: headNow(root), canRestart: !!restart, work: () => workGoing(outposts(), (o) => kids.has(idOf(o))) });
+  // Whether whoever keeps the chart is still there to start it again (desktop/keeping.ts), which
+  // is what a restart goes by. An app's chart learns its app has gone (appWent: the pipe from it
+  // closed) and carries on; `holder` is the open answer to an app that took it over since.
+  let keeping = keepingFor(restart ? keeper : "terminal");
+  let holder: http.ServerResponse | null = null;
+  const appWent = () => { const now = appGone(keeping); keeping = now.keeping; if (now.say) log(now.say); };
   const kids = new Map<string, Kid>();
   const starting = new Map<string, Start>();
   const wanted = new Map<string, string>(); // the branch each one starting was asked for
@@ -338,7 +355,10 @@ export function startHub({
     if (want) {
       goOn();
       log(`[${o.name}] getting ${want} ready…`);
-      try { code = await prepare(want, mode, (s) => log(`[${o.name}] ${s}`), { expect, signal: AbortSignal.any([ending.signal, start.ending.signal]) }); }
+      // What its install and its build print comes through here too, a line at a time (show): the
+      // chart's own output may be a pipe to an app that has gone, which they couldn't print to.
+      const say = (s: string) => log(`[${o.name}] ${s}`);
+      try { code = await prepare(want, mode, say, { expect, signal: AbortSignal.any([ending.signal, start.ending.signal]), show: say }); }
       catch (e) { goOn(); throw e; }
       log(`[${o.name}] on ${code.branch} (${code.commit}: ${code.subject}), against its own data.`);
     } else await packagesIn(o);
@@ -393,6 +413,11 @@ export function startHub({
     if (sealKey && type === "application/json") body = seal(sealKey, status, body);
     res.writeHead(status, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-chart-boot": boot });
     res.end(type === "application/json" ? JSON.stringify(body) : String(body));
+  };
+  // A line on the open answer to the app that keeps the chart (KEEP_PATH), sealed as its answer is.
+  const said = (line: unknown) => {
+    const sealKey = holder && sealing.get(holder);
+    if (holder && sealKey && !holder.writableEnded) holder.write(JSON.stringify(seal(sealKey, 200, line)) + "\n");
   };
   // A POST's body as sent (a proof is made over it), and read as JSON.
   const readRaw = async (req: http.IncomingMessage) => {
@@ -461,7 +486,7 @@ export function startHub({
       // What stopping the chart now would stop: the outposts it started, each with the runs going
       // in it. The desktop app asks before it quits (desktop/main.ts), to warn before cutting one off.
       // Updates: how far behind this checkout is (fetched afresh with ?fresh=1, else at most every half hour).
-      if (req.method === "GET" && path === "/api/update") return send(res, 200, await updates.status(new URL(req.url ?? "/", "http://x").searchParams.has("fresh")));
+      if (req.method === "GET" && path === "/api/update") return send(res, 200, restartTold(await updates.status(new URL(req.url ?? "/", "http://x").searchParams.has("fresh")), keeping));
       if (req.method === "GET" && path === "/api/quitting") return send(res, 200, { stops: outposts().filter((o) => kids.has(idOf(o))).map((o) => ({ name: o.name, runs: runsGoing(o.dir) })) });
       if (req.method !== "POST") return send(res, 404, { error: "Not found" });
       const pick = () => outposts().find((o) => idOf(o) === String(body.id ?? ""));
@@ -472,16 +497,18 @@ export function startHub({
         const origin = route.via === "lan" ? addressOf(route.name, port) : `http://localhost:${port}/`;
         return send(res, 200, { link: `${origin}#k=${newCode()}`, minutes: SIGN_IN_MINUTES });
       }
-      if (path === "/api/releases/refresh") { await writeReleaseNotesNow(); return send(res, 200, readReleases()); }
+      if (path === "/api/releases/refresh") { await writeNotes((line) => log(`[release notes] ${line}`)); return send(res, 200, readReleases()); }
       if (path === "/api/update") {
         if (closing) return send(res, 409, { error: "The star chart is closing: update once it's up again." });
         asIs = false;
         // anyway: the go-ahead, once whoever asked has been told what's going (sent back as `going`).
-        try { return send(res, 200, await updates.apply({ anyway: body.anyway === true })); }
-        catch (e) { return send(res, 409, { error: e instanceof Error ? e.message : String(e), ...(e instanceof WorkGoing ? { going: e.going } : {}), status: await updates.status() }); }
+        try { const did = await updates.apply({ anyway: body.anyway === true }); return send(res, 200, { ...did, status: restartTold(did.status, keeping) }); }
+        catch (e) { return send(res, 409, { error: e instanceof Error ? e.message : String(e), ...(e instanceof WorkGoing ? { going: e.going } : {}), status: restartTold(await updates.status(), keeping) }); }
       }
       if (path === "/api/restart") {
-        if (!restart) return send(res, 409, { error: "The star chart was started in a terminal: stop it there (Ctrl-C) and run npm start again." });
+        // Only when something will start it again: not in a terminal, and not an app's whose app has gone.
+        const nobody = restartRefusal(keeping);
+        if (nobody || !restart) return send(res, 409, { error: nobody });
         // New code without its packages may not start at all: the update is finished first.
         const wait = body.anyway === true ? undefined : await updates.unfinished();
         if (wait) return send(res, 409, { error: wait, unfinished: true });
@@ -494,7 +521,23 @@ export function startHub({
         list(again);
         log(`Starting again: stopping the outposts started here${again.length ? ", to start them again once it's back" : ""}.`);
         send(res, 200, { restarting: true, boot });
+        said({ restarting: true }); // an app that took the chart over starts again when it has gone
         setImmediate(restart);
+        return;
+      }
+      // An app on this machine that found the chart up asks to keep it (desktop/keeping.ts): yes
+      // only to a chart started for an app whose app has gone. The answer then stays open, a line
+      // at a time and each sealed: while it is, that app is there to start the chart again, and
+      // when it closes (the app went, however it went) the chart is on its own once more.
+      if (path === KEEP_PATH) {
+        const no = keepRefusal(keeping, { here: route.via === "here", proven: !!sealKey, closing });
+        if (no) return send(res, no.status, { error: no.error, never: no.never });
+        keeping = takenOver(keeping);
+        holder = res;
+        res.on("close", () => { if (holder === res) { holder = null; if (!closing) appWent(); } });
+        res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-content-type-options": "nosniff", "x-chart-boot": boot });
+        said({ kept: true, pid });
+        log("The desktop app has taken the star chart over: it's kept running by that app now, which stops it when it quits and starts it again after a restart.");
         return;
       }
       if (path === "/api/launch") {
@@ -558,7 +601,11 @@ export function startHub({
     const settled = Promise.allSettled([...starting.values()].map((s) => s.url)).then(() => {});
     await Promise.all([...[...kids.keys()].map(stop), Promise.race([settled, late])]);
     clearTimeout(timer);
-    await Promise.all(servers.map((s) => new Promise<void>((done) => { if (!s.listening) return done(); s.close(() => done()); })));
+    // The answer held open for an app that took the chart over ends last, once the outposts have
+    // stopped and nothing more is listened for: that app waits on it, as on a chart of its own.
+    const closed = servers.map((s) => new Promise<void>((done) => { if (!s.listening) return done(); s.close(() => done()); }));
+    holder?.end();
+    await Promise.all(closed);
   };
   const listenOn = (s: http.Server, at: string, on: number) => new Promise<number>((done, fail) => {
     s.once("error", fail);
@@ -605,7 +652,44 @@ export function startHub({
   // A one-time sign-in link for a browser on this machine, handed by whoever started the chart to
   // the browser it opens: nothing that only reaches the port can ask for one.
   const linkHere = () => `http://localhost:${port}/#k=${newCode()}`;
-  return { listen, close, launch, bringBack, key, signInLink: linkHere, access };
+  return { listen, close, launch, bringBack, key, signInLink: linkHere, access, appWent, keeping: () => keeping };
+}
+
+// The chart's input, when the desktop app started it: the app holds the other end and never
+// writes, so its end (or an error on it) is the app having gone, however it went. Read only when
+// it can tell (desktop/keeping.ts tellsWhenGone); what the chart then does is appWent's to say.
+// What the chart prints went to that app too, and from then on has nowhere to go: it's lost, the
+// lines that say the app went and that another took over included, and a later app's taking over
+// doesn't bring it back. A line that can't be written is let go: left as an error, main's own
+// handler would print it, which fails the same way, and so on for good. (What the chart runs never
+// inherits that output, so that it goes on working: outposts print to the chart, and a branch's
+// install and build and the release notes are read a line at a time into its log.)
+export function watchApp(hub: { appWent: () => void }, input: NodeJS.ReadStream = process.stdin, kind: () => { isFIFO(): boolean; isSocket(): boolean } = () => fstatSync(0), prints: NodeJS.WritableStream[] = [process.stdout, process.stderr]): boolean {
+  let tells = false;
+  try { tells = tellsWhenGone(kind()); } catch { /* no input at all */ }
+  if (!tells) return false;
+  for (const out of prints) out.on("error", () => {});
+  let told = false;
+  const gone = () => { if (!told) { told = true; hub.appWent(); } };
+  input.on("end", gone).on("close", gone).on("error", gone);
+  input.resume();
+  return true;
+}
+
+// The chart as whoever started it keeps it (main's wiring, in one place so the tests run the same):
+// who that is from what it was started with; a restart, for anyone but a terminal, as stopping the
+// outposts and exiting with the code that asks to be started again (a job starts it again whatever
+// the code); for an app's chart, its input read for the app going (watchApp); and however it's told
+// to end (Ctrl-C, `kill`, a closed terminal window), the outposts it started ending with it.
+type HubOptions = NonNullable<Parameters<typeof startHub>[0]>;
+export function keptHub(args: string[], env: Record<string, string | undefined>, more: HubOptions = {}, exit: (code: number) => void = (code) => process.exit(code)) {
+  let closing = false;
+  const end = (code: number) => { if (closing) return; closing = true; void hub.close().then(() => exit(code)); };
+  const keeper = keeperOf(args, env);
+  const hub = startHub({ ...more, restart: keeper === "terminal" ? null : () => end(RESTART_EXIT), remember: keeper === "job", keeper });
+  const watched = keeper === "app" && watchApp(hub);
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) { takesSignal(sig); process.on(sig, () => end(0)); }
+  return { hub, keeper, watched };
 }
 
 // AppleScript's text, quoted.
@@ -708,13 +792,8 @@ async function main(args: string[]) {
   const mode: RunMode = args.includes("--dev") ? "dev" : args.includes("--prod") ? "prod" : "src";
   if (mode === "prod") needServerBuild(); // npm run prod has just built the page and the server
   else { const built = buildPage(); if (built !== 0) process.exit(built); }
-  // Started by the desktop app, or kept running as a job: restarting is stopping the outposts and
-  // exiting with the code that asks it to start again. (A job starts it again whatever the code.)
-  let closing = false;
-  const restart = () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(RESTART_EXIT)); };
-  const job = process.env.OUTPOST_SUPERVISED === "1";
-  const kept = args.includes("--in-app") || job;
-  const hub = startHub({ port, mode, restart: kept ? restart : null, remember: job });
+  // Kept by whoever started it: a terminal, a job, or the desktop app while that app lives (keptHub).
+  const { hub } = keptHub(args, process.env, { port, mode });
   let url: string;
   try { url = await hub.listen(); }
   catch (e) {
@@ -740,8 +819,6 @@ async function main(args: string[]) {
   // it carries on, as an outpost's own server does (src/server.ts), instead of taking them all down.
   process.on("uncaughtException", (err) => console.error("💥 Unexpected error (the star chart keeps running):", err));
   process.on("unhandledRejection", (err) => console.error("💥 Unhandled rejection (the star chart keeps running):", err));
-  // However it ends (Ctrl-C, `kill`, a closed terminal window), the outposts it started end with it.
-  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) { takesSignal(sig); process.on(sig, () => { if (closing) return; closing = true; void hub.close().then(() => process.exit(0)); }); }
   // Back from a restart, or (a job) started at all: the outposts it had going start again.
   void hub.bringBack();
 }

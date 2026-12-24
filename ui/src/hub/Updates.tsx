@@ -57,6 +57,7 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
             <p className="hub-text"><b>Restart Outpost to use the update.</b> {s.running === s.head ? "What's running started before its packages were installed." : <>What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.</>}</p>
             {s.canRestart
               ? <RestartSays u={u} />
+              : s.cantRestart ? <p className="hub-quiet">{s.cantRestart}</p>
               : <p className="hub-quiet">The star chart was started in a terminal: stop it there (Ctrl-C) and run <code>npm start</code> again. Outposts started elsewhere need starting again too.</p>}
             {u.result?.appAgain && <p className="hub-quiet">{u.result.appAgain}</p>}
           </> : s.blocked ? (
@@ -75,6 +76,8 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
           )}
           <p className="hub-quiet">{s.checked ? `Last looked ${ago(Date.parse(s.checked))}.` : ""} Updating moves this checkout's main forward to {s.upstream || "what's been merged"}, and installs packages when they changed. Nothing you've committed or edited is overwritten.</p>
           {!s.restart && !s.unfinished && s.canRestart && !u.going && <RestartSays u={u} />}
+          {/* No Restart to offer, and a terminal isn't why: said whenever it's so, not only when an update waits on one (where it's said above). */}
+          {s.cantRestart && (s.unfinished || !s.restart) && <p className="hub-quiet">{s.cantRestart}</p>}
         </>}
         {u.going && <Banner tone="bad" title={`${goingLine(u.going)}.`}>{UPDATE_UNDER_WORK}</Banner>}
         {u.error && <Banner tone="bad" title={u.error} />}

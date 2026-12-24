@@ -37,6 +37,7 @@ import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, o
 import { campFile, campOf } from "../src/config/paths.ts";
 import { AskError, askWithKey } from "../src/utils/keyedask.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
+import { readLines } from "../src/utils/lines.ts";
 import { takesSignal } from "../src/utils/signals.ts";
 import { branchWorktrees, dropBranch, prepareBranch, type Code } from "./branches.ts";
 
@@ -99,9 +100,12 @@ export function buildPage(): number {
 }
 
 // The next release notes, written in this checkout by a process of their own (scripts/release-notes.ts). Resolves when it's done.
-export function writeReleaseNotesNow(): Promise<void> {
+// show: where what it says goes, a line at a time, in place of this process's own output: the star
+// chart gives its log, since its own output may be a pipe to a desktop app that has gone (scripts/branches.ts run).
+export function writeReleaseNotesNow(show?: (line: string) => void): Promise<void> {
   const env = pathToFileURL(join(ROOT, "scripts", "env.mjs")).href; // Mae's .env, for the small model
-  const child = spawn(process.execPath, ["--import", env, "--import", import.meta.resolve("tsx"), join(ROOT, "scripts", "release-notes.ts")], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
+  const child = spawn(process.execPath, ["--import", env, "--import", import.meta.resolve("tsx"), join(ROOT, "scripts", "release-notes.ts")], { cwd: ROOT, stdio: ["ignore", "ignore", show ? "pipe" : "inherit"] });
+  if (show && child.stderr) readLines(child.stderr, show);
   return new Promise((done) => { child.once("exit", () => done()); child.once("error", () => done()); });
 }
 
@@ -135,8 +139,8 @@ export function needServerBuild() {
 // and the page (prod), or neither (dev, where Vite serves the page).
 // pull: bring in its newest commits first (else it runs what was last pulled); expect: the commit
 // it's to be at (scripts/branches.ts); signal: ends it early.
-export const prepareFor = (branch: string, mode: RunMode, say?: (s: string) => void, { pull = false, expect = undefined as string | undefined, signal = undefined as AbortSignal | undefined } = {}): Promise<Code> =>
-  prepareBranch(ROOT, branch, { build: mode === "prod" ? "server" : mode === "dev" ? "none" : "page", say, pull, expect, signal });
+export const prepareFor = (branch: string, mode: RunMode, say?: (s: string) => void, { pull = false, expect = undefined as string | undefined, signal = undefined as AbortSignal | undefined, show = undefined as ((line: string) => void) | undefined } = {}): Promise<Code> =>
+  prepareBranch(ROOT, branch, { build: mode === "prod" ? "server" : mode === "dev" ? "none" : "page", say, pull, expect, signal, show });
 
 // What running on a branch means, said before anything of it is fetched, installed or run.
 export const BRANCH_WARNING = "This branch's code is untested: it could break this outpost or change its data (its crew, memory, conversations and keys are the real ones), and it runs on this machine as you.";

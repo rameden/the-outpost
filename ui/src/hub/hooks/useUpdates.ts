@@ -5,8 +5,12 @@ import type { Ask } from "./useReleases.ts";
 
 export type Stop = { name: string; runs: number };
 
+// The updater's status as the chart sends it: when it can't restart and a terminal isn't why (the
+// desktop app that kept it has gone), it adds the reason (desktop/keeping.ts restartTold).
+export type ChartStatus = UpdateStatus & { cantRestart?: string };
+
 export type Updates = {
-  status: UpdateStatus | null;
+  status: ChartStatus | null;
   error: string;
   busy: "checking" | "updating" | "restarting" | null;
   result: UpdateResult | null;
@@ -44,7 +48,7 @@ export async function backFrom(was: string, o: { within?: number; every?: number
 // asked as the page loads and on coming back to it (the chart fetches at most every half hour
 // then), and afresh when the Updates panel opens.
 export function useUpdates(ask: Ask, reload: () => void = () => window.location.reload()): Updates {
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const [status, setStatus] = useState<ChartStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<Updates["busy"]>(null);
   const [result, setResult] = useState<UpdateResult | null>(null);
@@ -62,7 +66,7 @@ export function useUpdates(ask: Ask, reload: () => void = () => window.location.
   const check = useCallback(async (fresh = false) => {
     if (fresh) setBusy("checking");
     try {
-      const s = await ask<UpdateStatus>(fresh ? "/api/update?fresh=1" : "/api/update");
+      const s = await ask<ChartStatus>(fresh ? "/api/update?fresh=1" : "/api/update");
       setStatus(s); setError("");
       if (fresh && (s.canRestart || s.restart)) loadStops();
     }
