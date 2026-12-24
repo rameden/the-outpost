@@ -9,6 +9,7 @@
 //
 // Like the rest of mission control, this is only reachable from this machine with this launch's key.
 
+import { execFile } from "node:child_process";
 import type { ServerResponse } from "node:http";
 import { terminalShell } from "../../utils/platform.js";
 import { chmodSync, existsSync, statSync } from "node:fs";
@@ -45,6 +46,16 @@ const info = (s: Session): TerminalInfo => ({ id: s.id, title: s.title, cwd: s.c
 export const terminalShells = (): { pid: number; title: string; cwd: string }[] =>
   [...sessions.values()].filter((s) => s.exited === null && s.pty.pid).map((s) => ({ pid: s.pty.pid, title: s.title, cwd: s.cwd }));
 listTerminalsWith(terminalShells);
+// Is a command running in one of them, as far as its terminal goes: something other than the shell
+// itself has the foreground (tpgid). One left behind with & isn't seen. Where the system can't say,
+// it's taken to be: whoever asks is about to end them (nightrestart.service.ts).
+const PS_MS = 5_000;
+export async function terminalAtWork(): Promise<boolean> {
+  const shells = terminalShells().map((s) => s.pid);
+  if (!shells.length) return false;
+  const out = await new Promise<string | null>((done) => execFile("ps", ["-o", "pgid=,tpgid=", "-p", shells.join(",")], { timeout: PS_MS }, (err, stdout) => done(err ? null : stdout)));
+  return out === null || out.split("\n").some((line) => { const m = /^\s*(\d+)\s+(-?\d+)\s*$/.exec(line); return !!m && Number(m[2]) > 0 && m[1] !== m[2]; });
+}
 export const listTerminals = (): TerminalInfo[] => [...sessions.values()].sort((a, b) => a.opened - b.opened).map(info);
 
 // node-pty ships ready-built for macOS, but its macOS helper can arrive without its

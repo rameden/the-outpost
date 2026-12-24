@@ -63,6 +63,12 @@
 // starts again whenever the chart does (the machine started up, its job was stopped and started).
 // The page says which are on that list, and takes off one that isn't up (Stop does it, too).
 //
+// An outpost with the nightly restart on (src/services/jobs/nightrestart.service.ts) ends itself with
+// RESTART_EXIT, and the chart starts it again on this checkout's code: tried again, further and
+// further apart, until it's up or is stopped from the page. It's on the list above meanwhile, so a
+// chart that goes too starts it when it's back. Only an outpost the chart runs on this checkout's
+// code is told it can do that; one on a branch is told to leave itself alone (comesback.service.ts).
+//
 // While an update's packages aren't in (it's under way, or it stopped before they were), no outpost
 // is started on this checkout's code: what's installed may be half of each. The chart itself does
 // start, since its page is where the update is finished; one restarted with --anyway takes the
@@ -96,6 +102,7 @@ import { addressOf } from "../src/services/outposts/access.service.ts";
 import { outpostsHome } from "../src/config/outpost.ts";
 import { campFile } from "../src/config/paths.ts";
 import { SIGN_IN_LINK_ENV } from "../src/services/outposts/signin-print.service.ts";
+import { COMES_BACK_ENV, RESTART_EXIT } from "../src/services/outposts/comesback.service.ts";
 import { readJsonOr, writeAtomic } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.ts";
@@ -115,8 +122,11 @@ const readReleases = (): Releases => {
   return r && Array.isArray(r.releases) ? r : { checked: "", repo: "", releases: [] };
 };
 
-// The exit that asks the desktop app to start again (desktop/main.ts has the same number).
-export const RESTART_EXIT = 75;
+// The exit that asks the desktop app to start again (desktop/main.ts has the same number), and by
+// which an outpost asks the chart to start it again.
+export { RESTART_EXIT };
+// How long before an outpost that restarted itself and didn't come up is tried again: twice as long each time.
+const BACK_FIRST_MS = 15_000, BACK_MOST_MS = 10 * 60_000;
 
 const HERE_ID = "_here"; // this checkout's outpost; the others go by their folder's name, which never starts with _
 const idOf = (o: Place) => (o.dir === ROOT ? HERE_ID : basename(o.dir));
@@ -169,7 +179,7 @@ export function startHub({
   // Who keeps it (desktop/keeping.ts): with a way to restart and nothing said, something that always starts it again.
   keeper = (restart ? "job" : "terminal") as Keeper, pid = process.pid,
   unbuilt = false, // the production build couldn't be made as it started, so it runs the one from before
-  probe = listening, spawnIt = spawnOutpost, prepare = prepareFor, writeNotes = writeReleaseNotesNow, // the tests' own
+  probe = listening, spawnIt = spawnOutpost, prepare = prepareFor, writeNotes = writeReleaseNotesNow, backMs = BACK_FIRST_MS, // the tests' own
 } = {}) {
   const access = hubAccess(lan);
   // This start's own mark, on every answer: a page waiting through a restart knows it's back when it changes.
@@ -247,7 +257,7 @@ export function startHub({
 
   function run(o: Place, code: Code | null): Kid {
     const id = idOf(o);
-    const child = spawnIt(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1", ...lanFor }, code?.dir ?? ROOT); // so it prints its sign-in link to us (signin-print.ts)
+    const child = spawnIt(o, mode, ["pipe", "pipe", "pipe"], { CAMP_CHART: `http://localhost:${port}/`, [SIGN_IN_LINK_ENV]: "1", [COMES_BACK_ENV]: code ? "branch" : "yes", ...lanFor }, code?.dir ?? ROOT); // so it prints its sign-in link to us (signin-print.ts)
     let ended = () => {};
     const kid: Kid = { child, base: "", waiting: [], tail: [], code, over: new Promise<void>((done) => { ended = done; }), stopping: null };
     kids.set(id, kid);
@@ -274,10 +284,31 @@ export function startHub({
       log(`[${o.name}] ${said}`);
       ended();
     };
-    child.on("exit", (code) => gone(`stopped${code ? ` (exit ${code})` : ""}.`));
+    child.on("exit", (status) => {
+      const restarts = status === RESTART_EXIT && !code && !kid.stopping && !closing;
+      gone(restarts ? "restarting itself." : `stopped${status ? ` (exit ${status})` : ""}.`);
+      if (restarts) void comeBack(o);
+    });
     // One that couldn't be started at all (its folder has gone) says so here, and never exits.
     child.on("error", (e) => { if (child.pid === undefined) { kid.tail.push(e.message); gone(`couldn't be started: ${e.message}`); } });
     return kid;
+  }
+
+  // Start an outpost that restarted itself again (see the top). Whoever launches it meanwhile, on
+  // whatever code, or stops it from the page, has the last word.
+  async function comeBack(o: Place) {
+    const id = idOf(o), stopped = stops.get(id);
+    const over = () => closing || kids.has(id) || stops.get(id) !== stopped;
+    list([...listed(), id]);
+    for (let wait = backMs; ; wait = Math.min(wait * 2, BACK_MOST_MS)) {
+      try { return void await launch(o); }
+      catch (e) {
+        if (over()) return;
+        log(`Couldn't start Outpost ${o.name} again: ${e instanceof Error ? e.message : String(e)}\nIt's tried again in ${Math.round(wait / 1000)} seconds.`);
+      }
+      await new Promise<void>((done) => { setTimeout(done, wait).unref(); });
+      if (over()) return;
+    }
   }
 
   // Where to send the page so it lands in this outpost: a fresh sign-in link, from what it prints

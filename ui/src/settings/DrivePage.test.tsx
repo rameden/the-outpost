@@ -93,6 +93,40 @@ test("Night shift, switched on: its two times can be changed, and the last night
   expect(row.textContent).toMatch(/Last night shift, .+: Drafted shorter versions of 2 memories, listed 5 old lines worth a look\./);
 });
 
+test("Nightly restart: off until you switch it on, with its time, when it last came round and why it didn't, and where it can't happen", async () => {
+  const asked = camp({ "/api/home": page(), "/api/drive": { ok: true } });
+  const { unmount } = render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
+  const find = async () => (await screen.findByText("Nightly restart")).closest(".pc-setrow") as HTMLElement;
+  const off = await find();
+  expect((within(off).getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+  expect(within(off).queryByRole("group", { name: "When the outpost restarts" })).toBeNull();
+  expect(off.textContent).toMatch(/It never cuts a run off\./);
+  expect(off.textContent).toMatch(/a restart never updates Outpost\./);
+  fireEvent.click(within(off).getByRole("checkbox"));
+  await waitFor(() => expect(asked).toContain('POST /api/drive {"restart":true}'));
+  const titles = [...document.querySelectorAll(".pc-setrow .pc-setrow__label b")].map((b) => b.textContent);
+  expect(titles.indexOf("Nightly restart")).toBe(titles.indexOf("Night shift") + 1);
+  unmount();
+
+  const on = page();
+  const more = camp({ "/api/home": { ...on, drive: { ...on.drive, restart: true, restartAt: "04:00" }, restart: { back: "yes", last: "2026-11-12T09:00:00.000Z", skipped: { at: "2026-11-13T09:00:00.000Z", why: "a run was going, or waiting for your answer" } } }, "/api/drive": { ok: true } });
+  const shown = render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
+  const row = await find();
+  const at = within(row).getByRole("group", { name: "When the outpost restarts" });
+  expect(parts(at)).toEqual(["4", "00", "AM"]);
+  press(at, "Hours", "ArrowUp");
+  await waitFor(() => expect(more).toContain('POST /api/drive {"restartAt":"05:00"}'));
+  expect(row.textContent).toMatch(/Last restarted .*2026.*\. Not restarted .*2026.*: a run was going, or waiting for your answer\./);
+  shown.unmount();
+
+  for (const [back, says] of [["branch", /Not while it runs on a feature branch/], ["no", /It wasn't started from the star chart, so nothing would start it again/]] as const) {
+    camp({ "/api/home": page({ restart: { back } }) });
+    const { unmount: gone } = render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
+    expect((await find()).textContent).toMatch(says);
+    gone();
+  }
+});
+
 test("Automatic work: each row says what it does in one line, and keeps the rest under How it works, closed until asked for", async () => {
   camp({ "/api/home": page() });
   render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
@@ -104,7 +138,7 @@ test("Automatic work: each row says what it does in one line, and keeps the rest
   expect(more.querySelector(".pc-disc__body")!.textContent).toMatch(/no model is called/);
   // Every row has both: the line, and the longer account.
   const rows = [...document.querySelectorAll(".unasked-page .pc-setrow")];
-  expect(rows.map((r) => r.querySelector(".pc-setrow__label b")!.textContent)).toEqual(["Pause everything", "Morning brief", "AI news in the brief", "Weekly retro", "Ticket debrief", "Night shift", "Your pull requests", "Feedback on a pull request starts work"]);
+  expect(rows.map((r) => r.querySelector(".pc-setrow__label b")!.textContent)).toEqual(["Pause everything", "Morning brief", "AI news in the brief", "Weekly retro", "Ticket debrief", "Night shift", "Nightly restart", "Your pull requests", "Feedback on a pull request starts work"]);
   for (const r of rows) {
     expect(r.querySelector(".pc-setrow__label p")!.textContent!.length).toBeGreaterThan(20);
     expect(r.querySelectorAll(".pc-disc > .pc-disc__head")).toHaveLength(1);
@@ -139,14 +173,14 @@ test("Pause everything: one switch at the top of Automatic work, and the row say
 
 test("Activity's Automatic work: what's on and what's off, read-only, with the way to its switches in Settings", async () => {
   const on = page();
-  on.drive = { ...on.drive, night: true, nightFrom: "02:00", nightTo: "04:30" };
+  on.drive = { ...on.drive, night: true, nightFrom: "02:00", nightTo: "04:30", restart: true, restartAt: "04:00" };
   const asked = camp({ "/api/home": on });
   const onOpen = vi.fn();
   const trigger = { name: "my-prs", kind: "github-pr", link: "web", describe: true, enabled: true, task: "x", created: "", seen: 2 };
   const { unmount } = render(<AutomaticSummary S={S({ triggers: [trigger, { ...trigger, name: "off", enabled: false }, { ...trigger, name: "issues", kind: "github-issue" }] })} onOpen={onOpen} />);
   const list = await screen.findByRole("list", { name: "Automatic work" });
   expect(within(list).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-    "Morning briefOn, at 08:00", "AI news in the briefOff", "Weekly retroOff", "Ticket debriefOff", "Night shiftOn, from 02:00 to 04:30", "Your pull requestsWatching",
+    "Morning briefOn, at 08:00", "AI news in the briefOff", "Weekly retroOff", "Ticket debriefOff", "Night shiftOn, from 02:00 to 04:30", "Nightly restartOn, at 04:00", "Your pull requestsWatching",
     "Feedback on a pull request starts workOn for 1 repository"]);
   expect(screen.queryByRole("checkbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open Settings, Automatic work" }));
@@ -161,5 +195,5 @@ test("Activity's Automatic work: what's on and what's off, read-only, with the w
   render(<AutomaticSummary S={S({ settings: { prWatch: false } })} onOpen={onOpen} />);
   const quiet = await screen.findByRole("list", { name: "Automatic work" });
   expect(within(quiet).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-    "Morning briefOff", "Weekly retroOff", "Ticket debriefOff", "Night shiftOff", "Your pull requestsNot watching", "Feedback on a pull request starts workOff"]);
+    "Morning briefOff", "Weekly retroOff", "Ticket debriefOff", "Night shiftOff", "Nightly restartOff", "Your pull requestsNot watching", "Feedback on a pull request starts workOff"]);
 });

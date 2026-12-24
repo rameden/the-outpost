@@ -2,13 +2,17 @@
 // feed file kept tidy, the morning brief, retros, debriefs, the skills curator and the night shift,
 // and your pull requests read again. Nothing here runs until server.ts calls its start function.
 import { emit } from "../run/events.service.js";
-import { afterResume, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
+import { afterResume, besideWork, enqueue, isRunning, onLostSlot, queuedJob, queuedWork, runningWork } from "../run/queue.service.js";
 import { campClosing } from "../run/oplog.service.js";
 import { commandsLeft, sweepForeground } from "../run/foreground.service.js";
-import { describeLeft, stillLeft, sweepOrphans } from "../run/procs.service.js";
+import { describeLeft, listProcs, stillLeft, sweepOrphans } from "../run/procs.service.js";
 import { claimSlot, isDue, loadJobs } from "./jobs.service.js";
 import { cutOffHere, dueJobs, jobModel, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
-import { IDLE_FOR, lastAsked, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
+import { IDLE_FOR, lastAsked, nightDue, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
+import { restartTick, type RestartHeld } from "./nightrestart.service.js";
+import { terminalAtWork } from "../outposts/term.service.js";
+import { packagesInDoubt } from "../outposts/update.service.js";
+import { CODE_ROOT } from "../../config/paths.js";
 import { prWatchOn, uploadKeepDays } from "../outposts/settings.service.js";
 import { pruneUploads } from "../outposts/uploads.service.js";
 import { BUSY, scanFeed } from "../outposts/uploadrefs.service.js";
@@ -328,6 +332,23 @@ export function nightFailed(e: unknown) {
     emit({ type: "notice", who: "Night shift", emoji: "🌙", depth: 0, text });
     if (last) try { toInbox(`Night shift didn't finish (${date(Date.now())})`, text); } catch { /* the page has it */ }
   } catch (err) { failed("night shift notice", err); }
+}
+// The nightly restart (nightrestart.service.ts): looked at every minute, off unless switched on.
+// `restart` ends this process so that it's started again (server.ts).
+export function startNightlyRestart(restart: () => void) {
+  setInterval(() => { void restartTick({ going: goingNow, terminal: terminalAtWork, restart }).catch((e) => failed("nightly restart", e)); }, 60_000).unref();
+}
+// What a restart now would cut off, or come in the way of. A job that's due and about to be handed
+// out counts as work waiting, and so does a night shift that's due.
+export function goingNow(now = new Date()): RestartHeld | null { // (exported for its test)
+  if (isPaused()) return "paused";
+  if (runningWork().size || besideWork().size) return "runs";
+  if (queuedWork().length || (!pausedUntil() && schedulerOwner()?.pid === process.pid && loadJobs().some((j) => isDue(j)))) return "queued";
+  if (listProcs((p) => p.state === "running").length) return "commands";
+  if (briefing || retroing || debriefing || nighting || nightDue(now)) return "upkeep";
+  if (packagesInDoubt(CODE_ROOT)) return "update"; // the star chart starts nothing on it until it's finished
+  if (now.getTime() - lastAsked() < IDLE_FOR) return "asked";
+  return null;
 }
 // Your pull requests, and your teammates' open ones, are read again every minute while the watch
 // is on (the same switch as prs.ts), so what's new on them reaches the Activity page soon after it

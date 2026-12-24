@@ -79,7 +79,7 @@ type Settings = {
   termActions?: TermAction[];               // the terminal's quick actions: your own commands, a click away (at most five)
   alwaysSkills?: Record<string, string[]>; // crew member → the skills ("<owner>/<name>") loaded into every one of their prompts, not just listed
   skillCommands?: Record<string, SkillCommand[]>; // "<owner>/<name>" → the scripts of an imported skill that run without asking (skillpacks.service.ts)
-  drive?: { brief?: boolean; briefAt?: string; briefNews?: boolean; retro?: boolean; debrief?: boolean; night?: boolean; nightFrom?: string; nightTo?: string }; // what the camp does unasked: a brief each weekday morning (brief.service.ts), a retro each week (reports.service.ts), a debrief when a ticket is done (reports.service.ts)
+  drive?: { brief?: boolean; briefAt?: string; briefNews?: boolean; retro?: boolean; debrief?: boolean; night?: boolean; nightFrom?: string; nightTo?: string; restart?: boolean; restartAt?: string }; // what the camp does unasked: a brief each weekday morning (brief.service.ts), a retro each week (reports.service.ts), a debrief when a ticket is done (reports.service.ts)
   // Runners: other companies' coding CLIs run over the Agent Client Protocol (acp.provider.ts). on: off unless true. connect: its own
   // sign-in ("signin", the default) or a provider's key the camp holds. auto: its models Auto may pick (none unless listed).
   // held: by way of connecting, what a check found that keeps it from being run until a check passes (acp.provider.ts: heldBackFor).
@@ -429,15 +429,18 @@ export function setRunFoundChecks(on: boolean) {
 // briefNews: the morning brief also has the smallest model search the web for AI news, features,
 // best practices and trends that could help the outpost (briefnews.service.ts). A model call, so it's off
 // unless you turn it on.
-export type Drive = { brief: boolean; briefAt: string; briefNews?: boolean; retro: boolean; debrief: boolean; night?: boolean; nightFrom?: string; nightTo?: string };
+// restart: the nightly restart (nightrestart.service.ts). Each day at restartAt (this machine's time) the outpost
+// restarts itself, once nothing is going. Off unless you turn it on; optional in the type as night is.
+export type Drive = { brief: boolean; briefAt: string; briefNews?: boolean; retro: boolean; debrief: boolean; night?: boolean; nightFrom?: string; nightTo?: string; restart?: boolean; restartAt?: string };
 const CLOCK = /^([01]?\d|2[0-3]):[0-5]\d$/;
 export function drive(): Drive {
   const d = read().drive ?? {};
   return { brief: d.brief !== false, briefAt: typeof d.briefAt === "string" && CLOCK.test(d.briefAt) ? d.briefAt.padStart(5, "0") : "08:00", briefNews: d.briefNews === true, retro: typeof d.retro === "boolean" ? d.retro : memoryCare().suggest, debrief: typeof d.debrief === "boolean" ? d.debrief : memoryCare().suggest,
-    night: d.night === true, nightFrom: clock(d.nightFrom, "01:00"), nightTo: clock(d.nightTo, "05:00") };
+    night: d.night === true, nightFrom: clock(d.nightFrom, "01:00"), nightTo: clock(d.nightTo, "05:00"),
+    restart: d.restart === true, restartAt: clock(d.restartAt, "04:00") };
 }
 const clock = (t: unknown, otherwise: string) => (typeof t === "string" && CLOCK.test(t) ? t.padStart(5, "0") : otherwise);
-export function setDrive(c: { brief?: unknown; briefAt?: unknown; briefNews?: unknown; retro?: unknown; debrief?: unknown; night?: unknown; nightFrom?: unknown; nightTo?: unknown }) {
+export function setDrive(c: { brief?: unknown; briefAt?: unknown; briefNews?: unknown; retro?: unknown; debrief?: unknown; night?: unknown; nightFrom?: unknown; nightTo?: unknown; restart?: unknown; restartAt?: unknown }) {
   return changingFile(SETTINGS_PATH, () => {
     const s = load();
     const next = { ...(s.drive ?? {}) };
@@ -449,6 +452,8 @@ export function setDrive(c: { brief?: unknown; briefAt?: unknown; briefNews?: un
     if (typeof c.night === "boolean") { if (c.night) next.night = true; else delete next.night; }
     if (typeof c.nightFrom === "string" && CLOCK.test(c.nightFrom)) next.nightFrom = c.nightFrom.padStart(5, "0");
     if (typeof c.nightTo === "string" && CLOCK.test(c.nightTo)) next.nightTo = c.nightTo.padStart(5, "0");
+    if (typeof c.restart === "boolean") { if (c.restart) next.restart = true; else delete next.restart; }
+    if (typeof c.restartAt === "string" && CLOCK.test(c.restartAt)) next.restartAt = c.restartAt.padStart(5, "0");
     if (Object.keys(next).length) s.drive = next; else delete s.drive;
     save(s);
   });

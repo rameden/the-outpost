@@ -47,7 +47,7 @@ Everything in `camp/` is local to you and gitignored. The main files:
 | `camp/skill-usage.json` · `camp/review-log.jsonl` · `camp/skill-backups/` | How often each skill is used (for the curator); what each learning review cost and proposed (the newest 2,000 or so, with one line for what the older ones cost and the lines themselves in `camp/archive/review-log/`); a copy of the skills before each curator pass (the last 5) |
 | `camp/briefs/` · `camp/pulls.json` · `camp/releases.json` | Each day's brief; your pull requests in linked repositories, as last read; the release notes the star chart shows |
 | `camp/notes.json` | Your own notes (the Notes panel): off limits to the crew unless you put one in a message |
-| `camp/tickets.json` · `camp/packs.json` · `camp/night/` | The outpost's own tickets; theme packs you made; what each night shift left |
+| `camp/tickets.json` · `camp/packs.json` · `camp/night/` | The outpost's own tickets; theme packs you made; what each night shift left, and when the nightly restart last came round |
 | `camp/providers.json` · `camp/.token` | Credentials and the outpost's key: readable only by you, off limits to the crew |
 | `camp/gcal.json` · `camp/slack.json` · `camp/gateway.json` · `camp/gateway-runs.json` | Your Google Calendar sign-in; your Slack app's tokens; which Slack thread is which conversation; the threads still owed an answer, kept so a restart doesn't lose them. All four readable only by you and off limits to the crew |
 | `camp/linear.json` · `camp/figma.json` | Whose Linear and Figma are linked; their keys are kept like Jira's token |
@@ -104,6 +104,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `CAMP_TREESITTER` | `=off` parses no source files: the outline goes back to reading patterns, and `symbols` and `find_references` say they have nothing to go on. |
 | `CAMP_SIGN_IN_LINK` | `=1` prints the one-time sign-in link even when the output isn't a terminal. The star chart and `npm run ui` set it, since they read the line as it comes; anywhere the output goes to a file, leave it unset, so no code sits in a log. |
 | `CAMP_CHART` | Set by the star chart on each outpost it starts, so the header can link back to it. Not one to set yourself. |
+| `CAMP_COMES_BACK` | Set by the star chart on each outpost it starts, to say it starts that one again when it restarts itself (the nightly restart). Not one to set yourself: an outpost nothing starts again would stay down. |
 | `EVAL_SET` · `EVAL_CASE_BUDGET` · `EVAL_JUDGE_MODEL` · `EVAL_NO_JUDGE` · `EVAL_RESULTS_DIR` | Read by `npm run eval` ([`evals/README.md`](../evals/README.md)). |
 
 The keep and site scripts read a few of their own (`OUTPOST`, `OUTPOST_JOBS_DIR`, `SITE_DOMAIN`): see [the landing page runbook](landing-page.md) and each script's header.

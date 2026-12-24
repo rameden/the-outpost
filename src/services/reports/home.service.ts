@@ -6,6 +6,7 @@ import { pulls as knownPulls } from "../projects/pulls.service.js";
 import { tryGit } from "../projects/repos.service.js";
 import { heldPlans } from "../run/quartermaster.service.js";
 import { nightPage } from "../jobs/nightshift.service.js";
+import { restartPage } from "../jobs/nightrestart.service.js";
 import { drive } from "../outposts/settings.service.js";
 import { dayOf } from "../../utils/helpers.js";
 
@@ -31,6 +32,6 @@ export function homePage(project?: string) {
   const held = heldPlans().filter((h) => !project || h.project === project);
   return { name: yourName, today: dayOf(new Date()), brief: days.length ? readBrief(days[0]) : null, days, board, offers: offers(board), retros, drive: drive(), held,
     pulls: { fetched: known.fetched, count: known.pulls.filter((p) => p.state === "OPEN").length, ...(known.error ? { error: known.error } : {}) },
-    ...nightPage() }; // night: what the night shift left that you haven't seen; lastNight: a line on the latest one
+    ...restartPage(), ...nightPage() }; // night: what the night shift left that you haven't seen; lastNight: a line on the latest one
 }
 export type HomePage = ReturnType<typeof homePage>;
