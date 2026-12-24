@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterKept, appGone, asksToKeep, asksAgain, keepLineIn, keepRefusal, keeperOf, keepingFor, restartRefusal, restartTold, stopKept, takenOver, tellsWhenGone, ASK_TRIES, type Keeping } from "./keeping.ts";
+import { afterKept, appGone, asksToKeep, asksAgain, keepLineIn, keepRefusal, keeperOf, keepingFor, ownToStop, restartRefusal, restartTold, stopKept, stopOwn, takenOver, tellsWhenGone, ASK_TRIES, type Keeping } from "./keeping.ts";
 
 const kind = (fifo: boolean, socket: boolean) => ({ isFIFO: () => fifo, isSocket: () => socket });
 const ORPHAN: Keeping = { keeper: "app", held: false };
@@ -108,6 +108,65 @@ test("stopKept: the chart's pid is told to stop only while its answer is open, a
   assert.deepEqual(sent, [[4321, "SIGTERM"]]);
   open = true;
   assert.equal(stopKept(kept, () => { throw new Error("EPERM"); }), false); // said, so a quit isn't left waiting on it
+});
+
+// A chart the app started, as main.ts holds it, that's told by a signal.
+function startedChart(takes = true) {
+  const sent: unknown[] = [];
+  const child = { exitCode: null as number | null, signalCode: null as NodeJS.Signals | null, kill: (s?: unknown) => { sent.push(s); return takes; } };
+  return { sent, child };
+}
+
+test("ownToStop: the chart the app started, or the one it took over, while it's up", () => {
+  const { child, sent } = startedChart();
+  const own = ownToStop(child, null)!;
+  assert.equal(own.up(), true);
+  assert.equal(own.tell(), true);
+  assert.deepEqual(sent, ["SIGTERM"]);
+  child.exitCode = 0;
+  assert.equal(own.up(), false);
+  assert.equal(ownToStop(child, null), null);
+  child.exitCode = null; child.signalCode = "SIGTERM";
+  assert.equal(ownToStop(child, null), null);
+  let open = true, dropped = 0;
+  const held = { pid: 4321, open: () => open, drop: () => { dropped++; } };
+  ownToStop(null, held)!.drop();
+  assert.equal(dropped, 1);
+  open = false;
+  assert.equal(ownToStop(null, held), null);
+  assert.equal(ownToStop(null, null), null);
+});
+
+test("stopOwn: told once and never killed; one still stopping after the wait is let go of, one that stopped in time isn't", async () => {
+  const wait = 30, past = () => new Promise((done) => setTimeout(done, 90));
+  const without: string[] = [];
+  const slow = startedChart();
+  stopOwn(ownToStop(slow.child, null)!, wait, (why) => without.push(why));
+  assert.equal(without.length, 0);
+  await past();
+  assert.deepEqual([without, slow.sent], [["slow"], ["SIGTERM"]]);
+
+  const quick = startedChart();
+  stopOwn(ownToStop(quick.child, null)!, wait, (why) => without.push(why));
+  quick.child.exitCode = 0;
+  await past();
+  assert.deepEqual([without, quick.sent], [["slow"], ["SIGTERM"]]);
+
+  // Taken over: told by its pid, and the answer is dropped before the app goes on without it.
+  const order: string[] = [];
+  const own = { up: () => true, tell: () => { order.push("tell"); return true; }, drop: () => { order.push("drop"); } };
+  stopOwn(own, wait, (why) => order.push(why));
+  await past();
+  assert.deepEqual(order, ["tell", "drop", "slow"]);
+});
+
+test("stopOwn: one that can't be told is let go of at once, but not from inside the quit that asks", async () => {
+  const deaf = startedChart(false);
+  const without: string[] = [];
+  stopOwn(ownToStop(deaf.child, null)!, 60_000, (why) => without.push(why));
+  assert.equal(without.length, 0);
+  await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual([without, deaf.sent], [["untold"], ["SIGTERM"]]);
 });
 
 test("asksAgain: a miss as the app opens is asked again, but not of a chart that will never say yes", () => {

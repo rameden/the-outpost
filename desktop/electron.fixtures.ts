@@ -8,7 +8,7 @@ import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 
 // What the test asks (`do`), and what it's told back.
-export type Ask = { do: "toggle" } | { do: "dock" } | { do: "look" } | { do: "go"; url: string } | { do: "may"; partition: string; permission: string; url: string; mediaTypes?: string[] };
+export type Ask = { do: "toggle" } | { do: "dock" } | { do: "look" } | { do: "quit" } | { do: "go"; url: string } | { do: "may"; partition: string; permission: string; url: string; mediaTypes?: string[] };
 export type Page = { session: string; urls: string[]; gone: boolean };
 export type Box = { message: string; detail?: string; buttons?: string[]; defaultId?: number };
 // `waiting`: what each open window that isn't a chart's or an outpost's was given to show.
@@ -72,6 +72,11 @@ export class BrowserWindow extends EventEmitter {
 }
 export class WebContentsView {}
 
+let mayQuit = false;
+// The time a quit gives the chart (main.ts STOP_WAIT) is 20 seconds, which no test sits through: here it's one.
+const reallyLater = globalThis.setTimeout;
+globalThis.setTimeout = ((f: () => void, ms?: number, ...args: []) => reallyLater(f, ms === 20_000 ? 1_000 : ms, ...args)) as typeof setTimeout;
+
 // Where the app keeps its own files: the test's folder, never the real app's.
 export const app = Object.assign(new EventEmitter(), {
   dock: undefined,
@@ -83,7 +88,16 @@ export const app = Object.assign(new EventEmitter(), {
   setAboutPanelOptions() { /* nothing shows it */ },
   relaunch() { /* no box here is answered Restart Now */ },
   exit: (code = 0) => process.exit(code),
-  quit() { /* the test ends it */ },
+  // Only once the test has asked for a quit (else it ends the app itself): then as Electron does it,
+  // where whoever hears of it first may hold it.
+  quit() {
+    if (!mayQuit) return;
+    let held = false;
+    app.emit("before-quit", { preventDefault() { held = true; } });
+    if (held) return;
+    app.emit("will-quit", {});
+    process.exit(0);
+  },
 });
 
 type Item = { label?: string; click?: () => void; submenu?: Item[] };
@@ -112,6 +126,7 @@ process.on("message", (ask: Ask) => {
   let may: boolean | null = null;
   if (ask.do === "toggle") itemCalled("Star Chart on Another Machine")!.click!();
   if (ask.do === "dock") app.emit("second-instance"); // the app opened again, as a click on the Dock does with no window up
+  if (ask.do === "quit") { mayQuit = true; return app.quit(); } // (what's heard back is the app ending)
   if (ask.do === "go") { // the page of the first window goes to an address, as the chart's does to open an outpost
     const page = windows.find((w) => !w.gone && w.urls.some((u) => u.startsWith("http")))!;
     page.webContents.emit("will-navigate", { url: ask.url, preventDefault() { /* nothing was going there */ } }, ask.url);

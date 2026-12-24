@@ -1,12 +1,12 @@
 // The app as it starts: the real main.ts, built as the app's is, run under plain Node on a stand-in
 // for Electron (electron.fixtures.ts) in a throwaway checkout and data folder, against a stand-in
 // chart on a port of the test's own. What it holds main.ts to is whose storage a window is given,
-// and which chart it asks to be its own (keeping.ts): the rules are tested beside them
-// (sessions.ts, remote.ts, keeping.ts), and this is that they're gone by.
+// which chart it asks to be its own (keeping.ts), and how it starts and stops one: the rules are tested beside them
+// (sessions.ts, remote.ts, keeping.ts, node.ts), and this is that they're gone by.
 
 import assert from "node:assert/strict";
 import { fork, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -36,11 +36,36 @@ await build({
 writeFileSync(join(checkout, "node_modules", "electron", "package.json"), `{ "main": "index.cjs" }`);
 mkdirSync(join(checkout, "camp"));
 writeFileSync(join(checkout, "camp", ".chart-key"), `${KEY}\n`);
+// The chart is run by your own Node with tsx's loader in it (node.ts), never by tsx's launcher: the
+// loader here only says it was there, and the launcher only that it was used. The chart notes in the
+// app's data folder what it was started with, that it was told to stop and that it finished, which
+// takes it as long as the test says. (It goes when the app that started it does, as it reads the end
+// of its input, unless it's stopping already: the test ends each app outright.)
+writeFileSync(join(checkout, "package.json"), `{ "type": "module" }`);
+mkdirSync(join(checkout, "node_modules", "tsx"));
+writeFileSync(join(checkout, "node_modules", "tsx", "package.json"), `{ "name": "tsx", "exports": "./loader.mjs" }`);
+writeFileSync(join(checkout, "node_modules", "tsx", "loader.mjs"), "globalThis.loaded = true;\n");
 mkdirSync(join(checkout, "node_modules", ".bin"));
-const tsx = join(checkout, "node_modules", ".bin", "tsx");
-// (It goes when the app that started it does, as it reads the end of its input: the test ends each app outright.)
-writeFileSync(tsx, `#!${process.execPath}\nsetTimeout(() => console.log("The star chart is up: http://localhost:" + process.env.HUB_PORT + "/"), 1000);\nsetInterval(() => {}, 1000);\nprocess.stdin.on("end", () => process.exit(0)).on("error", () => process.exit(0)).resume();\n`);
-chmodSync(tsx, 0o755);
+writeFileSync(join(checkout, "node_modules", ".bin", "tsx"), `#!/bin/sh\necho "The chart was started through tsx's launcher." >&2\nexit 1\n`);
+chmodSync(join(checkout, "node_modules", ".bin", "tsx"), 0o755);
+mkdirSync(join(checkout, "scripts"));
+writeFileSync(join(checkout, "scripts", "launch.ts"), `
+import { appendFileSync } from "node:fs";
+const note = (what) => appendFileSync(process.env.FAKE_USER_DATA + "/chart.jsonl", JSON.stringify(what) + "\\n");
+let stopping = false;
+process.on("SIGTERM", () => {
+  note("told");
+  if (stopping) return;
+  stopping = true;
+  setTimeout(() => { note("finished"); process.exit(0); }, Number(process.env.FAKE_CHART_STOPS_IN ?? 0));
+});
+process.stdout.on("error", () => {});
+note({ pid: process.pid, parent: process.ppid, loaded: globalThis.loaded === true, args: process.argv.slice(2), cwd: process.cwd() });
+setTimeout(() => console.log("The star chart is up: http://localhost:" + process.env.HUB_PORT + "/"), 1000);
+setInterval(() => {}, 1000);
+const gone = () => { if (!stopping) process.exit(0); };
+process.stdin.on("end", gone).on("error", gone).resume();
+`);
 
 const page = (key: string) => `<!doctype html><meta name="chart-id" content="${chartIdOf(key)}">`;
 const OURS = page(KEY), THEIRS = page("b".repeat(48)), UNSAID = "The page isn't built.";
@@ -71,12 +96,12 @@ async function chartWith(first: string | null, slow = false) {
 }
 
 // The app, started on a data folder with these files in it.
-function start(port: number, files: { remote?: object; sessions?: string } = {}) {
+function start(port: number, files: { remote?: object; sessions?: string } = {}, more: Record<string, string> = {}) {
   const data = mkdtempSync(join(made, "data-"));
   if (files.remote) writeFileSync(join(data, "remote.json"), JSON.stringify(files.remote));
   if (files.sessions !== undefined) writeFileSync(join(data, "sessions.json"), files.sessions);
   const child: ChildProcess = fork(join(checkout, "desktop", "dist", "main.cjs"), ["--rebuilt"], {
-    env: { ...process.env, HUB_PORT: String(port), FAKE_USER_DATA: data, NODE_OPTIONS: "" }, execArgv: [], stdio: ["ignore", "ignore", "pipe", "ipc"],
+    env: { ...process.env, HUB_PORT: String(port), FAKE_USER_DATA: data, NODE_OPTIONS: "", ...more }, execArgv: [], stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
   let errors = "";
   child.stderr?.on("data", (d) => { errors += d; });
@@ -97,7 +122,13 @@ function start(port: number, files: { remote?: object; sessions?: string } = {})
     }
     throw new Error(`Never came: ${what}\n${errors}`);
   };
-  return { ask, until, data, end: () => { child.kill("SIGKILL"); }, kept: () => (existsSync(join(data, "sessions.json")) ? readFileSync(join(data, "sessions.json"), "utf8") : null) };
+  const quit = async () => { // resolves once the app has gone
+    const gone = new Promise<number | null>((ok) => child.once("exit", ok));
+    child.send({ do: "quit" } satisfies Ask);
+    return gone;
+  };
+  const chartSaid = () => (existsSync(join(data, "chart.jsonl")) ? readFileSync(join(data, "chart.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+  return { ask, until, quit, chartSaid, pid: child.pid, data, end: () => { child.kill("SIGKILL"); }, kept: () => (existsSync(join(data, "sessions.json")) ? readFileSync(join(data, "sessions.json"), "utf8") : null) };
 }
 const soon = async (what: string, so: () => boolean) => {
   for (let n = 0; n < 200 && !so(); n++) await new Promise((done) => setTimeout(done, 50));
@@ -193,6 +224,32 @@ test("remote mode off and on again after the tunnel went meanwhile: the tunnel i
   await new Promise((done) => setTimeout(done, PAST_A_LOOK));
   assert.equal((await app.ask({ do: "look" })).tunnels, 0);
   assert.equal((await app.ask({ do: "toggle" })).tunnels, 1);
+});
+
+// ---------- The chart the app starts, and a quit (node.ts, keeping.ts) ----------
+
+test("the chart the app starts is the app's own child, run by Node with tsx's loader in it and nothing in between", async () => {
+  const app = start(NOBODY);
+  await app.until("the chart's window", opened);
+  const [born] = app.chartSaid();
+  assert.deepEqual(born, { pid: born.pid, parent: app.pid, loaded: true, args: ["--no-open", "--in-app"], cwd: realpathSync(checkout) });
+});
+
+test("a quit waits for the chart the app started, which finishes stopping", async () => {
+  const app = start(NOBODY, {}, { FAKE_CHART_STOPS_IN: "400" });
+  await app.until("the chart's window", opened);
+  assert.equal(await app.quit(), 0);
+  assert.deepEqual(app.chartSaid().slice(1), ["told", "finished"]);
+});
+
+test("a chart that takes longer than the app waits isn't killed: the app goes, and the chart finishes by itself", async () => {
+  const app = start(NOBODY, {}, { FAKE_CHART_STOPS_IN: "3000" });
+  await app.until("the chart's window", opened);
+  assert.equal(await app.quit(), 0);
+  assert.deepEqual(app.chartSaid().slice(1), ["told"], "the app went first");
+  assert.match(readFileSync(join(app.data, "outpost.log"), "utf8"), /left to finish by itself/);
+  await soon("the chart finishing", () => app.chartSaid().length > 2);
+  assert.deepEqual(app.chartSaid().slice(1), ["told", "finished"]);
 });
 
 // ---------- Taking a chart over (keeping.ts) ----------
