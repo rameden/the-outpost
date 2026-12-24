@@ -47,6 +47,7 @@ import { warmAtStart } from "./services/code/repomap.service.js";
 import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startLeftoverSweeps, startNightlyRestart, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
+import { startCrewBadges } from "./services/crew/crewbadges.service.js";
 import { ROUTES } from "./routes/table.js";
 import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
 import { onPress } from "./utils/signals.js";
@@ -111,6 +112,8 @@ function startCamp() {
 
   // What to call you on the entry page (home.service.ts).
   learnYourName();
+  // The crew's badges, counted from the quest log now and after each line added to it (crewbadges.service.ts).
+  startCrewBadges();
   // Triggers: work that starts when an issue or ticket arrives (trigger-work.service.ts).
   startTriggerPolls();
 

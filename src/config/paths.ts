@@ -68,7 +68,7 @@ export const CAMP_FILES = [
   "ledger.md", "index.db", "vectors.bin", "recall-log.jsonl", "recall-misses.jsonl", "review-log.jsonl", "review-log.lock",
   "rules.json", "rule-engine.json", "rule-evidence.jsonl", "rule-health.jsonl", "signals.jsonl", "feedback.jsonl", "rate-skipped.jsonl", "rate-skipped.lock",
   // the crew, skills and models
-  "crew.json", "packs.json", "providers.json", "skill-usage.json", "skills-passed.json", "routing.jsonl", "routing-evidence.json",
+  "crew.json", "crew-badges.json", "packs.json", "providers.json", "skill-usage.json", "skills-passed.json", "routing.jsonl", "routing-evidence.json",
   // jobs and triggers
   "jobs.json", "jobs.lock", "job-scripts.json", "job-problems.json", "job-waits.json", "triggers.json", "scheduler.lock", "watch-slot.json", "inbox.md", "inbox.lock", "inbox-seen.json", "watch.log", "watch.log.1",
   // projects and pull requests
