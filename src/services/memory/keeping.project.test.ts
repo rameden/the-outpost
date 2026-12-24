@@ -1,6 +1,7 @@
-// Checking a new note against the ones there are asks the small model, and that ask names the project
-// the note comes from, as every other small job does: so what Settings and the project say about which
-// model it may go to holds for it too, whoever put the note forward.
+// Small jobs over the notes the crew keeps say whose text they hold. Notes kept in one place for every
+// project (a crew member's memory, the note about you) go where the strictest project's text may; a
+// project's own notes go by that project. So what Settings and the projects say about which model a
+// small job may go to holds for all of them.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -33,20 +34,23 @@ const { setProviderApproved, setSmallModel } = await import("../outposts/setting
 const { addProject, moveConversation } = await import("../projects/conversations.service.ts");
 const { addProjectNote } = await import("../projects/projects.service.ts");
 const { withExpedition } = await import("../run/context.service.ts");
+const { piecesFrom, runEngine } = await import("./rules.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(async () => { rl.close(); await api.close(); groq.closeAllConnections(); groq.close(); });
 
 await connectProvider("groq", "good-key-123456");
 setSmallModel("groq:llama-fast");
-const careful = addProject({ name: "Careful", settings: { web: "careful" } }), open = addProject({ name: "Open" });
+const open = addProject({ name: "Open" });
 
 // A note, and one that reads like it and changes what it says: near enough that the model is asked.
 const OLD = "Deploy to the staging server before every release", NOW = "Don't deploy to the staging server before every release";
-for (const p of [careful, open]) addProjectNote(p.id, OLD);
+const OTHERS = ["Run the tests before you commit", "Use pnpm here", "Say which file changed", "Keep replies short"];
+addProjectNote(open.id, OLD);
 for (const id of ["scout", "quartermaster"]) {
   mkdirSync(`camp/agents/${id}`, { recursive: true });
-  writeFileSync(`camp/agents/${id}/memory.md`, `# ${id}\n\n- 2026-12-01 ${OLD}\n`);
+  writeFileSync(`camp/agents/${id}/memory.md`, `# ${id}\n\n${[OLD, ...OTHERS].map((n) => `- 2026-12-01 ${n}`).join("\n")}\n`);
 }
+writeFileSync("camp/about-you.md", `- 2026-12-01 ${OLD}\n`);
 const near = async () => [];
 const asked = async (fn: () => Promise<unknown>) => {
   rmSync("camp/memory-proposals.json", { force: true }); // what waits already is asked about too
@@ -56,44 +60,58 @@ const asked = async (fn: () => Promise<unknown>) => {
 };
 const ON_CLAUDE = { claude: true, other: false }, ON_YOURS = { claude: false, other: true };
 
-test("a line a crew member remembers is checked as part of the run it's in", async () => {
-  const remember = (project: string) => asked(() => withExpedition({ id: "run", project }, () => k.againstOwn([OLD], NOW, near)));
-  assert.deepEqual(await remember(careful.id), ON_CLAUDE);
-  assert.deepEqual(await remember(open.id), ON_YOURS);
-});
 
-test("a suggestion is checked as part of the project whose notes it's for, or the one it comes from", async () => {
-  const suggest = (where: string, project?: string) => asked(() => k.proposeKeeps([{ where, text: NOW }], undefined, { near, project }));
-  assert.deepEqual(await suggest(`project:${careful.id}`), ON_CLAUDE);
-  assert.deepEqual(await suggest(`project:${open.id}`), ON_YOURS);
-  assert.deepEqual(await suggest("agent:scout", careful.id), ON_CLAUDE);
-  assert.deepEqual(await suggest("agent:scout", open.id), ON_YOURS);
-  assert.deepEqual(await suggest("agent:scout"), ON_YOURS, "one that comes from no project");
-});
+// A conversation in a project, with enough asked in it for a week's retro, on a ticket for the debrief.
+const time = new Date().toISOString();
+const worked = (project: string, key: string) => {
+  for (const n of [1, 2, 3]) appendFileSync("camp/threads.jsonl", JSON.stringify({ thread: `t-${key}`, expedition: `${key}-${n}`, agent: "quartermaster", direct: false, time, task: `Work on ${key}, part ${n}`, reply: "Done.", status: "done", jira: key }) + "\n");
+  assert.ok(moveConversation(`t-${key}`, project));
+};
+worked(open.id, "AB-1");
+// What the crew did on a run, for the lessons drafted from it.
+appendFileSync("camp/quest-log.jsonl", JSON.stringify({ kind: "quest", id: "q1", expedition: "r1", character: "Scout", task: "Look at the release", result: "The release is out, and staging has it too, as asked.", time, status: "done" }) + "\n");
+const oneThing = async (t: string[]) => t.flatMap((_, a) => t.flatMap((_, b) => (a < b ? [{ a, b, sim: 0.95 }] : [])));
+const signing = [1, 2, 3].map((d) => ({ where: "agent:scout", text: `Sign commits, way ${d}`, date: `2026-12-0${d}` }));
 
-test("whoever puts a note forward says which project it comes from", async () => {
-  // A conversation in each project, with enough asked in it for a week's retro, on a ticket for the debrief.
-  const time = new Date().toISOString();
-  for (const [p, key] of [[careful, "AB-1"], [open, "AB-2"]] as const) {
-    for (const n of [1, 2, 3]) appendFileSync("camp/threads.jsonl", JSON.stringify({ thread: `t-${key}`, expedition: `${key}-${n}`, agent: "quartermaster", direct: false, time, task: `Work on ${key}, part ${n}`, reply: "Done.", status: "done", jira: key }) + "\n");
-    assert.ok(moveConversation(`t-${key}`, p.id));
-  }
-  writeFileSync("camp/about-you.md", `- 2026-12-01 ${OLD}\n`);
-  const run = { who: "scout", task: "Ship it", reply: "Shipped: the release is out, and staging has it too.", run: "r1" };
-  const ways: Record<string, (project: string, key: string) => Promise<unknown>> = {
-    "after a run": (project) => k.suggestKeeps({ ...run, project }, async () => JSON.stringify([{ where: "me", text: NOW }])),
-    "a learning review": (project) => reviewTool("remember", { entry: NOW }, { agent: "scout", name: "Scout", toolNames: ["remember"], project }, emptyOutcome()),
-    "a week's retro": (project) => runRetro(project, weekOf(), async () => JSON.stringify([{ where: "user", text: NOW }])),
-    "a ticket's debrief": (_project, key) => runDebrief(key, async () => JSON.stringify({ well: [], better: [], lessons: [{ for: "quartermaster", text: NOW }] })),
-  };
-  for (const [name, way] of Object.entries(ways)) {
-    assert.deepEqual(await asked(() => way(careful.id, "AB-1")), ON_CLAUDE, name);
-    assert.deepEqual(await asked(() => way(open.id, "AB-2")), ON_YOURS, name);
-  }
-});
+// Every small job that's sent notes kept for all projects, from a project's work. Each ends however it
+// ends (the stand-ins say one word): what's looked at is who was asked.
+const run = { who: "scout", task: "Ship it", reply: "Shipped: the release is out, and staging has it too.", run: "r1" };
+const SHARED: Record<string, (project: string, key: string) => Promise<unknown>> = {
+  "a line remembered": (project) => withExpedition({ id: "run", project }, () => k.againstOwn([OLD], NOW, near)),
+  "a suggestion for a crew member": (project) => k.proposeKeeps([{ where: "agent:scout", text: NOW }], undefined, { near, project }),
+  "a suggestion for the project": (project) => k.proposeKeeps([{ where: `project:${project}`, text: NOW }], undefined, { near }),
+  "one that comes from no project": () => k.proposeKeeps([{ where: "agent:scout", text: NOW }], undefined, { near }),
+  "a learning review's": (project) => reviewTool("remember", { entry: NOW }, { agent: "scout", name: "Scout", toolNames: ["remember"], project }, emptyOutcome()),
+  "after a run": (project) => k.suggestKeeps({ ...run, project }),
+  "what the crew learned": (project) => k.suggestCrewKeeps({ run: "r1", project }),
+  "a tidy": () => k.proposeTidy("agent:scout"),
+  "a merge": () => k.proposeMerge("agent:scout", OTHERS.slice(0, 2)),
+  "a note made a rule": () => k.proposeRuleFromNote("agent:scout", OLD),
+  "a week's retro": (project) => runRetro(project, weekOf()),
+  "a ticket's debrief": (_project, key) => runDebrief(key),
+  "the night's look for rules": () => runEngine({ pieces: piecesFrom(signing, []), rules: [], propose: false, likeness: oneThing }),
+};
+const goesTo = async (project: string, key: string, where: { claude: boolean; other: boolean }) => {
+  for (const [name, job] of Object.entries(SHARED)) assert.deepEqual(await asked(() => job(project, key).catch(() => {})), where, name);
+};
 
-test("a provider you've approved for such a project is used for it", async () => {
+test("with no confidential project, small jobs over shared notes go to the model you chose", () => goesTo(open.id, "AB-1", ON_YOURS));
+
+test("while any project is confidential, they stay on Claude, whichever project the work is in", async () => {
+  const careful = addProject({ name: "Careful", settings: { web: "careful" } });
+  addProjectNote(careful.id, OLD);
+  worked(careful.id, "AB-2");
+  await goesTo(open.id, "AB-1", ON_CLAUDE);
+  await goesTo(careful.id, "AB-2", ON_CLAUDE);
+
+  // A project's own notes go by that project alone.
+  for (const p of [open, careful]) for (const n of OTHERS) addProjectNote(p.id, n);
+  const tidy = (project: string) => asked(() => k.proposeTidy(`project:${project}`).catch(() => {}));
+  assert.deepEqual(await tidy(open.id), ON_YOURS);
+  assert.deepEqual(await tidy(careful.id), ON_CLAUDE);
+
+  // A provider you've approved for confidential work is used for all of it.
   setProviderApproved("groq", true);
-  try { assert.deepEqual(await asked(() => k.proposeKeeps([{ where: `project:${careful.id}`, text: NOW }], undefined, { near })), ON_YOURS); }
+  try { await goesTo(open.id, "AB-1", ON_YOURS); await goesTo(careful.id, "AB-2", ON_YOURS); }
   finally { setProviderApproved("groq", false); }
 });

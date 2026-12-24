@@ -10,7 +10,7 @@ import { coolDown, isSpentOut, leaveSpentOut, orRefused, refusedOutright, routin
 import { NO_THINKING_ENV, runClaudeCode } from "./claude-code.provider.js";
 import type { CliFailure, CliResult } from "./clirun.provider.js";
 import { refusedByAnthropic } from "./anthropic.provider.js";
-import { webAccessOf } from "../services/run/webaccess.service.js";
+import { strictestWith, webAccessOf } from "../services/run/webaccess.service.js";
 import { ProviderError, anthropicKey, maySend, otherModel, providerChat, providersState } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
@@ -191,6 +191,9 @@ export type SmallJob = {
   // off) isn't sent to another provider unless you've approved that provider for it: otherwise its
   // small jobs stay on Claude whatever you chose.
   project?: string;
+  // Its text also holds notes kept across projects (a crew member's memory, the note about you): it goes
+  // where the strictest project's text may. `project` is still the one it's counted under.
+  shared?: boolean;
   // Whoever asked has stopped waiting (Stop, while a run's transcript was being summarised): the
   // request is ended and the ask fails. A job stopped that way says nothing about the model it was on.
   signal?: AbortSignal;
@@ -239,8 +242,9 @@ export async function askSmallFully(system: string, prompt: string, maxTokens = 
   };
   // You can point these at another model (Settings → Models): a free one from a provider you've connected, say, or Auto.
   const chosen = smallModel();
+  const from = o.shared ? strictestWith(o.project) : o.project;
   if (isAutoChoice(chosen)) {
-    let left = await smallRoutes(system, prompt, maxTokens, o.project).catch((): Route[] => []);
+    let left = await smallRoutes(system, prompt, maxTokens, from).catch((): Route[] => []);
     let failed: unknown, none: SmallReply | undefined;
     const asked = new Set<string>(); // providers
     for (let tries = 0; tries < AUTO_TRIES;) {
@@ -276,7 +280,7 @@ export async function askSmallFully(system: string, prompt: string, maxTokens = 
     if (failed) throw failed;
     return on(SMALL_MODEL); // nothing could be chosen: the default, as if Auto were off
   }
-  return on(smallModelFor(o.project)!);
+  return on(smallModelFor(from)!);
 }
 
 // The answer alone. One that didn't finish isn't an answer, so the ask fails with SmallJobEnded and
