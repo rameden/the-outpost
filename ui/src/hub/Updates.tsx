@@ -13,16 +13,24 @@ import { plural } from "../utils/format.ts";
 import { ago } from "./ago.ts";
 import type { Updates } from "./hooks/useUpdates.ts";
 
-// The header's button: "Updates", with how many are waiting, or that a restart is.
+// Why a restart is due: the checkout is at another commit (an update, or a pull by hand), what's
+// built is of other code than what's here (an edit not committed, say), or packages came in since.
+const restartWhy = (s: NonNullable<Updates["status"]>) =>
+  s.running !== s.head ? "The code here has moved on since Outpost started: restart it to use the new code"
+    : s.builds ? "Outpost isn't running a build of the code here now: restart it to use the new code"
+    : "Packages were installed after Outpost started: restart it to use them";
+
+// The header's button: "Updates", with how many are waiting, and that a restart is.
 export function UpdatesButton({ u, pressed, onClick }: { u: Updates; pressed: boolean; onClick: () => void }) {
   const s = u.status;
-  const waiting = s && !s.blocked && !s.restart ? s.behind : 0;
-  const title = s?.unfinished ?? (s?.restart ? "Outpost was updated: restart it to use the new code" : waiting ? `${waiting} ${plural(waiting, "update")} to Outpost` : "Look for updates to Outpost");
+  const waiting = s && !s.blocked ? s.behind : 0;
+  const updates = `${waiting} ${plural(waiting, "update")} to Outpost`;
+  const title = s?.unfinished ?? (s?.restart ? `${restartWhy(s)}${waiting ? `. ${updates} waiting` : ""}` : waiting ? updates : "Look for updates to Outpost");
   return (
     <Button small aria-pressed={pressed} onClick={onClick}
       title={title}>
       Updates
-      {s?.unfinished ? <Pill tone="live">{s.underway ? "under way" : "unfinished"}</Pill> : s?.restart ? <Pill tone="live">restart</Pill> : waiting ? <Count needs>{waiting}</Count> : null}
+      {s?.unfinished ? <Pill tone="live">{s.underway ? "under way" : "unfinished"}</Pill> : <>{s?.restart && <Pill tone="live">restart</Pill>}{waiting ? <Count needs>{waiting}</Count> : null}</>}
     </Button>
   );
 }
@@ -57,8 +65,8 @@ export function UpdatesPanel({ u, onClose }: { u: Updates; onClose: () => void }
           {s.unfinished ? (
             <p className="hub-text"><b>{s.unfinished}</b></p>
           ) : s.restart ? <>
-            <p className="hub-text"><b>{s.running === s.head && s.builds ? "Restart Outpost to use the new code." : "Restart Outpost to use the update."}</b> {s.running === s.head ? s.builds?.says ?? "What's running started before its packages were installed." : <>What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.{s.builds && ` ${s.builds.says}`}</>}</p>
-            {pastBuild && <p className="hub-text">{s.behind} {plural(s.behind, "update")} on {s.upstream} that this checkout doesn't have yet.</p>}
+            <p className="hub-text"><b>Restart Outpost to use the new {s.running !== s.head || s.builds ? "code" : "packages"}.</b> {s.running === s.head ? s.builds?.says ?? "What's running started before its packages were installed." : <>What's running still has the code it started with ({s.running.slice(0, 7)}); the checkout is now at {s.head.slice(0, 7)}.{s.builds && ` ${s.builds.says}`}</>}</p>
+            {s.behind > 0 && !s.blocked && <p className="hub-text">{s.behind} {plural(s.behind, "update")} on {s.upstream} that this checkout doesn't have yet.{!pastBuild && " Restart first, then update."}</p>}
             {s.canRestart
               ? <RestartSays u={u} />
               : s.cantRestart ? <p className="hub-quiet">{s.cantRestart}</p>

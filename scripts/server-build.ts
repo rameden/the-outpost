@@ -17,7 +17,7 @@
 import { copyFileSync, cpSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "../src/services/outposts/builds.service.ts";
+import { buildAsAsked } from "../src/services/outposts/builds.service.ts";
 import { headNow } from "../src/services/outposts/update.service.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -56,8 +56,6 @@ export async function buildInto(out: string): Promise<string[]> {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await build(ROOT, "server", {
-    next: process.argv.includes("--next"), ifStale: process.argv.includes("--if-stale"), commit: headNow(ROOT),
-    make: (out) => { console.log("🔨 Building the camp server (src/ → dist/server.js)…"); return buildInto(out); },
-  });
+  await buildAsAsked(ROOT, "server", process.argv, headNow(ROOT),
+    (out) => { console.log("🔨 Building the camp server (src/ → dist/server.js)…"); return buildInto(out); });
 }

@@ -35,12 +35,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_NAME, OUTPOST_FILE, cleanDescription, cleanName, outpostSlug, outpostsHome, outpostsOf, readOutpost, type Outpost } from "../src/config/outpost.ts";
 import { campFile, campOf } from "../src/config/paths.ts";
-import { BUILD_SCRIPT, readyToStart } from "../src/services/outposts/builds.service.ts";
+import { BUILD_SCRIPT, isLive, mixed, readyToStart, type Part } from "../src/services/outposts/builds.service.ts";
+import { openDoors } from "../src/services/outposts/doors.service.ts";
 import { AskError, askWithKey } from "../src/utils/keyedask.ts";
 import { gitSafe } from "../src/utils/gitsafe.ts";
 import { readLines } from "../src/utils/lines.ts";
 import { takesSignal } from "../src/utils/signals.ts";
-import { branchWorktrees, dropBranch, prepareBranch, type Code } from "./branches.ts";
+import { branchWorktrees, dropBranch, prepareBranch, runsFrom, type Code } from "./branches.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -99,15 +100,34 @@ export function create(rawName: string, port?: number, rawDescription?: string):
 // (src/services/outposts/builds.service.ts): the page, and for `prod` the server too. It costs a
 // look at the files when both are current, and a build made by an update goes in place.
 // A page that won't build stops the start, as it says why. For `prod` the page and server of before
-// are run instead, when they're there: false, for the star chart to say so on its page.
-export function prepareBuilds(mode: RunMode): boolean {
-  const ready = readyToStart(ROOT, mode === "prod" ? ["page", "server"] : ["page"], (part) =>
-    spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, BUILD_SCRIPT[part]), "--next", "--if-stale"], { cwd: ROOT, stdio: "inherit" }).status === 0);
-  if (ready === "ready") return true;
-  if (mode !== "prod" || ready === "none") throw new Error(`${mode === "prod" ? "The production build" : "The page"} couldn't be built, so nothing was started. What went wrong is above.`);
-  console.error("⚠️  The production build couldn't be made from the code here now (what went wrong is above), so this runs the one from before. The next start tries again.");
-  return false;
+// are run instead, when they're there: "before", for the star chart to say so on its page.
+// `alone`: this is one outpost's start, not the chart's. With others up, or the chart they'd be
+// started from, all of them read the one page in ui/dist, so it stays the one they have ("held"), as
+// when the chart starts one after an update; the new builds go in when the chart starts again, or
+// with nothing up. A chart's own start is that moment: it puts them in place whatever else runs.
+export function prepareBuilds(mode: RunMode, alone = false, by: Partial<Preparing> = {}): "ready" | "held" | "before" {
+  const { root, make, servers, chart, say } = { ...PREPARING, ...by };
+  const prod = mode === "prod", parts: Part[] = prod ? ["page", "server"] : ["page"];
+  const moves = parts.some((p) => !isLive(root, p));
+  const ready = readyToStart(root, parts, make, moves && alone && (servers() || chart()));
+  if (ready === "none" || (ready === "before" && !prod)) throw new Error(`${prod ? "The production build" : "The page"} couldn't be built, so nothing was started. What went wrong is above.`);
+  if (ready === "before") say("⚠️  The production build couldn't be made from the code here now (what went wrong is above), so this runs the one from before. The next start tries again.");
+  if (ready === "held") say(`⚠️  Outpost is already running from this checkout, so ${prod ? "this runs the build that's in place, which isn't of the code here now" : "the page stays the one that's in place, which isn't of the code here now (this outpost's server is)"}. The new one goes in when the star chart starts again, or at a start with nothing running.`);
+  if (ready === "ready" && moves && servers()) say("⚠️  An outpost started earlier is still running from this checkout. It has the new page now, but its server is the old one until it's started again.");
+  if (prod && ready !== "ready" && mixed(root)) say("⚠️  The page in place and the server's build aren't from the same code, so parts of the page may not work until both are built again.");
+  return ready;
 }
+
+// What it goes by, for a test to stand in for.
+type Preparing = { root: string; make: (part: Part) => boolean; servers: () => boolean; chart: () => boolean; say: (line: string) => void };
+const PREPARING: Preparing = {
+  root: ROOT,
+  make: (part) => spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), join(ROOT, BUILD_SCRIPT[part]), "--next", "--if-stale"], { cwd: ROOT, stdio: "inherit" }).status === 0,
+  // Whether an outpost's server runs from this checkout (one that can't be told is taken for one that does), or its chart.
+  servers: () => { try { return runsFrom(ROOT); } catch { return true; } },
+  chart: () => openDoors().some((d) => d.what === "chart" && d.root === ROOT),
+  say: (line) => console.error(line),
+};
 
 // The next release notes, written in this checkout by a process of their own (scripts/release-notes.ts). Resolves when it's done.
 // show: where what it says goes, a line at a time, in place of this process's own output: the star
@@ -170,7 +190,7 @@ async function start(o: Place, mode: RunMode, branch?: string, { pull = false, y
     code = c.dir;
     console.log(`Outpost ${o.name} on ${c.branch} (${c.commit}: ${c.subject}), from ${c.dir}.\n   It's the outpost's real data: what this branch writes there stays when it goes back to main.\n   ${pull ? "That's its newest commit." : "That's the commit last pulled: --pull brings in newer ones."} The next start without --branch is on this checkout's code.`);
   } else {
-    if (mode !== "dev") prepareBuilds(mode);
+    if (mode !== "dev") prepareBuilds(mode, true);
   }
   const child = spawnOutpost(o, mode, "inherit", {}, code);
   for (const sig of ["SIGINT", "SIGTERM"] as const) { takesSignal(sig); process.on(sig, () => child.kill(sig)); }

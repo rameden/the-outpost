@@ -5,7 +5,8 @@
 // page that has one of each kind.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,7 @@ import { build as vite } from "vite";
 import { buildInto as buildPage, filesRead } from "../../scripts/ui-build.ts";
 import { buildInto as buildServer } from "../../scripts/server-build.ts";
 import { sourcesOf } from "../../src/services/outposts/builds.service.ts";
+import { headNow, updater } from "../../src/services/outposts/update.service.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const temp = () => realpathSync(mkdtempSync(join(tmpdir(), "outpost-built-from-")));
@@ -64,4 +66,42 @@ test("a page's build counts each kind of file it can take in", async () => {
   assert.deepEqual(sourcesOf(root, read), [
     "elsewhere/a.ts", "elsewhere/unused.ts", "later/b.ts", "pictures/big.svg", "sheets/more.css", "ui/index.html", "ui/src/main.css", "ui/src/main.ts", "words/raw.txt",
   ], `types alone make no difference to the page (${relative(ROOT, root)})`);
+});
+
+// The scripts as they are, run by the updater as it runs them, in a checkout of its own.
+test("an update whose page or server doesn't build says which file and line, then and after", async () => {
+  const top = temp(), root = join(top, "checkout"), origin = join(top, "origin.git");
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.invalid", ...args], { cwd, stdio: "ignore" });
+  const put = (file: string, text: string) => { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text); };
+  for (const f of ["src", "scripts", "package.json", "package-lock.json", "tsconfig.json", "ui/tsconfig.json"]) cpSync(join(ROOT, f), join(root, f), { recursive: true });
+  symlinkSync(realpathSync(join(ROOT, "node_modules")), join(root, "node_modules"));
+  put(".gitignore", "node_modules\ndist\ndist.*\ncamp\n");
+  put("ui/vite.config.ts", "export default { root: import.meta.dirname, build: { rolldownOptions: { input: [`${import.meta.dirname}/index.html`, `${import.meta.dirname}/hub.html`] } } };");
+  for (const page of ["index", "hub"]) put(`ui/${page}.html`, `<script type="module" src="/src/${page}.ts"></script>`);
+  put("ui/src/hub.ts", "export const hub = 1;\n");
+  put("ui/src/index.ts", "const a = 1;\n");
+  git(top, "init", "--quiet", "--bare", "-b", "main", origin);
+  git(root, "init", "--quiet", "-b", "main"); git(root, "add", "-A"); git(root, "commit", "--quiet", "-m", "One");
+  git(root, "remote", "add", "origin", origin); git(root, "push", "--quiet", "-u", "origin", "main");
+
+  // What's built from the commit before, and running.
+  const served = { "ui/dist/index.html": "old page", "ui/dist/hub.html": "old chart", "dist/server.js": "old server" };
+  for (const [file, text] of Object.entries(served)) put(file, text);
+  const broken = async (part: "page" | "server", file: string) => {
+    put(file, "const a = 1;\nconst b = ;\n");
+    git(root, "commit", "--quiet", "-am", "Doesn't build"); git(root, "push", "--quiet"); git(root, "reset", "--quiet", "--hard", "HEAD~1");
+    const u = updater({ root, running: headNow(root), canRestart: true, work: () => [], builds: [part] });
+    const said = await u.apply().then(() => "it built", (e: Error) => e.message);
+    return [said.split("\n").slice(1), (await u.status()).unfinished];
+  };
+  assert.deepEqual(await broken("page", "ui/src/index.ts"), [
+    ["ui/src/index.ts:2:11: Unexpected token"],
+    "The last update didn't finish: the new page didn't build (ui/src/index.ts:2:11: Unexpected token). Update again to finish it, before Outpost restarts.",
+  ]);
+  assert.deepEqual(await broken("server", "src/server.ts"), [
+    ['src/server.ts:2:11: Unexpected ";"'],
+    'The last update didn\'t finish: the new server didn\'t build (src/server.ts:2:11: Unexpected ";"). Update again to finish it, before Outpost restarts.',
+  ]);
+  for (const [file, text] of Object.entries(served)) assert.equal(readFileSync(join(root, file), "utf8"), text);
+  assert.deepEqual([...readdirSync(root), ...readdirSync(join(root, "ui"))].filter((f) => f.startsWith("dist.")), [], "nothing is left to be put in place");
 });

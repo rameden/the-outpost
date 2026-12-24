@@ -8,7 +8,7 @@ const labels = (items: Item[]) => items.map((i) => ("separator" in i ? "-" : i.l
 
 test("trayItems: what's going on first, then the panel, then what can be done", () => {
   const items = labels(trayItems(s));
-  assert.deepEqual(items.slice(0, 5), ["Restart to run what was pulled", "Up 3h 12m · 2 running, 1 run going", "main @ 0189b59 · 2 behind", "-", "Open panel"]);
+  assert.deepEqual(items.slice(0, 5), ["Restart to run the code here now", "Up 3h 12m · 2 running, 1 run going", "main @ 0189b59 · 2 behind", "-", "Open panel"]);
   assert.ok(items.includes("Pull 2 commits") && items.includes("Restart Outpost") && items.includes("Stop Outpost"));
   assert.ok(!items.includes("Check out main"));
   assert.equal(items[items.length - 1], "Quit panel");

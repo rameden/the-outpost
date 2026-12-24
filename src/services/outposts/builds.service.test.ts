@@ -3,41 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { build, buildId, builtAt, isBuilt, isLive, isReady, putInPlace, readyToStart, sourcesOf, type Part } from "./builds.service.ts";
-
-const LONG_AGO = new Date(Date.now() - 3_600_000);
-
-function world() {
-  const root = mkdtempSync(join(tmpdir(), "outpost-builds-"));
-  const put = (file: string, text: string) => {
-    mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), text);
-    utimesSync(join(root, file), LONG_AGO, LONG_AGO); // written before any build here began
-  };
-  const read = (file: string) => readFileSync(join(root, file), "utf8");
-  put("package-lock.json", "{}");
-  put("node_modules/.package-lock.json", "{}");
-  put("ui/src/main.tsx", "one");
-  put("src/shared/words.ts", "hello");
-  put("src/server.ts", "server one");
-  // A page of the two pages and one script named after the source, as Vite names them by what's in them.
-  const page = async (out: string) => {
-    const name = `main-${read("ui/src/main.tsx")}-${read("src/shared/words.ts")}.js`;
-    mkdirSync(join(out, "assets"));
-    writeFileSync(join(out, "assets", name), name);
-    for (const f of ["index.html", "hub.html"]) writeFileSync(join(out, f), `assets/${name}`);
-    return [join(root, "ui/src/main.tsx"), join(root, "src/shared/words.ts")];
-  };
-  const server = async (out: string) => { writeFileSync(join(out, "server.js"), read("src/server.ts")); return ["src/server.ts"]; };
-  const make = (part: Part, o: { next?: boolean; ifStale?: boolean; commit?: string; make?: (out: string) => Promise<Iterable<string>> } = {}) =>
-    build(root, part, { next: false, ifStale: false, commit: "abc1234", make: part === "page" ? page : server, ...o });
-  // The page that would be served, and whether what it names is there.
-  const served = () => { const names = read("ui/dist/index.html"); assert.ok(existsSync(join(root, "ui/dist", names)), `${names} is there`); return names; };
-  return { root, put, read, page, make, served, assets: () => readdirSync(join(root, "ui/dist/assets")).sort() };
-}
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { world } from "../../../tests/helpers/builds.ts";
+import { buildId, builtAt, isBuilt, isLive, isReady, mixed, putInPlace, readyToStart, sourcesOf, type Part } from "./builds.service.ts";
 
 test("a build is of the code as it is by what its files say, not by their times", async () => {
   const w = world();
@@ -89,6 +58,21 @@ test("a file changed while it was being built leaves a build that isn't taken fo
   await w.make("page", { make: async (out) => { const read = await w.page(out); writeFileSync(join(w.root, "ui/src/main.tsx"), "one, edited"); return read; } });
   assert.equal(isLive(w.root, "page"), false);
   assert.equal(w.served(), "assets/main-one-hello.js", "it's a whole page all the same");
+});
+
+test("a date still to come, from a clock that was wrong, doesn't make a build stale for good", async () => {
+  const w = world();
+  const ahead = new Date(Date.now() + 3_600_000);
+  utimesSync(join(w.root, "ui/src/main.tsx"), ahead, ahead);
+  await w.make("page");
+  assert.equal(isLive(w.root, "page"), true);
+});
+
+test("a file changed while it was being built counts whatever date it has, once a build has been made of it", async () => {
+  const w = world();
+  await w.make("page");
+  await w.make("page", { make: async (out) => { const read = await w.page(out); w.put("ui/src/main.tsx", "one, copied in with its old date"); return read; } });
+  assert.equal(isLive(w.root, "page"), false);
 });
 
 test("a build that fails, or makes no page, changes nothing that's served and leaves nothing behind", async () => {
@@ -157,6 +141,46 @@ test("a build left for the next start changes nothing until it's put in place, w
   assert.equal(w.served(), "assets/main-one-goodbye.js");
 });
 
+// A swap stopped part-way, by a folder where one of its files goes.
+test("the pages go in after everything they name", async () => {
+  const w = world();
+  await w.make("page");
+  w.put("ui/src/main.tsx", "two");
+  await w.make("page", { next: true });
+  // (The script's place is taken, so the swap stops there.)
+  mkdirSync(join(w.root, "ui/dist/assets/main-two-hello.js/taken"), { recursive: true });
+  assert.throws(() => putInPlace(w.root, "page"));
+  for (const page of ["index.html", "hub.html"]) assert.equal(w.read(`ui/dist/${page}`), "assets/main-one-hello.js", page);
+  assert.equal(isLive(w.root, "page"), false, "and it isn't taken for a whole build");
+});
+
+test("a waiting build is moved by one start alone: it's under that one's own name before anything is put in place", async () => {
+  const w = world();
+  await w.make("page");
+  w.put("ui/src/main.tsx", "two");
+  await w.make("page", { next: true });
+  mkdirSync(join(w.root, "ui/dist/assets/main-two-hello.js/taken"), { recursive: true });
+  assert.throws(() => putInPlace(w.root, "page"));
+  assert.equal(existsSync(join(w.root, "ui/dist.next")), false, "nobody else finds it");
+  assert.equal(existsSync(join(w.root, `ui/dist.${process.pid}.tmp`)), true);
+});
+
+// (/dev/shm is a disk of its own on Linux; macOS has none to count on.)
+for (const [where, at, skip] of [["elsewhere", undefined, false], ["on another disk", "/dev/shm", !existsSync("/dev/shm")]] as const)
+  test(`a page folder that's a link to one ${where} is filled like any other`, { skip }, async () => {
+    const w = world(), real = mkdtempSync(join(at ?? w.root, "served-"));
+    symlinkSync(real, join(w.root, "ui/dist"));
+    try {
+      await w.make("page");
+      w.put("ui/src/main.tsx", "two");
+      await w.make("page", { next: true });
+      putInPlace(w.root, "page");
+      assert.equal(w.served(), "assets/main-two-hello.js");
+      assert.equal(isLive(w.root, "page"), true);
+      assert.deepEqual(readdirSync(join(real, "assets")).sort(), ["main-one-hello.js", "main-two-hello.js"]);
+    } finally { rmSync(real, { recursive: true, force: true }); }
+  });
+
 test("a build by hand uses the one that's waiting, and one that's waiting from older code goes", async () => {
   const w = world();
   await w.make("page");
@@ -211,6 +235,35 @@ test("a start builds what isn't current and puts it all in place together", asyn
   assert.equal(readyToStart(w.root, ["page", "server"], () => assert.fail("both are waiting")), "ready");
   assert.equal(w.served(), "assets/main-two-hello.js");
   assert.equal(w.read("dist/server.js"), "server two");
+});
+
+test("a start beside others leaves what they're running on in place, and builds nothing", async () => {
+  const w = world(), never = () => assert.fail("nothing is built");
+  await w.make("page"); await w.make("server");
+  assert.equal(readyToStart(w.root, ["page", "server"], never, true), "ready", "it's current");
+  w.put("ui/src/main.tsx", "two");
+  await w.make("page", { next: true });
+  assert.equal(readyToStart(w.root, ["page", "server"], never, true), "held");
+  assert.equal(readyToStart(w.root, ["page"], never, true), "held");
+  assert.equal(w.served(), "assets/main-one-hello.js");
+  assert.equal(readyToStart(w.root, ["page"], never), "ready", "with nothing else up it goes in");
+  assert.equal(w.served(), "assets/main-two-hello.js");
+});
+
+test("a page and a server of different code are told apart from two of the same", async () => {
+  const w = world(), start = () => readyToStart(w.root, ["page", "server"], () => false);
+  await w.make("page"); await w.make("server");
+  assert.equal(start(), "ready");
+  assert.equal(mixed(w.root), false);
+  w.put("ui/src/main.tsx", "two"); w.put("src/server.ts", "server two");
+  assert.equal(mixed(w.root), false, "both of before, and made together");
+  await w.make("page"); // by a start from the source, or by hand
+  assert.equal(mixed(w.root), true);
+  w.put("ui/src/main.tsx", "three");
+  assert.equal(mixed(w.root), true, "nor does an edit since make them a pair");
+  await w.make("page"); await w.make("server");
+  assert.equal(start(), "ready");
+  assert.equal(mixed(w.root), false);
 });
 
 test("with nothing built before, a build that fails leaves nothing to start", async () => {

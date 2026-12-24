@@ -178,5 +178,6 @@ test("what the builds say", () => {
   assert.equal(say({}), undefined);
   assert.equal(say({ stale: ["page"] }), "The new page is built and goes in place as Outpost starts.");
   assert.equal(say({ stale: ["page"], needed: ["page"], at: "aaaaaaaaaaaa" }), "The page isn't built from the code here now: it's built as Outpost starts.");
+  assert.match(say({ stale: ["server"], needed: ["server"], at: "aaaaaaaaaaaa", mixed: true }) ?? "", /Until then the page and the server aren't of the same code, so parts of the page may not work\.$/);
   assert.equal(say({ stale: ["server"], needed: ["server"], at: "bbbbbbbbbbbb", failed: true }), "The server couldn't be built when Outpost started, so it's running the build from before (what's in place is from bbbbbbb). Its log says why, and a restart tries again.");
 });

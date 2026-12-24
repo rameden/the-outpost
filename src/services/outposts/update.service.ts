@@ -58,7 +58,7 @@ import { readJsonOr, writeAtomic } from "../../utils/atomic.js";
 import { withFileLock } from "../../utils/filelock.js";
 import { loadLater } from "../../utils/later.js";
 import { processStart, stillGoing } from "../../utils/procstart.js";
-import { BUILD_SCRIPT, buildId, builtAt, isBuilt, isLive, isReady, type Part } from "./builds.service.js";
+import { BUILD_SCRIPT, buildId, builtAt, isBuilt, isLive, isReady, mixed, reasonIn, type Part } from "./builds.service.js";
 import { goingLine, type Going } from "../../shared/going.js";
 
 export const BRANCH = "main";
@@ -180,13 +180,15 @@ const NAMES: Record<Part, string> = { page: "page", server: "server" };
 const named = (parts: Part[]) => parts.map((p) => NAMES[p]).join(" and ");
 
 // How what's built stands against the code in the checkout: undefined when it's all of that code.
-// `stale` is what's in place and isn't; `needed` is what of that no build is waiting for.
-export function buildsSay(b: { stale: Part[]; needed: Part[]; at: string; head: string; failed: boolean; again: boolean }): UpdateStatus["builds"] {
+// `stale` is what's in place and isn't; `needed` is what of that no build is waiting for; `mixed`,
+// the page and the server in place are of different code.
+export function buildsSay(b: { stale: Part[]; needed: Part[]; at: string; head: string; failed: boolean; again: boolean; mixed?: boolean }): UpdateStatus["builds"] {
   const { stale, needed } = b, one = needed.length === 1;
   const from = b.at && b.at !== b.head ? ` (what's in place is from ${b.at.slice(0, 7)})` : "";
-  if (needed.length && b.failed) return { needed, says: `The ${named(needed)} couldn't be built when Outpost started, so it's running the build from before${from}. Its log says why, and a restart tries again.` };
-  if (needed.length) return { needed, says: `The ${named(needed)} ${one ? "isn't" : "aren't"} built from the code here now${from}: ${one ? "it's" : "they're"} built as Outpost starts.` };
-  if (stale.length) return { needed, says: `The new ${named(stale)} ${stale.length === 1 ? "is built and goes" : "are built and go"} in place as Outpost starts.` };
+  const apart = b.mixed ? " Until then the page and the server aren't of the same code, so parts of the page may not work." : "";
+  if (needed.length && b.failed) return { needed, says: `The ${named(needed)} couldn't be built when Outpost started, so it's running the build from before${from}. Its log says why, and a restart tries again.${apart}` };
+  if (needed.length) return { needed, says: `The ${named(needed)} ${one ? "isn't" : "aren't"} built from the code here now${from}: ${one ? "it's" : "they're"} built as Outpost starts.${apart}` };
+  if (stale.length) return { needed, says: `The new ${named(stale)} ${stale.length === 1 ? "is built and goes" : "are built and go"} in place as Outpost starts.${apart}` };
   return b.again ? { needed, says: "The server has been built again since what's running started." } : undefined;
 }
 
@@ -212,6 +214,7 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
       stale, needed: stale.filter((p) => !isReady(o.root, p)), head, failed: !!o.unbuilt,
       at: stale.map((p) => builtAt(o.root, p)).find(Boolean) ?? "",
       again: had.includes("server") && buildId(o.root, "server") !== serverAtStart,
+      mixed: parts.length > 1 && mixed(o.root),
     });
   };
 
@@ -359,7 +362,8 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     for (const part of built()) {
       if (isReady(o.root, part)) continue;
       const ran = await run(process.execPath, ["--import", "tsx", BUILD_SCRIPT[part], "--next", "--if-stale"], 10 * 60_000, began);
-      if (!ran.ok) throw unfinished(`the new ${NAMES[part]} didn't build`, `${did.length ? "But the" : "The"} new ${NAMES[part]} didn't build, so restart only once it has. What's running keeps the one it has. Update again to try it again:\n${lastLines(ran.out)}`);
+      const why = reasonIn(ran.out); // (each error on a line; the status has room for the first)
+      if (!ran.ok) throw unfinished(`the new ${NAMES[part]} didn't build${why && ` (${why.split("\n")[0]})`}`, `${did.length ? "But the" : "The"} new ${NAMES[part]} didn't build, so restart only once it has. What's running keeps the one it has. Update again to try it again:\n${why || lastLines(ran.out)}`);
       made.push(part);
     }
     if (made.length) did.push(`Built the new ${named(made)}, for when Outpost starts again.`);

@@ -51,6 +51,11 @@ test("frameLight: the dot and its line, as text", () => {
   assert.match(frameLight({ ...s, units: s.units.map((u) => ({ ...u, active: "failed" })) }), /dot red.*failed/);
 });
 
+test("a restart that's due with the checkout where it was names no commit", () => {
+  const html = panelBody({ ...s, code: { ...s.code!, running: s.code!.head, restart: true } });
+  assert.match(html, />Restart due</);
+});
+
 test("an update that didn't finish offers Pull again, and no restart by itself", () => {
   const html = panelBody({ ...s, code: { ...s.code!, behind: 0, commits: [], restart: true, unfinished: "The last update didn't finish: npm install failed. Update again to finish it, before Outpost restarts." } });
   assert.match(html, /npm install failed/);

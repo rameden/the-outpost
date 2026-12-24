@@ -15,7 +15,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { InlineConfig, Plugin, ResolvedConfig } from "vite";
-import { build } from "../src/services/outposts/builds.service.ts";
+import { buildAsAsked } from "../src/services/outposts/builds.service.ts";
 import { headNow } from "../src/services/outposts/update.service.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -67,13 +67,10 @@ function compress(assets: string) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await build(ROOT, "page", {
-    next: process.argv.includes("--next"), ifStale: process.argv.includes("--if-stale"), commit: headNow(ROOT),
-    make: async (out) => {
-      console.log("🔨 Building mission control's page (ui/ → ui/dist)…");
-      const read = await buildInto(out);
-      compress(join(out, "assets"));
-      return read;
-    },
+  await buildAsAsked(ROOT, "page", process.argv, headNow(ROOT), async (out) => {
+    console.log("🔨 Building mission control's page (ui/ → ui/dist)…");
+    const read = await buildInto(out);
+    compress(join(out, "assets"));
+    return read;
   });
 }

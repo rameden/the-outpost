@@ -22,7 +22,7 @@
 // use it; it uses nothing of the camp.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 
 export type Part = "page" | "server";
@@ -43,6 +43,7 @@ export type BuildRecord = {
   inputs: Record<string, string>; // each file it was built from, by its path in the checkout → its SHA-256
   outputs: string[];              // the files the build is made of
   before: string[];               // the ones kept of the build before it
+  page?: string;                  // the server's: the page (buildId) a start last put it in place with
 };
 
 const strings = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === "string");
@@ -50,7 +51,7 @@ function recordIn(dir: string): BuildRecord | null {
   try {
     const r = JSON.parse(readFileSync(join(dir, RECORD), "utf8")) as Partial<BuildRecord>;
     if (!r.inputs || typeof r.inputs !== "object" || !strings(r.outputs)) return null;
-    return { commit: typeof r.commit === "string" ? r.commit : "", inputs: r.inputs, outputs: r.outputs, before: strings(r.before) ? r.before : [] };
+    return { commit: typeof r.commit === "string" ? r.commit : "", inputs: r.inputs, outputs: r.outputs, before: strings(r.before) ? r.before : [], ...(typeof r.page === "string" ? { page: r.page } : {}) };
   } catch { return null; }
 }
 
@@ -74,11 +75,21 @@ export function sourcesOf(root: string, read: Iterable<string>): string[] {
   return [...files].sort();
 }
 
-// A file changed since the build began may have been read before or after: it's recorded as
-// neither, so the build isn't taken for one of the code as it is now.
-function recordOf(root: string, read: Iterable<string>, since: number): Record<string, string> {
-  const changed = (file: string) => { try { return statSync(join(root, file)).mtimeMs >= since; } catch { return false; } };
-  return Object.fromEntries([...sourcesOf(root, read), ...PACKAGES].map((f) => [f, changed(f) ? "changed while it was being built" : hashOf(join(root, f))]));
+// What was in the files the builds here were made of, taken before the next one begins.
+const heldNow = (root: string, part: Part) => new Map(
+  [liveDir(root, part), nextDir(root, part)].flatMap((dir) => Object.keys(recordIn(dir)?.inputs ?? {})).concat(PACKAGES).map((f) => [f, hashOf(join(root, f))]));
+
+// A file changed while the build went on may have been read before or after: it's recorded as
+// neither, so the build isn't taken for one of the code as it is now. One the build before was made
+// of too is told by what it held as this one began; a new one, by a time of its own within the
+// build. (A date still to come, from a clock that was wrong, says nothing about that.)
+function recordOf(root: string, read: Iterable<string>, held: Map<string, string>, since: number): Record<string, string> {
+  const until = Date.now() + 1;
+  const written = (file: string) => { try { const at = statSync(join(root, file)).mtimeMs; return at >= since && at <= until; } catch { return false; } };
+  return Object.fromEntries([...sourcesOf(root, read), ...PACKAGES].map((f) => {
+    const now = hashOf(join(root, f)), was = held.get(f);
+    return [f, (was === undefined ? written(f) : was !== now) ? "changed while it was being built" : now];
+  }));
 }
 
 const isCurrent = (root: string, dir: string): boolean => {
@@ -107,6 +118,16 @@ export const buildId = (root: string, part: Part) => {
   return r ? createHash("sha256").update(JSON.stringify(r.inputs)).digest("hex") : "";
 };
 
+// Into place in one step. Where the folder it's served from is a link to another disk, a rename can't
+// reach it: a copy beside it first, then the rename.
+function moveIn(from: string, to: string): void {
+  try { return renameSync(from, to); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e; }
+  const beside = `${to}.${process.pid}.tmp`;
+  try { copyFileSync(from, beside); renameSync(beside, to); }
+  finally { rmSync(beside, { force: true }); }
+}
+
 // Move the build in `from` into the place it's served from (see the top).
 function settle(root: string, part: Part, from: string): void {
   const built = recordIn(from);
@@ -119,7 +140,7 @@ function settle(root: string, part: Part, from: string): void {
   const last = (f: string) => ENTRIES[part].indexOf(f);
   for (const file of [...built.outputs].sort((a, b) => last(a) - last(b))) {
     mkdirSync(dirname(join(live, file)), { recursive: true });
-    renameSync(join(from, file), join(live, file));
+    moveIn(join(from, file), join(live, file));
   }
   const keep = new Set([...built.outputs, ...before]);
   for (const file of was?.before ?? []) if (!keep.has(file)) rmSync(join(live, file), { force: true });
@@ -144,10 +165,30 @@ export function putInPlace(root: string, part: Part): void {
 // (true when it worked), and the new builds go in place only once all of them are there, so a page
 // is never put in front of a server it wasn't made with. "ready", or when a build failed: "before",
 // everything there is a build of before (run that, and say so), or "none", something has never been built.
-export function readyToStart(root: string, parts: Part[], make: (part: Part) => boolean): "ready" | "before" | "none" {
-  if (!parts.every((p) => isReady(root, p) || make(p))) return parts.every((p) => isBuilt(root, p)) ? "before" : "none";
+// `inUse`: others are running on what's in place, so it stays, and is what this start runs too:
+// "held" when it isn't of the code as it is now. (Something never built is made all the same.)
+export function readyToStart(root: string, parts: Part[], make: (part: Part) => boolean, inUse = false): "ready" | "held" | "before" | "none" {
+  const built = () => parts.every((p) => isBuilt(root, p));
+  if (inUse && built()) return parts.every((p) => isLive(root, p)) ? "ready" : "held";
+  if (!parts.every((p) => isReady(root, p) || make(p))) return built() ? "before" : "none";
   for (const p of parts) putInPlace(root, p);
+  if (parts.includes("server")) pair(root);
   return "ready";
+}
+
+// The page and the server in place are of the same code: noted, so it can be told when one of them
+// has been replaced alone since.
+function pair(root: string): void {
+  const dir = liveDir(root, "server"), r = recordIn(dir), page = buildId(root, "page");
+  if (r && r.page !== page) writeFileSync(join(dir, RECORD), JSON.stringify({ ...r, page } satisfies BuildRecord));
+}
+
+// Whether the page in place is known to be of other code than the server in place: one built since,
+// by a start from the source or by hand, with no new server to go with it.
+export function mixed(root: string): boolean {
+  const page = isLive(root, "page"), server = isLive(root, "server"), r = recordIn(liveDir(root, "server"));
+  if (!r || (page && server)) return false;
+  return r.page ? r.page !== buildId(root, "page") : page || server;
 }
 
 // What a build that was killed left behind.
@@ -175,14 +216,52 @@ export async function build(root: string, part: Part, o: { next: boolean; ifStal
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   try {
-    const since = Date.now();
+    const held = heldNow(root, part), since = Date.now();
     const read = await o.make(out);
     const outputs = filesIn(out).sort();
     const missing = ENTRIES[part].filter((f) => !outputs.includes(f));
     if (missing.length) throw new Error(`The build made no ${missing.join(" or ")}.`);
-    writeFileSync(join(out, RECORD), JSON.stringify({ commit: o.commit, inputs: recordOf(root, read, since), outputs, before: [] } satisfies BuildRecord));
+    writeFileSync(join(out, RECORD), JSON.stringify({ commit: o.commit, inputs: recordOf(root, read, held, since), outputs, before: [] } satisfies BuildRecord));
     rmSync(next, { recursive: true, force: true }); // of older code than this one
     if (o.next) renameSync(out, next); else settle(root, part, out);
     return true;
   } finally { rmSync(out, { recursive: true, force: true }); }
 }
+
+// How a build script that failed ends what it says, for whoever ran it to read back.
+const FAILED = "✗ It didn't build:";
+
+type Fault = { message?: string; text?: string; id?: string; loc?: { file?: string; line: number; column: number }; location?: { file: string; line: number; column: number } | null };
+
+// Why a build failed, a line for each error (four at most): the file, the line and what's wrong
+// there. Vite's and esbuild's errors each say it their own way; anything else is its message.
+export function whyItFailed(root: string, e: unknown): string {
+  const all = (e as { errors?: Fault[] } | null)?.errors;
+  const faults: Fault[] = Array.isArray(all) && all.length ? all : [{ message: e instanceof Error ? e.message : String(e) }];
+  const under = [...new Set([root, existsSync(root) ? realpathSync(root) : root])].map((r) => `${r}/`);
+  const short = (s: string) => under.reduce((t, r) => t.replaceAll(r, ""), s);
+  const lines = faults.map((f) => {
+    const drawn = (f.text ?? f.message ?? "").replace(/\x1b\[[\d;]*m/g, "");
+    const text = short(drawn).split("\n").map((l) => l.trim()).find(Boolean)?.replace(/^\[[^\]]*\] ?/, "") || "it didn't say why";
+    // (Vite gives a syntax error's place only in the picture it draws of it: "[ ui/src/x.tsx:2:11 ]".)
+    const at = f.location ? `${f.location.file}:${f.location.line}:${f.location.column + 1}`
+      : f.loc?.file || (f.loc && f.id) ? short(`${f.loc!.file || f.id}:${f.loc!.line}:${f.loc!.column + 1}`)
+      : /\[ (\S.*:\d+:\d+) \]/.exec(short(drawn))?.[1] ?? "";
+    return !at || text.startsWith(at) ? text : `${at}: ${text}`;
+  });
+  return [...lines.slice(0, 4), ...(lines.length > 4 ? [`and ${lines.length - 4} more`] : [])].join("\n");
+}
+
+// What a build script does: build as its flags say (--next, --if-stale), and when that fails say why
+// last, with a stack trace before it only where the fault may be the script's own.
+export async function buildAsAsked(root: string, part: Part, flags: string[], commit: string, make: (out: string) => Promise<Iterable<string>>): Promise<void> {
+  try { await build(root, part, { next: flags.includes("--next"), ifStale: flags.includes("--if-stale"), commit, make }); }
+  catch (e) {
+    if (!Array.isArray((e as { errors?: unknown } | null)?.errors)) console.error(e);
+    console.error(`${FAILED}\n${whyItFailed(root, e)}`);
+    process.exitCode = 1;
+  }
+}
+
+// The reason in what a build script said, "" if it didn't get as far as giving one.
+export const reasonIn = (said: string) => { const at = said.lastIndexOf(FAILED); return at < 0 ? "" : said.slice(at + FAILED.length).trim(); };

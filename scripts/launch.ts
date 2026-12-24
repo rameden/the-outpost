@@ -595,8 +595,9 @@ export function startHub({
 
   // Every outpost it started is stopped, and every one it was starting: those not begun yet are
   // refused (begin's goOn), those begun are stopped with the rest. A branch being got ready is ended,
-  // and waited on for a few seconds (git finishes what it's putting in place), never for longer: the
-  // desktop app and a job both kill a chart that takes too long (desktop/main.ts's STOP_WAIT).
+  // and waited on for a few seconds (git finishes what it's putting in place), never for longer: a job
+  // kills a chart that takes too long, and the desktop app waits only so long before it quits without it
+  // (desktop/main.ts's STOP_WAIT).
   const close = async () => {
     closing = true;
     ending.abort();
@@ -794,17 +795,19 @@ async function main(args: string[]) {
   const taken = outposts().find((o) => o.port === port);
   if (taken) throw new Error(`Port ${port} is Outpost ${taken.name}'s. Set HUB_PORT to another.`);
   const mode: RunMode = args.includes("--dev") ? "dev" : args.includes("--prod") ? "prod" : "src";
-  const unbuilt = !prepareBuilds(mode); // the page, and for --prod the server: built when they aren't from the code here now
+  const inUse = `Port ${port} is taken: the star chart may already be up at http://localhost:${port}/. Or set HUB_PORT to another.`;
+  if (await listening(port)) throw new Error(inUse); // before the builds: a chart that's up is on the ones in place
+  const unbuilt = prepareBuilds(mode) === "before"; // the page, and for --prod the server: built when they aren't from the code here now
   // Kept by whoever started it: a terminal, a job, or the desktop app while that app lives (keptHub).
   const { hub } = keptHub(args, process.env, { port, mode, unbuilt });
   let url: string;
   try { url = await hub.listen(); }
   catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") throw new Error(`Port ${port} is taken: the star chart may already be up at http://localhost:${port}/. Or set HUB_PORT to another.`);
+    if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") throw new Error(inUse);
     throw e;
   }
   // Where it is, for the outposts it didn't start (HUB_PORT may be anything): their crews' browsers are kept out of it.
-  openDoor({ port, what: "chart" });
+  openDoor({ port, what: "chart", root: ROOT }); // (and which checkout's, for a start of one outpost beside it: prepareBuilds)
   // Not opened for you, in a terminal: the address printed is a sign-in link, for you to open.
   // Anywhere else what's printed is a log (a job's, the desktop app's), and a code would sit in it.
   const opens = !args.includes("--no-open");
