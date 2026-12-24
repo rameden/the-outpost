@@ -20,10 +20,18 @@
 // port as it opens (a tunnel started by hand), which it uses as it is. With the chart not answering
 // it shows the waiting window, with what ssh said went wrong under its line, until it does; then
 // says the chart was loaded from off world (there and in the chart window's title) and opens it.
+// The chart on the port is asked which it is first: this checkout's own is never opened as another
+// machine's, nor another's as this one's (with remote mode off, through a tunnel started by hand).
+// The waiting window says what has the port instead, until it lets go or remote mode is switched.
 // A chart that isn't the app's (remote or already up) is watched while its windows are open: when
 // its port goes and comes back (the tunnel dropped and was made again), the windows whose page
 // didn't load meanwhile are loaded again. Quitting leaves such a chart alone, as it always has;
 // the only thing it stops is the app's own tunnel.
+//
+// Another machine's pages have a session of their own (sessions.ts): through the tunnel they have
+// the same addresses as this machine's, so in one session each would find what the other stored
+// (its sign-in key, its calendar, your page settings). Which one is settled when the chart is
+// opened, no page's window opens before that, and a window a page opens has that page's.
 //
 // This same file is what Outpost.app runs, the app you open from Finder (npm run app:build): its
 // loader (loader.ts) finds the checkout and loads this from it. Nothing has a terminal then, so
@@ -39,14 +47,15 @@
 // page that crashes or hangs), theme.ts (the title bar's light or dark), dockicon.ts (the Dock's
 // icon for the window in front),
 // starting.ts (the page to look at while the chart starts), remote.ts (remote mode: whether to start
-// the chart, wait for it or open it), built.ts (whether this file is behind the checkout it was
-// built from, which is looked at first: see catchUp), shellpath.ts and log.ts.
+// the chart, wait for it or open it), sessions.ts (whose storage a window has), built.ts (whether
+// this file is behind the checkout it was built from, which is looked at first: see catchUp),
+// shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type WebContents } from "electron";
+import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type Session, type WebContents } from "electron";
 import { argsAgain, behindLine, behindOf, BUILD_WAIT, BUILT_FROM, REBUILT_FLAG } from "./built.ts";
 import { STARTED_BY } from "./checkout.ts";
 import { contextTemplate } from "./contextmenu.ts";
@@ -61,7 +70,8 @@ import { CHART_KEY_FILE, CHART_PROOF, chartKeyIn, chartLinkIn, quitWarning, stop
 import { askWithKey } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
 import { afterGone, goneLine, KEEPS_GOING, NOT_ANSWERING } from "./recover.ts";
-import { afterCheck, afterToggle, chartPlan, forwardFailed, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorld, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Remote } from "./remote.ts";
+import { afterCheck, afterToggle, chartPlan, forwardFailed, heldBy, LOCAL, OFF_WORLD, OFF_WORLD_CHANNEL, offWorldTitle, readRemote, remoteText, retryAfter, SSH, STAYED_UP, troubleLine, tunnelArgs, waitingLine, wantsTunnel, WAIT_EVERY, WATCH_EVERY, type ChartPlan, type Found, type Remote } from "./remote.ts";
+import { chartIdOf, keeperText, ownPartition, partitionFolder, settle, sideOf, whoseChart, type KeeperFile } from "./sessions.ts";
 import { loginPath } from "./shellpath.ts";
 import { blankWent, chartAddressIn, navigate, permitted, popup, signInHash } from "./windows.ts";
 
@@ -99,7 +109,11 @@ const REDRAWN_WAIT = 1_000;  // a maximized window whose page doesn't say it has
 
 app.setName("Outpost");
 
-// The windows. All share the default session, so a sign-in lasts from one run to the next.
+// The windows. The chart's and the outposts' share one session, kept on disk so a sign-in lasts
+// from one run to the next: this machine's or another's (settleSession); null until that's settled,
+// and none opens before it is. A page that isn't an outpost's (the waiting window, the find bar,
+// the Dock's icon) stores nothing and has the default.
+let pagesSession: Session | null = null;
 let chartUrl = "";
 let chartWin: BrowserWindow | null = null;
 const outpostWins = new Map<number, BrowserWindow>(); // by port
@@ -111,6 +125,10 @@ let remote: Remote = LOCAL;
 let waitWin: BrowserWindow | null = null;
 // The chart open now came through remote mode: another machine's, until the app starts again.
 let fromAfar = false;
+// What was found on the port when that chart was opened there (null: none yet, or the app started
+// it), and whether it's answering still (watchChart).
+let openedOn: Found | null = null;
+let chartAnswers = true;
 // The app's own tunnel in remote mode (remote.ts): the ssh while it runs, whether it's to be kept
 // up, how many times running it has gone, the start waiting to happen, and the last thing ssh said
 // went wrong, said plainly for the waiting window.
@@ -154,7 +172,7 @@ function watchThemes() {
 
 // Each page asks, as it opens, whether it's another machine's (remote.ts, OFF_WORLD_CHANNEL).
 function answerOffWorld() {
-  ipcMain.on(OFF_WORLD_CHANNEL, (e) => { e.returnValue = offWorld(remote, !!chart); });
+  ipcMain.on(OFF_WORLD_CHANNEL, (e) => { e.returnValue = fromAfar; });
 }
 
 // ---------- The Dock's icon (dockicon.ts) ----------
@@ -269,12 +287,14 @@ function savePlaces() {
 }
 
 // A file of the app's own written whole or not at all, so one cut short is never left to be read.
-function keep(file: string, text: string, what: string) {
+// True when it was written.
+function keep(file: string, text: string, what: string): boolean {
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(`${file}.tmp`, text);
     renameSync(`${file}.tmp`, file);
-  } catch (e) { note(`Couldn't keep ${what} (${file}): ${e instanceof Error ? e.message : String(e)}`); }
+    return true;
+  } catch (e) { note(`Couldn't keep ${what} (${file}): ${e instanceof Error ? e.message : String(e)}`); return false; }
 }
 
 // ---------- Remote mode (remote.ts) ----------
@@ -286,43 +306,106 @@ function loadRemote() {
   try { remote = readRemote(readFileSync(remoteFile(), "utf8")); } catch { /* none kept: off */ }
 }
 
-// Outpost → Star Chart on Another Machine. Turned off while waiting, the wait ends and the chart is
-// started here (waitForChart). Turned on with the app's own chart running, or off with the windows
-// on another machine's chart, it changes nothing until the app starts again, so the box says so
-// and offers to restart now (remote.ts afterToggle).
+// Outpost → Star Chart on Another Machine. While waiting, the wait goes on by the new setting
+// (findChart). Turned on with this machine's chart open, or off with the windows on another
+// machine's chart, it changes nothing until the app starts again, so the box says so and offers to
+// restart now (remote.ts afterToggle). Turned on again with another machine's chart still open and
+// its tunnel gone meanwhile, the tunnel is started again.
 function toggleRemote() {
   remote = { ...remote, on: !remote.on };
   keep(remoteFile(), remoteText(remote), "remote mode");
   log?.say(`Remote mode turned ${remote.on ? "on" : "off"}.`);
   setMenus();
-  const box = afterToggle(remote, { waiting: !!waitWin && !waitWin.isDestroyed(), ownChart: !!chart, fromAfar });
-  if (box && dialog.showMessageBoxSync({ type: "info", title: "Outpost", ...box, buttons: ["Restart Now", "Later"], defaultId: 0, cancelId: 1 }) === 0) void restart();
+  if (fromAfar && wantsTunnel(remote, chartAnswers)) keepTunnel();
+  const box = afterToggle(remote, { waiting: !!waitWin && !waitWin.isDestroyed(), ownChart: !!chart, fromAfar, open: openedOn, ownTunnel: tunnelWanted });
+  if (box && dialog.showMessageBoxSync({ type: "info", title: "Outpost", message: box.message, detail: box.detail, buttons: ["Restart Now", "Later"], defaultId: box.restart ? 0 : 1, cancelId: 1 }) === 0) void restart();
 }
 
-// Remote mode with the chart not answering: the tunnel started (given its alias), and the waiting
-// window until the chart answers, or until remote mode is turned off (then the tunnel is stopped
-// and the chart started here after all).
-async function waitForChart(): Promise<Exclude<ChartPlan, "wait">> {
-  log?.say(`Remote mode: nothing answers on port ${HUB} yet, so ${remote.tunnel ? `starting the tunnel (ssh ${remote.tunnel}) and ` : ""}waiting for the star chart${remote.machine ? ` on ${remote.machine}` : ""}.`);
-  waitWin = startingWindow(waitingLine(remote));
-  if (wantsTunnel(remote, false)) keepTunnel();
+// ---------- Whose storage the windows have (sessions.ts) ----------
+
+const sessionsFile = () => join(app.getPath("userData"), "sessions.json");
+
+// Called as soon as the chart is up and it's known whose it is, before any page's window opens. The
+// first time, the side that's open keeps the default session and what's in it, and that's written down.
+function settleSession() {
+  const side = sideOf(fromAfar, remote);
+  const own = ownPartition(side);
+  let file: KeeperFile;
+  try { file = { text: readFileSync(sessionsFile(), "utf8") }; }
+  catch (e) { file = (e as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable"; }
+  const { partition: settled, keep: write, unsaid } = settle(side, file, existsSync(join(app.getPath("userData"), ...partitionFolder(own))));
+  const partition = write && !keep(sessionsFile(), keeperText(side), "which side has the default session") ? own : settled;
+  if (unsaid) note(`${sessionsFile()} doesn't say whose the default session is, so these pages have one of their own. If the default was theirs, write ${JSON.stringify({ default: side })} in it and start Outpost again.`);
+  pagesSession = partition ? session.fromPartition(partition) : session.defaultSession;
+  log?.say(`Pages are kept in ${partition ? `a session of their own (${partition})` : "the default session"}.`);
+  if (partition) {
+    asks(pagesSession);
+    shareWords(pagesSession).catch((e) => note(`Couldn't share the spell-checker's words: ${e instanceof Error ? e.message : String(e)}`));
+  }
+}
+
+// What a page may ask for (windows.ts, permitted), the microphone among them. Set on each session.
+function asks(of: Session) {
+  of.setPermissionRequestHandler((_wc, permission, answer, details) =>
+    answer(permitted(permission, details.requestingUrl, "mediaTypes" in details ? details.mediaTypes ?? [] : [])));
+  of.setPermissionCheckHandler((_wc, permission, origin, details) =>
+    permitted(permission, origin, details.mediaType ? [details.mediaType] : []));
+}
+
+// The words you've taught the spell-checker are yours, not a machine's: one learnt anywhere goes
+// into the default session too (rightClicks), and from there into the others as they open. macOS
+// keeps them itself, for every session.
+async function shareWords(to: Session) {
+  if (process.platform === "darwin") return;
+  const [all, has] = await Promise.all([session.defaultSession.listWordsInSpellCheckerDictionary(), to.listWordsInSpellCheckerDictionary()]);
+  for (const word of all) if (!has.includes(word)) to.addWordToSpellCheckerDictionary(word);
+}
+
+// ---------- Finding the chart, and waiting for it ----------
+
+// The chart to open, or that there's none and one is to be started here (remote.ts chartPlan), and
+// whether it's another machine's. Until there's an answer, the waiting window: in remote mode while
+// nothing answers (the tunnel started, given its alias), and in either while something else has the
+// port. It goes by the setting as it was when the port was looked at: switched during the look, or
+// while the window says goodbye, it looks again.
+async function findChart(): Promise<{ plan: Exclude<ChartPlan, "wait">; found: Found; afar: boolean }> {
+  let before: string | null = null; // what was being waited for at the last look
   try {
     for (;;) {
-      await new Promise((done) => setTimeout(done, WAIT_EVERY));
-      if (!remote.on) { // turned off: as if the app had opened without it, once the tunnel has let go of the ports
-        await stopTunnel();
-        return chartPlan(remote, await chartUp()) === "open" ? "open" : "start";
+      if (!remote.on) await stopTunnel(); // turned off while waiting: it lets go of the ports first
+      const r = remote;
+      const found = await lookAtPort();
+      if (remote.on !== r.on) continue;
+      const plan = chartPlan(r, found);
+      if (plan === "wait") {
+        const held = heldBy(r, found, HUB);
+        const line = held?.line ?? waitingLine(r);
+        if (held) { trouble = held.detail; void stopTunnel(); } // (a tunnel could only fail while the port is held)
+        else if (before !== line) trouble = ""; // (not at each look: ssh's own complaint stays)
+        if (!waitWin) waitWin = startingWindow(line);
+        if (before !== line + (held?.detail ?? "")) {
+          log?.say(held ? `${held.line} ${held.detail}` : `Remote mode: nothing answers on port ${HUB} yet, so ${r.tunnel ? `starting the tunnel (ssh ${r.tunnel}) and ` : ""}waiting for the star chart${r.machine ? ` on ${r.machine}` : ""}.`);
+          say(line);
+        }
+        before = line + (held?.detail ?? "");
+        if (!held && wantsTunnel(r, false)) keepTunnel();
+        await new Promise((done) => setTimeout(done, WAIT_EVERY));
+        continue;
       }
-      const plan = chartPlan(remote, await chartUp());
-      if (plan === "wait") continue;
-      trouble = "";
-      say(OFF_WORLD);
-      await new Promise((done) => setTimeout(done, HANDOVER_WAIT));
-      return plan;
+      if (r.on && waitWin) {
+        trouble = "";
+        say(OFF_WORLD);
+        before = null;
+        await new Promise((done) => setTimeout(done, HANDOVER_WAIT));
+        if (remote.on !== r.on) continue; // so that chart isn't opened as this machine's
+      }
+      return { plan, found, afar: r.on };
     }
   } finally {
-    if (!waitWin.isDestroyed()) waitWin.destroy();
+    // Its window goes once the next one is there: off macOS the app quits when it has none.
+    const last = waitWin;
     waitWin = null;
+    if (last && !last.isDestroyed()) app.once("browser-window-created", () => setImmediate(() => { if (!last.isDestroyed()) last.destroy(); }));
   }
 }
 
@@ -386,20 +469,25 @@ function stopTunnel(): Promise<void> {
 
 // A chart that isn't the app's, watched while the app is open. (The app's own chart is a child of
 // it: when that goes, the app closes.) Nothing is ever started here when it goes.
+// Whose chart it is counts here too: one that isn't the kind these windows were opened on (the
+// tunnel gone and this machine's own chart on the port, or the other way round) is no more theirs
+// than none, and nothing is loaded from it.
 function watchChart() {
-  let up = true;
   let looking = false;
   setInterval(() => {
     if (chart || looking) return;
     looking = true;
-    void answers(HUB).then((now) => {
+    void lookAtPort().then((found) => {
       looking = false;
-      const change = afterCheck(up, now);
-      up = now;
+      const now = chartPlan({ on: fromAfar }, found) === "open";
+      const change = afterCheck(chartAnswers, now);
+      chartAnswers = now;
       if (change === "lost") {
-        log?.say(`The star chart on port ${HUB} stopped answering${remote.on ? " (remote mode: the tunnel is down?)" : ""}. Nothing is started here; its windows are loaded again when it's back.`);
-        // A tunnel started by hand that has gone: the app keeps its own up from here.
-        if (wantsTunnel(remote, false)) keepTunnel();
+        const other = found === "ours" ? "This machine's own star chart" : found === "theirs" ? "A star chart that isn't this checkout's" : null;
+        log?.say(`${other ? `${other} has port ${HUB} now, not the one these windows are on` : `The star chart on port ${HUB} stopped answering${remote.on ? " (remote mode: the tunnel is down?)" : ""}`}. Nothing is started here; its windows are loaded again when it's back.`);
+        // A tunnel started by hand that has gone: the app keeps its own up from here. Not when remote
+        // mode was turned on since: these windows are this machine's until the app starts again.
+        if (fromAfar && wantsTunnel(remote, false)) keepTunnel();
       }
       if (change === "back") {
         const again = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && unloaded.has(w.webContents.id));
@@ -430,9 +518,10 @@ function tracksLoads(contents: WebContents) {
 // window shows it), and made visible once its page has drawn itself at its new size. Shown first and
 // maximized after, macOS zooms it out with its page stretched until the page catches up, and a
 // launch's mark slides and swells before it bursts. Its ordinary size is kept for when it's restored.
-function placedWindow(kept: Place | undefined, fresh: Size, keep: (p: Place) => void, shown?: () => void): BrowserWindow {
+// `pages` is whose storage its page has (settleSession): asked for each time, so none is opened without.
+function placedWindow(pages: Session, kept: Place | undefined, fresh: Size, keep: (p: Place) => void, shown?: () => void): BrowserWindow {
   const { maximized, ...bounds } = placeFor(kept, screen.getAllDisplays().map((d) => d.workArea), fresh);
-  const win = new BrowserWindow({ ...bounds, show: false, icon: ICON, webPreferences: SAFE });
+  const win = new BrowserWindow({ ...bounds, show: false, icon: ICON, webPreferences: { ...SAFE, session: pages } });
   let drawn = false;
   const reveal = () => {
     if (drawn || win.isDestroyed()) return;
@@ -474,14 +563,15 @@ const redrawnAt = (width: number) =>
 
 // ---------- The windows ----------
 
+// (Nothing to open until the chart is up and its session settled: until then there's a window that says so.)
 function openChart() {
-  if (!chartUrl) return;
+  if (!chartUrl || !pagesSession) return;
   if (chartWin && !chartWin.isDestroyed()) { show(chartWin); return; }
-  chartWin = placedWindow(places.chart, { width: 1100, height: 800 }, (p) => { places.chart = p; });
+  chartWin = placedWindow(pagesSession, places.chart, { width: 1100, height: 800 }, (p) => { places.chart = p; });
   guard(chartWin.webContents, HUB);
   // Another machine's chart says so in its title bar: the chart's own title, then "Star Chart loaded from off world".
   chartWin.on("page-title-updated", (e, title) => {
-    if (!offWorld(remote, !!chart)) return;
+    if (!fromAfar) return;
     e.preventDefault();
     chartWin?.setTitle(offWorldTitle(title));
   });
@@ -503,7 +593,8 @@ function openOutpost(port: number, url: string, shown?: () => void) {
     shown?.();
     return;
   }
-  const win = placedWindow(places.outposts[port], { width: 1400, height: 900 }, (p) => { places.outposts[port] = p; }, shown);
+  if (!pagesSession) return; // (only a page asks, and none is open before it's settled)
+  const win = placedWindow(pagesSession, places.outposts[port], { width: 1400, height: 900 }, (p) => { places.outposts[port] = p; }, shown);
   outpostWins.set(port, win);
   guard(win.webContents, port);
   win.on("closed", () => { if (outpostWins.get(port) === win) outpostWins.delete(port); relist(); dockAfterClose(); });
@@ -519,7 +610,7 @@ function rightClicks(contents: WebContents) {
   contents.on("context-menu", (_ev, at) => {
     const items = contextTemplate(at, {
       replace: (word) => contents.replaceMisspelling(word),
-      learn: (word) => contents.session.addWordToSpellCheckerDictionary(word),
+      learn: (word) => { for (const s of new Set([contents.session, session.defaultSession])) s.addWordToSpellCheckerDictionary(word); },
       copyLink: (url) => clipboard.writeText(url),
     });
     const win = BrowserWindow.fromWebContents(contents);
@@ -758,7 +849,7 @@ function watchBlank(win: BrowserWindow, openerPort: number) {
     done = true;
     prevent?.();
     if (v.act === "child") {
-      const shown = new BrowserWindow({ width: 1100, height: 800, icon: ICON, webPreferences: SAFE });
+      const shown = new BrowserWindow({ width: 1100, height: 800, icon: ICON, webPreferences: { ...SAFE, session: win.webContents.session } });
       guard(shown.webContents, openerPort);
       void shown.loadURL(to);
     } else if (v.act === "browser") external(v.url);
@@ -796,20 +887,21 @@ const listening = (port: number) => new Promise<boolean>((done) => {
   sock.once("error", () => done(false));
 });
 
-// Whether the chart answers on its port: a page back, of any kind. In remote mode a port that
-// takes a connection isn't enough, since the tunnel holds this machine's end of it even when
-// nothing answers at the other (that machine's chart not running, or the machine gone quiet and
-// the tunnel not yet given up on it).
-const answers = async (port: number) => {
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(ANSWER_WAIT) });
-    void res.body?.cancel();
-    return true;
-  } catch { return false; }
+// What the chart's port answers with, of any kind, or null when nothing does. A port that takes a
+// connection isn't enough: a tunnel holds this machine's end of it even when nothing answers at
+// the other (that machine's chart not running, or the machine gone quiet and the tunnel not yet
+// given up on it).
+const pageAt = async (port: number): Promise<string | null> => {
+  try { return await (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(ANSWER_WAIT) })).text(); }
+  catch { return null; }
 };
-// Whether the chart is up: answering, in remote mode; otherwise anything on its port, which would
-// keep one started here from taking it.
-const chartUp = () => (remote.on ? answers(HUB) : listening(HUB));
+// What's on the chart's port now, and whose (remote.ts Found; sessions.ts whoseChart). This
+// checkout's key is read after the answer: a chart writes its key down before it's up.
+async function lookAtPort(): Promise<Found> {
+  const page = await pageAt(HUB);
+  if (page === null) return await listening(HUB) ? "mute" : "nothing";
+  return whoseChart(page, chartIdHere());
+}
 
 // Opened from Finder, the app takes your login shell's PATH before it runs anything of the
 // checkout's (the build, the chart): once, and what it took is noted.
@@ -924,6 +1016,14 @@ function chartKeyHere(): string | null {
   try { return chartKeyIn(readFileSync(join(ROOT, ...CHART_KEY_FILE), "utf8")); } catch { return null; }
 }
 
+// The id of this checkout's own chart (sessions.ts whoseChart): null when it has never had one,
+// undefined when its key is there and can't be read.
+function chartIdHere(): string | null | undefined {
+  const key = chartKeyHere();
+  if (key) return chartIdOf(key);
+  return existsSync(join(ROOT, ...CHART_KEY_FILE)) ? undefined : null;
+}
+
 // A one-time sign-in link for the chart's window, asked of the chart with a proof of its key (never
 // the key: whatever has the port may not be the chart; src/utils/keyedask.ts): its page comes
 // with nothing to ask with, and a window has no other way to be handed a link. Never asked of
@@ -1014,10 +1114,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("web-contents-created", (_e, contents) => { rightClicks(contents); recovers(contents); tracksLoads(contents); });
 
   void app.whenReady().then(async () => {
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, answer, details) =>
-      answer(permitted(permission, details.requestingUrl, "mediaTypes" in details ? details.mediaTypes ?? [] : [])));
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, origin, details) =>
-      permitted(permission, origin, details.mediaType ? [details.mediaType] : []));
+    asks(session.defaultSession);
     log = openLog(app.getPath("userData"));
     log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
     if (await catchUp()) return;
@@ -1033,13 +1130,15 @@ if (!app.requestSingleInstanceLock()) {
     setMenus();
     app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
 
-    // Up already: opened. Not up: started here, or in remote mode waited for (remote.ts).
-    let plan = chartPlan(remote, await chartUp());
-    if (plan === "wait") plan = await waitForChart();
+    // Up already: opened, its session settled with it, before anything else is waited for. Not up:
+    // started here, or in remote mode waited for (findChart).
+    const { plan, found, afar } = await findChart();
     if (plan === "open") {
       chartUrl = `http://localhost:${HUB}/`;
-      fromAfar = remote.on;
-      log.say(remote.on
+      fromAfar = afar;
+      openedOn = found;
+      settleSession();
+      log.say(afar
         ? `Remote mode: the star chart${remote.machine ? ` on ${remote.machine}` : ""} answers on port ${HUB}.`
         : `The star chart was already up on port ${HUB}, so what it prints is wherever it was started, not here.`);
     } else {
@@ -1053,6 +1152,7 @@ if (!app.requestSingleInstanceLock()) {
         app.quit();
         return;
       }
+      settleSession();
       wait.destroy();
     }
     openChart();
