@@ -3,7 +3,7 @@
 // change a part in the catalog, then run the script, so the two stay one design. Each part draws with the
 // pc-* classes in styles/parts.css and the tokens in styles/tokens.css and palettes.css, so it follows
 // data-theme and data-palette with no props. What the catalog doesn't have yet: notes/parts-catalog-plan.md.
-// Catalog version 1797555361-fba0.
+// Catalog version 1798151214-079e.
 
 import * as React from "react";
 import { cx } from "../utils/format.ts";
@@ -4725,6 +4725,10 @@ export interface CrewBarMember {
   effort: string;
   /** The model was changed from the crew default: an accent dot before it. */
   custom?: boolean;
+  /** Their crew badges, after the level on a card: how many, the newest one's drawing (paths in a 24-unit box), and what hovering says. */
+  badges?: { count: number; mark?: React.ReactNode; label?: string };
+  /** A badge of theirs hasn't been seen yet: a small accent dot on the ring. */
+  fresh?: boolean;
   /** Paths in a 24-unit box for the ring, as on Avatar. */
   mark?: React.ReactNode;
   /** Anything else for the ring, such as an img, as on Avatar. */
@@ -4760,7 +4764,7 @@ export interface CrewBarProps {
 
 const CREW_SAYS = (m: CrewBarMember) => m.status === "active" ? (m.line || "Working…") : m.status === "waiting" ? (m.line || "Waiting for your OK") : (m.line || "At camp");
 
-/** The crew across the top: a slim strip of names, or cards with level, model and what each is doing, and the Crew rail that folds it. */
+/** The crew across the top: a slim strip of names, or cards with level, badges, model and what each is doing, and the Crew rail that folds it. */
 export function CrewBar({ members, opened = false, onToggle, onOpen, onPickModel, pickerFor, onAdd, label = "Crew" }: CrewBarProps) {
   const out = members.filter(m => m.status !== "idle").length;
   const word = label.toLowerCase();
@@ -4774,12 +4778,17 @@ export function CrewBar({ members, opened = false, onToggle, onOpen, onPickModel
               const says = CREW_SAYS(m);
               const lv = `Lv ${m.level}`;
               return (
-                <div key={m.id} className={cx("pc-crewbar__member", m.className)} data-crew={m.crew} data-status={m.status}>
+                <div key={m.id} className={cx("pc-crewbar__member", m.className)} data-crew={m.crew} data-status={m.status} data-fresh={m.fresh || undefined}>
                   <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} className={m.className} over={m.over} />
                   <div className="pc-crewbar__main">
                     <div className="pc-crewbar__name">
                       <span>{m.name}</span>{m.count}
-                      <span className="pc-crewbar__level">{lv}</span>{opened && m.tools}
+                      <span className="pc-crewbar__level">{lv}</span>
+                      {m.badges && m.badges.count > 0 && (
+                        <span className="pc-crewbar__badges" title={m.badges.label}>
+                          {m.badges.mark && <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{m.badges.mark}</svg>}{m.badges.count}
+                        </span>
+                      )}{opened && m.tools}
                     </div>
                     <button type="button" className={cx("pc-crewbar__model", m.custom && "pc-crewbar__model--custom")}
                       title={m.custom ? "Custom model (click to change)" : "Change model"} aria-label={`${m.name}'s model, ${m.model} · ${m.effort}: change it`}
@@ -7235,5 +7244,101 @@ export function TicketCard({ no, title, state, tone = "todo", facts = [], href, 
         </footer>
       )}
     </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-109 Crew badge
+// ---------------------------------------------------------------------------
+
+/** The drawings of the crew's ten badges, by badge id (src/shared/crewbadges.ts): paths in a 24-unit box, drawn like the crew's marks. */
+export const CREW_BADGE_MARKS: Record<string, React.ReactNode> = {
+  first: <><path d="M7 21 V3.5" /><path d="M7 4.5 H18 L15.2 8.2 L18 12 H7" /></>,
+  veteran: <><path d="M5 8.5 L12 4.5 L19 8.5" /><path d="M5 14 L12 10 L19 14" /><path d="M5 19.5 L12 15.5 L19 19.5" /></>,
+  roll: <><path d="M12.4 3 C12.8 6.6 17.5 8.8 17.5 14 A5.5 5.5 0 0 1 6.5 14 C6.5 11.6 7.7 10.2 8.9 8.6 C9.6 10 10.4 10.6 11.2 10.6 C11.2 8 11.4 5.2 12.4 3 Z" /><path d="M12 20.5 A2.6 2.6 0 0 1 9.4 17.9 C9.4 16.4 11 15.8 12 14 C13 15.8 14.6 16.4 14.6 17.9 A2.6 2.6 0 0 1 12 20.5 Z" /></>,
+  secondwind: <><path d="M19.5 12 A7.5 7.5 0 1 1 16.6 6.1" /><path d="M17.4 2.6 V6.6 H13.4" /></>,
+  longmarch: <><path d="M6.5 3.5 H17.5 M6.5 20.5 H17.5" /><path d="M8 3.5 C8 8.5 12 10 12 12 C12 14 8 15.5 8 20.5" /><path d="M16 3.5 C16 8.5 12 10 12 12 C12 14 16 15.5 16 20.5" /></>,
+  nightwatch: <><path d="M19 14.2 A7.6 7.6 0 1 1 9.8 5 A6 6 0 0 0 19 14.2 Z" /><path d="M17.2 3.6 V7.4 M15.3 5.5 H19.1" /></>,
+  travelled: <><path d="M12 21 C8.2 16.8 6 13.8 6 10.5 A6 6 0 0 1 18 10.5 C18 13.8 15.8 16.8 12 21 Z" /><circle cx="12" cy="10.4" r="2.2" /></>,
+  bythebook: <><path d="M12 6.8 C10 5.2 7 4.7 3.8 5.2 V18.4 C7 17.9 10 18.4 12 20 C14 18.4 17 17.9 20.2 18.4 V5.2 C17 4.7 14 5.2 12 6.8 Z" /><path d="M12 6.8 V20" /></>,
+  favourite: <><path d="M12 20 C6.2 15.6 3.5 12.6 3.5 9.2 A4.3 4.3 0 0 1 12 7.4 A4.3 4.3 0 0 1 20.5 9.2 C20.5 12.6 17.8 15.6 12 20 Z" /></>,
+  company: <><circle cx="12" cy="6" r="2.6" /><circle cx="6" cy="12.5" r="2.6" /><circle cx="18" cy="12.5" r="2.6" /><circle cx="12" cy="19" r="2.6" /></>,
+};
+
+/** A step as it's written after a badge's name: "II". Nothing for a badge with one step, or one not earned yet. */
+export const crewBadgeStep = (step: number, steps: number): string => (steps > 1 && step > 0 ? ["I", "II", "III"][step - 1] ?? String(step) : "");
+
+export interface CrewBadgeProps {
+  /** Its name with its step, read out and shown on hover: "Veteran II". */
+  label: string;
+  /** Paths in a 24-unit box: the badge's drawing. */
+  mark: React.ReactNode;
+  /** The step earned so far. 0: not earned yet, drawn as a dashed outline. Default 1. */
+  step?: number;
+  /** How many steps the badge has, 1 to 3: more than one shows a pip for each under the medallion. Default 1. */
+  steps?: number;
+  /** 16 beside a level (no pips), 28 on a shelf (default), 40 on its own. */
+  size?: 16 | 28 | 40;
+}
+
+/** A crew badge: a line drawing in a round medallion, with a pip for each step earned. Earned once, kept for good. */
+export function CrewBadge({ label, mark, step = 1, steps = 1, size = 28 }: CrewBadgeProps) {
+  return (
+    <span className={cx("pc-crewbadge", size !== 28 && "pc-crewbadge--" + size, step < 1 && "pc-crewbadge--unearned")} role="img" aria-label={label} title={label}>
+      <span className="pc-crewbadge__medal"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{mark}</svg></span>
+      {steps > 1 && size !== 16 && (
+        <span className="pc-crewbadge__pips" aria-hidden="true">
+          {Array.from({ length: steps }, (_, i) => <i key={i} data-on={i < step || undefined} />)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PC-110 Crew badge shelf
+// ---------------------------------------------------------------------------
+
+export interface CrewBadgeShelfItem {
+  id: string;
+  /** Its name, as the theme pack has it: "Veteran". The step is written after it. */
+  name: string;
+  /** Paths in a 24-unit box. */
+  mark: React.ReactNode;
+  /** The step earned so far (0: not yet), and how many the badge has. */
+  step: number;
+  steps: number;
+  /** Under the name: when it was earned ("Since 2 Nov"), or how far along the next step is ("32 of 100"). */
+  note?: React.ReactNode;
+  /** How it's earned, in a sentence: shown on hover and read out after the name. */
+  how?: string;
+  /** Earned and not yet seen: an accent dot after the name. */
+  fresh?: boolean;
+}
+
+export interface CrewBadgeShelfProps {
+  items: CrewBadgeShelfItem[];
+  /** What the list is, read out: "The Scout's badges". */
+  label: string;
+}
+
+/** A crew member's badges laid out to read: each medallion with its name, its step, and when it was earned or how far along it is. */
+export function CrewBadgeShelf({ items, label }: CrewBadgeShelfProps) {
+  return (
+    <ul className="pc-crewbadges" aria-label={label}>
+      {items.map(b => {
+        const stepIs = crewBadgeStep(b.step, b.steps);
+        return (
+          <li key={b.id} className={cx("pc-crewbadges__item", b.step < 1 && "pc-crewbadges__item--unearned")} title={b.how}>
+            <CrewBadge label={stepIs ? `${b.name} ${stepIs}` : b.name} mark={b.mark} step={b.step} steps={b.steps} />
+            <span className="pc-crewbadges__text">
+              <span className="pc-crewbadges__name"><span>{b.name}</span>{stepIs && <span className="pc-crewbadges__step">{stepIs}</span>}{b.fresh && <span className="pc-crewbadges__fresh" role="img" aria-label="New" />}</span>
+              {b.note != null && <span className="pc-crewbadges__note">{b.note}</span>}
+              {b.how && <span className="pc-sr">{b.how}</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
