@@ -6,12 +6,12 @@ import { legacyOnly } from "../services/chatgpt/scope.service.js";
 import Anthropic from "@anthropic-ai/sdk";
 import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/messages";
 import { listModels } from "./models.provider.js";
-import { coolDown, orRefused, refusedOutright, routingPolicy, snapshot } from "../services/routing/autoroute.service.js";
+import { coolDown, isSpentOut, leaveSpentOut, orRefused, refusedOutright, routingPolicy, snapshot, spentOut, takesAgain } from "../services/routing/autoroute.service.js";
 import { NO_THINKING_ENV, runClaudeCode } from "./claude-code.provider.js";
 import type { CliFailure, CliResult } from "./clirun.provider.js";
 import { refusedByAnthropic } from "./anthropic.provider.js";
 import { webAccessOf } from "../services/run/webaccess.service.js";
-import { ProviderError, anthropicKey, maySend, otherModel, providerChat } from "./providers.provider.js";
+import { ProviderError, anthropicKey, maySend, otherModel, providerChat, providersState } from "./providers.provider.js";
 import { isAutoChoice, routeId, selectRoute, type Route, type TaskProfile, type Tier } from "../services/routing/routing.service.js";
 import { campRuntime, smallModel } from "../services/outposts/settings.service.js";
 import { pausedUntil, pauseMessage } from "../stores/limits.store.js";
@@ -134,19 +134,20 @@ async function askOn(model: string, system: string, prompt: string, maxTokens: n
 // has no tools. It sets no effort either, so each model is one route; and it's never worth a large
 // model, so the choice is among the smallest Claude model and other providers' models (which also
 // keeps "what if it needs a second go" priced at a small model, not the largest).
-// Empty: nothing can take it right now.
+// All that can take it are listed, best first: askSmallFully picks its few tries from them. Empty:
+// nothing can right now.
 const SMALL_TIERS = new Set<Tier>(["haiku", "open-strong", "open-fast", "open-unknown"]);
 export async function smallRoutes(system: string, prompt: string, maxTokens: number, project?: string): Promise<Route[]> {
   const web = webAccessOf(project);
-  const snap = snapshot((await listModels()).models, { confidential: web === "careful" || web === "off", noRunners: true });
+  const snap = leaveSpentOut(snapshot((await listModels()).models, { confidential: web === "careful" || web === "off", noRunners: true }));
   const seen = new Set<string>();
   snap.routes = snap.routes.filter((r) => SMALL_TIERS.has(r.tier) && !seen.has(r.model) && !!seen.add(r.model)).map((r) => ({ ...r, id: routeId(r.model), effort: undefined }));
   const profile: TaskProfile = {
     family: "chat", scope: "symbol", consequence: "cosmetic", difficulty: 0.1, followUp: false, signals: ["small job"],
     needs: { images: false, tools: false, serverTools: false, structured: false, requestTokens: Math.ceil((system.length + prompt.length) / 3) + maxTokens },
   };
-  const d = orRefused(snap, () => selectRoute(profile, { trigger: "new_task", historyTokens: 0, repeatedFailures: 0 }, snap, routingPolicy(), "economy"));
-  return d.kind === "selected" ? [d.primary, ...d.fallbacks].slice(0, AUTO_TRIES) : [];
+  const d = orRefused(snap, () => selectRoute(profile, { trigger: "new_task", historyTokens: 0, repeatedFailures: 0 }, snap, { ...routingPolicy(), maxFallbacks: Infinity }, "economy"));
+  return d.kind === "selected" ? [d.primary, ...d.fallbacks] : [];
 }
 
 // The model a small job for this project goes to, as Settings → Models has it. Under Auto there's none
@@ -161,6 +162,8 @@ export function smallModelFor(project?: string): string | undefined {
 // weekly one on the model they go to. For what does its small jobs unasked, and can wait.
 export const smallHeldUntil = (project?: string, now = Date.now()) => pausedUntil(now, smallModelFor(project));
 
+const providerOf = (model: string): string => otherModel(model)?.provider ?? "anthropic";
+
 // Why a model can't be asked right now, if it can't: a limit on your plan that covers it. Looked at as
 // each model is about to be asked, not only when Auto lists its routes: the limit may have come in
 // since, with the last one's answer as like as not.
@@ -168,6 +171,17 @@ function planHolds(model: string): Error | null {
   if (otherModel(model) || campRuntime() !== "claude-code") return null;
   const until = pausedUntil(Date.now(), model);
   return until ? new Error(pauseMessage(until, model)) : null;
+}
+
+// Everywhere a small job for this project could go has said its money's gone, in the last hours: what's
+// asked for unasked, and can wait, does. (The model you picked, or under Auto any that's connected.)
+export function smallOutOfMoney(project?: string): boolean {
+  const model = smallModelFor(project);
+  if (model) return isSpentOut(providerOf(model));
+  const web = webAccessOf(project);
+  const could: string[] = providersState().filter((p) => p.connected && maySend(p.id, web)).map((p) => p.id);
+  if (campRuntime() === "claude-code" ? !planHolds(SMALL_MODEL) : !!anthropicKey()) could.push("anthropic");
+  return could.length > 0 && could.every(isSpentOut);
 }
 
 // What a small job used, for whoever keeps count of it.
@@ -217,18 +231,30 @@ export async function askSmallFully(system: string, prompt: string, maxTokens = 
     const held = planHolds(model);
     if (held) throw held;
     const started = new Date();
-    const r = await askOn(model, system, prompt, maxTokens, o.signal, (s) => countSmall(s, o, started, "error"));
+    const r = await askOn(model, system, prompt, maxTokens, o.signal, (s) => countSmall(s, o, started, "error"))
+      .catch((e) => { if (e instanceof ProviderError && e.spent) spentOut(providerOf(model)); throw e; });
+    takesAgain(providerOf(model), model); // it answered: nothing's held against it
     countSmall(r, o, started, r.ended);
     return r;
   };
   // You can point these at another model (Settings → Models): a free one from a provider you've connected, say, or Auto.
   const chosen = smallModel();
   if (isAutoChoice(chosen)) {
-    const routes = await smallRoutes(system, prompt, maxTokens, o.project).catch((): Route[] => []);
+    let left = await smallRoutes(system, prompt, maxTokens, o.project).catch((): Route[] => []);
     let failed: unknown, none: SmallReply | undefined;
-    for (const r of routes) {
+    const asked = new Set<string>(); // providers
+    for (let tries = 0; tries < AUTO_TRIES;) {
+      // The best of what's left, except that the last try goes to another provider when the ones before
+      // it all went to one: a provider's cheap models can fill the top of the list, and its trouble
+      // mustn't be the job's.
+      const other = tries === AUTO_TRIES - 1 && asked.size === 1 ? left.find((x) => !asked.has(x.provider) && !planHolds(x.model)) : undefined;
+      const r = other ?? left[0];
+      if (!r) break;
+      left = left.filter((x) => x !== r);
       const held = planHolds(r.model);
-      if (held) { failed = held; continue; } // (it hasn't failed a job, so it isn't set aside for one: the plan's limit does that)
+      if (held) { failed ??= held; continue; } // (it wasn't asked, so it's no try, and it isn't set aside: the plan's limit does that)
+      tries++;
+      asked.add(r.provider);
       try {
         const reply = await on(r.model);
         // Declined, or nothing said: the next one's asked, once. (That says nothing against the route, so
@@ -240,9 +266,9 @@ export async function askSmallFully(system: string, prompt: string, maxTokens = 
       catch (e) {
         if (o.signal?.aborted) throw e; // stopped, not failed: the route isn't set aside, and no other is asked
         failed = e;
-        // Its key or its balance is what's wrong: that's the provider's, whatever the job. Anything else
-        // sets the route aside for a minute. Either way the next one's asked.
-        if (e instanceof ProviderError && e.account) refusedOutright(r.provider);
+        // Its key or its balance is what's wrong: that's the provider's, whatever the job, so none of its
+        // others are asked. Anything else sets the route aside for a minute. Either way the next one's asked.
+        if (e instanceof ProviderError && e.account) { refusedOutright(r.provider); left = left.filter((x) => x.provider !== r.provider); }
         else coolDown(r.id, routingPolicy().cooldownMs, "failed a small job");
       }
     }

@@ -22,7 +22,7 @@ export function refusedByAnthropic(err: any): ProviderError | null {
   const status = err?.status, said = String(err?.error?.error?.message ?? "").trim();
   if (status === 403 && !saysBadKey(said)) return new ProviderError(answered("Anthropic", status, said, !said), { status }); // the key's a good one, without permission for this
   if (status === 401 || status === 403) return new ProviderError(keyRefused("Anthropic", said, { from: anthropicKeyState().from ?? "camp", variable: "ANTHROPIC_API_KEY", savedWins: true }), { status, account: true });
-  if (status === 402 || (status === 400 && /credit balance/i.test(said))) return new ProviderError(`Anthropic says your account has no credit left${said ? `: ${said}` : "."} Add credit in the Claude Console, then try again.`, { status, account: true });
-  if (status === 400 && /API usage limits/i.test(said)) return new ProviderError(`Anthropic says your account has reached its spending limit: ${said}`, { status, account: true });
+  if (status === 402 || (status === 400 && /credit balance/i.test(said))) return new ProviderError(`Anthropic says your account has no credit left${said ? `: ${said}` : "."} Add credit in the Claude Console, then try again.`, { status, spent: true });
+  if (status === 400 && /API usage limits/i.test(said)) return new ProviderError(`Anthropic says your account has reached its spending limit: ${said}`, { status, spent: true });
   return null;
 }

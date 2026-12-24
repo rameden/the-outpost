@@ -2,6 +2,7 @@
 // last try for the night in the inbox too, not only in errors.jsonl.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -217,6 +218,47 @@ test("a weekly limit on the one model small jobs go to holds the retros and debr
   t.mock.timers.setTime(week + 3 * HOUR);
   T.unaskedTick(); await settled();
   assert.equal(held(), 2);
+});
+
+test("a provider that's out of money holds the debriefs for hours and says so once, not every hour for days", async (t) => {
+  const { connectProvider, disconnectProvider } = await import("../../providers/providers.provider.ts");
+  const { setSmallModel } = await import("../outposts/settings.service.ts");
+  const { listenLocally } = await import("../../../tests/helpers/stand-in.ts");
+  const start = friday + 28 * 24 * HOUR;
+  let at = start, broke = true, asked = 0;
+  t.mock.timers.enable({ apis: ["Date"], now: start - HOUR });
+  T.unaskedWaits.clock = () => at;
+  const openai = http.createServer((req, res) => {
+    if (req.url!.endsWith("/models")) { res.writeHead(200, { "content-type": "application/json" }); return void res.end(JSON.stringify({ data: [{ id: "gpt-6-luna" }] })); }
+    asked++;
+    if (broke) { res.writeHead(429, { "content-type": "application/json" }); return void res.end(JSON.stringify({ error: { message: "Your project has reached its configured enforced spend limit.", type: "insufficient_quota", code: "project_spend_limit_exceeded" } })); }
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end([{ choices: [{ delta: { content: "Nothing worth keeping." } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n");
+  });
+  process.env.PROVIDER_BASE_URL_OPENAI = await listenLocally(openai);
+  t.after(() => { setDrive({ debrief: false }); setSmallModel(null); disconnectProvider("openai"); delete process.env.PROVIDER_BASE_URL_OPENAI; openai.closeAllConnections(); openai.close(); });
+  await connectProvider("openai", "good-key-123456");
+  setSmallModel("openai:gpt-6-luna");
+  setDrive({ retro: false, brief: false, debrief: true });
+  const tickets = ["Hang the bell", "Chop the wood", "Fill the lamps"].map((title, i) => {
+    const { key } = createTicket({ title, status: "done", project: projects[0] });
+    work(`broke-${i}`, projects[0], { ticket: key });
+    return key;
+  });
+  const told = () => tickets.reduce((n, key) => n + errorsOf(`debrief ${key}`).length, 0);
+  const tickAt = async (hours: number) => { at = start + hours * HOUR; t.mock.timers.setTime(at); T.unaskedTick(); for (let i = 0; i < 12; i++) await new Promise((ok) => setTimeout(ok, 10)); };
+
+  for (const h of [0, 0.1, 1.1, 2.2, 3.3, 4.4, 5.5]) await tickAt(h);
+  assert.deepEqual([asked, told()], [1, 1], "the first debrief was asked for, and the others didn't go to be told the same");
+  // Days of it: asked again a few times a day, and there's nothing new to say.
+  for (let h = 7; h <= 48; h++) await tickAt(h);
+  assert.ok(asked >= 4 && asked <= 9, `${asked} asks in two days`);
+  assert.equal(told(), 1, "still the one error");
+  // The limit is lifted: they're all debriefed at the next try, with no wait of their own on top.
+  broke = false;
+  await tickAt(55); await tickAt(55.1);
+  for (const key of tickets) assert.ok(existsSync(`camp/debriefs/${key}.json`), `${key} is debriefed`);
+  assert.equal(told(), 1);
 });
 
 // ---------- A job that's due and isn't started says why, once (U16) ----------

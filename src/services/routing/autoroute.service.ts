@@ -9,6 +9,7 @@ import { legacyOnly } from "../chatgpt/scope.service.js";
 
 import { statSync } from "node:fs";
 import { appendLine, changingFile, readJsonl, readJsonOr, writeJsonAtomic } from "../../utils/atomic.js";
+import { Backoffs } from "../../utils/backoff.js";
 import { rateOf } from "../run/costs.service.js";
 import { newestOver, trimLog } from "../../stores/archive.store.js";
 import { anthropicKey, providersState, seesByName } from "../../providers/providers.provider.js";
@@ -117,7 +118,24 @@ export function refusedOutright(provider: string, reason = "refused", model?: st
 }
 // It answered (that model did), or you've connected it again (any of them may): it's a choice like any other.
 export function takesAgain(provider: string, model?: string) {
+  spentOuts.succeeded(provider);
   for (const [key, h] of health) if (h.refused && (key === `provider:${provider}` || (h.provider === provider && (!model || key === `model:${model}`)))) health.delete(key);
+}
+// A provider that says the money's gone (no credit, or a spend limit) is left alone for hours by the
+// small jobs, which nobody is watching: only you can put that right, and it's seldom minutes later.
+// (Crew runs go by refusedOutright, above.) Asked again in that time, because nothing else could take
+// the job, it doesn't start its hours over.
+const SPENT_MS = 6 * 3_600_000;
+const spentOuts = new Backoffs(SPENT_MS, SPENT_MS, () => clock());
+export function spentOut(provider: string) { if (!spentOuts.waiting(provider)) spentOuts.failed(provider); }
+// (On your subscription Claude spends nothing, whatever the API key said before you changed over.)
+export const isSpentOut = (provider: string) => !(provider === "anthropic" && campRuntime() === "claude-code") && spentOuts.waiting(provider) > 0;
+// The snapshot as a small job is to see it.
+export function leaveSpentOut(snap: CandidateSnapshot): CandidateSnapshot {
+  for (const provider of new Set(snap.routes.map((r) => r.provider))) {
+    if (isSpentOut(provider)) snap.health[`provider:${provider}`] = { cooldownUntil: snap.now + spentOuts.waiting(provider), reason: "out of money", refused: true };
+  }
+  return snap;
 }
 // The longest a route is set aside on a provider's word ("Retry-After"): past that it's asked again,
 // so one wild answer can't take a model away for as long as the outpost runs.
@@ -187,11 +205,11 @@ export function noteOutcome(route: Pick<Route, "id" | "tier" | "effort">, family
 // ---------- Test hooks ----------
 // Tests supply the clock, the estimates, and (if they like) the policy, so a decision can be reproduced.
 let testHooks: { now?: () => number; estimates?: CandidateSnapshot["estimates"]; policy?: Policy; deadlineMs?: number } = {};
-export function setRoutingForTests(h: typeof testHooks | null) { testHooks = h ?? {}; if (!h) health.clear(); }
+export function setRoutingForTests(h: typeof testHooks | null) { testHooks = h ?? {}; if (!h) resetHealthForTests(); }
 export const clock = () => testHooks.now?.() ?? Date.now();
 export const routingPolicy = (): Policy => testHooks.policy ?? POLICY;
 export const taskDeadlineMs = () => testHooks.deadlineMs ?? routingPolicy().deadlineMs;
-export const resetHealthForTests = () => health.clear();
+export const resetHealthForTests = () => { health.clear(); spentOuts.clear(); };
 
 // ---------- The snapshot ----------
 // noRunners: a runner takes a whole task from its start (its CLI holds the conversation), so it

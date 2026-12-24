@@ -110,12 +110,14 @@ export class ProviderError extends Error {
   status?: number;
   retryAfterMs?: number;
   account?: true; // the key or the balance is what's wrong: every model of this provider's would say the same
-  constructor(message: string, o: { passing?: boolean; status?: number; retryAfterMs?: number; account?: boolean } = {}) {
+  spent?: true; // of those, the money: no credit left, or a spend limit reached (it's an account one too)
+  constructor(message: string, o: { passing?: boolean; status?: number; retryAfterMs?: number; account?: boolean; spent?: boolean } = {}) {
     super(message);
     if (o.passing) this.passing = true;
     if (o.status != null) this.status = o.status;
     if (o.retryAfterMs != null) this.retryAfterMs = o.retryAfterMs;
-    if (o.account) this.account = true;
+    if (o.account || o.spent) this.account = true;
+    if (o.spent) this.spent = true;
   }
 }
 
@@ -241,9 +243,12 @@ const waitFor = (ms: number, signal?: AbortSignal | null) => new Promise<void>((
   signal?.addEventListener("abort", stop, { once: true });
 });
 
-// A 429 that says the account's credit is gone, not that it's asking too fast. OpenAI puts it in both code and type.
-const SPENT = /^(insufficient_quota|billing_hard_limit_reached)$/;
-const quotaSpent = (marks: string[]): boolean => marks.some((x) => SPENT.test(x));
+// A 429 that says the money is gone, not that it's asking too fast: a spend limit someone set, or no
+// credit left. OpenAI's spend limits come as the code, with insufficient_quota as the type.
+export const SPEND_LIMITS = ["project_spend_limit_exceeded", "organization_spend_limit_exceeded", "api_key_spend_limit_exceeded", "organization_usage_limit_exceeded", "billing_hard_limit_reached"];
+const NO_CREDIT = ["insufficient_quota", "credit_balance_exhausted"];
+const limitReached = (marks: string[]) => marks.some((x) => SPEND_LIMITS.includes(x));
+const quotaSpent = (marks: string[]): boolean => limitReached(marks) || marks.some((x) => NO_CREDIT.includes(x));
 
 // What a refusal's body says: the provider's message, and what it calls the error (code and type).
 // Gemini puts the error in a list. page: it's a web page, so not from the provider's API at all: a
@@ -323,7 +328,7 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
   try { body = await res.text().catch(() => ""); } finally { cleanup(); }
   if (caller?.aborted) throw abortError();
   const { said, marks, page } = errorIn(body);
-  // OpenAI says there's no credit left with a 429 as well (insufficient_quota): waiting won't fix that one.
+  // OpenAI says there's no credit left, or a spend limit's been reached, with a 429 as well: asking again won't fix that one.
   const spent = res.status === 429 && quotaSpent(marks);
   const after = retryAfterMs(res.headers.get("retry-after"));
   if (res.status === 429 && !spent && retries > 0 && (after ?? 0) <= RATE_WAIT_MAX_MS) {
@@ -338,8 +343,9 @@ async function openCall(p: Preset, key: string, path: string, init: RequestInit 
     throw new ProviderError(held?.key === key ? keyRefused(p.name, said, { from: held.from, variable: p.env }) : `${p.name} didn't accept that key${said ? `: ${said}` : "."}`, { status: res.status, account: true });
   }
   // DeepSeek is paid for up front: 402 means the balance is spent.
-  if (res.status === 402) throw new ProviderError(`${p.name} says your balance has run out${said ? `: ${said}` : "."} Top up with ${p.name}, then try again.`, { status: 402, account: true });
-  if (spent) throw new ProviderError(`${p.name} says your account has no credit left${said ? `: ${said}` : "."} Add credit with ${p.name}, then try again.`, { status: 429, account: true });
+  if (res.status === 402) throw new ProviderError(`${p.name} says your balance has run out${said ? `: ${said}` : "."} Top up with ${p.name}, then try again.`, { status: 402, spent: true });
+  if (spent && limitReached(marks)) throw new ProviderError(`${p.name} says you've reached a spend limit${said ? `: ${said}` : "."} Raise it with ${p.name}, then try again.`, { status: 429, spent: true });
+  if (spent) throw new ProviderError(`${p.name} says your account has no credit left${said ? `: ${said}` : "."} Add credit with ${p.name}, then try again.`, { status: 429, spent: true });
   if (res.status === 429) throw new ProviderError(`${p.name} says you've hit its rate limit${said ? `: ${said}` : "."} ${p.paid ? "It allows only so many requests at once." : "Free tiers allow only so many requests a minute."}`, passing);
   throw new ProviderError(answered(p.name, res.status, said, page), passing);
 }
@@ -579,14 +585,15 @@ export function toChatTools(defs: any[]): any[] {
 // name for tool_calls), which DeepSeek, Gemini, Groq and OpenRouter send as well. length and
 // content_filter are mapped on their own; anything else isn't taken for a finished reply.
 const FINISHED = new Set(["stop", "tool_calls", "function_call"]);
-const STREAM_REFUSED = /content[_ ]?(filter|policy|management)|moderation|flagged|refusal|safety|prohibited|blocked|context[_ ]?length|too (long|many tokens)|maximum context|invalid[_ ]request|insufficient_quota|billing|credit|\b(400|401|402|403|404|413|422)\b|PERMISSION_DENIED|INVALID_ARGUMENT|FAILED_PRECONDITION|NOT_FOUND/i;
-const STREAM_ACCOUNT = /insufficient_quota|billing|credit|\b40[12]\b/i; // of those, the ones about the key or the balance
+const STREAM_REFUSED = /content[_ ]?(filter|policy|management)|moderation|flagged|refusal|safety|prohibited|blocked|context[_ ]?length|too (long|many tokens)|maximum context|invalid[_ ]request|insufficient_quota|billing|credit|(spend|usage)_limit_exceeded|\b(400|401|402|403|404|413|422)\b|PERMISSION_DENIED|INVALID_ARGUMENT|FAILED_PRECONDITION|NOT_FOUND/i;
+const STREAM_SPENT = /insufficient_quota|billing|credit|(spend|usage)_limit_exceeded|\b402\b/i; // of those, the ones about the money
+const STREAM_KEY = /\b401\b/; // and the one about the key
 export function streamError(name: string, error: unknown): ProviderError {
   const e: any = typeof error === "object" && error ? error : { message: error };
   const said = String(e.message ?? "").trim() || "the reply failed";
   if (/tool_use_failed/.test(String(e.code ?? ""))) return new ProviderError(`${name} wrote a tool call it couldn't parse: ${said}`, { passing: true }); // a fresh try usually writes it right (Groq's own app asks again)
   const marks = [e.code, e.type, e.status, e.metadata?.error_type].filter((x) => x != null && x !== "").map(String).join(" ");
-  if (STREAM_REFUSED.test(marks) || (!marks && STREAM_REFUSED.test(said))) return new ProviderError(`${name} stopped its reply part-way and won't take it as it is: ${said}`, { account: STREAM_ACCOUNT.test(marks) });
+  if (STREAM_REFUSED.test(marks) || (!marks && STREAM_REFUSED.test(said))) return new ProviderError(`${name} stopped its reply part-way and won't take it as it is: ${said}`, { account: STREAM_KEY.test(marks), spent: STREAM_SPENT.test(marks) });
   // Anything else (a server error, an overload, a dropped upstream, or one it didn't label) passes.
   const busy = /\b429\b|rate[_ ]?limit|RESOURCE_EXHAUSTED/i.test(marks);
   return new ProviderError(`${name} broke off its reply part-way${busy ? " (rate limited)" : ""}: ${said}`, { passing: true, ...(/^\d{3}$/.test(String(e.code ?? "")) ? { status: Number(e.code) } : {}) });
