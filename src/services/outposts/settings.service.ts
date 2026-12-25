@@ -8,6 +8,7 @@ import { changingFile, keepDamaged, readJsonOr, writeJsonAtomic } from "../../ut
 import { emit } from "../run/events.service.js";
 import type { CrewId } from "../crew/crew.service.js";
 import { DEFAULT_PACK, isPack } from "../../shared/packs.js";
+import type { BadgesShown } from "../../shared/crewbadges.js";
 import { oneLine } from "../../utils/text.js";
 import { AUTO_SETTINGS, type AutoSetting } from "../memory/levels.service.js";
 import { campFile } from "../../config/paths.js";
@@ -55,6 +56,7 @@ type Settings = {
   selfEdit?: boolean;     // let agents change files in the folder the camp's own code is in (read-only to them otherwise: see isOwnCode in tools.tool.ts)
   autoTitles?: boolean;   // name new conversations with the smallest model (titles.service.ts)
   adhdReplies?: boolean;  // the crew writes ADHD-style replies (config/replystyle.ts, added to every prompt in agent.service.ts)
+  crewBadges?: "quiet" | "off"; // where crew badges show: everywhere (unless set), on cards and pages only, or nowhere (shared/crewbadges.ts); counted either way
   pack?: string;          // the theme pack: what the crew are called, in the page and in their own prompts (packs.ts)
   phone?: PhoneSettings;
   jiraFilter?: string;    // which Jira tickets are pulled in (JQL); see jira.service.ts
@@ -876,6 +878,16 @@ export function setAdhdReplies(on: boolean) {
     const s = load();
     if (on) s.adhdReplies = true;
     else delete s.adhdReplies;
+    save(s);
+  });
+}
+// Where crew badges show (crewbadges.service.ts): everywhere unless you've said otherwise.
+export const crewBadgesShown = (): BadgesShown => { const v = read().crewBadges; return v === "quiet" || v === "off" ? v : "on"; };
+export function setCrewBadgesShown(shown: BadgesShown) {
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (shown === "on") delete s.crewBadges;
+    else s.crewBadges = shown;
     save(s);
   });
 }

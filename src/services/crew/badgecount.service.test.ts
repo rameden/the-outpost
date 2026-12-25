@@ -6,6 +6,7 @@ import { addLines, countBadges, counted, countReport, formatCountReport, handleI
 import { fill } from "./wordfill.service.ts";
 import { PACKS, packById } from "../../shared/packs.ts";
 import { COMPANY, CREW_BADGES, LONG_SECONDS, crewBadge, nextStep, stepMark, stepReached } from "../../shared/crewbadges.ts";
+import { BADGE_HOW } from "../../shared/crewshelf.ts";
 
 const NAMES: Record<string, string> = { Quartermaster: "quartermaster", Scout: "scout", Scribe: "scribe", Artificer: "artificer", Warden: "warden", Wizard: "wizard" };
 const who: Who = (q) => handleIn(q.run) ?? NAMES[q.character] ?? (Object.values(NAMES).includes(q.character) ? q.character : undefined);
@@ -40,7 +41,7 @@ test("every badge counts something that is counted", () => {
   for (const b of CREW_BADGES) {
     assert.ok(b.steps.length >= 1 && b.steps.length <= 3, b.id);
     assert.deepEqual([...b.steps], [...b.steps].sort((x, y) => x - y), `${b.id}'s steps go up`);
-    assert.ok(b.name.length <= 24 && /\{n\}|\{a quest\}/.test(b.how), b.id);
+    assert.ok(b.name.length <= 24 && /\{n\}|\{a quest\}/.test(BADGE_HOW[b.id]), b.id);
   }
 });
 

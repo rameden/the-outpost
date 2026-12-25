@@ -11,15 +11,21 @@
 //
 // The server keeps this going (startCrewBadges). Nothing here is part of a run: a count that fails
 // says so once and is made again at the next line.
+//
+// Showing them is the page's (badgesShown is what it's told, in the camp's state). A badge that's
+// newly earned gets one quiet line in the conversation of the run that earned it, and is fresh
+// until you've opened that crew member's badges (sawBadges). Where they show is a setting
+// (crewBadgesShown): under "quiet" and "off" nothing is said and nothing is fresh.
 
 import { allQuests, type QuestEntry } from "../../stores/questlog.store.js";
 import { readLedger, writeLedger, type BadgeLedger, type KeptBadge } from "../../stores/crewbadges.store.js";
 import { allFeedback } from "../memory/feedback.service.js";
-import { onEvent } from "../run/events.service.js";
+import { emit, onEvent } from "../run/events.service.js";
+import { crewBadgesShown } from "../outposts/settings.service.js";
 import { CREW, CREW_IDS, findCrew, isBuiltIn, onCrewChange, takesQuests } from "./crew.service.js";
 import { say } from "./words.service.js";
 import { addLines, counted, countReport, formatCountReport, handleIn, newTally, type BadgeTally, type CountOptions, type CountReport, type Who } from "./badgecount.service.js";
-import type { BadgeCount } from "../../shared/crewbadges.js";
+import { CREW_BADGES, crewBadge, isCrewBadge, stepMark, type BadgeCount, type CrewBadgeId, type CrewBadgesShown, type MemberBadgesShown } from "../../shared/crewbadges.js";
 
 // Whose a line is. A line logged since runs were stamped carries the crew member's handle, and is
 // theirs alone: someone else who has since taken the name doesn't get it. An older line has only
@@ -97,12 +103,80 @@ export function keepCrewBadges(): CrewBadgesNow | null {
   try {
     const now = crewBadges();
     said = "";
+    if (now.fresh.length) announce(now);
     return now;
   } catch (err) {
     const why = (err as Error)?.message ?? String(err);
     if (why !== said) { said = why; console.error(`⚠️  ${say("{Crew} badges couldn't be counted")}: ${why}`); }
     return null;
   }
+}
+
+// What's newly earned, said: one line for each badge (its highest new step), in the conversation of
+// the run that earned it when the log says which. Under "quiet" and "off" nothing is said, and
+// what was earned is kept as seen, so switching badges on later brings no backlog of dots.
+// Never throws: a line that can't be said costs nobody the badge.
+function announce(now: CrewBadgesNow) {
+  try {
+    if (crewBadgesShown() !== "on") {
+      for (const id of new Set(now.fresh.map((f) => f.id))) sawBadges(id, { quietly: true });
+      for (const m of Object.values(now.members)) m.earned = m.earned.map((e) => ({ ...e, seen: true as const }));
+      return;
+    }
+    const top = new Map<string, CrewBadgesNow["fresh"][number]>();
+    for (const f of now.fresh) { const k = `${f.id}|${f.badge}`; if ((top.get(k)?.step ?? 0) < f.step) top.set(k, f); }
+    for (const f of top.values()) {
+      const c = CREW[f.id];
+      if (!c || !isCrewBadge(f.badge)) continue;
+      const badge = crewBadge(f.badge), mark = stepMark(badge, f.step);
+      const run = now.members[f.id]?.earned.find((e) => e.badge === f.badge && e.step === f.step)?.run;
+      const expeditionId = run?.split(":")[0] || undefined;
+      // (The badge's name keeps its {tokens}: a notice is kept with them and shown in the pack's words.)
+      emit({ type: "notice", who: "Badges", emoji: "🏅", depth: 0, ...(expeditionId ? { expeditionId } : {}), text: `The ${c.name} earned ${badge.name}${mark ? ` ${mark}` : ""}.` });
+    }
+  } catch (err) { console.error(`⚠️  A new badge couldn't be said: ${(err as Error)?.message ?? err}`); }
+}
+
+// You've had a crew member's badges in front of you: none of theirs is fresh any more.
+// Says whether anything changed. quietly: nobody needs telling (it's part of a count).
+export function sawBadges(id: string, o: { quietly?: boolean } = {}): boolean {
+  const ledger = readLedger();
+  const m = ledger?.members[id];
+  if (!ledger || !m || m.earned.every((e) => e.seen)) return false;
+  m.earned = m.earned.map((e) => ({ ...e, seen: true as const }));
+  writeLedger(ledger);
+  if (!o.quietly) emit({ type: "changed", what: "crew" });
+  return true;
+}
+
+// What the page is told of everyone's badges: counted now, so it's never behind the log. With
+// badges off, or when they can't be counted, nobody has any to show.
+export function badgesShown(): CrewBadgesShown {
+  const shown = crewBadgesShown();
+  if (shown === "off") return { shown, members: {} };
+  const now = keepCrewBadges();
+  const members: Record<string, MemberBadgesShown> = {};
+  for (const [id, m] of Object.entries(now?.members ?? {})) {
+    const earned = CREW_BADGES.flatMap((b) => {
+      const step = Math.max(0, ...m.earned.filter((e) => e.badge === b.id).map((e) => e.step));
+      return step ? [{ badge: b.id as CrewBadgeId, step: Math.min(step, b.steps.length) }] : [];
+    });
+    const newest = [...m.earned].filter((e) => isCrewBadge(e.badge)).sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.step - a.step)[0]?.badge as CrewBadgeId | undefined;
+    if (!earned.length && !m.streak && !m.counts.best) continue;
+    members[id] = { earned, ...(newest ? { newest } : {}), streak: m.streak, best: m.counts.best,
+      ...(shown === "on" && m.earned.some((e) => !e.seen) ? { fresh: true as const } : {}) };
+  }
+  return { shown, members };
+}
+
+// One crew member's, for their page: every step as kept (with its date) and what's counted now,
+// which is what their shelf is laid out from (shelf, in shared/crewshelf.ts). Null with badges off.
+export function memberBadges(id: string): { shown: Exclude<CrewBadgesShown["shown"], "off">; earned: KeptBadge[]; counts: Record<BadgeCount, number>; streak: number } | null {
+  const shown = crewBadgesShown();
+  if (shown === "off" || !CREW[id] || !takesQuests(id)) return null;
+  const m = keepCrewBadges()?.members[id];
+  const earned = (m?.earned ?? []).map((e) => (shown === "quiet" ? { ...e, seen: true as const } : e));
+  return { shown, earned, counts: m?.counts ?? ZERO(), streak: m?.streak ?? 0 };
 }
 
 // What the log comes to with nothing kept and nothing read from what's kept: scripts/badges-count.ts.
@@ -113,7 +187,7 @@ export function dryCount(all: readonly QuestEntry[] = allQuests()): CountReport 
 // The same, written out in the pack's words.
 export const dryCountText = (all: readonly QuestEntry[] = allQuests()): string => formatCountReport(dryCount(all), say);
 
-// Counted as the outpost starts, and again a moment after each line is added to the log.
+// Counted as the outpost starts, and again a moment after each line is added to the log or a run is rated.
 let stop: (() => void) | undefined;
 export function startCrewBadges() {
   if (stop) return;
@@ -123,7 +197,7 @@ export function startCrewBadges() {
     soon = setTimeout(() => { soon = undefined; keepCrewBadges(); }, 500);
     soon.unref?.();
   };
-  const off = onEvent((e) => { if (e.type === "changed" && e.what === "log") later(); });
+  const off = onEvent((e) => { if ((e.type === "changed" && e.what === "log") || e.type === "feedback") later(); });
   stop = () => { off(); if (soon) clearTimeout(soon); soon = undefined; stop = undefined; };
   later();
 }

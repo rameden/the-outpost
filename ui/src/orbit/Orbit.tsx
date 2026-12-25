@@ -931,7 +931,7 @@ export function Orbit({ S, store, onClose, onOpenAgent, onOpenQuest, onOpenConve
       {ships.length > 0 && !ambient && <Holding ships={ships} open={ship} live={live} onOpen={setShip} />}
 
       {looking && !ambient && (
-        <Panel key={looking.id} body={looking} lead={looking.id === LEAD} nth={planets.indexOf(looking)} xp={xpOf(looking)} store={feed} st={statusOf(looking)} bearing={bearing}
+        <Panel key={looking.id} body={looking} lead={looking.id === LEAD} nth={planets.indexOf(looking)} xp={xpOf(looking)} badges={pretence ? null : S?.badges?.members[looking.id] ?? null} store={feed} st={statusOf(looking)} bearing={bearing}
           live={live} clock={clock} kit={kit} picked={picked} onPick={setPicked} chosen={chosen} spend={spend ? spendOf(spend, looking.name) : null} limit={limit} owns={owns} onSent={() => sent(looking.id)}
           make={looking.id === LEAD ? (
             <div className="orb-dimmer"><Slide label="Brightness" value={sunLight} limit={SUN_LIGHT} onChange={dimSun} says={`${Math.round(sunLight * 100)}%`} /></div>

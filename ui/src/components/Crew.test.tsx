@@ -314,3 +314,40 @@ test("while Velocity is on its crew member is in the row, shown by the pack's dr
   r.rerender(<Crew S={S} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
   expect(screen.queryByRole("button", { name: "Open Outrider's page" })).toBeNull();
 });
+
+// Crew badges (Settings → Appearance says where they show; the camp says who has what).
+const WITH_BADGES = { ...S, badges: { shown: "on", members: {
+  scout: { earned: [{ badge: "first", step: 1 }, { badge: "roll", step: 2 }], newest: "roll", streak: 7, best: 12, fresh: true },
+  quartermaster: { earned: [], streak: 2, best: 2 },
+} } } as unknown as CampState;
+
+test("an opened card counts a crew member's badges beside the level, and says which on hover", () => {
+  localStorage.setItem("camp-crew", "cards");
+  const { container } = render(<Crew S={WITH_BADGES} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
+  const [lead, scout] = [...container.querySelectorAll(".pc-crewbar__member")];
+  const badges = scout.querySelector(".pc-crewbar__badges")!;
+  expect(badges.textContent).toBe("2");
+  expect(badges.getAttribute("title")).toBe("2 badges: First Steps, On a Roll II");
+  expect(badges.querySelector("svg path")).toBeTruthy();
+  expect(scout.querySelector(".pc-crewbar__level")!.nextElementSibling).toBe(badges);
+  expect(lead.querySelector(".pc-crewbar__badges")).toBeNull(); // a streak and no badge yet: nothing to count
+});
+
+test("the slim strip draws nothing new: the hover gains a line, and the ring a dot while a badge is new to you", () => {
+  const { container } = render(<Crew S={WITH_BADGES} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
+  const [lead, scout] = [...container.querySelectorAll<HTMLElement>(".pc-crewbar__member")];
+  expect(scout.hasAttribute("data-fresh")).toBe(true);
+  expect(lead.hasAttribute("data-fresh")).toBe(false);
+  const titleOf = (el: HTMLElement) => el.querySelector("button[aria-label$=\"page\"]")!.getAttribute("title")!;
+  expect(titleOf(scout)).toContain("Lv 3\n2 badges, 7 in a row, best 12\n");
+  expect(titleOf(lead)).toContain("Lv 1\n2 in a row\n");
+});
+
+test("with badges off, or from a camp that says nothing of them, a card is as it was", () => {
+  localStorage.setItem("camp-crew", "cards");
+  for (const state of [S, { ...S, badges: { shown: "off", members: {} } } as unknown as CampState]) {
+    const { container, unmount } = render(<Crew S={state} store={createFeedStore()} pickerFor={null} onOpenAgent={() => {}} onOpenPicker={() => {}} />);
+    expect(container.querySelector(".pc-crewbar__badges, [data-fresh]")).toBeNull();
+    unmount();
+  }
+});

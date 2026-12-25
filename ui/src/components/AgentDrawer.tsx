@@ -20,6 +20,7 @@ import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { Bubble, Button, Composer, Drawer, LinkButton, NavItem, NavList, Pill, Tabs, TextArea, ToolLine, type Crew as PartCrew } from "../parts/parts.tsx";
 import { VelocitySpot } from "../velocity/spot.tsx";
 import { About } from "./About.tsx";
+import { streakLine } from "../utils/crewbadges.ts";
 
 import { w, a as an, atCamp } from "../utils/words.ts";
 export type AgentTab = "chat" | "runs" | "memory" | "outputs" | "about";
@@ -293,6 +294,16 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
 
   const now = useRef({ a, tab });
   now.current = { a, tab };
+  // Their badges are on About: with it open, the ones that were new to you have been in front of
+  // you, and the camp is told once. (The shelf keeps its dots until this page is read again.)
+  const unseen = !!a?.badges?.earned.some((e) => !e.seen);
+  const told = useRef("");
+  useEffect(() => {
+    if (tab !== "about" || !unseen || !a || told.current === a.id) return;
+    told.current = a.id;
+    void api("/api/crew-badges/seen", { id: a.id }).catch(() => { told.current = ""; });
+  }, [tab, unseen, a]);
+  useEffect(() => { if (!unseen) told.current = ""; }, [unseen]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const reload = (finished: boolean) => { if (finished) clearLive.current = true; clearTimeout(timer); timer = setTimeout(load, 500); };
@@ -354,6 +365,9 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
 
   const id = a?.id ?? character?.id;
   const emoji = a?.emoji ?? character?.emoji;
+  // Their streak goes beside the level, and About counts the badges that are new to you until you've opened it.
+  const streak = a?.badges ? streakLine(a.badges.streak, a.badges.counts.best) : "";
+  const newBadges = a?.badges ? new Set(a.badges.earned.filter((e) => !e.seen).map((e) => e.badge)).size : 0;
 
   return (
     <div className="agent-drawer">
@@ -364,10 +378,10 @@ export function AgentDrawer({ agentId, tab, setTab, S, store, onOpenPicker, onCl
         {...(a ? {
           status: st.status, statusLine: status,
           model: `${shortModel(a.model)} · ${a.effort}`, modelCustom: a.overridden, onModel: (button) => { if (character) onOpenPicker(character, button); },
-          level: `Lv ${Math.floor(a.xp / 50) + 1} · ${a.xp} XP`,
+          level: `Lv ${Math.floor(a.xp / 50) + 1} · ${a.xp} XP${streak ? ` · ${streak}` : ""}`,
           runs: a.stats.runs, done: a.stats.successRate ?? undefined, cost: moneyShort(a.stats.cost, a.stats.guessed),
         } : {})}
-        tabs={a ? <Tabs label={`${name}'s page`} tabs={TABS.map(([id, label]) => ({ id, label, ...(id === "runs" && a.stats.runs > 0 ? { count: a.stats.runs } : {}) }))} value={tab} onChange={(t) => setTab(t as AgentTab)} /> : undefined}
+        tabs={a ? <Tabs label={`${name}'s page`} tabs={TABS.map(([id, label]) => ({ id, label, ...(id === "runs" && a.stats.runs > 0 ? { count: a.stats.runs } : id === "about" && newBadges > 0 ? { count: newBadges } : {}) }))} value={tab} onChange={(t) => setTab(t as AgentTab)} /> : undefined}
         foot={tab === "chat" ? (
           <>
             <Composer enterSends maxHeight={180} placeholder={isQm ? `Ask the ${leadName()}…` : `Message the ${name}…`} value={draft} onChange={setDraft} onSend={() => void send()} sending={sending} />

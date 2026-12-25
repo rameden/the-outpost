@@ -1,11 +1,13 @@
-// What a crew member is: their stats, personality, what they handle and don't, model, names,
+// What a crew member is: their stats, badges, personality, what they handle and don't, model, names,
 // tools, skills and workspace. The About tab of their page (AgentDrawer.tsx), and the member's
 // info in Settings.
 
 import { money, took, when, guessLine } from "../utils/format.ts";
 import type { AgentDetail } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
-import { Facts, Pill, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
+import { CrewBadgeShelf, Facts, Pill, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
+import { streakLine } from "../utils/crewbadges.ts";
+import { shelfItems } from "../utils/crewshelf.ts";
 
 export function About({ a }: { a: AgentDetail }) {
   const s = a.stats;
@@ -18,6 +20,12 @@ export function About({ a }: { a: AgentDetail }) {
         <Stat label="Average run" value={s.avgSeconds != null ? took(s.avgSeconds) : "–"} />
       </StatRow>
       <Facts items={[
+        // Their badges: what they've earned, then the rest as outlines with how far along each is.
+        // (Left out with badges off, and for Velocity's crew member, who is never sent anything.)
+        ...(a.badges ? [
+          ["Badges", <CrewBadgeShelf label={`The ${a.name}'s badges`} items={shelfItems(a.badges)} />],
+          ["In a row", streakLine(a.badges.streak, a.badges.counts.best) || "Not yet"],
+        ] as Array<[string, React.ReactNode]> : []),
         ["Personality", a.personality],
         ["Handles", a.handles],
         ["Not theirs", a.notFor],

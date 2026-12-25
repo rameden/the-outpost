@@ -15,6 +15,9 @@ import { readSession, workspace } from "../services/memory/memory.service.js";
 import { imageType } from "../services/run/attachments.service.js";
 import { isAutoChoice } from "../services/routing/routing.service.js";
 import { agentDetail } from "../services/outposts/campstate.service.js";
+import { badgesShown, sawBadges } from "../services/crew/crewbadges.service.js";
+import { setCrewBadgesShown } from "../services/outposts/settings.service.js";
+import { BADGES_SHOWN, type BadgesShown } from "../shared/crewbadges.js";
 import { queuedWork, runningWork } from "../services/run/queue.service.js";
 import { refuse, send } from "../utils/http.js";
 import { isTrue, sent, text } from "../utils/body.js";
@@ -122,6 +125,19 @@ export const crewRoutes: Route[] = [
     if (body.about.trim().length < 3) throw refuse(400, "Say in a few words what they're for.");
     try { return send(res, 200, body.icon ? await drawIcon(body.about) : { draft: await draftMember(body.about) }); }
     catch (e: any) { throw refuse(502, `${body.icon ? "The icon couldn't be drawn" : "They couldn't be drafted"}: ${e.message}`); }
+  }),
+
+  // Where crew badges show ({ shown: "on" | "quiet" | "off" }): Settings → Appearance. Kept for the outpost.
+  post("/api/crew-badges", { shown: text }, ({ res, body }) => {
+    if (!BADGES_SHOWN.includes(body.shown as BadgesShown)) throw refuse(400, `Say where badges show: ${BADGES_SHOWN.join(", ")}.`);
+    setCrewBadgesShown(body.shown as BadgesShown);
+    return send(res, 200, { ok: true, shown: badgesShown().shown });
+  }),
+
+  // You've had a crew member's badges in front of you ({ id }): none of theirs is new any more.
+  post("/api/crew-badges/seen", { id: text }, ({ res, body }) => {
+    if (!CREW[body.id as CrewId]) throw refuse(404, noSuch());
+    return send(res, 200, { ok: true, changed: sawBadges(body.id) });
   }),
 
   // The theme pack ({ id }): what the seven are called, on the page and in their own prompts.

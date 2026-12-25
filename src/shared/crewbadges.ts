@@ -26,22 +26,22 @@ export type BadgeCount = (typeof BADGE_COUNTS)[number];
 export const LONG_SECONDS = 30 * 60; // a long quest: half an hour
 export const COMPANY = 4;            // a full company: this many of the crew sent out on one expedition
 
-// name: what the Guild calls it. how: how it's earned, with {n} for the step's count. Both are
-// written with the pack's words as {tokens} ({quests}, {Camp}…), filled when they're shown.
-// steps: the counts, lowest first.
-export type CrewBadge = { id: string; name: string; counts: BadgeCount; steps: readonly number[]; how: string };
+// name: what the Guild calls it, written with the pack's words as {tokens} ({Camp}…), filled when
+// it's shown. steps: the counts, lowest first. (How each is earned, in a sentence, is said only on a
+// crew member's shelf: BADGE_HOW in crewshelf.ts.)
+export type CrewBadge = { id: string; name: string; counts: BadgeCount; steps: readonly number[] };
 
 export const CREW_BADGES = [
-  { id: "first", name: "First Steps", counts: "finished", steps: [1], how: "Finish {a quest}" },
-  { id: "veteran", name: "Veteran", counts: "finished", steps: [25, 100, 500], how: "Finish {n} {quests}" },
-  { id: "roll", name: "On a Roll", counts: "best", steps: [5, 10, 25], how: "Finish {n} {quests} in a row" },
-  { id: "secondwind", name: "Second Wind", counts: "second", steps: [1, 10, 50], how: "Be sent back by a failed check and finish the fix, {n} times" },
-  { id: "longmarch", name: "Long March", counts: "long", steps: [1, 10, 50], how: "Finish {n} {quests} that ran half an hour or more" },
-  { id: "nightwatch", name: "Night Watch", counts: "jobs", steps: [5, 25, 100], how: "Finish {n} runs of a scheduled job" },
-  { id: "travelled", name: "Well Travelled", counts: "projects", steps: [3, 6, 12], how: "Finish {quests} in {n} different projects" },
-  { id: "bythebook", name: "By the Book", counts: "skilled", steps: [10, 50, 250], how: "Open a skill on {n} finished {quests}" },
-  { id: "favourite", name: "{Camp} Favourite", counts: "ups", steps: [5, 25, 100], how: "Be rated up by you {n} times" },
-  { id: "company", name: "Full Company", counts: "company", steps: [1, 10, 50], how: `Take part in {n} finished {expeditions} that sent out ${COMPANY} or more of the {crew}` },
+  { id: "first", name: "First Steps", counts: "finished", steps: [1] },
+  { id: "veteran", name: "Veteran", counts: "finished", steps: [25, 100, 500] },
+  { id: "roll", name: "On a Roll", counts: "best", steps: [5, 10, 25] },
+  { id: "secondwind", name: "Second Wind", counts: "second", steps: [1, 10, 50] },
+  { id: "longmarch", name: "Long March", counts: "long", steps: [1, 10, 50] },
+  { id: "nightwatch", name: "Night Watch", counts: "jobs", steps: [5, 25, 100] },
+  { id: "travelled", name: "Well Travelled", counts: "projects", steps: [3, 6, 12] },
+  { id: "bythebook", name: "By the Book", counts: "skilled", steps: [10, 50, 250] },
+  { id: "favourite", name: "{Camp} Favourite", counts: "ups", steps: [5, 25, 100] },
+  { id: "company", name: "Full Company", counts: "company", steps: [1, 10, 50] },
 ] as const satisfies readonly CrewBadge[];
 
 export type CrewBadgeId = (typeof CREW_BADGES)[number]["id"];
@@ -54,3 +54,17 @@ export const stepReached = (badge: CrewBadge, count: number): number => badge.st
 export const nextStep = (badge: CrewBadge, count: number): number | undefined => badge.steps.find((n) => count < n);
 // A step as it's written after the name: "II". A badge with one step has none.
 export const stepMark = (badge: CrewBadge, step: number): string => (badge.steps.length > 1 ? ["", "I", "II", "III"][step] ?? String(step) : "");
+
+// Where badges show (Settings → Appearance, kept for the outpost): everywhere; on the crew's cards
+// and pages only, with no line in the conversation and no dot on a ring; or nowhere. They're
+// counted all the same, so switching them on later has the whole history.
+export const BADGES_SHOWN = ["on", "quiet", "off"] as const;
+export type BadgesShown = (typeof BADGES_SHOWN)[number];
+
+// What the page is told of one crew member's badges (the camp's state, by crew id).
+//   earned  each badge they have, at the highest step reached, in the order of CREW_BADGES
+//   newest  the badge earned last
+//   streak  finished in a row now, and `best` the most ever
+//   fresh   one of them hasn't been in front of you yet (never said under "quiet")
+export type MemberBadgesShown = { earned: { badge: CrewBadgeId; step: number }[]; newest?: CrewBadgeId; streak: number; best: number; fresh?: true };
+export type CrewBadgesShown = { shown: BadgesShown; members: Record<string, MemberBadgesShown> };
