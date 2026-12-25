@@ -13,8 +13,12 @@ import { gzipSync } from "node:zlib";
 // set (12/22/2026). Over it: first see what came in (the list this prints, against main's), and load it
 // on opening if the first screen doesn't show it. If the first screen does, raise the number here, in
 // the pull request that needs it, and say there what the bytes bought.
+// (12/24/2026: index.html's scripts went from 332,000 to 334,000 for crew badges, which the first screen
+// shows on the crew bar: the ten drawings and the two badge parts in the catalog's parts, and the
+// badges' names for a card's count and hover. A crew member's shelf and how each badge is earned
+// load with their page.)
 export const BUDGET: Record<string, Sizes> = {
-  "index.html": { js: 332_000, css: 67_000 },
+  "index.html": { js: 334_000, css: 67_000 },
   "hub.html": { js: 147_500, css: 70_000 },
 };
 

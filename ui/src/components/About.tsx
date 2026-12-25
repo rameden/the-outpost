@@ -6,7 +6,8 @@ import { money, took, when, guessLine } from "../utils/format.ts";
 import type { AgentDetail } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { CrewBadgeShelf, Facts, Pill, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
-import { shelfItems, streakLine } from "../utils/crewbadges.ts";
+import { streakLine } from "../utils/crewbadges.ts";
+import { shelfItems } from "../utils/crewshelf.ts";
 
 export function About({ a }: { a: AgentDetail }) {
   const s = a.stats;

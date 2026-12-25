@@ -170,7 +170,7 @@ export function badgesShown(): CrewBadgesShown {
 }
 
 // One crew member's, for their page: every step as kept (with its date) and what's counted now,
-// which is what their shelf is laid out from (shelf, in shared/crewbadges.ts). Null with badges off.
+// which is what their shelf is laid out from (shelf, in shared/crewshelf.ts). Null with badges off.
 export function memberBadges(id: string): { shown: Exclude<CrewBadgesShown["shown"], "off">; earned: KeptBadge[]; counts: Record<BadgeCount, number>; streak: number } | null {
   const shown = crewBadgesShown();
   if (shown === "off" || !CREW[id] || !takesQuests(id)) return null;

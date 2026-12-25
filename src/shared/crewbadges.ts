@@ -26,22 +26,22 @@ export type BadgeCount = (typeof BADGE_COUNTS)[number];
 export const LONG_SECONDS = 30 * 60; // a long quest: half an hour
 export const COMPANY = 4;            // a full company: this many of the crew sent out on one expedition
 
-// name: what the Guild calls it. how: how it's earned, with {n} for the step's count. Both are
-// written with the pack's words as {tokens} ({quests}, {Camp}…), filled when they're shown.
-// steps: the counts, lowest first.
-export type CrewBadge = { id: string; name: string; counts: BadgeCount; steps: readonly number[]; how: string };
+// name: what the Guild calls it, written with the pack's words as {tokens} ({Camp}…), filled when
+// it's shown. steps: the counts, lowest first. (How each is earned, in a sentence, is said only on a
+// crew member's shelf: BADGE_HOW in crewshelf.ts.)
+export type CrewBadge = { id: string; name: string; counts: BadgeCount; steps: readonly number[] };
 
 export const CREW_BADGES = [
-  { id: "first", name: "First Steps", counts: "finished", steps: [1], how: "Finish {a quest}" },
-  { id: "veteran", name: "Veteran", counts: "finished", steps: [25, 100, 500], how: "Finish {n} {quests}" },
-  { id: "roll", name: "On a Roll", counts: "best", steps: [5, 10, 25], how: "Finish {n} {quests} in a row" },
-  { id: "secondwind", name: "Second Wind", counts: "second", steps: [1, 10, 50], how: "Be sent back by a failed check and finish the fix, {n} times" },
-  { id: "longmarch", name: "Long March", counts: "long", steps: [1, 10, 50], how: "Finish {n} {quests} that ran half an hour or more" },
-  { id: "nightwatch", name: "Night Watch", counts: "jobs", steps: [5, 25, 100], how: "Finish {n} runs of a scheduled job" },
-  { id: "travelled", name: "Well Travelled", counts: "projects", steps: [3, 6, 12], how: "Finish {quests} in {n} different projects" },
-  { id: "bythebook", name: "By the Book", counts: "skilled", steps: [10, 50, 250], how: "Open a skill on {n} finished {quests}" },
-  { id: "favourite", name: "{Camp} Favourite", counts: "ups", steps: [5, 25, 100], how: "Be rated up by you {n} times" },
-  { id: "company", name: "Full Company", counts: "company", steps: [1, 10, 50], how: `Take part in {n} finished {expeditions} that sent out ${COMPANY} or more of the {crew}` },
+  { id: "first", name: "First Steps", counts: "finished", steps: [1] },
+  { id: "veteran", name: "Veteran", counts: "finished", steps: [25, 100, 500] },
+  { id: "roll", name: "On a Roll", counts: "best", steps: [5, 10, 25] },
+  { id: "secondwind", name: "Second Wind", counts: "second", steps: [1, 10, 50] },
+  { id: "longmarch", name: "Long March", counts: "long", steps: [1, 10, 50] },
+  { id: "nightwatch", name: "Night Watch", counts: "jobs", steps: [5, 25, 100] },
+  { id: "travelled", name: "Well Travelled", counts: "projects", steps: [3, 6, 12] },
+  { id: "bythebook", name: "By the Book", counts: "skilled", steps: [10, 50, 250] },
+  { id: "favourite", name: "{Camp} Favourite", counts: "ups", steps: [5, 25, 100] },
+  { id: "company", name: "Full Company", counts: "company", steps: [1, 10, 50] },
 ] as const satisfies readonly CrewBadge[];
 
 export type CrewBadgeId = (typeof CREW_BADGES)[number]["id"];
@@ -68,20 +68,3 @@ export type BadgesShown = (typeof BADGES_SHOWN)[number];
 //   fresh   one of them hasn't been in front of you yet (never said under "quiet")
 export type MemberBadgesShown = { earned: { badge: CrewBadgeId; step: number }[]; newest?: CrewBadgeId; streak: number; best: number; fresh?: true };
 export type CrewBadgesShown = { shown: BadgesShown; members: Record<string, MemberBadgesShown> };
-
-// One badge on a crew member's shelf: the step reached (0: not yet), when that step was earned,
-// and, short of the last step, how far along the next one is.
-export type ShelfBadge = { badge: CrewBadge; step: number; at?: string; fresh?: true; count: number; next?: number };
-// A crew member's shelf: what they've earned first, in the order of CREW_BADGES, then the rest.
-// earned: as kept (every step, each with its date). counts: as counted now.
-export function shelf(earned: readonly { badge: string; step: number; at: string; seen?: true }[], counts: Partial<Record<BadgeCount, number>>): ShelfBadge[] {
-  const all = CREW_BADGES.map((badge): ShelfBadge => {
-    const mine = earned.filter((e) => e.badge === badge.id).sort((a, b) => b.step - a.step);
-    const top = mine[0];
-    const count = counts[badge.counts] ?? 0;
-    const step = Math.min(top?.step ?? 0, badge.steps.length);
-    const next = badge.steps[step]; // (by the step that's kept, not the count: a badge is never taken back, and its next step is the one after)
-    return { badge, step, ...(top ? { at: top.at } : {}), ...(mine.some((e) => !e.seen) ? { fresh: true as const } : {}), count, ...(next !== undefined ? { next } : {}) };
-  });
-  return [...all.filter((b) => b.step > 0), ...all.filter((b) => b.step === 0)];
-}

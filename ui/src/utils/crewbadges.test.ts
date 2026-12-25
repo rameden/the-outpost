@@ -1,7 +1,8 @@
 // Crew badges as the page words them: names in the pack's words, the card's count, the hover line and the shelf.
 import { afterEach, expect, test } from "vitest";
 import { crewBadge } from "../../../src/shared/crewbadges.ts";
-import { badgeHow, badgeLabel, badgesLine, cardBadges, shelfItems, streakLine } from "./crewbadges.ts";
+import { badgeLabel, badgesLine, cardBadges, streakLine } from "./crewbadges.ts";
+import { badgeHow, shelfItems } from "./crewshelf.ts";
 import { setWords } from "./words.ts";
 
 afterEach(() => setWords(undefined));

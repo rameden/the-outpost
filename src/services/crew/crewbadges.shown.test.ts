@@ -11,7 +11,7 @@ const { CREW_BADGES_PATH } = await import("../../stores/crewbadges.store.ts");
 const { crewBadgesShown, setCrewBadgesShown } = await import("../outposts/settings.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { agentDetail } = await import("../outposts/campstate.service.ts");
-const { shelf } = await import("../../shared/crewbadges.ts");
+const { shelf } = await import("../../shared/crewshelf.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
