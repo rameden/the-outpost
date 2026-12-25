@@ -12,7 +12,7 @@ import { cClass, cx, leadName, shortModel, took } from "../utils/format.ts";
 import { Decisions, Dispatch, Steer, Stop } from "./Act.tsx";
 import { asksOf, questsOf, runsOf, type Line } from "./doing.ts";
 import { levelOf, questsDone, type KitItem } from "./kit.ts";
-import { cardBadges, streakLine } from "../utils/crewbadges.ts";
+import { badgesWord, cardBadges, streakLine } from "../utils/crewbadges.ts";
 import type { MemberBadgesShown } from "../../../src/shared/crewbadges.ts";
 import { quietFor, sayOf, spendLine, stalled, NEAR_FULL } from "./meaning.ts";
 import { lapOf } from "./scene.ts";
@@ -105,7 +105,7 @@ export function Panel({ body, lead, nth, xp, badges = null, store, st, bearing, 
         <div><dt>Now</dt><dd className="orb-state">{sayOf(st, out, now).text}</dd></div>
         {body.model && <div><dt>Model</dt><dd>{shortModel(body.model)}{body.effort ? ` · ${body.effort}` : ""}</dd></div>}
         {xp !== null && <div><dt>Level</dt><dd>{levelOf(xp)}{questsDone(xp) > 0 ? ` · ${questsDone(xp)} ${questsDone(xp) === 1 ? w("quest") : w("quests")} done` : ""}</dd></div>}
-        {badges && (badges.earned.length > 0 || badges.best > 0) && <div><dt>Badges</dt><dd title={cardBadges(badges)?.label}>{[badges.earned.length, streakLine(badges.streak, badges.best)].filter(Boolean).join(" · ")}</dd></div>}
+        {badges && (badges.earned.length > 0 || badges.best > 0) && <div><dt>{badgesWord()}</dt><dd title={cardBadges(badges)?.label}>{[badges.earned.length, streakLine(badges.streak, badges.best)].filter(Boolean).join(" · ")}</dd></div>}
         {spend && <div><dt>Today</dt><dd>{spendLine(spend)}</dd></div>}
         {lead && limit && <div className={limit.used >= NEAR_FULL ? "warn" : undefined}><dt>Plan limit</dt><dd>{limit.label} · {Math.round(limit.used * 100)}% used</dd></div>}
         {lead ? <div><dt>Place</dt><dd>The sun</dd></div>

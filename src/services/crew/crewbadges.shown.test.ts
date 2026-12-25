@@ -12,6 +12,7 @@ const { crewBadgesShown, setCrewBadgesShown } = await import("../outposts/settin
 const { onEvent } = await import("../run/events.service.ts");
 const { agentDetail } = await import("../outposts/campstate.service.ts");
 const { shelf } = await import("../../shared/crewshelf.ts");
+const { setPack } = await import("./crew.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 
@@ -119,4 +120,12 @@ test("off: nothing is told, and the counting goes on underneath", () => {
   assert.deepEqual(scout.earned, [{ badge: "first", step: 1 }, { badge: "veteran", step: 1 }, { badge: "roll", step: 3 }]);
   assert.equal(scout.fresh, undefined);
   assert.equal(crewBadges().fresh.length, 0);
+});
+
+test("a new badge is said with what the theme pack that's on calls it, and whoever earned it", () => {
+  setPack("starship");
+  add(...rows(15, { character: "Scribe", run: "e12:q1:scribe:1" })); // the Scribe's 25th finished and 25th in a row
+  const said = during(() => { keepCrewBadges(); });
+  assert.deepEqual(said.notices.map((n) => n.text).sort(), ["The Comms Officer earned Service Stripes I.", "The Comms Officer earned Warp Streak III."]);
+  setPack("guild");
 });

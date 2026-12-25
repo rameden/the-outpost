@@ -11,6 +11,7 @@
 import { OUTPOST } from "../config/outpost.js"; // the packs' places are named for the outpost (read as they're used, so a rename shows at once)
 import { OUTRIDER } from "../config/builtin.js";
 import { oneLine as line, oneWord } from "../utils/text.js";
+import { CREW_BADGES, type CrewBadgeId } from "./crewbadges.js";
 
 export const PACK_CREW = ["quartermaster", "scout", "scribe", "artificer", "warden", "wizard", "surveyor"] as const;
 export type PackCrewId = (typeof PACK_CREW)[number];
@@ -60,10 +61,19 @@ export type PackName = { name: string; emoji: string; short?: string[]; was?: st
 // A name as a sentence says it: "the Scout", "Santa".
 export const theName = (n: { name: string; bare?: boolean }): string => (n.bare ? n.name : `the ${n.name}`);
 
+// What a pack calls the crew's badges (crewbadges.ts): its word for one ("commendation"), its word
+// for finishing in a row ("streak"), and each badge's name, by the badge's id. A badge is kept by
+// its id, so switching packs renames every one at once and switching back loses nothing.
+export type PackBadges = { badge: string; streak: string; names: Record<CrewBadgeId, string> };
+export const BADGE_IDS = CREW_BADGES.map((b) => b.id) as readonly CrewBadgeId[];
+// The ten names, in the order of CREW_BADGES: first, veteran, roll, secondwind, longmarch, nightwatch, travelled, bythebook, favourite, company.
+const named = (badge: string, streak: string, ...names: string[]): PackBadges => ({ badge, streak, names: Object.fromEntries(BADGE_IDS.map((id, i) => [id, names[i]])) as Record<CrewBadgeId, string> });
+
 export type Pack = {
   id: string;
   name: string;
   about: string;                 // one line for the settings row
+  badges: PackBadges;            // what it calls the crew's badges (a pack of yours that names none has the Guild's)
   crew: Record<PackCrewId, PackName>;   // what each of the seven is called
   outrider: PackName;            // what Velocity's crew member is called, while Velocity is on (not one of the seven)
   words: PackWords;
@@ -83,6 +93,7 @@ export const PACKS: Pack[] = [
     id: "guild",
     name: "Guild",
     about: "An adventurer's guild camp. The original.",
+    badges: named("badge", "streak", "First Steps", "Veteran", "On a Roll", "Second Wind", "Long March", "Night Watch", "Well Travelled", "By the Book", "Camp Favourite", "Full Company"),
     crew: {
       quartermaster: { name: "Quartermaster", emoji: "🧭" },
       scout: { name: "Scout", emoji: "🏹" },
@@ -103,6 +114,7 @@ export const PACKS: Pack[] = [
     id: "starship",
     name: "Starship",
     about: "A ship and its bridge crew.",
+    badges: named("commendation", "streak", "Maiden Voyage", "Service Stripes", "Warp Streak", "Course Corrected", "Deep Space", "Graveyard Shift", "Star Hopper", "Regulation", "Commander's Commendation", "All Stations"),
     crew: {
       quartermaster: { name: "Commander", emoji: "🚀" },
       scout: { name: "Navigator", emoji: "🔭", short: ["nav"] },
@@ -125,6 +137,7 @@ export const PACKS: Pack[] = [
     id: "newsroom",
     name: "Newsroom",
     about: "A paper going to press.",
+    badges: named("prize", "run", "First Byline", "Old Hand", "Hot Streak", "Second Edition", "Long Read", "Night Desk", "Foreign Desk", "Style Guide", "Editor's Pick", "Whole Newsroom"),
     crew: {
       quartermaster: { name: "Editor", emoji: "📰" },
       scout: { name: "Reporter", emoji: "🔎" },
@@ -147,6 +160,7 @@ export const PACKS: Pack[] = [
     id: "studio",
     name: "Studio",
     about: "A film crew on set.",
+    badges: named("award", "run", "First Slate", "Old Pro", "In the Can", "Reshoot", "Long Take", "Night Shoot", "On Location", "To the Script", "Director's Cut", "Full Call Sheet"),
     crew: {
       quartermaster: { name: "Director", emoji: "🎬" },
       scout: { name: "Location Scout", emoji: "📍", short: ["locations"] },
@@ -169,6 +183,7 @@ export const PACKS: Pack[] = [
     id: "lab",
     name: "Lab",
     about: "A research lab and its team.",
+    badges: named("citation", "run", "First Result", "Tenured", "Reproducible", "Revise and Resubmit", "Longitudinal", "Overnight Run", "Field Work", "By Protocol", "Most Cited", "Whole Lab"),
     crew: {
       quartermaster: { name: "Lab Lead", emoji: "🧪", short: ["lead"] },
       scout: { name: "Field Researcher", emoji: "🔬", short: ["field"] },
@@ -191,6 +206,7 @@ export const PACKS: Pack[] = [
     id: "pirate",
     name: "Pirate",
     about: "A pirate ship and her crew.",
+    badges: named("doubloon", "streak", "First Plunder", "Old Salt", "Fair Winds", "Righted Ship", "Long Voyage", "Dog Watch", "Seven Seas", "By the Code", "Commodore's Favour", "All Hands"),
     crew: {
       quartermaster: { name: "Commodore", emoji: "🏴‍☠️" },
       scout: { name: "Spyglass", emoji: "🔭" },
@@ -215,6 +231,7 @@ export const PACKS: Pack[] = [
     id: "winter",
     name: "Winter",
     about: "Santa's workshop at the North Pole.",
+    badges: named("ornament", "streak", "First Snow", "Evergreen", "Snowball", "Dug Out", "Long Night", "Midnight Clear", "Sleigh Miles", "Checked Twice", "Nice List", "All the Reindeer"),
     crew: {
       quartermaster: { name: "Santa", emoji: "🎅", bare: true },
       scout: { name: "Reindeer", emoji: "🦌" },
@@ -237,6 +254,7 @@ export const PACKS: Pack[] = [
     id: "halloween",
     name: "Halloween",
     about: "A haunted manor and its residents.",
+    badges: named("charm", "streak", "First Fright", "Old Haunt", "Spellbound", "Back from the Dead", "Witching Hours", "Midnight Rounds", "Door to Door", "By the Grimoire", "Best Treat", "Full Coven"),
     crew: {
       quartermaster: { name: "Count", emoji: "🧛" },
       scout: { name: "Bat", emoji: "🦇" },
@@ -259,6 +277,7 @@ export const PACKS: Pack[] = [
     id: "newyear",
     name: "New Year",
     about: "A New Year's Eve party, counting down.",
+    badges: named("medal", "streak", "First Footing", "Auld Acquaintance", "Kept It Up", "Fresh Start", "Long Countdown", "Midnight Shift", "Round the World", "By the Calendar", "Toast of the Year", "Full Chorus"),
     crew: {
       quartermaster: { name: "Host", emoji: "🥂" },
       scout: { name: "Herald", emoji: "📯" },
@@ -281,6 +300,7 @@ export const PACKS: Pack[] = [
     id: "spring",
     name: "Spring",
     about: "A garden waking up in spring.",
+    badges: named("rosette", "streak", "First Bloom", "Perennial", "In Full Bloom", "Second Spring", "Long Season", "Dawn Chorus", "Far Afield", "By the Almanac", "Best in Show", "Whole Garden"),
     crew: {
       quartermaster: { name: "Head Gardener", emoji: "🌷", short: ["gardener"] },
       scout: { name: "Bumblebee", emoji: "🐝", short: ["bee"] },
@@ -303,6 +323,7 @@ export const PACKS: Pack[] = [
     id: "autumn",
     name: "Autumn",
     about: "A farm at harvest, with the leaves turning.",
+    badges: named("ribbon", "streak", "First Harvest", "Old Oak", "Bumper Crop", "Late Bloomer", "Long Evening", "Harvest Moon", "Migration", "Old Recipe", "Blue Ribbon", "Barn Raising"),
     crew: {
       quartermaster: { name: "Farmer", emoji: "🌾" },
       scout: { name: "Squirrel", emoji: "🐿️" },
@@ -327,6 +348,7 @@ export const PACKS: Pack[] = [
     id: "arcade",
     name: "Retro Arcade",
     about: "A neon arcade after hours, all in pixels.",
+    badges: named("achievement", "chain", "Press Start", "High Score", "Combo", "Extra Life", "Marathon", "After Hours", "World Map", "Strategy Guide", "Fan Favourite", "Co-op"),
     crew: {
       quartermaster: { name: "Game Master", emoji: "🕹️" },
       scout: { name: "Speedrunner", emoji: "🏃", short: ["runner"] },
@@ -373,7 +395,7 @@ export const packAliases = (id: string, pack: Pack): string[] => { const c = pac
 // (extras: where a pack written before the Test Pilot was one of the six named them, under their handle.)
 // (outrider: Velocity's crew member, { name, emoji, short }. A pack that leaves them out, as every pack
 // from before Velocity does, gets the Guild's name for them.)
-export type PackInput = { id?: unknown; name?: unknown; about?: unknown; crew?: unknown; outrider?: unknown; extras?: unknown; words?: unknown; place?: unknown; palette?: unknown };
+export type PackInput = { id?: unknown; name?: unknown; about?: unknown; crew?: unknown; outrider?: unknown; extras?: unknown; words?: unknown; place?: unknown; palette?: unknown; badges?: unknown };
 // A name that's spoken for outside the packs: one of the seven's own handles, someone you added,
 // a reserved word. id: whose it is ("" for nobody's). why: the rest of the sentence, given the
 // handle, e.g. "@dev already finds the Artificer".
@@ -471,11 +493,27 @@ export function packFrom(input: PackInput, opts: { packs: Pack[]; taken?: Taken[
   // The phrases are yours to give or leave: any left out are made from the words.
   const made = phrasesFor(core);
   const words = { ...core, ...Object.fromEntries(PHRASE_KEYS.map((k) => [k, line(said[k], 40) || made[k]])) } as PackWords;
+  // What it calls the crew's badges: all of it yours to give or leave. Anything left out is the
+  // Guild's. A badge's name is held to what a crew member's is: 24 characters, and no two alike.
+  const given2 = obj(raw.badges), theirNames = obj(given2.names);
+  const badges: PackBadges = {
+    badge: line(given2.badge, 24).toLowerCase() || guild.badges.badge,
+    streak: line(given2.streak, 24).toLowerCase() || guild.badges.streak,
+    names: Object.fromEntries(BADGE_IDS.map((b) => [b, line(theirNames[b], 24) || guild.badges.names[b]])) as Record<CrewBadgeId, string>,
+  };
+  const seen = new Map<string, string>();
+  for (const b of BADGE_IDS) {
+    const key = letters(badges.names[b]) || badges.names[b].toLowerCase();
+    const twin = seen.get(key);
+    if (twin) throw new Error(`Two badges can't both be called "${badges.names[b]}": ${guild.badges.names[twin as CrewBadgeId]} and ${guild.badges.names[b]} need names of their own.`);
+    seen.set(key, b);
+  }
   const palette = line(raw.palette, 20);
   if (palette && !(PACK_PALETTES as readonly string[]).includes(palette)) throw new Error(`"${palette}" isn't one of the colours a pack can suggest: ${PACK_PALETTES.join(", ")}.`);
   return {
     id, name,
     about: line(raw.about, 80) || "A pack of your own.",
+    badges,
     crew,
     outrider,
     words,

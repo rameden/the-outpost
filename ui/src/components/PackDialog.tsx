@@ -1,7 +1,7 @@
 // The pack dialog: make a theme pack of your own, or change one you made.
 //
 // A pack is a set of names: what it calls each of the camp's own seven (and, if it likes, Velocity's
-// crew member, who is the Guild's Outrider in a pack that doesn't say), five of the page's words and eight phrases that go with them,
+// crew member, who is the Guild's Outrider in a pack that doesn't say), five of the page's words and eight phrases that go with them, what it calls the crew's badges,
 // the line the crew reads about where they work, and the colours
 // it suggests. The camp keeps yours in camp/packs.json, beside the ones it comes with, and checks
 // that no name in it is already someone else's; what it says when one is, is shown here as it is.
@@ -19,6 +19,7 @@ import { ask } from "./Confirm.tsx";
 import { Layer } from "./Dialog.tsx";
 import { Button, Choices, Dialog, Disclosure, Field, Input, NameGrid, Select } from "../parts/parts.tsx";
 import { outpostName } from "../config/outpost.ts";
+import { CREW_BADGES } from "../../../src/shared/crewbadges.ts";
 
 export type PackLine = NonNullable<CampState["packs"]>[number];
 type Named = { name: string; emoji: string };
@@ -71,6 +72,12 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
   const [words, setWords] = useState<Record<WordKey, string>>(() => wordsOf(pack?.words ?? guild?.words));
   const [phrases, setPhrases] = useState<Record<PhraseKey, string>>(() => givenBy(pack?.words as Record<string, string> | undefined));
   const [typedMany, setTypedMany] = useState(!!pack && pack.words.quests !== many(pack.words.quest));
+  // What it calls the crew's badges: each yours to give or leave. One left as the Guild has it is shown blank.
+  const guildBadges = guild?.badges;
+  const badgesOf = (p: PackLine | null | undefined): Record<string, string> => Object.fromEntries(
+    [["badge", p?.badges?.badge, guildBadges?.badge], ["streak", p?.badges?.streak, guildBadges?.streak],
+      ...CREW_BADGES.map((b) => [b.id, p?.badges?.names?.[b.id], guildBadges?.names?.[b.id]])].map(([k, theirs, guilds]) => [k, theirs && theirs !== guilds ? theirs : ""]));
+  const [badges, setBadges] = useState<Record<string, string>>(() => badgesOf(pack));
   const [place, setPlace] = useState(pack?.place ?? "");
   const [palette, setPalette] = useState<string>(pack?.palette ?? "camp");
   const [saving, setSaving] = useState(false);
@@ -88,6 +95,7 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
     setWords(wordsOf(p?.words ?? guild?.words));
     setTypedMany(!!p && p.words.quests !== many(p.words.quest));
     setPhrases(givenBy(p?.words as Record<string, string> | undefined));
+    setBadges(badgesOf(p));
     setPlace(p?.place ?? "");
     setPalette(p?.palette ?? "camp");
   }
@@ -123,6 +131,11 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
       name, about, place, palette,
       words: { ...words, ...Object.fromEntries(PHRASES.map(([k]) => [k, phrases[k].trim()]).filter(([, v]) => v)) }, // (a phrase left blank is made from the words)
       crew: Object.fromEntries(CREW.map((who) => [who, line(who)])),
+      // (A badge's word or name left blank isn't sent: the camp gives it the Guild's. With all of them blank, nothing is.)
+      ...(Object.values(badges).some((v) => v.trim()) ? { badges: {
+        ...(badges.badge.trim() ? { badge: badges.badge.trim() } : {}), ...(badges.streak.trim() ? { streak: badges.streak.trim() } : {}),
+        names: Object.fromEntries(CREW_BADGES.map((b) => [b.id, badges[b.id].trim()]).filter(([, v]) => v)),
+      } } : {}),
       // (Left blank, they aren't sent: the camp gives them the Guild's name.)
       ...(seventh.name.trim() ? { outrider: { name: seventh.name, emoji: seventh.emoji, ...(base?.outrider?.short && base.outrider.name === seventh.name.trim() ? { short: base.outrider.short } : {}) } } : {}),
     };
@@ -135,6 +148,7 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
   }
 
   const own = PHRASES.filter(([k]) => phrases[k].trim()).length;
+  const ownBadges = Object.values(badges).filter((v) => v.trim()).length;
 
   return (
     <Layer>
@@ -188,6 +202,17 @@ export function PackDialog({ pack, packs, on = false, onClose, onSaved }: {
           <NameGrid label="More phrases" columns={2}
             rows={PHRASES.map(([key, what]) => ({ id: key, label: what, value: phrases[key], placeholder: phrasesFor(words)[key], maxLength: 40 }))}
             onChange={(key, p) => { if (p.value !== undefined) setPhrases((all) => ({ ...all, [key]: p.value ?? "" })); }} />
+        </Disclosure>
+
+        <Disclosure summary="Badges" meta={ownBadges ? `${ownBadges} of ${CREW_BADGES.length + 2} your own` : "The Guild's names"}>
+          <p className="pc-ticket__from" style={{ marginBottom: 8 }}>What this pack calls a badge, a run of {w("quests")} finished in a row, and each of the ten badges. Leave any blank and it's what the Guild calls it, as shown. A badge's name is 24 characters at most, and no two alike.</p>
+          <NameGrid label="Badges" columns={2}
+            rows={[
+              { id: "badge", label: "A badge", value: badges.badge, placeholder: guildBadges?.badge ?? "badge", maxLength: 24 },
+              { id: "streak", label: "Finished in a row", value: badges.streak, placeholder: guildBadges?.streak ?? "streak", maxLength: 24 },
+              ...CREW_BADGES.map((b) => ({ id: b.id, label: guildBadges?.names?.[b.id] ?? b.id, value: badges[b.id], placeholder: guildBadges?.names?.[b.id] ?? "", maxLength: 24 })),
+            ]}
+            onChange={(key, p) => { if (p.value !== undefined) setBadges((all) => ({ ...all, [key]: p.value ?? "" })); }} />
         </Disclosure>
 
         <Field label={<>Where the {w("crew")} works</>}

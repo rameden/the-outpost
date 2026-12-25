@@ -6,7 +6,7 @@ import { money, took, when, guessLine } from "../utils/format.ts";
 import type { AgentDetail } from "../types/camp.ts";
 import { w } from "../utils/words.ts";
 import { CrewBadgeShelf, Facts, Pill, Stat, StatRow, Tag, TagList } from "../parts/parts.tsx";
-import { streakLine } from "../utils/crewbadges.ts";
+import { badgesWord, streakLine, streakWord } from "../utils/crewbadges.ts";
 import { shelfItems } from "../utils/crewshelf.ts";
 
 export function About({ a }: { a: AgentDetail }) {
@@ -23,8 +23,8 @@ export function About({ a }: { a: AgentDetail }) {
         // Their badges: what they've earned, then the rest as outlines with how far along each is.
         // (Left out with badges off, and for Velocity's crew member, who is never sent anything.)
         ...(a.badges ? [
-          ["Badges", <CrewBadgeShelf label={`The ${a.name}'s badges`} items={shelfItems(a.badges)} />],
-          ["In a row", streakLine(a.badges.streak, a.badges.counts.best) || "Not yet"],
+          [badgesWord(), <CrewBadgeShelf label={`The ${a.name}'s ${badgesWord().toLowerCase()}`} items={shelfItems(a.badges)} />],
+          [streakWord(), streakLine(a.badges.streak, a.badges.counts.best) || "Not yet"],
         ] as Array<[string, React.ReactNode]> : []),
         ["Personality", a.personality],
         ["Handles", a.handles],

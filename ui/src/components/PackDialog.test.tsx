@@ -251,3 +251,21 @@ test("a pack's own name for Velocity's crew member opens with it, and Start from
   const old = screen.getByRole("dialog");
   expect([field(old, "Name for Outrider").value, field(old, "Name for Outrider").placeholder]).toEqual(["", "Outrider"]);
 });
+
+test("a pack may name the badges: blank ones show the Guild's and aren't sent, and Start from another pack brings that pack's", async () => {
+  render(<PackDialog pack={null} packs={packs} onClose={() => {}} onSaved={() => {}} />);
+  const d = screen.getByRole("dialog", { name: "New theme pack" });
+  expect(d.textContent).toContain("The Guild's names");
+  expect([field(d, "Name for A badge").value, field(d, "Name for A badge").placeholder]).toEqual(["", "badge"]);
+  expect([field(d, "Name for Veteran").value, field(d, "Name for Veteran").placeholder, field(d, "Name for Veteran").maxLength]).toEqual(["", "Veteran", 24]);
+  fireEvent.change(field(d, "Start from"), { target: { value: "starship" } });
+  expect([field(d, "Name for A badge").value, field(d, "Name for Veteran").value, field(d, "Name for Finished in a row").value]).toEqual(["commendation", "Service Stripes", ""]);
+  expect(d.textContent).toContain("11 of 12 your own");
+  type(d, "Name for Veteran", "Old Hand");
+  type(d, "Name for On a Roll", " ");
+  type(d, "Pack name", "Fleet");
+  fireEvent.click(within(d).getByRole("button", { name: "Add pack" }));
+  await vi.waitFor(() => expect(posts.length).toBe(1));
+  const sent = posts[0].body.pack.badges;
+  expect([sent.badge, "streak" in sent, sent.names.veteran, sent.names.first, "roll" in sent.names]).toEqual(["commendation", false, "Old Hand", "Maiden Voyage", false]);
+});

@@ -22,7 +22,7 @@ import { readLedger, writeLedger, type BadgeLedger, type KeptBadge } from "../..
 import { allFeedback } from "../memory/feedback.service.js";
 import { emit, onEvent } from "../run/events.service.js";
 import { crewBadgesShown } from "../outposts/settings.service.js";
-import { CREW, CREW_IDS, findCrew, isBuiltIn, onCrewChange, takesQuests } from "./crew.service.js";
+import { CREW, CREW_IDS, activePack, findCrew, isBuiltIn, onCrewChange, takesQuests } from "./crew.service.js";
 import { say } from "./words.service.js";
 import { addLines, counted, countReport, formatCountReport, handleIn, newTally, type BadgeTally, type CountOptions, type CountReport, type Who } from "./badgecount.service.js";
 import { CREW_BADGES, crewBadge, isCrewBadge, stepMark, type BadgeCount, type CrewBadgeId, type CrewBadgesShown, type MemberBadgesShown } from "../../shared/crewbadges.js";
@@ -131,8 +131,9 @@ function announce(now: CrewBadgesNow) {
       const badge = crewBadge(f.badge), mark = stepMark(badge, f.step);
       const run = now.members[f.id]?.earned.find((e) => e.badge === f.badge && e.step === f.step)?.run;
       const expeditionId = run?.split(":")[0] || undefined;
-      // (The badge's name keeps its {tokens}: a notice is kept with them and shown in the pack's words.)
-      emit({ type: "notice", who: "Badges", emoji: "🏅", depth: 0, ...(expeditionId ? { expeditionId } : {}), text: `The ${c.name} earned ${badge.name}${mark ? ` ${mark}` : ""}.` });
+      // (Said with what the pack that's on calls the badge: the line stays as it was said, as a line with a crew member's name of the day does.)
+      const name = activePack().badges.names[f.badge];
+      emit({ type: "notice", who: "Badges", emoji: "🏅", depth: 0, ...(expeditionId ? { expeditionId } : {}), text: `The ${c.name} earned ${name}${mark ? ` ${mark}` : ""}.` });
     }
   } catch (err) { console.error(`⚠️  A new badge couldn't be said: ${(err as Error)?.message ?? err}`); }
 }
