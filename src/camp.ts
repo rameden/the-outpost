@@ -24,6 +24,7 @@ import { youStopped } from "./services/run/kept.service.js";
 import { clearRecordOnExit } from "./services/run/procs.service.js";
 import { pendingSkills, reviewPending } from "./services/skills/forge.service.js";
 import { formatQuests } from "./stores/questlog.store.js";
+import { badgesText } from "./services/crew/crewbadges.service.js";
 import { describeJobs } from "./services/jobs/jobs.service.js";
 import { weekReport } from "./services/reports/weekly.service.js";
 import { studyPullRequests, weeklyStudy } from "./services/projects/prstudy.service.js";
@@ -145,6 +146,7 @@ const CLI: Handlers<"cli"> = {
   review: () => reviewPending(rl),
   log: () => console.log(`\n📒 ${w("Log")}\n${formatQuests()}`),
   jobs: () => console.log(`\n⏰ ${describeJobs()}`),
+  badges: () => console.log(`\n🏅 ${badgesText()}`),
   // /week [last]: the weekly review, counted afresh from the camp's records (no model) and shown.
   week: (arg) => { const { path, text } = weekReport(arg); console.log(`\n${text}\nKept at ${path}`); },
   // /prstudy [weekly | off]: study the project's merged pull requests' review comments now, or every week.

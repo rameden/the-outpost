@@ -431,3 +431,30 @@ test("the scheduler's check for due jobs is what writes it, paused or not", () =
     assert.equal(readdirSync(REVIEWS_DIR).length, 1);
   } finally { resume(); }
 });
+
+test("badges earned in the week are a short list near the top, in the pack's words; a week without one says nothing of them", async () => {
+  emptyCamp();
+  const { CREW_BADGES_PATH } = await import("../../stores/crewbadges.store.ts");
+  const { setCrewBadgesShown } = await import("../outposts/settings.service.ts");
+  jsonl("camp/quest-log.jsonl", [quest({ id: "A", when: at(17), cost: 1, turns: 3 })]);
+  rmSync(CREW_BADGES_PATH, { force: true });
+  assert.deepEqual(weeklyReview(END).badges.earned, []);
+  assert.doesNotMatch(renderWeeklyReview(weeklyReview(END)), /earned this week/);
+
+  writeFileSync(CREW_BADGES_PATH, JSON.stringify({ version: 1, past: [], members: {
+    scout: { earned: [{ badge: "first", step: 1, at: at(10).toISOString() }, { badge: "veteran", step: 2, at: at(18, 9).toISOString() }, { badge: "retired", step: 1, at: at(18).toISOString() }] },
+    artificer: { earned: [{ badge: "first", step: 1, at: at(17, 8).toISOString() }] },
+    goneaway: { earned: [{ badge: "first", step: 1, at: at(19).toISOString() }] },
+  } }));
+  const r = weeklyReview(END);
+  assert.deepEqual(r.badges.earned.map((b) => [b.id, b.who, b.badge]), [["artificer", ARTIFICER, "First Steps"], ["scout", SCOUT, "Veteran II"]]);
+  const page = renderWeeklyReview(r);
+  assert.match(page, new RegExp(`## Badges earned this week\\n\\n- The ${ARTIFICER}: First Steps \\(Tue Nov 17\\)\\n- The ${SCOUT}: Veteran II \\(Wed Nov 18\\)\\n`));
+  assert.ok(page.indexOf("## The week in numbers") < page.indexOf("## Badges earned") && page.indexOf("## Badges earned") < page.indexOf("## Rated down"));
+  assert.match(renderWeeklyReview(weeklyReview(at(18, 12).getTime(), 2)), /## Badges earned in these days/);
+
+  setCrewBadgesShown("off");
+  assert.deepEqual(weeklyReview(END).badges.earned, [], "with badges off the review leaves them out");
+  setCrewBadgesShown("on");
+  rmSync(CREW_BADGES_PATH, { force: true });
+});

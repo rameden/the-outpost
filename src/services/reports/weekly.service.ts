@@ -27,7 +27,9 @@ import { archiveSize } from "../../stores/archive.store.js";
 import { readJsonl, writeAtomic } from "../../utils/atomic.js";
 import { usd } from "../run/costs.service.js";
 import { guessNote } from "../../shared/guess.js";
-import { currentName } from "../crew/crew.service.js";
+import { activePack, currentName } from "../crew/crew.service.js";
+import { earnedBetween, type EarnedLine } from "../crew/crewbadges.service.js";
+import { cap, many } from "../crew/wordfill.service.js";
 import { allFeedback, type Feedback } from "../memory/feedback.service.js";
 import { flat } from "../../utils/helpers.js";
 import { plural as count } from "../../utils/text.js";
@@ -211,6 +213,7 @@ export type WeeklyReview = {
   candidates: Candidate[];
   captured: { total: number; thisWeek: number };  // cases already captured, and how many of them are this week's runs
   archive: { files: number; bytes: number } | null;
+  badges: { word: string; earned: EarnedLine[] };  // the crew's badges earned in these days (crewbadges.service.ts), and what the pack calls a badge; none with badges off
 };
 
 const byId = (a?: string, b?: string) => String(a ?? "").localeCompare(String(b ?? ""));
@@ -390,6 +393,8 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
 
   let archive: WeeklyReview["archive"] = null;
   try { const a = archiveSize(); archive = { files: a.files, bytes: a.bytes }; } catch { /* the review goes without the figure */ }
+  let badges: WeeklyReview["badges"] = { word: "badge", earned: [] };
+  try { badges = { word: activePack().badges.badge, earned: earnedBetween(from, to) }; } catch { /* the review goes without the list */ }
 
   return {
     week: weekName(to), from, to, days,
@@ -399,6 +404,7 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
     errors, builds, candidates,
     captured: { total: captured.total, thisWeek: [...captured.expeditions].filter((id) => thisWeek.has(id)).length },
     archive,
+    badges,
   };
 }
 
@@ -463,6 +469,13 @@ export function renderWeeklyReview(r: WeeklyReview): string {
       `- Time working: ${took(t.seconds)}`,
       `- Rated: ${t.up} up, ${t.down} down, ${t.unrated} not rated${t.jobs ? " (scheduled jobs can't be rated)" : ""}`,
     ]);
+  }
+
+  // ----- Badges earned -----
+  // (Only when there are some: a week without one says nothing of it.)
+  if (r.badges?.earned.length) {
+    section(`${cap(many(r.badges.word))} earned ${r.wholeWeek ? "this week" : "in these days"}`,
+      r.badges.earned.map((b) => `- The ${b.who}: ${b.badge} (${dayText(b.at)})`));
   }
 
   // ----- Rated down -----

@@ -53,7 +53,7 @@ function fakeHost(o: { confidential?: Set<string>; refuse?: string } = {}) {
     outcome: (run) => outcomes.get(run),
     handlers: {
       help: () => "the commands", good: (_a, ctx) => { handled.push(`good ${ctx.lastRun}`); return "👍 Noted."; },
-      bad: () => "👎 Noted.", diff: () => "no changes", log: () => "log", jobs: () => "jobs",
+      bad: () => "👎 Noted.", diff: () => "no changes", log: () => "log", jobs: () => "jobs", badges: () => "badges",
       reply: async (a, ctx) => { await ctx.request(a, ctx.conversation ?? host.lastConversation()); },
     },
   };

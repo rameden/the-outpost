@@ -24,6 +24,7 @@ import { emit, onEvent } from "../run/events.service.js";
 import { crewBadgesShown } from "../outposts/settings.service.js";
 import { CREW, CREW_IDS, activePack, findCrew, isBuiltIn, onCrewChange, takesQuests } from "./crew.service.js";
 import { say } from "./words.service.js";
+import { many } from "./wordfill.service.js";
 import { addLines, counted, countReport, formatCountReport, handleIn, newTally, type BadgeTally, type CountOptions, type CountReport, type Who } from "./badgecount.service.js";
 import { CREW_BADGES, crewBadge, isCrewBadge, stepMark, type BadgeCount, type CrewBadgeId, type CrewBadgesShown, type MemberBadgesShown } from "../../shared/crewbadges.js";
 
@@ -178,6 +179,43 @@ export function memberBadges(id: string): { shown: Exclude<CrewBadgesShown["show
   const m = keepCrewBadges()?.members[id];
   const earned = (m?.earned ?? []).map((e) => (shown === "quiet" ? { ...e, seen: true as const } : e));
   return { shown, earned, counts: m?.counts ?? ZERO(), streak: m?.streak ?? 0 };
+}
+
+// What was earned in a stretch of time (after `from`, up to and including `to`), oldest first, as
+// the weekly review lists it: who, and the badge as the pack that's on calls it. Read from what's
+// kept, so it costs nothing. Nothing with badges off.
+export type EarnedLine = { id: string; who: string; badge: string; at: number };
+export function earnedBetween(from: number, to: number): EarnedLine[] {
+  if (crewBadgesShown() === "off") return [];
+  const out: EarnedLine[] = [];
+  for (const [id, m] of Object.entries(readLedger()?.members ?? {})) {
+    const c = CREW[id];
+    if (!c) continue; // (someone who has left: their badges are kept, and not listed)
+    for (const e of m.earned) {
+      const at = Date.parse(e.at);
+      if (!isCrewBadge(e.badge) || !(at > from && at <= to)) continue;
+      const mark = stepMark(crewBadge(e.badge), e.step);
+      out.push({ id, who: c.name, badge: `${activePack().badges.names[e.badge]}${mark ? ` ${mark}` : ""}`, at });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at || a.who.localeCompare(b.who) || a.badge.localeCompare(b.badge));
+}
+
+// Everyone's badges as a few lines of text, for /badges in the terminal and from a chat app: each
+// crew member's badges by name, and their streak. Counted now.
+export function badgesText(): string {
+  const word = activePack().badges.badge;
+  if (crewBadgesShown() === "off") return say(`{Crew} ${many(word)} are switched off (Settings → Appearance). They're still counted, so switching them on has the whole history.`);
+  const now = badgesShown();
+  const names = activePack().badges.names;
+  const lines = CREW_IDS.flatMap((id) => {
+    const m = now.members[id];
+    if (!m) return [];
+    const has = m.earned.map((e) => { const mark = stepMark(crewBadge(e.badge), e.step); return `${names[e.badge]}${mark ? ` ${mark}` : ""}`; });
+    const streak = m.streak > 0 || m.best > 0 ? `${m.streak} in a row${m.best > m.streak ? `, best ${m.best}` : ""}` : "";
+    return [`${CREW[id].name}: ${[has.join(", ") || `no ${many(word)} yet`, streak].filter(Boolean).join(" · ")}`];
+  });
+  return lines.length ? lines.join("\n") : say(`Nobody has earned ${word === "badge" ? "a badge" : `one of the ${many(word)}`} yet: the first comes with the first finished {quest}.`);
 }
 
 // What the log comes to with nothing kept and nothing read from what's kept: scripts/badges-count.ts.

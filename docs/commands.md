@@ -22,6 +22,7 @@ In `npm run cli`, type a request for the Quartermaster, or:
 | `/goal [rounds] <goal>` | Work towards a goal: after each run a small model judges whether it's met, and the crew carries on until it is (10 rounds unless you say) |
 | `/pause [why]` · `/resume` | Pause everything: no job, trigger, queued or new request starts (what's running finishes) until `/resume` |
 | `/log` · `/jobs` · `/wiki` · `/memory <name>` | Recent quests; scheduled jobs; the wiki index; what a crew member remembers |
+| `/badges` | The crew's badges: what each has earned from finished work, and how many quests they've finished in a row |
 | `/week [last]` | The weekly review: the last seven days of runs counted up with no model used (cost, ratings, what you stopped or corrected, errors, runs worth making into evals); `last` for last week, Monday to Sunday |
 | `/prstudy [weekly \| off]` | Have the Scout read the review comments on the project's merged pull requests and propose the feedback that keeps coming back as notes, for you to approve; `weekly` runs it again every Monday, `off` stops that |
 | `/adhd [on \| off]` | Switch ADHD-style replies on or off: next step first, numbered steps, where things stand, no filler |
@@ -44,7 +45,7 @@ In `npm run cli`, type a request for the Quartermaster, or:
 
 ## In Slack
 
-With Slack connected (Settings → Connectors), a direct message or a mention from someone you listed starts a conversation, and the answer comes back in its thread. `/help`, `/reply`, `/good`, `/bad`, `/diff`, `/log` and `/jobs` work there too, typed with `!` in place of `/` (`!help`) where Slack keeps `/` for its own. Approvals aren't given from Slack: a run that stops for one says so in the thread.
+With Slack connected (Settings → Connectors), a direct message or a mention from someone you listed starts a conversation, and the answer comes back in its thread. `/help`, `/reply`, `/good`, `/bad`, `/diff`, `/log`, `/jobs` and `/badges` work there too, typed with `!` in place of `/` (`!help`) where Slack keeps `/` for its own. Approvals aren't given from Slack: a run that stops for one says so in the thread.
 
 ## Headless runs
 
