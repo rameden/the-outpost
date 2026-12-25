@@ -280,7 +280,7 @@ if (!tsx.includes("after?: React.ReactNode;\n  /** Props for the li")) {
 }
 // CrewBar: what the page's crew bar has and the part doesn't yet. A member's own class (the colour of one you
 // added, on the row and its ring), a count after the name (several quests out), the row's own title (their
-// role), something over the ring (a costume) and, on a card, a button after the level (Edit).
+// role), something over the ring (a costume) and, on a card, a button at the end of the name's line (Edit).
 if (!tsx.includes("over?: React.ReactNode;\n}\n\n/** A crew member's picture")) {
   tsx = swap(tsx, "  /** Shown when there is no drawing and no emoji. Defaults to the label's first letter. */\n  initial?: string;\n}",
     "  /** Shown when there is no drawing and no emoji. Defaults to the label's first letter. */\n  initial?: string;\n  /** App patch (parts-sync.ts). Drawn over the ring, inside it: a costume. */\n  over?: React.ReactNode;\n}", "Avatar's props");
@@ -289,10 +289,13 @@ if (!tsx.includes("over?: React.ReactNode;\n}\n\n/** A crew member's picture")) 
   tsx = swap(tsx, "        : <span className=\"pc-avatar__initial\">{letter}</span>}\n    </span>", "        : <span className=\"pc-avatar__initial\">{letter}</span>}\n      {over}\n    </span>", "Avatar's ring");
   tsx = swap(tsx, "  /** Anything else for the ring, such as an img, as on Avatar. */\n  picture?: React.ReactNode;\n  emoji?: string;\n}\n\nexport interface CrewBarProps {",
     "  /** Anything else for the ring, such as an img, as on Avatar. */\n  picture?: React.ReactNode;\n  emoji?: string;\n  /** App patch (parts-sync.ts). A class for the row and its ring: the colour of a member you added. */\n  className?: string;\n  /** App patch (parts-sync.ts). After the name: how many they have out, when it's more than one. */\n  count?: React.ReactNode;\n  /** App patch (parts-sync.ts). The title of the row's button, in place of the part's own. */\n  title?: string;\n  /** App patch (parts-sync.ts). Drawn over the ring: a costume. */\n  over?: React.ReactNode;\n  /** App patch (parts-sync.ts). After the level on a card: Edit, for a member you added. */\n  tools?: React.ReactNode;\n}\n\nexport interface CrewBarProps {", "CrewBarMember");
-  tsx = swap(tsx, "<div key={m.id} className=\"pc-crewbar__member\" data-crew={m.crew} data-status={m.status}>\n                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} />",
-    "<div key={m.id} className={cx(\"pc-crewbar__member\", m.className)} data-crew={m.crew} data-status={m.status}>\n                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} className={m.className} over={m.over} />", "CrewBar's member");
+  tsx = swap(tsx, "<div key={m.id} className=\"pc-crewbar__member\" data-crew={m.crew} data-status={m.status} data-fresh={m.fresh || undefined}>\n                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} />",
+    "<div key={m.id} className={cx(\"pc-crewbar__member\", m.className)} data-crew={m.crew} data-status={m.status} data-fresh={m.fresh || undefined}>\n                  <Avatar crew={m.crew} size={22} mark={m.mark} picture={m.picture} emoji={m.emoji} initial={m.name} className={m.className} over={m.over} />", "CrewBar's member");
   tsx = swap(tsx, "                      <span>{m.name}</span>\n                      <span className=\"pc-crewbar__level\">{lv}</span>",
-    "                      <span>{m.name}</span>{m.count}\n                      <span className=\"pc-crewbar__level\">{lv}</span>{opened && m.tools}", "CrewBar's name line");
+    "                      <span>{m.name}</span>{m.count}\n                      <span className=\"pc-crewbar__level\">{lv}</span>", "CrewBar's name line");
+  // (Edit comes last on the line, after the badges.)
+  tsx = swap(tsx, "{m.badges.count}\n                        </span>\n                      )}\n                    </div>",
+    "{m.badges.count}\n                        </span>\n                      )}{opened && m.tools}\n                    </div>", "CrewBar's name line's end");
   tsx = swap(tsx, "title={opened ? `${m.name}: ${says}\\nClick to open ${m.name}'s page.`", "title={m.title ?? (opened ? `${m.name}: ${says}\\nClick to open ${m.name}'s page.`", "CrewBar's title");
   tsx = swap(tsx, "· ${lv}\\nClick to open ${m.name}'s page.`}\n                    onClick={() => onOpen?.(m.id)} />", "· ${lv}\\nClick to open ${m.name}'s page.`)}\n                    onClick={() => onOpen?.(m.id)} />", "CrewBar's title's end");
 }

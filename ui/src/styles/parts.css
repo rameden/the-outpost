@@ -2123,3 +2123,39 @@ button.pc-topchip:focus-visible { outline: var(--stroke-mark) solid var(--accent
 .pc-ticket__state > span { min-width: 0; }
 .pc-ticket__foot { display: flex; align-items: center; gap: var(--space-2); margin: auto 12px 0; padding: 10px 0; border-top: var(--stroke-hair) solid var(--border); }
 .pc-ticket__foot > .pc-meta { flex: 1; min-width: 0; }
+
+/* PC-78 Crew bar: a member's crew badges after the level on a card (the newest one's drawing and how many), and a 7px accent dot on the ring
+   while one of them hasn't been seen. The slim strip shows the dot and no count. */
+.pc-crewbar__badges { display: inline-flex; align-items: center; gap: 3px; font: 400 12px/1.25 var(--font-sans); color: var(--faint); white-space: nowrap; }
+.pc-crewbar__badges svg { flex: none; width: 12px; height: 12px; overflow: visible; }
+.pc-crewbar__badges svg * { fill: none; stroke: var(--accent-deep); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.pc-crewbar__list--slim .pc-crewbar__badges { display: none; }
+.pc-crewbar__member[data-fresh] > .pc-avatar::before { content: ""; position: absolute; top: -2px; right: -2px; z-index: 1; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--bg); }
+
+/* PC-109 Crew badge: a line drawing in a round medallion, accent-deep on accent-soft inside a 1.5px accent ring, with a 4px pip under it for each
+   step (filled once earned). One not earned yet is the same drawing in faint inside a dashed border-strong ring. 16px beside a level, 28px on a shelf, 40px alone. */
+.pc-crewbadge { --size: 28px; flex: none; display: inline-flex; flex-direction: column; align-items: center; gap: 3px; vertical-align: middle; }
+.pc-crewbadge__medal { box-sizing: border-box; display: grid; place-items: center; width: var(--size); height: var(--size); border-radius: 50%; background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.pc-crewbadge__medal svg { width: 58%; height: 58%; overflow: visible; }
+.pc-crewbadge__medal svg * { fill: none; stroke: var(--accent-deep); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pc-crewbadge--16 { --size: 16px; }
+.pc-crewbadge--16 .pc-crewbadge__medal { box-shadow: inset 0 0 0 1px var(--accent); }
+.pc-crewbadge--16 .pc-crewbadge__medal svg * { stroke-width: 2.4; }
+.pc-crewbadge--40 { --size: 40px; gap: 4px; }
+.pc-crewbadge__pips { display: flex; gap: 3px; }
+.pc-crewbadge__pips i { width: 4px; height: 4px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--border-strong); }
+.pc-crewbadge__pips i[data-on] { background: var(--accent); box-shadow: none; }
+.pc-crewbadge--unearned .pc-crewbadge__medal { background: none; box-shadow: none; border: 1.5px dashed var(--border-strong); }
+.pc-crewbadge--unearned .pc-crewbadge__medal svg * { stroke: var(--faint); }
+
+/* PC-110 Crew badge shelf: a crew member's badges in columns of at least 168px, each a medallion beside its name (600 13px, the step after it in
+   muted 12px) over a muted 12px note: when it was earned, or how far along the next step is. One not earned yet has its name in muted 400. */
+.pc-crewbadges { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--space-3) var(--space-4); font: 400 13px/1.4 var(--font-sans); color: var(--text); }
+.pc-crewbadges__item { position: relative; display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.pc-crewbadges__text { min-width: 0; display: grid; gap: 1px; }
+.pc-crewbadges__name { display: flex; align-items: baseline; gap: 5px; min-width: 0; font-weight: 600; }
+.pc-crewbadges__name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-crewbadges__step { flex: none; font-weight: 400; font-size: 12px; color: var(--muted); }
+.pc-crewbadges__fresh { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.pc-crewbadges__note { font-size: 12px; color: var(--muted); }
+.pc-crewbadges__item--unearned .pc-crewbadges__name { font-weight: 400; color: var(--muted); }
