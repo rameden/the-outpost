@@ -274,7 +274,9 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
 
   const elsewhere = (pid: number) => new Error(`An update of this checkout is under way already (process ${pid}). Wait for it to finish, then look again.`);
 
-  async function apply(token: string, anyway: boolean): Promise<UpdateResult> {
+  // `from`: the commit the checkout's files were at before whoever asks put it on main (catchup.service.ts),
+  // so what comes after a move is done for everything that changed since then, whether main moves here or not.
+  async function apply(token: string, anyway: boolean, from?: string): Promise<UpdateResult> {
     const there = readLeft(o.root), other = there && whoIsAt(there);
     if (other) throw elsewhere(other);
     const before = await look(true);
@@ -285,7 +287,7 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     if (before.error && !(offline && leftBefore())) throw new Error(offline ? `Couldn't reach ${before.upstream}: ${before.error}` : before.error);
     if (before.blocked && !leftBefore()) throw new Error(before.blocked);
     const move = before.behind > 0 && !before.blocked && !offline;
-    if (!move && !leftBefore()) return { status: before, did: ["Already up to date."] };
+    if (!move && !leftBefore() && !from) return { status: before, did: ["Already up to date."] };
     const refuseUnderWork = async () => {
       const busy = anyway ? [] : await o.work();
       if (busy.length) throw new WorkGoing(busy);
@@ -301,7 +303,7 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
       const there = readLeft(o.root), at = there && whoIsAt(there);
       if (at) return at;
       const was = leftBefore();
-      const left: Left = { from: was ? was.from : start.out, electron: was ? was.electron : electronVersion(o.root), why: "" };
+      const left: Left = { from: was ? was.from : from ?? start.out, electron: was ? was.electron : electronVersion(o.root), why: "" };
       writeLeft({ ...left, by });
       return { was: was && { ...left, why: was.why, ...(was.packages ? { packages: was.packages } : {}), ...(was.builds ? { builds: was.builds } : {}) }, left };
     });
@@ -369,7 +371,7 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     if (made.length) did.push(`Built the new ${named(made)}, for when Outpost starts again.`);
     note(null);
     if (was && !was.builds) finishedSince = true; // (new builds waiting say so themselves)
-    if (!did.length) did.push("Nothing was left to do from the last update.");
+    if (!did.length) did.push(was || !from ? "Nothing was left to do from the last update." : "Nothing to install or build.");
     if (offline) did.push(`Couldn't reach ${before.upstream} to look for anything newer.`);
     const bundleChanged = any(BUNDLE) || (!!left.electron && electronVersion(o.root) !== left.electron);
     const appAgain = bundleChanged && existsSync(join(o.root, "desktop", "dist", "Outpost.app"))
@@ -398,11 +400,11 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     },
     // One at a time: a second ask while one is going waits on that one. (One with the go-ahead, behind
     // one that's refused for want of it, then goes itself.)
-    apply: ({ anyway = false }: { anyway?: boolean } = {}): Promise<UpdateResult> => {
+    apply: ({ anyway = false, from }: { anyway?: boolean; from?: string } = {}): Promise<UpdateResult> => {
       const start = () => {
         const token = randomUUID();
         atIt.add(token);
-        return going = apply(token, anyway).finally(() => { atIt.delete(token); going = null; });
+        return going = apply(token, anyway, from).finally(() => { atIt.delete(token); going = null; });
       };
       if (!going) return start();
       return anyway ? going.catch((e) => { if (e instanceof WorkGoing) return going ?? start(); throw e; }) : going;
