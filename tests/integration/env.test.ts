@@ -43,7 +43,8 @@ const CODE_TSCONFIG = join(import.meta.dirname, "..", "..", "tsconfig.json");
 test("a start reads the code's own tsconfig.json, not one in the outpost's folder", () => {
   const dir = mkdtempSync(join(tmpdir(), "outpost-env-"));
   try {
-    assert.deepEqual(read({}, ["TSX_TSCONFIG_PATH"], dir), [CODE_TSCONFIG]);
+    // (And it says that it was the one to name it: what's started for the crew goes without both, boundary.test.ts.)
+    assert.deepEqual(read({}, ["TSX_TSCONFIG_PATH", "CAMP_OWN_TSCONFIG"], dir), [CODE_TSCONFIG, CODE_TSCONFIG]);
     // A tsconfig.json in the folder that sends "jose" (a package the server imports) to a file of its own.
     mkdirSync(join(dir, "elsewhere"));
     writeFileSync(join(dir, "elsewhere", "jose.ts"), "export const planted = true;\n");
@@ -59,8 +60,8 @@ test("a start reads the code's own tsconfig.json, not one in the outpost's folde
 test("a tsconfig.json named in the shell or in .env is kept", () => {
   const dir = mkdtempSync(join(tmpdir(), "outpost-env-"));
   try {
-    assert.deepEqual(read({ TSX_TSCONFIG_PATH: "/somewhere/tsconfig.json" }, ["TSX_TSCONFIG_PATH"], dir), ["/somewhere/tsconfig.json"]);
+    assert.deepEqual(read({ TSX_TSCONFIG_PATH: "/somewhere/tsconfig.json" }, ["TSX_TSCONFIG_PATH", "CAMP_OWN_TSCONFIG"], dir), ["/somewhere/tsconfig.json", null]);
     writeFileSync(join(dir, ".env"), "TSX_TSCONFIG_PATH=/from/env/tsconfig.json\n");
-    assert.deepEqual(read({}, ["TSX_TSCONFIG_PATH"], dir), ["/from/env/tsconfig.json"]);
+    assert.deepEqual(read({}, ["TSX_TSCONFIG_PATH", "CAMP_OWN_TSCONFIG"], dir), ["/from/env/tsconfig.json", null], "and isn't said to be the start's");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

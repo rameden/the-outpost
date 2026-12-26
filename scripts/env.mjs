@@ -25,4 +25,11 @@ for (const [name, value] of Object.entries(process.env)) {
 // of tsx. The code's own tsconfig.json is the one that goes with the code, so tsx is told to read
 // that one, and a tsconfig.json in an outpost's folder is never read at a start. One named in your
 // shell or in .env is kept.
-process.env.TSX_TSCONFIG_PATH ??= fileURLToPath(new URL("../tsconfig.json", import.meta.url));
+// That setting is for Outpost's own starts. A command the crew runs, and a shell in the Terminal
+// pane, start in your projects, where tsx should read the project's own tsconfig.json as it does in
+// your terminal. So this says, beside it, which one it named, and what starts those leaves both out
+// (ownStartLeftOut in sandbox.service.ts). An Outpost process started from this one carries both on.
+if (process.env.TSX_TSCONFIG_PATH === undefined) {
+  process.env.TSX_TSCONFIG_PATH = fileURLToPath(new URL("../tsconfig.json", import.meta.url));
+  process.env.CAMP_OWN_TSCONFIG = process.env.TSX_TSCONFIG_PATH;
+}

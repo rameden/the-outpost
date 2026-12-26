@@ -299,7 +299,17 @@ export type SandboxPlan = {
 //
 // A proxy's address stays even with a password in it (HTTPS_PROXY): git's fetches and pushes, and the
 // connectors, get this environment too, and behind such a proxy they would reach nothing without it.
+//
+// scripts/env.mjs names the code's own tsconfig.json for tsx (TSX_TSCONFIG_PATH), for Outpost's own
+// starts, and says which one it named (CAMP_OWN_TSCONFIG). Neither goes to what's started for the
+// crew or for you in your projects (ownStartLeftOut): tsx there reads the project's own tsconfig.json,
+// as it does in your terminal. One you named yourself, in your shell or in .env, is yours and stays.
 const CAMP_OWN_ENV = /^(ANTHROPIC_|JIRA_|CLAUDE_CODE_OAUTH)/i;
+const OWN_TSCONFIG = "CAMP_OWN_TSCONFIG";
+const forOwnStart = (name: string, value: string | undefined, env: NodeJS.ProcessEnv) => name === OWN_TSCONFIG || (name === "TSX_TSCONFIG_PATH" && !!value && value === env[OWN_TSCONFIG]);
+// An environment without them, for a shell that isn't a crew command's (the Terminal pane).
+export const ownStartLeftOut = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([name, value]) => !forOwnStart(name, value, env)));
 const PROXY_ENV = /_PROXY$/i;
 const withheld = (name: string, value = "") => CAMP_OWN_ENV.test(name) || secretVar(name) || (!PROXY_ENV.test(name) && passwordIn(value) !== undefined);
 const letThrough = () => new Set((process.env.CAMP_SHELL_ENV_ALLOW ?? "").split(",").map((n) => n.trim()).filter(Boolean));
@@ -310,6 +320,7 @@ export function childEnv(extra: Record<string, string | undefined> = {}): NodeJS
   const settings: [string, string][] = [];
   for (const [name, value] of Object.entries(process.env)) {
     if (!keep.has("GIT_CONFIG_COUNT") && /^GIT_CONFIG_(COUNT|(KEY|VALUE)_\d+)$/.test(name)) continue; // (below)
+    if (forOwnStart(name, value, process.env)) continue;
     if (keep.has(name) || !withheld(name, value)) env[name] = value;
   }
   // Git settings given as numbered pairs. Git stops when one of a pair is missing, so a setting that
