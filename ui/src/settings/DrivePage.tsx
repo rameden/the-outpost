@@ -26,7 +26,7 @@ function More({ children }: { children: ReactNode }) {
 const NO_RESTART = {
   yes: "",
   branch: " Not while it runs on a feature branch: that would end the test and put it back on main.",
-  no: " It wasn't started from the star chart, so nothing would start it again, and it won't restart until it is.",
+  no: " Nothing would start it again: it wasn't started from the star chart, or that chart has stopped since. It won't restart until the star chart starts it.",
 };
 
 export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; refresh: () => void; onOpenSection: (s: "memory" | "jobs" | "inbox" | "skills") => void }) {

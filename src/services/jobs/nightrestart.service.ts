@@ -8,8 +8,9 @@
 // run, so it holds the restart, and is still there in the morning.
 //
 // It happens only where something starts the outpost again (outposts/comesback.service.ts): under
-// the star chart, on this checkout's code. It brings in no new code itself: what starts is what the
-// star chart would start, the code as you last updated it.
+// the star chart, on this checkout's code, while that chart is still there. One whose chart has
+// gone (it crashed, or was killed) stays up and is left alone. It brings in no new code itself: what
+// starts is what the star chart would start, the code as you last updated it.
 //
 // Nothing on file says a day's restart was done: a process that began after the time was restarted
 // (or started) since, and that's all it goes by. So a restart can't repeat itself, and an outpost
@@ -72,7 +73,8 @@ export async function restartTick(o: Look): Promise<void> {
   const now = o.now ?? new Date(), d = o.drive ?? drive(), at = d.restartAt ?? "04:00";
   const first = !seen;
   seen = true;
-  if (!d.restart || (o.back ?? comesBack()) !== "yes") { watch = null; return; }
+  const back = () => o.back ?? comesBack(); // asked each time: the star chart can go
+  if (!d.restart || back() !== "yes") { watch = null; return; }
   if (watch?.at !== at) watch = { at, since: first ? o.started ?? STARTED : now.getTime(), quiet: null, held: null, looking: false };
   const w = watch;
   if (w.looking) return;
@@ -95,6 +97,7 @@ export async function restartTick(o: Look): Promise<void> {
     const late = o.going(now);
     if (late) { w.held = { slot, why: late }; w.quiet = null; return; }
     if (watch !== w || w.since >= slot) return;
+    if (back() !== "yes") { watch = null; return; } // the star chart went meanwhile: nothing would start it again
     w.since = now.getTime(); // once, whatever becomes of it
     keep({ last: now.toISOString() });
     o.restart();

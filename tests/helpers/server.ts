@@ -35,12 +35,14 @@ export function startServer(cwd: string, given: NodeJS.ProcessEnv): ChildProcess
 // server as it starts (takes-the-held-port.ts), then lets go of its own copy. (On Linux a command
 // the server runs gets a copy of that socket too, as it isn't closed on exec; the commands a test
 // has it run are short, and an idle server runs none.)
-export async function startServerOnHeldPort(cwd: string, given: NodeJS.ProcessEnv): Promise<{ child: ChildProcess; port: number }> {
+// staysWithoutTheTest: its input ending doesn't end it (goes-with-the-test.ts is left out), for a test
+// of what the server itself makes of that. Such a test ends it itself.
+export async function startServerOnHeldPort(cwd: string, given: NodeJS.ProcessEnv, { staysWithoutTheTest = false } = {}): Promise<{ child: ChildProcess; port: number }> {
   const env = outpostsIn(cwd, given);
   const held = await holdPort(accessFrom(env, hostname(), networkInterfaces()).listen);
   try {
     const fd = (held.server as unknown as { _handle: { fd: number } })._handle.fd;
-    const child = spawn(process.execPath, ["--import", "tsx", "--import", GOES_WITH_THE_TEST, "--import", TAKES_THE_HELD_PORT, join(REPO, "src", "server.ts")], {
+    const child = spawn(process.execPath, ["--import", "tsx", ...(staysWithoutTheTest ? [] : ["--import", GOES_WITH_THE_TEST]), "--import", TAKES_THE_HELD_PORT, join(REPO, "src", "server.ts")], {
       cwd, env: { ...env, CAMP_PORT: String(held.port), OUTPOST_TEST_LISTEN_FD: "3" }, stdio: ["pipe", "pipe", "pipe", fd],
     });
     return { child, port: held.port };
