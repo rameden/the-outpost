@@ -271,6 +271,11 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   if (mode === "write" && parts.includes(".outpost")) throw new Error(`${path} is a repository's own Outpost settings (.outpost/), which file tools don't change. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isClaudeSettings(parts)) throw new Error(`${path} is a repository's Claude Code settings, whose hooks the ${w("camp")} runs once they're trusted, so file tools don't change it. If it needs changing, say what to change and the user will do it.`);
   if (mode === "write" && isOwnCode(abs) && !selfEditAllowed()) throw new Error(ownCodeRefusal(path, self));
+  // The outpost's own tsconfig.json, by any casing (a Mac's disk ignores it): one of the files a
+  // start would read (startFilesFor), kept from the file tools as from a sandboxed command.
+  if (mode === "write" && parts.length === 1 && top.toLowerCase() === "tsconfig.json" && !(realCamp() === realOf(HARNESS_ROOT) && selfEditAllowed())) {
+    throw new Error(`${path} is read when the ${w("camp")} starts, so file tools don't change it. If it needs changing, say what to change and the user will do it.`);
+  }
 
   if (mode === "read" && sharedNote(parts, self)) {
     const name = notesHeldFrom();

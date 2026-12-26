@@ -139,6 +139,19 @@ test("symlinks that stay inside still read; nothing is written through one", asy
   assert.equal(why("fresh/new.txt", "write", "artificer"), "", "an ordinary new file is still fine");
 });
 
+// tsx reads the tsconfig.json of the folder it starts in unless it's told another, and an outpost
+// starts in its own folder: the file tools don't write one there (a sandboxed command can't either:
+// sandbox-reach.test.ts), and a start reads the code's own (env.test.ts).
+test("the outpost's own tsconfig.json isn't written by the file tools; one further in is", async () => {
+  assert.match(why("tsconfig.json", "write", "wizard"), /read when the .* starts/);
+  assert.match(why("TSConfig.json", "write", "wizard"), /read when the .* starts/, "by any casing");
+  await assert.rejects(() => writeFileFor("wizard").run!({ path: "tsconfig.json", content: "{}" }) as Promise<unknown>, /read when the .* starts/);
+  assert.ok(!existsSync("tsconfig.json"), "none was made");
+  assert.equal(why("tsconfig.json", "read", "wizard"), "", "reading one is no harm");
+  assert.equal(why("fresh/tsconfig.json", "write", "wizard"), "", "a project's own, in a folder of its own");
+  assert.equal(why("links/site/tsconfig.json", "write", "wizard"), "", "and a linked folder's");
+});
+
 test("in a linked folder: no way out through a symlink, dangling or not, and no secrets by another name", async () => {
   assert.equal(why("links/site/inner.txt", "read"), "");
   assert.equal(why("links/site/new.txt", "write"), "");
