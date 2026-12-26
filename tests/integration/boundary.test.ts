@@ -3,7 +3,7 @@
 // secrets, "runs without asking" covers only what reads, a repository's git config can't run a
 // program outside the sandbox, a connector's tool is read-only because it says so (not because
 // of its name), and a dropped connection can't take the proxy down.
-import { test, after } from "node:test";
+import { test, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -61,7 +61,7 @@ symlinkSync(join(outside, "planted-dir"), join(site, "holedir"));
 symlinkSync(join(site, "ok.txt"), "into-site.txt");
 symlinkSync(join(site, ".env"), "into-site-env");
 
-const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, readOnlyPlanFor, strayWorkspacePath, rl } = await import("../../src/tools/tools.tool.ts");
+const { campPath, readFileFor, writeFileFor, bashFor, runShell, sandboxPlanFor, readOnlyPlanFor, strayWorkspacePath, planGit, rl } = await import("../../src/tools/tools.tool.ts");
 const { addLink, removeLink } = await import("../../src/services/projects/links.service.ts");
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
 const { approvalLevel, setApprovalLevel, setShellLists, setShellSandbox, setSelfEdit } = await import("../../src/services/outposts/settings.service.ts");
@@ -386,6 +386,33 @@ test("the sandbox's writable folder is the project the camp was given, whatever 
   addLink(join(proj, "packages", "app"), "write");
   assert.deepEqual(sandboxPlanFor(proj).hookRoots?.sort(), [proj, join(proj, "packages", "app")].sort());
   assert.ok(!sandboxPlanFor(proj).hookRoots!.includes(victim));
+});
+
+// A plan is made before every sandboxed command, and asking git holds the server up: what git said
+// of a folder is kept for a few seconds. Only git's words are: what they're allowed to mean is
+// worked out from the links as they are each time.
+test("a plan asks git about a folder once in a few seconds, and still goes by the links as they are now", () => {
+  const kept = newRepo(join(outside, "kept"));
+  addLink(kept, "write");
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  try {
+    const before = planGit.calls;
+    const first = sandboxPlanFor(kept, "scribe");
+    assert.ok(first.writable.includes(kept));
+    const asked = planGit.calls - before;
+    assert.ok(asked >= 1, "git was asked for the first plan");
+    assert.deepEqual(sandboxPlanFor(kept, "scribe"), first, "the same plan again");
+    assert.equal(planGit.calls - before, asked, "and git wasn't asked again");
+    // A folder that stops being linked stops being writable at once, whatever git said of it.
+    removeLink("kept");
+    assert.ok(!sandboxPlanFor(kept, "scribe").writable.includes(kept));
+    assert.equal(planGit.calls - before, asked);
+    addLink(kept, "write");
+    // Later, git is asked again.
+    mock.timers.tick(3_000);
+    assert.deepEqual(sandboxPlanFor(kept, "scribe"), first);
+    assert.equal(planGit.calls - before, asked * 2);
+  } finally { mock.timers.reset(); removeLink("kept"); }
 });
 
 test("the sandbox profile: a linked folder's .outpost/ and .claude/settings*.json can't be written, made or moved", () => {
