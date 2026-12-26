@@ -40,7 +40,7 @@ import { leftBy } from "./kept.service.js";
 import { claiming } from "../projects/folderclaims.service.js";
 import { hooked, preCompactHooks, stopBrief, stopHooksFor } from "./hooks.service.js";
 import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../stores/runstore.store.js";
-import { SUMMARY_CUT, compact, spillToolResults, tokensOf } from "./compaction.service.js";
+import { MAX_INLINE_CHARS, MAX_INLINE_CHARS_ELSEWHERE, SUMMARY_CUT, capInline, compact, spillToolResults, tokensOf } from "./compaction.service.js";
 import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
 import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
@@ -91,6 +91,9 @@ export const MAX_STOP_CHECKS = 2; // times the API loop runs a folder's Stop hoo
 // How much a model's context holds, in tokens. Tests make it small.
 let contextForTests: number | null = null;
 export const setContextForTests = (tokens: number | null) => { contextForTests = tokens; };
+// How many characters of pictures and PDFs one request carries (capInline). Tests make it small.
+let inlineCapForTests: number | null = null;
+export const setInlineCapForTests = (chars: number | null) => { inlineCapForTests = chars; };
 const CONTEXT_ELSEWHERE: Record<string, number> = { deepseek: 128_000, gemini: 1_000_000, groq: 128_000, openai: 128_000, openrouter: 32_000 }; // as autoroute.service.ts has them
 
 // Long quests: once a prompt passes 120k tokens (100k on Haiku 5.5, whose price goes up past that),
@@ -795,6 +798,16 @@ export async function runAgent(
   // true: Stop was pressed while it waited (on a PreCompact hook, or on the summary), and the
   // transcript is as it was before it began.
   const keepInContext = async (): Promise<boolean> => {
+    // First what a request can carry in bytes, which the token counts below don't see (capInline).
+    const elsewhere = router?.route ? router.route.provider !== "anthropic" : !!otherModel(model);
+    const light = capInline(messages, inlineCapForTests ?? (elsewhere ? MAX_INLINE_CHARS_ELSEWHERE : MAX_INLINE_CHARS));
+    if (light.dropped) {
+      messages.splice(0, messages.length, ...light.messages);
+      sizer.setMessages(messages);
+      trace.note("inline_left_out", { dropped: light.dropped }); // (in messages the trace already has)
+      saveRun();
+      notice(`Left ${light.dropped} older picture${light.dropped === 1 ? "" : "s"} or PDF${light.dropped === 1 ? "" : "s"} out of what ${spec.name} is sent: with the newer ones they were more than one request can carry. The newest are still shown.`);
+    }
     const share = compactAt();
     const ctx = contextOf(model);
     const reserve = reserveOf(model, ctx);
