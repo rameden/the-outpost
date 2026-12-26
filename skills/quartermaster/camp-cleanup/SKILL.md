@@ -9,7 +9,7 @@ metadata:
 
 # Cleaning up the camp
 
-The camp piles things up as it's used: uploads nobody refers to any more, worktrees nothing is using any more, files set aside after a bad read, the tail of a crash, a feed file that only grows. This skill clears them out, one step at a time, with the user deciding each step.
+The camp piles things up as it's used: uploads nobody refers to any more, worktrees nothing is using any more, files set aside after a bad read, the tail of a crash, a feed file that only grows, the traces of runs from months ago. This skill clears them out, one step at a time, with the user deciding each step.
 
 You do this yourself with the `housekeeping` tool. It isn't an expedition: there's nothing to plan, nobody to dispatch, and no plan to submit. The approvals that matter here are the ones the tool asks for.
 
@@ -38,8 +38,9 @@ Two things follow from that:
    | `worktrees` | Worktrees the camp made that nothing is using: clean, and merged (squash merges too), pushed, left by a quest that ended, or untouched for 14 days | The folders; branches and commits stay |
    | `damaged` | Copies of settings files the camp couldn't read | The copies, for good (some you can't open yourself: they're as private as the file they came from) |
    | `feed` | The older half of a large feed file | Step-by-step detail of older conversations |
+   | `traces` | Run traces from months more than three months back, a whole month at a time | The turn-by-turn record of what the model was sent and answered in those runs, for good; their conversations and results stay |
 
-   The harmless ones come first so the user warms up on easy yeses; `feed` is last because it's the one with a real cost, and they should reach it knowing how much the rest already freed.
+   The harmless ones come first so the user warms up on easy yeses; `feed` and `traces` are last because they're the ones with a real cost, and they should reach them knowing how much the rest already freed.
 
    Call them one after another, not all in one turn: each waits for its own answer, and the result of one (how much was freed, anything left alone) is worth a word before the next.
 
