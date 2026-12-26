@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import type { MenuItemConstructorOptions } from "electron";
 import { asWritten, BROWSER_EVENT, dockTemplate, keysIn, menuTemplate } from "./menu.ts";
 
-const NOTHING = { chart: () => {}, outposts: [], log: () => {}, browser: () => {}, find: () => {}, remote: { on: false, toggle: () => {} } };
+const NOTHING = { chart: () => {}, outposts: [], log: () => {}, browser: () => {}, find: () => {}, remote: { on: false, toggle: () => {} }, catchUp: { going: false, run: () => {}, status: "This checkout: not checked yet" } };
 const labels = (items: MenuItemConstructorOptions[]) => items.map((i) => i.label);
 const under = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.submenu ?? []) as MenuItemConstructorOptions[];
 
@@ -20,7 +20,7 @@ test("the menu bar: the app's own menu on a Mac, and File, Edit, View and Window
 
 test("Window: Star Chart shows the chart, and the open outposts are listed where the system doesn't list them", () => {
   const seen: string[] = [];
-  const does = { chart: () => seen.push("chart"), outposts: [{ name: "Outpost: Mae", show: () => seen.push("Mae") }, { name: "Outpost: Work", show: () => seen.push("Work") }], log: () => seen.push("log"), browser: () => seen.push("browser"), find: () => seen.push("find"), remote: NOTHING.remote };
+  const does = { chart: () => seen.push("chart"), outposts: [{ name: "Outpost: Mae", show: () => seen.push("Mae") }, { name: "Outpost: Work", show: () => seen.push("Work") }], log: () => seen.push("log"), browser: () => seen.push("browser"), find: () => seen.push("find"), remote: NOTHING.remote, catchUp: NOTHING.catchUp };
   const click = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.click as (() => void) | undefined)?.();
 
   const mac = under(menuTemplate("darwin", does), "Window");
@@ -77,6 +77,25 @@ test("Star Chart on Another Machine: a checkbox showing remote mode, in the Outp
       (item?.click as (() => void) | undefined)?.();
       assert.equal(toggled, 1, platform);
     }
+  }
+});
+
+test("Catch Up This Checkout: under it in the same menu, only in remote mode, and not while one is going", () => {
+  for (const [platform, menu] of [["darwin", "Outpost"], ["linux", "File"]] as const) {
+    let ran = 0;
+    const items = (on: boolean, going: boolean) => under(menuTemplate(platform, { ...NOTHING, remote: { on, toggle: () => {} }, catchUp: { going, run: () => { ran++; }, status: "This checkout: up to date with main, checked 14:10" } }), menu);
+    const at = labels(items(true, false)).indexOf("Catch Up This Checkout");
+    // Where the checkout stands is the line above it, greyed, and only in remote mode.
+    assert.deepEqual(labels(items(true, false)).slice(at - 2, at), ["Star Chart on Another Machine", "This checkout: up to date with main, checked 14:10"], platform);
+    assert.equal(items(true, false)[at - 1].enabled, false, platform);
+    assert.equal(items(true, false)[at].enabled, true, platform);
+    const off = items(false, false);
+    assert.equal(labels(off).some((l) => l?.startsWith("This checkout")), false, `${platform}: remote mode off`);
+    assert.equal(off.find((i) => i.label === "Catch Up This Checkout")?.enabled, false, `${platform}: remote mode off`);
+    assert.deepEqual([items(true, true)[at].label, items(true, true)[at].enabled], ["Catching Up This Checkout…", false], platform);
+    assert.equal(items(true, false)[at].accelerator, undefined);
+    (items(true, false)[at].click as (() => void) | undefined)?.();
+    assert.equal(ran, 1, platform);
   }
 });
 

@@ -59,6 +59,7 @@
 // starting.ts (the page to look at while the chart starts), remote.ts (remote mode: whether to start
 // the chart, wait for it or open it), sessions.ts (whose storage a window has), built.ts (whether
 // this file is behind the checkout it was built from, which is looked at first: see catchUp),
+// catchup.ts (keeping the checkout itself caught up in remote mode: see catchUpCheckout),
 // shellpath.ts and log.ts.
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -67,6 +68,7 @@ import net from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type Session, type WebContents } from "electron";
 import { argsAgain, behindLine, behindOf, BUILD_WAIT, BUILT_FROM, REBUILT_FLAG } from "./built.ts";
+import { boxOf, CATCH_UP_WAIT, catchUpArgs, filesMoved, gotAnswer, logOf, ownChartHere, lookedLine, looksNow, onlyLooksNow, readAnswer, SCRIPT, SHELL_WORDS, shellPlan, statusLine, TICK_EVERY, UNDER_WAY, type Outcome, type Status, type Why } from "./catchup.ts";
 import { STARTED_BY } from "./checkout.ts";
 import { contextTemplate } from "./contextmenu.ts";
 import { chartIcon, ICON_SIZE, iconPage, LOOK_CHANNEL, lookFrom, outpostIcon, type Look } from "./dockicon.ts";
@@ -334,7 +336,8 @@ function toggleRemote() {
   setMenus();
   if (fromAfar && wantsTunnel(remote, chartAnswers)) keepTunnel();
   const box = afterToggle(remote, { waiting: !!waitWin && !waitWin.isDestroyed(), ownChart: ownChart(), fromAfar, open: openedOn, ownTunnel: tunnelWanted });
-  if (box && dialog.showMessageBoxSync({ type: "info", title: "Outpost", message: box.message, detail: box.detail, buttons: ["Restart Now", "Later"], defaultId: box.restart ? 0 : 1, cancelId: 1 }) === 0) void restart();
+  if (box && dialog.showMessageBoxSync({ type: "info", title: "Outpost", message: box.message, detail: box.detail, buttons: ["Restart Now", "Later"], defaultId: box.restart ? 0 : 1, cancelId: 1 }) === 0) return void restart();
+  void catchUpCheckout("turned-on"); // nothing on this machine keeps its checkout up to date now (catchup.ts)
 }
 
 // ---------- Whose storage the windows have (sessions.ts) ----------
@@ -789,7 +792,7 @@ function watchFind() {
 // the template lists the outposts' windows, so it's built again as they open, close and are named.
 function setMenus() {
   const outposts = [...outpostWins.values()].filter((w) => !w.isDestroyed()).map((w) => ({ name: w.getTitle() || "Outpost", show: () => show(w) }));
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront, find: findInFront, remote: { on: remote.on, toggle: toggleRemote } })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront, find: findInFront, remote: { on: remote.on, toggle: toggleRemote }, catchUp: { going: catchingUp, run: () => void catchUpCheckout("hand"), status: statusLine(standing, Date.now()) } })));
 }
 // View → Browser: the outpost window in front opens or closes its browser (as /browser
 // does there). With the star chart in front, or no window, there's none to do it in.
@@ -945,6 +948,11 @@ async function takeLoginPath() {
 // A file of the checkout's as it is now, by its path from the root.
 const readHere = (path: string) => { try { return readFileSync(join(ROOT, path)); } catch { return null; } };
 
+// The record of what the shell in desktop/dist was built from (built.ts), and the one this app
+// started on: the two differ once the shell has been built again under the app.
+const shellRecord = () => readHere(join("desktop", "dist", BUILT_FROM))?.toString("utf8") ?? null;
+let startedOn: string | null = null;
+
 // Build the shell again, as `npm run app` does before it starts (scripts/desktop-build.ts).
 function buildShell(): Promise<{ ok: boolean; said: string }> {
   let run: ReturnType<typeof nodeRun>;
@@ -969,7 +977,7 @@ function buildShell(): Promise<{ ok: boolean; said: string }> {
 // build doesn't look again (built.ts, REBUILT_FLAG).
 async function catchUp(): Promise<boolean> {
   if (process.argv.includes(REBUILT_FLAG)) return false;
-  const found = behindOf(readHere(join("desktop", "dist", BUILT_FROM))?.toString("utf8") ?? null, readHere);
+  const found = behindOf(shellRecord(), readHere);
   if (!found.behind) return false;
   log?.say(behindLine(found.changed));
   const wait = startingWindow("Catching up with the checkout…");
@@ -986,6 +994,132 @@ async function catchUp(): Promise<boolean> {
   app.relaunch({ args: again(REBUILT_FLAG) });
   app.exit(0);
   return true;
+}
+
+// ---------- The checkout, caught up in remote mode (catchup.ts) ----------
+
+let catchingUp = false;
+let looking = false;                // a look that moves nothing is going (--dry-run)
+let lastLook: number | null = null; // when the last catch-up or look began
+let settling = false;               // the chart's port is being asked, before one starts
+let misses = 0;                     // how many in a row got no answer from the remote: the next is sooner (catchup.ts waitAfter)
+let standing: Status = null;        // the last answer, for the menu's line
+// Kept with what came of it.
+function keepStanding(outcome: Outcome) {
+  standing = { outcome, at: Date.now() };
+  misses = gotAnswer(outcome) ? 0 : misses + 1;
+}
+
+// Run the checkout's catch-up (scripts/catch-up.ts, what `npm run catch-up` runs) and read its
+// answer. On your own Node, as the checkout's other scripts are; it's given minutes, since on main
+// it installs packages and builds. Stopped past that with a plain SIGTERM, which an update takes
+// as a stop it can finish from next time.
+function runCatchUp(onlyLook = false): Promise<Outcome> {
+  let run: ReturnType<typeof nodeRun>;
+  try { run = nodeRun(ROOT, SCRIPT, catchUpArgs(onlyLook)); } catch (e) { return Promise.resolve(readAnswer({ out: "", code: null, err: (e as Error).message })); }
+  return new Promise((done) => {
+    const child = spawn(run.command, run.args, { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "", err = "", late = false;
+    child.stdout?.on("data", (chunk: Buffer) => { out = (out + chunk.toString("utf8")).slice(-200_000); });
+    child.stderr?.on("data", (chunk: Buffer) => { err = (err + chunk.toString("utf8")).slice(-4000); });
+    const timer = setTimeout(() => { late = true; child.kill("SIGTERM"); }, CATCH_UP_WAIT);
+    child.once("error", (e) => { clearTimeout(timer); done(readAnswer({ out, code: null, err: noNode(e, process.env.PATH).message })); });
+    child.once("close", (code) => { clearTimeout(timer); done(readAnswer({ out, code, err, late })); });
+  });
+}
+
+// The checkout's files changed under the app: look at the shell again, as a start does (built.ts),
+// and build it when it's behind. An update on main builds it itself, so the record is also held
+// against the one this app started on. What to say, and whether there's a new shell to start on.
+async function shellAfterCatchUp(byHand: boolean): Promise<{ say: string; fresh: boolean } | null> {
+  const found = behindOf(shellRecord(), readHere);
+  if (found.behind) {
+    log?.say(behindLine(found.changed));
+    const built = await buildShell();
+    if (!built.ok) {
+      log?.say(`${SHELL_WORDS.notBuilt}\n${built.said.split("\n").slice(0, 12).join("\n")}`);
+      return { say: SHELL_WORDS.askNotBuilt, fresh: false };
+    }
+  }
+  if (shellRecord() === startedOn) return null; // the shell that's running is the one that's built
+  if (byHand) return { say: SHELL_WORDS.ask, fresh: true };
+  const own = !!ownToStop(chart, kept);
+  const { plan, why } = shellPlan({ byHand, ownChart: own, stops: own ? await stopsIfTold() : null, inFront: !!BrowserWindow.getFocusedWindow() });
+  if (plan === "restart") {
+    log?.say(SHELL_WORDS.restarting);
+    void restart();
+  } else log?.say(SHELL_WORDS.nextStart(why));
+  return null;
+}
+
+// Only look (--dry-run), where the app doesn't catch up unasked, so the menu's line says where the
+// checkout stands. Nothing moves.
+async function lookAtCheckout(why: Why) {
+  looking = true;
+  lastLook = Date.now();
+  try {
+    await takeLoginPath();
+    keepStanding(await runCatchUp(true));
+    log?.say(lookedLine(standing, why, Date.now()));
+  } catch (e) {
+    misses++;
+    log?.say(`Looking at the checkout failed: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    looking = false;
+    setMenus();
+  }
+}
+
+// Catch the checkout up (catchup.ts looksNow says whether), say what came of it in the log, and by
+// hand in a box as well. Nothing waits on it: the windows open and work meanwhile.
+async function catchUpCheckout(why: Why) {
+  const byHand = why === "hand";
+  const box = (b: { message: string; detail: string }, type: "info" | "warning", buttons = ["OK"]) => {
+    const opts = { type, title: "Outpost", message: b.message, detail: b.detail, buttons, defaultId: 0, cancelId: buttons.length - 1 };
+    const over = BrowserWindow.getFocusedWindow();
+    return over ? dialog.showMessageBox(over, opts) : dialog.showMessageBox(opts);
+  };
+  // Before anything else, so no second one starts while the port is asked.
+  if (!remote.on || catchingUp || looking || settling) {
+    if (byHand && (catchingUp || looking)) void box(UNDER_WAY, "info");
+    return;
+  }
+  // This checkout's own chart may be up without being the app's: in remote mode it's waited out,
+  // never taken over, so the port is asked each time (catchup.ts ownChartHere).
+  const held = ownChart();
+  settling = true;
+  let onPort: Found = "nothing";
+  try { if (!held && !byHand) onPort = await lookAtPort(); } finally { settling = false; }
+  const own = ownChartHere({ held, onPort });
+  const now = { why, remote: remote.on, ownChart: own, running: catchingUp || looking, last: lastLook, misses, now: Date.now() };
+  if (onlyLooksNow(now)) return void lookAtCheckout(why);
+  if (!looksNow(now)) {
+    if (byHand && (catchingUp || looking)) void box(UNDER_WAY, "info");
+    return;
+  }
+  catchingUp = true;
+  lastLook = Date.now();
+  setMenus();
+  let outcome: Outcome, shellSays: Awaited<ReturnType<typeof shellAfterCatchUp>> = null;
+  try {
+    await takeLoginPath();
+    outcome = await runCatchUp();
+    keepStanding(outcome);
+    log?.say(logOf(outcome, why));
+    if (filesMoved(outcome)) shellSays = await shellAfterCatchUp(byHand);
+  } catch (e) {
+    outcome = readAnswer({ out: "", code: null, err: e instanceof Error ? e.message : String(e) });
+    keepStanding(outcome);
+    log?.say(logOf(outcome, why));
+  } finally {
+    catchingUp = false;
+    setMenus();
+  }
+  if (!byHand) return;
+  const said = boxOf(outcome);
+  const fine = outcome.kind === "answered" && outcome.r.ok;
+  const { response } = await box({ message: said.message, detail: shellSays ? `${said.detail}\n\n${shellSays.say}` : said.detail }, fine ? "info" : "warning", shellSays?.fresh ? ["Restart Now", "Later"] : ["OK"]);
+  if (shellSays?.fresh && response === 0) void restart();
 }
 
 // Start the chart as `npm start` does, on your own Node, and resolve with its address once it has
@@ -1125,12 +1259,17 @@ async function chartSignIn(): Promise<string | null> {
 // without the route, is no reason to hold a quit up: nothing to warn of. (Only ever asked of the
 // app's own chart: the one it started, or took over.)
 async function stops(): Promise<Stop[]> {
+  return await stopsIfTold() ?? [];
+}
+// The same, with null where the chart didn't say: for where not knowing is a reason to hold off
+// (starting again unasked on a new shell, catchup.ts).
+async function stopsIfTold(): Promise<Stop[] | null> {
   try {
     const key = chartKeyHere();
-    if (!key) return [];
+    if (!key) return null;
     const r = await askWithKey({ port: HUB, key, header: CHART_PROOF, path: "/api/quitting", timeoutMs: ASK_WAIT });
-    return r.status === 200 ? stopsIn(r.body) : [];
-  } catch { return []; }
+    return r.status === 200 ? stopsIn(r.body) : null;
+  } catch { return null; }
 }
 
 // Quit, asking first when a run is going in an outpost the quit would stop (desktop/quitting.ts).
@@ -1203,6 +1342,7 @@ if (!app.requestSingleInstanceLock()) {
     log = openLog(app.getPath("userData"));
     log.say(`Outpost started from ${BUNDLE ?? "a terminal (npm run app)"}, on the checkout at ${ROOT}.`);
     if (await catchUp()) return;
+    startedOn = shellRecord();
     loadPlaces();
     loadRemote();
     watchThemes();
@@ -1214,6 +1354,11 @@ if (!app.requestSingleInstanceLock()) {
     setAbout();
     setMenus();
     app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
+    // In remote mode nothing on this machine keeps its checkout up to date, so the app does: now,
+    // and once a day while it's open (catchup.ts). Not waited for: the chart is found meanwhile.
+    // Each look asks the chart's port first, so this machine's own chart still up is seen.
+    void catchUpCheckout("start");
+    setInterval(() => void catchUpCheckout("tick"), TICK_EVERY);
 
     // Up already: opened, once it has answered whether it's this app's to keep (takeOver). Not up:
     // started here, or in remote mode waited for (findChart). Up but closing: waited out, and then
