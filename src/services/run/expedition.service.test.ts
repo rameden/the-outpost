@@ -23,7 +23,7 @@ const TRANSCRIPT = [{ role: "user", content: "Read the code." }, { role: "assist
 // A run with every field of the record set, and every field of its board: a field added to either
 // and not here fails the typecheck (Required), and then the lists below until someone decides it.
 function everyField(thread: string, id: string): Required<Expedition> {
-  const file = recordSession("scout", { source: "user", task: "Read the code", result: "Read it", status: "done", messages: TRANSCRIPT });
+  const file = recordSession("scout", { source: "user", task: "Read the code", result: "Read it", status: "done", messages: TRANSCRIPT, meta: { model: "claude-sonnet-5-5" } });
   const board: Required<PlanBoard> = { steps: STEPS, out: new Map([[2, 1]]), done: new Set([1]), ended: new Map([[1, "done"]]),
     waiting: new Map([[3, 1]]), work: new Map([[1, { status: "done", places: [{ link: "repo", at: "folder" as const, commit: "abc1234567890" }], checks: { repo: [{ mark: "✓" as const, command: "npm test" }] } }]]),
     reports: new Map([[1, { who: "Scout", text: "the bug is in parse()" }]]),
@@ -72,6 +72,7 @@ const CARRIED: Record<string, (was: Was, now: Expedition, how: { resumed: boolea
     assert.deepEqual({ ...s, carried: {} }, { ...w, carried: {} });
     assert.deepEqual(s.carried, {}, "not in memory until a fix needs it");
     assert.deepEqual(backWith(s).messages, TRANSCRIPT, "read back from where it was kept");
+    assert.deepEqual(s.carried.on, ["claude-sonnet-5-5"], "with the model it ran on, which says where the notes kept across projects have been (agent.service.ts)");
   },
   named: (was, now) => assert.deepEqual(now.named, was.named),
 };

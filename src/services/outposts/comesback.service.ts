@@ -7,6 +7,11 @@
 // One it runs on a feature branch's code is told "branch": starting that again would put it back on
 // main and end the test, so it's left alone. One started any other way is told nothing.
 //
+// That holds only while that chart is there. It holds the other end of the input of an outpost it
+// starts, and nothing else does, so that input ending is the chart having gone, however it went
+// (closed, crashed, kill -9): from then on nothing starts this outpost again (watchChart). A chart
+// started later finds it running, and starts again only what it started itself.
+//
 // It imports nothing: the star chart reads it too.
 
 // The exit that asks whoever started this outpost to start it again.
@@ -23,3 +28,11 @@ export function takeComesBack(env: NodeJS.ProcessEnv = process.env): ComesBack {
   return (told = said === "yes" || said === "branch" ? said : "no");
 }
 export const comesBack = (): ComesBack => told;
+
+// The chart that started this outpost has gone once its input ends (see the top). Nothing puts the
+// answer back: only a start from a chart does. (Whoever reads the input goes on reading it: this
+// only listens. In a terminal, or started by anything else, the answer was no already.)
+export function watchChart(input: Pick<NodeJS.ReadableStream, "on"> = process.stdin): void {
+  const gone = () => { told = "no"; };
+  input.on("end", gone).on("close", gone).on("error", gone);
+}

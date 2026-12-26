@@ -33,7 +33,7 @@ import { OUTPOST } from "./config/outpost.js";
 import { claimOutpost, releaseClaim } from "./services/outposts/claim.service.js";
 import { openDoor } from "./services/outposts/doors.service.js";
 import { SIGN_IN_LINK_ENV, printsSignInLink } from "./services/outposts/signin-print.service.js";
-import { RESTART_EXIT, takeComesBack } from "./services/outposts/comesback.service.js";
+import { RESTART_EXIT, takeComesBack, watchChart } from "./services/outposts/comesback.service.js";
 import { isMae, sh } from "./services/jobs/watcher.service.js";
 import { keepsReleaseNotes, startReleaseNotes } from "./services/outposts/releases.service.js";
 import { newSignInCode } from "./services/outposts/signin.service.js";
@@ -68,6 +68,7 @@ import { coolVelocity, warmVelocity } from "./services/run/velocity.service.js";
 const PRINT_CODES = printsSignInLink();
 delete process.env[SIGN_IN_LINK_ENV];
 takeComesBack(); // whether the star chart starts this outpost again when it restarts itself
+watchChart();    // for as long as that chart is there
 const linkCommand = () => `npm run outpost -- link${isMae(process.cwd()) ? "" : ` ${sh(OUTPOST.name)}`}`;
 // One code, good once, as a link for this machine and (in LAN mode) for another.
 function newSignInLink(): string {

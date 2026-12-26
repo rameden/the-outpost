@@ -59,6 +59,7 @@ export type SavedRun = {
   savedAt: number;
   messages: Msg[];
   authors: (string | null)[];   // which model wrote each assistant message (a switch of model keeps reasoning with its author)
+  on?: string[];                // every model the run has been on, with the runs it carried on from (a CLI's replies have no author); none in a file saved before this was kept
   ops: [string, number][];      // the journal's call counts as of these messages
   work?: string;                // what the run is for (context.service.ts, Work); none in a file saved before this was kept
   brief?: string;               // and its brief, hashed
@@ -132,12 +133,12 @@ export class RunStore {
   // Every message is turned into text each time and set against the text it had at the last save:
   // the loop changes messages where they stand (compaction, carrying on), so that they are the same
   // objects says nothing. What is written is only what differs.
-  save(s: { model: string; turn: number; messages: Msg[]; authorOf: (m: Msg) => string | undefined; ops: [string, number][] }) {
+  save(s: { model: string; turn: number; messages: Msg[]; authorOf: (m: Msg) => string | undefined; ops: [string, number][]; on?: string[] }) {
     if (this.closed) return;
     try {
       const texts = s.messages.map((m) => JSON.stringify(m));
       const authors = s.messages.map((m) => s.authorOf(m) ?? null);
-      const now = { model: s.model, turn: s.turn, savedAt: Date.now() };
+      const now = { model: s.model, turn: s.turn, savedAt: Date.now(), ...(s.on ? { on: s.on } : {}) };
       const head = LINES + JSON.stringify({ run: this.run, agent: this.agent, ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}) }).slice(1);
       // This save as a whole file: what is written when a line won't do, and what a read gets while the write is on its way.
       const whole = () => `${head}\n${saveLine(0, now, texts, authors, s.ops)}`;
@@ -180,8 +181,8 @@ export function forgetRuns(thread: string, expeditions: string[]) {
 const LINES = '{"v":2,'; // how a file of lines starts; one from before starts {"v":1 or, pretty-printed, with a brace alone
 // One save as a line of the file. The messages are already text (the save compared them), so they
 // are put in as they are.
-const saveLine = (at: number, now: { model: string; turn: number; savedAt: number }, texts: string[], authors: (string | null)[], ops: [string, number][]) =>
-  `{"at":${at},"model":${JSON.stringify(now.model)},"turn":${JSON.stringify(now.turn)},"savedAt":${now.savedAt},"authors":${JSON.stringify(authors)},"ops":${JSON.stringify(ops)},"messages":[${texts.join(",")}]}\n`;
+const saveLine = (at: number, now: { model: string; turn: number; savedAt: number; on?: string[] }, texts: string[], authors: (string | null)[], ops: [string, number][]) =>
+  `{"at":${at},"model":${JSON.stringify(now.model)},"turn":${JSON.stringify(now.turn)},"savedAt":${now.savedAt},${now.on ? `"on":${JSON.stringify(now.on)},` : ""}"authors":${JSON.stringify(authors)},"ops":${JSON.stringify(ops)},"messages":[${texts.join(",")}]}\n`;
 
 // A file's text as the run it holds. Lines: read from the top until one can't be read or doesn't
 // follow on, and what stands is the last save before it. Anything else is taken as a file from
@@ -192,7 +193,7 @@ function parseRun(text: string): SavedRun | null {
   let head: any;
   try { head = JSON.parse(lines[0]); } catch { return null; }
   const messages: Msg[] = [], authors: (string | null)[] = [], counts = new Map<string, number>();
-  let saves = 0, now = { model: "", turn: 0, savedAt: 0 };
+  let saves = 0, now: { model: string; turn: number; savedAt: number; on?: string[] } = { model: "", turn: 0, savedAt: 0 };
   for (let i = 1; i < lines.length; i++) {
     if (!lines[i]) continue;
     let l: any;
@@ -201,7 +202,7 @@ function parseRun(text: string): SavedRun | null {
     messages.length = authors.length = l.at;
     l.messages.forEach((m: Msg, j: number) => { messages.push(m); authors.push(typeof l.authors?.[j] === "string" ? l.authors[j] : null); });
     for (const op of l.ops) if (Array.isArray(op) && typeof op[0] === "string") counts.set(op[0], op[1]);
-    now = { model: String(l.model ?? ""), turn: Number(l.turn) || 0, savedAt: Number(l.savedAt) || 0 };
+    now = { model: String(l.model ?? ""), turn: Number(l.turn) || 0, savedAt: Number(l.savedAt) || 0, ...(Array.isArray(l.on) ? { on: l.on.filter((m: unknown): m is string => typeof m === "string") } : {}) };
     saves++;
   }
   if (!saves) return null;

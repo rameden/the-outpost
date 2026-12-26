@@ -32,3 +32,15 @@ test("it may still clear routine work", async () => {
   const r = await reviewCommand("npm test", "", "artificer", async () => '{"verdict":"clear","reason":"runs the tests"}');
   assert.equal(r.cleared, true);
 });
+
+test("the command goes to the small model under the run's own project, so a confidential one's stays where its text may go", async () => {
+  const { withExpedition } = await import("./context.service.ts");
+  const { addProject } = await import("../projects/conversations.service.ts");
+  const secret = addProject({ name: "Secret", settings: { web: "careful" } } as any);
+  let under: unknown = "not asked";
+  const ask = async (_s: string, _p: string, _max: number, o: any = {}) => { under = o.project; return '{"verdict":"clear","reason":"runs the tests"}'; };
+  await withExpedition({ id: "rev-1", project: secret.id } as any, () => reviewCommand("npm test", "", "artificer", ask as any));
+  assert.equal(under, secret.id);
+  await reviewCommand("npm test", "", "artificer", ask as any);
+  assert.equal(under, undefined, "outside any run there's none to name");
+});

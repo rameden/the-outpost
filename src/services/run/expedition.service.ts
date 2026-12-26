@@ -136,9 +136,11 @@ export function carrySessions(exp: Expedition, left: SavedBoard) {
 // the run was picked up. One that's gone (archived, removed) or doesn't read as a transcript is none: the fix starts cold.
 export function backWith(s: { who: string; carried: Carried; file?: string }): Carried {
   if (!s.carried.messages?.length && s.file && ROSTER[s.who]) {
-    const messages = readSession(s.who as CrewId, s.file)?.messages;
-    if (Array.isArray(messages) && messages.length && messages.every((m: any) => (m?.role === "user" || m?.role === "assistant") && (typeof m.content === "string" || Array.isArray(m.content))))
+    const session = readSession(s.who as CrewId, s.file), messages = session?.messages;
+    if (Array.isArray(messages) && messages.length && messages.every((m: any) => (m?.role === "user" || m?.role === "assistant") && (typeof m.content === "string" || Array.isArray(m.content)))) {
       s.carried.messages = messages;
+      if (typeof session.model === "string" && session.model) s.carried.on = [session.model]; // the model it ended on: all a session's file says of where it has been
+    }
   }
   return s.carried;
 }

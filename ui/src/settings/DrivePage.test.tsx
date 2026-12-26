@@ -119,7 +119,7 @@ test("Nightly restart: off until you switch it on, with its time, when it last c
   expect(row.textContent).toMatch(/Last restarted .*2026.*\. Not restarted .*2026.*: a run was going, or waiting for your answer\./);
   shown.unmount();
 
-  for (const [back, says] of [["branch", /Not while it runs on a feature branch/], ["no", /It wasn't started from the star chart, so nothing would start it again/]] as const) {
+  for (const [back, says] of [["branch", /Not while it runs on a feature branch/], ["no", /Nothing would start it again: it wasn't started from the star chart, or that chart has stopped since/]] as const) {
     camp({ "/api/home": page({ restart: { back } }) });
     const { unmount: gone } = render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
     expect((await find()).textContent).toMatch(says);
