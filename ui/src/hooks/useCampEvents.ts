@@ -19,7 +19,8 @@ const WATCH_MS = 10_000;
 // `replay_done` first, while ensuring live notifications and reconciliation aren't stuck forever.
 const REPLAY_FALLBACK_MS = 30_000;
 
-// The live stream. The server replays its saved feed after every (re)connect; events already
+// The live stream. The server replays its saved feed after every (re)connect (to a page still on
+// the same start of the camp, only what came after the last event it has); events already
 // applied are skipped by number. A different bootId means the camp restarted: start over. So does a
 // hello that says the page missed events the replay no longer holds (it was away longer than the
 // camp's buffer reaches): the feed is built again from the replay, as a reload would, the state is
@@ -63,9 +64,9 @@ export function useCampEvents(store: FeedStore, refresh: () => void): Connection
     const silent = () => Date.now() - heard > SILENT_MS;
 
     const open = () => {
-      // Once connected, a new stream says how far the page had got (the browser's own retries say so
-      // themselves, by the events' ids).
-      const stream = new EventSource(eventsUrl(bootId ? store.getState().lastSeq : undefined));
+      // Once connected, a new stream says how far the page had got, and with which start of the camp
+      // (the browser's own retries say both themselves, by the events' ids).
+      const stream = new EventSource(bootId ? eventsUrl(store.getState().lastSeq, bootId) : eventsUrl());
       es = stream;
       heard = Date.now();
       // Per-connection reconciliation snapshot captured on hello and applied when this same

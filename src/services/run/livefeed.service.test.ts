@@ -7,14 +7,14 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 enterSandbox("livefeed");
 
 const { emit } = await import("./events.service.ts");
-const { startLiveFeed, recentEvents, forgetRuns, addStream, dropStream, endStreams, missedSince } = await import("./livefeed.service.ts");
+const { BOOT_ID, startLiveFeed, recentEvents, forgetRuns, addStream, dropStream, endStreams, missedSince } = await import("./livefeed.service.ts");
 
 // A page's stream, as far as the feed uses one.
 function page(backlog = 0) {
   const got: any[] = [];
-  const ids: number[] = [];
+  const ids: string[] = [];
   const p = { got, ids, ended: false, destroyed: false, writableLength: backlog,
-    write(line: string) { ids.push(Number(/^id: (\d+)\n/.exec(line)?.[1])); got.push(JSON.parse(line.replace(/^id: \d+\n/, "").replace(/^data: /, ""))); return true; },
+    write(line: string) { ids.push(/^id: (\S+)\n/.exec(line)?.[1] ?? ""); got.push(JSON.parse(line.replace(/^id: \S+\n/, "").replace(/^data: /, ""))); return true; },
     end() { p.ended = true; }, destroy() { p.destroyed = true; } };
   return p;
 }
@@ -36,7 +36,7 @@ test("an open stream is sent each event as a data line, until it's dropped", () 
   emit({ type: "changed", what: "queue" });
   assert.deepEqual(p.got.map((e) => e.what), ["jobs"]);
   assert.equal(p.got[0].seq, recentEvents().at(-2)!.seq);
-  assert.deepEqual(p.ids, [p.got[0].seq], "each line carries its number, for the browser's Last-Event-ID");
+  assert.deepEqual(p.ids, [`${BOOT_ID}-${p.got[0].seq}`], "each line carries its number and which start of the camp it's from, for the browser's Last-Event-ID");
 });
 
 test("text as it streams goes out but isn't kept for replay", () => {

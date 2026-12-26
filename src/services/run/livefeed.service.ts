@@ -1,9 +1,13 @@
 // The live feed: the newest events kept in memory, and the pages' open event streams they go out on.
 // Mission control (server.ts) starts it, replays the buffer to a page that opens, and hands it each stream.
 import type { ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
 import { onEvent, continueSeqFrom, type CampEvent } from "./events.service.js";
 import { keepInFeed, loadFeed, saveToFeed } from "../../stores/feed.store.js";
 import { closeCutOff, runningOnRecord } from "../../stores/threads.store.js";
+
+// A new one each start: a page that was open across a restart sees it change and reloads what it holds.
+export const BOOT_ID = randomBytes(6).toString("hex");
 
 const BUFFER_SIZE = 800;
 const STREAM_BACKLOG_MAX = 8_000_000;
@@ -43,9 +47,10 @@ function onCampEvent(e: CampEvent) {
 // The newest events, oldest first: what a page that opens now is replayed.
 export const recentEvents = (): readonly CampEvent[] => buffer;
 
-// One event as a page's stream carries it. The id is its number, so a browser that reconnects by
-// itself says (in Last-Event-ID) how far it had got.
-export const sseEvent = (e: CampEvent) => `id: ${e.seq}\ndata: ${JSON.stringify(e)}\n\n`;
+// One event as a page's stream carries it. The id is this start of the camp and the event's number,
+// so a browser that reconnects by itself says (in Last-Event-ID) how far it had got, and with which
+// start: the next one carries on from the last number saved, so some numbers are given out twice.
+export const sseEvent = (e: CampEvent) => `id: ${BOOT_ID}-${e.seq}\ndata: ${JSON.stringify(e)}\n\n`;
 
 // Named SSE control frames sent on /events alongside CampEvent messages:
 // - hello: connection metadata and the runs still going when the stream opens
