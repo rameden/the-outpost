@@ -15,12 +15,14 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { CAMP_ROOT } from "../../tools/tools.tool.js";
 import { gitSafeEnv } from "../run/sandbox.service.js";
 import { readLines } from "../../utils/lines.js";
+import { TooSlow, matcher } from "../../utils/slowregex.js";
 import { secretFolder, secretName, secretPath } from "../../utils/secretnames.js";
 import { otherCampOf } from "../outposts/camps.service.js";
 
 export const SKIP_DIRS = ["node_modules", ".git", "dist", "build", ".next", "coverage"];
 const WALK_CAP = 200_000;
 const MAX_FILE_BYTES = 1_000_000;
+const BATCH_CHARS = 200_000; // the built-in search tests about this much text in one go
 
 // ---------- Finding ripgrep ----------
 type Rg = { file: string; argv0?: string };
@@ -180,36 +182,57 @@ export async function searchText(dir: string, o: SearchOpts): Promise<SearchResu
 async function searchWithoutRipgrep(dir: string, o: SearchOpts): Promise<SearchResult> {
   let re: RegExp;
   try { re = new RegExp(o.pattern, o.ignoreCase ? "i" : ""); } catch (e: any) { return { matches: [], more: false, truncated: false, error: e.message }; }
+  // The pattern runs on the server's one thread: the whole search has a time limit (slowregex.ts).
+  const match = matcher(re);
   const allowed = accepts(dir, o);
   const list = o.only ? { files: [o.only], truncated: false } : await listFiles(dir);
   const filter = o.glob ? o.globToRegex(o.glob.includes("/") ? o.glob : `**/${o.glob}`) : null;
   const matches: Match[] = [];
   const ctx = o.context ?? 0;
   let count = 0, n = 0;
-  for (const file of list.files) {
-    if ((filter && !filter.test(file.normalize("NFC"))) || !allowed(file)) continue;
-    if (++n % 200 === 0) await new Promise((r) => setImmediate(r)); // let the rest of the camp breathe
-    const abs = join(dir, file);
-    let text: string;
-    try {
-      // A link isn't followed, as ripgrep doesn't: what's allowed was asked of its name, not of where it
-      // leads. (One file asked for by name is: the caller has looked where that is.)
-      if (!o.only && lstatSync(abs).isSymbolicLink()) continue;
-      if (statSync(abs).size > MAX_FILE_BYTES) continue;
-      text = readFileSync(abs, "utf8");
-    } catch { continue; }
-    if (text.includes("\u0000")) continue; // binary
-    const lines = text.split("\n");
-    let shownTo = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (!re.test(lines[i])) continue;
-      if (++count > o.limit) return { matches, more: true, truncated: list.truncated };
-      for (let j = Math.max(shownTo + 1, i - ctx); j < i; j++) matches.push({ file, line: j + 1, text: lines[j], context: true });
-      matches.push({ file, line: i + 1, text: lines[i] });
-      const end = Math.min(lines.length - 1, i + ctx);
-      for (let j = i + 1; j <= end && !re.test(lines[j]); j++) { matches.push({ file, line: j + 1, text: lines[j], context: true }); shownTo = j; }
-      shownTo = Math.max(shownTo, i);
+  // A timed run of the pattern costs the same for one small file as for a few hundred, so files
+  // wait here until there's enough text, and are then gone through in the order they came.
+  let waiting: { file: string; lines: string[] }[] = [], chars = 0;
+  const through = (): boolean => { // false once the limit is passed
+    const hit = match(waiting.flatMap((f) => f.lines));
+    let at = 0;
+    for (const { file, lines } of waiting) {
+      let shownTo = -1;
+      for (let i = 0; i < lines.length; i++) {
+        if (!hit[at + i]) continue;
+        if (++count > o.limit) return false;
+        for (let j = Math.max(shownTo + 1, i - ctx); j < i; j++) matches.push({ file, line: j + 1, text: lines[j], context: true });
+        matches.push({ file, line: i + 1, text: lines[i] });
+        const end = Math.min(lines.length - 1, i + ctx);
+        for (let j = i + 1; j <= end && !hit[at + j]; j++) { matches.push({ file, line: j + 1, text: lines[j], context: true }); shownTo = j; }
+        shownTo = Math.max(shownTo, i);
+      }
+      at += lines.length;
     }
+    waiting = []; chars = 0;
+    return true;
+  };
+  try {
+    for (const file of list.files) {
+      if ((filter && !filter.test(file.normalize("NFC"))) || !allowed(file)) continue;
+      if (++n % 200 === 0) await new Promise((r) => setImmediate(r)); // let the rest of the camp breathe
+      const abs = join(dir, file);
+      let text: string;
+      try {
+        // A link isn't followed, as ripgrep doesn't: what's allowed was asked of its name, not of where it
+        // leads. (One file asked for by name is: the caller has looked where that is.)
+        if (!o.only && lstatSync(abs).isSymbolicLink()) continue;
+        if (statSync(abs).size > MAX_FILE_BYTES) continue;
+        text = readFileSync(abs, "utf8");
+      } catch { continue; }
+      if (text.includes("\u0000")) continue; // binary
+      waiting.push({ file, lines: text.split("\n") });
+      if ((chars += text.length) >= BATCH_CHARS && !through()) return { matches, more: true, truncated: list.truncated };
+    }
+    if (!through()) return { matches, more: true, truncated: list.truncated };
+  } catch (e) {
+    if (!(e instanceof TooSlow)) throw e;
+    return { matches: [], more: false, truncated: false, error: e.message };
   }
   return { matches, more: false, truncated: list.truncated };
 }

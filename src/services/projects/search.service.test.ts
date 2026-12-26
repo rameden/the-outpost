@@ -13,6 +13,7 @@ enterSandbox("search");
 mkdirSync("camp/wiki/notes", { recursive: true });
 mkdirSync("camp/agents/scout/sessions", { recursive: true });
 writeFileSync("camp/wiki/notes/tents.md", "# Tents\nNEEDLE in the wiki\n");
+writeFileSync("camp/wiki/notes/long.md", `# A long line\n${"a".repeat(29)}!\n`);
 writeFileSync("camp/agents/scout/memory.md", "NEEDLE in a private memory\n");
 writeFileSync(".env", "NEEDLE=secret\n");
 writeFileSync(".gitignore", "camp/*\n"); // the camp's own state is ignored by git, but must stay searchable
@@ -94,6 +95,17 @@ for (const withRg of engines) {
     useRipgrepForTests(withRg);
     assert.match(await grep({ pattern: "(?<=use)NEEDLE", path: L }), /file3\.ts:2/);
     assert.match(await grep({ pattern: "(unclosed", path: L }), /^Bad regular expression/);
+  });
+
+  test(`${name}: a pattern JavaScript's regex would take hours over is stopped in a moment, and says it's too slow`, async () => {
+    useRipgrepForTests(withRg);
+    const slow = "(?<=^|x)(a+)+$"; // ripgrep doesn't take the look-behind, and the long line's thirty characters take seconds
+    for (const path of ["camp/wiki/notes/long.md", "camp/wiki"]) {
+      const began = Date.now();
+      assert.match(await grep({ pattern: slow, path }), /^Bad regular expression: it takes too long to run/, path);
+      assert.ok(Date.now() - began < 1500, `${path}: answered after ${Date.now() - began} ms`);
+    }
+    assert.equal(await grep({ pattern: "(?<=^|x)a+!$", path: "camp/wiki" }), `camp/wiki/notes/long.md:2: ${"a".repeat(29)}!`, "an ordinary look-behind still finds the line");
   });
 }
 
