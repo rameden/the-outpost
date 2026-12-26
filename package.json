@@ -44,6 +44,7 @@
     "eval:replay": "tsx --import ./scripts/env.mjs evals/replay.ts",
     "routing:report": "tsx scripts/routing-report.ts",
     "badges:count": "tsx scripts/badges-count.ts",
+    "forecast:backtest": "tsx scripts/forecast-backtest.ts",
     "prompt:sizes": "tsx scripts/prompt-sizes.ts",
     "extension:build": "tsx scripts/extension-build.ts",
     "extension:pack": "tsx scripts/extension-build.ts --zip",
