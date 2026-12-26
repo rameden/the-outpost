@@ -619,9 +619,24 @@ export function strayWorkspacePath(command: string, startDir: string): boolean {
 // self: the agent whose command it is. Its own outputs folder stays writable though the rest of
 // camp/ is read-only, as it is for its file tools.
 const givenFolders = () => [...new Set([realCamp(), ...loadLinks().flatMap((l) => [l.path, linkRoot(l)]).map(realOf)])];
+// What git said of a folder is kept for a few seconds: a plan is made before every sandboxed
+// command, `ls` included, and its two git calls hold the server up while they run, so a crew member
+// running one command after another had it wait on git each time. Only git's own words are kept.
+// Whether they count (inside a folder the camp was given, a worktree its repository lists), and
+// everything else in the plan, is worked out afresh each time from the links and settings as they are.
+const KEEP_GIT_MS = 3_000;
+const gitSaid = new Map<string, { at: number; said: string }>();
+export const planGit = { calls: 0 }; // how many times git was run for a plan (for tests)
 export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   const gitAt = (args: string[]) => {
-    try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 }).trim(); } catch { return ""; }
+    const key = [dir, ...args].join("\0"), now = Date.now(), kept = gitSaid.get(key);
+    if (kept && now >= kept.at && now - kept.at < KEEP_GIT_MS) return kept.said;
+    planGit.calls++;
+    let said = "";
+    try { said = execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitSafeEnv(), timeout: 5_000 }).trim(); } catch { /* not a repository, or git didn't say */ }
+    if (gitSaid.size > 200) gitSaid.clear(); // (a run's folders are few; this only stops it growing for good)
+    gitSaid.set(key, { at: now, said });
+    return said;
   };
   const camp = realCamp();
   const given = givenFolders();
