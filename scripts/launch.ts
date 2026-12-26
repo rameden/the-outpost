@@ -107,6 +107,7 @@ import { readJsonOr, writeAtomic } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
+import { letPrintsGo } from "../src/utils/prints.ts";
 import { takesSignal } from "../src/utils/signals.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { WorkGoing, headNow, updater } from "../src/services/outposts/update.service.ts";
@@ -856,6 +857,9 @@ async function main(args: string[]) {
   // it carries on, as an outpost's own server does (src/server.ts), instead of taking them all down.
   process.on("uncaughtException", (err) => console.error("💥 Unexpected error (the star chart keeps running):", err));
   process.on("unhandledRejection", (err) => console.error("💥 Unhandled rejection (the star chart keeps running):", err));
+  // What the chart prints can be going into a pipe as well, and not only the desktop app's (watchApp): a line that can't be
+  // written once its reader has gone is let go, not left for the two above to print as an error, which fails the same way.
+  letPrintsGo();
   // Back from a restart, or (a job) started at all: the outposts it had going start again.
   void hub.bringBack();
 }
