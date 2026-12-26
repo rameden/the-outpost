@@ -7,7 +7,7 @@ The page is a React app in `ui/` (React 19, TypeScript, plain CSS, Vite).
 ```bash
 npm start -- --dev  # the star chart, with each outpost's page reloading as you edit
 npm run app -- --dev  # the same in the desktop app's windows (app:build and app:install make and install Outpost.app on macOS)
-npm run ui          # Mae alone, plus Vite: page edits reload live (restart it for edits under src/)
+npm run ui          # the first outpost alone, plus Vite: page edits reload live (restart it for edits under src/)
 npm run ui:serve    # the outpost alone, serving the built page
 npm run prod        # production: typecheck, build the page and the server (dist/server.js), then the star chart, every outpost on the build under plain node
 npm run prod:start  # the same without the typecheck: builds the page and the server only when the code has changed since they were built

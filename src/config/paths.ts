@@ -1,4 +1,4 @@
-// Where the code lives: the checkout (Mae's folder) holding package.json, src/, ui/ and docs/.
+// Where the code lives: the checkout (Tosche Station's folder) holding package.json, src/, ui/ and docs/.
 //
 // It's found by walking up from this file to the nearest folder with package.json in it, so it
 // doesn't matter how deep a file sits: src/config/ when run from source, dist/ once
@@ -45,7 +45,7 @@ export const CODE_ROOT: string = findCodeRoot(HERE) ?? (() => {
 export const CAMP = "camp";
 export const SKILLS = "skills";
 
-// The outpost's folder: where its server runs (never the code's own folder, unless it's Mae's).
+// The outpost's folder: where its server runs (never the code's own folder, unless it's Tosche Station's).
 export const outpostDir = (): string => process.cwd();
 // An absolute path inside the outpost's folder.
 export const outpostPath = (...parts: string[]): string => resolve(outpostDir(), ...parts);

@@ -102,10 +102,10 @@ const READ_ONLY = new Set([SKILLS, CAMP, ".git", "node_modules", "plugins"]);
 // The rule is the folder, not a list of what's in it: a folder added to the repository tomorrow is
 // read-only without anyone remembering to name it. What stays writable is named instead:
 //   notes/                 your working notes beside the code (git-ignored; nothing runs from them)
-//   camp/, skills/, plugins/ of the outpost that runs here (Mae's): its own data, under the camp's
+//   camp/, skills/, plugins/ of the outpost that runs here (Tosche Station's): its own data, under the camp's
 //                          own rules below (an agent's outputs folder, and nothing else)
 // It holds wherever the code is reached from: the outpost's own folder when that is the code's
-// (Mae), a linked folder that is the code's folder, holds it or is inside it, a symlink that leads
+// (Tosche Station), a linked folder that is the code's folder, holds it or is inside it, a symlink that leads
 // into it, and a run's own worktree of such a linked folder (what changes there lands in the
 // folder itself when the work is done). A checkout of Outpost that this server does not run from
 // is a project like any other: an outpost made to work on Outpost links one and edits it freely.

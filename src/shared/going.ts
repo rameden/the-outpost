@@ -11,7 +11,7 @@ const list = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${n
 const total = (g: Going[], of: "running" | "queued") => g.reduce((n, x) => n + x[of], 0);
 const named = (g: Going[], of: "running" | "queued") => list(g.filter((x) => x[of] > 0).map((x) => x.name));
 
-// "2 runs are going in Mae and Work. 1 request is waiting in Work. What's going in Lab can't be told".
+// "2 runs are going in Tosche Station and Work. 1 request is waiting in Work. What's going in Lab can't be told".
 // "" with nothing going. No full stop at the end: it's a title.
 export function goingLine(g: Going[]): string {
   const r = total(g, "running"), q = total(g, "queued"), unsure = g.filter((x) => x.unsure).map((x) => x.name);

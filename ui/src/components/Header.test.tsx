@@ -55,7 +55,7 @@ test("the busy chip counts running expeditions and what's queued, and the tab ti
   expect(within(screen.getByRole("menu", { name: "The camp" })).getByText("$1.50 today")).toBeTruthy();
   expect(screen.getByText(/Up to 3 expeditions run at once/)).toBeTruthy();
   expect(screen.queryByText("Live")).toBeNull(); // connected is the normal state: nothing to show
-  expect(document.title).toBe("Outpost: Mae");
+  expect(document.title).toBe("Outpost: Tosche Station");
 
   events(store, { type: "expedition_start", id: "a", task: "One", source: "user" });
   expect(screen.getByText("On expedition · 1 queued")).toBeTruthy();
@@ -67,9 +67,9 @@ test("the busy chip counts running expeditions and what's queued, and the tab ti
   expect(screen.getByText("2 expeditions running · 1 queued")).toBeTruthy();
   // The tab's number is the inbox's (the page works it out once, for every place that shows it).
   rerender(<Header S={S} store={store} conn="live" refresh={() => {}} inbox={{ waiting: 2, fresh: 1, total: 3 }} />);
-  expect(document.title).toBe("(3) Outpost: Mae");
+  expect(document.title).toBe("(3) Outpost: Tosche Station");
   rerender(<Header S={S} store={store} conn="live" refresh={() => {}} inbox={{ waiting: 1, fresh: 0, total: 1 }} />);
-  expect(document.title).toBe("(1) Outpost: Mae");
+  expect(document.title).toBe("(1) Outpost: Tosche Station");
 });
 
 test("the runtime chip switches what runs the crew, after you confirm", async () => {
@@ -223,7 +223,7 @@ test("the title is Outpost, with the outpost's name under it, and the tab says b
 
 test("a rename in the camp's state shows at once, and the page keeps the new name", () => {
   const meta = document.createElement("meta");
-  meta.name = "outpost"; meta.content = "Mae";
+  meta.name = "outpost"; meta.content = "Tosche Station";
   document.head.append(meta);
   try {
     const S = { ...camp(), settings: { ...camp().settings, outpost: "Home" } } as CampState;
@@ -237,7 +237,7 @@ test("a rename in the camp's state shows at once, and the page keeps the new nam
 test("the logo is the kit's mark and the words, with no orb beside it", () => {
   render(<Header S={camp()} store={createFeedStore()} conn="live" refresh={() => {}} />);
   const name = screen.getByRole("heading", { level: 1 });
-  const logo = within(name).getByRole("img", { name: "Outpost Mae" });
+  const logo = within(name).getByRole("img", { name: "Outpost Tosche Station" });
   const mark = logo.querySelector("svg.outpost-mark")!;
   expect([...mark.querySelectorAll("path")].every((p) => [p.getAttribute("fill"), p.parentElement!.getAttribute("stroke")].includes("currentColor"))).toBe(true);
   expect(mark.querySelector("circle.logo-dot")).toBeTruthy(); // the amber centre, coloured by the stylesheet
@@ -256,7 +256,7 @@ test("an outpost on another machine says which: a tag beside the logo and a sign
   rerender(<Header S={nuc(false)} store={createFeedStore()} conn="live" refresh={() => {}} />);
   expect(screen.getByTitle(/This outpost runs on OP-NUC/).textContent).toBe("OP-NUC");
   expect(document.querySelector("svg.outpost-mark.off-world .logo-signal")).toBeTruthy();
-  expect(screen.getByRole("img", { name: "Outpost Mae, on OP-NUC" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Outpost Tosche Station, on OP-NUC" })).toBeTruthy();
   // Through the desktop app's tunnel it looks local, and the app marks the page instead.
   rerender(<Header S={nuc(true)} store={createFeedStore()} conn="live" refresh={() => {}} />);
   expect(screen.queryByTitle(/This outpost runs on/)).toBeNull();
@@ -326,7 +326,7 @@ test("the connection chip: quiet while live, and after a long outage it says the
 test("the logo is the way home: it opens Today", () => {
   const onHome = vi.fn();
   render(<Header S={null} store={createFeedStore()} conn="live" refresh={() => {}} onHome={onHome} />);
-  fireEvent.click(screen.getByRole("button", { name: "Outpost Mae" }));
+  fireEvent.click(screen.getByRole("button", { name: "Outpost Tosche Station" }));
   expect(onHome).toHaveBeenCalled();
 });
 

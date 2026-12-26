@@ -1,5 +1,5 @@
 // Stops every Outpost running on this machine: the desktop app, the star chart and every outpost's
-// server (Mae and those in ~/Outposts), however each was started.
+// server (Tosche Station and those in ~/Outposts), however each was started.
 //
 //   npm run stop               stop them all
 //   npm run stop -- --dry-run  only say what would be stopped

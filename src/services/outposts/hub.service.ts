@@ -22,7 +22,7 @@
 // machine's chart through an SSH tunnel, and signs in there with a link pasted into the page.
 //
 // LAN mode, as an outpost has it (access.service.ts): CAMP_LAN=1, with CAMP_HOST and CAMP_NAMES,
-// from the environment or this checkout's .env (only those, so nothing else of Mae's settings
+// from the environment or this checkout's .env (only those, so nothing else of Tosche Station's settings
 // reaches the outposts it starts); HUB_LAN=1 or 0 decides for the chart alone. The chart then
 // listens on the network as well and answers to this machine's names and addresses, and Enter
 // goes to the outpost's port on the name you came in on. It's plain HTTP: a network you trust.
@@ -150,7 +150,7 @@ export function outpostFacts(dir: string): OutpostFacts {
 
   const active = (["feed.jsonl", "quest-log.jsonl", "threads.jsonl"] as const).map((f) => mtime(join(dir, campFile(f)))).filter((t): t is number => t !== null);
   let since: number | null = null;
-  try { since = statSync(join(dir, OUTPOST_FILE)).birthtimeMs || null; } catch { /* Mae has no outpost.json until it's renamed */ }
+  try { since = statSync(join(dir, OUTPOST_FILE)).birthtimeMs || null; } catch { /* Tosche Station has no outpost.json until it's renamed */ }
   return { crew, lastActive: active.length ? Math.max(...active) : null, since };
 }
 

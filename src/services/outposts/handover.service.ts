@@ -48,7 +48,7 @@ import { sha256 } from "../../utils/hash.js";
 
 export const INCOMING_DIR = campDir("incoming");
 const MANIFEST = "manifest.json";
-export const CHECKOUT_ID = "_checkout"; // the outpost that is the code's own folder (Mae, unless renamed)
+export const CHECKOUT_ID = "_checkout"; // the outpost that is the code's own folder (Tosche Station, unless renamed)
 const THREAD_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const BATCH = /^[\w-]{6,40}$/;
 

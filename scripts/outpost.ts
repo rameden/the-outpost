@@ -1,6 +1,6 @@
 // Outposts: make, list and start them (src/config/outpost.ts says what an outpost is).
 //
-//   npm run outpost                      list them: Mae (this checkout) and those in ~/Outposts
+//   npm run outpost                      list them: Tosche Station (this checkout) and those in ~/Outposts
 //   npm run outpost -- new Work          make one, on the next free port (--port 4800 to choose;
 //                                        --about "what it's for" to describe it for the crew)
 //   npm run outpost -- start Work        run it, serving the last build of the page (like ui:serve)
@@ -47,7 +47,7 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export type Place = Outpost & { dir: string };
 
-// Mae first (this checkout), then the rest by name.
+// Tosche Station first (this checkout), then the rest by name.
 export const outposts = (home = outpostsHome()): Place[] => outpostsOf(ROOT, home);
 
 export const find = (name: string) => {
@@ -133,7 +133,7 @@ const PREPARING: Preparing = {
 // show: where what it says goes, a line at a time, in place of this process's own output: the star
 // chart gives its log, since its own output may be a pipe to a desktop app that has gone (scripts/branches.ts run).
 export function writeReleaseNotesNow(show?: (line: string) => void): Promise<void> {
-  const env = pathToFileURL(join(ROOT, "scripts", "env.mjs")).href; // Mae's .env, for the small model
+  const env = pathToFileURL(join(ROOT, "scripts", "env.mjs")).href; // Tosche Station's .env, for the small model
   const child = spawn(process.execPath, ["--import", env, "--import", import.meta.resolve("tsx"), join(ROOT, "scripts", "release-notes.ts")], { cwd: ROOT, stdio: ["ignore", "ignore", show ? "pipe" : "inherit"] });
   if (show && child.stderr) readLines(child.stderr, show);
   return new Promise((done) => { child.once("exit", () => done()); child.once("error", () => done()); });

@@ -79,7 +79,7 @@ test("Starship renames the seven everywhere, prompts included, and leaves ids an
   assert.equal(crew.CREW.scout.notFor, "polished writing (the Comms Officer), code or shell commands (the Engineer), planning multi-step work (the Commander)");
 
   const me = crew.identityBlock("scout");
-  assert.match(me, /^You are the Navigator 🔭 of the starship Mae\.$/m);
+  assert.match(me, /^You are the Navigator 🔭 of the starship Tosche Station\.$/m);
   assert.match(me, /^- 🚀 Commander: Runs the ship: plans voyages, briefs the crew/m);
   assert.match(me, /^- 🔭 Navigator \(you\): Research:/m);
   assert.match(me, /^- 📡 Comms Officer: Writing:/m);
@@ -199,7 +199,7 @@ test("no two crew members share a name or a handle in any pack, and every pack's
   }
   crew.setPack("lab");
   assert.match(crew.identityBlock("scout"), /^You are the Peer Reviewer|^- 🧐 Peer Reviewer: Review/m);
-  assert.match(crew.identityBlock("warden"), /You are the Peer Reviewer 🧐 of the Mae research lab\./);
+  assert.match(crew.identityBlock("warden"), /You are the Peer Reviewer 🧐 of the Tosche Station research lab\./);
   crew.setPack("studio");
   assert.match(crew.identityBlock("scribe"), /open-ended research \(the Location Scout\)|\(the Location Scout\)/);
   assert.doesNotMatch(crew.identityBlock("scribe"), /Location Location/);
@@ -213,7 +213,7 @@ test("the Wizard is one of the crew: every pack names them, and an old added Wiz
   assert.match(ROSTER.wizard.persona, /hardest (quests|\{quests\})/);
   assert.equal(ROSTER.wizard.model, "claude-opus-5-6");
   crew.setPack("starship");
-  assert.match(crew.identityBlock("wizard"), /^You are the Test Pilot 🛸 of the starship Mae\.$/m);
+  assert.match(crew.identityBlock("wizard"), /^You are the Test Pilot 🛸 of the starship Tosche Station\.$/m);
   assert.match(crew.identityBlock("scout"), /^- 🛸 Test Pilot: Takes the hardest missions/m, "the rest of the crew know them");
   assert.deepEqual(["@wizard", "Wizard", "Test Pilot", "@pilot", "Stringer", "stunt", "Tinkerer", "Powder Monkey", "@monkey"].map((n) => crew.findCrew(n)?.id), Array(9).fill("wizard"));
   assert.deepEqual(["newsroom", "studio", "lab", "pirate", "guild"].map((id) => { crew.setPack(id); return `${crew.CREW.wizard.emoji} ${crew.CREW.wizard.name}`; }), ["⚡ Stringer", "🤸 Stunt Double", "⚗️ Tinkerer", "🧨 Powder Monkey", "🪄 Wizard"]);
@@ -377,7 +377,7 @@ test("what's wrong with a pack is said in words you can act on: names, clashes a
   const starship = packById("starship");
   const mine = crew.addPack({ name: "Pirate Ship 2", crew: { ...PIRATES.crew, scout: starship.crew.scout, wizard: starship.crew.wizard }, words: PIRATES.words });
   assert.deepEqual([mine.id, mine.about, mine.place, mine.palette, mine.custom, mine.crew.scout.name, mine.crew.scout.short, mine.crew.wizard.name],
-    ["pirate-ship-2", "A pack of your own.", "the Mae ship", undefined, true, "Navigator", ["nav"], "Test Pilot"]);
+    ["pirate-ship-2", "A pack of your own.", "the Tosche Station ship", undefined, true, "Navigator", ["nav"], "Test Pilot"]);
   refused({ ...PIRATES, name: "pirate ship 2" }, "There's already a pack called Pirate Ship 2. Give yours another name.");
   refused({ ...PIRATES, id: "pirate-ship-2" }, `There's already a pack with the id "pirate-ship-2". Give this one another id.`);
   refused(pirates({ scribe: "Navigator" }), /the Starship pack calls the Scout Navigator/); // the pack the camp comes with is named, being first

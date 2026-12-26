@@ -27,7 +27,7 @@ const lab = join(home, "home lab");
 for (const d of [work, lab]) mkdirSync(join(d, "camp"), { recursive: true });
 const TSX = "file:///opt/tsx/dist/esm/index.mjs";
 
-test("each outpost has a label of its own: Mae's from the checkout, the others' from their folder", () => {
+test("each outpost has a label of its own: Tosche Station's from the checkout, the others' from their folder", () => {
   assert.equal(watchLabel(REPO, REPO), MAE_WATCH_LABEL);
   assert.equal(watchLabel(REPO + "/", REPO), MAE_WATCH_LABEL, "the same folder, however it's written");
   assert.equal(watchLabel(work, REPO), "app.outpostmae.work.watch");

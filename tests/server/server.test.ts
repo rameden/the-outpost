@@ -387,7 +387,7 @@ test("with its output going to a file, it prints its plain address and no sign-i
   assert.match(text, /make a sign-in link with: npm run outpost -- link/);
   // The way in for a new browser: a link the outpost makes when asked with its key.
   const c: Camp = { child, port, code: "", token: readFileSync(join(camp, "camp", ".token"), "utf8").trim(), out: () => text, exited };
-  const link = await signInLink({ name: "Mae", port, dir: camp });
+  const link = await signInLink({ name: "Tosche Station", port, dir: camp });
   const code = link.match(new RegExp(`^http://localhost:${port}/#k=([0-9a-f]{32})$`))?.[1];
   assert.ok(code, link);
   assert.equal((await login(port, code!)).status, 200);
@@ -396,7 +396,7 @@ test("with its output going to a file, it prints its plain address and no sign-i
   const ask = async () => (await (await get(c, "/api/jobs/background")).json()) as { on: boolean; command: string | null };
   assert.equal((await ask()).on, false);
   if (process.platform === "darwin") {
-    assert.match((await ask()).command ?? "", /npm run watch:install -- Mae$/);
+    assert.match((await ask()).command ?? "", /npm run watch:install -- 'Tosche Station'$/);
     writeFileSync(plistPath(watchLabel(camp, REPO), agents), watchPlist(watchAgent(camp, "file:///tsx", REPO, {})));
     assert.deepEqual(await ask(), { on: true, command: null });
   } else assert.equal((await ask()).command, null);

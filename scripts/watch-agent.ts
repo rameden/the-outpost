@@ -1,5 +1,5 @@
 // Run an outpost's scheduled jobs in the background on macOS, even when the outpost is closed.
-//   npm run watch:install              Mae's (this checkout): checks for due jobs every minute
+//   npm run watch:install              Tosche Station's (this checkout): checks for due jobs every minute
 //   npm run watch:install -- Work      the same for Outpost Work (any name `npm run outpost` lists)
 //   npm run watch:uninstall [-- Work]  stop and remove that one; the others stay
 //
@@ -30,7 +30,7 @@ function install(o: { name: string; dir: string }) {
   mkdirSync(dirname(plist), { recursive: true });
   mkdirSync(join(o.dir, "camp"), { recursive: true });
   writeFileSync(plist, watchPlist(agent));
-  // Mae's earlier labels give way to the one just written.
+  // Tosche Station's earlier labels give way to the one just written.
   if (isMae(o.dir)) for (const old of OLD_MAE_LABELS.map((l) => plistPath(l))) if (existsSync(old)) { launchctl("bootout", domain, old); rmSync(old, { force: true }); }
   launchctl("bootout", domain, plist); // replace an earlier install of this one
   if (!launchctl("bootstrap", domain, plist)) {
@@ -50,7 +50,7 @@ function uninstall(o: { name: string; dir: string }) {
 
 const args = process.argv.slice(2);
 const name = args.filter((a) => !a.startsWith("--")).join(" ") || DEFAULT_NAME;
-const o = args.some((a) => !a.startsWith("--")) ? find(name) : outposts()[0]; // no name: Mae, this checkout
+const o = args.some((a) => !a.startsWith("--")) ? find(name) : outposts()[0]; // no name: Tosche Station, this checkout
 if (!o) {
   console.error(`No outpost called ${name}. These are: ${outposts().map((x) => x.name).join(", ")}.`);
   process.exit(1);

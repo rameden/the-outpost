@@ -10,7 +10,7 @@ export const JOB_PREFIX = "app.outpostmae";
 export const CHART_JOB = `${JOB_PREFIX}.chart`;
 
 // One outpost kept running by a job of its own, from before the chart started them: app.outpostmae.camp
-// for Mae, app.outpostmae.<folder>.camp for another. Nothing makes these now, and keep.sh takes away
+// for Tosche Station, app.outpostmae.<folder>.camp for another. Nothing makes these now, and keep.sh takes away
 // the ones it meets, but one can still be there.
 export const CAMP_ROLE = "camp";
 

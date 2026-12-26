@@ -44,7 +44,7 @@ export type BranchInfo = { name: string; when: number; commit: string; subject: 
 export type Pulled = { commit: string; subject: string };
 
 // Where the branches' worktrees are kept: beside the outposts, outside the checkout, so nothing
-// Mae's crew can reach is changed under it, and never taken for an outpost (none has a camp/outpost.json).
+// Tosche Station's crew can reach is changed under it, and never taken for an outpost (none has a camp/outpost.json).
 export const branchesHome = (home = outpostsHome()) => join(home, ".branches");
 
 // "claude/voice-key-card" → "claude-voice-key-card".

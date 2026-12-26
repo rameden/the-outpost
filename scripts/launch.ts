@@ -1,7 +1,7 @@
 // The star chart: the way into the app, one command for every outpost.  npm start
 //
 // Starts a small server on this machine (port 4700; HUB_PORT to choose) and opens its page: a
-// star chart with a star for each outpost (Mae, and those in ~/Outposts). Pick one to read about
+// star chart with a star for each outpost (Tosche Station, and those in ~/Outposts). Pick one to read about
 // it, then Launch: the outpost's own server is started here, and the page goes to it, signed in.
 //
 //   npm start               the chart, opened in your browser
