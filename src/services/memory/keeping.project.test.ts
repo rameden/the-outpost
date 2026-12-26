@@ -35,6 +35,7 @@ const { addProject, moveConversation } = await import("../projects/conversations
 const { addProjectNote } = await import("../projects/projects.service.ts");
 const { withExpedition } = await import("../run/context.service.ts");
 const { piecesFrom, runEngine } = await import("./rules.service.ts");
+const { maybeCheckRules } = await import("./rulecheck.service.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(async () => { rl.close(); await api.close(); groq.closeAllConnections(); groq.close(); });
 
@@ -75,6 +76,7 @@ const signing = [1, 2, 3].map((d) => ({ where: "agent:scout", text: `Sign commit
 
 // Every small job that's sent notes kept for all projects, from a project's work. Each ends however it
 // ends (the stand-ins say one word): what's looked at is who was asked.
+let checks = 0;
 const run = { who: "scout", task: "Ship it", reply: "Shipped: the release is out, and staging has it too.", run: "r1" };
 const SHARED: Record<string, (project: string, key: string) => Promise<unknown>> = {
   "a line remembered": (project) => withExpedition({ id: "run", project }, () => k.againstOwn([OLD], NOW, near)),
@@ -90,6 +92,8 @@ const SHARED: Record<string, (project: string, key: string) => Promise<unknown>>
   "a week's retro": (project) => runRetro(project, weekOf()),
   "a ticket's debrief": (_project, key) => runDebrief(key),
   "the night's look for rules": () => runEngine({ pieces: piecesFrom(signing, []), rules: [], propose: false, likeness: oneThing }),
+  // (Your rules are kept for every project, and the run's request, steps and reply may hold what it was given of the notes.)
+  "a check that a run kept your rules": (project) => maybeCheckRules({ run: `check-${++checks}`, agent: "scout", project, task: run.task, summary: "", reply: run.reply }, [{ id: "r_staging", text: OLD }], undefined, { why: "down" }),
 };
 const goesTo = async (project: string, key: string, where: { claude: boolean; other: boolean }) => {
   for (const [name, job] of Object.entries(SHARED)) assert.deepEqual(await asked(() => job(project, key).catch(() => {})), where, name);

@@ -96,7 +96,9 @@ export async function maybeCheckRules(run: CheckRun, rules: readonly CheckRule[]
   let text = "", error: string | undefined;
   const used = spentTally();
   try {
-    const asking = ask ?? ((s: string, p: string, max: number) => askSmall(s, p, max, { project: run.project, onSpent: used.add }));
+    // shared: your rules are kept for every project, and the run's request, steps and reply may hold
+    // what it was given of the notes kept across projects, so the check goes where those may.
+    const asking = ask ?? ((s: string, p: string, max: number) => askSmall(s, p, max, { project: run.project, shared: true, onSpent: used.add }));
     text = String(await asking(SYSTEM, prompt, CHECK_REPLY_TOKENS) ?? "");
   } catch (e: any) { error = String(e?.message ?? e).slice(0, 200); checked.delete(key); }
   const lines = error ? [] : verdictsOf(text, rules, run, o.now);
