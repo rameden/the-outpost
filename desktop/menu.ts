@@ -18,6 +18,7 @@ export type MenuDoes = {
   browser: () => void;                            // open or close the browser of the outpost window in front
   find: (how: "open" | "next" | "previous") => void; // find in the page in front (desktop/find.ts)
   remote: { on: boolean; toggle: () => void };    // the star chart is on another machine, through a tunnel (desktop/remote.ts)
+  catchUp: { going: boolean; run: () => void };   // bring this machine's checkout up to date now (desktop/catchup.ts)
 };
 
 // View → Browser reaches the page this way: main.ts sends "browser" on PAGE_CHANNEL to the outpost
@@ -38,15 +39,18 @@ export function menuTemplate(platform: NodeJS.Platform, does: MenuDoes): Item[] 
   const chart: Item = { label: "Star Chart", accelerator: CHART_KEY, click: does.chart };
   // A setting, so it sits with the app's own items: the Outpost menu on a Mac, File elsewhere.
   const remote: Item = { label: "Star Chart on Another Machine", type: "checkbox", checked: does.remote.on, click: does.remote.toggle };
+  // Under it, since it's remote mode's: there no chart on this machine keeps the checkout up to date
+  // (a chart here has its own Updates). No key: it's rarely wanted, and the app does it daily itself.
+  const catchUp: Item = { label: does.catchUp.going ? "Catching Up This Checkout…" : "Catch Up This Checkout", enabled: does.remote.on && !does.catchUp.going, click: does.catchUp.run };
 
   const app: Item = { label: "Outpost", submenu: [
     { role: "about" }, line,
-    remote, line,
+    remote, catchUp, line,
     { role: "services" }, line,
     { role: "hide", accelerator: "Cmd+H" }, { role: "hideOthers", accelerator: "Cmd+Alt+H" }, { role: "unhide" }, line,
     { role: "quit", accelerator: "Cmd+Q" },
   ] };
-  const file: Item = { label: "File", submenu: mac ? [{ role: "close", accelerator: "Cmd+W" }] : [remote, line, { role: "quit", accelerator: "Ctrl+Q" }] };
+  const file: Item = { label: "File", submenu: mac ? [{ role: "close", accelerator: "Cmd+W" }] : [remote, catchUp, line, { role: "quit", accelerator: "Ctrl+Q" }] };
   // Without an Edit menu, copy and paste have no keys in a macOS app.
   const edit: Item = { label: "Edit", submenu: [
     { role: "undo", accelerator: "CmdOrCtrl+Z" }, { role: "redo", accelerator: "Shift+CmdOrCtrl+Z" }, line,
