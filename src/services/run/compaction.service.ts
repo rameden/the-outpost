@@ -73,6 +73,54 @@ export function pruneToolResults(messages: Msg[], o: { keep?: number; minChars?:
   return { messages: cleared ? out : messages, cleared };
 }
 
+// ---------- Pictures and PDFs, by their weight ----------
+// A picture or a PDF is in the transcript as base64 text, and goes out again whole with every
+// request. The steps here count each as about 1,600 tokens whatever it weighs, so none of them
+// clears one for being heavy, and a provider refuses a request by its bytes as well as its tokens.
+// Anthropic's own Messages API takes a request of up to 128 MB (its published limit, raised from
+// 32 MB in October 2026; nothing here has tried it): 96 MB of base64, which is 72 MB of files,
+// leaves the rest of that for the words, the tools and the system prompt. Another provider's
+// model gets 20 MB of it: what each of them takes isn't known here, and the smaller limits
+// published for Claude on other platforms start at 20 MB.
+export const MAX_INLINE_CHARS = 96 * 1024 * 1024;
+export const MAX_INLINE_CHARS_ELSEWHERE = 20 * 1024 * 1024;
+const inlineData = (b: Block): string | null => ((b?.type === "image" || b?.type === "document") && b.source?.type === "base64" && typeof b.source.data === "string" ? b.source.data : null);
+// Over that, the oldest go first: each becomes a line where it stood (in a message, or in a tool's
+// result, which stays the answer to its call), and the newest stay shown. The newest one of all
+// stays whatever it weighs: a file within the per-file limits (attachments.service.ts) fits a
+// request on its own, and left out it could never be looked at. Looked at before each request, so a
+// conversation that already holds too much is sent without it from its next reply on.
+// Messages that don't change are returned as they are, and under the cap so is the list.
+export function capInline(messages: Msg[], cap = MAX_INLINE_CHARS): { messages: Msg[]; dropped: number } {
+  let kept = 0, held = 0, dropped = 0, full = false;
+  const fit = (blocks: Block[]): Block[] | null => {
+    let next: Block[] | null = null;
+    for (let j = blocks.length - 1; j >= 0; j--) {
+      const b = blocks[j];
+      if (b?.type === "tool_result" && Array.isArray(b.content)) {
+        const inner = fit(b.content);
+        if (inner) (next ??= blocks.slice())[j] = { ...b, content: inner };
+        continue;
+      }
+      const data = inlineData(b);
+      if (data == null) continue;
+      if (!full && (!kept || held + data.length <= cap)) { kept++; held += data.length; continue; }
+      full = true;
+      dropped++;
+      (next ??= blocks.slice())[j] = { type: "text", text: `[${b.type === "image" ? "An image" : "A PDF"} that was here is left out: with the newer ones it's too large to show inline. Open it with view_file, or make the call again, if you need it.]` };
+    }
+    return next;
+  };
+  const out = messages.slice();
+  for (let i = out.length - 1; i >= 0; i--) {
+    const m = out[i];
+    if (m.role !== "user" || typeof m.content === "string") continue;
+    const next = fit(m.content as Block[]);
+    if (next) out[i] = { ...m, content: next as any };
+  }
+  return { messages: dropped ? out : messages, dropped };
+}
+
 // ---------- Step 2: where to cut ----------
 // The head is the first message (the task, with any earlier summary in it). The tail is the latest
 // turns, about `tailTokens` of them, and always starts at an assistant message: so the tool
