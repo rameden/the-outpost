@@ -10,8 +10,10 @@ import { randomBytes } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "../../tools/tools.tool.js";
 import { CREW } from "../crew/crew.service.js";
-import { inside, linkRoot, loadLinks, realTarget } from "../projects/links.service.js";
+import { inside, linkRoot, loadLinks, realTarget, type Link } from "../projects/links.service.js";
 import { privateHome } from "./sandbox.service.js";
+import { inRun } from "./context.service.js";
+import { notesHeldFrom } from "./webaccess.service.js";
 import { secretPath } from "../../utils/secretnames.js";
 import { otherCampOf } from "../outposts/camps.service.js";
 import { readArchive, type ArchiveLimits } from "../../utils/zip.js";
@@ -172,9 +174,25 @@ export function saveZipFolder(u: { name: string; data: string; batch?: string })
 }
 
 // ---------- Finding project files (for @ autocomplete) ----------
-export function searchFiles(query: string, limit = 20): string[] {
-  const q = query.toLowerCase();
-  const hits: { path: string; score: number }[] = [];
+// What's in the outpost's folder that @ may suggest: a walk, with a path check for each entry, that
+// holds the server up while it runs. The page asks at every pause in typing, so the list is kept for
+// ten seconds (as filelist.service.ts keeps a folder's) and a lookup only searches it: a file made,
+// renamed or deleted since is known by then, and a linked folder added or removed makes the list
+// anew at once. Only a lookup from outside a run is kept (the page's, Velocity's): inside one the
+// check goes by that run's own folders and notes, so it's walked each time. Uploads aren't walked:
+// @ is for the project's files, a message's uploads go with it as attachments, and one attached
+// folder could fill the 6,000 entries the walk stops at before the project's own were reached.
+const KEEP_WALK_MS = 10_000;
+type Walked = { rel: string; folder: boolean };
+let keptWalk: { at: number; links: string; entries: Walked[] } | undefined;
+export const walked = { walks: 0 }; // how many times the folder was walked (for tests)
+function projectFiles(links: Link[]): Walked[] {
+  const key = links.map((l) => `${l.name}\0${l.path}`).join("\n");
+  const keep = !inRun() && !notesHeldFrom();
+  const age = keptWalk ? Date.now() - keptWalk.at : -1;
+  if (keep && keptWalk?.links === key && age >= 0 && age < KEEP_WALK_MS) return keptWalk.entries;
+  walked.walks++;
+  const entries: Walked[] = [];
   let seen = 0;
   const walk = (dir: string) => {
     if (seen > 6000) return;
@@ -183,18 +201,27 @@ export function searchFiles(query: string, limit = 20): string[] {
       if (entry.name.startsWith(".") || SKIP_DIRS.has(entry.name)) continue;
       const abs = join(dir, entry.name);
       const rel = relative(CAMP_ROOT, abs).split(sep).join("/");
+      if (rel === UPLOADS_DIR) continue;
       try { campPath(rel, "read"); } catch { continue; } // secrets and private memory stay hidden
-      if (entry.isDirectory()) {
-        if (!q || rel.toLowerCase().includes(q)) hits.push({ path: rel + "/", score: score(rel, q) + 1 });
-        walk(abs);
-      } else if (!q || rel.toLowerCase().includes(q)) {
-        hits.push({ path: rel, score: score(rel, q) });
-      }
+      entries.push({ rel, folder: entry.isDirectory() });
+      if (entry.isDirectory()) walk(abs);
     }
   };
   walk(CAMP_ROOT);
+  if (keep) keptWalk = { at: Date.now(), links: key, entries };
+  return entries;
+}
+
+export function searchFiles(query: string, limit = 20): string[] {
+  const q = query.toLowerCase();
+  const links = loadLinks();
+  const hits: { path: string; score: number }[] = [];
+  for (const { rel, folder } of projectFiles(links)) {
+    if (q && !rel.toLowerCase().includes(q)) continue;
+    hits.push(folder ? { path: rel + "/", score: score(rel, q) + 1 } : { path: rel, score: score(rel, q) });
+  }
   // Linked folders show up as links/<name>/ (type @links/ to see them all).
-  for (const l of loadLinks()) {
+  for (const l of links) {
     const p = `links/${l.name}/`;
     if (!q || p.includes(q) || l.name.includes(q)) hits.push({ path: p, score: q && l.name.startsWith(q.replace(/^links\//, "")) ? -1 : 0 });
   }
