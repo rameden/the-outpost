@@ -114,7 +114,7 @@ import { WorkGoing, headNow, updater } from "../src/services/outposts/update.ser
 import { workGoing } from "../src/services/outposts/going.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
 import { ROOT, prepareBuilds, writeReleaseNotesNow, create, listening, outposts, prepareFor, signInLink, spawnOutpost, type Place, type RunMode } from "./outpost.ts";
-import { checkBranch, listBranches, pullBranch, type BranchInfo, type Code } from "./branches.ts";
+import { checkBranch, dropBranch, listBranches, pullBranch, type BranchInfo, type Code } from "./branches.ts";
 
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
 const RELEASES_FILE = join(ROOT, campFile("releases.json"));
@@ -514,6 +514,22 @@ export function startHub({
           const pulled = await pullBranch(ROOT, branch);
           log(`Pulled ${branch}: ${pulled.commit.slice(0, 12)} (${pulled.subject}).`);
           return send(res, 200, { pulled, branches: await branchList(false) });
+        } catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
+      }
+      // { branch } → { dropped, branches }: a branch's worktree taken away, with the packages and the
+      // build in it, as `npm run outpost -- drop` does it (dropBranch). The branch is left alone. From
+      // this machine only, and not while an outpost runs on it or is starting on it.
+      if (req.method === "POST" && path === "/api/branches/drop") {
+        if (route.via !== "here") return send(res, 403, { error: "A branch's worktree is removed only from this machine: open the star chart there, or in the desktop app." });
+        let branch: string;
+        try { branch = checkBranch(ROOT, String(body.branch ?? "")); }
+        catch (e) { return send(res, 400, { error: e instanceof Error ? e.message : String(e) }); }
+        const on = outposts().find((o) => kids.get(idOf(o))?.code?.branch === branch || wanted.get(idOf(o)) === branch);
+        if (on) return send(res, 409, { error: `Outpost ${on.name} is running ${branch}'s code: stop it first, then remove its worktree.` });
+        try {
+          const dropped = dropBranch(ROOT, branch);
+          log(`Removed ${branch}'s worktree (${dropped}).`);
+          return send(res, 200, { dropped, branches: await branchList(false) });
         } catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
       }
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
