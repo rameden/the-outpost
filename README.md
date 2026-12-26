@@ -22,7 +22,7 @@ It runs on your Claude subscription (through Claude Code) or an Anthropic API ke
 
 ## Words you'll meet
 
-**Outpost** (capital O) is the app. An **outpost** is one place it runs: a folder with its own crew, memory, settings, key and port, so one for work and one for home know nothing of each other. This checkout is the first outpost, **Mae** (short for **M**y **A**lter **E**go). The **crew** is the set of agents in an outpost: the Quartermaster, who plans and reviews, and the specialists it sends out (Scout, Scribe, Artificer, Warden, Wizard and Surveyor, to begin with). A **theme pack** renames the crew and the outpost's own words without changing what anything does: the default pack, Guild, calls a run an *expedition*, a step a *quest* and the page *mission control*, and Starship, Newsroom, Studio, Lab and Pirate each have their own, as do the holiday packs Winter, Halloween and New Year.
+**Outpost** (capital O) is the app. An **outpost** is one place it runs: a folder with its own crew, memory, settings, key and port, so one for work and one for home know nothing of each other. This checkout is the first outpost: the star chart lists it as Mae until you give it a name of your own under Settings → General → Outpost name. The **crew** is the set of agents in an outpost: the Quartermaster, who plans and reviews, and the specialists it sends out (Scout, Scribe, Artificer, Warden, Wizard and Surveyor, to begin with). A **theme pack** renames the crew and the outpost's own words without changing what anything does: the default pack, Guild, calls a run an *expedition*, a step a *quest* and the page *mission control*, and Starship, Newsroom, Studio, Lab and Pirate each have their own, as do the holiday packs Winter, Halloween and New Year, and Spring, Autumn and Retro Arcade.
 
 ## Install and first run
 
@@ -33,7 +33,7 @@ git clone https://github.com/rameden/the-outpost.git && cd the-outpost
 npm install -g @anthropic-ai/claude-code   # once, if `claude` isn't already on your PATH (skip it if you'll use an API key)
 npm install
 claude auth login   # once: the crew runs through Claude Code on your subscription
-npm start           # the star chart: pick an outpost (Mae, to begin with) and launch it; you land in its page, signed in
+npm start           # the star chart: pick an outpost (there's one to begin with) and launch it; you land in its page, signed in
 ```
 
 On your subscription, usage counts against your plan's limits, and the costs an outpost shows are estimates at API prices. Outpost runs on macOS and Linux. To use an API key instead, or to run on Linux, see [Configuration](docs/configuration.md).
@@ -59,7 +59,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 
 ## Your first ten minutes
 
-1. **Launch Mae.** `npm start` opens the star chart in your browser, and the desktop app opens on it. Pick Mae and press **Launch**: its page opens on **Today**.
+1. **Launch your first outpost.** `npm start` opens the star chart in your browser, and the desktop app opens on it. Pick the one outpost there and press **Launch**: its page opens on **Today**.
 2. **Ask for something that splits into parts.** In the message box, try: *"Scout how other agent harnesses handle memory, then have the Scribe write it up as a short doc."*
 3. **Read the plan.** The Quartermaster answers with numbered steps and who does each. Nothing starts until you choose **Approve and start**, **Approve, start later** or **Request changes**.
 4. **Watch it run.** Each crew member's work shows in the conversation as it happens. A shell command, or anything that would leave your machine, stops and asks you first.
@@ -72,7 +72,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 
 - **"Claude Code isn't installed."** Run `npm install -g @anthropic-ai/claude-code`, or set `CLAUDE_CODE_EXECUTABLE` to where your `claude` is.
 - **It asks you to sign in to Claude.** Run `claude auth login` in a terminal, sign in with your Pro or Max account, and try again.
-- **The port is taken.** The star chart uses 4700: start it with `HUB_PORT=4701 npm start` to move it. Mae uses 4747 unless its `camp/outpost.json` names another port (`CAMP_PORT` moves it when you start it by itself with `npm run ui`).
+- **The port is taken.** The star chart uses 4700: start it with `HUB_PORT=4701 npm start` to move it. The first outpost uses 4747 unless its `camp/outpost.json` names another port (`CAMP_PORT` moves it when you start it by itself with `npm run ui`).
 - **"This browser isn't signed in."** Sign-in links work once. Open the link the outpost printed in its terminal when it started, or press Enter in that terminal for a new one. Launching from the star chart signs you in for you. An outpost started under launchd prints only its plain address, never a link: run `npm run outpost -- link <name>` for one.
 - **Nothing starts, and the header says paused.** Someone ran `/pause` (or flipped the switch in Settings → Automatic work). `/resume`, or the same switch, lets jobs, triggers and queued work start again.
 - **`npm install` or `npm start` fails on an old Node.** Check `node --version`: it needs 22.22.2 or later on 22, or 24.15 or later (23 and 25 won't do).
