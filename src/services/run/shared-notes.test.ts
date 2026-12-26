@@ -54,6 +54,7 @@ const { readFileFor, sandboxPlanFor, rl } = await import("../../tools/tools.tool
 const { RunStore } = await import("../../stores/runstore.store.ts");
 const { sideModel } = await import("./side.service.ts");
 const { SMALL_MODEL } = await import("../../providers/small.provider.ts");
+const { spillOutput } = await import("../../stores/spill.store.ts");
 await p.connectProvider("groq", "good-key-123456");
 after(async () => { rl.close(); await claude.close(); provider.closeAllConnections(); provider.close(); });
 const events: any[] = [];
@@ -156,6 +157,61 @@ test("held: a sandboxed command can't read them, and remember saves a line witho
     // Another crew member's memory is refused as it always was, in its own words.
     await assert.rejects(async () => readFileFor("scribe").run!({ path: "camp/agents/scout/memory.md" } as any), /private memory/);
   });
+});
+
+// camp/spill is one folder for the long tool output every run sets aside, in every project: a file
+// there may be what a run that has the notes read of them.
+test("held: long tool output another run set aside goes with the notes, and the run's own is read back", async () => {
+  const earlier = "camp/spill/scribe__earlier-0a1b2c3d.txt";
+  mkdirSync("camp/spill", { recursive: true });
+  writeFileSync(earlier, "MEMOMARK the client wants weekly builds\n");
+  const read = readFileFor("scribe");
+  const camp = process.cwd();
+  const hidden = () => sandboxPlanFor(camp, "scribe").unreadable.map((f) => f.replace(/^.*\/camp\//, "camp/"));
+  // A long listing, with a line in the middle that the preview leaves out.
+  const big = Array.from({ length: 3000 }, (_, i) => (i === 1500 ? "OWNMARK deep in the output" : `line ${i} of a long listing`)).join("\n");
+  const middle = { offset: 1501, limit: 1 };
+  const spilled = (text: string) => text.match(/camp\/spill\/scribe__[\w-]+\.txt/)![0];
+
+  // A run the notes aren't held from reads what its crew member set aside, as before.
+  assert.match(String(await read.run!({ path: earlier } as any)), /MEMOMARK/);
+  assert.ok(!hidden().includes(earlier));
+  await withNotes({ from: null }, async () => { assert.match(String(await read.run!({ path: earlier } as any)), /MEMOMARK/); });
+
+  // Held: the file tools and a sandboxed command have only what this run set aside itself.
+  let mine = "";
+  await withNotes({ from: "Groq" }, async () => {
+    assert.ok(hidden().includes("camp/spill"), "with nothing of its own there, the whole folder is hidden from its commands");
+    mine = spilled(spillOutput(big, "scribe"));
+    await assert.rejects(async () => read.run!({ path: earlier } as any), /set aside by another run, which may hold notes kept across projects, and those aren't sent to Groq/);
+    assert.match(String(await read.run!({ path: mine, ...middle } as any)), /OWNMARK/);
+    assert.ok(hidden().includes(earlier), "the earlier run's is hidden from its commands");
+    assert.ok(!hidden().includes(mine), "its own isn't");
+  });
+  // Another run they're held from starts with none of its own.
+  await withNotes({ from: "Groq" }, async () => {
+    await assert.rejects(async () => read.run!({ path: mine } as any), /set aside by another run/);
+    assert.ok(hidden().includes("camp/spill"));
+  });
+
+  // In a run on the provider: its own long output and then the earlier run's, asked for with read_file.
+  const listing = { def: { name: "listing", description: "a long listing", input_schema: { type: "object" as const, properties: {} } }, run: async () => big };
+  let turn = 0;
+  say = (body) => {
+    turn++;
+    if (turn === 1) return { calls: [{ name: "listing", args: "{}", id: "call_1" }] };
+    if (turn === 2) return { calls: [{ name: "read_file", args: JSON.stringify({ path: spilled(JSON.stringify(body.messages)), ...middle }), id: "call_2" }] };
+    if (turn === 3) return { calls: [{ name: "read_file", args: JSON.stringify({ path: earlier }), id: "call_3" }] };
+    return { text: "Done." };
+  };
+  assert.equal((await run(open.id, "groq:llama-fast", [listing, read])).status, "done");
+  const results = seen.at(-1)!.messages.filter((m: any) => m.role === "tool").map((m: any) => String(m.content));
+  assert.equal(results.length, 3);
+  assert.match(results[0]!, /saved at camp\/spill\/scribe__/);
+  assert.doesNotMatch(results[0]!, /OWNMARK/, "the preview leaves the middle out");
+  assert.match(results[1]!, /OWNMARK deep in the output/, "what the run set aside itself, it pages through");
+  assert.match(results[2]!, /set aside by another run.*aren't sent to Groq/);
+  assert.equal(has(JSON.stringify(seen)).memory, false);
 });
 
 test("a provider you've approved for confidential projects has the notes again", async () => {

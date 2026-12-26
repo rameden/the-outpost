@@ -13,6 +13,7 @@ import { safeName } from "../utils/paths.js";
 import { DAY_MS as DAY } from "../utils/time.js";
 import { oncePerCamp } from "../utils/throttle.js";
 import { campDir } from "../config/paths.js";
+import { noteSpilled } from "../services/run/webaccess.service.js";
 
 export const SPILL_DIR = campDir("spill");
 export const SPILL_KEEP_DAYS = 7; // as long as a task can be picked up again from its saved transcript (runstore.store.ts)
@@ -41,8 +42,10 @@ export function existingSpill(text: string): { path: string; chars: number; line
 export function saveSpill(text: string, who: string): string | null {
   try {
     mkdirSync(SPILL_DIR, { recursive: true });
-    const path = `${SPILL_DIR}/${safe(who)}__${Date.now().toString(36)}-${randomBytes(4).toString("hex")}.txt`;
+    const name = `${safe(who)}__${Date.now().toString(36)}-${randomBytes(4).toString("hex")}.txt`;
+    const path = `${SPILL_DIR}/${name}`;
     writeAtomic(path, text);
+    noteSpilled(name); // (the run that set it aside can read it back, whatever else here is held from it: webaccess.service.ts)
     sweep();
     return path;
   } catch {
