@@ -640,9 +640,18 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   // folder that is read-only whole. (Such a worktree's files are a project's; its commits are
   // made outside the sandbox, as they are where the code's folder isn't one the camp was given.)
   if (common && !inside(common, root) && isOwnCode(common) && !selfEditAllowed()) common = "";
-  const writable = [...(root ? [root] : []), ...(common && !inside(common, root) ? [common] : [])];
+  // A folder linked read-only is read-only to a command too, as it is to the file tools. Of the
+  // folders the camp was given, the nearest one around a path says which it is. So a command run in
+  // a read-only link writes nothing of the project; one run in a link with edit access that is
+  // inside a read-only link's repository writes from `dir` down and no further up; and a read-only
+  // link inside a writable project stays read-only. (What a command reads is the same either way.)
+  const access = [{ at: camp, write: true }, ...loadLinks().flatMap((l) => [l.path, linkRoot(l)].map((p) => ({ at: realOf(p), write: l.access === "write" })))];
+  const linkedToRead = (p: string) => access.filter((g) => inside(p, g.at)).sort((a, b) => b.at.length - a.at.length)[0]?.write === false;
+  const mine = !root || linkedToRead(here) ? "" : linkedToRead(root) ? here : root;
+  const writable = mine !== root ? (mine ? [mine] : []) : [...(root ? [root] : []), ...(common && !inside(common, root) ? [common] : [])];
   // Hooks and git config run later, outside the sandbox, so a command can't plant them.
   const readOnly = common ? [resolve(common, "hooks"), resolve(common, "config"), resolve(common, "modules")] : [];
+  readOnly.push(...access.filter((g) => !g.write && writable.some((w) => inside(g.at, w))).map((g) => g.at));
   const startFiles: string[] = [];
   // The outpost's own rules wherever the project holds the outpost's folder or is inside it: an
   // outpost's folder isn't a repository (~/Outposts/<name>), so a command run in camp/, skills/ or
@@ -672,7 +681,7 @@ export function sandboxPlanFor(dir: string, self?: string): SandboxPlan {
   // And the outpost's own folder, which the file tools hold to the same: with "selfEdit" on in an
   // outpost that runs in the code's folder, that folder is writable, these two aside.
   const hookRoots = [...new Set([camp, ...loadLinks().map((l) => realOf(l.path))])].filter((p) => writable.some((w) => inside(p, w)));
-  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), readable: given, ...(root ? {} : { envRoots: [here] }), ...(hookRoots.length ? { hookRoots } : {}), ...(startFiles.length ? { startFiles } : {}) };
+  return { writable, readOnly: readOnly.filter((p) => existsSync(dirname(p))), ...(writableAgain.length ? { writableAgain } : {}), unreadable: sandboxUnreadable(self), readable: given, ...(root && mine === root ? {} : { envRoots: [root || here] }), ...(hookRoots.length ? { hookRoots } : {}), ...(startFiles.length ? { startFiles } : {}) };
 }
 
 // What the outpost in `camp` reads as settings when it next starts, before any sandbox: its .env
