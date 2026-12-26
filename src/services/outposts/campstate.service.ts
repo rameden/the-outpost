@@ -1,7 +1,6 @@
 // What mission control's panels are sent: the whole state of the camp (GET /api/state) and one
 // crew member in detail (GET /api/agent). The page imports these types (ui/src/types/camp.ts).
 import { readFileSync, existsSync, readdirSync } from "node:fs";
-import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
@@ -16,6 +15,7 @@ import { PACKS, RETIRED } from "../../shared/packs.js";
 import { RUNNER_NAMES } from "../../shared/runners.js";
 import { openAsks } from "../run/ask.service.js";
 import { cutOffWaiting, queuedWork, runningWork } from "../run/queue.service.js";
+import { BOOT_ID } from "../run/livefeed.service.js";
 import { QM_DEFAULTS, quartermasterSpec } from "../run/quartermaster.service.js";
 import { resolveTurns } from "../run/agent.service.js";
 import { sandboxAvailable, sandboxKind } from "../run/sandbox.service.js";
@@ -58,9 +58,6 @@ import { allQuests, isSmall, recentQuests, questCost, spendOf, type QuestEntry }
 import { creditState, planLimits, pausedUntil, pauseMessage, limitLabel, usageMeasuredAt } from "../../stores/limits.store.js";
 import { pauseState } from "../../stores/pause.store.js";
 import { isMissing, noteUnread, unreadFiles, UnreadableFile } from "../../utils/atomic.js";
-
-// A new one each start: a page that was open across a restart sees it change and reloads what it holds.
-export const BOOT_ID = randomBytes(6).toString("hex");
 
 // ---------- State for the panels ----------
 // One part of the state. A file it's made from that can't be read leaves that part empty, and the

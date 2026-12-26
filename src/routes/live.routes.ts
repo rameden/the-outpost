@@ -3,8 +3,8 @@
 import { FEED_PAGE_RUNS, feedBefore, feedEventsOf, feedSince } from "../stores/feed.store.js";
 import { addressOf } from "../services/outposts/access.service.js";
 import { countPageError, logError, pageErrorRoom } from "../stores/errlog.store.js";
-import { BOOT_ID, state } from "../services/outposts/campstate.service.js";
-import { addStream, dropStream, missedSince, recentEvents, sseEvent, sseNamed, type SseHello, type SseReplayDone } from "../services/run/livefeed.service.js";
+import { state } from "../services/outposts/campstate.service.js";
+import { BOOT_ID, addStream, dropStream, missedSince, recentEvents, sseEvent, sseNamed, type SseHello, type SseReplayDone } from "../services/run/livefeed.service.js";
 import { runningWork } from "../services/run/queue.service.js";
 import { uiBuildId } from "../services/outposts/ui-files.service.js";
 import { send, readJson } from "../utils/http.js";
@@ -23,7 +23,14 @@ export const liveRoutes: Route[] = [
     // How far a reconnecting page had got: the browser says so itself when it retries (Last-Event-ID),
     // and a page opening a new stream puts it in the address (?since=). A page opening for the first
     // time sends neither.
-    const since = Math.max(Number(req.headers["last-event-id"]) || 0, Number(url.searchParams.get("since")) || 0);
+    const lastId = req.headers["last-event-id"], sinceAt = url.searchParams.get("since");
+    const [, idBoot, idSeq] = /^(?:(\w+)-)?(\d+)$/.exec(String(lastId ?? "")) ?? [];
+    const since = Math.max(Number(idSeq) || 0, Number(sinceAt) || 0);
+    // Whether that number is one to go by: each one it gave reads as a number and names this start of
+    // the camp (an event's id does; in the address it's ?boot=). A number from another start, one
+    // that doesn't say which, and anything that can't be read are not.
+    const sure = (lastId === undefined || idBoot === BOOT_ID)
+      && (sinceAt === null || (url.searchParams.get("boot") === BOOT_ID && /^\d+$/.test(sinceAt)));
     // build: which build of the page is served now, so a tab left open across a rebuild can say so.
     // running: the runs still going, so a page that was away longer than the replay reaches can
     // close the ones that finished meanwhile (their end is no longer in the buffer).
@@ -36,15 +43,19 @@ export const liveRoutes: Route[] = [
     // page that loads then would have nowhere to put that run's events: send the earlier part of
     // every running expedition first (from the feed on disk), then the buffer. Events arrive in
     // order, and a page that's only reconnecting skips the ones it has by number.
+    // So a page that's still on this start of the camp, and missed nothing, isn't sent those again:
+    // only what came after the last one it has. Any other page starts its feed over or has nothing
+    // yet, and is sent it all.
+    const has = sure && !missed ? since : 0;
     const buffer = recentEvents();
     const from = buffer[0]?.seq ?? Infinity;
     const begun = new Set(buffer.flatMap((e) => (e.type === "expedition_start" ? [e.id] : [])));
     const cutOff = running.filter((id) => !begun.has(id));
-    if (cutOff.length) {
-      try { for (const e of feedEventsOf(cutOff)) if (e.seq < from) res.write(sseEvent(e)); }
+    if (cutOff.length && has < from) {
+      try { for (const e of feedEventsOf(cutOff)) if (e.seq < from && e.seq > has) res.write(sseEvent(e)); }
       catch { /* the feed file couldn't be read: the page shows what the buffer has */ }
     }
-    for (const e of buffer) res.write(sseEvent(e));
+    for (const e of buffer) if (e.seq > has) res.write(sseEvent(e));
     // Every replayed event has now been written, and live subscription has not started yet:
     // announce replay completion so the page can reconcile open runs without guessing on a timer.
     res.write(sseNamed("replay_done", { bootId: BOOT_ID, running: [...runningWork().keys()], lastSeq: buffer.at(-1)?.seq ?? 0 } satisfies SseReplayDone));

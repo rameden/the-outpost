@@ -35,6 +35,7 @@ test("the code in the link is traded for the key, once, and neither stays in the
   expect(location.hash).toBe("");
   expect(location.pathname + location.search).toBe("/?view=wiki");
   expect(api.eventsUrl()).toBe("/events?t=the-key");
+  expect(api.eventsUrl(7, "b1")).toBe("/events?since=7&boot=b1&t=the-key");
   // From then on every request carries it.
   await api.api("/api/state");
   expect(calls.at(-1)).toMatchObject({ path: "/api/state", key: "the-key" });

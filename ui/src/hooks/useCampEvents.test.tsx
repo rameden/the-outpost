@@ -206,7 +206,7 @@ async function awayAndBack(store: FeedStore, refresh: () => void) {
   expect(runs(page.result.current)).toEqual({ r1: "going" });
   act(() => { window.dispatchEvent(new Event("online")); });
   const second = FakeSource.all.at(-1)!;
-  expect(second.url).toContain("since=2"); // how far it had got
+  expect(second.url).toContain("since=2&boot=b1"); // how far it had got, and with which start of the camp
   return { page, second };
 }
 
@@ -225,6 +225,33 @@ test("back inside the camp's buffer: what was missed is replayed, and nothing is
   expect(store.resets()).toBe(0);
   expect(conversationReads).toHaveLength(1); // the conversation isn't read again
   expect(refresh).toHaveBeenCalledTimes(3); // the state is, once each hello as before (and once for r1's end)
+});
+
+test("back inside the camp's buffer, sent only what came after the last event it has: the feed carries on", async () => {
+  const store = createFeedStore();
+  const { page, second } = await awayAndBack(store, vi.fn());
+  const before = store.getState().items;
+  hello(second, { running: [] });
+  act(() => { second.message(end(3, "r1", "done")); });
+  replayDone(second, { running: [] });
+  await flush(20);
+  expect(runs(page.result.current)).toEqual({ r1: "done" });
+  expect(notices(page.result.current[0])).toEqual([]);
+  expect(store.getState().items[0].id).toBe(before[0].id);
+  expect(store.resets()).toBe(0);
+  expect(conversationReads).toHaveLength(1);
+});
+
+test("after the camp restarts, the next stream the page opens names the new start", async () => {
+  const store = createFeedStore();
+  const { second } = await awayAndBack(store, vi.fn());
+  // The camp that answers is a new one: the feed starts over, from everything it replays.
+  hello(second, { bootId: "b2", running: [] });
+  expect(store.resets()).toBe(1);
+  act(() => { for (const e of [start(1, "r1"), end(2, "r1", "stopped"), said(3), said(4)]) second.message(e); });
+  replayDone(second, { bootId: "b2", running: [] });
+  act(() => { window.dispatchEvent(new Event("online")); });
+  expect(FakeSource.all.at(-1)!.url).toContain("since=4&boot=b2");
 });
 
 test("back after the buffer has moved on, with the run finished: it shows its ending, read again once", async () => {
