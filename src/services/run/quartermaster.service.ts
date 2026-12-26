@@ -54,6 +54,8 @@ import { logQuest } from "../../stores/questlog.store.js";
 import { recordSignal, signalText } from "../../stores/signals.store.js";
 import { housekeeping } from "../outposts/housekeeping.service.js";
 import { AFTER_NOTE, DEEP_PLAN, longestChain, oneStep, planSteps, REPLACE_LATER, REPLACE_START, START_LATER, straight, widenNote, type PlanStepLine } from "./plans.service.js";
+import { stepEstimates } from "./forecast.service.js";
+import type { StepEstimate } from "../../shared/forecast.js";
 import { boardTurned, cameBack, carriedOver, checksNow, finishedBefore, goesNow, goesPast, handOn, notFinished, sentEnough, standingNote, takeTurn, type Place, type PlanBoard, type StepWork, leftOpen, STEP_SENDS } from "./planboard.service.js";
 import { whereNow } from "./stepwork.service.js";
 import { boardLeftBy } from "../../stores/planboard.store.js";
@@ -92,6 +94,16 @@ export const rosterLines = () => [
 
 // The same plan, step for step: the numbers, the words and what each comes after.
 const samePlan = (a: PlanStepLine[], b: PlanStepLine[]) => a.length === b.length && a.every((s, i) => s.n === b[i]!.n && s.text === b[i]!.text && (s.after ?? []).join() === (b[i]!.after ?? []).join());
+
+// What the plan's card says each of the Engineer's steps usually takes, from the quest log
+// (forecast.service.ts: no model is asked, and no other step and no total has a time). A plan is
+// never held up for it: with too little history, or a log that can't be read, the card has none.
+function planTimes(steps: readonly PlanStepLine[], project: string | undefined): { estimates?: StepEstimate[] } {
+  try {
+    const estimates = stepEstimates(steps, { project });
+    return estimates.length ? { estimates } : {};
+  } catch { return {}; }
+}
 
 // Nothing is dispatched until you've seen and approved the plan (a plan of one step goes ahead unasked).
 // Scheduled jobs skip this: you approved the job itself when it was scheduled.
@@ -146,7 +158,7 @@ function makeSubmitPlan(exp: Expedition): Tool {
         return "The user approved the plan ahead of time, as they have every plan of one step: nobody was asked. Go ahead and dispatch now.";
       }
       if (skipsNamed) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `You asked for ${exp.named!.name}, and this plan doesn't have them in it, so it waits for your yes.` });
-      const reply = await ask({ kind: "plan", title: say("🗺️  The Quartermaster's plan:"), body: String(plan), ...(waiting.length ? { waiting } : {}) }, (id) => { askId = id; });
+      const reply = await ask({ kind: "plan", title: say("🗺️  The Quartermaster's plan:"), body: String(plan), ...(waiting.length ? { waiting } : {}), ...planTimes(steps, exp.project) }, (id) => { askId = id; });
       const replacing = reply.toLowerCase() === REPLACE_START || reply.toLowerCase() === REPLACE_LATER;
       if (replacing) for (const w of waiting) if (setPlanAside(w.ask)) emit({ type: "plan_aside", ask: w.ask, by: askId });
       const answer = reply.toLowerCase() === REPLACE_LATER ? START_LATER : reply.toLowerCase() === REPLACE_START ? "" : reply;

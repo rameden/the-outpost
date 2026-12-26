@@ -7,7 +7,7 @@
 // a run you stopped (F4): Resume carries on from what it kept, a new message starts clean.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi, isFirstTurn, lastToolResults, systemText, whoAsks, type Reply } from "../../../tests/helpers/fake-api.ts";
 
@@ -618,4 +618,28 @@ test("someone stepping in after a run that broke off takes nothing up: the same 
   script = (b) => (whoAsks(b) === "Scout" ? { text: "Scout: found it." } : again.reply(b));
   assert.equal((await runExpedition("Carry on", { id: "step-b", replyTo: "step-a" })).status, "done");
   assert.match(firstSent("Scout"), RESTORED, "the quest carries on from where it broke off");
+});
+
+// What a plan's card is given beside its steps (forecast.service.ts): a time for each step that is
+// the Engineer's, from the quest log, and nothing else. The plan is asked about either way.
+test("a plan's card carries what each of the Artificer's steps usually takes, and no other step's", async () => {
+  const qm = quartermasterSpec();
+  const call = (name: string, input: object) => qm.tools.find((t) => "name" in t.def && t.def.name === name)!.run!(input);
+  const BUILD = "1. Scout looks it up\n2. (after 1) Artificer builds it\n3. (after 2) Scribe writes it up";
+  const cards = () => asked.filter((q) => q.kind === "plan");
+  await withExpedition({ id: "times-none" }, async () => { assert.match(String(await call("submit_plan", { plan: BUILD })), /approved the plan/); });
+  assert.equal("estimates" in cards()[0], false, "too little history: the card has no times, and the plan was still put to you");
+
+  const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+  const quest = (who: string, i: number) => JSON.stringify({ time: new Date(Date.parse("2026-11-01T09:00:00.000Z") + i * 3_600_000).toISOString(), kind: "quest", character: who, task: "t", result: "r", status: "done", model: "claude-opus-5-5", turns: 1, seconds: 240, usage, costUsd: 0.5 }) + "\n";
+  appendFileSync("camp/quest-log.jsonl", Array.from({ length: 8 }, (_, i) => quest("Artificer", i) + quest("Scout", i)).join(""));
+  asked.length = 0; events.length = 0;
+  await withExpedition({ id: "times-some" }, async () => { assert.match(String(await call("submit_plan", { plan: BUILD })), /approved the plan/); });
+  const four = { mid: 240, low: 240, high: 240 };
+  assert.deepEqual(cards()[0].estimates.map((e: any) => [e.n, e.seconds]), [[2, four]], "the Artificer's step alone: the Scout has as much history and no time");
+  assert.deepEqual(events.find((e) => e.type === "ask" && e.kind === "plan").estimates, cards()[0].estimates, "and it goes out to the page with the card");
+
+  asked.length = 0;
+  await withExpedition({ id: "times-other" }, async () => { assert.match(String(await call("submit_plan", { plan: PLAN })), /approved the plan/); });
+  assert.equal("estimates" in cards()[0], false, "a plan with no step of theirs has none");
 });

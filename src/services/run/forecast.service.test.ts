@@ -6,7 +6,7 @@ import { appendFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("forecast");
-const { AT_API_PRICES, HOLDS, LAST_QUESTS, MIN_QUESTS, RANGE, WHO_HOLDS, backtest, boardOf, feedRuns, forecast, forecastLine, formatBacktest, holds, memberForecast, namedIn, pastQuests, planForecast, stepMember, usual, verdict, whoVerdict } = await import("./forecast.service.ts");
+const { AT_API_PRICES, HOLDS, LAST_QUESTS, MIN_QUESTS, RANGE, WHO_HOLDS, backtest, boardOf, feedRuns, forecast, forecastLine, formatBacktest, holds, memberForecast, memberUsual, namedIn, pastQuests, planForecast, SHOWN_FOR, stepEstimates, stepMember, usual, verdict, whoVerdict } = await import("./forecast.service.ts");
 const { planSteps } = await import("./plans.service.ts");
 const { handleIn } = await import("../crew/badgecount.service.ts");
 const { setPack } = await import("../crew/crew.service.ts");
@@ -539,4 +539,72 @@ test("the outpost's own log: history written under one theme pack reads under an
   setPack("guild");
   const back = forecast(planSteps(plan)).steps[0];
   assert.ok(back.status === "usual" && back.quests === 8, "and under the first pack again");
+});
+
+// ---------- A ticket's Start step ----------
+test("a ticket's Start step: the Engineer's usual as each expedition began, beside their first quest of it", () => {
+  const art = (more: Partial<Row> = {}) => row({ character: "Artificer", ...more });
+  const lines: Row[] = [
+    ...rows(8, { character: "Artificer" }), // history: a minute each
+    // The lead ran it: its own line, then two of the Artificer's quests, the first as usual and the second ten times as long.
+    row({ kind: "expedition", character: "Quartermaster", expedition: "led" }),
+    art({ expedition: "led", quest: "q1" }), art({ expedition: "led", quest: "q2", seconds: 600 }),
+    art({ expedition: "direct", quest: "q1", seconds: 600 }), // straight to them, and long
+    row({ expedition: "scouting", quest: "q1" }),             // someone else's expedition is none of theirs
+    art(),                                                    // a line that names no expedition is in none
+  ];
+  const starts = [{ run: "led", ticket: true, opening: true }, { run: "direct", ticket: false, opening: true }, { run: "scouting", ticket: true, opening: true }];
+  const s = backtest(lines, { ...o, starts }).starts;
+  assert.equal(s.who, "artificer");
+  assert.deepEqual([s.expeditions, s.short, s.marked], [2, 0, 2]);
+  assert.deepEqual([s.first.n, s.first.inside], [2, 0.5]);
+  assert.deepEqual([s.led.n, s.led.inside, s.direct.n, s.direct.inside], [1, 1, 1, 0], "the lead's expeditions apart from those that went straight to them");
+  assert.deepEqual([s.every.n, s.every.inside], [3, 1 / 3], "a later quest of the expedition is set beside the number its start showed");
+  assert.deepEqual([s.tickets.n, s.tickets.inside, s.opening.n, s.opening.inside], [1, 1, 2, 0.5], "and by how each began, where the turns say");
+
+  const bare = backtest(lines, o);
+  assert.deepEqual([bare.starts.first.n, bare.starts.marked, bare.starts.tickets.n, bare.starts.opening.n], [2, 0, 0, 0], "with no turns given, nothing is told of how each began");
+  assert.deepEqual([backtest(lines, { ...o, start: "scout" }).starts.who, backtest(lines, { ...o, start: "scout" }).starts.expeditions], ["scout", 1], "anyone's can be asked for");
+
+  const said = formatBacktest(backtest(lines, { ...o, starts }));
+  assert.match(said, /A ticket's Start step: @artificer's usual quest as it stood when each expedition began/);
+  assert.match(said, /time, first\s+2 forecast\s+50% inside/);
+  assert.match(said, /…from a ticket\s+1 forecast\s+100% inside/);
+  assert.match(formatBacktest(bare), /How each began \(from a ticket, or opening a conversation\): no conversation's turns were read\./);
+});
+
+test("the Start step's number is from what had ended when the expedition began, not when its first quest went", () => {
+  const h = 9000;
+  const art = (time: string, more: Partial<Row> = {}): Row => ({ time, kind: "quest", character: "Artificer", status: "done", seconds: 60, usd: 1, ...more });
+  const history = Array.from({ length: MIN_QUESTS - 1 }, (_, i) => art(when(h + i)));
+  // One more of theirs ends after the lead's line of "late" and before its first quest goes.
+  const between = art(when(h + 10, 60), { expedition: "other", quest: "q1" });
+  const first = art(when(h + 10, 600), { expedition: "late", quest: "q1" });
+  const lead: Row = { time: when(h + 10), kind: "expedition", character: "Quartermaster", status: "done", seconds: 900, expedition: "late" };
+  const withLead = backtest([...history, lead, between, first], o).starts;
+  assert.deepEqual([withLead.expeditions, withLead.short, withLead.first.n], [2, 2, 0], "one short of enough when the lead started: no number was shown");
+  const without = backtest([...history, between, first], o).starts;
+  assert.deepEqual([without.expeditions, without.short, without.first.n], [2, 1, 1], "sent straight to them, it began when the quest did");
+});
+
+// ---------- What's shown ----------
+test("what's shown: the Engineer's usual quest, and a time on the Engineer's steps of a plan and no other", () => {
+  const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+  const entry = (more: Record<string, unknown> = {}) => ({ ...row(), task: "t", result: "r", model: "claude-opus-5-5", turns: 1, usage, costUsd: 0.5, usd: undefined, ...more });
+  const all = [...Array.from({ length: 8 }, () => entry({ character: "Artificer", seconds: 120, project: "alpha" })), ...Array.from({ length: 8 }, () => entry())] as never[];
+  const two = { mid: 120, low: 120, high: 120 };
+  assert.equal(SHOWN_FOR, "artificer");
+  assert.deepEqual(memberUsual("artificer", { project: "alpha", all }), { seconds: two, quests: 8, from: "project" }, "a time and what it's from: no cost");
+  assert.deepEqual(memberUsual("artificer", { all }), { seconds: two, quests: 8, from: "all" }, "all of theirs when the project has too few");
+  assert.equal(memberUsual("scout", { all }), undefined, "nobody else's is shown, history or not");
+  assert.equal(memberUsual("quartermaster", { all }), undefined);
+  assert.equal(memberUsual("artificer", { all: all.slice(0, 7) }), undefined, "and nothing from too little history");
+
+  const plan = "1. Scout maps the parser\n2. (after 1) Artificer builds the fix\n3. (after 2) Warden reads it\n4. (after 3) Artificer fixes what the Warden found";
+  assert.deepEqual(stepEstimates(plan, { project: "alpha", all }), [{ n: 2, seconds: two, quests: 8, from: "project" }, { n: 4, seconds: two, quests: 8, from: "project" }], "the Scout has history too, and no time");
+  assert.deepEqual(stepEstimates(planSteps(plan), { all: all.slice(0, 7) }), [], "too little history: no step has one");
+  assert.deepEqual(stepEstimates("1. Scout maps it\n2. Scribe writes it up", { all }), []);
+  setPack("starship");
+  assert.deepEqual(stepEstimates("1. Navigator maps it\n2. Engineer builds it", { all }).map((e) => e.n), [2], "by whatever the pack calls them");
+  setPack("guild");
 });

@@ -10,6 +10,7 @@ import { weekReport } from "../services/reports/weekly.service.js";
 import { isRunning } from "../services/run/queue.service.js";
 import { memoryNow, waitingOnYou } from "../services/jobs/ticks.service.js";
 import { homePage } from "../services/reports/home.service.js";
+import { memberUsual } from "../services/run/forecast.service.js";
 import { refuse, send } from "../utils/http.js";
 import { weekRange } from "../shared/dates.js";
 import { WEEK } from "../utils/helpers.js";
@@ -23,6 +24,14 @@ export const reportsRoutes: Route[] = [
   // What a project's reviews, second opinions, fix-ups and pull requests came to lately, and what they used.
   // The entry page (?project= for one project's numbers), and one day's brief (?day=).
   get("/api/home", ({ res, url }) => send(res, 200, homePage(url.searchParams.get("project") ?? undefined))),
+
+  // What one quest of a crew member's usually takes (?who=, their handle; &project= for that
+  // project's quests first), from the quest log alone: for a ticket's Start step. estimate is null
+  // for anyone whose time isn't shown (only the Engineer's is) and for too little history.
+  get("/api/forecast", ({ res, url }) => {
+    const who = String(url.searchParams.get("who") ?? "").trim(), project = url.searchParams.get("project")?.trim() || undefined;
+    return send(res, 200, { who, estimate: memberUsual(who, { project }) ?? null });
+  }),
 
   get("/api/brief", ({ res, url }) => {
     const b = readBrief(String(url.searchParams.get("day") ?? ""));

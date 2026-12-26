@@ -3,7 +3,7 @@
 // The buttons post the answer; the card closes when the camp confirms it (an "answered" event),
 // so it also closes when you answer from the terminal or your phone.
 
-import { memo, useState } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { errorText } from "../services/api.service.ts";
 import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { OPEN_BROWSER } from "../services/bus.service.ts";
@@ -13,7 +13,23 @@ import { ASK_LABELS, REPLACE_LATER, REPLACE_START, START_LATER, askOutcome } fro
 import type { AskNode } from "./reducer.ts";
 import { turnIntoTickets } from "../stores/tickets.store.ts";
 import { complain } from "../components/StatusLine.tsx";
-import { wordsNow } from "../utils/words.ts";
+import { w, wordsNow } from "../utils/words.ts";
+import { crewName } from "../utils/format.ts";
+import { aboutTime, readStepEstimate, type StepEstimate } from "../../../src/shared/forecast.ts";
+
+// What a plan's card says under each of the Engineer's steps: what one of their quests usually
+// takes (the camp works it out from the quest log; no other step has one, and there's no total).
+// Only a step whose numbers read as numbers gets a line: the feed is replayed from a file.
+function stepTimes(estimates: StepEstimate[] | undefined): Record<number, ReactNode> | undefined {
+  const shown = (estimates ?? []).flatMap((e) => readStepEstimate(e) ?? []);
+  if (!shown.length) return undefined;
+  const whose = crewName("artificer");
+  return Object.fromEntries(shown.map((e) => [e.n, (
+    <span title={`What one of the ${whose}'s ${w("quests")} usually takes${e.from === "project" ? " in this project" : ""}, going by their last ${e.quests}: the middle, and the range half of them fell in.`}>
+      Usual time: {aboutTime(e.seconds)}
+    </span>
+  )]));
+}
 
 // The card is the catalog's AskCard: its buttons, its boxes and what may be typed in them are the part's.
 // This posts the answer, and keeps what the page knows that the part doesn't: a plan already waiting to
@@ -47,11 +63,13 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
     catch (e) { setStarting(false); complain(errorText(e)); }
   }
   const waiting = !!ask.held && !ask.started && !ask.aside; // approved, and waiting for you to start it
+  const times = kind === "plan" ? stepTimes(ask.estimates) : undefined;
 
   return (
     <AskCardPart id={`ask-${ask.askId}`} kind={kind} words={wordsNow()} title={shown(ask.title).replace(/^\S+\s+/, "")} body={ask.body}
       plain={ask.plain ? ask.plain.split("\n").map((line): [string, string] => { const at = line.indexOf(":"); return [line.slice(0, at), line.slice(at + 1).trim()]; }) : undefined}
       like={ask.like ?? undefined}
+      stepNotes={times}
       // An approved plan is shown as the live list under this card: its own wording folds away.
       written={ask.listed}
       // A command that's been answered is a record, and a run can have dozens: each folds to one
@@ -59,6 +77,8 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
       folded={!ask.listed && (kind === "shell" || kind === "tool")}
       note={<>
         {ASK_LABELS[kind]?.note ?? ""}
+        {/* Whose the times are, and that they don't add up to one for the plan. */}
+        {times && <> Each time is what one of the {crewName("artificer")}'s {w("quests")} usually takes, from the {w("quest")} log. There's no total for the plan.</>}
         {/* The page they're asking about: the card never opens the browser by itself, so it has the way to it. */}
         {kind === "browser" && <> <LinkButton inherit onClick={() => window.dispatchEvent(new Event(OPEN_BROWSER))}>Open the browser</LinkButton></>}
       </>}

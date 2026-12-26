@@ -98,6 +98,17 @@ describe("parallel expeditions", () => {
     expect(exp(after, "B")).toBe(exp(s, "B")); // B's card wasn't touched, so React skips it
   });
 
+  test("a plan's card keeps what each of the Artificer's steps usually takes; a card of another kind keeps none", () => {
+    const estimates = [{ n: 2, seconds: { mid: 252, low: 90, high: 540 }, quests: 12, from: "project" as const }];
+    const asked = feedOf([
+      { type: "ask", id: "ask1", kind: "plan", title: "📋 Plan for A", body: "1. Scout looks\n2. Artificer builds", estimates, expeditionId: "A" },
+      { type: "ask", id: "ask2", kind: "shell", title: "🖥️ Run a command", body: "npm test", estimates, questId: "q1", expeditionId: "B" },
+      { type: "ask", id: "ask3", kind: "plan", title: "📋 Plan for A", body: "1. Scout looks\n2. Scribe writes", estimates: [], expeditionId: "A" },
+    ], s);
+    expect(findNodes(exp(asked, "A").nodes, "ask").map((n) => n.estimates)).toEqual([estimates, undefined]);
+    expect("estimates" in findNodes(exp(asked, "B").nodes, "ask")[0]).toBe(false);
+  });
+
   test("an approval lands in the expedition that asked, and waits there", () => {
     const asked = feedOf([
       { type: "ask", id: "ask1", kind: "plan", title: "📋 Plan for A", body: "1. Scout", expeditionId: "A" },

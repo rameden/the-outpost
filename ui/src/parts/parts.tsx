@@ -6294,6 +6294,8 @@ export interface AskCardProps {
   written?: boolean;
   /** App patch (parts-sync.ts). An answered command as a record: one line (how it ended, and the command's first line) that opens to the whole card. */
   folded?: boolean;
+  /** App patch (parts-sync.ts). A quiet line under a plan's step, by the step's number: what it usually takes. */
+  stepNotes?: Record<number, React.ReactNode>;
 }
 
 function planRowsOf(body: string): { before: string; rows: Array<{ n: string; text: string; more: string[] }>; after: string } | null {
@@ -6310,7 +6312,7 @@ function planRowsOf(body: string): { before: string; rows: Array<{ n: string; te
   return rows.length ? { before: before.join("\n"), rows, after: after.join("\n") } : null;
 }
 
-function AskPlanRows({ body }: { body: string }) {
+function AskPlanRows({ body, notes }: { body: string; notes?: Record<number, React.ReactNode> }) { // App patch (parts-sync.ts): notes
   const plan = planRowsOf(body);
   if (!plan) return <div className="pc-ask__body">{body}</div>;
   return (
@@ -6320,7 +6322,7 @@ function AskPlanRows({ body }: { body: string }) {
         {plan.rows.map((r, i) => (
           <li key={i} className="pc-ask__plan-row">
             <span className="pc-ask__plan-n" aria-hidden="true">{r.n}</span>
-            <span className="pc-ask__plan-text">{r.text}{r.more.length > 0 && <span className="pc-ask__plan-more">{r.more.join("\n")}</span>}</span>
+            <span className="pc-ask__plan-text">{r.text}{r.more.length > 0 && <span className="pc-ask__plan-more">{r.more.join("\n")}</span>}{notes?.[Number(r.n)] != null && <span className="pc-ask__plan-est">{notes[Number(r.n)]}</span>}</span>
           </li>
         ))}
       </ol>
@@ -6362,7 +6364,7 @@ function AskCommand({ body, noun }: { body: string; noun: string }) {
 }
 
 /** An approval card: a plan, a shell command, a connector call, a question, or a review or pull request description to put on GitHub as the person. A 2px accent edge on the accent tint, lifted, until it's answered; then a quiet record. */
-export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {
+export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded, stepNotes }: AskCardProps) {
   const pw = packWords(words);
   const [draft, setDraft] = React.useState("");
   const [pattern, setPattern] = React.useState<string | null>(null);
@@ -6419,7 +6421,7 @@ export function AskCard({ kind, title, body, plain, note, like, outcome, held, o
         </div>
       )}
       {written ? <Disclosure summary="The plan as it was written"><div className="pc-ask__body">{body}</div></Disclosure>
-        : kind === "plan" ? <AskPlanRows body={body} />
+        : kind === "plan" ? <AskPlanRows body={body} notes={stepNotes} />
         : cmd ? <AskCommand body={body} noun={kind === "tool" ? "call" : "command"} /> : <div className="pc-ask__body">{body}</div>}
       {resolved ? (
         <>

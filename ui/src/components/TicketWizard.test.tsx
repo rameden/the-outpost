@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { TicketWizard, kickoff } from "./TicketWizard.tsx";
+import { startBrief } from "./JiraPage.tsx";
+import { isTicketBrief } from "../../../src/shared/forecast.ts";
 import { loadTickets } from "../stores/tickets.store.ts";
 
 const ISSUES = [{ key: "MP-544", summary: "Open button on file citations", type: "Story", status: "To Do" }, { key: "MP-601", summary: "Fix the nav on small screens", type: "Bug", status: "To Do" }];
@@ -14,8 +16,10 @@ const mae = (key: string, title: string, status: string, more: object = {}) => (
 const MAE = [mae("MAE-3", "Tidy the settings page", "todo", { priority: "high", criteria: ["Every page has a heading"], description: "The pages drifted." }), mae("MAE-1", "Old work", "done")];
 const calls: { url: string; body?: any }[] = [];
 let refuse = false, noRepos = false;
+// What the camp says one of the Artificer's quests usually takes: nothing (too little history), an estimate, or no answer at all.
+let usual: unknown = null, noForecast = false;
 beforeEach(() => {
-  calls.length = 0; refuse = false; noRepos = false;
+  calls.length = 0; refuse = false; noRepos = false; usual = null; noForecast = false;
   localStorage.clear();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     // An upload's body is the file itself, its name and batch in headers: read here as the { name, batch } the rest of this file asks about.
@@ -35,6 +39,7 @@ beforeEach(() => {
     if (u.pathname === "/api/linear/ticket") return json({ ...DETAIL, key: u.searchParams.get("key"), summary: "Linear thing", criteria: [] });
     if (u.pathname === "/api/linear/attach") return json({ name: "ENG-12.md", path: "camp/uploads/b3/ENG-12.md", batch: "b3" });
     if (u.pathname === "/api/jira/attach") return json({ name: "MP-544.md", path: "camp/uploads/b1/MP-544.md", batch: "b1" });
+    if (u.pathname === "/api/forecast") return noForecast ? json({ error: "The log couldn't be read." }, 500) : json({ who: u.searchParams.get("who"), estimate: usual });
     if (u.pathname === "/api/send") return refuse ? json({ error: "links/web isn't a git repository, so it can't have a worktree." }, 400) : json({ ok: true, id: "run1", thread: "run1", position: 0, attached: 1 });
     return json({});
   }));
@@ -353,4 +358,90 @@ test("folders that couldn't be read: it says so and goes no further until they a
   next("Who"); next("Start");
   fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
   await waitFor(() => expect(calls.find((c) => c.url === "/api/send")?.body.workspaces).toEqual({ web: { mode: "new", branch: "MP-544-open-button-on-file-citations" } }));
+});
+
+// The last step's "Time per quest": what one of the Artificer's quests usually takes, by the quest log.
+const ESTIMATE = { seconds: { mid: 252, low: 90, high: 540 }, quests: 12, from: "project" };
+// The wizard opened on MP-544's details and taken to its last step, with whoever is picked on the way.
+async function toStart(who?: RegExp) {
+  render(<TicketWizard S={S} start={{ key: "MP-544", summary: "Open button on file citations" }} onClose={() => {}} onStarted={() => {}} />);
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket: MP-544" });
+  await within(dialog).findByLabelText("Criterion 1");
+  next("Where");
+  await waitFor(() => expect((within(dialog).getByLabelText("Branch") as HTMLInputElement).placeholder).toBe("MP-544-open-button-on-file-citations"));
+  next("Who");
+  if (who) fireEvent.click(within(dialog).getByRole("radio", { name: who }));
+  next("Start");
+  return dialog;
+}
+const facts = (dialog: HTMLElement) => dialog.querySelector(".pc-facts")!.textContent!;
+const asked = () => calls.filter((c) => c.url.startsWith("/api/forecast")).map((c) => c.url);
+
+test("the last step says what one of the Artificer's quests usually takes: as that when they do it, and as no total when the lead plans it", async () => {
+  usual = ESTIMATE;
+  const dialog = await toStart(); // the Quartermaster, as it comes
+  await waitFor(() => expect(facts(dialog)).toContain("Time per quest"));
+  expect(facts(dialog)).toContain("Time per questabout 4.2 min (usually 1.5 min to 9.0 min) for each of the Artificer's · not a time for the whole ticket: Quartermaster plans it first, and a plan can send several quests");
+  expect(asked()).toEqual(["/api/forecast?who=artificer&project=p1"]); // the Artificer's, in the project the work is filed under
+
+  // Straight to the Artificer: the same number, said as theirs.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: /Artificer/ }));
+  next("Start");
+  await waitFor(() => expect(facts(dialog)).toContain("going by their last 12"));
+  expect(facts(dialog)).toContain("Time per questabout 4.2 min (usually 1.5 min to 9.0 min) · what the Artificer's quests usually take in this project, going by their last 12");
+  expect(facts(dialog)).not.toContain("whole ticket");
+
+  // Anyone else: nothing is shown, and nothing more is asked.
+  const before = asked().length;
+  fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: /Scout/ }));
+  next("Start");
+  expect(facts(dialog)).not.toContain("Time per quest");
+  expect(asked().length).toBe(before);
+});
+
+test("no time is shown for someone else, for too little history, or for an answer that doesn't read as one", async () => {
+  usual = ESTIMATE;
+  const scout = await toStart(/Scout/);
+  expect(facts(scout)).toContain("WhoScout");
+  expect(facts(scout)).not.toContain("Time per quest");
+  expect(asked()).toEqual([]);
+  cleanup();
+
+  usual = null; // too little history
+  const short = await toStart(/Artificer/);
+  await waitFor(() => expect(asked().length).toBe(1));
+  expect(facts(short)).not.toContain("Time per quest");
+  cleanup();
+
+  usual = { seconds: { mid: "soon", low: 1, high: 2 }, quests: 12, from: "project" };
+  const odd = await toStart(/Artificer/);
+  await waitFor(() => expect(asked().length).toBe(2));
+  expect(facts(odd)).not.toContain("Time per quest");
+});
+
+test("the camp not answering about the time doesn't hold up Start", async () => {
+  noForecast = true;
+  const onStarted = vi.fn();
+  render(<TicketWizard S={S} start={{ key: "MP-544", summary: "Open button on file citations" }} onClose={() => {}} onStarted={onStarted} />);
+  const dialog = screen.getByRole("dialog", { name: "Start a ticket: MP-544" });
+  await within(dialog).findByLabelText("Criterion 1");
+  next("Where");
+  await waitFor(() => expect((within(dialog).getByLabelText("Branch") as HTMLInputElement).placeholder).toBe("MP-544-open-button-on-file-citations"));
+  next("Who"); next("Start");
+  await waitFor(() => expect(asked().length).toBe(1));
+  expect(facts(dialog)).not.toContain("Time per quest");
+  expect(within(dialog).queryByRole("alert")).toBeNull(); // and no error is shown for it
+  const start = within(dialog).getByRole("button", { name: "Start the work" }) as HTMLButtonElement;
+  expect(start.disabled).toBe(false);
+  fireEvent.click(start);
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith("run1"));
+});
+
+test("the brief the last step drafts is what the forecast's backtest tells a ticket's start by", () => {
+  const drafted = startBrief({ key: "OP-3", summary: "Tidy the settings page", criteria: ["Every page has a heading"] }, "Small commits.", ["design.png"]);
+  expect(isTicketBrief(drafted)).toBe(true);
+  expect(isTicketBrief(kickoff({ key: "OP-3", brief: drafted, who: "artificer", project: "general", repos: [], branch: "", review: null, attachment: { name: "OP-3.md", path: "p" } }).text)).toBe(true);
+  expect(isTicketBrief(startBrief({ key: "ENG-12", summary: "Linear thing", criteria: [] }))).toBe(true);
 });

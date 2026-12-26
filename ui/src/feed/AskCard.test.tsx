@@ -27,6 +27,34 @@ test("a written plan reads as numbered rows, with what's under a step kept with 
   expect(screen.getByText("I'll look into it and report back.")).toBeTruthy();
 });
 
+test("a plan's card says what each of the Artificer's steps usually takes, under that step, and that there's no total", () => {
+  const time = (n: number, mid: number, more: object = {}) => ({ n, seconds: { mid, low: mid / 2, high: mid * 2 }, quests: 12, from: "project" as const, ...more });
+  const BODY = "1. Scout: survey four harnesses\n2. Artificer: build the adapter\n   With tests\n3. Scribe: write the doc\n4. Artificer: fix what the review finds";
+  render(<AskCard ask={plan(BODY, { estimates: [time(2, 252), time(4, 60, { from: "all" })] })} />);
+  const rows = screen.getAllByRole("listitem");
+  expect(rows.map((li) => li.textContent)).toEqual([
+    "1Scout: survey four harnesses",
+    "2Artificer: build the adapterWith testsUsual time: about 4.2 min (usually 2.1 min to 8.4 min)",
+    "3Scribe: write the doc",
+    "4Artificer: fix what the review findsUsual time: about 60 s (usually 30 s to 2.0 min)",
+  ]);
+  // Whose it is and what it's from are on the line itself, for whoever hovers it.
+  expect(within(rows[1]).getByText(/Usual time/).getAttribute("title")).toBe("What one of the Artificer's quests usually takes in this project, going by their last 12: the middle, and the range half of them fell in.");
+  expect(within(rows[3]).getByText(/Usual time/).getAttribute("title")).not.toContain("in this project");
+  // The card's own note says the times are per quest, and don't add up to one for the plan.
+  expect(document.querySelector(".pc-ask__note")!.textContent).toBe("Nothing starts until you approve. Each time is what one of the Artificer's quests usually takes, from the quest log. There's no total for the plan.");
+  expect(screen.getByRole("button", { name: "Approve and start" })).toBeTruthy();
+  cleanup();
+
+  // No estimates, or ones that don't read as numbers (a feed is replayed from a file): the card is as it always was.
+  render(<AskCard ask={plan(BODY)} />);
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)[1]).toBe("2Artificer: build the adapterWith tests");
+  expect(document.querySelector(".pc-ask__note")!.textContent).toBe("Nothing starts until you approve.");
+  cleanup();
+  render(<AskCard ask={plan(BODY, { estimates: [{ n: 2, seconds: { mid: NaN, low: 1, high: 2 }, quests: 3, from: "all" }, { n: 9, seconds: { mid: 60, low: 30, high: 90 }, quests: 9, from: "all" }] })} />);
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent).join("")).not.toContain("Usual time"); // one unreadable, one for a step the plan doesn't have
+});
+
 test("an answered command folds to one line that opens to the whole card, and keeps its id", () => {
   render(<AskCard ask={{ ...plan("\nnpm test -- --watch=false\necho done"), askKind: "shell", title: "💻 The Scout wants to run:", outcome: "✓ Command allowed" }} />);
   const card = document.getElementById("ask-ask_1")!;

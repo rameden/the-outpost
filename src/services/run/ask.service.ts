@@ -11,13 +11,15 @@ import { campClosing } from "./oplog.service.js";
 import { lapsedRun } from "./kept.service.js";
 import { DAY_MS } from "../../utils/time.js";
 import type { AskEnd } from "../../shared/askend.js";
+import type { StepEstimate } from "../../shared/forecast.js";
 
 // waiting: on a plan, the plans from its conversation already waiting to start.
 // like: on a shell command, the pattern "Always allow commands like this" offers (shell.service.ts), if there is one.
 // standing: a yes keeps commands the camp will go on running by itself, without asking again (a job's
 // script, a new project's setup and checks), so it's taken only from this machine. Said as what a yes
 // from away would do ("A job with a script is approved"), for the refusal and the phone's note.
-export type Question = { kind: AskKind; title: string; body: string; waiting?: { ask: string; held: string }[]; like?: string; standing?: string };
+// estimates: on a plan, the times its card shows beside the Engineer's steps (forecast.service.ts, stepEstimates).
+export type Question = { kind: AskKind; title: string; body: string; waiting?: { ask: string; held: string }[]; like?: string; standing?: string; estimates?: StepEstimate[] };
 // The answer that keeps a pattern: "like:" and then the pattern as you left it (you can change what was offered).
 export const LIKE = "like:";
 

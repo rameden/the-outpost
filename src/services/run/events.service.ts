@@ -3,6 +3,7 @@
 
 import type { AskEnd } from "../../shared/askend.js";
 import type { ChoicesOffer } from "../../shared/choices.js";
+import type { StepEstimate } from "../../shared/forecast.js";
 import { EventEmitter } from "node:events";
 import { currentExpeditionId, inSideRun } from "./context.service.js";
 import { dateTime } from "../../shared/dates.js";
@@ -71,7 +72,7 @@ export type CampEventBody =
   // unfinished: it came back done, and what it was sent for still isn't finished: why (a check still fails, its work isn't in the folder).
   | { type: "return"; who: string; emoji: string; status: string; questId?: string; unfinished?: string }
   // waiting: on a plan, the plans from its conversation already waiting to start (it asks if it replaces them)
-  | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; standing?: string } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. standing: a yes keeps commands the camp runs by itself from then on (Question in ask.service.ts)
+  | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; standing?: string; estimates?: StepEstimate[] } // estimates: on a plan, what each of the Engineer's steps usually takes, by step number (forecast.service.ts). lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. standing: a yes keeps commands the camp runs by itself from then on (Question in ask.service.ts)
   | { type: "explained"; id: string; text: string } // an approval, in plain words (explain.service.ts)
   // why: how the card ended, you or something else (AskEnd, shared/askend.ts). lapsed: on events saved before why was
   // sent, a card the camp found open at the next start (now why "closed"); read both through askEnd().
