@@ -21,7 +21,7 @@ import { CREW } from "../services/crew/crew.service.js";
 import { say, w } from "../services/crew/words.service.js";
 import { SANDBOX_NEEDS, childEnv, gitLook, gitRepoSettingsSync, gitSafeEnv, githubTokenLetThrough, hiddenFolder, movedAsideNote, sandboxAvailable, sandboxKind, sandboxed, watchGitLook, type GitLook, type MovedAside, type SandboxPlan } from "../services/run/sandbox.service.js";
 import { allowedHosts, ensureProxy, proxyEnv, refusedSince } from "../services/run/netproxy.service.js";
-import { HELD_WHY, notesHeldFrom, OFF_LINE, webAccess, webOff, type WebAccess } from "../services/run/webaccess.service.js";
+import { HELD_WHY, notesHeldFrom, OFF_LINE, spilledHere, webAccess, webOff, type WebAccess } from "../services/run/webaccess.service.js";
 import { afterWrite, beforeWrite, noteRead, snapshotBeforeShell, snapshotFolderBeforeShell } from "../services/run/checkpoints.service.js";
 import { canon as realOf, groupAlive, stopTree } from "../utils/platform.js";
 import { otherCampOf } from "../services/outposts/camps.service.js";
@@ -236,6 +236,7 @@ function attachedOutside(abs: string): string | undefined {
 // index and transcripts (the prompt and recall hand over only this project's, memory.service.ts).
 // A run on a provider they aren't sent to doesn't read them (webaccess.service.ts, notesHeldFrom):
 // not with a file tool (campRules) and not from a sandboxed command (sandboxUnreadable).
+// Nor the long tool output another run set aside (camp/spill), which may hold what that run read of them.
 const SHARED_NOTE_FILES = ["about-you", "memory-proposals", "memory-dismissed", "recall-log"];
 const sharedNote = (parts: string[], self?: string): boolean =>
   parts[0] === CAMP && (parts[1] === "wiki" || SHARED_NOTE_FILES.some((f) => parts[1]?.startsWith(`${f}.`))
@@ -264,6 +265,10 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
   if (top === CAMP && parts[1] === "spill" && parts[2]) {
     const owner = parts[2].match(/^(.+?)__[\w-]+\.txt$/)?.[1];
     if (owner && self && owner !== self) throw new Error(`${path} is another ${w("crew")} member's tool output, set aside for them alone.`);
+    // One folder holds what every run set aside, in every project. A run the notes kept across
+    // projects are held from reads only what it set aside itself (webaccess.service.ts, spilledHere).
+    const name = mode === "read" ? notesHeldFrom() : null;
+    if (name && !spilledHere(parts[2])) throw new Error(`${path} is tool output set aside by another run, which may hold notes kept across projects, and those aren't sent to ${name}: ${HELD_WHY(name)}. If you need that output, run the step again.`);
   }
   // Git's own data at any depth (a nested repository's config and hooks can run programs).
   if (mode === "write" && parts.includes(".git")) throw new Error(`${path} is git's own data, which file tools don't change.`);
@@ -735,6 +740,8 @@ function sandboxUnreadable(self?: string): string[] {
   if (run) hidden.push(...list(procs).filter((name) => name !== procsRunFolder(run)).map((name) => resolve(procs, name)));
   // (The notes kept across projects, when they're held from this run's provider: the ones there now.)
   if (notesHeldFrom()) hidden.push(resolve(camp, campDir("wiki")), ...list(resolve(camp, CAMP)).filter((name) => sharedNote([CAMP, name])).map((name) => resolve(camp, CAMP, name)));
+  // (And the tool output other runs set aside, which may hold them: all there but this run's own.)
+  if (notesHeldFrom()) hidden.push(...list(resolve(camp, campDir("spill"))).filter((name) => !spilledHere(name)).map((name) => resolve(camp, campDir("spill"), name)));
   const agents = resolve(camp, agentsDir());
   if (!self || !list(agents).includes(self)) return [...hidden, agents];
   if (notesHeldFrom()) hidden.push(...list(resolve(agents, self)).filter((area) => sharedNote([CAMP, "agents", self, area], self)).map((area) => resolve(agents, self, area)));

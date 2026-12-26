@@ -57,10 +57,19 @@ export const sharedHeldFrom = (provider: string | undefined, project: string | u
 // The run that's asking: the name of whoever its model of the moment belongs to, when the notes are
 // held from them. The run keeps it (under Auto the model can change from one request to the next),
 // and its tools read it, whichever way they're called: a CLI's calls come back inside the run too.
-export type NotesHeld = { from: string | null };
+// spilled: the long tool output this run has set aside, by file name (below).
+export type NotesHeld = { from: string | null; spilled?: Set<string> };
 const notesOf = new AsyncLocalStorage<NotesHeld>();
 export const withNotes = <T>(held: NotesHeld, fn: () => Promise<T>): Promise<T> => notesOf.run(held, fn);
 export const notesHeldFrom = (): string | null => notesOf.getStore()?.from ?? null;
+// A tool's long output is set aside in camp/spill (spill.store.ts): one folder for every project
+// and every run, where a file says whose it is and nothing of what it holds. One of them may be what
+// a run that has the notes read of them. So a run they're held from reads there only what it set
+// aside itself, which the run keeps the names of; the rest goes with the notes, for the file tools
+// and for a sandboxed command (tools.tool.ts). A run picked up after a restart, or sent back to its
+// work, starts with none: what it set aside before is held too, and the step is run again.
+export const noteSpilled = (name: string): void => { const run = notesOf.getStore(); if (run) (run.spilled ??= new Set()).add(name); };
+export const spilledHere = (name: string): boolean => !!notesOf.getStore()?.spilled?.has(name);
 // Why, in the words a crew member is told it in. One sentence, so a tool's refusal can end with it.
 export const HELD_WHY = (name: string) => `a project here is confidential, and ${name} isn't approved for confidential work`;
 
