@@ -27,7 +27,7 @@ import { emit } from "./events.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { bringIntoScope, hold, inScope, steer, steeringOver, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, currentClaims, currentWorkspaces, stopsWithCall, withExpedition, withQuest, withQuestFolders, wouldHaveAsked, type FolderClaims, type Headless, type Steering, type Work, type Workspace } from "./context.service.js";
+import { bringIntoScope, hold, inScope, steer, steeringOver, currentCarries, currentDepth, currentExpeditionId, currentLedger, currentQuestId, currentSignal, currentProjectId, currentThread, currentWork, currentClaims, currentWorkspaces, isHeadless, stopsWithCall, withExpedition, withQuest, withQuestFolders, wouldHaveAsked, type FolderClaims, type Headless, type Steering, type Work, type Workspace } from "./context.service.js";
 import { uncheckedSaid, type ChecksReport } from "../projects/verify.service.js";
 import { folderHolder, foldersToLock, lockFolders, tryLockFolder } from "../projects/folderlock.service.js";
 import { setUpWorkspaces } from "../projects/setup.service.js";
@@ -135,8 +135,10 @@ function makeSubmitPlan(exp: Expedition): Tool {
       // for a yes only slows a small change down. The user is told what's starting, and can stop
       // or steer it as it runs. (One that would take the place of a plan waiting to start still asks.)
       // Not one that leaves out the {member} the user asked for by name: that's the user's call to make.
+      // And not in a headless run, where nobody is watching to stop it: there every plan is put to
+      // the asker, which approves it with --approve-plan and declines it without (headless.ts).
       const skipsNamed = !!exp.named && !namesMember(String(plan), exp.named);
-      if (oneStep(String(plan), steps) && !waiting.length && !skipsNamed) {
+      if (oneStep(String(plan), steps) && !waiting.length && !skipsNamed && !isHeadless()) {
         exp.planApproved = true;
         exp.parked = undefined;
         stands();
@@ -294,9 +296,17 @@ function makeDispatch(exp: Expedition): Tool {
       // plan of one step (plans.service.ts, straight). Worked out before anything is awaited, so of two sent in one turn only the first does.
       const fix = follows == null ? undefined : Number(follows);
       const held = () => (!!exp.named && exp.named.id !== spec.id) || (!!exp.thread && heldPlans().some((h) => h.conversation === exp.thread));
-      const direct = size === "small" && !(exp.planApproved && exp.board)
+      let direct = size === "small" && !(exp.planApproved && exp.board)
         ? straight({ small: true, follows: fix, board: exp.board && { steps: exp.board.steps.length, picked: !!exp.board.before }, held: !exp.planApproved && held() })
         : null;
+      // In a headless run nobody is watching to stop it, so there the change is put to the asker as the
+      // plan of one step it would stand as: approved with --approve-plan, and declined without, as any
+      // plan is (headless.ts). (Another sent in the same turn may have stood while this one waited.)
+      if (direct === "stand" && isHeadless()) {
+        const reply = (await ask({ kind: "plan", title: say("🗺️  The Quartermaster's plan:"), body: `1. ${spec.name}: ${briefLine(brief)}` })).toLowerCase();
+        if (reply !== "" && reply !== "y") return "The user stopped this plan. Don't dispatch; ask what they want instead.";
+        if (exp.board) direct = null;
+      }
       if (!direct && !exp.planApproved) return "Blocked: submit your plan with submit_plan and get the user's approval first." +
         (size === "small" ? "" : ' Only a small change (size "small"), the one piece of work, goes out without a plan.');
       if (direct === "stand") {
