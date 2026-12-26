@@ -40,13 +40,20 @@ export function looksNow(s: { why: Why; remote: boolean; ownChart: boolean; runn
   return true;
 }
 
+// Whether to only look instead (--dry-run: nothing moves), so the menu's line has something to
+// say where the app doesn't catch up unasked: remote mode on with its own chart still up.
+export function onlyLooksNow(s: Parameters<typeof looksNow>[0]): boolean {
+  if (s.running || !s.remote || !s.ownChart || s.why === "hand") return false;
+  return s.why !== "tick" || s.last === null || s.now - s.last >= LOOK_EVERY;
+}
+
 // ---------- What's run ----------
 
 // The script `npm run catch-up` runs, by its path from the checkout, and what it's given. The app
 // runs it as it runs the checkout's other scripts (node.ts), which is the same command without
 // npm's own lines in front of the answer.
 export const SCRIPT = "scripts/catch-up.ts";
-export const catchUpArgs = (): string[] => ["--json"];
+export const catchUpArgs = (onlyLook = false): string[] => (onlyLook ? ["--json", "--dry-run"] : ["--json"]);
 // What to run to put a checkout on a merged branch back on main: said, never run.
 export const SWITCH_COMMAND = "npm run catch-up -- --switch";
 
@@ -58,8 +65,8 @@ export type Reason = (typeof REASONS)[number];
 
 // What the command answered, as much of it as the app goes by (CaughtUp in catchup.service.ts).
 export type CaughtUp = {
-  ok: boolean;
-  branch: string; upstream: string;
+  ok: boolean; dryRun: boolean;
+  branch: string; upstream: string; behind: number;
   moved: number; changed: "nothing" | "ref" | "files"; worktree?: string;
   merged: boolean;
   did: string[];
@@ -84,8 +91,8 @@ function answerIn(line: string): CaughtUp | null {
   const changed = o.changed === "ref" || o.changed === "files" ? o.changed : "nothing";
   const worktree = text(o.worktree);
   return {
-    ok: o.ok,
-    branch: text(o.branch, 200), upstream: text(o.upstream, 200),
+    ok: o.ok, dryRun: o.dryRun === true,
+    branch: text(o.branch, 200), upstream: text(o.upstream, 200), behind: count(o.behind),
     moved: count(o.moved), changed, ...(worktree ? { worktree } : {}),
     merged: o.merged === true,
     did: Array.isArray(o.did) ? o.did.filter((d): d is string => typeof d === "string").slice(0, 20).map((d) => text(d)) : [],
@@ -178,6 +185,46 @@ export function logOf(o: Outcome, why: Why): string {
   const under = o.r.ok ? [...o.r.did, ...(o.r.merged && !o.r.did.some((d) => d.includes(SWITCH_COMMAND)) ? [mergedLine(o.r)] : [])] : [o.r.refused?.why || FALLBACK[o.r.refused?.reason ?? "unknown"]];
   return [head, ...under].join("\n");
 }
+
+// ---------- The menu's line ----------
+
+// The last answer the app holds, and when it came.
+export type Status = { outcome: Outcome; at: number } | null;
+
+const two = (n: number) => String(n).padStart(2, "0");
+// A moment as the log writes one (log.ts): the clock in 24 hours, and on another day the date
+// before it, month first.
+export function checkedAt(at: number, now: number): string {
+  const d = new Date(at), n = new Date(now);
+  const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const today = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return today ? clock : `${two(d.getMonth() + 1)}/${two(d.getDate())} ${clock}`;
+}
+
+const short = (s: string, max = 40) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+// Where this machine's checkout stands, for the line above Catch Up This Checkout: how far main
+// is behind now (after a real run, what's left; after a look, all of it), the branch when it isn't
+// main, and when that was found. A refusal or a failure says which, in a few words.
+export function statusLine(s: Status, now: number): string {
+  const lead = "This checkout:";
+  if (!s) return `${lead} not checked yet`;
+  const when = `checked ${checkedAt(s.at, now)}`;
+  if (s.outcome.kind === "broken") return `${lead} the look didn't run to its end, ${when}`;
+  const { r } = s.outcome;
+  const behind = r.dryRun ? r.behind : Math.max(0, r.behind - r.moved);
+  const far = behind ? `${commits(behind)} behind main` : "up to date with main";
+  const on = r.branch && r.branch !== "main" ? `, on ${short(r.branch)}${r.merged ? " (merged)" : ""}` : "";
+  if (!r.ok) {
+    const reason = lower(HEADLINE[r.refused?.reason ?? "unknown"]);
+    return `${lead} ${behind ? `${commits(behind)} behind main, ` : ""}${reason}, ${when}`;
+  }
+  return `${lead} ${far}${on}, ${when}`;
+}
+
+// The same for the log, after a look that moved nothing.
+export const lookedLine = (s: Status, why: Why, now: number): string => `Looked at the checkout (${WHEN[why]}), moving nothing. ${statusLine(s, now)}.`;
 
 // Said by hand while one is still going.
 export const UNDER_WAY = { message: "A catch-up is under way", detail: "It can take a few minutes when packages are installed and the app is built. What it did is in the log (View → Show Log)." };

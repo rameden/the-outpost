@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { boxOf, catchUpArgs, filesMoved, logOf, LOOK_EVERY, looksNow, mergedLine, readAnswer, REASONS, SCRIPT, shellPlan, SWITCH_COMMAND, TICK_EVERY, type Outcome } from "./catchup.ts";
+import { boxOf, catchUpArgs, checkedAt, filesMoved, logOf, lookedLine, LOOK_EVERY, looksNow, mergedLine, onlyLooksNow, readAnswer, statusLine, REASONS, SCRIPT, shellPlan, SWITCH_COMMAND, TICK_EVERY, type Outcome } from "./catchup.ts";
 
 const T0 = Date.UTC(2026, 11, 26, 9);
 const state = { why: "tick" as const, remote: true, ownChart: false, running: false, last: T0, now: T0 };
@@ -153,4 +153,42 @@ test("the shell afterwards: asked by hand; by itself only when nothing would be 
   assert.equal(shellPlan({ ...quiet, ownChart: true, stops: [{ name: "Meltwater", runs: 0 }] }).plan, "restart");
   assert.match(shellPlan({ ...quiet, ownChart: true, stops: [{ name: "Meltwater", runs: 1 }] }).why, /would cut off/);
   assert.match(shellPlan({ ...quiet, ownChart: true, stops: null }).why, /didn't say/);
+});
+
+test("with its own chart still up in remote mode it only looks, moving nothing: at start, when turned on, and daily", () => {
+  const own = { ...state, ownChart: true, last: null };
+  for (const why of ["start", "turned-on", "tick"] as const) assert.equal(onlyLooksNow({ ...own, why }), true, why);
+  assert.equal(onlyLooksNow({ ...own, why: "hand" }), false); // by hand it's the real thing
+  assert.equal(onlyLooksNow({ ...own, running: true }), false);
+  assert.equal(onlyLooksNow({ ...own, remote: false }), false);
+  assert.equal(onlyLooksNow({ ...state, last: null }), false); // no chart of its own: it catches up instead
+  assert.equal(onlyLooksNow({ ...own, last: T0, now: T0 + LOOK_EVERY - 1 }), false);
+  assert.equal(onlyLooksNow({ ...own, last: T0, now: T0 + LOOK_EVERY }), true);
+  assert.deepEqual(catchUpArgs(true), ["--json", "--dry-run"]);
+});
+
+test("the menu's line: not checked, behind, up to date, the branch, merged, and why not", () => {
+  const at = new Date(2026, 11, 26, 14, 10).getTime(), now = at + 60_000;
+  const line = (over?: Record<string, unknown>) => statusLine({ outcome: printed(over), at }, now);
+  assert.equal(statusLine(null, now), "This checkout: not checked yet");
+  assert.equal(line(), "This checkout: up to date with main, checked 14:10");
+  // A look that moved nothing: all of it is still to come.
+  assert.equal(line({ dryRun: true, behind: 542, moved: 542, changed: "ref", branch: "claude/x" }), "This checkout: 542 commits behind main, on claude/x, checked 14:10");
+  assert.equal(line({ dryRun: true, behind: 1, branch: "main" }), "This checkout: 1 commit behind main, checked 14:10");
+  // A real run: what's true now, not what was true before it.
+  assert.equal(line({ behind: 542, moved: 542, changed: "ref", branch: "claude/x" }), "This checkout: up to date with main, on claude/x, checked 14:10");
+  assert.equal(line({ branch: "claude/done", merged: true }), "This checkout: up to date with main, on claude/done (merged), checked 14:10");
+  assert.equal(line({ branch: "claude/" + "x".repeat(60) }).includes(`on claude/${"x".repeat(32)}…,`), true);
+  // Refused or failed: a short reason, with how far behind when that's known.
+  assert.equal(line({ ok: false, behind: 12, refused: { reason: "work-going", why: "x" } }), "This checkout: 12 commits behind main, work is going in an outpost here, checked 14:10");
+  assert.equal(line({ ok: false, refused: { reason: "fetch-failed", why: "x" } }), "This checkout: the remote couldn't be reached, checked 14:10");
+  assert.equal(statusLine({ outcome: readAnswer({ out: "", code: 1 }), at }, now), "This checkout: the look didn't run to its end, checked 14:10");
+  for (const reason of REASONS) assert.match(line({ ok: false, refused: { reason, why: "" } }), /^This checkout: [a-z].*, checked 14:10$/, reason);
+});
+
+test("when it was checked: the clock today, and the date before it, month first, on another day", () => {
+  const at = new Date(2026, 11, 26, 9, 5).getTime();
+  assert.equal(checkedAt(at, at + 3_600_000), "09:05");
+  assert.equal(checkedAt(at, new Date(2026, 11, 27, 8, 0).getTime()), "12/26 09:05");
+  assert.equal(lookedLine({ outcome: printed({ dryRun: true, behind: 3 }), at }, "start", at), "Looked at the checkout (as the app started), moving nothing. This checkout: 3 commits behind main, checked 09:05.");
 });

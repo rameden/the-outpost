@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import type { MenuItemConstructorOptions } from "electron";
 import { asWritten, BROWSER_EVENT, dockTemplate, keysIn, menuTemplate } from "./menu.ts";
 
-const NOTHING = { chart: () => {}, outposts: [], log: () => {}, browser: () => {}, find: () => {}, remote: { on: false, toggle: () => {} }, catchUp: { going: false, run: () => {} } };
+const NOTHING = { chart: () => {}, outposts: [], log: () => {}, browser: () => {}, find: () => {}, remote: { on: false, toggle: () => {} }, catchUp: { going: false, run: () => {}, status: "This checkout: not checked yet" } };
 const labels = (items: MenuItemConstructorOptions[]) => items.map((i) => i.label);
 const under = (items: MenuItemConstructorOptions[], label: string) => (items.find((i) => i.label === label)?.submenu ?? []) as MenuItemConstructorOptions[];
 
@@ -83,11 +83,15 @@ test("Star Chart on Another Machine: a checkbox showing remote mode, in the Outp
 test("Catch Up This Checkout: under it in the same menu, only in remote mode, and not while one is going", () => {
   for (const [platform, menu] of [["darwin", "Outpost"], ["linux", "File"]] as const) {
     let ran = 0;
-    const items = (on: boolean, going: boolean) => under(menuTemplate(platform, { ...NOTHING, remote: { on, toggle: () => {} }, catchUp: { going, run: () => { ran++; } } }), menu);
+    const items = (on: boolean, going: boolean) => under(menuTemplate(platform, { ...NOTHING, remote: { on, toggle: () => {} }, catchUp: { going, run: () => { ran++; }, status: "This checkout: up to date with main, checked 14:10" } }), menu);
     const at = labels(items(true, false)).indexOf("Catch Up This Checkout");
-    assert.equal(labels(items(true, false))[at - 1], "Star Chart on Another Machine", platform);
+    // Where the checkout stands is the line above it, greyed, and only in remote mode.
+    assert.deepEqual(labels(items(true, false)).slice(at - 2, at), ["Star Chart on Another Machine", "This checkout: up to date with main, checked 14:10"], platform);
+    assert.equal(items(true, false)[at - 1].enabled, false, platform);
     assert.equal(items(true, false)[at].enabled, true, platform);
-    assert.equal(items(false, false)[at].enabled, false, `${platform}: remote mode off`);
+    const off = items(false, false);
+    assert.equal(labels(off).some((l) => l?.startsWith("This checkout")), false, `${platform}: remote mode off`);
+    assert.equal(off.find((i) => i.label === "Catch Up This Checkout")?.enabled, false, `${platform}: remote mode off`);
     assert.deepEqual([items(true, true)[at].label, items(true, true)[at].enabled], ["Catching Up This Checkout…", false], platform);
     assert.equal(items(true, false)[at].accelerator, undefined);
     (items(true, false)[at].click as (() => void) | undefined)?.();

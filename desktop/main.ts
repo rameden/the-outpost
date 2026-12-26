@@ -68,7 +68,7 @@ import net from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type Session, type WebContents } from "electron";
 import { argsAgain, behindLine, behindOf, BUILD_WAIT, BUILT_FROM, REBUILT_FLAG } from "./built.ts";
-import { boxOf, CATCH_UP_WAIT, catchUpArgs, filesMoved, logOf, looksNow, readAnswer, SCRIPT, SHELL_WORDS, shellPlan, TICK_EVERY, UNDER_WAY, type Outcome, type Why } from "./catchup.ts";
+import { boxOf, CATCH_UP_WAIT, catchUpArgs, filesMoved, logOf, lookedLine, looksNow, onlyLooksNow, readAnswer, SCRIPT, SHELL_WORDS, shellPlan, statusLine, TICK_EVERY, UNDER_WAY, type Outcome, type Status, type Why } from "./catchup.ts";
 import { STARTED_BY } from "./checkout.ts";
 import { contextTemplate } from "./contextmenu.ts";
 import { chartIcon, ICON_SIZE, iconPage, LOOK_CHANNEL, lookFrom, outpostIcon, type Look } from "./dockicon.ts";
@@ -792,7 +792,7 @@ function watchFind() {
 // the template lists the outposts' windows, so it's built again as they open, close and are named.
 function setMenus() {
   const outposts = [...outpostWins.values()].filter((w) => !w.isDestroyed()).map((w) => ({ name: w.getTitle() || "Outpost", show: () => show(w) }));
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront, find: findInFront, remote: { on: remote.on, toggle: toggleRemote }, catchUp: { going: catchingUp, run: () => void catchUpCheckout("hand") } })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(process.platform, { chart: openChart, outposts, log: showLog, browser: browserInFront, find: findInFront, remote: { on: remote.on, toggle: toggleRemote }, catchUp: { going: catchingUp, run: () => void catchUpCheckout("hand"), status: statusLine(standing, Date.now()) } })));
 }
 // View → Browser: the outpost window in front opens or closes its browser (as /browser
 // does there). With the star chart in front, or no window, there's none to do it in.
@@ -999,15 +999,17 @@ async function catchUp(): Promise<boolean> {
 // ---------- The checkout, caught up in remote mode (catchup.ts) ----------
 
 let catchingUp = false;
-let lastLook: number | null = null; // when the last catch-up began
+let looking = false;                // a look that moves nothing is going (--dry-run)
+let lastLook: number | null = null; // when the last catch-up or look began
+let standing: Status = null;        // the last answer, for the menu's line
 
 // Run the checkout's catch-up (scripts/catch-up.ts, what `npm run catch-up` runs) and read its
 // answer. On your own Node, as the checkout's other scripts are; it's given minutes, since on main
 // it installs packages and builds. Stopped past that with a plain SIGTERM, which an update takes
 // as a stop it can finish from next time.
-function runCatchUp(): Promise<Outcome> {
+function runCatchUp(onlyLook = false): Promise<Outcome> {
   let run: ReturnType<typeof nodeRun>;
-  try { run = nodeRun(ROOT, SCRIPT, catchUpArgs()); } catch (e) { return Promise.resolve(readAnswer({ out: "", code: null, err: (e as Error).message })); }
+  try { run = nodeRun(ROOT, SCRIPT, catchUpArgs(onlyLook)); } catch (e) { return Promise.resolve(readAnswer({ out: "", code: null, err: (e as Error).message })); }
   return new Promise((done) => {
     const child = spawn(run.command, run.args, { cwd: ROOT, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "", err = "", late = false;
@@ -1043,6 +1045,23 @@ async function shellAfterCatchUp(byHand: boolean): Promise<{ say: string; fresh:
   return null;
 }
 
+// Only look (--dry-run), where the app doesn't catch up unasked, so the menu's line says where the
+// checkout stands. Nothing moves.
+async function lookAtCheckout(why: Why) {
+  looking = true;
+  lastLook = Date.now();
+  try {
+    await takeLoginPath();
+    standing = { outcome: await runCatchUp(true), at: Date.now() };
+    log?.say(lookedLine(standing, why, Date.now()));
+  } catch (e) {
+    log?.say(`Looking at the checkout failed: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    looking = false;
+    setMenus();
+  }
+}
+
 // Catch the checkout up (catchup.ts looksNow says whether), say what came of it in the log, and by
 // hand in a box as well. Nothing waits on it: the windows open and work meanwhile.
 async function catchUpCheckout(why: Why) {
@@ -1052,8 +1071,10 @@ async function catchUpCheckout(why: Why) {
     const over = BrowserWindow.getFocusedWindow();
     return over ? dialog.showMessageBox(over, opts) : dialog.showMessageBox(opts);
   };
-  if (!looksNow({ why, remote: remote.on, ownChart: ownChart(), running: catchingUp, last: lastLook, now: Date.now() })) {
-    if (byHand && catchingUp) void box(UNDER_WAY, "info");
+  const now = { why, remote: remote.on, ownChart: ownChart(), running: catchingUp || looking, last: lastLook, now: Date.now() };
+  if (onlyLooksNow(now)) return void lookAtCheckout(why);
+  if (!looksNow(now)) {
+    if (byHand && (catchingUp || looking)) void box(UNDER_WAY, "info");
     return;
   }
   catchingUp = true;
@@ -1063,6 +1084,7 @@ async function catchUpCheckout(why: Why) {
   try {
     await takeLoginPath();
     outcome = await runCatchUp();
+    standing = { outcome, at: Date.now() };
     log?.say(logOf(outcome, why));
     if (filesMoved(outcome)) shellSays = await shellAfterCatchUp(byHand);
   } catch (e) {
