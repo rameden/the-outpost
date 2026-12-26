@@ -7,7 +7,8 @@ import type { Tool } from "./tools.tool.js";
 import { w } from "../services/crew/words.service.js";
 import { displayPath } from "./tools.tool.js";
 import { currentExpeditionId, currentSignal } from "../services/run/context.service.js";
-import { WAIT_MAX_SEC, describeEnd, describeLeft, elsewhere, endedOnRestart, endedOnRestartList, forgottenList, forgottenProc, getProc, listProcs, readOutput, stopProc, sweepSettled, waitFor, writeInput, type Forgotten, type LeftBehind, type Proc } from "../services/run/procs.service.js";
+import { WAIT_MAX_SEC, describeEnd, describeLeft, elsewhere, endedOnRestart, endedOnRestartList, forgottenList, forgottenProc, getProc, listProcs, readOutput, stopProc, sweepSettled, waitFor, writeInput, type Forgotten, type LeftBehind, type Output, type Proc } from "../services/run/procs.service.js";
+import { TooSlow } from "../utils/slowregex.js";
 
 // Whether this caller may see process p: the same run, or (outside any run) its own.
 export const visible = (p: Pick<Proc, "owner">, self: string) => {
@@ -58,6 +59,8 @@ function regex(text: unknown): RegExp | string | undefined {
   if (text == null || text === "") return undefined;
   try { return new RegExp(String(text)); } catch (e: any) { return `That isn't a regular expression I can use (${e.message}).`; }
 }
+// One that was stopped for taking too long (slowregex.ts).
+const SLOW = `That isn't a regular expression I can use: ${new TooSlow().message}`;
 
 export function procToolsFor(self: string): Tool[] {
   const output: Tool = {
@@ -81,7 +84,9 @@ export function procToolsFor(self: string): Tool[] {
       if (typeof p === "string") return p;
       const re = regex(grep);
       if (typeof re === "string") return re;
-      const out = readOutput(p.id, self, { since: since === "all" ? "all" : "new", tail: Number(tail) > 0 ? Math.floor(Number(tail)) : undefined, grep: re })!;
+      let out: Output;
+      try { out = readOutput(p.id, self, { since: since === "all" ? "all" : "new", tail: Number(tail) > 0 ? Math.floor(Number(tail)) : undefined, grep: re })!; }
+      catch (e) { if (e instanceof TooSlow) return SLOW; throw e; }
       const head = `${label(p)}: ${p.state === "running" ? `running for ${age(Date.now() - p.startedAt)}` : describeEnd(p)}.`;
       const lost = out.lost ? `\n[${out.lost.toLocaleString()} characters before this are no longer kept in memory; all of it is in ${displayPath(p.log)}.]` : "";
       const body = out.text.trimEnd() || (since === "all" ? "(it hasn't printed anything)" : re ? "(no new lines match)" : "(nothing new since you last looked)");
@@ -137,6 +142,7 @@ export function procToolsFor(self: string): Tool[] {
       const want = asked.port;
       const secs = Math.min(WAIT_MAX_SEC, Math.max(1, Number(timeoutSec) || 30));
       const w = (await waitFor(p.id, { line: re, port: want, timeoutSec: secs, signal: currentSignal() }))!;
+      if (w.tooSlow) return SLOW;
       const now = getProc(p.id) ?? p; // (let go of meanwhile: as it was)
       if (w.port !== undefined) {
         const handed = now.port !== undefined && now.port !== w.port ? ` (not the PORT it was handed, ${now.port}: it picked its own)` : "";

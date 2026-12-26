@@ -180,11 +180,25 @@ function TerminalView({ id, quiet, onExit, onFit, onLink, onRestart }: {
       else say("gone");
     };
     tryNow.current = () => { if (!stream) void ask(); };
+    // A browser tab nobody is looking at holds no stream. A browser keeps six connections to the
+    // camp between all its tabs, and a few terminals left open in background tabs would leave none
+    // for Send or Stop. So the stream is put down while the tab is hidden (the shell runs on in the
+    // camp) and opened when it's looked at again, when the camp sends what was printed meanwhile,
+    // as it does after a dropped connection. waiting: there's a stream to open at the next look.
+    let waiting = false;
+    let ended = false; // the shell has ended: all it printed is on screen, and there's no more to come
     const connect = () => {
+      if (document.visibilityState === "hidden") { waiting = true; return; }
       const s = new EventSource(termStreamUrl(id));
       stream = s;
       listen(s);
     };
+    const looked = () => {
+      if (gone) return;
+      if (document.visibilityState !== "hidden") { if (waiting) { waiting = false; connect(); } }
+      else if (stream && !ended) { stream.close(); stream = null; waiting = true; }
+    };
+    document.addEventListener("visibilitychange", looked);
     // The camp sends everything the session has printed so far each time the stream connects.
     // The first time that fills the screen; after a dropped connection it would write it all a
     // second time under what's there, so the screen is cleared for it first.
@@ -204,6 +218,7 @@ function TerminalView({ id, quiet, onExit, onFit, onLink, onRestart }: {
         const { code } = JSON.parse((m as MessageEvent).data) as { code: number };
         term.write(`\r\n\x1b[2m[The shell ended${code ? ` with code ${code}` : ""}. Close this tab, or open a new one.]\x1b[0m\r\n`);
         stream.close();
+        ended = true;
         exited.current(code);
       });
     };
@@ -219,7 +234,7 @@ function TerminalView({ id, quiet, onExit, onFit, onLink, onRestart }: {
     if (!quiet.current && mayTakeKeys()) term.focus(); // (not when it's only come back open with the page)
     else setTimeout(() => { quiet.current = false; }, 0); // only the first terminal the panel opens with keeps quiet
     return () => {
-      gone = true; clearTimeout(settle); clearTimeout(waited); clearTimeout(retry); stream?.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme);
+      gone = true; clearTimeout(settle); clearTimeout(waited); clearTimeout(retry); stream?.close(); typed.dispose(); watching?.disconnect(); themed.disconnect(); scheme?.removeEventListener("change", onScheme); document.removeEventListener("visibilitychange", looked);
       term.dispose();
     };
   }, [id]);

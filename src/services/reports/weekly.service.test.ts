@@ -5,10 +5,13 @@
 // them, so nothing depends on the time zone of the machine running the tests.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("weekly");
+// The branches' worktrees are this machine's, kept beside its other outposts: a folder of the test's own stands in for that.
+process.env.OUTPOSTS_DIR = join(process.cwd(), "outposts");
 
 const { weeklyReview, renderWeeklyReview, writeWeeklyReview, weekReport, weekName, reviewPath, isoWeek, maybeWriteWeeklyReview, forgetWeeklyForTests, REVIEWS_DIR } =
   await import("./weekly.service.ts");
@@ -26,7 +29,7 @@ const QM = currentName("Quartermaster"), ARTIFICER = currentName("Artificer"), S
 const at = (day: number, hour = 12, minute = 0) => new Date(2026, 10, day, hour, minute);
 const END = new Date(2026, 10, 23).getTime() - 1; // the last millisecond of that Sunday
 
-const FILES = ["camp/quest-log.jsonl", "camp/feedback.jsonl", "camp/signals.jsonl", "camp/errors.jsonl", "camp/evals", "camp/archive", REVIEWS_DIR];
+const FILES = ["camp/quest-log.jsonl", "camp/feedback.jsonl", "camp/signals.jsonl", "camp/errors.jsonl", "camp/evals", "camp/archive", "camp/traces", "outposts", REVIEWS_DIR];
 const emptyCamp = () => { for (const f of FILES) rmSync(f, { recursive: true, force: true }); forgetWeeklyForTests(); };
 const jsonl = (path: string, lines: unknown[]) => writeFileSync(path, lines.map((l) => (typeof l === "string" ? l : JSON.stringify(l))).join("\n") + "\n");
 
@@ -284,6 +287,35 @@ test("lines without a build are counted all the same, and there's no By build se
   assert.equal(r.totals.runs, 3);
   assert.deepEqual(r.builds, []);
   assert.doesNotMatch(renderWeeklyReview(r), /By build/);
+});
+
+// The archive was the only thing counted: run traces, and the worktrees feature branches are run from, grow as well.
+test("Kept on disk counts run traces and the branches' worktrees beside the archive, and says nothing of either while there are none", () => {
+  fixture();
+  assert.deepEqual([weeklyReview(END).traces, weeklyReview(END).worktrees], [{ files: 0, bytes: 0 }, { count: 0, bytes: 0 }]);
+  assert.match(renderWeeklyReview(weeklyReview(END)), /Kept on disk: the archive holds 1 file, 2 KB\.\n$/);
+  mkdirSync("camp/traces/2026-10", { recursive: true });
+  mkdirSync("camp/traces/2026-11", { recursive: true });
+  writeFileSync("camp/traces/2026-10/a.jsonl.gz", Buffer.alloc(1024));
+  writeFileSync("camp/traces/2026-11/b.jsonl.gz", Buffer.alloc(2048));
+  writeFileSync("camp/traces/2026-11/c.jsonl", Buffer.alloc(1024));
+  // Two worktrees: one with packages of its own, one whose node_modules is a link to the checkout's (not counted twice).
+  mkdirSync("outposts/.branches/claude-one/node_modules/pkg", { recursive: true });
+  writeFileSync("outposts/.branches/claude-one/node_modules/pkg/index.js", Buffer.alloc(3 * 1024 * 1024));
+  writeFileSync("outposts/.branches/claude-one/package.json", Buffer.alloc(1024));
+  mkdirSync("outposts/.branches/claude-two", { recursive: true });
+  writeFileSync("outposts/.branches/claude-two/package.json", Buffer.alloc(1024));
+  symlinkSync(join(process.cwd(), "outposts/.branches/claude-one/node_modules"), "outposts/.branches/claude-two/node_modules");
+  writeFileSync("outposts/.branches/claude-two.unfinished", ""); // a marker beside them, not a worktree
+  const r = weeklyReview(END);
+  assert.deepEqual(r.traces, { files: 3, bytes: 4096 });
+  assert.deepEqual(r.worktrees, { count: 2, bytes: 3 * 1024 * 1024 + 2048 });
+  const lines = renderWeeklyReview(r).trimEnd().split("\n").slice(-3);
+  assert.deepEqual(lines, [
+    "Kept on disk: the archive holds 1 file, 2 KB.",
+    "Run traces (camp/traces) hold 3 files, 4 KB.",
+    "2 worktrees for running feature branches take 3.0 MB (npm run outpost -- branches lists them).",
+  ]);
 });
 
 test("no signals file and no errors file is a quiet week, not a failure", () => {

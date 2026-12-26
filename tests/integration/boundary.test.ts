@@ -139,6 +139,19 @@ test("symlinks that stay inside still read; nothing is written through one", asy
   assert.equal(why("fresh/new.txt", "write", "artificer"), "", "an ordinary new file is still fine");
 });
 
+// tsx reads the tsconfig.json of the folder it starts in unless it's told another, and an outpost
+// starts in its own folder: the file tools don't write one there (a sandboxed command can't either:
+// sandbox-reach.test.ts), and a start reads the code's own (env.test.ts).
+test("the outpost's own tsconfig.json isn't written by the file tools; one further in is", async () => {
+  assert.match(why("tsconfig.json", "write", "wizard"), /read when the .* starts/);
+  assert.match(why("TSConfig.json", "write", "wizard"), /read when the .* starts/, "by any casing");
+  await assert.rejects(() => writeFileFor("wizard").run!({ path: "tsconfig.json", content: "{}" }) as Promise<unknown>, /read when the .* starts/);
+  assert.ok(!existsSync("tsconfig.json"), "none was made");
+  assert.equal(why("tsconfig.json", "read", "wizard"), "", "reading one is no harm");
+  assert.equal(why("fresh/tsconfig.json", "write", "wizard"), "", "a project's own, in a folder of its own");
+  assert.equal(why("links/site/tsconfig.json", "write", "wizard"), "", "and a linked folder's");
+});
+
 test("in a linked folder: no way out through a symlink, dangling or not, and no secrets by another name", async () => {
   assert.equal(why("links/site/inner.txt", "read"), "");
   assert.equal(why("links/site/new.txt", "write"), "");
@@ -413,6 +426,68 @@ test("a plan asks git about a folder once in a few seconds, and still goes by th
     assert.deepEqual(sandboxPlanFor(kept, "scribe"), first);
     assert.equal(planGit.calls - before, asked * 2);
   } finally { mock.timers.reset(); removeLink("kept"); }
+});
+
+test("the sandbox profile: a folder linked read-only is read-only to a command too, run in it or in a link with edit access around it", () => {
+  // Linked read-only: a repository and a plain folder.
+  const ref = newRepo(join(outside, "ref"));
+  mkdirSync(join(ref, "src"));
+  writeFileSync(join(ref, ".env"), "REF_SECRET=1\n");
+  const loose = join(outside, "loose");
+  mkdirSync(join(loose, "docs"), { recursive: true });
+  addLink(ref, "read");
+  addLink(loose, "read");
+  assert.match(why("links/ref/a.txt", "write"), /linked read-only/, "as the file tools have it");
+  const outputs = join(camp, "camp", "agents", "scout", "outputs");
+  mkdirSync(outputs, { recursive: true });
+  type Plan = ReturnType<typeof sandboxPlanFor>;
+  // What the profile lets be written (macOS), and what is bound writable or read-only (Linux).
+  const allows = (plan: Plan) => sandboxProfile(plan).split("\n").filter((l) => l.startsWith("(allow file-write*")).join("\n");
+  const binds = (plan: Plan, how: "--bind" | "--ro-bind") => { const args = bwrapArgs(plan, "true"); return args.flatMap((a, i) => (a === how && args[i + 1] === args[i + 2] ? [args[i + 1]] : [])); };
+  for (const dir of [ref, join(ref, "src"), loose, join(loose, "docs")]) {
+    const link = dir.startsWith(ref) ? ref : loose;
+    const plan = sandboxPlanFor(dir, "scout");
+    assert.deepEqual(plan.writable, [], dir);
+    assert.ok(!allows(plan).includes(link), `no rule lets ${dir} be written`);
+    assert.deepEqual(binds(plan, "--bind").filter((p) => p.startsWith(link)), [], `nothing of ${dir} is bound writable`);
+    // Reading it, temp folders and the crew member's own outputs folder are as they were.
+    assert.ok(plan.readable!.includes(link));
+    assert.match(allows(plan), /\(subpath "\/private\/tmp"\)/);
+    assert.deepEqual(plan.writableAgain, [outputs]);
+    assert.ok(allows(plan).includes(outputs) && binds(plan, "--bind").includes(outputs));
+  }
+  // (Linux: the .env files of the project it runs in are still covered over.)
+  assert.ok(bwrapArgs(sandboxPlanFor(join(ref, "src")), "true").some((a, i, args) => a === "/dev/null" && args[i + 1] === join(ref, ".env")));
+  // A read-only link inside one with edit access: the nearest link around a folder decides. Not from
+  // inside it, though git calls the folder around it the project, and not from the folder around it.
+  const mix = newRepo(join(outside, "mix"));
+  mkdirSync(join(mix, "vendor", "lib"), { recursive: true });
+  mkdirSync(join(mix, "src"));
+  addLink(mix, "write");
+  addLink(join(mix, "vendor"), "read");
+  assert.deepEqual(sandboxPlanFor(join(mix, "vendor", "lib")).writable, []);
+  for (const dir of [mix, join(mix, "src")]) {
+    const plan = sandboxPlanFor(dir);
+    assert.deepEqual(plan.writable, [mix], "the link with edit access is as writable as before");
+    assert.ok(plan.readOnly!.includes(join(mix, "vendor")), "but for the read-only link in it");
+    const profile = sandboxProfile(plan).split("\n");
+    assert.ok(profile.findIndex((l) => l.startsWith("(deny file-write*") && l.includes(`(subpath "${join(mix, "vendor")}")`)) > profile.findIndex((l) => l.startsWith("(allow file-write*")), "after the allow, so it wins");
+    assert.ok(binds(plan, "--bind").includes(mix) && binds(plan, "--ro-bind").includes(join(mix, "vendor")));
+  }
+  // The other way round, a link with edit access inside a read-only one: writable, and no further up
+  // than itself, whether it's a repository of its own or a folder of the read-only one.
+  const own = newRepo(join(ref, "own"));
+  addLink(own, "write");
+  addLink(join(ref, "src"), "write");
+  assert.deepEqual(sandboxPlanFor(own).writable, [own]);
+  assert.deepEqual(sandboxPlanFor(join(ref, "src")).writable, [join(ref, "src")]);
+  assert.deepEqual(sandboxPlanFor(join(ref, "src")).envRoots, [ref], "and what it reads is the repository's, as before");
+  assert.deepEqual(sandboxPlanFor(ref).writable, [], "the read-only link around them still isn't");
+  // Linked again with edit access, it is the project like any other.
+  addLink(loose, "write");
+  assert.deepEqual(sandboxPlanFor(join(loose, "docs")).writable, [join(loose, "docs")]);
+  addLink(ref, "write");
+  assert.deepEqual(sandboxPlanFor(join(ref, "src")).writable, [ref]);
 });
 
 test("the sandbox profile: a linked folder's .outpost/ and .claude/settings*.json can't be written, made or moved", () => {

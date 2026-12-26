@@ -3,6 +3,7 @@
 // usually no .env at all, and that's fine: nothing is printed about it either way.)
 // Values already set in your shell are kept as they are.
 import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 if (existsSync(".env")) {
   try { process.loadEnvFile(".env"); }
@@ -18,3 +19,10 @@ for (const [name, value] of Object.entries(process.env)) {
   const old = "CAMP_" + name.slice("OUTPOST_".length);
   if (process.env[old] === undefined) process.env[old] = value;
 }
+
+// tsx reads the tsconfig.json of the folder it starts in, and an outpost's server and its watch
+// start in the outpost's own folder (scripts/outpost.ts, watcher.service.ts) with this file ahead
+// of tsx. The code's own tsconfig.json is the one that goes with the code, so tsx is told to read
+// that one, and a tsconfig.json in an outpost's folder is never read at a start. One named in your
+// shell or in .env is kept.
+process.env.TSX_TSCONFIG_PATH ??= fileURLToPath(new URL("../tsconfig.json", import.meta.url));

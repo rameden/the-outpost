@@ -10,7 +10,9 @@ export const footprintEmpty = (f: Footprint) => !f.worktrees.length && !f.files.
 
 export function FootprintList({ f }: { f: Footprint }) {
   const unsure = f.unsure && <p className="meta">{f.unsure}</p>; // uploads it may have been sent, which stay
-  if (footprintEmpty(f)) return unsure || <p className="meta">It left nothing else behind.</p>;
+  // Files it made that have changed since its runs left them: someone's work now, so they stay.
+  const changed = f.changed > 0 && <p className="meta">{f.changed} {plural(f.changed, "file")} it made {plural(f.changed, "has", "have")} changed since and {plural(f.changed, "stays", "stay")}.</p>;
+  if (footprintEmpty(f)) return changed || unsure ? <>{changed}{unsure}</> : <p className="meta">It left nothing else behind.</p>;
   const upFiles = f.uploads.reduce((n, u) => n + u.files, 0);
   const upBytes = f.uploads.reduce((n, u) => n + u.bytes, 0);
   return (
@@ -24,6 +26,7 @@ export function FootprintList({ f }: { f: Footprint }) {
         {f.records > 0 && <li>{f.records} {plural(f.records, "record")} of its runs (transcripts and Undo copies)</li>}
       </ul>
       <p className="meta">Deleted for good. A worktree with uncommitted changes is left as it is, and files git tracks stay.</p>
+      {changed}
       {unsure}
     </div>
   );

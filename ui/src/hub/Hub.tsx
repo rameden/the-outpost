@@ -165,6 +165,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   const [runOn, setRunOn] = useState(""); // the branch picked in the outpost's panel; "": this checkout's code (main)
   const [understood, setUnderstood] = useState(false); // the box a launch on that branch waits for
   const [pulling, setPulling] = useState(false);
+  const [removing, setRemoving] = useState<"asked" | "going" | null>(null); // the picked branch's worktree: asked about, then being removed
   const lookForBranches = useCallback(async (fresh = false) => {
     if (fresh) setLookingAgain(true);
     try { setBranches((await ask<{ branches: HubBranch[] }>(`/api/branches${fresh ? "?fresh=1" : ""}`)).branches ?? []); }
@@ -209,7 +210,7 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
   useEffect(() => { if (picked) { setFeature(!!selCode); setRunOn(selCode); } }, [picked, selCode]);
   useEffect(() => { if (picked && feature) void lookForBranches(); }, [picked, feature, lookForBranches]);
   // A launch on a branch: ticked through each time, for the branch it's for.
-  useEffect(() => { setUnderstood(false); }, [picked, runOn]);
+  useEffect(() => { setUnderstood(false); setRemoving(null); }, [picked, runOn]);
   const onBranch = !!runOn && runOn !== selCode; // the launch picked starts it on a branch's code
   const picking = branches.find((b) => b.name === runOn) ?? null;
   // What a launch on it runs: the commit last pulled, or (none yet) the newest, fetched as it starts.
@@ -320,6 +321,14 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
     try { setBranches((await ask<{ branches: HubBranch[] }>("/api/branches/pull", { branch })).branches ?? []); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     setPulling(false);
+  }
+  // Remove: the branch's worktree on this machine taken away, with what was installed and built in
+  // it (what `npm run outpost -- drop` does), once the question in its place is answered.
+  async function remove(branch: string) {
+    setRemoving("going"); setError("");
+    try { setBranches((await ask<{ branches: HubBranch[] }>("/api/branches/drop", { branch })).branches ?? []); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    setRemoving(null);
   }
   // Back to main: the panel as it opens, on main, and an outpost running on a branch started again
   // on main, here on the chart rather than gone into.
@@ -530,12 +539,19 @@ export function Hub({ go = (url: string) => location.assign(url) }: { go?: (url:
             {onBranch && (
               <div className="hub-branch-test">
                 {runs && <p className="hub-quiet">Runs <span className="hub-mono">{runs.commit.slice(0, 7)}</span> · {runs.subject}{picking?.pulled ? "" : " (its newest, pulled as it starts)"}</p>}
-                {newer && (
+                {picking?.pulled && (removing ? (
                   <div className="hub-branch-newer">
-                    <p className="hub-quiet">There are newer commits on this branch. It runs what was last pulled until you pull it again.</p>
-                    <Button small disabled={busy !== null || pulling} onClick={() => void pull(runOn)}>{pulling ? "Pulling…" : "Pull newest"}</Button>
+                    <p className="hub-quiet">Remove its worktree from this machine? The packages installed and the page built in it go too. The branch itself stays, and launching on it again makes a new one.</p>
+                    <Button small variant="danger" disabled={removing === "going"} onClick={() => void remove(runOn)}>{removing === "going" ? "Removing…" : "Remove worktree"}</Button>
+                    <Button small variant="quiet" disabled={removing === "going"} onClick={() => setRemoving(null)}>Cancel</Button>
                   </div>
-                )}
+                ) : (
+                  <div className="hub-branch-newer">
+                    <p className="hub-quiet">{newer ? "There are newer commits on this branch. It runs what was last pulled until you pull it again." : "A worktree of it is kept on this machine until you remove it."}</p>
+                    {newer && <Button small disabled={busy !== null || pulling} onClick={() => void pull(runOn)}>{pulling ? "Pulling…" : "Pull newest"}</Button>}
+                    <Button small disabled={busy !== null || pulling} onClick={() => setRemoving("asked")}>Remove</Button>
+                  </div>
+                ))}
                 <p className="hub-quiet">It's a test: once the outpost stops, it starts on this checkout's code again, and so it does after the chart restarts.</p>
                 <Toggle label={BRANCH_OK} checked={understood} disabled={busy !== null} onChange={(ev) => setUnderstood(ev.target.checked)} />
               </div>

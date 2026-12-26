@@ -15,3 +15,10 @@ test("why some uploads stay is said beside what goes, and in place of 'nothing e
   expect(both).toContain("2 records of its runs");
   expect(both).toContain(why);
 });
+
+test("files it made that have changed since are said to stay, beside what goes or alone", () => {
+  expect(render(<FootprintList f={{ ...none, changed: 1 }} />).container.textContent).toBe("1 file it made has changed since and stays.");
+  const both = render(<FootprintList f={{ ...none, records: 2, changed: 3 }} />).container.textContent!;
+  expect(both).toContain("2 records of its runs");
+  expect(both).toContain("3 files it made have changed since and stay.");
+});

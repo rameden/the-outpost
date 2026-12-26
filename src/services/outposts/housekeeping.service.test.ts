@@ -284,3 +284,48 @@ test("a worktree git gives no answer about isn't offered, nor is one a run is wo
   } finally { hung.off(); restore(); }
   assert.equal(await offered(), true, "and offered again once git answers");
 });
+
+// Run traces were only ever gzipped: every month's stayed for good, and nothing offered to let any go.
+test("run traces from more than three months back are offered a month at a time with their size, and go only with your yes", async () => {
+  const month = (back: number) => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - back, 1)).toISOString().slice(0, 7); };
+  const put = (m: string, name: string, bytes: number, days = 2) => { mkdirSync(join("camp/traces", m), { recursive: true }); writeFileSync(join("camp/traces", m, name), Buffer.alloc(bytes)); aged(join("camp/traces", m, name), days); };
+  put(month(0), "now.jsonl", 100); put(month(3), "kept.jsonl.gz", 100);
+  put(month(4), "a.jsonl.gz", 2048); put(month(4), "b.jsonl.gz", 1024); put("2025-01", "c.jsonl.gz", 4096, 700);
+  const all = [month(0), month(3), month(4), "2025-01"].map((m) => join("camp/traces", m));
+
+  const [found] = await hk.findings("traces");
+  assert.equal(found?.title, "delete the run traces of 2 months from more than 3 months back");
+  assert.deepEqual([found.count, found.bytes], [3, 7168]);
+  assert.deepEqual(found.items, ["camp/traces/2025-01: 1 file, 4 KB", `camp/traces/${month(4)}: 2 files, 3 KB`], "by month, oldest first: never this month or the three before it");
+  // A month counts as old only once it's wholly more than three months back.
+  assert.deepEqual((await hk.findings("traces", Date.UTC(2025, 4, 15))).flatMap((f) => f.items), ["camp/traces/2025-01: 1 file, 4 KB"]);
+  assert.deepEqual(await hk.findings("traces", Date.UTC(2025, 3, 30)), []);
+  assert.match(await tool({ action: "report" }), /traces: delete the run traces of 2 months .*\(frees about 7 KB\)/);
+
+  // Nothing goes without a yes, and nothing by itself.
+  answer = "n";
+  assert.match(await tool({ action: "clean", step: "traces" }), /The user declined to delete the run traces of 2 months/);
+  assert.match(asks[0].body, /camp\/traces\/2025-01: 1 file, 4 KB\n.*: 2 files, 3 KB\n\nDeleted for good/);
+  assert.match(asks[0].body, /Frees about 7 KB\./);
+  await withExpedition({ id: "job-run", unattended: true }, async () => assert.match(await tool({ action: "clean", step: "traces" }), /Not done: this run was started by a scheduled job/));
+  assert.ok(all.every(existsSync));
+
+  // Something that can't be measured, anywhere in the traces: nothing is offered and nothing is deleted, and the report says why.
+  mkdirSync(join("camp/traces", month(0), "odd"));
+  answer = "y"; asks = [];
+  assert.deepEqual(await hk.findings("traces"), []);
+  assert.match(await tool({ action: "clean", step: "traces" }), /Nothing to clean for "traces"/);
+  assert.match(await hk.clean("traces"), /^No run traces were deleted: .*odd isn't a file/);
+  assert.ok((await hk.notes()).some((n) => /Run traces from months ago aren't offered.*odd isn't a file/.test(n)));
+  assert.ok(all.every(existsSync) && asks.length === 0);
+  rmSync(join("camp/traces", month(0), "odd"), { recursive: true });
+  // A month something was written in within the day is left for another time.
+  put(month(4), "late.jsonl", 10, 0);
+  assert.deepEqual((await hk.findings("traces")).flatMap((f) => f.items), ["camp/traces/2025-01: 1 file, 4 KB"]);
+  rmSync(join("camp/traces", month(4), "late.jsonl"));
+
+  assert.equal(await tool({ action: "clean", step: "traces" }), `Deleted the run traces of 2 months (2025-01, ${month(4)}): 3 files, 7 KB.`);
+  assert.deepEqual(all.map(existsSync), [true, true, false, false], "this month and the three before it stay");
+  assert.equal(asks.length, 1);
+  assert.deepEqual(await hk.findings("traces"), []);
+});
