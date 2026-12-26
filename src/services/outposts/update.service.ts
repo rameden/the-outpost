@@ -398,6 +398,21 @@ export function updater(o: { root: string; running: string; canRestart: boolean;
     },
     // One at a time: a second ask while one is going waits on that one. (One with the go-ahead, behind
     // one that's refused for want of it, then goes itself.)
+    // Noted by whoever is about to put this checkout's files on main some other way (catchup.service.ts,
+    // before it checks main out): where the files were, as an update that didn't finish. So however that
+    // ends, updating again installs and builds for everything that changed since, with no network too.
+    // One owed from further back is kept as it is. It answers with how to take the note back, for when
+    // nothing moved after all, and throws when an update is under way.
+    owe: (from: string, why: string): (() => void) => noting(() => {
+      const there = readLeft(o.root), at = there && whoIsAt(there);
+      if (at) throw elsewhere(at);
+      if (there) return () => {};
+      writeLeft({ from, electron: electronVersion(o.root), why });
+      return () => noting(() => {
+        const now = readLeft(o.root);
+        if (now && !now.by && now.from === from && now.why === why) rmSync(leftFile, { force: true });
+      });
+    }),
     apply: ({ anyway = false }: { anyway?: boolean } = {}): Promise<UpdateResult> => {
       const start = () => {
         const token = randomUUID();
