@@ -68,7 +68,7 @@ import net from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { BrowserWindow, Menu, WebContentsView, app, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell, type NativeImage, type Session, type WebContents } from "electron";
 import { argsAgain, behindLine, behindOf, BUILD_WAIT, BUILT_FROM, REBUILT_FLAG } from "./built.ts";
-import { boxOf, CATCH_UP_WAIT, catchUpArgs, filesMoved, logOf, lookedLine, looksNow, onlyLooksNow, readAnswer, SCRIPT, SHELL_WORDS, shellPlan, statusLine, TICK_EVERY, UNDER_WAY, type Outcome, type Status, type Why } from "./catchup.ts";
+import { boxOf, CATCH_UP_WAIT, catchUpArgs, filesMoved, gotAnswer, logOf, ownChartHere, lookedLine, looksNow, onlyLooksNow, readAnswer, SCRIPT, SHELL_WORDS, shellPlan, statusLine, TICK_EVERY, UNDER_WAY, type Outcome, type Status, type Why } from "./catchup.ts";
 import { STARTED_BY } from "./checkout.ts";
 import { contextTemplate } from "./contextmenu.ts";
 import { chartIcon, ICON_SIZE, iconPage, LOOK_CHANNEL, lookFrom, outpostIcon, type Look } from "./dockicon.ts";
@@ -1001,7 +1001,14 @@ async function catchUp(): Promise<boolean> {
 let catchingUp = false;
 let looking = false;                // a look that moves nothing is going (--dry-run)
 let lastLook: number | null = null; // when the last catch-up or look began
+let settling = false;               // the chart's port is being asked, before one starts
+let misses = 0;                     // how many in a row got no answer from the remote: the next is sooner (catchup.ts waitAfter)
 let standing: Status = null;        // the last answer, for the menu's line
+// Kept with what came of it.
+function keepStanding(outcome: Outcome) {
+  standing = { outcome, at: Date.now() };
+  misses = gotAnswer(outcome) ? 0 : misses + 1;
+}
 
 // Run the checkout's catch-up (scripts/catch-up.ts, what `npm run catch-up` runs) and read its
 // answer. On your own Node, as the checkout's other scripts are; it's given minutes, since on main
@@ -1052,9 +1059,10 @@ async function lookAtCheckout(why: Why) {
   lastLook = Date.now();
   try {
     await takeLoginPath();
-    standing = { outcome: await runCatchUp(true), at: Date.now() };
+    keepStanding(await runCatchUp(true));
     log?.say(lookedLine(standing, why, Date.now()));
   } catch (e) {
+    misses++;
     log?.say(`Looking at the checkout failed: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     looking = false;
@@ -1071,7 +1079,19 @@ async function catchUpCheckout(why: Why) {
     const over = BrowserWindow.getFocusedWindow();
     return over ? dialog.showMessageBox(over, opts) : dialog.showMessageBox(opts);
   };
-  const now = { why, remote: remote.on, ownChart: ownChart(), running: catchingUp || looking, last: lastLook, now: Date.now() };
+  // Before anything else, so no second one starts while the port is asked.
+  if (!remote.on || catchingUp || looking || settling) {
+    if (byHand && (catchingUp || looking)) void box(UNDER_WAY, "info");
+    return;
+  }
+  // This checkout's own chart may be up without being the app's: in remote mode it's waited out,
+  // never taken over, so the port is asked each time (catchup.ts ownChartHere).
+  const held = ownChart();
+  settling = true;
+  let onPort: Found = "nothing";
+  try { if (!held && !byHand) onPort = await lookAtPort(); } finally { settling = false; }
+  const own = ownChartHere({ held, onPort });
+  const now = { why, remote: remote.on, ownChart: own, running: catchingUp || looking, last: lastLook, misses, now: Date.now() };
   if (onlyLooksNow(now)) return void lookAtCheckout(why);
   if (!looksNow(now)) {
     if (byHand && (catchingUp || looking)) void box(UNDER_WAY, "info");
@@ -1084,11 +1104,12 @@ async function catchUpCheckout(why: Why) {
   try {
     await takeLoginPath();
     outcome = await runCatchUp();
-    standing = { outcome, at: Date.now() };
+    keepStanding(outcome);
     log?.say(logOf(outcome, why));
     if (filesMoved(outcome)) shellSays = await shellAfterCatchUp(byHand);
   } catch (e) {
     outcome = readAnswer({ out: "", code: null, err: e instanceof Error ? e.message : String(e) });
+    keepStanding(outcome);
     log?.say(logOf(outcome, why));
   } finally {
     catchingUp = false;
@@ -1335,6 +1356,7 @@ if (!app.requestSingleInstanceLock()) {
     app.dock?.setMenu(Menu.buildFromTemplate(dockTemplate({ chart: openChart })));
     // In remote mode nothing on this machine keeps its checkout up to date, so the app does: now,
     // and once a day while it's open (catchup.ts). Not waited for: the chart is found meanwhile.
+    // Each look asks the chart's port first, so this machine's own chart still up is seen.
     void catchUpCheckout("start");
     setInterval(() => void catchUpCheckout("tick"), TICK_EVERY);
 

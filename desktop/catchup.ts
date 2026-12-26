@@ -17,6 +17,7 @@
 // main.ts runs the command and shows the box.
 
 import type { Stop } from "./quitting.ts";
+import type { Found } from "./remote.ts";
 
 // ---------- When to look ----------
 
@@ -26,17 +27,32 @@ export const TICK_EVERY = 15 * 60_000;      // how often the app asks whether a 
 // built, which is minutes on a slow day.
 export const CATCH_UP_WAIT = 20 * 60_000;
 
+// A look that got no answer from the remote is tried again sooner than a day on: at the next tick,
+// then after twice as long each time it misses again, up to this. A machine opened before its
+// network is up catches up minutes later; one offline all day asks a handful of times.
+export const RETRY_CAP = 4 * 60 * 60_000;
+// How long after a look began the next one is due: `misses` is how many in a row got no answer.
+export const waitAfter = (misses: number): number => (misses > 0 ? Math.min(TICK_EVERY * 2 ** (misses - 1), RETRY_CAP) : LOOK_EVERY);
+
 export type Why = "start" | "turned-on" | "tick" | "hand";
+
+// Whether this machine has a chart of its own to go by: one the app holds (it started it, or took
+// it over), or this checkout's own answering on the chart's port. In remote mode that one is never
+// taken over, only waited out (remote.ts chartPlan), so the app holds nothing while it's up with
+// its outposts: it counts all the same, and its Updates is the way.
+export const ownChartHere = (s: { held: boolean; onPort: Found }): boolean => s.held || s.onPort === "ours";
 
 // Whether to run the command now. Never two at once. Never with remote mode off: a chart on this
 // machine has its own Updates panel. Unasked, not while the app still holds a chart of its own
-// either (remote mode turned on, and this machine's chart up until the app starts again): that
-// chart's Updates is still the way. `last` is when the last look began, null when there's been none.
-export function looksNow(s: { why: Why; remote: boolean; ownChart: boolean; running: boolean; last: number | null; now: number }): boolean {
+// either (ownChartHere: remote mode turned on, and this machine's chart up until the app starts
+// again, or still up from before the app was opened): that chart's Updates is still the way.
+// `last` is when the last look began, null when there's been none; `misses`, how many looks in a
+// row got no answer (waitAfter).
+export function looksNow(s: { why: Why; remote: boolean; ownChart: boolean; running: boolean; last: number | null; misses: number; now: number }): boolean {
   if (s.running || !s.remote) return false;
   if (s.why === "hand") return true;
   if (s.ownChart) return false;
-  if (s.why === "tick") return s.last === null || s.now - s.last >= LOOK_EVERY;
+  if (s.why === "tick") return s.last === null || s.now - s.last >= waitAfter(s.misses);
   return true;
 }
 
@@ -44,7 +60,7 @@ export function looksNow(s: { why: Why; remote: boolean; ownChart: boolean; runn
 // say where the app doesn't catch up unasked: remote mode on with its own chart still up.
 export function onlyLooksNow(s: Parameters<typeof looksNow>[0]): boolean {
   if (s.running || !s.remote || !s.ownChart || s.why === "hand") return false;
-  return s.why !== "tick" || s.last === null || s.now - s.last >= LOOK_EVERY;
+  return s.why !== "tick" || s.last === null || s.now - s.last >= waitAfter(s.misses);
 }
 
 // ---------- What's run ----------
@@ -117,6 +133,17 @@ export function readAnswer(run: { out: string; code: number | null; err?: string
   return { kind: "broken", why: said ? `${how}:\n${said}` : `${how}.` };
 }
 
+// Whether the look got an answer from the remote: where main stands against it. Not when the
+// remote couldn't be reached, when an update had the checkout (nothing was asked), or when the
+// command didn't run to its end. Those are tried again sooner (waitAfter).
+export function gotAnswer(o: Outcome): boolean {
+  if (o.kind === "broken") return false;
+  const reason = o.r.refused?.reason;
+  return o.r.ok || (reason !== "fetch-failed" && reason !== "update-under-way");
+}
+// Said under such an outcome, so the box and the log say when the next try is.
+export const TRIED_AGAIN = "It's tried again within minutes, and then less often for as long as this lasts.";
+
 // Whether the checkout's own files changed, so the shell may be behind it now. Another worktree's
 // files changing (main checked out there) is nothing to the shell here.
 export const filesMoved = (o: Outcome): boolean => o.kind === "answered" && o.r.changed === "files" && !o.r.worktree;
@@ -139,7 +166,7 @@ const HEADLINE: Record<Reason | "unknown", string> = {
 // What to say under the headline when the command gave no reason of its own.
 const FALLBACK: Record<Reason | "unknown", string> = {
   "no-upstream": "There's nowhere to catch main up from.",
-  "fetch-failed": "Nothing was moved. It's tried again tomorrow, or from this menu.",
+  "fetch-failed": "Nothing was moved.",
   "diverged": "It can't just move forward. Sort that out in a terminal first.",
   "update-under-way": "Wait for it to finish, then catch up again.",
   "work-going": "Nothing was moved while it's going.",
@@ -160,11 +187,11 @@ export function mergedLine(r: Pick<CaughtUp, "branch">): string {
 
 // What happened, for the box: a line and what's under it.
 export function boxOf(o: Outcome): { message: string; detail: string } {
-  if (o.kind === "broken") return { message: "The catch-up didn't run to its end", detail: o.why };
+  if (o.kind === "broken") return { message: "The catch-up didn't run to its end", detail: `${o.why}\n\n${TRIED_AGAIN}` };
   const { r } = o;
   if (!r.ok) {
     const reason = r.refused?.reason ?? "unknown";
-    return { message: HEADLINE[reason], detail: inTerminal(r.refused?.why || FALLBACK[reason]) };
+    return { message: HEADLINE[reason], detail: `${inTerminal(r.refused?.why || FALLBACK[reason])}${gotAnswer(o) ? "" : `\n\n${TRIED_AGAIN}`}` };
   }
   const from = r.upstream || "its upstream";
   const merged = r.merged ? `\n\n${mergedLine(r)}` : "";
@@ -181,8 +208,8 @@ const WHEN: Record<Why, string> = { start: "as the app started", "turned-on": "a
 export function logOf(o: Outcome, why: Why): string {
   const box = boxOf(o);
   const head = `Catching up the checkout (${WHEN[why]}): ${box.message}.`;
-  if (o.kind === "broken") return `${head}\n${o.why}`;
-  const under = o.r.ok ? [...o.r.did, ...(o.r.merged && !o.r.did.some((d) => d.includes(SWITCH_COMMAND)) ? [mergedLine(o.r)] : [])] : [o.r.refused?.why || FALLBACK[o.r.refused?.reason ?? "unknown"]];
+  if (o.kind === "broken") return `${head}\n${o.why}\n${TRIED_AGAIN}`;
+  const under = o.r.ok ? [...o.r.did, ...(o.r.merged && !o.r.did.some((d) => d.includes(SWITCH_COMMAND)) ? [mergedLine(o.r)] : [])] : [o.r.refused?.why || FALLBACK[o.r.refused?.reason ?? "unknown"], ...(gotAnswer(o) ? [] : [TRIED_AGAIN])];
   return [head, ...under].join("\n");
 }
 

@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { boxOf, catchUpArgs, checkedAt, filesMoved, logOf, lookedLine, LOOK_EVERY, looksNow, mergedLine, onlyLooksNow, readAnswer, statusLine, REASONS, SCRIPT, shellPlan, SWITCH_COMMAND, TICK_EVERY, type Outcome } from "./catchup.ts";
+import { boxOf, catchUpArgs, checkedAt, filesMoved, gotAnswer, logOf, ownChartHere, RETRY_CAP, TRIED_AGAIN, waitAfter, lookedLine, LOOK_EVERY, looksNow, mergedLine, onlyLooksNow, readAnswer, statusLine, REASONS, SCRIPT, shellPlan, SWITCH_COMMAND, TICK_EVERY, type Outcome } from "./catchup.ts";
 
 const T0 = Date.UTC(2026, 11, 26, 9);
-const state = { why: "tick" as const, remote: true, ownChart: false, running: false, last: T0, now: T0 };
+const state = { why: "tick" as const, remote: true, ownChart: false, running: false, last: T0, misses: 0, now: T0 };
 const answer = (over: Record<string, unknown> = {}) => ({ ok: true, dryRun: false, branch: "main", upstream: "origin/main", behind: 0, ahead: 0, moved: 0, changed: "nothing", switched: false, merged: false, did: ["main is up to date with origin/main."], ...over });
 const printed = (over?: Parameters<typeof answer>[0]) => readAnswer({ out: `${JSON.stringify(answer(over))}\n`, code: 0 });
 const answered = (o: Outcome) => { assert.equal(o.kind, "answered"); return (o as Extract<Outcome, { kind: "answered" }>).r; };
@@ -124,7 +124,7 @@ test("each refusal has its own line, with the command's reason under it", () => 
   const lines = new Set<string>();
   for (const reason of REASONS) {
     const box = boxOf(printed({ ok: false, refused: { reason, why: `Why (${reason}).` } }));
-    assert.equal(box.detail, `Why (${reason}).`);
+    assert.equal(box.detail.split("\n")[0], `Why (${reason}).`);
     lines.add(box.message);
     // With no reason given there's still something under it.
     assert.ok(boxOf(printed({ ok: false, refused: { reason, why: "" } })).detail.length > 10, reason);
@@ -139,7 +139,7 @@ test("each refusal has its own line, with the command's reason under it", () => 
 test("the log: when it looked, what came of it, and what the command said it did", () => {
   const moved = logOf(printed({ moved: 3, changed: "ref", branch: "claude/x", did: ["Moved main forward 3 commits, to origin/main. Only the ref moved."] }), "start");
   assert.equal(moved, "Catching up the checkout (as the app started): Main moved forward 3 commits.\nMoved main forward 3 commits, to origin/main. Only the ref moved.");
-  assert.match(logOf(printed({ ok: false, refused: { reason: "fetch-failed", why: "Couldn't reach origin/main: no network." } }), "hand"), /\(from the menu\): The remote couldn't be reached\.\nCouldn't reach origin\/main: no network\./);
+  assert.match(logOf(printed({ ok: false, refused: { reason: "fetch-failed", why: "Couldn't reach origin/main: no network." } }), "hand"), /\(from the menu\): The remote couldn't be reached\.\nCouldn't reach origin\/main: no network\.\nIt's tried again within minutes/);
   assert.match(logOf(readAnswer({ out: "", code: 1, err: "boom" }), "tick"), /\(a day on\): The catch-up didn't run to its end\.\nIt stopped with 1 and no answer:\nboom/);
 });
 
@@ -191,4 +191,42 @@ test("when it was checked: the clock today, and the date before it, month first,
   assert.equal(checkedAt(at, at + 3_600_000), "09:05");
   assert.equal(checkedAt(at, new Date(2026, 11, 27, 8, 0).getTime()), "12/26 09:05");
   assert.equal(lookedLine({ outcome: printed({ dryRun: true, behind: 3 }), at }, "start", at), "Looked at the checkout (as the app started), moving nothing. This checkout: 3 commits behind main, checked 09:05.");
+});
+
+test("this checkout's own chart on the port counts as the app's own, held or not: in remote mode it's waited out, never taken over", () => {
+  assert.equal(ownChartHere({ held: false, onPort: "ours" }), true);
+  assert.equal(ownChartHere({ held: true, onPort: "nothing" }), true);
+  // Another machine's through the tunnel, one that doesn't say, a tunnel with nothing behind it, nothing at all.
+  for (const onPort of ["theirs", "unknown", "mute", "nothing"] as const) assert.equal(ownChartHere({ held: false, onPort }), false, onPort);
+  // The app opened in remote mode with this machine's chart still up from before: it only looks, at start and a day on.
+  const own = ownChartHere({ held: false, onPort: "ours" });
+  for (const why of ["start", "tick"] as const) {
+    assert.equal(looksNow({ ...state, why, ownChart: own, last: null }), false, why);
+    assert.equal(onlyLooksNow({ ...state, why, ownChart: own, last: null }), true, why);
+  }
+});
+
+test("a look that got no answer from the remote is tried again sooner, less often each time, and daily again once one does", () => {
+  assert.equal(gotAnswer(printed()), true);
+  assert.equal(gotAnswer(printed({ ok: false, refused: { reason: "work-going", why: "x" } })), true);
+  assert.equal(gotAnswer(printed({ ok: false, refused: { reason: "diverged", why: "x" } })), true);
+  assert.equal(gotAnswer(printed({ ok: false, refused: { reason: "fetch-failed", why: "x" } })), false);
+  assert.equal(gotAnswer(printed({ ok: false, refused: { reason: "update-under-way", why: "x" } })), false);
+  assert.equal(gotAnswer(readAnswer({ out: "", code: 1 })), false);
+
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 40].map(waitAfter), [LOOK_EVERY, TICK_EVERY, 2 * TICK_EVERY, 4 * TICK_EVERY, 8 * TICK_EVERY, RETRY_CAP, RETRY_CAP, RETRY_CAP]);
+  // Opened before the network was up: the next tick tries again, where a look that answered waits a day.
+  assert.equal(looksNow({ ...state, misses: 1, now: T0 + TICK_EVERY }), true);
+  assert.equal(looksNow({ ...state, misses: 0, now: T0 + TICK_EVERY }), false);
+  assert.equal(onlyLooksNow({ ...state, ownChart: true, misses: 1, now: T0 + TICK_EVERY }), true);
+  // Offline all day: a handful of tries, not one every tick.
+  let last = T0, misses = 1, tries = 0;
+  for (let now = T0 + TICK_EVERY; now <= T0 + LOOK_EVERY; now += TICK_EVERY) if (looksNow({ ...state, last, misses, now })) { tries++; misses++; last = now; }
+  assert.equal(tries, 9);
+  // The words say so, where they used to say tomorrow.
+  for (const o of [printed({ ok: false, refused: { reason: "fetch-failed", why: "Couldn't reach origin/main: no network." } }), readAnswer({ out: "", code: 1 })]) {
+    assert.ok(boxOf(o).detail.endsWith(TRIED_AGAIN));
+    assert.equal(/tomorrow/.test(boxOf(o).detail + logOf(o, "start")), false);
+  }
+  assert.equal(boxOf(printed({ ok: false, refused: { reason: "diverged", why: "x" } })).detail, "x");
 });
