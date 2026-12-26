@@ -500,6 +500,10 @@ test("in LAN mode, the chart wants the same key from another machine, and Enter 
     }
     const pulled = await call(url, "/api/branches/pull", { ...withKey, body: { branch: "claude/x" } });
     assert.equal(pulled.status, 403);
+    // Nor is a branch's worktree taken away from the network.
+    const dropped = await call(url, "/api/branches/drop", { ...withKey, body: { branch: "claude/x" } });
+    assert.equal(dropped.status, 403);
+    assert.match(dropped.json.error, /removed only from this machine/);
     // Here, without the box: said what to tick.
     const unticked = await call(url, "/api/launch", { headers: { "x-hub-token": chartsKey }, body: { id: "work", branch: "claude/x" } });
     assert.equal(unticked.status, 400);
@@ -511,6 +515,11 @@ test("in LAN mode, the chart wants the same key from another machine, and Enter 
     // Back to this checkout's code needs no box, from anywhere.
     assert.equal((await call(url, "/api/launch", { headers: { "x-hub-token": chartsKey }, body: { id: "work", branch: null } })).status, 200);
     assert.equal((await call(url, "/api/branches/pull", { headers: { "x-hub-token": chartsKey }, body: { branch: "-x" } })).status, 400);
+    // Here, a worktree is taken away by its branch's name, as `npm run outpost -- drop` does it: what that refuses is said.
+    assert.equal((await call(url, "/api/branches/drop", { headers: { "x-hub-token": chartsKey }, body: { branch: "-x" } })).status, 400);
+    const none = await call(url, "/api/branches/drop", { headers: { "x-hub-token": chartsKey }, body: { branch: "claude/x" } });
+    assert.equal(none.status, 500);
+    assert.match(none.json.error, /There's no worktree for claude\/x here/);
   } finally {
     await hub.close();
     await work.close();
