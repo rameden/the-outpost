@@ -15,8 +15,7 @@ import { Bone, Skeleton } from "./Skeleton.tsx";
 import { cached, setCached } from "../services/cache.service.ts";
 import { api, errorText, storeGet, storeSet } from "../services/api.service.ts";
 import { sendOnce } from "../services/sendonce.service.ts";
-import { BUILT_IN, cClass, crewName, cx, nameNow, plural, takesQuests } from "../utils/format.ts";
-import { aboutTime, readEstimate, type TimeEstimate } from "../../../src/shared/forecast.ts";
+import { BUILT_IN, cClass, cx, nameNow, plural, takesQuests } from "../utils/format.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { CampState, TicketDetail, PendingAttachment, SendResult, TicketAttached } from "../types/camp.ts";
 import { linkAttachment, uploadFile } from "../services/upload.service.ts";
@@ -34,9 +33,6 @@ import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 export const WIZARD_STEPS = ["Ticket", "Details", "Where", "Who", "Start"] as const;
 // The camp's own seven, drawn with their own mark and colour; anyone added is "other" in a colour of their own.
 const CREW_SIX = new Set<string>(BUILT_IN);
-// The one crew member whose usual time the last step shows (forecast.service.ts, SHOWN_FOR): the
-// camp's backtest holds for their quests, and has too few of anyone else's to say.
-const TIMED = "artificer";
 type Criterion = { text: string; on: boolean };
 // What the details step shows: a Jira ticket's, or an Outpost ticket's made to look the same.
 type Detail = Pick<TicketDetail, "summary" | "description" | "criteria" | "type" | "status" | "priority" | "assignee" | "epic">;
@@ -167,23 +163,6 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
   const [reviewPick, setReviewPick] = useState<boolean | null>(null); // null: as the project and camp are set
   const review = reviewPick ?? reviewDefault;
   const member = S.characters.find((c) => c.id === who);
-
-  // What one of the Engineer's quests usually takes, by the quest log (GET /api/forecast: no model
-  // is asked). The last step shows it when the Engineer does the ticket, and when the lead does:
-  // there's no plan yet then, so it's said as each quest's time and never as the ticket's. Nobody
-  // else's is shown. With too little history, or no answer, there is nothing: Start never waits on it.
-  const timeFor = who === TIMED || who === "quartermaster" ? project : null;
-  const [usualTime, setUsualTime] = useState<{ project: string; estimate: TimeEstimate } | null>(null);
-  useEffect(() => {
-    if (step !== 4 || timeFor === null) return;
-    let gone = false;
-    api<{ estimate?: unknown }>(`/api/forecast?who=${TIMED}&project=${encodeURIComponent(timeFor)}`).then(
-      (r) => { const estimate = readEstimate(r?.estimate); if (!gone) setUsualTime(estimate ? { project: timeFor, estimate } : null); },
-      () => { if (!gone) setUsualTime(null); });
-    return () => { gone = true; };
-  }, [step, timeFor]);
-  const time = timeFor !== null && usualTime?.project === timeFor ? usualTime.estimate : null;
-  const timed = S.characters.find((c) => c.id === TIMED)?.name ?? crewName(TIMED);
 
   // ---------- 5: the brief ----------
   const drafted = ticket ? startBrief({ key: ticket.key, summary: detail?.summary ?? ticket.summary, criteria: criteria.filter((c) => c.on && c.text.trim()).map((c) => c.text.trim()) }, notes, ready.map((a) => a.name)) : "";
@@ -352,9 +331,6 @@ export function TicketWizard({ S, start, onClose, onStarted }: {
               ["Done means", included ? `${included} ${plural(included, "criterion").replace("criterions", "criteria")}` : `the ${w("crew")} says what it takes "done" to mean first`],
               ["Where", <>{chosen?.name ?? "General"}{inWorktree ? <> · a new worktree on <code>{branch}</code></> : editable.length ? " · your own checkout" : ""}{left.length ? ` · without ${left.join(", ")}` : ""}</>],
               ["Who", `${member?.name ?? who}${who === "quartermaster" ? (review ? ` · the ${nameNow("Warden")} reviews the changes before it reports` : " · no review before it reports") : ""}`],
-              time && [`Time per ${w("quest")}`, who === "quartermaster"
-                ? <>{aboutTime(time.seconds)} for each of the {timed}'s <span className="pc-meta">· not a time for the whole ticket: {member?.name ?? "the lead"} plans it first, and a plan can send several {w("quests")}</span></>
-                : <>{aboutTime(time.seconds)} <span className="pc-meta">· what the {timed}'s {w("quests")} usually take{time.from === "project" ? " in this project" : ""}, going by their last {time.quests}</span></>],
               mine && ["Ticket", "moves to In progress as the work starts, and to Done when its pull request merges"],
               !mine && ((write) => write?.on && write.moments?.start !== false && [TRACKERS[tracker].name as string, `a comment says work has started${write.startStatus ? `, and the ticket moves to ${write.startStatus}` : ""}`])(S.settings?.[TRACKERS[tracker].write]),
             ]).filter((x): x is [string, React.ReactNode] => !!x)} />

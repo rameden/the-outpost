@@ -1,13 +1,11 @@
 // What a plan will probably cost and how long it will probably take, worked out from the quest log:
 // for each step, what the crew member it names usually costs and takes, and for the plan a total.
 // No model is asked anything. scripts/forecast-backtest.ts says how good the numbers are on a real
-// log, and only what held up there is shown, in two places and as a time:
-//   - a ticket's Start step (GET /api/forecast, `memberUsual`): what one quest of the Engineer's
-//     usually takes, when the Engineer or the lead is picked. With the lead picked there is no plan
-//     yet, so it's said as that and never as the ticket's total.
-//   - a plan's approval card (`stepEstimates`, on the ask): a time on each step that is the
-//     Engineer's, and no total (a plan's time didn't hold up).
-// Nobody else's time is shown: only the Engineer has history enough for the backtest to say it holds.
+// log, and only what held up there is shown, in one place and as a time: a plan's approval card
+// (`stepEstimates`, on the ask) has a time on each step that is the Engineer's, and no total (a
+// plan's time didn't hold up). Nobody else's time is shown: only the Engineer has history enough
+// for the backtest to say it holds. A ticket's Start step shows none: the backtest scores what it
+// would (`starts`), and the runs a ticket began ran longer than that number.
 //
 // How the log is read:
 //   - A step is a dispatch, so only a crew member's dispatched quests count (kind "quest"), never a
@@ -518,7 +516,7 @@ export type BacktestReport = {
     // that never went or that has no time included (only changed, picked up, broken and not on the log left out).
     shown: Score;
   };
-  // What a ticket's Start step shows: one crew member's usual quest (the Engineer's, unless said)
+  // What a ticket's Start step would show (it shows no time; this is why): one crew member's usual quest (the Engineer's, unless said)
   // as it stood when an expedition began, beside what their first quest of it then took. Every
   // expedition with a quest of theirs is one, whatever started it: the log keeps no ticket.
   starts: {
@@ -855,7 +853,7 @@ export function forecast(plan: string | readonly PlanStepLine[], o: Own = {}): P
 }
 
 // ---------- What's shown ----------
-// The one crew member whose time is shown anywhere: the backtest holds for the Engineer's quests
+// The one crew member whose time is shown: the backtest holds for the Engineer's quests
 // and has too few of anyone else's to say.
 export const SHOWN_FOR = CREW.artificer.id;
 
@@ -864,12 +862,6 @@ export const SHOWN_FOR = CREW.artificer.id;
 // counted together as one, and the page says "in this project" of nothing there.
 const shownAs = (f: MemberForecast, project: string | undefined): TimeEstimate | undefined => (f.status !== "usual" ? undefined
   : { seconds: f.seconds, quests: f.quests, from: f.from === "project" && !!project && project !== "general" ? "project" : "all" });
-
-// What one quest of a crew member's usually takes, from this outpost's log, for a ticket's Start
-// step. Nothing for anyone but the Engineer, and nothing when there's too little history.
-export function memberUsual(who: string, o: Own = {}): TimeEstimate | undefined {
-  return who === SHOWN_FOR ? shownAs(memberForecast(ownPast(o), who, { project: o.project }), o.project) : undefined;
-}
 
 // The times a plan's approval card shows: one for each step that is the Engineer's and has
 // history enough, by its step number. No other step has one, and there is no total.

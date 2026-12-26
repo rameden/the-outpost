@@ -4,8 +4,8 @@
 // A middle and the range the middle half of the past ones fell in (forecast.service.ts, Usual).
 export type UsualRange = { mid: number; low: number; high: number };
 
-// What the page is given for one crew member's usual quest (GET /api/forecast), or for one step of
-// a plan (an ask's `estimates`): seconds, and how many past quests they're worked out from. A time
+// What the page is given for one step of a plan (an ask's `estimates`): the step's number, seconds,
+// and how many past quests they're worked out from. A time
 // only: no cost is shown yet, and when one is it comes second and says it's at API prices.
 export type TimeEstimate = {
   seconds: UsualRange;

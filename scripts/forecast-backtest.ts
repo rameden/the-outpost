@@ -21,8 +21,8 @@
 // other it scores who a step is for, and a plan's time by its own (after) markers. Only what the
 // feed still holds: the older half of a long one is in camp/archive/feed, which this doesn't read.
 //
-// A ticket's Start step shows one number before anything has run: the Engineer's usual quest. It
-// is scored beside the Engineer's first quest of every expedition, and apart for the expeditions a
+// A ticket's Start step could show one number before anything has run: the Engineer's usual quest
+// (it shows none: this score is why). It is scored beside the Engineer's first quest of every expedition, and apart for the expeditions a
 // ticket started and for those that opened a conversation. Which those are comes from the
 // conversations' turns (threads.jsonl): of each turn only its run, its conversation and whether
 // what was asked is a ticket's brief are kept, and none of its words.

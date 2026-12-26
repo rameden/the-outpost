@@ -6,7 +6,7 @@ import { appendFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("forecast");
-const { AT_API_PRICES, HOLDS, LAST_QUESTS, MIN_QUESTS, RANGE, WHO_HOLDS, backtest, boardOf, feedRuns, forecast, forecastLine, formatBacktest, holds, memberForecast, memberUsual, namedIn, pastQuests, planForecast, SHOWN_FOR, stepEstimates, stepMember, usual, verdict, whoVerdict } = await import("./forecast.service.ts");
+const { AT_API_PRICES, HOLDS, LAST_QUESTS, MIN_QUESTS, RANGE, WHO_HOLDS, backtest, boardOf, feedRuns, forecast, forecastLine, formatBacktest, holds, memberForecast, namedIn, pastQuests, planForecast, SHOWN_FOR, stepEstimates, stepMember, usual, verdict, whoVerdict } = await import("./forecast.service.ts");
 const { planSteps } = await import("./plans.service.ts");
 const { handleIn } = await import("../crew/badgecount.service.ts");
 const { setPack } = await import("../crew/crew.service.ts");
@@ -588,20 +588,15 @@ test("the Start step's number is from what had ended when the expedition began, 
 });
 
 // ---------- What's shown ----------
-test("what's shown: the Engineer's usual quest, and a time on the Engineer's steps of a plan and no other", () => {
+test("what's shown: a time on the Engineer's steps of a plan and no other", () => {
   const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
   const entry = (more: Record<string, unknown> = {}) => ({ ...row(), task: "t", result: "r", model: "claude-opus-5-5", turns: 1, usage, costUsd: 0.5, usd: undefined, ...more });
   const all = [...Array.from({ length: 8 }, () => entry({ character: "Artificer", seconds: 120, project: "alpha" })), ...Array.from({ length: 8 }, () => entry())] as never[];
   const two = { mid: 120, low: 120, high: 120 };
   assert.equal(SHOWN_FOR, "artificer");
-  assert.deepEqual(memberUsual("artificer", { project: "alpha", all }), { seconds: two, quests: 8, from: "project" }, "a time and what it's from: no cost");
-  assert.deepEqual(memberUsual("artificer", { all }), { seconds: two, quests: 8, from: "all" }, "all of theirs when the project has too few");
-  assert.equal(memberUsual("scout", { all }), undefined, "nobody else's is shown, history or not");
-  assert.equal(memberUsual("quartermaster", { all }), undefined);
-  assert.equal(memberUsual("artificer", { all: all.slice(0, 7) }), undefined, "and nothing from too little history");
-
   const plan = "1. Scout maps the parser\n2. (after 1) Artificer builds the fix\n3. (after 2) Warden reads it\n4. (after 3) Artificer fixes what the Warden found";
   assert.deepEqual(stepEstimates(plan, { project: "alpha", all }), [{ n: 2, seconds: two, quests: 8, from: "project" }, { n: 4, seconds: two, quests: 8, from: "project" }], "the Scout has history too, and no time");
+  assert.deepEqual(stepEstimates(plan, { all }).map((e) => e.from), ["all", "all"], "all of theirs when no project is named");
   assert.deepEqual(stepEstimates(planSteps(plan), { all: all.slice(0, 7) }), [], "too little history: no step has one");
   assert.deepEqual(stepEstimates("1. Scout maps it\n2. Scribe writes it up", { all }), []);
   setPack("starship");
