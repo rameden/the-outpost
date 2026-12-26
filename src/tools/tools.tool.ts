@@ -740,8 +740,12 @@ function sandboxUnreadable(self?: string): string[] {
   if (run) hidden.push(...list(procs).filter((name) => name !== procsRunFolder(run)).map((name) => resolve(procs, name)));
   // (The notes kept across projects, when they're held from this run's provider: the ones there now.)
   if (notesHeldFrom()) hidden.push(resolve(camp, campDir("wiki")), ...list(resolve(camp, CAMP)).filter((name) => sharedNote([CAMP, name])).map((name) => resolve(camp, CAMP, name)));
-  // (And the tool output other runs set aside, which may hold them: all there but this run's own.)
-  if (notesHeldFrom()) hidden.push(...list(resolve(camp, campDir("spill"))).filter((name) => !spilledHere(name)).map((name) => resolve(camp, campDir("spill"), name)));
+  // (And the tool output other runs set aside, which may hold them: the folder, until this run has
+  // set some aside itself, and from then on all that's there but its own.)
+  if (notesHeldFrom()) {
+    const spill = resolve(camp, campDir("spill")), there = list(spill);
+    hidden.push(...(there.some(spilledHere) ? there.filter((name) => !spilledHere(name)).map((name) => resolve(spill, name)) : [spill]));
+  }
   const agents = resolve(camp, agentsDir());
   if (!self || !list(agents).includes(self)) return [...hidden, agents];
   if (notesHeldFrom()) hidden.push(...list(resolve(agents, self)).filter((area) => sharedNote([CAMP, "agents", self, area], self)).map((area) => resolve(agents, self, area)));

@@ -181,6 +181,7 @@ test("held: long tool output another run set aside goes with the notes, and the 
   // Held: the file tools and a sandboxed command have only what this run set aside itself.
   let mine = "";
   await withNotes({ from: "Groq" }, async () => {
+    assert.ok(hidden().includes("camp/spill"), "with nothing of its own there, the whole folder is hidden from its commands");
     mine = spilled(spillOutput(big, "scribe"));
     await assert.rejects(async () => read.run!({ path: earlier } as any), /set aside by another run, which may hold notes kept across projects, and those aren't sent to Groq/);
     assert.match(String(await read.run!({ path: mine, ...middle } as any)), /OWNMARK/);
@@ -190,7 +191,7 @@ test("held: long tool output another run set aside goes with the notes, and the 
   // Another run they're held from starts with none of its own.
   await withNotes({ from: "Groq" }, async () => {
     await assert.rejects(async () => read.run!({ path: mine } as any), /set aside by another run/);
-    assert.ok(hidden().includes(mine) && hidden().includes(earlier));
+    assert.ok(hidden().includes("camp/spill"));
   });
 
   // In a run on the provider: its own long output and then the earlier run's, asked for with read_file.
