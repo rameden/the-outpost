@@ -2,10 +2,11 @@
 // reason it isn't moved. (Against real git: tests/integration/catch-up.test.ts.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { catchUp, worktreeOf } from "./catchup.service.ts";
+import { catchUp, mayBeOurs, workHere, worktreeOf } from "./catchup.service.ts";
+import { QUEUE_PATH } from "../../stores/queuefile.store.ts";
 import type { Run } from "./update.service.ts";
 import type { Going } from "../../shared/going.ts";
 
@@ -17,6 +18,10 @@ type World = {
   elsewhere?: boolean;       // main is checked out in OTHER
   dirty?: ("here" | "other")[]; // the folders with an uncommitted edit
   noUpstream?: boolean; fetchFails?: boolean;
+  offlineOnceSwitched?: boolean; // the fetch fails from the checkout of main on
+  npmFails?: boolean;
+  noStatus?: ("here" | "other")[]; // the folders git status can't run in
+  prunable?: boolean;        // OTHER's folder is gone, and git still lists it
   tracks?: string;           // the branch's own upstream, when it was pushed
   gone?: boolean;            // and that's no longer on the remote
   inMain?: boolean;          // HEAD is in origin/main
@@ -33,18 +38,22 @@ function world(w: World) {
   const forward = () => { main = "new"; w.behind = 0; return yes(); };
   const runIn = (dir: string): Run => (cmd, args) => {
     const a = args.join(" "), on = dir === root ? w.branch : "main";
-    if (cmd !== "git") { ran.push(`${dir === root ? "" : "(other) "}${cmd === process.execPath ? "node" : cmd} ${a}`); return yes(); }
-    if (/^(merge |fetch .*:|checkout)/.test(a)) ran.push(`${dir === root ? "" : "(other) "}git ${a}`);
+    if (cmd !== "git") { ran.push(`${dir === root ? "" : "(other) "}${cmd === process.execPath ? "node" : cmd} ${a}`); return cmd === "npm" && w.npmFails ? no("npm ERR! network") : yes(); }
+    if (/^(merge |fetch .*:|checkout|update-ref)/.test(a)) ran.push(`${dir === root ? "" : "(other) "}git ${a}`);
     if (a.startsWith("symbolic-ref")) return on ? yes(on) : no();
+    if (a === "rev-parse refs/heads/main") return yes(main);
+    if (a === "rev-parse origin/main") return yes("new");
+    if (a.startsWith("update-ref ")) return forward();
     if (a === "rev-parse --short=12 HEAD" || a === "rev-parse HEAD") return yes(on === "main" ? main : "feature");
     if (a.endsWith("main@{upstream}")) return w.noUpstream ? no("fatal: no upstream configured for branch 'main'") : yes("origin/main");
     if (a === "fetch --quiet --no-tags origin main") return w.fetchFails ? no("fatal: unable to access 'origin': Could not resolve host") : yes();
     if (a.startsWith("rev-list")) return yes(`${w.ahead}\t${w.behind}`);
     if (a.startsWith("log ")) return yes();
-    if (a === "worktree list --porcelain") return yes(`worktree ${root}\nHEAD 1\n${w.branch ? `branch refs/heads/${w.branch}` : "detached"}\n${w.elsewhere ? `\nworktree ${OTHER}\nHEAD 2\nbranch refs/heads/main\n` : ""}`);
+    if (a === "worktree list --porcelain") return yes(`worktree ${root}\nHEAD 1\n${w.branch ? `branch refs/heads/${w.branch}` : "detached"}\n${w.elsewhere ? `\nworktree ${OTHER}\nHEAD 2\nbranch refs/heads/main\n${w.prunable ? "prunable gitdir file points to non-existent location\n" : ""}` : ""}`);
+    if (a.startsWith("status --porcelain") && w.noStatus?.includes(dir === root ? "here" : "other")) return no("fatal: cannot change to the folder: No such file or directory");
     if (a.startsWith("status --porcelain")) return yes(w.dirty?.includes(dir === root ? "here" : "other") ? " M src/a.ts" : "");
     if (a === "merge --ff-only --quiet origin/main" || a === "fetch --quiet --no-tags origin main:main") return forward();
-    if (a === "checkout --quiet main") { w.branch = "main"; return yes(); }
+    if (a === "checkout --quiet main") { w.branch = "main"; if (w.offlineOnceSwitched) w.fetchFails = true; return yes(); }
     if (a.startsWith("diff --name-only")) return yes((w.changed ?? []).join("\0"));
     if (a.startsWith("config --get branch.") && a.endsWith(".remote")) return w.tracks ? yes("origin") : no();
     if (a.startsWith("config --get branch.") && a.endsWith(".merge")) return w.tracks ? yes(`refs/heads/${w.tracks}`) : no();
@@ -55,7 +64,7 @@ function world(w: World) {
   const asked: string[] = [];
   const work = (dir: string) => { asked.push(dir); return w.going ?? []; };
   const go = (o: { switch?: boolean; dryRun?: boolean; anyway?: boolean } = {}) => catchUp({ root, runIn, work, ...o });
-  return { root, ran, asked, go };
+  return { root, ran, asked, go, set: (more: Partial<World>) => Object.assign(w, more) };
 }
 
 test("on main and behind, it's an update: main moves forward and packages are installed when they changed", async () => {
@@ -203,9 +212,84 @@ test("--switch is refused with uncommitted edits, with work going, or with main 
   assert.deepEqual([...busy.ran, ...twice.ran, ...adrift.ran, ...dirty.ran], []);
 });
 
+test("--switch with no network once main is checked out still installs what changed", async () => {
+  const w = world({ branch: "feature", behind: 1, ahead: 0, offlineOnceSwitched: true, changed: ["package-lock.json"] });
+  const r = await w.go({ switch: true });
+  assert.deepEqual([r.ok, r.switched], [true, true]);
+  assert.deepEqual(w.ran.slice(-2), ["git checkout --quiet main", "npm install --no-audit --no-fund"]);
+  assert.equal(existsSync(join(w.root, "camp", ".update-unfinished.json")), false);
+});
+
+test("a --switch whose install fails is finished by the next catch-up, with no network too", async () => {
+  const w = world({ branch: "feature", behind: 1, ahead: 0, offlineOnceSwitched: true, npmFails: true, changed: ["package-lock.json"] });
+  const r = await w.go({ switch: true });
+  assert.deepEqual([r.ok, r.switched, r.refused?.reason], [false, true, "failed"]);
+  assert.match(r.refused!.why, /npm install failed/);
+  assert.equal(existsSync(join(w.root, "camp", ".update-unfinished.json")), true, "what's left is on record");
+
+  w.set({ npmFails: false });
+  w.ran.length = 0;
+  const again = await w.go();
+  assert.equal(again.ok, true);
+  assert.deepEqual(w.ran, ["npm install --no-audit --no-fund"]);
+  assert.equal(existsSync(join(w.root, "camp", ".update-unfinished.json")), false);
+});
+
+test("a --switch that changes nothing to install says so and leaves no note", async () => {
+  const same = world({ branch: "feature", behind: 0, ahead: 0 });
+  const r = await same.go({ switch: true });
+  assert.deepEqual([r.ok, r.switched], [true, true]);
+  assert.ok(r.did.includes("Nothing to install or build."));
+  assert.equal(existsSync(join(same.root, "camp", ".update-unfinished.json")), false);
+});
+
+test("a worktree whose folder is gone isn't where main is: only the ref moves", async () => {
+  const w = world({ branch: "feature", behind: 2, ahead: 0, elsewhere: true, prunable: true, noStatus: ["other"] });
+  const r = await w.go();
+  assert.deepEqual([r.ok, r.moved, r.changed, r.worktree], [true, 2, "ref", undefined]);
+  assert.deepEqual(w.ran, ["git update-ref -m catch-up: fast-forward to origin/main refs/heads/main new old"]);
+});
+
+test("a git status that fails isn't read as uncommitted edits", async () => {
+  const w = world({ branch: "feature", behind: 2, ahead: 0, elsewhere: true, noStatus: ["other"] });
+  const r = await w.go();
+  assert.deepEqual([r.ok, r.refused?.reason], [false, "failed"]);
+  assert.match(r.refused!.why, /git couldn't say whether anything is uncommitted.*No such file/);
+  const here = await world({ branch: "feature", behind: 2, ahead: 0, noStatus: ["here"] }).go({ switch: true });
+  assert.deepEqual([here.ok, here.refused?.reason], [false, "failed"]);
+});
+
+test("a port another program answers on isn't an outpost with work going", async () => {
+  // An outpost that was killed with a run in its queue: no claim, and in remote mode a tunnel on its port.
+  const dir = mkdtempSync(join(tmpdir(), "outpost-catchup-queue-"));
+  mkdirSync(join(dir, "camp"), { recursive: true });
+  writeFileSync(join(dir, QUEUE_PATH), JSON.stringify({ running: [{ id: "r1" }], queued: [] }));
+  const places = [{ name: "Lab", dir, port: 4750 }];
+  const up = () => Promise.resolve(true);
+  const tunnel = { processes: new Map([[900, "ssh -N -L 4750:127.0.0.1:4750 op-nuc"]]), listeners: new Map([[4750, [900]]]) };
+  assert.deepEqual(await workHere(places, up, () => tunnel), []);
+  const server = { processes: new Map([[901, "node --import tsx src/server.ts"]]), listeners: new Map([[4750, [901]]]) };
+  assert.deepEqual(await workHere(places, up, () => server), [{ name: "Lab", running: 0, queued: 0, unsure: true }]);
+  assert.deepEqual(await workHere(places, up, () => ({ processes: new Map(), listeners: null })), [{ name: "Lab", running: 0, queued: 0, unsure: true }], "nothing here can say who listens");
+  assert.deepEqual(await workHere(places, () => Promise.resolve(false), () => { throw new Error("not looked at"); }), []);
+});
+
+test("mayBeOurs goes by who listens on the port", () => {
+  const processes = new Map([[1, "ssh -N -L 4750:127.0.0.1:4750 nuc"], [2, "/usr/local/bin/node dist/server.js"]]);
+  assert.equal(mayBeOurs(4750, { processes, listeners: new Map([[4750, [1]]]) }), false);
+  assert.equal(mayBeOurs(4750, { processes, listeners: new Map([[4750, [1, 2]]]) }), true);
+  assert.equal(mayBeOurs(4750, { processes, listeners: new Map([[4750, [3]]]) }), true, "a listener whose command isn't known");
+  assert.equal(mayBeOurs(4750, { processes, listeners: new Map() }), true, "it answers, and no listener of this user's is seen");
+  assert.equal(mayBeOurs(4750, { processes, listeners: null }), true);
+});
+
 test("worktreeOf finds where a branch is checked out", () => {
   const list = "worktree /a\nHEAD 1\nbranch refs/heads/feature\n\nworktree /b c\nHEAD 2\nbranch refs/heads/main\n\nworktree /d\nHEAD 3\ndetached\n";
   assert.equal(worktreeOf(list, "main"), "/b c");
   assert.equal(worktreeOf(list, "mai"), "");
   assert.equal(worktreeOf(list, "other"), "");
+  const gone = "worktree /gone\nHEAD 2\nbranch refs/heads/main\nprunable gitdir file points to non-existent location\n";
+  assert.equal(worktreeOf(gone, "main"), "");
+  assert.equal(worktreeOf(gone, "main", true), "/gone");
+  assert.equal(worktreeOf(list, "main", true), "");
 });
