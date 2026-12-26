@@ -382,3 +382,190 @@ test("a run that picks nothing up never writes over, or removes, a transcript it
   assert.equal(s5.path, s4.path);
   s5.finish();
 });
+
+// ---------- A message's text is kept while the message says the same (fix 10 of 12/25/2026) ----------
+// A save used to turn every message into text again, pictures and all, on the server's one thread.
+
+// The save as it was before any text was kept, and what it would have left in the file, save by
+// save: every message turned into text at every save, and a line or the whole file chosen from those.
+type Saving = Parameters<Store["save"]>[0];
+function asBefore(run: string, agent: string) {
+  let last: { texts: string[]; authors: (string | null)[]; counts: Map<string, number> } | null = null;
+  let file = "";
+  const line = (at: number, now: { model: string; turn: number; savedAt: number; on?: string[] }, texts: string[], authors: (string | null)[], ops: [string, number][]) =>
+    `{"at":${at},"model":${JSON.stringify(now.model)},"turn":${JSON.stringify(now.turn)},"savedAt":${now.savedAt},${now.on ? `"on":${JSON.stringify(now.on)},` : ""}"authors":${JSON.stringify(authors)},"ops":${JSON.stringify(ops)},"messages":[${texts.join(",")}]}\n`;
+  return (s: Saving): string => {
+    const texts = s.messages.map((m) => JSON.stringify(m));
+    const authors = s.messages.map((m) => s.authorOf(m) ?? null);
+    const now = { model: s.model, turn: s.turn, savedAt: Date.now(), ...(s.on ? { on: s.on } : {}) };
+    const head = '{"v":2,' + JSON.stringify({ run, agent }).slice(1);
+    const was = last;
+    let same = 0;
+    if (was) while (same < was.texts.length && same < texts.length && was.texts[same] === texts[same] && was.authors[same] === authors[same]) same++;
+    const addable = !!was && same >= was.texts.length - 1 && s.ops.filter(([k]) => was.counts.has(k)).length === was.counts.size;
+    file = addable ? file + line(same, now, texts.slice(same), authors.slice(same), s.ops.filter(([k, n]) => was!.counts.get(k) !== n)) : `${head}\n${line(0, now, texts, authors, s.ops)}`;
+    last = { texts, authors, counts: new Map(s.ops) };
+    return file;
+  };
+}
+// Stand-ins for what a run reads: a picture or a PDF as base64 (never the same one twice), and the calls around them.
+let stamp = 0;
+const base64 = (chars: number) => { const seed = `${(++stamp).toString(36)}/`; return (seed + "iVBORw0KGgoAAAANSUhEUgAA+/".repeat(Math.ceil(chars / 26))).slice(0, chars); };
+const picture = (chars: number) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: base64(chars) } });
+const pdf = (chars: number) => ({ type: "document", source: { type: "base64", media_type: "application/pdf", data: base64(chars) }, title: "a.pdf" });
+const call = (id: string, input: unknown = { command: "ls" }): M => ({ role: "assistant", content: [{ type: "text", text: "Looking." }, { type: "tool_use", id, name: "bash", input }] });
+const result = (id: string, content: unknown): M => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] });
+const MARK = "outpost-long-string-left-out"; // what the store puts where a long string was, when it reads what a message says (runstore.store.ts)
+
+test("fix 10: a save turns into text only what is new, not every picture the transcript already holds", async (t) => {
+  const s = new RunStore("t-kept", "scout", "k1:-:scout:1");
+  const messages: M[] = upTo(40);
+  for (let i = 0; i < 6; i++) messages.push(call(`shot_${i}`, {}), result(`shot_${i}`, [picture(2_000_000)]));
+  // How much text JSON.stringify makes while a save is made.
+  const textMade = (f: () => void) => {
+    const real = JSON.stringify;
+    let made = 0;
+    JSON.stringify = ((...a: Parameters<typeof real>) => { const out = real(...a); made += out?.length ?? 0; return out; }) as typeof real;
+    try { f(); } finally { JSON.stringify = real; }
+    return made;
+  };
+  assert.ok(textMade(() => saveAt(s, messages, 1)) > 12_000_000, "the first save has it all to write");
+  messages.push(said(41));
+  const again = textMade(() => saveAt(s, messages, 2));
+  assert.ok(again < 100_000, `one short message more made ${again.toLocaleString()} characters of text: the six pictures were turned into text again`);
+  await runsSettled();
+  assert.deepEqual(savedRun(s.path)?.messages, messages);
+  // How long a save takes, the old way and now (said, not held to: the clock here is anyone's).
+  const old = asBefore("k1:-:scout:1", "scout");
+  const time = (f: () => void) => { const at = performance.now(); f(); return performance.now() - at; };
+  const middle = (ms: number[]) => ms.sort((a, b) => a - b)[ms.length >> 1];
+  const before: number[] = [], after: number[] = [];
+  for (let n = 3; n < 12; n++) {
+    messages.push(said(40 + n));
+    before.push(time(() => old({ model: "m", turn: n, messages, authorOf: () => undefined, ops: [] })));
+    after.push(time(() => saveAt(s, messages, n)));
+  }
+  t.diagnostic(`a save of a transcript with six 2 MB pictures: ${middle(before).toFixed(1)} ms before, ${middle(after).toFixed(2)} ms now (the middle of ${before.length} saves)`);
+  await runsSettled();
+  assert.deepEqual(savedRun(s.path)?.messages, messages);
+  s.finish();
+});
+
+test("fix 10: what a save writes is, byte for byte, what it wrote when every message was turned into text each time", async (t) => {
+  // (The old save and the new one are made at the same moment, so they stamp it the same. From the
+  // real time on: the store clears out files that are a week old by this clock.)
+  let clock = Date.now();
+  t.mock.method(Date, "now", () => clock);
+  let runs = 0;
+  // A run's saves, each set against the file the old save would have left.
+  const run = () => {
+    const id = `b${++runs}:-:scout:1`, s = new RunStore(`t-bytes-${runs}`, "scout", id), old = asBefore(id, "scout");
+    let turn = 0;
+    return { s, save: async (messages: M[], what: string, ops: [string, number][] = [["bash\nx", turn + 1]]) => {
+      clock += 1_000;
+      const saving: Saving = { model: "m", turn: ++turn, messages, authorOf: (m) => (m.role === "assistant" ? "model-a" : undefined), ops, on: ["model-a"] };
+      const expected = old(saving);
+      s.save(saving);
+      await runsSettled();
+      assert.ok(readFileSync(s.path, "utf8") === expected, `the file differs after: ${what}`);
+      assert.deepEqual(savedRun(s.path)?.messages, JSON.parse(JSON.stringify(messages)), `what reads back differs after: ${what}`);
+    } };
+  };
+
+  // Each way the loop, or anything else, can change what a saved message says.
+  const a = run();
+  // (Values of every kind JSON has a rule for, in a message with a long string and in one without.)
+  const odd = { n: 1.5, zero: -0, large: 1e21, small: 1e-7, none: null, yes: true, gone: undefined, list: [1, [2, {}], undefined, () => 1, "é\"\\\n\t\u0007"], "a \"key\" ☕": "\ud83d", when: new Date(0), deep: { a: { b: [] } } };
+  const m: M[] = [{ role: "user", content: "Look at these." }, call("c1", odd), result("c1", "a\nb \"quoted\" \\ \u2028 \ud800 ☕ ".repeat(300)), call("c2", { path: "/tmp/shot.png", note: "x".repeat(1_500), ...odd }),
+    result("c2", [{ type: "text", text: "Two pictures:" }, picture(40_000), picture(40_000)]), call("c3"), result("c3", [pdf(60_000)]), { role: "assistant", content: "Seen." }, { role: "user", content: "y".repeat(5_000) }];
+  await a.save(m, "the first save");
+  await a.save(m, "nothing new");
+  m.push(call("c4"));
+  await a.save(m, "a call added");
+  m.push(result("c4", [picture(30_000)]));
+  await a.save(m, "a picture added");
+  m[10].content = [...m[10].content, { type: "text", text: "carry on" }];
+  await a.save(m, "the last message added to where it stands");
+  m[10].content[0].content[0].source.data = base64(30_000);
+  await a.save(m, "the last message's picture become another of the same length");
+  m.push({ role: "assistant", content: "On it." });
+  await a.save(m, "a reply added");
+  m[4].content[0].content[1].source.data = base64(40_000);
+  await a.save(m, "an earlier picture become another of the same length, in place");
+  const pair = m[4].content[0].content;
+  [pair[1], pair[2]] = [pair[2], pair[1]];
+  await a.save(m, "two pictures changed places in one message");
+  pair[1].cache_control = { type: "ephemeral" };
+  await a.save(m, "a cache marker put on a picture");
+  delete pair[1].cache_control;
+  await a.save(m, "and taken off again");
+  pair[2] = { type: "text", text: "[This picture was too large to keep.]" };
+  await a.save(m, "a picture swapped for a line of text");
+  m[6].content[0].content[0].title = "b.pdf";
+  await a.save(m, "a PDF renamed in place");
+  m[6].content[0].content[0].source = { ...m[6].content[0].content[0].source, data: m[6].content[0].content[0].source.data.slice(0, -4) + "AAAA" };
+  await a.save(m, "a PDF's last few characters changed");
+  m[2].content[0].content = "[Old tool result cleared.]";
+  await a.save(m, "an old tool result cleared in place");
+  m[3].content[1].input.note = "z".repeat(1_500);
+  await a.save(m, "a call's long input changed in place");
+  m[8].content += "!";
+  await a.save(m, "a long message added to");
+  m[8] = { role: "user", content: m[8].content };
+  await a.save(m, "a message replaced by another that says the same");
+  m[6] = JSON.parse(JSON.stringify(m[6]));
+  await a.save(m, "a message with a PDF replaced by a copy of itself");
+  m[1] = call("c1", { command: "pwd" });
+  await a.save(m, "a message replaced by one that says something else");
+  m[4].content[0].content[1] = { ...pair[1] };
+  m[4].content[0].content[0].text = MARK;
+  await a.save(m, "a message that holds the store's own mark as a string");
+  m[4].content[0].content[1].source.data = base64(40_000);
+  await a.save(m, "and its picture changed, the mark still there");
+  m[4].content[0].content[0].text = `It said "${MARK}`;
+  m[4].content[0].content.push({ type: "text", text: MARK.repeat(60) });
+  await a.save(m, "the mark at the end of a string after a quote, and in a long string");
+  m[4].content[0].content[1].source.data = base64(40_000);
+  await a.save(m, "and its picture changed again");
+  // (Read with long strings left out, these two say the same: only the count of marks tells them apart.)
+  m[0].content = [{ type: "text", text: MARK }, { type: "text", text: "v".repeat(1_200) }];
+  await a.save(m, "the mark as one block's words, and a long string as the next's");
+  m[0].content.reverse();
+  await a.save(m, "and the two turned round");
+  m.splice(2, 4, { role: "assistant", content: "[summary of what was done]" });
+  await a.save(m, "the context made smaller");
+  m.push(call("c5"), result("c5", [picture(20_000), pdf(20_000)]));
+  await a.save(m, "added to after that", []);
+  m.pop();
+  await a.save(m, "a message taken off the end");
+  m.push({ role: "assistant", content: MARK });
+  await a.save(m, "a reply that is the mark and nothing else");
+  m.at(-1)!.content = [{ type: "text", text: MARK }, { type: "text", text: `"${MARK}"` }];
+  await a.save(m, "and changed where it stands");
+  a.s.finish();
+
+  // And changes nobody thought of: a few hundred made by chance (the same ones each time), a save after each.
+  let seed = 20261225;
+  const rnd = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
+  const block = () => [() => ({ type: "text", text: `t${rnd(1_000)}` }), () => ({ type: "text", text: "w".repeat(990 + rnd(20)) }), () => picture(1_000 + rnd(3_000)), () => pdf(1_000 + rnd(3_000)), () => ({ type: "text", text: MARK })][rnd(5)]();
+  const b = run();
+  const f: M[] = [{ role: "user", content: "Begin." }];
+  let ids = 0;
+  await b.save(f, "the first save");
+  for (let step = 0; step < 300; step++) {
+    const at = rnd(f.length), blocks = f[at].content, kind = rnd(12);
+    let what: string;
+    if (kind < 4 || f.length < 3) { const id = `f${++ids}`; f.push(call(id, { n: rnd(5) }), result(id, Array.from({ length: 1 + rnd(3) }, block))); what = "a call and its result added"; }
+    else if (typeof blocks === "string") { f[at].content = [{ type: "text", text: blocks }, block()]; what = "a message of words given a block"; }
+    else if (kind === 4) { blocks.push(block()); what = "a block added in place"; }
+    else if (kind === 5) { f[at].content = [...blocks, block()]; what = "a message's blocks replaced by more"; }
+    else if (kind === 6) { const inner = blocks[0]?.content; if (Array.isArray(inner)) inner[rnd(inner.length)] = block(); else blocks[0] = block(); what = "a block replaced in place"; }
+    else if (kind === 7) { const inner = blocks[0]?.content; const p = Array.isArray(inner) ? inner.find((x: any) => x.source) : undefined; if (p) p.source.data = base64(p.source.data.length); what = "a picture or PDF become another of the same length"; }
+    else if (kind === 8) { const inner = blocks[0]?.content; if (Array.isArray(inner)) inner.reverse(); what = "a result's blocks turned round"; }
+    else if (kind === 9) { f[at] = JSON.parse(JSON.stringify(f[at])); what = "a message replaced by a copy of itself"; }
+    else if (kind === 10) { f[at] = { role: f[at].role, content: `said again ${rnd(100)}` }; what = "a message replaced by other words"; }
+    else { const from = 1 + rnd(f.length - 2); f.splice(from, 1 + rnd(3), { role: "assistant", content: "[summary]" }); what = "the middle made smaller"; }
+    await b.save(f, `step ${step}: ${what}`, rnd(10) ? [["bash\nx", step]] : []);
+  }
+  b.s.finish();
+});

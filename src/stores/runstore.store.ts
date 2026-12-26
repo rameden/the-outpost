@@ -81,7 +81,8 @@ export class RunStore {
   private closed = false;
   // What this run's last save left the file holding: each message as its text in the file, who wrote
   // it, and the journal's counts. None before its first save, which writes the file whole.
-  private last: { texts: string[]; authors: (string | null)[]; counts: Map<string, number> } | null = null;
+  // (And what each message said then, shapeOf below: a message that still says it keeps that text.)
+  private last: { texts: string[]; shapes: (Shape | null)[]; authors: (string | null)[]; counts: Map<string, number> } | null = null;
   // continues: the run this one replies to, then the runs that one carried on when it broke off
   // (runchain.store.ts), nearest first (as for the journal).
   // work: what this run is for. Of the files those runs left it takes one saved for the same work,
@@ -130,25 +131,33 @@ export class RunStore {
   // After every turn. Never a reason for the run to fail. The messages and the journal's counts are
   // turned into text here and now, together, so each line on disk pairs the two as they were at
   // one moment; the write itself happens off the event loop (queueWrite, below).
-  // Every message is turned into text each time and set against the text it had at the last save:
+  // Every message is read each time and its text set against the text it had at the last save:
   // the loop changes messages where they stand (compaction, carrying on), so that they are the same
-  // objects says nothing. What is written is only what differs.
+  // objects says nothing. What is written is only what differs. A message that says what it said
+  // at the last save keeps the text it had then (shapeOf, below), so a picture isn't turned into
+  // text again at every save after the one that brought it.
   save(s: { model: string; turn: number; messages: Msg[]; authorOf: (m: Msg) => string | undefined; ops: [string, number][]; on?: string[] }) {
     if (this.closed) return;
     try {
-      const texts = s.messages.map((m) => JSON.stringify(m));
+      const was = this.last;
+      const shapes: (Shape | null)[] = [];
+      const texts = s.messages.map((m, i) => {
+        const shape = shapeOf(m);
+        if (shape && !shape.long.length) { shapes[i] = null; return shape.rest; } // nothing was left out: its shape is its text
+        shapes[i] = shape;
+        return sameShape(shape, was?.shapes[i]) ? was!.texts[i] : JSON.stringify(m);
+      });
       const authors = s.messages.map((m) => s.authorOf(m) ?? null);
       const now = { model: s.model, turn: s.turn, savedAt: Date.now(), ...(s.on ? { on: s.on } : {}) };
       const head = LINES + JSON.stringify({ run: this.run, agent: this.agent, ...(this.work ? { work: this.work.key, ...(this.work.brief ? { brief: this.work.brief } : {}) } : {}) }).slice(1);
       // This save as a whole file: what is written when a line won't do, and what a read gets while the write is on its way.
       const whole = () => `${head}\n${saveLine(0, now, texts, authors, s.ops)}`;
-      const was = this.last;
       let same = 0;
       if (was) while (same < was.texts.length && same < texts.length && was.texts[same] === texts[same] && was.authors[same] === authors[same]) same++;
       // (Every count the last save had is still there: one that's gone can't be said by adding a line.)
       const addable = !!was && same >= was.texts.length - 1 && s.ops.filter(([k]) => was.counts.has(k)).length === was.counts.size;
       queueWrite(this.path, addable ? saveLine(same, now, texts.slice(same), authors.slice(same), s.ops.filter(([k, n]) => was.counts.get(k) !== n)) : null, whole);
-      this.last = { texts, authors, counts: new Map(s.ops) };
+      this.last = { texts, shapes, authors, counts: new Map(s.ops) };
       sweep();
     } catch { /* the run goes on without a saved copy */ }
   }
@@ -177,6 +186,27 @@ export function forgetRuns(thread: string, expeditions: string[]) {
     try { rmSync(path, { force: true }); } catch { /* pruned later */ }
   }
 }
+
+// What a message says, read in a way that costs next to nothing however large its pictures are:
+// its text with every long string left out (a mark put where each was), and those strings
+// themselves, in order. Turning a megabyte of base64 into text is where a save's time went, and a
+// transcript keeps every picture it was shown. A string can't be changed where it stands, so two
+// messages with the same shape and the same long strings have the same text, letter for letter,
+// and the text made at the last save still stands. Anything else that changed, however deep and
+// wherever it stands, changes the shape, which is made afresh at every save.
+// A message with long strings that also holds the mark in a string of its own (there are then more
+// marks in the shape than long strings) has no shape: it is turned into text every time. One with
+// no long string has its whole text for a shape, and that is the text saved.
+const LONG = 1_000;
+const MARK = "outpost-long-string-left-out"; // (nothing in it that JSON writes another way)
+type Shape = { rest: string; long: string[] };
+function shapeOf(m: Msg): Shape | null {
+  const long: string[] = [];
+  const rest: string | undefined = JSON.stringify(m, (_k, v) => (typeof v === "string" && v.length >= LONG ? (long.push(v), MARK) : v));
+  return typeof rest === "string" && (!long.length || rest.split(`"${MARK}"`).length - 1 === long.length) ? { rest, long } : null;
+}
+const sameShape = (a: Shape | null, b: Shape | null | undefined) =>
+  !!a && !!b && a.rest === b.rest && a.long.length === b.long.length && a.long.every((s, i) => s === b.long[i]);
 
 const LINES = '{"v":2,'; // how a file of lines starts; one from before starts {"v":1 or, pretty-printed, with a brace alone
 // One save as a line of the file. The messages are already text (the save compared them), so they
