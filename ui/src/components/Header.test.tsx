@@ -241,7 +241,7 @@ test("the logo is the kit's mark and the words, with no orb beside it", () => {
   const mark = logo.querySelector("svg.outpost-mark")!;
   expect([...mark.querySelectorAll("path")].every((p) => [p.getAttribute("fill"), p.parentElement!.getAttribute("stroke")].includes("currentColor"))).toBe(true);
   expect(mark.querySelector("circle.logo-dot")).toBeTruthy(); // the amber centre, coloured by the stylesheet
-  expect(name.textContent).toBe("OutpostMae");
+  expect(name.textContent).toBe("OutpostTosche Station");
   expect(screen.queryByText("Mission control")).toBeNull();
   expect(logo.hasAttribute("style")).toBe(false); // the page allows no inline styles
 });
