@@ -170,6 +170,27 @@ test("a quick action's new terminal: it starts in the folder named, carries the 
   assert.equal(term.listTerminals().length, 0);
 });
 
+// scripts/env.mjs names the code's own tsconfig.json for tsx at a start. A shell here is in one of
+// your projects, where tsx reads the project's own (sandbox.service.ts, ownStartLeftOut).
+test("the shell doesn't get the tsconfig.json a start named for tsx; one you named yourself it does", { skip: !works }, async () => {
+  const was = { tsx: process.env.TSX_TSCONFIG_PATH, own: process.env.CAMP_OWN_TSCONFIG };
+  const put = (name: string, value: string | undefined) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
+  const shown = async () => {
+    const t = term.openTerminal({ type: "echo tsx=[$TSX_TSCONFIG_PATH] own=[$CAMP_OWN_TSCONFIG]\r" });
+    const l = listener();
+    term.streamTerminal(t.id, l.res, () => {});
+    const out = (await l.until(/tsx=\[[^$\]]*\] own=\[[^$\]]*\]/)).match(/tsx=\[[^$\]]*\] own=\[[^$\]]*\]/)?.[0];
+    term.closeTerminal(t.id);
+    return out;
+  };
+  try {
+    process.env.TSX_TSCONFIG_PATH = "/code/tsconfig.json"; process.env.CAMP_OWN_TSCONFIG = "/code/tsconfig.json";
+    assert.equal(await shown(), "tsx=[] own=[]");
+    process.env.TSX_TSCONFIG_PATH = "/yours/tsconfig.json"; delete process.env.CAMP_OWN_TSCONFIG;
+    assert.equal(await shown(), "tsx=[/yours/tsconfig.json] own=[]");
+  } finally { put("TSX_TSCONFIG_PATH", was.tsx); put("CAMP_OWN_TSCONFIG", was.own); }
+});
+
 test("the shell works as this outpost's GitHub account: its token is set, another one taken out, and a signed-out account says so first", { skip: !works }, async () => {
   process.env.GITHUB_TOKEN = "someone-else";
   try {

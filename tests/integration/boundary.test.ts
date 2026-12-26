@@ -66,7 +66,7 @@ const { addLink, removeLink } = await import("../../src/services/projects/links.
 const { autoApproval, isAutoApproved } = await import("../../src/services/run/shell.service.ts");
 const { approvalLevel, setApprovalLevel, setShellLists, setShellSandbox, setSelfEdit } = await import("../../src/services/outposts/settings.service.ts");
 const codeOpen = async (t: { after: (fn: () => unknown) => void }) => { await setSelfEdit(true); t.after(() => setSelfEdit(false)); };
-const { childEnv, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS, KEY_FILES } = await import("../../src/services/run/sandbox.service.ts");
+const { childEnv, ownStartLeftOut, sandboxKind, sandboxProfile, bwrapArgs, busSockets, HOOK_SETTINGS, KEY_FILES } = await import("../../src/services/run/sandbox.service.ts");
 const { gitFor } = await import("../../src/tools/git.tool.ts");
 const explorer = await import("../../src/services/projects/explorer.service.ts");
 const repos = await import("../../src/services/projects/repos.service.ts");
@@ -266,6 +266,37 @@ test("commands the crew runs don't see the camp's API keys and tokens", async ()
     assert.equal(childEnv().BOUNDARY_TOKEN, undefined);
     assert.equal(await runShell("echo $BOUNDARY_GH_TOKEN"), "leak-BOUNDARY_GH_TOKEN");
   } finally { delete process.env.CAMP_SHELL_ENV_ALLOW; }
+});
+
+// A start names the code's own tsconfig.json for tsx (scripts/env.mjs, env.test.ts). That's for the
+// outpost's own code: a command the crew runs is in one of your projects, where tsx has to read the
+// project's own tsconfig.json, "paths" and all, as it does in your terminal.
+test("what a start names for tsx isn't handed on to a command the crew runs, so tsx reads the project's own tsconfig.json", async () => {
+  const own = join(REPO, "tsconfig.json");
+  const proj = join(outside, "aliased");
+  mkdirSync(join(proj, "src"), { recursive: true });
+  writeFileSync(join(proj, "tsconfig.json"), JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["./src/*"] } } }));
+  writeFileSync(join(proj, "src", "greet.ts"), "export const greeting = \"aliased import works\";\n");
+  writeFileSync(join(proj, "main.ts"), "import { greeting } from \"@/greet\";\nconsole.log(greeting);\n");
+  const run = `${JSON.stringify(process.execPath)} --import ${JSON.stringify(import.meta.resolve("tsx"))} main.ts`;
+  const was = { tsx: process.env.TSX_TSCONFIG_PATH, own: process.env.CAMP_OWN_TSCONFIG };
+  const put = (name: string, value: string | undefined) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
+  try {
+    // As scripts/env.mjs leaves it at a start: the code's own, and a note that it was the one to name it.
+    process.env.TSX_TSCONFIG_PATH = own; process.env.CAMP_OWN_TSCONFIG = own;
+    assert.deepEqual([childEnv().TSX_TSCONFIG_PATH, childEnv().CAMP_OWN_TSCONFIG], [undefined, undefined]);
+    assert.deepEqual([ownStartLeftOut().TSX_TSCONFIG_PATH, ownStartLeftOut().CAMP_OWN_TSCONFIG, ownStartLeftOut().PATH], [undefined, undefined, process.env.PATH], "nor to a shell in the Terminal pane");
+    assert.equal(process.env.TSX_TSCONFIG_PATH, own, "the outpost's own environment keeps it, for what it starts of itself");
+    assert.equal(await runShell(run, { cwd: proj }), "aliased import works");
+    // (With it handed on, tsx reads the code's tsconfig.json and can't find the project's "@/": the test would notice if that changed.)
+    assert.throws(() => execFileSync(process.execPath, ["--import", import.meta.resolve("tsx"), "main.ts"], { cwd: proj, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: process.env }), /@\/greet/);
+    // One you named yourself, in your shell or in .env, is yours: it goes where your environment goes.
+    process.env.TSX_TSCONFIG_PATH = join(proj, "tsconfig.json"); delete process.env.CAMP_OWN_TSCONFIG;
+    assert.equal(childEnv().TSX_TSCONFIG_PATH, join(proj, "tsconfig.json"));
+    process.env.CAMP_OWN_TSCONFIG = own; // (named in .env of an outpost a start of this one set off: the note is another's)
+    assert.equal(childEnv().TSX_TSCONFIG_PATH, join(proj, "tsconfig.json"));
+    assert.equal(ownStartLeftOut().TSX_TSCONFIG_PATH, join(proj, "tsconfig.json"));
+  } finally { put("TSX_TSCONFIG_PATH", was.tsx); put("CAMP_OWN_TSCONFIG", was.own); }
 });
 
 test("a command run in a linked folder names the crew's workspace as $OUTPUTS, never by a relative camp/ path", async () => {
