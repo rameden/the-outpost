@@ -11,6 +11,7 @@ import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 enterSandbox("procs");
 const P = await import("./procs.service.ts");
 const { groupAlive } = await import("../../utils/platform.ts");
+const { TooSlow } = await import("../../utils/slowregex.ts");
 const { processStart } = await import("../../utils/procstart.ts");
 const { setAsker } = await import("./ask.service.ts");
 const { bashFor, runShell, rl } = await import("../../tools/tools.tool.ts");
@@ -71,6 +72,32 @@ test("each reader gets what it hasn't seen yet; since all, tail and grep", async
   assert.equal(P.readOutput(proc.id, "artificer", { since: "all", tail: 2 })!.text, "two\nthree");
   assert.equal(P.readOutput(proc.id, "artificer", { since: "all", grep: /^t/ })!.text, "two\nthree");
   await P.stopProc(proc.id, "done", 300);
+});
+
+test("a pattern that would take hours is stopped in a moment: process_output and process_wait say it's too slow, once", async () => {
+  await P.resetProcsForTests();
+  const slow = "(?<=^|x)(a+)+$", long = `${"a".repeat(29)}!`; // seconds on these thirty characters, twice as long for each a more
+  const [output, , wait] = procToolsFor("artificer");
+  await withExpedition({ id: "e-slow" }, async () => {
+    const { proc } = await start(`echo ready; read go; echo ${long}; echo ${long}; echo more; sleep 30`, { expedition: "e-slow" });
+    await P.waitFor(proc.id, { line: /ready/, timeoutSec: 5 });
+    // A line the pattern is slow on arrives while it waits: the wait ends there, and what's printed next isn't held up by it again.
+    const waiting = P.waitFor(proc.id, { line: new RegExp(slow), timeoutSec: 20 });
+    let began = Date.now();
+    P.writeInput(proc.id, "x\n");
+    assert.deepEqual(await waiting, { tooSlow: true });
+    assert.equal((await P.waitFor(proc.id, { line: /(?<=^|x)more$/, timeoutSec: 5 }))!.found, "more", "an ordinary look-behind still finds its line");
+    assert.ok(Date.now() - began < 2000, `the wait ended after ${Date.now() - began} ms`);
+    began = Date.now();
+    assert.throws(() => P.readOutput(proc.id, "wizard", { grep: new RegExp(slow) }), TooSlow);
+    assert.equal(P.readOutput(proc.id, "wizard")!.text, `ready\n${long}\n${long}\nmore\n`, "what it hadn't read is still unread");
+    assert.match(String(await output.run!({ id: proc.id, since: "all", grep: slow })), /^That isn't a regular expression I can use: it takes too long to run/);
+    assert.match(String(await wait.run!({ id: proc.id, line: slow, timeoutSec: 20 })), /^That isn't a regular expression I can use: it takes too long to run/);
+    assert.ok(Date.now() - began < 2500, `three answers after ${Date.now() - began} ms`);
+    assert.equal(P.readOutput(proc.id, "wizard", { since: "all", grep: /(?<=^|x)a+!$/ })!.text, `${long}\n${long}`);
+    await stopFully(proc.id);
+  });
+  await P.resetProcsForTests();
 });
 
 test("input reaches it, and eof closes it", async () => {
