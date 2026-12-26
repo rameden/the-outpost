@@ -18,6 +18,7 @@ import { SmallJobEnded, askSmall } from "../../providers/small.provider.js";
 import { shellSettings } from "../outposts/settings.service.js";
 import { jsonIn } from "../../utils/helpers.js";
 import { readCommand, holed, type Ran } from "./command.service.js";
+import { currentProjectId } from "./context.service.js";
 
 // The line's own text: a first pass that needs no reading (it also catches what stands in a place the
 // reader doesn't count as run, like a file name).
@@ -74,7 +75,7 @@ export async function reviewCommand(command: string, where: string, who: string,
   if (neverCleared(command)) return { cleared: false, reason: "The reviewer never clears commands like this one (it could reach outside this machine or be hard to undo)." };
   let raw = "";
   try {
-    raw = await ask(SYSTEM, `Who wants to run it: the ${who}\nWhere: ${where || "the camp folder"}\nThe command, between the markers:\n<<<\n${command}\n>>>`, 200, { what: "Reviewing a command" });
+    raw = await ask(SYSTEM, `Who wants to run it: the ${who}\nWhere: ${where || "the camp folder"}\nThe command, between the markers:\n<<<\n${command}\n>>>`, 200, { project: currentProjectId(), what: "Reviewing a command" }); // the run's project: a confidential one's commands go where its text may
   } catch (e: any) {
     if (e instanceof SmallJobEnded) return { cleared: false, reason: `The reviewer gave no verdict. ${e.message}` };
     return { cleared: false, reason: `The reviewer couldn't be reached (${String(e?.message ?? e).slice(0, 120)}).` };

@@ -27,6 +27,8 @@ import { projectOf } from "../projects/conversations.service.js";
 import { isAutoChoice } from "../routing/routing.service.js";
 import { smallModel } from "../outposts/settings.service.js";
 import { SMALL_MODEL } from "../../providers/small.provider.js";
+import { otherModel } from "../../providers/providers.provider.js";
+import { sharedHeldFrom } from "./webaccess.service.js";
 import { isPaused } from "../../stores/pause.store.js";
 import { pauseMessage, pausedUntil } from "../../stores/limits.store.js";
 import { bareToolName, textOf } from "../../utils/messages.js";
@@ -54,9 +56,15 @@ export const sideSpec = (): AgentSpec => ({
 });
 
 // The small model the camp's own short jobs go to (Settings → Models), or Auto's cheapest route when that's Auto.
-export const sideModel = (): string => {
+// What it's told includes the transcript of the work that's going, which may hold the notes kept
+// across projects (that run's memory, the note about you). So while they're held from the provider
+// that model belongs to (webaccess.service.ts), the question goes to the small Claude model instead,
+// as a small job over them does; Auto is told the same by the run (holdsNotes).
+export const sideModel = (project?: string): string => {
   const chosen = smallModel();
-  return isAutoChoice(chosen) ? "auto:economy" : chosen ?? SMALL_MODEL;
+  if (isAutoChoice(chosen)) return "auto:economy";
+  const other = chosen ? otherModel(chosen) : undefined;
+  return other && sharedHeldFrom(other.provider, project) ? SMALL_MODEL : chosen ?? SMALL_MODEL;
 };
 
 // A run's own transcript as text, newest last, cut to its newest part: what it said, the tools it
@@ -123,7 +131,7 @@ const realRun: Runner = async ({ id, thread, question, signal, model }) => {
   const started = new Date();
   const log = (r?: AgentResult) => { if (r && (r.turns || costKept(r).costUsd > 0)) logSmall("A question asked on the side (/btw)", started, { ...r, ...costKept(r), ended: r.status === "stopped" ? "you_stopped" : r.status }, where.project ?? "general", ""); };
   return withExpedition({ id, budget: where.budget, signal, project: where.project, scope: where.scope, without: told.ctx.without, workspaces: told.ctx.workspaces, model, side: true }, () =>
-    runAgent(sideSpec(), question, { plain: true, source: "direct", extraSystem: told.system }))
+    runAgent(sideSpec(), question, { plain: true, source: "direct", extraSystem: told.system, holdsNotes: true }))
     .then((r) => { log(r); return r; }, (err: AgentFailure) => { log(err?.partial); throw err; });
 };
 let run = realRun;
@@ -141,7 +149,7 @@ export function askSide(thread: string, asked: string): SideTurn {
   const turns = turnsOf(thread);
   if (!turns.length) throw refuse(404, "There's no conversation here to ask about yet. Send a message first.");
   if (isPaused()) throw refuse(409, "Everything is paused, side questions too. /resume to carry on.");
-  const model = sideModel();
+  const model = sideModel(projectOf(thread).id);
   const until = pausedUntil(Date.now(), model);
   if (until) throw refuse(409, `${pauseMessage(until, model)} A side question can't be answered until then.`);
   const id = randomUUID();

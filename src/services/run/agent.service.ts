@@ -240,7 +240,8 @@ export type AgentFailure = Error & { partial?: AgentResult };
 // messages here starts from them, and every run leaves its own here when it ends.
 // authors: which model wrote each of those messages (null where none is known), so the run it is
 // sent back on gives each provider only what it can take (transcript.service.ts).
-export type Carried = { messages?: Anthropic.MessageParam[]; authors?: (string | null)[] };
+// on: every model that transcript has been on (a CLI's replies have no author).
+export type Carried = { messages?: Anthropic.MessageParam[]; authors?: (string | null)[]; on?: string[] };
 
 export type AgentResult = {
   text: string;        // the character's final words: a report, or the Quartermaster's summary
@@ -368,6 +369,7 @@ export async function runAgent(
   // wiki or session history of its own; just what it's told here, and the tools it's handed.
   opts: { extraSystem?: string; depth?: number; source?: SessionSource; plain?: boolean;
     leaf?: boolean;      // a helper sent by a quest (it keeps no notes about the project)
+    holdsNotes?: boolean; // what it's told (extraSystem) may hold the notes kept across projects: another run's transcript, which had them
     carried?: Carried } = {} // its transcript, kept from one run to the next when it's sent back to the same work
 ): Promise<AgentResult> {
   legacyOnly();
@@ -591,7 +593,7 @@ export async function runAgent(
     // Every conversation lands in this agent's own session history, so the next one can build on it.
     const asked = requestText(task).replace(/^\(Sent directly by the user[^)]*\)\s*/, "");
     // (A plain chat has no crew member to keep it for: its conversation is its record.)
-    if (opts.carried) { opts.carried.messages = messages; opts.carried.authors = messages.map((m) => transcript.authorOf(m) ?? null); }
+    if (opts.carried) { opts.carried.messages = messages; opts.carried.authors = messages.map((m) => transcript.authorOf(m) ?? null); opts.carried.on = [...ranOn]; }
     const sent = sentTo(model);
     const stamp: RunStamp = { run: runId, ...(me.questId ? { quest: me.questId } : {}), ...(commit ? { commit } : {}), ...(sent.prompt ? { prompt: sent.prompt } : {}),
       ...(sent.tools ? { tools: sent.tools } : {}), ...(skillsHash ? { skills: skillsHash } : {}), ...(trace.path ? { trace: trace.path } : {}),
@@ -672,11 +674,27 @@ export async function runAgent(
   // Once a model that gets the notes has had this task, its transcript may hold them (what recall
   // answered, what the model said of its memory). Auto is told, so it doesn't then move the task to
   // a provider they're held from (routing.service.ts, exclusionOf).
-  let notesGiven = false;
+  // Every model this run's transcript has been on, kept with it: the ones the transcript it starts
+  // from (picked up again, or sent back to its work) was on, and each one this run is put on. One
+  // saved before that was kept says each reply's author (the API loop's) and the model it was last on.
+  const startedOn = (restored ? restored.on ?? [...restored.authors, restored.model] : prior ? opts.carried?.on ?? opts.carried?.authors ?? [] : []).filter((m): m is string => !!m);
+  const ranOn = new Set(startedOn);
+  // The transcript it starts from may hold the notes too, unless every model it's known to have been
+  // on is one they're held from. Under Auto the route its log says the task was last on counts as
+  // one more, but doesn't say by itself: the log leaves out a run you pinned to a model. With
+  // nothing known, it may.
+  const lastRoute = choice.kind === "auto" && thread ? lastRouteOf(`${thread}:${spec.id}`, spec.id)?.replace(/@[^@]*$/, "") : undefined;
+  const startHoldsNotes = (): boolean => {
+    if (!restored && !prior) return false;
+    const on = [...startedOn, ...(lastRoute ? [lastRoute] : [])];
+    return !on.length || on.some((m) => !heldFrom(m));
+  };
+  let notesGiven = !!opts.holdsNotes || startHoldsNotes();
   const noteHeld = (m: string) => {
     const name = (notes.from = heldFrom(m));
+    ranOn.add(m);
     if (!name) notesGiven = true;
-    if (!name || confidential || toldHeld.has(name)) return;
+    if (!name || confidential || notesGiven || toldHeld.has(name)) return; // (notesGiven: it doesn't run there at all, and says so: work, below)
     toldHeld.add(name);
     const lacks = opts.plain ? "the note about you" : "its memory, the note about you and the wiki", back = opts.plain ? "it" : "them";
     notice(otherModel(m)
@@ -745,7 +763,7 @@ export async function runAgent(
   const saveRun = () => {
     trace.sync(messages);
     if (campClosing() || signal?.aborted || !store) return;
-    store.save({ model, turn, messages, authorOf: (m) => transcript.authorOf(m), ops: journal?.callCounts() ?? [] });
+    store.save({ model, turn, messages, authorOf: (m) => transcript.authorOf(m), ops: journal?.callCounts() ?? [], on: [...ranOn] });
     // What was said to the run and is in this save is on its way to disk (context.service.ts, listener).
     let flat: string | undefined;
     hears.saved((words) => (flat ??= JSON.stringify(messages)).includes(JSON.stringify(words).slice(1, -1)));
@@ -815,7 +833,8 @@ export async function runAgent(
     if (signal?.aborted) return true;
     const done = await compact(messages, {
       limit: msgLimit, keep, spillAs: spec.id, signal,
-      summarise: async (system, prompt, asking) => (await smallModel()).askSmall(system, prompt, 2_000, { project, signal: asking, what: "Summarising a long run", ifCut: SUMMARY_CUT }),
+      // (A transcript that has had the notes kept across projects is summarised where they may go.)
+      summarise: async (system, prompt, asking) => (await smallModel()).askSmall(system, prompt, 2_000, { project, shared: notesGiven, signal: asking, what: "Summarising a long run", ifCut: SUMMARY_CUT }),
     }).catch(() => null);
     if (signal?.aborted) return true;
     if (done) {
@@ -1030,9 +1049,6 @@ export async function runAgent(
   const work = async (): Promise<AgentResult> => {
     if (router) {
       const was = thread ? lastRouteOf(`${thread}:${spec.id}`, spec.id) : undefined;
-      // A transcript this run starts from (picked up again, or sent back to its work) counts as
-      // having had the notes, unless the route it was last on is one they were held from.
-      if ((restored || prior) && !(was && heldFrom(was.replace(/@[^@]*$/, "")))) notesGiven = true;
       const stopped = await reroute(was ? "resume" : "new_task", was ? "the task was picked up again" : undefined, was);
       if (stopped) return stopped;
     }
@@ -1044,6 +1060,15 @@ export async function runAgent(
         throw new Error(`${spec.name} is set to run on ${other.name} (${other.model}), but this project is marked confidential, so nothing from it is sent to another provider. ` +
           `If ${other.name} is approved for this work, say so under Settings → Models. Otherwise put ${spec.name} back on a Claude model for this project (the project's settings → Models).`);
       }
+    }
+    // Pinned to a model the notes are held from, a run doesn't take up work whose transcript (or what
+    // it's told, opts.holdsNotes) may hold them: it would be sent whole. Auto keeps such a task
+    // where the notes may go; a pinned run can only say so, and what to change.
+    const heldHere = router ? null : heldFrom(model);
+    if (heldHere && notesGiven) {
+      throw new Error(`${spec.name} is set to run on ${heldHere}, but this work was begun on a model that has ${opts.plain ? "the note about you" : `${spec.name}'s memory, the note about you and the wiki`}, and what it has done so far may hold them. ` +
+        `While a project here is confidential, they aren't sent to ${heldHere}. ` +
+        (other ? `Approve ${heldHere} for confidential projects (Settings → Models), or put ${spec.name} back on a Claude model to carry this on.` : `Put ${spec.name} back on a Claude model, or on a provider you've approved, to carry this on.`));
     }
     // ---------- Through a CLI: Claude Code on your subscription, or a runner ----------
     // Either takes the whole task from here: its CLI holds the conversation (and Claude Code

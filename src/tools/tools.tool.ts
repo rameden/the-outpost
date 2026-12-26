@@ -232,12 +232,14 @@ function attachedOutside(abs: string): string | undefined {
 
 // The notes kept across projects, as files: the wiki, the note about you, what's waiting to be kept
 // in them or was recalled from them, and an agent's own memory, each with its archive and backups.
+// An agent's own sessions folder goes with them: it keeps every project's sessions side by side,
+// index and transcripts (the prompt and recall hand over only this project's, memory.service.ts).
 // A run on a provider they aren't sent to doesn't read them (webaccess.service.ts, notesHeldFrom):
 // not with a file tool (campRules) and not from a sandboxed command (sandboxUnreadable).
 const SHARED_NOTE_FILES = ["about-you", "memory-proposals", "memory-dismissed", "recall-log"];
 const sharedNote = (parts: string[], self?: string): boolean =>
   parts[0] === CAMP && (parts[1] === "wiki" || SHARED_NOTE_FILES.some((f) => parts[1]?.startsWith(`${f}.`))
-    || (parts[1] === "agents" && !!self && parts[2] === self && !!parts[3]?.startsWith("memory.")));
+    || (parts[1] === "agents" && !!self && parts[2] === self && (!!parts[3]?.startsWith("memory.") || parts[3] === "sessions")));
 
 // The camp's own rules for one place inside the camp folder. Throws when `abs` isn't allowed.
 // `path` is how the agent named it (for the message).
@@ -272,7 +274,7 @@ function campRules(abs: string, path: string, mode: "read" | "write", self?: str
 
   if (mode === "read" && sharedNote(parts, self)) {
     const name = notesHeldFrom();
-    if (name) throw new Error(`${path} holds notes kept across projects, which aren't sent to ${name}: ${HELD_WHY(name)}. Work from this project's notes and files, and say what you needed.`);
+    if (name) throw new Error(`${path} holds ${parts[3] === "sessions" ? "your sessions from every project" : "notes kept across projects"}, which aren't sent to ${name}: ${HELD_WHY(name)}. Work from this project's notes and files, and say what you needed.`);
   }
 
   // camp/agents/<owner>/<area>/...
