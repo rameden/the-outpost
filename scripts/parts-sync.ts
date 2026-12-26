@@ -562,7 +562,7 @@ tsx = swap(tsx, '{composer && <div className="pc-dock__box">{composer}</div>}', 
 // buttons before the answer goes (does this plan replace the one already waiting?); a plan drawn elsewhere
 // folded behind "The plan as it was written"; an answered command folded to one line; and the two answers
 // that replace a waiting plan can't be typed as a request for changes either. A long command or call shows its
-// first 300px, with a button for the rest.
+// first 300px, with a button for the rest. A plan's step can carry a quiet line under it (what it usually takes).
 tsx = swap(tsx, '  tool: "This connector tool makes changes outside the camp.",\n', '  tool: "", // App patch (parts-sync.ts): AskCard says it, with the pack\'s word for the camp\n', "AskCard's connector note");
 tsx = swap(tsx, "const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*)$/i;", "const ASK_RESERVED = /^(y|n|yes|no|later|always|like:.*|(y|later)\\+replace)$/i; // App patch (parts-sync.ts): and the two that replace a waiting plan", "AskCard's reserved words");
 tsx = swap(tsx, "  onTickets?: () => void;\n  sending?: boolean;\n}",
@@ -578,9 +578,11 @@ tsx = swap(tsx, "  onTickets?: () => void;\n  sending?: boolean;\n}",
   written?: boolean;
   /** App patch (parts-sync.ts). An answered command as a record: one line (how it ended, and the command's first line) that opens to the whole card. */
   folded?: boolean;
+  /** App patch (parts-sync.ts). A quiet line under a plan's step, by the step's number: what it usually takes. */
+  stepNotes?: Record<number, React.ReactNode>;
 }`, "AskCard's props");
 tsx = swap(tsx, "export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending }: AskCardProps) {",
-  "export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {\n  const pw = packWords(words);", "AskCard's signature");
+  "export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded, stepNotes }: AskCardProps) {\n  const pw = packWords(words);", "AskCard's signature");
 tsx = swap(tsx, `  return (
     <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} data-kind={kind}>`, `  // App patch (parts-sync.ts): an answered command is a record, and a run can have dozens.
   if (resolved && folded) {
@@ -603,8 +605,11 @@ tsx = swap(tsx, `  return (
     <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} id={id} data-kind={kind}>`, "AskCard's card");
 tsx = swap(tsx, `{kind === "plan" ? <AskPlanRows body={body} /> : <div className={cx("pc-ask__body", cmd && "pc-ask__body--cmd")}>{body}</div>}`,
   `{written ? <Disclosure summary="The plan as it was written"><div className="pc-ask__body">{body}</div></Disclosure>
-        : kind === "plan" ? <AskPlanRows body={body} />
+        : kind === "plan" ? <AskPlanRows body={body} notes={stepNotes} />
         : cmd ? <AskCommand body={body} noun={kind === "tool" ? "call" : "command"} /> : <div className="pc-ask__body">{body}</div>}`, "AskCard's body");
+tsx = swap(tsx, "function AskPlanRows({ body }: { body: string }) {", "function AskPlanRows({ body, notes }: { body: string; notes?: Record<number, React.ReactNode> }) { // App patch (parts-sync.ts): notes", "AskPlanRows' signature");
+tsx = swap(tsx, `<span className="pc-ask__plan-text">{r.text}{r.more.length > 0 && <span className="pc-ask__plan-more">{r.more.join("\\n")}</span>}</span>`,
+  `<span className="pc-ask__plan-text">{r.text}{r.more.length > 0 && <span className="pc-ask__plan-more">{r.more.join("\\n")}</span>}{notes?.[Number(r.n)] != null && <span className="pc-ask__plan-est">{notes[Number(r.n)]}</span>}</span>`, "AskPlanRows' row");
 const askCardDoc = "/** An approval card: a plan, a shell command,";
 tsx = swap(tsx, askCardDoc, `/** App patch (parts-sync.ts). The command or call an approval is for. A long one shows its first 300px (--ask-clip), with a button under it that says how long it is and shows the rest, or puts it away again. */
 function AskCommand({ body, noun }: { body: string; noun: string }) {
@@ -1426,6 +1431,10 @@ if (!css.includes(".pc-vbar")) css = swap(css, ".pc-composer__chips {", `.pc-vba
 @keyframes pc-ring-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pc-ring { animation: none; } }
 .pc-composer__chips {`, "the composer's chips, for Velocity");
+// AskCard's line under a plan's step (see its patch above).
+if (!css.includes(".pc-ask__plan-est")) css = swap(css, ".pc-ask__plan-note { margin: 0; padding: 8px 0; font-size: 14px; color: var(--muted); white-space: pre-wrap; }",
+  `.pc-ask__plan-note { margin: 0; padding: 8px 0; font-size: 14px; color: var(--muted); white-space: pre-wrap; }
+.pc-ask__plan-est { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }`, "AskCard's plan note, for a step's line");
 // AskCard's folds (see its patch above): the plan as it was written, inside the card, and an answered command as one line.
 if (!css.includes(".pc-ask--folded")) css = swap(css, ".pc-ask--resolved.pc-ask--held {", `.pc-ask .pc-disc { border-top: 0; }
 .pc-ask .pc-disc__head { padding: 0; }

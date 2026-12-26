@@ -1,7 +1,11 @@
 // What a plan will probably cost and how long it will probably take, worked out from the quest log:
 // for each step, what the crew member it names usually costs and takes, and for the plan a total.
-// No model is asked anything. Nothing shows it yet: scripts/forecast-backtest.ts says how good the
-// numbers are on a real log, and a card waits on that.
+// No model is asked anything. scripts/forecast-backtest.ts says how good the numbers are on a real
+// log, and only what held up there is shown, in one place and as a time: a plan's approval card
+// (`stepEstimates`, on the ask) has a time on each step that is the Engineer's, and no total (a
+// plan's time didn't hold up). Nobody else's time is shown: only the Engineer has history enough
+// for the backtest to say it holds. A ticket's Start step shows none: the backtest scores what it
+// would (`starts`), and the runs a ticket began ran longer than that number.
 //
 // How the log is read:
 //   - A step is a dispatch, so only a crew member's dispatched quests count (kind "quest"), never a
@@ -46,6 +50,8 @@ import { whoseLine } from "../crew/crewbadges.service.js";
 import { CREW, namesMember, takesQuests, type Identity } from "../crew/crew.service.js";
 import { w } from "../crew/words.service.js";
 import { planSteps, type PlanStepLine } from "./plans.service.js";
+import { AT_API_PRICES, about, clock, money, type StepEstimate, type TimeEstimate } from "../../shared/forecast.js";
+export { AT_API_PRICES };
 
 export const MIN_QUESTS = 8;   // fewer past quests than this, and there is no number
 export const LAST_QUESTS = 50; // only the most recent count
@@ -271,11 +277,8 @@ export function planForecast(steps: readonly PlanStepLine[], past: readonly Past
 
 // A forecast in a line of words, as anything that shows one says it: the time first, then the cost,
 // which is always said to be at API prices and, where some of it is a Claude plan figure, not a bill.
-export const AT_API_PRICES = "at API prices";
-const clock = (seconds: number) => (seconds < 90 ? `${Math.round(seconds)} s` : `${(seconds / 60).toFixed(1)} min`);
-const money = (usd: number) => `$${usd.toFixed(usd < 1 ? 3 : 2)}`;
+// (The words themselves are shared/forecast.ts's, which the page says them with too.)
 export function forecastLine(f: PlanForecast): string {
-  const about = (u: Usual, unit: (n: number) => string) => `about ${unit(u.mid)}${u.low < u.high ? ` (usually ${unit(u.low)} to ${unit(u.high)})` : ""}`;
   const time = f.seconds ? about(f.seconds, clock) : "", cost = f.usd ? `${about(f.usd, money)} ${AT_API_PRICES}${f.usd.estimate ? ", not a bill" : ""}` : "";
   if (!time && !cost) return "no estimate yet";
   const all = f.steps.length, short = f.timed < all || f.costed < all;
@@ -513,9 +516,30 @@ export type BacktestReport = {
     // that never went or that has no time included (only changed, picked up, broken and not on the log left out).
     shown: Score;
   };
+  // What a ticket's Start step would show (it shows no time; this is why): one crew member's usual quest (the Engineer's, unless said)
+  // as it stood when an expedition began, beside what their first quest of it then took. Every
+  // expedition with a quest of theirs is one, whatever started it: the log keeps no ticket.
+  starts: {
+    who: string;         // whose, by handle
+    expeditions: number; // expeditions with a counted quest of theirs (a line that names no expedition is in none)
+    short: number;       // …left out: too little history when it began for any number
+    first: Score;        // their first quest of each
+    led: Score;          // …where the lead ran the expedition (the Start step with the lead picked: a plan, then whoever it sends)
+    direct: Score;       // …where it went straight to them (the Start step with them picked)
+    every: Score;        // every quest of theirs in those expeditions, beside that one number
+    // Where the conversations' turns were given (RunStart), the same first quests, of only:
+    marked: number;      // (how many of the expeditions the turns say anything of)
+    tickets: Score;      // …expeditions started from a ticket, told by the brief its Start step drafts
+    opening: Score;      // …and the first expedition of a conversation (a ticket's start always is one)
+  };
 };
 
-export function backtest<L extends PastLine>(lines: readonly L[], o: { who: Who; cost: CostOf<L>; boards?: readonly Board[]; plans?: readonly FeedRun[]; crew?: readonly Named[] } & Tuning): BacktestReport {
+// How a run started, as far as a conversation's turns say (the backtest's `starts`): whether what
+// was asked is a ticket's brief (shared/forecast.ts, isTicketBrief), and whether it was the first
+// turn of its conversation. Nothing of what was asked is kept.
+export type RunStart = { run: string; ticket: boolean; opening: boolean };
+
+export function backtest<L extends PastLine>(lines: readonly L[], o: { who: Who; cost: CostOf<L>; boards?: readonly Board[]; plans?: readonly FeedRun[]; crew?: readonly Named[]; starts?: readonly RunStart[]; start?: string } & Tuning): BacktestReport {
   const tuning = { min: o.min ?? MIN_QUESTS, last: o.last ?? LAST_QUESTS, range: o.range ?? RANGE, history: o.history ?? "all" };
   const names = new Map<string, Set<string>>();
   let questLines = 0, byHandle = 0, byName = 0, nobody = 0;
@@ -659,6 +683,36 @@ export function backtest<L extends PastLine>(lines: readonly L[], o: { who: Who;
     if (real.seconds && real.timed === gone.length) fedSent.push({ actual, usual: real.seconds, group: run.run });
   }
 
+  // A ticket's Start step: the one number it would have shown as each expedition began (its lead's
+  // line, where it has one, starts before any of its quests), beside that member's first quest.
+  const starter = o.start ?? CREW.artificer.id;
+  const began = new Map<string, number>(), ledRuns = new Set<string>();
+  for (const line of lines) {
+    if (!line.expedition || (line.kind !== "expedition" && line.kind !== "quest")) continue;
+    if (line.kind === "expedition") ledRuns.add(line.expedition);
+    const at = Date.parse(line.time);
+    if (Number.isFinite(at)) began.set(line.expedition, Math.min(began.get(line.expedition) ?? at, at));
+  }
+  const marks = new Map((o.starts ?? []).map((s) => [s.run, s]));
+  const st = { first: [] as Pair[], led: [] as Pair[], direct: [] as Pair[], every: [] as Pair[], tickets: [] as Pair[], opening: [] as Pair[] };
+  let startRuns = 0, startShort = 0, startMarked = 0;
+  for (const [id, quests] of byRun) {
+    const theirs = quests.filter((q) => q.who === starter); // (in the order they started, as `past` is)
+    if (!theirs.length) continue;
+    startRuns++;
+    const mark = marks.get(id);
+    if (mark) startMarked++;
+    const f = memberForecast(past, starter, { project: theirs[0].project, before: Math.min(began.get(id) ?? theirs[0].first, theirs[0].first), ...tuning });
+    if (f.status === "short") { startShort++; continue; }
+    const pair = (q: PastQuest): Pair => ({ actual: q.seconds, usual: f.seconds, group: id });
+    const first = pair(theirs[0]);
+    st.first.push(first);
+    (ledRuns.has(id) ? st.led : st.direct).push(first);
+    if (mark?.ticket) st.tickets.push(first);
+    if (mark?.opening) st.opening.push(first);
+    for (const q of theirs) st.every.push(pair(q));
+  }
+
   const sliced = (p: Pairs): Sliced => ({ quests: p.quests, time: score(p.time), cost: score(p.cost) });
   return {
     tuning, lines: lines.length, questLines, byHandle, byName, nobody,
@@ -675,6 +729,10 @@ export function backtest<L extends PastLine>(lines: readonly L[], o: { who: Who;
     feed: {
       read: o.plans?.length ?? 0, steps: fed.steps, named: fed.named, who: shareOf(whoNow), firstNamed: shareOf(whoBefore), twice: fed.twice, loose: fed.loose, unknown: fed.unknown, idle: fed.idle, idleNamed: fed.idleNamed, whoRan: shareOf(whoRan),
       left, marked: fed.marked, time: score(fedTime), atOnce: score(fedOnce), inTurn: score(fedTurn), asSent: score(fedSent), shown: score(fedShown),
+    },
+    starts: {
+      who: starter, expeditions: startRuns, short: startShort, first: score(st.first), led: score(st.led), direct: score(st.direct), every: score(st.every),
+      marked: startMarked, tickets: score(st.tickets), opening: score(st.opening),
     },
   };
 }
@@ -710,7 +768,7 @@ export function formatBacktest(r: BacktestReport): string {
     `  ${label.padEnd(19)} ${String(s.n).padStart(4)} forecast` + (s.n
       ? `   ${pct(s.inside).padStart(4)} inside (${pct(s.lo)}–${pct(s.hi)}; ${pct(s.below)} under, ${pct(s.above)} over)   ${pct(s.over).padStart(4)} over the middle   middle out by ×${s.factor.toFixed(2)}, ${unit(s.off)}   range ×${s.wide.toFixed(1)} wide`
       : "") + `   → ${verdict(s, range)}`;
-  const p = r.plans, b = r.boards, f = r.feed, l = f.left;
+  const p = r.plans, b = r.boards, f = r.feed, l = f.left, st = r.starts;
   const who = (label: string, s: Share) => `  ${label}: ${s.right} of ${s.n} (${pct(s.share)}; ${pct(s.lo)}–${pct(s.hi)})   → ${whoVerdict(s)}`;
   const leftOut = [
     [l.noLog, `with no ${quest} on the log`], [l.changed, "whose plan was changed as it ran"], [l.picked, "picked up part-way"], [l.broken, `with a ${quest} that was stopped or broke`],
@@ -762,6 +820,16 @@ export function formatBacktest(r: BacktestReport): string {
     "",
     ...fromFeed,
     "",
+    `A ticket's Start step: @${st.who}'s usual ${quest} as it stood when each ${expedition} began, beside what their first ${quest} of it then took.`,
+    `  ${count(st.expeditions, expedition, expeditions)} with a ${quest} of theirs (whatever started it: the log keeps no ticket); ${st.short} had too little history when they began.`,
+    line("time, first", st.first, clock), line("…the lead ran it", st.led, clock), line("…straight to them", st.direct, clock), line("time, every one", st.every, clock),
+    `  (the lead ran it: the Start step with the lead picked, where it stands for each ${quest} and not for the ticket. Every one: all their ${quests} of those ${expeditions}, beside that one number.)`,
+    ...(st.marked ? [
+      `  By how each began, where a conversation's turns say (${st.marked} of the ${st.expeditions}):`,
+      line("…from a ticket", st.tickets, clock), line("…opening a chat", st.opening, clock),
+      "  (from a ticket: what was asked is the brief a ticket's Start step drafts. Opening a chat: the first turn of its conversation, as a ticket's start always is.)",
+    ] : ["  How each began (from a ticket, or opening a conversation): no conversation's turns were read."]),
+    "",
     `By ${member}:`,
   ];
   for (const m of r.members) {
@@ -777,7 +845,29 @@ export function formatBacktest(r: BacktestReport): string {
 const sendable = (): Identity[] => Object.values(CREW).filter((c) => takesQuests(c.id) && c.id !== CREW.quartermaster.id);
 
 // A plan (as the lead wrote it, or its steps) forecast from this outpost's quest log.
-export function forecast(plan: string | readonly PlanStepLine[], o: { project?: string; all?: readonly QuestEntry[] } = {}): PlanForecast {
+type Own = { project?: string; all?: readonly QuestEntry[] };
+const ownPast = (o: Own) => pastQuests(o.all ?? allQuests(), { who: whoseLine, cost: questCost });
+export function forecast(plan: string | readonly PlanStepLine[], o: Own = {}): PlanForecast {
   const steps = typeof plan === "string" ? planSteps(plan) : plan;
-  return planForecast(steps, pastQuests(o.all ?? allQuests(), { who: whoseLine, cost: questCost }), { crew: sendable(), project: o.project });
+  return planForecast(steps, ownPast(o), { crew: sendable(), project: o.project });
+}
+
+// ---------- What's shown ----------
+// The one crew member whose time is shown: the backtest holds for the Engineer's quests
+// and has too few of anyone else's to say.
+export const SHOWN_FOR = CREW.artificer.id;
+
+// A member's forecast as the page is given it: the time alone (no cost is shown yet). Nothing for
+// too little history. from: "project" only for a project you named: work filed under none is
+// counted together as one, and the page says "in this project" of nothing there.
+const shownAs = (f: MemberForecast, project: string | undefined): TimeEstimate | undefined => (f.status !== "usual" ? undefined
+  : { seconds: f.seconds, quests: f.quests, from: f.from === "project" && !!project && project !== "general" ? "project" : "all" });
+
+// The times a plan's approval card shows: one for each step that is the Engineer's and has
+// history enough, by its step number. No other step has one, and there is no total.
+export function stepEstimates(plan: string | readonly PlanStepLine[], o: Own = {}): StepEstimate[] {
+  return forecast(plan, o).steps.flatMap((s) => {
+    const shown = s.status === "usual" && s.who === SHOWN_FOR ? shownAs(s, o.project) : undefined;
+    return shown ? [{ n: s.n, ...shown }] : [];
+  });
 }

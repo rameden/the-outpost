@@ -1,6 +1,6 @@
 // scripts/forecast-backtest.ts, run as you'd run it from an outpost's folder: it prints the numbers,
-// says nothing of what was asked, planned or said in the feed, and leaves every file of the outpost
-// as it found it, the plan boards and the feed it reads included. (The code it loads counts a camp's own clock,
+// says nothing of what was asked, planned or said in the feed or in a conversation's turns, and leaves
+// every file of the outpost as it found it, the plan boards, the feed and the turns it reads included. (The code it loads counts a camp's own clock,
 // camp/ops/.kept-clock.json, from any process that loads it in a camp that keeps one: the script
 // must not be one of those.)
 import { test, after } from "node:test";
@@ -60,6 +60,22 @@ writeFileSync(join(elsewhere, "other-feed.jsonl"), feedOf(
 ));
 writeFileSync(join(elsewhere, "quest-log.jsonl"), readFileSync(join(outpost, "camp", "quest-log.jsonl"), "utf8")); // a log with no feed and no runs beside it
 
+// A second log with the conversations' turns beside it, as an outpost keeps them (a line as a turn
+// starts and another as it ends): the Artificer's history, then a run a ticket's Start step began,
+// which opened its conversation, and a later turn of the same conversation.
+const ticketed = join(outpost, "ticketed");
+mkdirSync(ticketed);
+const built = (i: number, more: Record<string, unknown> = {}) => line(i, { character: "Artificer", ...more });
+writeFileSync(join(ticketed, "quest-log.jsonl"), [
+  ...Array.from({ length: 8 }, (_, i) => built(i)),
+  built(8, { expedition: "t1", quest: "q1", run: "t1:q1:artificer:1" }),
+  built(9, { expedition: "t2", quest: "q1", run: "t2:q1:artificer:1", seconds: 600 }),
+].join("\n") + "\n");
+const BRIEF = "@artificer Work on OP-3: SECRET-THREAD title\n\nThe ticket is attached: read it first.\n\nSECRET-THREAD criteria";
+const turn = (expedition: string, task: string, status: string) => JSON.stringify({ thread: "c1", expedition, agent: "artificer", task, reply: "SECRET-THREAD reply", status, time: new Date(T0).toISOString() });
+writeFileSync(join(ticketed, "threads.jsonl"), [turn("t1", BRIEF, "running"), turn("t1", BRIEF, "done"), turn("t2", "SECRET-THREAD follow-up", "done"), '{"thread":"c1","expedition":"t3","task":"SECRET-THREAD cut sho'].join("\n"));
+writeFileSync(join(elsewhere, "other-threads.jsonl"), turn("t2", BRIEF, "done") + "\n");
+
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
 const state = () => files(outpost).sort().map((f) => [f.slice(outpost.length), readFileSync(f, "utf8"), statSync(f).mtimeMs]);
 const run = (...args: string[]) => spawnSync(process.execPath, [TSX, join(REPO, "scripts", "forecast-backtest.ts"), ...args], { cwd: outpost, encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR: scratch } });
@@ -104,6 +120,23 @@ test("the numbers as JSON, and what a change to the rule would do", () => {
   assert.deepEqual(state(), before);
 });
 
+test("a ticket's Start step: the Engineer's first quest of each run, and apart for the runs a ticket began, with none of a turn's words", () => {
+  const before = state();
+  const ran = run("ticketed/quest-log.jsonl");
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /A ticket's Start step: @artificer's usual quest as it stood when each expedition began/);
+  assert.match(ran.stdout, /2 expeditions with a quest of theirs[^\n]*; 0 had too little history when they began\./);
+  assert.match(ran.stdout, /time, first\s+2 forecast\s+50% inside/);
+  assert.match(ran.stdout, /By how each began, where a conversation's turns say \(2 of the 2\):\n\s+…from a ticket\s+1 forecast\s+100% inside[^\n]*\n\s+…opening a chat\s+1 forecast\s+100% inside/, "a turn is on file twice, and its first line is its start");
+  const r = JSON.parse(run("ticketed/quest-log.jsonl", "--json").stdout);
+  assert.deepEqual([r.starts.who, r.starts.expeditions, r.starts.marked, r.starts.first.n, r.starts.direct.n, r.starts.led.n, r.starts.tickets.n, r.starts.opening.n], ["artificer", 2, 2, 2, 2, 0, 1, 1]);
+  const named = JSON.parse(run("ticketed/quest-log.jsonl", "--json", "--threads", "boards-elsewhere/other-threads.jsonl").stdout);
+  assert.deepEqual([named.starts.marked, named.starts.tickets.n, named.starts.tickets.inside], [1, 1, 0], "and the turns of a file you name");
+  assert.match(run("camp/quest-log.jsonl").stdout, /0 expeditions with a quest of theirs[^]*no conversation's turns were read\./, "a log with no turns beside it");
+  assert.equal(/SECRET|title|criteria|follow-up|cut sho/.test(ran.stdout + ran.stderr + JSON.stringify(r)), false);
+  assert.deepEqual(state(), before, "and the turns are left as they were found");
+});
+
 test("no log, or a number that isn't one, is said plainly", () => {
   const none = run();
   assert.equal(none.status, 1);
@@ -123,4 +156,7 @@ test("no log, or a number that isn't one, is said plainly", () => {
   const unfed = run("camp/quest-log.jsonl", "--feed", "camp/no-such-feed.jsonl");
   assert.equal(unfed.status, 1);
   assert.match(unfed.stderr, /No feed at /);
+  const unturned = run("camp/quest-log.jsonl", "--threads", "camp/no-such-threads.jsonl");
+  assert.equal(unturned.status, 1);
+  assert.match(unturned.stderr, /No conversations' turns at /);
 });

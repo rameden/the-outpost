@@ -8,6 +8,7 @@
 
 import type { AskKind, Attached, CampEvent, EventOf, Workspaces } from "../types/camp.ts";
 import { choicesThen, type ChoicesOffer, type ChoicesThen } from "../../../src/shared/choices.ts";
+import type { StepEstimate } from "../../../src/shared/forecast.ts";
 import { askOutcome, heldAnswer } from "./asks.ts";
 import { askEnd, type AskEnd } from "../../../src/shared/askend.ts";
 import { endedInRepo, readsPullRequest } from "../../../src/shared/inrepo.ts";
@@ -42,7 +43,8 @@ export type SteerNode = { kind: "steer"; id: string; text: string }; // what you
 export type AskNode = { kind: "ask"; id: string; askId: string; askKind: AskKind; title: string; body: string; who: string; outcome: string | null; listed?: boolean; plain?: string; // plain: what it does, in plain words
   held?: boolean; started?: string; waiting?: { ask: string; held: string }[]; aside?: "replaced" | "removed";
   ended?: Exclude<AskEnd, "you">; // ended: how it ended without your answer (its run stopped, the camp closing…): the card says so in the pack that's on now
-  like?: string }; // like: on a shell command, the pattern "Always allow commands like this" offers
+  like?: string; // like: on a shell command, the pattern "Always allow commands like this" offers
+  estimates?: StepEstimate[] }; // estimates: on a plan, what each of the Engineer's steps usually takes, by step number
 // The plan you approved, as a list that fills in: each numbered step, and the quests carrying it out.
 // ended: how the run finished, once it has (a step still out then was cut short).
 // exp: the run the quest is in, where that isn't the plan's own (a conversation's trail on the trail map, trail/Ground.tsx).
@@ -448,7 +450,8 @@ function addAsk(s: FeedState, e: EventOf<"ask">) {
   const questOwner = e.expeditionId && e.questId ? s.open[e.expeditionId]?.quests[e.questId]?.who : undefined;
   const lead = e.lead ?? leadName(); // what the lead was called when it asked (theme packs rename them)
   const who = e.kind === "plan" || e.kind === "job" ? lead : questOwner ?? lead;
-  const node: AskNode = { kind: "ask", id: `a${e.seq}`, askId: e.id, askKind: e.kind, title: e.title, body: e.body, who, outcome: null, ...(e.waiting?.length ? { waiting: e.waiting } : {}), ...(e.kind === "shell" && e.like ? { like: e.like } : {}) };
+  const node: AskNode = { kind: "ask", id: `a${e.seq}`, askId: e.id, askKind: e.kind, title: e.title, body: e.body, who, outcome: null, ...(e.waiting?.length ? { waiting: e.waiting } : {}), ...(e.kind === "shell" && e.like ? { like: e.like } : {}),
+    ...(e.kind === "plan" && Array.isArray(e.estimates) && e.estimates.length ? { estimates: e.estimates } : {}) };
   place(s, node, e.questId, e.expeditionId);
   s.asks = [...s.asks, { id: e.id, node: node.id, who, expId: e.expeditionId, questId: e.questId }];
   setCrew(s, who, "waiting");

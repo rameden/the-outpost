@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { TicketWizard, kickoff } from "./TicketWizard.tsx";
+import { startBrief } from "./JiraPage.tsx";
+import { isTicketBrief } from "../../../src/shared/forecast.ts";
 import { loadTickets } from "../stores/tickets.store.ts";
 
 const ISSUES = [{ key: "MP-544", summary: "Open button on file citations", type: "Story", status: "To Do" }, { key: "MP-601", summary: "Fix the nav on small screens", type: "Bug", status: "To Do" }];
@@ -353,4 +355,11 @@ test("folders that couldn't be read: it says so and goes no further until they a
   next("Who"); next("Start");
   fireEvent.click(within(dialog).getByRole("button", { name: "Start the work" }));
   await waitFor(() => expect(calls.find((c) => c.url === "/api/send")?.body.workspaces).toEqual({ web: { mode: "new", branch: "MP-544-open-button-on-file-citations" } }));
+});
+
+test("the brief the last step drafts is what the forecast's backtest tells a ticket's start by", () => {
+  const drafted = startBrief({ key: "OP-3", summary: "Tidy the settings page", criteria: ["Every page has a heading"] }, "Small commits.", ["design.png"]);
+  expect(isTicketBrief(drafted)).toBe(true);
+  expect(isTicketBrief(kickoff({ key: "OP-3", brief: drafted, who: "artificer", project: "general", repos: [], branch: "", review: null, attachment: { name: "OP-3.md", path: "p" } }).text)).toBe(true);
+  expect(isTicketBrief(startBrief({ key: "ENG-12", summary: "Linear thing", criteria: [] }))).toBe(true);
 });
