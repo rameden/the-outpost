@@ -244,4 +244,19 @@ export function tidyTraces(now = Date.now()): number {
   return done;
 }
 
+// What each month's folder holds, oldest first: how many files and how big. For the weekly review's
+// count of what's kept on disk. It throws when a folder can't be read or holds something a run didn't
+// write there (a folder, a link), rather than give a size that's only part of it.
+export function traceMonths(): { month: string; files: number; bytes: number }[] {
+  if (!existsSync(TRACE_DIR)) return [];
+  return readdirSync(TRACE_DIR).filter((name) => /^\d{4}-\d\d$/.test(name)).sort().map((month) => {
+    let files = 0, bytes = 0;
+    for (const e of readdirSync(join(TRACE_DIR, month), { withFileTypes: true })) {
+      if (!e.isFile()) throw new Error(`${join(TRACE_DIR, month, e.name)} isn't a file`);
+      files++; bytes += statSync(join(TRACE_DIR, month, e.name)).size;
+    }
+    return { month, files, bytes };
+  });
+}
+
 export const traceDirOf = (path: string) => dirname(path);
