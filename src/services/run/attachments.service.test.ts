@@ -1,5 +1,6 @@
 // Files attached by their own path, from outside the outpost's folder: what's taken, what a run
 // may then read, and that it's that path and nothing beside it. And an upload saved as it arrives.
+// And what @ suggests: walked once for lookups close together, with what's off limits left out.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -8,7 +9,8 @@ import { dirname, join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 const camp = enterSandbox("attachments");
-const { buildRequest, outsideFile, outsidePaths, requestText, saveUploadStream } = await import("./attachments.service.ts");
+const { buildRequest, outsideFile, outsidePaths, requestText, saveUploadStream, searchFiles, walked } = await import("./attachments.service.ts");
+const { addLink, removeLink } = await import("../projects/links.service.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
 const { withExpedition, withQuest } = await import("./context.service.ts");
@@ -112,4 +114,65 @@ test("one over the limit is refused and leaves nothing behind", async () => {
   await assert.rejects(saveUploadStream(pieces(5, 1000), { name: "huge.bin", batch: first.batch }, 2500), (e: any) => e.tooBig && e.fixable && /is over/.test(e.message));
   assert.deepEqual(readdirSync(dirname(first.path)), ["ok.txt"]);
   assert.ok(!existsSync(join(dirname(first.path), "huge.bin")));
+});
+
+// ---------- What @ suggests ----------
+// A clock a test holds still, each test a minute on from the last (a kept list from one is old in the next).
+let clock = Date.now();
+const hold = (t: { mock: { timers: { enable: (o: { apis: ["Date"]; now: number }) => void } } }) => t.mock.timers.enable({ apis: ["Date"], now: clock += 60_000 });
+const everything = () => searchFiles("", 1_000_000);
+
+test("@ lookups close together walk the outpost's folder once, and an old list is walked again", (t) => {
+  hold(t);
+  mkdirSync(join("zebra", "pages"), { recursive: true });
+  writeFileSync(join("zebra", "pages", "stripes.tsx"), "x");
+  const from = walked.walks;
+  assert.deepEqual(searchFiles("stripes"), ["zebra/pages/stripes.tsx"]);
+  assert.deepEqual(searchFiles("zebra/pa"), ["zebra/pages/stripes.tsx", "zebra/pages/"]);
+  assert.ok(searchFiles("").includes("zebra/"));
+  assert.equal(walked.walks - from, 1);
+  // A file made since is suggested once the kept list is ten seconds old, not before.
+  writeFileSync(join("zebra", "pages", "stripes-two.tsx"), "x");
+  t.mock.timers.tick(9_000);
+  assert.deepEqual(searchFiles("stripes"), ["zebra/pages/stripes.tsx"]);
+  t.mock.timers.tick(1_000);
+  assert.deepEqual(searchFiles("stripes"), ["zebra/pages/stripes.tsx", "zebra/pages/stripes-two.tsx"]);
+  assert.equal(walked.walks - from, 2);
+});
+
+test("what @ never suggested it still doesn't, from a new list or a kept one", (t) => {
+  hold(t);
+  const put = (path: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, "x"); };
+  for (const path of ["quokka/notes.md", "quokka/.env", "quokka/.hidden/x.md", "quokka/id_rsa", "quokka/node_modules/pkg/index.js", "camp/providers.json", "camp/runs/r1.json",
+    "camp/agents/scout/outputs/report.md", "camp/agents/scout/memory.md", "camp/agents/scout/sessions/s1.json", "camp.bak/providers.json", "camp.bak/wiki/page.md", "camp/uploads/2026-01-01-abc123/photo.png"]) put(path);
+  symlinkSync(beside, join("quokka", "way-out.txt")); // (leads out of the outpost's folder)
+  const want = ["quokka/", "quokka/notes.md", "camp/agents/scout/outputs/report.md"];
+  const never = /\.env|\.hidden|id_rsa|node_modules|providers\.json|camp\/runs|memory\.md|sessions|camp\.bak|way-out|camp\/uploads/;
+  const from = walked.walks;
+  for (const list of [everything(), everything()]) {
+    for (const path of want) assert.ok(list.includes(path), path);
+    assert.deepEqual(list.filter((path) => never.test(path)), []);
+  }
+  assert.equal(walked.walks - from, 1);
+  // Uploads are attached with the message they came with: @ is for the project's files.
+  assert.deepEqual(searchFiles("photo"), []);
+});
+
+test("a linked folder that's removed is gone from @ at once, and so is what led into it", (t) => {
+  hold(t);
+  const link = addLink(folder, "read", camp);
+  symlinkSync(join(folder, "pages", "home.html"), "wombat.html"); // (in the outpost's folder, leading into the linked one)
+  assert.ok(searchFiles("links/").includes(`links/${link.name}/`));
+  assert.deepEqual(searchFiles("wombat"), ["wombat.html"]);
+  removeLink(link.name);
+  assert.ok(!searchFiles("links/").includes(`links/${link.name}/`));
+  assert.deepEqual(searchFiles("wombat"), []);
+});
+
+test("a lookup from inside a run goes by that run, never by a kept list", async (t) => {
+  hold(t);
+  const from = walked.walks;
+  searchFiles("zebra");
+  await withExpedition({ id: "x2" }, async () => { searchFiles("zebra"); searchFiles("zebra"); });
+  assert.equal(walked.walks - from, 3);
 });
