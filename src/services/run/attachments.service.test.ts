@@ -176,3 +176,29 @@ test("a lookup from inside a run goes by that run, never by a kept list", async 
   await withExpedition({ id: "x2" }, async () => { searchFiles("zebra"); searchFiles("zebra"); });
   assert.equal(walked.walks - from, 3);
 });
+
+test("pictures and PDFs are shown inline only while they fit one request together; the rest are listed to open", () => {
+  // Five pictures of 4 MB and a PDF: each within its own limit, 32 MB of base64 between them.
+  const dir = join(camp, "shots");
+  mkdirSync(dir, { recursive: true });
+  const names = ["a.png", "b.png", "c.png", "d.png", "e.png", "f.pdf"];
+  for (const n of names) writeFileSync(join(dir, n), Buffer.alloc(4 * 1024 * 1024, n));
+  const all = names.map((n) => ({ kind: "file" as const, name: n, path: `shots/${n}` }));
+  // (Under the cap as it stands, which only several large PDFs pass, all six are shown.)
+  assert.equal((buildRequest("Which of these is the newest design?", all).content as any[]).filter((b) => b.type === "image" || b.type === "document").length, 6);
+  const { content, attached } = buildRequest("Which of these is the newest design?", all, 20 * 1024 * 1024);
+  assert.equal(attached.length, 6);
+  assert.ok(Array.isArray(content));
+  const shown = (content as any[]).filter((b) => b.type === "image" || b.type === "document");
+  assert.equal(shown.length, 3);
+  assert.ok(shown.reduce((n, b) => n + b.source.data.length, 0) <= 20 * 1024 * 1024);
+  const text = requestText(content);
+  for (const n of ["a.png", "b.png", "c.png"]) assert.match(text, new RegExp(`- Image: shots/${n} \\(4\\.0 MB, shown above\\)`));
+  for (const n of ["d.png", "e.png"]) assert.match(text, new RegExp(`- Image: shots/${n} \\(4\\.0 MB; too large to show inline, open with view_file\\)`));
+  assert.match(text, /- PDF: shots\/f\.pdf \(4\.0 MB; too large to show inline, open with view_file\)/);
+  // One file on its own is shown whatever it weighs, within its own limit.
+  writeFileSync(join(dir, "long.pdf"), Buffer.alloc(18 * 1024 * 1024, "p"));
+  const one = buildRequest("Read this", [{ kind: "file", name: "long.pdf", path: "shots/long.pdf" }]);
+  assert.equal((one.content as any[])[0].type, "document");
+  rmSync(dir, { recursive: true, force: true });
+});

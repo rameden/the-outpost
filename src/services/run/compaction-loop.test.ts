@@ -42,7 +42,7 @@ const orServer = http.createServer((req, res) => {
 process.env.PROVIDER_BASE_URL_OPENROUTER = await listenLocally(orServer);
 delete process.env.OPENROUTER_API_KEY;
 
-const { replyCost, runAgent, setContextForTests } = await import("./agent.service.ts");
+const { replyCost, runAgent, setContextForTests, setInlineCapForTests } = await import("./agent.service.ts");
 const { setRetryWaitsForTests } = await import("./retry.service.ts");
 const { withExpedition } = await import("./context.service.ts");
 const { onEvent } = await import("./events.service.ts");
@@ -513,4 +513,37 @@ test("where the provider counts more tokens than estimated, a Haiku 5.5 run is m
   assert.equal(r.status, "done");
   const sizes = mainRequests().map((s) => real(s.body));
   assert.ok(Math.max(...sizes) > 85_000 && Math.max(...sizes) <= 100_000, sizes.join(", "));
+});
+
+// ---------- Pictures and PDFs, by their weight ----------
+const MB = 1024 * 1024;
+const pic = (chars: number, fill: string) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: fill.repeat(chars) } });
+const inlineOf = (v: any): string[] => (Array.isArray(v) ? v.flatMap(inlineOf) : v && typeof v === "object"
+  ? ((v.type === "image" || v.type === "document") && typeof v.source?.data === "string" ? [v.source.data] : Object.values(v).flatMap(inlineOf)) : []);
+
+test("a conversation that already holds too many bytes of pictures goes out under the cap on its next reply, the newest still shown", async () => {
+  // What a run left: two pictures with the task, a third looked at with a tool. With the one that
+  // comes with the reply that's 28 MB of base64, more than the cap this test sets.
+  const carried = { messages: [
+    { role: "user" as const, content: [pic(7 * MB, "A"), pic(7 * MB, "B"), { type: "text" as const, text: "Compare these two." }] },
+    { role: "assistant" as const, content: [{ type: "text" as const, text: "Looking at the third." }, { type: "tool_use" as const, id: "toolu_view1", name: "view_file", input: { path: "c.png" } }] },
+    { role: "user" as const, content: [{ type: "tool_result" as const, tool_use_id: "toolu_view1", content: [pic(7 * MB, "C")] }] },
+    { role: "assistant" as const, content: [{ type: "text" as const, text: "They differ in the header." }] },
+  ] };
+  setInlineCapForTests(20 * MB); // (what another provider's model gets; a Claude model's 96 MB would take 100 MB of test data)
+  const r = await withExpedition({ id: "pics1", thread: "t-pics1" }, () =>
+    runAgent(specWith([]) as any, [pic(7 * MB, "D"), { type: "text", text: "And this one?" }], { plain: true, carried: carried as any })).finally(() => setInlineCapForTests(null));
+  assert.equal(r.status, "done");
+  const sent = mainRequests();
+  assert.equal(sent.length, 1);
+  const messages = sent[0].body.messages;
+  const inline = inlineOf(messages);
+  assert.ok(inline.reduce((n, d) => n + d.length, 0) <= 20 * MB, `${inline.reduce((n, d) => n + d.length, 0)} characters of pictures in one request`);
+  assert.deepEqual(inline.map((d) => d[0]), ["C", "D"], "the newest are the ones still shown");
+  // The older two are each a line saying so, where they stood; the call and its result still answer each other.
+  assert.equal(messages[0].content.length, 3);
+  for (const b of messages[0].content.slice(0, 2)) { assert.equal(b.type, "text"); assert.match(b.text, /too large to show inline/); }
+  assert.equal(messages[0].content[2].text, "Compare these two.");
+  assert.equal(messages[2].content[0].tool_use_id, messages[1].content.find((b: any) => b.type === "tool_use").id);
+  assert.match(notices(), /Left 2 older pictures or PDFs out of what Scribe is sent/);
 });

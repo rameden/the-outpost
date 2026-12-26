@@ -21,6 +21,7 @@ import { fixable } from "../../utils/errors.js";
 import { figmaLines } from "../../utils/figmalinks.js";
 import { linearLines } from "../../utils/linearlinks.js";
 import { campDir } from "../../config/paths.js";
+import { MAX_INLINE_CHARS } from "./compaction.service.js";
 
 export const UPLOADS_DIR = campDir("uploads");
 export type Attachment = { kind: "file" | "folder" | "url"; name: string; path?: string; url?: string };
@@ -305,12 +306,16 @@ function describeFolder(root: string): string {
 
 // Turn text + attachments into what the agent receives: visual blocks first, then the text with
 // an attachment list it can act on. Returns the content and a tidy summary for the feed.
-export function buildRequest(text: string, attachments: Attachment[] = []): { content: RequestContent; attached: Attachment[] } {
+export function buildRequest(text: string, attachments: Attachment[] = [], inlineCap = MAX_INLINE_CHARS): { content: RequestContent; attached: Attachment[] } {
   const all = [...attachments, ...findFileRefs(text)];
   const unique = all.filter((a, i) => all.findIndex((b) => (b.path ?? b.url) === (a.path ?? a.url)) === i);
   const blocks: Anthropic.ContentBlockParam[] = [];
   const lines: string[] = [];
   const attached: Attachment[] = [];
+  // Shown inline only while they fit one request together (inlineCap, in base64: the most any
+  // provider here takes, and the run trims to its own provider's before each request); the first always is.
+  let inline = 0;
+  const fits = (size: number) => !blocks.length || inline + Math.ceil(size / 3) * 4 <= inlineCap;
 
   for (let a of unique) {
     if (a.kind === "url") {
@@ -339,10 +344,12 @@ export function buildRequest(text: string, attachments: Attachment[] = []): { co
     }
     const size = statSync(abs).size;
     const media = imageType(abs);
-    if (media && size <= MAX_IMAGE_BYTES && blocks.length < MAX_VISUAL_BLOCKS) {
+    if (media && size <= MAX_IMAGE_BYTES && blocks.length < MAX_VISUAL_BLOCKS && fits(size)) {
+      inline += Math.ceil(size / 3) * 4;
       blocks.push({ type: "image", source: { type: "base64", media_type: media, data: readFileSync(abs).toString("base64") } });
       lines.push(`- Image: ${a.path} (${kb(size)}, shown above)`);
-    } else if (isPdf(abs) && size <= MAX_PDF_BYTES && blocks.length < MAX_VISUAL_BLOCKS) {
+    } else if (isPdf(abs) && size <= MAX_PDF_BYTES && blocks.length < MAX_VISUAL_BLOCKS && fits(size)) {
+      inline += Math.ceil(size / 3) * 4;
       blocks.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: readFileSync(abs).toString("base64") }, title: a.name });
       lines.push(`- PDF: ${a.path} (${kb(size)}, shown above)`);
     } else if (media || isPdf(abs)) {

@@ -77,6 +77,65 @@ test("headless: without --approve-plan the plan is declined, and the run ends wi
   await assert.rejects(() => runHeadless({ task: "x", json: false, approvePlan: false, worktrees: [], quiet: true, project: "nope" }), /No project named "nope"/);
 });
 
+// The two ways work goes out with no card to answer at the page: a plan of one step, and a small
+// change sent with no plan at all. In a headless run both are --approve-plan's to decide, as any plan is.
+const afterFirst = (b: any): Reply => {
+  if (whoAsks(b) === "Artificer") return { text: "REPORT: looked." };
+  return lastToolResults(b).includes("REPORT") ? { text: "All done: the Scout looked." } : { text: "Stopped at the plan: it wasn't approved." };
+};
+const oneStepPlan = (b: any): Reply => {
+  if (whoAsks(b) !== "Artificer" && isFirstTurn(b)) return { tools: [{ name: "submit_plan", input: { plan: "1. The Scout looks it up" } }] };
+  if (whoAsks(b) !== "Artificer" && /approved the plan/.test(lastToolResults(b))) return { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "look it up", step: 1 } }] };
+  return afterFirst(b);
+};
+const smallChange = (b: any): Reply =>
+  whoAsks(b) !== "Artificer" && isFirstTurn(b) ? { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "Fix the typo in the README", size: "small" } }] } : afterFirst(b);
+// What the Quartermaster was told when a multi-step plan is declined: the shortcuts are told the same.
+const DECLINED = /The user stopped this plan\. Don't dispatch/;
+const toldQuartermaster = () => api.seen.filter((s) => s.who !== "Artificer").map((s) => lastToolResults(s.body)).join("\n");
+
+test("headless: without --approve-plan a plan of one step is declined as any plan is, and no one is sent", async () => {
+  script = oneStepPlan;
+  const r = await runHeadless({ task: "Look something up", json: true, approvePlan: false, worktrees: [], quiet: true });
+  assert.ok(!api.seen.some((s) => s.who === "Artificer"), "nobody was sent");
+  assert.deepEqual(r.declined.map((d) => d.kind), ["plan"]);
+  assert.match(r.declined[0].body, /The Scout looks it up/);
+  assert.match(toldQuartermaster(), DECLINED);
+  assert.equal(r.text, "Stopped at the plan: it wasn't approved.");
+});
+
+test("headless: without --approve-plan a small change with no plan isn't sent either, and is listed as the plan it would have been", async () => {
+  script = smallChange;
+  const r = await runHeadless({ task: "Fix the typo", json: true, approvePlan: false, worktrees: [], quiet: true });
+  assert.ok(!api.seen.some((s) => s.who === "Artificer"), "nobody was sent");
+  assert.deepEqual(r.declined.map((d) => d.kind), ["plan"]);
+  assert.match(r.declined[0].body, /Fix the typo in the README/);
+  assert.match(toldQuartermaster(), DECLINED);
+  assert.equal(r.text, "Stopped at the plan: it wasn't approved.");
+  assert.equal(api.seen.length, 2, "one turn to send it, one to say it stopped: he isn't sent round again");
+});
+
+test("headless: with --approve-plan a plan of one step and a small change with no plan both go out", async () => {
+  for (const [name, s] of [["one step", oneStepPlan], ["small", smallChange]] as const) {
+    api.seen.length = 0;
+    script = s;
+    const r = await runHeadless({ task: "Look something up", json: true, approvePlan: true, worktrees: [], quiet: true });
+    assert.equal(api.seen.filter((x) => x.who === "Artificer").length, 1, `${name}: the Scout went, once`);
+    assert.equal(r.text, "All done: the Scout looked.", name);
+    assert.equal(r.status, "done", name);
+    assert.deepEqual(r.declined, [], name);
+  }
+  // Two small changes in one turn: the first stands as the plan of one step, and the second needs a plan, as at the page.
+  api.seen.length = 0;
+  script = (b) => whoAsks(b) !== "Artificer" && isFirstTurn(b)
+    ? { tools: [{ name: "dispatch", input: { adventurer: "artificer", brief: "Fix the typo in the README", size: "small" } }, { name: "dispatch", input: { adventurer: "artificer", brief: "And the one in the guide", size: "small" } }] }
+    : afterFirst(b);
+  const r = await runHeadless({ task: "Fix the typos", json: true, approvePlan: true, worktrees: [], quiet: true });
+  assert.equal(api.seen.filter((x) => x.who === "Artificer").length, 1, "only the first went");
+  assert.match(toldQuartermaster(), /Blocked: submit your plan/);
+  assert.equal(r.status, "done");
+});
+
 // ---------- Triggers ----------
 const repo = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-trig-")));
 const link = addLink(repo, "read");

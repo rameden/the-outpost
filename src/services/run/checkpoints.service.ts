@@ -623,6 +623,14 @@ export function filesCreatedBy(id: string): { path: string; abs: string }[] {
   return m.files.filter((f) => !f.existed && !f.gone && existsSync(f.abs)).map((f) => ({ path: f.path, abs: f.abs }));
 }
 
+// Whether a file is still as these expeditions left it: the last of them (oldest first) whose file
+// tools changed it. Told the way Undo tells it, by the hash of its bytes recorded then; with no
+// such record, or a file that can't be read now, the answer is no.
+export function stillAsLeft(ids: string[], abs: string): boolean {
+  const last = ids.flatMap((id) => { const m = load(id); return m && !m.undone ? m.files.filter((f) => f.abs === abs && !f.gone) : []; }).pop();
+  return last?.left !== undefined && stateOf(abs) === last.left;
+}
+
 // An expedition's checkpoint let go entirely: its saved originals and its git snapshots. Nothing
 // can be undone from it after this (a conversation being deleted, cleanup.service.ts).
 export function forgetCheckpoint(id: string): boolean {

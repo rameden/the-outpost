@@ -24,6 +24,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { archiveSize } from "../../stores/archive.store.js";
+import { traceMonths, TRACE_DIR } from "../../stores/trace.store.js";
+import { outpostsHome } from "../../config/outpost.js";
 import { readJsonl, writeAtomic } from "../../utils/atomic.js";
 import { usd } from "../run/costs.service.js";
 import { guessNote } from "../../shared/guess.js";
@@ -213,6 +215,8 @@ export type WeeklyReview = {
   candidates: Candidate[];
   captured: { total: number; thisWeek: number };  // cases already captured, and how many of them are this week's runs
   archive: { files: number; bytes: number } | null;
+  traces: { files: number; bytes: number } | null;     // every run's trace (trace.store.ts)
+  worktrees: { count: number; bytes: number } | null;  // the worktrees feature branches are run from: this machine's, not only this outpost's
   badges: { word: string; earned: EarnedLine[] };  // the crew's badges earned in these days (crewbadges.service.ts), and what the pack calls a badge; none with badges off
 };
 
@@ -393,6 +397,10 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
 
   let archive: WeeklyReview["archive"] = null;
   try { const a = archiveSize(); archive = { files: a.files, bytes: a.bytes }; } catch { /* the review goes without the figure */ }
+  let traces: WeeklyReview["traces"] = null;
+  try { const months = traceMonths(); traces = { files: months.reduce((n, m) => n + m.files, 0), bytes: months.reduce((n, m) => n + m.bytes, 0) }; } catch { /* nor this one */ }
+  let worktrees: WeeklyReview["worktrees"] = null;
+  try { worktrees = branchWorktreesSize(); } catch { /* nor this one */ }
   let badges: WeeklyReview["badges"] = { word: "badge", earned: [] };
   try { badges = { word: activePack().badges.badge, earned: earnedBetween(from, to) }; } catch { /* the review goes without the list */ }
 
@@ -403,9 +411,26 @@ export function weeklyReview(now = Date.now(), days = 7): WeeklyReview {
     signals: { counts, followups, runs: signalRuns },
     errors, builds, candidates,
     captured: { total: captured.total, thisWeek: [...captured.expeditions].filter((id) => thisWeek.has(id)).length },
-    archive,
+    archive, traces, worktrees,
     badges,
   };
+}
+
+// The worktrees feature branches are run from (scripts/branches.ts keeps one a branch in .branches,
+// beside the outposts): how many, and how big. Each is a whole checkout, with packages of its own
+// once its lock file differs from the checkout's; a link (the checkout's node_modules) isn't followed.
+function branchWorktreesSize(): { count: number; bytes: number } {
+  const home = join(outpostsHome(), ".branches");
+  const total = { count: 0, bytes: 0 };
+  if (!existsSync(home)) return total;
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(join(dir, e.name));
+      else if (e.isFile()) total.bytes += statSync(join(dir, e.name)).size;
+    }
+  };
+  for (const e of readdirSync(home, { withFileTypes: true })) if (e.isDirectory()) { total.count++; walk(join(home, e.name)); }
+  return total;
 }
 
 // ---------- As a page ----------
@@ -548,6 +573,8 @@ export function renderWeeklyReview(r: WeeklyReview): string {
   }
 
   if (r.archive) out.push(r.archive.files ? `Kept on disk: the archive holds ${count(r.archive.files, "file")}, ${sizeText(r.archive.bytes)}.` : "Kept on disk: nothing in the archive yet.");
+  if (r.traces?.files) out.push(`Run traces (${TRACE_DIR}) hold ${count(r.traces.files, "file")}, ${sizeText(r.traces.bytes)}.`);
+  if (r.worktrees?.count) out.push(`${count(r.worktrees.count, "worktree")} for running feature branches ${r.worktrees.count === 1 ? "takes" : "take"} ${sizeText(r.worktrees.bytes)} (npm run outpost -- branches lists them).`);
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
 }
 

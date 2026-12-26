@@ -60,6 +60,9 @@ test("file tools: a file you edited, deleted or added after the run is left as i
   r.drop("made-removed.txt");
   r.put("yours.txt", "a new file of yours\n");
 
+  // Deleting a conversation goes by the same record when it takes the files its runs made (cleanup.service.ts).
+  assert.deepEqual(["made.txt", "made-edited.txt", "yours.txt"].map((f) => C.stillAsLeft(["ft-1"], join(r.repo, f))), [true, false, false]);
+
   assert.deepEqual(sorted(C.undoCheckpoint("ft-1")), {
     restored: [`${L}/made.txt`, `${L}/same.txt`],
     skipped: [`${L}/edited.txt ${CHANGED}`, `${L}/made-edited.txt ${CHANGED}`, `${L}/removed.txt ${CHANGED}`],

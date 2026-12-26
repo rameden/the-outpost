@@ -107,13 +107,14 @@ import { readJsonOr, writeAtomic } from "../src/utils/atomic.ts";
 import { sameSecret } from "../src/utils/hash.ts";
 import { AskError, askWithKey, proofChecker, seal } from "../src/utils/keyedask.ts";
 import { readLines } from "../src/utils/lines.ts";
+import { letPrintsGo } from "../src/utils/prints.ts";
 import { takesSignal } from "../src/utils/signals.ts";
 import type { Releases } from "../src/services/outposts/releases.service.ts";
 import { WorkGoing, headNow, updater } from "../src/services/outposts/update.service.ts";
 import { workGoing } from "../src/services/outposts/going.service.ts";
 import { ASSET_CACHE, UI_CSP, UI_DIST, UI_NOT_BUILT, uiAsset } from "../src/services/outposts/ui-files.service.ts";
 import { ROOT, prepareBuilds, writeReleaseNotesNow, create, listening, outposts, prepareFor, signInLink, spawnOutpost, type Place, type RunMode } from "./outpost.ts";
-import { checkBranch, listBranches, pullBranch, type BranchInfo, type Code } from "./branches.ts";
+import { checkBranch, dropBranch, listBranches, pullBranch, type BranchInfo, type Code } from "./branches.ts";
 
 // What src/services/outposts/releases.service.ts keeps, read as a file: importing that module would hold the terminal open (scripts/release-notes.ts).
 const RELEASES_FILE = join(ROOT, campFile("releases.json"));
@@ -515,6 +516,22 @@ export function startHub({
           return send(res, 200, { pulled, branches: await branchList(false) });
         } catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
       }
+      // { branch } → { dropped, branches }: a branch's worktree taken away, with the packages and the
+      // build in it, as `npm run outpost -- drop` does it (dropBranch). The branch is left alone. From
+      // this machine only, and not while an outpost runs on it or is starting on it.
+      if (req.method === "POST" && path === "/api/branches/drop") {
+        if (route.via !== "here") return send(res, 403, { error: "A branch's worktree is removed only from this machine: open the star chart there, or in the desktop app." });
+        let branch: string;
+        try { branch = checkBranch(ROOT, String(body.branch ?? "")); }
+        catch (e) { return send(res, 400, { error: e instanceof Error ? e.message : String(e) }); }
+        const on = outposts().find((o) => kids.get(idOf(o))?.code?.branch === branch || wanted.get(idOf(o)) === branch);
+        if (on) return send(res, 409, { error: `Outpost ${on.name} is running ${branch}'s code: stop it first, then remove its worktree.` });
+        try {
+          const dropped = dropBranch(ROOT, branch);
+          log(`Removed ${branch}'s worktree (${dropped}).`);
+          return send(res, 200, { dropped, branches: await branchList(false) });
+        } catch (e) { return send(res, 500, { error: e instanceof Error ? e.message : String(e) }); }
+      }
       // Release notes (src/services/outposts/releases.service.ts): what changed in Outpost itself, kept in this checkout's camp/. The page's
       // drawer reads them; Check now writes the next ones from the pull requests merged since.
       if (req.method === "GET" && path === "/api/releases") return send(res, 200, readReleases());
@@ -856,6 +873,9 @@ async function main(args: string[]) {
   // it carries on, as an outpost's own server does (src/server.ts), instead of taking them all down.
   process.on("uncaughtException", (err) => console.error("💥 Unexpected error (the star chart keeps running):", err));
   process.on("unhandledRejection", (err) => console.error("💥 Unhandled rejection (the star chart keeps running):", err));
+  // What the chart prints can be going into a pipe as well, and not only the desktop app's (watchApp): a line that can't be
+  // written once its reader has gone is let go, not left for the two above to print as an error, which fails the same way.
+  letPrintsGo();
   // Back from a restart, or (a job) started at all: the outposts it had going start again.
   void hub.bringBack();
 }

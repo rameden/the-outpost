@@ -116,6 +116,43 @@ describe("the star chart page", () => {
     expect(screen.queryByRole("button", { name: "Pull newest" })).toBeNull(); // nothing newer now
   });
 
+  it("removes a branch's worktree here only once the question that says what goes with it is answered", async () => {
+    const mine = { name: "claude/voice-key-card", when: Date.now(), commit: "aaaa1111bbbb2222", subject: "Voice settings" };
+    const other = { name: "claude/other", when: 0, commit: "eeee5555ffff6666", subject: "Other" };
+    const calls = serve([outpost({ id: "work", name: "Work", port: 4748, here: false })], {
+      "/api/branches": () => ({ json: { branches: [{ ...mine, pulled: { commit: mine.commit, subject: mine.subject } }, other] } }),
+      "/api/branches/drop": () => ({ json: { dropped: "/home/me/Outposts/.branches/claude-voice-key-card", branches: [mine, other] } }),
+    });
+    render(<Hub />);
+    fireEvent.click(await screen.findByRole("button", { name: "Outpost Work, stopped" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use a feature branch" }), { clientX: 300, clientY: 300 }); // away from the planet
+    const runOn = screen.getByLabelText("Feature branch") as HTMLSelectElement;
+    await waitFor(() => expect(within(runOn).getAllByRole("option")).toHaveLength(3));
+    // One with no worktree here has nothing to remove.
+    fireEvent.change(runOn, { target: { value: "claude/other" } });
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
+    expect(screen.queryByRole("button", { name: "Pull newest" })).toBeNull(); // nothing newer, and still it can be removed
+    // Asked first, in its place, and Cancel leaves it.
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }), { clientX: 300, clientY: 300 });
+    expect(screen.getByText(/Remove its worktree from this machine\? The packages installed and the page built in it go too/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }), { clientX: 300, clientY: 300 });
+    expect(screen.queryByRole("button", { name: "Remove worktree" })).toBeNull();
+    // Another branch picked, and back: it's asked again, not left half answered.
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }), { clientX: 300, clientY: 300 });
+    fireEvent.change(runOn, { target: { value: "claude/other" } });
+    fireEvent.change(runOn, { target: { value: "claude/voice-key-card" } });
+    expect(screen.queryByRole("button", { name: "Remove worktree" })).toBeNull();
+    expect(calls.some((c) => c.path === "/api/branches/drop")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }), { clientX: 300, clientY: 300 });
+    fireEvent.click(screen.getByRole("button", { name: "Remove worktree" }), { clientX: 300, clientY: 300 });
+    await waitFor(() => expect(screen.queryByText(/Remove its worktree from this machine/)).toBeNull());
+    expect(calls.find((c) => c.path === "/api/branches/drop")?.body).toEqual({ branch: "claude/voice-key-card" });
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull(); // gone from here now
+    expect((screen.getByLabelText("Feature branch") as HTMLSelectElement).value).toBe("claude/voice-key-card"); // the panel stays as it was
+  });
+
   it("shows the branch an outpost runs, and Back to main starts it again on main, here on the chart", async () => {
     const calls = serve([outpost({ id: "work", name: "Work", port: 4748, here: false, running: true, ours: true, branch: { name: "claude/voice-key-card", commit: "cdc80198abcd", subject: "Voice settings" } })], {
       "/api/branches": () => ({ json: { branches: [] } }),

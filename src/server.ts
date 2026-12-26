@@ -51,6 +51,7 @@ import { startCrewBadges } from "./services/crew/crewbadges.service.js";
 import { ROUTES } from "./routes/table.js";
 import { endBrowser, stopBrowser } from "./services/browser/browser.service.js";
 import { onPress } from "./utils/signals.js";
+import { letPrintsGo } from "./utils/prints.js";
 import { tightenStateFolder, UnreadableFile } from "./utils/atomic.js";
 import { holdLater } from "./utils/later.js";
 import { CAMP, campFile, outpostPath } from "./config/paths.js";
@@ -138,6 +139,9 @@ const server = http.createServer(listener(ROUTES));
 // Each is also put on file (errlog.store.ts): the terminal it was printed in is long gone by the time anyone asks.
 process.on("uncaughtException", (err) => { console.error(`💥 Unexpected error (the ${word("camp")} keeps running):`, err); logError("server", err, { what: "uncaught exception" }); });
 process.on("unhandledRejection", (err) => { console.error(`💥 Unhandled rejection (the ${word("camp")} keeps running):`, err); logError("server", err, { what: "unhandled rejection" }); });
+// Started by the star chart, what's printed here goes into pipes the chart holds. Should the chart be killed outright, every
+// line fails from then on: it's let go, not left as an error for the two above to print, which fails the same way (utils/prints.ts).
+letPrintsGo();
 
 // However the camp ends (Ctrl+C, a closed terminal window, `kill`), the work it started ends with
 // it: stopping each run also ends the commands it spawned, which run in their own process groups

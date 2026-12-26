@@ -4,9 +4,10 @@
 // on disk with nothing left pointing at it. This finds, for one conversation:
 //
 //   - the worktrees the camp cut for it (they go; their branches stay, a pull request may name one);
-//   - files its file tools made from nothing that are still there: in a crew member's outputs
-//     folder, or untracked in a linked repository (a file git tracks has been committed, so it's
-//     part of the project now and stays);
+//   - files its file tools made from nothing that are still there, as its runs left them: in a
+//     crew member's outputs folder, or untracked in a linked repository (a file git tracks has been
+//     committed, so it's part of the project now and stays; so does one that has changed since,
+//     which is someone's work now, and one there's no record of how the run left);
 //   - uploads only it was sent;
 //   - the camp's own records of its runs: transcripts, side-effect journals and Undo copies.
 //
@@ -19,7 +20,7 @@ import { dirname, join, sep } from "node:path";
 import { allTurns } from "../../stores/threads.store.js";
 import { RUNS_DIR, flushRuns } from "../../stores/runstore.store.js";
 import { OPS_DIR } from "../run/oplog.service.js";
-import { CHECKPOINTS_DIR, filesCreatedBy, forgetCheckpoint } from "../run/checkpoints.service.js";
+import { CHECKPOINTS_DIR, filesCreatedBy, forgetCheckpoint, stillAsLeft } from "../run/checkpoints.service.js";
 import { dropUploadsOf, uploadsOnlyIn } from "../outposts/uploads.service.js";
 import { removeWorkspace, tryGit } from "./repos.service.js";
 import { history } from "./conversations.service.js";
@@ -29,6 +30,7 @@ import { agentsDir, outpostPath } from "../../config/paths.js";
 export type Footprint = {
   worktrees: { link: string; path: string; branch: string }[];
   files: { path: string; abs: string }[];
+  changed: number; // files it made that would go, but have changed since its runs left them (or nothing says how they were left): they stay
   uploads: { name: string; files: number; bytes: number }[];
   unsure?: string; // why some uploads it may have been sent stay
   records: number; // files of the camp's own about its runs
@@ -84,18 +86,21 @@ export async function footprintOf(thread: string): Promise<Footprint> {
 
   const files: Footprint["files"] = [];
   const taken = new Set<string>();
+  let changed = 0;
   for (const run of runs) for (const f of filesCreatedBy(run)) {
     const key = canon(f.abs);
     if (taken.has(key) || elsewhere.has(key)) continue;
     if (trees.some((w) => inside(f.abs, w.path))) continue; // goes with its worktree
     taken.add(key);
-    if (await mayDelete(f.abs)) files.push(f);
+    if (!(await mayDelete(f.abs))) continue;
+    // Edited since (by you, or by another conversation's run), or nothing says how it was left: it stays.
+    if (stillAsLeft(runs, f.abs)) files.push(f); else changed++;
   }
 
   const sent = await uploadsOnlyIn(thread);
   const uploads = sent.uploads.map((b) => ({ name: b.name, files: b.files, bytes: b.bytes }));
   const records = recordFiles(runs).length + runs.filter((r) => existsSync(join(CHECKPOINTS_DIR, r))).length;
-  return { worktrees: trees, files, uploads, records, ...(sent.unsure ? { unsure: sent.unsure } : {}) };
+  return { worktrees: trees, files, changed, uploads, records, ...(sent.unsure ? { unsure: sent.unsure } : {}) };
 }
 
 // Delete what footprintOf finds now. Returns what went and what couldn't (a worktree with

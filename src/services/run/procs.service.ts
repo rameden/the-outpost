@@ -59,6 +59,7 @@ import { groupAlive, killGroupNow } from "../../utils/platform.js";
 import { processStart, processStartLater, startsOf, stillGoing } from "../../utils/procstart.js";
 import { maskStream, maskValue, type Hidden } from "../../utils/redact.js";
 import { endOnSignals } from "../../utils/signals.js";
+import { TooSlow, matcher } from "../../utils/slowregex.js";
 import { DAY_MS } from "../../utils/time.js";
 import { processLimits } from "../outposts/settings.service.js";
 import { w } from "../crew/words.service.js";
@@ -655,17 +656,19 @@ export type Output = { text: string; lost: number; total: number; start: number 
 // since "new": what reader hasn't seen yet (and it's then marked seen); "all": everything still kept.
 // from: what's kept from that offset on (a page that has the rest), leaving reader's place alone; an
 // offset past the end (from another life of the camp) reads everything kept.
-// tail: only the last n lines. grep: only the lines that match.
+// tail: only the last n lines. grep: only the lines that match; a pattern too slow to run throws
+// TooSlow (slowregex.ts), and the reader's place is left where it was.
 export function readOutput(id: string, reader: string, o: { since?: "new" | "all"; from?: number; tail?: number; grep?: RegExp } = {}): Output | null {
   const p = procs.get(id);
   if (!p) return null;
   const end = written(p);
   let from: number;
   if (o.from !== undefined) from = o.from >= 0 && o.from <= end ? Math.floor(o.from) : 0;
-  else { from = o.since === "all" ? 0 : (p.cursors.get(reader) ?? 0); p.cursors.set(reader, end); }
+  else from = o.since === "all" ? 0 : (p.cursors.get(reader) ?? 0);
   const start = Math.max(from, p.dropped);
   let { text, lost } = textFrom(p, from);
-  if (o.grep) { const re = o.grep; text = text.split("\n").filter((l) => { re.lastIndex = 0; return re.test(l); }).join("\n"); }
+  if (o.grep) { const lines = text.split("\n"), hit = matcher(o.grep)(lines); text = lines.filter((_, i) => hit[i]).join("\n"); }
+  if (o.from === undefined) p.cursors.set(reader, end);
   if (o.tail && o.tail > 0) text = text.replace(/\n$/, "").split("\n").slice(-o.tail).join("\n");
   return { text, lost, total: end, start };
 }
@@ -685,6 +688,7 @@ export type Waited = {
   found?: string;              // the line it printed that was waited for (a matching one, or one with its address)
   port?: number; url?: string; // the port it was found serving on, and the address to open it at
   ended?: boolean; timedOut?: boolean;
+  tooSlow?: boolean;           // its line pattern took too long to run and was stopped (slowregex.ts)
   elsewhere?: number[];        // timed out waiting for one port: the ones it does listen on
 };
 const LISTEN_EVERY_MS = 500; // how often to look at what it listens on, while waiting for a port
@@ -701,19 +705,20 @@ export async function waitFor(id: string, o: { line?: RegExp; port?: number | "a
   const wantPort = o.port !== undefined;
   const portOk = (n: number) => o.port === "any" || n === o.port;
   let scanned = p.dropped; // from the start of what's kept
+  const match = o.line ? matcher(o.line) : undefined; // (one time limit for the whole wait, however often it looks)
   const look = (): Waited | undefined => {
     if (!o.line && !wantPort) return undefined;
     const { text } = textFrom(p, scanned);
     const lastNl = text.lastIndexOf("\n");
     // whole lines only, unless it has ended (its last line is then whole too)
     const upTo = p.state === "running" ? lastNl + 1 : text.length;
-    const lines = text.slice(0, upTo).split("\n");
+    const lines = text.slice(0, upTo).split("\n").filter(Boolean);
     scanned = Math.max(scanned, p.dropped) + upTo;
-    for (const l of lines) {
-      if (!l) continue;
-      const head = l.slice(0, 4_000);
-      if (o.line) { o.line.lastIndex = 0; if (o.line.test(head)) return { found: l.trim() }; }
-      const at = wantPort ? addressIn(head) : undefined;
+    const heads = lines.map((l) => l.slice(0, 4_000));
+    const hit = match?.(heads);
+    for (const [i, l] of lines.entries()) {
+      if (hit?.[i]) return { found: l.trim() };
+      const at = wantPort ? addressIn(heads[i]) : undefined;
       if (at && portOk(at.port)) { serving(p, at.port); return { found: l.trim(), ...at }; }
     }
     return undefined;
@@ -734,7 +739,9 @@ export async function waitFor(id: string, o: { line?: RegExp; port?: number | "a
       done(w);
     };
     const check = () => {
-      const found = look();
+      let found: Waited | undefined;
+      // A line pattern too slow to run ends the wait: it isn't tried again on whatever is printed next.
+      try { found = look(); } catch (e) { if (!(e instanceof TooSlow)) throw e; return finish({ tooSlow: true }); }
       if (found) return finish(found);
       if (p.state !== "running") return finish({ ended: true });
     };

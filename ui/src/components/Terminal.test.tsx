@@ -1,7 +1,7 @@
 // The terminal pane's own behaviour: it picks up the camp's sessions (or starts one, in your
 // project's folder), switches and closes tabs, and hides without ending anything.
 // xterm.js itself needs a real browser to draw, so a stand-in takes its place here.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const made: { opened: boolean; written: string[]; sizes: string[]; resets: number; onData?: (d: string) => void; options: Record<string, unknown> }[] = [];
@@ -51,7 +51,13 @@ beforeEach(() => {
     return new Response(JSON.stringify({ ok: true }));
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete (document as { visibilityState?: unknown }).visibilityState; });
+
+// The browser tab the page is in goes to the background, or comes back to the front.
+const look = (how: DocumentVisibilityState) => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => how });
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+};
 
 const tabs = () => screen.getAllByRole("tab").map((t) => `${t.textContent}${t.getAttribute("aria-selected") === "true" ? " *" : ""}`);
 
@@ -388,4 +394,77 @@ test("while the camp is down it's asked again less and less often, and Try now a
     streams[1].listeners.open({ data: "" });
     await vi.waitFor(() => expect(tabs()).toEqual(["1: mae *"]));
   } finally { vi.useRealTimers(); }
+});
+
+test("a browser tab in the background holds no stream; looked at again, it opens one and is sent what was printed meanwhile", async () => {
+  sessions = [{ id: "a", title: "mae", cwd: "/a", exited: null }];
+  render(<TerminalPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams[0]?.listeners.data).toBeTruthy());
+  streams[0].listeners.open({ data: "" });
+  streams[0].listeners.data({ data: JSON.stringify("$ npm test\r\n") });
+
+  look("hidden");
+  expect(streams[0].closed).toBe(true);
+  expect(streams).toHaveLength(1);
+  // Put down on purpose, not lost: nothing says the camp can't be reached, and nobody is asked.
+  expect(tabs()).toEqual(["1: mae *"]);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(made[0].options.disableStdin).toBe(false);
+  expect(asked).toBe(1);
+
+  look("visible");
+  expect(streams).toHaveLength(2);
+  expect(streams[1].url).toContain("/api/term/stream?id=a");
+  expect(streams[1].closed).toBe(false);
+  // As after a dropped connection: the camp sends all the session printed, onto a cleared screen.
+  streams[1].listeners.open({ data: "" });
+  expect(made[0].resets).toBe(1);
+  streams[1].listeners.data({ data: JSON.stringify("$ npm test\r\nok\r\n") });
+  expect(made[0].written).toEqual(["$ npm test\r\nok\r\n"]);
+
+  // Looked at twice over (another window moved off it, say): still the one stream.
+  look("visible");
+  expect(streams).toHaveLength(2);
+});
+
+test("a terminal that opens in a background tab waits until it's looked at to open its stream", async () => {
+  sessions = [{ id: "a", title: "mae", cwd: "/a", exited: null }];
+  look("hidden");
+  render(<TerminalPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(made[0]?.opened).toBe(true));
+  expect(streams).toHaveLength(0);
+  look("visible");
+  expect(streams).toHaveLength(1);
+  expect(streams[0].closed).toBe(false);
+  streams[0].listeners.open({ data: "" });
+  expect(made[0].resets).toBe(0); // the first time it connects: nothing on screen to clear
+});
+
+test("in a background tab, a terminal that had lost the camp finds it again but opens no stream until it's looked at", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await dropped();
+    look("hidden");
+    down = false;
+    await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
+    expect(asked).toBe(1);
+    expect(streams).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(RETRY_STEADY_MS * 2);
+    expect(asked).toBe(1); // the camp answered: it isn't asked over and over while nobody looks
+    look("visible");
+    expect(streams).toHaveLength(2);
+    streams[1].listeners.open({ data: "" });
+    await vi.waitFor(() => expect(tabs()).toEqual(["1: mae *"]));
+  } finally { vi.useRealTimers(); }
+});
+
+test("a shell that has ended isn't asked for again each time its tab is looked at", async () => {
+  sessions = [{ id: "a", title: "mae", cwd: "/a", exited: null }];
+  render(<TerminalPanel onHide={() => {}} />);
+  await vi.waitFor(() => expect(streams[0]?.listeners.exit).toBeTruthy());
+  streams[0].listeners.open({ data: "" });
+  streams[0].listeners.exit({ data: JSON.stringify({ code: 0 }) });
+  look("hidden");
+  look("visible");
+  expect(streams).toHaveLength(1);
 });

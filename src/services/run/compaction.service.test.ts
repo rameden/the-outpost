@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("compaction-budget");
-const { compact, tokensOf, SECTIONS } = await import("./compaction.service.ts");
+const { capInline, compact, tokensOf, MAX_INLINE_CHARS, SECTIONS } = await import("./compaction.service.ts");
 const { spillOutput } = await import("../../stores/spill.store.ts");
 const { campPath, rl } = await import("../../tools/tools.tool.ts");
 after(() => rl.close());
@@ -231,4 +231,81 @@ test("a summariser that stalls has its request ended too, and the notes are put 
 test("a summary that arrives is used, with no signal given at all", async () => {
   const done = await compact(longTalk(), { limit: 4_000, summarise: async () => SUMMARY });
   assert.ok(done && done.summarised > 0 && !done.fallback);
+});
+
+// ---------- Pictures and PDFs, by their weight ----------
+const image = (chars: number, fill: string) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: fill.repeat(chars) } });
+const pdf = (chars: number, fill: string) => ({ type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data: fill.repeat(chars) }, title: "report.pdf" });
+const inlineOf = (v: any): string[] => (Array.isArray(v) ? v.flatMap(inlineOf) : v && typeof v === "object"
+  ? ((v.type === "image" || v.type === "document") && typeof v.source?.data === "string" ? [v.source.data] : Object.values(v).flatMap(inlineOf)) : []);
+// Attached pictures and a PDF, then screenshots a tool took, oldest first: A B P (message 0), S T (message 2), U (message 4), V (message 5).
+const heavy = (each: number): any[] => [
+  { role: "user", content: [image(each, "A"), image(each, "B"), pdf(each, "P"), { type: "text", text: "What changed between these?" }] },
+  { role: "assistant", content: [{ type: "text", text: "Two looks at the page." }, use("s1", "browser"), use("s2", "browser")] },
+  { role: "user", content: [res("s1", [{ type: "text", text: "the page" }, image(each, "S")]), res("s2", [image(each, "T")])] },
+  { role: "assistant", content: [use("s3", "view_file", { path: "u.png" })] },
+  { role: "user", content: [res("s3", [image(each, "U")])] },
+  { role: "assistant", content: [{ type: "text", text: "The header moved." }] },
+  { role: "user", content: [image(each, "V"), { type: "text", text: "And in this one?" }] },
+];
+
+test("more bytes of pictures and PDFs than a request can carry: the oldest become a line each, the newest stay", () => {
+  const before = heavy(1_000);
+  const copy = JSON.stringify(before);
+  const { messages, dropped } = capInline(before, 3_500);
+  const inline = inlineOf(messages);
+  assert.ok(inline.reduce((n, d) => n + d.length, 0) <= 3_500);
+  assert.deepEqual(inline.map((d) => d[0]), ["T", "U", "V"], "the newest three, as many as fit");
+  assert.equal(dropped, 4);
+  assertWellFormed(messages, "after the cap");
+  assert.equal(messages.length, before.length);
+  // Each one left out is a line where it stood, of the kind an attachment too big to show gets.
+  const first = messages[0].content as any[];
+  assert.deepEqual(first.map((b) => b.type), ["text", "text", "text", "text"]);
+  assert.match(first[0].text, /^\[An image that was here .*too large to show inline.*view_file/);
+  assert.match(first[2].text, /^\[A PDF that was here .*too large to show inline/);
+  assert.equal(first[3].text, "What changed between these?");
+  // In a tool's result too, which is still the answer to its call, with what it said beside the picture.
+  const results = messages[2].content as any[];
+  assert.deepEqual(results.map((b) => [b.type, b.tool_use_id]), [["tool_result", "s1"], ["tool_result", "s2"]]);
+  assert.equal(results[0].content[0].text, "the page");
+  assert.match(results[0].content[1].text, /too large to show inline/);
+  assert.equal(results[1].content[0].type, "image");
+  // What didn't change is the same message, and the list given is as it was.
+  for (const i of [1, 3, 4, 5, 6]) assert.equal(messages[i], before[i]);
+  assert.equal(JSON.stringify(before), copy);
+  // Done once: what it left fits, and is left alone the next time.
+  assert.equal(capInline(messages, 3_500).messages, messages);
+});
+
+test("under the cap a transcript is left exactly as it is", () => {
+  const before = heavy(1_000);
+  const copy = JSON.stringify(before);
+  const { messages, dropped } = capInline(before, 7_000);
+  assert.equal(dropped, 0);
+  assert.equal(messages, before);
+  assert.equal(JSON.stringify(messages), copy);
+  // (And at its real size: seven of 2 MB each are 14 MB of the 96.)
+  const real = heavy(2 * 1024 * 1024);
+  assert.ok(MAX_INLINE_CHARS === 96 * 1024 * 1024 && capInline(real).messages === real);
+});
+
+test("the newest picture or PDF stays even when it alone is over the cap, and everything older goes", () => {
+  const { messages, dropped } = capInline(heavy(1_000), 500);
+  assert.deepEqual(inlineOf(messages).map((d) => d[0]), ["V"]);
+  assert.equal(dropped, 6);
+  assertWellFormed(messages, "one left");
+});
+
+test("a picture given as a link, and one inside a string result, weigh nothing and are left alone", () => {
+  const before: any[] = [
+    { role: "user", content: [{ type: "image", source: { type: "url", url: "https://example.com/a.png" } }, image(1_000, "A"), { type: "text", text: "Look" }] },
+    { role: "assistant", content: [use("r1", "read_file")] },
+    { role: "user", content: [res("r1", "x".repeat(5_000)), image(1_000, "B")] },
+  ];
+  const { messages, dropped } = capInline(before, 1_500);
+  assert.equal(dropped, 1);
+  assert.equal((messages[0].content as any[])[0].source.url, "https://example.com/a.png");
+  assert.equal((messages[0].content as any[])[1].type, "text");
+  assert.equal(messages[2], before[2]);
 });
