@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catchUp } from "../../src/services/outposts/catchup.service.ts";
@@ -98,6 +98,18 @@ test("main checked out in another worktree is moved forward there, and not while
   assert.equal(existsSync(join(w.checkout, "a.txt")), true, "the worktree on main has the new file");
   assert.equal(existsSync(join(linked, "a.txt")), false, "this one is where it was");
   assert.equal(git(linked, "rev-parse", "main"), git(linked, "rev-parse", "origin/main"));
+});
+
+test("a worktree on main whose folder was deleted doesn't hold main back", async () => {
+  const w = world();
+  git(w.checkout, "checkout", "--quiet", "-b", "feature");
+  const linked = join(w.top, "linked");
+  git(w.checkout, "worktree", "add", "--quiet", linked, "main");
+  rmSync(linked, { recursive: true });
+  w.commit("a.txt", "a\n");
+  const r = await w.go(w.checkout);
+  assert.deepEqual([r.ok, r.refused?.why, r.moved, r.changed], [true, undefined, 1, "ref"]);
+  assert.equal(git(w.checkout, "rev-parse", "main"), git(w.checkout, "rev-parse", "origin/main"));
 });
 
 test("--switch puts a clean checkout on the new main, and installs when packages changed on the way", async () => {
