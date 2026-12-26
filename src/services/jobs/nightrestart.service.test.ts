@@ -3,11 +3,12 @@
 import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, rmSync } from "node:fs";
+import { PassThrough } from "node:stream";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("nightrestart");
 const R = await import("./nightrestart.service.ts");
-const { takeComesBack, comesBack } = await import("../outposts/comesback.service.ts");
+const { takeComesBack, comesBack, watchChart } = await import("../outposts/comesback.service.ts");
 const { drive, setDrive } = await import("../outposts/settings.service.ts");
 const { rl } = await import("../run/terminal.service.ts");
 after(() => rl.close()); // the terminal's prompt, which this file's imports open: it holds the process otherwise
@@ -112,4 +113,38 @@ test("whether anything starts it again is told by the star chart, read once and 
   assert.equal(takeComesBack(env), "yes");
   assert.deepEqual([comesBack(), env.CAMP_COMES_BACK], ["yes", undefined]);
   assert.equal(takeComesBack({ CAMP_COMES_BACK: "maybe" }), "no");
+});
+
+test("the star chart that started it holds its input: once that ends, nothing starts it again, and it stays up", async () => {
+  // What the chart tells it, with the chart there: it restarts as ever.
+  const chart = new PassThrough();
+  takeComesBack({ CAMP_COMES_BACK: "yes" });
+  watchChart(chart);
+  const asChartSays = { back: undefined };
+  await through(at(21, 3, 50), at(21, 5), asChartSays);
+  assert.deepEqual(restarts, [at(21, 4)]);
+  // The chart goes (closed, crashed, killed): its end of the input closes.
+  chart.end();
+  chart.resume();
+  await new Promise((done) => chart.once("close", done));
+  assert.equal(comesBack(), "no");
+  assert.equal(R.restartPage().restart!.back, "no", "the Settings row says so");
+  await through(at(22, 3, 50), at(22, 6, 30), asChartSays);
+  assert.deepEqual(restarts, [at(21, 4)], "no restart the next night");
+
+  // Gone in the last moment, while the Terminal pane was being asked: still none.
+  R.resetRestartForTests(); restarts = []; rmSync("camp/night/restart.json", { force: true });
+  const late = new PassThrough();
+  takeComesBack({ CAMP_COMES_BACK: "yes" });
+  watchChart(late);
+  await through(at(23, 3, 50), at(23, 5), { ...asChartSays, terminal: async () => { late.destroy(); await new Promise((done) => late.once("close", done)); return false; } });
+  assert.deepEqual(restarts, []);
+  assert.equal(existsSync("camp/night/restart.json"), false, "and none is put on record");
+
+  // A feature branch's answer goes the same way, and an input's error counts as its end.
+  const branch = new PassThrough();
+  takeComesBack({ CAMP_COMES_BACK: "branch" });
+  watchChart(branch);
+  branch.emit("error", new Error("EIO"));
+  assert.equal(comesBack(), "no");
 });
