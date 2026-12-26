@@ -85,10 +85,10 @@ beforeEach(() => {
 
 test("the other outposts on this machine are offered by id, never this one, and only those can be picked", async () => {
   const mine = h.outpostsOnMachine({ ...where, here: WORK });
-  assert.deepEqual(mine.map((k) => [k.id, k.name]), [[h.CHECKOUT_ID, "Mae"], ["hobby", "Hobby"]]);
+  assert.deepEqual(mine.map((k) => [k.id, k.name]), [[h.CHECKOUT_ID, "Tosche Station"], ["hobby", "Hobby"]]);
   seed("pick");
   const choices = await h.moveChoices("pick", { ...where, probe: async (port) => port === 47911 });
-  assert.deepEqual(choices.outposts, [{ id: h.CHECKOUT_ID, name: "Mae", running: false }, { id: "hobby", name: "Hobby", running: false }, { id: "work", name: "Work", running: true }]);
+  assert.deepEqual(choices.outposts, [{ id: h.CHECKOUT_ID, name: "Tosche Station", running: false }, { id: "hobby", name: "Hobby", running: false }, { id: "work", name: "Work", running: true }]);
   assert.equal(choices.refusal, undefined);
   for (const to of [WORK, "../home/work", "nowhere", undefined]) {
     const r = await h.moveOut("pick", to, where);

@@ -13,7 +13,7 @@
 // Adopting: a folder the crew already made inside the outpost's folder is moved out to that place
 // and started the same way. Only a folder the outpost doesn't itself use: not camp/ (except a
 // folder in a crew member's own outputs/), skills/ or anything else the outpost keeps, nothing git
-// tracks in the outpost's own repository (for Mae, that's the app's own code), and nothing that
+// tracks in the outpost's own repository (for Tosche Station, that's the app's own code), and nothing that
 // holds a symlink.
 //
 // Its checks and setup: commands the camp then runs by itself (verify.service.ts, setup.service.ts), so they are
@@ -91,7 +91,7 @@ async function cantAdopt(from: string, campRoot: string): Promise<string | undef
   // Where the outpost runs in the folder its own code is in, moving a folder out of it changes that
   // code as a write would (dist/ is the built server, and git tracks none of it): the same rule as the file tools.
   if (isOwnCode(from) && !selfEditAllowed()) return `${rel} is in the folder the ${w("camp")}'s own code runs from, which the ${w("crew")} doesn't change. A folder made in an outputs folder can be adopted.`;
-  // In an outpost that is itself a repository (Mae is the app's own checkout), what git tracks there is the outpost's.
+  // In an outpost that is itself a repository (Tosche Station is the app's own checkout), what git tracks there is the outpost's.
   let tracked: string | null; // (null: it isn't a repository)
   try { tracked = await gitSays(campRoot, ["ls-files", "-z", "--", rel]); }
   catch (e: any) { return `whether ${rel} holds files of the outpost's own repository couldn't be read (${isGitCut(e) ? e.message : e}), so it isn't moved.`; }

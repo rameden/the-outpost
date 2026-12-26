@@ -122,7 +122,7 @@ function startCamp() {
   startPhoneBridge(answerAsk);
 
   startPrWatch();
-  if (keepsReleaseNotes()) startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts), kept by Mae alone: the star chart shows them
+  if (keepsReleaseNotes()) startReleaseNotes(); // release notes from the merged pull requests, every 48 hours (releases.service.ts), kept by Tosche Station alone: the star chart shows them
 }
 
 // The mark on the terminal's own lines: the Guild's tent, or whoever leads under another pack.

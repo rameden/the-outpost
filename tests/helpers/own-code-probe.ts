@@ -1,5 +1,5 @@
 // Run by tests/integration/own-code.test.ts in a process of its own whose folder is the code's
-// folder: an outpost that runs where its code is (Mae). The file tools' folder is fixed when
+// folder: an outpost that runs where its code is (Tosche Station). The file tools' folder is fixed when
 // tools.tool.ts loads, so this case can't be reached from a test's own throwaway folder.
 // It asks and writes nothing: what the file tools and the sandbox's plan would answer for every
 // name at the top of the folder, read from the folder as it is now, and for a few that aren't there.

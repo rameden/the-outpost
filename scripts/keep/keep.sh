@@ -4,7 +4,7 @@
 # you reach with the desktop app's remote mode (its own SSH tunnel) or in LAN mode.
 #
 #   scripts/keep/keep.sh install       keep the star chart running (a Mac is kept awake while it runs)
-#   scripts/keep/keep.sh start [Name]  have the chart start an outpost (Mae with no name), and take
+#   scripts/keep/keep.sh start [Name]  have the chart start an outpost (Tosche Station with no name), and take
 #                                      away any job the outpost used to run under on its own
 #   scripts/keep/keep.sh restart       start the chart again, and the outposts it had going
 #                                      (as Restart in its page's Updates panel does)
@@ -42,7 +42,7 @@ install() {
   say "The star chart is kept running. Log: $DIR/$LABEL_CHART.log. Next: $0 start [Name], or launch an outpost from its page."
 }
 
-# The outpost as the chart knows it: Mae is this checkout's, the others go by their folder.
+# The outpost as the chart knows it: Tosche Station is this checkout's, the others go by their folder.
 chart_id() { if [[ -n "$IS_MAE" ]]; then echo _here; else basename "$CAMP_DIR"; fi; }
 
 # Ask the chart to start the outpost, as Enter on its page does, with the chart's key (read from

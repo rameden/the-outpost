@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-The app is Outpost, and each place it runs is an outpost with a name of its own: one for work and one for home, say, that know nothing of each other. This checkout is the first outpost, Mae, with the `camp/` it has always had. The others live in `~/Outposts/<name>/` (set `OUTPOSTS_DIR` to put them elsewhere), each with its own crew, memory, settings, keys, jobs, skills and `.env`, and each runs as its own server on its own port.
+The app is Outpost, and each place it runs is an outpost with a name of its own: one for work and one for home, say, that know nothing of each other. This checkout is the first outpost, called Tosche Station until you rename it, with the `camp/` it has always had. The others live in `~/Outposts/<name>/` (set `OUTPOSTS_DIR` to put them elsewhere), each with its own crew, memory, settings, keys, jobs, skills and `.env`, and each runs as its own server on its own port.
 
 `npm start` opens the star chart: every outpost on this machine, each a planet round the sun. Pick one to read about it, then launch it (or double-click it to start it, or enter it if it's already running); **New outpost** makes another, with an optional line on what it's for. An outpost started from the chart links back to it from the Outposts button in its header. Outposts started from the chart stop when you stop `npm start` (Ctrl-C).
 
@@ -14,7 +14,7 @@ The same from the terminal:
 
 <img src="shots/chart-dark.webp" alt="The star chart. Four outposts drawn as planets round a sun, named Mae, Juniper, Home and Work, each marked running or stopped, with a New outpost button in the corner." width="880">
 
-*The star chart with three demo outposts beside Mae.*
+*The star chart with three demo outposts beside the first one.*
 
 ```
 npm run outpost                       # list them, and which are running

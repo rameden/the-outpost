@@ -91,7 +91,7 @@ const fold = (p: string) => (caseBlind ? p.toLowerCase() : p);
 const isGit = (parts: string[]) => parts.some((p) => p.toLowerCase() === ".git");
 
 // Is this real path one of the outpost's own private files or folders? A linked folder may hold the
-// outpost (Mae's checkout), or a symlink into it: only what campFile would open is opened there.
+// outpost (Tosche Station's checkout), or a symlink into it: only what campFile would open is opened there.
 // dir: a folder to list, which is readable when it's one of campFile's folders or inside one.
 function inPrivateCamp(real: string, dir = false): boolean {
   let camp: string;

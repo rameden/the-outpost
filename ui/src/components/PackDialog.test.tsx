@@ -78,7 +78,7 @@ test("a new pack: a name for it and for each of the seven, its words and colours
   expect(field(d, word("quests")).value).toBe("tales");
   type(d, word("camp"), "ship");
   // Where the crew works: the line they'll read is shown as it will be.
-  expect(d.textContent).toContain("“You are the Lookout of the Mae ship.”");
+  expect(d.textContent).toContain("“You are the Lookout of the Tosche Station ship.”");
   type(d, "Where the crew works", "the good ship Mae");
   expect(d.textContent).toContain("“You are the Lookout of the good ship Mae.”");
   fireEvent.click(palette(d, "Moss"));

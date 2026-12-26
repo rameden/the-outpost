@@ -60,7 +60,7 @@ Everything in `camp/` is local to you and gitignored. The main files:
 
 ## Environment
 
-Put these in `.env` in the folder an outpost runs in (this checkout for Mae), or in the shell that starts it. The star chart and `npm run outpost` don't read `.env` (the chart reads only its LAN settings from it), so `HUB_PORT` and `OUTPOSTS_DIR` go in the shell. [`.env.example`](../.env.example) has the ones most people touch. None is required on a Claude subscription.
+Put these in `.env` in the folder an outpost runs in (this checkout for the first outpost), or in the shell that starts it. The star chart and `npm run outpost` don't read `.env` (the chart reads only its LAN settings from it), so `HUB_PORT` and `OUTPOSTS_DIR` go in the shell. [`.env.example`](../.env.example) has the ones most people touch. None is required on a Claude subscription.
 
 Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CAMP_PORT`, `OUTPOST_LAN` is `CAMP_LAN`, and so on. Use either; if both are set, the `CAMP_` one wins.
 
@@ -69,7 +69,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `ANTHROPIC_API_KEY` | An Anthropic API key for the API runtime. A key saved in Settings → Models is used first. |
 | `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Another provider's key, so its models show up in the pickers without saving a key in Settings → Models. Here the environment key is used first. OpenAI's is an API key from platform.openai.com, billed by OpenAI by the token, apart from any ChatGPT plan. |
 | `CAMP_RUNTIME` | Pins the runtime: `claude-code` (your subscription) or `api`. |
-| `CAMP_PORT` | The port for an outpost you start by itself (`npm run ui`, `npm run ui:serve`). Started from the star chart or `npm run outpost`, it uses the port in its `camp/outpost.json` (4747 for Mae when there's no file). |
+| `CAMP_PORT` | The port for an outpost you start by itself (`npm run ui`, `npm run ui:serve`). Started from the star chart or `npm run outpost`, it uses the port in its `camp/outpost.json` (4747 for the first outpost when there's no file). |
 | `CAMP_UI_PORT` | The live-reload page's port under `npm run ui`. |
 | `HUB_PORT` | The star chart's port (`npm start`), 4700 unless you set another between 1024 and 65535. |
 | `HUB_LAN` | `=1` or `=0` turns the star chart's LAN mode on or off whatever `CAMP_LAN` says. Without it the chart follows `CAMP_LAN`, `CAMP_HOST` and `CAMP_NAMES` from the shell or this checkout's `.env`. |
@@ -91,7 +91,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `JIRA_BASE_URL` · `JIRA_EMAIL` · `JIRA_API_TOKEN` | Jira's address and credentials from the environment. All three together are used ahead of what Settings saved. |
 | `LINEAR_API_KEY` · `FIGMA_TOKEN` | Linear's API key and Figma's personal access token from the environment, ahead of what Settings saved. |
 | `JIRA_ALLOW_ANY_HOST` | `=1` lets Jira be a stand-in on this machine. For tests only. |
-| `OUTPOST_PROJECTS_DIR` | Where projects the outpost starts for a new build go. `<outposts folder>/<outpost>-projects/` unless set (for Mae, `~/Outposts/mae-projects/`). |
+| `OUTPOST_PROJECTS_DIR` | Where projects the outpost starts for a new build go. `<outposts folder>/<outpost>-projects/` unless set (for Tosche Station, `~/Outposts/tosche-station-projects/`). |
 | `OUTPOST_IMAGE_MODEL` | The OpenAI image model for crew members with the images ability. `gpt-image-2.6-sunburst` unless set; `gpt-image-2.6-flare` is faster and cheaper. |
 | `OUTPOST_SECRETS` | `=file` keeps tokens such as Jira's in `camp/.env.secrets.json` (readable only by you) instead of the system's credential store. |
 | `OUTPOST_TRACE` | `=off` stops saving what each run was sent to `camp/traces/`. |

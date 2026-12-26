@@ -7,16 +7,16 @@
 // can run any number of outposts, one server each, each on its own port, and none can read
 // another's records: they don't share a folder, a process, a key or a scheduler.
 //
-// The first outpost is Mae: this checkout itself, with the camp/ it has always had. The others
+// The first outpost is Tosche Station: this checkout itself, with the camp/ it has always had. The others
 // live under ~/Outposts/<name>/ (OUTPOSTS_DIR to put them elsewhere), outside the checkout, so
-// Mae's crew, whose file tools reach the checkout, never sees inside them.
+// Tosche Station's crew, whose file tools reach the checkout, never sees inside them.
 // `npm run outpost` makes, lists and starts them (scripts/outpost.ts).
 //
 // What an outpost says about itself is in its camp/outpost.json: { "name": "Work", "port": 4748 },
 // and, when it's been given one, a "description": what the outpost is for, in a sentence or three
 // ("Work: the payments team at Acme; Jira project PAY"). The crew reads it in every prompt and the
 // star chart shows it on the outpost's card. What's true of one project goes in that project.
-// With no file it's Mae on 4747, so the checkout as it is needs nothing new.
+// With no file it's Tosche Station on 4747, so the checkout as it is needs nothing new.
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { writeJsonAtomic } from "../utils/atomic.js";
@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { campFile } from "./paths.js";
 
 export const OUTPOST_FILE = campFile("outpost.json");
-export const DEFAULT_NAME = "Mae";
+export const DEFAULT_NAME = "Tosche Station";
 export const DEFAULT_PORT = 4747;
 
 export const DESCRIPTION_MAX = 400;
@@ -115,13 +115,13 @@ export function outpostBlock(o: Outpost = OUTPOST): string {
   return o.description ? `## This outpost\nYou're working in Outpost ${o.name}. What it's for, in the user's words: ${o.description}` : "";
 }
 
-// Where outposts other than Mae live.
+// Where outposts other than Tosche Station live.
 export const outpostsHome = () => process.env.OUTPOSTS_DIR || join(homedir(), "Outposts");
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 // The page with this outpost's name in it: the title, and the <meta name="outpost"> the page reads
-// its name from before it has signed in (ui/src/config/outpost.ts). The page as built says Mae.
+// its name from before it has signed in (ui/src/config/outpost.ts). The page as built says Tosche Station.
 export function withOutpost(html: string, name = OUTPOST.name): string {
   const n = escapeHtml(cleanName(name) || DEFAULT_NAME);
   return html

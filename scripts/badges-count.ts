@@ -1,7 +1,7 @@
 // Crew badges, counted and printed: what each crew member would have from this outpost's quest
 // log and ratings, and how many of the crew each step's number would reach.
 //
-//   npm run badges:count                  Mae: the camp/ in this checkout
+//   npm run badges:count                  Tosche Station: the camp/ in this checkout
 //   npm run badges:count -- <folder>      another outpost, by its folder (~/Outposts/work)
 //   npm run badges:count -- --json        the numbers as JSON
 //

@@ -1,19 +1,20 @@
 # Which outpost scripts/keep/keep.sh works on. Sourced, not run.
 #
 # OUTPOST=<name> (or the name after the command: keep.sh install Work) picks one; with neither
-# it's Mae, exactly as before outposts. The outpost is found the way `npm run outpost` finds it
-# (scripts/outpost.ts where): Mae is this checkout, the others are ~/Outposts/<slug>/ with their
+# it's Tosche Station, exactly as before outposts. The outpost is found the way `npm run outpost` finds it
+# (scripts/outpost.ts where): Tosche Station is this checkout, the others are ~/Outposts/<slug>/ with their
 # own camp/outpost.json.
 #
 # Sets:
-#   OUTPOST_NAME  Mae, Work…            SLUG       mae, work…
+#   OUTPOST_NAME  Tosche Station, Work…  SLUG    tosche-station, work…
 #   CAMP_PORT     where it listens       CAMP_DIR   its folder (camp/.token is in there)
-#   IS_MAE        1 for Mae, else empty  LABEL_PREFIX  app.outpostmae (Mae), app.outpostmae.<slug>
+#   IS_MAE        1 for this checkout's outpost (Tosche Station until it's renamed), else empty
+#   LABEL_PREFIX  app.outpostmae for this checkout's outpost, app.outpostmae.<slug> for another
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 if [[ -z "${OUTPOST:-}" ]]; then
-  OUTPOST_NAME=Mae; SLUG=mae; CAMP_DIR="$REPO"; IS_MAE=1
+  OUTPOST_NAME="Tosche Station"; SLUG=tosche-station; CAMP_DIR="$REPO"; IS_MAE=1
   CAMP_PORT="${CAMP_PORT:-4747}"
 else
   _kind=""

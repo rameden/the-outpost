@@ -8,11 +8,11 @@
 // camp/ and .env, and takes that outpost's camp/scheduler.lock: while the outpost is open, its own
 // server holds the lock and the watcher stands by; another outpost's watcher never sees it.
 //
-// Labels follow scripts/keep/outpost.sh's: app.outpostmae for Mae (this checkout),
+// Labels follow scripts/keep/outpost.sh's: app.outpostmae for Tosche Station (this checkout),
 // app.outpostmae.<folder> for the others, with .watch on the end. The folder is the outpost's
 // folder under ~/Outposts, which keeps the name it was made with, so renaming an outpost doesn't
-// orphan its watcher. Mae's earlier label (app.mae.watch) and the app's older names still count
-// as Mae's watcher, and installing Mae's replaces them.
+// orphan its watcher. The checkout's earlier label (app.mae.watch, from when the app was called Mae)
+// and the app's older names still count as its watcher, and installing its watcher replaces them.
 
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync } from "node:fs";
 import { escapeMarkup as xml } from "../../utils/text.js";
@@ -23,7 +23,7 @@ import { JOB_PREFIX, WATCH_ROLE } from "../../config/jobnames.js";
 import { CODE_ROOT, campFile } from "../../config/paths.js";
 
 export const MAE_WATCH_LABEL = `${JOB_PREFIX}.${WATCH_ROLE}`;
-// What Mae's watcher was called before: still Mae's, replaced when Mae's is installed again.
+// What the checkout's watcher was called before, under the app's old names: still its watcher, replaced when it's installed again.
 export const OLD_MAE_LABELS = ["app.mae.watch", "camp.guild.watch", "app.satchel.watch"];
 
 const same = (a: string, b: string) => resolve(a) === resolve(b);
@@ -36,7 +36,7 @@ export function watchLabel(dir: string, root = CODE_ROOT): string {
   return isMae(dir, root) ? MAE_WATCH_LABEL : `${JOB_PREFIX}.${labelPart(dir)}.${WATCH_ROLE}`;
 }
 
-// Every label that counts as this outpost's watcher: its own, and for Mae the older ones.
+// Every label that counts as this outpost's watcher: its own, and for Tosche Station the older ones.
 export const watchLabels = (dir: string, root = CODE_ROOT) => [watchLabel(dir, root), ...(isMae(dir, root) ? OLD_MAE_LABELS : [])];
 
 export const watchLog = (dir: string) => join(resolve(dir), campFile("watch.log"));
@@ -129,7 +129,7 @@ export function watcherInstalled(dir: string, root = CODE_ROOT, agents = launchA
   });
 }
 
-// What to type to install it: from the checkout, naming the outpost unless it's Mae.
+// What to type to install it: from the checkout, naming the outpost unless it's Tosche Station.
 export function installCommand(name: string, dir: string, root = CODE_ROOT): string {
   return `cd ${sh(root)} && npm run watch:install${isMae(dir, root) ? "" : ` -- ${sh(name)}`}`;
 }

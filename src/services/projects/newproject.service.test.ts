@@ -147,7 +147,7 @@ test("adopting refuses a symlink inside the folder", async () => {
   assert.equal(existsSync(made), true);
 });
 
-test("adopting never takes what the outpost's own repository tracks (Mae is the app's own checkout)", async () => {
+test("adopting never takes what the outpost's own repository tracks (Tosche Station is the app's own checkout)", async () => {
   const camp = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-campgit-")));
   git(camp, "init", "-q");
   mkdirSync(join(camp, "app"));

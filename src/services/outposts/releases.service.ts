@@ -3,7 +3,7 @@
 // merged since the last write-up, asks the small model to sum them up in two halves, front end
 // and back end, with the big features first, and keeps the result in camp/releases.json. The
 // star chart's Release notes drawer shows them, newest first. Only the outpost that runs in the code's
-// own folder (Mae) keeps them: the star chart reads that copy alone (scripts/launch.ts), so another
+// own folder (Tosche Station) keeps them: the star chart reads that copy alone (scripts/launch.ts), so another
 // outpost's would never be read. A window with nothing merged writes nothing.
 //
 // If the model can't be reached, each pull request becomes one line on its own, placed by the
@@ -40,7 +40,7 @@ export function releases(): Releases {
 // ---------- Reading what was merged ----------
 export type Lister = (since: string) => Promise<{ repo: string; pulls: Merged[] }>;
 export const ghLister: Lister = async (since) => {
-  // Mae's own checkout (where this code lives), whichever outpost's folder the server runs in.
+  // Tosche Station's own checkout (where this code lives), whichever outpost's folder the server runs in.
   const o = { cwd: CODE_ROOT, maxBuffer: 32 * 1024 * 1024 };
   const repo = (await gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], o).catch(() => "")).trim();
   const raw = await gh(["pr", "list", "--state", "merged", "--limit", String(MAX_PULLS), "--search", `merged:>${since}`,

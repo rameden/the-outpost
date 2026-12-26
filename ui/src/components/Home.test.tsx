@@ -194,12 +194,12 @@ test("your tickets, what's upcoming and your notes are part of it; the numbers a
 
   fireEvent.click(within(screen.getByText("Your notes · 1").closest("section")!).getByRole("button", { name: /Share rules/ }));
   expect(props.onOpenNote).toHaveBeenCalledWith("note01");
-  expect(screen.getByText(/5 requests, 1 of them started by Mae · \$2\.50 at API prices/)).toBeTruthy();
+  expect(screen.getByText(/5 requests, 1 of them started by Tosche Station · \$2\.50 at API prices/)).toBeTruthy();
 
   expect(screen.getByText("Watch your pull requests in links/web")).toBeTruthy(); // what the camp could take over is still offered here
   expect(screen.queryByText("Requests you typed")).toBeNull();                    // the stats live in Settings now
   expect(screen.queryByText(/starts in/)).toBeNull();
-  expect(screen.queryByRole("button", { name: /The week in numbers|What Mae does unasked/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /The week in numbers|What Tosche Station does unasked/ })).toBeNull();
   // The brief's own "2 suggestions are waiting" line is gone: what waits is counted in one place, the Inbox.
   expect(screen.queryByRole("button", { name: "Look them over" })).toBeNull();
   expect(screen.queryByText(/suggestions? (is|are) waiting/)).toBeNull();
