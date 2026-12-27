@@ -591,7 +591,9 @@ export async function runRuleEngine(o: RuleEngineOptions = {}): Promise<NightRul
 
   const shape: ShapeReport = { items: 0, direct: 0, asked: 0, calls: 0, failed: 0, lossy: 0, skipped: 0, waiting: 0, held: 0, outcomes: [], proposed: {}, levels: { 1: 0, 2: 0, 3: 0 }, ids: [] };
   const { rules, busy, ctx } = view();
-  const ask = (project?: string): Ask => async (s, p, max = 1500) => { calls++; shape.calls++; return o.ask ? o.ask(s, p, max) : askSmall(s, p, max, { project, what: "Improving the rules" }); };
+  // (A rule kept for every project, or for a crew member, doesn't say where it was learned, and your
+  // corrections near one come from every project: shared, like the notes the rules are found in.)
+  const ask = (project?: string): Ask => async (s, p, max = 1500) => { calls++; shape.calls++; return o.ask ? o.ask(s, p, max) : askSmall(s, p, max, { project, shared: true, what: "Improving the rules" }); };
 
   // Retirements with no model first, so what they retire isn't also optimized.
   const quiet = findQuiet(rules, ctx, o.gone);

@@ -5,7 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { startFakeApi } from "../../../tests/helpers/fake-api.ts";
 import { listenLocally } from "../../../tests/helpers/stand-in.ts";
@@ -36,6 +36,8 @@ const { addProjectNote } = await import("../projects/projects.service.ts");
 const { withExpedition } = await import("../run/context.service.ts");
 const { piecesFrom, runEngine } = await import("./rules.service.ts");
 const { maybeCheckRules } = await import("./rulecheck.service.ts");
+const { runRuleEngine } = await import("./ruleopt.service.ts");
+const { RULES_PATH } = await import("../../stores/rules.store.ts");
 const { rl } = await import("../../tools/tools.tool.ts");
 after(async () => { rl.close(); await api.close(); groq.closeAllConnections(); groq.close(); });
 
@@ -74,6 +76,21 @@ appendFileSync("camp/quest-log.jsonl", JSON.stringify({ kind: "quest", id: "q1",
 const oneThing = async (t: string[]) => t.flatMap((_, a) => t.flatMap((_, b) => (a < b ? [{ a, b, sim: 0.95 }] : [])));
 const signing = [1, 2, 3].map((d) => ({ where: "agent:scout", text: `Sign commits, way ${d}`, date: `2026-12-0${d}` }));
 
+// The night's passes over the rules in force, with one rule kept for every project and your corrections
+// near it, from a project's work (a dry run: nothing is proposed, and the rules are put back as they were).
+const days = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+async function nightOverRules(project: string) {
+  const before = existsSync(RULES_PATH) ? readFileSync(RULES_PATH, "utf8") : null;
+  const added = days(30);
+  writeFileSync(RULES_PATH, JSON.stringify({ version: 1, archive: [], tombstones: [],
+    rules: [{ id: "r_staging", place: "camp", text: OLD, evidence: [], added, approvedBy: "you", history: [{ time: added, change: "added" }] }] }));
+  const fix = (n: number, text: string) => ({ time: days(n), kind: "correction" as const, how: "followup", text, project, ref: `signals.jsonl@${n}` });
+  try {
+    return await runRuleEngine({ pieces: [], propose: false, likeness: oneThing, lines: [], gone: () => [], lives: () => true,
+      evidence: [fix(10, "Stop deploying to the staging server before a release"), fix(5, NOW)] });
+  } finally { if (before === null) rmSync(RULES_PATH, { force: true }); else writeFileSync(RULES_PATH, before); }
+}
+
 // Every small job that's sent notes kept for all projects, from a project's work. Each ends however it
 // ends (the stand-ins say one word): what's looked at is who was asked.
 let checks = 0;
@@ -92,6 +109,7 @@ const SHARED: Record<string, (project: string, key: string) => Promise<unknown>>
   "a week's retro": (project) => runRetro(project, weekOf()),
   "a ticket's debrief": (_project, key) => runDebrief(key),
   "the night's look for rules": () => runEngine({ pieces: piecesFrom(signing, []), rules: [], propose: false, likeness: oneThing }),
+  "the night's work on the rules in force": (project) => nightOverRules(project),
   // (Your rules are kept for every project, and the run's request, steps and reply may hold what it was given of the notes.)
   "a check that a run kept your rules": (project) => maybeCheckRules({ run: `check-${++checks}`, agent: "scout", project, task: run.task, summary: "", reply: run.reply }, [{ id: "r_staging", text: OLD }], undefined, { why: "down" }),
 };
