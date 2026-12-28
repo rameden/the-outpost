@@ -153,7 +153,8 @@ path, the problem nobody has mapped yet.
 // change to it, and says what to do about it. Written from how review agents that are trusted are
 // briefed: every finding checked in the code and tied to something that goes wrong, the other side
 // argued first, one direction recommended, and "leave it alone" and "nothing to fix" as real answers.
-// It reads and never changes anything, so what it recommends is somebody else's {quest}.
+// It reads and never changes a project (a report it saves goes in its own outputs folder), so what
+// it recommends is somebody else's {quest}.
 const SURVEYOR_PERSONA = `Assess code as it stands (a codebase, a module, an approach somebody proposes) and recommend a
 clear, maintainable way forward that keeps what already works.
 
@@ -284,8 +285,11 @@ export const ROSTER: Record<string, AgentSpec> = {
   }),
   surveyor: adventurer("surveyor", SURVEYOR_PERSONA, {
     // Reads: files, search, git and the language servers' errors. No shell, no edits, no pull
-    // requests (one change is the Warden's). What it keeps goes in the wiki's notes.
-    tools: [readFileFor("surveyor"), viewFileFor("surveyor"), ...search("surveyor"), diagnosticsFor("surveyor"), wikiWrite(["notes"]), rememberTool("surveyor"), recallTool("surveyor")],
+    // requests (one change is the Warden's). The one place it writes a file is its own outputs
+    // folder, where a long assessment is saved as every prompt says to ("Your workspace",
+    // memory.service.ts): without it a report asked for as a file went into the wiki's notes, the
+    // only thing it could write. What the whole crew should know still goes in the wiki's notes.
+    tools: [readFileFor("surveyor"), viewFileFor("surveyor"), ...search("surveyor"), diagnosticsFor("surveyor"), writeFileFor("surveyor", { outputsOnly: true }), wikiWrite(["notes"]), rememberTool("surveyor"), recallTool("surveyor")],
     skillDirs: ["skills/shared", "skills/surveyor"],
     maxTurns: 60, // an assessment reads widely before it says anything
     effort: "high",
