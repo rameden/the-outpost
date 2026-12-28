@@ -1,13 +1,15 @@
 /* ---------- New Year's Eve at midnight ----------
    Three dwarves at the bottom of the window (visitors/Midnight.tsx): they walk on (.m-gather),
-   hop as they call out each second (.m-count) and keep hopping as they cheer (.m-cheer). Drawn and
+   hop as they call out each second (.m-count), keep hopping as they cheer (.m-cheer) and walk off
+   again (.m-leave). They stand on --ground-floor, as the other visitors do. Drawn and
    spoken as the other visitors are (visitors.css), over the page and under every menu and dialog.
    For anyone who has asked for less motion (.still, or the system's own setting) they just stand
    there and say it. */
 .midnight { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
 .midnight svg { display: block; }
-.midnight-dwarf { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; transform: translateX(var(--at)); }
+.midnight-dwarf { position: absolute; left: 50%; bottom: var(--ground-floor, 0px); width: 0; height: 0; transform: translateX(var(--at)); }
 .midnight-dwarf.walking { animation: m-walk 3.4s ease-out var(--ago, 0ms) both; }
+.midnight-dwarf.walking.leaving { animation: m-walk-off 3.4s ease-in var(--ago, 0ms) both; }
 .midnight-body { position: absolute; left: -14px; bottom: 0; width: 27px; height: 33px; }
 .midnight-body.flip { transform: scaleX(-1); }
 .midnight-sprite { position: absolute; inset: 0; transform-origin: 50% 100%; }
@@ -22,9 +24,11 @@
 .midnight-bubble.middle { bottom: 47px; }
 .m-cheer .midnight-bubble.middle { font-size: 13px; line-height: 14px; }
 @keyframes m-walk { from { transform: translateX(var(--from)); } }
+@keyframes m-walk-off { to { transform: translateX(var(--from)); } }
 @keyframes m-say { from { transform: translateX(-50%) scale(.6); } }
 .midnight.still .midnight-sprite, .midnight.still .midnight-bubble, .midnight.still .v-glit { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .midnight-dwarf.walking, .midnight-sprite, .midnight-bubble, .midnight .v-glit, .midnight .v-a, .midnight .v-b { animation: none; }
   .midnight .v-b { visibility: hidden; }
+  .midnight.m-leave { display: none; }
 }

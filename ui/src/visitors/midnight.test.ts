@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHEER_MS, COUNT, GATHER_MS, LATE_MS, burstsAt, midnightAt, skewToEve } from "./midnight.ts";
+import { CHEER_MS, COUNT, GATHER_MS, LATE_MS, LEAVE_MS, burstsAt, midnightAt, skewToEve } from "./midnight.ts";
 
 // A moment on this machine's local clock.
 const at = (y: number, mo: number, d: number, h: number, mi: number, s: number, ms = 0) => new Date(y, mo, d, h, mi, s, ms).getTime();
@@ -31,11 +31,13 @@ describe("midnightAt", () => {
     expect(midnightAt(at(2026, 11, 31, 23, 59, 59, 999)).next).toBe(1);
   });
 
-  it("cheers from midnight for a few seconds, then goes quiet", () => {
+  it("cheers from midnight for a few seconds, walks off, then goes quiet", () => {
     expect(midnightAt(at(2027, 0, 1, 0, 0, 0)).at).toEqual({ phase: "cheer", since: 0 });
     expect(midnightAt(at(2027, 0, 1, 0, 0, 2)).at).toEqual({ phase: "cheer", since: 2_000 });
     expect(midnightAt(at(2027, 0, 1, 0, 0, 2)).next).toBe(CHEER_MS - 2_000);
-    expect(midnightAt(at(2027, 0, 1, 0, 0, 0) + CHEER_MS).at).toBeNull();
+    expect(midnightAt(at(2027, 0, 1, 0, 0, 0) + CHEER_MS)).toEqual({ at: { phase: "leave", since: 0 }, next: LEAVE_MS });
+    expect(midnightAt(at(2027, 0, 1, 0, 0, 0) + CHEER_MS + 1_000)).toEqual({ at: { phase: "leave", since: 1_000 }, next: LEAVE_MS - 1_000 });
+    expect(midnightAt(at(2027, 0, 1, 0, 0, 0) + CHEER_MS + LEAVE_MS).at).toBeNull();
   });
 
   it("leaves every other midnight alone", () => {

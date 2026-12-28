@@ -2,7 +2,7 @@
 // the confetti once, on time; a tab that slept through midnight gets the cheer and no confetti.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MIDNIGHT } from "./midnight.ts";
+import { LEAVE_MS, MIDNIGHT } from "./midnight.ts";
 import { Midnight } from "./Midnight.tsx";
 
 let bursts = 0;
@@ -36,7 +36,15 @@ test("the dwarves walk on, count ten down to one, and cheer the year in with one
   expect(phase()).toBe("cheer");
   expect(said()).toEqual(["Hooray!", "Happy New Year!", "2027!"]);
   expect(bursts).toBe(1);
+  // Then they walk off, back the way each came, saying nothing.
+  const facing = () => [...document.querySelectorAll(".midnight-body")].map((b) => b.classList.contains("flip"));
+  expect(facing()).toEqual([false, false, true]);
   act(() => { vi.advanceTimersByTime(6_000); });
+  expect(phase()).toBe("leave");
+  expect(document.querySelectorAll(".midnight-dwarf.walking.leaving")).toHaveLength(3);
+  expect(facing()).toEqual([true, true, false]);
+  expect(said()).toEqual([]);
+  act(() => { vi.advanceTimersByTime(LEAVE_MS); });
   expect(phase()).toBeNull();
   expect(bursts).toBe(1);
 });
@@ -56,6 +64,11 @@ test("with less motion asked for, the count still shows, standing still", () => 
   expect(document.querySelectorAll(".midnight-dwarf.walking")).toHaveLength(0);
   act(() => { vi.advanceTimersByTime(5_050); });
   expect(said()[1]).toBe("8");
+  // Once they've cheered they're gone: nobody walks off.
+  act(() => { vi.advanceTimersByTime(8_000); });
+  expect(phase()).toBe("cheer");
+  act(() => { vi.advanceTimersByTime(6_000); });
+  expect(phase()).toBeNull();
 });
 
 test("#midnight in the address tries it out on any day, and is taken off again", () => {

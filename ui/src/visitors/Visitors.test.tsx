@@ -3,11 +3,12 @@
 // asked for; and it keeps off what was done and said a little while back.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { BUNNIES } from "./bunnies.ts";
 import { DWARVES } from "./dwarves.ts";
 import { ELVES } from "./elves.ts";
 import { SPOOKS } from "./spooks.ts";
 import { DIG, EVERY_MS, FIRST_MS, RETRY_MS, Visitors, type Ask, type Dig } from "./Visitors.tsx";
-import { STAGES, VISIT_PACES, lasts, planVisit, type Cast } from "./visit.ts";
+import { STAGES, VISIT_PACES, keepOff, lasts, placeVisit, planVisit, turnBack, type Cast, type Visit } from "./visit.ts";
 
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 let hidden = false;
@@ -116,11 +117,11 @@ test("every job of every cast turns up, done by one who does it, with its things
       const figure = document.querySelector(".visitor")!;
       expect([job.name, document.querySelectorAll(".visitor-set > .vp").length]).toEqual([job.name, job.parts?.(v).length ?? 0]);
       const held = (job.held?.(v) ?? []).filter((thing) => !thing.on || thing.on.includes("work"));
-      expect([job.name, document.querySelectorAll(".visitor-sprite > .vp").length]).toEqual([job.name, held.length]);
+      expect([job.name, document.querySelectorAll(".visitor-jump > .vp").length]).toEqual([job.name, held.length]);
       expect([job.name, figure.classList.contains(`pose-${job.pose}`)]).toEqual([job.name, !!job.pose]);
       expect([job.name, figure.classList.contains("pops"), figure.classList.contains("walking")]).toEqual([job.name, !!job.pops, !!job.travel]);
       expect(scene()!.style.getPropertyValue("--work")).toBe(`${lasts(v, "work")}ms`);
-      expect(document.querySelectorAll(".visitor-sprite > .v-glit").length).toBe(v.look.glitter ? 2 : 0);
+      expect(document.querySelectorAll(".visitor-jump > .v-glit").length).toBe(v.look.glitter ? 2 : 0);
       // Which of the cast's figures came: one that does this job, hovering if it has no feet.
       const body = document.querySelector<HTMLElement>(".visitor-body")!;
       expect([job.name, body.dataset.look, body.classList.contains("floats")]).toEqual([job.name, v.look.name, !!v.look.floats]);
@@ -212,7 +213,8 @@ test("asked to shovel a stretch, an elf works it from there back to its edge, an
   expect(scene()!.dataset.job).toBe("shovel");
   expect(scene()!.dataset.side).toBe("left"); // in from the edge it works back towards
   expect(digs).toEqual([]);
-  pass(30_000); // in, and hello: now at work
+  pass(lasts(placeVisit(planVisit(ELVES, 1280, () => 0), 640, 10), "in")); // in, and straight to work
+  expect(at()).toBe("work");
   window.removeEventListener(DIG, heard);
   expect(digs).toHaveLength(1);
   expect(digs[0]).toMatchObject({ job: "shovel", x: 640, to: 10 });
@@ -228,4 +230,105 @@ test("a job up the window says nothing about digging", () => {
   pass(30_000);
   window.removeEventListener(DIG, heard);
   expect(digs).toEqual([]);
+});
+
+const click = () => act(() => { document.querySelector<HTMLElement>(".visitor-body")!.click(); });
+const walk = () => { const { style } = document.querySelector<HTMLElement>(".visitor")!; return [style.getPropertyValue("--from"), style.getPropertyValue("--to")]; };
+const until = (stage: string) => { for (let t = 0; t < 60_000 && at() !== stage; t += 100) pass(100); expect(at()).toBe(stage); };
+
+test("clicked at its work it jumps and says something, and what it was doing goes on under that", () => {
+  render(<Visitors cast={ELVES} rand={seeded(4)} pace={0} called />);
+  ask(ELVES, "star");
+  until("work");
+  const sprite = document.querySelector(".visitor-sprite")!, jump = document.querySelector(".visitor-jump")!;
+  click();
+  expect(document.querySelector(".visitor-bubble.poked")).not.toBeNull();
+  expect([...jump.classList]).toEqual(["visitor-jump", "poked"]);
+  click();
+  // The same figure on the page, not a new one that starts its climb over; its jump starts again.
+  expect(document.querySelector(".visitor-sprite")).toBe(sprite);
+  expect([...jump.classList]).toEqual(["visitor-jump", "poked-again"]);
+  expect(at()).toBe("work");
+  click();
+  expect(at()).toBe("out");
+});
+
+test("sent off before its work starts, it turns back from where it stopped and leaves nothing it never made", () => {
+  for (const [cast, job] of [[ELVES, "sled"], [ELVES, "tree"], [BUNNIES, "pick"]] as const) {
+    const { unmount } = render(<Visitors cast={cast} rand={seeded(4)} pace={0} called />);
+    ask(cast, job);
+    until("hello");
+    const [stood] = walk();
+    click(); click(); click();
+    expect([job, at(), walk()[0]]).toEqual([job, "out", stood]);
+    expect([job, document.querySelectorAll(".visitor-set .vp, .held-bouquet").length]).toEqual([job, 0]);
+    unmount();
+  }
+  const v = planVisit(ELVES, 1280, seeded(4), new Set(), ELVES.jobs.find((one) => one.name === "sled"));
+  expect(lasts(turnBack(v), "out")).toBe(Math.max(1600, Math.round((Math.abs(v.x - v.start) / 95) * 1000)));
+});
+
+test("a click counts for nothing while it's working on the move", () => {
+  render(<Visitors cast={ELVES} rand={seeded(4)} pace={0} called />);
+  ask(ELVES, "sled");
+  until("work");
+  click(); click(); click();
+  expect([at(), document.querySelector(".visitor-bubble")]).toEqual(["work", null]);
+  until("done");
+  click(); // the first that counts
+  expect(at()).toBe("done");
+});
+
+test("one walking the bottom edge stops clear of the Composer when there's room, and stays put when there's none", () => {
+  const over = (v: Visit, [left, right]: readonly [number, number]) => Math.max(v.x, v.to) + 14 > left && Math.min(v.x, v.to) - 14 < right;
+  const box = [320, 960] as const;
+  let moved = 0;
+  for (let seed = 1; seed < 200; seed++) for (const name of ["shovel", "snowbank", "tree"]) {
+    const v = planVisit(ELVES, 1280, seeded(seed), new Set(), ELVES.jobs.find((one) => one.name === name));
+    const off = keepOff(v, [box], seeded(seed + 1));
+    if (v.rise > 0 || !over(v, box)) { expect(off).toBe(v); continue; }
+    moved++;
+    expect([name, over(off, box)]).toEqual([name, false]);
+    // Still in the window, and in from the edge it leaves by.
+    expect([off.x > 0 && off.x < 1280, off.to > 0 && off.to < 1280, off.start]).toEqual([true, true, off.side < 0 ? -40 : 1320]);
+    expect(keepOff(v, [[0, 1280]], () => 0)).toBe(v);
+  }
+  expect(moved).toBeGreaterThan(50);
+});
+
+test("the Composer on the page is what it keeps off, unless it's sent to a stretch there", () => {
+  const box = document.createElement("div");
+  box.className = "pc-composer";
+  box.getBoundingClientRect = () => ({ left: 320, right: 960, width: 640, height: 120 }) as DOMRect;
+  document.body.append(box);
+  for (let seed = 1; seed < 30; seed++) {
+    const { unmount } = render(<Visitors cast={ELVES} rand={seeded(seed)} pace={0} called />);
+    ask(ELVES, "snowbank");
+    const to = parseFloat(walk()[1]);
+    expect(to + 14 <= 320 || to - 14 >= 960).toBe(true);
+    unmount();
+  }
+  render(<Visitors cast={ELVES} rand={seeded(3)} pace={0} called />);
+  act(() => { window.dispatchEvent(new CustomEvent<Ask>(ELVES.event, { detail: { job: "shovel", x: 640, to: 10 } })); });
+  expect(walk()[1]).toBe("640px");
+});
+
+test("two stretches asked for at once are both worked, however few may be about, and each only once", () => {
+  render(<Visitors cast={ELVES} rand={seeded(3)} many={1} />);
+  const about = () => [...document.querySelectorAll<HTMLElement>(".visitors")].map((el) => el.dataset.job);
+  const send = (to: number) => act(() => { window.dispatchEvent(new CustomEvent<Ask>(ELVES.event, { detail: { job: "shovel", x: 640, to } })); });
+  ask(ELVES, "tree");
+  send(10); send(1270);
+  expect(about()).toEqual(["tree", "shovel", "shovel"]);
+  // Asked again while they're on their way: they're the answer.
+  pass(3_000);
+  send(10); send(1270);
+  expect(about()).toEqual(["tree", "shovel", "shovel"]);
+  // Nobody new comes on the strength of it: the places they took go with them.
+  ask(ELVES, "tree");
+  expect(about()).toHaveLength(3);
+  let most = 0;
+  pass(60_000);
+  for (let t = 0; t < 600_000; t += 1_000) { pass(1_000); most = Math.max(most, about().length); }
+  expect(most).toBe(1);
 });
