@@ -27,8 +27,7 @@ export function GroundControls() {
   return (
     <div className="ground-controls" role="group" aria-label={`The ${w.what}`}>
       {key("clear", w.clear, w.clearing, w.clearTitle, w.clearingTitle, w.clearNone ?? `No ${w.what} to clear`)}
-      {/* (Its title with nothing there says "to melt" for every pack, as it always has.) */}
-      {key("away", w.away, w.goingAway, w.awayTitle, w.goingAwayTitle, `No ${w.what} to melt`)}
+      {key("away", w.away, w.goingAway, w.awayTitle, w.goingAwayTitle, w.awayNone ?? `No ${w.what} to melt`)}
       <span className="sr-only" role="status">{doing === "clear" ? w.clearingTitle : doing === "away" ? w.goingAwayTitle : ""}</span>
     </div>
   );

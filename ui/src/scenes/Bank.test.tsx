@@ -71,21 +71,52 @@ test("it lies along the top edge of the message box, takes no part in the page, 
   expect(fills).toHaveBeenCalled();
 });
 
-test("with no message box on the page, or something else of the dock standing on it, it isn't shown; it comes back when the box is clear", () => {
+// Out: faded away in steps (scenes.css: .out), not taken off the page.
+const out = () => canvas()!.classList.contains("out");
+
+test("with no message box on the page, or something else of the dock standing on it, it goes out; it comes back when the box is clear", () => {
   page();
   render(<Bank pack={WINTER} />);
-  expect(canvas()!.style.display).toBe("block");
+  expect([canvas()!.style.display, out()]).toEqual(["block", false]);
   const row = document.createElement("div");
   vi.spyOn(row, "getBoundingClientRect").mockReturnValue(rect(LEFT, 566, RIGHT, 596));
   document.querySelector(".pc-dock__box")!.before(row);
   pass(1_100);
-  expect(canvas()!.style.display).toBe("none");
+  expect([canvas()!.style.display, out()]).toEqual(["block", true]); // (still there to fade, not popped off)
   row.remove();
   pass(1_100);
-  expect(canvas()!.style.display).toBe("block");
+  expect([canvas()!.style.display, out()]).toEqual(["block", false]);
   document.querySelector(".pc-dock")!.remove();
   pass(1_100);
-  expect(canvas()!.style.display).toBe("none");
+  expect(out()).toBe(true);
+});
+
+test("out, a ball that was rolling has gone back first, and the pointer moves none of it", () => {
+  page();
+  render(<Bank pack={WINTER} />);
+  sweep(300, 500);
+  const row = document.createElement("div");
+  vi.spyOn(row, "getBoundingClientRect").mockReturnValue(rect(LEFT, 566, RIGHT, 596));
+  document.querySelector(".pc-dock__box")!.before(row);
+  pass(1_100);
+  expect(out()).toBe(true);
+  nearKeeping();
+  pass(400);
+  expect(total()).toBe(whole); // (all of it back in the bank)
+  // Along the edge again while it's out: nothing's taken up, and nothing's drawn.
+  fills.mockClear();
+  sweep(300, 500);
+  pass(300);
+  expect(fills).not.toHaveBeenCalled();
+  nearKeeping();
+  pass(400);
+  expect(total()).toBe(whole);
+});
+
+test("for less motion it goes out and comes back at once", () => {
+  page();
+  render(<Bank pack={WINTER} still />);
+  expect(canvas()!.style.transition).toContain("none");
 });
 
 test("snow lands on it a pixel at a time, faster with the crew at work, never over what the day allows, and it's kept", () => {

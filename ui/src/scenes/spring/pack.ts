@@ -46,7 +46,7 @@ export const SPRING: Pack = {
     what: "petals",
     clear: "Sweep", clearing: "Sweeping…", clearTitle: "Sweep: call the bunnies out to sweep the petals up", clearingTitle: "The bunnies are out sweeping",
     clearNone: "No petals to sweep",
-    away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: let the breeze take the petals away", goingAwayTitle: "The petals are blowing away",
+    away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: let the breeze take the petals away", goingAwayTitle: "The petals are blowing away", awayNone: "No petals to blow away",
   },
   build: GREENHOUSE_BUILD,
   activities: [MAYPOLE, REGATTA, BLOOM],

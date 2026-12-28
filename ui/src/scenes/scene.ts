@@ -142,6 +142,7 @@ export interface Pack {
     clear: string; clearing: string; clearTitle: string; clearingTitle: string;           // the first: the visitors clear it ("Clear")
     clearNone?: string;          // its title with nothing there ("No snow to clear" unless said)
     away: string; goingAway: string; awayTitle: string; goingAwayTitle: string;           // the second: it goes of itself ("Melt")
+    awayNone?: string;           // its title with nothing there ("No snow to melt" unless said: a pack whose second isn't Melt says)
   };
   build?: Build;
   forts?: Forts;

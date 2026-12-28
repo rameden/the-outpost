@@ -45,7 +45,7 @@ export const NEW_YEAR: Pack = {
   words: {
     what: "confetti",
     clear: "Sweep", clearing: "Sweeping…", clearTitle: "Sweep: call the dwarves out to sweep the confetti up", clearingTitle: "The dwarves are out sweeping up",
-    away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: blow the confetti away", goingAwayTitle: "The confetti's blowing away",
+    away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: blow the confetti away", goingAwayTitle: "The confetti's blowing away", awayNone: "No confetti to blow away",
   },
   forts: {
     shape: CRATES,
