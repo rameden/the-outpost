@@ -1,8 +1,9 @@
 /* Spring's petals along the bottom of the window (scenes/spring/pack.ts; scenes/Ground.tsx draws them):
    soft pink mounds with the falling petals' pink, white, yellow and green flecked through them, and a
-   top edge of the palest, freshly fallen. Deep enough in light to stand off a white page, soft enough
-   in dark not to glare. Nothing here takes a click. */
-:root { --petals-body: #e27fa7; --petals-rim: #f6b9d1; }
+   top edge that sets them off the page: the palest, freshly fallen, on a dark one, and a deeper pink on
+   a light one, where a pale edge would leave petals a pixel or two deep looking like nothing at all.
+   Nothing here takes a click. */
+:root { --petals-body: #e27fa7; --petals-rim: #cc5f8f; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --petals-body: #c9729a; --petals-rim: #f4c3d7; } }
 :root[data-theme="dark"] { --petals-body: #c9729a; --petals-rim: #f4c3d7; }
 [data-scene="spring"] { --ground-body: var(--petals-body); --ground-rim: var(--petals-rim); }

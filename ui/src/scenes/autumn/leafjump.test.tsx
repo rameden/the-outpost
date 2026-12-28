@@ -2,8 +2,9 @@
 // down in order, and that it ends itself and leaves the ground as it was.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { FINALE, JUMP, JUMPS, LANDED, LEAFJUMP, LEAFJUMP_MS, keys, pileLevel, pileShape, place, pose, standing } from "./leafjump.tsx";
+import { FINALE, JUMP, JUMPS, LANDED, LEAP_ALL, LEAFJUMP, LEAFJUMP_MS, keys, pileLevel, pileShape, place, pose, standing } from "./leafjump.tsx";
 import { AUTUMN } from "./pack.ts";
+import { yOf } from "../bits.fixtures.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
@@ -93,8 +94,22 @@ test("three critters come in, put the platform up, jump and cheer, and it ends i
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("it shows nothing if the room's gone by the time it starts", () => {
-  const View = LEAFJUMP.View;
-  const { container } = render(<View stage={stageOf(flat(2), () => true)} doing={doingOf()} rand={Math.random} />);
+test("it shows nothing if the room's gone by the time it starts, and ends itself at once", () => {
+  const View = LEAFJUMP.View, doing = doingOf(), stage = stageOf(flat(2), () => true);
+  const { container, rerender } = render(<View stage={stage} doing={doing} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
+  rerender(<View stage={{ ...stage }} doing={doing} rand={Math.random} />);
+  expect(doing.done).toHaveBeenCalledTimes(1);
+});
+
+test("a leaf landing under it doesn't move a critter up on the platform", () => {
+  const View = LEAFJUMP.View, doing = doingOf(), before = stageOf(flat(1)), after = stageOf(flat(3));
+  const go = place(before, () => 0.4)!;
+  const { container, rerender } = render(<View stage={before} doing={doing} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(go.lead + LEAP_ALL - 400); });
+  const heights = () => [...container.querySelectorAll(".scene-visitor")].map(yOf);
+  const was = heights();
+  expect(Math.min(...was)).toBeGreaterThan(before.surface(0) + 40); // up there
+  rerender(<View stage={after} doing={doing} rand={() => 0.4} />);
+  expect(heights()).toEqual(was);
 });

@@ -3,6 +3,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GO, LAPS, REGATTA, REGATTA_MS, WON, beeKeys, bunnyKeys, duckKeys, place, pose, sail, water } from "./regatta.tsx";
+import { xOf, yOf } from "../bits.fixtures.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
@@ -111,8 +112,26 @@ test("taken off before they've dug, it leaves the petals alone", () => {
   expect(doing.pile).not.toHaveBeenCalled();
 });
 
-test("it shows nothing if the room's gone by the time it starts", () => {
-  const View = REGATTA.View;
-  const { container } = render(<View stage={stageOf(flat(0))} doing={doingOf()} rand={Math.random} />);
+test("it shows nothing if the room's gone by the time it starts, and ends itself at once", () => {
+  const View = REGATTA.View, doing = doingOf(), stage = stageOf(flat(0));
+  const { container, rerender } = render(<View stage={stage} doing={doing} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
+  rerender(<View stage={{ ...stage }} doing={doing} rand={Math.random} />);
+  expect(doing.done).toHaveBeenCalledTimes(1);
+});
+
+test("the finish flag's planted on the bank it stands on, not down at the water's level", () => {
+  // Petals 6 deep where the pond goes, and 8 on the bank past it whichever way the race heads.
+  for (const dir of [0, 0.99]) {
+    const even = stageOf(flat(6)), go = place(even, () => dir)!, post = go.x0 + go.dir * 246;
+    const stage = stageOf((c) => ((c * 3 + 1 - post) * go.dir > -5 ? 8 : 6));
+    expect(place(stage, () => dir)).toMatchObject({ x0: go.x0, dir: go.dir });
+    const View = REGATTA.View;
+    const { container } = render(<View stage={stage} doing={doingOf()} rand={() => dir} />);
+    act(() => { vi.advanceTimersByTime(place(stage, () => dir)!.lead + 1000); });
+    const flag = container.querySelector(".reg-finish")!;
+    expect(Math.abs(xOf(flag) - post)).toBeLessThanOrEqual(12);
+    expect(yOf(flag)).toBe(stage.surface(post));
+    cleanup();
+  }
 });

@@ -14,7 +14,7 @@
 // ground there. Each critter has a list of keys (where it is at set times, and what it's doing from
 // there), and the scene is drawn from them by the scenes' clock, as the toboggan run is.
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CRITTERS } from "../../visitors/critters.ts";
 import { Bubble, Pixels, Visitor, placed } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
@@ -55,6 +55,7 @@ DECK_PART.put(TOWER_W - 1, DECK_ROW - 1, "n");                                  
 for (let r = 1; r < DECK_ROW; r++) { RAIL.put(0, r, "n"); RAIL.put(4, r, "n"); }
 for (let c = 0; c <= 4; c++) RAIL.put(c, 2, "N");
 RAIL.put(0, 0, "n"); RAIL.put(1, 0, "R"); RAIL.put(2, 0, "R"); RAIL.put(3, 0, "R"); RAIL.put(1, 1, "R");
+const PARTS = { legs: LEGS.rows(), deck: DECK_PART.rows(), rail: RAIL.rows() }; // (made once: they're drawn at every step)
 
 // The pile: PILE_W drift pixels wide and up to PILE_ROWS high when it's all raked up, rounded, with a
 // bright top and the leaves flecked through it. Drawn at `rows` high (0 to PILE_ROWS).
@@ -226,6 +227,18 @@ const SAYS = {
   judge: ["Ten! Lovely crunch.", "Nine. Leaf in your ear.", "Big splash!"],
 };
 
+type Line = readonly [number, number, string]; // from when, who, what
+// Everything that's said, in order; go: what each shouts as it jumps.
+function linesOf(go: readonly string[]): Line[] {
+  const lines: Line[] = [
+    ...SAYS.build,
+    ...CRITTER.flatMap((e): Line[] => [[JUMPS + e * JUMP + 2700, e, go[e]], [LANDS[e] + 1300, (e + 1) % 3, SAYS.judge[e]]]),
+    [FINALE + 3700, 0, "All together?"], [FINALE + 4400, 1, "One… two…"], [LEAP_ALL - 100, 2, "THREE!"],
+    [CHEER + 100, 0, "Again! Again!"], [CHEER + 1000, 2, "Tomorrow."], [RAKE_OUT + 300, 1, "Spread 'em back out."],
+  ];
+  return lines.sort((a, b) => a[0] - b[0]);
+}
+
 // ---------- Drawing ----------
 // Leaves bursting out of the pile where someone's landed in it (a new key bursts again).
 function Burst({ x, y, big }: { x: number; y: number; big: boolean }) {
@@ -247,23 +260,31 @@ export function LeafJumpScene({ stage, doing, at: go, rand }: { stage: Stage; do
   useCues(t, [[endAt, () => doing.done()]]);
   const [plan] = useState(() => ({
     keys: CRITTER.map((e) => keys(e, go)),
-    go: SAYS.go.map((lines) => pick(rand, lines)),
+    lines: linesOf(SAYS.go.map((lines) => pick(rand, lines))),
   }));
   const tau = t - lead;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
-  const base = ground(0);                               // what the platform stands on
+  const [base] = useState(() => ground(0));             // what the platform stands on: where it was put up, whatever lands since
   const up = standing(tau), level = pileLevel(tau), rows = Math.round(level * PILE_ROWS);
   const poses = CRITTER.map((e) => pose(plan.keys[e], tau));
   const leg = Math.floor(t / 240) % 2 as 0 | 1;
   const pileFoot = ground(PILE_U);
+  // How high a critter's feet are. Up the ladder and on the deck it's the platform that holds it, not
+  // the leaves under it (a leaf landing there would bob it): it steps off them over the first rung or two.
+  const feet = (po: Pose) => {
+    const from = po.act === "sunk" ? pileFoot
+      : po.act === "leap" ? lerp(base, pileFoot, po.p)
+      : po.h > 0 && po.u < TOWER_W * PX ? lerp(ground(po.u), base, Math.min(1, po.h / (4 * PX)))
+      : ground(po.u);
+    return from + po.h;
+  };
 
   // The critters: those in the pile behind it, the rest in front.
   const critter = (e: number) => {
     const po = poses[e], moving = po.act === "walk" || po.act === "climb" || po.act === "rake";
     const hop = po.act === "hammer" ? Math.floor(tau / 480) : po.act === "cheer" ? Math.floor((tau + e * 130) / 400) : po.act === "sunk" ? Math.floor((tau + e * 90) / 300) : undefined;
-    const y = (po.act === "sunk" ? pileFoot : ground(po.u)) + po.h;
     return (
-      <Visitor key={e} x={xOf(po.u)} y={y} faces={(po.face * dir) as 1 | -1} frame={moving ? leg : 0}
+      <Visitor key={e} x={xOf(po.u)} y={feet(po)} faces={(po.face * dir) as 1 | -1} frame={moving ? leg : 0}
         hop={hop} look={CRITTERS.looks[e]}>
         {po.act === "rake" && <Pixels className="leafjump-rake" rows={RAKE} paint={PAINT} />}
         {po.plank && <Pixels className="leafjump-carry" rows={PLANK} paint={PAINT} />}
@@ -277,29 +298,22 @@ export function LeafJumpScene({ stage, doing, at: go, rand }: { stage: Stage; do
   const burst = landings.find(({ l }) => tau >= l && tau < l + 1400);
 
   // What's said, over whoever says it (each line till the next one starts, at most a couple of seconds).
-  type Line = readonly [number, number, string];
-  const lines: Line[] = [
-    ...SAYS.build,
-    ...CRITTER.flatMap((e): Line[] => [[JUMPS + e * JUMP + 2700, e, plan.go[e]], [LANDS[e] + 1300, (e + 1) % 3, SAYS.judge[e]]]),
-    [FINALE + 3700, 0, "All together?"], [FINALE + 4400, 1, "One… two…"], [LEAP_ALL - 100, 2, "THREE!"],
-    [CHEER + 100, 0, "Again! Again!"], [CHEER + 1000, 2, "Tomorrow."], [RAKE_OUT + 300, 1, "Spread 'em back out."],
-  ];
-  lines.sort((a, b) => a[0] - b[0]);
+  const { lines } = plan;
   const i = lines.findLastIndex(([from]) => tau >= from);
   const say = i >= 0 && tau < Math.min(lines[i][0] + 1800, lines[i + 1]?.[0] ?? Infinity) ? lines[i] : null;
   let bubble: ReactNode = null;
   if (say) {
-    const po = poses[say[1]], y = (po.act === "sunk" ? pileFoot : ground(po.u)) + po.h + 41;
-    bubble = <Bubble x={xOf(po.u)} y={y} text={say[2]} />;
+    const po = poses[say[1]];
+    bubble = <Bubble x={xOf(po.u)} y={feet(po) + 41} text={say[2]} />;
   }
 
   return (
     <div className="leafjump-scene" aria-hidden="true">
       <div className="leafjump-tower" style={placed(x0, base)}>
         <div className="leafjump-flip" style={{ transform: `scaleX(${dir})` }}>
-          {up.legs && <Pixels className="leafjump-part" rows={LEGS.rows()} paint={PAINT} />}
-          {up.deck && <Pixels className="leafjump-part" rows={DECK_PART.rows()} paint={PAINT} />}
-          {up.rail && <Pixels className="leafjump-part" rows={RAIL.rows()} paint={PAINT} />}
+          {up.legs && <Pixels className="leafjump-part" rows={PARTS.legs} paint={PAINT} />}
+          {up.deck && <Pixels className="leafjump-part" rows={PARTS.deck} paint={PAINT} />}
+          {up.rail && <Pixels className="leafjump-part" rows={PARTS.rail} paint={PAINT} />}
         </div>
       </div>
       {sunk.map(critter)}
@@ -322,6 +336,9 @@ export const LEAFJUMP: Activity = {
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!at) live.current.done(); }, [at]); // (the room can go between its being picked and its starting)
     return at ? <LeafJumpScene stage={stage} doing={doing} at={at} rand={rand} /> : null;
   },
 };

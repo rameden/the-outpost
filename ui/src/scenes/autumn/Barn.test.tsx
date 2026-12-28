@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { Ground } from "../Ground.tsx";
 import { PLAY_NOW } from "../useDrift.ts";
 import { AUTUMN } from "./pack.ts";
-import { BarnCrew, BarnPiece } from "./Barn.tsx";
+import { BarnCrew, BarnPiece, walkOn } from "./Barn.tsx";
 import { BEATS } from "./barndance.tsx";
 import { askGround, ground } from "../../stores/ground.store.ts";
 import { BARN_COLUMNS, BARN_ROWS, BUILD, ROOF, roofRow } from "../../utils/barn.ts";
@@ -133,6 +133,7 @@ test("the barn dance brings it down into a heap of leaves where it stood", () =>
   const columns = [...document.querySelector(".scene-ground .scene-body")!.getAttribute("d")!.matchAll(/M(\d+) (\d+)h3v(\d+)/g)].map(([, x, , t]) => ({ c: +x / 3, rows: +t / 3 }));
   expect(Math.max(...columns.filter((k) => k.c >= left && k.c < left + BARN_COLUMNS).map((k) => k.rows))).toBeGreaterThanOrEqual(5);
   pass((BEATS.END - BEATS.HEAPED) * 500 + 500);
+  pass(400); // (an ended activity's layer may stay a moment to fade, counted from the end of that pass)
   expect(document.querySelector(".scene-play")).toBeNull();
 });
 
@@ -146,4 +147,33 @@ test("Blow takes it down from the top, with the leaves", () => {
   expect(built()).toBeLessThan(BARN_ROWS);
   for (let i = 0; i < 80 && ground.get().doing; i++) pass(250);
   expect(barn()).toBeNull();
+});
+
+test("a row laid doesn't move the one on top along or turn it round, and on a row too short to walk it stays put", () => {
+  vi.useFakeTimers();
+  const x = () => parseFloat(document.querySelectorAll<HTMLElement>(".barn-hand")[4].style.getPropertyValue("--at-x"));
+  const { rerender } = render(<BarnCrew {...props} built={4} building />);
+  for (let built = 4; built < BARN_ROWS - 1; built++) {
+    pass(500);
+    const was = x();
+    rerender(<BarnCrew {...props} built={built + 1} building />);
+    expect(Math.abs(x() - was), `row ${built + 1}`).toBeLessThanOrEqual(12); // (no further than the new row's end has come in)
+  }
+  expect(walkOn({ at: 80, way: -1, tick: 0 }, 1, 15, 0, 90)).toEqual({ at: 65, way: -1, tick: 1 });
+  expect(walkOn({ at: 80, way: 1, tick: 3 }, 3, 15, 0, 60)).toEqual({ at: 60, way: 1, tick: 3 }); // a shorter row
+  expect(walkOn({ at: 30, way: 1, tick: 0 }, 5, 15, 30, 30)).toEqual({ at: 30, way: 1, tick: 5 });
+});
+
+test("with little room outside the barn the crew close up rather than stand on one spot, and there's no plan there", () => {
+  vi.useFakeTimers();
+  const xs = () => [...document.querySelectorAll<HTMLElement>(".barn-hand")].slice(0, 3).map((e) => parseFloat(e.style.getPropertyValue("--at-x"))).sort((a, b) => a - b);
+  render(<BarnCrew {...props} built={10} building />);
+  expect(document.querySelector(".barn-plan")).not.toBeNull();
+  cleanup();
+  render(<BarnCrew {...props} left={100} built={10} building />);
+  expect(document.querySelector(".barn-plan")).toBeNull();
+  const [a, b, c] = xs();
+  expect(a).toBeGreaterThan(0);
+  expect(b - a).toBeGreaterThan(15);
+  expect(c - b).toBeGreaterThan(15);
 });

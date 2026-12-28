@@ -4,6 +4,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { APPLES, APPLES_MS, APPLE_PICKING, FALL, HIT, LEAVE, UNDER, fallen, inBasket, keys, ladderUp, onTree, place, pose } from "./apples.tsx";
 import { AUTUMN } from "./pack.ts";
+import { yOf } from "../bits.fixtures.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
 import { iglooAt } from "../winter/snow.fixtures.ts";
 
@@ -102,8 +103,22 @@ test("in the scene, the apple lands on the hedgehog's head: bonk, stars, a wobbl
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("it shows nothing if the room's gone by the time it starts", () => {
-  const View = APPLE_PICKING.View;
-  const { container } = render(<View stage={stageOf(flat(1), () => true)} doing={doingOf()} rand={Math.random} />);
+test("it shows nothing if the room's gone by the time it starts, and ends itself at once", () => {
+  const View = APPLE_PICKING.View, doing = doingOf(), stage = stageOf(flat(1), () => true);
+  const { container, rerender } = render(<View stage={stage} doing={doing} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
+  rerender(<View stage={{ ...stage }} doing={doing} rand={Math.random} />);
+  expect(doing.done).toHaveBeenCalledTimes(1);
+});
+
+test("a leaf landing under it doesn't move a critter up on the bough", () => {
+  const View = APPLE_PICKING.View, doing = doingOf(), before = stageOf(flat(1)), after = stageOf(flat(3));
+  const go = place(before, () => 0.4)!;
+  const { container, rerender } = render(<View stage={before} doing={doing} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(go.lead + 12_000); });
+  const heights = () => [...container.querySelectorAll(".orch-squirrel")].map(yOf);
+  const was = heights();
+  expect(Math.min(...was)).toBeGreaterThan(before.surface(0) + 40); // up there
+  rerender(<View stage={after} doing={doing} rand={() => 0.4} />);
+  expect(heights()).toEqual(was);
 });

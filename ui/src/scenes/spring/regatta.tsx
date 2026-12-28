@@ -37,6 +37,7 @@ const FINISH = [
   "NKWKW", "NWKWK", "NKWKW", "NWKWK",
   ...Array.from({ length: 12 }, () => "N...."),
 ];
+const FINISH_LEFT = FINISH.map((r) => [...r].reverse().join("")); // the finish flag flying the other way
 const LITTLE_FLAG = ["NRR", "NRR", "N..", "N..", "N.."];
 const WAVED = ["RR.", "RRN", "..N", "..N", "..N"];
 const PAINT = { N: "#8a5a33", K: "#2a2118", W: "#fdfaf2", R: "#e0402e" };
@@ -219,17 +220,23 @@ export function RegattaScene({ stage, doing, at: go, rand }: { stage: Stage; doi
   const [plan] = useState(() => {
     // The order they finish in (order[0] wins), and how each one surges.
     const order = [...DUCKS].sort(() => rand() - 0.5);
-    return {
-      order, rank: DUCKS.map((d) => order.indexOf(d)), surge: DUCKS.map(() => rand() * 1.6 - 0.8),
-      dig: pick(rand, SAYS.dig), fill: pick(rand, SAYS.fill), winner: pick(rand, SAYS.winner), cheer: pick(rand, SAYS.cheer),
-    };
+    const surge = DUCKS.map(() => rand() * 1.6 - 0.8);
+    const digging = pick(rand, SAYS.dig), filling = pick(rand, SAYS.fill), winner = pick(rand, SAYS.winner), cheer = pick(rand, SAYS.cheer);
+    // What's said: from when, by which, what.
+    const lines: (readonly [number, "bun" | "duck" | "bee", number, string])[] = [
+      [200, "bun", 0, digging], [FILL + 200, "bun", 1, filling],
+      [MARKS, "bee", 0, SAYS.marks], [GO, "bee", 0, SAYS.go],
+      [WON + 300, "bee", 0, SAYS.won(BOATS[order[0]].name)], [WON + 1900, "duck", order[0], winner],
+      [ASHORE_AT + 1300, "duck", order[2], cheer],
+    ];
+    return { surge, lines, buns: BUNS.map((b) => bunnyKeys(b, go)), ducks: DUCKS.map((d) => duckKeys(d, order.indexOf(d), go)), bee: beeKeys(go) };
   });
   const tau = t - lead;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
   const leg = (Math.floor(t / 240) % 2) as 0 | 1;
-  const buns = BUNS.map((b) => pose(bunnyKeys(b, go), tau));
-  const ducks = DUCKS.map((d) => pose(duckKeys(d, plan.rank[d], go), tau, plan.surge[d]));
-  const bee = pose(beeKeys(go), tau);
+  const buns = BUNS.map((b) => pose(plan.buns[b], tau));
+  const ducks = DUCKS.map((d) => pose(plan.ducks[d], tau, plan.surge[d]));
+  const bee = pose(plan.bee, tau);
   const rows = water(tau, deep);
   const floor = rail + KEEP * PX, top = floor + deep * PX;   // the pond's bottom, and the water's top when full: level with the banks
   const boatsOn = tau >= BOARD(0) - 300 && tau < ASHORE_AT;
@@ -252,13 +259,7 @@ export function RegattaScene({ stage, doing, at: go, rand }: { stage: Stage; doi
   const beeFlag = tau >= MARKS && tau < BACKFILL ? <Pixels className="reg-little-flag" rows={flagOut ? WAVED : LITTLE_FLAG} paint={PAINT} /> : null;
 
   // What's said, over whoever says it.
-  const lines: (readonly [number, "bun" | "duck" | "bee", number, string])[] = [
-    [200, "bun", 0, plan.dig], [FILL + 200, "bun", 1, plan.fill],
-    [MARKS, "bee", 0, SAYS.marks], [GO, "bee", 0, SAYS.go],
-    [WON + 300, "bee", 0, SAYS.won(BOATS[plan.order[0]].name)], [WON + 1900, "duck", plan.order[0], plan.winner],
-    [ASHORE_AT + 1300, "duck", plan.order[2], plan.cheer],
-  ];
-  const say = lines.find(([from]) => tau >= from && tau < from + 1600);
+  const say = plan.lines.find(([from]) => tau >= from && tau < from + 1600);
   let bubble: ReactNode = null;
   if (say) {
     const [, who, n, text] = say;
@@ -275,12 +276,11 @@ export function RegattaScene({ stage, doing, at: go, rand }: { stage: Stage; doi
       {high >= 2 * PX && [0.18, 0.46, 0.74].map((f, k) => <i key={k} className={`reg-ripple r${k}`} style={{ left: Math.round(f * POND), bottom: high - 2 * PX }} />)}
     </div>
   );
-  const flagRows = dir < 0 ? FINISH.map((r) => [...r].reverse().join("")) : FINISH;
 
   return (
     <div className="reg-scene" aria-hidden="true">
       {pool}
-      {tau >= PLANT && tau < PICK && <Pixels className="reg-finish" style={placed(xOf(FLAG) - (dir < 0 ? 4 * PX : 0), bank)} rows={flagRows} paint={PAINT} />}
+      {tau >= PLANT && tau < PICK && <Pixels className="reg-finish" style={placed(xOf(FLAG) - (dir < 0 ? 4 * PX : 0), ground(FLAG))} rows={dir < 0 ? FINISH_LEFT : FINISH} paint={PAINT} />}
       {BUNS.map((b) => walker(`b${b}`, b, buns[b], BUNNY, ground(buns[b].u), buns[b].carry === "flag" ? <Pixels className="reg-carry-flag" rows={FINISH} paint={PAINT} /> : null))}
       {DUCKS.map((d) => {
         const po = ducks[d], boat = BOATS[d];
@@ -315,6 +315,9 @@ export const REGATTA: Activity = {
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!at) live.current.done(); }, [at]); // (the room can go between its being picked and its starting)
     return at ? <RegattaScene stage={stage} doing={doing} at={at} rand={rand} /> : null;
   },
 };

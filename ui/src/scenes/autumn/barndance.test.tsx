@@ -106,3 +106,38 @@ test("with no finished barn it ends at once, and unmounted it stops", () => {
   expect(later.build).not.toHaveBeenCalled();
   expect(later.done).not.toHaveBeenCalled();
 });
+
+test("a note and a leaf on the wind are each there for the whole of their flight, on the arc they set off on", () => {
+  render(<BARN_DANCE.View stage={stageWith(barnAt())} doing={doingOf()} rand={() => 0.5} />);
+  const arc = (el: Element) => (el.closest(".scene-lob") as HTMLElement).style.cssText;
+  const watch = (what: string) => {
+    let el: Element | undefined;
+    for (let i = 0; i < 4 && !el; i++) {
+      const was = new Set(document.querySelectorAll(what));
+      beats(1);
+      el = [...document.querySelectorAll(what)].find((e) => !was.has(e));
+    }
+    const set = arc(el!);
+    beats(2); // a second on, it's still in the air
+    expect(el!.isConnected, what).toBe(true);
+    expect(arc(el!)).toBe(set);
+    beats(BEATS.FLIGHT - 2);
+    expect(el!.isConnected, what).toBe(false);
+  };
+  beats(BEATS.DANCE);
+  watch(".barn-note");
+  beats(BEATS.WIND - BEATS.DANCE - 1 - 5);
+  watch(".barn-blown");
+});
+
+test("when the wind gets up nobody goes through anybody, and the two still inside come out of the doorway", () => {
+  for (const side of [-1, 1] as const) {
+    const stage = stageWith(barnAt({ side })), p = planOf(stage)!, door = p.door.x + p.door.w / 2;
+    const at = (t: number) => new Map(layout(t, p, stage.surface).critters.filter((c) => c.id >= 0).map((c) => [c.id, c.x]));
+    for (const id of [2, 3]) expect(Math.abs(at(BEATS.WIND).get(id)! - door)).toBeLessThan(p.door.w / 2);
+    for (let t = BEATS.WIND; t <= BEATS.WIND + 1; t++) {
+      const was = at(t - 1), now = at(t);
+      for (const [a, xa] of was) for (const [b, xb] of was) if (xa < xb) expect(now.get(a)!, `${a} and ${b} on beat ${t}`).toBeLessThanOrEqual(now.get(b)!);
+    }
+  }
+});

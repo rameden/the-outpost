@@ -54,6 +54,10 @@ const HAND = 20;       // how far up a critter a board is held (px above its fee
 const LADDER_MAX = 36 * PX;
 const LINE_MS = 6;     // how many beats one thing is said for
 const PEEK_MS = [2_000, 5_000] as const; // from one critter at the hayloft coming or going to the next
+const STEP = 15;       // how far the one on top walks each beat (px)
+// How far out past the barn's end each of them works, with the stack of boards and the plan (px).
+const OUT = { ladder: 9, passer: 38, stack: 62, sawyer: 84, foreman: 124, plan: 148 };
+const EDGE = 16;       // how near the window's edge anyone stands (px)
 const FETCH_MS = 9_000; // a squirrel bringing an apple to the crate: there and back
 
 // The five: the foreman, the sawyer and the passer on the ground, one up the ladder, and one on top.
@@ -80,6 +84,19 @@ const CHEERERS: Who[] = ["passer", "sawyer"];
 const CHEERS = ["Hooray!", "What a barn!", "Barn sweet barn!", "Red as an apple!", "Three cheers!", "Who's bringing the cider?"];
 
 interface Hand { who: Who; x: number; y: number; faces: -1 | 1; frame: 0 | 1; hop: boolean }
+
+// Where the one on top has walked to: how far from the barn's left (px), which way it's going, and the
+// beat that was on. It turns round at the ends of the row being laid; a new row is longer or shorter
+// than the last, and it only steps in to the new end, still going the way it was.
+export interface Walk { at: number; way: -1 | 1; tick: number }
+export function walkOn(w: Walk, tick: number, step: number, from: number, to: number): Walk {
+  let { at, way } = w;
+  for (let k = w.tick; k < tick && from < to; k++) { // (on a row too short to walk it stays put)
+    at += way * step;
+    if (at >= to) { at = to; way = -1; } else if (at <= from) { at = from; way = 1; }
+  }
+  return { at: Math.max(from, Math.min(to, at)), way, tick };
+}
 
 // The crew at the barn, and the life about it once it's done (scene.ts's CrewProps).
 export function BarnCrew({ left, bottom, built, rows, building, side, ground, still, peek, surface, rand = Math.random }: CrewProps & { rand?: () => number }) {
@@ -138,14 +155,21 @@ function Crew({ left, bottom, built, rows, side, ground, surface, tick, cheer, f
 }) {
   const wide = BARN_COLUMNS * PX, into = -side as -1 | 1;
   const edge = side < 0 ? left : left + wide;
-  // Out past the barn's outward end, where they stand clear of its red wall (and on the window).
-  const out = (px: number) => Math.min(window.innerWidth - 16, Math.max(16, edge + side * px));
+  // Out past the barn's outward end, where they stand clear of its red wall (and on the window). With
+  // less room there than they'd like (the Composer near the window's edge has the barn nearer still),
+  // they close up to fit it, and there's no plan.
+  const room = (side < 0 ? edge : window.innerWidth - edge) - EDGE;
+  const planned = room >= OUT.plan, close = Math.min(1, Math.max(0, (room - OUT.ladder) / (OUT.foreman - OUT.ladder)));
+  const out = (what: keyof typeof OUT) => {
+    const px = Math.round(OUT.ladder + (OUT[what] - OUT.ladder) * close);
+    return Math.min(window.innerWidth - EDGE, Math.max(EDGE, edge + side * px));
+  };
   // Where a critter standing at x has its feet: on the leaves, but never far above the barn's foot.
   const leaves = (x: number) => Math.max(bottom, Math.min(surface ? surface(x) : ground, bottom + 6));
   const column = (x: number) => Math.min(BARN_COLUMNS - 1, Math.max(0, Math.floor((x - left) / PX)));
   const roof = (x: number) => bottom + roofRow(built, column(x)) * PX;
 
-  const x: Record<Who, number> = { foreman: out(124), sawyer: out(84), passer: out(38), ladder: out(9), roofer: 0 };
+  const x: Record<Who, number> = { foreman: out("foreman"), sawyer: out("sawyer"), passer: out("passer"), ladder: out("ladder"), roofer: 0 };
   const y: Record<Who, number> = { foreman: leaves(x.foreman), sawyer: leaves(x.sawyer), passer: leaves(x.passer), ladder: 0, roofer: 0 };
   const faces: Record<Who, -1 | 1> = { foreman: into, sawyer: into, passer: into, ladder: into, roofer: into };
   // The ladder stands on the leaves against the barn's end wall and reaches just over its top there
@@ -155,11 +179,11 @@ function Crew({ left, bottom, built, rows, side, ground, surface, tick, cheer, f
   y.ladder = foot + Math.floor((reach * 0.6) / (PX * 3)) * PX * 3;
   // On top: the row being laid, walked from its outward end to the other and back, tapping.
   const run = workRun(Math.max(0, built - 1));
-  const a = left + run.from * PX + 8, b = left + (run.to + 1) * PX - 8;
-  const start = side < 0 ? a : b, length = Math.max(0, b - a);
-  const turn = length > 0 ? (tick * 15) % (2 * length) : 0, onward = turn < length;
-  x.roofer = start + into * (onward ? turn : 2 * length - turn);
-  faces.roofer = (onward ? into : -into) as -1 | 1;
+  const a = run.from * PX + 8, b = Math.max(a, (run.to + 1) * PX - 8);
+  const walk = useRef<Walk>({ at: side < 0 ? a : b, way: into, tick });
+  walk.current = walkOn(walk.current, tick, STEP, a, b);
+  x.roofer = left + walk.current.at;
+  faces.roofer = walk.current.way;
   y.roofer = roof(x.roofer);
 
   let hands: Hand[] = WHO.map((who) => ({ who, x: x[who], y: y[who], faces: faces[who], frame: (who === "roofer" ? tick % 2 : 0) as 0 | 1, hop: false }));
@@ -185,10 +209,10 @@ function Crew({ left, bottom, built, rows, side, ground, surface, tick, cheer, f
   return (
     <>
       <div className="barn-ladder" style={{ ...placed(x.ladder, foot), height: Math.max(27, reach + 9) }} />
-      <div className="barn-stack" style={placed(out(62), leaves(out(62)))}>
+      <div className="barn-stack" style={placed(out("stack"), leaves(out("stack")))}>
         {[0, 1, 2].map((k) => <Pixels key={k} rows={BOARD} paint={WOOD} />)}
       </div>
-      <div className="barn-plan" style={placed(out(148), leaves(out(148)) + 12)} />
+      {planned && <div className="barn-plan" style={placed(out("plan"), leaves(out("plan")) + 12)} />}
       {hands.map((h) => (
         <Visitor key={h.who} className="barn-hand" x={h.x} y={h.y} faces={h.faces} frame={h.frame} look={LOOKS[h.who].look} paint={LOOKS[h.who].paint}
           hop={h.hop || sends(h.who) ? tick : undefined} />
