@@ -87,6 +87,16 @@ export function HistoryRail({ onShow, side = "start" }: { onShow: () => void; si
   return <Rail side={side} icon="list" label="Workspace" aria-label="Show the workspace" title="Show your conversations, projects, tickets and wiki" onClick={onShow} />;
 }
 
+// The rows you've folded or opened (folders, a crew member's chats, Archived), by key, kept in this browser.
+function useFolds(name: string, keep: number): [string[], (key: string) => void] {
+  const [list, setList] = useState<string[]>(() => { try { return JSON.parse(storeGet(name) ?? "[]") as string[]; } catch { return []; } });
+  const toggle = (key: string) => setList((was) => {
+    const next = was.includes(key) ? was.filter((x) => x !== key) : [...was, key];
+    storeSet(name, JSON.stringify(next.slice(-keep)));
+    return next;
+  });
+  return [list, toggle];
+}
 const BUILDING_MS = 2000; // how long between two asks while the camp's search index is being built
 const TROUBLE_MS = 10_000; // and while it couldn't be built or used, or the last ask failed
 // needs: what's waiting on you (needs.ts), for the marks beside a conversation's title.
@@ -136,7 +146,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     t = setTimeout(ask, 180);
     return () => { current = false; clearTimeout(t); };
   }, [query]);
-  const [closed, setClosed] = useState<string[]>(() => { try { return JSON.parse(storeGet("camp-projects-closed") ?? "[]") as string[]; } catch { return []; } });
+  const [closed, toggle] = useFolds("camp-projects-closed", Infinity); // every folded project is kept
   const history = S?.history;
 
   const grouped = useMemo(() => {
@@ -157,13 +167,6 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     } catch (e) { complain(errorText(e)); return false; }
   }
 
-  function toggle(id: string) {
-    setClosed((list) => {
-      const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
-      storeSet("camp-projects-closed", JSON.stringify(next));
-      return next;
-    });
-  }
 
   const selected = view.kind === "conversation" ? view.id : null;
   const projects = history?.projects ?? [];
@@ -206,14 +209,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     await change({ action: "conversation.category", id: c.id, category });
   }
   // Folders start open; the ones you fold stay folded, in this browser.
-  const [foldersClosed, setFoldersClosed] = useState<string[]>(() => { try { return JSON.parse(storeGet("camp-folders-closed") ?? "[]") as string[]; } catch { return []; } });
-  function toggleFolder(key: string) {
-    setFoldersClosed((list) => {
-      const next = list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
-      storeSet("camp-folders-closed", JSON.stringify(next.slice(-200)));
-      return next;
-    });
-  }
+  const [foldersClosed, toggleFolder] = useFolds("camp-folders-closed", 200);
   const [dropFolder, setDropFolder] = useState<string | null>(null);
   // Naming a folder happens in the list itself, as renaming a conversation does. file: a conversation
   // to put in the new folder once it's made ("New folder…" in that conversation's menu).
@@ -249,23 +245,9 @@ export const History = memo(function History({ S, store, view, setView, patch, o
 
   // Chats you had with one crew member directly are kept together under the project, behind
   // that crew member's name; they open when you click it (and stay open, in this browser).
-  const [agentsOpen, setAgentsOpen] = useState<string[]>(() => { try { return JSON.parse(storeGet("camp-agents-open") ?? "[]") as string[]; } catch { return []; } });
+  const [agentsOpen, toggleAgent] = useFolds("camp-agents-open", 100);
   // Done conversations sit under an Archived header in their folder or project, folded until you open it.
-  const [archivedOpen, setArchivedOpen] = useState<string[]>(() => { try { return JSON.parse(storeGet("camp-archived-open") ?? "[]") as string[]; } catch { return []; } });
-  function toggleArchived(key: string) {
-    setArchivedOpen((list) => {
-      const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
-      storeSet("camp-archived-open", JSON.stringify(next.slice(-200)));
-      return next;
-    });
-  }
-  function toggleAgent(key: string) {
-    setAgentsOpen((list) => {
-      const next = list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
-      storeSet("camp-agents-open", JSON.stringify(next.slice(-100)));
-      return next;
-    });
-  }
+  const [archivedOpen, toggleArchived] = useFolds("camp-archived-open", 200);
 
   // What needs you in each conversation, other than a decision (which has its own count).
   const waits = new Map<string, Need[]>();
@@ -386,7 +368,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
       return (
         <NavItem key={key} icon={isOpen ? "chevron" : "chevronRight"} row={{ className: "hist-group hist-archived" }}
           aria-expanded={isOpen} disabled={here && !archivedOpen.includes(key)} count={chats.length}
-          title={`${chats.length} done ${chats.length === 1 ? "conversation" : "conversations"} in ${where}${here && !archivedOpen.includes(key) ? " (open because you're in one)" : ""}`}
+          title={`${chats.length} done in ${where}`}
           onClick={() => toggleArchived(key)}
           after={isOpen ? <NavList>{chats.map((c) => row(c))}</NavList> : null}>
           Archived
