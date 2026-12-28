@@ -73,7 +73,11 @@ export const PROCS_FILE = campDir("procs.json");
 export const BUFFER_BYTES = 1_000_000; // what's kept in memory of each one's output
 export const LOG_BYTES = 20_000_000;   // what its log keeps
 export const HARD_CAP_MS = 4 * 3_600_000;
-export const WAIT_MAX_SEC = 60;        // a CLI's MCP client may time a tool call out: process_wait is asked again
+// The longest one process_wait holds its tool call: as long as one command bash waits on may take by
+// default (SHELL_TIMEOUT_MS in tools.tool.ts), which every path already carries. Longer, and a CLI's
+// MCP client may time the call out. Each wait that comes back still waiting is a turn of the run's,
+// so this is what a long test run in the background costs: a turn every two minutes.
+export const WAIT_MAX_SEC = 120;
 const LOG_KEEP_DAYS = 7;               // as long as spill files (spill.store.ts)
 const FIRST_LOOK_MS = 2_000;
 // How long the end of a piece of output that could be the start of a hidden value waits for the rest.
