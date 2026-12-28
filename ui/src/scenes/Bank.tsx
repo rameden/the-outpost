@@ -16,7 +16,8 @@
 // changed by it. One canvas, placed over the box's top edge from where the box is measured to be, at
 // the drift's level: over the page, under every menu, dialog and view. Nothing of it is drawn by
 // React. It shows only while nothing else stands on the box (a run's status, a reply's bar, what's
-// waiting), so it never covers what you read or press there.
+// waiting), so it never covers what you read or press there: it goes out in steps when something
+// comes to stand there, and comes back the same way (styles/scenes.css), rather than all at once.
 //
 // Only for looks: it takes no clicks, changes no cursor, and screen readers skip it. It moves for a
 // mouse or a pen with no button held, and not while the pointer's over a control, a menu or a dialog,
@@ -386,12 +387,15 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
       colours();
       if (box && to && rows === deep && box.left === to.left && box.right === to.right && box.top === to.top && box.inset === to.inset) return;
       if (!to) {
-        // Nowhere to show: a ball that's out goes back, and what's in the air is gone.
+        // Nowhere to show: a ball that's out goes back, and what's in the air is gone. It's drawn so
+        // once more, and then it goes out (scenes.css: .out, in steps). With no box, the pointer
+        // moves none of it, and it's drawn no more, until it's placed again.
         if (ball && heights) slump(ball, hand, PX);
         down();
         ball = null; dropped = null; bits = []; was = null; holding = false; off = 0;
+        draw();
         box = null;
-        canvas.style.display = "none";
+        canvas.classList.add("out");
         return;
       }
       const columns = Math.max(0, Math.floor((to.right - to.left - to.inset * 2) / PX));
@@ -404,8 +408,10 @@ export function startBank(canvas: HTMLCanvasElement, of: Of, { busy = () => 0, s
       left = to.left + to.inset; width = columns * PX;
       const w = width + SIDE * 2, h = over + DROP, dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-      canvas.style.cssText = `display: block; left: ${left - SIDE}px; top: ${to.top - over}px; width: ${w}px; height: ${h}px;`;
+      canvas.style.cssText = `display: block; left: ${left - SIDE}px; top: ${to.top - over}px; width: ${w}px; height: ${h}px;${still ? " transition: none;" : ""}`;
       draw();
+      // Back from being out: it comes in by the same steps (laid out first as it was, out, so there's something to come in from).
+      if (canvas.classList.contains("out")) { void canvas.offsetWidth; canvas.classList.remove("out"); }
     },
     stop() {
       leave();

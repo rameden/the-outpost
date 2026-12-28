@@ -2,7 +2,8 @@
 // what order, and that it ends itself.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { BAUBLES, LIGHTS, LIT, LOWER, OFF, TREE, TREE_MS, UP, dressed, half, hanger, keys, place, pose, tilt, trunkAt } from "./tree.tsx";
+import { BAUBLES, HAUL, LIGHTS, LIT, LOWER, OFF, TREE, TREE_MS, UP, dressed, half, hanger, keys, linesOf, place, pose, tilt, trunkAt } from "./tree.tsx";
+import { lineAt } from "./mounds.tsx";
 import { doingOf, flat, stageOf } from "./mounds.fixtures.ts";
 import { iglooAt } from "./snow.fixtures.ts";
 
@@ -109,3 +110,37 @@ test("it shows nothing if the room's gone by the time it starts", () => {
   expect(container.innerHTML).toBe("");
 });
 
+test("each line comes as its moment does, and is up long enough to read", () => {
+  const lines = linesOf({ admire: "Look at it.", keep: "Can we keep it?" });
+  expect(lines.map(([at]) => at)).toEqual(lines.map(([at]) => at).sort((a, b) => a - b));
+  const up = new Map<string, number>();
+  for (let t = -3000; t < OFF + 3000; t += 20) { const say = lineAt(lines, t); if (say) up.set(`${say[0]} ${say[2]}`, (up.get(`${say[0]} ${say[2]}`) ?? 0) + 20); }
+  expect(up.size).toBe(lines.length);
+  for (const [line, ms] of up) expect(ms, line).toBeGreaterThanOrEqual(900);
+  const said = (t: number) => lineAt(lines, t)?.[2];
+  expect(said(-500)).toBe("Mind the needles!");   // while it's carried in
+  expect(said(HAUL + 100)).toBe("Heave!");
+  expect(said(UP + 1700)).toBe("Straight-ish.");  // not waiting for the one before it
+  expect(said(LIT + 300)).toBe("Lights!");
+  expect(said(LOWER + 100)).toBe("Gently... gently...");
+});
+
+test("the one with the ladder stands clear of the others, on snow that's in the window", () => {
+  const stage = stageOf(flat(4)), go = place(stage)!, all = [0, 1, 2, 3, 4].map((e) => keys(e, go));
+  let least = 0, looked = 0;
+  for (let t = 0; t < OFF; t += 80) {
+    const [me, ...others] = [4, 0, 1, 2, 3].map((e) => pose(all[e], t));
+    if (me.h > 0 || (me.act !== "stand" && me.act !== "cheer") || Math.abs(me.u) < 40) continue;   // (up, on its way to, or at the foot of the ladder)
+    looked++;
+    least = Math.min(least, me.u);
+    for (const o of others) expect(Math.abs(me.u - o.u), `at ${t}`).toBeGreaterThanOrEqual(27);
+  }
+  expect(looked).toBeGreaterThan(100);
+  for (const build of [null, iglooAt({ left: 0, right: 100 }), iglooAt({ left: 500, right: 600 })]) {
+    const at = place({ ...stage, build });
+    if (!at) continue;
+    const x = at.x0 + at.dir * least;
+    expect(x).toBeGreaterThan(13);
+    expect(x).toBeLessThan(stage.width - 13);
+  }
+});

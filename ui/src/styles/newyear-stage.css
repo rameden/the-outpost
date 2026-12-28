@@ -63,8 +63,9 @@
 @keyframes ny-peek { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
 
 /* ---------- The fireworks finale (scenes/newyear/finale.tsx) ---------- */
-/* A dwarf that moves from place to place does it in steps; one that's been scared flinches. */
-.ny-guy { transition: --at-x .5s steps(4), --at-y .5s steps(4); }
+/* A dwarf that moves from place to place does it in steps; one that's been scared flinches.
+   What one of them says goes along with them. */
+.ny-guy, .scene-play[data-activity="finale"] .scene-say { transition: --at-x .5s steps(4), --at-y .5s steps(4); }
 .ny-flinch { animation: ny-flinch .3s steps(1) infinite; }
 @keyframes ny-flinch { 50% { transform: translateX(2px); } }
 .ny-torch { left: 8px; bottom: 16px; animation: ny-torch .3s steps(1) infinite; }

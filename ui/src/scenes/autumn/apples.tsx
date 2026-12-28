@@ -11,7 +11,7 @@
 // list of keys (where it is at set times, and what it's doing from there), and the scene is drawn from
 // them by the scenes' clock.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cx } from "../../utils/format.ts";
 import { CRITTERS } from "../../visitors/critters.ts";
 import type { Look } from "../../visitors/visit.ts";
@@ -48,6 +48,7 @@ const LADDER_FLAT = Array.from({ length: 5 }, (_, c) => LADDER.map((row) => row[
 const BASKET = ["...www...", "..w...w..", ".w.....w.", "WWWWWWWWW", "WwWwWwWwW", ".WwWwWwW.", "..WWWWW.."];
 const HEAP = [[2, 2], [2, 4], [2, 6], [2, 3], [2, 5], [1, 4], [1, 3], [1, 5]] as const;
 export const basketRows = (n: number) => BASKET.map((row, r) => [...row].map((ch, c) => (HEAP.slice(0, n).some(([hr, hc]) => hr === r && hc === c) ? "R" : ch)).join(""));
+const BASKETS = Array.from({ length: HEAP.length + 1 }, (_, n) => basketRows(n)); // with none to all eight (made once: it's drawn at every step)
 
 // ---------- Where it goes ----------
 // The apples on the tree, (u, h) of each one's middle and bottom. The first is the one that falls; the
@@ -192,6 +193,10 @@ const SAYS = (ouch: string): readonly (readonly [number, number, string])[] => [
 ];
 
 // ---------- Drawing ----------
+// Where each apple hangs in the crown, and the ladder against it.
+const HUNG: readonly CSSProperties[] = APPLES.map(([u, h]) => ({ left: u - 3, bottom: h - (TREE_H - CROWN_H) * PX }));
+const PROPPED_AT: CSSProperties = { left: LADDER_FOOT - 7 };
+
 export function ApplesScene({ stage, doing, at: go, rand }: { stage: Stage; doing: ViewProps["doing"]; at: Place; rand: () => number }) {
   const t = useSceneClock();
   const { x0, dir, lead, exit } = go;
@@ -199,21 +204,25 @@ export function ApplesScene({ stage, doing, at: go, rand }: { stage: Stage; doin
   const [plan] = useState(() => ({ keys: [0, 1, 2].map((w) => keys(w, go)), says: SAYS(pick(rand, OUCH)) }));
   const tau = t - lead;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
-  const base = ground(0);
+  const [base] = useState(() => ground(0));   // what the tree stands on: where it came up, whatever lands since
   const looks = CRITTERS.looks as readonly Look[];
   const poses = plan.keys.map((list) => pose(list, tau));
   const leg = (Math.floor(t / 240) % 2) as 0 | 1;
   const shaking = tau >= 3400 && tau < 5000;
   const up = onTree(tau), count = inBasket(tau);
 
+  // How high a critter's feet are. Up the ladder and on the bough it's the tree that holds it, not the
+  // leaves under it (a leaf landing there would bob it): it steps off them over the first rung or two.
+  const feet = (po: Pose) => lerp(ground(po.u), base, Math.min(1, po.h / (4 * PX))) + po.h;
+
   const critters = poses.map((po, w) => {
     const moving = po.act === "walk" || po.act === "climb";
     const hop = po.act === "shake" ? Math.floor(tau / 300) : po.act === "reach" ? 1 : w === HEDGEHOG && po.act === "stand" && po.u === BY_BASKET ? count : undefined;
     return (
-      <Visitor key={w} x={xOf(po.u)} y={ground(po.u) + po.h} faces={(po.face * dir) as 1 | -1} frame={moving ? leg : 0}
+      <Visitor key={w} x={xOf(po.u)} y={feet(po)} faces={(po.face * dir) as 1 | -1} frame={moving ? leg : 0}
         hop={hop} look={looks[w]} className={cx(`orch-${WHO[w]}`, po.act === "wobble" && "orch-wobble")}>
         {po.carry === "ladder" && <Pixels className="orch-carry-ladder" rows={LADDER_FLAT} paint={PAINT} />}
-        {po.carry === "basket" && <Pixels className="orch-carry-basket" rows={basketRows(tau >= LEAVE ? count : 0)} paint={PAINT} />}
+        {po.carry === "basket" && <Pixels className="orch-carry-basket" rows={BASKETS[tau >= LEAVE ? count : 0]} paint={PAINT} />}
         {po.carry === "apple" && <Pixels className="orch-carry-apple" rows={APPLE} paint={PAINT} />}
       </Visitor>
     );
@@ -235,7 +244,7 @@ export function ApplesScene({ stage, doing, at: go, rand }: { stage: Stage; doin
   let bubble: ReactNode = null;
   if (say) {
     const po = poses[say[1]];
-    bubble = <Bubble x={xOf(po.u)} y={ground(po.u) + po.h + 41} text={say[2]} />;
+    bubble = <Bubble x={xOf(po.u)} y={feet(po) + 41} text={say[2]} />;
   }
 
   return (
@@ -245,12 +254,12 @@ export function ApplesScene({ stage, doing, at: go, rand }: { stage: Stage; doin
           <Pixels className="orch-trunk" rows={TRUNK} paint={PAINT} />
           <div className={cx("orch-crown", shaking && "shaking")}>
             <Pixels className="orch-leaves" rows={CROWN} paint={PAINT} />
-            {APPLES.map(([u, h], i) => up[i] && <Pixels key={i} className="orch-apple" style={{ left: u - 3, bottom: h - (TREE_H - CROWN_H) * PX }} rows={APPLE} paint={PAINT} />)}
+            {HUNG.map((at, i) => up[i] && <Pixels key={i} className="orch-apple" style={at} rows={APPLE} paint={PAINT} />)}
           </div>
-          {ladderUp(tau) && <Pixels className="orch-ladder" style={{ left: LADDER_FOOT - 7 }} rows={LADDER} paint={PAINT} />}
+          {ladderUp(tau) && <Pixels className="orch-ladder" style={PROPPED_AT} rows={LADDER} paint={PAINT} />}
         </div>
       </div>
-      {tau >= 0 && tau < LEAVE && <Pixels className="orch-basket" style={placed(xOf(BASKET_U) - 13, ground(BASKET_U))} rows={basketRows(count)} paint={PAINT} />}
+      {tau >= 0 && tau < LEAVE && <Pixels className="orch-basket" style={placed(xOf(BASKET_U) - 13, ground(BASKET_U))} rows={BASKETS[count]} paint={PAINT} />}
       {critters}
       {fell && <Pixels className="orch-fall" style={placed(xOf(fell.u) - 3, ground(fell.u) + fell.h)} rows={APPLE} paint={PAINT} />}
       {tau >= HIT && tau < HIT + 700 && <b className="orch-bonk" style={placed(xOf(UNDER + 10), head + 4)}>Bonk!</b>}
@@ -268,6 +277,9 @@ export const APPLE_PICKING: Activity = {
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!at) live.current.done(); }, [at]); // (the room can go between its being picked and its starting)
     return at ? <ApplesScene stage={stage} doing={doing} at={at} rand={rand} /> : null;
   },
 };

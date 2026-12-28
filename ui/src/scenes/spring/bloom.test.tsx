@@ -78,12 +78,15 @@ test("it blooms, takes the greenhouse down a few rows at a time, leaves petals, 
   expect(rows.length).toBeGreaterThan(3);
   expect(rows).toEqual([...rows].sort((a, b) => b - a));
   expect(rows.at(-1)).toBe(0);
-  beats(1);
-  expect(doing.pile).toHaveBeenCalled();
-  beats(BEATS.CHEER - BEATS.BURST);
+  beats(BEATS.LANDED - 1 - BEATS.BURST);
+  expect(document.querySelectorAll(".gh-petal").length).toBeGreaterThan(20); // still coming down
+  expect(doing.pile).not.toHaveBeenCalled();
   expect(document.querySelectorAll(".scene-visitor-body.hop").length).toBeGreaterThanOrEqual(4);
   expect(doing.done).not.toHaveBeenCalled();
-  beats(BEATS.END - BEATS.CHEER);
+  beats(1);
+  expect(document.querySelectorAll(".gh-petal")).toHaveLength(0);
+  expect(doing.pile).toHaveBeenCalled(); // and once they're down, the heap
+  beats(BEATS.END - BEATS.LANDED);
   expect(doing.done).toHaveBeenCalledTimes(1);
 });
 
@@ -112,7 +115,13 @@ test("the petals it leaves fill the ground it stood on back up: never lower than
   expect(p.ground.map((g) => g.column)).toEqual(Array.from({ length: 51 }, (_, i) => 166 + i));
   expect(Math.min(...petalsBack(p, drift).map((b) => b.rows))).toBe(8 + BEATS.HEAP - 4);
   render(<BLOOM.View stage={stage} doing={doing} rand={() => 0.5} />);
-  beats(BEATS.BURST + 1);
+  beats(BEATS.LANDED - 1);
+  let before = [...drift];
+  for (let k = 0; k < BEATS.HEAPS; k++) { // a little a beat, never all of it at once
+    beats(1);
+    expect(Math.max(...drift.map((d, c) => d - before[c]))).toBeLessThanOrEqual(3);
+    before = [...drift];
+  }
   for (let c = 166; c <= 216; c++) expect(drift[c], `column ${c}`).toBeGreaterThanOrEqual(Math.max(was[c], 8));
   const under = drift.slice(166, 217);
   expect(under.reduce((a, b) => a + b, 0) / under.length).toBeGreaterThanOrEqual(8 + BEATS.HEAP - 1);

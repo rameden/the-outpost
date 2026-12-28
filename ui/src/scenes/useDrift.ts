@@ -10,6 +10,7 @@ import { storeGet, storeSet } from "../services/api.service.ts";
 import { GROUND_ASKED, type GroundJob } from "../stores/ground.store.ts";
 import { DRIFT_PX } from "../utils/snowdrift.ts";
 import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
+import { WALK } from "../visitors/visit.ts";
 import { buildWait, drawEvery, nextActivity } from "./activities.ts";
 import { dig, fall, fallPerSecond, fresh, fullness, rake, rakeAll, resample, settle, together, wantsClearing } from "./drift.ts";
 import type { Activity, Doing, Pack, Stage } from "./scene.ts";
@@ -21,8 +22,8 @@ const CLEAR_REACH = 15;              // px either side of a visitor clearing it 
 const SCOOP_REACH = 21;              // ...and of one building with the drift where it stands
 const FADE_MS = 90, FADE_ODDS = 0.35; // going of itself where it lies (Winter melts): each column loses a pixel this often, at these odds
 const BLOW_ODDS = 0.6, BLOW_KEEP = 0.3; // blown: a column's top pixel goes at these odds, and lands on the next at these
-const ASK_AGAIN_MS = 4_000;          // the visitors are all out: ask again after this long
-const GIVE_UP_MS = 90_000;           // none came to clear it (or none finished): it's cleared anyway
+const ASK_AGAIN_MS = 4_000;          // a stretch nobody has started on is asked for again after this long
+const GIVE_UP_MS = 60_000;           // none came to clear it (or none finished) in the time the work takes, and this much more: it's cleared anyway
 const MOST_AWAY_MS = 600_000;        // what fell while the page was hidden or asleep, counted up to this long
 const KEEP_DAYS = 3;                 // a drift kept longer ago than this is gone when the page comes back (last season's, say)
 
@@ -259,14 +260,14 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
     const cleared = () => { if (!G) return empty(); if (loose()) { rakeAll(heights.current!, piles.current, DRIFT_PX, CLEAR_REACH, G.load, live.current.caps); changed(); } };
 
     // Clearing: two stretches, each half the window from the middle out to its edge, one visitor each.
-    let stretches: { x: number; to: number }[] = [], out = 0, asked = 0, began = 0;
+    let stretches: { x: number; to: number }[] = [], out = 0, asked = 0, giveUp = 0; // (still to be started on; being worked; when last asked for, and when to give up)
     const done = () => { stretches = []; out = 0; finish(); };
     const call = () => {
       if (live.current.doing !== "clear") return true;
-      if (Date.now() - began > GIVE_UP_MS) { cleared(); done(); return true; }
+      if (Date.now() > giveUp) { cleared(); done(); return true; }
       if (stretches.length && Date.now() - asked > ASK_AGAIN_MS) {
         asked = Date.now();
-        window.dispatchEvent(new CustomEvent<Ask>(of.cast.event, { detail: { job: of.clearJob, ...stretches[0] } }));
+        for (const s of stretches) window.dispatchEvent(new CustomEvent<Ask>(of.cast.event, { detail: { job: of.clearJob, ...s } }));
       }
       return false;
     };
@@ -274,10 +275,10 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
     const dug = (ev: Event) => {
       const d = (ev as CustomEvent<Dig>).detail;
       const clearing = live.current.doing === "clear";
-      const mine = clearing && stretches.length > 0 && Math.abs(stretches[0].x - d.x) < 1 && Math.abs(stretches[0].to - d.to) < 1;
+      const which = clearing ? stretches.findIndex((s) => Math.abs(s.x - d.x) < 1 && Math.abs(s.to - d.to) < 1) : -1, mine = which >= 0;
       // Out on their own, the visitors clear round what they've built; asked to clear it all, they don't.
       const spare = (c: number) => !clearing && live.current.spared(c);
-      if (mine) { stretches.shift(); out++; asked = 0; }
+      if (mine) { stretches.splice(which, 1); out++; }
       // Both stretches done: it's all cleared (for a pack that gathers, what they missed of the layer is gone).
       const over = () => { if (mine && --out === 0 && !stretches.length) { if (G) { heights.current!.fill(0); changed(); } else empty(); done(); } };
       // A pack that gathers: they rake it into heaps instead, as they go (a scoop: into one where they stand).
@@ -333,7 +334,9 @@ export function useDrift({ pack: of, columns, ceiling, caps, busy, visitors, sti
       }
       const w = window.innerWidth, mid = Math.round(w / 2);
       stretches = [{ x: mid, to: 10 }, { x: mid, to: w - 10 }];
-      out = 0; asked = 0; began = Date.now();
+      // Each walks half the window in and works half of it back out, so a wide one takes them longer.
+      const speed = of.cast.jobs.find((j) => j.name === of.clearJob)?.travel?.speed ?? WALK;
+      out = 0; asked = 0; giveUp = Date.now() + GIVE_UP_MS + (mid / WALK + mid / speed) * 1_000;
       call();
       every(call, 1_000);
     };

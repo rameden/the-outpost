@@ -11,13 +11,13 @@
 // to left), and `h`: px up from the heap. Each spook has a list of keys (where it is at set times, and
 // what it's doing from there), and the scene is drawn from them by the scenes' clock.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SPOOKS } from "../../visitors/spooks.ts";
 import { Bubble, Lob, Pixels, Visitor, placed } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
 import { PX, type Activity, type Stage, type ViewProps } from "../scene.ts";
 import { findSpot } from "../script.ts";
-import { lerp, pick, share, useCues } from "../winter/mounds.tsx";
+import { depthAt, lerp, pick, share, useCues } from "../winter/mounds.tsx";
 
 // ---------- The drawings ----------
 const PAINT = { N: "#8a5a33", n: "#6b4426", K: "#2a1608", G: "#8e939c", g: "#5f646d", O: "#f08a1c", o: "#c96a12", S: "#4c8a3c", B: "#a87a3c", b: "#7a5426" };
@@ -46,6 +46,7 @@ for (let r = 2; r < FRAME_H - 4; r++) {
 }
 for (let c = 7; c < 17; c++) FRAME.put(c, 12, "n");
 FRAME.put(11, 1, "K"); FRAME.put(12, 1, "K");
+const BASE_ROWS = BASE.rows(), FRAME_ROWS = FRAME.rows();
 // The arm, lying flat (long end to the back), the pivot `LONG` px from its back end; a sling at the end.
 const ARM = ["K" + "N".repeat(29), "K" + "n".repeat(29)];
 // The counterweight: a grey box on a strap, long enough that it sits just over the base while the arm hangs.
@@ -58,6 +59,7 @@ function basket(left: number) {
   ["BBBBBBBBBBBB", ".BbBbBbBbBB.", "..BBBBBBBB.."].forEach((row, i) => [...row].forEach((ch, c) => g.put(c, 5 + i, ch)));
   return g.rows();
 }
+const BASKETS = [0, 1, 2, 3].map(basket);           // by how many are left in it
 const PLANK = ["NNNNNNNN", "nnnnnnnn"];
 const BOX = ["GGGG", "GgGG", "gggg"];
 
@@ -95,6 +97,7 @@ export function place(stage: Stage, rand: () => number = stage.rand): Place | nu
 
 // ---------- The scene, in ms ----------
 // Times are from when the spooks reach their places (the march before is `lead`, and may be long or short).
+const STEP_MS = 80;                             // the scene's drawn in steps of this
 const STEP = 1400;                              // each spook puts one part up: it walks over, hammers, walks back
 export const THROWS = 4 * STEP + 1600;          // the basket's down: the first throw starts
 export const THROW = 6400;                      // one throw, from winding to the splat and a word on it
@@ -165,10 +168,11 @@ export function keys(e: number, go: Pick<Place, "uEdge" | "lead" | "exit">): Key
   for (let k = 0; k < 3; k++) {
     const T = throwAt(k);
     if (e === k) {               // its turn to wind the arm down
-      at(T, home, "walk");
+      const walk = Math.round((Math.abs(home - WIND) / SPEED) * 1000); // over there and back as it marches, so the farther ones set off sooner
+      at(T + WINDING - walk, home, "walk");
       at(T + WINDING, WIND, "pull", { face: 1 });
       at(T + WOUND, WIND, "walk");
-      at(T + WOUND + 600, home, "stand", { face: 1 });
+      at(T + WOUND + walk, home, "stand", { face: 1 });
     }
     if (e === 4) {               // the count fetches a pumpkin from the basket and puts it in the sling
       const sling = ends(DOWN).sling.u - 8;
@@ -207,14 +211,25 @@ const SAYS = {
 };
 
 // ---------- Drawing ----------
+// The arm's pivot, turned to `deg`: what's in it goes round with the arm (halloween-catapult.css eases
+// the turn from step to step). `at`: how far along the arm from the pivot (towards the short end) a
+// thing hangs that goes round with it but stays upright: the weight, and the pumpkin in the sling.
+function Pivot({ deg, at, children }: { deg: number; at?: number; children: ReactNode }) {
+  return (
+    <div className="cat-pivot" style={{ left: PIVOT.u, bottom: PIVOT.h, transform: `rotate(${deg}deg)` }}>
+      {at == null ? children : <div className="cat-pivot" style={{ left: at, bottom: 0, transform: `rotate(${-deg}deg)` }}>{children}</div>}
+    </div>
+  );
+}
+
 // What a spook carries, held up in front of it (the basket full on the way in, empty on the way out).
 function Held({ carry, full }: { carry: Carry; full: boolean }) {
-  const rows = carry === "pumpkin" ? PUMPKIN : carry === "box" ? BOX : carry === "basket" ? basket(full ? 3 : 0) : PLANK;
+  const rows = carry === "pumpkin" ? PUMPKIN : carry === "box" ? BOX : carry === "basket" ? BASKETS[full ? 3 : 0] : PLANK;
   return <Pixels className="cat-carry" style={{ left: (-rows[0].length * PX) / 2 }} rows={rows} paint={PAINT} />;
 }
 
 export function CatapultScene({ stage, doing, at: go, rand }: { stage: Stage; doing: ViewProps["doing"]; at: Place; rand: () => number }) {
-  const t = useSceneClock();
+  const t = useSceneClock(STEP_MS);
   const { x0, dir, lead, exit } = go;
   const endAt = lead + CARRY + 4 * TAKE + 400 + exit + 300;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
@@ -235,18 +250,21 @@ export function CatapultScene({ stage, doing, at: go, rand }: { stage: Stage; do
     hit: SAYS.hit.map((lines) => pick(rand, lines)),
   }));
   const tau = t - lead;
-  const base = ground(BASE_W * PX / 2);       // what it stands on
+  // What it stands on: the heap's top there as it was levelled, whatever lands on it after (so a pumpkin
+  // landing doesn't lift the whole catapult).
+  const mid = xOf(BASE_W * PX / 2), base = stage.surface(mid) - (depthAt(stage, mid) - go.level) * PX;
   const up = standing(tau);
   const poses = SPOOKS5.map((e) => pose(plan.keys[e], tau));
   const leg = Math.floor(t / 240) % 2 as 0 | 1;
-  const deg = armAt(tau), end = ends(deg);
+  const deg = armAt(tau);
 
   // The throw going on (or the last), and how far into it.
   const k = [2, 1, 0].find((n) => tau >= throwAt(n)) ?? -1, s = k < 0 ? -1 : tau - throwAt(k);
   const inSling = k >= 0 && s >= LOADED && s < LET_GO + SWING;
   const thrown = k < 0 ? 0 : k + (s >= LET_GO + SWING ? 1 : 0);   // pumpkins flung so far
   const left = 3 - thrown - (k >= 0 && s >= WOUND && s < LET_GO + SWING ? 1 : 0);  // and in the basket (not the one carried or loaded)
-  const from = ends(OVER).sling;
+  // The pumpkin leaves the sling where it was last drawn there: at the step before the swing was over.
+  const flung = lead + throwAt(Math.max(0, k)) + LET_GO + SWING, from = ends(armAt((Math.ceil(flung / STEP_MS) - 1) * STEP_MS - lead)).sling;
 
   const walkers = SPOOKS5.map((e) => {
     const po = poses[e];
@@ -273,16 +291,12 @@ export function CatapultScene({ stage, doing, at: go, rand }: { stage: Stage; do
     <div className="cat-scene" aria-hidden="true">
       <div className="cat-rig" style={placed(x0, base)}>
         <div className="cat-flip" style={{ transform: `scaleX(${dir})` }}>
-          {up.weight && <Pixels className="cat-part cat-weight" style={{ left: end.weight.u - 9, bottom: end.weight.h - WEIGHT.length * PX }} rows={WEIGHT} paint={PAINT} />}
-          {up.arm && (
-            <div className="cat-pivot" style={{ left: PIVOT.u, bottom: PIVOT.h, transform: `rotate(${deg}deg)` }}>
-              <Pixels className="cat-arm" style={{ left: -LONG, bottom: -PX }} rows={ARM} paint={PAINT} />
-            </div>
-          )}
-          {up.frame && <Pixels className="cat-part" rows={FRAME.rows()} paint={PAINT} />}
-          {up.base && <Pixels className="cat-part" rows={BASE.rows()} paint={PAINT} />}
-          {inSling && <Pixels className="cat-part cat-loaded" style={{ left: end.sling.u - 7, bottom: end.sling.h - 4 }} rows={PUMPKIN} paint={PAINT} />}
-          {up.basket && <Pixels className="cat-part cat-basket" style={{ left: BASKET - 18 }} rows={basket(left)} paint={PAINT} />}
+          {up.weight && <Pivot deg={deg} at={SHORT}><Pixels className="cat-part cat-weight" style={{ left: -9, bottom: -WEIGHT.length * PX }} rows={WEIGHT} paint={PAINT} /></Pivot>}
+          {up.arm && <Pivot deg={deg}><Pixels className="cat-arm" style={{ left: -LONG, bottom: -PX }} rows={ARM} paint={PAINT} /></Pivot>}
+          {up.frame && <Pixels className="cat-part" rows={FRAME_ROWS} paint={PAINT} />}
+          {up.base && <Pixels className="cat-part" rows={BASE_ROWS} paint={PAINT} />}
+          {inSling && <Pivot deg={deg} at={-LONG}><Pixels className="cat-part cat-loaded" style={{ left: -7, bottom: -4 }} rows={PUMPKIN} paint={PAINT} /></Pivot>}
+          {up.basket && <Pixels className="cat-part cat-basket" style={{ left: BASKET - 18 }} rows={BASKETS[left]} paint={PAINT} />}
         </div>
       </div>
       {k >= 0 && s >= LET_GO + SWING && s < SPLAT && (
@@ -304,6 +318,9 @@ export const CATAPULT: Activity = {
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!at) live.current.done(); }, [at]); // (no room for it after all: it's over at once)
     return at ? <CatapultScene stage={stage} doing={doing} at={at} rand={rand} /> : null;
   },
 };

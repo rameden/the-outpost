@@ -1,5 +1,7 @@
 // Building snowmen: it needs a flat, clear stretch with snow on it, and when it runs two snowmen get
 // built and one, given a top hat, comes alive and runs off, all on timers that stop when it's taken away.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Stage } from "../scene.ts";
@@ -93,4 +95,10 @@ test("goes on if the drift changes under it", () => {
   act(() => { vi.advanceTimersByTime(25_000); });
   expect(container.querySelectorAll(".sm-man").length).toBe(2);
   expect(d.done).toHaveBeenCalledTimes(1);
+});
+
+test("an elf and the ball it rolls go up and down with the snow as they go along, not at the end of it", () => {
+  const own = readFileSync(join(import.meta.dirname, "../../styles/snow-contest.css"), "utf8");
+  const slide = /\.sm-slide \{([^}]*)\}/.exec(own)![1];
+  for (const way of ["--at-x", "--at-y"]) expect(slide).toContain(`${way} var(--go, 0ms) linear`);
 });

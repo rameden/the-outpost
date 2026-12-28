@@ -11,16 +11,19 @@
 //
 // How often they come, and how many can be about at once, are yours to choose (Settings →
 // Appearance; stores/prefs.store.ts keeps them). Each of the ones that can be about keeps its own
-// time, and a newcomer finds a place away from the others.
+// time, and a newcomer finds a place away from the others. One sent to work a stretch of floor
+// (the drift's Clear) comes over and above that number, if need be: somebody's waiting for it.
 //
 // How it moves is CSS (styles/visitors.css): a visit is five stages, and the page only says which
 // one it's in and how long that one lasts.
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import { KEEP_CLEAR } from "../scenes/useRoom.ts";
 import { MOMENT } from "../services/bus.service.ts";
 import { cx } from "../utils/format.ts";
 import { PX } from "./moves.ts";
-import { PACE, STAGES, VISIT_PACES, lasts, pick, placeVisit, planVisit, type Answer, type Cast, type Job, type Moment, type Paint, type Part, type Stage, type Visit } from "./visit.ts";
+import { keepOff, placeVisit, turnBack } from "./reroute.ts";
+import { PACE, STAGES, VISIT_PACES, lasts, pick, planVisit, type Answer, type Cast, type Job, type Moment, type Paint, type Part, type Stage, type Visit } from "./visit.ts";
 
 // (How often they come is in visit.ts, as VISIT_PACES. These are the usual pace's.)
 export const FIRST_MS = VISIT_PACES[PACE]!.first;
@@ -47,6 +50,12 @@ export const DIG = "camp:dig";
 // it on (from x back to to, page px), as the drift asks the elves to shovel it clear.
 export interface Ask { job?: string; x?: number; to?: number }
 export interface Dig { job: string; x: number; to: number; ms: number }
+// Where something stands on the window's bottom edge (the Composer: what the drift keeps clear of),
+// from its left to its right.
+const standing = () => [...document.querySelectorAll(KEEP_CLEAR)].flatMap((el): [number, number][] => {
+  const r = el.getBoundingClientRect();
+  return r.width && r.height ? [[r.left, r.right]] : [];
+});
 function dug(v: Visit) {
   window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: v.job.name, x: v.x, to: v.to, ms: lasts(v, "work") } }));
 }
@@ -70,8 +79,9 @@ export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1, call
       show();
       if (STAGES[i] === "work" && visit.job.ground) dug(visit);
       timers[slot] = setTimeout(() => {
-        if (i + 1 < STAGES.length) return play(slot, visit, i + 1);
-        here[slot] = null; show(); if (when && !called) wait(slot, when.every);
+        const next = visit.straight && STAGES[i + 1] === "hello" ? i + 2 : i + 1;
+        if (next < STAGES.length) return play(slot, visit, next);
+        here[slot] = null; show(); if (when && !called && slot < slots) wait(slot, when.every);
       }, lasts(visit, STAGES[i]));
     };
     // Where it walks: up the window, and along it.
@@ -83,41 +93,53 @@ export function Visitors({ cast, rand = Math.random, pace = PACE, many = 1, call
       // Not to an empty room, and not into the middle of a dogfight (unless it was asked for).
       if (!asked && (document.hidden || document.querySelector(".barnstorm:not(.paused)"))) return wait(slot, RETRY_MS);
       const lately = new Set([...jobs, ...lines]);
-      let visit = planVisit(cast, window.innerWidth, rand, lately, only, answer);
-      for (let t = 1; t < TRIES && !clear(visit); t++) visit = planVisit(cast, window.innerWidth, rand, lately, only, answer);
+      const blocked = stretch ? [] : standing();
+      const plan = () => keepOff(planVisit(cast, window.innerWidth, rand, lately, only, answer), blocked, rand);
+      let visit = plan();
+      for (let t = 1; t < TRIES && !clear(visit); t++) visit = plan();
       if (stretch) visit = placeVisit(visit, ...stretch);
-      jobs.push(visit.job.name); lines.push(visit.hello, visit.done);
+      jobs.push(visit.job.name); lines.push(...(visit.straight ? [] : [visit.hello]), visit.done);
       jobs.splice(0, jobs.length - Math.ceil(cast.jobs.length / 3)); lines.splice(0, lines.length - LINES_KEPT);
       play(slot, visit, 0);
     };
     // Asked for (the cast's window event): one comes now, if there's room for one more, to do the job
-    // named, or whichever is next; sent to a stretch of floor, when it's asked to work one.
+    // named, or whichever is next. Asked to work a stretch of floor, one comes however many are
+    // about, in a place of its own past the others if they're all taken (once: the drift asks
+    // again until the work starts, and one that's on its way there is the answer).
+    const room = () => here.findIndex((h, slot) => !h && slot < slots);
     const asked = (ev: Event) => {
-      const slot = here.findIndex((h) => !h);
       const want = (ev as CustomEvent<string | Ask | undefined>).detail;
       const ask: Ask = typeof want === "object" && want ? want : { job: want };
-      if (slot >= 0) arrive(slot, true, cast.jobs.find((job) => job.name === ask.job), undefined, ask.x != null && ask.to != null ? [ask.x, ask.to] : undefined);
+      const only = cast.jobs.find((job) => job.name === ask.job);
+      if (ask.x == null || ask.to == null) { const slot = room(); if (slot >= 0) arrive(slot, true, only); return; }
+      const x = Math.round(ask.x), to = Math.round(ask.to);
+      if (here.some((h) => h?.visit.straight && h.visit.job === only && h.visit.x === x && h.visit.to === to && (h.stage === "in" || h.stage === "work"))) return;
+      const free = here.findIndex((h) => !h), slot = free < 0 ? here.length : free;
+      if (free < 0) { here.push(null); timers.push(undefined); }
+      arrive(slot, true, only, undefined, [x, to]);
     };
     // Something happened in the camp: one drops by about it, if the cast has an answer, there's
     // room, someone's looking, and none came about something else a moment ago.
     let answered = -Infinity;
     const happened = (ev: Event) => {
       const answer = cast.on?.[(ev as CustomEvent<Moment>).detail];
-      const slot = here.findIndex((h) => !h);
+      const slot = room();
       if (!answer || slot < 0 || Date.now() - answered < ANSWER_GAP) return;
       if (document.hidden || document.querySelector(".barnstorm:not(.paused)")) return;
       answered = Date.now();
       arrive(slot, true, undefined, answer);
     };
-    // Clicked: it says something back; the third time, it goes.
+    // Clicked: it says something back; the third time, it goes (from where it stopped, if its work
+    // hadn't started). Not while it's on the move, walking or working: that's no fair target.
     poke.current = (slot: number) => {
       const h = here[slot];
-      if (!h || h.stage === "in" || h.stage === "out") return;
+      if (!h || h.stage === "in" || h.stage === "out" || (h.stage === "work" && h.visit.job.travel)) return;
       const pokes = h.pokes + 1;
       if (pokes >= POKES_TO_GO) {
         clearTimeout(timers[slot]);
-        here[slot] = { ...h, pokes, said: pick(SHOO, rand()) };
-        return play(slot, h.visit, STAGES.indexOf("out"));
+        const visit = h.stage === "hello" ? turnBack(h.visit) : h.visit;
+        here[slot] = { ...h, visit, pokes, said: pick(SHOO, rand()) };
+        return play(slot, visit, STAGES.indexOf("out"));
       }
       here[slot] = { ...h, pokes, said: pick(cast.pokes?.length ? cast.pokes : SHOO, rand()) };
       show();
@@ -164,12 +186,16 @@ function Figure({ v, stage, said, pokes, onPoke }: { v: Visit; stage: Stage; sai
       {/* (Keyed by what's said, so a new line after a click shows for as long as a line does.) */}
       {line && <div key={`${pokes}:${line}`} className={cx("visitor-bubble", said && "poked", to < v.width / 2 ? "left" : "right")}>{line}</div>}
       <div className={cx("visitor-body", facing < 0 && "flip", look.floats && "floats")} data-look={look.name} onClick={onPoke}>
-        <div key={pokes} className={cx("visitor-sprite", said && "poked")}>
-          <Pixels className="v-a" rows={look.frames[0]} paint={look.paint} />
-          <Pixels className="v-b" rows={look.frames[1]} paint={look.paint} />
-          {look.glitter?.map((glint, i) => <Pixels key={i} className={cx("v-glit", i > 0 && "g1")} rows={glint.rows} paint={glint.paint} />)}
-          {/* In its hands: placed from the figure's back foot, not from where it stands. */}
-          {held.map((thing) => <Piece key={thing.k} part={thing} a={stage === "work" && thing.busy ? [thing.busy] : thing.a} />)}
+        <div className="visitor-sprite">
+          {/* (Its jump when it's clicked is on a layer of its own, so the pose it's in goes on under it. Two
+              names for the one jump, turn and turn about, start it again at the next click.) */}
+          <div className={cx("visitor-jump", said && (pokes % 2 ? "poked" : "poked-again"))}>
+            <Pixels className="v-a" rows={look.frames[0]} paint={look.paint} />
+            <Pixels className="v-b" rows={look.frames[1]} paint={look.paint} />
+            {look.glitter?.map((glint, i) => <Pixels key={i} className={cx("v-glit", i > 0 && "g1")} rows={glint.rows} paint={glint.paint} />)}
+            {/* In its hands: placed from the figure's back foot, not from where it stands. */}
+            {held.map((thing) => <Piece key={thing.k} part={thing} a={stage === "work" && thing.busy ? [thing.busy] : thing.a} />)}
+          </div>
         </div>
       </div>
     </div>
@@ -184,8 +210,9 @@ function Piece({ part, a = part.a }: { part: Part; a?: readonly string[] }) {
 }
 
 // A drawing, a pixel at a time, as Barnstorm draws its builders (egg/gremlins.ts): rows of
-// letters, a letter a colour, a dot nothing, three page pixels to one of theirs.
-export function Pixels({ rows, paint, className, style }: { rows: readonly string[]; paint: Paint; className?: string; style?: CSSProperties }) {
+// letters, a letter a colour, a dot nothing, three page pixels to one of theirs. (Kept as it was
+// while it's handed the same drawing: a scene draws many of these, many times a second.)
+export const Pixels = memo(function Pixels({ rows, paint, className, style }: { rows: readonly string[]; paint: Paint; className?: string; style?: CSSProperties }) {
   const wide = Math.max(...rows.map((row) => row.length));
   const boxes: { x: number; y: number; n: number; fill: string }[] = [];
   rows.forEach((row, y) => {
@@ -202,4 +229,4 @@ export function Pixels({ rows, paint, className, style }: { rows: readonly strin
       {boxes.map((box) => <rect key={`${box.x},${box.y}`} x={box.x} y={box.y} width={box.n} height={1} style={{ fill: box.fill }} />)}
     </svg>
   );
-}
+});

@@ -6,13 +6,14 @@
 // beat, into a heap of leaves (doing.pile), and the critters hop up on the heap and cheer. About
 // eighteen seconds, run by a clock of half-second beats (layout() says where everyone is on a beat).
 // Only for looks: it takes no clicks (styles/autumn-barn.css has its looks).
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { NOTE } from "../../visitors/moves.ts";
 import { CRITTERS } from "../../visitors/critters.ts";
 import type { Look, Paint } from "../../visitors/visit.ts";
 import { cx } from "../../utils/format.ts";
 import { DOOR_LEAF, ROOF, WALL_ROWS } from "../../utils/barn.ts";
 import { Bubble, Lob, Pixels, Visitor, placed } from "../bits.tsx";
+import { useSceneBeat } from "../clock.ts";
 import type { Activity, Stage, ViewProps } from "../scene.ts";
 import { BarnPiece } from "./Barn.tsx";
 
@@ -27,12 +28,17 @@ const HEAPED = FOLD + FOLD_BEATS;  // the beat they're a heap of leaves
 const CHEER = HEAPED + 3;          // the beat they cheer
 const END = CHEER + 6;             // the beat it's done on
 const HEAP = 6;                    // how deep a heap of leaves it leaves (drift pixels)
+const NOTE_MS = 1200, BLOWN_MS = 1400; // how long a note floats up for, and how long a leaf blows past for
+const FLIGHT = Math.ceil(Math.max(NOTE_MS, BLOWN_MS) / BEAT_MS); // the beats either is in the air for
 
 const [SQUIRREL, HEDGEHOG, SCARECROW] = CRITTERS.looks;
 const GREY: Paint = { ...SQUIRREL.paint, N: "#8c8a86", n: "#b3b0aa", C: "#ece8df" };
 const PALE: Paint = { ...HEDGEHOG.paint, s: "#c4a77c", S: "#8a6a48" };
 // The dancers (the fiddler's the scarecrow): two squirrels and two hedgehogs.
 const DANCERS: readonly { look: Look; paint?: Paint }[] = [{ look: SQUIRREL }, { look: HEDGEHOG }, { look: SQUIRREL, paint: GREY }, { look: HEDGEHOG, paint: PALE }];
+// Where each stands its ground once the wind's up, in places from the middle: on the side it dances
+// out to, so nobody crosses anybody (1, 3, 2, 0 from the left).
+const SPOT = [1.5, -1.5, 0.5, -0.5];
 const FIDDLE = { rows: ["....n", "...n.", ".NN..", "NNNN.", ".NN.."], paint: { N: "#a0522d", n: "#3a2110" } };
 const LEAF = { rows: [".O.", "OOO", ".n."], paint: { O: "#e07a26", n: "#6b3816" } };
 const LEAF_RED = { rows: LEAF.rows, paint: { ...LEAF.paint, O: "#c8402f" } };
@@ -85,14 +91,15 @@ export function layout(t: number, p: Plan, surface: (x: number) => number): Layo
   // The fiddler stands past the dancers on the side the wind comes from, facing them.
   const fx = middle - p.wind * (p.door.w / 2 + 66);
   // Where each stands from the gust on: spread across in front of where the barn was.
-  const spot = (i: number) => middle + (i - 1.5) * 34;
   const cheer = t >= CHEER ? t : undefined;
   const standing = (id: number, x: number, faces: Dir): Critter => ({ id, x, y: surface(x), faces, frame: 0, hop: cheer ?? (t >= GUST && t < HEAPED ? t : undefined) });
   critters.push(t < HEAPED ? { id: -1, x: fx, y: surface(fx), faces: p.wind, frame: 0, hop: t >= WIND && t < GUST ? t : undefined } : standing(-1, fx, p.wind));
   for (let i = 0; i < DANCERS.length; i++) {
     if (t >= WIND) {
-      // The wind's up: out they come, and stand their ground.
-      critters.push(standing(i, spot(i), (i < 2 ? 1 : -1) as Dir));
+      // The wind's up: out they come, and stand their ground, facing the middle. (The second two are
+      // inside when it does, so they're in the doorway for a beat first.)
+      const x = i >= 2 && t === WIND ? middle : middle + SPOT[i] * 34;
+      critters.push(standing(i, x, (i % 2 ? 1 : -1) as Dir));
       continue;
     }
     // In and out of the doorway, two and two (0 and 1 together, then 2 and 3), out to one side and back.
@@ -106,31 +113,38 @@ export function layout(t: number, p: Plan, surface: (x: number) => number): Layo
   return { critters, rows, open: t < GUST, roof: t < GUST };
 }
 
+// Something thrown that keeps to the arc it left on, whatever the ground does under it meanwhile.
+function Flight({ from, to, ...rest }: ComponentProps<typeof Lob>) {
+  const [arc] = useState({ from, to });
+  return <Lob {...arc} {...rest} />;
+}
+
 function Dance({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: ViewProps["doing"] }) {
   const live = useRef({ stage, doing });
   live.current = { stage, doing };
-  const [t, setT] = useState(0);
+  const t = Math.min(END, useSceneBeat(BEAT_MS));
+  // What each beat does to the barn and the leaves, once each, in order (a busy page can miss a beat,
+  // and the next one does its work too).
+  const did = useRef({ beat: 0, rows: plan.rows });
   useEffect(() => {
-    let beat = 0, left = plan.rows;
-    const id = setInterval(() => {
-      beat += 1;
-      const { stage: s, doing: act } = live.current;
+    const { doing: act } = live.current, d = did.current;
+    while (d.beat < t) {
+      d.beat += 1;
       // The roof goes in one; the walls come down a few rows a beat; at the last, they're a heap of leaves.
-      const L = layout(beat, plan, s.surface);
-      if (L.rows < left && s.build) { left = L.rows; act.build(L.rows); }
+      const { rows } = layout(d.beat, plan, live.current.stage.surface);
+      if (rows < d.rows && live.current.stage.build) { d.rows = rows; act.build(rows); }
       // (A row at a time: piled all at once, each column fills before the next and the heap comes out lopsided.)
-      if (beat === HEAPED) for (let k = 0; k < HEAP; k++) act.pile((plan.left + plan.right) / 2, (plan.right - plan.left) / 2.2, 1);
-      setT(beat);
-      if (beat >= END) { clearInterval(id); act.done(); }
-    }, BEAT_MS);
-    return () => clearInterval(id);
-  }, [plan]);
+      if (d.beat === HEAPED) for (let k = 0; k < HEAP; k++) act.pile((plan.left + plan.right) / 2, (plan.right - plan.left) / 2.2, 1);
+      if (d.beat === END) act.done();
+    }
+  }, [t, plan]);
 
   const L = layout(t, plan, stage.surface);
   const middle = (plan.left + plan.right) / 2, leaf = plan.door.w / 2;
   const at = (id: number) => L.critters.find((c) => c.id === id);
   const fiddler = at(-1)!;
   const playing = t < WIND;
+  const aloft = Array.from({ length: FLIGHT }, (_, k) => t - k).filter((b) => b >= 0); // the beats whose notes and leaves are still in the air
   return (
     <>
       {L.open && (
@@ -140,20 +154,22 @@ function Dance({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: ViewPr
           <BarnPiece rows={DOOR_LEAF} className="barn-leaf right" />
         </div>
       )}
-      {playing && [0, 1].map((k) => (t + k) % 2 === 0 && (
-        <Lob key={`n${t}${k}`} from={[fiddler.x + 8, fiddler.y + 30]} to={[fiddler.x + (k ? 22 : -6), fiddler.y + 62]} ms={1200} peak={6}>
+      {/* The notes and the wind's leaves: each stays from the beat it left on till it lands. (In one flat
+          list each: in a list per beat, React would tell the lists apart by their place.) */}
+      {aloft.flatMap((b) => b >= WIND ? [] : [0, 1].map((k) => (b + k) % 2 === 0 && (
+        <Flight key={`n${b}-${k}`} from={[fiddler.x + 8, fiddler.y + 30]} to={[fiddler.x + (k ? 22 : -6), fiddler.y + 62]} ms={NOTE_MS} peak={6}>
           <span className="barn-note"><Pixels {...NOTE} /></span>
-        </Lob>
-      ))}
-      {t >= WIND && t < HEAPED + 2 && [0, 1, 2].map((k) => {
-        const y = plan.foot + 12 + ((t * 7 + k * 23) % Math.max(24, plan.top - plan.foot));
+        </Flight>
+      )))}
+      {aloft.flatMap((b) => b < WIND || b >= HEAPED + 2 ? [] : [0, 1, 2].map((k) => {
+        const y = plan.foot + 12 + ((b * 7 + k * 23) % Math.max(24, plan.top - plan.foot));
         const from = middle - plan.wind * (stage.width / 3), to = middle + plan.wind * (stage.width / 3);
         return (
-          <Lob key={`w${t}${k}`} from={[from, y]} to={[to, y + 10 - k * 8]} ms={1400} peak={8}>
+          <Flight key={`w${b}-${k}`} from={[from, y]} to={[to, y + 10 - k * 8]} ms={BLOWN_MS} peak={8}>
             <span className="barn-blown"><Pixels {...(k % 2 ? LEAF_RED : LEAF)} /></span>
-          </Lob>
+          </Flight>
         );
-      })}
+      }))}
       {t >= GUST && t < GUST + 5 && (
         <div className="barn-roof-off" style={{ ...placed(plan.left, plan.foot + WALL_ROWS * 3), "--way": plan.wind } as CSSProperties}>
           <BarnPiece rows={ROOF} />
@@ -193,4 +209,4 @@ export const BARN_DANCE: Activity = {
   can: (stage) => !!stage.build?.done,
   View: BarnDance,
 };
-export const BEATS = { DANCE, WIND, GUST, FOLD, FOLD_BEATS, HEAPED, CHEER, END, HEAP };
+export const BEATS = { DANCE, WIND, GUST, FOLD, FOLD_BEATS, HEAPED, CHEER, END, HEAP, FLIGHT };

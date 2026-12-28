@@ -8,6 +8,7 @@ import { Banner, Button, Field, Input, Plate, PlateBody, SettingsNote, SettingsS
 import { ask } from "./Confirm.tsx";
 import { say } from "../services/bus.service.ts";
 import { JiraStandupBoard } from "./JiraStandupBoard.tsx";
+import { JiraCrewWrite } from "./JiraCrewWrite.tsx";
 import { JiraWriteBack } from "./JiraWriteBack.tsx";
 import { TicketPeople } from "./TicketPeople.tsx";
 
@@ -44,7 +45,7 @@ export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => vo
   return (
     <div className="wiki-group">
       <SettingsSub>Jira</SettingsSub>
-      <SettingsNote>Link your Jira Cloud account to attach tickets to a message, and to let the {word("crew")} read a ticket or search. The {word("crew")} can only read, and only what your account can see. Nothing is written to Jira unless you turn on writing back below.</SettingsNote>
+      <SettingsNote>Link your Jira Cloud account to attach tickets to a message, and to let the {word("crew")} read a ticket or search. The {word("crew")} reads only what your account can see. Nothing is written to Jira unless you turn on one of the two switches below.</SettingsNote>
       {j?.connected ? (
         <Plate className="rec" no="JIRA" title={site} stamp={<Stamp tone="done">Linked</Stamp>}
           foot={j.source === "environment"
@@ -60,6 +61,7 @@ export function JiraConnection({ S, refresh }: { S: CampState; refresh: () => vo
             <TicketPeople S={S} tracker="jira" refresh={refresh} />
             <JiraStandupBoard S={S} refresh={refresh} />
             <JiraWriteBack S={S} refresh={refresh} />
+            <JiraCrewWrite S={S} refresh={refresh} />
           </PlateBody>
         </Plate>
       ) : (

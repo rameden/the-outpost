@@ -3,7 +3,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { IglooCrew } from "./Igloo.tsx";
-import { IGLOO_ROWS, WINDOWS } from "../../utils/igloo.ts";
+import { IGLOO_ROWS, WINDOWS, walkOn, workRun } from "../../utils/igloo.ts";
 import { xOf, yOf } from "../bits.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
@@ -97,4 +97,28 @@ test("with less motion there are no elves and no smoke, and the flag hangs still
   expect(document.querySelectorAll(".igloo-flag")).toHaveLength(1);
   expect(document.querySelector(".igloo-smoke")).toBeNull();
   expect(document.querySelectorAll(".igloo-head")).toHaveLength(0);
+});
+
+test("the one patting the roof carries on from where it was when a ring's laid", () => {
+  const { rerender } = render(igloo({ built: 1 }));
+  const patter = () => xOf(elves()[5]);
+  let kept = 0;
+  for (let built = 2; built < IGLOO_ROWS; built++) {
+    pass(1500);
+    const was = patter(), run = workRun(built - 1);
+    rerender(igloo({ built }));
+    const start = 200 + run.from * 3 + 14 + 30, far = 200 + (run.to + 1) * 3 - 14;
+    if (far <= start) continue;
+    expect(patter()).toBe(Math.min(far, Math.max(start, was)));   // moved only if the new ring ends short of it
+    if (patter() === was) kept++;
+  }
+  expect(kept).toBeGreaterThan(5);
+});
+
+test("a walk along a ring turns back at its ends, and is brought inside one that's shorter", () => {
+  expect(walkOn({ x: 10, way: 1 }, 18, 0, 100)).toEqual({ x: 28, way: 1 });
+  expect(walkOn({ x: 90, way: 1 }, 18, 0, 100)).toEqual({ x: 92, way: -1 });
+  expect(walkOn({ x: 10, way: -1 }, 18, 100, 0)).toEqual({ x: 8, way: 1 });
+  expect(walkOn({ x: 90, way: 1 }, 0, 0, 60)).toEqual({ x: 60, way: 1 });
+  expect(walkOn({ x: 90, way: 1 }, 18, 40, 40)).toEqual({ x: 40, way: 1 });   // no room
 });

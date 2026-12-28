@@ -32,6 +32,19 @@ export const ground = {
 };
 function subscribe(fn: () => void) { seen.add(fn); return () => { seen.delete(fn); }; }
 
+// How high the top of the drift is at x (page px from the window's left; the answer, px up from its
+// bottom), for what stands on the drift without being of its scene: Halloween's row of pumpkins
+// (visitors/Pumpkins.tsx). Kept apart from the buttons' state above, since it changes with every
+// pixel that lands: the drift says it afresh each time it's drawn. null: there's no drift.
+export type DriftTop = (x: number) => number;
+let top: DriftTop | null = null;
+const standing = new Set<() => void>();
+export const driftTop = {
+  get: () => top,
+  set(next: DriftTop | null) { if (next === top) return; top = next; standing.forEach((fn) => fn()); },
+  subscribe(fn: () => void) { standing.add(fn); return () => { standing.delete(fn); }; },
+};
+
 // Asked for from the top bar: the drift hears it (GROUND_ASKED, its detail the job).
 export const GROUND_ASKED = "camp:ground";
 export const askGround = (job: GroundJob) => window.dispatchEvent(new CustomEvent<GroundJob>(GROUND_ASKED, { detail: job }));

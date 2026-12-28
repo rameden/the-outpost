@@ -73,7 +73,7 @@
 .barn-leaf.right { right: 0; }
 .barn-doorway.open .barn-leaf.left { transform: translateX(calc(-1 * var(--slide))); }
 .barn-doorway.open .barn-leaf.right { transform: translateX(var(--slide)); }
-.barn-dancer { transition: --at-x .45s linear, --at-y .45s linear; }
+.barn-dancer { transition: --at-x .5s linear, --at-y .5s linear; }
 .barn-fiddle { position: absolute; left: 4px; bottom: 15px; }
 .barn-note, .barn-blown { position: absolute; left: -4px; bottom: -4px; }
 .barn-fiddle svg, .barn-note svg, .barn-blown svg { display: block; }

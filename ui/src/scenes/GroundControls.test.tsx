@@ -4,6 +4,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, test } from "vitest";
 import { GroundControls } from "./GroundControls.tsx";
 import { AUTUMN } from "./autumn/pack.ts";
+import { HALLOWEEN } from "./halloween/pack.ts";
+import { NEW_YEAR } from "./newyear/pack.ts";
+import { SPRING } from "./spring/pack.ts";
 import { WINTER } from "./winter/pack.ts";
 import { GROUND_ASKED, ground } from "../stores/ground.store.ts";
 
@@ -81,4 +84,14 @@ test("with only piles left (Autumn's raked leaves), the first has nothing to cle
   // Gone with the drift: the next pack's buttons go by what's in it alone.
   act(() => { ground.reset(); ground.set({ words: WINTER.words, any: true }); });
   expect(screen.getByRole("button", { name: "Clear" }).dataset.state).toBe("ready");
+});
+
+test("with nothing there the second says so in its pack's own words: only Winter's has none to melt", () => {
+  render(<GroundControls />);
+  const none = (words: typeof WINTER.words) => { act(() => { ground.reset(); ground.set({ words, any: false }); }); return screen.getByRole("button", { name: words.away }).title; };
+  expect([WINTER, AUTUMN, HALLOWEEN, NEW_YEAR, SPRING].map((p) => none(p.words))).toEqual([
+    "No snow to melt", "No leaves to blow away", "No sweets to feast on", "No confetti to blow away", "No petals to blow away",
+  ]);
+  // A pack that says nothing of its own gets the first's kind of line.
+  expect(none({ ...WINTER.words, what: "sand", awayNone: undefined })).toBe("No sand to melt");
 });

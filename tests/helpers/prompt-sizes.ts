@@ -113,11 +113,11 @@ export const BUDGETS: Record<CrewId, Record<PartName, number>> = {
   // dispatch): the parts that went over are set again (Quartermaster fixed 19,499, tools 30,730; Scout fixed
   // 7,045), and the Surveyor's own are measured (12,454 · 324 · 1,491 · 15,610), each plus 5% as above.
   // 12/28/2026, "Your boundaries" says they are about work and that a question a member can answer is theirs
-  // (262 characters in everyone's, crew.service.ts): the fixed parts that went over are set again (Quartermaster 20,595,
-  // Scribe 7,723, Artificer 8,558, Warden 11,400, Wizard 9,726), each plus 5% as above.
-  quartermaster: { fixed: 21_700, steady: 400, moving: 5_400, tools: 32_600 },
+  // (262 characters in everyone's, crew.service.ts): the fixed parts that went over are set again (Scribe 7,723,
+  // Artificer 8,558, Warden 11,400, Wizard 9,726), each plus 5% as above.
+  quartermaster: { fixed: 20_500, steady: 400, moving: 5_400, tools: 32_300 },
   scout:         { fixed:  7_400, steady: 400, moving: 1_500, tools: 16_300 },
-  scribe:        { fixed:  8_200, steady: 400, moving: 1_500, tools: 18_300 },
+  scribe:        { fixed:  8_200, steady: 400, moving: 1_500, tools: 17_600 },
   artificer:     { fixed:  9_000, steady: 400, moving: 1_500, tools: 28_300 },
   warden:        { fixed: 12_000, steady: 400, moving: 1_500, tools: 17_900 },
   wizard:        { fixed: 10_300, steady: 400, moving: 1_500, tools: 29_200 },

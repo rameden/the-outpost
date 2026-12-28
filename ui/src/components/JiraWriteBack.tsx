@@ -42,7 +42,7 @@ export function JiraWriteBack({ S, refresh, tracker = "jira" }: { S: CampState; 
       <Toggle kind="switch" checked={w.on} aria-label={`Let the ${word("camp")} write to ${T.name}`} onChange={(ev) => save(ev.target.checked)}
         label={<>Write back to {T.noun}s: {w.on ? (count === MOMENTS.length ? "On" : `On, at ${count} of ${MOMENTS.length} moments`) : "Off"}</>} />
       <div className="field-hint">Off, nothing is ever written to {T.name}. On, {tracker === "linear" ? "an issue" : "a ticket"} you start work from gets a comment at four moments: when work starts (and on which branch), when a run finishes with changes for you to look over,
-        when you open its pull request (with the link), and when that pull request is merged. Turn any of them off below. The comments are posted as you, in the {word("camp")}'s own words. The {word("crew")} still can't write to {T.name}: this is the {word("camp")}, at those moments only.</div>
+        when you open its pull request (with the link), and when that pull request is merged. Turn any of them off below. The comments are posted as you, in the {word("camp")}'s own words. {tracker === "linear" ? <>The {word("crew")} still can't write to {T.name}: this is the {word("camp")}, at those moments only.</> : <>This is the {word("camp")}, at those moments only: what the {word("crew")} may write is the switch below.</>}</div>
       {w.on && (
         <>
           <div className="jira-write-row">

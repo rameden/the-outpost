@@ -4,6 +4,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doing } from "../scene.ts";
 import { TOAST } from "./toast.tsx";
+import { xOf } from "../bits.fixtures.ts";
+import { WINDOWS, WINDOW_TALL } from "../../utils/newyearstage.ts";
 import { iglooAt, stageWith } from "../winter/snow.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
@@ -47,4 +49,12 @@ test("if the stage goes it ends at once, and unmounted it stops", () => {
   const gone = render(<TOAST.View stage={stageWith(null)} doing={doing} rand={() => 0.5} />);
   expect(gone.container.innerHTML).toBe("");
   expect(doing.done).toHaveBeenCalledTimes(1);
+});
+
+test("no two sit one above the other: one window a tower, the rest along the top", () => {
+  const windows = WINDOWS.map((o) => ({ x: 20 + o.column * 3, y: 6 + o.row * 3, w: o.wide * 3, h: WINDOW_TALL * 3 })); // the stage's own
+  const { container } = render(<TOAST.View stage={stageWith(iglooAt({ windows }))} doing={doingOf()} rand={() => 0.5} />);
+  const xs = [...container.querySelectorAll(".scene-visitor")].map(xOf).sort((a, b) => a - b);
+  expect(xs).toHaveLength(4);
+  for (let i = 1; i < 4; i++) expect(xs[i] - xs[i - 1]).toBeGreaterThanOrEqual(27);
 });

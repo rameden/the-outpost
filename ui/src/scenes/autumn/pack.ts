@@ -49,7 +49,7 @@ export const AUTUMN: Pack = {
   words: {
     what: "leaves",
     clear: "Rake", clearing: "Raking…", clearTitle: "Rake: call the critters out to rake the leaves up", clearingTitle: "The critters are out raking", clearNone: "No leaves to rake",
-    away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: blow the leaves away", goingAwayTitle: "The leaves are blowing away",
+    away: "Blow", goingAway: "Blowing…", awayTitle: "Blow: blow the leaves away", goingAwayTitle: "The leaves are blowing away", awayNone: "No leaves to blow away",
   },
   build: HARVEST_BARN,
   activities: [LEAFJUMP, APPLE_PICKING, BARN_DANCE],

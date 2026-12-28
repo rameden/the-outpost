@@ -12,7 +12,7 @@
 // set times, and what it's doing from there), but for the dance itself, which goes by how far the
 // ribbons are wound. The scene is drawn from them by the scenes' clock.
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BUNNIES } from "../../visitors/bunnies.ts";
 import type { Look, Paint } from "../../visitors/visit.ts";
 import { Bubble, Pixels, Visitor, placed } from "../bits.tsx";
@@ -56,6 +56,7 @@ export function poleRows(wound: number): string[] {
   }
   return rows;
 }
+const POLES = Array.from({ length: WIND + 1 }, (_, n) => poleRows(n)); // with none to all of it (made once: it's drawn at every step)
 
 // ---------- Where it goes ----------
 const SPAN = 320;    // px of clear drift it takes: from behind the lying pole to the far side of the dance
@@ -65,7 +66,9 @@ const CARRY_H = 27;  // how high the pole's carried, on the bunnies' shoulders
 const LIFT = 24;     // where the bunny walking it up holds it, px up
 const R0 = 66, R1 = 36;                          // how far out they dance: ribbons unwound, and all wound
 const TURNS = 3;                                 // times round the pole, winding it (and as many unwinding)
-const theta0 = (e: number) => Math.PI / 4 + (e * Math.PI) / 2;
+// Where round the pole each starts and stops: a quarter turn apart, and turned so that they're evenly
+// spread seen from the side too, and none stands behind another.
+const theta0 = (e: number) => Math.atan(1 / 3) + (e * Math.PI) / 2;
 const way = (e: number) => (e % 2 ? -1 : 1);     // two go one way round and two the other: over, under
 const ringU = (e: number) => R0 * Math.cos(theta0(e));
 const behind = (e: number) => Math.sin(theta0(e)) < 0;
@@ -106,6 +109,7 @@ export const GARLAND_OFF = RETURN + 2000;          // the bee takes the garland 
 export const LOWER = GARLAND_OFF + 1000, LOWER_MS = 2000;
 const PICK = LOWER + LOWER_MS + 400;               // the bunnies get it on their shoulders
 export const OFF = PICK + 800;                     // and off they go with it
+const ROW_OFF = 80, ROW_BACK = 200;                // the petals are levelled a row at a time, and spread back a row at a time
 export const MAYPOLE_MS = 5000 + OFF + 4500 + 300;
 
 // How far the ribbons are wound, 0 to 1.
@@ -222,6 +226,17 @@ const SAYS = {
   done: ["Look at that!", "Perfect plait!", "Prettiest pole yet."],
   bye: ["Same time next year?", "My ears are dizzy."],
 };
+type Line = readonly [number, number, string]; // from when, who, what
+function linesOf(rand: () => number): Line[] {
+  const here = pick(rand, SAYS.here), dance = pick(rand, SAYS.dance), bee = pick(rand, SAYS.bee), done = pick(rand, SAYS.done), bye = pick(rand, SAYS.bye);
+  return [
+    [300, 0, here], [RAISE + 200, 1, "Heave... ho!"], [RAISE + RAISE_MS, 0, "Up she goes!"],
+    [GARLAND_ON + 200, 2, "Ooh, pretty!"],
+    [DANCE + 600, 0, dance], [DANCE + 5000, 3, bee], [DANCE + 9500, 2, "Quack-step!"],
+    [WOUND + 200, 1, done], [UNWIND + 600, 2, "Now backwards!"],
+    [LOWER + LOWER_MS + 600, 3, bye],
+  ];
+}
 
 // ---------- Drawing ----------
 // A ribbon from (x1, y1) to (x2, y2), in the drift's pixels: a stepped line of squares, each once
@@ -236,14 +251,15 @@ export function cells(x1: number, y1: number, x2: number, y2: number) {
   return [...seen.values()];
 }
 
+// The ribbons, each one path of those squares (one node a ribbon, kept from step to step).
 function Ribbons({ lines, high, z }: { lines: readonly { from: readonly [number, number]; to: readonly [number, number]; c: string }[]; high: number; z: number }) {
   if (!lines.length) return null;
   const wide = Math.max(...lines.flatMap((l) => [l.from[0], l.to[0]])) + PX;
   return (
     <svg className="mp-ribbons" width={wide} height={high} style={{ zIndex: z }} shapeRendering="crispEdges" focusable="false">
-      {lines.flatMap((l, k) => cells(l.from[0], l.from[1], l.to[0], l.to[1]).map(([x, y]) => (
-        <rect key={`${k}:${x},${y}`} x={x - 1} y={high - y - PX} width={PX} height={PX} style={{ fill: l.c }} />
-      )))}
+      {lines.map((l) => (
+        <path key={l.c} style={{ fill: l.c }} d={cells(l.from[0], l.from[1], l.to[0], l.to[1]).map(([x, y]) => `M${x - 1} ${high - y - PX}h${PX}v${PX}h${-PX}z`).join("")} />
+      ))}
     </svg>
   );
 }
@@ -254,16 +270,19 @@ export function MaypoleScene({ stage, doing, at: go, rand }: { stage: Stage; doi
   const endAt = lead + OFF + exit + 300;
   // The stretch is levelled as they get there, so the pole stands straight; then it's theirs till the
   // end, and as they go they spread the petals back over it (up to each column's cap: the mounds again),
-  // so it isn't left a trough the slow petals take minutes to fill.
-  useCues(t, [
-    [lead, () => doing.dig(go.mid, SPAN / 2, go.level)],
-    [lead + OFF, () => { if (go.fill > 0) doing.pile(go.mid, SPAN / 2, go.fill); }],
-    [endAt, () => doing.done()],
-  ]);
+  // so it isn't left a trough the slow petals take minutes to fill. Both a row at a time, so nobody
+  // sees it all go, or come, at once.
   const [plan] = useState(() => ({
     keys: DANCERS.map((e) => keys(e, go)),
-    says: { here: pick(rand, SAYS.here), dance: pick(rand, SAYS.dance), bee: pick(rand, SAYS.bee), done: pick(rand, SAYS.done), bye: pick(rand, SAYS.bye) },
+    lines: linesOf(rand),
+    offs: Array.from({ length: Math.max(1, go.fill) }, (_, k) => k), // the rows to take off, the last at `lead`
+    backs: Array.from({ length: go.fill }, (_, k) => k),
   }));
+  useCues(t, [
+    ...plan.offs.map((k) => [lead - k * ROW_OFF, () => doing.dig(go.mid, SPAN / 2, go.level + k)] as const).reverse(),
+    ...plan.backs.map((k) => [lead + OFF + k * ROW_BACK, () => doing.pile(go.mid, SPAN / 2, 1)] as const),
+    [endAt, () => doing.done()],
+  ]);
   const tau = t - lead;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
   const poses = DANCERS.map((e) => pose(e, plan.keys[e], tau));
@@ -299,14 +318,7 @@ export function MaypoleScene({ stage, doing, at: go, rand }: { stage: Stage; doi
   });
 
   // What's said, over whoever says it.
-  const lines: (readonly [number, number, string])[] = [
-    [300, 0, plan.says.here], [RAISE + 200, 1, "Heave... ho!"], [RAISE + RAISE_MS, 0, "Up she goes!"],
-    [GARLAND_ON + 200, 2, "Ooh, pretty!"],
-    [DANCE + 600, 0, plan.says.dance], [DANCE + 5000, 3, plan.says.bee], [DANCE + 9500, 2, "Quack-step!"],
-    [WOUND + 200, 1, plan.says.done], [UNWIND + 600, 2, "Now backwards!"],
-    [LOWER + LOWER_MS + 600, 3, plan.says.bye],
-  ];
-  const say = lines.find(([from]) => tau >= from && tau < from + 1700);
+  const say = plan.lines.find(([from]) => tau >= from && tau < from + 1700);
   let bubble: ReactNode = null;
   if (say) {
     const po = poses[say[1]];
@@ -318,7 +330,7 @@ export function MaypoleScene({ stage, doing, at: go, rand }: { stage: Stage; doi
       <Ribbons lines={back} high={high} z={1} />
       <div className="mp-pole" style={{ ...placed(px, footY), zIndex: 2 }}>
         <div className="mp-tilt" style={{ transform: `rotate(${-dir * p.tilt}deg)` }}>
-          <Pixels className="mp-stick" rows={poleRows(p.rows)} paint={PAINT} />
+          <Pixels className="mp-stick" rows={POLES[p.rows]} paint={PAINT} />
         </div>
       </div>
       {p.garland && <Pixels className="mp-garland" style={{ ...placed(px - 9, base + (POLE_H - GARLAND_ROW - 2) * PX), zIndex: 2 }} rows={GARLAND} paint={PAINT} />}
@@ -336,6 +348,9 @@ export const MAYPOLE: Activity = {
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!at) live.current.done(); }, [at]); // (the room can go between its being picked and its starting)
     return at ? <MaypoleScene stage={stage} doing={doing} at={at} rand={rand} /> : null;
   },
 };

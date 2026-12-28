@@ -47,7 +47,7 @@ export const HALLOWEEN: Pack = {
     what: "sweets",
     clear: "Sweep", clearing: "Sweeping…", clearTitle: "Sweep: call the spooks out to sweep the sweets up", clearingTitle: "The spooks are out sweeping",
     clearNone: "No sweets to sweep",
-    away: "Feast", goingAway: "Feasting…", awayTitle: "Feast: eat the sweets where they lie", goingAwayTitle: "The sweets are being eaten",
+    away: "Feast", goingAway: "Feasting…", awayTitle: "Feast: eat the sweets where they lie", goingAwayTitle: "The sweets are being eaten", awayNone: "No sweets to feast on",
   },
   build: COTTAGE_BUILD,
   activities: [GHOST_TRAIN, CATAPULT, FEAST],

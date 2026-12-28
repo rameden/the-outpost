@@ -20,6 +20,8 @@ test("Jira: disconnected, a link turned down, and each read asked of it while it
     ["GET", "/api/jira/ticket?key=APP-1", null, 400, ["error"]],
     ["GET", "/api/jira/ticket?key=bad", null, 400, ["error"]],
     ["POST", "/api/jira/filter", { jql: "" }, 400, ["error"]],
+    ["POST", "/api/jira/crew-write", { on: true }, 200, ["on"]],
+    ["POST", "/api/jira/crew-write", { on: false }, 200, ["on"]],
     ["POST", "/api/jira/attach", { key: "bad" }, 400, ["error"]],
     ["POST", "/api/jira/attach", { key: "APP-1" }, 400, ["error"]],
   ]);

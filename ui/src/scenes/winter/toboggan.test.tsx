@@ -1,7 +1,8 @@
 // The toboggan run: where it can go, the order it goes up and comes down in, and that it ends itself.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { STOPPED, TOBOGGAN, TOBOGGAN_MS, keys, place, pose, standing } from "./toboggan.tsx";
+import { BOARD, GO, STOPPED, TOBOGGAN, TOBOGGAN_MS, keys, linesOf, place, pose, standing } from "./toboggan.tsx";
+import { lineAt } from "./mounds.tsx";
 import { doingOf, flat, stageOf } from "./mounds.fixtures.ts";
 import { iglooAt } from "./snow.fixtures.ts";
 
@@ -75,4 +76,18 @@ test("it shows nothing if the room's gone by the time it starts", () => {
   const View = TOBOGGAN.View;
   const { container } = render(<View stage={stageOf(flat(0))} doing={doingOf()} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
+});
+
+test("each line comes as its moment does, and is up long enough to read", () => {
+  const lines = linesOf(["Wheee!", "Who waxed this?", "Again! Again!"]);
+  expect(lines.map(([at]) => at)).toEqual(lines.map(([at]) => at).sort((a, b) => a - b));
+  const up = new Map<string, number>();
+  for (let t = 0; t < TOBOGGAN_MS; t += 20) { const say = lineAt(lines, t); if (say) up.set(say[2], (up.get(say[2]) ?? 0) + 20); }
+  expect(up.size).toBe(lines.length);
+  for (const [line, ms] of up) expect(ms, line).toBeGreaterThanOrEqual(900);
+  const said = (t: number) => lineAt(lines, t)?.[2];
+  expect(said(BOARD + 600)).toBe("Room for one more!");
+  expect(said(GO - 100)).toBe("Everyone hold on!");
+  expect(said(GO + 400)).toBe("Wheeeeee!");       // as it goes, not after
+  expect(said(STOPPED + 600)).toBe("Best. Ride. Ever.");
 });

@@ -10,7 +10,9 @@ import { useEffect, useRef, useState } from "react";
 import { NOTE, d } from "../../visitors/moves.ts";
 import { cx } from "../../utils/format.ts";
 import { Bubble, Lob, Pixels, Visitor, placed } from "../bits.tsx";
+import { useSceneBeat } from "../clock.ts";
 import type { Activity, Stage, ViewProps } from "../scene.ts";
+import { useCues } from "./mounds.tsx";
 
 const BEAT_MS = 500;
 const GUESTS = 5;
@@ -22,6 +24,7 @@ const CAVE = 32, CAVE_BEATS = 5;   // the beat it starts to give way, and how ma
 const OUT = CAVE + CAVE_BEATS + 1; // the beat the first of them pops out of the heap
 const CHEER = OUT + GUESTS + 3;    // the beat they cheer
 const END = CHEER + 5;             // the beat it's done on
+const NOTE_MS = 1400, DRIP_MS = 700; // how long a note and a drip are in the air (longer than a beat)
 const HEAP = 5;                    // how deep a heap of snow it leaves (drift pixels)
 
 const MUG = d("kkkk.", "RRRRR", "RRRR.", "rrrr.");
@@ -88,13 +91,15 @@ export function heapAt(x: number, p: Plan): number {
   return i >= 0 && i < RUBBLE_W ? rubbleTall(i) * 3 : 0;
 }
 
+// How many rows of the camp still stand on beat t.
+const rowsAt = (t: number, p: Plan) => Math.round(p.rows * (1 - clamp01((t - CAVE) / CAVE_BEATS)));
+
 // Where each of them is on beat t: the host (-1) and the guests (0 up), and how much of the camp still stands.
 export function layout(t: number, p: Plan, surface: (x: number) => number): Layout {
   const goneIn = (i: number) => IN + i * IN_GAP;             // a guest's
   const hostIn = goneIn(GUESTS - 1) + 1;
   const outAt = (i: number) => OUT + i + 1;                   // when each pops out of the heap (the host first)
-  const caving = clamp01((t - CAVE) / CAVE_BEATS);
-  const rows = Math.round(p.rows * (1 - caving));
+  const rows = rowsAt(t, p);
   const cheer = t >= CHEER ? t : undefined;
   const elves: Elf[] = [];
   // Out of the heap: spread across it, standing on it.
@@ -122,24 +127,21 @@ export function layout(t: number, p: Plan, surface: (x: number) => number): Layo
   return { elves, rows, heap: t >= CAVE + CAVE_BEATS };
 }
 
+// The beats, of those from `from` until the roof's down, whose note or drip is still in the air on
+// beat t: each stays up for its whole flight, whatever beat it is by then.
+export const inAir = (t: number, from: number, ms: number) =>
+  Array.from({ length: Math.ceil(ms / BEAT_MS) }, (_, ago) => t - ago).filter((b) => b >= from && b < CAVE + CAVE_BEATS);
+
 function Party({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: ViewProps["doing"] }) {
-  const live = useRef({ stage, doing });
-  live.current = { stage, doing };
-  const [t, setT] = useState(0);
-  useEffect(() => {
-    let beat = 0, left = plan.rows;
-    const id = setInterval(() => {
-      beat += 1;
-      const { stage: s, doing: act } = live.current;
-      // The roof comes down a few rows a beat; at the last, it's a heap.
-      const L = layout(beat, plan, s.surface);
-      if (L.rows < left && s.build) { left = L.rows; act.build(L.rows); }
-      if (beat === CAVE + CAVE_BEATS) act.pile((plan.left + plan.right) / 2, (plan.right - plan.left) / 2.4, HEAP);
-      setT(beat);
-      if (beat >= END) { clearInterval(id); act.done(); }
-    }, BEAT_MS);
-    return () => clearInterval(id);
-  }, [plan]);
+  const t = useSceneBeat(BEAT_MS);
+  useCues(t, [
+    // The roof comes down a few rows a beat; at the last, it's a heap.
+    ...Array.from({ length: CAVE_BEATS }, (_, i) => CAVE + 1 + i).map((beat) => [beat, () => {
+      if (stage.build && rowsAt(beat, plan) < rowsAt(beat - 1, plan)) doing.build(rowsAt(beat, plan));
+    }] as const),
+    [CAVE + CAVE_BEATS, () => doing.pile((plan.left + plan.right) / 2, (plan.right - plan.left) / 2.4, HEAP)],
+    [END, () => doing.done()],
+  ]);
 
   const L = layout(t, plan, stage.surface);
   const middle = (plan.left + plan.right) / 2;
@@ -149,19 +151,19 @@ function Party({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: ViewPr
   return (
     <>
       {partying && plan.window && <i className="hw-disco" style={{ ...placed(plan.window.x, plan.window.y), width: plan.window.w, height: plan.window.h }} />}
-      {partying && [0, 1].map((k) => (t + k) % 3 === 0 && (
-        <Lob key={`n${t}${k}`} from={[plan.pipe.x, plan.pipe.y]} to={[plan.pipe.x + (k ? 16 : -10), plan.pipe.y + 30]} ms={1400} peak={6}>
+      {inAir(t, PARTY, NOTE_MS).flatMap((b) => [0, 1].map((k) => (b + k) % 3 === 0 && (
+        <Lob key={`n${b}-${k}`} from={[plan.pipe.x, plan.pipe.y]} to={[plan.pipe.x + (k ? 16 : -10), plan.pipe.y + 30]} ms={NOTE_MS} peak={6}>
           <span className="hw-note"><Pixels {...NOTE} /></span>
         </Lob>
-      ))}
-      {t >= DRIP && t < CAVE + CAVE_BEATS && t % 2 === 0 && [0.2, 0.75].map((at, k) => {
-        const x = lerp(plan.left, plan.right, at + 0.05 * (t % 3));
+      )))}
+      {inAir(t, DRIP, DRIP_MS).filter((b) => b % 2 === 0).flatMap((b) => [0.2, 0.75].map((at, k) => {
+        const x = lerp(plan.left, plan.right, at + 0.05 * (b % 3));
         return (
-          <Lob key={`d${t}${k}`} from={[x, plan.foot + (plan.top - plan.foot) * 0.6]} to={[x + (at < 0.5 ? -6 : 6), stage.surface(x)]} ms={700} peak={0}>
+          <Lob key={`d${b}-${k}`} from={[x, plan.foot + (plan.top - plan.foot) * 0.6]} to={[x + (at < 0.5 ? -6 : 6), stage.surface(x)]} ms={DRIP_MS} peak={0}>
             <i className="hw-drip" />
           </Lob>
         );
-      })}
+      }))}
       {L.heap && <div className="hw-heap" style={{ ...placed(middle, stage.surface(middle)) }}><Pixels {...RUBBLE} /></div>}
       {shaking && <i className="hw-rumble" style={{ ...placed(plan.left, plan.foot), width: plan.right - plan.left }} />}
       {t >= CAVE && t <= CAVE + CAVE_BEATS && [0.25, 0.5, 0.75].map((at, k) => (

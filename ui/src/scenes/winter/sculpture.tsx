@@ -3,7 +3,7 @@
 // Then something goes wrong, and each in its own way (scenes/Ground.tsx shows and stops it).
 // Only for looks: it takes no clicks.
 
-import { useState, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { PX, type Activity, type Doing, type Stage, type ViewProps } from "../scene.ts";
 import { Bubble, Visitor, Lob, Pixels, placed } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
@@ -116,8 +116,9 @@ export function SculptureScene({ stage, doing, site: at, rand }: { stage: Stage;
 
   // What's standing there.
   const full = design.name === "bust" ? BUST : design.art;
+  const cut = useMemo(() => (tap ? blob(full, CUT[tap - 1]) : null), [full, tap]);   // (worked out a tap at a time, not a step)
   let rows: string[] = [], head: string[] | null = null;
-  if (!revealed) rows = tap ? blob(full, CUT[tap - 1]) : poured ? block(BLOCK[poured - 1]) : [];
+  if (!revealed) rows = cut ?? (poured ? block(BLOCK[poured - 1]) : []);
   else rows = [...design.art];
   const bustHead = design.name === "bust" && revealed;
   if (bustHead) { rows = [...SHOULDERS]; head = HEAD; }

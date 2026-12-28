@@ -14,7 +14,7 @@ import { Bubble, Pixels, Visitor, placed } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
 import { PX, type Activity, type Stage, type ViewProps } from "../scene.ts";
 import { findSpot } from "../script.ts";
-import { lerp, pick, share, useCues } from "./mounds.tsx";
+import { lerp, lineAt, pick, share, useCues, type Line } from "./mounds.tsx";
 
 // ---------- The drawings ----------
 const PAINT = { N: "#8a5a33", n: "#6b4426", I: "#a9d6ef", W: "var(--snow-body)", L: "var(--snow-rim)", K: "#2a1608", R: "#d8382e" };
@@ -58,14 +58,17 @@ for (const cu of [6, 16, 26]) {
   for (const c of [cu - 1, cu + 2]) TRESTLES.put(c, CHUTE_H - 1, "n");
 }
 
+const ROWS = { legs: LEGS.rows(), braces: BRACES.rows(), top: TOP.rows(), trestles: TRESTLES.rows(), chute: CHUTE.rows() };
+
 // A toboggan `w` drift pixels long, its nose curled up; an elf sitting (the standing elf's top half with
 // its legs out in front); a plank, and the plank an elf carries.
-const toboggan = (w: number) => [".".repeat(w - 1) + "R", "R".repeat(w), "N".repeat(w - 1) + "n"];
 const SIT = [...ELF.frames[0].slice(0, 9).map((row) => row.padEnd(13, ".")), "..LLLLLLLLFF."];
 const PLANK = ["NNNNNNNN", "nnnnnnnn"];
 const SHORT = 12, LONG = 18;   // the toboggans' lengths
+const toboggan = (w: number) => [".".repeat(w - 1) + "R", "R".repeat(w), "N".repeat(w - 1) + "n"];
+const BOARDS = { [SHORT]: toboggan(SHORT), [LONG]: toboggan(LONG) };
 const TUNICS = [{}, { T: "#3b6ea8" }, { T: "#8a4fa8" }, { T: "#c98a22" }, { T: "#2d6a8f" }] as const;
-const paintOf = (e: number) => ({ ...ELF.paint, ...TUNICS[e] });
+const PAINTS = TUNICS.map((tunic) => ({ ...ELF.paint, ...tunic }));
 
 // ---------- Where it goes ----------
 const SPAN = 360;    // px of clear drift it takes: from the queue behind the tower to where the toboggans glide to
@@ -205,15 +208,24 @@ const SAYS = {
   judge: ["Eight. Points for noise.", "Seven. Mind the hat.", "Ten, ten, ten!"],
 };
 
+// Every line, by when it's said, with what each rider shouts on the way down (picked each time).
+export const linesOf = (go: readonly string[]): Line[] => [
+  ...SAYS.build,
+  ...[0, 1, 2].flatMap((r): Line[] => [[RIDES + r * RIDE + 2300, r, go[r]], [RIDES + r * RIDE + 5000, 3 + (r % 2), SAYS.judge[r]]]),
+  [BOARD + 500, 3, "Room for one more!"], [BOARD + 1700, 1, "Squeeze up!"],
+  [GO - 700, 0, "Everyone hold on!"], [GO + 300, 2, "Wheeeeee!"],
+  [CHEER + 100, 1, "Best. Ride. Ever."], [CHEER + 1500, 4, "Again tomorrow?"],
+];
+
 // ---------- Drawing ----------
 // A toboggan of `len` drift pixels with sitters on it (each `off` px along it, in a tunic), its middle
 // at (x, y), tilted `a` degrees, going `dir`.
-function Rig({ x, y, dir, a, len, sitters = [] }: { x: number; y: number; dir: 1 | -1; a: number; len: number; sitters?: readonly { off: number; e: number }[] }) {
+function Rig({ x, y, dir, a, len, sitters = [] }: { x: number; y: number; dir: 1 | -1; a: number; len: typeof SHORT | typeof LONG; sitters?: readonly { off: number; e: number }[] }) {
   return (
     <div className="tob-rig" style={{ ...placed(x, y), transform: `rotate(${a * dir}deg)` }}>
       <div className="tob-flip" style={{ transform: `scaleX(${dir})` }}>
-        <Pixels className="tob-board" style={{ left: (-len * PX) / 2 }} rows={toboggan(len)} paint={PAINT} />
-        {sitters.map(({ off, e }) => <Pixels key={e} className="tob-sitter" style={{ left: off - 19 }} rows={SIT} paint={paintOf(e)} />)}
+        <Pixels className="tob-board" style={{ left: (-len * PX) / 2 }} rows={BOARDS[len]} paint={PAINT} />
+        {sitters.map(({ off, e }) => <Pixels key={e} className="tob-sitter" style={{ left: off - 19 }} rows={SIT} paint={PAINTS[e]} />)}
       </div>
     </div>
   );
@@ -227,7 +239,7 @@ export function TobogganScene({ stage, doing, at: go, rand }: { stage: Stage; do
   useCues(t, [[lead, () => doing.dig(go.mid, SPAN / 2, go.level)], [endAt, () => doing.done()]]);
   const [plan] = useState(() => ({
     keys: ELVES.map((e) => keys(e, go)),
-    go: SAYS.go.map((lines) => pick(rand, lines)),
+    lines: linesOf(SAYS.go.map((lines) => pick(rand, lines))),
   }));
   const tau = t - lead;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
@@ -237,7 +249,7 @@ export function TobogganScene({ stage, doing, at: go, rand }: { stage: Stage; do
   const leg = Math.floor(t / 240) % 2 as 0 | 1;
 
   // Where a toboggan is, drawn: on the chute (h from the run's foot) or on the snow.
-  const rig = (at: ReturnType<typeof sledAt>, len: number, sitters: readonly { off: number; e: number }[] = [], key?: number) => {
+  const rig = (at: ReturnType<typeof sledAt>, len: typeof SHORT | typeof LONG, sitters: readonly { off: number; e: number }[] = [], key?: number) => {
     const y = at.h != null ? base + at.h : ground(at.u) + 3;
     return { x: xOf(at.u), y, el: <Rig key={key} x={xOf(at.u)} y={y} dir={dir} a={at.deg} len={len} sitters={sitters} /> };
   };
@@ -264,21 +276,14 @@ export function TobogganScene({ stage, doing, at: go, rand }: { stage: Stage; do
     const hop = po.act === "hammer" ? Math.floor(tau / 480) : po.act === "cheer" ? Math.floor((tau + e * 130) / 400) : undefined;
     return (
       <Visitor key={e} x={x} y={ground(po.u) + po.h} faces={(po.face * dir) as 1 | -1} frame={moving ? leg : 0}
-        hop={hop} paint={paintOf(e)}>
+        hop={hop} paint={PAINTS[e]}>
         {po.plank && <Pixels className="tob-carry" rows={PLANK} paint={PAINT} />}
       </Visitor>
     );
   });
 
   // What's said, over whoever says it.
-  const lines: (readonly [number, number, string])[] = [
-    ...SAYS.build.map(([at, who, text]) => [at, who, text] as const),
-    ...[0, 1, 2].flatMap((r) => [[RIDES + r * RIDE + 2300, r, plan.go[r]], [RIDES + r * RIDE + 5000, 3 + (r % 2), SAYS.judge[r]]] as const),
-    [BOARD + 800, 3, "Room for one more!"], [BOARD + 1800, 1, "Squeeze up!"],
-    [GO - 1300, 0, "Everyone hold on!"], [GO + 300, 2, "Wheeeeee!"],
-    [CHEER + 100, 1, "Best. Ride. Ever."], [CHEER + 1000, 4, "Again tomorrow?"],
-  ];
-  const say = lines.find(([from]) => tau >= from && tau < from + 1700);
+  const say = lineAt(plan.lines, tau);
   let bubble: ReactNode = null;
   if (say) {
     const e = say[1], po = poses[e];
@@ -291,11 +296,11 @@ export function TobogganScene({ stage, doing, at: go, rand }: { stage: Stage; do
     <div className="tob-scene" aria-hidden="true">
       <div className="tob-run" style={placed(x0, base)}>
         <div className="tob-flip" style={{ transform: `scaleX(${dir})` }}>
-          {up.legs && <Pixels className="tob-part" rows={LEGS.rows()} paint={PAINT} />}
-          {up.braces && <Pixels className="tob-part" rows={BRACES.rows()} paint={PAINT} />}
-          {up.top && <Pixels className="tob-part" rows={TOP.rows()} paint={PAINT} />}
-          {up.trestles && <Pixels className="tob-part tob-chute-at" rows={TRESTLES.rows()} paint={PAINT} />}
-          {up.chute && <Pixels className="tob-part tob-chute-at tob-chute" rows={CHUTE.rows()} paint={PAINT} />}
+          {up.legs && <Pixels className="tob-part" rows={ROWS.legs} paint={PAINT} />}
+          {up.braces && <Pixels className="tob-part" rows={ROWS.braces} paint={PAINT} />}
+          {up.top && <Pixels className="tob-part" rows={ROWS.top} paint={PAINT} />}
+          {up.trestles && <Pixels className="tob-part tob-chute-at" rows={ROWS.trestles} paint={PAINT} />}
+          {up.chute && <Pixels className="tob-part tob-chute-at tob-chute" rows={ROWS.chute} paint={PAINT} />}
         </div>
       </div>
       {shorts}

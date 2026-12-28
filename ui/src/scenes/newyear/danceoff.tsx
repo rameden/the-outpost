@@ -11,6 +11,7 @@ import type { Drawing, Paint } from "../../visitors/visit.ts";
 import { PX, type Activity, type ViewProps } from "../scene.ts";
 import { Bubble, Visitor, Pixels } from "../bits.tsx";
 import { findSpot, useScript, type Wish } from "../script.ts";
+import { depthAt } from "../winter/mounds.tsx";
 
 const TILE = 18;          // a tile's width (px), and how many make the floor
 const TILES = 11;
@@ -46,7 +47,7 @@ type Move = "stand" | "shimmy" | "disco" | "worm" | "robot";
 interface Dancer { x: number; faces: -1 | 1; frame: 0 | 1; go: number; hop: number; say: string | null; move: Move }
 interface Show {
   hands: readonly Dancer[];   // the two dancers, then the judge
-  floor: boolean;
+  floor: number | null;
   card: string | null;
   leaving: boolean;
 }
@@ -55,7 +56,7 @@ const WAIT = 70;     // from the middle to where each dancer waits their turn
 const SPOT = 38;     // and to where each dances, beside the judge
 
 const dancer = (x: number, faces: -1 | 1): Dancer => ({ x, faces, frame: 0, go: 0, hop: 0, say: null, move: "stand" });
-const start = (c: number): Show => ({ hands: [dancer(c - 100, 1), dancer(c + 100, -1), dancer(c, 1)], floor: false, card: null, leaving: false });
+const start = (c: number): Show => ({ hands: [dancer(c - 100, 1), dancer(c + 100, -1), dancer(c, 1)], floor: null, card: null, leaving: false });
 
 // How deep the shallowest column is within reach of x, in drift pixels (where the confetti's swept to).
 const lowest = (drift: readonly number[], x: number) => {
@@ -103,8 +104,9 @@ function DanceOff({ stage, doing, rand }: ViewProps) {
 
     // The confetti's swept level and the floor lights up.
     at(100, () => {
-      doing.dig(c, REACH, Math.max(1, lowest(now.current.drift, c)));
-      set((w) => ({ ...w, floor: true }));
+      const level = Math.max(1, lowest(now.current.drift, c));
+      doing.dig(c, REACH, level);
+      set((w) => ({ ...w, floor: level }));
     });
     say(2, 700, "Dance-off! Mind the floor.", 1800);
     walk(0, 1300, c - WAIT, 600);
@@ -143,17 +145,19 @@ function DanceOff({ stage, doing, rand }: ViewProps) {
     walk(1, 18800, c + WAIT, 700);
     at(19000, () => { hop(0); hop(1); });
     say(0, 19300, "Rematch.", 1100);
-    at(20400, () => { doing.pile(c, REACH, 2); set((w) => ({ ...w, floor: false, leaving: true })); });
+    at(20400, () => { doing.pile(c, REACH, 2); set((w) => ({ ...w, floor: null, leaving: true })); });
     at(21200, () => doing.done());
   });
 
-  const top = stage.surface(c) + UP;     // the floor's top, where the dancers' feet are
+  // The floor's top, where the dancers' feet are: over the confetti as it was swept, whatever lands on it after.
+  const swept = show.floor == null ? 0 : depthAt(stage, c) - show.floor;
+  const top = stage.surface(c) - swept * PX + UP;
   const left = c - FLOOR / 2;
   const yOf = (x: number) => (Math.abs(x - c) < FLOOR / 2 - 4 ? top : stage.surface(x));
   const judge = show.hands[2];
   return (
     <div className={cx("dc-stage", show.leaving && "leaving")} aria-hidden="true">
-      {show.floor && (
+      {show.floor != null && (
         <div className="dc-floor" style={{ left, bottom: top - UP - 3, width: FLOOR }}>
           {Array.from({ length: TILES }, (_, i) => <i key={i} className="dc-tile" style={{ "--i": i } as CSSProperties} />)}
         </div>

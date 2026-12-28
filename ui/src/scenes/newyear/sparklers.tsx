@@ -4,7 +4,7 @@
 // The counterpart of Winter's sculpture (scenes/Ground.tsx shows and stops it). Only for looks: it
 // takes no clicks (styles/newyear-party.css).
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Activity, ViewProps } from "../scene.ts";
 import { Bubble, Lob, Visitor, placed } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
@@ -16,6 +16,7 @@ const SPAN = 150;     // px it needs: the year (about 105 wide) and room to spar
 const CELL = 7;       // px between one spark and the next in a letter
 const STEP = 50;      // ms from one spark to the next
 const BASE = 62;      // px from its feet to the bottom of the writing
+const FADE = 2600 + STEP; // how long a spark hangs before it's faded right out (spk-fade in newyear-party.css, and a step in hand)
 const LIT = 1000;     // when the sparkler's lit
 const GAP = 1500;     // from the end of one thing written to the start of the next
 const HAND = { ahead: 13, up: 22 };
@@ -67,11 +68,13 @@ function planFor(gag: Wrong, now = new Date()): Plan {
 }
 
 // ---------- The scene ----------
-function Sparklers({ x, faces, ground, plan, doing, line }: { x: number; faces: 1 | -1; ground: number; plan: Plan; doing: ViewProps["doing"]; line: string }) {
+// `ground` is the confetti's top where the dwarf stood when it began, which the writing hangs over;
+// `feet` is where it is now, for the dwarf and what's in its hand (confetti comes down under it as it goes).
+function Sparklers({ x, faces, ground, feet, plan, doing, line }: { x: number; faces: 1 | -1; ground: number; feet: number; plan: Plan; doing: ViewProps["doing"]; line: string }) {
   const t = useSceneClock(STEP);
   useCues(t, [[plan.end, () => doing.done()]]);
   const { gag, at } = plan;
-  const hand = { x: x + faces * HAND.ahead, y: ground + HAND.up };
+  const hand = { x: x + faces * HAND.ahead, y: feet + HAND.up };
   const lit = t >= LIT && !(gag === "fizzle" && t >= plan.fizzled) && !(gag === "rocket" && t >= at + 1500);
 
   // Where the tip is: the last spark written while writing, otherwise held up.
@@ -99,10 +102,10 @@ function Sparklers({ x, faces, ground, plan, doing, line }: { x: number; faces: 
 
   return (
     <div className="spk-scene" aria-hidden="true">
-      {plan.items.map((it, i) => it.dots.map((dot, k) => t >= it.from + k * STEP && (
+      {plan.items.map((it, i) => it.dots.map((dot, k) => t >= it.from + k * STEP && t < it.from + k * STEP + FADE && (
         <i key={`${i}-${k}`} className={`spk-dot s${(k + i) % 3}`} style={{ ...placed(x + dot.x, ground + BASE + dot.y) }} />
       )))}
-      <Visitor x={x} y={ground} faces={faces} hop={flame ? Math.floor(t / 300) : undefined}>
+      <Visitor x={x} y={feet} faces={faces} hop={flame ? Math.floor(t / 300) : undefined}>
         {flame && <i className="spk-flame" />}
       </Visitor>
       {held && (
@@ -118,7 +121,7 @@ function Sparklers({ x, faces, ground, plan, doing, line }: { x: number; faces: 
           {t >= at + 2400 && t < at + 3600 && <b className="spk-boom" style={{ ...placed(x + faces * 14, ground + 190) }} />}
         </>
       )}
-      {say && <Bubble x={x} y={ground + 41} text={say} />}
+      {say && <Bubble x={x} y={feet + 41} text={say} />}
     </div>
   );
 }
@@ -136,6 +139,9 @@ export const SPARKLERS: Activity = {
       const gag = pick(rand, WRONG);
       return { x, ground: stage.surface(x), faces: (x < stage.width / 2 ? 1 : -1) as 1 | -1, plan: planFor(gag), line: pick(rand, BEARD) };
     });
-    return pick1 ? <Sparklers x={pick1.x} faces={pick1.faces} ground={pick1.ground} plan={pick1.plan} doing={doing} line={pick1.line} /> : null;
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!pick1) live.current.done(); }, [pick1]); // (no room for it after all: it's over at once)
+    return pick1 ? <Sparklers x={pick1.x} faces={pick1.faces} ground={pick1.ground} feet={stage.surface(pick1.x)} plan={pick1.plan} doing={doing} line={pick1.line} /> : null;
   },
 };

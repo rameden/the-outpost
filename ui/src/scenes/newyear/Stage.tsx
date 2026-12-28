@@ -26,6 +26,7 @@ const PEEK_MS = [1_800, 4_200] as const; // from one dwarf at a window coming or
 const MEGAPHONE = d("...RR", "KKRRR", "...RR");
 const BOOMBOX = d(".AAAAA.", "AKAAAKA", "AAAAAAA");
 
+const BULBS = chaseOrder(THE_STAGE.bulbs); // in the order they light
 const TICK_MS = 500;      // the crew's beat: a block moves on from each of them every other beat
 const CHASE_MS = 3_000;   // how long the bulbs take to light, one after another
 const CHEER_MS = 5_000;   // how long they cheer when it's done
@@ -92,17 +93,16 @@ export function StageCrew({ left, bottom, built, rows, building, side, ground, s
   useMidnight(done, peek);
 
   const top = bottom + built * PX;
-  const bulbs = useRef(chaseOrder(THE_STAGE.bulbs)).current;
   return (
     <div className="ny-stage-life" aria-hidden="true">
       {!still && (working || cheer) && (
         <Crew left={left} bottom={bottom} top={top} built={built} rows={rows} side={side} ground={ground} surface={surface} tick={tick} cheer={cheer} first={first} />
       )}
-      {done && bulbs.map((b, i) => (
+      {done && BULBS.map((b, i) => (
         <i
           key={`${b.column},${b.row}`}
           className={`ny-lit c${(Math.floor(b.column / 3) + b.row) % 6}${b.year ? " year" : ""}${phase === "chase" ? " chasing" : ""}${!still && !b.year ? ` blink-${(b.column + b.row) % 2 ? "a" : "b"}` : ""}`}
-          style={{ ...placed(left + b.column * PX, bottom + b.row * PX), width: b.size * PX, height: b.size * PX, ["--at" as string]: `${Math.round((i / bulbs.length) * CHASE_MS)}ms` }}
+          style={{ ...placed(left + b.column * PX, bottom + b.row * PX), width: b.size * PX, height: b.size * PX, ["--at" as string]: `${Math.round((i / BULBS.length) * CHASE_MS)}ms` }}
         />
       ))}
       {done && WINDOWS.map((w, i) => peeking.includes(i) && (

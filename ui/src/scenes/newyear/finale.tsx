@@ -14,6 +14,7 @@ import { d } from "../../visitors/moves.ts";
 import { ROCKET_ART, STAGE_ROWS, TOWER_TOP, alongPath } from "../../utils/newyearstage.ts";
 import type { Paint } from "../../visitors/visit.ts";
 import { Bubble, Lob, Pixels, Visitor } from "../bits.tsx";
+import { useSceneBeat } from "../clock.ts";
 import { PX, type Activity, type Doing, type Stage, type ViewProps } from "../scene.ts";
 
 const BEAT_MS = 500;
@@ -32,6 +33,7 @@ const RETURN = LAST + 2;              // they walk back to the wreckage
 const CHEER = LAST + 8;               // and cheer
 const END = 100;                      // the beat it's done on
 const FUSE_AT = 0.93;                 // how far along the fuse the spark gets before it fizzles
+const APART = 28;                     // px between one of them and the next, wherever they stand (a body's 27 wide)
 const WHO = ["lit", "boss", "a", "b", "c", "e"] as const;
 type Who = (typeof WHO)[number];
 type Dir = -1 | 1;
@@ -132,23 +134,35 @@ function planOf(stage: Stage, rand: () => number): Plan | null {
   const dir: Dir = roomOut(middle) >= 260 || roomOut(middle) >= roomOut(-middle as Dir) ? middle : (-middle as Dir);
   const face = dir > 0 ? c.right : c.left;
   const keep = (x: number) => Math.min(stage.width - 24, Math.max(24, x));
-  // Out from the stage to the first spot with nothing over it (off the Composer).
-  const nudge = (x: number) => { for (let i = 0; i < 40; i++) { const at = x + dir * i * 6; if (clearAt(at)) return keep(at); } return keep(x); };
+  // Six places in a row, from `out` px out from the stage: each the next spot along with nothing over it
+  // (off the Composer), and a body's width from the last, so they never end up in a heap. The ones there's
+  // no more window for go back in towards the stage from the first. Nearest the stage first.
+  const row = (out: number) => {
+    const from = face + dir * out, spots: number[] = [];
+    const walk = (way: Dir) => {
+      for (let x = from; x >= 24 && x <= stage.width - 24 && spots.length < WHO.length; x += way * 2) {
+        if (clearAt(x) && spots.every((s) => Math.abs(s - x) >= APART)) spots.push(x);
+      }
+    };
+    walk(dir);
+    walk(-dir as Dir);
+    while (spots.length < WHO.length) spots.push(keep(from)); // (nowhere left at all: a window too small for them)
+    return spots.sort((a, b) => dir * (a - b));
+  };
   const start = dir > 0 ? stage.width + 40 : -40;
   const mid = (c.left + c.right) / 2;
-  const fuseX = nudge(face + dir * 34);
+  const near = row(34), safe = row(150), safer = row(215);
+  const fuseX = near[0];
   const legs = {} as Plan["legs"];
   WHO.forEach((id, i) => {
-    const near = i === 0 ? fuseX : nudge(face + dir * (50 + i * 20));
-    const safe = nudge(face + dir * (150 + i * 22)), safer = nudge(face + dir * (215 + i * 22));
-    const creep = i === 0 ? near + dir * 4 : lerp(safe, near, 0.55 + 0.05 * i);
-    const wreck = keep(mid + (i - 2.5) * 24);
+    const creep = i === 0 ? near[0] : lerp(safe[i], near[i], 0.65);
+    const wreck = keep(mid + (i - 2.5) * APART);
     // Each gets going a little after the last, and the lighter first of all.
     legs[id] = [
-      { at: 0.6 * i, to: near, ahead: ENTER },
-      { at: LIGHT + 0.3 * i, to: safe, ahead: RUN },
+      { at: 0.6 * i, to: near[i], ahead: ENTER },
+      { at: LIGHT + 0.3 * i, to: safe[i], ahead: RUN },
       { at: CREEP_FROM + 0.4 * i, to: creep, ahead: CREEP_TO - CREEP_FROM },
-      { at: RUN_AGAIN + 0.2 * i, to: safer, ahead: 4 },
+      { at: RUN_AGAIN + 0.2 * i, to: safer[i], ahead: 4 },
       { at: RETURN + 0.5 * i, to: wreck, ahead: 6 },
     ];
   });
@@ -248,12 +262,12 @@ function events(t: number, p: Plan, stage: Stage): Fx[] {
 function Play({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: Doing }) {
   const live = useRef({ stage, doing });
   live.current = { stage, doing };
-  const [now, setNow] = useState<{ t: number; fx: readonly Fx[] }>({ t: 0, fx: [] });
+  const now = useSceneBeat(BEAT_MS), done = useRef(0); // the beat it is, and the last one seen to
+  const [{ t, fx }, setSeen] = useState<{ t: number; fx: readonly Fx[] }>({ t: 0, fx: [] });
   useEffect(() => {
-    let t = 0;
-    const id = setInterval(() => {
-      t += 1;
-      const { stage: s, doing: act } = live.current;
+    // (Every beat's seen to in turn, one missed while the page was busy too: nothing's left standing.)
+    while (done.current < Math.min(now, END)) {
+      const t = ++done.current, { stage: s, doing: act } = live.current;
       const made = events(t, plan, s), c = s.build;
       // The rocket goes, and the stage comes down a chunk at a time, the confetti piling where it falls.
       if (t === LAUNCH && c && plan.rocketRows < c.built) act.build(plan.rocketRows);
@@ -264,13 +278,11 @@ function Play({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: Doing }
         chunk.lands.forEach((x) => act.pile(x, 36, 2));
       }
       if (t === LAST + 2) act.pile((plan.left + plan.right) / 2, 60, 3);
-      setNow((was) => ({ t, fx: [...was.fx.filter((f) => f.until > t), ...made] }));
-      if (t >= END) { clearInterval(id); act.done(); }
-    }, BEAT_MS);
-    return () => clearInterval(id);
-  }, [plan]);
+      setSeen((was) => ({ t, fx: [...was.fx.filter((f) => f.until > t), ...made] }));
+      if (t === END) act.done();
+    }
+  }, [now, plan]);
 
-  const { t, fx } = now;
   const guys = layout(t, plan, stage);
   const says = SAYS.filter((s) => t >= s.t && t < s.t + (s.len ?? 3)).map((s) => ({ key: `s${s.t}`, who: s.who, text: s.text.replace("{year}", year()) }));
   const fuse = fuseOf(plan, stage), sp = spark(t), at = alongPath(fuse, sp.q);

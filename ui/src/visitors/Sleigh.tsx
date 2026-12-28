@@ -32,17 +32,16 @@ export function Sleigh({ rand = Math.random }: { rand?: () => number }) {
     canvas.height = Math.round(h * dpr);
     let floor = driftTop(h), read = 0;
     const gifts: Gift[] = [], sparks: Spark[] = [];
-    let start = 0, last = 0, frame = 0;
+    let t = 0, last = 0, frame = 0, painted = "";
 
+    // Its time is its own, added up a frame at a time: a hidden tab gets no frames, and a flight
+    // timed by the clock would come back past its end with a present never dropped.
     const tick = (now: number) => {
-      if (!start) start = last = now;
-      const dt = Math.min(50, now - last), t = now - start, u = t / flight.ms;
-      last = now;
-      c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c.clearRect(0, 0, w, h);
-      if (u <= 1) {
-        const p = place(flight, u);
-        drawTeam(c, p, flight.dir, t);
+      const dt = last ? Math.min(50, now - last) : 0;
+      last = now; t += dt;
+      const u = t / flight.ms, trailing = sparks.length > 0;
+      const p = u <= 1 ? place(flight, u) : null;
+      if (p) {
         const tail = onPage(p, flight.dir, TAIL);
         sparks.push({ x: tail.x, y: tail.y, vx: (rand() - 0.5) * 0.03 - flight.dir * 0.02, vy: (rand() - 0.6) * 0.03, age: 0, ms: 500 + rand() * 400, colour: TRAIL[Math.floor(rand() * TRAIL.length)] });
         const sack = onPage(p, flight.dir, SACK), next = flight.drops[gifts.length];
@@ -54,8 +53,20 @@ export function Sleigh({ rand = Math.random }: { rand?: () => number }) {
         floor = driftTop(h); read = t;
         for (const g of gifts) if (g.landed !== null) g.y = floor(g.x + GIFT_PX / 2) - GIFT_PX;
       }
+      for (const g of gifts) fall(g, dt, t, floor);
+      // The canvas is the whole window, so it's painted only when something on it has changed: a
+      // present just sitting there is left as it was.
+      const look = gifts.map((g) => `${Math.round(g.x)},${Math.round(g.y)},${shows(g, t)}`).join(" ");
+      if (p || trailing || look !== painted) { paint(p, dt); painted = look; }
+      // Gone once it's crossed, its presents have gone and its trail's out.
+      if (!p && gifts.every((g) => shows(g, t) === 0) && !sparks.length) { setFlight(null); return; }
+      frame = requestAnimationFrame(tick);
+    };
+    const paint = (p: ReturnType<typeof place> | null, dt: number) => {
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.clearRect(0, 0, w, h);
+      if (p) drawTeam(c, p, flight.dir, t);
       for (const g of gifts) {
-        fall(g, dt, t, floor);
         c.globalAlpha = shows(g, t);
         pixels(c, GIFT, g.x, g.y, false, (ch) => (ch === "C" ? g.paper : PAINT[ch]));
       }
@@ -70,9 +81,6 @@ export function Sleigh({ rand = Math.random }: { rand?: () => number }) {
         c.fillRect(Math.round(s.x / PX) * PX, Math.round(s.y / PX) * PX, PX, PX);
       }
       c.globalAlpha = 1;
-      // Gone once it's crossed, its presents have all come down and gone, and its trail's out.
-      if (u > 1 && gifts.length === flight.drops.length && gifts.every((g) => shows(g, t) === 0) && !sparks.length) { setFlight(null); return; }
-      frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);

@@ -12,14 +12,14 @@
 // left), and `h`, px up from the heap. Each spook has a list of keys (where it is at set times, and
 // what it's doing from there), and the scene is drawn from them by the scenes' clock.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { JACK, SPOOKS } from "../../visitors/spooks.ts";
 import type { Look } from "../../visitors/visit.ts";
 import { Bubble, Pixels, Visitor, placed } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
 import { PX, type Activity, type Stage, type ViewProps } from "../scene.ts";
 import { findSpot } from "../script.ts";
-import { lerp, pick, share, useCues } from "../winter/mounds.tsx";
+import { depthAt, lerp, pick, share, useCues } from "../winter/mounds.tsx";
 import "../../styles/halloween-ghosttrain.css";
 
 // ---------- The drawings ----------
@@ -88,6 +88,8 @@ const CART = ["OOOOOOOOOO", "OBBBBBBBBO", "OBBBBBBBBO", ".gg....gg."];
 const RIDER = JACK.frames[0].slice(0, 9);
 const CART_W = CART[0].length * PX;
 
+const TRESTLE_ROWS = TRESTLES.rows(), RAIL_ROWS = RAILS.rows(), TUNNEL_ROWS = TUNNEL.rows();
+
 // What each carries in, and out again: a trestle, a length of rail, a piece of the tunnel, the lamp.
 const CARRIED = [["N..N", "NNNN", "N..N"], ["RRRRRRRR", "SS..SS.."], ["qqqqqq", "PPPPPP", "PKKKKP"], ["nYn", ".N.", ".N."]];
 
@@ -99,15 +101,19 @@ const SPOOKS_HERE = [0, 1, 2, 3] as const;
 const PART = [1, 3, 0, 2];       // the part each puts up and takes down: the rails, the lamp, the trestles, the tunnel
 
 // ---------- Where it goes ----------
-const SPAN = 330;                // px of clear heap it takes: from the queue behind the lamp to the stop at the track's end
-const BACK = 90;                 // px of that behind the track's start
-const queue = (e: number) => -36 - 15 * e;                       // where each waits, along the track (u)
+const SPAN = 374;                // px of clear heap it takes: from the queue behind the lamp to the stop at the track's end
+const BACK = 134;                // px of that behind the track's start
+// Where each waits, along the track (u): a body's width apart, so none stands in front of another, and
+// the one with farthest to walk to put its part in at the front.
+const queue = (e: number) => [-92, -120, -64, -36][e];
 const LAMP_U = -12;                                              // where the lamp's post stands
 const WORK = [60, 30, (TUN_AT + TUN_W / 2) * PX, LAMP_U + 6];    // where each part's put in: trestles, rails, tunnel, lamp
 const TUN_MID = (TUN_AT + TUN_W / 2) * PX;
 const MOUTH_U = (TUN_AT + (MOUTH.from + MOUTH.to + 1) / 2) * PX; // the middle of the tunnel's mouth
 const START = 18, END = TRACK_W * PX - 6 - CART_W / 2;          // where the cart's middle waits, and where it stops
-const WATCH = [START - 22, TUN_MID, 40, 56];                     // where each stands to watch (the ghost's in the tunnel)
+// Where each stands to watch, a body's width apart too (the ghost's in the tunnel; the one at the front
+// of the queue sees well enough from there).
+const WATCH = [START - 22, TUN_MID, 48, queue(3)];
 const GHOST_OUT = MOUTH_U - 30;                                  // where the ghost stands once it's out: clear of the skull sign over the mouth
 const SPEED = 150;                                               // px a second they march at
 
@@ -124,7 +130,7 @@ export function place(stage: Stage, rand: () => number = stage.rand): Place | nu
   const dir = c < stage.width / 2 ? 1 : -1, x0 = c - dir * (SPAN / 2 - BACK);
   const uEdge = dir * ((dir > 0 ? -40 : stage.width + 40) - x0);
   const ms = (from: number) => Math.round((Math.abs(uEdge - from) / SPEED) * 1000);
-  return { x0, dir, uEdge, lead: Math.min(5000, Math.max(2500, ms(queue(0)))), exit: Math.min(4500, Math.max(1500, ms(WORK[1]))), mid: c, level };
+  return { x0, dir, uEdge, lead: Math.min(5000, Math.max(2500, ms(queue(3)))), exit: Math.min(4500, Math.max(1500, ms(WORK[1]))), mid: c, level };
 }
 
 // ---------- The scene, in ms ----------
@@ -196,7 +202,7 @@ export function keys(e: number, go: Pick<Place, "uEdge" | "lead" | "exit">): Key
     at(OUT, START, "walk");
     at(OUT + 500, WATCH[0], "stand", { face: 1 });
   } else if (e > 1) {
-    at(RUNS - 1500, queue(e), "walk");
+    if (WATCH[e] !== queue(e)) at(RUNS - 1500, queue(e), "walk");
     at(RUNS - 500, WATCH[e], "stand", { face: 1 });
   }
   // Cheering where they are; then over to take their part down, and away with it.
@@ -242,7 +248,8 @@ export function GhostTrainScene({ stage, doing, at: go, rand }: { stage: Stage; 
   }));
   const tau = t - lead;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
-  const base = ground(0);                                   // what the track stands on
+  // What the track stands on: the heap's top at its start as it was levelled, whatever lands on it after.
+  const base = stage.surface(x0) - (depthAt(stage, x0) - go.level) * PX;
   const up = standing(tau);
   const poses = SPOOKS_HERE.map((e) => pose(plan.keys[e], tau));
   const leg = Math.floor(t / 240) % 2 as 0 | 1;
@@ -305,15 +312,15 @@ export function GhostTrainScene({ stage, doing, at: go, rand }: { stage: Stage; 
         <div className="gt-flip" style={{ transform: `scaleX(${dir})` }}>
           {part(up.lamp, LAMP, LAMP_U - 6, "gt-lamp")}
           {up.lamp && <i className="gt-glow" style={{ left: LAMP_U }} />}
-          {part(up.trestles, TRESTLES.rows(), 0)}
-          {part(up.rails, RAILS.rows(), 0, "gt-rails")}
+          {part(up.trestles, TRESTLE_ROWS, 0)}
+          {part(up.rails, RAIL_ROWS, 0, "gt-rails")}
         </div>
       </div>
       {cart}
       {walkers}
       <div className="gt-run" style={placed(x0, base)}>
         <div className="gt-flip" style={{ transform: `scaleX(${dir})` }}>
-          {part(up.tunnel, TUNNEL.rows(), TUN_AT * PX, "gt-tunnel")}
+          {part(up.tunnel, TUNNEL_ROWS, TUN_AT * PX, "gt-tunnel")}
         </div>
       </div>
       {boo}
@@ -329,6 +336,9 @@ export const GHOST_TRAIN: Activity = {
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!at) live.current.done(); }, [at]); // (no room for it after all: it's over at once)
     return at ? <GhostTrainScene stage={stage} doing={doing} at={at} rand={rand} /> : null;
   },
 };
