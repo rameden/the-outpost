@@ -31,7 +31,9 @@ const { emptyOutcome, reviewTool } = await import("./learning.service.ts");
 const { runDebrief, runRetro, weekOf } = await import("../reports/reports.service.ts");
 const { connectProvider } = await import("../../providers/providers.provider.ts");
 const { setProviderApproved, setSmallModel } = await import("../outposts/settings.service.ts");
-const { addProject, moveConversation } = await import("../projects/conversations.service.ts");
+const { addProject, getProject, moveConversation } = await import("../projects/conversations.service.ts");
+const { suggestIdeas } = await import("../projects/ideas.service.ts");
+const { saveNote } = await import("../../stores/notes.store.ts");
 const { addProjectNote } = await import("../projects/projects.service.ts");
 const { withExpedition } = await import("../run/context.service.ts");
 const { piecesFrom, runEngine } = await import("./rules.service.ts");
@@ -54,6 +56,8 @@ for (const id of ["scout", "quartermaster"]) {
   writeFileSync(`camp/agents/${id}/memory.md`, `# ${id}\n\n${[OLD, ...OTHERS].map((n) => `- 2026-12-01 ${n}`).join("\n")}\n`);
 }
 writeFileSync("camp/about-you.md", `- 2026-12-01 ${OLD}\n`);
+// One of your own notes: they're one list, whichever project a note is about.
+saveNote({ id: "note01", title: "Move staging off the old server", text: OLD });
 const near = async () => [];
 const asked = async (fn: () => Promise<unknown>) => {
   rmSync("camp/memory-proposals.json", { force: true }); // what waits already is asked about too
@@ -112,6 +116,8 @@ const SHARED: Record<string, (project: string, key: string) => Promise<unknown>>
   "the night's work on the rules in force": (project) => nightOverRules(project),
   // (Your rules are kept for every project, and the run's request, steps and reply may hold what it was given of the notes.)
   "a check that a run kept your rules": (project) => maybeCheckRules({ run: `check-${++checks}`, agent: "scout", project, task: run.task, summary: "", reply: run.reply }, [{ id: "r_staging", text: OLD }], undefined, { why: "down" }),
+  // (What's already in your notes is listed, so they aren't suggested again: titles from the whole list.)
+  "ideas for a project": (project) => suggestIdeas(getProject(project)!),
 };
 const goesTo = async (project: string, key: string, where: { claude: boolean; other: boolean }) => {
   for (const [name, job] of Object.entries(SHARED)) assert.deepEqual(await asked(() => job(project, key).catch(() => {})), where, name);
