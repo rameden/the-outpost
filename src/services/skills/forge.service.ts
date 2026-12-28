@@ -102,10 +102,14 @@ export const proposeSkill = proposeSkillFor();
 // how the curator (curator.service.ts) knows a skill is the crew's own and not one you wrote or installed.
 export type SkillDraft = { owner: string; name: string; description: string; triggers?: string[] | string; instructions: string; reason: string; by?: string };
 // Trigger phrases as front matter keeps them: one line, comma-separated, each a few plain words.
-export function triggersLine(triggers: SkillDraft["triggers"]): string {
+export function triggerList(triggers: SkillDraft["triggers"]): string[] {
   const list = (Array.isArray(triggers) ? triggers : String(triggers ?? "").split(","))
     .map((t) => stripInvisible(String(t)).replace(/[\n\r,:"'\[\]]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase()).filter((t) => t && t.length <= 40);
-  return list.length ? `triggers: ${[...new Set(list)].slice(0, 6).join(", ")}\n` : "";
+  return [...new Set(list)].slice(0, 6);
+}
+export function triggersLine(triggers: SkillDraft["triggers"]): string {
+  const list = triggerList(triggers);
+  return list.length ? `triggers: ${list.join(", ")}\n` : "";
 }
 
 // Why a skill draft looks like hidden text or prompt injection, or null.
@@ -249,6 +253,18 @@ export function pendingSkills(): Pending[] {
     }
   }
   return out;
+}
+
+// The drafts waiting for review as a learning review is told of them: what each is for and the phrases
+// that would hand it to a run, so a second draft for the same kind of work isn't put beside one.
+export type WaitingSkill = { owner: string; name: string; description: string; triggers: string[] };
+export function waitingSkills(): WaitingSkill[] {
+  return pendingSkills().flatMap((p) => {
+    try {
+      const head = readFileSync(p.path, "utf8").match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+      return [{ owner: p.owner, name: p.name, description: frontmatter(head, "description"), triggers: triggerList(frontmatter(head, "triggers")) }];
+    } catch { return []; } // approved or turned down meanwhile
+  });
 }
 
 function clearPending(p: Pending) {

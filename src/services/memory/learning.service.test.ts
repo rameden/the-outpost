@@ -202,7 +202,7 @@ test("read_file reaches skills and nothing else, and isn't counted as a use", as
   mkdirSync("camp/agents/scout", { recursive: true });
   writeFileSync("camp/agents/scout/memory.md", "- private\n");
   const out = L.emptyOutcome();
-  for (const path of [".env", "camp/agents/scout/memory.md", "skills/../.env", "skills/scribe/house-style/../../../.env", "/etc/hosts", "skills/_pending/scout/x/SKILL.md", "skills/scribe", "package.json"]) {
+  for (const path of [".env", "camp/agents/scout/memory.md", "skills/../.env", "skills/scribe/house-style/../../../.env", "/etc/hosts", "skills/_pending/scout/x/notes.md", "skills/_pending/../.env", "skills/_pending/scout/SKILL.md", "skills/scribe", "package.json"]) {
     const r = await L.reviewTool("read_file", { path }, SCOUT, out);
     assert.equal(r.refused, true, path);
     assert.doesNotMatch(r.text, /SECRET|private/);
@@ -212,6 +212,52 @@ test("read_file reaches skills and nothing else, and isn't counted as a use", as
   assert.equal((await L.reviewTool("read_file", { path: "skills/scribe/no-such/SKILL.md" }, SCOUT, out)).text, "There's no file skills/scribe/no-such/SKILL.md.");
   const used = existsSync("camp/skill-usage.json") ? JSON.parse(readFileSync("camp/skill-usage.json", "utf8")).skills ?? {} : {};
   assert.equal(used["shared/eng-synthesis"], undefined, "a review reading a skill isn't the crew using it");
+});
+
+test("a draft still waiting is shown to the next review, and isn't written over or doubled up on unread", async () => {
+  const first = { owner: "artificer", name: "figma-readiness-check", description: "Use before building from Figma mocks, to list every frame and note",
+    triggers: ["figma links", "before any build work"], instructions: "1. Open every link.", reason: "Came out of a ticket." };
+  assert.match((await L.reviewTool("propose_skill", first, QM, L.emptyOutcome())).text, /Proposed artificer\/figma-readiness-check/);
+
+  // The next review of the same conversation is told it's there, and where to read it.
+  const waiting = await L.draftsWaiting();
+  assert.deepEqual(waiting, [{ key: "artificer/figma-readiness-check", description: first.description }]);
+  const prompt = L.reviewPrompt(QM, [], waiting);
+  assert.match(prompt, /## Skills already waiting for the user's approval\n- artificer\/figma-readiness-check: Use before building from Figma mocks/);
+  assert.match(prompt, /read skills\/_pending\/<owner>\/<name>\/SKILL\.md \(read_file\) and propose the better version under the SAME owner and name/);
+  assert.doesNotMatch(L.reviewPrompt(QM), /already waiting/, "nothing waiting: nothing said");
+  assert.doesNotMatch(L.reviewPrompt({ ...QM, toolNames: ["remember"] }, [], waiting), /skills\/_pending/, "no read_file: it isn't told to read");
+
+  // The same name again, unread: the draft that's waiting stays as it was.
+  const out = L.emptyOutcome();
+  const over = await L.reviewTool("propose_skill", { ...first, instructions: "1. Something else entirely." }, QM, out);
+  assert.equal(over.refused, true);
+  assert.match(over.text, /already waiting for the user's approval.*Read skills\/_pending\/artificer\/figma-readiness-check\/SKILL\.md first/);
+  assert.match(readFileSync("skills/_pending/artificer/figma-readiness-check/SKILL.md", "utf8"), /Open every link/);
+
+  // Another name for the same kind of work (a brief would be handed both on one phrase): refused until it's read.
+  const twin = { owner: "artificer", name: "figma-to-criteria", description: "Use when a ticket has Figma mocks but no acceptance criteria",
+    triggers: "acceptance criteria, Before any  build work", instructions: "1. Read the design section.", reason: "Same ticket, an hour on." };
+  const no = await L.reviewTool("propose_skill", twin, QM, out);
+  assert.equal(no.refused, true);
+  assert.match(no.text, /artificer\/figma-readiness-check is waiting for the user's approval and has the same trigger \("before any build work"\)/);
+  assert.deepEqual([drafts(), out.skills], [["artificer/figma-readiness-check"], []]);
+
+  // Read, the better version goes in under the same name, and that's the review's one skill.
+  const read = await L.reviewTool("read_file", { path: "skills/_pending/artificer/figma-readiness-check/SKILL.md" }, QM, out);
+  assert.equal(read.refused, false);
+  assert.match(read.text, /Open every link/);
+  const better = await L.reviewTool("propose_skill", { ...first, instructions: "1. Open every link.\n2. Write the criteria." }, QM, out);
+  assert.match(better.text, /Proposed artificer\/figma-readiness-check/);
+  assert.match(readFileSync("skills/_pending/artificer/figma-readiness-check/SKILL.md", "utf8"), /Write the criteria/);
+  assert.deepEqual(drafts(), ["artificer/figma-readiness-check"]);
+
+  // Having read it, a review may still say this is different work; and work that shares no phrase is never held up.
+  const sure = L.emptyOutcome();
+  await L.reviewTool("read_file", { path: "skills/_pending/artificer/figma-readiness-check/SKILL.md" }, QM, sure);
+  assert.equal((await L.reviewTool("propose_skill", twin, QM, sure)).refused, false);
+  const other = await L.reviewTool("propose_skill", { owner: "scribe", name: "release-notes", description: "d", triggers: ["release notes"], instructions: "1. x", reason: "r" }, QM, L.emptyOutcome());
+  assert.equal(other.refused, false);
 });
 
 test("a skill written out in the reply is read as a proposal", () => {
