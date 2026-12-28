@@ -26,6 +26,7 @@ const HAND = 20;        // how far up a bunny a pane is held (px above its feet)
 const HOVER = 16;       // how far over the row being laid the bee flies
 const LADDER_MAX = 36 * PX; // the ladder reaches this far up, no more
 const LINE_MS = 6;      // how many beats one thing is said for
+const STEP = 18;        // how far the one on top walks each beat (px)
 const WATER_MS = 3_000; // the bunny with the watering can shuffles along this often
 
 // The six: the duckling with the plan, the bunny at the crate and the one passing on the ground, one
@@ -61,6 +62,19 @@ const CHEERS = ["Hooray!", "Grow, little ones!", "What a glasshouse!", "Three ch
 
 // Where one of the crew is on the beat: its feet's middle (page px), which way it faces, which leg.
 interface Hand { who: Who; x: number; y: number; faces: -1 | 1; frame: 0 | 1; hop: boolean }
+
+// Where the one on top has walked to: how far from the greenhouse's left (px), which way it's going, and the
+// beat that was on. It turns round at the ends of the row being laid; a new row is longer or shorter
+// than the last, and it only steps in to the new end, still going the way it was.
+export interface Walk { at: number; way: -1 | 1; tick: number }
+export function walkOn(w: Walk, tick: number, step: number, from: number, to: number): Walk {
+  let { at, way } = w;
+  for (let k = w.tick; k < tick && from < to; k++) { // (on a row too short to walk it stays put)
+    at += way * step;
+    if (at >= to) { at = to; way = -1; } else if (at <= from) { at = from; way = 1; }
+  }
+  return { at: Math.max(from, Math.min(to, at)), way, tick };
+}
 
 // left, bottom: the greenhouse's foot, in page px from the window's left and bottom. built: the rows
 // of it up so far, out of rows. building: the bunnies are at it now. side: which side of it the crew
@@ -120,11 +134,13 @@ function Crew({ left, bottom, built, rows, side, surface, tick, cheer, first }: 
   const from = left + run.from * PX + 14, to = left + (run.to + 1) * PX - 14;
   const middle = (from + to) / 2;
   x.bee = to < from ? middle : side < 0 ? from : to;
-  const start = to < from ? middle : x.bee + into * 24, far = to < from ? middle : side < 0 ? to : from;
-  const length = Math.max(0, (far - start) * into);
-  const turn = length > 0 ? (tick * 18) % (2 * length) : 0, out = turn < length;
-  x.fitter = start + into * (out ? turn : 2 * length - turn);
-  faces.fitter = (out ? into : -into) as -1 | 1;
+  // Its walk, from a little in from the bee to the far end; on a row too short for that it stays at the end.
+  const far = to < from ? middle : side < 0 ? to : from;
+  const near = into > 0 ? Math.min(x.bee + 24, far) : Math.max(x.bee - 24, far);
+  const walk = useRef<Walk>({ at: near - left, way: into, tick });
+  walk.current = walkOn(walk.current, tick, STEP, Math.min(near, far) - left, Math.max(near, far) - left);
+  x.fitter = left + walk.current.at;
+  faces.fitter = walk.current.way;
   y.bee = roof(x.bee) + HOVER;
   y.fitter = roof(x.fitter);
 

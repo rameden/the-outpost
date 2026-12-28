@@ -4,6 +4,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DANCE, GARLAND_OFF, cells, LOWER, LOWER_MS, MAYPOLE, MAYPOLE_MS, OFF, RETURN, WOUND, dancer, keys, liftU, place, pole, poleRows, pose, wound } from "./maypole.tsx";
 import { SPRING } from "./pack.ts";
+import { xOf } from "../bits.fixtures.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
@@ -95,7 +96,7 @@ test("four march in with the pole, raise it, dance round it with their ribbons, 
   const { lead } = place(stage)!;
   act(() => { vi.advanceTimersByTime(lead + DANCE + 3000); });
   expect(doing.dig).toHaveBeenCalledTimes(1); // (the stretch levelled as they got there)
-  const colours = [...container.querySelectorAll(".mp-ribbons rect")].map((r) => (r as SVGElement).style.fill);
+  const colours = [...container.querySelectorAll(".mp-ribbons path")].map((r) => (r as SVGElement).style.fill);
   expect(new Set(colours).size).toBe(4);
   expect(container.querySelector(".mp-garland")).not.toBeNull();
   act(() => { vi.advanceTimersByTime(WOUND - DANCE - 3000 + 400); });
@@ -115,25 +116,25 @@ test("a ribbon's squares are each drawn once, so the plaiting draws without Reac
   const { container } = render(<View stage={stage} doing={doingOf()} rand={() => 0.4} />);
   const { lead } = place(stage)!;
   for (let t = 0; t < lead + RETURN + 1000; t += 400) act(() => { vi.advanceTimersByTime(400); });
-  expect(container.querySelectorAll(".mp-ribbons rect").length).toBeGreaterThan(0);
+  expect(container.querySelectorAll(".mp-ribbons path").length).toBeGreaterThan(0);
   expect(errors.mock.calls.filter(([m]) => String(m).includes("same key"))).toEqual([]);
   errors.mockRestore();
 });
 
-test("as they go, they spread back over the stretch as many rows as levelling it cut off the highest, and on flat petals none", () => {
+test("they level the stretch a row at a time, and as they go spread back as many rows as that cut off the highest, one at a time; on flat petals none", () => {
   const bumpy = stageOf((c) => 6 + (c % 4)), go = place(bumpy)!; // (petals 6 to 9 deep: levelled to 6)
   expect(go.level).toBe(6);
   expect(go.fill).toBe(3);
   const doing = doingOf(), View = MAYPOLE.View;
   render(<View stage={bumpy} doing={doing} rand={() => 0.4} />);
   act(() => { vi.advanceTimersByTime(go.lead + OFF - 200); });
-  expect(doing.dig).toHaveBeenCalledTimes(1);
-  const [x, reach, keep] = doing.dig.mock.calls[0];
-  expect(keep).toBe(6);
+  expect(doing.dig.mock.calls.map(([, , keep]) => keep)).toEqual([8, 7, 6]);
+  const [x, reach] = doing.dig.mock.calls[0];
   expect(doing.pile).not.toHaveBeenCalled();
-  act(() => { vi.advanceTimersByTime(400); });
+  act(() => { vi.advanceTimersByTime(350); });
   expect(doing.pile).toHaveBeenCalledTimes(1);
-  expect(doing.pile).toHaveBeenCalledWith(x, reach, 3); // (over the same stretch)
+  act(() => { vi.advanceTimersByTime(600); });
+  expect(doing.pile.mock.calls).toEqual([[x, reach, 1], [x, reach, 1], [x, reach, 1]]); // (over the same stretch)
   cleanup();
   const even = doingOf(), flatStage = stageOf(flat(4));
   render(<View stage={flatStage} doing={even} rand={() => 0.4} />);
@@ -142,8 +143,34 @@ test("as they go, they spread back over the stretch as many rows as levelling it
   expect(even.pile).not.toHaveBeenCalled();
 });
 
-test("it shows nothing if the room's gone by the time it starts", () => {
-  const View = MAYPOLE.View;
-  const { container } = render(<View stage={stageOf(flat(0))} doing={doingOf()} rand={Math.random} />);
+test("it shows nothing if the room's gone by the time it starts, and ends itself at once", () => {
+  const View = MAYPOLE.View, doing = doingOf(), stage = stageOf(flat(0));
+  const { container, rerender } = render(<View stage={stage} doing={doing} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
+  rerender(<View stage={{ ...stage }} doing={doing} rand={Math.random} />);
+  expect(doing.done).toHaveBeenCalledTimes(1);
+});
+
+test("before the dance and once it's over, the four stand at four places across, none behind another", () => {
+  const View = MAYPOLE.View, stage = stageOf(flat(4)), { lead } = place(stage)!;
+  const { container } = render(<View stage={stage} doing={doingOf()} rand={() => 0.4} />);
+  const apart = () => {
+    const xs = [...container.querySelectorAll(".scene-visitor")].map(xOf).sort((a, b) => a - b);
+    return Math.min(...xs.slice(1).map((x, k) => x - xs[k]));
+  };
+  act(() => { vi.advanceTimersByTime(lead + DANCE - 100); });
+  expect(apart()).toBeGreaterThan(20);
+  act(() => { vi.advanceTimersByTime(WOUND - DANCE + 600); });
+  expect(apart()).toBeGreaterThan(20);
+});
+
+test("a ribbon is one shape, kept from step to step", () => {
+  const View = MAYPOLE.View, stage = stageOf(flat(4)), { lead } = place(stage)!;
+  const { container } = render(<View stage={stage} doing={doingOf()} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(lead + DANCE + 3000); });
+  const ribbons = () => [...container.querySelectorAll(".mp-ribbons > *")];
+  const was = new Set(ribbons()), drawn = ribbons().map((r) => r.getAttribute("d"));
+  act(() => { vi.advanceTimersByTime(80); });
+  expect(ribbons().map((r) => r.getAttribute("d"))).not.toEqual(drawn);
+  expect(ribbons().every((r) => was.has(r))).toBe(true);
 });

@@ -14,6 +14,7 @@ import { d, dyed } from "../../visitors/moves.ts";
 import { BUNNY } from "../../visitors/bunnies.ts";
 import { EAVES_ROW, POTS, SHELF_ROW } from "../../utils/greenhouse.ts";
 import { Bubble, Lob, Pixels, Visitor, placed } from "../bits.tsx";
+import { useSceneBeat } from "../clock.ts";
 import type { Activity, Stage, ViewProps } from "../scene.ts";
 import type { Look, Paint } from "../../visitors/visit.ts";
 import { BEE, DUCKLING } from "./Greenhouse.tsx";
@@ -29,6 +30,8 @@ const FALL = 14, FALL_BEATS = 4;    // the beat the panes start falling away, an
 const BURST = 20;                   // the beat the flowers burst into petals
 const CHEER = BURST + 2;            // the beat they cheer
 const END = CHEER + 6;              // the beat it's done on
+const LANDED = BURST + 3;           // the beat the petals have come down by: the heap starts then
+const HEAPS = 5;                    // beats it's heaped over, at most
 const HEAP = 3;                     // how deep the petals it leaves, over the ground it stood on (drift pixels)
 const SIDES = 3;                    // the drift columns either side of it that say how deep the ground round it is
 const LEFT = SHELF_ROW + 3;         // what's left standing once the panes have fallen: the kerb, the shelf and its pots
@@ -139,26 +142,27 @@ export function layout(t: number, p: Plan, surface: (x: number) => number): Layo
 function Blooming({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: ViewProps["doing"] }) {
   const live = useRef({ stage, doing });
   live.current = { stage, doing };
-  const [t, setT] = useState(0);
+  const t = Math.min(END, useSceneBeat(BEAT_MS));
+  // What's been done so far: the beat it's got to, the rows left standing, and the petals to put back.
+  const did = useRef({ beat: 0, left: plan.rows, back: [] as { column: number; rows: number }[], most: 0 });
   useEffect(() => {
-    let beat = 0, left = plan.rows;
-    const id = setInterval(() => {
-      beat += 1;
-      const { stage: s, doing: act } = live.current;
+    const d = did.current;
+    while (d.beat < t) { // (the clock can skip a beat)
+      const beat = ++d.beat, { stage: s, doing: act } = live.current;
       // The greenhouse comes down a few rows a beat, from the roof; at the burst, the rest of it.
       const rows = rowsAt(beat, plan);
-      if (rows < left && s.build) { left = rows; act.build(rows); }
-      // The petals it leaves: a row along all of it at a time, so each lies where it's put rather than
-      // rolling off into what's still to fill.
-      if (beat === BURST + 1) {
-        const back = petalsBack(plan, s.drift), most = Math.max(0, ...back.map((b) => b.rows));
-        for (let r = 0; r < most; r++) for (const b of back) if (b.rows > r) act.pile(b.column * PX + PX / 2, 1, 1);
+      if (rows < d.left && s.build) { d.left = rows; act.build(rows); }
+      // The petals it leaves, once those in the air are down: a row or so a beat, along all that's still
+      // that low, the lowest first, so each lies where it's put rather than rolling off into what's
+      // still to fill.
+      if (beat === LANDED) { d.back = petalsBack(plan, s.drift); d.most = Math.max(0, ...d.back.map((b) => b.rows)); }
+      if (beat >= LANDED && beat < LANDED + HEAPS) {
+        const each = Math.ceil(d.most / HEAPS), from = d.most - (beat - LANDED) * each;
+        for (let r = from - 1; r >= Math.max(0, from - each); r--) for (const b of d.back) if (b.rows > r) act.pile(b.column * PX + PX / 2, 1, 1);
       }
-      setT(beat);
-      if (beat >= END) { clearInterval(id); act.done(); }
-    }, BEAT_MS);
-    return () => clearInterval(id);
-  }, [plan]);
+      if (beat >= END) act.done();
+    }
+  }, [t, plan]);
 
   const L = layout(t, plan, stage.surface);
   const speaker = (who: Who) => L.bunnies.find((b) => b.who === who);
@@ -187,7 +191,7 @@ function Blooming({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: Vie
           </Lob>
         );
       })}
-      {t >= BURST && t < BURST + 3 && heads.flatMap((h, i) => [0, 1, 2, 3, 4].map((k) => {
+      {t >= BURST && t < LANDED && heads.flatMap((h, i) => [0, 1, 2, 3, 4].map((k) => {
         const to = h.x + (((i * 37 + k * 53) % 140) - 70);
         return (
           <Lob key={`p${i}-${k}`} from={[h.x, h.y]} to={[to, stage.surface(to)]} ms={1200} peak={18 + ((i + k) % 3) * 12}>
@@ -231,4 +235,4 @@ export const BLOOM: Activity = {
   can: (stage) => !!stage.build?.done,
   View: Bloom,
 };
-export const BEATS = { END, OPEN, PUSH, FALL, FALL_BEATS, BURST, CHEER, HEAP, LEFT };
+export const BEATS = { END, OPEN, PUSH, FALL, FALL_BEATS, BURST, LANDED, HEAPS, CHEER, HEAP, LEFT };

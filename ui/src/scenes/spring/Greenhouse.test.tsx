@@ -3,7 +3,7 @@
 // about; with less motion, nobody's there.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { GreenhouseCrew } from "./Greenhouse.tsx";
+import { GreenhouseCrew, walkOn } from "./Greenhouse.tsx";
 import { GREENHOUSE_COLUMNS, GREENHOUSE_ROWS } from "../../utils/greenhouse.ts";
 import { xOf, yOf } from "../bits.fixtures.ts";
 
@@ -42,11 +42,12 @@ test("the duckling calls out directions; the fitter stands on the row being laid
 
 test("they work in front of it from the end away from the window's middle, whichever it is", () => {
   const wide = GREENHOUSE_COLUMNS * 3, middle = 200 + wide / 2;
-  const { rerender } = render(greenhouse({ side: -1 }));
+  render(greenhouse({ side: -1 }));
   const xs = () => [...crew()].map(xOf);
   expect(Math.min(...xs())).toBeGreaterThanOrEqual(200 - 20); // from its left end in
   expect(xs().filter((x) => x < middle).length).toBeGreaterThanOrEqual(4);
-  rerender(greenhouse({ side: 1 }));
+  cleanup();
+  render(greenhouse({ side: 1 }));
   expect(Math.max(...xs())).toBeLessThanOrEqual(200 + wide + 20);
   expect(xs().filter((x) => x > middle).length).toBeGreaterThanOrEqual(4);
 });
@@ -81,4 +82,19 @@ test("with less motion nobody's about it at all, building or built", () => {
   expect(document.querySelector(".gh-life")!.children).toHaveLength(0);
   rerender(greenhouse({ still: true, built: GREENHOUSE_ROWS, building: false }));
   expect(document.querySelector(".gh-life")!.children).toHaveLength(0);
+});
+
+test("a row laid doesn't move the fitter along or turn it round, and on a row too short to walk it stays put", () => {
+  const { rerender } = render(greenhouse({ built: 4 }));
+  const fitter = () => [...crew()].sort((a, b) => yOf(b) - yOf(a))[1]; // (the bee's over it)
+  for (let built = 4; built < GREENHOUSE_ROWS - 1; built++) {
+    pass(500);
+    const was = xOf(fitter());
+    rerender(greenhouse({ built: built + 1 }));
+    expect(Math.abs(xOf(fitter()) - was), `row ${built + 1}`).toBeLessThanOrEqual(12); // (no further than the new row's end has come in)
+  }
+  expect(walkOn({ at: 30, way: 1, tick: 0 }, 1, 18, 0, 90)).toEqual({ at: 48, way: 1, tick: 1 });
+  expect(walkOn({ at: 80, way: 1, tick: 0 }, 1, 18, 0, 90)).toEqual({ at: 90, way: -1, tick: 1 });
+  expect(walkOn({ at: 80, way: 1, tick: 3 }, 3, 18, 0, 60)).toEqual({ at: 60, way: 1, tick: 3 }); // a shorter row
+  expect(walkOn({ at: 30, way: 1, tick: 0 }, 5, 18, 30, 30)).toEqual({ at: 30, way: 1, tick: 5 });
 });
