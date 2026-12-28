@@ -16,7 +16,7 @@ import { Bubble, Pixels, Visitor, placed, useLook } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
 import { PX, type Activity, type Stage, type ViewProps } from "../scene.ts";
 import { findSpot } from "../script.ts";
-import { lerp, pick, share, useCues } from "./mounds.tsx";
+import { lerp, lineAt, pick, share, useCues, type Line } from "./mounds.tsx";
 
 // ---------- The drawings ----------
 const PAINT = {
@@ -61,6 +61,7 @@ for (let r = 0; r < CROWN; r++) {
   }
 }
 for (let r = CROWN; r < TALL; r++) { PINE.put(MID - 1, r, "N"); PINE.put(MID, r, "N"); PINE.put(MID + 1, r, "n"); }
+const PINE_ROWS = PINE.rows();
 
 // The baubles (col and row of their top-left pixel; each is two by two, with a glint), in the order
 // they go on: the high ones from the ladder, the low ones from the snow.
@@ -91,7 +92,7 @@ const STAKE = ["Nn", "Nn", "Nn", "Nn"];
 const TUNICS = [{}, { T: "#3b6ea8" }, { T: "#8a4fa8" }, { T: "#c98a22" }, { T: "#2d6a8f" }] as const;
 
 // ---------- Where it goes ----------
-const SPAN = 270;    // px of clear drift it takes: the ropes' stakes either side, and the tree lying down
+const SPAN = 306;    // px of clear drift it takes: the ropes, the tree lying down, and the elf with the ladder out past them
 const SPEED = 120;   // px a second they carry it at
 const ELVES = [0, 1, 2, 3, 4] as const;
 const ROPE_ON = 60;  // px up the trunk the ropes are tied
@@ -166,6 +167,7 @@ const UNDER = [16, 48, 80];               // where the three who carry the tree 
 const PULL = [[-46, -76], [-80, -110]];   // where each rope's hauler stands as it starts, and has backed off to by the end
 const STAKE_AT = [-84, 84];               // where each rope's staked
 const STANDS = [-48, 48, -30, 30, -16];   // where each waits while the tree's dressed
+const ASIDE = -138, LOOK_AT = -110;       // where the one with the ladder waits, out past the haulers, and admires the tree from
 const BOX_AT = -40, LADDER_U = -16, ON_LADDER = 36, AT_TOP = 50;
 const baubleU = (i: number) => (BAUBLES[i].c + 1 - MID - 0.5) * PX;
 // Who hangs each bauble: the elf on the ladder the high ones, the four on the snow the low ones in turn.
@@ -189,7 +191,7 @@ export function keys(e: number, go: Pick<Place, "uExit" | "lead" | "exit">): Key
     at(back + 500, STANDS[e], 0, "stand", { face: facing(STANDS[e]) });
   };
   // In: three under the tree, one with the box and one with the ladder behind it.
-  const inAt = e < 3 ? UNDER[e] : e === 3 ? -26 : -60;
+  const inAt = e < 3 ? UNDER[e] : e === 3 ? -26 : ASIDE;
   const carry: Carry | undefined = e === 3 ? "box" : e === 4 ? "ladder" : undefined;
   at(-go.lead, go.uExit + inAt - (e < 3 ? 0 : 30), 0, "walk", { carry });
   at(0, inAt, 0, "stand", { carry });
@@ -212,7 +214,7 @@ export function keys(e: number, go: Pick<Place, "uExit" | "lead" | "exit">): Key
     at(900, BOX_AT + 10, 0, "walk");
     at(2000, STANDS[3], 0, "stand", { face: -1 });
   } else {
-    at(LADDER_AT - 600, -60, 0, "walk", { carry: "ladder" });
+    at(LADDER_AT - 1100, ASIDE, 0, "walk", { carry: "ladder" });
     at(LADDER_AT, LADDER_U, 0, "stand");
     at(LADDER_AT + 100, LADDER_U, 0, "climb");
     at(LADDER_AT + 900, LADDER_U, ON_LADDER, "stand", { face: 1 });
@@ -235,15 +237,14 @@ export function keys(e: number, go: Pick<Place, "uExit" | "lead" | "exit">): Key
     at(STAR_ON, LADDER_U, AT_TOP, "reach", { face: 1 });
     at(STAR_ON + 300, LADDER_U, AT_TOP, "climb");
     at(STAR_ON + 1300, LADDER_U, 0, "walk");
-    at(LIT - 100, -56, 0, "stand", { face: 1 });
   }
   // Lit: they cheer, then stand and look at it a while.
-  const home = e === 4 ? -56 : STANDS[e];
+  const home = e === 4 ? LOOK_AT : STANDS[e];
   at(LIT + 150 * e, home, 0, "cheer", { face: facing(home) });
   at(LIT + 1800, home, 0, "stand", { face: facing(home) });
   // Undressing it: the star back down the ladder, the lights round again, the baubles off.
   if (e === 4) {
-    at(TAKE, home, 0, "walk");
+    at(TAKE - 500, home, 0, "walk");
     at(TAKE + 400, LADDER_U, 0, "climb");
     at(STAR_OFF - 300, LADDER_U, AT_TOP, "reach", { face: 1 });
     at(STAR_OFF, LADDER_U, AT_TOP, "climb", { carry: "star" });
@@ -263,7 +264,7 @@ export function keys(e: number, go: Pick<Place, "uExit" | "lead" | "exit">): Key
     at(LADDER_OFF - 900, LADDER_U, ON_LADDER, "climb", { carry: "star" });
     at(LADDER_OFF - 100, LADDER_U, 0, "stand");
     at(LADDER_OFF, LADDER_U, 0, "walk", { carry: "ladder" });
-    at(LADDER_OFF + 600, -60, 0, "stand", { carry: "ladder", face: 1 });
+    at(LADDER_OFF + 1100, ASIDE, 0, "stand", { carry: "ladder", face: 1 });
   }
   // Down: the haulers pull their stakes and let it down on the ropes (the one on the far side comes round first).
   if (e < 2) {
@@ -283,7 +284,7 @@ export function keys(e: number, go: Pick<Place, "uExit" | "lead" | "exit">): Key
     at(UNTIE, e < 2 ? PULL[e][0] : STANDS[2], 0, "walk");
     at(OFF - 300, UNDER[e], 0, "stand", { face: -1 });
   }
-  const end = e < 3 ? UNDER[e] : e === 3 ? BOX_AT + 10 : -60;
+  const end = e < 3 ? UNDER[e] : e === 3 ? BOX_AT + 10 : ASIDE;
   at(OFF, end, 0, "walk", { carry });
   at(OFF + go.exit, go.uExit + end, 0, "walk", { carry });
   return out.sort((a, b) => a.t - b.t);
@@ -312,6 +313,22 @@ const SAYS = {
   keep: ["Five more minutes?", "Can we keep it?", "Leave it up all year!", "Same time next year?"],
 };
 
+// Every line, by when it's said, with the two that are picked each time.
+export const linesOf = (plan: { admire: string; keep: string }): Line[] => [
+  [-1400, 2, "Mind the needles!"],
+  [HAUL - 1200, 0, "On three. One, two..."],
+  ...Array.from({ length: HEAVES }, (_, k): Line => [HAUL + k * HEAVE, k % 2, k % 2 ? "Ho!" : "Heave!", 900]),
+  [UP + 300, 2, "Is it straight?"], [UP + 1600, 3, "Straight-ish."],
+  [LADDER_AT + 200, 4, "Nobody wobble the ladder."],
+  [BAUB + 600, 1, "Red goes at the front."], [BAUB + 2600, 3, "Gold's the front."],
+  [STRING, 2, "Who tangled these?"], [STRING + 1500, 3, "Not me."],
+  [STAR_ON - 900, 4, "And now... the star."],
+  [LIT + 200, 0, "Lights!"], [LIT + 2000, 2, "Ooooh."], [LIT + 4000, 1, plan.admire], [LIT + 6400, 3, plan.keep],
+  [STAR_OFF - 200, 4, "Back in the box, star."],
+  [LOWER, 0, "Gently... gently..."], [LOWER + 1900, 1, "Timber! Slowly."],
+  [OFF - 1200, 3, "Ready? Lift!"],
+];
+
 // ---------- Drawing ----------
 export function TreeScene({ stage, doing, at: go, rand }: { stage: Stage; doing: ViewProps["doing"]; at: Place; rand: () => number }) {
   const t = useSceneClock();
@@ -322,7 +339,7 @@ export function TreeScene({ stage, doing, at: go, rand }: { stage: Stage; doing:
   useCues(t, [[lead, () => doing.dig(x0, SPAN / 2, go.level)], [endAt, () => doing.done()]]);
   const [plan] = useState(() => ({
     keys: ELVES.map((e) => keys(e, go)),
-    admire: pick(rand, SAYS.admire), keep: pick(rand, SAYS.keep),
+    lines: linesOf({ admire: pick(rand, SAYS.admire), keep: pick(rand, SAYS.keep) }),
   }));
   const tau = t - lead;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
@@ -363,21 +380,7 @@ export function TreeScene({ stage, doing, at: go, rand }: { stage: Stage; doing:
   });
 
   // What's said, over whoever says it.
-  const lines: (readonly [number, number, string, number?])[] = [
-    [200, 2, "Mind the needles!"],
-    [HAUL - 900, 0, "On three. One, two..."],
-    ...Array.from({ length: HEAVES }, (_, k) => [HAUL + k * HEAVE, k % 2, k % 2 ? "Ho!" : "Heave!", 900] as const),
-    [UP + 300, 2, "Is it straight?"], [UP + 1600, 3, "Straight-ish."],
-    [LADDER_AT + 200, 4, "Nobody wobble the ladder."],
-    [BAUB + 600, 1, "Red goes at the front."], [BAUB + 2600, 3, "Gold's the front."],
-    [STRING, 2, "Who tangled these?"], [STRING + 1500, 3, "Not me."],
-    [STAR_ON - 900, 4, "And now... the star."],
-    [LIT + 200, 0, "Lights!"], [LIT + 2000, 2, "Ooooh."], [LIT + 4000, 1, plan.admire], [LIT + 6400, 3, plan.keep],
-    [STAR_OFF - 200, 4, "Back in the box, star."],
-    [LOWER, 0, "Gently... gently..."], [LOWER + 1900, 1, "Timber! Slowly."],
-    [OFF - 1200, 3, "Ready? Lift!"],
-  ];
-  const say = lines.find(([from, , , ms = 1700]) => tau >= from && tau < from + ms);
+  const say = lineAt(plan.lines, tau);
   let bubble: ReactNode = null;
   if (say) {
     const po = poses[say[1]];
@@ -396,7 +399,7 @@ export function TreeScene({ stage, doing, at: go, rand }: { stage: Stage; doing:
       {[0, 1].map((r) => (staked(r) ? <Pixels key={r} className="tree-stake" style={placed(xOf(STAKE_AT[r]) - PX, ground(STAKE_AT[r]) - 2 * PX)} rows={STAKE} paint={PAINT} /> : null))}
       {boxDown && <Pixels className="tree-box" style={placed(xOf(BOX_AT) - 3 * PX, ground(BOX_AT))} rows={BOX} paint={PAINT} />}
       <div className="tree-pine" style={{ ...placed(footX, footY), transform: `rotate(${trunk.a * dir}deg)` }}>
-        <Pixels className="tree-part tree-body" rows={PINE.rows()} paint={PAINT} />
+        <Pixels className="tree-part tree-body" rows={PINE_ROWS} paint={PAINT} />
         {BAUBLES.slice(0, on.baubles).map((b, i) => (
           <Pixels key={i} className="tree-bauble" style={{ left: (b.c - W / 2) * PX, bottom: (TALL - b.r - 2) * PX }} rows={BAUBLE[b.k]} paint={PAINT} />
         ))}

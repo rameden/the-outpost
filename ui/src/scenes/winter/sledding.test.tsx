@@ -50,3 +50,12 @@ test("it shows nothing if the slope's gone by the time it starts", () => {
   const { container } = render(<View stage={stageOf(flat(2))} doing={doingOf()} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
 });
+
+test("thrown off, the elf tumbles about its own middle", () => {
+  const View = SLEDDING.View;
+  const { container } = render(<View stage={stageOf(mound)} doing={doingOf()} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(5600 + 400); });
+  const turning = [...container.querySelectorAll<HTMLElement>(".scene-visitor, .scene-visitor *")].map((el) => el.style.transform).filter((t) => t.includes("rotate"));
+  expect(turning).toHaveLength(1);
+  expect(turning[0]).toMatch(/^translateY\(-16px\) rotate\(-?\d+deg\) translateY\(16px\)$/);   // up to its middle, 16 px over its feet
+});
