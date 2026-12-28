@@ -28,7 +28,8 @@ import { flat as clip } from "../../utils/helpers.js";
 import { fromFeedback, recordEvidence } from "../../stores/evidence.store.js";
 import { checkRulesAfter } from "./rulecheck.service.js";
 import { campFile } from "../../config/paths.js";
-import { autoRate, type Ask, type AutoCall } from "./autorate.service.js";
+import { autoRate, shownDuring, type Ask, type AutoCall } from "./autorate.service.js";
+import { feedEventsOf } from "../../stores/feed.store.js";
 import { memoryCare } from "../outposts/settings.service.js";
 import { redact } from "../../utils/redact.js";
 import { FLAG_SAYS, flagInjection, stripInvisible } from "../../utils/injection.js";
@@ -228,10 +229,25 @@ export async function autoRateUnrated(o: { preview?: boolean; leave?: readonly s
   const runs = unratedList(now).filter((r) => !leave.has(r.expedition));
   const turns = allTurns();
   // The turn before each run in its conversation, for context: a "go" or a "2" means little alone.
+  // Turns are in the order they started, so the one before may have ended after this one began (a
+  // long run, and a trigger's or a reply's run beside it): its answer wasn't there to be read yet,
+  // and set beside this one it reads as a contradiction. The feed says when it ended; one the feed
+  // no longer holds is taken as over.
+  const endedBy = (expedition: string, time: string) => {
+    const end = feedEventsOf([expedition]).find((e) => e.type === "expedition_end") as { time?: string } | undefined;
+    return !end?.time || !(Date.parse(end.time) > Date.parse(time));
+  };
   const before = (r: UnratedRun) => {
     const i = turns.findIndex((t) => t.expedition === r.expedition);
-    for (let j = i - 1; j >= 0; j--) if (turns[j].thread === r.thread && turns[j].reply) return { task: turns[j].task, reply: turns[j].reply };
+    for (let j = i - 1; j >= 0; j--) if (turns[j].thread === r.thread && turns[j].reply && endedBy(turns[j].expedition, r.time)) return { task: turns[j].task, reply: turns[j].reply };
     return undefined;
+  };
+  // What the page showed of the run besides its answer: the plan you approved, what you said while
+  // it worked, and the button under the answer (the next step it offers, nextstep.service.ts).
+  const shown = (r: UnratedRun) => {
+    const s = shownDuring(feedEventsOf([r.expedition]) as Parameters<typeof shownDuring>[0]);
+    const button = turns.find((t) => t.expedition === r.expedition)?.next?.label;
+    return { ...s, ...(button ? { button } : {}) };
   };
   const calls: (AutoCall | null)[] = new Array(runs.length).fill(null);
   let next = 0;
@@ -239,7 +255,7 @@ export async function autoRateUnrated(o: { preview?: boolean; leave?: readonly s
     while (next < runs.length) {
       const i = next++, r = runs[i];
       const project = projectOf(r.thread).id;
-      calls[i] = await autoRate({ expedition: r.expedition, task: r.task, reply: r.reply, time: r.time, agent: r.agent, ...(project !== GENERAL ? { project } : {}), before: before(r) }, o.ask);
+      calls[i] = await autoRate({ expedition: r.expedition, task: r.task, reply: r.reply, time: r.time, agent: r.agent, ...(project !== GENERAL ? { project } : {}), before: before(r), shown: shown(r) }, o.ask);
     }
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, runs.length) }, worker));
