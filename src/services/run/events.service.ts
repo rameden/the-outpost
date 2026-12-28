@@ -96,7 +96,7 @@ export type CampEventBody =
   | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string; notify?: boolean; away?: true | string; held?: { id: string; line: string }[] }
   | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" | "side" | "velocity" };
 
-export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you. browser: clicking and typing on a site (browser.tool.ts)
+export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you (and a new ticket or a comment, or a new description, on Jira: jirawrite.tool.ts). browser: clicking and typing on a site (browser.tool.ts)
 // expeditionId: which expedition an event belongs to (several can run at once). Added by emit().
 export type CampEvent = CampEventBody & { time: string; seq: number; expeditionId?: string };
 

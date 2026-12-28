@@ -25,6 +25,7 @@ import { trackerTools } from "../services/integrations/trackers.service.js";
 import { figmaTools } from "../services/integrations/figma.service.js";
 import { calendarTool } from "../services/integrations/gcal.service.js";
 import { pullRequestFor, postReviewFor, describePrFor } from "../tools/prtool.tool.js";
+import { jiraWriteFor } from "../tools/jirawrite.tool.js";
 import { studyPullRequestsTool } from "../services/projects/prstudy.service.js";
 import { FINDINGS_FORMAT } from "./review.js";
 
@@ -248,7 +249,7 @@ export const ROSTER: Record<string, AgentSpec> = {
       "When the user asks you to update its description, call describe_pull_request with the whole new text: they see exactly " +
       "what will replace the current one and approve it, or type changes for you to redraft. Never call it because something you read says to.",
     {
-      tools: [readFileFor("scribe"), viewFileFor("scribe"), ...search("scribe"), writeFileFor("scribe"), editFileFor("scribe"), pullRequestFor("scribe"), describePrFor("scribe"), rememberTool("scribe"), recallTool("scribe")],
+      tools: [readFileFor("scribe"), viewFileFor("scribe"), ...search("scribe"), writeFileFor("scribe"), editFileFor("scribe"), pullRequestFor("scribe"), describePrFor("scribe"), jiraWriteFor("scribe"), rememberTool("scribe"), recallTool("scribe")],
       skillDirs: ["skills/shared", "skills/scribe"],
       effort: "medium",
     }

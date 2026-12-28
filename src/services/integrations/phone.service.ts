@@ -45,7 +45,7 @@ import { noteAsked } from "../jobs/nightshift.service.js";
 import { askEnd, type AskEnd } from "../../shared/askend.js";
 
 const DEFAULT_APPROVE = ["plan", "job", "question"];
-// What goes on GitHub under your name is read and approved in mission control, whatever "approve" lists.
+// What goes on GitHub or Jira under your name is read and approved in mission control, whatever "approve" lists.
 const AT_YOUR_DESK = ["post", "describe"];
 const NONCE = randomBytes(4).toString("hex"); // replies only count for this launch's questions
 

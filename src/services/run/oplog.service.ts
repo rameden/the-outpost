@@ -42,7 +42,7 @@ export const OPS_DIR = campDir("ops");
 // only change something for some actions; journals() below says which, but they must be here to be wrapped at all.
 // (An MCP connector's tools aren't named here: each one that isn't known to be read-only says what
 // its calls are known by, Tool.journalAs, and every call of it is journaled. mcp.service.ts.)
-export const JOURNALED = new Set(["tickets", "calendar", "bash", "write_file", "edit_file", "post_review", "describe_pull_request", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay", "wiki_write"]);
+export const JOURNALED = new Set(["tickets", "calendar", "bash", "write_file", "edit_file", "post_review", "describe_pull_request", "jira_write", "generate_image", "browser_click", "browser_type", "browser_key", "figma_comment", "bug_report_replay", "wiki_write"]);
 // A command that only reads, or checks (tests, linters, builds, type checks), is run afresh every
 // time: its answer is the point, and an old one would be stale. What a line runs is read by the one
 // reader (command.service.ts), and what counts as a check is decided there on the command's words:
