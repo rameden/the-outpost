@@ -72,3 +72,21 @@ test("with no finished igloo it ends at once, and unmounted it stops", () => {
   expect(later.build).not.toHaveBeenCalled();
   expect(later.done).not.toHaveBeenCalled();
 });
+
+test("a note and a drip are there for the whole of their flight, though a beat's shorter", () => {
+  const { container } = render(<HOUSEWARMING.View stage={stageWith(iglooAt())} doing={doingOf()} rand={() => 0.5} />);
+  const first = (what: string) => {
+    for (let i = 0; i < BEATS.CAVE && !container.querySelector(what); i++) beats(1);
+    return container.querySelector(what)!;
+  };
+  const note = first(".hw-note");
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(container.contains(note)).toBe(true);   // 1.4 s in the air
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(container.contains(note)).toBe(false);
+  const drip = first(".hw-drip");
+  act(() => { vi.advanceTimersByTime(600); });
+  expect(container.contains(drip)).toBe(true);   // 0.7 s
+  act(() => { vi.advanceTimersByTime(600); });
+  expect(container.contains(drip)).toBe(false);
+});

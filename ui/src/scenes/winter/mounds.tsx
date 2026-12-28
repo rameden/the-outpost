@@ -19,6 +19,18 @@ export function useCues(t: number, cues: readonly (readonly [number, () => void]
   });
 }
 
+// What's said in a scene: the ms it's said at, which elf says it, the words, and how long they stay up.
+export type Line = readonly [at: number, who: number, text: string, ms?: number];
+
+// The line up at `t` (`lines` is sorted by time): the last one to have started, until its time's up or
+// the next one starts. So no line waits for the one before it, and none is cut to a flash.
+export function lineAt(lines: readonly Line[], t: number): Line | null {
+  const i = lines.findLastIndex(([at]) => t >= at);
+  if (i < 0) return null;
+  const [at, , , ms = 1700] = lines[i];
+  return t < Math.min(at + ms, lines[i + 1]?.[0] ?? Infinity) ? lines[i] : null;
+}
+
 export const columnOf = (x: number) => Math.floor(x / PX);
 export const depthAt = (stage: Stage, x: number) => stage.drift[Math.min(stage.columns - 1, Math.max(0, columnOf(x)))] ?? 0;
 

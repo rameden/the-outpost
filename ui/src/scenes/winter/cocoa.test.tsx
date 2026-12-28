@@ -4,7 +4,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doing } from "../scene.ts";
 import { COCOA } from "./cocoa.tsx";
-import { iglooAt, stageWith } from "./snow.fixtures.ts";
+import { xOf, yOf } from "../bits.fixtures.ts";
+import { domedIgloo, iglooAt, stageWith } from "./snow.fixtures.ts";
 
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("innerWidth", 1280); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -47,4 +48,12 @@ test("if the igloo goes it ends at once, and unmounted it stops", () => {
   expect(gone.container.innerHTML).toBe("");
   expect(doing.done).toHaveBeenCalledTimes(1);
   void container;
+});
+
+test("on the igloo's own roof each pair sit near enough level, and nobody's in anybody's lap", () => {
+  const { container } = render(<COCOA.View stage={stageWith(domedIgloo())} doing={doingOf()} rand={() => 0.5} />);
+  const seats = [...container.querySelectorAll(".scene-visitor")].map((el) => ({ x: xOf(el), y: yOf(el) })).sort((a, b) => a.x - b.x);
+  expect(seats).toHaveLength(4);
+  for (const [a, b] of [[0, 1], [2, 3]]) expect(Math.abs(seats[a].y - seats[b].y)).toBeLessThanOrEqual(6);   // two drift pixels
+  for (let i = 1; i < 4; i++) expect(seats[i].x - seats[i - 1].x).toBeGreaterThanOrEqual(27);
 });

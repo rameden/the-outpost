@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bubble, Visitor, Lob, Pixels, placed } from "../bits.tsx";
 import { useSceneBeat } from "../clock.ts";
 import { ELF } from "../../visitors/elves.ts";
-import { FLAG_COLUMN, IGLOO_COLUMNS, PIPE_COLUMN, WINDOWS, roofRow, workRun } from "../../utils/igloo.ts";
+import { FLAG_COLUMN, IGLOO_COLUMNS, PIPE_COLUMN, WINDOWS, roofRow, walkOn, workRun, type Walk } from "../../utils/igloo.ts";
 import type { Paint } from "../../visitors/visit.ts";
 
 const PX = 3;
@@ -27,6 +27,7 @@ const PAINT = { ...ELF.paint, N: "#7a4a22", Y: "#ffd84a" };
 const PEEK_MS = [1_800, 4_200] as const; // from one elf at a window coming or going to the next
 
 const TICK_MS = 500; // the crew's beat: a block moves on from each of them every other beat
+const PAT = 18; // how far the one patting the roof gets each beat (px)
 const CHEER_MS = 5_000; // how long they cheer when it's done
 const HAND = 20; // how far up an elf a block is held (px above its feet)
 const LADDER_MAX = 36 * PX; // the ladder reaches this far up, no more
@@ -138,10 +139,17 @@ function Crew({ left, bottom, top, built, rows, side, ground, surface, tick, che
   const middle = (from + to) / 2;
   x.catcher = to < from ? middle : side < 0 ? from : to;
   const start = to < from ? middle : x.catcher + into * 30, far = to < from ? middle : side < 0 ? to : from;
-  const length = Math.max(0, (far - start) * into);
-  const turn = length > 0 ? (tick * 18) % (2 * length) : 0, out = turn < length;
-  x.patter = start + into * (out ? turn : 2 * length - turn);
-  faces.patter = (out ? into : -into) as -1 | 1;
+  // (Where it's got to is kept, not worked out from the beat: the ring's another length once a row's
+  // laid, and it carries on from where it was, held to the new ring's ends.)
+  const end = (far - start) * into > 0 ? far : start;
+  const [walk, setWalk] = useState<Walk & { tick: number }>({ x: start, way: into, tick });
+  let on: Walk = walk;
+  if (tick !== walk.tick) {
+    for (let k = walk.tick; k < tick; k++) on = walkOn(on, PAT, start, end);
+    setWalk({ ...on, tick });
+  }
+  x.patter = walkOn(on, 0, start, end).x;
+  faces.patter = on.way;
   y.catcher = roof(x.catcher);
   y.patter = roof(x.patter);
 

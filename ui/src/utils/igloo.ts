@@ -104,6 +104,18 @@ export function rowSpan(row: number): { from: number; to: number } {
   return from < 0 ? { from: 0, to: W - 1 } : { from, to };
 }
 
+// Someone walking up and down along a ring: where they've got to (px), and which way they're going.
+export interface Walk { x: number; way: -1 | 1 }
+
+// The walk `step` px further on, between two ends that may have moved since: brought inside them first,
+// and turned back at whichever it comes to.
+export function walkOn({ x, way }: Walk, step: number, a: number, b: number): Walk {
+  const lo = Math.min(a, b), hi = Math.max(a, b), inside = (at: number) => Math.min(hi, Math.max(lo, at));
+  const to = inside(x) + way * step;
+  if (step > 0 && hi > lo && (to >= hi || to <= lo)) return { x: inside(to >= hi ? 2 * hi - to : 2 * lo - to), way: to >= hi ? -1 : 1 };
+  return { x: inside(to), way };
+}
+
 // How many rows up from its foot its top is at `column` (0 to IGLOO_COLUMNS - 1), with `built` rows
 // of it standing: where an elf on it stands. 0 where there's nothing.
 export function roofRow(built: number, column: number): number {
