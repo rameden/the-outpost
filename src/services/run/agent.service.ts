@@ -54,7 +54,7 @@ import { NOTES_MAX, leftOutBlock, projectNotesBlock, projectRememberFor, project
 import { keeper } from "../memory/keeping.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
-import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, HELD_WHY, isConfidential, sharedHeld, sharedHeldFrom, webAccess, withNotes, type NotesHeld } from "./webaccess.service.js";
+import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, HELD_OVER, HELD_WHY, isConfidential, sharedHeld, sharedHeldFrom, webAccess, withNotes, type NotesHeld } from "./webaccess.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
@@ -701,8 +701,8 @@ export async function runAgent(
     toldHeld.add(name);
     const lacks = opts.plain ? "the note about you" : "its memory, the note about you and the wiki", back = opts.plain ? "it" : "them";
     notice(otherModel(m)
-      ? `${spec.name} is on ${name}, which isn't approved for confidential work, so while a project here is confidential it works without ${lacks}. To give ${back} back, approve ${name} for confidential projects (Settings → Models) or put ${spec.name} on a Claude model.`
-      : `${spec.name} is on ${name}'s CLI, which can't be approved for confidential work, so while a project here is confidential it works without ${lacks}. To give ${back} back, put ${spec.name} on a Claude model or on a provider you've approved.`);
+      ? `${spec.name} is on ${name}, which isn't approved for confidential work, so while ${HELD_OVER()} it works without ${lacks}. To give ${back} back, approve ${name} for confidential projects (Settings → Models) or put ${spec.name} on a Claude model.`
+      : `${spec.name} is on ${name}'s CLI, which can't be approved for confidential work, so while ${HELD_OVER()} it works without ${lacks}. To give ${back} back, put ${spec.name} on a Claude model or on a provider you've approved.`);
   };
   let router: TaskRouter | null = null;
   const pinnedChecks = new Verification(); // a pinned model's run: whether it checked its own work (Auto's router keeps its own)
@@ -1080,7 +1080,7 @@ export async function runAgent(
     const heldHere = router ? null : heldFrom(model);
     if (heldHere && notesGiven) {
       throw new Error(`${spec.name} is set to run on ${heldHere}, but this work was begun on a model that has ${opts.plain ? "the note about you" : `${spec.name}'s memory, the note about you and the wiki`}, and what it has done so far may hold them. ` +
-        `While a project here is confidential, they aren't sent to ${heldHere}. ` +
+        `While ${HELD_OVER()}, they aren't sent to ${heldHere}. ` +
         (other ? `Approve ${heldHere} for confidential projects (Settings → Models), or put ${spec.name} back on a Claude model to carry this on.` : `Put ${spec.name} back on a Claude model, or on a provider you've approved, to carry this on.`));
     }
     // ---------- Through a CLI: Claude Code on your subscription, or a runner ----------
