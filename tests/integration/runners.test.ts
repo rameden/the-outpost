@@ -151,7 +151,7 @@ test("a confidential project is never sent to a runner", async () => {
 });
 
 test("while a project is confidential, a crew member on a runner works without the notes kept across projects", async () => {
-  const { addProject, removeProject } = await import("../../src/services/projects/conversations.service.ts");
+  const { addProject, removeProject, updateProject } = await import("../../src/services/projects/conversations.service.ts");
   setRunnerSettings("copilot", { on: true });
   setAgentSettings("scout", { model: "copilot:default" });
   writeFileSync("camp/about-you.md", "- 2026-12-01 ABOUTMARK likes the answer first\n");
@@ -168,7 +168,7 @@ test("while a project is confidential, a crew member on a runner works without t
     const told = events.filter((e) => e.type === "notice" && /works without/.test(e.text));
     assert.equal(told.length, 1);
     assert.match(told[0].text, /is on GitHub Copilot's CLI, which can't be approved for confidential work/);
-  } finally { removeProject(secret.id); }
+  } finally { updateProject(secret.id, { settings: {} }); removeProject(secret.id); } // (deleted while it's confidential, it would go on holding them)
   // With no confidential project the same run reads it, as before.
   events.length = 0;
   fake({ steps });

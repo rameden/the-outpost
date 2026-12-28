@@ -64,6 +64,9 @@ const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
 type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string; done?: string | false; doneBy?: DoneBy }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from; done: when it was marked done (false: you took the mark off, so its ticket closing doesn't put it back); doneBy: who marked it
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta>; defaultProject?: string }; // defaultProject: where a chat from Today starts, unless you pick another
+// (heldFor: the confidential projects you've deleted, by id. What was learned in one stays in the notes kept
+// across projects, so they're held as if it were still here: webaccess.service.ts, strictestWith.)
+type Kept = Saved & { heldFor?: string[] };
 
 // Who marked a conversation done: you, or its ticket closing (donechats.service.ts).
 export type DoneBy = "you" | "ticket";
@@ -128,6 +131,8 @@ function load(): Saved {
   if (!projects.some((p) => p.id === GENERAL)) projects.unshift({ id: GENERAL, name: "General" });
   const saved: Saved = { projects, seenLinks: Array.isArray(s.seenLinks) ? s.seenLinks : [], meta: s.meta && typeof s.meta === "object" ? s.meta : {},
     ...(typeof s.defaultProject === "string" && s.defaultProject ? { defaultProject: s.defaultProject } : {}) };
+  const heldFor = Array.isArray((s as Kept).heldFor) ? (s as Kept).heldFor!.filter((id) => typeof id === "string" && id && !projects.some((p) => p.id === id)) : [];
+  if (heldFor.length) (saved as Kept).heldFor = heldFor;
   conversationsCache = { stamp, s: saved };
   return saved;
 }
@@ -399,13 +404,19 @@ export function orderProjects(ids: unknown): boolean {
 export function removeProject(id: string): boolean {
   return changingFile(CONVERSATIONS_PATH, () => {
     const s = load();
-    if (id === GENERAL || !s.projects.some((p) => p.id === id)) return false;
+    const gone = s.projects.find((p) => p.id === id);
+    if (id === GENERAL || !gone) return false;
     s.projects = s.projects.filter((p) => p.id !== id);
     if (s.defaultProject === id) delete s.defaultProject;
+    // A confidential one is remembered: the notes kept across projects still hold what was learned in it.
+    if (webSetting(gone.settings?.web)) (s as Kept).heldFor = [...new Set([...((s as Kept).heldFor ?? []), id])].slice(-MAX_HELD_FOR);
     save(s);
     return true;
   });
 }
+const MAX_HELD_FOR = 200;
+// The confidential projects you've deleted, by id, oldest first. None of them names a project any more.
+export const deletedConfidential = (): string[] => (load() as Kept).heldFor ?? [];
 
 // The project a chat from Today starts in until you pick another (none: outside any project).
 // General isn't one: a chat outside every project is what no default already means.

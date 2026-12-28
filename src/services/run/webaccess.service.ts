@@ -15,7 +15,7 @@
 // and an unattended run that nothing says who started counts as a trigger's.
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { getProject, history } from "../projects/conversations.service.js";
+import { deletedConfidential, getProject, history } from "../projects/conversations.service.js";
 import { providerApproved } from "../outposts/settings.service.js";
 import { currentProjectId, currentStarter, inRun, maybeUnattended } from "./context.service.js";
 import { crewRefusalAt, crewRoute, isLoopback, isLocalPage, type CrewRoute } from "../browser/address.service.js";
@@ -37,10 +37,12 @@ export const webOff = () => webAccess() === "off";
 export const isConfidential = (web: WebAccess | undefined) => web === "careful" || web === "off";
 // The project to go by for text that holds notes kept across projects (a crew member's memory, the
 // note about you): a line in them doesn't say which project it was learned in, so while any project is
-// confidential they're held as its own are.
+// confidential they're held as its own are. A confidential project you deleted counts too: the notes
+// keep what was learned in it. (Its id names no project now, which reads as Off: webAccessOf.)
+const confidentialHere = (): string | undefined => history().projects.find((p) => isConfidential(webAccessOf(p.id)))?.id;
 export function strictestWith(project: string | undefined): string | undefined {
   if (isConfidential(webAccessOf(project))) return project;
-  return history().projects.find((p) => isConfidential(webAccessOf(p.id)))?.id ?? project;
+  return confidentialHere() ?? deletedConfidential()[0] ?? project;
 }
 
 // ---------- Notes kept across projects ----------
@@ -71,7 +73,9 @@ export const notesHeldFrom = (): string | null => notesOf.getStore()?.from ?? nu
 export const noteSpilled = (name: string): void => { const run = notesOf.getStore(); if (run) (run.spilled ??= new Set()).add(name); };
 export const spilledHere = (name: string): boolean => !!notesOf.getStore()?.spilled?.has(name);
 // Why, in the words a crew member is told it in. One sentence, so a tool's refusal can end with it.
-export const HELD_WHY = (name: string) => `a project here is confidential, and ${name} isn't approved for confidential work`;
+// (HELD_OVER: what holds them. With no confidential project here it's one you deleted.)
+export const HELD_OVER = () => (confidentialHere() ? "a project here is confidential" : "notes from a confidential project you deleted are kept");
+export const HELD_WHY = (name: string) => `${HELD_OVER()}, and ${name} isn't approved for confidential work`;
 
 // Every tool that can reach past this machine, and what Off does to it. A tool that isn't here
 // reaches nothing (webaccess.service.test.ts holds the crew's whole kit to that).
