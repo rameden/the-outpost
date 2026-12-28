@@ -8,6 +8,7 @@ import { enterSandbox } from "../helpers/sandbox.ts";
 enterSandbox("autorate-int");
 
 const { recordTurn } = await import("../../src/stores/threads.store.ts");
+const { saveToFeed } = await import("../../src/stores/feed.store.ts");
 const fb = await import("../../src/services/memory/feedback.service.ts");
 const { rl } = await import("../../src/tools/tools.tool.ts");
 after(() => rl.close()); // (the terminal prompt that comes with the camp would keep this process open)
@@ -64,6 +65,32 @@ test("runs unticked in the preview are left for you", async () => {
   assert.deepEqual(r.rated.map((x) => x.expedition), ["keep-1"]);
   assert.equal(fb.feedbackFor("keep-2"), undefined);
   assert.ok(fb.unratedList().some((x) => x.expedition === "keep-2"));
+});
+
+test("the review sees the plan you approved and the button under the answer, and not a turn that ended later", async () => {
+  // A long run that started first and ended after the one being rated: its answer wasn't there yet.
+  turn("long", body("All five fixes are committed."), "side-by-side", "Fix 1 to 5");
+  saveToFeed({ type: "expedition_end", id: "long", status: "done", text: "", time: new Date(Date.now() + 3_600_000).toISOString() } as any);
+  recordTurn({ thread: "side-by-side", expedition: "beside", agent: "quartermaster", direct: false, task: "New feedback on the pull request",
+    reply: body("Nothing is changed yet: the fix run is still working. Press **Add the retry**."), status: "done",
+    next: { id: "n1", who: "artificer", brief: "Add the retry.", label: "Add the retry" } });
+  for (const e of [
+    { type: "ask", id: "card", kind: "plan", title: "Plan", body: "\"Done\" here means the retry is added and tested." },
+    { type: "answered", id: "card", answer: "", why: "you" },
+    { type: "steer", id: "beside", text: "Nothing gets pushed." },
+  ]) saveToFeed({ ...e, expeditionId: "beside", time: new Date().toISOString() } as any);
+  // A turn that had ended is still the context for the next one.
+  turn("after", body("Still nothing pushed."), "side-by-side", "and now?");
+  saveToFeed({ type: "expedition_end", id: "beside", status: "done", text: "", time: new Date(Date.now() - 1000).toISOString() } as any);
+
+  await fb.autoRateUnrated({ preview: true, ask, leave: ["keep-2"] });
+  const beside = prompts.find((p) => p.includes("## The answer to rate\nNothing is changed yet"))!;
+  const rated = beside.slice(beside.indexOf("## The request"));
+  assert.doesNotMatch(beside, /All five fixes are committed/);
+  assert.match(rated, /The plan it put to the user, which they approved:\n"Done" here means the retry is added and tested\./);
+  assert.match(rated, /The user said along the way:\n- Nothing gets pushed\./);
+  assert.match(rated, /The page shows a button, "Add the retry"/);
+  assert.match(prompts.find((p) => p.includes("Still nothing pushed"))!, /Asked: New feedback on the pull request/);
 });
 
 test("a thumb given by hand isn't marked as Auto-rate's", () => {
