@@ -71,7 +71,7 @@ import { backInSlot, leaveSlot } from "./questslots.service.js";
 import { makeOfferNextStep, redirectStep, type NextStep } from "./nextstep.service.js";
 import { branchesLeft, endsAsking, nextMove, placesLeft, type LeftAt } from "./nextmove.service.js";
 import { makeOfferChoices } from "./choices.service.js";
-import { panelBriefOf, panelMembers, runPanel, type Panel } from "./panel.service.js";
+import { PANEL_READER, panelBriefOf, panelMembers, runPanel, type Panel } from "./panel.service.js";
 import { zeroUsage } from "../../utils/usage.js";
 import { warmLinked } from "../code/repomap.service.js";
 import { stopLspServersFor } from "../code/lsp.service.js";
@@ -528,10 +528,11 @@ function makeStartProject(exp: Expedition): Tool {
 // journal say it made are in the folder it works in (questtrees.service.ts, "Sent again").
 // seat: its place on a panel, when it is a panel's (panel.service.ts): said on its dispatch, so two
 // quests of one crew member on different models can be told apart.
+// told: what it is told beside its brief, when whoever sent it has more than the brief to give (a panel's seat: the conversation so far).
 // landing: told how it came back once its own work and checks are over, before any of it is brought
 // into the folder (dispatch puts that on the plan's board, so a break while it lands is on record).
 // work (in what comes back): where its work is now, and how its checks ended (planboard.service.ts).
-async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: Sender, carried: Carried = {}, o: { seat?: number; landing?: (work: StepWork, text: string) => void; stands?: (work: StepWork) => StepWork } = {}): Promise<{ result: AgentResult; checks: string; text: string; kept?: string; work: StepWork } | null> {
+async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: Sender, carried: Carried = {}, o: { seat?: number; told?: string; landing?: (work: StepWork, text: string) => void; stands?: (work: StepWork) => StepWork } = {}): Promise<{ result: AgentResult; checks: string; text: string; kept?: string; work: StepWork } | null> {
   const depth = sender ? currentDepth() + 1 : 1;
   const spec = sender ? leafOf(asked) : withHelpers(exp, asked);
   const lead = sender ? { who: sender.name, emoji: sender.emoji, depth: depth - 1, questId: sender.questId } : { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0 };
@@ -821,7 +822,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         !sender && !!exp.carrying);
       await withQuest(questId, () => withQuestFolders(view, claims, async () => {
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
-        extraSystem = [trees.length ? treeBrief(trees, backIn) : "", ...notBack, setup].filter(Boolean).join("\n\n") || undefined;
+        extraSystem = [trees.length ? treeBrief(trees, backIn) : "", ...notBack, setup, o.told].filter(Boolean).join("\n\n") || undefined;
       }), false, depth);
       let back: Awaited<ReturnType<typeof go>>;
       try {
@@ -1241,7 +1242,9 @@ export async function runExpedition(
       try {
         // A panel has no turn of his to plan in: everyone on it goes out at once, and his one turn compares what they bring back.
         result = panel ? await runPanel(exp, panel.seats, panel.brief, sendQuest, { lead: { ...cost, ...(forRun ? { forRun } : {}) }, source: opts.source ?? (opts.job ? "job" : "user"),
-          extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined })
+          extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined,
+          // Nobody writes a seat's brief, so the conversation it continues goes with it, put down to whoever said what.
+          soFar: thread ? threadFor(opts.replyTo, opts.stillRunning, PANEL_READER)?.history : undefined })
           : carried && "status" in carried ? carried : await runAgent(buildQuartermaster(exp, cost, forRun), task, {
           source: opts.source ?? (opts.job ? "job" : "user"),
           extraSystem:
