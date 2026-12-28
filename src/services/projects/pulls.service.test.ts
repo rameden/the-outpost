@@ -165,6 +165,38 @@ test("the files a draft lists keep their names, accents, quotes and renames incl
   ]);
 });
 
+test("a draft counts what the branch has since it left the remote's default branch, not since a local main that fell behind", async () => {
+  const sh = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "outpost-pulls-base-")));
+  const remote = join(root, "remote.git"), theirs = join(root, "theirs"), mine = join(root, "mine"), tree = join(root, "tree");
+  sh(root, "init", "-q", "--bare", "-b", "main", remote);
+  sh(root, "clone", "-q", remote, theirs);
+  sh(theirs, "commit", "-q", "--allow-empty", "-m", "first");
+  sh(theirs, "push", "-q", "origin", "HEAD:main");
+  sh(root, "clone", "-q", remote, mine);
+  // The remote's main moves on by three commits; here they're fetched, and local main stays where it was.
+  for (const n of ["a", "b", "c"]) { appendFileSync(join(theirs, `${n}.txt`), n); sh(theirs, "add", "."); sh(theirs, "commit", "-q", "-m", `theirs ${n}`); }
+  sh(theirs, "push", "-q", "origin", "HEAD:main");
+  sh(mine, "fetch", "-q");
+  const stale = sh(mine, "rev-parse", "main");
+  assert.notEqual(stale, sh(mine, "rev-parse", "origin/main"));
+  // The work: one commit, on a branch that sits on the remote's main. The run's record says it started at local main.
+  sh(mine, "worktree", "add", "-q", "-b", "work", tree, "origin/main");
+  appendFileSync(join(tree, "work.txt"), "work"); sh(tree, "add", "."); sh(tree, "commit", "-q", "-m", "the work");
+  const at = addLink(mine, "write");
+
+  assert.equal(await P.forkPoint(tree), sh(mine, "rev-parse", "origin/main"));
+  const draft = await P.draftPullRequest({ link: at.name, path: tree }, { base: stale });
+  assert.match(draft.body, /<summary>1 file changed, \+1 −0<\/summary>/);
+  assert.match(draft.body, /`work\.txt`/);
+  assert.doesNotMatch(draft.body, /a\.txt|commits<\/summary>/);
+
+  // With no remote branch to measure from, the commit the run started from still stands.
+  sh(mine, "remote", "remove", "origin");
+  assert.equal(await P.forkPoint(tree), "");
+  assert.match((await P.draftPullRequest({ link: at.name, path: tree }, { base: stale })).body, /<summary>4 files changed/);
+});
+
 // ---------- A pull request with more said on it than comes with the list ----------
 const talk = (login: string, createdAt: string, body: string, authorAssociation = "NONE") => ({ author: { login, __typename: "User" }, authorAssociation, createdAt, body });
 const cursor = (startCursor: string | null) => ({ hasPreviousPage: !!startCursor, startCursor });
