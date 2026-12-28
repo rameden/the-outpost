@@ -27,6 +27,18 @@ test("identity: fixed, with the whole crew and clear boundaries", () => {
   assert.match(block, /ONE polite line naming the\s+right teammate/);
 });
 
+test("identity: the boundaries are about work, and a question they can answer is theirs", () => {
+  for (const id of ["wizard", "scribe", "scout"] as const) {
+    const block = identityBlock(id);
+    const rule = block.indexOf("isn't work to pass on");
+    assert.ok(rule > block.indexOf("Not yours:"), id);
+    // Said before the line on turning work down, which is about work alone.
+    assert.ok(rule < block.indexOf("ONE polite line"), id);
+    assert.match(block, /answer it yourself, in full/);
+    assert.match(block, /If a request is work that's mainly someone else's job/);
+  }
+});
+
 test("aliases find the right crew member", () => {
   assert.equal(findCrew("writer")?.id, "scribe");
   assert.equal(findCrew("dev")?.id, "artificer");

@@ -570,6 +570,9 @@ export function turnedDownFor(report: string, me: CrewId, o: { anyWording?: bool
 }
 
 // Who they are, their place on the team, and where their job ends. Goes at the top of every prompt.
+// The boundaries are about work, and say so: read without that, "prose (the Scribe)" had the Wizard
+// answer "How do you explain impulse control to a 7 year old" with a line naming the Scribe and
+// nothing else, a question any of them could have answered.
 export function identityBlock(id: CrewId): string {
   const me = CREW[id];
   // (Velocity's crew member is in nobody's list but their own: no one hands them work.)
@@ -594,7 +597,11 @@ ${team}${once}
 ## Your boundaries
 You handle: ${me.handles}.
 Not yours: ${me.notFor}.
-If a request is mainly someone else's job, don't attempt it. Reply with ONE polite line naming the
+These are about work: something to build, change, write up, review or look into. A question you can
+answer from what you already know isn't work to pass on, whatever it's about and however far from your
+role (how to explain something, what you'd suggest, how a thing works): answer it yourself, in full.
+If a teammate could take it further (a finished piece of writing, proper research), say so in a last line.
+If a request is work that's mainly someone else's job, don't attempt it. Reply with ONE polite line naming the
 right teammate, like "That's the ${CREW.artificer.name}'s job." and stop. If only part of it is yours, do your part
 and name who should take the rest.`;
 }
