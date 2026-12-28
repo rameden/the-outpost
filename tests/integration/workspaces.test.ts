@@ -419,8 +419,8 @@ test("a reply whose worktree was removed gets it made again from its branch, nev
   git(w.path, "commit", "-qam", "branch work");
   // Still there: nothing changes.
   const same = { [link.name]: w };
-  assert.deepEqual(await repos.restoreWorkspaces(same), { workspaces: same, notes: [] });
-  assert.deepEqual(await repos.restoreWorkspaces(undefined), { workspaces: undefined, notes: [] });
+  assert.deepEqual(await repos.restoreWorkspaces(same), { workspaces: same, notes: [], back: [] });
+  assert.deepEqual(await repos.restoreWorkspaces(undefined), { workspaces: undefined, notes: [], back: [] });
 
   // Removed by hand (git still lists it until pruned): made again where it was, as a new one, so its setup runs.
   rmSync(w.path, { recursive: true, force: true });
@@ -428,6 +428,7 @@ test("a reply whose worktree was removed gets it made again from its branch, nev
   assert.deepEqual(again.workspaces?.[link.name], { ...w, created: true, ready: false });
   assert.equal(readFileSync(join(w.path, "app.txt"), "utf8"), "on the branch\n", "the branch's work is back");
   assert.match(again.notes[0], /made again from branch restore-me/);
+  assert.deepEqual(again.back, [], "it still has a worktree");
 
   // The branch is checked out in another worktree now: the work goes on there.
   git(repo, "worktree", "remove", "--force", w.path);
@@ -442,12 +443,34 @@ test("a reply whose worktree was removed gets it made again from its branch, nev
   const onMain = await repos.restoreWorkspaces({ [link.name]: { ...w, branch: "main" } });
   assert.deepEqual(onMain.workspaces, {});
   assert.match(onMain.notes[0], /linked checkout is on that branch now/);
+  assert.deepEqual(onMain.back, [link.name]);
 
   // The branch is gone too: the checkout, and the note says which branch it's on.
   git(repo, "branch", "-D", "restore-me");
   const gone = await repos.restoreWorkspaces({ [link.name]: w });
   assert.deepEqual(gone.workspaces, {});
   assert.match(gone.notes[0], /its branch is gone too.*on branch main: the work on restore-me isn't in these files/);
+  assert.deepEqual(gone.back, [link.name]);
+});
+
+test("a worktree that's gone for good is said once: the next reply is in the linked checkout, with nothing to say", async () => {
+  // As on an outpost whose camp/ came from another machine: the path was never on this one, and the branch isn't here.
+  const lost = { link: link.name, path: "/Users/someone/elsewhere/app-camp/MP-1-gone", branch: "MP-1-gone" };
+  const turn = { thread: "said-once", agent: "quartermaster", direct: false, task: "t", reply: "ok", status: "done" };
+  recordTurn({ ...turn, expedition: "said-1", workspaces: { [link.name]: lost } });
+  const first = await repos.restoreWorkspaces(threadFor("said-1")!.workspaces);
+  assert.equal(first.notes.length, 1);
+  assert.deepEqual(first.back, [link.name]);
+  // The run that found it gone keeps that on its turn, as runExpedition and runDirect do.
+  recordTurn({ ...turn, expedition: "said-2", back: first.back });
+  assert.equal(threadFor("said-2")!.workspaces, undefined, "the older turn's worktree isn't taken up again");
+  assert.deepEqual(await repos.restoreWorkspaces(threadFor("said-2")!.workspaces), { workspaces: undefined, notes: [], back: [] });
+  // A reply to the run before it still sees what that run worked in.
+  assert.equal(threadFor("said-1")!.workspaces?.[link.name].branch, "MP-1-gone");
+  // A worktree picked for the folder later on is worked in from then.
+  const picked = { link: link.name, path: "/somewhere/else", branch: "camp/new" };
+  recordTurn({ ...turn, expedition: "said-3", workspaces: { [link.name]: picked } });
+  assert.deepEqual(threadFor("said-3")!.workspaces, { [link.name]: picked });
 });
 const samePathish = (a: string, b: string) => realpathSync.native(a) === realpathSync.native(b);
 

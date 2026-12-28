@@ -1177,12 +1177,12 @@ export async function runExpedition(
   const where = placeOf(opts);
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
   // One that was removed since is made again first (or the run is told where it works instead).
-  const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(opts.workspaces ?? thread?.workspaces, where.scope));
+  const { workspaces, notes: restored, back } = await restoreWorkspaces(stillHere(opts.workspaces ?? thread?.workspaces, where.scope));
   // A panel: the seats whose member is on the roster now, and the brief they all get (on a Resume, the
   // one it was first sent with). Both are kept on the run's turn, which is where its Resume reads them back.
   const panel = opts.panel && { seats: opts.panel.seats.filter((s) => ROSTER[s.name]), brief: opts.panel.brief ?? panelBriefOf(task), notes: opts.panel.notes ?? [],
     gone: [...new Set(opts.panel.seats.filter((s) => !ROSTER[s.name]).map((s) => s.name))] };
-  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(panel ? { panel: { seats: panel.seats, brief: panel.brief } } : {}), ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}), ...(opts.nextStep ? { carriedOut: opts.nextStep.id } : {}) };
+  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(panel ? { panel: { seats: panel.seats, brief: panel.brief } } : {}), ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(back.length ? { back } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}), ...(opts.nextStep ? { carriedOut: opts.nextStep.id } : {}) };
   exp.thread = turn.thread;
   exp.id = id;
   // Picked up from a run that left a plan standing (it broke off, or you stopped it and this is its
@@ -1212,7 +1212,7 @@ export async function runExpedition(
   exp.shown = shown;
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
     ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}), ...(opts.by ? { by: opts.by } : {}), ...(panel ? { panel: panelMembers(panel.seats) } : {}) });
-  for (const text of [...restored, ...found]) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `${text}` });
+  for (const text of [...restored, ...found]) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: id, text: `${text}` });
   for (const text of panel?.notes ?? []) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: id, text });
   if (panel?.gone.length) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: id, text: `No longer on the roster, so not on the panel: ${panel.gone.join(", ")}.` });
   if (kept) recordTurn({ ...turn, reply: "", status: "running" });
@@ -1598,10 +1598,10 @@ export async function runDirect(
   const thread = threadFor(replyTo, more.stillRunning, more.aside ? spec.id : undefined);
   const where = placeOf(more);
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
-  const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(more.workspaces ?? thread?.workspaces, where.scope));
-  const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
+  const { workspaces, notes: restored, back } = await restoreWorkspaces(stillHere(more.workspaces ?? thread?.workspaces, where.scope));
+  const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(back.length ? { back } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread, ...(more.by ? { by: more.by } : {}) });
-  for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, text: `${text}` });
+  for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, expeditionId: id, text: `${text}` });
   if (more.carriedOut) Object.assign(turn, { carriedOut: more.carriedOut });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();
