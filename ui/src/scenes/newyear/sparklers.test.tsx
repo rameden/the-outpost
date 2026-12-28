@@ -4,6 +4,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SPARKLERS, dotsOf, wordOf } from "./sparklers.tsx";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
+import { yOf } from "../bits.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -40,4 +41,33 @@ test.each([[0, "Fizzled. Like last year."], [0.4, "Beard. Beard. BEARD."], [0.9,
   expect(SPARKLERS.ms).toBeGreaterThanOrEqual(15_000);
   unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test("a spark that's faded is taken away, so they don't pile up", () => {
+  const View = SPARKLERS.View;
+  const { container } = render(<View stage={stageOf(flat(6))} doing={doingOf()} rand={() => 0.4} />);
+  let most = 0;
+  for (let ms = 0; ms < 9000; ms += 100) {
+    act(() => { vi.advanceTimersByTime(100); });
+    most = Math.max(most, container.querySelectorAll(".spk-dot").length);
+  }
+  expect(most).toBeGreaterThan(20);
+  expect(most).toBeLessThanOrEqual(2650 / 50); // one's lit every 50 ms and lasts 2.65 seconds
+});
+
+test("confetti coming down under the dwarf lifts it, and leaves the writing where it was", () => {
+  const View = SPARKLERS.View, doing = doingOf();
+  const { container, rerender } = render(<View stage={stageOf(flat(6))} doing={doing} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(2500); });
+  const y = (sel: string) => yOf(container.querySelector(sel)!), feet = y(".scene-visitor"), dot = y(".spk-dot");
+  rerender(<View stage={stageOf(flat(8))} doing={doing} rand={() => 0.4} />);
+  expect(y(".scene-visitor")).toBe(feet + 6);
+  expect(y(".spk-dot")).toBe(dot);
+});
+
+test("if its place has gone by the time it starts, it's over at once", () => {
+  const doing = doingOf(), View = SPARKLERS.View;
+  const { container } = render(<View stage={stageOf(flat(6), () => true)} doing={doing} rand={() => 0.4} />);
+  expect(container.innerHTML).toBe("");
+  expect(doing.done).toHaveBeenCalledTimes(1);
 });

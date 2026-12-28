@@ -1,6 +1,8 @@
 // The fireworks finale: when it can happen, that the stage comes down to nothing in chunks with confetti
 // piled where it falls, that the fuse fizzles before the rocket goes, and that it stops its clock when
 // it's taken off the page.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Doing, Stage } from "../scene.ts";
@@ -126,4 +128,28 @@ test("cut short, it leaves the stage as damaged as it is, and its clock stops", 
   expect(rows.length).toBe(was);
   expect(done).not.toHaveBeenCalled();
   expect(stage.build?.built).toBeGreaterThan(0);
+});
+
+test.each([["with the window clear", () => true], ["with the Composer over where they'd stand", (i: number) => i < 150 || i > 230]])("they never stand in a heap, %s", (_, clear) => {
+  const stage = stand();
+  stage.clear = stage.clear.map((_, i) => clear(i));
+  const { container } = render(<div className="scene-play"><FINALE.View stage={stage} doing={doings(stage).doing} rand={() => 0.3} /></div>);
+  const apart = () => {
+    const xs = [...container.querySelectorAll(".ny-guy")].map(xOf).sort((a, b) => a - b);
+    expect(xs).toHaveLength(6);
+    return Math.min(...xs.slice(1).map((x, i) => x - xs[i]));
+  };
+  let still = 0, before = "";
+  for (let t = 0; t < 99; t++) {
+    beats(1);
+    const now = [...container.querySelectorAll(".ny-guy")].map(xOf).join();
+    if (now === before) { still++; expect(apart()).toBeGreaterThanOrEqual(27); }
+    before = now;
+  }
+  expect(still).toBeGreaterThan(20);
+});
+
+test("what one says glides along with it", () => {
+  const css = readFileSync(join(import.meta.dirname, "../../styles/newyear-stage.css"), "utf8");
+  expect(css).toMatch(/\.ny-guy, \.scene-play\[data-activity="finale"\] \.scene-say \{ transition: --at-x/);
 });

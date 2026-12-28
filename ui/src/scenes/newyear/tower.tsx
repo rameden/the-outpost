@@ -10,7 +10,7 @@
 // the confetti. Each dwarf has a list of keys (where it is at set times, and what it's doing from
 // there), and the scene is drawn from them by the scenes' clock.
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cx } from "../../utils/format.ts";
 import { DWARF } from "../../visitors/dwarves.ts";
 import type { Paint } from "../../visitors/visit.ts";
@@ -18,7 +18,7 @@ import { Bubble, Pixels, Visitor, placed } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
 import { PX, type Activity, type Stage, type ViewProps } from "../scene.ts";
 import { findSpot } from "../script.ts";
-import { lerp, pick, share, useCues } from "../winter/mounds.tsx";
+import { depthAt, lerp, pick, share, useCues } from "../winter/mounds.tsx";
 
 // ---------- The drawings ----------
 // Wood, glass, the fizz and its froth, the bottle's green, its gold foil and its label.
@@ -130,7 +130,7 @@ const LADDER_UP = 600;                     // the ladder's opened out
 const STACK = 1000, PER = 300;             // a glass on the pyramid every PER ms from STACK, the bottom row first
 const STACKED = STACK + GLASSES.length * PER;
 const CLIMB = STACKED + 400, UP = CLIMB + 1200;
-const POP = UP + 300;                      // off comes the foil, out pops the cork
+export const POP = UP + 300;                      // off comes the foil, out pops the cork
 export const POUR = UP + 700;
 const LEVEL_MS = 1100;                     // the fizz takes this long to get from one level to the next
 export const POURED = POUR + 3 * LEVEL_MS + 1000;
@@ -275,28 +275,36 @@ const SAYS = {
   toast: ["To the new year!", "To next year's tower!", "To steady hands!"],
   after: ["Fizzy.", "It tickles.", "Bubbles up my nose."],
 };
-// [when, who, what]: one at a time, over whoever says it.
-const lines = (toast: string, after: string): (readonly [number, number, string])[] => [
+type Line = readonly [number, number, string];
+// [when, who, what], in order: one at a time, over whoever says it. Each is up till the next (saidAt,
+// below), so they're far enough apart to read.
+export const lines = (toast: string, after: string): Line[] => [
   [200, 3, "Careful. It's the good glass."],
-  [1900, 1, "Is the table level?"],
-  [2700, 0, "Level enough."],
-  [STACK + 2200, 3, "Ten glasses. No wobbles."],
-  [CLIMB - 300, POURER, "Hold the ladder."],
-  [CLIMB + 1100, 2, "Holding. Mostly."],
+  [1300, 1, "Is the table level?"],
+  [2200, 0, "Level enough."],
+  [STACK + 2100, 3, "Ten glasses. No wobbles."],
+  [CLIMB - 400, POURER, "Hold the ladder."],
+  [CLIMB + 500, 2, "Holding. Mostly."],
   [POP, POURER, "Pop!"],
   [POUR + 600, POURER, "Steady…"],
   [POUR + 2200, 1, "It's working!"],
-  [POUR + 3800, 0, "Ooooh."],
-  [POURED - 300, POURER, "Not a drop spilt."],
+  [POUR + 3400, 0, "Ooooh."],
+  [POURED, POURER, "Not a drop spilt."],
   [TAKE[POURER] - 400, POURER, "Top one's mine."],
   [CLINK + 100, 0, toast],
   [CLINK + 1600, 2, "Cheers!"],
   [SIP + 900, 1, after],
   [CLEAR, 3, "Right. Tidy up."],
-  [BARE - 600, 0, "Same tower next year?"],
-  [LIFT - 300, 1, "Lift on three."],
+  [BARE - 1100, 0, "Same tower next year?"],
+  [LIFT - 800, 1, "Lift on three."],
   [LEAVE + 500, POURER, "Mind the confetti."],
 ];
+
+// What's being said at `t`: the last line begun, till the next one or 1.7 seconds, whichever's first.
+export function saidAt(said: readonly Line[], t: number): Line | null {
+  const line = said.findLast(([from]) => t >= from);
+  return line && t < line[0] + 1700 ? line : null;
+}
 
 // ---------- Drawing ----------
 export function TowerScene({ stage, doing, at: go, rand }: { stage: Stage; doing: ViewProps["doing"]; at: Place; rand: () => number }) {
@@ -311,7 +319,8 @@ export function TowerScene({ stage, doing, at: go, rand }: { stage: Stage; doing
   }));
   const tau = t - lead;
   const xOf = (u: number) => x0 + dir * u, ground = (u: number) => stage.surface(xOf(u));
-  const base = ground(0);
+  // What the table stands on: the confetti as it was levelled, whatever lands on it after.
+  const base = stage.surface(x0) - (depthAt(stage, x0) - go.level) * PX;
   const up = standing(tau), on = tableAt(tau);
   const filled = on.glasses.join();   // (redrawn only when a glass comes, goes or fills)
   const rows = useMemo(() => pyramid(filled.split(",").map((f) => (f === "" ? null : (Number(f) as Fill)))), [filled]);
@@ -349,7 +358,7 @@ export function TowerScene({ stage, doing, at: go, rand }: { stage: Stage; doing
     })
     : null;
 
-  const say = plan.said.find(([from]) => tau >= from && tau < from + 1700);
+  const say = saidAt(plan.said, tau);
   let bubble: ReactNode = null;
   if (say) {
     const po = poses[say[1]];
@@ -392,6 +401,9 @@ export const CHAMPAGNE_TOWER: Activity = {
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!at) live.current.done(); }, [at]); // (no room for it after all: it's over at once)
     return at ? <TowerScene stage={stage} doing={doing} at={at} rand={rand} /> : null;
   },
 };

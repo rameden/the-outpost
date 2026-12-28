@@ -93,7 +93,11 @@ export const POPPERS: Activity = {
   name: "poppers",
   ms: 18_000,
   can: (stage) => stage.forts.length === 2,
-  View: ({ stage, doing, rand }: ViewProps) => stage.forts.length === 2
-    ? <Poppers sides={[sideOf(stage.forts[0], stage), sideOf(stage.forts[1], stage)]} rand={rand} doing={doing} />
-    : null,
+  View: ({ stage, doing, rand }: ViewProps) => {
+    const both = stage.forts.length === 2;
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!both) live.current.done(); }, [both]); // (a fort gone, before it starts or under them: it's over at once)
+    return both ? <Poppers sides={[sideOf(stage.forts[0], stage), sideOf(stage.forts[1], stage)]} rand={rand} doing={doing} /> : null;
+  },
 };

@@ -1,6 +1,8 @@
 // The feast: only on a finished candy cottage; the spooks come over from the window's middle, eat it
 // a room at a time, a row a bite, till only the sweets heap's left, pat their tummies, and it ends
 // itself. It's how the cottage comes down.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { COTTAGE_ROWS, EAVE_ROW } from "../../utils/cottage.ts";
@@ -84,4 +86,22 @@ test("with no finished cottage it ends at once, and unmounted it stops", () => {
   beats(80);
   expect(later.build).not.toHaveBeenCalled();
   expect(later.done).not.toHaveBeenCalled();
+});
+
+test("a crumb's still there when it lands", () => {
+  const stage = stageWith(cottageAt());
+  const { container } = render(<FEAST.View stage={stage} doing={doingOf()} rand={() => 0.5} />);
+  const crumbs = () => [...container.querySelectorAll(".feast-crumb")];
+  for (let i = 0; i < 40 && !crumbs().length; i++) beats(1);
+  const first = crumbs()[0];
+  expect(first).toBeDefined();
+  act(() => { vi.advanceTimersByTime(600); }); // as long as it's in the air
+  expect(first.isConnected).toBe(true);
+  beats(1);
+  expect(first.isConnected).toBe(false);
+});
+
+test("what one says glides along with it", () => {
+  const css = readFileSync(join(import.meta.dirname, "../../styles/halloween-cottage.css"), "utf8");
+  expect(css).toMatch(/\.feast-guest, \.scene-play\[data-activity="feast"\] \.scene-say \{ transition: --at-x/);
 });

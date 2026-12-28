@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GHOST_TRAIN, GHOST_TRAIN_MS, OUT, POP, RUNS, cartAt, jumped, keys, place, popping, pose, standing } from "./ghosttrain.tsx";
 import { HALLOWEEN } from "./pack.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
+import { yOf } from "../bits.fixtures.ts";
 
 const TUNNEL_END = (28 + 22) * 3; // px along the track
 
@@ -103,4 +104,30 @@ test("it shows nothing if the room's gone by the time it starts", () => {
   const View = GHOST_TRAIN.View;
   const { container } = render(<View stage={stageOf(flat(0))} doing={doingOf()} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
+});
+
+test("waiting and watching, they stand a body's width apart", () => {
+  const go = place(stageOf(flat(4)), () => 0.4)!;
+  const standing = (t: number) => [0, 1, 2, 3].map((e) => pose(keys(e, go), t)).filter((p) => p.act !== "walk").map((p) => p.u).sort((a, b) => a - b);
+  for (const t of [900, RUNS, RUNS + 1000]) {
+    const us = standing(t);
+    expect(us.length).toBeGreaterThan(1);
+    for (let i = 1; i < us.length; i++) expect(us[i] - us[i - 1]).toBeGreaterThanOrEqual(27);
+  }
+});
+
+test("what lands under the track doesn't lift it", () => {
+  const View = GHOST_TRAIN.View, stage = stageOf(flat(4)), doing = doingOf();
+  const { container, rerender } = render(<View stage={stage} doing={doing} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(9000); });
+  const y = () => yOf(container.querySelector(".gt-run")!), stood = y();
+  rerender(<View stage={stageOf(flat(9))} doing={doing} rand={() => 0.4} />);
+  expect(y()).toBe(stood);
+});
+
+test("if its place has gone by the time it starts, it's over at once", () => {
+  const doing = doingOf(), View = GHOST_TRAIN.View;
+  const { container } = render(<View stage={stageOf(flat(0))} doing={doing} rand={() => 0.4} />);
+  expect(container.innerHTML).toBe("");
+  expect(doing.done).toHaveBeenCalledTimes(1);
 });

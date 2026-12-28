@@ -9,6 +9,7 @@ import { HALLOWEEN } from "./pack.ts";
 import { Ground } from "../Ground.tsx";
 import { PLAY_NOW } from "../useDrift.ts";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
+import { yOf } from "../bits.fixtures.ts";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -160,4 +161,43 @@ test("in the scene, the ghost stands on the heap (a little over it) through and 
     Object.defineProperty(window, "innerWidth", { value: was, configurable: true });
     localStorage.clear();
   }
+});
+
+test("whoever winds the arm down marches there and back, however far off it waits", () => {
+  const go = place(stageOf(flat(4)), () => 0.4)!;
+  for (const e of [0, 1, 2]) {
+    const ks = keys(e, go), pull = ks.findIndex((k) => k.act === "pull");
+    const speed = (i: number) => (Math.abs(ks[i + 1].u - ks[i].u) / (ks[i + 1].t - ks[i].t)) * 1000;
+    expect(pull).toBeGreaterThan(0);
+    expect(speed(pull - 1)).toBeCloseTo(140, -1);
+    expect(speed(pull + 1)).toBeCloseTo(140, -1);
+  }
+});
+
+test("the weight and the loaded pumpkin hang from the arm itself, so they swing with it", () => {
+  const View = CATAPULT.View, stage = stageOf(flat(4));
+  const { container } = render(<View stage={stage} doing={doingOf()} rand={() => 0.4} />);
+  pass(place(stage, () => 0.4)!.lead + throwAt(0) + LET_GO - 100);
+  for (const part of [".cat-weight", ".cat-loaded"]) {
+    const hung = container.querySelector(part)!.parentElement!, arm = hung.parentElement!;
+    const turn = (el: HTMLElement) => parseFloat(el.style.transform.slice("rotate(".length));
+    expect(turn(arm)).toBe(turn(container.querySelector(".cat-arm")!.parentElement!));
+    expect(turn(hung) + turn(arm)).toBe(0); // (kept upright)
+  }
+});
+
+test("what lands under the catapult doesn't lift it", () => {
+  const View = CATAPULT.View, stage = stageOf(flat(4)), doing = doingOf();
+  const { container, rerender } = render(<View stage={stage} doing={doing} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(9000); });
+  const y = () => yOf(container.querySelector(".cat-rig")!), stood = y();
+  rerender(<View stage={stageOf(flat(9))} doing={doing} rand={() => 0.4} />);
+  expect(y()).toBe(stood);
+});
+
+test("if its place has gone by the time it starts, it's over at once", () => {
+  const doing = doingOf(), View = CATAPULT.View;
+  const { container } = render(<View stage={stageOf(flat(0))} doing={doing} rand={() => 0.4} />);
+  expect(container.innerHTML).toBe("");
+  expect(doing.done).toHaveBeenCalledTimes(1);
 });

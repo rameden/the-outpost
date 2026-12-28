@@ -2,8 +2,9 @@
 // table when, and that it ends itself.
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { BARE, CHAMPAGNE_TOWER, CLINK, LIFT, POUR, POURED, TOWER_MS, coupe, fillAt, keys, place, placing, pose, pyramid, standing, tableAt } from "./tower.tsx";
+import { BARE, CHAMPAGNE_TOWER, CLINK, LIFT, POP, POUR, POURED, TOWER_MS, coupe, fillAt, keys, lines, place, placing, pose, pyramid, saidAt, standing, tableAt } from "./tower.tsx";
 import { doingOf, flat, stageOf } from "../winter/mounds.fixtures.ts";
+import { yOf } from "../bits.fixtures.ts";
 import type { BuildAt } from "../scene.ts";
 
 beforeEach(() => vi.useFakeTimers());
@@ -61,7 +62,7 @@ test("a dwarf beside the table says its piece away from the glasses", () => {
   const View = CHAMPAGNE_TOWER.View, stage = stageOf(flat(4));
   const { container } = render(<View stage={stage} doing={doingOf()} rand={() => 0.4} />);
   const { lead, dir } = place(stage, () => 0.4)!;
-  act(() => { vi.advanceTimersByTime(lead + 6800); }); // "Holding. Mostly.", from beside the ladder
+  act(() => { vi.advanceTimersByTime(lead + 5300); }); // "Holding. Mostly.", from beside the ladder
   const bubble = container.querySelector(".scene-bubble")!;
   expect(bubble.textContent).toBe("Holding. Mostly.");
   expect(bubble.classList.contains(dir > 0 ? "right" : "left")).toBe(true); // (its tail's on the side it doesn't open towards)
@@ -125,4 +126,32 @@ test("it shows nothing if the room's gone by the time it starts", () => {
   const View = CHAMPAGNE_TOWER.View;
   const { container } = render(<View stage={stageOf(flat(0))} doing={doingOf()} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
+});
+
+test("the last line begun is the one that's up, each long enough to read, and on time", () => {
+  const said = lines("To us!", "Bubbly."), at = (t: number) => saidAt(said, t)?.[2];
+  said.forEach(([from, , text], i) => {
+    expect(at(from)).toBe(text);
+    if (i) expect(from - said[i - 1][0]).toBeGreaterThanOrEqual(900);
+  });
+  expect(at(POP)).toBe("Pop!");
+  expect(at(LIFT - 1)).toBe("Lift on three.");
+  expect(at(-1)).toBeUndefined();
+  expect(at(said.at(-1)![0] + 1700)).toBeUndefined();
+});
+
+test("what lands under the table doesn't lift it", () => {
+  const View = CHAMPAGNE_TOWER.View, stage = stageOf(flat(4)), doing = doingOf();
+  const { container, rerender } = render(<View stage={stage} doing={doing} rand={() => 0.4} />);
+  act(() => { vi.advanceTimersByTime(9000); });
+  const y = () => yOf(container.querySelector(".cht-set")!), stood = y();
+  rerender(<View stage={stageOf(flat(9))} doing={doing} rand={() => 0.4} />);
+  expect(y()).toBe(stood);
+});
+
+test("if its place has gone by the time it starts, it's over at once", () => {
+  const doing = doingOf(), View = CHAMPAGNE_TOWER.View;
+  const { container } = render(<View stage={stageOf(flat(0))} doing={doing} rand={() => 0.4} />);
+  expect(container.innerHTML).toBe("");
+  expect(doing.done).toHaveBeenCalledTimes(1);
 });
