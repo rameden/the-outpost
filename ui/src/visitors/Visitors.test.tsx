@@ -8,7 +8,8 @@ import { DWARVES } from "./dwarves.ts";
 import { ELVES } from "./elves.ts";
 import { SPOOKS } from "./spooks.ts";
 import { DIG, EVERY_MS, FIRST_MS, RETRY_MS, Visitors, type Ask, type Dig } from "./Visitors.tsx";
-import { STAGES, VISIT_PACES, keepOff, lasts, placeVisit, planVisit, turnBack, type Cast, type Visit } from "./visit.ts";
+import { keepOff, placeVisit, turnBack } from "./reroute.ts";
+import { STAGES, VISIT_PACES, lasts, planVisit, type Cast, type Visit } from "./visit.ts";
 
 const seeded = (seed: number) => { let n = (seed * 2654435761) % 2147483647 || 1; return () => (n = (n * 48271) % 2147483647) / 2147483647; };
 let hidden = false;

@@ -22,7 +22,8 @@ import { KEEP_CLEAR } from "../scenes/useRoom.ts";
 import { MOMENT } from "../services/bus.service.ts";
 import { cx } from "../utils/format.ts";
 import { PX } from "./moves.ts";
-import { PACE, STAGES, VISIT_PACES, keepOff, lasts, pick, placeVisit, planVisit, turnBack, type Answer, type Cast, type Job, type Moment, type Paint, type Part, type Stage, type Visit } from "./visit.ts";
+import { keepOff, placeVisit, turnBack } from "./reroute.ts";
+import { PACE, STAGES, VISIT_PACES, lasts, pick, planVisit, type Answer, type Cast, type Job, type Moment, type Paint, type Part, type Stage, type Visit } from "./visit.ts";
 
 // (How often they come is in visit.ts, as VISIT_PACES. These are the usual pace's.)
 export const FIRST_MS = VISIT_PACES[PACE]!.first;
