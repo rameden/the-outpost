@@ -19,6 +19,7 @@ import { listDirFor, globFor, grepFor, outlineFor } from "../../tools/codetools.
 import { gitFor } from "../../tools/git.tool.js";
 import { pullRequestRepos, unlinkedPullRequests } from "../../tools/prtool.tool.js";
 import { trackerTools } from "../integrations/trackers.service.js";
+import { jiraWriteFor } from "../../tools/jirawrite.tool.js";
 import { calendarTool } from "../integrations/gcal.service.js";
 import { ticketsTool } from "../projects/tickets.service.js";
 import { outsidePaths, requestDisplay, viewFileFor, type Attachment, type RequestContent } from "./attachments.service.js";
@@ -203,10 +204,10 @@ const askUser: Tool = {
 // A crew member with "helpers" on (Settings → Crew) gets dispatch_helper: on a quest, or talking
 // to you directly, it can split its work and send helpers, several at once. That is as deep as it
 // goes (you → Quartermaster → quest → helper): a helper is a leaf. It can't send anyone, ask you
-// anything, write to memory or the wiki, propose a skill, or touch scheduled jobs; it does the
+// anything, write to memory or the wiki, write to Jira, propose a skill, or touch scheduled jobs; it does the
 // piece it was given and reports back to whoever sent it.
 export const MAX_DEPTH = 2;
-export const LEAF_BLOCKED = new Set(["dispatch", "dispatch_helper", "ask_user", "remember", "project_remember", "wiki_write", "propose_skill", "schedule_job", "list_jobs", "cancel_job", "housekeeping", "study_pull_requests"]);
+export const LEAF_BLOCKED = new Set(["dispatch", "dispatch_helper", "ask_user", "remember", "project_remember", "wiki_write", "propose_skill", "schedule_job", "list_jobs", "cancel_job", "housekeeping", "study_pull_requests", "jira_write"]);
 const toolName = (t: Tool) => ("name" in t.def ? t.def.name : "");
 export const sendsHelpers = (spec: Pick<AgentSpec, "id">) => spec.id !== "quartermaster" && agentSettings(spec.id).helpers === true;
 export const leafOf = (spec: AgentSpec): AgentSpec => ({ ...spec, tools: spec.tools.filter((t) => !LEAF_BLOCKED.has(toolName(t))) });
@@ -1109,6 +1110,7 @@ function buildQuartermaster(exp: Expedition, cost: Pick<AgentSpec, "model" | "ef
       outlineFor("quartermaster"),
       gitFor("quartermaster"),
       ...trackerTools(),
+      jiraWriteFor("quartermaster"),
       calendarTool(),
       ticketsTool({ project: () => exp.project, conversation: () => (exp.thread ? { id: exp.thread, title: exp.shown ?? "" } : undefined) }),
       rememberTool("quartermaster", keeper), // able to put a rule or a note about you to you, as the crew are (roster.ts)
