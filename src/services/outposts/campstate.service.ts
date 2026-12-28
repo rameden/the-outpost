@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { hostname } from "node:os";
 import { meaningStatus } from "../memory/meaning.service.js";
 import { badgesShown, memberBadges } from "../crew/crewbadges.service.js";
-import { agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, modelPrices, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
+import { jiraCrewWrite, agentSettings, budgetUsd, campRuntime, parallelLimit, PARALLEL_MAX, shellSettings, approvalLevel, questLimit, QUESTS_MAX, selfEditAllowed, autoTitlesOn, adhdRepliesOn, fixAttempts, FIX_ATTEMPTS_MAX, reviewChangesOn, reviewOtherProviderOn, reviewProviders, runnerSettings, prWatchOn, pickUpMode, phoneSettings, DEFAULT_TURNS, termActions, memoryCare, smallModel, modelPrices, autoExcluded, uploadKeepDays, learning, skillCommands, standupSettings, settingsTrouble, memoryAuto, SETTINGS_PATH } from "./settings.service.js";
 import { chartAddress } from "./hub.service.js";
 import { questTally } from "./questtally.service.js";
 import { OUTPOST } from "../../config/outpost.js";
@@ -332,6 +332,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
       autoExclude: autoExcluded(), // models Auto never picks
       modelPrices: modelPrices(), // what you've said other providers' models cost (costs.service.ts)
       jiraWrite: writeBackSettings(),
+      jiraCrewWrite: jiraCrewWrite(), // whether the crew has jira_write (jirawrite.tool.ts)
       standup: standupSettings(),
       linearWrite: linearWriteSettings(),
       // Phone approvals: whether a topic is set, never the topic itself (it's what answers an ask

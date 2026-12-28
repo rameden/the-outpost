@@ -98,3 +98,20 @@ test("linked: standup board picker loads boards, saves the choice, and shows Agi
   fireEvent.click(screen.getByRole("button", { name: "Reload boards" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Agile API");
 });
+
+test("letting the crew write to Jira: off until turned on, and the switch says what it allows", async () => {
+  const refresh = vi.fn();
+  answer = () => ({ json: { on: true } });
+  const { rerender } = render(<JiraConnection S={on()} refresh={refresh} />);
+  const sw = screen.getByLabelText("Let the crew write to Jira when you ask") as HTMLInputElement;
+  expect(sw.checked).toBe(false);
+  expect(screen.getByText(/create a ticket, replace a ticket's description\s+or add a comment/)).toBeTruthy();
+  fireEvent.click(sw);
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(calls.at(-1)).toEqual({ url: "/api/jira/crew-write", body: { on: true } });
+  const S = on();
+  rerender(<JiraConnection S={{ ...S, settings: { ...S.settings, jiraCrewWrite: true } } as CampState} refresh={refresh} />);
+  expect((screen.getByLabelText("Let the crew write to Jira when you ask") as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByLabelText("Let the crew write to Jira when you ask"));
+  await waitFor(() => expect(calls.at(-1)).toEqual({ url: "/api/jira/crew-write", body: { on: false } }));
+});
