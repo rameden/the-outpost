@@ -66,21 +66,31 @@ export function straight(o: { small: boolean; follows?: number; board?: { steps:
 export type PlanStepLine = { n: number; text: string; after?: number[] };
 const AFTER = /\(\s*after\s+(?:steps?\s+)?(\d{1,2}(?:\s*(?:,|&|and)\s*(?:steps?\s+)?\d{1,2})*)\s*\)/i;
 const AFTER_FIRST = new RegExp(`^${AFTER.source}\\s*[:,–-]?\\s*`, "i"), AFTER_LAST = new RegExp(`\\s*${AFTER.source}\\s*[.:]?$`, "i");
+// A plan can hold more than one numbered list (the picks it asks the user to weigh, then the steps):
+// a line numbered 1 after a list that already has a 1 starts another. The steps are the list under a
+// line that begins "Steps" (the last such, if there are several), and failing that the first list.
+const STEPS_HEAD = /^[\s#*_>-]*steps?\b/i;
 export function planSteps(plan: string): PlanStepLine[] {
-  const steps: { n: number; text: string; after: number[] }[] = [];
-  let open = false;
+  type Line = { n: number; text: string; after: number[] };
+  const lists: { head: string; steps: Line[] }[] = [];
+  let steps: Line[] = [];
+  let open = false, head = "";
   for (const raw of String(plan).split("\n")) {
     const m = raw.match(/^\s*(\d{1,2})[.)]\s+(.+)$/);
     if (m) {
       const line = m[2].trim(), marked = line.match(AFTER_FIRST) ?? line.match(AFTER_LAST);
       // (A line that is nothing but its marker keeps it as its text: there'd be nothing left to show.)
       const text = marked ? line.replace(marked[0], "").trim() : line;
-      steps.push({ n: Number(m[1]), text: text || line, after: marked && text ? (marked[1].match(/\d+/g) ?? []).map(Number) : [] });
+      const n = Number(m[1]);
+      if (!steps.length || (n === 1 && steps.some((s) => s.n === 1))) lists.push({ head, steps: (steps = []) });
+      steps.push({ n, text: text || line, after: marked && text ? (marked[1].match(/\d+/g) ?? []).map(Number) : [] });
       open = true;
     }
     else if (!raw.trim()) open = false;
     else if (open && steps.length) steps[steps.length - 1].text += " " + raw.trim();
+    else head = raw;
   }
+  steps = (lists.filter((l) => STEPS_HEAD.test(l.head)).pop() ?? lists[0])?.steps ?? [];
   const seen = new Set<number>();
   const kept = steps.filter((s) => !seen.has(s.n) && !!seen.add(s.n)).slice(0, 30);
   return kept.map((s, i) => {
