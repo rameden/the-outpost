@@ -3,7 +3,7 @@
 // (scenes/Ground.tsx shows and stops it.) Only for looks: it
 // takes no clicks (styles/newyear-party.css).
 
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { PX, type Activity, type Doing, type Stage, type ViewProps } from "../scene.ts";
 import { Bubble, Visitor, Pixels, placed } from "../bits.tsx";
 import { useSceneClock } from "../clock.ts";
@@ -132,6 +132,9 @@ export const CONFETTI_ANGELS: Activity = {
   can: (stage) => spots(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [found] = useState(() => spots(stage));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!found) live.current.done(); }, [found]); // (no room for it after all: it's over at once)
     return found ? <ConfettiAngelScene stage={stage} doing={doing} spots={found} rand={rand} /> : null;
   },
 };

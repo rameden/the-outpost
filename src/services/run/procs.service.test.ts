@@ -133,6 +133,23 @@ test("a regex wait: what was printed already counts, a later line is waited for,
   assert.deepEqual(await P.waitFor(proc.id, { line: /never/, timeoutSec: 1 }), { ended: true });
 });
 
+test("one wait holds as long as a command bash waits on may take: two minutes, not one", async (t) => {
+  const { proc } = await start("sleep 300");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let got: unknown;
+  void P.waitFor(proc.id, { timeoutSec: 600 }).then((w) => { got = w; });
+  t.mock.timers.tick(119_000);
+  await Promise.resolve();
+  assert.equal(got, undefined, "still waiting past a minute");
+  t.mock.timers.tick(1_000);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(got, { timedOut: true });
+  t.mock.timers.reset();
+  await P.stopProc(proc.id, "done", 300);
+  const wait = procToolsFor("artificer")[2];
+  assert.match(JSON.stringify(wait.def), /up to 120\)/);
+});
+
 test("limits: 3 a run and 10 across the outpost by default, or what settings say", async () => {
   const started = [];
   for (let i = 0; i < 3; i++) started.push((await start("sleep 30", { expedition: "limits" })).proc);

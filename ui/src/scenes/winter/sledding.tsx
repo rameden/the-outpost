@@ -132,7 +132,7 @@ export function SledScene({ stage, doing, course: c, rand }: { stage: Stage; doi
   } else if (phase === "air") {
     const x = lerp(foot, land, p), y = lerp(ground(foot), ground(land), p) + 4 * 44 * p * (1 - p);
     const turn = Math.round(p * 10) / 10 * 720 * dir;
-    elf = <Visitor x={x} y={y} faces={dir} frame={1} style={{ transform: `translateY(16px) rotate(${turn}deg) translateY(-16px)` }} />;
+    elf = <Visitor x={x} y={y} faces={dir} frame={1} style={{ transform: `translateY(-16px) rotate(${turn}deg) translateY(16px)` }} />;
     const sx = lerp(foot, land + dir * 30, p), sy = lerp(ground(foot), ground(land + dir * 30), p) + 4 * 30 * p * (1 - p);
     sled = <div className="sled-spin" style={{ ...placed(sx, sy), transform: `rotate(${Math.round(p * 8) / 8 * 360 * dir}deg)` }}><Pixels rows={SLED.rows} paint={SLED.paint} /></div>;
   } else {

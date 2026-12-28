@@ -37,3 +37,10 @@ test("each dwarf leaves a dent where it lay, and it ends itself", () => {
   unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test("if its place has gone by the time it starts, it's over at once", () => {
+  const doing = doingOf(), View = CONFETTI_ANGELS.View;
+  const { container } = render(<View stage={stageOf(flat(0))} doing={doing} rand={() => 0.4} />);
+  expect(container.innerHTML).toBe("");
+  expect(doing.done).toHaveBeenCalledTimes(1);
+});

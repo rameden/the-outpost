@@ -112,9 +112,9 @@ export const BUDGETS: Record<CrewId, Record<PartName, number>> = {
   // 12/22/2026, the Surveyor joins the crew (a line more in everyone's "Your crew", and in the Quartermaster's
   // dispatch): the parts that went over are set again (Quartermaster fixed 19,499, tools 30,730; Scout fixed
   // 7,045), and the Surveyor's own are measured (12,454 · 324 · 1,491 · 15,610), each plus 5% as above.
-  quartermaster: { fixed: 20_500, steady: 400, moving: 5_400, tools: 32_300 },
+  quartermaster: { fixed: 20_500, steady: 400, moving: 5_400, tools: 32_600 },
   scout:         { fixed:  7_400, steady: 400, moving: 1_500, tools: 16_300 },
-  scribe:        { fixed:  7_500, steady: 400, moving: 1_500, tools: 17_600 },
+  scribe:        { fixed:  7_500, steady: 400, moving: 1_500, tools: 18_300 },
   artificer:     { fixed:  8_300, steady: 400, moving: 1_500, tools: 28_300 },
   warden:        { fixed: 11_200, steady: 400, moving: 1_500, tools: 17_900 },
   wizard:        { fixed:  9_500, steady: 400, moving: 1_500, tools: 29_200 },

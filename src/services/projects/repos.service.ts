@@ -136,10 +136,14 @@ const halfMade = (repo: string, dir: string) =>
 // setup runs again); or the worktree that branch is checked out in now. Only when the branch is
 // gone does the folder go back to the linked checkout, and the note says which branch that's on.
 // notes: one line for each folder that changed, for the feed and the crew's prompt.
-export async function restoreWorkspaces(workspaces: Record<string, Workspace> | undefined): Promise<{ workspaces: Record<string, Workspace> | undefined; notes: string[] }> {
-  if (!workspaces || Object.values(workspaces).every((w) => existsSync(w.path))) return { workspaces, notes: [] };
+// back: the folders that are the linked checkout from here on. The run's turn keeps them, so the
+// next reply doesn't take the worktree up again from an older turn and say all this a second time
+// (which is also what lets go of a worktree recorded on another machine, at a path this one never had).
+export async function restoreWorkspaces(workspaces: Record<string, Workspace> | undefined): Promise<{ workspaces: Record<string, Workspace> | undefined; notes: string[]; back: string[] }> {
+  if (!workspaces || Object.values(workspaces).every((w) => existsSync(w.path))) return { workspaces, notes: [], back: [] };
   const out: Record<string, Workspace> = {};
   const notes: string[] = [];
+  const back: string[] = [];
   for (const [name, w] of Object.entries(workspaces)) {
     if (existsSync(w.path)) { out[name] = w; continue; }
     const link = findLink(name);
@@ -165,6 +169,7 @@ export async function restoreWorkspaces(workspaces: Record<string, Workspace> | 
     } catch (e) { unsaid(e); continue; }
     if (elsewhere && samePath(elsewhere.path, link.path)) {
       notes.push(`links/${name}/ had a worktree on branch ${w.branch} at ${w.path}, which was removed. The linked checkout is on that branch now, so the work goes on there.`);
+      back.push(name);
       continue; // no entry: links/<name> is the linked checkout
     }
     if (elsewhere) {
@@ -175,6 +180,7 @@ export async function restoreWorkspaces(workspaces: Record<string, Workspace> | 
     if (!there) {
       why = "its branch is gone too";
       notes.push(await own());
+      back.push(name);
       continue;
     }
     try {
@@ -186,9 +192,10 @@ export async function restoreWorkspaces(workspaces: Record<string, Workspace> | 
       if (isGitCut(e)) { await halfMade(link.path, w.path); unsaid(e); continue; }
       why = `making it again failed: ${fail(e).message}`;
       notes.push(await own());
+      back.push(name);
     }
   }
-  return { workspaces: out, notes };
+  return { workspaces: out, notes, back };
 }
 
 // ahead: commits on the branch that aren't on its upstream yet (0 when it has no upstream: it was never pushed).

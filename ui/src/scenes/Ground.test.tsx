@@ -8,9 +8,9 @@ import { Ground } from "./Ground.tsx";
 import { PLAY_NOW, STAND } from "./useDrift.ts";
 import { buildWait } from "./activities.ts";
 import { WINTER } from "./winter/pack.ts";
-import type { Pack } from "./scene.ts";
+import type { Pack, ViewProps } from "./scene.ts";
 import { BUILD, BUILD_MS, IGLOO_ROWS } from "../utils/igloo.ts";
-import { askGround, ground } from "../stores/ground.store.ts";
+import { askGround, driftTop, ground } from "../stores/ground.store.ts";
 import { DIG, Visitors, type Ask, type Dig } from "../visitors/Visitors.tsx";
 import { ELVES } from "../visitors/elves.ts";
 import { planVisit } from "../visitors/visit.ts";
@@ -205,6 +205,36 @@ test("on a deep drift two snow forts stand, facing each other", () => {
   expect(faces).toEqual(["1", "-1"]);
 });
 
+test("what stands on the drift from outside the scene is told how high its top is, as it's drawn", () => {
+  ticking(2027, 1, 6);
+  deep();
+  const { unmount } = render(<Ground pack={{ ...WINTER, forts: undefined, build: undefined }} />);
+  // Column by column, what's drawn: each one's height in page px.
+  const drawn = new Map([...drift().querySelector(".scene-body")!.getAttribute("d")!.matchAll(/M(\d+) (\d+)h3v(\d+)/g)].map(([, x, , tall]) => [+x, +tall]));
+  const top = driftTop.get()!;
+  for (const x of [0, 300, 601, 900]) expect(top(x)).toBe(drawn.get(Math.floor(x / 3) * 3));
+  expect(top(300)).toBeGreaterThan(0);
+  act(() => askGround("clear")); // (no visitors: cleared at once)
+  expect(driftTop.get()!(300)).toBe(0);
+  unmount();
+  expect(driftTop.get()).toBeNull();
+});
+
+test("the forts stand on when Melt starts, and go when the snow under them has", () => {
+  ticking(2027, 1, 6);
+  deep();
+  render(<Ground pack={WINTER} />);
+  const forts = () => document.querySelectorAll(".scene-fort").length;
+  expect(forts()).toBe(2);
+  act(() => askGround("away"));
+  expect(ground.get().doing).toBe("away");
+  expect(forts()).toBe(2); // not gone the moment it's pressed
+  pass(180);
+  expect(forts()).toBe(2); // nor a pixel or two down
+  for (let i = 0; i < 40 && ground.get().doing; i++) pass(250);
+  expect(forts()).toBe(0);
+});
+
 test("an idle camp's elves get up to something only after a while, and a snowball fight is one", () => {
   ticking(2027, 1, 6);
   rolls(1);
@@ -215,7 +245,8 @@ test("an idle camp's elves get up to something only after a while, and a snowbal
   pass(2_000);
   expect(document.querySelector(".scene-play")?.getAttribute("data-activity")).toBe("cocoa"); // then cocoa on it
   rerender(<Ground pack={WINTER} visitors busy={1} />);
-  pass(1_000);
+  pass(500);
+  pass(500); // (ended on the tick, then its moment going out)
   expect(document.querySelector(".scene-play")).toBeNull();
   rerender(<Ground pack={WINTER} visitors />);
   act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "fight" })); });
@@ -223,8 +254,66 @@ test("an idle camp's elves get up to something only after a while, and a snowbal
   pass(3_000);
   expect(document.querySelectorAll(".snow-fight .fight-ball").length).toBeGreaterThan(0);
   rerender(<Ground pack={WINTER} visitors busy={1} />);
-  pass(1_000);
+  pass(500);
+  pass(500);
   expect(document.querySelector(".snow-fight")).toBeNull();
+});
+
+// A pack with the one activity, which shows what it's handed.
+function lingering() {
+  const seen: { now: ViewProps | null } = { now: null };
+  const View = (props: ViewProps) => { seen.now = props; return <i className="lingers" />; };
+  const pack: Pack = { ...WINTER, id: "one", kept: "camp-one", build: undefined, forts: undefined, activities: [{ name: "lingers", ms: 30_000, can: () => true, View }] };
+  localStorage.setItem("camp-one", JSON.stringify({ h: Array(400).fill(30) }));
+  const play = () => act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "lingers" })); });
+  return { pack, seen, play };
+}
+
+test("an activity that's ended stays a moment, going out, and can do nothing more to the drift", () => {
+  ticking(2027, 1, 6);
+  const { pack, seen, play } = lingering();
+  render(<Ground pack={pack} visitors />);
+  play();
+  const layer = document.querySelector(".scene-play")!, live = seen.now!, before = pixels();
+  expect(layer.classList.contains("leaving")).toBe(false);
+  act(() => live.doing.done());
+  // The same layer, not one drawn afresh, on its way out.
+  expect(document.querySelector(".scene-play")).toBe(layer);
+  expect(layer.classList.contains("leaving")).toBe(true);
+  pass(100);
+  expect(document.querySelector(".scene-play")).toBe(layer);
+  // It keeps the stage it last saw; and what it's handed, the same as ever (a timer of its may still hold it), does nothing now.
+  const late = seen.now!;
+  expect(late.stage).toBe(live.stage);
+  expect(late.doing).toBe(live.doing);
+  act(() => { late.doing.dig(600, 300); late.doing.pile(600, 300, 5); late.doing.build(3); late.doing.done(); });
+  expect(pixels()).toBe(before);
+  pass(250);
+  expect(document.querySelector(".scene-play")).toBeNull();
+});
+
+test("one that starts while the last is going out isn't held up, and for less motion nothing lingers", () => {
+  ticking(2027, 1, 6);
+  const { pack, seen, play } = lingering();
+  const { unmount } = render(<Ground pack={pack} visitors />);
+  play();
+  const first = seen.now!.doing;
+  act(() => first.done());
+  pass(20);
+  play();
+  const layers = [...document.querySelectorAll(".scene-play")];
+  expect(layers.map((l) => l.classList.contains("leaving"))).toEqual([false, true]);
+  // The first one saying it's done again (a timer of its, late) doesn't end the one that's on now.
+  act(() => first.done());
+  expect(document.querySelectorAll(".scene-play:not(.leaving)")).toHaveLength(1);
+  pass(350);
+  expect([...document.querySelectorAll(".scene-play")]).toEqual([layers[0]]);
+  unmount();
+  render(<Ground pack={pack} visitors still />);
+  play();
+  expect(document.querySelector(".scene-play")).not.toBeNull();
+  act(() => seen.now!.doing.done());
+  expect(document.querySelector(".scene-play")).toBeNull();
 });
 
 const igloo = () => document.querySelector<SVGGElement>(".snow-igloo");
@@ -303,7 +392,8 @@ test("an activity asked for by name starts now, and stops when the crew get to w
   act(() => { window.dispatchEvent(new CustomEvent(PLAY_NOW, { detail: "fight" })); });
   expect(document.querySelector(".scene-play")?.getAttribute("data-activity")).toBe("fight");
   rerender(<Ground pack={WINTER} visitors busy={1} />);
-  pass(1_000);
+  pass(500);
+  pass(500); // (ended on the tick, then its moment going out)
   expect(document.querySelector(".scene-play")).toBeNull();
 });
 

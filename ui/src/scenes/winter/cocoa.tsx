@@ -2,20 +2,25 @@
 // steam curling up. They clink, sip, one burns its tongue, one spills its cocoa down the wall, a
 // marshmallow's tossed over, and they toast the igloo. About fifteen seconds, run by a clock of
 // half-second beats. Only for looks: it takes no clicks (styles/snow-cocoa.css has its looks).
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { d } from "../../visitors/moves.ts";
 import { cx } from "../../utils/format.ts";
 import { Bubble, Visitor, Lob, Pixels } from "../bits.tsx";
-import type { Activity, BuildAt, Stage, ViewProps } from "../scene.ts";
+import { useSceneBeat } from "../clock.ts";
+import { PX, type Activity, type BuildAt, type Stage, type ViewProps } from "../scene.ts";
+import { useCues } from "./mounds.tsx";
 
 const BEAT_MS = 500;
 const END = 29; // the beat it's done on
 
 const MUG = d("kkkk.", "RRRRR", "RRRR.", "rrrr.");
 
-// Where they sit along the roof, as a share of the camp's width: two pairs, each facing
-// the other. Faces: 1 looks right.
-const PAIRS = [{ at: 0.3, apart: [-1, 1] }, { at: 0.7, apart: [-1, 1] }] as const;
+// Where they sit along the roof, as a share of the camp's width: two pairs, each facing the other,
+// one on the tunnel and one on the little igloo. Those two are about as high as each other, and clear
+// of the flag and the stovepipe.
+const PAIRS = [0.13, 0.88];
+const GAP = 28;   // px between the two of a pair: an elf is 27 wide
+const SHIFT = 6;  // how far (drift pixels) a pair may move over to sit level
 
 // What each says, and on which beat (len: how many beats it stays up).
 const SAYS: readonly { t: number; who: number; text: string; len: number }[] = [
@@ -36,36 +41,30 @@ const CLINKS = [4, 26];
 
 interface Spot { x: number; y: number; faces: -1 | 1 }
 
-// Where the four sit, on the igloo as it is now.
-function spots(c: BuildAt): Spot[] {
-  const w = c.right - c.left, gap = Math.max(32, w * 0.16);
-  return PAIRS.flatMap((pair) => {
-    const mid = c.left + w * pair.at;
-    return pair.apart.map((s): Spot => {
-      const x = mid + s * gap / 2;
-      return { x, y: c.roof(x), faces: (-s) as -1 | 1 };
-    });
+// Where the four sit, on the igloo as it is now: each pair where the roof's nearest to level under
+// the two of them, so their mugs meet (the closest such place to its own).
+export function spots(c: BuildAt): Spot[] {
+  return PAIRS.flatMap((at) => {
+    const own = c.left + (c.right - c.left) * at;
+    const pairAt = (mid: number) => ([-1, 1] as const).map((s): Spot => ({ x: mid + s * GAP / 2, y: c.roof(mid + s * GAP / 2), faces: s === 1 ? -1 : 1 }));
+    const tilt = ([a, b]: Spot[]) => Math.abs(a.y - b.y);
+    let best = pairAt(own);
+    for (let k = 1; k <= SHIFT; k++) for (const s of [-1, 1]) {
+      const pair = pairAt(own + s * k * PX);
+      if (pair[0].x >= c.left && pair[1].x < c.right && tilt(pair) < tilt(best)) best = pair;
+    }
+    return best;
   });
 }
 
 const last = (list: readonly number[], t: number) => list.filter((n) => n <= t).at(-1);
 
 export function Cocoa({ stage, doing }: ViewProps) {
-  const [beat, setBeat] = useState(0);
-  const live = useRef({ doing });
-  live.current = { doing };
-  useEffect(() => {
-    let t = 0;
-    const id = setInterval(() => {
-      t += 1;
-      setBeat(t);
-      if (t >= END) { clearInterval(id); live.current.doing.done(); }
-    }, BEAT_MS);
-    return () => clearInterval(id);
-  }, []);
   // The igloo gone from under them (dug or melted): nothing to sit on.
   const c = stage.build;
-  useEffect(() => { if (!c) live.current.doing.done(); }, [c]);
+  const beat = useSceneBeat(BEAT_MS, !!c);
+  useCues(beat, [[END, () => doing.done()]]);
+  useEffect(() => { if (!c) doing.done(); }, [c]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!c) return null;
 
   const sat = spots(c);

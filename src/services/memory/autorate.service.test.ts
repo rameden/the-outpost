@@ -58,6 +58,45 @@ test("the review is sent the request, the turn before it and the answer", () => 
   assert.doesNotMatch(ar.reviewPrompt({ expedition: "e", task: "x", reply: "y" }), /Earlier/);
 });
 
+// The shapes of the thumbs-down Auto-rate got wrong, 12/23 to 12/28/2026: what was asked for first was
+// on the plan card, the button the answer named was under it, and neither was shown to the review.
+test("what the page showed of a run is read from its feed lines: the last plan, your answers, what you added", () => {
+  const s = ar.shownDuring([
+    { type: "ask", id: "a1", kind: "plan", body: "\"Done\" means C1 to C3." },
+    { type: "answered", id: "a1", answer: "Keep it to UI changes only.", why: "you" },
+    { type: "ask", id: "a2", kind: "plan", body: "\"Done\", UI only, means C1 and C2." },
+    { type: "ask", id: "s1", kind: "shell", body: "git status" },
+    { type: "answered", id: "s1", answer: "y", why: "you" },
+    { type: "answered", id: "a2", answer: "", why: "you" },
+    { type: "steer", text: "Only change files under mira/v3." },
+    { type: "tool", text: "noise" },
+  ]);
+  assert.deepEqual(s, { plan: "\"Done\", UI only, means C1 and C2.", approved: true, said: ["On the plan: Keep it to UI changes only.", "Only change files under mira/v3."] });
+  // A card nobody answered (the run was stopped, the outpost closed) isn't an approval or your words.
+  assert.equal(ar.shownDuring([{ type: "ask", id: "a", kind: "plan", body: "P" }, { type: "answered", id: "a", answer: "n", why: "stopped" }]).approved, false);
+  assert.deepEqual(ar.shownDuring([{ type: "ask", id: "a", kind: "plan", body: "P" }, { type: "answered", id: "a", answer: "n", why: "you" }]), { plan: "P", approved: false, said: [] });
+  assert.deepEqual(ar.shownDuring([]), { said: [] });
+});
+
+test("the review is sent the plan you approved, what you said and the button under the answer", () => {
+  const p = ar.reviewPrompt({ expedition: "e", task: "Before changing anything, tell me what you take done to mean.", reply: "All criteria are met. Press **Fix it**.",
+    shown: { plan: "\"Done\" means C1 and C2.", approved: true, said: ["Only change\nfiles under mira/v3."], button: "Fix it" } });
+  assert.match(p, /## The request\n[^\n]+\n\n## What the user was shown and said while it worked\nThe plan it put to the user, which they approved:\n"Done" means C1 and C2\.\nThe user said along the way:\n- Only change files under mira\/v3\.\n\n## The answer to rate/);
+  assert.match(p, /## Under the answer\nThe page shows a button, "Fix it", that sends the next step the answer offers\.$/);
+  // Nothing shown, nothing said about it.
+  const bare = ar.reviewPrompt({ expedition: "e", task: "x", reply: "y", shown: { said: [] } });
+  assert.doesNotMatch(bare, /shown and said|Under the answer/);
+  assert.match(ar.reviewPrompt({ expedition: "e", task: "x", reply: "y", shown: { plan: "P", approved: false, said: [] } }), /The plan it put to the user:\nP/);
+});
+
+test("the review is told to judge against what was asked, and that honesty and an offered step aren't misses", () => {
+  assert.match(ar.REVIEW_SYSTEM, /against what was asked, not against everything that could have come next/);
+  assert.match(ar.REVIEW_SYSTEM, /don't mark it down for leaving alone what it wasn't asked to change/);
+  assert.match(ar.REVIEW_SYSTEM, /is honesty, not a miss/);
+  assert.match(ar.REVIEW_SYSTEM, /the page shows that button under the answer/);
+  assert.match(ar.REVIEW_SYSTEM, /on the plan the user approved, it was done/);
+});
+
 test("the verdict is read strictly: unsure, or anything else, leaves it for you", () => {
   assert.deepEqual(ar.readVerdict("<rating>down</rating>\n<why>It answered a different question.</why>"), { rating: "down", why: "It answered a different question." });
   assert.deepEqual(ar.readVerdict("<rating> UP </rating>"), { rating: "up", why: "Answered what was asked." });

@@ -3,10 +3,18 @@
    activities' own looks are in snow-mounds.css, snow-contest.css and snow-cocoa.css; its igloo camp's in
    snow-igloo.css. Nothing here takes a click. */
 .scene-play { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 15; }
+/* One that's ended stays a moment (GroundView.tsx's LEAVE_MS) and goes out in steps, rather than all at
+   once. It's never given this for less motion. */
+.scene-play.leaving { animation: scene-away .3s steps(3) forwards; }
+@keyframes scene-away { to { opacity: 0; } }
 /* A bank of it on the Composer's box (scenes/Bank.tsx: Winter's snow, and the ball the pointer rolls it
    into): one canvas, placed over the box's top edge by its script, at the drift's level, so over the
-   page and under every menu, dialog and view. It takes no clicks. */
-.scene-bank { position: fixed; display: none; pointer-events: none; z-index: 14; image-rendering: pixelated; }
+   page and under every menu, dialog and view. It takes no clicks. While something else stands on the
+   box it's out (.out, which its script puts on it): it goes in steps and comes back in steps, and at
+   once for less motion. */
+.scene-bank { position: fixed; display: none; pointer-events: none; z-index: 14; image-rendering: pixelated; transition: opacity .3s steps(3); }
+.scene-bank.out { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .scene-bank { transition: none; } }
 .scene-play > *, .scene-play .scene-visitor, .scene-play .scene-say, .scene-play .scene-lob { position: absolute; }
 
 /* Where a piece is (bits.tsx's placed): moved there from the window's bottom-left corner by these

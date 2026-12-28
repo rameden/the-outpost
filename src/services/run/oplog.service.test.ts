@@ -407,6 +407,7 @@ const CHANGES: Record<string, object> = {
   edit_file: { path: "notes.md", old_string: "hello", new_string: "hi" },
   post_review: { number: 7, event: "COMMENT", body: "Looks fine" },
   describe_pull_request: { number: 7 },
+  jira_write: { action: "comment", key: "MP-558", body: "Done in main" },
   generate_image: { prompt: "a fox", path: "fox.png" },
   browser_click: { ref: "ref_12" },
   browser_type: { ref: "ref_5", text: "hello" },

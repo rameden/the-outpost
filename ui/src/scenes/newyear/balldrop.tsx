@@ -11,7 +11,7 @@
 // of keys (where it is at set times, and what it's doing from there), as the toboggan run's elves do,
 // and the scene is drawn from them by the scenes' clock.
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { INK } from "../../visitors/moves.ts";
 import { year } from "../../visitors/dwarves.ts";
 import { Bubble, Pixels, Visitor, placed } from "../bits.tsx";
@@ -46,6 +46,7 @@ for (let r = GUY_TOP + 1; r < MAST_H; r++) {
   GUYS.put(MID - 1 - out, r, "s"); GUYS.put(MID + out, r, "s");
 }
 for (const c of [0, MAST_W - 1]) { GUYS.put(c, MAST_H - 2, "N"); GUYS.put(c, MAST_H - 1, "N"); }
+const LOWER_ROWS = LOWER.rows(), UPPER_ROWS = UPPER.rows(), GUY_ROWS = GUYS.rows();
 
 // The glitter ball: silver, with white and gold facets.
 const BALL = [
@@ -93,6 +94,7 @@ export function signRows(text: string, scale: number): string[] {
 // What each dwarf carries in, and out again.
 const POLE = ["SSSSSSSSSSSS", "AAAAAAAAAAAA"];
 const BOX = ["yyyyyyy", "yDDDDDy", "yyyyyyy"];
+const POLE_DOWN = POLE.map((r) => r.slice(0, 8));   // the last length of it, carried out again
 const LOADS = [POLE, POLE, BALL, WINCH, BOX] as const;
 
 // ---------- Where it goes ----------
@@ -244,6 +246,7 @@ export function BallDropScene({ stage, doing, at: go, rand }: { stage: Stage; do
   const leg = Math.floor(t / 240) % 2 as 0 | 1;
   const ball = ballAt(tau);
   const sign = shows(tau);
+  const written = useMemo(() => signRows(sign.text, sign.scale), [sign.text, sign.scale]); // (redrawn only when it says something else)
   const flip = { transform: `scaleX(${dir})` };
   const mastLeft = -(MID * PX);
   const winchAt = { x: xOf(WINCH_U), y: base };
@@ -267,7 +270,7 @@ export function BallDropScene({ stage, doing, at: go, rand }: { stage: Stage; do
     const carried = po.load && (e !== 2 || ball?.where === "carried" || tau > CARRY);
     return (
       <Visitor key={e} x={x} y={ground(po.u)} faces={(po.face * dir) as 1 | -1} frame={po.act === "walk" ? leg : 0} hop={hop}>
-        {carried && <Pixels className={e === 2 && tau < CARRY ? "bd-carry ball" : "bd-carry"} rows={e === 2 && tau > CARRY ? POLE.map((r) => r.slice(0, 8)) : LOADS[e]} paint={PAINT} />}
+        {carried && <Pixels className={e === 2 && tau < CARRY ? "bd-carry ball" : "bd-carry"} rows={e === 2 && tau > CARRY ? POLE_DOWN : LOADS[e]} paint={PAINT} />}
       </Visitor>
     );
   });
@@ -283,9 +286,9 @@ export function BallDropScene({ stage, doing, at: go, rand }: { stage: Stage; do
     <div className="bd-scene" aria-hidden="true">
       <div className="bd-mast" style={placed(x0, base)}>
         <div className="bd-flip" style={flip}>
-          {up.guys && <Pixels className="bd-part" style={{ left: mastLeft }} rows={GUYS.rows()} paint={PAINT} />}
-          {up.lower && <Pixels className="bd-part" style={{ left: mastLeft }} rows={LOWER.rows()} paint={PAINT} />}
-          {up.upper && <Pixels className="bd-part" style={{ left: mastLeft }} rows={UPPER.rows()} paint={PAINT} />}
+          {up.guys && <Pixels className="bd-part" style={{ left: mastLeft }} rows={GUY_ROWS} paint={PAINT} />}
+          {up.lower && <Pixels className="bd-part" style={{ left: mastLeft }} rows={LOWER_ROWS} paint={PAINT} />}
+          {up.upper && <Pixels className="bd-part" style={{ left: mastLeft }} rows={UPPER_ROWS} paint={PAINT} />}
         </div>
       </div>
       {up.winch && (
@@ -294,7 +297,7 @@ export function BallDropScene({ stage, doing, at: go, rand }: { stage: Stage; do
           <i className={poses[3].act === "crank" ? "bd-crank turn" : "bd-crank"} />
         </div>
       )}
-      {up.sign && <Pixels className="bd-sign" style={{ ...placed(xOf(SIGN_U) - (SIGN_W * PX) / 2, base) }} rows={signRows(sign.text, sign.scale)} paint={PAINT} />}
+      {up.sign && <Pixels className="bd-sign" style={{ ...placed(xOf(SIGN_U) - (SIGN_W * PX) / 2, base) }} rows={written} paint={PAINT} />}
       {rope}
       {ball && ball.where !== "carried" && (
         <div className="bd-ball" style={placed(xOf(0), base + ball.h)}>
@@ -322,6 +325,9 @@ export const BALL_DROP: Activity = {
   can: (stage) => place(stage) != null,
   View: ({ stage, doing, rand }: ViewProps) => {
     const [at] = useState(() => place(stage, rand));
+    const live = useRef(doing);
+    live.current = doing;
+    useEffect(() => { if (!at) live.current.done(); }, [at]); // (no room for it after all: it's over at once)
     return at ? <BallDropScene stage={stage} doing={doing} at={at} rand={rand} /> : null;
   },
 };

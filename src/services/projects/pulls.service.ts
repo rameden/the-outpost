@@ -66,7 +66,8 @@ export type PrDraft = { title: string; body: string; branch: string; existing: {
 const MAX_FILES = 40;
 
 // expedition: the run whose card you clicked (it says which conversation this is). base: the
-// commit the work started from; without it, everything the branch has that its upstream's default doesn't.
+// commit the work started from, gone by only where forkPoint can't tell what the branch has that
+// its remote's default doesn't.
 // The conversation a worktree's work is in: the run named, else the latest that worked in it.
 function turnsOf(w: Where, expedition?: string): { hit?: Turn; mine: Turn[] } {
   const turns = allTurns();
@@ -98,6 +99,21 @@ export function numstat(out: string) {
   return stats;
 }
 
+// Where the branch left the remote's default branch, as this checkout last fetched it: what a pull
+// request of it holds is everything since. Never the commit the run started from when this can be
+// told: that is the linked checkout's own main, which may be hundreds of commits behind the remote's,
+// and a branch since moved onto the remote's would count every one of them as its own. "" with no
+// remote, or none of its default branches fetched.
+export async function forkPoint(dir: string): Promise<string> {
+  const head = await askGit(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+  for (const ref of [head, "origin/main", "origin/master"]) {
+    if (!ref.startsWith("origin/") || !(await askGit(dir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${ref}^{commit}`]))) continue;
+    const fork = await askGit(dir, ["merge-base", "HEAD", `refs/remotes/${ref}`]);
+    if (fork) return fork;
+  }
+  return "";
+}
+
 export async function draftPullRequest(w: Where, opts: { expedition?: string; base?: string; ask?: typeof askSmall } = {}): Promise<PrDraft> {
   const dir = await checked(w);
   // (A git that gives no answer fails the draft: one that says nothing changed would be sent as it stands.)
@@ -111,7 +127,7 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
   const at = trackerOf({ jira, linear });
   if (at?.tracker.connected()) { try { ticket = await at.tracker.detail(at.key); } catch { /* the description does without it */ } }
 
-  const base = opts.base || hit?.workspaces?.[w.link]?.base || (await askGit(dir, ["merge-base", "HEAD", "origin/HEAD"]));
+  const base = (await forkPoint(dir)) || opts.base || hit?.workspaces?.[w.link]?.base || "";
   const range = base ? `${base}..HEAD` : "HEAD~1..HEAD";
   const stats = numstat(await askGit(dir, ["diff", "--numstat", "-z", range]));
   const commits = (await askGit(dir, ["log", "--format=%s", "--reverse", range])).split("\n").filter(Boolean);

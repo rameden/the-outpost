@@ -6,7 +6,7 @@
 // What moves is placed with `placed`: moved there rather than laid out there, so a step of a scene
 // redraws only what moved (left and bottom would lay the whole layer out again, many times a second).
 
-import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cx } from "../utils/format.ts";
 import { KEEP_CLEAR } from "./useRoom.ts";
 import { ELF } from "../visitors/elves.ts";
@@ -49,14 +49,36 @@ export function Visitor({ x, y, faces = 1, frame = 0, hop, className, style, pai
 
 // What's said, in a bubble whose tail points down at x, its bottom at y (over a visitor's head:
 // y = its feet + 41). It opens towards the middle of the window unless `towards` says, or unless
-// that would cover the Composer's box, or the bubble of a visitor passing by (visitors/Visitors.tsx,
-// who talk as they please), and the other way wouldn't. If both ways would come over a passer-by's
-// bubble, it goes up over it instead.
-export function Bubble({ x, y, text, towards }: { x: number; y: number; text: string; towards?: "left" | "right" }) {
-  const middle = x < window.innerWidth / 2 ? "right" : "left", other = middle === "right" ? "left" : "right";
-  const way = towards ?? (covered(x, y, text, middle).length && !covered(x, y, text, other).length ? other : middle);
-  const under = covered(x, y, text, way).filter((r) => r.bubble);
-  const at = under.length ? Math.max(...under.map((r) => r.top)) + BUBBLE_GAP : y;
+// that would cover the Composer's box, the bubble of a visitor passing by (visitors/Visitors.tsx,
+// who talk as they please) or another of the scene's bubbles that's already up, and the other way
+// wouldn't. If both ways would come over a bubble, it goes up over it instead.
+//
+// All of that is settled once for a line, when its words first show, and kept while they do: a
+// speaker who walks across the window's middle mid-sentence keeps the bubble on the side it opened,
+// and the page is read (where the box and the passers-by are) once a line, not at every step of a
+// scene. It's settled as the line is put on the page, before it's seen; of two lines that start
+// together, the first drawn is settled first and the second keeps off it.
+type Way = "left" | "right";
+interface Said { x: number; y: number; text: string; way: Way }  // a scene bubble that's up: where it is now (y: its bottom, lifted or not)
+const up = new Set<{ current: Said }>();
+export function Bubble({ x, y, text, towards }: { x: number; y: number; text: string; towards?: Way }) {
+  const middle: Way = x < window.innerWidth / 2 ? "right" : "left";
+  const [line, setLine] = useState<{ text: string; way: Way; lift: number } | null>(null);
+  const settled = line?.text === text ? line : null;
+  const way = towards ?? settled?.way ?? middle, at = y + (settled?.lift ?? 0);
+  const me = useRef<Said>({ x, y: at, text, way });
+  me.current = { x, y: at, text, way };
+  useLayoutEffect(() => {
+    const others = [...up].filter((o) => o !== me).map((o) => o.current);
+    const page = pageNow(), over = (w: Way) => covered(x, y, text, w, page, others);
+    const other: Way = middle === "right" ? "left" : "right";
+    const opens = towards ?? (over(middle).length && !over(other).length ? other : middle);
+    const under = over(opens).filter((r) => r.bubble);
+    const lift = under.length ? Math.max(...under.map((r) => r.top)) + BUBBLE_GAP - y : 0;
+    me.current = { x, y: y + lift, text, way: opens }; // (so one settled straight after this, in the same draw, keeps off where this ends up)
+    setLine({ text, way: opens, lift });
+  }, [text]); // (only when the words change: where it is then, and which way it's told to open then, are what it goes by)
+  useLayoutEffect(() => { up.add(me); return () => { up.delete(me); }; }, []);
   return (
     <div className="scene-say" style={placed(x, at)}>
       <div className={cx("visitor-bubble scene-bubble", way === "right" ? "left" : "right")}>{text}</div>
@@ -64,17 +86,32 @@ export function Bubble({ x, y, text, towards }: { x: number; y: number; text: st
   );
 }
 
-// What a bubble opening `way` from x, its bottom at y, would come over: the Composer's box, and the
-// bubbles of visitors passing by (as near as can be told before it's drawn: its width by its words).
-// Each one's top, px up from the window's bottom.
-const BUBBLE_TALL = 24, LETTER_WIDE = 6.5, BUBBLE_EDGES = 20, BUBBLE_GAP = 4;
-function covered(x: number, y: number, text: string, way: "left" | "right"): { top: number; bubble: boolean }[] {
-  const w = text.length * LETTER_WIDE + BUBBLE_EDGES, h = window.innerHeight;
-  const from = way === "right" ? x - 12 : x - w + 12, to = from + w;
+// The page as a line is settled against it: the Composer's box and the bubbles of visitors passing
+// by. Each one's sides (page px from the window's left), its top and bottom (px up from the window's
+// bottom), and whether it's a bubble.
+interface Taken { left: number; right: number; top: number; bottom: number; bubble: boolean }
+function pageNow(): Taken[] {
+  const h = window.innerHeight;
   return [...document.querySelectorAll(`${KEEP_CLEAR}, .visitor-bubble:not(.scene-bubble)`)].flatMap((el) => {
-    const r = el.getBoundingClientRect(), gap = el.classList.contains("visitor-bubble") ? BUBBLE_GAP : 0;
-    const hit = r.width > 0 && from < r.right + gap && to > r.left - gap && y < h - r.top + gap && y + BUBBLE_TALL > h - r.bottom - gap;
-    return hit ? [{ top: h - r.top, bubble: gap > 0 }] : [];
+    const r = el.getBoundingClientRect();
+    return r.width > 0 ? [{ left: r.left, right: r.right, top: h - r.top, bottom: h - r.bottom, bubble: el.classList.contains("visitor-bubble") }] : [];
+  });
+}
+
+// What a bubble opening `way` from x, its bottom at y, would come over, of the page and the scene's
+// other bubbles that are up (as near as can be told before it's drawn: a bubble's width by its
+// words). Each one's top, px up from the window's bottom. A bubble's kept a little apart from; the
+// Composer's box only off.
+const BUBBLE_TALL = 24, LETTER_WIDE = 6.5, BUBBLE_EDGES = 20, BUBBLE_GAP = 4;
+const wide = (text: string) => text.length * LETTER_WIDE + BUBBLE_EDGES;
+const sides = (x: number, text: string, way: Way) => { const from = way === "right" ? x - 12 : x - wide(text) + 12; return { from, to: from + wide(text) }; };
+function covered(x: number, y: number, text: string, way: Way, page: readonly Taken[], others: readonly Said[]): { top: number; bubble: boolean }[] {
+  const { from, to } = sides(x, text, way);
+  const scene = others.map((o): Taken => { const s = sides(o.x, o.text, o.way); return { left: s.from, right: s.to, top: o.y + BUBBLE_TALL, bottom: o.y, bubble: true }; });
+  return [...page, ...scene].flatMap((r) => {
+    const gap = r.bubble ? BUBBLE_GAP : 0;
+    const hit = from < r.right + gap && to > r.left - gap && y < r.top + gap && y + BUBBLE_TALL > r.bottom - gap;
+    return hit ? [{ top: r.top, bubble: r.bubble }] : [];
   });
 }
 

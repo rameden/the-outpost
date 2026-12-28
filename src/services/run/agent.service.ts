@@ -43,7 +43,7 @@ import { RunStore, resumeMessages, transcriptText, SENT_BACK_NOTE } from "../../
 import { MAX_INLINE_CHARS, MAX_INLINE_CHARS_ELSEWHERE, SUMMARY_CUT, capInline, compact, spillToolResults, tokensOf } from "./compaction.service.js";
 import { filesWrittenBy } from "./checkpoints.service.js";
 import { noteSkillRun, noteSkillsInlined, skillKeyOf } from "../skills/curator.service.js";
-import { Reviewer, digest, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
+import { Reviewer, digest, draftsWaiting, emptyOutcome, logReview, proposeFromText, repeatsOf, reviewEvery, reviewNotice, reviewPrompt, reviewTools, runReview, type ReviewScope } from "../memory/learning.service.js";
 import { allQuests } from "../../stores/questlog.store.js";
 import { rateOf, costOf, plainCostOf, searchCost, SET_PRICE, usageFrom, usd } from "./costs.service.js";
 import { connectorTrouble, connectorsFor, mcpToolsFor } from "../integrations/mcp.service.js";
@@ -989,10 +989,11 @@ export async function runAgent(
   const codeReviewer = !every ? null : new Reviewer(every, async (snapshot, already) => {
     if (signal?.aborted || overBudget()) return null;
     const sc = scope(), out = emptyOutcome(), by = model;
+    const waiting = await draftsWaiting();
     let error: string | undefined;
     const r = await runClaudeCode({
       model: by, effort, system: systemFor(by), tools: reviewTools(tools, sc, out), signal, messages: [], maxTurns: 4,
-      task: `${digest(requestText(task), snapshot)}\n\n${reviewPrompt(sc, already)}`,
+      task: `${digest(requestText(task), snapshot)}\n\n${reviewPrompt(sc, already, waiting)}`,
       mayUse: (name) => (name.startsWith("mcp__camp__") ? null : `Refused: ${name} isn't available in a learning review. Do not retry.`),
       onSpend: spend, overBudget,
       onDelta: () => {}, onText: () => {}, onTool: () => {},
