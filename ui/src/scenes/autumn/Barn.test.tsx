@@ -133,6 +133,7 @@ test("the barn dance brings it down into a heap of leaves where it stood", () =>
   const columns = [...document.querySelector(".scene-ground .scene-body")!.getAttribute("d")!.matchAll(/M(\d+) (\d+)h3v(\d+)/g)].map(([, x, , t]) => ({ c: +x / 3, rows: +t / 3 }));
   expect(Math.max(...columns.filter((k) => k.c >= left && k.c < left + BARN_COLUMNS).map((k) => k.rows))).toBeGreaterThanOrEqual(5);
   pass((BEATS.END - BEATS.HEAPED) * 500 + 500);
+  pass(400); // (an ended activity's layer may stay a moment to fade, counted from the end of that pass)
   expect(document.querySelector(".scene-play")).toBeNull();
 });
 
