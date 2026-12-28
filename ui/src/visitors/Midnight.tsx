@@ -1,10 +1,10 @@
 // New Year's Eve on the page (the timing is midnight.ts): three dwarves walk on at the bottom of
 // the window a few seconds before midnight, call out the last ten seconds in speech bubbles, and
-// cheer the new year in; the moment it comes, it asks Decor.tsx for the midnight confetti. Only
-// for looks, like the other visitors: screen readers skip it and it takes no clicks.
+// cheer the new year in, then walk off the way they came; the moment it comes, it asks Decor.tsx
+// for the midnight confetti. Only for looks, like the other visitors: screen readers skip it and it takes no clicks.
 //
 // Unlike them it still comes for anyone who has asked for less motion (Decor.tsx says `still`):
-// the dwarves are simply there and nothing hops, and Decor.tsx draws no confetti for them.
+// the dwarves are simply there, nothing hops, and they're gone once they've cheered, and Decor.tsx draws no confetti for them.
 //
 // To try it out on any day, with the New Year decoration on: add #midnight to the page's address.
 // The clock is put forward to a moment before 23:59:46 on December 31st, for this page only, and
@@ -55,17 +55,19 @@ export function Midnight({ still = false }: { still?: boolean }) {
   }, []);
 
   const { at, t, next } = now;
-  if (!at) return null;
+  const leaving = at?.phase === "leave";
+  if (!at || (leaving && still)) return null; // (nothing walks for less motion)
   const lines = at.phase === "count" ? Array(3).fill(String(at.n)) : at.phase === "cheer" ? ["Hooray!", "Happy New Year!", `${year(new Date(t))}!`] : ["", "", ""];
-  // (A page opened part way through the walk on picks it up from there.)
-  const ago = at.phase === "gather" ? GATHER_MS - next : 0;
+  // (A page opened part way through the walk on, or off, picks it up from there.)
+  const ago = at.phase === "gather" ? GATHER_MS - next : at.phase === "leave" ? at.since : 0;
   return (
     <div className={cx("midnight", `m-${at.phase}`, still && "still")} aria-hidden="true" data-phase={at.phase} style={{ "--ago": `${-ago}ms` } as CSSProperties}>
       {SPOTS.map((spot, i) => (
-        <div key={i} className={cx("midnight-dwarf", at.phase === "gather" && !still && "walking")} style={{ "--at": `${spot.at}px`, "--from": spot.from } as CSSProperties}>
+        // (Looked at again part way off, a tab just back, it starts afresh from there: a new place in a walk already going would jump.)
+        <div key={leaving ? `${i}:${ago}` : i} className={cx("midnight-dwarf", (at.phase === "gather" || leaving) && !still && "walking", leaving && "leaving")} style={{ "--at": `${spot.at}px`, "--from": spot.from } as CSSProperties}>
           {/* (Keyed by what's said, so each number pops up afresh.) */}
           {lines[i] && <div key={lines[i]} className={cx("midnight-bubble", i === 1 && "middle")}>{lines[i]}</div>}
-          <div className={cx("midnight-body", i === 2 && "flip")}>
+          <div className={cx("midnight-body", (i === 2) !== leaving && "flip")}>
             <div key={at.phase === "count" ? at.n : at.phase} className="midnight-sprite">
               <Pixels className="v-a" rows={DWARF.frames[0]} paint={DWARF.paint} />
               <Pixels className="v-b" rows={DWARF.frames[1]} paint={DWARF.paint} />

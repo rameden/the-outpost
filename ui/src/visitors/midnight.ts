@@ -1,6 +1,6 @@
 // New Year's Eve at midnight, as the clock has it: a few of the dwarves (dwarves.ts) walk on a
 // little before, count down the last ten seconds in speech bubbles, and cheer the new year in
-// while the confetti (components/Decor.tsx) comes down heavier for a few seconds.
+// while the confetti (components/Decor.tsx) comes down heavier for a few seconds; then they walk off.
 //
 // This file is only the timing, and knows nothing of the page: what's happening at a moment, and
 // how long until that changes. Midnight.tsx puts it on the page.
@@ -8,6 +8,7 @@
 export const COUNT = 10;          // seconds counted down
 export const GATHER_MS = 4_000;   // they walk on this long before the count starts
 export const CHEER_MS = 6_000;    // and cheer for this long after midnight
+export const LEAVE_MS = 3_600;    // then walk off, over this long
 export const LATE_MS = 1_500;     // a page that only sees midnight later than this (asleep, or hidden) throws no confetti
 const LOOK_AGAIN_MS = 60_000;     // the longest it waits before looking at the clock again (a laptop may sleep through a wait)
 
@@ -17,7 +18,8 @@ export const MIDNIGHT = "camp:midnight";
 export type Phase =
   | { phase: "gather" }                  // walking on
   | { phase: "count"; n: number }        // calling out n (10 down to 1)
-  | { phase: "cheer"; since: number };   // the new year's in: ms since midnight
+  | { phase: "cheer"; since: number }    // the new year's in: ms since midnight
+  | { phase: "leave"; since: number };   // walking off: ms since they set out
 
 // Where the evening is at, at this moment (ms, as Date.now gives it, read as this machine's
 // local time), and how many ms until that changes. Only the midnight that starts a January 1st
@@ -29,6 +31,7 @@ export function midnightAt(now: number): { at: Phase | null; next: number } {
   const newYear = (t: number) => { const d = new Date(t); return d.getMonth() === 0 && d.getDate() === 1; };
   const since = now - last;
   if (newYear(last) && since < CHEER_MS) return { at: { phase: "cheer", since }, next: CHEER_MS - since };
+  if (newYear(last) && since < CHEER_MS + LEAVE_MS) return { at: { phase: "leave", since: since - CHEER_MS }, next: CHEER_MS + LEAVE_MS - since };
   const left = coming - now;
   if (newYear(coming)) {
     if (left <= COUNT * 1000) {

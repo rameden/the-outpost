@@ -11,11 +11,11 @@ import { WINTER } from "./winter/pack.ts";
 import type { Pack, ViewProps } from "./scene.ts";
 import { BUILD, BUILD_MS, IGLOO_ROWS } from "../utils/igloo.ts";
 import { askGround, driftTop, ground } from "../stores/ground.store.ts";
-import { DIG, type Ask, type Dig } from "../visitors/Visitors.tsx";
+import { DIG, Visitors, type Ask, type Dig } from "../visitors/Visitors.tsx";
 import { ELVES } from "../visitors/elves.ts";
 import { planVisit } from "../visitors/visit.ts";
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ""; localStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ""; localStorage.clear(); });
 
 const on = (y: number, m: number, d: number) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(y, m - 1, d, 12)); };
 const drift = () => document.querySelector<SVGSVGElement>(".scene-ground")!;
@@ -133,19 +133,39 @@ test("Clear calls the elves out, one for each half, and it's gone where they sho
   const mid = Math.round(window.innerWidth / 2);
   act(() => askGround("clear"));
   expect(ground.get().doing).toBe("clear");
-  expect(asked).toEqual([{ job: "shovel", x: mid, to: 10 }]);
+  const halves = [{ job: "shovel", x: mid, to: 10 }, { job: "shovel", x: mid, to: window.innerWidth - 10 }];
+  expect(asked).toEqual(halves); // both at once
   pass(5_000); // nobody came yet: asked again
-  expect(asked).toHaveLength(2);
+  expect(asked).toEqual([...halves, ...halves]);
   act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: mid, to: 10, ms: 2_000 } })); });
   pass(2_200);
   expect(columns().filter((c) => c.x < mid - 15).every((c) => c.rows === 0)).toBe(true);
   expect(columns().some((c) => c.x > mid + 15 && c.rows > 0)).toBe(true);
-  pass(4_500); // the first went to work: the next is asked for the other half
-  expect(asked.at(-1)).toEqual({ job: "shovel", x: mid, to: window.innerWidth - 10 });
+  asked.length = 0;
+  pass(4_500); // one's at work: only the other half is still asked for
+  expect(asked).toEqual([halves[1]]);
   act(() => { window.dispatchEvent(new CustomEvent<Dig>(DIG, { detail: { job: "shovel", x: mid, to: window.innerWidth - 10, ms: 2_000 } })); });
   pass(2_200);
   window.removeEventListener("camp:elf", heard);
   expect(pixels()).toBe(0);
+  expect(ground.get().doing).toBeNull();
+});
+
+test("Clear has two elves out at once with room for only one, and in a very wide window waits for them to finish", () => {
+  vi.stubGlobal("innerWidth", 6_000);
+  ticking(2027, 1, 6);
+  localStorage.setItem("camp-snowpack", JSON.stringify({ h: Array(2_000).fill(20) }));
+  render(<><Ground pack={WINTER} visitors /><Visitors cast={ELVES} many={1} /></>);
+  act(() => askGround("clear"));
+  const elves = () => [...document.querySelectorAll<HTMLElement>(".visitors")].map((el) => `${el.dataset.job} ${el.dataset.side} ${el.dataset.stage}`);
+  expect(elves()).toEqual(["shovel left in", "shovel right in"]);
+  pass((3_040 / 95) * 1_000 + 500); // in from either side, and straight to work
+  expect(elves()).toEqual(["shovel left work", "shovel right work"]);
+  pass(60_000); // past a minute and a half: still at it, and what they haven't got to yet is still there
+  expect(elves()).toEqual(["shovel left work", "shovel right work"]);
+  expect(ground.get().doing).toBe("clear");
+  expect(columns().some((c) => c.x < 60 && c.rows > 0)).toBe(true);
+  pass(5_000);
   expect(ground.get().doing).toBeNull();
 });
 

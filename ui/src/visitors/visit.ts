@@ -95,10 +95,11 @@ export interface Visit {
   b: number;
   dx: number;    // a throw: how far ahead of it it lands, and how far up (dy is negative)
   dy: number;
+  straight?: boolean; // it was sent for: it goes straight to work, with no hello first
 }
 
-const WALK = 95;                  // px a second
-const OFF = 40;                   // px off the edge it starts from
+export const WALK = 95;           // px a second
+export const OFF = 40;            // px off the edge it starts from
 const SAY = { hello: 2400, done: 2000 };
 export const WORK_MS = 3600;
 const POP = 450, GONE = 1600;     // popping up from below the edge; and the least a leaving takes, so what was made has time to go
@@ -154,13 +155,6 @@ export function planVisit(cast: Cast, width: number, rand: () => number = Math.r
     // Now and then along the bottom, as it used to; more often somewhere up the window.
     rise: job.ground || rand() < BOTTOM ? 0 : rand(),
   };
-}
-
-// The same visit, sent to work a stretch it was asked to: from x (where it stops and starts) back
-// to to, coming in from the edge nearer to (so it works back towards that edge, as travel does).
-export function placeVisit(v: Visit, x: number, to: number): Visit {
-  const side = to < x ? -1 : 1;
-  return { ...v, side, x: Math.round(x), to: Math.round(to), start: side < 0 ? -OFF : v.width + OFF };
 }
 
 // How long a stage of a visit lasts, in ms.

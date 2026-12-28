@@ -21,7 +21,7 @@
 .visitor.walking { animation: v-go var(--lasts) linear both; }
 .visitor-body { position: absolute; left: -14px; bottom: 0; width: 27px; height: 33px; }
 .visitor-body.flip { transform: scaleX(-1); }
-.visitor-sprite { position: absolute; inset: 0; transform-origin: 50% 100%; }
+.visitor-sprite, .visitor-jump { position: absolute; inset: 0; transform-origin: 50% 100%; }
 /* One with no feet to put down hovers a little off the floor, and bobs. */
 .visitor-body.floats { animation: v-float 1.4s steps(1) infinite; }
 .pops.s-in .floats, .pops.s-out .floats { animation: none; }
@@ -58,9 +58,12 @@
 /* The figure takes a click (and nothing else here does): it jumps and wobbles, and says something
    back for a moment. */
 .visitor-body { pointer-events: auto; cursor: pointer; }
-.visitor .visitor-body .visitor-sprite.poked { animation: v-poke .5s ease-out; }
+.s-in .visitor-body, .s-out .visitor-body, .walking .visitor-body { pointer-events: none; } /* on the move a click does nothing: it goes to what's behind */
+.visitor-jump.poked { animation: v-poke .5s ease-out; }
+.visitor-jump.poked-again { animation: v-poke-again .5s ease-out; }
 .visitor-bubble.poked { animation-duration: 1.8s; }
 @keyframes v-poke { 30% { transform: translateY(-12px) rotate(-8deg); } 60% { transform: translateY(-4px) rotate(6deg); } }
+@keyframes v-poke-again { 30% { transform: translateY(-12px) rotate(-8deg); } 60% { transform: translateY(-4px) rotate(6deg); } } /* the same, by another name */
 /* What the job puts on the floor, ahead of where the figure stopped; it goes as the figure does. */
 .visitor-props { position: absolute; left: 0; bottom: var(--floor); width: 0; height: 0; }
 .visitor-set.going { animation: v-fade 1s steps(4, jump-none) .4s both; }
