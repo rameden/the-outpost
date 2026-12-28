@@ -250,6 +250,15 @@ export const History = memo(function History({ S, store, view, setView, patch, o
   // Chats you had with one crew member directly are kept together under the project, behind
   // that crew member's name; they open when you click it (and stay open, in this browser).
   const [agentsOpen, setAgentsOpen] = useState<string[]>(() => { try { return JSON.parse(storeGet("camp-agents-open") ?? "[]") as string[]; } catch { return []; } });
+  // Done conversations sit under an Archived header in their folder or project, folded until you open it.
+  const [archivedOpen, setArchivedOpen] = useState<string[]>(() => { try { return JSON.parse(storeGet("camp-archived-open") ?? "[]") as string[]; } catch { return []; } });
+  function toggleArchived(key: string) {
+    setArchivedOpen((list) => {
+      const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
+      storeSet("camp-archived-open", JSON.stringify(next.slice(-200)));
+      return next;
+    });
+  }
   function toggleAgent(key: string) {
     setAgentsOpen((list) => {
       const next = list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
@@ -331,7 +340,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           <MenuItem onClick={() => setRenaming({ id: c.id, title: c.title })}>Rename…</MenuItem>
           {c.done
             ? <MenuItem title="Back among the open ones. Its ticket closing won't mark it again." onClick={() => void change({ action: "conversation.done", id: c.id, done: false })}>Not done</MenuItem>
-            : <MenuItem title="Moves it to the bottom of its project, faded. Replying in it takes the mark off." onClick={() => void change({ action: "conversation.done", id: c.id, done: true })}>Mark as done</MenuItem>}
+            : <MenuItem title="Moves it under Archived in its folder or project. Replying in it takes the mark off." onClick={() => void change({ action: "conversation.done", id: c.id, done: true })}>Mark as done</MenuItem>}
           <MenuItem onClick={() => void copyLink(c.id)}>Copy link</MenuItem>
           <MenuItem title="Save what you asked and the answers you saw, as a Markdown file" onClick={() => exportConversation(c).catch((e) => complain(errorText(e)))}>Export as markdown</MenuItem>
           <MenuLabel>Folder</MenuLabel>
@@ -362,12 +371,28 @@ export const History = memo(function History({ S, store, view, setView, patch, o
     const loose = list.filter((c) => !c.category || !cats.some((f) => f.id === c.category));
     // The Quartermaster's conversations are listed as they are; a direct chat with a crew member
     // goes in that crew member's group.
-    const own = loose.filter((c) => !c.direct);
+    const own = loose.filter((c) => !c.direct && !c.done);
+    const ownDone = loose.filter((c) => !c.direct && c.done);
     const byAgent = new Map<string, Conversation[]>();
     for (const c of loose) if (c.direct) byAgent.set(c.agent, [...(byAgent.get(c.agent) ?? []), c]);
     // The newest few, plus the one you're in if it's further down.
     const shown = own.filter((c, i) => i < SHOWN || c.id === selected);
     const onPage = view.kind === "project" && view.id === p.id;
+    // The done ones of a folder, or of the project's loose conversations, under one header.
+    const archived = (key: string, chats: Conversation[], where: string) => {
+      if (!chats.length) return null;
+      const here = chats.some((c) => c.id === selected);
+      const isOpen = archivedOpen.includes(key) || here; // the one you're in is never hidden from you
+      return (
+        <NavItem key={key} icon={isOpen ? "chevron" : "chevronRight"} row={{ className: "hist-group hist-archived" }}
+          aria-expanded={isOpen} disabled={here && !archivedOpen.includes(key)} count={chats.length}
+          title={`${chats.length} done ${chats.length === 1 ? "conversation" : "conversations"} in ${where}${here && !archivedOpen.includes(key) ? " (open because you're in one)" : ""}`}
+          onClick={() => toggleArchived(key)}
+          after={isOpen ? <NavList>{chats.map((c) => row(c))}</NavList> : null}>
+          Archived
+        </NavItem>
+      );
+    };
     const group = ([agent, chats]: [string, Conversation[]]) => {
       const key = `${p.id}:${agent}`;
       const who = S?.characters.find((c) => c.id === agent);
@@ -411,7 +436,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
         },
       };
       const inside = isOpen && (chats.length
-        ? <NavList>{chats.map((c) => row(c))}</NavList>
+        ? <NavList>{chats.filter((c) => !c.done).map((c) => row(c))}{archived(`${key}:archived`, chats.filter((c) => c.done), f.name)}</NavList>
         : <div className="hist-empty"><EmptyState quiet title="Drag a conversation here, or file one from its ⋯ menu." /></div>);
       if (naming?.category === f.id) return <li key={key} className="hist-group hist-folder" {...drop}>{nameField(`Rename the folder ${f.name}`)}{inside}</li>;
       return (
@@ -505,6 +530,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
               {/* Chats in no folder first, then the folders under them. */}
               {shown.map((c) => row(c))}{[...byAgent].map(group)}
               {cats.map(folder)}
+              {archived(`${p.id}::archived`, ownDone, p.name)}
               {adding && <li className="hist-group hist-folder">{nameField(`Name the new folder in ${p.name}`)}</li>}
             </NavList>
           : <div className="hist-empty"><EmptyState quiet title="No conversations yet." /></div>)}
