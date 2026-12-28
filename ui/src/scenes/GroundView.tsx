@@ -2,10 +2,12 @@
 // SVG paths, the drift and its top edge in a colour of its own (styles/decorations.css), with the
 // pack's flecks through it, its build and its forts standing in it; the activity that's on, over it;
 // the crew at the build; and for some packs (the cap) a thin line of it along the top of the top bar.
-// It keeps nothing of its own but where the top bar is, and draws only what it's given.
+// It keeps nothing of its own but where the top bar is and the activity that's just ended (which
+// stays a moment, fading), and draws only what it's given.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { cx } from "../utils/format.ts";
 import { CAP_PX, DRIFT_PX, capRows, cellsPath, columnsPath, skyline } from "../utils/snowdrift.ts";
 import { SceneLook } from "./bits.tsx";
 import type { Fort } from "./drift.ts";
@@ -26,6 +28,31 @@ function Flecks({ id, colours, count = FLECKS }: { id: string; colours: readonly
   );
 }
 
+// An activity that's ended (a run started, its time was up, it said it was done) stays this long,
+// going out in steps (scenes.css: .scene-play.leaving), and then it's dropped.
+export const LEAVE_MS = 300;
+type Playing = { a: Activity; started: number };
+
+// What one activity is handed, the same for as long as it's drawn: the drift's own (`act`) while
+// it's on, and from the moment it's ended nothing at all. So one that's going out, or a timer of
+// its that has still to fire, can't dig, pile, take the build down, or end the one that's started
+// since. over: it's ended. said: when it said so itself (0: it didn't).
+interface Hand { doing: Doing; over: boolean; said: number }
+function handFor(act: Doing): Hand {
+  const h: Hand = {
+    over: false, said: 0,
+    doing: {
+      dig: (x, reach, keep) => { if (!h.over) act.dig(x, reach, keep); },
+      pile: (x, reach, rows) => { if (!h.over) act.pile(x, reach, rows); },
+      build: (rows) => { if (!h.over) act.build(rows); },
+      done: () => { if (h.over) return; h.over = true; h.said = Date.now(); act.done(); },
+    },
+  };
+  return h;
+}
+// An activity's layer: the stage it's drawn with, what it's handed, and the drift's columns when it started.
+type Layer = { playing: Playing; stage: Stage; hand: Hand; columns: number };
+
 export interface GroundViewProps {
   pack: Pack;
   still: boolean;                // less motion
@@ -45,7 +72,7 @@ export interface GroundViewProps {
   stage: Stage;                  // the drift as the activity sees it
   doing: GroundJob | null;
   building: boolean;
-  playing: { a: Activity; started: number } | null;
+  playing: Playing | null;
   act: Doing;                    // what the activity may do to the drift
 }
 
@@ -58,6 +85,29 @@ export function GroundView({ pack, still, depth, width, rows, tall, under, drift
   const cap = pack.cap ? skyline(Math.ceil(width / CAP_PX), capRows(depth), 300) : [];
   const w = drift.length * DRIFT_PX, cw = cap.length * CAP_PX;
   const Crew = B?.Crew;
+  // The activity that was on at the last draw, with the stage it saw then. Once it's ended it's kept
+  // LEAVE_MS more, the same layer with `leaving` on it: drawn with that last stage, so nothing in it
+  // lays itself out again, and with what it's handed doing nothing any more. Not for less motion,
+  // and not when the window's another width than when it started (it was laid out for the old one,
+  // and may be off the edge of this). One that starts meanwhile is drawn beside it at once. Its
+  // moment is counted from when it said it was done, where it did, so a page that draws late doesn't
+  // keep it any longer.
+  const last = useRef<Layer | null>(null);
+  const [gone, setGone] = useState<(Layer & { until: number }) | null>(null);
+  const was = last.current;
+  if (was && was.playing !== playing) {
+    was.hand.over = true;
+    const now = Date.now(), until = Math.min(was.hand.said || now, now) + LEAVE_MS;
+    setGone(still || was.columns !== stage.columns || until <= now ? null : { ...was, until });
+  }
+  const on: Layer | null = !playing ? null : was?.playing === playing ? { ...was, stage } : { playing, stage, hand: handFor(act), columns: stage.columns };
+  last.current = on;
+  useEffect(() => {
+    if (!gone) return;
+    const t = setTimeout(() => setGone((g) => (g === gone ? null : g)), Math.max(0, gone.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [gone]);
+  const layers = [on, gone && gone.playing.started !== playing?.started ? gone : null]; // (each keyed by when it started)
   return (
     <SceneLook.Provider value={pack.look}>
       <svg className="scene-ground" aria-hidden="true" focusable="false" width={w} height={tall} viewBox={`0 0 ${w} ${tall}`} data-scene={pack.id} data-rows={rows} data-doing={doing ?? undefined}>
@@ -83,11 +133,11 @@ export function GroundView({ pack, still, depth, width, rows, tall, under, drift
           );
         })}
       </svg>
-      {playing && (
-        <div key={playing.started} className="scene-play" aria-hidden="true" data-scene={pack.id} data-activity={playing.a.name}>
-          <playing.a.View stage={stage} doing={act} rand={Math.random} />
+      {layers.map((l) => l && (
+        <div key={l.playing.started} className={cx("scene-play", l === gone && "leaving")} aria-hidden="true" data-scene={pack.id} data-activity={l.playing.a.name}>
+          <l.playing.a.View stage={l.stage} doing={l.hand.doing} rand={Math.random} />
         </div>
-      )}
+      ))}
       {Crew && at && spot != null && (
         <Crew left={at.left} bottom={foot} built={up} rows={ROWS} building={building} still={still} peek={!playing}
           side={side} ground={crewGround} surface={stage.surface} />

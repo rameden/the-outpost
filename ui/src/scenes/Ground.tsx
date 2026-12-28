@@ -23,7 +23,7 @@
 // when it's cleared, and the visitors get up to nothing.
 
 import { useEffect, useRef } from "react";
-import { ground } from "../stores/ground.store.ts";
+import { driftTop, ground } from "../stores/ground.store.ts";
 import { DRIFT_PX } from "../utils/snowdrift.ts";
 import type { Fort } from "./drift.ts";
 import { GroundView } from "./GroundView.tsx";
@@ -53,7 +53,8 @@ function PackGround({ pack, busy = 0, visitors = false, still = false }: GroundP
   const staged = useRef<Stage | null>(null);
   const { heights, loose, built: up, doing, building, playing, age, act } = useDrift({ pack, columns, ceiling: rows, caps, busy, visitors, still, spot, spared, staged });
   const drift = heights.map((h, i) => Math.min(h, caps[i] ?? 0));
-  const standing = doing || !F ? [] : F.standing(drift, spots);
+  // (They stand through the top bar's two jobs as well, till the drift under each one goes, as at any other time.)
+  const standing = F ? F.standing(drift, spots) : [];
   built.current = { build: up, forts: standing };
   const any = up > 0 || drift.some((h) => h > 0);
   // Where the build stands: on the least of the drift under it.
@@ -82,7 +83,9 @@ function PackGround({ pack, busy = 0, visitors = false, still = false }: GroundP
   // (For a pack that gathers, the first only while there's some lying loose: the piles are the second's.)
   const rakeable = pack.gathers ? loose : undefined;
   useEffect(() => { ground.set({ words: pack.words, any, loose: rakeable, doing }); }, [pack, any, rakeable, doing]);
-  useEffect(() => () => ground.reset(), []);
+  // What stands on the drift from outside the scene (Halloween's pumpkins) sees its top as it's drawn.
+  useEffect(() => { driftTop.set(surface); });
+  useEffect(() => () => { ground.reset(); driftTop.set(null); }, []);
 
   return (
     <GroundView pack={pack} still={still} depth={depth} width={width} rows={rows} tall={tall} under={under} drift={drift}

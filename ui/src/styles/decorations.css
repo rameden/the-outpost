@@ -37,6 +37,14 @@
 :root[data-season="spring"][data-theme="dark"] { --decor-ochre: #b9eb8f; --decor-line: #a6d9b0; --decor-glint: #f4fff0; }
 :root[data-season="autumn"][data-theme="dark"] { --decor-ochre: #f5a052; --decor-line: #e0b48a; --decor-glint: #fff2e3; }
 :root[data-season="arcade"][data-theme="dark"] { --decor-ochre: #ff6fcf; --decor-line: #7ef0ff; --decor-glint: #fff0fb; }
+/* Spring's petals are pale, which a dark page shows well and a light one's cream nearly loses: on a
+   light page they're a deeper four of the same kind. (The other way round from the rest, light the
+   one that's set apart: the four above are the pack's own, which scenes/spring/pack.ts scatters
+   through its pile as well.) */
+@media (prefers-color-scheme: light) {
+  :root[data-season="spring"]:not([data-theme="dark"]) { --decor-bit-1: #e56f9e; --decor-bit-2: #f29cbd; --decor-bit-3: #e3b01c; --decor-bit-4: #82c063; }
+}
+:root[data-season="spring"][data-theme="light"] { --decor-bit-1: #e56f9e; --decor-bit-2: #f29cbd; --decor-bit-3: #e3b01c; --decor-bit-4: #82c063; }
 /* What falls: one canvas over the window, under every menu and dialog, that takes no clicks. */
 .decor-fall { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 15; color: var(--decor-ink, var(--muted)); }
 /* The lights: hung from the top bar's bottom edge, out of the flow, so the bar keeps its height.
@@ -281,8 +289,10 @@
 .ground-btn[data-state="idle"] .ground-lamp { background: var(--lamp-off); box-shadow: 0 0 0 1px rgb(0 0 0 / .35), inset 0 1px 1px rgb(0 0 0 / .4); }
 
 /* Halloween's pumpkins (visitors/Pumpkins.tsx): a row low in the bottom-right corner, carved one by one
-   as expeditions finish. Clicks go through them, and they sit under the visitors. A carved one's
-   candle flickers; one carved while you watch flares up as it's lit. */
+   as expeditions finish. Clicks go through them, and they sit under the visitors. Each stands on the
+   heap of sweets under it, where there is one (Pumpkins.tsx moves it up by that much: its `translate`,
+   so the flare below, a transform, still plays). A carved one's candle flickers; one carved while you
+   watch flares up as it's lit. */
 .decor-pumpkins { position: fixed; right: 14px; bottom: 2px; display: flex; gap: 3px; align-items: flex-end; pointer-events: none; z-index: 14; }
 .decor-pumpkins svg { display: block; }
 .pumpkin:not(.carved) { opacity: .8; }
