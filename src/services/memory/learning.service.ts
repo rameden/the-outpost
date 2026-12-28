@@ -9,7 +9,7 @@
 // - It can only propose. Its tool calls never reach the run's tools: they go through reviewTool()
 //   below, which knows four names. remember and project_remember become suggestions in the memory
 //   queue (keeping.service.ts), propose_skill becomes a draft in the skills queue (forge.service.ts), read_file
-//   reads under skills/ and nowhere else. Anything else is refused. Nothing is applied until you approve it.
+//   reads under skills/ (a waiting draft's SKILL.md included) and nowhere else. Anything else is refused. Nothing is applied until you approve it.
 // - It never touches the live run: it works on a copy of the transcript, in the background, and
 //   the run doesn't wait for it. A review that fails is logged and forgotten.
 // - What it cost is written to camp/review-log.jsonl and shown in Usage, apart from the runs.
@@ -123,8 +123,18 @@ const NEVER =
   "- The story of one task. Being asked for something once doesn't make it a class of work.\n" +
   "- Dead ends that were never resolved. If nothing that was tried worked, don't write the attempts up as a method: say there's nothing to save.";
 
+// The skill drafts waiting for the user's approval, for the prompt. They aren't live, so nothing in the
+// run's own prompt shows them: without this a second review of one conversation drafts the same
+// how-to again under another name, or writes over a draft it never saw.
+export type Waiting = { key: string; description: string };
+export async function draftsWaiting(): Promise<Waiting[]> {
+  try { return (await forge()).waitingSkills().map((w) => ({ key: `${w.owner}/${w.name}`, description: w.description })); }
+  catch { return []; } // the review still happens
+}
+
 // The text added at the end of the snapshot. already: what earlier reviews of this same run proposed.
-export function reviewPrompt(scope: ReviewScope, already: string[] = []): string {
+// waiting: the skill drafts not yet approved (draftsWaiting).
+export function reviewPrompt(scope: ReviewScope, already: string[] = [], waiting: Waiting[] = []): string {
   const has = (name: string) => scope.toolNames.includes(name);
   const ways: string[] = [];
   if (has("remember")) ways.push("remember (one line, mode \"append\")");
@@ -144,6 +154,10 @@ export function reviewPrompt(scope: ReviewScope, already: string[] = []): string
     `## Memory\n${ROUTING}`,
     `## Skills\n${SKILL_SHAPE}\nPropose one when a technique, fix or way of working came out of this that wasn't obvious and would be needed again, or when the user corrected how a kind of task is done ` +
       "(a correction to how a task is done belongs in the skill for that task, not in memory, and never in both).",
+    waiting.length ? "## Skills already waiting for the user's approval\n" + waiting.map((w) => `- ${w.key}: ${oneLine(w.description).slice(0, 300)}`).join("\n") +
+      "\nThey aren't live yet, so nothing above shows them. If one of them covers this kind of work, don't put a second skill beside it: " +
+      (has("read_file") ? "read skills/_pending/<owner>/<name>/SKILL.md (read_file) and propose the better version under the SAME owner and name, " : "leave it as it is, ") +
+      "or propose no skill when it already says what this run would add." : "",
     `## ${NEVER}`,
     scope.repeats?.length ? `## This kind of work keeps coming back\n${scope.name} has been sent ${scope.repeats.length} briefs like this one in the last two weeks, and no skill covers them:\n` +
       scope.repeats.map((r) => `- ${r}`).join("\n") +
@@ -214,7 +228,20 @@ async function proposeSkillDraft(input: any, scope: ReviewScope, out: ReviewOutc
   // A skill that exists is replaced only by something written with it in view.
   if (existsSync(posix.join("skills", owner, name, "SKILL.md")) && !out.read.has(key))
     return `Refused: ${key} already exists. Read skills/${key}/SKILL.md first (read_file), then propose the improved version once.`;
-  const { draftSkill } = await forge();
+  const { draftSkill, waitingSkills, triggerList } = await forge();
+  // The same for a draft that's still waiting: a second one under its name would write over it, unseen.
+  const waiting = waitingSkills();
+  const seen = (w: { owner: string; name: string }) => out.read.has(`_pending/${w.owner}/${w.name}`);
+  const same = waiting.find((w) => w.owner === owner && w.name === name);
+  if (same && !seen(same))
+    return `Refused: ${key} is already waiting for the user's approval, and proposing it again would write over that draft. Read skills/_pending/${key}/SKILL.md first (read_file), then propose the improved version once, or nothing if it already covers this.`;
+  // And one under another name that a brief would be handed on the same phrase is the same kind of work.
+  const mine = new Set(triggerList(input?.triggers));
+  for (const w of waiting) {
+    const shared = w === same || seen(w) ? undefined : w.triggers.find((t) => mine.has(t));
+    if (shared) return `Refused: ${w.owner}/${w.name} is waiting for the user's approval and has the same trigger ("${shared}"), so it looks like the same kind of work. ` +
+      `Read skills/_pending/${w.owner}/${w.name}/SKILL.md first (read_file), then propose ONE skill: the improved version under that owner and name, or this one if it really is different work.`;
+  }
   const done = draftSkill({ owner, name, description: String(input?.description ?? ""), triggers: input?.triggers, instructions: String(input?.instructions ?? ""),
     reason: oneLine(input?.reason) || "Came out of a learning review.", by: `${scope.agent} (learning review)` });
   if (!done.ok) return done.error;
@@ -240,8 +267,15 @@ export async function reviewTool(name: string, input: any, scope: ReviewScope, o
   if (name === "propose_skill") return said(await proposeSkillDraft(input, scope, out));
   // read_file: a live skill's own files, to see what's there before proposing a better version.
   const path = posix.normalize(String(input?.path ?? "").replace(/\\/g, "/")).replace(/^\.\//, "");
+  // A draft that's waiting: its SKILL.md and nothing beside it, so a better version is written with it in view.
+  const draft = path.match(/^skills\/_pending\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)\/SKILL\.md$/);
+  if (draft) {
+    if (!existsSync(path)) return { text: `There's no file ${path}.`, refused: false };
+    out.read.add(`_pending/${draft[1]}/${draft[2]}`);
+    return { text: readFileSync(path, "utf8").slice(0, 30_000), refused: false };
+  }
   const m = path.match(/^skills\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)\/[^\0]+$/);
-  if (!m || path.split("/").includes("..")) return no("Refused: a learning review reads files under skills/<owner>/<name>/ only. Do not retry.");
+  if (!m || path.split("/").includes("..")) return no("Refused: a learning review reads files under skills/<owner>/<name>/ only, and a waiting draft's skills/_pending/<owner>/<name>/SKILL.md. Do not retry.");
   if (!existsSync(path)) return { text: `There's no file ${path}.`, refused: false };
   out.read.add(`${m[1]}/${m[2]}`);
   return { text: readFileSync(path, "utf8").slice(0, 30_000), refused: false };
@@ -325,7 +359,7 @@ export async function runReview(r: ReviewRun, snapshot: Message[], already: stri
   const out = emptyOutcome();
   const usage = zero();
   let costUsd = 0, turns = 0, error: string | undefined;
-  const messages = withPrompt(snapshot, reviewPrompt(r, already));
+  const messages = withPrompt(snapshot, reviewPrompt(r, already, await draftsWaiting()));
   try {
     while (turns < MAX_REVIEW_TURNS) {
       if (r.signal?.aborted || r.overBudget?.()) break;

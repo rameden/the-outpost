@@ -6,7 +6,7 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../helpers/sandbox.ts";
@@ -373,10 +373,42 @@ test("who takes a folder: those who can change files in it, and only for folders
   assert.deepEqual(
     Object.fromEntries(["scout", "scribe", "artificer", "warden", "wizard", "surveyor"].map((id) => [id, canChangeFolders(ROSTER[id])])),
     { scout: false, scribe: true, artificer: true, warden: false, wizard: true, surveyor: false },
-    "the Scout's write_file is kept to its own outputs; the Warden and the Surveyor have nothing that writes");
+    "the Scout's and the Surveyor's write_file is kept to their own outputs; the Warden has nothing that writes");
   const seen = await withExpedition({ id: "exp-folders" }, async () => ({ writer: foldersToLock(ROSTER.artificer), reader: foldersToLock(ROSTER.warden) }));
   assert.deepEqual(seen.writer, [{ name: link.name, root: repo }]);
   assert.deepEqual(seen.reader, []);
+});
+
+test("the Surveyor saves a report in its own outputs folder and can write nowhere else: no linked folder, by any path", async () => {
+  const kit = ROSTER.surveyor.tools.map((t: any) => t.def.name as string);
+  assert.deepEqual(kit.filter((n: string) => ["write_file", "edit_file", "bash", "process_start", "post_review", "describe_pull_request"].includes(n)), ["write_file"], "one tool that writes a file, and no shell or edits");
+  const tool = ROSTER.surveyor.tools.find((t: any) => t.def.name === "write_file")!;
+  assert.equal(tool.outputsOnly, true, "and it's the one kept to outputs, which takes no folder and gets no worktree");
+  const write = (path: string) => Promise.resolve(tool.run!({ path, content: "planted" }, {} as any)).then(String, (e) => `threw: ${e.message}`);
+  const own = "camp/agents/surveyor/outputs";
+
+  assert.match(await write(`${own}/audits/open-endpoints.md`), /^Wrote 7 chars/);
+  assert.equal(readFileSync(join(own, "audits/open-endpoints.md"), "utf8"), "planted");
+
+  // The linked folder is one the conversation may edit, so the Artificer's write_file gets in: the limit is the Surveyor's own.
+  assert.match(String(await writeFileFor("artificer").run!({ path: `${L}/by-artificer.txt`, content: "x" }, {} as any)), /^Wrote/);
+  const before = git("status", "--porcelain");
+  const outside = [
+    `${L}/planted.ts`, join(repo, "planted.ts"), "planted.ts", "camp/wiki/notes/planted.md", "camp/agents/scout/outputs/planted.md",
+    "camp/agents/surveyor/memory.md", `${own}/../memory.md`, `${own}/../../../../planted.ts`, `${own}/../../../../${L}/planted.ts`,
+  ];
+  for (const path of outside) assert.match(await write(path), /only write inside camp\/agents\/surveyor\/outputs|^threw: /, path);
+
+  // A folder in outputs/ that is really the linked folder (a teammate's shell could leave one): its path is under outputs/, where it leads isn't.
+  symlinkSync(repo, join(own, "repo"));
+  symlinkSync(join(repo, "README.md"), join(own, "readme-link.md"));
+  for (const path of [`${own}/repo/planted.ts`, `${own}/repo/src/deep/planted.ts`, `${own}/readme-link.md`]) assert.match(await write(path), /only write inside camp\/agents\/surveyor\/outputs|^threw: /, path);
+  rmSync(join(own, "repo")); rmSync(join(own, "readme-link.md"));
+
+  assert.equal(git("status", "--porcelain"), before, "nothing in the linked folder changed");
+  for (const left of ["planted.ts", "camp/wiki/notes/planted.md", "camp/agents/scout/outputs/planted.md", join(repo, "src")]) assert.ok(!existsSync(left), `${left} wasn't made`);
+  assert.notEqual(existsSync("camp/agents/surveyor/memory.md") ? readFileSync("camp/agents/surveyor/memory.md", "utf8") : "", "planted");
+  rmSync(join(repo, "by-artificer.txt"));
 });
 
 test("the folder lock: first come first served, all folders taken at once, and Stop ends the wait", async () => {

@@ -172,6 +172,17 @@ export const panelBrief = (brief: string, size: number): string => say(
   "Your last message is your report, and it is read on its own: what you found, what you recommend, and how sure you are of each point.\n\n" +
   "## The brief\n") + brief;
 
+// The conversation a brief continues, for everyone it goes to: nobody plans a panel, so no brief of
+// the Quartermaster's carries what was said before it, and "the report" or "the new information" in
+// the user's words is only in the turns before. It goes beside the brief (the quest's system
+// prompt), not into it: a seat's saved transcript is found by its brief (sendQuest's Work), which a
+// Resume has to send unchanged.
+// history: the conversation as someone stepping into it reads it (threads.store.ts, threadFor with a reader).
+export const PANEL_READER = "the panel";
+export const panelSoFar = (history: string): string =>
+  "The brief below continues a conversation, and was written for whoever was in it: what it calls \"it\", \"the report\" or \"the new information\" is in what was asked and answered there. " +
+  "Read the brief against it, and take what the user said in it as given.\n\n" + history;
+
 // ---------- The comparison ----------
 // How much of one report goes into the comparison (as a dispatch's report is cut for the
 // Quartermaster's context): the start and the end of a longer one.
@@ -226,7 +237,7 @@ const COMPARING =
 // make a cycle. It throws when the quest fails, and gives null when the run was stopped before the
 // quest started.
 // seat: the quest's place on the panel, which its dispatch says.
-export type SendQuest = (exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: undefined, carried?: undefined, o?: { seat?: number }) => Promise<{ result: AgentResult; text: string } | null>;
+export type SendQuest = (exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: undefined, carried?: undefined, o?: { seat?: number; told?: string }) => Promise<{ result: AgentResult; text: string } | null>;
 
 const failure = (err: unknown) => String((err as { message?: unknown })?.message ?? err).replace(/\s+/g, " ").slice(0, 300);
 
@@ -235,15 +246,16 @@ const failure = (err: unknown) => String((err as { message?: unknown })?.message
 // break, and what keeps two seats of one member apart), and then the comparison. What comes back is the run's result, as the Quartermaster's own
 // turn would have given it.
 // lead: how the Quartermaster is set for this run (his defaults in code, a job's own). extraSystem:
-// what his turn is told besides (the conversation so far).
+// what his turn is told besides (the conversation so far). soFar: the conversation the brief continues,
+// as each seat is told it (panelSoFar).
 export async function runPanel(exp: QuestHome, seats: Seat[], brief: string, sendQuest: SendQuest,
-  o: { lead?: Pick<AgentSpec, "model" | "effort" | "maxTurns" | "forRun">; extraSystem?: string; source?: SessionSource } = {}): Promise<AgentResult> {
+  o: { lead?: Pick<AgentSpec, "model" | "effort" | "maxTurns" | "forRun">; extraSystem?: string; soFar?: string; source?: SessionSource } = {}): Promise<AgentResult> {
   const qm = CREW.quartermaster;
   const lead: AgentSpec = { id: qm.id, name: qm.name, emoji: qm.emoji, role: qm.role, persona: say(COMPARING), tools: [], skillDirs: [], ...o.lead, kitOnly: true };
   const ended = (status: AgentResult["status"], text: string): AgentResult => ({ text, status, turns: 0, usage: zeroUsage(), model: resolveModel(lead).model });
   const said = (text: string) => emit({ type: "text", who: qm.name, emoji: qm.emoji, depth: 0, text });
   const task = panelBrief(brief, seats.length);
-  const back = await Promise.allSettled(seats.map((seat, i) => sendQuest(exp, readOnlyKit(ROSTER[seat.name]!, seat.model), task, i + 1, undefined, undefined, { seat: i })));
+  const back = await Promise.allSettled(seats.map((seat, i) => sendQuest(exp, readOnlyKit(ROSTER[seat.name]!, seat.model), task, i + 1, undefined, undefined, { seat: i, ...(o.soFar ? { told: panelSoFar(o.soFar) } : {}) })));
 
   const reports: PanelReport[] = [], missing: PanelMissing[] = [];
   back.forEach((b, i) => {

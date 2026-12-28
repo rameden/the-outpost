@@ -213,6 +213,44 @@ test("everyone reports: they go out at once with a kit that only reads, and the 
   assert.equal(turn.reply, "Both agree: guard the read.");
 });
 
+test("a panel sent as a follow-up: each seat gets the conversation its brief continues, beside the brief", async () => {
+  // The turn before: the user gives a fact, and the Quartermaster answers it himself.
+  script = () => ({ text: "Then the nap cap would apply only on daycare days." });
+  const first = await runExpedition("What would change in the report if he refuses to nap at home no matter what?", { id: "panel-fact" });
+  assert.equal(first.status, "done");
+  await runsSettled();
+  events.length = 0; api.seen.length = 0;
+
+  // The follow-up names nobody's findings: "the new information" is only in the turn before.
+  const meet = together("Artificer", "Wizard");
+  script = async (b) => {
+    const who = whoAsks(b);
+    if (who === "Quartermaster") return { text: "Both would change the nap section." };
+    await meet(who);
+    return { text: `${who}: change the nap section.` };
+  };
+  const follow = "Send them back out with the new information and say what to update in the report.";
+  const r = await runExpedition(follow, { id: "panel-follow", replyTo: "panel-fact", panel: { seats: seats("artificer", "wizard") } });
+  assert.equal(r.status, "done");
+  for (const who of ["Artificer", "Wizard"]) {
+    const sent = asked(who)[0]!;
+    const system = JSON.stringify(sent.body.system);
+    assert.match(system, /The brief below continues a conversation/, `${who} is told the brief continues one`);
+    assert.match(system, /The user asked:\\nWhat would change in the report if he refuses to nap at home no matter what\?/, `${who} has what the user said before`);
+    assert.match(system, /@quartermaster answered \(done\):\\nThen the nap cap would apply only on daycare days\./, "and the answer, put down to who gave it");
+    assert.doesNotMatch(system, /You answered/, "none of it is put down to the seat");
+    assert.match(said(sent), /## The brief\\nSend them back out with the new information/, "the brief itself is the user's words, as before");
+    assert.doesNotMatch(said(sent), /refuses to nap/, "the conversation isn't in the brief, which a Resume has to send unchanged");
+  }
+  assert.deepEqual(turnOf("panel-follow")!.panel, { seats: seats("artificer", "wizard"), brief: follow }, "on record with the brief alone");
+});
+
+test("a panel that starts a conversation: nothing is told beside the brief", async () => {
+  script = (b) => ({ text: whoAsks(b) === "Quartermaster" ? "They agree." : `${whoAsks(b)}: fine.` });
+  await runExpedition(BRIEF, { id: "panel-fresh", panel: { seats: seats("scout", "wizard") } });
+  for (const who of ["Scout", "Wizard"]) assert.doesNotMatch(JSON.stringify(asked(who)[0]!.body.system), /continues a conversation/);
+});
+
 test("someone fails: what came in is compared, and who is missing is named", async () => {
   script = (b) => {
     const who = whoAsks(b);

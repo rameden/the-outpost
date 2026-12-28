@@ -163,12 +163,21 @@ test("a delete cancelled while it was still looking deletes nothing, and a late 
   expect(posts.some((p) => p.body?.action === "conversation.remove")).toBe(false);
 });
 
-test("a done conversation sits at the bottom of its project, faded with a check, and its menu marks it done or not", async () => {
+test("a done conversation sits under Archived at the bottom of its project, folded until opened, faded with a check, and its menu marks it done or not", async () => {
   vi.useRealTimers();
   const done = { ...HISTORY, conversations: [conv("d1", "Ship the release", "general", { updated: "2026-11-11T09:00:00Z", done: { at: "2026-11-11T10:00:00Z", by: "ticket" } }), ...HISTORY.conversations] };
   render(<History S={{ ...S, history: done } as CampState} store={createFeedStore()} view={{ kind: "new" }} setView={() => {}} patch={vi.fn()} onNewProject={() => {}} onEditProject={() => {}} />);
-  const rows = within(project("General")).getAllByRole("listitem").filter((li) => li.classList.contains("hist-row"));
+  const shown = () => within(project("General")).getAllByRole("listitem").filter((li) => li.classList.contains("hist-row"));
+  // Folded to begin with: the header and its count, the done one not listed.
+  expect(shown().map((li) => said(li)?.replace(/⋯$/, ""))).toEqual(["Rebuild the UI"]);
+  const header = within(project("General")).getByRole("button", { name: /^Archived/ });
+  expect(header.getAttribute("aria-expanded")).toBe("false");
+  expect(header.textContent).toContain("1");
+  fireEvent.click(header);
+  expect(localStorage.getItem("camp-archived-open")).toContain("general::archived");
+  const rows = shown();
   expect(rows.map((li) => said(li)?.replace(/⋯$/, ""))).toEqual(["Rebuild the UI", expect.stringMatching(/Ship the release$/)]);
+  expect(rows[1].closest(".hist-archived")).toBeTruthy();
   expect(rows[1].classList.contains("done")).toBe(true);
   expect(within(rows[1]).getByTitle(/^Done: its ticket closed/)).toBeTruthy();
 
@@ -178,6 +187,21 @@ test("a done conversation sits at the bottom of its project, faded with a check,
   fireEvent.click(screen.getByRole("menuitem", { name: "Mark as done" }));
   await vi.waitFor(() => expect(posts).toHaveLength(2));
   expect(posts.map((p) => p.body)).toEqual([{ action: "conversation.done", id: "d1", done: false }, { action: "conversation.done", id: "c1", done: true }]);
+});
+
+test("a folder's done conversations sit under its own Archived header, which opens by itself for the one you're in", () => {
+  const filed: HistoryData = {
+    projects: [{ id: "general", name: "General" }, { id: "p1", name: "mi-web-app", categories: [{ id: "k1", name: "Copy" }] }],
+    conversations: [conv("c1", "Launch copy", "p1", { category: "k1" }), conv("c2", "Old copy", "p1", { category: "k1", done: { at: "2026-11-11T10:00:00Z", by: "you" } })],
+  };
+  const props = { S: { ...S, history: filed } as CampState, store: createFeedStore(), setView: vi.fn(), patch: vi.fn(), onNewProject: vi.fn(), onEditProject: vi.fn() };
+  const { rerender } = render(<History {...props} view={{ kind: "new" }} />);
+  const copy = within(project("mi-web-app")).getByRole("button", { name: /^Copy/ }).closest("li")!;
+  expect(within(copy).getByRole("button", { name: /^Launch copy/ })).toBeTruthy();
+  expect(within(copy).getByRole("button", { name: /^Archived/ }).getAttribute("aria-expanded")).toBe("false");
+  expect(within(copy).queryByRole("button", { name: /Old copy/ })).toBeNull();
+  rerender(<History {...props} view={{ kind: "conversation", id: "c2" }} />);
+  expect(within(copy).getByRole("button", { name: "Options for Old copy" })).toBeTruthy();
 });
 
 test("dragging a conversation onto another project moves it there; its own project doesn't take it", async () => {

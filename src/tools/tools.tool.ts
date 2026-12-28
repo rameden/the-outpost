@@ -369,9 +369,13 @@ export function pageOf(text: string, offset?: number, limit?: number): string {
 }
 
 // outputsOnly: for roles that read untrusted content (the Scout reads the web), so nothing they
-// read can get them to plant files in a project. They save to their own outputs folder only.
+// read can get them to plant files in a project, and for the roles that only read (the Surveyor),
+// so a report they save changes no project. They save to their own outputs folder only: by the
+// path as written and by where it really leads, since a folder in there that is a symlink into a
+// linked folder is a path under outputs/ that campPath lets a writer follow.
 export function writeFileFor(self: string, opts: { outputsOnly?: boolean } = {}): Tool {
   const outputs = resolve(CAMP_ROOT, outputsDir(self)) + sep;
+  const keptToOutputs = (abs: string) => abs.startsWith(outputs) && inside(realTarget(abs), realTarget(resolve(CAMP_ROOT, outputsDir(self))));
   return {
     def: {
       name: "write_file",
@@ -389,7 +393,7 @@ export function writeFileFor(self: string, opts: { outputsOnly?: boolean } = {})
     },
     run: async ({ path, content }) => {
       const abs = campPath(path, "write", self);
-      if (opts.outputsOnly && !abs.startsWith(outputs)) {
+      if (opts.outputsOnly && !keptToOutputs(abs)) {
         return `You can only write inside ${outputsDir(self)}/. Save it there and say where it is in your report.`;
       }
       beforeWrite(abs, displayPath(abs));

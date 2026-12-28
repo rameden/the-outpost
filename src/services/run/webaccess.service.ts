@@ -98,7 +98,7 @@ export const REACH: Record<string, Reach> = {
   bug_report_replay: "browser",
   bash: "shell",
   pull_request: "service", post_review: "service", study_pull_requests: "service", describe_pull_request: "service",
-  jira: "service", linear: "service", figma: "service", figma_comment: "service", calendar: "service",
+  jira: "service", jira_write: "service", linear: "service", figma: "service", figma_comment: "service", calendar: "service",
   generate_image: "provider",
 };
 

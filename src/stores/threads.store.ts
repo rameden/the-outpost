@@ -39,6 +39,9 @@ const DRAWER_WINDOW_MS = 6 * 3_600_000;
 export type CheckRan = { mark: "✓" | "✗" | "⚠" | "⊘"; command: string };
 export type Turn = { thread: string; expedition: string; agent: string; direct: boolean; time: string; task: string; reply: string; status: string;
   workspaces?: Record<string, Workspace>;
+  // Folders whose worktree was gone for good when this run started (repos.service.ts,
+  // restoreWorkspaces): from this run on they're the linked checkout, whatever an earlier run worked in.
+  back?: string[];
   links?: string[];   // linked folders attached along the way, beyond its project's own
   // Folders this conversation is without from this run on: its project's folders it was started
   // without, and any folder taken out along the way. Nothing from them is given to the crew.
@@ -495,7 +498,12 @@ export function threadFor(replyTo: string | undefined, stillRunning: (expedition
   // Where the conversation last worked in each folder, up to the run being replied to. Usually
   // that's just where that run worked; but a folder that was taken out for a while and is brought
   // back picks up in its worktree again, not in your own checkout.
-  const worked: Record<string, Workspace> = Object.assign({}, ...mine.slice(0, mine.indexOf(hit) + 1).map((t) => t.workspaces ?? {}));
+  // One whose worktree a run found gone for good is the linked checkout from that run on.
+  const worked: Record<string, Workspace> = {};
+  for (const t of mine.slice(0, mine.indexOf(hit) + 1)) {
+    for (const link of t.back ?? []) delete worked[link];
+    Object.assign(worked, t.workspaces ?? {});
+  }
   return {
     thread: hit.thread, agent: last.agent, direct: last.direct, turns: mine.length, ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}), ...(last.model ? { model: last.model } : {}),
     unfinished: hit.status !== "done", workspaces: Object.keys(worked).length ? worked : hit.workspaces,

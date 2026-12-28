@@ -19,6 +19,7 @@ import { listDirFor, globFor, grepFor, outlineFor } from "../../tools/codetools.
 import { gitFor } from "../../tools/git.tool.js";
 import { pullRequestRepos, unlinkedPullRequests } from "../../tools/prtool.tool.js";
 import { trackerTools } from "../integrations/trackers.service.js";
+import { jiraWriteFor } from "../../tools/jirawrite.tool.js";
 import { calendarTool } from "../integrations/gcal.service.js";
 import { ticketsTool } from "../projects/tickets.service.js";
 import { outsidePaths, requestDisplay, viewFileFor, type Attachment, type RequestContent } from "./attachments.service.js";
@@ -71,7 +72,7 @@ import { backInSlot, leaveSlot } from "./questslots.service.js";
 import { makeOfferNextStep, redirectStep, type NextStep } from "./nextstep.service.js";
 import { branchesLeft, endsAsking, nextMove, placesLeft, type LeftAt } from "./nextmove.service.js";
 import { makeOfferChoices } from "./choices.service.js";
-import { panelBriefOf, panelMembers, runPanel, type Panel } from "./panel.service.js";
+import { PANEL_READER, panelBriefOf, panelMembers, runPanel, type Panel } from "./panel.service.js";
 import { zeroUsage } from "../../utils/usage.js";
 import { warmLinked } from "../code/repomap.service.js";
 import { stopLspServersFor } from "../code/lsp.service.js";
@@ -203,10 +204,10 @@ const askUser: Tool = {
 // A crew member with "helpers" on (Settings → Crew) gets dispatch_helper: on a quest, or talking
 // to you directly, it can split its work and send helpers, several at once. That is as deep as it
 // goes (you → Quartermaster → quest → helper): a helper is a leaf. It can't send anyone, ask you
-// anything, write to memory or the wiki, propose a skill, or touch scheduled jobs; it does the
+// anything, write to memory or the wiki, write to Jira, propose a skill, or touch scheduled jobs; it does the
 // piece it was given and reports back to whoever sent it.
 export const MAX_DEPTH = 2;
-export const LEAF_BLOCKED = new Set(["dispatch", "dispatch_helper", "ask_user", "remember", "project_remember", "wiki_write", "propose_skill", "schedule_job", "list_jobs", "cancel_job", "housekeeping", "study_pull_requests"]);
+export const LEAF_BLOCKED = new Set(["dispatch", "dispatch_helper", "ask_user", "remember", "project_remember", "wiki_write", "propose_skill", "schedule_job", "list_jobs", "cancel_job", "housekeeping", "study_pull_requests", "jira_write"]);
 const toolName = (t: Tool) => ("name" in t.def ? t.def.name : "");
 export const sendsHelpers = (spec: Pick<AgentSpec, "id">) => spec.id !== "quartermaster" && agentSettings(spec.id).helpers === true;
 export const leafOf = (spec: AgentSpec): AgentSpec => ({ ...spec, tools: spec.tools.filter((t) => !LEAF_BLOCKED.has(toolName(t))) });
@@ -528,10 +529,11 @@ function makeStartProject(exp: Expedition): Tool {
 // journal say it made are in the folder it works in (questtrees.service.ts, "Sent again").
 // seat: its place on a panel, when it is a panel's (panel.service.ts): said on its dispatch, so two
 // quests of one crew member on different models can be told apart.
+// told: what it is told beside its brief, when whoever sent it has more than the brief to give (a panel's seat: the conversation so far).
 // landing: told how it came back once its own work and checks are over, before any of it is brought
 // into the folder (dispatch puts that on the plan's board, so a break while it lands is on record).
 // work (in what comes back): where its work is now, and how its checks ended (planboard.service.ts).
-async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: Sender, carried: Carried = {}, o: { seat?: number; landing?: (work: StepWork, text: string) => void; stands?: (work: StepWork) => StepWork } = {}): Promise<{ result: AgentResult; checks: string; text: string; kept?: string; work: StepWork } | null> {
+async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?: number, sender?: Sender, carried: Carried = {}, o: { seat?: number; told?: string; landing?: (work: StepWork, text: string) => void; stands?: (work: StepWork) => StepWork } = {}): Promise<{ result: AgentResult; checks: string; text: string; kept?: string; work: StepWork } | null> {
   const depth = sender ? currentDepth() + 1 : 1;
   const spec = sender ? leafOf(asked) : withHelpers(exp, asked);
   const lead = sender ? { who: sender.name, emoji: sender.emoji, depth: depth - 1, questId: sender.questId } : { who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0 };
@@ -821,7 +823,7 @@ async function sendQuest(exp: QuestHome, asked: AgentSpec, brief: string, step?:
         !sender && !!exp.carrying);
       await withQuest(questId, () => withQuestFolders(view, claims, async () => {
         const setup = trees.length ? await setUpWorkspaces(own, me) : "";
-        extraSystem = [trees.length ? treeBrief(trees, backIn) : "", ...notBack, setup].filter(Boolean).join("\n\n") || undefined;
+        extraSystem = [trees.length ? treeBrief(trees, backIn) : "", ...notBack, setup, o.told].filter(Boolean).join("\n\n") || undefined;
       }), false, depth);
       let back: Awaited<ReturnType<typeof go>>;
       try {
@@ -1109,6 +1111,7 @@ function buildQuartermaster(exp: Expedition, cost: Pick<AgentSpec, "model" | "ef
       outlineFor("quartermaster"),
       gitFor("quartermaster"),
       ...trackerTools(),
+      jiraWriteFor("quartermaster"),
       calendarTool(),
       ticketsTool({ project: () => exp.project, conversation: () => (exp.thread ? { id: exp.thread, title: exp.shown ?? "" } : undefined) }),
       rememberTool("quartermaster", keeper), // able to put a rule or a note about you to you, as the crew are (roster.ts)
@@ -1177,12 +1180,12 @@ export async function runExpedition(
   const where = placeOf(opts);
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
   // One that was removed since is made again first (or the run is told where it works instead).
-  const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(opts.workspaces ?? thread?.workspaces, where.scope));
+  const { workspaces, notes: restored, back } = await restoreWorkspaces(stillHere(opts.workspaces ?? thread?.workspaces, where.scope));
   // A panel: the seats whose member is on the roster now, and the brief they all get (on a Resume, the
   // one it was first sent with). Both are kept on the run's turn, which is where its Resume reads them back.
   const panel = opts.panel && { seats: opts.panel.seats.filter((s) => ROSTER[s.name]), brief: opts.panel.brief ?? panelBriefOf(task), notes: opts.panel.notes ?? [],
     gone: [...new Set(opts.panel.seats.filter((s) => !ROSTER[s.name]).map((s) => s.name))] };
-  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(panel ? { panel: { seats: panel.seats, brief: panel.brief } } : {}), ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}), ...(opts.nextStep ? { carriedOut: opts.nextStep.id } : {}) };
+  const turn = { thread: thread?.thread ?? id, expedition: id, agent: "quartermaster", direct: false, task: shown, ...(panel ? { panel: { seats: panel.seats, brief: panel.brief } } : {}), ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(back.length ? { back } : {}), ...(opts.links?.length ? { links: opts.links } : {}), ...(opts.without?.length ? { without: opts.without } : {}), ...(opts.jira ? { jira: opts.jira } : {}), ...(opts.linear ? { linear: opts.linear } : {}), ...(opts.ticket ? { ticket: opts.ticket } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.by ? { by: opts.by } : {}), ...(opts.approvedPlan ? { started: opts.approvedPlan.ask } : {}), ...(opts.nextStep ? { carriedOut: opts.nextStep.id } : {}) };
   exp.thread = turn.thread;
   exp.id = id;
   // Picked up from a run that left a plan standing (it broke off, or you stopped it and this is its
@@ -1212,7 +1215,7 @@ export async function runExpedition(
   exp.shown = shown;
   emit({ type: "expedition_start", ...adhdStamp(), id, task: shown, source: opts.job ? "job" : "user", job: opts.job, lead: CREW.quartermaster.name, attachments: opts.attached,
     ...(thread ? { replyTo: opts.replyTo } : {}), ...(kept ? { thread: turn.thread } : {}), ...(opts.by ? { by: opts.by } : {}), ...(panel ? { panel: panelMembers(panel.seats) } : {}) });
-  for (const text of [...restored, ...found]) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, text: `${text}` });
+  for (const text of [...restored, ...found]) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: id, text: `${text}` });
   for (const text of panel?.notes ?? []) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: id, text });
   if (panel?.gone.length) emit({ type: "notice", who: CREW.quartermaster.name, emoji: CREW.quartermaster.emoji, depth: 0, expeditionId: id, text: `No longer on the roster, so not on the panel: ${panel.gone.join(", ")}.` });
   if (kept) recordTurn({ ...turn, reply: "", status: "running" });
@@ -1241,7 +1244,9 @@ export async function runExpedition(
       try {
         // A panel has no turn of his to plan in: everyone on it goes out at once, and his one turn compares what they bring back.
         result = panel ? await runPanel(exp, panel.seats, panel.brief, sendQuest, { lead: { ...cost, ...(forRun ? { forRun } : {}) }, source: opts.source ?? (opts.job ? "job" : "user"),
-          extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined })
+          extraSystem: [opening, opts.extraSystem, thread?.history].filter(Boolean).join("\n\n") || undefined,
+          // Nobody writes a seat's brief, so the conversation it continues goes with it, put down to whoever said what.
+          soFar: thread ? threadFor(opts.replyTo, opts.stillRunning, PANEL_READER)?.history : undefined })
           : carried && "status" in carried ? carried : await runAgent(buildQuartermaster(exp, cost, forRun), task, {
           source: opts.source ?? (opts.job ? "job" : "user"),
           extraSystem:
@@ -1598,10 +1603,10 @@ export async function runDirect(
   const thread = threadFor(replyTo, more.stillRunning, more.aside ? spec.id : undefined);
   const where = placeOf(more);
   warmLinked(where.scope, where.project); // the code map, built in the background for the crew this expedition sends
-  const { workspaces, notes: restored } = await restoreWorkspaces(stillHere(more.workspaces ?? thread?.workspaces, where.scope));
-  const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
+  const { workspaces, notes: restored, back } = await restoreWorkspaces(stillHere(more.workspaces ?? thread?.workspaces, where.scope));
+  const turn = { thread: thread?.thread ?? id, expedition: id, agent: spec.id, direct: true, task: shown, ...(workspaces && Object.keys(workspaces).length ? { workspaces } : {}), ...(back.length ? { back } : {}), ...(more.links?.length ? { links: more.links } : {}), ...(more.without?.length ? { without: more.without } : {}), ...(more.jira ? { jira: more.jira } : {}), ...(more.linear ? { linear: more.linear } : {}), ...(more.ticket ? { ticket: more.ticket } : {}), ...(more.model ? { model: more.model } : {}), ...(more.aside ? { aside: true } : {}), ...(more.by ? { by: more.by } : {}) };
   emit({ type: "expedition_start", ...adhdStamp(), id, task: `@${spec.id} ${shown}`, source: "direct", attachments: attached, ...(thread ? { replyTo } : {}), thread: turn.thread, ...(more.by ? { by: more.by } : {}) });
-  for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, text: `${text}` });
+  for (const text of restored) emit({ type: "notice", who: spec.name, emoji: spec.emoji, depth: 0, expeditionId: id, text: `${text}` });
   if (more.carriedOut) Object.assign(turn, { carriedOut: more.carriedOut });
   recordTurn({ ...turn, reply: "", status: "running" });
   const questId = randomUUID();
