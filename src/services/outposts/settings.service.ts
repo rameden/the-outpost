@@ -68,6 +68,7 @@ type Settings = {
   prWatch?: boolean;       // look at the pull requests of recent worktrees now and then (pulls.service.ts); on unless false
   githubLogin?: string;    // the GitHub account this outpost works as: its gh calls, pushes and pull requests (github.service.ts); gh's active account unless set
   jiraWrite?: JiraWrite;   // what the camp may write to Jira (jira.service.ts); nothing unless "on"
+  jiraCrewWrite?: boolean; // whether the crew has jira_write (jirawrite.tool.ts): a ticket, a description or a comment, each on a card you approve; off unless true
   standup?: { boardId?: number; people?: StandupPersonSetting[]; hidden?: string[] }; // Standup view: Jira board, saved route order, hidden people (standup.service.ts)
   linearFilter?: LinearFilter; // which Linear issues are pulled in (linear.service.ts); yours and not done unless set
   linearWrite?: JiraWrite; // what the camp may write to Linear (linear.service.ts): the same moments as Jira's; nothing unless "on"
@@ -505,6 +506,18 @@ export function setJiraWrite(w: WriteInput) {
     const next = cleanWrite(w);
     if (Object.keys(next).length) s.jiraWrite = next; else delete s.jiraWrite;
     save(s);
+  });
+}
+
+// Whether the Quartermaster and the Scribe may write to Jira with your yes on a card (jirawrite.tool.ts).
+// Off unless you turn it on: off, they aren't sent the tool at all.
+export const jiraCrewWrite = (): boolean => read().jiraCrewWrite === true;
+export function setJiraCrewWrite(on: unknown) {
+  return changingFile(SETTINGS_PATH, () => {
+    const s = load();
+    if (on === true) s.jiraCrewWrite = true; else delete s.jiraCrewWrite;
+    save(s);
+    return on === true;
   });
 }
 

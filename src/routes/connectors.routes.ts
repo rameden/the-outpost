@@ -16,6 +16,7 @@ import { acceptTools as acceptMcpTools, reconnect as reconnectMcp, toolChanges a
 import { CALLBACK_PATH as MCP_CALLBACK, McpAuthError, finishSignIn as finishMcpSignIn, signOut as signOutMcp, startSignIn as startMcpSignIn } from "../services/integrations/mcpauth.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
+import { setJiraCrewWrite } from "../services/outposts/settings.service.js";
 import { createOnce, keyOf } from "../utils/once.js";
 import { PORT, fromHere, onlyHere, redirectFor } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
@@ -136,6 +137,8 @@ export const connectorsRoutes: Route[] = [
   post("/api/gcal/calendars", { ids: sent }, async ({ res, body }) => send(res, 200, await pickWeekCalendars(body.ids)), { fails: calendarFault }),
 
   // Which tickets are pulled in ({ jql }; empty goes back to "assigned to me, not done"). Jira runs it first: a filter it rejects isn't kept.
+  // Whether the crew may write to Jira, each write on a card you approve ({ on }): jirawrite.tool.ts.
+  post("/api/jira/crew-write", { on: sent }, ({ res, body }) => send(res, 200, { on: setJiraCrewWrite(body.on) })),
   post("/api/jira/filter", { jql: sent }, async ({ res, body }) => send(res, 200, await saveJiraFilter(body.jql)), { fails: jiraFault }),
 
   // Standup (standup.service.ts): active sprint of the chosen board, boards to pick from,

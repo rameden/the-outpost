@@ -51,9 +51,13 @@ const { withExpedition } = await import("../services/run/context.service.ts");
 const { adfToText } = await import("../services/integrations/jira.service.ts");
 const { REACH } = await import("../services/run/webaccess.service.ts");
 const { LEAF_BLOCKED } = await import("../services/run/quartermaster.service.ts");
-const { rl } = await import("./tools.tool.ts");
+const { rl, offeredNow } = await import("./tools.tool.ts");
+const { jiraCrewWrite, setJiraCrewWrite } = await import("../services/outposts/settings.service.ts");
+const { PERSONA } = await import("../services/run/qmpersona.service.ts");
+const { ROSTER } = await import("../config/roster.ts");
 after(async () => { rl.close(); await new Promise((ok) => jira.close(ok)); });
-beforeEach(() => { seen.length = 0; description = OLD; mode = "ok"; });
+// Writing is off until it's turned on in the outpost's settings: on for every test but the ones about off.
+beforeEach(() => { seen.length = 0; description = OLD; mode = "ok"; setJiraCrewWrite(true); });
 
 const tool = jiraWriteFor("quartermaster");
 const CREATE = { action: "create", project: "mp", summary: "Poll Jira every minute", body: "## Why\nWebhooks need a public address.\n\n- Poll each **minute**\n- See [the plan](https://example.com/plan)" };
@@ -72,6 +76,43 @@ test("it's journaled, counted as a service for Web access, and kept from helpers
   assert.ok(JOURNALED.has("jira_write"));
   assert.equal(REACH.jira_write, "service");
   assert.ok(LEAF_BLOCKED.has("jira_write"));
+});
+
+test("off unless it's turned on: the crew isn't sent the tool, and their prompts don't speak of it", () => {
+  setJiraCrewWrite(false);
+  assert.equal(jiraCrewWrite(), false);
+  assert.deepEqual(offeredNow([tool]), []);
+  const scribe = ROSTER.scribe.tools.filter((t) => "name" in t.def && t.def.name === "jira_write");
+  assert.equal(scribe.length, 1, "the Scribe's kit has it");
+  assert.deepEqual(offeredNow(scribe), [], "and a run isn't sent it");
+  for (const on of ["yes", 1, "true", null, undefined]) { setJiraCrewWrite(on); assert.equal(jiraCrewWrite(), false, `${on} isn't on`); }
+  setJiraCrewWrite(true);
+  assert.equal(jiraCrewWrite(), true);
+  assert.deepEqual(offeredNow([tool]), [tool]);
+  // Nothing a run is sent with the tool off names it: only the tool's own description does.
+  assert.doesNotMatch(PERSONA + ROSTER.scribe.persona, /jira_write/);
+  for (const t of [...ROSTER.scribe.tools]) if ("name" in t.def && t.def.name !== "jira_write") assert.doesNotMatch(JSON.stringify(t.def), /jira_write/, t.def.name);
+});
+
+test("turned on but with Jira not linked, it isn't sent either", () => {
+  const kept = { JIRA_BASE_URL: process.env.JIRA_BASE_URL };
+  delete process.env.JIRA_BASE_URL;
+  try { assert.deepEqual(offeredNow([tool]), []); } finally { Object.assign(process.env, kept); }
+  assert.deepEqual(offeredNow([tool]), [tool]);
+});
+
+test("called all the same while it's off, it's refused before Jira is asked anything, on record as not run", async () => {
+  setJiraCrewWrite(false);
+  setAsker(async () => { throw new Error("no card should go up"); });
+  for (const input of [CREATE, DESCRIBE, COMMENT]) {
+    assert.match(String(await withExpedition({ id: "e-off" }, () => tool.run!(input))), /^Not written: writing to Jira is turned off in this outpost \(Settings → Connectors → Jira\)\. Give the user the text to paste instead/);
+  }
+  const journal = new OpJournal("t-jw-off:quartermaster", "e1:q1:quartermaster:1", undefined, "e1");
+  let refused = 0;
+  await withExpedition({ id: "e1" }, async () => { journal.begin(); await tool.run!(CREATE, { refused: () => { refused++; } }); });
+  journal.end();
+  assert.equal(refused, 1);
+  assert.deepEqual(seen, [], "not even a read");
 });
 
 test("declined, cut off at its card or with nobody to approve it, nothing reaches Jira and it's asked again on the pick-up", async () => {
