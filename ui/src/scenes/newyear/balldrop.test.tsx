@@ -117,3 +117,10 @@ test("it shows nothing if the room's gone by the time it starts", () => {
   const { container } = render(<View stage={stageOf(flat(0))} doing={doingOf()} rand={Math.random} />);
   expect(container.innerHTML).toBe("");
 });
+
+test("if its place has gone by the time it starts, it's over at once", () => {
+  const doing = doingOf(), View = BALL_DROP.View;
+  const { container } = render(<View stage={stageOf(flat(0))} doing={doing} rand={() => 0.4} />);
+  expect(container.innerHTML).toBe("");
+  expect(doing.done).toHaveBeenCalledTimes(1);
+});

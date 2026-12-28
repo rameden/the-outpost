@@ -12,6 +12,7 @@ import { COTTAGE_COLUMNS, EAVE_ROW, roofRow } from "../../utils/cottage.ts";
 import { BONES, COUNT, GHOST, JACK, WITCH } from "../../visitors/spooks.ts";
 import type { Look } from "../../visitors/visit.ts";
 import { Bubble, Lob, Visitor } from "../bits.tsx";
+import { useSceneBeat } from "../clock.ts";
 import type { Activity, Stage, ViewProps } from "../scene.ts";
 
 const PX = 3;
@@ -19,6 +20,7 @@ const BEAT_MS = 500;
 const WALK = 7;           // beats they take to walk over
 const EAT = WALK + 2;     // the beat they start eating (they've climbed on)
 const BREATHER = 3;       // beats between one room and the next
+const CRUMB_MS = 600;     // how long a crumb's in the air (longer than a beat: crumbs(), below)
 const PATS = 8;           // beats they sit patting their tummies before it's done
 const HEAP = 3;           // how deep a heap of sweets it leaves (drift pixels)
 const HOVER = 9;          // how far the ghost hangs above where its feet would be
@@ -124,31 +126,35 @@ export function sayings(T: Timeline): { t: number; who: number; text: string; le
   ].filter((s) => s.t != null && Number.isFinite(s.t));
 }
 
+// The crumbs a beat's bites send flying, from where each of them was on that beat.
+const crumbs = (t: number, L: Layout) => (L.munching ? L.eaters.filter((e) => (t + e.id) % 2 === 0).map((e) => ({ e, key: `c${t}-${e.id}` })) : []);
+
 function Feasting({ plan, stage, doing }: { plan: Plan; stage: Stage; doing: ViewProps["doing"] }) {
   const live = useRef({ stage, doing });
   live.current = { stage, doing };
   const [T] = useState(() => timeline(plan.rows));
-  const [t, setT] = useState(0);
+  const t = useSceneBeat(BEAT_MS);
+  // What's been done so far: the last beat seen to, and how many rows are left. (A beat can be missed
+  // when the page is busy: what was to be done on it is done with the next.)
+  const did = useRef({ beat: 0, left: plan.rows });
   useEffect(() => {
-    let beat = 0, left = plan.rows;
-    const id = setInterval(() => {
-      beat += 1;
-      const { stage: s, doing: act } = live.current;
+    const { stage: s, doing: act } = live.current, d = did.current;
+    while (d.beat < t) {
+      d.beat += 1;
       // A row a bite; with the last, only the heap's left.
-      const rows = T.rows[Math.min(beat, T.rows.length - 1)];
-      if (rows < left && s.build) { left = rows; act.build(rows); }
-      if (beat === T.gone) act.pile((plan.left + plan.right) / 2, (plan.right - plan.left) / 2.4, HEAP);
-      setT(beat);
-      if (beat >= T.end) { clearInterval(id); act.done(); }
-    }, BEAT_MS);
-    return () => clearInterval(id);
-  }, [plan, T]);
+      const rows = T.rows[Math.min(d.beat, T.rows.length - 1)];
+      if (rows < d.left && s.build) { d.left = rows; act.build(rows); }
+      if (d.beat === T.gone) act.pile((plan.left + plan.right) / 2, (plan.right - plan.left) / 2.4, HEAP);
+      if (d.beat === T.end) act.done();
+    }
+  }, [t, plan, T]);
 
   const L = layout(t, plan, T, stage.surface);
   return (
     <>
-      {L.munching && L.eaters.filter((e) => (t + e.id) % 2 === 0).map((e) => (
-        <Lob key={`c${t}-${e.id}`} from={[e.x + e.faces * 8, e.y + 18]} to={[e.x + e.faces * 22, stage.surface(e.x + e.faces * 22)]} ms={600} peak={8}>
+      {/* (This beat's, and the last beat's, still on their way down.) */}
+      {[...(t > 0 ? crumbs(t - 1, layout(t - 1, plan, T, stage.surface)) : []), ...crumbs(t, L)].map(({ e, key }) => (
+        <Lob key={key} from={[e.x + e.faces * 8, e.y + 18]} to={[e.x + e.faces * 22, stage.surface(e.x + e.faces * 22)]} ms={CRUMB_MS} peak={8}>
           <i className={cx("feast-crumb", e.id % 2 ? "wafer" : "frosting")} />
         </Lob>
       ))}

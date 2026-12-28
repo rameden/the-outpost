@@ -3,10 +3,11 @@
 // seventeen seconds, run by a clock of half-second beats; the counterpart of Winter's cocoa break.
 // Only for looks: it takes no clicks (styles/newyear-party.css).
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { d } from "../../visitors/moves.ts";
 import { cx } from "../../utils/format.ts";
 import { Bubble, Visitor, Pixels } from "../bits.tsx";
+import { useSceneBeat } from "../clock.ts";
 import type { Activity, BuildAt, Stage, ViewProps } from "../scene.ts";
 
 const BEAT_MS = 500;
@@ -40,11 +41,14 @@ const HOPS: readonly (readonly number[])[] = [[1, 20], [4, 20], [7, 20], [10, 22
 
 interface Spot { x: number; y: number; faces: -1 | 1 }
 
-// Where the four sit on the stage as it is now: in its first two windows if it has them, the rest
-// along its top.
+// Where the four sit on the stage as it is now: one in the top window of the tower at each end, if it has
+// them (two in one tower would stand over each other: a dwarf's taller than the gap between its windows),
+// the rest along its top.
 function spots(c: BuildAt): Spot[] {
   const w = c.right - c.left, mid = (c.left + c.right) / 2;
-  const win = [...c.windows].sort((a, b) => a.x - b.x).slice(0, 2).map((o) => ({ x: o.x + o.w / 2, y: o.y }));
+  const end = (way: 1 | -1) => [...c.windows].sort((a, b) => way * (b.x - a.x) || b.y - a.y).slice(0, 1);
+  const [l, r] = [end(-1), end(1)];
+  const win = [...l, ...(l[0]?.x === r[0]?.x ? [] : r)].map((o) => ({ x: o.x + o.w / 2, y: o.y }));
   const roofs = ROOFS.slice(0, 4 - win.length).map((share) => { const x = c.left + w * share; return { x, y: c.roof(x) }; });
   return [...win, ...roofs].map((p): Spot => ({ ...p, faces: p.x < mid ? 1 : -1 }));
 }
@@ -52,21 +56,12 @@ function spots(c: BuildAt): Spot[] {
 const last = (list: readonly number[], t: number) => list.filter((n) => n <= t).at(-1);
 
 export function Toast({ stage, doing }: ViewProps) {
-  const [beat, setBeat] = useState(0);
+  const beat = useSceneBeat(BEAT_MS);
   const live = useRef({ doing });
   live.current = { doing };
-  useEffect(() => {
-    let t = 0;
-    const id = setInterval(() => {
-      t += 1;
-      setBeat(t);
-      if (t >= END) { clearInterval(id); live.current.doing.done(); }
-    }, BEAT_MS);
-    return () => clearInterval(id);
-  }, []);
-  // The stage gone from under them (dug or blown off): nothing to sit on.
-  const c = stage.build;
-  useEffect(() => { if (!c) live.current.doing.done(); }, [c]);
+  // Done when they've had their say, or the stage has gone from under them (dug or blown off).
+  const c = stage.build, over = beat >= END || !c;
+  useEffect(() => { if (over) live.current.doing.done(); }, [over]);
   if (!c) return null;
 
   const sat = spots(c);

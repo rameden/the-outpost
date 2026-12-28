@@ -53,3 +53,10 @@ test("unmounted it stops everything", () => {
   act(() => { vi.advanceTimersByTime(30_000); });
   expect(doing.done).not.toHaveBeenCalled();
 });
+
+test("if its place has gone by the time it starts, it's over at once", () => {
+  const doing = doingOf(), View = POPPERS.View;
+  const { container } = render(<View stage={withForts(1)} doing={doing} rand={() => 0.4} />);
+  expect(container.innerHTML).toBe("");
+  expect(doing.done).toHaveBeenCalledTimes(1);
+});

@@ -39,4 +39,5 @@
 /* The feast (scenes/halloween/feast.tsx): crumbs of frosting and wafer flying as they eat. */
 .feast-crumb { position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; background: #f4a6c6; }
 .feast-crumb.wafer { background: #e0b071; }
-.feast-guest { transition: --at-x .5s linear, --at-y .5s linear; }
+/* What one of them says goes along with them as they walk and climb. */
+.feast-guest, .scene-play[data-activity="feast"] .scene-say { transition: --at-x .5s linear, --at-y .5s linear; }

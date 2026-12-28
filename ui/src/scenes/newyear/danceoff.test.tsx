@@ -66,3 +66,13 @@ test("taken away early, nothing is left waiting", () => {
   act(() => { vi.advanceTimersByTime(30_000); });
   expect(d.done).not.toHaveBeenCalled();
 });
+
+test("confetti landing on the floor doesn't lift it", () => {
+  const d = doing(), swept = fakeStage(), deep = Array<number>(COLUMNS).fill(9);
+  const { container, rerender } = render(<DANCE_OFF.View stage={swept} doing={d} rand={() => 0.5} />);
+  act(() => { vi.advanceTimersByTime(300); });
+  const at = () => container.querySelector<HTMLElement>(".dc-floor")!.style.bottom, laid = at();
+  expect(parseFloat(laid)).toBe(9);
+  rerender(<DANCE_OFF.View stage={fakeStage({ drift: deep, surface: () => 27 })} doing={d} rand={() => 0.5} />);
+  expect(at()).toBe(laid);
+});
