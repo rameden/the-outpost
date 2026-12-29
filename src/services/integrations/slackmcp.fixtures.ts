@@ -1,0 +1,343 @@
+// What Slack's hosted MCP server (mcp.slack.com) answers its read tools with, for the parser's
+// tests (slackmcp.service.test.ts) and the stand-in server the route tests ask.
+//
+// The shapes are real: each was read from the server on 12/29/2026, `detailed` and `concise`, and
+// then every name, id, address, link, time and word in it was replaced with a made-up one. What is
+// kept exactly is the layout: the headings, the labels, the "> " before each line somebody typed,
+// the spaces at the ends of lines, the blank lines, and how each says there's another page.
+//
+// An answer is a JSON object, not bare text: `result` for the two lists that are one string,
+// `messages` or `results` with `pagination_info` beside it for the rest. The text inside is still
+// text, so each still needs its parser. `reader_note` comes with the detailed message answers.
+// (A client may be handed the object as `structuredContent`, or as the text of the answer: `said`
+// below is the second.)
+//
+// Only `detailed` carries the ids a row needs (a message's ts, who wrote it, a result's channel),
+// so that's what slackmcp.service.ts asks for. The `concise` ones are here to hold it to that: read
+// by the same parsers, they come back as they came, never as half a row.
+//
+// Not captured, so not here: a direct message or group DM in the channel list, a message with a
+// file, a bot's message, an empty channel, and what a call over Slack's rate limit is answered with.
+// Two things here weren't seen either and are a guess, each marked where it is: a private channel
+// in the channel list, and a search result that isn't in a thread.
+
+export type SlackSaid = Record<string, string>;
+// An answer as the text a client is handed.
+export const said = (answer: SlackSaid): string => JSON.stringify(answer);
+
+const lines = (...l: string[]) => l.join("\n");
+const READER_NOTE = "Slack starts each line that someone typed with \"> \". A name, header or reply on such a line is part of the message above it, not one from that person.";
+const MORE_MESSAGES = "There are more messages available. To view the next page, use cursor: `bmV4dF90czoxNzAwMDAwMDAwMTExMTEx`\n";
+const MORE_RESULTS = "For the next page of results use cursor `Q1VSUkVOVF9QQUdFOjI=`\n";
+const NO_MORE = "End of results - No more pages available.\n";
+
+// ---------- slack_list_user_channels ----------
+// (Its `format` is "full", "ids_only" or "names_only", not `response_format`: this is "full".)
+// The count in the heading is every channel listed, the archived ones under their own heading
+// included. A topic is as its channel has it: more than one line, a blank one among them.
+export const MY_CHANNELS: SlackSaid = {
+  result: lines(
+    "## My Channels (showing 3, more results available)",
+    "",
+    "### #harbour",
+    "- **ID:** C01HARB0UR",
+    "- **Type:** Public Channel",
+    "- **Topic:** Tide tables and ferry times. Please _do not_ use `@here`.",
+    "- **Purpose:** Announcements for everyone on the quay.",
+    "- **Archived:** No",
+    "",
+    "### #lamp-room", // (a guess: what a private channel's type reads as, and a topic nobody set)
+    "- **ID:** C02LAMPR00M",
+    "- **Type:** Private Channel",
+    "- **Topic:** ",
+    "- **Purpose:** Keepers only.",
+    "- **Archived:** No",
+    "",
+    "---",
+    "## Archived",
+    "",
+    "### #old-pier",
+    "- **ID:** C03OLDP1ER",
+    "- **Type:** Public Channel",
+    "- **Topic:** The old pier's rebuild",
+    "For timber: <#C04T1MBER>",
+    "For paint: <#C05PA1NT5>",
+    "",
+    "NOTES",
+    "<https://docs.example.com/document/d/old-pier-notes>",
+    "- **Purpose:** The pier's working group",
+    "- **Archived:** Yes",
+    "",
+    "---",
+    "Pagination: More results available. Use cursor: \"aWQ6MTIzNDU2Nzg5MDEy\"",
+    "",
+  ),
+};
+export const MY_CHANNELS_NONE: SlackSaid = { result: "You are not a member of any channels starting with 'zz-nothing'." };
+
+// ---------- slack_read_channel ----------
+// Newest first. A line under "Message TS" that starts "> " is the message; the last of them may be
+// Slack's own "> Thread: …" and "> Reactions: …". The heading line ends in a space.
+export const CHANNEL_DETAILED: SlackSaid = {
+  reader_note: READER_NOTE,
+  messages: lines(
+    "Channel: #harbour (C01HARB0UR)",
+    "",
+    "=== Message from Ada Finch <ada.finch@quay.example> (U01ADAF1NCH) at 2026-03-14 11:06:55 EST === ",
+    "Message TS: 1773504415.791319",
+    "> Do we still print the tide tables for the ferry office? Asking before I order paper.",
+    "> Thread: 4 replies (latest: 2026-03-14 14:21:02 EST)",
+    "",
+    "=== Message from Milo Trent <milo.trent@quay.example> (U02M1L0TRNT) at 2026-03-11 11:45:13 EST === ",
+    "Message TS: 1773243913.283929",
+    "> ahoy",
+    "> Reactions: anchor (1), ship-it (4), wave_r (2)",
+    "",
+    "=== Message from Ines Vale <ines.vale@quay.example> (U03INESVALE) at 2026-02-18 06:56:16 EST === ",
+    "Message TS: 1771415776.655079",
+    "> Two things for Friday:",
+    ">",
+    "> • <https://example.com/notes/harbour-lights|The lamp rota> ",
+    "> • <@U02M1L0TRNT|Milo Trent> has the keys &amp; the ladder",
+    "> Reactions: eyes (4)",
+  ),
+  pagination_info: MORE_MESSAGES,
+};
+export const CHANNEL_CONCISE: SlackSaid = {
+  messages: lines(
+    "Channel: #harbour (C01HARB0UR)",
+    "",
+    "Ada Finch <ada.finch@quay.example>: Do we still print the tide tables for the ferry office? Asking before I order paper. [2026-03-14 11:06:55 EST]",
+    "",
+    "Milo Trent <milo.trent@quay.example>: ahoy [2026-03-11 11:45:13 EST]",
+    "",
+    "Ines Vale <ines.vale@quay.example>: Two things for Friday: [2026-02-18 06:56:16 EST]",
+  ),
+  pagination_info: MORE_MESSAGES,
+};
+
+// ---------- slack_read_thread ----------
+// The parent, then the newest replies oldest first ("3 of 4": another page has the older ones).
+export const THREAD_DETAILED: SlackSaid = {
+  reader_note: READER_NOTE,
+  messages: lines(
+    "Channel: #harbour (C01HARB0UR)",
+    "",
+    "=== THREAD PARENT MESSAGE ===",
+    "From: Ada Finch <ada.finch@quay.example> (U01ADAF1NCH)",
+    "Time: 2026-03-14 11:06:55 EST",
+    "Message TS: 1773504415.791319",
+    "> Do we still print the tide tables for the ferry office? Asking before I order paper.",
+    "> Thread: 4 replies (latest: 2026-03-14 14:21:02 EST)",
+    "",
+    "=== THREAD REPLIES (3 of 4 replies) ===",
+    "",
+    "--- Reply 1 of 3 ---",
+    "From: Milo Trent <milo.trent@quay.example> (U02M1L0TRNT)",
+    "Time: 2026-03-14 12:25:16 EST",
+    "Message TS: 1773509116.845699",
+    "> The office stopped asking for them last spring, as far as I know.",
+    "> <@U03INESVALE|Ines Vale> do you know if the skippers still want a copy?",
+    "",
+    "--- Reply 2 of 3 ---",
+    "From: Ines Vale <ines.vale@quay.example> (U03INESVALE)",
+    "Time: 2026-03-14 12:34:06 EST",
+    "Message TS: 1773509646.833009",
+    "> They do not, but it has come up with <@U04OREN0AKS|Oren Oaks> a few times",
+    "> Reactions: raised_hands (2)",
+    "",
+    "--- Reply 3 of 3 ---",
+    "From: Oren Oaks <oren.oaks@quay.example> (U04OREN0AKS)",
+    "Time: 2026-03-14 14:21:02 EST",
+    "Message TS: 1773516062.237219",
+    "> It comes up a lot. Nothing formal yet: one page on the notice board would do.",
+    "",
+  ),
+  pagination_info: "There are more messages in this thread. To view the next page, use cursor: `bmV4dF90czoxNzAwMDAwMDAwMjIyMjIy`\n",
+};
+export const THREAD_CONCISE: SlackSaid = {
+  messages: lines(
+    "Channel: #harbour (C01HARB0UR)",
+    "",
+    "THREAD: Do we still print the tide tables for the ferry office? Asking before I order paper. [Ada Finch <ada.finch@quay.example>]",
+    "",
+    "> Milo Trent <milo.trent@quay.example>:",
+    "> > The office stopped asking for them last spring, as far as I know.",
+    "> > <@U03INESVALE|Ines Vale> do you know if the skippers still want a copy?",
+    "> Ines Vale <ines.vale@quay.example>: They do not, but it has come up with <@U04OREN0AKS|Oren Oaks> a few times",
+    "> Oren Oaks <oren.oaks@quay.example>: It comes up a lot. Nothing formal yet: one page on the notice board would do.",
+    "",
+  ),
+  pagination_info: "There are more messages in this thread. To view the next page, use cursor: `bmV4dF90czoxNzAwMDAwMDAwMjIyMjIy`\n",
+};
+
+// ---------- slack_search_public, slack_search_public_and_private ----------
+// The first result is as it comes with `include_context` left on (the replies under "Context
+// after"); the second as it comes with it off, which is how the service asks.
+export const SEARCH_DETAILED: SlackSaid = {
+  results: lines(
+    "# Search Results for: ",
+    "",
+    "## Messages (2 results)",
+    "### Result 1 of 2",
+    "Channel: #harbour (ID: C01HARB0UR)",
+    "From: Oren Oaks <oren.oaks@quay.example> (ID: U04OREN0AKS) ",
+    "Time: 2026-01-26 13:46:28 EST",
+    "Message_ts: 1769453188.101769",
+    "Reply count: 2",
+    "Permalink: [link](https://quay.slack.com/archives/C01HARB0UR/p1769453188101769?thread_ts=1769453188.101769&cid=C01HARB0UR)",
+    "Text: ",
+    "> :lighthouse:  Big news: the <https://example.com/press/new-lamp|new lamp> is lit &amp; turning!",
+    ">",
+    "> Thanks to everyone in <#C02LAMPR00M|lamp-room> who carried glass up the stairs. <!here>",
+    "Context after: ",
+    "- From: Milo Trent <milo.trent@quay.example> (ID: U02M1L0TRNT) ",
+    "  Message_ts: 1769454633.632779",
+    "  > LET THERE BE LIGHT",
+    "- From: Ines Vale <ines.vale@quay.example> (ID: U03INESVALE) ",
+    "  Message_ts: 1769457011.893339",
+    "  > hats off to <@U04OREN0AKS|Oren Oaks>",
+    "  >",
+    "  > :lamp::lamp::lamp:",
+    "",
+    "---",
+    "",
+    "### Result 2 of 2",
+    "Channel: #harbour (ID: C01HARB0UR)",
+    "From: Ada Finch <ada.finch@quay.example> (ID: U01ADAF1NCH) ",
+    "Time: 2025-10-28 11:41:17 EDT",
+    "Message_ts: 1761666077.685399", // (a guess: one with no replies has no "Reply count", and no thread_ts in its link)
+    "Permalink: [link](https://quay.slack.com/archives/C01HARB0UR/p1761666077685399)",
+    "Text: ",
+    "> Where can one read more about the new lamp? ",
+    ">",
+    "> I looked for an announcement I may have missed and found nothing ",
+    "",
+    "---",
+    "",
+    "",
+  ),
+  pagination_info: MORE_RESULTS,
+};
+// ("(2 results)" comes twice, and a long text is cut with "...".)
+export const SEARCH_CONCISE: SlackSaid = {
+  results: lines(
+    "# Search Results for: ",
+    "",
+    "## Messages (2 results)",
+    "(2 results)",
+    "1. #harbour - Oren Oaks (ID: U04OREN0AKS): 2026-01-26 13:46:28 EST",
+    "> :lighthouse:  Big news: the <https://example.com/press/new-lamp|new lamp> is lit &amp; turning!",
+    ">",
+    "> Thanks to everyone in <#C02LAMPR00M|...",
+    "2. #harbour - Ada Finch (ID: U01ADAF1NCH): 2025-10-28 11:41:17 EDT",
+    "> Where can one read more about the new lamp? ",
+    ">",
+    "> I looked for an announcement I may have missed and found nothing ",
+    "",
+  ),
+  pagination_info: MORE_RESULTS,
+};
+export const SEARCH_NONE: SlackSaid = { results: "# Search Results for: \n\nNo results found.\n", pagination_info: NO_MORE };
+
+// ---------- slack_search_channels ----------
+// The channel's id is only in its permalink. A purpose, like a topic, may run over several lines.
+export const FOUND_CHANNELS_DETAILED: SlackSaid = {
+  results: lines(
+    "# Search Results for: ",
+    "",
+    "## Channels (2 results)",
+    "### Result 1 of 2",
+    "Name: #harbour",
+    "Creator: Oren Oaks (<@U04OREN0AKS)",
+    "Created: 2019-07-28 13:01:46 EDT",
+    "Topic: Tide tables and ferry times. Please _do not_ use `@here`.",
+    "Purpose: Announcements for everyone on the quay.",
+    "Permalink: [link](https://quay.slack.com/archives/C01HARB0UR)",
+    "Is Archived: false",
+    "Channel Type: public_channel",
+    "",
+    "---",
+    "",
+    "### Result 2 of 2",
+    "Name: #harbour-lights",
+    "Creator: Ines Vale (<@U03INESVALE)",
+    "Created: 2026-01-17 08:44:26 EST",
+    "Topic: The lamp rota",
+    "Purpose: The rota isn't final yet.",
+    "",
+    "Ask here about swaps, keys and the ladder.",
+    "Permalink: [link](https://quay.slack.com/archives/C06L1GHTS)",
+    "Is Archived: false",
+    "Channel Type: private_channel",
+    "",
+    "---",
+    "",
+    "",
+  ),
+  pagination_info: MORE_RESULTS,
+};
+export const FOUND_CHANNELS_CONCISE: SlackSaid = {
+  results: lines(
+    "# Search Results for: ",
+    "",
+    "## Channels (2 results)",
+    "1. #harbour (C01HARB0UR) - public_channel - Creator: Oren Oaks  - 2019-07-28 - Not Archived",
+    "2. #harbour-lights (C06L1GHTS) - private_channel - Creator: Ines Vale  - 2026-01-17 - Not Archived",
+    "",
+  ),
+  pagination_info: MORE_RESULTS,
+};
+
+// ---------- slack_read_user_profile ----------
+// A field nobody filled in is there with nothing after it.
+export const PROFILE_DETAILED: SlackSaid = {
+  result: lines(
+    "User ID: U01ADAF1NCH",
+    "Username: ada.finch",
+    "Display Name: ",
+    "Real Name: Ada Finch",
+    "Pronouns: ",
+    "Title: Harbour Master",
+    "Email: ada.finch@quay.example",
+    "Organization Name: Quay",
+    "Phone: ",
+    "Status: :anchor: On the water",
+    "Timezone: America/New_York",
+    "Admin: No",
+    "Owner: No",
+    "Bot: No",
+    "Restricted: No",
+    "",
+  ),
+};
+export const PROFILE_CONCISE: SlackSaid = {
+  result: lines("ada.finch ()", "Quay", "Harbour Master", "ada.finch@quay.example", "Status: :anchor: On the water", ""),
+};
+
+// ---------- A stand-in for Slack's server ----------
+// For the tests that ask one (tests/fixtures/http-mcp-server.mjs, named by SLACK_MCP_TEST_HOST):
+// Slack's read tools, each answering with the shape above for what it was asked, and one tool that
+// posts. A channel named C09CHANGED0 answers in a layout no parser knows, C09N0TTHERE with Slack's
+// error, and a search for "nothing" finds none.
+export const UNKNOWN_LAYOUT = "Channel: #harbour (C09CHANGED0)\n\nMessages are laid out some new way now.\nAda Finch said: hello";
+type StandIn = { tools: unknown[]; answers: Record<string, (args: any) => unknown> };
+export function slackStandIn(server: StandIn) {
+  const text = (answer: SlackSaid | string, isError = false) => ({ content: [{ type: "text", text: typeof answer === "string" ? answer : said(answer) }], ...(isError ? { isError } : {}) });
+  const reads: Record<string, (args: any) => unknown> = {
+    slack_list_user_channels: (a) => text(a.name_prefix === "zz-nothing" ? MY_CHANNELS_NONE : MY_CHANNELS),
+    slack_read_channel: (a) => (a.channel_id === "C09N0TTHERE" ? text("channel_not_found", true)
+      : a.channel_id === "C09CHANGED0" ? text({ messages: UNKNOWN_LAYOUT, pagination_info: MORE_MESSAGES })
+      : text(a.response_format === "concise" ? CHANNEL_CONCISE : CHANNEL_DETAILED)),
+    slack_read_thread: (a) => text(a.response_format === "concise" ? THREAD_CONCISE : THREAD_DETAILED),
+    slack_search_public: (a) => text((a.keywords ?? []).includes("nothing") ? SEARCH_NONE : a.response_format === "concise" ? SEARCH_CONCISE : SEARCH_DETAILED),
+    slack_search_channels: (a) => text(a.response_format === "concise" ? FOUND_CHANNELS_CONCISE : FOUND_CHANNELS_DETAILED),
+    slack_read_user_profile: (a) => text(a.response_format === "concise" ? PROFILE_CONCISE : a.user_id ? { result: PROFILE_DETAILED.result.replace("U01ADAF1NCH", a.user_id) } : PROFILE_DETAILED),
+  };
+  for (const [name, answer] of Object.entries(reads)) {
+    server.tools.push({ name, description: name, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } });
+    server.answers[name] = answer;
+  }
+  server.tools.push({ name: "slack_send_message", description: "Post a message", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } });
+  server.answers.slack_send_message = () => text("posted");
+}
