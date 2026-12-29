@@ -161,6 +161,7 @@
   {"method":"GET","path":"/api/mcp/context","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/mcp/prompt","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/mcp/reconnect","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/api/mcp/remote","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/mcp/resource","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/mcp/signin","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":true},
   {"method":"POST","path":"/api/mcp/signout","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},

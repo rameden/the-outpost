@@ -31,6 +31,16 @@ export function webAccessOf(project: string | undefined): WebAccess {
 }
 // The run's that asks.
 export const webAccess = (): WebAccess => (inRun() ? webAccessOf(currentProjectId()) : "off");
+// The remote connectors a careful project uses all the same: the ones switched on in its own
+// settings, by their names in camp/mcp.json. What that reaches is decided with the rest of the
+// rule for connectors (mcp.service.ts allowedIn): in an Off project nothing, whatever is listed.
+// (The file can be edited by hand: a list that isn't one names nothing.)
+export function trustedIn(project: string | undefined): string[] {
+  const list: unknown = project ? getProject(project)?.settings?.connectors : undefined;
+  return Array.isArray(list) ? list.filter((n): n is string => typeof n === "string") : [];
+}
+// The run's that asks.
+export const trustedHere = (): string[] => (inRun() ? trustedIn(currentProjectId()) : []);
 export const webOff = () => webAccess() === "off";
 // Careful or Off: the project is confidential, and nothing of it goes to a service you haven't
 // approved for that (a model provider, a chat app, the phone).
@@ -89,7 +99,8 @@ export const HELD_WHY = (name: string) => `${HELD_OVER()}, and ${name} isn't app
 // A git command that goes out (fetch, push, clone) is one of bash's, so it's held as a shell is.
 // MCP connectors have names of their own and a rule of their own (mcp.service.ts allowedIn): in an
 // Off project remote ones are left out, and a local one too unless its entry says "noWeb", since it
-// runs outside the sandbox. A careful one leaves out remote ones that aren't marked "confidentialOk".
+// runs outside the sandbox. A careful one leaves out remote ones that aren't marked "confidentialOk"
+// and that its own settings don't switch on (trustedIn above).
 export type Reach = "web" | "browser" | "shell" | "service" | "provider";
 export const REACH: Record<string, Reach> = {
   web_search: "web", web_fetch: "web",

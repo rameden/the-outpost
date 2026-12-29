@@ -38,6 +38,7 @@ beforeEach(() => {
     if (String(path).startsWith("/api/project?")) return new Response(JSON.stringify(PAGE), { status: 200 });
     if (String(path).startsWith("/api/models")) return new Response(JSON.stringify({ models: [{ id: "claude-haiku-5-5", name: "Claude Haiku 5.5", efforts: ["low"] }], live: true }), { status: 200 });
     if (String(path).startsWith("/api/history/search")) return new Response(JSON.stringify({ results: [{ id: "c2", snippet: "…the flaky parallel-edit guard…" }] }), { status: 200 });
+    if (String(path) === "/api/mcp/remote") return new Response(JSON.stringify({ servers: [{ name: "chat", host: "chat.example.com", confidentialOk: false }, { name: "docs", host: "docs.example.com", confidentialOk: true }] }), { status: 200 });
     if (String(path) === "/api/project/survey") return new Response(JSON.stringify({ ok: true, id: "s1", thread: "s1", position: 0 }), { status: 200 });
     return new Response(JSON.stringify({ ok: true, history: HISTORY }), { status: 200 });
   }));
@@ -501,6 +502,56 @@ test("the project dialog: name, description, folders, pinned references, and def
     pins: ["links/notes/topology.md", "https://ui.com/docs"],
     settings: { web: "off", budgetUsd: 1.5, agents: { scout: { model: "claude-haiku-5-5", effort: "" } } },
   });
+});
+
+test("a confidential project's settings: a switch for each remote connector, saved with the project; none with the web on or off", async () => {
+  vi.useRealTimers();
+  const onSaved = vi.fn();
+  const first = render(<ProjectDialog S={S} project={HISTORY.projects[1]} onClose={() => {}} onSaved={onSaved} />);
+  const dialog = () => screen.getByRole("dialog", { name: "Edit mi-web-app" });
+  const use = (name: string) => within(dialog()).getByRole("checkbox", { name: `Use ${name} in this project` }) as HTMLInputElement;
+  // Nothing is asked of the camp until the row is on show.
+  expect(posts.some((p) => p.path === "/api/mcp/remote")).toBe(false);
+  fireEvent.click(within(dialog()).getByRole("button", { name: /^Defaults for this project/ }));
+  await vi.waitFor(() => expect(use("chat").checked).toBe(false));
+  const list = within(dialog()).getByRole("group", { name: "Connectors used in this project" });
+  expect(list.textContent).toContain("chat.example.com");
+  // One its own entry lets into every confidential project is on, and isn't this project's to switch.
+  expect([use("docs").checked, use("docs").disabled]).toEqual([true, true]);
+  expect(list.textContent).toContain("on in every confidential project");
+  fireEvent.click(use("chat"));
+  expect(use("chat").checked).toBe(true);
+  fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(posts.find((p) => p.path === "/api/history")!.body.settings).toEqual({ web: "careful", connectors: ["chat"] });
+  first.unmount();
+
+  // One that's on shows on, and the project's page names it. With the web on or off there's no row, and no list is sent.
+  posts.length = 0;
+  const withChat = { ...HISTORY.projects[1], settings: { web: "careful" as const, connectors: ["chat"] } };
+  const second = render(<ProjectDialog S={S} project={withChat} onClose={() => {}} onSaved={onSaved} />);
+  fireEvent.click(within(dialog()).getByRole("button", { name: /^Defaults for this project/ }));
+  await vi.waitFor(() => expect(use("chat").checked).toBe(true));
+  fireEvent.change(within(dialog()).getByRole("combobox", { name: "Web access" }), { target: { value: "off" } });
+  expect(within(dialog()).queryByRole("group", { name: "Connectors used in this project" })).toBeNull();
+  fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(posts.some((p) => p.path === "/api/history")).toBe(true));
+  expect(posts.find((p) => p.path === "/api/history")!.body.settings).toEqual({ web: "off" });
+  second.unmount();
+
+  // From another machine: one that's on can be switched off, and one that's off stays off.
+  const third = render(<ProjectDialog S={{ ...S, here: false } as CampState} project={{ ...withChat, settings: { web: "careful", connectors: ["chat"] } }} onClose={() => {}} onSaved={onSaved} />);
+  fireEvent.click(within(dialog()).getByRole("button", { name: /^Defaults for this project/ }));
+  await vi.waitFor(() => expect(use("chat").disabled).toBe(false));
+  expect(dialog().textContent).toContain("switched on only on the camp's own machine");
+  third.unmount();
+  render(<ProjectDialog S={{ ...S, here: false } as CampState} project={HISTORY.projects[1]} onClose={() => {}} onSaved={onSaved} />);
+  fireEvent.click(within(dialog()).getByRole("button", { name: /^Defaults for this project/ }));
+  await vi.waitFor(() => expect(use("chat").disabled).toBe(true));
+  cleanup();
+
+  render(<ProjectPage S={S} store={createFeedStore()} project={withChat} setView={() => {}} refresh={() => {}} patch={() => {}} onEdit={() => {}} onDelete={() => {}} />);
+  expect(screen.getByText("Connectors: chat")).toBeTruthy();
 });
 
 test("a project's page: what the crew is told, what they've learned, usage, files, jobs; survey and edit notes", async () => {

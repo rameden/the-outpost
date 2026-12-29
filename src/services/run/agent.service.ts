@@ -54,7 +54,7 @@ import { NOTES_MAX, leftOutBlock, projectNotesBlock, projectRememberFor, project
 import { keeper } from "../memory/keeping.service.js";
 import { feedbackBlock } from "../memory/feedback.service.js";
 import { currentProjectId } from "./context.service.js";
-import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, HELD_OVER, HELD_WHY, isConfidential, sharedHeld, sharedHeldFrom, webAccess, withNotes, type NotesHeld } from "./webaccess.service.js";
+import { blockedDomains, cliWebCall, gitHubShut, goneWhenOff, HELD_OVER, HELD_WHY, isConfidential, sharedHeld, sharedHeldFrom, trustedHere, webAccess, withNotes, type NotesHeld } from "./webaccess.service.js";
 import { skillsDigest, startTrace, type RunStamp } from "../../stores/trace.store.js";
 import { appCommit } from "../outposts/version.service.js";
 import { logError } from "../../stores/errlog.store.js";
@@ -167,7 +167,7 @@ export function crewSetup(spec: AgentSpec): string {
   const web = webAccess();
   const tools = offeredNow(spec.tools).map((t) => ("name" in t.def ? t.def.name : "")).filter((n) => n && !(web === "off" && goneWhenOff(n)));
   const skills = skillNames(spec.skillDirs);
-  const connectors = connectorsFor(spec.id, web, gitHubShut()); // (less the ones a confidential project, or a trigger's run, leaves out)
+  const connectors = connectorsFor(spec.id, web, gitHubShut(), trustedHere()); // (less the ones a confidential project, or a trigger's run, leaves out)
   return [
     `runs on ${runsOn}`,
     `${resolveTurns(spec)} turns per run`,
@@ -534,6 +534,7 @@ export async function runAgent(
   // (Only the tools it can use here, decided now for the whole run: tools.tool.ts offeredNow.)
   const tools = [...offeredNow(spec.tools).filter((t) => !(web === "off" && isWeb(t))).map(leavingOut), ...(inProject && !opts.plain && !opts.leaf && !spec.kitOnly ? [projectRememberFor(spec.id, keeper)] : []), ...(opts.plain || spec.kitOnly ? [] : await mcpToolsFor(spec.id, web, {
     gitHubShut: gitHubShut(),
+    trusted: trustedHere(),
     signal: currentSignal(),
     late: (server) => notice(`${server} isn't answering, so ${spec.name} is starting without its tools. It's still being tried: the next run has them if it answers.`),
     without: (server, why) => without.push(`- ${server}: ${why}`),

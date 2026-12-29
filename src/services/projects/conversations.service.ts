@@ -40,6 +40,7 @@ export const GENERAL = "general";
 export type ProjectSettings = {
   workIn?: "worktree";                 // start each new conversation in its own worktree and branch of the project's repos
   web?: "careful" | "off";             // careful: keep the project's names and code out of searches. off: no web tools at all
+  connectors?: string[];               // careful only: the remote MCP servers (camp/mcp.json, by name) used here all the same (mcp.service.ts allowedIn)
   budgetUsd?: number;                  // per-expedition budget, instead of the camp's
   approval?: "ask" | "safe" | "sandbox" | "god"; // how shell commands are approved here (see settings.service.ts)
   review?: "on" | "off";               // have changes reviewed before the Quartermaster reports, here, whatever the camp's setting
@@ -62,6 +63,7 @@ export type Category = { id: string; name: string };
 export type ProjectDetails = { name?: unknown; description?: unknown; links?: unknown; link?: unknown; pins?: unknown; pinned?: unknown; settings?: unknown };
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
+const MAX_CONNECTORS = 50, MAX_CONNECTOR_NAME = 100;
 type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string; done?: string | false; doneBy?: DoneBy }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from; done: when it was marked done (false: you took the mark off, so its ticket closing doesn't put it back); doneBy: who marked it
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta>; defaultProject?: string }; // defaultProject: where a chat from Today starts, unless you pick another
 // (heldFor: the confidential projects you've deleted, by id. What was learned in one stays in the notes kept
@@ -318,6 +320,9 @@ export function cleanSettings(raw: unknown): ProjectSettings | undefined {
   if (r.workIn === "worktree") out.workIn = "worktree";
   const web = webSetting(r.web);
   if (web) out.web = web;
+  // Kept only while the project is careful: with the web on it has every connector, with it off none.
+  const connectors = web === "careful" && Array.isArray(r.connectors) ? [...new Set(r.connectors.filter((n: unknown): n is string => typeof n === "string" && !!n && n.length <= MAX_CONNECTOR_NAME))].slice(0, MAX_CONNECTORS) : [];
+  if (connectors.length) out.connectors = connectors as string[];
   const budget = Number(r.budgetUsd);
   if (r.budgetUsd !== "" && r.budgetUsd != null && Number.isFinite(budget) && budget > 0) out.budgetUsd = Math.round(budget * 100) / 100;
   if (r.approval === "ask" || r.approval === "safe" || r.approval === "sandbox" || r.approval === "god") out.approval = r.approval;

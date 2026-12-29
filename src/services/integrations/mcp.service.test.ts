@@ -75,7 +75,7 @@ writeFileSync("camp/mcp.json", JSON.stringify({
     pingless: { url: pingless.url, agents: ["quiet"] },
   },
 }));
-const { mcpToolsFor, connectorStatus, connectorsFor, closeConnectors, reconnect, acceptTools, toolChanges, knownReadOnly, journalAs, readsGitHub } = await import("./mcp.service.ts");
+const { mcpToolsFor, connectorStatus, connectorsFor, closeConnectors, reconnect, acceptTools, toolChanges, knownReadOnly, journalAs, readsGitHub, remoteServers } = await import("./mcp.service.ts");
 const { MCP_PINS_PATH, toolHash, viewOf } = await import("./mcppins.service.ts");
 const { onEvent } = await import("../run/events.service.ts");
 const { redact } = await import("../../utils/redact.ts");
@@ -376,9 +376,41 @@ test("a local server's tool, held by a run that began with the web on, is refuse
     const search = (server: string) => tools.find((t: any) => t.def.name.startsWith(`mcp__${server}__`))!.run!({ query: "tent" } as any);
     assert.doesNotMatch(String(await search("inhouse")), /Not run/);
     updateProject(project, { settings: { web: "off" } } as any);
-    assert.match(String(await search("inhouse")), /Not run: this project's web access was limited since this run began, and inhouse isn't used/);
+    assert.match(String(await search("inhouse")), /Not run: this project's settings were changed since this run began, and inhouse isn't used/);
     assert.doesNotMatch(String(await search("offline")), /Not run/);
   });
+});
+
+test("a careful project uses a remote server its own settings switch on, and no other project does; one with the web off uses none, whatever it lists", async () => {
+  const servers = (tools: any[]) => [...new Set(tools.map((t) => t.def.name.split("__")[1]))];
+  assert.deepEqual(connectorsFor("gate", "careful", false, ["outward"]), ["outward", "trusted", "inhouse", "offline"]);
+  assert.deepEqual(servers(await mcpToolsFor("gate", "careful", { trusted: ["outward"] })), ["outward", "trusted", "inhouse", "offline"]);
+  assert.deepEqual(connectorsFor("gate", "careful", false, ["claims", "no such server"]), ["trusted", "inhouse", "offline", "claims"]);
+  assert.deepEqual(connectorsFor("gate", "off", false, ["outward", "trusted"]), ["offline"], "off stays off");
+  assert.deepEqual(servers(await mcpToolsFor("gate", "off", { trusted: ["outward"] })), ["offline"]);
+  // The project's settings are where the list is kept, and a run goes by them as they are now.
+  const { addProject, updateProject } = await import("../projects/conversations.service.ts");
+  const { withExpedition } = await import("../run/context.service.ts");
+  const { trustedHere, trustedIn, webAccess } = await import("../run/webaccess.service.ts");
+  const project = addProject({ name: "Careful, with one", settings: { web: "careful", connectors: ["outward"] } }).id, other = addProject({ name: "Careful, with none", settings: { web: "careful" } }).id;
+  assert.deepEqual([trustedIn(project), trustedIn(other), trustedIn(undefined), trustedHere()], [["outward"], [], [], []]);
+  await withExpedition({ id: "careful-with-one", project }, async () => {
+    const tools = await mcpToolsFor("gate", webAccess(), { trusted: trustedHere() });
+    const list = () => tools.find((t: any) => t.def.name === "mcp__outward__list_things")!.run!({} as any);
+    assert.doesNotMatch(String(await list()), /Not run/);
+    updateProject(project, { settings: { web: "careful" } } as any);
+    assert.match(String(await list()), /Not run: this project's settings were changed since this run began, and outward isn't used in it as it's set now\./);
+    updateProject(project, { settings: { web: "off", connectors: ["outward"] } } as any);
+    assert.deepEqual(trustedHere(), [], "a list sent with the web off isn't kept");
+    assert.match(String(await list()), /Not run/);
+  });
+  await withExpedition({ id: "careful-with-none", project: other }, async () => {
+    assert.equal((await mcpToolsFor("gate", webAccess(), { trusted: trustedHere() })).some((t: any) => t.def.name.startsWith("mcp__outward__")), false);
+  });
+  // What a project's settings offer a switch for: the remote ones somebody is given, and whether each is trusted everywhere already.
+  const remote = remoteServers();
+  assert.deepEqual(remote.filter((r) => ["outward", "trusted", "inhouse", "offline"].includes(r.name)).map((r) => [r.name, r.confidentialOk]), [["outward", false], ["trusted", true]]);
+  assert.ok(remote.every((r) => r.host), "each says where it's reached");
 });
 
 test("a run that may not read GitHub isn't given a server known to be GitHub's, by its address or by how it's started", async () => {

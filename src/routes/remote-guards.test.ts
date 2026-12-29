@@ -6,7 +6,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../tests/helpers/sandbox.ts";
@@ -242,6 +242,35 @@ test("a project's web access: loosened only on the camp's machine; tightened fro
   await allowed("here", "/api/history", { action: "project.update", id, settings: { approval: "ask" } });
   assert.equal(getProject(id)?.settings?.web, undefined);
   await allowed("away", "/api/history", { action: "project.add", name: "New and careful", settings: { approval: "ask", web: "careful" } }); // a new one: nothing to loosen
+});
+
+test("a connector in a confidential project: switched on only on the camp's machine; switched off from anywhere, and only one that's a remote server now is kept", async () => {
+  mkdirSync("camp", { recursive: true });
+  writeFileSync("camp/mcp.json", JSON.stringify({ servers: {
+    chat: { url: "https://chat.example.com/mcp", agents: ["scout"] }, docs: { url: "https://docs.example.com/mcp", agents: ["scout"], confidentialOk: true },
+    unused: { url: "https://unused.example.com/mcp", agents: [] }, notes: { command: "node", args: ["notes.mjs"], agents: ["scout"] },
+  } }));
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/mcp/remote`, { headers: { "x-camp-token": TOKEN, ...RELAY } });
+    assert.deepEqual(await r.json(), { servers: [{ name: "chat", host: "chat.example.com", confidentialOk: false }, { name: "docs", host: "docs.example.com", confidentialOk: true }] });
+    const made = await allowed("here", "/api/history", { action: "project.add", name: "Careful", settings: { web: "careful" } });
+    const id = made.project as string, on = () => getProject(id)?.settings?.connectors;
+    await refused("/api/history", { action: "project.update", id, settings: { web: "careful", connectors: ["chat"] } });
+    assert.equal(on(), undefined);
+    // Locally: on, less a name that's no remote server here (a local one, one that's gone).
+    await allowed("here", "/api/history", { action: "project.update", id, settings: { web: "careful", connectors: ["chat", "notes", "gone", "docs"] } });
+    assert.deepEqual(on(), ["chat", "docs"]);
+    await allowed("away", "/api/history", { action: "project.update", id, settings: { web: "careful", connectors: ["chat", "docs"] } }); // as it is
+    await allowed("away", "/api/history", { action: "project.update", id, settings: { web: "careful", connectors: ["docs"] } }); // one switched off
+    assert.deepEqual(on(), ["docs"]);
+    await refused("/api/history", { action: "project.update", id, settings: { web: "careful", connectors: ["docs", "chat"] } });
+    await allowed("away", "/api/history", { action: "project.update", id, settings: { web: "off", connectors: ["chat"] } }); // off keeps no list
+    assert.equal(on(), undefined);
+    // A project with the web on had every connector, so making it careful with some of them is stricter.
+    const open = (await allowed("here", "/api/history", { action: "project.add", name: "Open" })).project as string;
+    await allowed("away", "/api/history", { action: "project.update", id: open, settings: { web: "careful", connectors: ["chat"] } });
+    assert.deepEqual(getProject(open)?.settings?.connectors, ["chat"]);
+  } finally { rmSync("camp/mcp.json", { force: true }); }
 });
 
 test("an answer that comes too late says whether the card was answered or withdrawn, and runs nothing", async () => {

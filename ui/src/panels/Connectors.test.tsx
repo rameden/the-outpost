@@ -86,8 +86,12 @@ const withChanges = () => ({
 test("a remote server says plainly whether it's used in confidential projects; a local one whether it's used with the web off", () => {
   show("connectors", withChanges());
   const cards = plates();
-  expect(cards[0].textContent).toContain("Not used in confidential projects");
-  expect(cards[1].textContent).toContain("Used in confidential projects set to careful");
+  // One that's left out points at the project's own switch, not at the file.
+  expect(cards[0].textContent).toContain("Left out of confidential projects");
+  expect(cards[0].textContent).toContain("has a switch for it in its settings, under Defaults for this project");
+  expect(cards[0].textContent).not.toContain("confidentialOk");
+  expect(cards[0].textContent).not.toContain("Switched on in");
+  expect(cards[1].textContent).toContain("Used in every confidential project whose web access is “On, confidential”");
   expect(cards[2].textContent).not.toContain("confidential");
   expect(cards[2].textContent).toContain("Not used in projects with the web off");
   cleanup();
@@ -95,6 +99,13 @@ test("a remote server says plainly whether it's used in confidential projects; a
   vouched.connectors![2].noWeb = true;
   show("connectors", vouched);
   expect(plates()[2].textContent).toContain("Used in projects with the web off too");
+  cleanup();
+  // The card names the confidential projects that switched it on in their own settings.
+  const switched = withChanges();
+  switched.history = { projects: [{ id: "p1", name: "Secret work", settings: { web: "careful", connectors: ["github"] } }, { id: "p2", name: "Shut", settings: { web: "off" } }], conversations: [] };
+  show("connectors", switched);
+  expect(plates()[0].textContent).toContain("Switched on in Secret work.");
+  expect(plates()[3].textContent).not.toContain("Switched on in");
 });
 
 test("a server known to be Slack's or GitHub's says a trigger's run with nobody watching isn't given it", () => {
