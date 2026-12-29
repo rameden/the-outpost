@@ -95,6 +95,12 @@ jobs:
           git config --global user.email "ci@example.com"
           git config --global init.defaultBranch main
 
+      # The checkout is one commit deep. The Walkthrough's facts are checked against two merged
+      # pull requests (#952 and #999), read from git: each merge with its parents, named by hash in
+      # src/services/walkthrough/facts.service.test.ts, which fails here if they aren't in the clone.
+      - name: Fetch the two merges the Walkthrough's tests read
+        run: git fetch --no-tags --depth=2 origin 94629bfff6fab66288183616fcf7c33d3d5d05fd 6042767925e9e7eeea418334dfc22e22ece99661
+
       - name: Install
         run: npm ci
 
