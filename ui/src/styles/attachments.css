@@ -35,6 +35,26 @@
 .fly.fly-wide.pc-pop--plate { width: 360px; }
 .fly-head { display: flex; align-items: baseline; gap: 8px; padding: 11px 12px 8px; font-size: 14px; font-weight: 600; }
 .fly-head small { font-size: 12px; font-weight: 400; color: var(--faint); }
+/* The Slack panel (SlackPicker.tsx): wider, for messages. A head with the way back and what you're in;
+   messages as ruled rows (who and when, what they wrote, what can be done with it); Slack's answer as
+   it came, when it couldn't be read into rows. */
+.fly.fly-slack.pc-pop--plate { width: min(420px, calc(100vw - 32px)); }
+.slack-head { display: flex; align-items: center; gap: 6px; padding: 2px 12px 4px 6px; min-width: 0; }
+.slack-head > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.slack-head > b > small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.slack-rows { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.slack-row { display: grid; gap: 3px; padding: 8px 12px; border-top: 1px solid var(--border); min-width: 0; }
+.slack-row-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.slack-row-head > b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slack-row-head > small { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.slack-row-text { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.slack-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.slack-row-acts { display: flex; justify-content: flex-end; gap: 6px; }
+.slack-name { font-weight: 600; }
+.slack-link { text-decoration: underline; text-underline-offset: 2px; }
+.slack-more { display: flex; padding: 2px 8px 6px; }
+li.slack-more { border-top: 1px solid var(--border); padding: 6px 8px; }
+.slack-raw { margin: 0 12px 8px; padding: 8px 10px; max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font: var(--text-code); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A narrow window has no room beside the menu: the panel lies over it, from its foot up. The Popover
    writes its place on the element, which is what these outrank. */
 @media (max-width: 760px) { .attach-menu > .fly.pc-pop--plate { position: absolute; left: 0 !important; top: auto !important; right: 0; bottom: 0; width: auto; max-height: var(--room, none); overflow-y: auto; } }

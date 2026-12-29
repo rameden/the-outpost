@@ -1,0 +1,206 @@
+// The + menu's Slack panel: your channels, a channel's messages, a thread, a search, and what it
+// says when Slack can't be read, says to wait, or answers in a layout nobody knows.
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { SlackPicker, slackWhen } from "./SlackPicker.tsx";
+import { AttachmentChip } from "./AttachmentChip.tsx";
+import { CHANNELS, HARBOUR, HITS, MESSAGES, OLDER_REPLY, PERMALINK, RAW, THREAD } from "./SlackPicker.fixtures.ts";
+
+const calls: string[] = [];
+let answer: (url: string) => { status?: number; json: unknown } = () => ({ json: {} });
+const usual = (url: string): { status?: number; json: unknown } =>
+  url.startsWith("/api/slack/channels") ? { json: { rows: CHANNELS } }
+  : url.startsWith("/api/slack/channel?") ? { json: { channel: HARBOUR, rows: MESSAGES } }
+  : url.startsWith("/api/slack/thread") ? { json: { channel: HARBOUR, rows: THREAD, replies: 4 } }
+  : { json: { rows: HITS } };
+beforeEach(() => {
+  calls.length = 0; answer = usual;
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => { calls.push(url); const a = answer(url); return new Response(JSON.stringify(a.json), { status: a.status ?? 200 }); }));
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+const settle = (ms = 10) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const ON = { state: "connected" as const, server: "slack" };
+const show = (state: Parameters<typeof SlackPicker>[0]["state"] = ON) => {
+  const onPick = vi.fn(), onConnect = vi.fn();
+  render(<SlackPicker state={state} onPick={onPick} onConnect={onConnect} />);
+  return { onPick, onConnect };
+};
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+test("your channels, a channel's messages with Slack's markup read, and a thread attached from its row or from inside it", async () => {
+  const { onPick } = show();
+  await settle();
+  expect(calls).toEqual(["/api/slack/channels"]);
+  expect(screen.getAllByRole("menuitem").map((r) => r.textContent)).toEqual(["#harbourTide tables and ferry times.", "#lamp-roomprivate · Keepers only."]);
+  fireEvent.click(screen.getByRole("menuitem", { name: /#harbour/ }));
+  await settle();
+  expect(calls.at(-1)).toBe("/api/slack/channel?id=C01HARB0UR");
+  const rows = within(screen.getByRole("list", { name: "Messages in #harbour" })).getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain("Ada Finch");
+  expect(rows[0].textContent).toContain(slackWhen("1773504415.791319"));
+  // Names for a channel and for everyone, a link by its label, the entities put back.
+  expect(rows[1].querySelector(".slack-row-text")!.textContent).toBe("The #lamp-room rota is up: this week's rota & next week's too. @here");
+  expect(within(rows[1]).getByRole("link", { name: "this week's rota" }).getAttribute("href")).toBe("https://quay.example/rota?week=11&view=all");
+  // One message, with nothing under it.
+  fireEvent.click(within(rows[1]).getByRole("button", { name: "Attach" }));
+  expect(onPick).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773326713.283929", name: "harbour" });
+  // A thread, from its row.
+  fireEvent.click(within(rows[0]).getByRole("button", { name: "Attach thread" }));
+  expect(onPick).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", replies: 4 });
+  // And from inside it: the message it hangs from, then its replies, a mention named from who's in it.
+  fireEvent.click(within(rows[0]).getByRole("button", { name: "4 replies" }));
+  await settle();
+  expect(calls.at(-1)).toBe("/api/slack/thread?channel=C01HARB0UR&ts=1773504415.791319");
+  expect(screen.getByText("Thread in #harbour").textContent).toBe("Thread in #harbour · 4 replies");
+  const thread = within(screen.getByRole("list", { name: "Thread" })).getAllByRole("listitem");
+  expect(thread.map((r) => r.querySelector("b")!.textContent)).toEqual(["Ada Finch", "Milo Trent", "Ines Vale"]);
+  expect(thread[1].textContent).toContain("@Ines Vale do you know");
+  expect(within(thread[0]).queryByRole("button")).toBeNull();
+  fireEvent.click(button("Attach thread"));
+  expect(onPick).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", replies: 4 });
+  // Back goes to the channel.
+  fireEvent.click(button("Back"));
+  await settle();
+  expect(screen.getByRole("list", { name: "Messages in #harbour" })).toBeTruthy();
+});
+
+test("the next page is asked for only when you ask: older messages under the list, a thread's older replies under its first message", async () => {
+  answer = (url) => (url === "/api/slack/channel?id=C01HARB0UR" ? { json: { channel: HARBOUR, rows: [MESSAGES[0]], next: "page2" } }
+    : url === "/api/slack/channel?id=C01HARB0UR&cursor=page2" ? { json: { channel: HARBOUR, rows: [MESSAGES[1]] } }
+    : url.endsWith("&cursor=older") ? { json: { channel: HARBOUR, rows: [THREAD[0], OLDER_REPLY], replies: 4 } }
+    : url.startsWith("/api/slack/thread") ? { json: { channel: HARBOUR, rows: THREAD, replies: 4, next: "older" } } : usual(url));
+  show();
+  await settle();
+  fireEvent.click(screen.getByRole("menuitem", { name: /#harbour/ }));
+  await settle();
+  const before = calls.length;
+  expect(within(screen.getByRole("list", { name: "Messages in #harbour" })).getAllByRole("listitem")).toHaveLength(1);
+  await settle(5000);
+  expect(calls.length).toBe(before); // nothing polls, nothing reads ahead
+  fireEvent.click(button("Older messages"));
+  await settle();
+  expect(within(screen.getByRole("list", { name: "Messages in #harbour" })).getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "Older messages" })).toBeNull();
+  fireEvent.click(button("4 replies"));
+  await settle();
+  fireEvent.click(button("Older replies"));
+  await settle();
+  expect(calls.at(-1)).toBe("/api/slack/thread?channel=C01HARB0UR&ts=1773504415.791319&cursor=older");
+  const names = [...screen.getByRole("list", { name: "Thread" }).querySelectorAll(".slack-row-text")].map((r) => r.textContent!.slice(0, 16));
+  expect(names).toEqual(["Do we still prin", "Let me ask the o", "The office stopp", "They do not, but"]);
+});
+
+test("typing narrows your channels; Enter searches messages, in the channel you're in when you're in one", async () => {
+  const { onPick } = show();
+  await settle();
+  const box = screen.getByLabelText("Find a Slack channel, or search messages");
+  fireEvent.change(box, { target: { value: "room" } });
+  await settle(300);
+  expect(calls.at(-1)).toBe("/api/slack/channels?prefix=room");
+  expect(calls.some((c) => c.startsWith("/api/slack/search"))).toBe(false); // not as you type
+  answer = (url) => (url === "/api/slack/channels?prefix=room" ? { json: { rows: [] } } : usual(url));
+  fireEvent.change(box, { target: { value: "room " } }); fireEvent.change(box, { target: { value: "room" } });
+  // A name is found by its middle too, from the channels already listed.
+  expect(screen.getAllByRole("menuitem").some((r) => r.textContent!.startsWith("#lamp-room"))).toBe(true);
+  fireEvent.submit(box.closest("form")!);
+  await settle();
+  expect(calls.at(-1)).toBe("/api/slack/search?q=room");
+  const hits = within(screen.getByRole("list", { name: "Messages found" })).getAllByRole("listitem");
+  expect(hits[0].textContent).toContain("#harbour");
+  // A reply that was found attaches the thread it's in, with its link.
+  fireEvent.click(within(hits[0]).getByRole("button", { name: "Attach thread" }));
+  expect(onPick).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", permalink: HITS[0].permalink });
+  fireEvent.click(within(hits[1]).getByRole("button", { name: "Attach" }));
+  expect(onPick).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1761666077.685399", name: "harbour", permalink: HITS[1].permalink });
+  // In a channel the same box searches there.
+  fireEvent.change(box, { target: { value: "" } });
+  await settle();
+  fireEvent.click(screen.getByRole("menuitem", { name: /#harbour/ }));
+  await settle();
+  const here = screen.getByLabelText("Search #harbour");
+  fireEvent.change(here, { target: { value: "paper" } });
+  fireEvent.submit(here.closest("form")!);
+  await settle();
+  expect(calls.at(-1)).toBe("/api/slack/search?q=paper&channel=C01HARB0UR");
+});
+
+test("an answer that couldn't be read into rows is shown as it came, with nothing to attach on it", async () => {
+  answer = (url) => (url.startsWith("/api/slack/channel?") ? { json: { raw: RAW, next: "page2" } } : usual(url));
+  show();
+  await settle();
+  fireEvent.click(screen.getByRole("menuitem", { name: /#harbour/ }));
+  await settle();
+  expect(screen.getByLabelText("Slack's answer, as it came").textContent).toBe(RAW);
+  expect(screen.queryByRole("button", { name: /^Attach/ })).toBeNull();
+  expect(button("Older messages")).toBeTruthy();
+});
+
+test("when Slack says to wait, the wait is shown and nothing is asked until you try again", async () => {
+  answer = (url) => (url.startsWith("/api/slack/channel?") ? { status: 429, json: { error: "Slack is taking no more calls for a moment. Try again in 90 seconds.", wait: 90 } } : usual(url));
+  show();
+  await settle();
+  fireEvent.click(screen.getByRole("menuitem", { name: /#harbour/ }));
+  await settle();
+  expect(screen.getByRole("status").textContent).toContain("Try again in 90 seconds");
+  const before = calls.length;
+  await settle(120_000);
+  expect(calls.length).toBe(before);
+  answer = usual;
+  fireEvent.click(button("Try again"));
+  await settle();
+  expect(calls.length).toBe(before + 1);
+  expect(within(screen.getByRole("list", { name: "Messages in #harbour" })).getAllByRole("listitem")).toHaveLength(2);
+});
+
+test("what Slack refuses is said in its words; a sign-in that ran out mid-way points at Connectors", async () => {
+  answer = (url) => (url.startsWith("/api/slack/channel?") ? { status: 502, json: { error: "slack answered slack_read_channel with an error: channel_not_found" } }
+    : url.startsWith("/api/slack/channels") ? { json: { not: "signedIn", say: "Slack needs signing in to: press Sign in on its card in Settings → Connectors." } } : usual(url));
+  const { onConnect, onPick } = show();
+  await settle();
+  expect(screen.getByRole("alert").textContent).toContain("Slack needs signing in to");
+  fireEvent.click(button("Open Connectors"));
+  expect(onConnect).toHaveBeenCalled();
+  cleanup();
+  answer = (url) => (url.startsWith("/api/slack/channel?") ? { status: 502, json: { error: "slack answered slack_read_channel with an error: channel_not_found" } } : usual(url));
+  show();
+  await settle();
+  fireEvent.click(screen.getByRole("menuitem", { name: /#harbour/ }));
+  await settle();
+  expect(screen.getByRole("alert").textContent).toContain("channel_not_found");
+  expect(onPick).not.toHaveBeenCalled();
+});
+
+test("not signed in, not connected, or a project that takes nothing of Slack's: it says so and asks Slack nothing", async () => {
+  const { onConnect } = show({ state: "signin", server: "slack", say: "Slack needs signing in to: press Sign in on its card in Settings → Connectors." });
+  await settle(300);
+  expect(screen.getByText(/Slack needs signing in to/)).toBeTruthy();
+  fireEvent.click(button("Open Connectors"));
+  expect(onConnect).toHaveBeenCalled();
+  cleanup();
+  show({ state: "none", say: "Slack isn't connected." });
+  expect(screen.getByText("Slack isn't connected.")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  cleanup();
+  show({ state: "connected", server: "slack", held: "This project's Web access is Off, so nothing from Slack goes into a message here." });
+  await settle(300);
+  expect(screen.getByText(/Web access is Off/)).toBeTruthy();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  cleanup();
+  show(null); // not known yet
+  await settle(300);
+  expect(calls).toEqual([]);
+});
+
+test("the chip names the channel and says whether it's a thread, and how many replies", () => {
+  const chip = (slack: object, status: "uploading" | "ready" = "ready") => { cleanup(); return render(<AttachmentChip a={{ kind: "slack", name: "Slack link", slack: { channel: "C01HARB0UR", ts: "1773504415.791319", ...slack } }} status={status} />).container; };
+  const thread = chip({ name: "harbour", replies: 4, permalink: PERMALINK });
+  expect(thread.textContent).toBe("#harbourthread · 4 replies");
+  expect(thread.querySelector("a")!.getAttribute("href")).toBe(PERMALINK);
+  expect(chip({ name: "harbour", replies: 1 }).textContent).toBe("#harbourthread · 1 reply");
+  expect(chip({ name: "harbour", replies: 0 }).textContent).toBe("#harbourmessage");
+  expect(chip({ name: "harbour" }).textContent).toBe("#harbour");
+  // A pasted link while Slack is asked about it: nothing is uploading.
+  expect(chip({ permalink: PERMALINK }, "uploading").textContent).toBe("Slack linkasking Slack…");
+});
