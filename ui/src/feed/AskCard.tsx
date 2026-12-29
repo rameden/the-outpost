@@ -57,11 +57,8 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
       // A command that's been answered is a record, and a run can have dozens: each folds to one
       // line (what you said, and the start of the command) that opens to the whole card.
       folded={!ask.listed && (kind === "shell" || kind === "tool")}
-      note={<>
-        {askNote(kind, ask.jira)}
-        {/* The page they're asking about: the card never opens the browser by itself, so it has the way to it. */}
-        {kind === "browser" && <> <LinkButton inherit onClick={() => window.dispatchEvent(new Event(OPEN_BROWSER))}>Open the browser</LinkButton></>}
-      </>}
+      // The page they're asking about: the card never opens the browser by itself, so it has the way to it.
+      note={kind === "browser" ? <>{askNote(kind)} <LinkButton inherit onClick={() => window.dispatchEvent(new Event(OPEN_BROWSER))}>Open the browser</LinkButton></> : askNote(kind, ask.jira)}
       outcome={!resolved ? undefined : ask.started ? "▶ Plan approved, and started" : ask.aside === "replaced" ? "↺ Set aside: a newer plan took its place" : ask.aside === "removed" ? "✕ Removed from Ready to start" : outcome}
       held={waiting} onStart={start}
       // (Once answered, only a held plan's Start is left to wait on.)

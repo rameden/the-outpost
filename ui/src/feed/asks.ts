@@ -5,28 +5,29 @@ import type { AskEnd } from "../../../src/shared/askend.ts";
 
 import { leadName } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
-export const ASK_LABELS: Record<AskKind, { note: string; yes?: string; done?: string }> = {
-  plan: { note: "Nothing starts until you approve.", yes: "Approve and start" },
-  shell: { note: "This runs on your machine.", yes: "Run command", done: "✓ Command allowed" },
-  job: { get note() { return `It runs on schedule while ${w("hq")} is open.`; }, yes: "Schedule it", done: "✓ Job scheduled" },
-  tool: { get note() { return `This connector tool makes changes outside the ${w("camp")}.`; }, yes: "Allow", done: "✓ Allowed" },
-  browser: { note: "This is a site on the web, not one on your machine. You can watch it in the browser, and take over there.", yes: "Allow on this site", done: "✓ Allowed on this site for this task" },
+// What the page words itself on a card: the line under it where that names the pack's own words or
+// carries a link (any other kind's is the catalog's AskCard's own, as its buttons' words are), and
+// what a yes reads as once it's given.
+const ASK_LABELS: Partial<Record<AskKind, { note?: string; done?: string }>> = {
+  shell: { done: "✓ Command allowed" },
+  job: { get note() { return `It runs on schedule while ${w("hq")} is open.`; }, done: "✓ Job scheduled" },
+  tool: { done: "✓ Allowed" },
+  browser: { note: "This is a site on the web, not one on your machine. You can watch it in the browser, and take over there.", done: "✓ Allowed on this site for this task" },
   question: { get note() { return `The ${leadName()} is waiting for your answer before planning.`; } },
-  describe: { note: "This replaces the pull request's description on GitHub, under your name, with exactly what's written here. Nothing else about the pull request changes.", yes: "Update as me", done: "✓ Updated as you" },
-  post: { note: "This goes on GitHub under your name, exactly as written here, where everyone on the pull request can read it. It is a comment only: it doesn't approve or block.", yes: "Post as me", done: "✓ Posted as you" },
 };
 
 // A write to Jira comes on one of GitHub's two kinds of card (jirawrite.tool.ts), and its ask says
-// which write it is: these are the words that name Jira where the kind's own name GitHub.
-const JIRA_ASKS: Record<JiraWrite, { note: string; notify: string; done: string; not: string }> = {
-  create: { note: "This makes a new ticket in Jira under your name, exactly as written here, where everyone on the project can read it. Nothing else in Jira changes.", notify: "A Jira ticket to create as you", done: "✓ Created as you", not: "✕ Not created" },
-  comment: { note: "This goes on the Jira ticket under your name, exactly as written here, where everyone who can see the ticket can read it. It is a comment only: nothing else about the ticket changes.", notify: "A Jira comment to post as you", done: "✓ Posted as you", not: "✕ Not posted" },
-  describe: { note: "This replaces the ticket's description in Jira, under your name, with exactly what's written here. Nothing else about the ticket changes.", notify: "A Jira ticket's description to approve", done: "✓ Updated as you", not: "✕ Not updated" },
+// which write it is: the line under the card and its notification, where the kind's own name GitHub.
+// (Kept short: every card's wording is in the first load, scripts/first-load.ts.)
+const JIRA_ASKS: Record<JiraWrite, [note: string, notify: string]> = {
+  create: ["This makes a new ticket in Jira under your name, exactly as written here.", "A Jira ticket to create as you"],
+  comment: ["This goes on the Jira ticket under your name, exactly as written here. It is a comment only.", "A Jira comment to post as you"],
+  describe: ["This replaces the ticket's description in Jira, under your name, with exactly what's written here.", "A Jira description to approve"],
 };
-// The line under a card's text: what a yes does, and where.
-export const askNote = (kind: AskKind, jira?: JiraWrite) => (jira ? JIRA_ASKS[jira]?.note : undefined) ?? ASK_LABELS[kind]?.note ?? "";
+// The line under a card's text, what a yes does and where, when the page says it; else the catalog's card says its own.
+export const askNote = (kind: AskKind, jira?: JiraWrite) => (jira && JIRA_ASKS[jira]?.[0]) || ASK_LABELS[kind]?.note;
 // A notification's title for a card that's waiting.
-export const askNotifyTitle = (kind: AskKind, jira?: JiraWrite) => (jira ? JIRA_ASKS[jira]?.notify : undefined) ?? ASK_NOTIFY_TITLES[kind] ?? "Decision needed";
+export const askNotifyTitle = (kind: AskKind, jira?: JiraWrite) => (jira && JIRA_ASKS[jira]?.[1]) || ASK_NOTIFY_TITLES[kind] || "Decision needed";
 
 const ASK_NOTIFY_TITLES: Record<AskKind, string> = {
   plan: "Plan to approve",
@@ -67,8 +68,8 @@ export function askOutcome(kind: AskKind, answer: string, why: AskEnd = "you", j
     return answer === "" || a === "y" ? "✓ Plan approved" : a === "n" ? "✕ Plan stopped" : heldAnswer(answer) ? "⏸ Plan approved, to start later" : `↺ Changes requested: ${answer}`;
   }
   if (kind === "question") return answer ? `You answered: ${answer}` : `Skipped: left to the ${leadName()}`;
-  const to = jira ? JIRA_ASKS[jira] : undefined;
-  if (to) return a === "y" ? to.done : a === "n" || a === "" ? to.not : `↺ Changes requested: ${answer}`;
+  // A new ticket is created; Jira's other two writes end in their kind's own words.
+  if (jira === "create") return a === "y" ? "✓ Created as you" : a === "n" || a === "" ? "✕ Not created" : `↺ Changes requested: ${answer}`;
   if (kind === "describe") return a === "y" ? "✓ Updated as you" : a === "n" || a === "" ? "✕ Not updated" : `↺ Changes requested: ${answer}`;
   if (kind === "post") return a === "y" ? "✓ Posted as you" : a === "n" || a === "" ? "✕ Not posted" : `↺ Changes requested: ${answer}`;
   if (a.startsWith(LIKE)) return `✓ Allowed, and won't ask again for commands like ${answer.trim().slice(LIKE.length).trim()}`;

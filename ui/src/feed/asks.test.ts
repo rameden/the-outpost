@@ -44,9 +44,9 @@ describe("a card for Jira", () => {
     }
   });
 
-  test("one for GitHub reads as before", () => {
-    expect(askNote("post")).toMatch(/^This goes on GitHub under your name/);
-    expect(askNote("describe")).toMatch(/pull request's description on GitHub/);
+  test("one for GitHub is left to the catalog's card, which says GitHub (AskCard.test.tsx)", () => {
+    expect(askNote("post")).toBeUndefined();
+    expect(askNote("describe")).toBeUndefined();
     expect(askNotifyTitle("post")).toBe("A review to post as you");
   });
 
