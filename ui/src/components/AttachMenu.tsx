@@ -148,8 +148,9 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
           {plain("image", "Images…", "images")}
           <MenuItem icon="copy" onClick={onPaste}>Paste image</MenuItem>
           <MenuItem icon="link" {...flyRow("url")} meta={more()}>URL</MenuItem>
-          {onJira && <MenuItem icon="check" {...flyRow("jira")} meta={more()}>Jira ticket</MenuItem>}
-          {onLinear && <MenuItem icon="check" {...flyRow("linear")} meta={more()}>Linear issue</MenuItem>}
+          {/* A tracker has a row only while it's linked: one that isn't is linked from Connectors, not from here. */}
+          {onJira && S?.jira?.connected && <MenuItem icon="check" {...flyRow("jira")} meta={more()}>Jira ticket</MenuItem>}
+          {onLinear && S?.linear?.connected && <MenuItem icon="check" {...flyRow("linear")} meta={more()}>Linear issue</MenuItem>}
           {onNote && <MenuItem icon="note" {...flyRow("notes")} meta={more()}>Note</MenuItem>}
           {onResource && resources.length > 0 && <MenuItem icon="plug" {...flyRow("resources")} meta={more()}>From a connector</MenuItem>}
           {/* Who answers and where they work: one group, below what's attached. */}
