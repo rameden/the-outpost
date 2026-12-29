@@ -1,6 +1,7 @@
 /* ---------- The records' panels: each record a Plate (jobs, triggers, reports, connectors…) ---------- */
-.rec .pc-plate__body { display: grid; gap: var(--space-2); min-width: 0; }
+.rec .pc-plate__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
 .rec .pc-plate__body > .meta { margin: 0; }
+.rec .pc-plate__body > .meta code { overflow-wrap: anywhere; }
 .rec-text { margin: 0; font: 14px/1.5 var(--font-sans); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rec-add { margin: var(--space-3) 0 var(--space-6); }
 .rec-form { margin-top: var(--space-3); }
