@@ -62,7 +62,7 @@ test("Keep all and Dismiss all say how many they act on; dismissing asks once; a
   expect(calls).toEqual([]); // nothing yet: it asks first
   const dialog = screen.getByRole("alertdialog", { name: "Dismiss all 4 suggestions?" });
   await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss all 4" })); });
-  expect(calls.map((c) => c.body)).toEqual(["k1", "k2", "k3", "t1"].map((id) => ({ id, action: "dismiss" }))); // a no counts as one, bulk or not
+  expect(calls.map((c) => c.body)).toEqual(["k1", "k2", "k3", "t1"].map((id) => ({ id, action: "dismiss", bulk: true }))); // bulk too: a queue cleared at a click isn't a no to each
   expect(memory.queryByRole("alert")).toBeNull();
   expect(refresh).toHaveBeenCalledTimes(2);
 });
@@ -89,7 +89,7 @@ test("Keep all skips flagged keep proposals while Dismiss all still includes the
   await act(async () => { fireEvent.click(memory.getByRole("button", { name: "Dismiss all 3" })); });
   const dialog = screen.getByRole("alertdialog", { name: "Dismiss all 3 suggestions?" });
   await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss all 3" })); });
-  expect(calls.map((c) => c.body)).toEqual(["k1", "k2", "k3"].map((id) => ({ id, action: "dismiss" })));
+  expect(calls.map((c) => c.body)).toEqual(["k1", "k2", "k3"].map((id) => ({ id, action: "dismiss", bulk: true })));
 
   // With only one unflagged keep and one flagged keep, Keep all is hidden while Dismiss all remains.
   cleanup();

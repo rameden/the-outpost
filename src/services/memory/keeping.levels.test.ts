@@ -442,9 +442,24 @@ test("bulk: a keep or a rule change approved at one click is on the record as bu
   const b = k.proposeRule({ change: "add", place: "camp", text: "Never push to main", by: "engine" });
   k.settleProposals([a.id, b.id], "approve", { bulk: true });
   assert.deepEqual(loadAuto().decisions.map((d) => [d.kind, d.ok, d.bulk]), [["rule-add", true, true], ["rule-add", true, true]]);
-  // Turned down at once, each is a "no" on the record like any other: bulk never hides one from trust.
+  // Turned down at once, each is a "no" on the record, as bulk: it isn't a look at each, so trust passes it over.
   const c2 = k.proposeRule({ change: "add", place: "camp", text: "Tag every release", by: "engine" });
   k.settleProposals([c2.id], "dismiss", { bulk: true });
-  assert.deepEqual(loadAuto().decisions.at(-1)!.bulk, undefined);
-  assert.equal(loadAuto().decisions.at(-1)!.ok, false);
+  assert.deepEqual([loadAuto().decisions.at(-1)!.ok, loadAuto().decisions.at(-1)!.by, loadAuto().decisions.at(-1)!.bulk], [false, "you", true]);
+
+  // "Dismiss all" on a source's suggestions: 19 kept one by one, then five cleared at a click. They're on
+  // the record and remembered as turned down, but not against the review: one more kept on its own card
+  // is 20 of 20 looked at, where counted they'd have left it at 15 of its last 20.
+  reset();
+  seedDecisions("review", 19, 19);
+  const lines = ["Name the owner of each action", "Quote the error in full", "Say which branch a fix is on", "Give sizes in bytes", "Keep one idea to a paragraph"];
+  const swept = [...await k.proposeKeeps(lines.slice(0, 3).map((text) => ({ where: "agent:scribe", text })), undefined, { from: "review", near, ask: notAsked }),
+    ...await k.proposeKeeps(lines.slice(3).map((text) => ({ where: "agent:scribe", text })), undefined, { from: "review", near, ask: notAsked })];
+  assert.deepEqual(swept.map((p) => p.level), [3, 3, 3, 3, 3]);
+  for (const p of swept) k.settleProposal(p.id, "dismiss", undefined, { bulk: true });
+  assert.deepEqual(loadAuto().decisions.slice(-5).map((d) => [d.kind, d.ok, d.by, d.bulk]), lines.map(() => ["note-keep", false, "you", true]));
+  assert.ok(k.dismissed().some((d) => d.text === "Quote the error in full"), "still remembered as turned down");
+  const [own] = await k.proposeKeeps([{ where: "agent:scribe", text: "Spell out an acronym once" }], undefined, { from: "review", near, ask: notAsked });
+  k.settleProposal(own.id, "approve");
+  assert.deepEqual(await k.proposeKeeps([{ where: "agent:scribe", text: "Put units on every number" }], undefined, { from: "review", near, ask: notAsked }).then((a) => a.map((p) => p.level)), [1], "the sweep didn't count against the review");
 });

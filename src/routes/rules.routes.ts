@@ -42,7 +42,7 @@ export const rulesRoutes: Route[] = [
   post("/api/rules/find", { where: text }, async ({ res, body }) => send(res, 200, await findIn(body.where)), { fails: ruleFault }),
 
   // { ids, action, reason?, bulk? }: several answered at once, each on its own. For each: ok, or why not (a full place).
-  // bulk (true only): approved at one click ("Approve all"), so none of them counts toward trust.
+  // bulk (true only): answered at one click ("Approve all"), so none of them counts toward trust.
   post("/api/rules/settle", { ids: strings, action: sent, reason: optionalText, bulk: isTrue }, ({ res, body }) => {
     if (!body.ids?.length) throw refuse(400, "Name the proposals to answer.");
     return send(res, 200, { results: settleProposals(body.ids, body.action === "approve" ? "approve" : "dismiss", { reason: body.reason, installSkill, bulk: body.bulk }) });

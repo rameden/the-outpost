@@ -113,7 +113,7 @@ export const memoryRoutes: Route[] = [
   // run from the first time.
   post("/api/memory/shown", { ids: strings }, ({ res, body }) => send(res, 200, { ok: true, begun: markShown(body.ids ?? [], "page") }), { fails: memoryFault }),
   // A rule change takes why (your edit of it) and reason (why you turned it down) too; an archive proposal, note (one note's words, to answer it alone).
-  // bulk (true only): answered as one of several at one click ("Keep all"), so it doesn't count toward trust.
+  // bulk (true only): answered as one of several at one click ("Keep all", "Dismiss all"), so it doesn't count toward trust.
   post("/api/memory/proposal", { id: text, action: sent, text: optionalText, why: optionalText, reason: optionalText, note: optionalText, bulk: isTrue }, ({ res, body }) =>
     send(res, 200, settleProposal(body.id, body.action === "approve" ? "approve" : "dismiss", body.text, { why: body.why, reason: body.reason, note: body.note, installSkill, bulk: body.bulk })), { fails: memoryFault }),
   post("/api/memory/care", { tidy: sent, suggest: sent, auto: sent, generalFeedback: sent }, ({ res, body }) => { setMemoryCare({ tidy: body.tidy, suggest: body.suggest, auto: body.auto, generalFeedback: body.generalFeedback }); return send(res, 200, { ok: true, memoryCare: memoryCare() }); }, { fails: memoryFault }),
