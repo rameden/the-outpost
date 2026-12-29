@@ -19,7 +19,7 @@ const { JSDOM, VirtualConsole } = (await import("jsdom" as string)) as {
   VirtualConsole: new () => { on(event: string, heard: (e: unknown) => void): void };
 };
 
-const { build, outOfStep, over, disagrees, BUDGET, CONTENT, PAGES, OUT, FONTS_AT, SHOTS_AT } = await import("../../scripts/site-build.ts");
+const { build, outOfStep, over, disagrees, BUDGET, CONTENT, PAGES, OUT, FONTS_AT, SHOTS_AT, FILMS_AT } = await import("../../scripts/site-build.ts");
 const { facts, webpSize, FACES, ROOT } = await import("../../scripts/site-build/facts.ts");
 const { textOf, wordsIn } = await import("../../scripts/site-build/frame.ts");
 const { SPLASH_CSP, PARTS_CSP } = await import("../../src/services/outposts/ui-files.service.ts");
@@ -94,7 +94,8 @@ function opened(html: string) {
   const errors: string[] = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (e) => errors.push(String(e)));
-  const dom = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost:4747/splash", virtualConsole });
+  // (pretendToBeVisual: the page has animation frames, as any browser's does. The film act asks for one.)
+  const dom = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost:4747/splash", virtualConsole, pretendToBeVisual: true });
   const doc = dom.window.document;
   const texts = (sel: string) => [...doc.querySelectorAll(sel)].map((el) => el.textContent ?? "");
   return { dom, doc, errors, texts };
@@ -144,11 +145,12 @@ test("a page's bytes are the page alone; a picture has a limit of its own, and a
     assert.equal(site[id].bytes, Buffer.byteLength(site[id].html));
     assert.ok(site[id].bytes > BUDGET[id].bytes * 0.8, `${id}'s byte budget is near what it is (${site[id].bytes} of ${BUDGET[id].bytes}): a budget far over the page holds nothing`);
   }
-  assert.ok(BUDGET.tour.bytes <= 70_000 && BUDGET.promo.bytes <= 33_000);
-  // The Promo page's one picture so far: the plan, both sides, each file inside the limit.
-  assert.deepEqual(site.promo.measure.pictures.map((p) => [p.shot, p.files.map((x) => x.name)]), [["plan", ["plan-light.webp", "plan-dark.webp"]]]);
+  assert.ok(BUDGET.tour.bytes <= 70_000 && BUDGET.promo.bytes <= 35_000);
+  // The Promo page's two pictures: the plan over the four beats and Today beside the first reason,
+  // both sides of each, each file inside the limit.
+  assert.deepEqual(site.promo.measure.pictures.map((p) => [p.shot, p.files.map((x) => x.name)]), [["plan", ["plan-light.webp", "plan-dark.webp"]], ["today", ["today-light.webp", "today-dark.webp"]]]);
   assert.deepEqual(site.tour.measure.pictures, []);
-  for (const file of site.promo.measure.pictures[0].files) {
+  for (const file of site.promo.measure.pictures.flatMap((p) => p.files)) {
     assert.equal(file.bytes, readFileSync(join(ROOT, "docs/shots", file.name)).length);
     assert.ok(file.bytes <= BUDGET.promo.pictureBytes);
   }
@@ -160,7 +162,9 @@ test("a page's bytes are the page alone; a picture has a limit of its own, and a
   const { measure, bytes } = site.promo;
   const heavy = { ...measure, pictures: [{ shot: "plan", files: [{ name: "plan-light.webp", bytes: 150_001 }, { name: "plan-dark.webp", bytes: 150_000 }] }] };
   assert.deepEqual(over("promo", heavy, bytes), ["The picture docs/shots/plan-light.webp is 150,001 bytes, over its budget of 150,000."]);
-  assert.deepEqual(over("promo", measure, bytes, { ...BUDGET.promo, pictureBytes: 138_000 }), ["The picture docs/shots/plan-light.webp is 140,112 bytes, over its budget of 138,000."]);
+  const plan = measure.pictures[0].files[0], under = Math.max(...measure.pictures.flatMap((p) => p.files).map((x) => x.bytes).filter((n) => n < plan.bytes));
+  assert.deepEqual(over("promo", measure, bytes, { ...BUDGET.promo, pictureBytes: plan.bytes - 1 }).filter((line) => line.includes(plan.name)), [`The picture docs/shots/plan-light.webp is ${plan.bytes.toLocaleString("en-US")} bytes, over its budget of ${(plan.bytes - 1).toLocaleString("en-US")}.`]);
+  assert.ok(under < plan.bytes);
   const many = { ...measure, pictures: Array.from({ length: BUDGET.promo.pictures + 1 }, () => measure.pictures[0]) };
   assert.deepEqual(over("promo", many, bytes), ["The Promo page has 5 pictures, over its budget of 4."]);
   // And the build itself counts them: a picture at every stop of a chapter, the same shot or not.
@@ -273,11 +277,13 @@ const pictured = (await build(withChapter((ch) => { ch.stops[0].picture = { shot
 test("the policy an outpost serves the Tour under lets through the page, its fonts and its pictures, and nothing else", () => {
   assert.deepEqual(refused(SPLASH_CSP, site.tour.html), []);
   assert.deepEqual(refused(SPLASH_CSP, pictured), []);
-  assert.deepEqual(refused(SPLASH_CSP, site.promo.html), [], "the Promo page asks for no more than the Tour may");
+  // The Promo page is the public site's, and no outpost serves it. Past what the Tour may ask for
+  // it asks for one thing: the film, in a frame, from the folder beside it.
+  assert.deepEqual(refused(SPLASH_CSP, site.promo.html), ["<iframe>: ../films/ground-to-sky.html?embed"]);
   // What they link is all they'd ask anyone for: under a policy that allows no request at all
   // (the Parts Catalog's), exactly the four fonts and the picture's two sides are refused.
   assert.deepEqual(refused(PARTS_CSP, site.tour.html).map((r) => r.replace(/: .*\//, " ")), f.fonts.map((file) => `a font ${file}`));
-  assert.deepEqual(refused(PARTS_CSP, site.promo.html).map((r) => r.replace(/: .*\//, " ")), ["<img> plan-light.webp", "<img> plan-dark.webp", ...f.fonts.map((file) => `a font ${file}`)]);
+  assert.deepEqual(refused(PARTS_CSP, site.promo.html).map((r) => r.replace(/: .*\//, " ")), ["<iframe> ground-to-sky.html?embed", "<img> plan-light.webp", "<img> plan-dark.webp", "<img> today-light.webp", "<img> today-dark.webp", ...f.fonts.map((file) => `a font ${file}`)]);
   // A font written into the page is no longer let through, and Google's are still there for the old Tour.
   assert.doesNotMatch(SPLASH_CSP, /font-src[^;]*data:/);
   assert.match(SPLASH_CSP, /font-src 'self' https:\/\/fonts\.gstatic\.com;/);
@@ -301,7 +307,7 @@ test("a page's fonts and pictures are where it says, in each of the three places
   assert.deepEqual([FONTS_AT, SHOTS_AT], ["../fonts/", "../shots/"], "from docs/next/, the folders beside the pages in docs/");
   const links = { tour: linked(pictured), promo: linked(site.promo.html) };
   assert.deepEqual(links.tour, ["../shots/run-light.webp", "../shots/run-dark.webp", ...f.fonts.map((file) => `../fonts/${file}`)]);
-  assert.deepEqual(links.promo, ["../shots/plan-light.webp", "../shots/plan-dark.webp", ...f.fonts.map((file) => `../fonts/${file}`)]);
+  assert.deepEqual(links.promo, ["../shots/plan-light.webp", "../shots/plan-dark.webp", "../shots/today-light.webp", "../shots/today-dark.webp", ...f.fonts.map((file) => `../fonts/${file}`)]);
   for (const src of [...links.tour, ...links.promo]) {
     const name = src.split("/").at(-1)!, folder = name.endsWith(".webp") ? "shots" : "fonts";
     // Served by an outpost at /splash: the address is one the outpost answers, with that very file.
@@ -329,9 +335,10 @@ test("a picture is written with its size, loaded when it's come to, and shown li
     assert.deepEqual([img.getAttribute("width"), img.getAttribute("height")], [String(size.width), String(size.height)], "the file's own size, read from it");
     assert.deepEqual([size.width, size.height], [2720, 1700]);
     assert.equal(img.getAttribute("loading"), "lazy");
-    assert.match(img.alt, /^A plan waiting for your OK: three numbered steps/);
+    assert.match(img.alt, /^An outpost's page in the browser\. You asked for research and a write-up/);
   }
-  assert.equal(doc.querySelectorAll("figure.shot").length, 1, "one picture, above nothing else of the four beats yet");
+  assert.equal(doc.querySelector("#beats figure.shot figcaption")!.textContent, "A demo outpost, with made-up content.");
+  assert.deepEqual([...doc.querySelectorAll("figure.shot")].map((fig) => fig.closest("section")!.id), ["beats", "why"], "one over the four beats, one beside the first reason");
   assert.ok(doc.querySelector("#beats")!.compareDocumentPosition(doc.querySelector("#crew")!) & 4, "the four beats come before the crew");
   // The side that isn't the page's isn't drawn (so a browser doesn't load it), and the page's own
   // light and dark control swaps them.
@@ -469,6 +476,83 @@ test("light or dark and the palette are the app's own keys, so the Tour looks li
   doc.querySelector<HTMLElement>('[data-palette-pick="camp"]')!.click();
   assert.equal(store.getItem("camp-palette"), "");
   assert.equal(root.dataset.palette, undefined);
+});
+
+test("the Promo page opens on its film: framed from beside it, said in words for who can't see it, with a way past", () => {
+  const { doc, errors } = opened(site.promo.html);
+  assert.deepEqual(errors, []);
+  const act = doc.querySelector<HTMLElement>("main > section#top.film[data-film]")!;
+  assert.equal(doc.querySelector("main")!.firstElementChild, act, "the film is the page's first act");
+  // The film is its own file in docs/films, framed bare, from the folder beside the page: the same
+  // place from docs/next/ as it will be from docs/, and /films/ on the public site, where the page is /.
+  const frame = act.querySelector("iframe")!, file = CONTENT.promo.sections[0].film!.file;
+  assert.equal(FILMS_AT, "../films/");
+  assert.equal(frame.getAttribute("src"), `${FILMS_AT}${file}?embed`);
+  assert.ok(existsSync(resolve(ROOT, OUT, FILMS_AT, file)), "the film is there");
+  assert.equal(new URL(`films/${file}?embed`, "https://outpostmae.app/").pathname, `/films/${file}`);
+  // Nobody tabs into the frame or hears it read: the stage round it is one picture with the film in words.
+  assert.deepEqual([frame.getAttribute("tabindex"), frame.getAttribute("aria-hidden")], ["-1", "true"]);
+  const stage = frame.parentElement!;
+  assert.equal(stage.getAttribute("role"), "img");
+  assert.match(stage.getAttribute("aria-label")!, /^A film that follows one ask through Outpost.* all seven of the crew under it\.$/);
+  assert.equal(act.querySelector(".caps")!.getAttribute("aria-hidden"), "true", "the captions are the film's, and the description says them");
+  // The line, the sentence and the two ways on are the page's own words, there without the script.
+  assert.equal(act.querySelector("h1")!.textContent, "Your outpost. Your crew. Your call.");
+  assert.deepEqual([...act.querySelectorAll<HTMLAnchorElement>(".acts a")].map((a) => [a.textContent, a.getAttribute("href")]), [["Get Outpost, free", "#get"], ["Take the Tour", PAGES.tour]]);
+  // The way past the film lands on the next section, and the foot has the film's own page.
+  const skip = act.querySelector<HTMLAnchorElement>("a.skip")!;
+  assert.equal(skip.textContent, "Skip the film");
+  assert.equal(doc.querySelector(skip.getAttribute("href")!), act.nextElementSibling);
+  assert.equal(doc.querySelector<HTMLAnchorElement>(`footer a[href="${FILMS_AT}${file}"]`)!.textContent, "The film");
+  // Its other half: the film says what it holds and takes a time and a side, as film.ts expects.
+  const film = readFileSync(join(ROOT, "docs/films", file), "utf8");
+  for (const word of ["film: 'ready'", "m.film === 'hello'", "m.film === 'seek'", "m.film === 'theme'"]) assert.ok(film.includes(word), `the film still has ${word}`);
+  // Where it stops: after the last of the seven names is whole (the film's "mark" beat + 8.5 s),
+  // before the camera dives back in for the loop.
+  const beat = (name: string) => Number(new RegExp(`\\b${name}: ([\\d.]+)`).exec(/const T = \{[^}]*\}/.exec(film)![0])![1]);
+  const stop = Number(/const END_AFTER_MARK = ([\d.]+);/.exec(readFileSync(join(ROOT, "docs/site/film.ts"), "utf8"))![1]);
+  assert.ok(stop >= 8.5 && beat("mark") + stop < beat("dive") - 1, `the film stops ${stop}s after its mark (${beat("mark")}), and dives at ${beat("dive")}`);
+});
+
+test("the film's captions are written in the page as text, from the frame and nowhere else", () => {
+  const { doc, dom, errors } = opened(site.promo.html);
+  const frame = doc.querySelector("iframe")!, caps = () => [...doc.querySelectorAll(".film .cap")];
+  const say = (data: unknown, source: unknown) => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data, source: source as MessageEventSource }));
+  const ready = { film: "ready", dur: 80, beats: { mark: 62.6 }, caps: [{ a: 1, b: 4, eb: "THE ASK", l: ["One ask", '<img src="/api/state" onerror="alert(1)">'] }, { a: 5, b: 8, eb: "<b>THE PLAN</b>", l: ["It waits."] }] };
+  // Not from the film's frame, or not what the film says: nothing is written.
+  say(ready, dom.window);
+  say({ film: "ready", beats: {}, caps: "no" }, frame.contentWindow);
+  say({ ...ready, caps: [{ a: 1, b: 2, eb: 3, l: [] }] }, frame.contentWindow);
+  assert.equal(caps().length, 0);
+  say(ready, frame.contentWindow);
+  assert.deepEqual(caps().map((c) => c.textContent), ['01THE ASKOne ask<img src="/api/state" onerror="alert(1)">', "02<b>THE PLAN</b>It waits."]);
+  assert.equal(doc.querySelectorAll(".film .cap img, .film .cap p b").length, 0, "what the film sends is never markup");
+  // And once is all: a second answer adds nothing.
+  say(ready, frame.contentWindow);
+  assert.equal(caps().length, 2);
+  assert.deepEqual(errors, []);
+});
+
+test("the Promo page is whole: four beats, three reasons, a head a shared link unfolds from, and nothing still to come", () => {
+  const { doc } = opened(site.promo.html), text = (sel: string) => [...doc.querySelectorAll(sel)].map((el) => el.textContent);
+  assert.deepEqual([...doc.querySelectorAll("main > section")].map((sec) => sec.id), ["top", "beats", "crew", "why", "get"]);
+  assert.deepEqual(text("#beats .beats h3"), ["Ask", "Approve", "The crew works", "You decide"]);
+  assert.match(doc.querySelector("#beats h2")!.textContent!, /Four beats/, "and the heading counts them");
+  assert.deepEqual(text("#why h3"), ["It keeps going while you're away.", "It remembers.", "It's still your call."]);
+  assert.equal(doc.querySelectorAll("#why .ticks li").length, 4);
+  assert.equal(site.promo.measure.parts.every((p) => !p.stub), true);
+  assert.doesNotMatch(site.promo.html, /class="[^"]*\b(?:stub|todo)\b/);
+  // The head: what a search result and a link's preview show, with the card that's kept in docs/.
+  const meta = (sel: string) => doc.head.querySelector(sel)?.getAttribute("content");
+  assert.equal(doc.title, "Outpost: your crew of Claude agents");
+  assert.match(meta('meta[name="description"]')!, /^Outpost is a crew of Claude agents on your own machine\./);
+  assert.equal(meta('meta[property="og:title"]'), "Outpost: your outpost, your crew, your call");
+  for (const said of [doc.title, meta('meta[name="description"]')!, meta('meta[property="og:title"]')!, meta('meta[property="og:description"]')!]) assert.doesNotMatch(said, /[{}<]/, "words, with every name filled in");
+  assert.equal(meta('meta[property="og:image"]'), "https://outpostmae.app/og.png");
+  assert.ok(existsSync(join(ROOT, "docs/og.png")));
+  assert.equal(meta('meta[name="twitter:card"]'), "summary_large_image");
+  assert.deepEqual([...doc.head.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute("content")), ["#f5efe4", "#13110f"], "the page's own ground, light and dark");
+  assert.match(doc.head.querySelector('link[rel="icon"]')!.getAttribute("href")!, /^data:image\/svg\+xml/);
 });
 
 test("the install steps are written once and both pages show them", () => {

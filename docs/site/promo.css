@@ -1,0 +1,111 @@
+/* What only the Promo page has: the film it opens with, the beats, the crew's row and the reasons.
+   The build adds it after site.css (scripts/site-build.ts). */
+
+/* ---------- The opening act: the film, pinned to the screen while the scroll plays it ----------
+   The section is tall and its pin stays on screen under the top bar; docs/site/film.ts says where
+   the film's 16:9 stage sits in the pin (--sx, --sy, --sw, --sh), sets the film's time from the
+   scroll and writes its captions. Without the script, or for a reader who asks for less motion, the
+   section is one screen: the words over the film standing still. The film is drawn in its own
+   colours, so its edges fade into the page's. */
+.film { position: relative; }
+html.js .film { height: 1000vh; }
+.pin { position: sticky; top: 60px; height: calc(100vh - 60px); height: calc(100svh - 60px); overflow: hidden; --sx: 0px; --sy: 0px; --sw: 100%; --sh: 100%; }
+.stage { position: absolute; left: var(--sx); top: var(--sy); width: var(--sw); height: var(--sh);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent), linear-gradient(transparent, #000 6%, #000 94%, transparent); -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent), linear-gradient(transparent, #000 6%, #000 94%, transparent); mask-composite: intersect; }
+.stage iframe { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
+
+/* The page's own words, over the film's first frame: each with the page's colour behind it, to be read over the drawing */
+.hero { position: absolute; inset: 0; text-align: center; text-shadow: 0 0 24px var(--bg), 0 0 10px var(--bg), 0 0 3px var(--bg); }
+.hero-top, .hero-bottom { position: absolute; left: 0; right: 0; padding: 0 28px; will-change: transform, opacity; }
+.hero-top { top: max(28px, 9vh); }
+.hero-bottom { bottom: max(28px, 7vh); }
+.hero h1 { font-size: clamp(40px, 6.4vw, 84px); line-height: 1.02; margin-top: 16px; }
+.hero .lede { margin: 0 auto 22px; max-width: 52ch; color: var(--text); }
+.hero .acts { justify-content: center; }
+.hero .btn { text-shadow: none; }
+.hero .meta { margin-top: 16px; color: var(--muted); }
+.acts { display: flex; gap: 12px; flex-wrap: wrap; }
+
+/* The film's captions in the page's type: bottom left over the stage, or under it on a tall screen */
+.caps { position: absolute; left: calc(var(--sx) + var(--sw) * .056); bottom: calc(100% - var(--sy) - var(--sh) * .875); width: min(540px, 46vw); pointer-events: none; text-shadow: 0 0 24px var(--bg), 0 0 8px var(--bg), 0 0 2px var(--bg); }
+.cap { position: absolute; left: 0; bottom: 0; width: 100%; opacity: 0; will-change: transform, opacity; }
+.cap .eyebrow i { font-style: normal; color: var(--faint); margin-right: 12px; }
+.cap b { display: block; font: 700 clamp(26px, 3.1vw, 46px)/1.1 var(--display); letter-spacing: -.01em; }
+.cap .eyebrow + b { margin-top: 10px; }
+.pin.tall .caps { left: 18px; right: 18px; width: auto; bottom: auto; top: calc(var(--sy) + var(--sh) + 18px); }
+.pin.tall .cap { bottom: auto; top: 0; }
+.pin.tall .cap b { font-size: clamp(24px, 7vw, 38px); }
+
+/* The way past it, and how far through it you are: a straight line along the pin's foot */
+.skip { position: absolute; right: 28px; top: 16px; opacity: 0; }
+.skip:focus-visible { opacity: 1 !important; }
+.played { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
+html:not(.js) .skip, html:not(.js) .played { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  html.js .film { height: auto; }
+  .skip, .played { display: none; }
+}
+
+/* ---------- The sections after it ---------- */
+.sec { padding: 72px 0 0; }
+.sec h1 { font-size: clamp(40px, 6vw, 68px); margin: 14px 0 18px; }
+.sec h2 { font-size: clamp(28px, 3.4vw, 38px); margin: 10px 0 12px; max-width: 30ch; }
+.sec .shot { margin-top: 28px; }
+
+/* The beats of a run: a numbered line each */
+.beats { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.beats li { padding: 20px 22px; border-left: 1px solid var(--border); }
+.beats li:first-child { border-left: 0; }
+.beats .n { font: 400 13px var(--mono); color: var(--accent-deep); }
+.beats h3 { font-size: 19px; margin: 6px 0; }
+.beats p { font-size: 15px; color: var(--muted); line-height: 1.5; }
+
+/* The crew in a row: a mark, a name, three words */
+.crew-row { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 28px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.crew-row div { padding: 20px 10px 18px; text-align: center; border-left: 1px solid var(--border); }
+.crew-row div:first-child { border-left: 0; }
+.crew-row b { display: block; margin-top: 10px; font: 700 16px var(--display); color: var(--text); }
+.crew-row small { display: block; font-size: 13.5px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
+
+/* A reason: beside its picture, or one of the cards side by side, with its short lines ticked */
+.split { display: grid; grid-template-columns: 5fr 7fr; gap: 48px; align-items: center; margin-top: 28px; }
+.split .shot { margin-top: 0; }
+.split h3 { font-size: 26px; margin-bottom: 10px; }
+.split p, .card p { color: var(--muted); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 36px; }
+.card { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 24px 26px; }
+.card h3 { font-size: 22px; margin-bottom: 8px; }
+.ticks { list-style: none; margin: 14px 0 0; padding: 0; }
+.ticks li { position: relative; padding: 8px 0 8px 26px; border-top: 1px solid var(--border); font-size: 15px; }
+.ticks li::before { content: ""; position: absolute; left: 2px; top: 15px; width: 12px; height: 6px; border-left: 2px solid var(--good); border-bottom: 2px solid var(--good); transform: rotate(-45deg); }
+.get .acts { margin-top: 20px; }
+
+/* A tablet */
+@media (max-width: 900px) {
+  .beats { grid-template-columns: repeat(2, 1fr); }
+  .beats li:nth-child(odd) { border-left: 0; }
+  .beats li:nth-child(n+3) { border-top: 1px solid var(--border); }
+  .crew-row { grid-template-columns: repeat(4, 1fr); }
+  .crew-row div:nth-child(5) { border-left: 0; }
+  .crew-row div:nth-child(-n+4) { border-bottom: 1px solid var(--border); }
+  .split, .pair { grid-template-columns: minmax(0, 1fr); }
+  .split { gap: 24px; }
+}
+/* A phone */
+@media (max-width: 560px) {
+  .hero-top, .hero-bottom { padding: 0 18px; }
+  .hero-top { top: 20px; }
+  .hero-bottom { bottom: 20px; }
+  .hero .lede { margin-bottom: 16px; }
+  .hero .meta { margin-top: 12px; }
+  .skip { right: 18px; }
+  .beats { grid-template-columns: minmax(0, 1fr); }
+  .beats li { border-left: 0; }
+  .beats li:nth-child(n+2) { border-top: 1px solid var(--border); }
+  .crew-row { grid-template-columns: repeat(2, 1fr); }
+  .crew-row div:nth-child(odd) { border-left: 0; }
+  .crew-row div:nth-child(even) { border-left: 1px solid var(--border); }
+  .crew-row div:nth-child(-n+6) { border-bottom: 1px solid var(--border); }
+  .card { padding: 20px; }
+}
