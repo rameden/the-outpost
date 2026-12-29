@@ -1,7 +1,7 @@
 // The page's connection to the camp: the panels' state (/api/state) and the live event stream.
 
 import { CREW_BROWSING, PROCS_CHANGED, RUN_DONE, RUN_ENDED, sayMoment, type RunEnded, SIDE_CHANGED } from "./bus.service.ts";
-import { ASK_NOTIFY_TITLES } from "../feed/asks.ts";
+import { askNotifyTitle } from "../feed/asks.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { spaced } from "../utils/format.ts";
 import { loadNotes } from "../stores/notes.store.ts";
@@ -20,7 +20,7 @@ export type Connection = "connecting" | "live" | "reconnecting" | "offline";
 export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: boolean; refresh: () => void }) {
   const before = store.getState();
   if (!store.apply(e)) return;
-  if (e.type === "ask" && !opts.replaying) notify(`${outpostName()}: ${ASK_NOTIFY_TITLES[e.kind] ?? "Decision needed"}`, e.body);
+  if (e.type === "ask" && !opts.replaying) notify(`${outpostName()}: ${askNotifyTitle(e.kind, e.jira)}`, e.body);
   if (e.type === "expedition_end") {
     const started = before.open[e.id]?.started;
     if (started && Date.now() - started > 60_000 && !opts.replaying) notify(`${outpostName()}: ${w("expedition")} ${e.status === "done" ? "finished" : spaced(e.status)}`, e.text, e.status === "done" ? "done" : "fail");

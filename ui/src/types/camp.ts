@@ -1,7 +1,7 @@
 // The page's data types, taken straight from the server's own code (type-only: none of the
 // server's code ends up in the page). If the server changes what it sends, typecheck fails here.
 
-export type { CampEvent, AskKind } from "../../../src/services/run/events.service.ts";
+export type { CampEvent, AskKind, JiraWrite } from "../../../src/services/run/events.service.ts";
 export type { SseHello, SseReplayDone } from "../../../src/services/run/livefeed.service.ts";
 export type { CampState, AgentDetail } from "../../../src/services/outposts/campstate.service.ts";
 export type { CalendarWeek, WeekEvent, WeekCalendars } from "../../../src/services/integrations/gcal.service.ts";

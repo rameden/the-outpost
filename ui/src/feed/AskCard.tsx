@@ -9,7 +9,7 @@ import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { OPEN_BROWSER } from "../services/bus.service.ts";
 import { AskCard as AskCardPart, Button, LinkButton } from "../parts/parts.tsx";
 import { shown, when } from "../utils/format.ts";
-import { ASK_LABELS, REPLACE_LATER, REPLACE_START, START_LATER, askOutcome } from "./asks.ts";
+import { REPLACE_LATER, REPLACE_START, START_LATER, askNote, askOutcome } from "./asks.ts";
 import type { AskNode } from "./reducer.ts";
 import { turnIntoTickets } from "../stores/tickets.store.ts";
 import { complain } from "../components/StatusLine.tsx";
@@ -27,7 +27,7 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   const kind = ask.askKind;
   const resolved = ask.outcome !== null;
   // Kept as it was worked out, except how it ended without your answer ("not answered (the camp was restarted)"): that names the pack's words, so it's worked out again.
-  const outcome = ask.ended ? askOutcome(kind, "", ask.ended) : ask.outcome;
+  const outcome = ask.ended ? askOutcome(kind, "", ask.ended, ask.jira) : ask.outcome;
 
   async function answer(value: string) {
     setSending(true);
@@ -58,7 +58,7 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
       // line (what you said, and the start of the command) that opens to the whole card.
       folded={!ask.listed && (kind === "shell" || kind === "tool")}
       note={<>
-        {ASK_LABELS[kind]?.note ?? ""}
+        {askNote(kind, ask.jira)}
         {/* The page they're asking about: the card never opens the browser by itself, so it has the way to it. */}
         {kind === "browser" && <> <LinkButton inherit onClick={() => window.dispatchEvent(new Event(OPEN_BROWSER))}>Open the browser</LinkButton></>}
       </>}
