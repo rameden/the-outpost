@@ -13,10 +13,12 @@
 // first screen doesn't draw it.
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Chip, Dialog, Menu, MenuItem, MenuLabel, MenuSeparator, Popover } from "../parts/parts.tsx";
 import { errorText } from "../services/api.service.ts";
 import { slackLinked, slackNews, unlinkSlack, type SlackNews } from "../services/slacklinks.service.ts";
 import type { Conversation, SlackLinked, SlackRef } from "../types/camp.ts";
+import { Layer } from "./Dialog.tsx";
 import { complain } from "./StatusLine.tsx";
 import { SlackThread } from "./SlackPicker.tsx";
 
@@ -24,7 +26,8 @@ export const FOLD_OVER = 3, CHECK_MOST = 5;
 const keyOf = (l: SlackLinked) => `${l.channel} ${l.ts} ${l.readTo ?? ""}`;
 const where = (l: SlackLinked) => `#${l.name ?? l.channel}`;
 const newsOf = (n: SlackNews | undefined) => (n?.new ? `${n.new}${n.more ? "+" : ""} new` : "");
-const says = (l: SlackLinked, n: SlackNews | undefined) => [where(l), l.title ?? "thread", newsOf(n)].filter(Boolean).join(" · ");
+const named = (l: SlackLinked) => `${where(l)} · ${l.title ?? "thread"}`;
+const says = (l: SlackLinked, n: SlackNews | undefined) => [named(l), newsOf(n)].filter(Boolean).join(" · ");
 
 type Props = {
   conversation: Pick<Conversation, "id" | "slack">;
@@ -99,23 +102,29 @@ export function SlackLinks({ conversation, onBring, onConnect = () => {} }: Prop
     <>
       {threads.length > FOLD_OVER
         ? <Folded count={threads.length} fresh={fresh} list={(pick) => threads.map((l) => <MenuItem key={keyOf(l)} icon="at" onClick={() => pick(l)}>{says(l, news[keyOf(l)])}</MenuItem>)} rows={rows} />
-        : threads.map((l) => <One key={`${l.channel} ${l.ts}`} label={says(l, news[keyOf(l)])} title={`A Slack thread linked to this conversation${l.title ? `: ${l.title}` : ""}`} fresh={!!news[keyOf(l)]?.new}>{rows(l)}</One>)}
-      {reading && (
-        <Dialog title={`Thread in ${where(reading)}`} sub="Read from Slack just now" onClose={() => setReading(null)} wide>
-          <div className="slack-reading"><SlackThread channel={{ id: reading.channel, name: reading.name ?? reading.channel }} ts={reading.ts} onConnect={onConnect} /></div>
-        </Dialog>
+        : threads.map((l) => <One key={`${l.channel} ${l.ts}`} label={named(l)} title={`A Slack thread linked to this conversation${l.title ? `: ${l.title}` : ""}`} fresh={newsOf(news[keyOf(l)])}>{rows(l)}</One>)}
+      {reading && createPortal(
+        <Layer>
+          <Dialog title={`Thread in ${where(reading)}`} sub="Read from Slack just now" onClose={() => setReading(null)} wide>
+            <div className="slack-reading"><SlackThread channel={{ id: reading.channel, name: reading.name ?? reading.channel }} ts={reading.ts} onConnect={onConnect} /></div>
+          </Dialog>
+        </Layer>,
+        document.body, // out of the heading's row, which would lay the dialog out as one more of its parts
       )}
     </>
   );
 }
 
-// One thread's chip, and its menu.
-function One({ label, title, fresh, children }: { label: string; title: string; fresh: boolean; children: React.ReactNode }) {
+// One thread's chip, and its menu. The count is a part of its own, so a long first line is cut and
+// "3 new" never is.
+function One({ label, title, fresh, children }: { label: string; title: string; fresh: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const at = useRef<HTMLSpanElement>(null);
   return (
     <span className="slack-chip" ref={at}>
-      <Chip icon="at" menu tone={fresh ? "news" : "plain"} title={title} onClick={() => setOpen((o) => !o)}>{label}</Chip>
+      <Chip icon="at" menu tone={fresh ? "news" : "plain"} title={title} onClick={() => setOpen((o) => !o)}>
+        <span className="slack-chip-words">{label}</span>{fresh && <span className="slack-chip-new"> · {fresh}</span>}
+      </Chip>
       <Popover open={open} onClose={() => setOpen(false)} anchor={at}>
         <Menu label={title} className="slack-chip-menu">{children}</Menu>
       </Popover>
@@ -132,7 +141,7 @@ function Folded({ count, fresh, list, rows }: { count: number; fresh: number; li
   return (
     <span className="slack-chip" ref={at}>
       <Chip icon="at" menu tone={fresh ? "news" : "plain"} title="The Slack threads linked to this conversation" onClick={() => (open ? close() : setOpen(true))}>
-        {count} Slack threads{fresh ? ` · ${fresh} with new replies` : ""}
+        <span className="slack-chip-words">{count} Slack threads</span>{!!fresh && <span className="slack-chip-new"> · {fresh} with new replies</span>}
       </Chip>
       <Popover open={open} onClose={close} anchor={at} closeOnPick={false}>
         <Menu label="Linked Slack threads" className="slack-chip-menu">{picked ? rows(picked, () => setPicked(null), close) : list(setPicked)}</Menu>

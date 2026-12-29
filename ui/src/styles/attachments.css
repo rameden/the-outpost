@@ -64,7 +64,11 @@ kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-
 /* A conversation's linked Slack threads, in its heading (SlackLinks.tsx): a chip's words give way before the title does. */
 .slack-chip { display: inline-flex; min-width: 0; flex: 0 1 auto; }
 .slack-chip > .pc-topchip { min-width: 0; max-width: 300px; height: 26px; }
-.slack-chip > .pc-topchip > span { overflow: hidden; text-overflow: ellipsis; }
+.slack-chip > .pc-topchip > span { display: inline-flex; min-width: 0; }
+.slack-chip-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.slack-chip-new { flex: none; white-space: pre; font-weight: 600; }
 .slack-chip-menu { max-width: 360px; }
-.slack-chip-menu .pc-menu__label { white-space: normal; overflow-wrap: anywhere; }
+/* The menu's labels here are sentences (the thread's first line, why Slack wasn't asked), not section
+   names: written as said, not in capitals. */
+.slack-chip-menu .pc-menu__label { white-space: normal; overflow-wrap: anywhere; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }
 .slack-reading > .slack-rows { max-height: min(60vh, 520px); }
