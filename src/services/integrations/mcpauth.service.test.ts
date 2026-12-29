@@ -29,6 +29,10 @@ const vault = await startHttpMcp({ oauth: { issuer: strict.issuer, valid: strict
 const scoped = await startHttpMcp({ oauth: { issuer: open.issuer, valid: open.valid, granted: open.granted, needs: { get_whoami: "admin" } } });
 const forged = await startOAuth({ metaIssuer: "https://login.example.com" });
 const forgedMcp = await startHttpMcp({ oauth: { issuer: forged.issuer, valid: forged.valid } });
+// One whose token endpoint answers the way Slack's does: a refusal is a 200 that says ok: false.
+const SLACKISH_SECRET = "cs_slackish_5e4d3c2b1a096f7e";
+const slackish = await startOAuth({ register: false, sendsIss: false, okFalse: true, clients: { "1111.2222": SLACKISH_SECRET } });
+const slackishMcp = await startHttpMcp({ oauth: { issuer: slackish.issuer, valid: slackish.valid } });
 const API_KEY = "sk_workspace_0a1b2c3d4e5f6071";
 writeFileSync("camp/mcp.json", JSON.stringify({
   servers: {
@@ -39,6 +43,7 @@ writeFileSync("camp/mcp.json", JSON.stringify({
     keyed: { url: things.url, headers: { Authorization: "Bearer not-a-token-of-theirs" }, agents: ["nobody"] },
     scoped: { url: scoped.url, auth: "oauth", oauth: { scope: "read" }, agents: ["artificer"] },
     forged: { url: forgedMcp.url, auth: "oauth", agents: ["nobody"] },
+    slackish: { url: slackishMcp.url, oauth: { clientId: "1111.2222", clientSecret: SLACKISH_SECRET }, agents: ["surveyor"] },
   },
 }));
 
@@ -46,7 +51,7 @@ const { listener } = await import("../../routes/router.ts");
 const { connectorsRoutes } = await import("../../routes/connectors.routes.ts");
 const { TOKEN } = await import("../outposts/key.service.ts");
 const { mcpToolsFor, connectorStatus, closeConnectors } = await import("./mcp.service.ts");
-const { MCP_AUTH_PATH, forgetMcpAuthForTests, serverFetch, usesOAuth } = await import("./mcpauth.service.ts");
+const { MCP_AUTH_PATH, forgetMcpAuthForTests, refusalsRead, serverFetch, usesOAuth } = await import("./mcpauth.service.ts");
 const { readSecret } = await import("../outposts/secrets.service.ts");
 const { redact } = await import("../../utils/redact.ts");
 const { setAsker } = await import("../run/ask.service.ts");
@@ -55,7 +60,7 @@ const { rl } = await import("../../tools/tools.tool.ts");
 
 const server = http.createServer(listener(connectorsRoutes));
 await new Promise<void>((ok) => server.listen(held.server, ok));
-after(async () => { await closeConnectors(); server.close(); server.closeAllConnections(); rl.close(); for (const s of [open, strict, things, vault, scoped, forged, forgedMcp]) await s.close(); });
+after(async () => { await closeConnectors(); server.close(); server.closeAllConnections(); rl.close(); for (const s of [open, strict, things, vault, scoped, forged, forgedMcp, slackish, slackishMcp]) await s.close(); });
 
 // Nobody is ever asked anything by a sign-in: every question put to the user is counted.
 let asked = 0;
@@ -369,4 +374,50 @@ test("signing in is for the camp's own machine, and for a server that signs in",
   const odd = await post("/api/mcp/signin", { name: "picky", origin: "https://evil.example" });
   assert.equal(new URL(odd.json.url).searchParams.get("redirect_uri"), `${HERE}/oauth/mcp`);
   assert.ok(existsSync(MCP_AUTH_PATH));
+});
+
+test("a token endpoint that refuses with a 200 (Slack's { ok: false, error }): the sign-in says what it said, in words", async () => {
+  // The secret in camp/mcp.json isn't the client's.
+  slackish.options.clients["1111.2222"] = "cs_another_secret_entirely";
+  const wrong = (await signIn("slackish")).page;
+  assert.match(wrong, /client secret in camp\/mcp\.json isn(&#39;|')t this client(&#39;|')s \(the authorization server said bad_client_secret\)/);
+  assert.doesNotMatch(wrong, /invalid_type|access_token|Signed in to/);
+  assert.equal(tokenAsks(slackish, "authorization_code"), 1, "asked once: nothing is tried again on a refusal");
+  assert.equal((await statusOf("slackish")).signedIn, false);
+  // Put right, it signs in: a token answer that says ok: true is a token answer like any other.
+  slackish.options.clients["1111.2222"] = SLACKISH_SECRET;
+  assert.match((await signIn("slackish")).page, /Signed in to slackish/);
+  assert.equal(slackish.seen.token.at(-1).client_secret, SLACKISH_SECRET, "the secret went in the form, as this one asks");
+  const st = await statusOf("slackish");
+  assert.deepEqual([st.state, st.signedIn], ["connected", true]);
+});
+
+test("a refresh it refuses with a 200 is a sign-in that has gone: the tokens are dropped and the server asks to be signed in to", async () => {
+  const tools = await mcpToolsFor("surveyor");
+  slackish.valid.clear();
+  slackish.refresh.clear();
+  await assert.rejects(() => tools.find((t: any) => t.def.name === "mcp__slackish__list_things")!.run!({}) as Promise<unknown>, /needs signing in to again/);
+  const st = await statusOf("slackish");
+  assert.deepEqual([st.state, st.signedIn, st.tools], ["signin", false, []]);
+  assert.equal(secret("mcp.slackish.refresh").state, "missing");
+  assert.equal(asked, 0);
+});
+
+test("only a sign-in's refusal is read that way: a token, another server's answer and a reply that isn't JSON pass as they are", async () => {
+  const answer = (body: unknown, type = "application/json") => async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers: { "content-type": type } });
+  const ask = async (base: any, init: RequestInit = { method: "POST" }, signIn?: (url: URL) => boolean) => {
+    const res = await refusalsRead(base, signIn)("https://auth.example.com/token", init);
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  // A name it has no words for is said as it is; one that isn't a name is made one.
+  assert.deepEqual(await ask(answer({ ok: false, error: "ratelimited" })), { status: 400, body: { error: "server_error", error_description: "the authorization server said ratelimited" } });
+  assert.deepEqual((await ask(answer({ ok: false, error: "<b>look</b>\nhere " + "x".repeat(200) }))).body.error_description.length < 110, true);
+  assert.equal((await ask(answer({ ok: false, error: "token_revoked" }))).body.error, "invalid_grant");
+  // What isn't a refusal, or isn't a sign-in's.
+  const token = { ok: true, access_token: "xoxp-not-a-real-one", token_type: "Bearer" };
+  assert.deepEqual(await ask(answer(token)), { status: 200, body: token });
+  assert.deepEqual(await ask(answer({ ok: false, error: "invalid_code" }), { method: "GET" }), { status: 200, body: { ok: false, error: "invalid_code" } });
+  assert.deepEqual(await ask(answer({ ok: false, error: "invalid_code" }), { method: "POST" }, () => false), { status: 200, body: { ok: false, error: "invalid_code" } });
+  assert.deepEqual(await ask(answer({ ok: false }), { method: "POST" }), { status: 200, body: { ok: false } });
+  assert.equal((await ask(answer('{"ok":false,"error":"invalid_code"}', "text/html"))).status, 200);
 });
