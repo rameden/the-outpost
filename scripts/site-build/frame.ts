@@ -1,0 +1,307 @@
+// The frame of the Tour and the Promo page: the html round what docs/site/ says. A page is one file
+// with everything in it (the stylesheet, the fonts, the marks, the script), because an outpost serves
+// the Tour under a policy that lets it ask for nothing (SPLASH_CSP, src/services/outposts/ui-files.service.ts).
+// The classes here are docs/site/site.css's; what the page then does is docs/site/site.ts.
+import { fill, many } from "../../src/services/crew/wordfill.service.ts";
+import { counted, named } from "../../docs/site/said.ts";
+import type { Chapter, CrewLines, Install, Link, Picture, Promo, Section, Stop, Tour } from "../../docs/site/shape.ts";
+import type { Facts } from "./facts.ts";
+
+export const REPO = "https://github.com/rameden/the-outpost";
+export const SITE = "https://outpostmae.app";
+
+export type Content = { tour: Tour; promo: Promo; crew: CrewLines; pickerNote: string; install: Install };
+// What a built page holds, for the budgets (scripts/site-build.ts).
+export type Measure = { words: number; parts: { id: string; words: number; stub: boolean; stops: { title: string; words: number; bullets: number }[] }[] };
+export type Built = { html: string; measure: Measure; problems: string[] };
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// What a reader reads in a piece of the page: no drawings, no buttons, no "still to take" notes, no "in outline" tags.
+export const textOf = (html: string) => html.replace(/<(svg|script|style|button)\b[^]*?<\/\1>/g, " ").replace(/<(div|span) class="(?:todo-shot|tag)">[^]*?<\/\1>/g, " ")
+  .replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+export const wordsIn = (html: string) => (textOf(html).match(/\S*[\p{L}\p{N}]\S*/gu) ?? []).length;
+
+const alt = (names: string[]) => names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).sort((a, b) => b.length - a.length).join("|");
+
+// Says the content's text as html: the {braces} filled from the code, `code` and [[keys]] marked up.
+// In the Tour each of the pack's words and names is a span the page's script can say again in
+// another pack; the Promo page is only ever the Guild's, so there they're plain text.
+export class Scribe {
+  readonly problems: string[] = [];
+  readonly anchors: { to: string; where: string }[] = [];
+  private readonly guild;
+  private readonly typedWord: RegExp;
+  private readonly typedName: RegExp;
+  private readonly typedOther: RegExp;
+
+  constructor(private readonly facts: Facts, private readonly counts: Record<string, number>, private readonly dressed: boolean) {
+    const g = this.guild = facts.packs[0], w = g.words;
+    this.typedWord = new RegExp(`\\b(${alt([w.crew, w.quest, w.quests, w.camp, many(w.camp), w.expedition, many(w.expedition), w.hq])})\\b`, "i");
+    this.typedName = new RegExp(`\\b(${alt([...Object.values(g.crew).map((c) => c.name), ...facts.packs.flatMap((p) => Object.values(p.crew).flatMap((c) => c.was ?? []))])})\\b`);
+    this.typedOther = new RegExp(`\\b(?:[Tt]he|[Aa]n?) (${alt(facts.packs.slice(1).flatMap((p) => Object.values(p.crew).map((c) => c.name)))})\\b`);
+  }
+
+  say(text: string, where: string): string {
+    const typed = text.replace(/\{[^}]*\}|`[^`]*`/g, " ");
+    const word = this.typedWord.exec(typed), name = this.typedName.exec(typed) ?? this.typedOther.exec(typed);
+    if (word) this.problems.push(`${where}: "${word[1]}" is one of the theme pack's words. Write {${word[1].toLowerCase() === this.guild.words.hq ? "hq" : word[1]}}, so an outpost on another pack reads its own.`);
+    if (name) this.problems.push(`${where}: "${name[1]}" is a crew member's name typed out. Write their handle, as {@scout} or {the @scout}, so the name comes from src/shared/packs.ts.`);
+    return text.split(/(\{[^}]*\}|`[^`]+`|\[\[[^\]]+\]\])/).map((part) => {
+      if (/^`.+`$/.test(part)) return `<code>${esc(part.slice(1, -1))}</code>`;
+      if (/^\[\[.+\]\]$/.test(part)) return `<kbd>${esc(part.slice(2, -2))}</kbd>`;
+      if (/^\{.*\}$/.test(part)) return this.filled(part, where);
+      return esc(part);
+    }).join("");
+  }
+
+  private filled(token: string, where: string): string {
+    const who = /^\{(?:(the|The|a|A) )?@([a-z]+)\}$/.exec(token), count = /^\{#([A-Za-z]+)\}$/.exec(token), pack = /^\{pack ([\w-]+)\}$/.exec(token);
+    if (who) {
+      const n = (this.guild.crew as Record<string, { name: string; bare?: boolean }>)[who[2]];
+      if (!n) { this.problems.push(`${where}: ${token} names a crew member the code doesn't have (src/shared/packs.ts lists ${this.facts.crew.join(", ")}).`); return ""; }
+      const said = esc(named(n, who[1]));
+      return this.dressed ? `<span data-n="${who[2]}"${who[1] ? ` data-f="${who[1]}"` : ""}>${said}</span>` : said;
+    }
+    if (count) {
+      const n = this.counts[count[1].toLowerCase()];
+      if (n === undefined) { this.problems.push(`${where}: ${token} isn't something the build counts (${Object.keys(this.counts).map((k) => `{#${k}}`).join(", ")}).`); return ""; }
+      const said = counted(n);
+      return /^[A-Z]/.test(count[1]) ? said[0].toUpperCase() + said.slice(1) : said;
+    }
+    if (pack) {
+      const p = this.facts.packs.find((x) => x.id === pack[1]);
+      if (!p) this.problems.push(`${where}: ${token} names a theme pack the code doesn't have (src/shared/packs.ts has ${this.facts.packs.map((x) => x.id).join(", ")}).`);
+      return esc(p?.name ?? "");
+    }
+    const said = fill(this.guild.words, token);
+    if (said === token) { this.problems.push(`${where}: ${token} isn't one of the things in braces the build fills in (docs/site/shape.ts lists them).`); return ""; }
+    return this.dressed ? `<span data-w="${esc(token.slice(1, -1))}">${esc(said)}</span>` : esc(said);
+  }
+
+  // Where a link goes: a heading in the reference (checked to be there), a place on this page
+  // (checked once the page is whole), or a full address.
+  href(link: Link, where: string): string {
+    const doc = /^([\w-]+\.md)(?:#([\w-]+))?$/.exec(link.to);
+    if (doc) {
+      if (!this.facts.heading(doc[1], doc[2] ?? "")) this.problems.push(`${where}: the link "${link.to}" goes to a file or heading that isn't in docs/.`);
+      return `${REPO}/blob/main/docs/${link.to}`;
+    }
+    if (link.to.startsWith("#")) { this.anchors.push({ to: link.to.slice(1), where }); return link.to; }
+    if (!/^https:\/\//.test(link.to)) this.problems.push(`${where}: the link "${link.to}" isn't a file in docs/, a place on the page (#…) or a full https address.`);
+    return esc(link.to);
+  }
+  link(link: Link, where: string, cls = ""): string {
+    return `<a${cls ? ` class="${cls}"` : ""} href="${this.href(link, where)}">${this.say(link.text, where)}</a>`;
+  }
+}
+
+// ---------- The pieces ----------
+const mark = (f: Facts, id: string, dressed: boolean) =>
+  `<span class="mark" data-who="${id}"${dressed ? ` data-mark="${id}"` : ""} aria-hidden="true"><svg viewBox="0 0 24 24">${(f.packs[0].marks as Record<string, string>)[id]}</svg></span>`;
+
+function picture(f: Facts, s: Scribe, p: Picture, where: string): string {
+  if ("todo" in p) return `<div class="todo-shot"><span>Screenshot to take:</span><span>${esc(p.todo)}</span></div>`;
+  const sides = (["light", "dark"] as const).map((side) => ({ side, src: f.shot(p.shot, p.only ?? side) }));
+  if (sides.some((x) => !x.src)) { s.problems.push(`${where}: docs/shots has no ${p.shot}-${p.only ?? "light"}.webp or ${p.shot}-${p.only ?? "dark"}.webp.`); return ""; }
+  if (p.alt.length < 20) s.problems.push(`${where}: the picture's alt text should say what it shows.`);
+  const img = (src: string, cls = "") => `<img${cls ? ` class="${cls}"` : ""} src="${src}" alt="${esc(p.alt)}" width="1360" height="850">`;
+  // One side for both, or each side's own, shown by the page's data-theme (.shot in site.css).
+  return `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${p.only ? img(sides[0].src!) : img(sides[0].src!, "for-light") + img(sides[1].src!, "for-dark")}</figure>`;
+}
+
+function stop(f: Facts, s: Scribe, st: Stop, flip: boolean, where: string): string {
+  const at = `${where}, the stop "${st.title}"`;
+  return `<div class="stop${flip ? " flip" : ""}">
+${picture(f, s, st.picture, at)}
+<div>
+<h3>${s.say(st.title, at)}</h3>
+<p>${s.say(st.what, at)}</p>
+<p>${s.say(st.why, at)}</p>
+${st.bullets?.length ? `<ul>${st.bullets.map((b) => `<li>${s.say(b, at)}</li>`).join("")}</ul>\n` : ""}${s.link(st.more, at, "more")}
+</div>
+</div>`;
+}
+
+// The seven cards, with the picker over every pack the app comes with (the Tour), or the row (the Promo page).
+function crewCards(f: Facts, s: Scribe, c: Content, where: string): string {
+  const guild = f.packs[0];
+  const cards = f.crew.map((id, i) => `<article${i === 0 ? ' class="lead"' : ""}>${mark(f, id, true)}<h3 data-n="${id}">${esc(guild.crew[id].name)}</h3><p>${s.say(c.crew[id].does, `${where}, what ${id} does`)}</p><p class="wont"><b>Won't</b>${s.say(c.crew[id].wont, `${where}, what ${id} won't`)}</p></article>`);
+  return `<div class="packs" role="group" aria-label="Theme pack" data-packs>
+${f.packs.map((p, i) => `<button type="button" data-pack="${p.id}" aria-pressed="${i === 0}">${esc(p.name)}</button>`).join("\n")}
+</div>
+<p class="packs-note"><span class="meta" data-pack-about>${esc(guild.about)}</span><span class="meta">${s.say(c.pickerNote, `${where}, the picker's note`)}</span></p>
+<div class="crew">
+${cards.join("\n")}
+</div>`;
+}
+function crewRow(f: Facts, s: Scribe, c: Content, where: string): string {
+  return `<div class="crew-row">
+${f.crew.map((id) => `<div>${mark(f, id, false)}<b>${esc(f.packs[0].crew[id].name)}</b><small>${s.say(c.crew[id].brief, `${where}, ${id} in brief`)}</small></div>`).join("\n")}
+</div>`;
+}
+
+function install(s: Scribe, i: Install): string {
+  const at = "docs/site/install.ts";
+  return `<div class="get">
+<ul class="needs">${i.needs.map((n) => `<li>${s.say(n, at)}</li>`).join("")}</ul>
+<div class="term"><ol>
+${i.steps.map((st) => `<li><code>${esc(st.run)}</code>${st.note ? `<span>${s.say(st.note, at)}</span>` : ""}</li>`).join("\n")}
+</ol></div>
+</div>
+<p class="caption">${s.say(i.mac, at)}</p>`;
+}
+
+// ---------- The page ----------
+type Shell = { title: string; description: string; canonical: string; outpost: boolean; bar: string; body: string; foot: string; data?: unknown; css: string; js: string };
+
+// A script in a page can't carry "</script" or "<!--" as written.
+const inScript = (js: string) => {
+  if (js.includes("<!--")) throw new Error('The page\'s script has "<!--" in it, which a script in a page can\'t carry as it is.');
+  return js.replace(/<\/(script)/gi, "<\\/$1");
+};
+
+function page(f: Facts, sh: Shell): string {
+  const palettes = f.palettes.map((p) => p.id).filter((id) => id !== "camp").join("|");
+  return `<!doctype html>
+<!-- Written by scripts/site-build.ts from docs/site/ (npm run site:build): don't edit it by hand. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(sh.title)}</title>
+${sh.outpost ? '<meta name="outpost" content="">\n' : ""}<meta name="description" content="${esc(sh.description)}">
+<link rel="canonical" href="${sh.canonical}">
+<link rel="icon" type="image/svg+xml" href="${f.icon}">
+<script>
+// The look before the first paint: light or dark and the colours, as the app keeps them (docs/site/site.ts has the rest).
+(function () {
+  var d = document.documentElement; d.className = "js";
+  try {
+    var t = localStorage.getItem("camp-theme"), side = t === "light" || t === "dark" ? t : window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    d.setAttribute("data-theme", side);
+    var p = side === "dark" ? localStorage.getItem("camp-palette-dark") : null;
+    if (p === null) p = localStorage.getItem("camp-palette");
+    if (p === null) p = (localStorage.getItem("camp-pack") || "").split(" ")[1] || "";
+    if (/^(${palettes})$/.test(p)) d.setAttribute("data-palette", p);
+  } catch (e) {}
+})();
+</script>
+<style>
+${sh.css}
+</style>
+</head>
+<body>
+${sh.bar}
+${sh.body}
+${sh.foot}
+${sh.data ? `<script type="application/json" id="site-data">${JSON.stringify(sh.data).replace(/<\//g, "<\\/").replace(/<!--/g, "\\u003c!--")}</script>\n` : ""}<script>${inScript(sh.js)}</script>
+</body>
+</html>
+`;
+}
+
+// The top bar: the mark (with the outpost's name beside it, where an outpost serves the page), the
+// page's links, the five palettes and light or dark.
+function bar(f: Facts, links: string, after = ""): string {
+  return `<div class="bar"><div class="wrap">
+<a class="brand" href="#" data-brand aria-label="Outpost">${f.brand}<b>Outpost</b><span class="outpost" data-outpost></span></a>
+<nav>${links}</nav>
+<div class="look">
+<div class="swatches" role="group" aria-label="Colours">${f.palettes.map((p) => `<button type="button" data-palette-pick="${p.id}" aria-pressed="${p.id === "camp"}" aria-label="${p.name} colours" title="${p.name}"><i></i></button>`).join("")}</div>
+<button type="button" class="btn small ghost" data-toggle-theme aria-label="Switch to dark mode">Dark mode</button>
+${after}</div>
+</div></div>`;
+}
+
+const foot = (words: string, links: string) => `<footer class="foot"><div class="wrap">
+<span>${words}</span>
+${links}
+</div></footer>`;
+
+// A link the page makes to a place on itself has to land somewhere.
+function landed(s: Scribe, html: string) {
+  for (const a of s.anchors) if (!html.includes(` id="${a.to}"`)) s.problems.push(`${a.where}: the link "#${a.to}" goes nowhere on the page.`);
+}
+
+export function tourPage(f: Facts, c: Content, assets: { css: string; js: string }): Built {
+  const counts = { crew: f.crew.length, packs: f.packs.length, palettes: f.palettes.length, steps: c.install.steps.length, chapters: c.tour.chapters.length };
+  const s = new Scribe(f, counts, true), t = c.tour;
+  const parts: Measure["parts"] = [];
+  const chapters = t.chapters.map((ch: Chapter, i) => {
+    const at = `Chapter ${i + 1} (${ch.id})`;
+    if (!/^[a-z][a-z0-9-]*$/.test(ch.id)) s.problems.push(`${at}: its id is its address on the page, so small letters, figures and hyphens only.`);
+    const stops = ch.stops.map((st, n) => stop(f, s, st, n % 2 === 1, at));
+    const html = `<section class="chapter" id="${esc(ch.id)}">
+<header><span class="num">${i + 1}</span><h2>${s.say(ch.title, at)}</h2>${ch.outline ? '<span class="tag">in outline</span>' : ""}</header>
+<p class="lede">${s.say(ch.lede, at)}</p>
+${[
+  ch.piece === "crew" ? crewCards(f, s, c, at) : "",
+  ...stops,
+  ch.outline ? `<ul class="outline">\n${ch.outline.map((o) => `<li><b>${s.say(o.title, at)}</b><span>${s.say(o.line, at)}</span></li>`).join("\n")}\n</ul>` : "",
+  ch.piece === "install" ? install(s, c.install) : "",
+  ch.close ? `<p class="caption">${s.say(ch.close.text, at)}${ch.close.more ? ` ${s.link(ch.close.more, at)}` : ""}</p>` : "",
+].filter(Boolean).join("\n")}
+</section>`;
+    parts.push({ id: ch.id, words: wordsIn(html), stub: !!ch.outline, stops: ch.stops.map((st, n) => ({ title: st.title, words: wordsIn(stops[n]), bullets: st.bullets?.length ?? 0 })) });
+    return html;
+  });
+  const main = `<main>
+<header class="tour-head">
+<p class="eyebrow">${s.say(t.eyebrow, "The Tour's opening")}</p>
+<h1>${s.say(t.title, "The Tour's opening")}</h1>
+<p class="lede">${s.say(t.lede, "The Tour's opening")}</p>
+</header>
+${chapters.join("\n\n")}
+</main>`;
+  const last = t.chapters.at(-1)?.id ?? "";
+  const body = `<div class="wrap tour">
+<aside class="rail" aria-label="Chapters">
+<ol>
+${t.chapters.map((ch, i) => `<li><a href="#${esc(ch.id)}"><span>${s.say(ch.title, `Chapter ${i + 1} (${ch.id})`)}</span></a></li>`).join("\n")}
+</ol>
+<span class="meta">${s.say(t.length, "The Tour's rail")}</span>
+</aside>
+${main}
+</div>`;
+  const html = page(f, {
+    title: "Outpost: the Tour", // (an outpost puts its own name after "Outpost:", src/config/outpost.ts)
+    description: textOf(s.say(t.lede, "The Tour's opening")), canonical: `${SITE}/about`, outpost: true, css: assets.css, js: assets.js,
+    bar: bar(f, `<a href="#${esc(last)}">Get started</a><a href="${REPO}/blob/main/docs/how-it-works.md">How Outpost works</a><a href="${REPO}">GitHub</a>`),
+    body, foot: foot(s.say(t.foot, "The Tour's foot"), `<a href="${SITE}/">Promo page</a>\n<a href="${REPO}">GitHub</a>`),
+    data: { crew: f.crew, packs: f.packs.map((p) => ({ id: p.id, name: p.name, about: p.about, words: p.words, marks: p.marks, crew: Object.fromEntries(f.crew.map((id) => [id, { name: p.crew[id].name, ...(p.crew[id].bare ? { bare: true } : {}) }])) })) },
+  });
+  landed(s, html);
+  return { html, measure: { words: wordsIn(main), parts }, problems: s.problems };
+}
+
+export function promoPage(f: Facts, c: Content, assets: { css: string; js: string }, tourAt: string): Built {
+  const counts = { crew: f.crew.length, packs: f.packs.length, palettes: f.palettes.length, steps: c.install.steps.length, chapters: c.tour.chapters.length };
+  const s = new Scribe(f, counts, false);
+  const parts: Measure["parts"] = [];
+  const sections = c.promo.sections.map((sec: Section, i) => {
+    const at = `The Promo page's section ${i + 1} (${sec.id})`, h = i === 0 ? "h1" : "h2";
+    const html = `<section class="sec" id="${esc(sec.id)}"><div class="wrap">
+<p class="eyebrow">${s.say(sec.eyebrow, at)}</p>
+<${h}>${s.say(sec.title, at)}</${h}>
+<p class="lede">${s.say(sec.lede, at)}</p>
+${[
+  sec.stub ? '<span class="tag">to come</span>' : "",
+  sec.piece === "crew" ? crewRow(f, s, c, at) : "",
+  sec.piece === "install" ? install(s, c.install) : "",
+  sec.close ? `<p class="caption">${s.say(sec.close, at)}</p>` : "",
+].filter(Boolean).join("\n")}
+</div></section>`;
+    parts.push({ id: sec.id, words: wordsIn(html), stub: !!sec.stub, stops: [] });
+    return html;
+  });
+  const main = `<main>\n${sections.join("\n\n")}\n</main>`;
+  const get = c.promo.sections.find((x) => x.piece === "install")?.id;
+  const html = page(f, {
+    title: "Outpost: your crew of Claude agents", description: textOf(s.say(c.promo.sections[0]?.lede ?? "", "The Promo page's opening")), canonical: `${SITE}/`, outpost: false, css: assets.css, js: assets.js,
+    bar: bar(f, `<a href="${tourAt}">Tour</a><a href="${REPO}">GitHub</a>`, get ? `<a class="btn small primary" href="#${esc(get)}">Get Outpost</a>\n` : ""),
+    body: main, foot: foot(s.say(c.promo.foot, "The Promo page's foot"), `<a href="${tourAt}">Tour</a>\n<a href="${REPO}">GitHub</a>\n<span>Open source, ISC licence.</span>`),
+  });
+  landed(s, html);
+  return { html, measure: { words: wordsIn(main), parts }, problems: s.problems };
+}
