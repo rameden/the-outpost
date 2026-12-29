@@ -220,17 +220,18 @@ test("a change too large for one turn isn't sent to the model", async () => {
   setFactsReaderForTests(async (_folder, base, head) => ({
     base, head, files: 1, added: 1, removed: 0, moved: [], uses: [], callers: [], hubs: [], repeats: [], unfollowed: [], callersCut: [],
     pieces: Array.from({ length: 300 }, (_, i) => ({ id: `big.ts#n${i}`, file: "big.ts", name: `n${i}`, kind: "constant" as const, state: "new" as const, test: false, line: i + 1, endLine: i + 1, added: 1, removed: 0,
-      edits: [{ id: `big.ts#n${i}@1`, line: i + 1, was: 0, added: ["x".repeat(2000)], removed: [] }] })),
+      edits: [{ id: `big.ts#n${i}@1`, line: i + 1, was: 0, added: Array.from({ length: 40 }, (_, l) => `  step${l}(${"value, ".repeat(8)}last);`), removed: [] }] })),
   }));
-  asks = 0;
-  setStopsRunnerForTests(answering());
-  assert.equal((await walkEstimate(at)).tooLarge, true);
-  await buildWalkthrough(at);
-  const got = await settled(at);
-  assert.equal(got.state, "failed");
-  assert.match(got.error!, /too large to explain in one go: about [\d,]+ tokens to read, and 150,000 is the most/);
-  assert.equal(asks, 0);
-  setFactsReaderForTests(null);
+  try {
+    asks = 0;
+    setStopsRunnerForTests(answering());
+    assert.equal((await walkEstimate(at)).tooLarge, true);
+    await buildWalkthrough(at);
+    const got = await settled(at);
+    assert.equal(got.state, "failed");
+    assert.match(got.error!, /too large to explain in one go: about [\d,]+ tokens to read, and 150,000 is the most/);
+    assert.equal(asks, 0);
+  } finally { setFactsReaderForTests(null); }
 });
 
 test("a worktree of the linked folder has its own, and kept ones go with their branch, their folder or their link", async () => {
