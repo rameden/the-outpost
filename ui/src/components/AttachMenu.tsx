@@ -3,18 +3,22 @@
 // out beside the menu (the crew, where to work, a link, a ticket, notes): `view` is "main" with
 // nothing out, or the name of the panel that is.
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { CampState, ContextResource, Note, RepoInfo, SlackRef, TicketRef } from "../types/camp.ts";
 import type { SlackState } from "../services/slackmcp.service.ts";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import { JiraPicker } from "./JiraPicker.tsx";
-import { SlackPicker } from "./SlackPicker.tsx";
+import { ZoneBoundary } from "./ErrorBoundary.tsx";
+import { Bone, Skeleton } from "./Skeleton.tsx";
+import { lazyView } from "../services/build.service.ts";
 import { WorkOptions } from "./WorkOptions.tsx";
 import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Avatar, Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type IconName } from "../parts/parts.tsx";
 import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { w, a as an } from "../utils/words.ts";
 import { cClass, cx, handleOf, takesQuests } from "../utils/format.ts";
+// The Slack panel is fetched when it's first opened: the first screen doesn't show it.
+const SlackPicker = lazyView(() => import("./SlackPicker.tsx").then((m) => ({ default: m.SlackPicker })));
 export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "slack" | "notes" | "resources";
 type Fly = Exclude<MenuView, "main">;
 
@@ -207,7 +211,11 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
 
         {view === "slack" && onSlack && fly("Attach a Slack thread", <>
             <div className="fly-head">Attach a Slack thread <small>read when the message is sent</small></div>
-            <SlackPicker state={slack ?? null} onPick={(ref) => { onSlack(ref); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+            <ZoneBoundary name="The Slack panel">
+              <Suspense fallback={<Skeleton label="Opening…" className="menu-skeleton"><Bone w="85%" /><Bone w="70%" /></Skeleton>}>
+                <SlackPicker state={slack ?? null} onPick={(ref) => { onSlack(ref); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+              </Suspense>
+            </ZoneBoundary>
         </>, "fly-wide fly-slack")}
 
         {view === "notes" && onNote && fly("Attach a note", <>

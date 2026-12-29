@@ -14,7 +14,7 @@
 // read as its newest page, never paged through.
 
 import { slackDate, slackPlain } from "../../shared/slackmrkdwn.js";
-import { isSlackChannel, isSlackTs, parseSlackLink } from "../../shared/slacklinks.js";
+import { isSlackChannel, isSlackDirect, isSlackTs, NO_DIRECT, parseSlackLink } from "../../shared/slacklinks.js";
 import { fixable } from "../../utils/errors.js";
 import { trustedIn, webAccessOf } from "../run/webaccess.service.js";
 import { connectorData, slackGiven, slackServer } from "./mcp.service.js";
@@ -50,6 +50,7 @@ type Asked = { channel: string; ts: string; permalink?: string; project?: string
 // that doesn't use it. A wait Slack asked for is handed back (NotNow) for the route to answer.
 export async function threadText(a: Asked, o: { signal?: AbortSignal } = {}): Promise<ThreadText | NotNow> {
   if (!isSlackChannel(a.channel) || !isSlackTs(a.ts)) throw fixable("That isn't a Slack message: it needs a channel's id and a message's ts.");
+  if (isSlackDirect(a.channel)) throw fixable(NO_DIRECT);
   const held = heldFrom(a.project);
   if (held) throw Object.assign(fixable(held), { held: true });
   const got = await thread(a.channel, a.ts, o);
@@ -60,7 +61,9 @@ export async function threadText(a: Asked, o: { signal?: AbortSignal } = {}): Pr
   const given = slackGiven(webAccessOf(a.project), trustedIn(a.project))!;
   const link = a.permalink ? parseSlackLink(a.permalink) : null;
   const at = link && link.channel === a.channel && (link.threadTs ?? link.ts) === a.ts ? link : null; // (a link to somewhere else says nothing about this thread)
-  const where = at ? ` ${at.url}` : "";
+  // Its address, written out again from what the link was read as: nothing else a link carried goes
+  // outside the fence. (One into the app, which has no such address, is left out.)
+  const where = at?.ts && at.host !== "app.slack.com" ? ` https://${at.host}/archives/${at.channel}/p${at.ts.replace(".", "")}${at.ts !== a.ts ? `?thread_ts=${a.ts}&cid=${at.channel}` : ""}` : "";
   const reads = `${given.server}'s slack_read_thread tool reads`;
   const args = `{channel_id: "${a.channel}", message_ts: "${a.ts}"}`;
 
@@ -91,7 +94,7 @@ export async function threadText(a: Asked, o: { signal?: AbortSignal } = {}): Pr
   const body = [head, ...gap, ...kept].join("\n\n");
   const what = total ? `A Slack thread in #${got.channel.name} (${count(total, "reply", "replies")})` : `A Slack message in #${got.channel.name}`;
   const note = left > 0 || headCut
-    ? `\n\n(${[headCut ? "The first message is cut short." : "", left > 0 ? `Left out: ${left === total ? `all ${count(total, "reply", "replies")}` : `${count(left, "reply", "replies")} of the thread's ${total.toLocaleString("en-US")}, the ones before those above`}.` : ""].filter(Boolean).join(" ")} ${reads} the rest: ${args}.)`
+    ? `\n\n(${[headCut ? "The first message is cut short." : "", left > 0 ? `Left out: ${left === total ? `all ${count(total, "reply", "replies")}` : `${count(left, "reply", "replies")} of the thread's ${total.toLocaleString("en-US")}, from before those above`}.` : ""].filter(Boolean).join(" ")} ${reads} the rest: ${args}.)`
     : "";
   const text = `${what}, read when the message was sent.${where}\n\n${connectorData(given.from, body)}${note}\n`;
   return { text, name: got.channel.name, channel: a.channel, replies: total, left, cut: left > 0 || headCut };

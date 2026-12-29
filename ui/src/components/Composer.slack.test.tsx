@@ -74,7 +74,7 @@ test("a Slack link pasted by itself becomes a chip that names the channel and th
   await waitFor(() => expect(chip()).toBeUndefined());
 });
 
-test("a reply's link attaches the thread it's in; a paste that is more than the link, or a channel's link, is left as text", async () => {
+test("a reply's link attaches the thread it's in; a paste that is more than the link, a channel's link or a direct message's is left as text", async () => {
   const { paste, chip } = setup();
   await known();
   expect(paste(`see ${PERMALINK}`)).toBe(true);
@@ -82,6 +82,10 @@ test("a reply's link attaches the thread it's in; a paste that is more than the 
   expect(paste("https://example.com/archives/C01HARB0UR/p1773504415791319")).toBe(true);
   expect(to("/api/slack/thread")).toHaveLength(0);
   expect(chip()).toBeUndefined();
+  // A direct message's link too, with a line saying so.
+  expect(paste("https://quay.slack.com/archives/D01KEEPER0/p1773504415791319")).toBe(true);
+  expect(await screen.findByText("A direct message isn't read into a message. The link is in your message as a link.")).toBeTruthy();
+  expect(to("/api/slack/thread")).toHaveLength(0);
   expect(paste(REPLY_LINK)).toBe(false);
   await waitFor(() => expect(chip()).toBe("#harbourthread · 4 replies"));
   expect(to("/api/slack/thread")[0].url).toBe("/api/slack/thread?channel=C01HARB0UR&ts=1773504415.791319");

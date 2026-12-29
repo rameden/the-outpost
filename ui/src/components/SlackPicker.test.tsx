@@ -45,7 +45,7 @@ test("your channels, a channel's messages with Slack's markup read, and a thread
   expect(within(rows[1]).getByRole("link", { name: "this week's rota" }).getAttribute("href")).toBe("https://quay.example/rota?week=11&view=all");
   // One message, with nothing under it.
   fireEvent.click(within(rows[1]).getByRole("button", { name: "Attach" }));
-  expect(onPick).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773326713.283929", name: "harbour" });
+  expect(onPick).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773326713.283929", name: "harbour", replies: 0 });
   // A thread, from its row.
   fireEvent.click(within(rows[0]).getByRole("button", { name: "Attach thread" }));
   expect(onPick).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", replies: 4 });

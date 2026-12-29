@@ -57,4 +57,5 @@ test("the Slack links in a text, once each, and what a request says of each when
   assert.match(slackLines(MESSAGE, { server: "work-slack" })[0], /Not a page to fetch: Read it with the work-slack connector's slack_read_thread tool/);
   assert.deepEqual(slackLines(said, null), [], "with nobody to read it, nothing is said");
   assert.deepEqual(slackLines("no links here", { server: "slack" }), []);
+  assert.deepEqual(slackLines("https://quay.slack.com/archives/D01KEEPER0/p1712345678901234", { server: "slack" }), [], "a direct message is pointed at by nothing");
 });

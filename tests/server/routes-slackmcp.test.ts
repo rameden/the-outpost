@@ -109,7 +109,7 @@ test("a thread attached to a message is read then and saved with the message's u
   const long = await s.post("/api/slack/attach", { channel: "C01HARB0UR", ts: LONG_TS, batch: short.json.batch });
   assert.deepEqual([long.status, long.json.batch, long.json.replies, long.json.cut], [200, short.json.batch, 140, true]);
   assert.ok(long.json.left > 80 && long.json.size < 42_000, JSON.stringify(long.json));
-  assert.match(readFileSync(join(camp, long.json.path), "utf8"), /\(Left out: \d+ replies of the thread's 140, the ones before those above\. slack's slack_read_thread tool reads the rest: \{channel_id: "C01HARB0UR", message_ts: "1773400000\.000100"\}\.\)\n$/);
+  assert.match(readFileSync(join(camp, long.json.path), "utf8"), /\(Left out: \d+ replies of the thread's 140, from before those above\. slack's slack_read_thread tool reads the rest: \{channel_id: "C01HARB0UR", message_ts: "1773400000\.000100"\}\.\)\n$/);
   // Not a message's place, no key, no Slack server: none of them asks Slack.
   const before = calls().length;
   assert.equal((await s.post("/api/slack/attach", { channel: "general", ts: LONE_TS })).status, 400);

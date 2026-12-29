@@ -80,6 +80,13 @@ function Row({ m, names, where, clamp, children }: { m: SlackMessage; names: Sla
     </li>
   );
 }
+// What a channel's row says under its name: that it's private or archived, then its topic (or what
+// it's for) on one line, its markup read.
+function about(c: SlackChannel): ReactNode {
+  const marks = [c.kind === "private" ? "private" : "", c.archived ? "archived" : ""].filter(Boolean).join(" · ");
+  const topic = (c.topic || c.purpose || "").replace(/\s+/g, " ").trim();
+  return <>{marks}{marks && topic ? " · " : ""}{topic && <SlackText text={topic} links={false} />}</>;
+}
 const namesIn = (rows: SlackMessage[]): SlackNames => { const known = new Map(rows.map((m) => [m.user.id, m.user.name])); return (id) => known.get(id); };
 
 export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | null; onPick: (ref: SlackRef) => void; onConnect: () => void }) {
@@ -175,7 +182,8 @@ export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | 
               {messages.rows.map((m) => (
                 <Row key={m.ts} m={m} names={namesIn(messages.rows)} clamp>
                   {!!m.replies && <Button variant="quiet" small onClick={() => go({ at: "thread", channel: view.channel, ts: m.ts, back: view })}>{replyCount(m.replies)}</Button>}
-                  <Button small title="Attach to your message: read when it's sent" onClick={() => attach(view.channel, m)}>{m.replies ? "Attach thread" : "Attach"}</Button>
+                  {/* (In a channel a message with no count has no thread under it: the chip can say so.) */}
+                  <Button small title="Attach to your message: read when it's sent" onClick={() => attach(view.channel, { ...m, replies: m.replies ?? 0 })}>{m.replies ? "Attach thread" : "Attach"}</Button>
                 </Row>
               ))}
             </ul>
@@ -196,7 +204,7 @@ export function SlackPicker({ state, onPick, onConnect }: { state: SlackState | 
             <Menu label="Slack channels" className="fly-rows">
               {shownChannels.map((c) => (
                 <MenuItem key={c.id} title={`Open #${c.name}`} onClick={() => go({ at: "channel", channel: { id: c.id, name: c.name } })}>
-                  <span className="fly-row"><b>#{c.name}</b><small>{[c.kind === "private" ? "private" : "", c.archived ? "archived" : "", (c.topic || c.purpose || "").replace(/\s+/g, " ")].filter(Boolean).join(" · ")}</small></span>
+                  <span className="fly-row"><b>#{c.name}</b><small>{about(c)}</small></span>
                 </MenuItem>
               ))}
             </Menu>

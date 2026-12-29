@@ -25,6 +25,9 @@ const WORKSPACE = /^[a-z0-9][a-z0-9-]{0,62}(\.enterprise)?\.slack\.com$/;
 // A thread's ts in a Slack link or tool call, when it is one.
 export const isSlackTs = (ts: unknown): ts is string => typeof ts === "string" && TS.test(ts);
 export const isSlackChannel = (id: unknown): id is string => typeof id === "string" && CHANNEL.test(id);
+// A direct message's id starts with D. Nothing reads one into a message, or points the crew at one.
+export const isSlackDirect = (id: string): boolean => id.startsWith("D");
+export const NO_DIRECT = "A direct message isn't read into a message.";
 
 export function parseSlackLink(raw: string): SlackLink | null {
   let u: URL;
@@ -73,7 +76,7 @@ export type SlackReaders = { server: string; who?: string };
 export function slackLines(text: string, readers?: SlackReaders | null): string[] {
   if (!readers) return [];
   const by = readers.who ? `${readers.who} can read it` : "Read it";
-  return slackLinksIn(text).map((l) => {
+  return slackLinksIn(text).filter((l) => !isSlackDirect(l.channel)).map((l) => {
     if (!l.ts) return `- Slack channel ${l.channel} (${l.url}). Not a page to fetch: ${by} with the ${readers.server} connector's slack_read_channel tool: {channel_id: "${l.channel}"}.`;
     const reply = l.threadTs && l.threadTs !== l.ts ? ` The link points at the reply sent at ${l.ts}.` : "";
     return `- Slack message, with the thread under it if it has one, in channel ${l.channel} (${l.url}). Not a page to fetch: ${by} with the ${readers.server} connector's slack_read_thread tool: {channel_id: "${l.channel}", message_ts: "${l.threadTs ?? l.ts}"}.${reply}`;

@@ -14,7 +14,7 @@ import type { FeedState } from "../feed/reducer.ts";
 import { suggestReply } from "../feed/suggest.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
 import type { CampState, ContextResource, Link, PendingAttachment, SendResult, SlackRef, TicketAttached, TicketRef, Uploaded } from "../types/camp.ts";
-import { parseSlackLink, type SlackLink } from "../../../src/shared/slacklinks.ts";
+import { isSlackDirect, NO_DIRECT, parseSlackLink, type SlackLink } from "../../../src/shared/slacklinks.ts";
 import { attachSlackThread, slackThread } from "../services/slackmcp.service.ts";
 import { loadSlackState, useSlackState } from "../stores/slackmcp.store.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
@@ -461,6 +461,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     if (isLongPaste(long)) { ev.preventDefault(); void addPaste(long); return; }
     // (With no Slack server in this outpost a Slack link is a link like any other.)
     const slackLink = !files.length && slackNow?.state !== "none" ? slackLinkIn(long) : null;
+    // (A direct message's link is pasted as it is, and says so.)
+    if (slackLink && isSlackDirect(slackLink.channel)) { setError(`${NO_DIRECT} The link is in your message as a link.`); return; }
     if (slackLink) { ev.preventDefault(); void addSlackLink(slackLink, long); return; }
     if (!files.length) return;
     ev.preventDefault();

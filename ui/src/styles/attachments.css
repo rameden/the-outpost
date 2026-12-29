@@ -38,7 +38,7 @@
 /* The Slack panel (SlackPicker.tsx): wider, for messages. A head with the way back and what you're in;
    messages as ruled rows (who and when, what they wrote, what can be done with it); Slack's answer as
    it came, when it couldn't be read into rows. */
-.fly.fly-slack.pc-pop--plate { width: min(420px, calc(100vw - 32px)); }
+.fly.fly-slack.pc-pop--plate { width: min(380px, calc(100vw - 32px)); }
 .slack-head { display: flex; align-items: center; gap: 6px; padding: 2px 12px 4px 6px; min-width: 0; }
 .slack-head > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .slack-head > b > small { font-size: 12px; font-weight: 400; color: var(--muted); }
