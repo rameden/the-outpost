@@ -77,6 +77,13 @@ test("a card for Jira says where a yes puts it, and one for GitHub still says Gi
   const card = document.getElementById("ask-ask_1")!;
   expect(card.textContent).toContain("This makes a new ticket in Jira under your name");
   expect(card.textContent).not.toMatch(/GitHub|pull request/);
+  expect(within(card).getByRole("button", { name: "Create as me" })).toBeTruthy(); // a yes makes a ticket: it doesn't post
+  expect(within(card).queryByRole("button", { name: "Post as me" })).toBeNull();
+  cleanup();
+
+  // A comment on a ticket is posted, as a review is.
+  render(<AskCard ask={{ ...plan("MP-558 Poll Jira\n\nLooks right to me."), askKind: "post", jira: "comment", title: "🧭 The Quartermaster wants to add this comment to Jira ticket MP-558:" }} />);
+  expect(within(document.getElementById("ask-ask_1")!).getByRole("button", { name: "Post as me" })).toBeTruthy();
   cleanup();
 
   render(<AskCard ask={{ ...plan("#12 Fix the fold\n\nLooks right to me."), askKind: "post", title: "🛡️ The Warden wants to post this on pull request #12:" }} />);

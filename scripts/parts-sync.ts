@@ -579,8 +579,8 @@ tsx = swap(tsx, "  onTickets?: () => void;\n  sending?: boolean;\n}",
   /** App patch (parts-sync.ts). An answered command as a record: one line (how it ended, and the command's first line) that opens to the whole card. */
   folded?: boolean;
 }`, "AskCard's props");
-tsx = swap(tsx, "export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending }: AskCardProps) {",
-  "export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {\n  const pw = packWords(words);", "AskCard's signature");
+tsx = swap(tsx, "export function AskCard({ kind, title, body, plain, note, approveLabel, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending }: AskCardProps) {",
+  "export function AskCard({ kind, title, body, plain, note, approveLabel, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {\n  const pw = packWords(words);", "AskCard's signature");
 tsx = swap(tsx, `  return (
     <div className={cx("pc-ask", resolved && "pc-ask--resolved", resolved && held && "pc-ask--held")} data-kind={kind}>`, `  // App patch (parts-sync.ts): an answered command is a record, and a run can have dozens.
   if (resolved && folded) {

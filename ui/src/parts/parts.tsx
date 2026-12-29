@@ -3,7 +3,7 @@
 // change a part in the catalog, then run the script, so the two stay one design. Each part draws with the
 // pc-* classes in styles/parts.css and the tokens in styles/tokens.css and palettes.css, so it follows
 // data-theme and data-palette with no props. What the catalog doesn't have yet: notes/parts-catalog-plan.md.
-// Catalog version 1798151214-079e.
+// Catalog version 1798558605-8ee4.
 
 import * as React from "react";
 import { cx } from "../utils/format.ts";
@@ -6270,6 +6270,8 @@ export interface AskCardProps {
   plain?: Array<[string, React.ReactNode]>;
   /** The line under the body. Default: the kind's own note. */
   note?: React.ReactNode;
+  /** The approve button's words, where the kind's own don't say what a yes does: "Create as me" on a new ticket. Default: the kind's own ("Post as me"). */
+  approveLabel?: string;
   /** A pattern for "Always allow commands like this", where one fits. */
   like?: string;
   /** Answered: the card goes quiet and says how it ended. */
@@ -6361,8 +6363,8 @@ function AskCommand({ body, noun }: { body: string; noun: string }) {
   );
 }
 
-/** An approval card: a plan, a shell command, a connector call, a question, or a review or pull request description to put on GitHub as the person. A 2px accent edge on the accent tint, lifted, until it's answered; then a quiet record. */
-export function AskCard({ kind, title, body, plain, note, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {
+/** An approval card: a plan, a shell command, a connector call, a question, or a review, a pull request description or a ticket to put up as the person. A 2px accent edge on the accent tint, lifted, until it's answered; then a quiet record. */
+export function AskCard({ kind, title, body, plain, note, approveLabel, like, outcome, held, onAnswer, onDecide, onStart, onTickets, sending, words, id, question, written, folded }: AskCardProps) {
   const pw = packWords(words);
   const [draft, setDraft] = React.useState("");
   const [pattern, setPattern] = React.useState<string | null>(null);
@@ -6456,7 +6458,7 @@ export function AskCard({ kind, title, body, plain, note, like, outcome, held, o
               </>
             ) : kind === "post" || kind === "describe" ? (
               <>
-                <Button variant="primary" disabled={sending} onClick={() => decide({ action: "approve" })}>{ASK_YES[kind]}</Button>
+                <Button variant="primary" disabled={sending} onClick={() => decide({ action: "approve" })}>{approveLabel ?? ASK_YES[kind]}</Button>
                 <Button variant="danger" disabled={sending} onClick={() => decide({ action: "decline" })}>{kind === "post" ? "Don't post" : "Don't update"}</Button>
                 <span className="pc-ask__change">
                   {input("Or say what to change…", kind === "post" ? "Changes to the review" : "Changes to the description", sendChanges)}
@@ -6476,7 +6478,7 @@ export function AskCard({ kind, title, body, plain, note, like, outcome, held, o
               </>
             ) : (
               <>
-                <Button variant="primary" disabled={sending} onClick={() => decide({ action: "approve" })}>{ASK_YES[kind] ?? "Allow"}</Button>
+                <Button variant="primary" disabled={sending} onClick={() => decide({ action: "approve" })}>{approveLabel ?? ASK_YES[kind] ?? "Allow"}</Button>
                 {kind === "shell" && like && (
                   <Button disabled={sending} onClick={() => setPattern(like)} title="Shows a pattern for commands like this one, which you can change before it's saved">Always allow commands like this</Button>
                 )}

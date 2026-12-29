@@ -11,23 +11,24 @@ import { w } from "../utils/words.ts";
 const ASK_LABELS: Partial<Record<AskKind, { note?: string; done?: string }>> = {
   shell: { done: "✓ Command allowed" },
   job: { get note() { return `It runs on schedule while ${w("hq")} is open.`; }, done: "✓ Job scheduled" },
-  tool: { done: "✓ Allowed" },
   browser: { note: "This is a site on the web, not one on your machine. You can watch it in the browser, and take over there.", done: "✓ Allowed on this site for this task" },
   question: { get note() { return `The ${leadName()} is waiting for your answer before planning.`; } },
 };
 
 // A write to Jira comes on one of GitHub's two kinds of card (jirawrite.tool.ts), and its ask says
-// which write it is: the line under the card and its notification, where the kind's own name GitHub.
+// which write it is: this is the line under such a card, where the kind's own names GitHub.
 // (Kept short: every card's wording is in the first load, scripts/first-load.ts.)
-const JIRA_ASKS: Record<JiraWrite, [note: string, notify: string]> = {
-  create: ["This makes a new ticket in Jira under your name, exactly as written here.", "A Jira ticket to create as you"],
-  comment: ["This goes on the Jira ticket under your name, exactly as written here. It is a comment only.", "A Jira comment to post as you"],
-  describe: ["This replaces the ticket's description in Jira, under your name, with exactly what's written here.", "A Jira description to approve"],
+const JIRA_NOTES: Record<JiraWrite, string> = {
+  create: "This makes a new ticket in Jira under your name, exactly as written here.",
+  comment: "This goes on the Jira ticket under your name, exactly as written here. It is a comment only.",
+  describe: "This replaces the ticket's description in Jira, under your name, with exactly what's written here.",
 };
 // The line under a card's text, what a yes does and where, when the page says it; else the catalog's card says its own.
-export const askNote = (kind: AskKind, jira?: JiraWrite) => (jira && JIRA_ASKS[jira]?.[0]) || ASK_LABELS[kind]?.note;
-// A notification's title for a card that's waiting.
-export const askNotifyTitle = (kind: AskKind, jira?: JiraWrite) => (jira && JIRA_ASKS[jira]?.[1]) || ASK_NOTIFY_TITLES[kind] || "Decision needed";
+export const askNote = (kind: AskKind, jira?: JiraWrite) => (jira && JIRA_NOTES[jira]) || ASK_LABELS[kind]?.note;
+// The approve button's words, where the kind's own ("Post as me") don't say what a yes does.
+export const askYes = (jira?: JiraWrite) => (jira === "create" ? "Create as me" : undefined);
+// A notification's title for a card that's waiting (its text is the card's own, so Jira's three share one).
+export const askNotifyTitle = (kind: AskKind, jira?: JiraWrite) => (jira ? "A Jira change to approve" : ASK_NOTIFY_TITLES[kind] || "Decision needed");
 
 const ASK_NOTIFY_TITLES: Record<AskKind, string> = {
   plan: "Plan to approve",
@@ -68,10 +69,9 @@ export function askOutcome(kind: AskKind, answer: string, why: AskEnd = "you", j
     return answer === "" || a === "y" ? "✓ Plan approved" : a === "n" ? "✕ Plan stopped" : heldAnswer(answer) ? "⏸ Plan approved, to start later" : `↺ Changes requested: ${answer}`;
   }
   if (kind === "question") return answer ? `You answered: ${answer}` : `Skipped: left to the ${leadName()}`;
-  // A new ticket is created; Jira's other two writes end in their kind's own words.
-  if (jira === "create") return a === "y" ? "✓ Created as you" : a === "n" || a === "" ? "✕ Not created" : `↺ Changes requested: ${answer}`;
-  if (kind === "describe") return a === "y" ? "✓ Updated as you" : a === "n" || a === "" ? "✕ Not updated" : `↺ Changes requested: ${answer}`;
-  if (kind === "post") return a === "y" ? "✓ Posted as you" : a === "n" || a === "" ? "✕ Not posted" : `↺ Changes requested: ${answer}`;
+  // What goes up under your name: a new ticket is created, a description updated, anything else posted.
+  const put = jira === "create" ? "Created" : kind === "describe" ? "Updated" : kind === "post" ? "Posted" : "";
+  if (put) return a === "y" ? `✓ ${put} as you` : a === "n" || a === "" ? `✕ Not ${put.toLowerCase()}` : `↺ Changes requested: ${answer}`;
   if (a.startsWith(LIKE)) return `✓ Allowed, and won't ask again for commands like ${answer.trim().slice(LIKE.length).trim()}`;
   if (a === "always" || a === "a") return "✓ Allowed, and won't ask again for this command";
   return a === "y" ? ASK_LABELS[kind]?.done ?? "✓ Allowed" : "✕ Declined";

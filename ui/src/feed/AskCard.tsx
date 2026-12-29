@@ -9,7 +9,7 @@ import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { OPEN_BROWSER } from "../services/bus.service.ts";
 import { AskCard as AskCardPart, Button, LinkButton } from "../parts/parts.tsx";
 import { shown, when } from "../utils/format.ts";
-import { REPLACE_LATER, REPLACE_START, START_LATER, askNote, askOutcome } from "./asks.ts";
+import { REPLACE_LATER, REPLACE_START, START_LATER, askNote, askOutcome, askYes } from "./asks.ts";
 import type { AskNode } from "./reducer.ts";
 import { turnIntoTickets } from "../stores/tickets.store.ts";
 import { complain } from "../components/StatusLine.tsx";
@@ -52,6 +52,7 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
     <AskCardPart id={`ask-${ask.askId}`} kind={kind} words={wordsNow()} title={shown(ask.title).replace(/^\S+\s+/, "")} body={ask.body}
       plain={ask.plain ? ask.plain.split("\n").map((line): [string, string] => { const at = line.indexOf(":"); return [line.slice(0, at), line.slice(at + 1).trim()]; }) : undefined}
       like={ask.like ?? undefined}
+      approveLabel={askYes(ask.jira)}
       // An approved plan is shown as the live list under this card: its own wording folds away.
       written={ask.listed}
       // A command that's been answered is a record, and a run can have dozens: each folds to one

@@ -40,7 +40,7 @@ describe("a card for Jira", () => {
     expect(askNote("describe", "describe")).toMatch(/^This replaces the ticket's description in Jira/);
     for (const [kind, jira] of [["post", "create"], ["post", "comment"], ["describe", "describe"]] as const) {
       expect(askNote(kind, jira), jira).not.toMatch(/GitHub|pull request/);
-      expect(askNotifyTitle(kind, jira), jira).toMatch(/Jira/);
+      expect(askNotifyTitle(kind, jira), jira).toBe("A Jira change to approve");
     }
   });
 
