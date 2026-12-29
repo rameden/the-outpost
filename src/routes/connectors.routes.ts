@@ -12,7 +12,7 @@ import { TRACKERS, trackerNamed } from "../services/integrations/trackers.servic
 import { PeopleError, addPerson, peopleOf, removePerson } from "../services/integrations/ticketpeople.service.js";
 import { FigmaError, checkFigma, connectFigma, disconnectFigma } from "../services/integrations/figma.service.js";
 import { SlackSetupError, saveSlack } from "../services/integrations/slack.service.js";
-import { acceptTools as acceptMcpTools, reconnect as reconnectMcp, toolChanges as mcpToolChanges } from "../services/integrations/mcp.service.js";
+import { acceptTools as acceptMcpTools, reconnect as reconnectMcp, remoteServers, toolChanges as mcpToolChanges } from "../services/integrations/mcp.service.js";
 import { CALLBACK_PATH as MCP_CALLBACK, McpAuthError, finishSignIn as finishMcpSignIn, signOut as signOutMcp, startSignIn as startMcpSignIn } from "../services/integrations/mcpauth.service.js";
 import { refuse, send } from "../utils/http.js";
 import { sent, text, whole } from "../utils/body.js";
@@ -189,6 +189,11 @@ export const connectorsRoutes: Route[] = [
     if (!st) throw refuse(404, `There's no MCP server called "${body.name}" in camp/mcp.json.`);
     return send(res, 200, st);
   }),
+
+  // The remote MCP servers the crew is given (name, host, whether its entry lets every confidential
+  // project use it), for a project's settings, where each has a switch. Read from camp/mcp.json
+  // alone: asking connects to nothing.
+  get("/api/mcp/remote", ({ res }) => send(res, 200, { servers: remoteServers() })),
 
   // What changed in an MCP server's held tools (?name=): each as it was when you accepted it and as
   // it is now, for the look before you accept. The server's own text, which the page shows as text.

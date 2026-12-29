@@ -7,16 +7,16 @@
 // It's the catalog's ProjectDialog card: a wide Dialog whose head and foot stay put, FolderList and
 // FolderAdd for the folders, RefList for the references, and the defaults as SettingRows.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
 import { cClass, nameNow, takesQuests } from "../utils/format.ts";
 import { friendlyModel } from "../utils/modelNames.ts";
-import type { CampState, History, PickResult, Project, ProjectSettings } from "../types/camp.ts";
+import type { CampState, History, PickResult, Project, ProjectSettings, RemoteServer } from "../types/camp.ts";
 import { useModelList } from "../hooks/useModelList.ts";
 import { ModelSelect } from "./ModelSelect.tsx";
 import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { Layer } from "./Dialog.tsx";
-import { Avatar, Button, Count, Dialog, Disclosure, Field, FolderAdd, FolderList, Input, ModelRow, RefList, Select, SettingRow, TextArea, type Crew, type FolderRow } from "../parts/parts.tsx";
+import { Avatar, Button, CheckList, Count, Dialog, Disclosure, Field, FolderAdd, FolderList, Input, ModelRow, RefList, Select, SettingRow, TextArea, Toggle, type Crew, type FolderRow } from "../parts/parts.tsx";
 
 import { w } from "../utils/words.ts";
 type NewFolder = { path: string; access: "read" | "write" };
@@ -41,6 +41,10 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   const [pinDraft, setPinDraft] = useState("");                     // typed into the box and not pinned yet
   const [workIn, setWorkIn] = useState(st.workIn ?? "");
   const [web, setWeb] = useState(st.web ?? "");
+  // The remote connectors this project uses while it's confidential (the rest are left out of it),
+  // and the ones there are to switch on: asked for when their row is first shown.
+  const [connectors, setConnectors] = useState<string[]>(st.connectors ?? []);
+  const [remote, setRemote] = useState<RemoteServer[] | null>(null);
   const [approval, setApproval] = useState(st.approval ?? "");
   const [review, setReview] = useState(st.review ?? "");
   const [codeMap, setCodeMap] = useState(st.codeMap ?? "");
@@ -53,6 +57,15 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   // when it's first drawn, to know whether to offer More.
   const [defaultsOpen, setDefaultsOpen] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
+  const connectorsShown = defaultsOpen && web === "careful";
+  useEffect(() => {
+    if (!connectorsShown || remote) return;
+    let gone = false;
+    api<{ servers: RemoteServer[] }>("/api/mcp/remote").then((r) => { if (!gone) setRemote(Array.isArray(r.servers) ? r.servers : []); }, () => { /* no row: the list stays as it was saved */ });
+    return () => { gone = true; };
+  }, [connectorsShown, remote]);
+  // From another machine one can be switched off, and not on (the server says so too).
+  const away = S?.here === false;
   const { list: models } = useModelList(S?.runtime ?? "claude-code");
   const allLinks = S?.links ?? [];
   const free = allLinks.filter((l) => !links.includes(l.name));
@@ -89,6 +102,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
     try {
       const settings: ProjectSettings = {
         ...(workIn ? { workIn: "worktree" as const } : {}), ...(web ? { web: web as ProjectSettings["web"] } : {}),
+        ...(web === "careful" && connectors.length ? { connectors } : {}),
         ...(approval ? { approval: approval as ProjectSettings["approval"] } : {}), ...(review ? { review: review as ProjectSettings["review"] } : {}), ...(codeMap ? { codeMap: "off" as const } : {}), ...(budget.trim() ? { budgetUsd: Number(budget) } : {}),
         ...(Object.keys(agents).length ? { agents } : {}),
       };
@@ -180,6 +194,20 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
                 <option value="off">Off: nothing beyond this machine</option>
               </Select>
             </SettingRow>
+            {connectorsShown && !!remote?.length && (
+              <SettingRow label="Connectors" wide help={`A remote connector is left out of a confidential project: what the ${w("crew")} sends it leaves this machine. Switch one on to use it in this project.${away ? ` One is switched on only on the ${w("camp")}'s own machine; from here you can switch one off.` : ""}`}>
+                <CheckList label="Connectors used in this project" onChange={() => {}} items={remote.map((r) => {
+                  const on = r.confidentialOk || connectors.includes(r.name);
+                  return {
+                    id: r.name, label: r.name, checked: on,
+                    detail: <>{r.host}{r.confidentialOk && <> · on in every confidential project (<code>"confidentialOk"</code> in camp/mcp.json)</>}</>,
+                    control: <Toggle kind="switch" label={on ? "On" : "Off"} aria-label={`Use ${r.name} in this project`} checked={on}
+                      disabled={r.confidentialOk || (away && !st.connectors?.includes(r.name))}
+                      onChange={(ev) => setConnectors((list) => (ev.target.checked ? [...list.filter((n) => n !== r.name), r.name] : list.filter((n) => n !== r.name)))} />,
+                  };
+                })} />
+              </SettingRow>
+            )}
             <SettingRow label="Shell commands">
               <Select aria-label="Shell commands" value={approval} onChange={(ev) => setApproval(ev.target.value as typeof approval)}>
                 <option value="">Same as the {w("camp")} ({S?.settings.approval ?? "safe"})</option>

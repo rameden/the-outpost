@@ -32,6 +32,7 @@ import { fromHere, onlyHere } from "../services/outposts/here.service.js";
 import { get, post, type Route } from "./router.js";
 import { warmLinked } from "../services/code/repomap.service.js";
 import { lspOn, lspTryAgain } from "../services/code/lsp.service.js";
+import { remoteServers } from "../services/integrations/mcp.service.js";
 
 
 // A project archived: its rules go to the rule archive with it, at once (ruleopt.service.ts).
@@ -58,6 +59,19 @@ function remoteSaveCheck(body: Record<string, any>, id: string) {
   // Web access only gets stricter too: "off" keeps the most out, then "careful", then none. Settings
   // sent without it (or null) drop it, so they count as loosening it.
   if (WEB_RANK[webSetting(after?.web) ?? "none"] < WEB_RANK[webSetting(before?.web) ?? "none"]) throw refuse(403, onlyHere("A project's web access is loosened", "From here you can make it stricter."));
+  // Nor is a remote connector switched on in a project that was already confidential: what the
+  // crew sends one leaves this machine. (One that had the web on had every connector.)
+  const had = before?.connectors ?? [];
+  if (webSetting(before?.web) && after?.connectors?.some((n) => !had.includes(n))) throw refuse(403, onlyHere("A connector is switched on in a confidential project", "From here you can switch one off."));
+}
+// A project's settings as they were sent, with only the connectors that are remote servers in
+// camp/mcp.json now: a name left over from one that's gone would switch on whatever is given that
+// name next.
+function knownConnectors(settings: unknown): unknown {
+  const s = settings as { connectors?: unknown } | null;
+  if (!s || typeof s !== "object" || !Array.isArray(s.connectors)) return settings;
+  const names = new Set(remoteServers().map((r) => r.name));
+  return { ...s, connectors: s.connectors.filter((n) => names.has(n)) };
 }
 const WEB_RANK: Record<string, number> = { none: 0, careful: 1, off: 2 };
 
@@ -121,6 +135,7 @@ export const projectsRoutes: Route[] = [
     // { folders: [{ path, access }] }: link those folders first, and add them to the project's own.
     let links: unknown = body.links;
     const saving = body.action === "project.add" || body.action === "project.update";
+    if (saving) body.settings = knownConnectors(body.settings);
     if (saving && !fromHere(req)) remoteSaveCheck(body, id);
     if (saving && Array.isArray(body.folders) && body.folders.length) {
       try {

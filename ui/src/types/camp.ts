@@ -73,6 +73,7 @@ export type Workspaces = NonNullable<EventOf<"expedition_end">["workspaces"]>;
 // after: it's a chained request, waiting for that run to finish before it starts.
 export type SendResult = { ok: true; id: string; position: number; attached: number; thread: string; after?: string };
 export type { History, Project, Conversation, ProjectSettings } from "../../../src/services/projects/conversations.service.ts";
+export type { RemoteServer } from "../../../src/services/integrations/mcp.service.ts";
 import type { ProjectPageData as PageData } from "../../../src/services/projects/projects.service.ts";
 import type { WorkspaceStatus as Standing } from "../../../src/services/projects/repos.service.ts";
 // A project's page, as the server sends it (each worktree with where it stands now).
