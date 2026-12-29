@@ -519,7 +519,8 @@ function lost(name: string, p: Promise<Connection>, why: string, state: "error" 
 }
 const shut = (p: Promise<Connection>) => { leaving.delete(p); void p.then((c) => c.client.close()).catch(() => { /* already gone */ }); };
 
-// Does the server still answer? One that doesn't in time is let go. Not while it's working on a
+// Does the server still answer? One that doesn't in time is let go (one that answers that it has
+// no ping has answered). Not while it's working on a
 // call: a server that does one thing at a time can be slow to answer a ping then, and letting it
 // go would cut the call off. What ends a call on a server that has died is elsewhere: a local one is
 // seen closing, a remote one's stream is watched (watched), and one that has only gone quiet runs into
@@ -536,6 +537,8 @@ async function pinged(name: string, p: Promise<Connection>, spare: boolean): Pro
   try {
     await (await p).client.ping({ timeout: PING_MS });
   } catch (e: any) {
+    // It answered, to say it has no ping (Slack's hasn't): a server that says so is there.
+    if (e instanceof McpError && e.code === ErrorCode.MethodNotFound) return;
     const cfg = loadConfig()[name];
     if (cfg && signInAgain(name, cfg, e)) return lost(name, p, signInWhy(name, cfg), "signin", spare);
     lost(name, p, `The server stopped answering (${e?.message ?? e}). It starts again on the next call, or press Reconnect.`, "error", spare);
