@@ -44,7 +44,7 @@ import { sweepForeground } from "./services/run/foreground.service.js";
 import { movedAsideAtStart, sweepGitLooks } from "./services/run/sandbox.service.js";
 import { startCodeCacheSweeps } from "./services/code/codecache.service.js";
 import { warmAtStart } from "./services/code/repomap.service.js";
-import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startLeftoverSweeps, startNightlyRestart, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
+import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startLeftoverSweeps, startNightlyCatchUp, startNightlyRestart, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
 import { learnYourName } from "./services/reports/home.service.js";
 import { startCrewBadges } from "./services/crew/crewbadges.service.js";
@@ -109,6 +109,7 @@ function startCamp() {
   startHandOvers();
   startUnasked();
   startNightlyRestart(() => shutDown("nightly restart", RESTART_EXIT));
+  startNightlyCatchUp();
   startPullRefresh();
   startDoneWatch();
 

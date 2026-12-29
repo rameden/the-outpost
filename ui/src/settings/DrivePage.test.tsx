@@ -138,7 +138,7 @@ test("Automatic work: each row says what it does in one line, and keeps the rest
   expect(more.querySelector(".pc-disc__body")!.textContent).toMatch(/no model is called/);
   // Every row has both: the line, and the longer account.
   const rows = [...document.querySelectorAll(".unasked-page .pc-setrow")];
-  expect(rows.map((r) => r.querySelector(".pc-setrow__label b")!.textContent)).toEqual(["Pause everything", "Morning brief", "AI news in the brief", "Weekly retro", "Ticket debrief", "Night shift", "Nightly restart", "Your pull requests", "Feedback on a pull request starts work"]);
+  expect(rows.map((r) => r.querySelector(".pc-setrow__label b")!.textContent)).toEqual(["Pause everything", "Morning brief", "AI news in the brief", "Weekly retro", "Ticket debrief", "Night shift", "Nightly restart", "Linked folders", "Your pull requests", "Feedback on a pull request starts work"]);
   for (const r of rows) {
     expect(r.querySelector(".pc-setrow__label p")!.textContent!.length).toBeGreaterThan(20);
     expect(r.querySelectorAll(".pc-disc > .pc-disc__head")).toHaveLength(1);
@@ -171,6 +171,31 @@ test("Pause everything: one switch at the top of Automatic work, and the row say
   await waitFor(() => expect(asked).toContain(`POST /api/pause ${JSON.stringify({ on: false })}`));
 });
 
+test("Linked folders: off until you switch it on, with its time, a catch-up to ask for now, and what the last one came to", async () => {
+  const asked = camp({ "/api/home": page(), "/api/drive": { ok: true }, "/api/repos/catch-up": { ok: true, folders: [] } });
+  const { unmount } = render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
+  const find = async () => (await screen.findByText("Linked folders")).closest(".pc-setrow") as HTMLElement;
+  const off = await find();
+  expect((within(off).getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+  expect(within(off).queryByRole("group", { name: "When the linked folders are caught up" })).toBeNull();
+  expect(off.textContent).toMatch(/Only ever a fast-forward\./);
+  expect(off.textContent).not.toMatch(/Last caught up/);
+  fireEvent.click(within(off).getByRole("checkbox"));
+  await waitFor(() => expect(asked).toContain('POST /api/drive {"catchUp":true}'));
+  fireEvent.click(within(off).getByRole("button", { name: "Catch up now" }));
+  await waitFor(() => expect(asked).toContain("POST /api/repos/catch-up {}"));
+  unmount();
+
+  const on = page();
+  camp({ "/api/home": { ...on, drive: { ...on.drive, catchUp: true, catchUpAt: "03:30" }, catchUp: { at: "2026-11-13T09:30:00.000Z", by: "night", line: "Moved links/web forward (3 commits).",
+    folders: [{ link: "web", ok: true, said: ["Moved main forward 3 commits, to origin/main: links/web has the new files."] }, { link: "api", ok: true, said: ["main is up to date with origin/main."] }] } } });
+  render(<AutomaticPage S={S()} refresh={vi.fn()} onOpenSection={vi.fn()} />);
+  const row = await find();
+  expect(within(row).getByRole("group", { name: "When the linked folders are caught up" })).toBeTruthy();
+  expect(row.textContent).toMatch(/Last caught up .*2026.*, by the clock: Moved links\/web forward \(3 commits\)\./);
+  expect(row.textContent).toMatch(/links\/api: main is up to date with origin\/main\./);
+});
+
 test("Activity's Automatic work: what's on and what's off, read-only, with the way to its switches in Settings", async () => {
   const on = page();
   on.drive = { ...on.drive, night: true, nightFrom: "02:00", nightTo: "04:30", restart: true, restartAt: "04:00" };
@@ -180,7 +205,7 @@ test("Activity's Automatic work: what's on and what's off, read-only, with the w
   const { unmount } = render(<AutomaticSummary S={S({ triggers: [trigger, { ...trigger, name: "off", enabled: false }, { ...trigger, name: "issues", kind: "github-issue" }] })} onOpen={onOpen} />);
   const list = await screen.findByRole("list", { name: "Automatic work" });
   expect(within(list).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-    "Morning briefOn, at 08:00", "AI news in the briefOff", "Weekly retroOff", "Ticket debriefOff", "Night shiftOn, from 02:00 to 04:30", "Nightly restartOn, at 04:00", "Your pull requestsWatching",
+    "Morning briefOn, at 08:00", "AI news in the briefOff", "Weekly retroOff", "Ticket debriefOff", "Night shiftOn, from 02:00 to 04:30", "Nightly restartOn, at 04:00", "Linked folders caught upOff", "Your pull requestsWatching",
     "Feedback on a pull request starts workOn for 1 repository"]);
   expect(screen.queryByRole("checkbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open Settings, Automatic work" }));
@@ -195,5 +220,5 @@ test("Activity's Automatic work: what's on and what's off, read-only, with the w
   render(<AutomaticSummary S={S({ settings: { prWatch: false } })} onOpen={onOpen} />);
   const quiet = await screen.findByRole("list", { name: "Automatic work" });
   expect(within(quiet).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-    "Morning briefOff", "Weekly retroOff", "Ticket debriefOff", "Night shiftOff", "Nightly restartOff", "Your pull requestsNot watching", "Feedback on a pull request starts workOff"]);
+    "Morning briefOff", "Weekly retroOff", "Ticket debriefOff", "Night shiftOff", "Nightly restartOff", "Linked folders caught upOff", "Your pull requestsNot watching", "Feedback on a pull request starts workOff"]);
 });
