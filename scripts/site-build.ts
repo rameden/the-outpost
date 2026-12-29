@@ -38,8 +38,7 @@ export type PageId = keyof typeof PAGES;
 //   bytes        the built file, everything in it: the fonts (63,816 bytes), in the Tour every
 //                pack's marks, names and words (about 23,000), and each screenshot twice, light
 //                and dark. Set at about a tenth over what the pages were with their fonts when
-//                they were set (the Tour 125,600, the Promo page 92,000). The Tour is 64,000 under
-//                that until it carries its fonts (mayCarryFonts, below).
+//                they were set (the Tour 125,600, the Promo page 92,000).
 //   chapterWords, chapterStops, stopWords, bullets
 //                a chapter, and a stop in it: 60 to 90 words a stop, three bullets at most.
 // Over one: first take something out. A stop goes in when one comes out; a chapter that needs more
@@ -98,10 +97,10 @@ const pageScript = () => script ??= bundle({
 }).then((out) => out.outputFiles[0].text.trim());
 
 // The Tour may carry only what the policy an outpost serves it under lets it use (SPLASH_CSP), and
-// fonts written in as data are the one thing here that policy decides: as it stands (12/29/2026) its
-// font-src names Google's fonts for the old Tour and not data:, so a font in the page would be
-// refused. The Tour is built with its fonts from the day the policy says `font-src data:`, and until
-// then is set in the reader's own. The Promo page is only ever served by the site, and has them.
+// fonts written in as data are the one thing here that policy decides: its font-src says data:, so
+// the Tour carries its fonts (and still names Google's, for the old Tour). Were that taken out, a
+// font in the page would be refused, and the Tour is then built without and set in the reader's
+// own. The Promo page is only ever served by the site, and always has them.
 export const mayCarryFonts = (policy: string) => /(?:^|;)\s*font-src\s[^;]*\bdata:/.test(policy);
 
 // Both pages, built from what docs/site/ says (or from `content`, for a test) and never written.

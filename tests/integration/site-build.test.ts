@@ -221,19 +221,21 @@ test("the colours, the palettes and the fonts are the app's own", () => {
 
 test("the Tour is one file that the policy an outpost serves it under lets through whole", async () => {
   assert.deepEqual(refused(SPLASH_CSP, site.tour.html), []);
-  // The check sees what a policy refuses: the Promo page carries its fonts as data, which today's policy would not allow.
-  assert.equal(mayCarryFonts(SPLASH_CSP), false);
+  // The policy lets a page carry its fonts as data, so the Tour does, each face once, and asks nobody for one.
+  assert.equal(mayCarryFonts(SPLASH_CSP), true);
   assert.equal(mayCarryFonts(PARTS_CSP), true);
-  assert.deepEqual(refused(SPLASH_CSP, site.promo.html).map((r) => r.slice(0, 6)), FACES.map(() => "a font"));
+  assert.equal(site.tour.html.match(/@font-face/g)?.length, FACES.length);
+  assert.deepEqual(site.tour.problems, [], "and it is inside the Tour's budget with them");
   assert.deepEqual(refused(PARTS_CSP, site.promo.html), []);
-  assert.doesNotMatch(site.tour.html, /@font-face/, "so the Tour has none until the policy says font-src data:");
-  // From the day it does, the same build writes them in, and that policy lets the page through.
-  const allowing = SPLASH_CSP.replace("font-src ", "font-src data: ");
-  const tour = (await build(CONTENT, allowing)).tour;
-  assert.equal(tour.html.match(/@font-face/g)?.length, FACES.length);
-  assert.deepEqual(refused(allowing, tour.html), []);
-  assert.deepEqual(tour.problems, [], "and it is inside the Tour's budget with them");
-  assert.equal(refused(SPLASH_CSP, tour.html).length, FACES.length);
+  // The check sees what a policy refuses: under one whose font-src doesn't say data:, each of those fonts.
+  const without = SPLASH_CSP.replace(/font-src [^;]*/, "font-src https://fonts.gstatic.com");
+  assert.equal(mayCarryFonts(without), false);
+  assert.deepEqual(refused(without, site.tour.html).map((r) => r.slice(0, 6)), FACES.map(() => "a font"));
+  // And the build goes by the policy: under that one the Tour is built without them, and passes.
+  const bare = (await build(CONTENT, without)).tour;
+  assert.doesNotMatch(bare.html, /@font-face/);
+  assert.deepEqual(refused(without, bare.html), []);
+  assert.deepEqual(bare.problems, []);
   // Things the check would catch.
   assert.equal(refused(SPLASH_CSP, '<script src="https://example.com/a.js"></script><img src="shots/a.webp"><iframe src="x"></iframe><form></form><script>fetch("/api/state")</script>').length, 5);
 });
