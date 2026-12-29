@@ -13,6 +13,8 @@
 //   iss: "omit" | "<some issuer>"   leave `iss` off the way back, or name someone else
 //   accessSize: n     how long an access token is
 //   metaIssuer: "<url>"   the issuer its metadata names, when it isn't its own address
+//   okFalse: true     /token answers the way Slack's does: a refusal is a 200 with { ok: false, error }
+//                     in Slack's own names, a token comes with ok: true, and the secret goes in the form
 // as.granted is a Map of each access token to the scopes it was granted (give it to startHttpMcp's oauth too).
 //   clients: { id: secret }   clients registered in advance (a secret of "" is a public client)
 import { createServer } from "node:http";
@@ -30,6 +32,9 @@ export async function startOAuth(given = {}) {
   const make = (n = 32) => randomBytes(n).toString("base64url");
   const access = (scope) => { const t = make(Math.ceil(options.accessSize * 0.75)).slice(0, options.accessSize); valid.add(t); if (scope) granted.set(t, scope); return t; };
   const json = (res, status, body) => res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
+  // /token saying no: as OAuth has it, or (okFalse) as Slack does, under Slack's name for it.
+  const refuse = (res, status, error, slack) => (options.okFalse ? json(res, 200, { ok: false, error: slack }) : json(res, status, { error }));
+  const token = (res, body) => json(res, 200, options.okFalse ? { ok: true, ...body } : body);
   const clientOf = (id) => clients.get(id) ?? (id in options.clients ? { secret: options.clients[id], redirect_uris: null } : undefined);
   // The client a request to /token or /revoke is from, by Basic or by the form: null when it's wrong.
   const from = (req, form) => {
@@ -54,7 +59,7 @@ export async function startOAuth(given = {}) {
           ...(options.register ? { registration_endpoint: `${issuer}/register` } : {}),
           ...(options.revoke ? { revocation_endpoint: `${issuer}/revoke` } : {}),
           response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"],
-          token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
+          token_endpoint_auth_methods_supported: options.okFalse ? ["client_secret_post"] : ["none", "client_secret_basic", "client_secret_post"],
           authorization_response_iss_parameter_supported: !!options.sendsIss,
         });
       }
@@ -83,25 +88,25 @@ export async function startOAuth(given = {}) {
         const form = new URLSearchParams(body);
         seen.token.push({ ...Object.fromEntries(form), authorization: req.headers.authorization });
         const id = from(req, form);
-        if (!id) return json(res, 401, { error: "invalid_client" });
+        if (!id) return refuse(res, 401, "invalid_client", "bad_client_secret");
         if (form.get("grant_type") === "authorization_code") {
           const c = codes.get(form.get("code"));
           codes.delete(form.get("code")); // once only
           const proved = c && createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url") === c.challenge;
-          if (!c || !proved || c.client_id !== id || c.redirect_uri !== form.get("redirect_uri")) return json(res, 400, { error: "invalid_grant" });
+          if (!c || !proved || c.client_id !== id || c.redirect_uri !== form.get("redirect_uri")) return refuse(res, 400, "invalid_grant", "invalid_code");
           const again = make();
           refresh.set(again, { client_id: id, scope: c.scope });
-          return json(res, 200, { access_token: access(c.scope), token_type: "Bearer", expires_in: 3600, refresh_token: again, ...(c.scope ? { scope: c.scope } : {}) });
+          return token(res, { access_token: access(c.scope), token_type: "Bearer", expires_in: 3600, refresh_token: again, ...(c.scope ? { scope: c.scope } : {}) });
         }
         if (form.get("grant_type") === "refresh_token") {
           const r = refresh.get(form.get("refresh_token"));
-          if (!r || r.client_id !== id) return json(res, 400, { error: "invalid_grant" });
+          if (!r || r.client_id !== id) return refuse(res, 400, "invalid_grant", "invalid_refresh_token");
           refresh.delete(form.get("refresh_token"));
           const again = make();
           refresh.set(again, r);
-          return json(res, 200, { access_token: access(r.scope), token_type: "Bearer", expires_in: 3600, refresh_token: again, ...(r.scope ? { scope: r.scope } : {}) });
+          return token(res, { access_token: access(r.scope), token_type: "Bearer", expires_in: 3600, refresh_token: again, ...(r.scope ? { scope: r.scope } : {}) });
         }
-        return json(res, 400, { error: "unsupported_grant_type" });
+        return refuse(res, 400, "unsupported_grant_type", "invalid_grant_type");
       }
       if (at.pathname === "/revoke" && req.method === "POST" && options.revoke) {
         const form = new URLSearchParams(body);

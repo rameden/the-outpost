@@ -33,6 +33,9 @@
 //    guarded fetch (mcpfetch.service.ts), so they can't be pointed at a private address either.
 //    The authorization server is often another site: the server's own "headers" (an API key) are
 //    sent to the server's origin only, and never on a sign-in request (serverFetch).
+//  - An authorization server may refuse a token request with a 200 (Slack's does: { ok: false,
+//    error }), which the SDK takes for a token answer with no token in it. Such an answer is
+//    handed on as the refusal OAuth has it be (refusalsRead), so what was said is what you read.
 
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -312,6 +315,45 @@ function sameIssuer(a: unknown, b: unknown): boolean {
   return norm(a) === norm(b);
 }
 
+// ---------- A refusal that comes as a 200 ----------
+// OAuth has a refused token request answered 400 with { error }. Slack's token endpoint, like the
+// rest of its Web API, answers 200 with { ok: false, error: "invalid_code" }; the SDK reads any 200
+// as a token answer and reports what's missing from it, which says nothing of why. Here such an
+// answer to one of a sign-in's requests becomes the 400 it stands for, under the error's own name
+// and in words where the name is one of these.
+// A sign-in that has gone (GONE) is OAuth's invalid_grant, so the SDK drops the tokens and the
+// server asks to be signed in to again, as with any other. Everything else is handed on as an
+// error the SDK only reports: it tries nothing again, and lets go of nothing kept.
+const GONE = new Set(["invalid_refresh_token", "token_revoked", "token_expired"]);
+const REFUSALS: Record<string, string> = {
+  bad_client_secret: "the client secret in camp/mcp.json isn't this client's",
+  invalid_client_id: "the client id in camp/mcp.json isn't one it knows",
+  bad_redirect_uri: "the address the browser came back to isn't one this client is allowed (its redirect URLs)",
+  invalid_code: "the code had run out, or was used already",
+  invalid_code_verifier: "the code wasn't for this sign-in",
+  invalid_refresh_token: "the sign-in has run out",
+  token_revoked: "the sign-in was taken away",
+  token_expired: "the sign-in has run out",
+};
+export function refusalsRead(base: FetchLike, signIn: (url: URL) => boolean = () => true): FetchLike {
+  return async (input, init) => {
+    const res = await base(input, init);
+    if (res.status !== 200 || String(init?.method ?? "GET").toUpperCase() !== "POST") return res;
+    if (!/\bjson\b/i.test(res.headers.get("content-type") ?? "")) return res;
+    let url: URL;
+    try { url = new URL(String(input)); } catch { return res; }
+    if (!signIn(url)) return res;
+    const body = await res.clone().json().catch(() => null) as { ok?: unknown; error?: unknown; access_token?: unknown } | null;
+    if (!body || typeof body !== "object" || body.ok !== false || typeof body.error !== "string" || body.access_token !== undefined) return res;
+    const name = said(body.error, 60).replace(/[^\w.-]+/g, "_") || "unknown";
+    const words = REFUSALS[name];
+    return new Response(JSON.stringify({
+      error: GONE.has(name) ? "invalid_grant" : "server_error",
+      error_description: words ? `${words} (the authorization server said ${name})` : `the authorization server said ${name}`,
+    }), { status: 400, headers: { "content-type": "application/json" } });
+  };
+}
+
 // ---------- For a connection (mcp.service.ts) ----------
 // Is this one of the requests a sign-in makes (discovery, registration, tokens, revocation)?
 function signInRequest(name: string, home: string, url: URL): boolean {
@@ -330,7 +372,8 @@ function signInRequest(name: string, home: string, url: URL): boolean {
 // token it was given wins over a header written by hand).
 export function authFor(name: string, cfg: AuthConfig, home: URL): { provider: OAuthClientProvider; fetch: (headers: Record<string, string>) => FetchLike } {
   const provider = new SignIn(name, cfg, home.href, "run", redirectFor(undefined, CALLBACK_PATH));
-  return { provider, fetch: (headers) => scopeWatch(serverFetch(guardedFetch(home), name, home, headers), name, home) };
+  const base = refusalsRead(guardedFetch(home), (url) => signInRequest(name, home.href, url));
+  return { provider, fetch: (headers) => scopeWatch(serverFetch(base, name, home, headers), name, home) };
 }
 
 // The scope a 403's WWW-Authenticate asks for, when its error is insufficient_scope ("" when it
@@ -458,7 +501,7 @@ export async function finishSignIn(params: URLSearchParams): Promise<{ name: str
   provider.requested = p.requested;
   let result: string;
   try {
-    result = await auth(provider, { serverUrl: at.url, authorizationCode: code, fetchFn: guardedFetch(at.url) });
+    result = await auth(provider, { serverUrl: at.url, authorizationCode: code, fetchFn: refusalsRead(guardedFetch(at.url)) });
   } catch (e) { throw because(e); }
   if (result !== "AUTHORIZED") throw new McpAuthError("The authorization server didn't give a token for that code.", 502);
   return { name: p.name };
