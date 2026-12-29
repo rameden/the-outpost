@@ -64,11 +64,19 @@ export type ProjectDetails = { name?: unknown; description?: unknown; links?: un
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
 const MAX_CONNECTORS = 50, MAX_CONNECTOR_NAME = 100;
-type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string; done?: string | false; doneBy?: DoneBy }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from; done: when it was marked done (false: you took the mark off, so its ticket closing doesn't put it back); doneBy: who marked it
+type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string; done?: string | false; doneBy?: DoneBy; slack?: SlackLinked[] }; // titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from; done: when it was marked done (false: you took the mark off, so its ticket closing doesn't put it back); doneBy: who marked it; slack: its linked Slack threads (an empty list: looked for once, or all unlinked)
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta>; defaultProject?: string }; // defaultProject: where a chat from Today starts, unless you pick another
 // (heldFor: the confidential projects you've deleted, by id. What was learned in one stays in the notes kept
 // across projects, so they're held as if it were still here: webaccess.service.ts, strictestWith.)
 type Kept = Saved & { heldFor?: string[] };
+
+// A Slack thread linked to a conversation (slackthreads.service.ts), by the channel's id and the ts
+// of the message it hangs from. name: the channel's. title: that message's first line, in plain
+// words. readTo: the ts of the newest message of it that has gone to the crew (none: linked only,
+// nothing of it read to them). linked: when. gateway: it's the thread the conversation began in,
+// through the gateway (gateway.service.ts), found there and not linked by you.
+export type SlackLinked = { channel: string; ts: string; name?: string; permalink?: string; title?: string; readTo?: string; linked: string; gateway?: true };
+export const MAX_SLACK_LINKS = 20;
 
 // Who marked a conversation done: you, or its ticket closing (donechats.service.ts).
 export type DoneBy = "you" | "ticket";
@@ -95,6 +103,7 @@ export type Conversation = {
   // in, the model it ran on, and that model's window (none: not a model whose window is known).
   context?: { tokens: number; model: string; window?: number };
   via?: string;          // the chat app it was started from ("slack": a Slack thread, gateway.service.ts), if not the page or terminal
+  slack?: SlackLinked[]; // the Slack threads linked to it (slackthreads.service.ts), in the order they were linked
   links?: string[];      // linked folders attached to it along the way, beyond its project's own
   without?: string[];    // folders it's without: left out when it started, or taken out since (the crew sees nothing of them here)
   // The worktrees its latest run worked in, by linked folder. base: the commit the work started from. created: the camp made it.
@@ -278,6 +287,7 @@ export function history(): History {
       created: first.time, updated: last.time, agent: own.agent, direct: own.direct, ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}), ...(own.model ? { model: own.model } : {}),
       expeditions: [...expeditions], status: last.status,
       ...copyFolders(inPlay), ...(meta.via ? { via: meta.via } : {}), ...(context ? { context } : {}), ...(done ? { done } : {}),
+      ...(slackOf(meta).length ? { slack: slackOf(meta) } : {}),
     });
   }
   conversations.sort((a, b) => b.updated.localeCompare(a.updated));
@@ -300,6 +310,62 @@ function setMeta(thread: string, patch: Meta) {
 export function markConversationVia(thread: string, via: string) {
   return changingFile(CONVERSATIONS_PATH, () => {
     if (load().meta[thread]?.via !== via) setMeta(thread, { via });
+  });
+}
+
+
+// ---------- Its linked Slack threads ----------
+// Kept here with the rest of what you change about a conversation; what links one, and when, is
+// slackthreads.service.ts. The file can be edited by hand, so only what reads as a link counts.
+const isLinked = (l: any): l is SlackLinked => !!l && typeof l === "object" && typeof l.channel === "string" && typeof l.ts === "string" && typeof l.linked === "string";
+const slackOf = (meta: Meta | undefined): SlackLinked[] => (Array.isArray(meta?.slack) ? meta!.slack!.filter(isLinked) : []);
+const newer = (a: string | undefined, b: string | undefined) => (a === undefined ? b : b === undefined ? a : Number(b) > Number(a) ? b : a);
+// looked: whether its links have ever been set (a conversation that began in Slack has its own
+// thread looked up once). via: the chat app it came from.
+export function slackLinks(thread: string): { threads: SlackLinked[]; looked: boolean; via?: string } {
+  const meta = load().meta[thread];
+  return { threads: meta?.removed ? [] : slackOf(meta), looked: Array.isArray(meta?.slack), ...(meta?.via ? { via: meta.via } : {}) };
+}
+// Link a thread, once: linking it again fills in what wasn't known (its channel's name, its
+// address, its title) and moves readTo on, never back. Undefined when the conversation has as
+// many as it may (MAX_SLACK_LINKS) and this would be one more.
+export function linkSlack(thread: string, link: Omit<SlackLinked, "linked">, now = new Date()): SlackLinked | undefined {
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load(), meta = s.meta[thread] ?? {};
+    if (meta.removed) return undefined;
+    const had = slackOf(meta), at = had.findIndex((l) => l.channel === link.channel && l.ts === link.ts);
+    if (at < 0 && had.length >= MAX_SLACK_LINKS) return undefined;
+    const was = at < 0 ? undefined : had[at];
+    const readTo = newer(was?.readTo, link.readTo);
+    const one: SlackLinked = {
+      channel: link.channel, ts: link.ts,
+      ...(link.name || was?.name ? { name: link.name || was!.name } : {}), ...(was?.permalink || link.permalink ? { permalink: was?.permalink || link.permalink } : {}),
+      ...(was?.title || link.title ? { title: was?.title || link.title } : {}), ...(readTo ? { readTo } : {}),
+      linked: was?.linked ?? now.toISOString(), ...((was ? was.gateway : link.gateway) ? { gateway: true as const } : {}),
+    };
+    if (was && JSON.stringify(was) === JSON.stringify(one)) return was;
+    s.meta[thread] = { ...meta, slack: at < 0 ? [...had, one] : had.map((l, i) => (i === at ? one : l)) };
+    save(s);
+    return one;
+  });
+}
+// Take a link off. The list stays, empty if need be: its own thread isn't looked up again.
+export function unlinkSlack(thread: string, channel: string, ts: string): boolean {
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load(), meta = s.meta[thread], had = slackOf(meta);
+    if (!meta || !had.some((l) => l.channel === channel && l.ts === ts)) return false;
+    s.meta[thread] = { ...meta, slack: had.filter((l) => !(l.channel === channel && l.ts === ts)) };
+    save(s);
+    return true;
+  });
+}
+// Looked for, and it has none (a conversation that began in a direct message with the app).
+export function slackLooked(thread: string) {
+  return changingFile(CONVERSATIONS_PATH, () => {
+    const s = load();
+    if (Array.isArray(s.meta[thread]?.slack) || s.meta[thread]?.removed) return;
+    s.meta[thread] = { ...(s.meta[thread] ?? {}), slack: [] };
+    save(s);
   });
 }
 
@@ -477,7 +543,8 @@ export function awaitingTicket(): Pick<Conversation, "id" | "jira" | "linear" | 
     .map(({ id, jira, linear, ticket }) => ({ id, ...(jira ? { jira } : {}), ...(linear ? { linear } : {}), ...(ticket ? { ticket } : {}) }));
 }
 export const hasTitle = (thread: string) => !!load().meta[thread]?.titled;
-export const removeConversation = (thread: string) => setMeta(thread, { removed: true });
+// (Its linked Slack threads go with it: nothing is checked or brought in for one that's off the list.)
+export const removeConversation = (thread: string) => setMeta(thread, { removed: true, slack: undefined });
 // Moved to another outpost (handover.service.ts): gone from this one's history, with where it went.
 export function markMoved(thread: string, to: string) {
   return changingFile(CONVERSATIONS_PATH, () => {

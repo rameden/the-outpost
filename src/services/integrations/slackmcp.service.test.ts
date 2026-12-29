@@ -105,6 +105,29 @@ test("a message nobody replied to, read as a thread: the one row, no replies, an
   assert.deepEqual([long.rows.length, long.replies], [61, 140]);
 });
 
+test("a thread asked for with `oldest`: the message it hangs from still comes first, then only the replies after it, and the count is the thread's", () => {
+  const got = S.parseThread(body(F.THREAD_SINCE).body)!;
+  assert.deepEqual([got.rows.map((m) => m.ts), got.replies, got.rows[0].replies], [[F.THREAD_TS, "1773516062.237219"], 4, 4]);
+  assert.equal(body(F.THREAD_SINCE).next, undefined);
+  // With nothing after it: the one row, and the thread's count from that message's own last line.
+  const none = S.parseThread(body(F.threadSince("1773516062.237219")).body)!;
+  assert.deepEqual([none.rows.map((m) => m.ts), none.replies], [[F.THREAD_TS], 4]);
+  // The stand-in's own answers are in the layout that was seen.
+  assert.deepEqual(F.threadSince("1773509646.833009"), F.THREAD_SINCE);
+});
+
+test("the workspace's address is learned from a message's link, not from the app's, and a message's address is written from it", () => {
+  S.forgetWorkspace();
+  assert.equal(S.slackPermalink("C01HARB0UR", F.THREAD_TS), undefined);
+  S.learnWorkspace("https://app.slack.com/client/T01QUAY0000/C01HARB0UR");
+  S.learnWorkspace("https://example.com/archives/C01HARB0UR/p1773504415791319");
+  assert.equal(S.slackPermalink("C01HARB0UR", F.THREAD_TS), undefined);
+  S.learnWorkspace("https://quay.slack.com/archives/C01HARB0UR/p1773504415791319");
+  assert.equal(S.slackPermalink("C01HARB0UR", F.THREAD_TS), "https://quay.slack.com/archives/C01HARB0UR/p1773504415791319");
+  assert.equal(S.slackPermalink("C01HARB0UR", "1773516062.237219", F.THREAD_TS), "https://quay.slack.com/archives/C01HARB0UR/p1773516062237219?thread_ts=1773504415.791319&cid=C01HARB0UR");
+  S.forgetWorkspace();
+});
+
 test("a search: each result with its channel, its link and the thread it's in, the messages round it left out", () => {
   assert.deepEqual(S.parseSearch(body(F.SEARCH_DETAILED).body), { rows: [
     {

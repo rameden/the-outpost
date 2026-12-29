@@ -32,7 +32,7 @@ import { escapeMarkup as esc } from "../../utils/text.js";
 import { emit } from "../run/events.service.js";
 import { secretBackend, secretPlace } from "../outposts/secrets.service.js";
 import { secretGroup } from "./secretgroup.service.js";
-import { Gateway, fileStore, type Host, type Inbound, type Place, type Rules, type ThreadStore } from "./gateway.service.js";
+import { Gateway, fileStore, placeOf, type Host, type Inbound, type Place, type Rules, type ThreadStore } from "./gateway.service.js";
 import { campFile } from "../../config/paths.js";
 import { retryAfterMs } from "../../utils/retryafter.js";
 
@@ -374,6 +374,12 @@ const rulesNow = (): Rules => { const s = saved(); return { users: s.users ?? []
 export function startSlackGateway(h: Host, d: SlackDeps = { fetch, WebSocket: WebSocket as unknown as SlackDeps["WebSocket"] }, s: ThreadStore = fileStore()) {
   host = h; deps = d; store = s;
   applySlack();
+}
+// The Slack thread a conversation began in through the gateway, if it did: the last one set, when
+// more than one is on record. Read from the gateway's own store (the file, when it isn't running).
+export function slackPlaceOf(conversation: string): Place | undefined {
+  const keys = (store ?? fileStore()).threadsOf(conversation).map(placeOf).filter((k) => k?.provider === "slack");
+  return keys.at(-1)?.place;
 }
 export function stopSlackGateway() {
   current?.socket.close();

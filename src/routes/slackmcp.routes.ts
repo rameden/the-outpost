@@ -9,12 +9,18 @@
 // POST /api/slack/attach is a thread referenced in a message, read as the message is sent
 // (slackattach.service.ts) and saved with that message's uploads, as a connector's resource is.
 //
+// A conversation's linked Slack threads (slackthreads.service.ts): GET /api/slack/linked lists
+// them, POST /api/slack/link and /unlink change them, and GET /api/slack/new asks Slack what has
+// been said in one since it was last read to the crew.
+//
 // POST /api/slack is not one of these: that's the gateway's settings (connectors.routes.ts).
 
 import type http from "node:http";
 import { channelMessages, findChannels, myChannels, search, slackStatus, thread, type NotNow } from "../services/integrations/slackmcp.service.js";
 import { heldFrom, threadText } from "../services/integrations/slackattach.service.js";
+import { attached, fresh, link, linkedIn, unlink } from "../services/integrations/slackthreads.service.js";
 import { saveUpload } from "../services/run/attachments.service.js";
+import { turnOf } from "../stores/threads.store.js";
 import { isSlackChannel, isSlackTs } from "../shared/slacklinks.js";
 import { optionalText, sent, text } from "../utils/body.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
@@ -37,6 +43,10 @@ const channelOf = (url: URL, name: string, needed = true) => {
   if (id === undefined && !needed) return undefined;
   if (!isSlackChannel(id)) throw refuse(400, `"${name}" isn't a Slack channel's id`);
   return id;
+};
+const tsOf = (ts: string | undefined) => {
+  if (!isSlackTs(ts)) throw refuse(400, `"ts" isn't a Slack message's ts`);
+  return ts;
 };
 const fails = { fails: fixableOr(502) };
 
@@ -61,8 +71,7 @@ export const slackmcpRoutes: Route[] = [
 
   // A thread (?channel=&ts=, the ts of the message it hangs from): that message, then its replies.
   get("/api/slack/thread", async ({ res, url }) => {
-    const channel = channelOf(url, "channel")!, ts = word(url, "ts");
-    if (!isSlackTs(ts)) throw refuse(400, `"ts" isn't a Slack message's ts`);
+    const channel = channelOf(url, "channel")!, ts = tsOf(word(url, "ts"));
     return answer(res, await thread(channel, ts, { cursor: word(url, "cursor"), signal: untilGone(res) }));
   }, fails),
 
@@ -70,14 +79,38 @@ export const slackmcpRoutes: Route[] = [
   // project?, batch? }): its text, fenced, as a file with that message's uploads. cut: it didn't
   // all fit; left: how many replies were left out. A project that doesn't use Slack's server is a
   // 403 saying so; no server, or one that wants signing in to, a 400.
-  post("/api/slack/attach", { channel: text, ts: text, permalink: optionalText, project: optionalText, batch: sent }, async ({ res, body }) => {
+  // since (a ts): only the replies after it, under the first line of the message the thread hangs
+  // from: a linked thread's new replies, brought in. Once the message that carries the file is
+  // sent, the thread is linked to its conversation as read that far (slackthreads.service.ts).
+  post("/api/slack/attach", { channel: text, ts: text, permalink: optionalText, project: optionalText, batch: sent, since: optionalText }, async ({ res, body }) => {
     const project = body.project || undefined, held = heldFrom(project);
     if (held) throw refuse(403, held);
-    const got = await threadText({ channel: body.channel, ts: body.ts, permalink: body.permalink, project }, { signal: untilGone(res) });
+    const got = await threadText({ channel: body.channel, ts: body.ts, permalink: body.permalink, project, since: body.since || undefined }, { signal: untilGone(res) });
     if ("not" in got) return answer(res, got);
     const saved = saveUpload({ name: `slack-${got.name}-${body.ts}.md`, data: Buffer.from(got.text).toString("base64"), batch: typeof body.batch === "string" ? body.batch : undefined });
+    attached(saved.path, { channel: body.channel, ts: body.ts, ...(got.name !== body.channel ? { name: got.name } : {}), ...(got.permalink ? { permalink: got.permalink } : {}), ...(got.title ? { title: got.title } : {}), ...(got.readTo ? { readTo: got.readTo } : {}) });
     return send(res, 200, { ...saved, replies: got.replies, left: got.left, cut: got.cut });
   }, fails),
+
+  // A conversation's linked threads (?conversation=): { threads: [{ channel, ts, name?, permalink?,
+  // title?, readTo?, linked, gateway? }], held? }. held: why nothing of Slack's is linked, looked
+  // at or brought in under its project. It asks Slack nothing.
+  get("/api/slack/linked", ({ res, url }) => send(res, 200, linkedIn(word(url, "conversation") ?? "")), fails),
+
+  // Link a thread to a conversation without reading it ({ conversation, or replyTo: a run of it;
+  // channel, ts, permalink?, name?, text?: the message it hangs from, for its title }) → { threads }.
+  post("/api/slack/link", { conversation: optionalText, replyTo: optionalText, channel: text, ts: text, permalink: optionalText, name: optionalText, text: optionalText }, ({ res, body }) =>
+    send(res, 200, link(body.conversation || turnOf(body.replyTo)?.thread || "", body)), fails),
+
+  // Take a link off ({ conversation, channel, ts }) → { threads }. It works whatever the project.
+  post("/api/slack/unlink", { conversation: text, channel: text, ts: text }, ({ res, body }) =>
+    send(res, 200, unlink(body.conversation, { channel: body.channel, ts: body.ts })), fails),
+
+  // What has been said in a linked thread since it was last read to the crew (?conversation=
+  // &channel=&ts=): { new, more?, at }, or { replies, at } for one linked only. One call to Slack,
+  // answered from memory when it was asked in the last five minutes, unless ?now=1 (you asked).
+  get("/api/slack/new", async ({ res, url }) =>
+    answer(res, await fresh(word(url, "conversation") ?? "", { channel: channelOf(url, "channel")!, ts: tsOf(word(url, "ts")) }, { now: word(url, "now") === "1", signal: untilGone(res) })), fails),
 
   // Messages by their words (?q=, Slack's own modifiers allowed: from:, before:…), in one channel
   // with ?channel=.

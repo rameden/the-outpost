@@ -10,11 +10,11 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { enterSandbox, REPO } from "../helpers/sandbox.ts";
 import { GATE, startRouteServer } from "../helpers/route-server.ts";
-import { LONE_TS, LONG_TS, slackStandIn, UNKNOWN_LAYOUT } from "../../src/services/integrations/slackmcp.fixtures.ts";
+import { LONE_TS, LONG_TS, slackStandIn, THREAD_TS, UNKNOWN_LAYOUT } from "../../src/services/integrations/slackmcp.fixtures.ts";
 
 const { startHttpMcp } = await import(pathToFileURL(join(REPO, "tests/fixtures/http-mcp-server.mjs")).href);
 const slack = await startHttpMcp({ bare: true });
-slackStandIn(slack);
+const later = slackStandIn(slack); // replies written in the harbour thread since
 after(() => slack.close());
 const calls = () => (slack.seen.calls as { name: string; args: any }[]).map((c) => c.name);
 
@@ -132,6 +132,72 @@ test("a confidential project that doesn't use Slack's server: the status says wh
   const refused = await s.post("/api/slack/attach", { channel: "C01HARB0UR", ts: LONE_TS, project });
   assert.equal(refused.status, 403, refused.text);
   assert.match(refused.json.error, /nothing from Slack goes into a message here/);
+  assert.equal(calls().length, before);
+});
+
+// A message sent the way the page sends one: the thread attached first, then the send that carries its file.
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+const linked = async (conversation: string) => {
+  for (let i = 0; i < 100; i++) { const r = await s.get(`/api/slack/linked?conversation=${conversation}`); if (r.status !== 404) return r; await sleep(50); } // (its first run is on record a moment after the send)
+  throw new Error(`${conversation} never showed up`);
+};
+const OREN = "1773516062.237219"; // the harbour thread's newest reply
+const inHistory = async (conversation: string) => (await s.get("/api/state")).json.history.conversations.find((c: any) => c.id === conversation);
+
+test("a message sent with a thread links it to the conversation the send made; what's new is asked once in five minutes; its new replies are brought in and readTo moves on", async () => {
+  const file = await s.post("/api/slack/attach", { channel: "C01HARB0UR", ts: THREAD_TS });
+  assert.equal(file.status, 200, file.text);
+  const sent = await s.post("/api/send", { text: "@quartermaster what did they decide about the tide tables?", attachments: [{ kind: "file", name: file.json.name, path: file.json.path }] });
+  assert.equal(sent.status, 200, sent.text);
+  const conversation = sent.json.thread;
+  const got = await linked(conversation);
+  assert.deepEqual(got.json.threads.map((l: any) => [l.channel, l.ts, l.name, l.readTo, l.title, l.permalink]),
+    [["C01HARB0UR", THREAD_TS, "harbour", OREN, "Do we still print the tide tables for the ferry office? Asking before I order p…", "https://quay.slack.com/archives/C01HARB0UR/p1773504415791319"]], "(its address from the workspace an earlier link taught)");
+  assert.deepEqual((await inHistory(conversation)).slack.map((l: any) => l.readTo), [OREN]);
+  // Nothing new yet: one call, then answered from memory.
+  const before = calls().length;
+  const at = `conversation=${conversation}&channel=C01HARB0UR&ts=${THREAD_TS}`;
+  const none = await s.get(`/api/slack/new?${at}`);
+  assert.deepEqual([none.status, none.json.new, slack.seen.calls.at(-1).args.oldest], [200, 0, OREN]);
+  later.push({ ts: "1773520000.000100", from: "Milo Trent <milo.trent@quay.example> (U02M1L0TRNT)", time: "2026-03-14 15:26:40 EST", said: ["Printed one. It is on the board by the slip."] });
+  assert.equal((await s.get(`/api/slack/new?${at}`)).json.new, 0);
+  assert.equal(calls().length, before + 1);
+  assert.equal((await s.get(`/api/slack/new?${at}&now=1`)).json.new, 1);
+  // Brought in: only what came after, and the send moves readTo on.
+  const since = await s.post("/api/slack/attach", { channel: "C01HARB0UR", ts: THREAD_TS, since: OREN });
+  assert.deepEqual([since.status, since.json.replies, since.json.cut], [200, 1, false]);
+  const text = readFileSync(join(camp, since.json.path), "utf8");
+  assert.match(text, /^1 reply since Mar 14, 2026, [^\n]* in a Slack thread in #harbour, read when the message was sent\./);
+  assert.ok(text.includes("Printed one.") && !text.includes("It comes up a lot."), text);
+  for (let i = 0; i < 200 && (await s.get("/api/state")).json.running?.length; i++) await sleep(50); // (a reply goes once its run has ended)
+  const run = (await inHistory(conversation)).expeditions.at(-1);
+  const reply = await s.post("/api/send", { text: "and now?", replyTo: run, attachments: [{ kind: "file", name: since.json.name, path: since.json.path }] });
+  assert.equal(reply.status, 200, reply.text);
+  assert.deepEqual([reply.json.thread, (await linked(conversation)).json.threads.map((l: any) => l.readTo)], [conversation, ["1773520000.000100"]]);
+  assert.equal((await s.get(`/api/slack/new?${at}`)).json.new, 0, "asked afresh, from where it has now been read to");
+  // Link from the panel, by a run of the conversation; then unlink.
+  const more = await s.post("/api/slack/link", { replyTo: run, channel: "C02LAMPR00M", ts: LONE_TS, name: "lamp-room", text: "The rota is up" });
+  assert.deepEqual([more.status, more.json.threads.map((l: any) => [l.name, l.title, l.readTo])], [200, [["harbour", "Do we still print the tide tables for the ferry office? Asking before I order p…", "1773520000.000100"], ["lamp-room", "The rota is up", undefined]]]);
+  const fewer = await s.post("/api/slack/unlink", { conversation, channel: "C01HARB0UR", ts: THREAD_TS });
+  assert.deepEqual(fewer.json.threads.map((l: any) => l.name), ["lamp-room"]);
+  later.length = 0;
+});
+
+test("a conversation not started yet: a thread sent to be linked alone is linked by its first message", async () => {
+  const sent = await s.post("/api/send", { text: "@quartermaster keep an eye on the rota thread", slack: [{ channel: "C02LAMPR00M", ts: LONE_TS, name: "lamp-room", text: "The rota is up" }] });
+  assert.equal(sent.status, 200, sent.text);
+  assert.deepEqual((await linked(sent.json.thread)).json.threads.map((l: any) => [l.channel, l.title, l.readTo]), [["C02LAMPR00M", "The rota is up", undefined]]);
+});
+
+test("the linked-thread routes are behind the key, refuse what isn't a thread or a conversation, and none of that asks Slack", async () => {
+  const before = calls().length;
+  for (const path of ["/api/slack/linked?conversation=x", `/api/slack/new?conversation=x&channel=C01HARB0UR&ts=${THREAD_TS}`]) assert.deepEqual([(await s.get(path, null)).status, (await s.get(path, null)).json], [401, GATE], path);
+  for (const path of ["/api/slack/link", "/api/slack/unlink"]) assert.equal((await s.post(path, { conversation: "x", channel: "C01HARB0UR", ts: THREAD_TS }, null)).status, 401, path);
+  assert.equal((await s.get("/api/slack/linked?conversation=no-such-one")).status, 404);
+  assert.equal((await s.get(`/api/slack/new?conversation=no-such-one&channel=C01HARB0UR&ts=${THREAD_TS}`)).status, 404);
+  assert.equal((await s.get("/api/slack/new?conversation=x&channel=general&ts=1")).status, 400);
+  assert.equal((await s.post("/api/slack/link", { conversation: "no-such-one", channel: "C01HARB0UR", ts: THREAD_TS })).status, 404);
+  assert.equal((await s.post("/api/slack/attach", { channel: "C01HARB0UR", ts: THREAD_TS, since: "yesterday" })).status, 400);
   assert.equal(calls().length, before);
 });
 
