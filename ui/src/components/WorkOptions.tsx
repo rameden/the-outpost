@@ -1,12 +1,16 @@
-import { useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import type { RepoInfo } from "../types/camp.ts";
 import { cx } from "../utils/format.ts";
 import { LEFT_OUT, USED, branchOf, isNewWork, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Button, Icon, LinkButton, WorkCard, WorkChoices, WorkPick } from "../parts/parts.tsx";
-import { BranchPicker } from "./BranchPicker.tsx";
+import { lazyView } from "../services/build.service.ts";
+import { ZoneBoundary } from "./ErrorBoundary.tsx";
 import { WorktreePicker } from "./WorktreePicker.tsx";
 
 import { w } from "../utils/words.ts";
+// The branch picker is behind a branch's name in this panel, which the first screen doesn't show: it's
+// fetched as the panel opens, so it's here by the time the name is pressed.
+export const BranchPicker = lazyView(() => import("./BranchPicker.tsx").then((m) => ({ default: m.BranchPicker })));
 // The + menu's "Where to work" panel: a card for each folder. Each card answers two questions, in
 // order: is the folder used at all (the switch), and if it's a git repository, where in it the crew
 // works (your checkout, or a worktree: a new one or one that exists). Switching your checkout's branch is an
@@ -28,6 +32,7 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
 }) {
   // For each repository, what's unfolded under its choices: the branch box, or the worktree box.
   const [unfolded, setUnfolded] = useState<Record<string, "branch" | "worktrees" | undefined>>({});
+  useEffect(() => { if (onBranch) void BranchPicker.preload(); }, [onBranch]);
   const unfold = (link: string, what: "branch" | "worktrees") => setUnfolded((u) => ({ ...u, [link]: u[link] === what ? undefined : what }));
   // Where a folder worked before it was switched off, so switching it back on puts it there again.
   const before = useRef<Record<string, string>>({});
@@ -76,7 +81,7 @@ export function WorkOptions({ repos, choice, locked, onPick, onBranch, canLeaveO
               <span>{r.branch}</span><Icon name={open === "branch" ? "chevronUp" : "chevron"} />
             </Button>
           ) : <span className="work-val mono">{r.branch}</span>;
-          const picker = open === "branch" && onBranch && <BranchPicker r={r} onBranch={onBranch} onClose={() => unfold(r.link, "branch")} />;
+          const picker = open === "branch" && onBranch && <ZoneBoundary name="The branch picker"><Suspense fallback={null}><BranchPicker r={r} onBranch={onBranch} onClose={() => unfold(r.link, "branch")} /></Suspense></ZoneBoundary>;
           return (
             <WorkCard key={r.link} icon="branch" tag={r.access !== "write" ? "read-only" : undefined}
               {...card(r.link, off, off ? "not used" : (locked && there && working?.[r.link]) || workingOn(r, value), !off && (locked ? !!there : !!value))}
