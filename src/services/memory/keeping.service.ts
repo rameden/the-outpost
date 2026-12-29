@@ -1171,7 +1171,7 @@ export async function proposeKeeps(list: KeepAsk[], run?: string, o: { from?: Ke
 export type SkillInstaller = (d: SkillDraft) => { ok: true; hash?: string; undo?: () => void } | { ok: false; error: string };
 export type Settled = { ok: true; kept?: string; skill?: { key: string; hash?: string } };
 // note: for an archive proposal, the one note (its words, or its line) this answer is for; without it, all of them.
-// bulk: answered with others at one click ("Approve all", "Keep all"): on the record, but not toward trust.
+// bulk: answered with others at one click ("Approve all", "Keep all", "Dismiss all"): on the record, but not toward trust.
 export type Settle = { why?: string; reason?: string; installSkill?: SkillInstaller; by?: ApprovedBy; note?: string; bulk?: boolean };
 export function settleProposal(id: string, action: "approve" | "dismiss", text?: string, more: Settle = {}): Settled {
   return locked(() => {
@@ -1189,7 +1189,7 @@ export function settleProposal(id: string, action: "approve" | "dismiss", text?:
         if (by !== "you") throw fixable(`Held for you: ${FLAG_SAYS[p.flag]}.`);
       }
       // One note of an archive proposal answered alone is on the record, but isn't a veto of the rest.
-      if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve", more.bulk === true && action === "approve");
+      if (by === "you") decided(p.kind === "archive" && more.note !== undefined ? { ...p, hold: undefined } : p, action === "approve", more.bulk === true);
       if (p.kind === "rule") return settleRule(list, p, action, { text, ...more });
       if (p.kind === "archive") { const { changes: _, ...done } = settleArchive(list, p, action, by, more.note); return done; }
       if (action === "approve") {
@@ -1851,7 +1851,8 @@ const ruleKind = (p: RuleProposal): AutoKind | null =>
   p.change === "add" ? "rule-add" : p.change === "merge" ? "rule-merge" : p.change === "trade" ? "rule-trade" : p.change === "split" ? "rule-split" : null;
 // Your answer to a proposal, on the record of its kind and its source, when it has them (a proposal
 // you made yourself, from the panel, isn't on it). Turning down a held change is a veto. bulk: one of
-// several approved at one click (trust passes it over: levels.service.ts).
+// several answered at one click, approved or turned down (trust passes it over: levels.service.ts). A veto
+// is never bulk: a held change turned down with others still counts, and still goes to the breaker.
 function decided(p: Proposal, ok: boolean, bulk = false) {
   if (p.kind === "tidy" || (p.kind === "merge" && !p.mark)) return; // a tidy, or a merge you asked for on the map: yours already
   if (p.kind === "rule" && !p.mark && (p.by === "you" || p.by === "pin")) return;
@@ -1859,7 +1860,7 @@ function decided(p: Proposal, ok: boolean, bulk = false) {
   if (!kind) return;
   const from = p.mark?.from ?? (p.kind === "keep" ? p.from : p.kind === "rule" ? p.by : undefined);
   const veto = !ok && !!p.hold;
-  const d: Decision = { time: new Date().toISOString(), kind, ...(from ? { from } : {}), ok, by: veto ? "veto" : "you", ...(bulk ? { bulk: true as const } : {}) };
+  const d: Decision = { time: new Date().toISOString(), kind, ...(from ? { from } : {}), ok, by: veto ? "veto" : "you", ...(bulk && !veto ? { bulk: true as const } : {}) };
   changeAuto((f) => { f.decisions.push(d); if (veto) trip(f, d); });
 }
 // After an undo or a veto: the kind, or the source, goes down a level once it's had two in a week.

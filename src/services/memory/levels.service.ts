@@ -89,7 +89,7 @@ export const AUTO_MAX = 20;                     // automatic changes in any 24 h
 export const STRONG_PIECES = 5, STRONG_DAYS = 3;
 
 // One decision on a change: yours (approve or turn down), or an undo or a veto of an automatic one.
-// bulk: one of several approved with one click ("Approve all", "Keep all"). It isn't a look at this
+// bulk: one of several answered with one click ("Approve all", "Keep all", "Dismiss all"). It isn't a look at this
 // change on its own, so it doesn't count toward trust; it still counts for the breaker.
 export type Decision = { time: string; kind: AutoKind; from?: string; ok: boolean; by: "you" | "undo" | "veto"; bulk?: true };
 // What a rule's evidence comes to. external: every piece of it came from outside the camp's own
@@ -103,7 +103,8 @@ export type Strength = { pieces: number; days: number; strong: boolean; external
 export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?: boolean; preventive?: boolean; evidence?: Strength; underCap?: boolean; supersede?: boolean; projectSteps?: boolean; broke?: boolean };
 
 // A record's approval rate over its last TRUST_OVER decisions: earned when there are that many and the rate is TRUST_AT or more.
-// A bulk approval isn't one of them (twenty clicks of "Approve all" earn nothing).
+// A bulk answer isn't one of them: twenty clicks of "Approve all" earn nothing, and a queue cleared with
+// "Dismiss all" isn't twenty turn-downs against the sources in it.
 export function trust(decisions: Decision[], match: (d: Decision) => boolean): { rate: number; n: number; earned: boolean } {
   const last = decisions.filter((d) => !d.bulk && match(d)).slice(-TRUST_OVER);
   const rate = last.length ? last.filter((d) => d.ok).length / last.length : 0;

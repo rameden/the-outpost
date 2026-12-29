@@ -55,8 +55,8 @@ export function AllAtOnce({ proposals, refresh }: { proposals: Proposal[]; refre
     let done = 0;
     try {
       for (const p of list) {
-        // kept as it was written; a keep is bulk, so it doesn't count toward its source's trust
-        await api("/api/memory/proposal", { id: p.id, ...(how === "keep" ? { action: "approve", bulk: true } : { action: "dismiss" }) });
+        // kept as it was written; either way it's bulk, so it doesn't count toward (or against) its source's trust
+        await api("/api/memory/proposal", { id: p.id, action: how === "keep" ? "approve" : "dismiss", bulk: true });
         done++;
       }
     } catch (e) {

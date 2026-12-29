@@ -148,7 +148,7 @@ test("a preventive rule gone quiet always asks, even where you approve most quie
   assert.equal(at({ kind: "rule-retire-gone", preventive: true, from: "engine" }), 2, "the gone retirement doesn't mind it");
 });
 
-test("bulk approvals don't earn trust, but still count for the breaker", () => {
+test("bulk answers neither earn trust nor count against it, but still count for the breaker", () => {
   // Twenty "Approve all" clicks on rule merges: not earned, so a merge still waits at its own level.
   const bulk = record(20, 20, { kind: "rule-merge", bulk: true });
   assert.equal(trust(bulk, (d) => d.kind === "rule-merge").earned, false);
@@ -159,8 +159,11 @@ test("bulk approvals don't earn trust, but still count for the breaker", () => {
   assert.equal(at({ kind: "note-keep", from: "review" }, { decisions: kept }), 3);
   // Mixed in with ones you looked at, only those count.
   assert.equal(trust([...record(20, 20, { kind: "rule-merge" }), ...record(5, 5, { kind: "rule-merge", bulk: true })], (d) => d.kind === "rule-merge").n, 20);
-  // A "no" is never bulk (keeping.service.ts records only approvals as bulk): five at once still count against it.
+  // Turned down one by one, five count against it; cleared at one click ("Dismiss all"), they don't.
   assert.equal(trust([...record(20, 20, { kind: "rule-merge" }), ...record(5, 0, { kind: "rule-merge" })], (d) => d.kind === "rule-merge").earned, false);
+  assert.deepEqual(trust([...record(20, 20, { kind: "rule-merge" }), ...record(5, 0, { kind: "rule-merge", bulk: true })], (d) => d.kind === "rule-merge"), { rate: 1, n: 20, earned: true });
+  // A source's updates, 17 of 20 approved on their own cards, with a queue of ten swept away since: still earned.
+  assert.equal(at({ kind: "note-fold", from: "suggestion", lossless: true }, { decisions: [...record(20, 17, { from: "suggestion", kind: "note-fold" }), ...record(10, 0, { from: "suggestion", kind: "note-fold", bulk: true })] }), 1);
   // The breaker reads undos and vetoes, bulk or not.
   const vetoes = Array.from({ length: 2 }, () => ({ time: day(1), kind: "rule-merge", ok: false, by: "veto", bulk: true } as Decision));
   assert.equal(trips(vetoes, kindKey("rule-merge")), true);
