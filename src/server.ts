@@ -43,6 +43,7 @@ import { sweepOrphans } from "./services/run/procs.service.js";
 import { sweepForeground } from "./services/run/foreground.service.js";
 import { movedAsideAtStart, sweepGitLooks } from "./services/run/sandbox.service.js";
 import { startCodeCacheSweeps } from "./services/code/codecache.service.js";
+import { startWalkthroughSweeps } from "./services/walkthrough/walkthrough.service.js";
 import { warmAtStart } from "./services/code/repomap.service.js";
 import { startDoneWatch, startFeedTrim, startIndexTidy, startJobTick, startLeftoverSweeps, startNightlyCatchUp, startNightlyRestart, startPullRefresh, startReportTidy, startUnasked, startUploadTidy } from "./services/jobs/ticks.service.js";
 import { startTriggerPolls } from "./services/jobs/trigger-work.service.js";
@@ -219,6 +220,8 @@ server.listen(PORT, ACCESS.listen, () => {
   // What the code cache still keeps of worktrees that are gone, and of folders no longer linked:
   // a few minutes from now and once a day, off the request path (code/codecache.service.ts).
   startCodeCacheSweeps((s) => console.log(`${sign()}  Code cache: let go of ${s.rows} row${s.rows === 1 ? "" : "s"} of removed folders and ${s.files} unused file${s.files === 1 ? "" : "s"}${s.bytes ? ` (${(s.bytes / 1e6).toFixed(1)} MB)` : ""}${s.vacuumed ? `; ${s.vacuumed} vacuumed` : ""}.`));
+  // The walkthroughs kept for branches and worktrees that have gone since, on the same clock (walkthrough/walkthrough.service.ts).
+  startWalkthroughSweeps((n) => console.log(`${sign()}  Let go of ${n} walkthrough${n === 1 ? "" : "s"} whose branch or folder is gone.`));
   // The linked folders' code maps, built in the background now so the first run doesn't wait for one (repomap.service.ts).
   warmAtStart();
   // The modules loaded only when they're needed, held from here on: an update may move the checkout

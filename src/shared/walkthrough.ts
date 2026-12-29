@@ -112,3 +112,117 @@ export function sizeOf(facts: Pick<Facts, "files" | "added" | "removed" | "piece
   const generated = facts.pieces.filter((p) => p.kind === "generated");
   return { files: facts.files - generated.length, lines: facts.added + facts.removed - generated.reduce((n, p) => n + p.added + p.removed, 0) };
 }
+
+// ---------- The stops ----------
+// A stop is one thing the change is for. The facts say what changed; the stops are the words about
+// it, written by a model that was handed the facts (services/walkthrough/stops.service.ts) and
+// checked against them with no model.
+
+/** One stop. It owns edits, not pieces: a function with edits for two purposes shows in both stops. */
+export type Stop = {
+  title: string;
+  words: string;                    // what it's for
+  watch: string[];                  // what to watch for
+  say: string;                      // a line to say out loud
+  check: { q: string; a: string };  // one question to check yourself, and its answer
+  script: string;                   // for the ear: short, written to be heard, naming the functions it's about
+  edits: string[];                  // Edit ids, in the order the facts have them
+};
+
+/** A changed file with edits no stop took, and a line on why (a lock file, a comment tidied in passing). */
+export type NotInStop = { file: string; note: string };
+
+/** What the model writes: a line on the whole change, its stops, and what's in none of them. */
+export type Stops = { title: string; stops: Stop[]; notInStop: NotInStop[] };
+
+/** Every edit of the facts by its id, with the piece it's in. */
+export function editsOf(facts: Pick<Facts, "pieces">): Map<string, { piece: Piece; edit: Edit }> {
+  const out = new Map<string, { piece: Piece; edit: Edit }>();
+  for (const piece of facts.pieces) for (const edit of piece.edits) out.set(edit.id, { piece, edit });
+  return out;
+}
+
+/** The pieces a stop shows, in the facts' order: every piece one of its edits is in. A piece with
+ *  edits in two stops is in both. */
+export function piecesOf(stop: Pick<Stop, "edits">, facts: Pick<Facts, "pieces">): Piece[] {
+  const own = new Set(stop.edits);
+  return facts.pieces.filter((p) => p.edits.some((e) => own.has(e.id)));
+}
+
+// A name the words can point at: a definition, by the name it's written with in code.
+const NAMED = new Set<PieceKind>(["function", "method", "class", "module", "constant", "type"]);
+const IDENT = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
+/** Whether a piece has a name of its own to say (a test, a file and a file's loose lines don't). */
+export const hasName = (piece: Pick<Piece, "kind" | "name">): boolean => NAMED.has(piece.kind) && IDENT.test(piece.name);
+
+/** Every name the facts hold that words may use: the changed definitions, the hubs they share and
+ *  the unchanged code that calls them. A member is known by its whole name (`Store.read`) and by its
+ *  own (`read`). */
+export function knownNames(facts: Pick<Facts, "pieces" | "hubs" | "callers">): Set<string> {
+  const out = new Set<string>();
+  const add = (name: string) => { if (!IDENT.test(name)) return; out.add(name); out.add(name.slice(name.lastIndexOf(".") + 1)); };
+  for (const p of facts.pieces) if (hasName(p)) add(p.name);
+  for (const h of facts.hubs) add(h.name);
+  for (const c of facts.callers) if (c.kind !== "test") add(c.name);
+  return out;
+}
+
+/** The names a text marks as code: `name()` (the way the words write a function) and anything
+ *  between backticks that is one name and nothing else. A name written as a plain word isn't
+ *  marked, so it isn't found: the check can only hold the words to the names they mark. */
+export function namesMarked(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\(\)/g)) out.add(m[1]);
+  for (const m of text.matchAll(/`([^`\n]+)`/g)) { const name = m[1].replace(/\(\)$/, ""); if (IDENT.test(name)) out.add(name); }
+  return [...out];
+}
+
+/** Whether a text says a name, as a word of its own: `saidAt` in "saidAt shows the last line", not in "unsaidAtAll". */
+export function says(text: string, name: string): boolean {
+  const own = name.slice(name.lastIndexOf(".") + 1);
+  return new RegExp(`(?<![\\w$])${own.replace(/[$]/g, "\\$&")}(?![\\w$])`).test(text);
+}
+
+// ---------- A walkthrough, as it's kept ----------
+
+/** How big a build is likely to be, said before it starts: nothing here needs a model. */
+export type WalkEstimate = {
+  files: number;     // changed files, less the generated ones
+  lines: number;     // changed lines, less the generated files'
+  pieces: number;
+  edits: number;
+  tokens: number;    // roughly what the model will read and write, in all
+  size: WalkSize;    // which of the two it's likely to be (a card needs one stop, which only the build can say)
+  model: string;     // what it would be built on
+};
+
+/** What a build took. Tokens are what the model read (cache included) and wrote, over every ask. */
+export type WalkTook = { model: string; seconds: number; asks: number; input: number; output: number; costUsd: number };
+
+export type Walkthrough = Stops & {
+  id: string;
+  link: string;       // the linked folder, by name
+  folder: string;     // the worktree it was built in
+  branch: string;
+  base: string;       // where the branch left the default branch
+  head: string;       // the commit it explains
+  built: string;      // when, as an ISO time
+  size: WalkSize;
+  facts: Facts;
+  /** False: the stops failed the check twice and are kept as they came. `failed` says what was wrong. */
+  checked: boolean;
+  failed: string[];
+  estimate: WalkEstimate;
+  took: WalkTook;
+};
+
+/** Where a branch's walkthrough stands. `behind`: the one there is explains an earlier commit. */
+export type WalkState = "none" | "building" | "done" | "unchecked" | "failed";
+export type WalkStatus = {
+  state: WalkState;
+  branch: string;
+  head: string;
+  behind: boolean;
+  walkthrough?: Walkthrough;
+  error?: string;     // why the last build came to nothing (`failed`)
+};
