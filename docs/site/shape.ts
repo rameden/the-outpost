@@ -25,8 +25,12 @@ import type { PackCrewId } from "../../src/shared/packs.ts";
 // to be there), a place on the page ("#crew"), or a full address.
 export type Link = { text: string; to: string };
 
-// A stop's picture: a screenshot kept in docs/shots as <shot>-light.webp and <shot>-dark.webp (only:
-// one side, shown on both), or one still to take, drawn as a dashed box that says what it should show.
+// A picture: a screenshot kept in docs/shots as <shot>-light.webp and <shot>-dark.webp, shown
+// light or dark with the page (only: the one side there is, shown on both), with what it shows in
+// words for a reader who can't see it. Or one still to take, drawn as a dashed box that says what
+// it should show. The page links the files and carries none of them: the build reads each one's
+// size, holds it to the limit for one picture (scripts/site-build.ts) and fails on a name that
+// isn't in docs/shots.
 export type Picture =
   | { shot: string; alt: string; only?: "light" | "dark" }
   | { todo: string };
@@ -72,6 +76,7 @@ export type Section = {
   eyebrow: string;
   title: string;
   lede: string;
+  picture?: Picture;           // under the lede
   piece?: Piece;
   close?: string;
   stub?: boolean;

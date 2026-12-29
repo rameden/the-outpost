@@ -43,13 +43,17 @@ export const UI_NOT_BUILT = uiNotBuilt();
 
 // The tour: Outpost's one-page introduction (docs/index.html), served at /splash. It's the same
 // static page that's in the repo, so it needs no token and reads nothing of the camp. Its own
-// policy allows its inline style and script, its Google fonts and fonts the page carries in itself
-// (data:, which the rebuilt Tour in docs/next/ uses and so asks nobody), and nothing else: no
-// requests back to the camp, no forms, no frames.
+// policy allows its inline style and script, and two kinds of file from the outpost that serves it:
+// fonts and pictures ('self', which the rebuilt Tour in docs/next/ loads from /fonts/ and /shots/:
+// site-files.service.ts, the only things those two addresses answer with). A picture may also be
+// written into the page as data, as the old Tour's are; a font may not. Google's font hosts are
+// there for the old Tour and go when it does. Nothing else: no script or style from anywhere, no
+// fetch (with no connect-src, default-src 'none' holds), no forms, no frames. So the page can ask
+// the outpost that serves it for a font or a picture, and can ask nobody else for anything.
 export const SPLASH_FILE = join(CODE_ROOT, "docs", "index.html");
 
 export const SPLASH_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export function splashPage(file = SPLASH_FILE): string | null {
   return existsSync(file) ? readFileSync(file, "utf8") : null;
@@ -94,7 +98,7 @@ export function uiPage(dist = UI_DIST, styleNonce = "", outpost?: string): strin
 
 // The page's own addresses (ui/src/utils/address.ts): each page and conversation has one, and all of
 // them are this same page, which reads the address to know what to show. Only these first parts:
-// /api, /assets, /events, /splash, /parts and anything else keep their own answers.
+// /api, /assets, /events, /splash, /parts, /fonts, /shots and anything else keep their own answers.
 export const APP_PATHS = ["home", "all", "new", "c", "p", "projects", "tickets", "rate", "activity", "memory", "settings", "browser", "standup"];
 export function isAppPath(pathname: string): boolean {
   return APP_PATHS.includes(pathname.split("/")[1] ?? "") && !pathname.includes("..");

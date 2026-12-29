@@ -73,6 +73,19 @@ test("the public routes answer without a key, each for itself", async () => {
   assert.equal((await s.get("/assets/nothing-like-this.js", null)).status, 404);
   const tour = await s.get("/splash", null);
   assert.ok([200, 404].includes(tour.status), `/splash: ${tour.status}`);
+  // The Tour's fonts and screenshots: by name, with their type, and nothing else under either address.
+  for (const [path, type] of [["/shots/plan-light.webp", "image/webp"], ["/shots/plan-dark.webp", "image/webp"], ["/fonts/outpost-sans-regular.woff2", "font/woff2"], ["/fonts/outpost-display-bold.woff2", "font/woff2"]]) {
+    const got = await fetch(`${s.at}${path}`);
+    assert.deepEqual([got.status, got.headers.get("content-type"), got.headers.get("x-content-type-options"), got.headers.get("cache-control")], [200, type, "nosniff", "public, max-age=86400"], path);
+    assert.deepEqual(Buffer.from(await got.arrayBuffer()), readFileSync(new URL(`../../${path.startsWith("/shots/") ? "docs/shots" : "ui/src/styles/fonts"}/${path.split("/")[2]}`, import.meta.url)), path);
+  }
+  for (const path of ["/shots/..%2F..%2Fcamp%2Fsettings.json", "/fonts/..%2F..%2F..%2F..%2Foutpost.json", "/shots/deeper%2Fplan-light.webp", "/fonts/OFL.txt", "/fonts/outpost-sans-bold.woff2", "/shots/no-such-shot.webp", "/shots/", "/shots/plan-light.webp/x"]) {
+    const got = await s.get(path, null);
+    assert.equal(got.status, 404, path);
+    assert.deepEqual(got.json, { error: "Not found" }, path);
+  }
+  // An address with dots a browser folds is another address by the time it's asked: the key's gate has it.
+  for (const path of ["/shots/../index.html", "/shots/%2e%2e/camp/settings.json", "/fonts/../../outpost.json"]) assert.deepEqual((await s.get(path, null)).json, GATE, path);
   const parts = await s.get("/parts", null);
   assert.ok([200, 404].includes(parts.status), `/parts: ${parts.status}`);
   // Google's way back, with no sign-in of the camp's to finish: a page that says it wasn't linked.
