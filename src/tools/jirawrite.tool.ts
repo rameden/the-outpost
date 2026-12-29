@@ -15,13 +15,15 @@
 // Never in a run nobody is watching (a scheduled job, a trigger, or one that can't say): there's
 // nobody to read the card, so it's refused before Jira is called at all. A phone can't approve it
 // either: like what goes on GitHub under your name, these cards are answered at your desk (their
-// kinds are GitHub's own, "post" and "describe": phone.service.ts).
+// kinds are GitHub's own, "post" and "describe": phone.service.ts). Each ask says which write it
+// is (jira), so the card's note, its notification and how it ended name Jira and not GitHub.
 //
 // The journal (oplog.service.ts) keeps each call as post_review's are kept: a no is not run, a
 // write Jira refused did nothing and is made again by a run that picks the task up, and one Jira
 // never answered is held back until someone has looked, so a ticket isn't made twice.
 
 import { ask } from "../services/run/ask.service.js";
+import type { JiraWrite } from "../services/run/events.service.js";
 import { maybeUnattended } from "../services/run/context.service.js";
 import { CREW } from "../services/crew/crew.service.js";
 import { adfToText, connectedJiraClient, jiraConnected, JiraError, JIRA_KEY } from "../services/integrations/jira.service.js";
@@ -30,7 +32,7 @@ import { notCarried, textToAdf, type AdfDoc } from "../services/integrations/adf
 import { refuse, type Tool } from "./tools.tool.js";
 import { notDone, outcomeUnknown } from "./outcome.js";
 
-export const JIRA_WRITES = ["create", "describe", "comment"] as const;
+export const JIRA_WRITES = ["create", "describe", "comment"] as const satisfies readonly JiraWrite[];
 type Action = (typeof JIRA_WRITES)[number];
 
 // Jira's own limits are 255 characters for a title and about 32,000 for a description or a comment.
@@ -145,7 +147,7 @@ export function jiraWriteFor(self: string): Tool {
         if (!type) return notDone(ctx, `${words.not}: ${project.key ?? draft.project} has no kind of ticket called "${draft.type || "Task"}". It has: ${kinds.join(", ") || "none this can make"}. Call again with one of those as type.`);
         const key = String(project.key ?? draft.project);
         const no = declined(await ask({
-          kind: "post",
+          kind: "post", jira: "create",
           title: `The ${by} wants to create this ticket in Jira${asYou}:`,
           body: createCard({ project: key, name: String(project.name ?? ""), type }, draft),
         }));
@@ -161,7 +163,7 @@ export function jiraWriteFor(self: string): Tool {
       const shown = { key: ticket.key, summary: ticket.summary, url: c.issueUrl(ticket.key) };
 
       if (draft.action === "comment") {
-        const no = declined(await ask({ kind: "post", title: `The ${by} wants to add this comment to Jira ticket ${ticket.key}${asYou}:`, body: ticketCard(shown, draft.text) }));
+        const no = declined(await ask({ kind: "post", jira: "comment", title: `The ${by} wants to add this comment to Jira ticket ${ticket.key}${asYou}:`, body: ticketCard(shown, draft.text) }));
         if (no !== null) return no;
         try {
           await c.addComment(ticket.key, draft.adf);
@@ -172,7 +174,7 @@ export function jiraWriteFor(self: string): Tool {
       if (adfToText(ticket.description) === draft.text) return `Nothing to update: ${ticket.key}'s description already says exactly that.`;
       const before = JSON.stringify(ticket.description);
       const no = declined(await ask({
-        kind: "describe",
+        kind: "describe", jira: "describe",
         title: `The ${by} wants to replace the description of Jira ticket ${ticket.key}${asYou}:`,
         body: ticketCard(shown, draft.text, droppedNote(ticket.description)),
       }));

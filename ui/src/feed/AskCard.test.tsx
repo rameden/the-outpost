@@ -70,3 +70,22 @@ test("a command that fits has no button, and a connector's long call is named fo
   render(<AskCard ask={command({ askKind: "tool", body: "one very long line" })} />);
   expect(screen.getByRole("button", { name: "Show the whole call" })).toBeTruthy();
 });
+
+// jira_write's cards come on GitHub's kinds (src/tools/jirawrite.tool.ts): the line under one says Jira.
+test("a card for Jira says where a yes puts it, and one for GitHub still says GitHub", () => {
+  render(<AskCard ask={{ ...plan("New Task in MP (Mission Planner)\n\nTitle: Poll Jira every minute"), askKind: "post", jira: "create", title: "🧭 The Quartermaster wants to create this ticket in Jira, as Ryley A:" }} />);
+  const card = document.getElementById("ask-ask_1")!;
+  expect(card.textContent).toContain("This makes a new ticket in Jira under your name");
+  expect(card.textContent).not.toMatch(/GitHub|pull request/);
+  expect(within(card).getByRole("button", { name: "Create as me" })).toBeTruthy(); // a yes makes a ticket: it doesn't post
+  expect(within(card).queryByRole("button", { name: "Post as me" })).toBeNull();
+  cleanup();
+
+  // A comment on a ticket is posted, as a review is.
+  render(<AskCard ask={{ ...plan("MP-558 Poll Jira\n\nLooks right to me."), askKind: "post", jira: "comment", title: "🧭 The Quartermaster wants to add this comment to Jira ticket MP-558:" }} />);
+  expect(within(document.getElementById("ask-ask_1")!).getByRole("button", { name: "Post as me" })).toBeTruthy();
+  cleanup();
+
+  render(<AskCard ask={{ ...plan("#12 Fix the fold\n\nLooks right to me."), askKind: "post", title: "🛡️ The Warden wants to post this on pull request #12:" }} />);
+  expect(document.getElementById("ask-ask_1")!.textContent).toContain("This goes on GitHub under your name");
+});

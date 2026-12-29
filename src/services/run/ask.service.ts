@@ -1,7 +1,7 @@
 // Every question the camp asks you goes through ask(): plan approvals, shell commands, new jobs.
 // In the terminal it's a readline prompt; mission control swaps in a browser-backed asker.
 
-import { emit, type AskKind } from "./events.service.js";
+import { emit, type AskKind, type JiraWrite } from "./events.service.js";
 import { rl } from "./terminal.service.js";
 import { currentCallGone, currentExpeditionId, currentQuestId, currentSignal } from "./context.service.js";
 import { CREW } from "../crew/crew.service.js";
@@ -17,7 +17,7 @@ import type { AskEnd } from "../../shared/askend.js";
 // standing: a yes keeps commands the camp will go on running by itself, without asking again (a job's
 // script, a new project's setup and checks), so it's taken only from this machine. Said as what a yes
 // from away would do ("A job with a script is approved"), for the refusal and the phone's note.
-export type Question = { kind: AskKind; title: string; body: string; waiting?: { ask: string; held: string }[]; like?: string; standing?: string };
+export type Question = { kind: AskKind; title: string; body: string; waiting?: { ask: string; held: string }[]; like?: string; standing?: string; jira?: JiraWrite }; // jira: this post or describe is a write to Jira, and which (the ask event, events.service.ts)
 // The answer that keeps a pattern: "like:" and then the pattern as you left it (you can change what was offered).
 export const LIKE = "like:";
 

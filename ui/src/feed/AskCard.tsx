@@ -9,7 +9,7 @@ import { CAMP_SAYS, sendOnce } from "../services/sendonce.service.ts";
 import { OPEN_BROWSER } from "../services/bus.service.ts";
 import { AskCard as AskCardPart, Button, LinkButton } from "../parts/parts.tsx";
 import { shown, when } from "../utils/format.ts";
-import { ASK_LABELS, REPLACE_LATER, REPLACE_START, START_LATER, askOutcome } from "./asks.ts";
+import { REPLACE_LATER, REPLACE_START, START_LATER, askNote, askOutcome, askYes } from "./asks.ts";
 import type { AskNode } from "./reducer.ts";
 import { turnIntoTickets } from "../stores/tickets.store.ts";
 import { complain } from "../components/StatusLine.tsx";
@@ -27,7 +27,7 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
   const kind = ask.askKind;
   const resolved = ask.outcome !== null;
   // Kept as it was worked out, except how it ended without your answer ("not answered (the camp was restarted)"): that names the pack's words, so it's worked out again.
-  const outcome = ask.ended ? askOutcome(kind, "", ask.ended) : ask.outcome;
+  const outcome = ask.ended ? askOutcome(kind, "", ask.ended, ask.jira) : ask.outcome;
 
   async function answer(value: string) {
     setSending(true);
@@ -52,16 +52,14 @@ export const AskCard = memo(function AskCard({ ask }: { ask: AskNode }) {
     <AskCardPart id={`ask-${ask.askId}`} kind={kind} words={wordsNow()} title={shown(ask.title).replace(/^\S+\s+/, "")} body={ask.body}
       plain={ask.plain ? ask.plain.split("\n").map((line): [string, string] => { const at = line.indexOf(":"); return [line.slice(0, at), line.slice(at + 1).trim()]; }) : undefined}
       like={ask.like ?? undefined}
+      approveLabel={askYes(ask.jira)}
       // An approved plan is shown as the live list under this card: its own wording folds away.
       written={ask.listed}
       // A command that's been answered is a record, and a run can have dozens: each folds to one
       // line (what you said, and the start of the command) that opens to the whole card.
       folded={!ask.listed && (kind === "shell" || kind === "tool")}
-      note={<>
-        {ASK_LABELS[kind]?.note ?? ""}
-        {/* The page they're asking about: the card never opens the browser by itself, so it has the way to it. */}
-        {kind === "browser" && <> <LinkButton inherit onClick={() => window.dispatchEvent(new Event(OPEN_BROWSER))}>Open the browser</LinkButton></>}
-      </>}
+      // The page they're asking about: the card never opens the browser by itself, so it has the way to it.
+      note={kind === "browser" ? <>{askNote(kind)} <LinkButton inherit onClick={() => window.dispatchEvent(new Event(OPEN_BROWSER))}>Open the browser</LinkButton></> : askNote(kind, ask.jira)}
       outcome={!resolved ? undefined : ask.started ? "▶ Plan approved, and started" : ask.aside === "replaced" ? "↺ Set aside: a newer plan took its place" : ask.aside === "removed" ? "✕ Removed from Ready to start" : outcome}
       held={waiting} onStart={start}
       // (Once answered, only a held plan's Start is left to wait on.)

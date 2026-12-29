@@ -71,7 +71,7 @@ export type CampEventBody =
   // unfinished: it came back done, and what it was sent for still isn't finished: why (a check still fails, its work isn't in the folder).
   | { type: "return"; who: string; emoji: string; status: string; questId?: string; unfinished?: string }
   // waiting: on a plan, the plans from its conversation already waiting to start (it asks if it replaces them)
-  | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; standing?: string } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. standing: a yes keeps commands the camp runs by itself from then on (Question in ask.service.ts)
+  | { type: "ask"; id: string; kind: AskKind; title: string; body: string; questId?: string; waiting?: { ask: string; held: string }[]; lead?: string; like?: string; standing?: string; jira?: JiraWrite } // lead: as on expedition_start. like: on a shell command, the pattern "Always allow commands like this" offers. standing: a yes keeps commands the camp runs by itself from then on (Question in ask.service.ts). jira: a post or a describe that goes to Jira, and which write it is, so the card says Jira and not GitHub
   | { type: "explained"; id: string; text: string } // an approval, in plain words (explain.service.ts)
   // why: how the card ended, you or something else (AskEnd, shared/askend.ts). lapsed: on events saved before why was
   // sent, a card the camp found open at the next start (now why "closed"); read both through askEnd().
@@ -96,7 +96,9 @@ export type CampEventBody =
   | { type: "job"; name: string; outcome: "running" | "quiet" | "reported" | "failed"; text?: string; notify?: boolean; away?: true | string; held?: { id: string; line: string }[] }
   | { type: "changed"; what: "jobs" | "wiki" | "skills" | "log" | "memory" | "inbox" | "settings" | "connectors" | "links" | "queue" | "limits" | "checkpoints" | "history" | "crew" | "prs" | "chronicle" | "triggers" | "notes" | "tickets" | "releases" | "pause" | "goals" | "reports" | "unrated" | "side" | "velocity" };
 
-export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you (and a new ticket or a comment, or a new description, on Jira: jirawrite.tool.ts). browser: clicking and typing on a site (browser.tool.ts)
+export type AskKind = "plan" | "shell" | "job" | "tool" | "browser" | "question" | "post" | "describe"; // post, describe: a review comment, or a new description, put on GitHub as you (and a new ticket or a comment, or a new description, on Jira, where the ask says which in jira: jirawrite.tool.ts). browser: clicking and typing on a site (browser.tool.ts)
+// What jira_write can do (jirawrite.tool.ts). An ask for one carries it, since its kind is one of GitHub's two.
+export type JiraWrite = "create" | "describe" | "comment";
 // expeditionId: which expedition an event belongs to (several can run at once). Added by emit().
 export type CampEvent = CampEventBody & { time: string; seq: number; expeditionId?: string };
 

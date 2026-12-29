@@ -6,7 +6,7 @@
 //
 // It never changes the state it's given, so React can skip every card an event didn't touch.
 
-import type { AskKind, Attached, CampEvent, EventOf, Workspaces } from "../types/camp.ts";
+import type { AskKind, Attached, CampEvent, EventOf, JiraWrite, Workspaces } from "../types/camp.ts";
 import { choicesThen, type ChoicesOffer, type ChoicesThen } from "../../../src/shared/choices.ts";
 import { askOutcome, heldAnswer } from "./asks.ts";
 import { askEnd, type AskEnd } from "../../../src/shared/askend.ts";
@@ -42,7 +42,8 @@ export type SteerNode = { kind: "steer"; id: string; text: string }; // what you
 export type AskNode = { kind: "ask"; id: string; askId: string; askKind: AskKind; title: string; body: string; who: string; outcome: string | null; listed?: boolean; plain?: string; // plain: what it does, in plain words
   held?: boolean; started?: string; waiting?: { ask: string; held: string }[]; aside?: "replaced" | "removed";
   ended?: Exclude<AskEnd, "you">; // ended: how it ended without your answer (its run stopped, the camp closing…): the card says so in the pack that's on now
-  like?: string }; // like: on a shell command, the pattern "Always allow commands like this" offers
+  like?: string; // like: on a shell command, the pattern "Always allow commands like this" offers
+  jira?: JiraWrite }; // jira: a post or a describe that goes to Jira, and which write it is (asks.ts words it)
 // The plan you approved, as a list that fills in: each numbered step, and the quests carrying it out.
 // ended: how the run finished, once it has (a step still out then was cut short).
 // exp: the run the quest is in, where that isn't the plan's own (a conversation's trail on the trail map, trail/Ground.tsx).
@@ -448,7 +449,7 @@ function addAsk(s: FeedState, e: EventOf<"ask">) {
   const questOwner = e.expeditionId && e.questId ? s.open[e.expeditionId]?.quests[e.questId]?.who : undefined;
   const lead = e.lead ?? leadName(); // what the lead was called when it asked (theme packs rename them)
   const who = e.kind === "plan" || e.kind === "job" ? lead : questOwner ?? lead;
-  const node: AskNode = { kind: "ask", id: `a${e.seq}`, askId: e.id, askKind: e.kind, title: e.title, body: e.body, who, outcome: null, ...(e.waiting?.length ? { waiting: e.waiting } : {}), ...(e.kind === "shell" && e.like ? { like: e.like } : {}) };
+  const node: AskNode = { kind: "ask", id: `a${e.seq}`, askId: e.id, askKind: e.kind, title: e.title, body: e.body, who, outcome: null, ...(e.waiting?.length ? { waiting: e.waiting } : {}), ...(e.kind === "shell" && e.like ? { like: e.like } : {}), ...(e.jira ? { jira: e.jira } : {}) };
   place(s, node, e.questId, e.expeditionId);
   s.asks = [...s.asks, { id: e.id, node: node.id, who, expId: e.expeditionId, questId: e.questId }];
   setCrew(s, who, "waiting");
@@ -466,7 +467,7 @@ function resolveAsk(s: FeedState, e: EventOf<"answered">) {
   if (!ask) return;
   const why = askEnd(e);
   const held = why === "you" && heldAnswer(e.answer);
-  s.items = replaceNode(s.items, ask.node, (n) => (n.kind === "ask" ? { ...n, outcome: askOutcome(n.askKind, e.answer, why), ...(why !== "you" ? { ended: why } : {}), ...(held && n.askKind === "plan" ? { held: true } : {}) } : n));
+  s.items = replaceNode(s.items, ask.node, (n) => (n.kind === "ask" ? { ...n, outcome: askOutcome(n.askKind, e.answer, why, n.jira), ...(why !== "you" ? { ended: why } : {}), ...(held && n.askKind === "plan" ? { held: true } : {}) } : n));
   s.asks = s.asks.filter((a) => a.id !== e.id);
   setCrew(s, ask.who, "active");
   // Still waiting only if another of its questions is open.

@@ -64,7 +64,7 @@ const CREATE = { action: "create", project: "mp", summary: "Poll Jira every minu
 const DESCRIBE = { action: "describe", key: "mp-558", body: "New words.\n\n- one\n- two" };
 const COMMENT = { action: "comment", key: "MP-558", body: "Moved to `main` in https://example.com/pr/1." };
 // One call with somebody here, its card answered as told. cards: what went up.
-type Card = { kind?: string; title?: string; body?: string };
+type Card = { kind?: string; title?: string; body?: string; jira?: string };
 async function call(input: object, answer: string | ((q: Card) => string | Promise<string>) = "y") {
   const cards: Card[] = [];
   setAsker(async (q) => { cards.push(q); return typeof answer === "string" ? answer : answer(q); });
@@ -137,6 +137,7 @@ test("create: the card names the project, the kind and the words, and a yes make
   const { said, cards } = await call(CREATE);
   assert.equal(cards.length, 1);
   assert.equal(cards[0].kind, "post");
+  assert.equal(cards[0].jira, "create", "the card says it's for Jira, so the page doesn't word it as a post on GitHub");
   assert.equal(cards[0].title, "The Quartermaster wants to create this ticket in Jira, as Ryley A:");
   assert.equal(cards[0].body, "New Task in MP (Mission Planner)\n\nTitle: Poll Jira every minute\n\n## Why\n\nWebhooks need a public address.\n\n- Poll each minute\n- See the plan (https://example.com/plan)");
   assert.equal(said, `Created MP-912 as Ryley A. ${SITE}/browse/MP-912`);
@@ -161,6 +162,7 @@ test("create: a kind the project doesn't have is said before any card, with the 
 test("describe: the card says what the old description had that the new can't carry, and a yes replaces it", async () => {
   const { said, cards } = await call(DESCRIBE);
   assert.equal(cards[0].kind, "describe");
+  assert.equal(cards[0].jira, "describe");
   assert.equal(cards[0].title, "The Quartermaster wants to replace the description of Jira ticket MP-558, as Ryley A:");
   assert.equal(cards[0].body, `MP-558 Poll every minute\n${SITE}/browse/MP-558\n\n(The description there now has 1 picture or file set in the text and 1 mention, which the new text can't carry: attachments stay on the ticket but leave the description, and a mention becomes a plain name.)\n\nNew words.\n\n- one\n- two`);
   assert.equal(said, `Updated the description of MP-558 as Ryley A. ${SITE}/browse/MP-558`);
@@ -182,6 +184,7 @@ test("describe: a description someone edited while the card was up isn't written
 test("comment: the card is the comment, and a yes adds it", async () => {
   const { said, cards } = await call(COMMENT);
   assert.equal(cards[0].kind, "post");
+  assert.equal(cards[0].jira, "comment");
   assert.equal(cards[0].title, "The Quartermaster wants to add this comment to Jira ticket MP-558, as Ryley A:");
   assert.equal(cards[0].body, `MP-558 Poll every minute\n${SITE}/browse/MP-558\n\nMoved to \`main\` in https://example.com/pr/1.`);
   assert.equal(said, `Commented on MP-558 as Ryley A. ${SITE}/browse/MP-558`);
