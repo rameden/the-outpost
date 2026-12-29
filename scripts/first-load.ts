@@ -17,8 +17,11 @@ import { gzipSync } from "node:zlib";
 // shows on the crew bar: the ten drawings and the two badge parts in the catalog's parts, and the
 // badges' names for a card's count and hover. A crew member's shelf and how each badge is earned
 // load with their page.)
+// (12/29/2026: 334,000 to 336,000 for a Slack thread in a message, which the message box on the first
+// screen does itself: reading a pasted Slack link, its chip, and reading the thread as the message is
+// sent. The Slack panel of the + menu, and the reading of Slack's markup, load when it's opened.)
 export const BUDGET: Record<string, Sizes> = {
-  "index.html": { js: 334_000, css: 67_000 },
+  "index.html": { js: 336_000, css: 67_000 },
   "hub.html": { js: 147_500, css: 70_000 },
 };
 
@@ -31,7 +34,7 @@ export const BUDGET: Record<string, Sizes> = {
 export const LATER: readonly string[] = [
   ...["ActivityPage", "AgentDrawer", "BranchPicker", "CrewDialog", "Decor", "DraftTicketsDialog", "FileViewer", "FilesView", "JiraPage", "LayoutEditor",
     "MemoryHome", "ModelPicker", "NoteEditor", "OutpostTicketDialog", "ProjectDialog", "ProjectPage", "ProjectsOverview", "RatePage",
-    "ShortcutSheet", "Terminal", "TicketWizard", "TicketsPage"].map((name) => `src/components/${name}.tsx`),
+    "ShortcutSheet", "SlackPicker", "Terminal", "TicketWizard", "TicketsPage"].map((name) => `src/components/${name}.tsx`),
   "src/browser/BrowserPanel.tsx", "src/browser/BrowserWindow.tsx",
   "src/constellation/Constellation.tsx", "src/egg/Barnstorm.tsx", "src/feed/PrDialog.tsx", "src/orbit/Orbit.tsx",
   "src/panels/Jobs.tsx", "src/panels/PullRequests.tsx", "src/panels/Usage.tsx",

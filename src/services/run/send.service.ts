@@ -183,7 +183,8 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
     if (said.blocked) return answer(422, { error: `A hook stopped this message, so it wasn't sent (${said.blocked.command}): ${said.blocked.reason}`, blocked: true });
     hookContext = said.context ?? undefined;
   }
-  const built = buildRequest(direct ? direct[2] ?? "Take a look at what I attached." : text, attachments);
+  const built = buildRequest(direct ? direct[2] ?? "Take a look at what I attached." : text, attachments, undefined,
+    { agent: who?.id, project: projectOf(carriesOn ? turnOf(carriesOn)?.thread : undefined, body.project).id });
   const attached = built.attached;
   // A follow-up: { replyTo: <expedition id> } continues that conversation with whoever it was
   // with (unless the message names someone else). An agent's chat page sends { chat: true }

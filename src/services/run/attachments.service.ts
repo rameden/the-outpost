@@ -9,17 +9,19 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { randomBytes } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { campPath, CAMP_ROOT, displayPath, type Tool } from "../../tools/tools.tool.js";
-import { CREW } from "../crew/crew.service.js";
+import { CREW, findCrew } from "../crew/crew.service.js";
 import { inside, linkRoot, loadLinks, realTarget, type Link } from "../projects/links.service.js";
 import { privateHome } from "./sandbox.service.js";
 import { inRun } from "./context.service.js";
-import { notesHeldFrom } from "./webaccess.service.js";
+import { notesHeldFrom, trustedIn, webAccessOf } from "./webaccess.service.js";
 import { secretPath } from "../../utils/secretnames.js";
 import { otherCampOf } from "../outposts/camps.service.js";
 import { readArchive, type ArchiveLimits } from "../../utils/zip.js";
 import { fixable } from "../../utils/errors.js";
 import { figmaLines } from "../../utils/figmalinks.js";
 import { linearLines } from "../../utils/linearlinks.js";
+import { slackLines, type SlackReaders } from "../../shared/slacklinks.js";
+import { slackGiven } from "../integrations/mcp.service.js";
 import { campDir } from "../../config/paths.js";
 import { MAX_INLINE_CHARS } from "./compaction.service.js";
 
@@ -304,9 +306,24 @@ function describeFolder(root: string): string {
   );
 }
 
+// Who a message is for, as far as it's known when its request is built: the crew member it names
+// (@scout …), when it names one, and the project it's filed under.
+export type RequestFor = { agent?: string; project?: string };
+// Who reads a Slack link typed in a message: Slack's server, when the project uses it and the
+// crew member the message names is given it; with nobody named (the lead's, a chat's), the ones
+// who are, by name. Null when that's nobody: then the link is said nothing about.
+function slackReaders(to: RequestFor): SlackReaders | null {
+  const given = slackGiven(webAccessOf(to.project), trustedIn(to.project));
+  if (!given?.agents.length) return null;
+  if (to.agent && to.agent !== "quartermaster") return given.agents.includes(to.agent) ? { server: given.server } : null;
+  const names = given.agents.flatMap((id) => findCrew(id)?.name ?? []);
+  return names.length ? { server: given.server, who: `the ${names.join(" or the ")}` } : null;
+}
+
 // Turn text + attachments into what the agent receives: visual blocks first, then the text with
 // an attachment list it can act on. Returns the content and a tidy summary for the feed.
-export function buildRequest(text: string, attachments: Attachment[] = [], inlineCap = MAX_INLINE_CHARS): { content: RequestContent; attached: Attachment[] } {
+export function buildRequest(text: string, attachments: Attachment[] = [], inlineCap = MAX_INLINE_CHARS, to: RequestFor = {}): { content: RequestContent; attached: Attachment[] } {
+  const slack = slackReaders(to);
   const all = [...attachments, ...findFileRefs(text)];
   const unique = all.filter((a, i) => all.findIndex((b) => (b.path ?? b.url) === (a.path ?? a.url)) === i);
   const blocks: Anthropic.ContentBlockParam[] = [];
@@ -320,9 +337,9 @@ export function buildRequest(text: string, attachments: Attachment[] = [], inlin
   for (let a of unique) {
     if (a.kind === "url") {
       if (!a.url || !/^https?:\/\//i.test(a.url)) continue;
-      // A Figma link is a design to open with the figma tool, and a Linear issue's link an issue to
-      // read with the linear tool: neither is a page to fetch.
-      const design = [...figmaLines(a.url), ...linearLines(a.url)];
+      // A Figma link is a design to open with the figma tool, a Linear issue's link an issue to
+      // read with the linear tool, and a Slack link a thread to read with Slack's: none is a page to fetch.
+      const design = [...figmaLines(a.url), ...linearLines(a.url), ...slackLines(a.url, slack)];
       lines.push(...(design.length ? design : [`- Link: ${a.url} (the ${CREW.scout.name} can fetch it with web_fetch)`]));
       attached.push(a);
       continue;
@@ -359,8 +376,8 @@ export function buildRequest(text: string, attachments: Attachment[] = [], inlin
     }
   }
 
-  // Figma and Linear links typed in the message itself: each said once, with how to open it.
-  for (const l of [...figmaLines(text), ...linearLines(text)]) if (!lines.includes(l)) lines.push(l);
+  // Figma, Linear and Slack links typed in the message itself: each said once, with how to open it.
+  for (const l of [...figmaLines(text), ...linearLines(text), ...slackLines(text, slack)]) if (!lines.includes(l)) lines.push(l);
   if (lines.length === 0) return { content: text, attached };
   const full =
     `${text}\n\nAttachments from the user:\n${lines.join("\n")}\n` +

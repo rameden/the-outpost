@@ -311,7 +311,8 @@ export const ledBy = (who: string, project?: string | null, run?: string) => ():
 // built: what it says, as read when it was sent; left out, it's read when it starts.
 export function sentWork(r: SentRequest, built?: { content: RequestContent; attached: Attachment[] }): Omit<Work, "id" | "steering"> {
   const words = (said: string) => (r.named ? said.match(/^@\w+\s+([\s\S]+)$/)?.[1] ?? "Take a look at what I attached." : said);
-  const request = () => (built ??= buildRequest(words(r.text), r.attachments));
+  const whom = { agent: r.named ? findCrew(r.named)?.id : undefined, project: r.where.project };
+  const request = () => (built ??= buildRequest(words(r.text), r.attachments, undefined, whom));
   const where = r.where;
   // Worked out when it starts, not now: a chained request follows what its predecessor ended up doing.
   const chained = () => {
@@ -335,7 +336,7 @@ export function sentWork(r: SentRequest, built?: { content: RequestContent; atta
     // (A panel's words are its brief, whoever they begin with: who it goes to was said beside them.)
     if (r.panel ? false : r.named ? to?.[1].toLowerCase() !== r.named.toLowerCase() : to && findCrew(to[1])) return "It stays with whoever it was for. To send it to someone else, take it off and send a new one.";
     r.text = said;
-    built = { content: buildRequest(words(said), r.attachments).content, attached: request().attached };
+    built = { content: buildRequest(words(said), r.attachments, undefined, whom).content, attached: request().attached };
     const goal = r.goal && goalFor(r.goal.thread);
     if (r.goal && goal?.set === r.goal.set) r.goal = { thread: r.goal.thread, set: setGoal(r.goal.thread, r.named ? said.replace(/^@\w+\s+/, "") : said, goal.maxRounds).set };
     return null;

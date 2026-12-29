@@ -13,7 +13,10 @@ import { useFeed, type FeedStore } from "../feed/store.ts";
 import type { FeedState } from "../feed/reducer.ts";
 import { suggestReply } from "../feed/suggest.ts";
 import { TRACKERS, type Tracker } from "../utils/tracker.ts";
-import type { CampState, ContextResource, Link, PendingAttachment, SendResult, TicketAttached, TicketRef, Uploaded } from "../types/camp.ts";
+import type { CampState, ContextResource, Link, PendingAttachment, SendResult, SlackRef, TicketAttached, TicketRef, Uploaded } from "../types/camp.ts";
+import { isSlackDirect, NO_DIRECT, parseSlackLink, type SlackLink } from "../../../src/shared/slacklinks.ts";
+import { attachSlackThread, slackThread } from "../services/slackmcp.service.ts";
+import { loadSlackState, useSlackState } from "../stores/slackmcp.store.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
 import { AttachMenu, type MenuView } from "./AttachMenu.tsx";
 import { WorkIn } from "./WorkIn.tsx";
@@ -417,10 +420,50 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   }
   const pastedNow = pasted && pending.some((a) => a.key === pasted.key) ? pasted : null;
 
+  // A Slack thread, or one message, picked in the + menu: it waits in the message as a chip, and is
+  // read when the message is sent.
+  const sameSlack = (ref: Pick<SlackRef, "channel" | "ts">) => (a: PendingAttachment) => a.slack?.channel === ref.channel && a.slack.ts === ref.ts;
+  function attachSlack(ref: SlackRef) {
+    setError("");
+    if (pendingNow.current.some(sameSlack(ref))) return;
+    add({ kind: "slack", name: ref.name ? `#${ref.name}` : "Slack thread", status: "ready", slack: ref });
+  }
+  // A Slack message's link, pasted by itself: a chip in its place, once Slack has said which channel
+  // it's in and how many replies it has. One that can't be read (Slack not connected or signed in
+  // to, a project that takes nothing of Slack's, a channel you can't see, an answer that isn't laid
+  // out as known) goes into the message as the link it was, with a line saying why.
+  async function addSlackLink(link: SlackLink, raw: string) {
+    const ts = link.threadTs ?? link.ts!;
+    setError("");
+    const key = add({ kind: "slack", name: "Slack link", status: "uploading", slack: { channel: link.channel, ts, permalink: link.url } });
+    // (Taken out of the message meanwhile: then there's nothing to put back, or to say.)
+    const stays = (why: string) => { const home = homeOf(key); if (!home) return; pasteFailed({ key, text: raw }); setError(`${why} The link is in your message as a link.`, home); };
+    try {
+      const state = await loadSlackState(forProject);
+      if (state.state !== "connected") return stays(state.say ?? "Slack can't be read right now.");
+      if (state.held) return stays(state.held);
+      const got = await slackThread(link.channel, ts);
+      if ("failed" in got) return stays(`Slack couldn't read that link: ${got.failed}`);
+      if ("wait" in got || "not" in got) return stays(got.say);
+      if ("raw" in got) return stays("Slack's answer for that link wasn't laid out as expected.");
+      update(key, { name: `#${got.channel.name}`, status: "ready", slack: { channel: link.channel, ts, permalink: link.url, name: got.channel.name, replies: got.replies } });
+    } catch (e) { stays(errorText(e)); }
+  }
+  // The link a paste is, when it's a Slack message's link and nothing else (and not one already attached).
+  const slackLinkIn = (pasted: string): SlackLink | null => {
+    const link = /^\s*https:\/\/\S+\s*$/.test(pasted) ? parseSlackLink(pasted) : null;
+    return link?.ts && !pendingNow.current.some(sameSlack({ channel: link.channel, ts: link.threadTs ?? link.ts })) ? link : null;
+  };
+
   function onPaste(ev: ClipboardEvent<HTMLElement>) {
     const files = [...(ev.clipboardData?.files ?? [])];
     const long = files.length ? "" : ev.clipboardData?.getData("text/plain") ?? "";
     if (isLongPaste(long)) { ev.preventDefault(); void addPaste(long); return; }
+    // (With no Slack server in this outpost a Slack link is a link like any other.)
+    const slackLink = !files.length && slackNow?.state !== "none" ? slackLinkIn(long) : null;
+    // (A direct message's link is pasted as it is, and says so.)
+    if (slackLink && isSlackDirect(slackLink.channel)) { setError(`${NO_DIRECT} The link is in your message as a link.`); return; }
+    if (slackLink) { ev.preventDefault(); void addSlackLink(slackLink, long); return; }
     if (!files.length) return;
     ev.preventDefault();
     void addFiles(files.map((f) => (f.name && f.name !== "image.png" ? f : new File([f], `pasted-${Date.now()}.${f.type.split("/")[1] || "png"}`, { type: f.type }))));
@@ -481,6 +524,9 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
   const forProject = (followed ? followed.project : context?.project) || undefined;
   const connectorContext = useConnectorContext();
   useEffect(() => { if (S) void loadConnectorContext(target, forProject); }, [target, forProject, !!S, menu === "main"]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Whether Slack can be read here, and into a message for this project: asked at the same times.
+  const slackNow = useSlackState(forProject);
+  useEffect(() => { if (S) void loadSlackState(forProject); }, [forProject, !!S, menu === "main"]); // eslint-disable-line react-hooks/exhaustive-deps
   const resourcesHere = connectorContext.agent === target ? connectorContext.resources : [];
   // One picked: it waits in the message as a chip, and is read when the message is sent.
   const attachResource = (r: ContextResource) => {
@@ -717,16 +763,18 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     if (typed || panel) now = false; // a goal is a turn of its own, judged when it ends, and so is a brief for several: neither is said into a run that's going
     const ready = given !== undefined ? [] : pending.filter((a) => a.status === "ready");
     const files = ready.map((a) => a.key);
-    const attachments = ready.filter((a) => !a.resource).map(({ kind, name, path, url }) => ({ kind, name, path, url }));
+    const attachments = ready.filter((a) => !a.resource && !a.slack).map(({ kind, name, path, url }) => ({ kind, name, path, url }));
     // A connector's resources, read when the message goes (below), each into a file with its uploads.
     const resources = ready.flatMap((a) => (a.resource ? [{ ...a.resource, name: a.name }] : []));
-    if (!message && !attachments.length && !resources.length) return null;
+    // Slack threads, read then too.
+    const slacks = ready.flatMap((a) => (a.slack ? [{ ref: a.slack, name: a.name }] : []));
+    if (!message && !attachments.length && !resources.length && !slacks.length) return null;
     setError("");
     // /new, /focus, /good…: for the page itself, not the crew.
     // After a crew member's @name, only a connector's prompt or a skill is one (@scout /server:prompt …): anything else is said to them as it is.
     // (A /parallel's brief is neither: it's for the ones named, as it's written.)
     const to = given === undefined && !panel ? message.slice(0, addressed(message)) : "";
-    const asked = attachments.length || resources.length || given !== undefined || panel || ownLine(message) ? null : parseCommand(message.slice(to.length));
+    const asked = attachments.length || resources.length || slacks.length || given !== undefined || panel || ownLine(message) ? null : parseCommand(message.slice(to.length));
     const command = asked && (!to || pageCommand(asked.name)?.prompt || pageCommand(asked.name)?.skill) ? asked : null;
     const skill = command && pageCommand(command.name)?.skill ? findCommand(command.name, "ui") : undefined;
     // A connector's prompt (/server:prompt …): its arguments read as a command's are, and none it
@@ -758,7 +806,7 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
     if (attempt.twice()) { setError("The first try may have gone through, with what you had chosen then. Look for it before you send again: this would be a second one."); return null; }
     // Send now: say it to the run while it works.
     if (run && now) {
-      if (attachments.length || resources.length) { setError(`${cap(an("expedition"))} that's working can't take attachments. Queue the message instead, and it goes once the ${w("expedition")} has finished.`); return null; }
+      if (attachments.length || resources.length || slacks.length) { setError(`${cap(an("expedition"))} that's working can't take attachments. Queue the message instead, and it goes once the ${w("expedition")} has finished.`); return null; }
       sendingNow.current = true;
       sendingFrom.current = place;
       setSending(true);
@@ -797,6 +845,14 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           batches.current[place] = got.batch;
           attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
         } catch (e) { return notSent(`${res.name} (${res.server}): ${errorText(e)}`); }
+      }
+      // Each Slack thread the same way: one that can't be read (Slack says to wait, the channel is gone) stops the send.
+      for (const slack of slacks) {
+        try {
+          const got = await attachSlackThread(slack.ref, forProject, batches.current[place]);
+          batches.current[place] = got.batch;
+          attachments.push({ kind: "file", name: got.name, path: got.path, url: undefined });
+        } catch (e) { return notSent(`${slack.name} (Slack): ${errorText(e)}`); }
       }
       if (prompt) {
         try {
@@ -911,7 +967,8 @@ export const Composer = memo(function Composer({ S, store, refresh, ref, context
           onPaste={() => { closeMenu(); void pasteFromClipboard(); }}
           onUrl={(url) => { addUrl(url); closeMenu(); focus(); }}
           onNote={(note) => { void addFiles([noteFile(note)]); closeMenu(); focus(); }}
-          resources={resourcesHere} onResource={(r) => { attachResource(r); closeMenu(); focus(); }} />
+          resources={resourcesHere} onResource={(r) => { attachResource(r); closeMenu(); focus(); }}
+          slack={slackNow} onSlack={(ref) => { attachSlack(ref); focus(); }} />
       )}
       {/* The box, and one row under the text: the + menu, where and how the request goes (the project, the
           folders, the model, Start after…), the meter, then Send. While a run works Send is a red Stop, and its

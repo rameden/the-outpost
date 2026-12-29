@@ -180,7 +180,7 @@ export function parseThread(body: string): { channel: Named; rows: SlackMessage[
     (line) => {
       const m = /^=== THREAD REPLIES \(\d+ of (\d+) repl(?:y|ies)\) ===\s*$/.exec(line);
       if (m) total = Number(m[1]);
-      return !!m;
+      return !!m || /^No thread mess+ages\s*$/.test(line); // (a message nobody replied to ends with that, in Slack's spelling)
     });
   if (!got || parents !== 1 || !got.rows.length) return null;
   return { ...got, replies: total ?? got.rows[0].replies ?? got.rows.length - 1 };

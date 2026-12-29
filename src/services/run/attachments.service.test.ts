@@ -202,3 +202,27 @@ test("pictures and PDFs are shown inline only while they fit one request togethe
   assert.equal((one.content as any[])[0].type, "document");
   rmSync(dir, { recursive: true, force: true });
 });
+
+test("a Slack link typed in a message is said to be a thread, with the tool that reads it, only to someone given Slack's server", async () => {
+  const { addProject, updateProject } = await import("../projects/conversations.service.ts");
+  const link = "https://quay.slack.com/archives/C01HARB0UR/p1712345678901234";
+  const said = (to?: Parameters<typeof buildRequest>[3]) => requestText(buildRequest(`What was decided in ${link}?`, [], undefined, to).content);
+  // No Slack server: the link is words like any other, to anyone.
+  assert.equal(said(), `What was decided in ${link}?`);
+  assert.equal(said({ agent: "scout" }), `What was decided in ${link}?`);
+  try {
+    writeFileSync(join(camp, "camp/mcp.json"), JSON.stringify({ servers: { slack: { url: "https://mcp.slack.com/mcp", auth: "oauth", agents: ["scout", "scribe"] }, other: { url: "https://mcp.example.com/mcp", agents: ["warden"] } } }));
+    // To the lead (nobody named): who has it. To one of them: how. To someone without it: nothing.
+    assert.match(said(), /Attachments from the user:\n- Slack message, with the thread under it if it has one, in channel C01HARB0UR \(https:\/\/quay\.slack\.com\/[^)]+\)\. Not a page to fetch: the Scout or the Scribe can read it with the slack connector's slack_read_thread tool: \{channel_id: "C01HARB0UR", message_ts: "1712345678\.901234"\}\./);
+    assert.match(said({ agent: "scout" }), /Not a page to fetch: Read it with the slack connector's slack_read_thread tool/);
+    assert.equal(said({ agent: "warden" }), `What was decided in ${link}?`);
+    // Attached as a link, it's said the same way, not as a page the Scout can fetch.
+    const attached = requestText(buildRequest("Read this", [{ kind: "url", name: "a thread", url: link }]).content);
+    assert.ok(attached.includes("slack_read_thread") && !attached.includes("web_fetch"), attached);
+    // A confidential project that doesn't use the server: its crew has no such tool there, so nothing is said.
+    const careful = addProject("Careful with Slack").id;
+    updateProject(careful, { settings: { web: "careful" } });
+    assert.equal(said({ project: careful }), `What was decided in ${link}?`);
+    assert.match(said({ project: "general" }), /slack_read_thread/);
+  } finally { rmSync(join(camp, "camp/mcp.json"), { force: true }); }
+});

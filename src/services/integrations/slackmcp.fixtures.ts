@@ -155,6 +155,57 @@ export const THREAD_DETAILED: SlackSaid = {
   ),
   pagination_info: "There are more messages in this thread. To view the next page, use cursor: `bmV4dF90czoxNzAwMDAwMDAwMjIyMjIy`\n",
 };
+// A message nobody has replied to, read as a thread (seen 12/29/2026): the message, then a line of
+// Slack's own saying there are none, in its spelling.
+export const LONE_TS = "1773326713.283929";
+export const THREAD_NONE: SlackSaid = {
+  reader_note: READER_NOTE,
+  messages: lines(
+    "Channel: #harbour (C01HARB0UR)",
+    "",
+    "=== THREAD PARENT MESSAGE ===",
+    "From: Milo Trent <milo.trent@quay.example> (U02M1L0TRNT)",
+    "Time: 2026-03-12 09:45:13 EST",
+    "Message TS: 1773326713.283929",
+    "> The <#C02LAMPR00M|lamp-room> rota is up: <https://quay.example/rota?week=11&amp;view=all|this week's rota> &amp; next week's too.",
+    "> Reactions: lighthouse (1), ferry (4)",
+    "",
+    "No thread messsages",
+    "",
+  ),
+  pagination_info: "There are no more messages in this thread.\n",
+};
+// A long thread, made up in the layout above (not captured): `shown` replies of `of`, each `chars`
+// long, numbered from the oldest on the page.
+export const LONG_TS = "1773400000.000100";
+export function longThread(shown = 60, of = 140, chars = 1000): SlackSaid {
+  const reply = (i: number) => [
+    `--- Reply ${i} of ${shown} ---`,
+    `From: ${i % 2 ? "Milo Trent <milo.trent@quay.example> (U02M1L0TRNT)" : "Ines Vale <ines.vale@quay.example> (U03INESVALE)"}`,
+    "Time: 2026-03-15 10:00:00 EST",
+    `Message TS: ${1773400000 + i * 60}.000100`,
+    `> Reply ${i}: ${"tide ".repeat(Math.ceil(chars / 5)).slice(0, chars)}`,
+    "",
+  ];
+  return {
+    reader_note: READER_NOTE,
+    messages: lines(
+      "Channel: #harbour (C01HARB0UR)",
+      "",
+      "=== THREAD PARENT MESSAGE ===",
+      "From: Ada Finch <ada.finch@quay.example> (U01ADAF1NCH)",
+      "Time: 2026-03-15 09:00:00 EST",
+      `Message TS: ${LONG_TS}`,
+      "> Where do we keep the tide log now? <@U02M1L0TRNT> said the lamp room.",
+      `> Thread: ${of} replies (latest: 2026-03-15 18:00:00 EST)`,
+      "",
+      `=== THREAD REPLIES (${shown} of ${of} replies) ===`,
+      "",
+      ...Array.from({ length: shown }, (_, i) => reply(i + 1)).flat(),
+    ),
+    pagination_info: "There are more messages in this thread. To view the next page, use cursor: `bmV4dF90czoxNzAwMDAwMDAwMzMzMzMz`\n",
+  };
+}
 export const THREAD_CONCISE: SlackSaid = {
   messages: lines(
     "Channel: #harbour (C01HARB0UR)",
@@ -319,7 +370,8 @@ export const PROFILE_CONCISE: SlackSaid = {
 // For the tests that ask one (tests/fixtures/http-mcp-server.mjs, named by SLACK_MCP_TEST_HOST):
 // Slack's read tools, each answering with the shape above for what it was asked, and one tool that
 // posts. A channel named C09CHANGED0 answers in a layout no parser knows, C09N0TTHERE with Slack's
-// error, and a search for "nothing" finds none.
+// error, and a search for "nothing" finds none. A thread at LONE_TS is a message with no replies,
+// and one at LONG_TS a long one.
 export const UNKNOWN_LAYOUT = "Channel: #harbour (C09CHANGED0)\n\nMessages are laid out some new way now.\nAda Finch said: hello";
 type StandIn = { tools: unknown[]; answers: Record<string, (args: any) => unknown> };
 export function slackStandIn(server: StandIn) {
@@ -329,7 +381,9 @@ export function slackStandIn(server: StandIn) {
     slack_read_channel: (a) => (a.channel_id === "C09N0TTHERE" ? text("channel_not_found", true)
       : a.channel_id === "C09CHANGED0" ? text({ messages: UNKNOWN_LAYOUT, pagination_info: MORE_MESSAGES })
       : text(a.response_format === "concise" ? CHANNEL_CONCISE : CHANNEL_DETAILED)),
-    slack_read_thread: (a) => text(a.response_format === "concise" ? THREAD_CONCISE : THREAD_DETAILED),
+    slack_read_thread: (a) => (a.channel_id === "C09CHANGED0" ? text({ messages: UNKNOWN_LAYOUT })
+      : a.message_ts === LONE_TS ? text(THREAD_NONE) : a.message_ts === LONG_TS ? text(longThread())
+      : text(a.response_format === "concise" ? THREAD_CONCISE : THREAD_DETAILED)),
     slack_search_public: (a) => text((a.keywords ?? []).includes("nothing") ? SEARCH_NONE : a.response_format === "concise" ? SEARCH_CONCISE : SEARCH_DETAILED),
     slack_search_channels: (a) => text(a.response_format === "concise" ? FOUND_CHANNELS_CONCISE : FOUND_CHANNELS_DETAILED),
     slack_read_user_profile: (a) => text(a.response_format === "concise" ? PROFILE_CONCISE : a.user_id ? { result: PROFILE_DETAILED.result.replace("U01ADAF1NCH", a.user_id) } : PROFILE_DETAILED),
