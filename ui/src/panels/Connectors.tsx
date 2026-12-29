@@ -249,6 +249,8 @@ export function Connectors({ S, refresh }: Panel) {
   // A server's changed tools, looked at (and on this machine, accepted) in a dialog of their own.
   const [reviewing, setReviewing] = useState<string | null>(null);
   const here = S.here !== false;
+  // The confidential projects that switch a remote server on in their own settings, by name.
+  const usedIn = (server: string) => (S.history?.projects ?? []).filter((p) => p.settings?.web === "careful" && p.settings.connectors?.includes(server)).map((p) => p.name);
   async function signOut(name: string) {
     setSigning(name);
     try { await api("/api/mcp/signout", { name }); refresh(); } catch (e) { complain(errorText(e)); }
@@ -293,8 +295,8 @@ export function Connectors({ S, refresh }: Panel) {
                     {remote && c.host && <div className="meta">At <code>{c.host}</code></div>}
                     <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
                     {remote && <div className="meta">{c.confidentialOk
-                      ? <>Used in confidential projects set to careful (<code>"confidentialOk": true</code>), not in ones with the web off.</>
-                      : <>Not used in confidential projects: what the {w("crew")} sends it leaves this machine. Add <code>"confidentialOk": true</code> to its entry to allow it in ones set to careful.</>}</div>}
+                      ? <>Used in every confidential project whose web access is “On, confidential” (<code>"confidentialOk": true</code> in its entry), not in ones with the web off.</>
+                      : <>Left out of confidential projects: what the {w("crew")} sends it leaves this machine. {usedIn(c.name).length ? <>Switched on in {usedIn(c.name).join(", ")}. </> : ""}A project whose web access is “On, confidential” has a switch for it in its settings, under Defaults for this project.</>}</div>}
                     {!remote && <div className="meta">{c.noWeb
                       ? <>Used in projects with the web off too: its entry says it doesn't use the web (<code>"noWeb": true</code>).</>
                       : <>Not used in projects with the web off: it runs outside the sandbox, so nothing here stops it reading the web. Add <code>"noWeb": true</code> to its entry if it doesn't use it.</>}</div>}

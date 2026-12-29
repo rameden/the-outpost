@@ -11,7 +11,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { stripInvisible } from "../../utils/injection.js";
 import { fixable } from "../../utils/errors.js";
 import { w } from "../crew/words.service.js";
-import { webAccessOf } from "../run/webaccess.service.js";
+import { trustedIn, webAccessOf } from "../run/webaccess.service.js";
 import { connectorData, noteList, serversGiven, type GivenServer } from "./mcp.service.js";
 import { pages } from "./mcppages.service.js";
 
@@ -40,7 +40,7 @@ export function shown(text: unknown, max: number): string {
 // less the ones a confidential project doesn't use (allowedIn in mcp.service.ts). `project`
 // is the one the message is for. The one place both lists and both reads ask.
 export function contextServers(agentId: string, project?: string): GivenServer[] {
-  return serversGiven(agentId, webAccessOf(project));
+  return serversGiven(agentId, webAccessOf(project), trustedIn(project));
 }
 
 // A server's client, if it has `what` (its capabilities say so); null if not, or if it's down.
