@@ -8,6 +8,8 @@ import { briefFor, loadTriggers, pullItems, saveTriggers, PR_TASK, type Trigger 
 import { draftCommit, draftPullRequest, updatePullRequest, ticketRefOf, checkPullRequests, followedUrl, markSeen, checkPulls, conversationOf, freshPulls, pulls, pullSays, readyToMerge, waitsOnYou, type Pulls } from "../services/projects/pulls.service.js";
 import { checkTeamPulls, freshTeamPulls, teamPulls, teamPullSays, type TeamPulls } from "../services/projects/teampulls.service.js";
 import { noteAsked } from "../services/jobs/nightshift.service.js";
+import { catchUpNow } from "../services/jobs/nightcatchup.service.js";
+import { catchUpLine } from "../services/projects/linkcatchup.service.js";
 import { checkpointDiff, undoCheckpoint } from "../services/run/checkpoints.service.js";
 import { allTurns, turnOf } from "../stores/threads.store.js";
 import { githubStatus, switchGithub } from "../services/integrations/github.service.js";
@@ -92,6 +94,14 @@ export const reposRoutes: Route[] = [
   // 409 when a run is working in it: the page asks, and sends it again with { anyway: true }.
   // Once it's switched the answer is 200, whatever the list after it could read: unread says what's missing from repos.
   post("/api/repo/branch", { link: text, name: text, create: isTrue, anyway: isTrue }, async ({ res, body }) => send(res, 200, { ok: true, branch: await switchBranch(body.link, body.name, body.create, body.anyway), ...await reposRead() }), { fails: 400 }),
+
+  // Catch the linked repositories up with their remotes: a fetch, then fast-forwards only
+  // (linkcatchup.service.ts). { link }: that one alone. Answers what each came to, a line for the
+  // lot, and the repositories as they are now.
+  post("/api/repos/catch-up", { link: optionalText }, async ({ res, body }) => {
+    const done = await catchUpNow("you", body.link || undefined);
+    return send(res, 200, { ok: true, ...done, line: catchUpLine(done.folders), ...await reposRead() });
+  }, { fails: 400 }),
 
   // Whether recent worktrees' pull requests are looked at now and then ({ on }).
   post("/api/pr-watch", { on: flag }, ({ res, body }) => {

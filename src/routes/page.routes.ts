@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { w as word, withPack } from "../services/crew/words.service.js";
 import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, partsPage, PARTS_CSP, ASSET_CACHE, APP_PATHS } from "../services/outposts/ui-files.service.js";
+import { siteFile, SITE_FILE_CACHE } from "../services/outposts/site-files.service.js";
 import { withOutpost } from "../config/outpost.js";
 import { newSignInCode, takeSignInCode } from "../services/outposts/signin.service.js";
 import { send, readJson } from "../utils/http.js";
@@ -22,6 +23,14 @@ const page: Handler = ({ res }) => {
   if (!page) return send(res, 503, uiNotBuilt(word("Hq")), "text/plain; charset=utf-8");
   res.setHeader("content-security-policy", uiCsp(STYLE_NONCE));
   return send(res, 200, page, "text/html; charset=utf-8");
+};
+
+// What the Tour loads from beside it: its fonts and its screenshots, and nothing else (site-files.service.ts).
+const siteFiles: Handler = ({ res, url }) => {
+  const file = siteFile(url.pathname);
+  if (!file) return send(res, 404, { error: "Not found" });
+  res.writeHead(200, { "content-type": file.type, "cache-control": SITE_FILE_CACHE, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
+  return res.end(file.body);
 };
 
 export const pageRoutes: Route[] = [
@@ -53,6 +62,9 @@ export const pageRoutes: Route[] = [
     res.setHeader("content-security-policy", SPLASH_CSP);
     return send(res, 200, withPack(withOutpost(page)), "text/html; charset=utf-8"); // and the pack on, its names and words
   }, { public: true }),
+
+  // The Tour's own files, by name: the fonts it's set in and the screenshots in docs/shots. The repo's, so no token.
+  ...["/fonts/", "/shots/"].map((at) => get(at, siteFiles, { match: "prefix", public: true })),
 
   // The Parts Catalog's site (docs/parts.html): the design system as a static page, as the tour is. No token.
   get("/parts", ({ res }) => {

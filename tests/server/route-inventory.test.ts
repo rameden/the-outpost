@@ -42,8 +42,8 @@ test("what the list says about the key and this machine holds together", () => {
   // Only these answer without the key: the page's own addresses (a GET under each, the only routes
   // that match a segment), the page and its files, the sign-in, an HTML file shown in the file
   // viewer's frame (let in by a name held for the address that asked, src/services/projects/pagepreview.service.ts),
-  // Google's way back and an MCP server's, the tour and the Parts Catalog.
+  // Google's way back and an MCP server's, the tour, its fonts and screenshots, and the Parts Catalog.
   for (const r of fixture.filter((x) => x.match === "segment")) assert.ok(r.method === "GET" && r.public && !r.keyInAddress && !r.thisMachineOnly && !r.byLink, `${r.path}: a segment route is one of the page's own addresses`);
   assert.deepEqual(fixture.filter((r) => r.public && r.match !== "segment").map((r) => `${r.method} ${r.path}`),
-    ["GET /", "POST /api/login", "GET /api/preview/", "GET /assets/", "GET /oauth/google", "GET /oauth/mcp", "GET /parts", "GET /splash"]);
+    ["GET /", "POST /api/login", "GET /api/preview/", "GET /assets/", "GET /fonts/", "GET /oauth/google", "GET /oauth/mcp", "GET /parts", "GET /shots/", "GET /splash"]);
 });

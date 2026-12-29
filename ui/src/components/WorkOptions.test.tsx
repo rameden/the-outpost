@@ -2,12 +2,13 @@
 // git repository, where in it the crew works. Your checkout's branch is switched from behind its
 // name, and worktrees are found or made from behind theirs; and what git says when it refuses is shown, not swallowed.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { RepoInfo } from "../types/camp.ts";
 import { chosenWorkspaces, leftOut, outOnReply, outsideChoice, replyPick, usedIn, workingOn } from "../utils/workIn.ts";
 import { WorkIn } from "./WorkIn.tsx";
-import { WorkOptions } from "./WorkOptions.tsx";
+import { BranchPicker, WorkOptions } from "./WorkOptions.tsx";
 
+beforeAll(() => BranchPicker.preload()); // fetched as the panel opens: here it's in hand before a branch's name is pressed
 afterEach(cleanup);
 const wt = (branch: string) => ({ path: `/w/web-quests/${branch.replace("/", "-")}`, branch });
 const repo = { link: "web", branch: "main", access: "write", worktrees: [wt("camp/fix-nav")], branches: ["main", "mp-544", "camp/fix-nav", "release", "mp-601"] } as unknown as RepoInfo;

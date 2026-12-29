@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { api, errorText, statusOf } from "../services/api.service.ts";
 import type { RepoInfo } from "../types/camp.ts";
 import { ask } from "./Confirm.tsx";
-import { Banner, Input, Menu, MenuItem } from "../parts/parts.tsx";
+import { sayRepoChanged } from "../services/bus.service.ts";
+import { Banner, Button, Input, Menu, MenuItem } from "../parts/parts.tsx";
 
 // Your checkout's branch, opened from the branch name beside "Branch": one box to find a
 // branch or name a new one. Typing narrows the branches there are; pick one to switch to it, or
@@ -10,6 +11,10 @@ import { Banner, Input, Menu, MenuItem } from "../parts/parts.tsx";
 // says why) if work you haven't committed would be overwritten. This works on a follow-up too: it's
 // your checkout that changes, and the conversation carries on in it. It's tucked away behind the
 // branch name because it acts at once, on your own copy, unlike the choices around it.
+//
+// "Catch up with its remote" is the pull: what the remote has is fetched, and the branch the checkout is
+// on, and main, are moved forward to it (a fast-forward only; the answer says what moved and what was
+// left, and why). The same for every linked folder is in Settings → Automatic work.
 const SHOWN_BRANCHES = 8;
 export function BranchPicker({ r, onBranch, onClose }: { r: RepoInfo; onBranch: (link: string, name: string, create: boolean) => Promise<void>; onClose: () => void }) {
   const [typed, setTyped] = useState("");
@@ -33,6 +38,17 @@ export function BranchPicker({ r, onBranch, onClose }: { r: RepoInfo; onBranch: 
         await onBranch(r.link, branch, false); // it's on it by now: this brings in the page's list
       }
       setTyped(""); setDone(create ? `Made ${branch} and switched to it.` : `Switched to ${branch}.`);
+    }
+    catch (e) { setError(errorText(e)); }
+    setBusy(false);
+  };
+  const catchUp = async () => {
+    setBusy(true); setError(""); setDone("");
+    try {
+      const got = await api<{ folders: { ok: boolean; said: string[] }[] }>("/api/repos/catch-up", { link: r.link });
+      const said = got.folders.flatMap((f) => f.said).join(" ");
+      if (got.folders.some((f) => !f.ok)) setError(said); else setDone(said);
+      sayRepoChanged(""); // the page reads the repositories again: branches and commits may have moved
     }
     catch (e) { setError(errorText(e)); }
     setBusy(false);
@@ -67,6 +83,9 @@ export function BranchPicker({ r, onBranch, onClose }: { r: RepoInfo; onBranch: 
         {!matches.length && (!name || exists) && <div className="menu-tip">{name ? (name === r.branch ? "You're on that branch." : "That branch is checked out in a worktree: pick that worktree instead.") : "No other branches yet. Type a name to make one."}</div>}
       </Menu>
       <div className="work-branch-foot">Switches your own checkout now, like <span className="mono">git switch</span>.</div>
+      <div className="work-branch-foot">
+        <Button small disabled={busy} title={`Fetch what ${r.link}'s remote has, then fast-forward the branch it's on and main. Never merges.`} onClick={catchUp}>Catch up with its remote</Button>
+      </div>
       {done && <div className="menu-tip work-done" role="status">{done}</div>}
       {error && <Banner tone="bad" title={error} />}
     </div>

@@ -127,7 +127,22 @@ test("the tour is the repo's docs page, under a policy that reaches nothing of t
     }
   }
   assert.equal(splashPage(join(dist, "missing.html")), null);
-  assert.doesNotMatch(SPLASH_CSP, /connect-src|'self'/, "no requests back to the camp");
+  // The one thing it may ask the outpost for is a font or a picture (/fonts/ and /shots/, which
+  // answer with nothing else: site-files.service.ts). No script or style from anywhere, no request
+  // its script could make, and no font written into the page.
+  const policy = new Map(SPLASH_CSP.split("; ").map((d) => d.split(" ")).map(([name, ...sources]) => [name, sources]));
+  assert.deepEqual([...policy.keys()], ["default-src", "script-src", "style-src", "font-src", "img-src", "base-uri", "form-action", "frame-ancestors"]);
+  assert.deepEqual([...policy].filter(([, sources]) => sources.includes("'self'")).map(([name]) => name), ["font-src", "img-src"], "the outpost's own address for fonts and pictures, and for nothing else");
+  assert.deepEqual(policy.get("font-src"), ["'self'", "https://fonts.gstatic.com"]);
+  assert.deepEqual(policy.get("img-src"), ["'self'", "data:"]);
+  assert.deepEqual(policy.get("script-src"), ["'unsafe-inline'"]);
+  assert.deepEqual(policy.get("style-src"), ["'unsafe-inline'", "https://fonts.googleapis.com"]);
+  assert.doesNotMatch(SPLASH_CSP, /connect-src|frame-src|media-src|object-src|worker-src|unsafe-eval|\*/, "no requests back to the camp");
+  // The old Tour, which is still the one served, asks for nothing the policy has stopped allowing:
+  // its stylesheet and fonts are Google's, its pictures are in the page, and it links nothing else.
+  for (const [, href] of page.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]*)"/g)) assert.match(href, /^https:\/\/fonts\.googleapis\.com\//);
+  for (const [, src] of page.matchAll(/<img\b[^>]*\ssrc="([^"]{0,40})/g)) assert.match(src, /^data:image\//);
+  assert.doesNotMatch(page, /@font-face|<script\b[^>]*\ssrc=|url\(\s*["']?data:font/);
   assert.match(SPLASH_CSP, /default-src 'none'/);
   assert.match(SPLASH_CSP, /form-action 'none'/);
   assert.match(SPLASH_CSP, /frame-ancestors 'none'/);

@@ -1,6 +1,8 @@
 // The Tour's and the Promo page's script: one file for both, bundled into each page by
 // scripts/site-build.ts. Everything it shows is already in the page, so it asks for nothing (the app
-// serves the Tour under a policy that allows no request: SPLASH_CSP, ui-files.service.ts).
+// serves the Tour under a policy that lets a script make no request: SPLASH_CSP, ui-files.service.ts).
+// What an outpost puts into the page (its name, its pack's names and words) is only ever written as
+// text: never as markup, a style or an address.
 //
 // It does four things, each only where the page has the piece for it:
 //   the look      light or dark and one of five palettes, kept under the app's own keys, so the Tour

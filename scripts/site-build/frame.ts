@@ -1,6 +1,7 @@
 // The frame of the Tour and the Promo page: the html round what docs/site/ says. A page is one file
-// with everything in it (the stylesheet, the fonts, the marks, the script), because an outpost serves
-// the Tour under a policy that lets it ask for nothing (SPLASH_CSP, src/services/outposts/ui-files.service.ts).
+// with its stylesheet, its marks and its script in it, and two kinds of file beside it that it
+// links: its fonts and its screenshots. That is all the policy an outpost serves the Tour under
+// lets it ask for (SPLASH_CSP, src/services/outposts/ui-files.service.ts).
 // The classes here are docs/site/site.css's; what the page then does is docs/site/site.ts.
 import { fill, many } from "../../src/services/crew/wordfill.service.ts";
 import { counted, named } from "../../docs/site/said.ts";
@@ -11,8 +12,15 @@ export const REPO = "https://github.com/rameden/the-outpost";
 export const SITE = "https://outpostmae.app";
 
 export type Content = { tour: Tour; promo: Promo; crew: CrewLines; pickerNote: string; install: Install };
-// What a built page holds, for the budgets (scripts/site-build.ts).
-export type Measure = { words: number; parts: { id: string; words: number; stub: boolean; stops: { title: string; words: number; bullets: number }[] }[] };
+// What a built page holds, for the budgets (scripts/site-build.ts). A picture is one place the page
+// shows a screenshot, with the file or two it loads there (light and dark).
+export type Measure = {
+  words: number;
+  parts: { id: string; words: number; stub: boolean; stops: { title: string; words: number; bullets: number }[] }[];
+  pictures: { shot: string; files: { name: string; bytes: number }[] }[];
+};
+// What a page links beside it: the folder its screenshots are in, as the page would write it ("shots/").
+export type Assets = { css: string; js: string; shotsAt: string };
 export type Built = { html: string; measure: Measure; problems: string[] };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -30,6 +38,7 @@ const alt = (names: string[]) => names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/
 export class Scribe {
   readonly problems: string[] = [];
   readonly anchors: { to: string; where: string }[] = [];
+  readonly pictures: Measure["pictures"] = [];
   private readonly guild;
   private readonly typedWord: RegExp;
   private readonly typedName: RegExp;
@@ -100,20 +109,27 @@ export class Scribe {
 const mark = (f: Facts, id: string, dressed: boolean) =>
   `<span class="mark" data-who="${id}"${dressed ? ` data-mark="${id}"` : ""} aria-hidden="true"><svg viewBox="0 0 24 24">${(f.packs[0].marks as Record<string, string>)[id]}</svg></span>`;
 
-function picture(f: Facts, s: Scribe, p: Picture, where: string): string {
+// A picture: a screenshot linked from the folder beside the page, with its size written in (so the
+// page keeps its shape while one loads) and loaded when the reader comes to it. With a light and a
+// dark side, both are in the page and site.css shows the one for the side the page is on; the
+// other isn't drawn, so it isn't loaded until the reader switches.
+function picture(f: Facts, s: Scribe, p: Picture, where: string, shotsAt: string): string {
   if ("todo" in p) return `<div class="todo-shot"><span>Screenshot to take:</span><span>${esc(p.todo)}</span></div>`;
-  const sides = (["light", "dark"] as const).map((side) => ({ side, src: f.shot(p.shot, p.only ?? side) }));
-  if (sides.some((x) => !x.src)) { s.problems.push(`${where}: docs/shots has no ${p.shot}-${p.only ?? "light"}.webp or ${p.shot}-${p.only ?? "dark"}.webp.`); return ""; }
+  const sides = (p.only ? [p.only] : ["light", "dark"] as const).map((side) => ({ side, shot: f.shot(p.shot, side) }));
+  const missing = sides.filter((x) => !x.shot).map((x) => `${p.shot}-${x.side}.webp`);
+  if (missing.length) { s.problems.push(`${where}: docs/shots has no ${missing.join(" or ")} (a screenshot's name is small letters, figures and hyphens, and it's a WebP).`); return ""; }
+  const shots = sides.map((x) => ({ side: x.side, ...x.shot! }));
+  if (shots.some((x) => x.width !== shots[0].width || x.height !== shots[0].height)) s.problems.push(`${where}: ${shots.map((x) => `${x.file} is ${x.width} by ${x.height}`).join(" and ")}. A picture's two sides have to be the same size.`);
   if (p.alt.length < 20) s.problems.push(`${where}: the picture's alt text should say what it shows.`);
-  const img = (src: string, cls = "") => `<img${cls ? ` class="${cls}"` : ""} src="${src}" alt="${esc(p.alt)}" width="1360" height="850">`;
-  // One side for both, or each side's own, shown by the page's data-theme (.shot in site.css).
-  return `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${p.only ? img(sides[0].src!) : img(sides[0].src!, "for-light") + img(sides[1].src!, "for-dark")}</figure>`;
+  s.pictures.push({ shot: p.shot, files: shots.map((x) => ({ name: x.file, bytes: x.bytes })) });
+  const img = (x: (typeof shots)[number], cls = "") => `<img${cls ? ` class="${cls}"` : ""} src="${esc(shotsAt + x.file)}" alt="${esc(p.alt)}" width="${x.width}" height="${x.height}" loading="lazy" decoding="async">`;
+  return `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${p.only ? img(shots[0]) : shots.map((x) => img(x, `for-${x.side}`)).join("")}</figure>`;
 }
 
-function stop(f: Facts, s: Scribe, st: Stop, flip: boolean, where: string): string {
+function stop(f: Facts, s: Scribe, st: Stop, flip: boolean, where: string, shotsAt: string): string {
   const at = `${where}, the stop "${st.title}"`;
   return `<div class="stop${flip ? " flip" : ""}">
-${picture(f, s, st.picture, at)}
+${picture(f, s, st.picture, at, shotsAt)}
 <div>
 <h3>${s.say(st.title, at)}</h3>
 <p>${s.say(st.what, at)}</p>
@@ -224,14 +240,14 @@ function landed(s: Scribe, html: string) {
   for (const a of s.anchors) if (!html.includes(` id="${a.to}"`)) s.problems.push(`${a.where}: the link "#${a.to}" goes nowhere on the page.`);
 }
 
-export function tourPage(f: Facts, c: Content, assets: { css: string; js: string }): Built {
+export function tourPage(f: Facts, c: Content, assets: Assets): Built {
   const counts = { crew: f.crew.length, packs: f.packs.length, palettes: f.palettes.length, steps: c.install.steps.length, chapters: c.tour.chapters.length };
   const s = new Scribe(f, counts, true), t = c.tour;
   const parts: Measure["parts"] = [];
   const chapters = t.chapters.map((ch: Chapter, i) => {
     const at = `Chapter ${i + 1} (${ch.id})`;
     if (!/^[a-z][a-z0-9-]*$/.test(ch.id)) s.problems.push(`${at}: its id is its address on the page, so small letters, figures and hyphens only.`);
-    const stops = ch.stops.map((st, n) => stop(f, s, st, n % 2 === 1, at));
+    const stops = ch.stops.map((st, n) => stop(f, s, st, n % 2 === 1, at, assets.shotsAt));
     const html = `<section class="chapter" id="${esc(ch.id)}">
 <header><span class="num">${i + 1}</span><h2>${s.say(ch.title, at)}</h2>${ch.outline ? '<span class="tag">in outline</span>' : ""}</header>
 <p class="lede">${s.say(ch.lede, at)}</p>
@@ -272,10 +288,10 @@ ${main}
     data: { crew: f.crew, packs: f.packs.map((p) => ({ id: p.id, name: p.name, about: p.about, words: p.words, marks: p.marks, crew: Object.fromEntries(f.crew.map((id) => [id, { name: p.crew[id].name, ...(p.crew[id].bare ? { bare: true } : {}) }])) })) },
   });
   landed(s, html);
-  return { html, measure: { words: wordsIn(main), parts }, problems: s.problems };
+  return { html, measure: { words: wordsIn(main), parts, pictures: s.pictures }, problems: s.problems };
 }
 
-export function promoPage(f: Facts, c: Content, assets: { css: string; js: string }, tourAt: string): Built {
+export function promoPage(f: Facts, c: Content, assets: Assets, tourAt: string): Built {
   const counts = { crew: f.crew.length, packs: f.packs.length, palettes: f.palettes.length, steps: c.install.steps.length, chapters: c.tour.chapters.length };
   const s = new Scribe(f, counts, false);
   const parts: Measure["parts"] = [];
@@ -287,6 +303,7 @@ export function promoPage(f: Facts, c: Content, assets: { css: string; js: strin
 <p class="lede">${s.say(sec.lede, at)}</p>
 ${[
   sec.stub ? '<span class="tag">to come</span>' : "",
+  sec.picture ? picture(f, s, sec.picture, at, assets.shotsAt) : "",
   sec.piece === "crew" ? crewRow(f, s, c, at) : "",
   sec.piece === "install" ? install(s, c.install) : "",
   sec.close ? `<p class="caption">${s.say(sec.close, at)}</p>` : "",
@@ -303,5 +320,5 @@ ${[
     body: main, foot: foot(s.say(c.promo.foot, "The Promo page's foot"), `<a href="${tourAt}">Tour</a>\n<a href="${REPO}">GitHub</a>\n<span>Open source, ISC licence.</span>`),
   });
   landed(s, html);
-  return { html, measure: { words: wordsIn(main), parts }, problems: s.problems };
+  return { html, measure: { words: wordsIn(main), parts, pictures: s.pictures }, problems: s.problems };
 }
