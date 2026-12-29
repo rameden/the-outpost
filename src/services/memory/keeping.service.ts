@@ -57,7 +57,7 @@ import { jsonIn, today } from "../../utils/helpers.js";
 import { headTail } from "../../utils/text.js";
 import { date } from "../../shared/dates.js";
 import { lossless, specificsOf, type LosslessResult } from "./lossless.service.js";
-import { FROM_SAYS, LEVELS, UNDO_DAYS, breakerKeys, levelOf, trips, trust, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
+import { FROM_SAYS, LEVELS, UNDO_DAYS, breakerKeys, keepTrust, levelOf, trips, type AutoKind, type Decision, type KeepFrom, type Level, type Mark } from "./levels.service.js";
 import { clockNow, leftOf, rightNow, shownBy, tick, wasShown, type Clock, type Instant, type Waiting } from "./vetoclock.service.js";
 import { changeAuto, loadAuto, type AutoChange, type AutoFile, type NoteDiff } from "../../stores/memauto.store.js";
 import { fixable } from "../../utils/errors.js";
@@ -2030,7 +2030,7 @@ export type AutoState = {
   changes: AutoChange[];   // the last 7 days of automatic changes, newest first
   held: HeldChange[];      // level-2 changes waiting out their 24 hours, or to be shown to you
   breakers: { key: string; says: string; since: string }[]; // kinds and sources down a level
-  trust: { from: KeepFrom; says: string; rate: number; n: number; earned: boolean }[]; // each source's record
+  trust: { from: KeepFrom; says: string; rate: number; n: number; earned: boolean; folds: { rate: number; n: number; earned: boolean } }[]; // each source's record on its new notes, and (folds) on its updates to a note
 };
 const held = (clock = clockNow()): HeldChange[] => load().filter((p) => p.hold).map((p) => ({ id: p.id, where: p.where, name: p.name, says: saysOf(p, true).replace(/^(Kept|Updated|Merged|Archived)/, (m) => ({ Kept: "Keep", Updated: "Update", Merged: "Merge", Archived: "Archive" }[m] ?? m)), until: untilOf(p.hold!, clock), why: p.hold!.why }));
 const breakerSays = (key: string) => {
@@ -2044,7 +2044,7 @@ export function autoState(now = Date.now()): AutoState {
     changes: f.changes.filter((c) => now - Date.parse(c.time) <= UNDO_DAYS * DAY).sort((a, b) => b.time.localeCompare(a.time)).map(({ rules, ...c }) => ({ ...c, ...(rules ? { rules: { before: rules.before.map(slim), after: rules.after.map(slim) } } : {}) })),
     held: held(),
     breakers: f.breakers.map((b) => ({ key: b.key, says: breakerSays(b.key), since: b.time })),
-    trust: (Object.keys(FROM_SAYS) as KeepFrom[]).map((from) => ({ from, says: FROM_SAYS[from], ...trust(f.decisions, (d) => d.from === from) })),
+    trust: (Object.keys(FROM_SAYS) as KeepFrom[]).map((from) => ({ from, says: FROM_SAYS[from], ...keepTrust(f.decisions, from, "note-keep"), folds: keepTrust(f.decisions, from, "note-fold") })),
   };
 }
 // A rule as the panel needs it in the log: its words and place (its evidence can be long).

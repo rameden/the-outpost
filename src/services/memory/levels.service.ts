@@ -67,7 +67,9 @@ export const LEVELS: Record<AutoKind, LevelRow> = {
 export const AUTO_KINDS = Object.keys(LEVELS) as AutoKind[];
 export const isAutoKind = (k: unknown): k is AutoKind => typeof k === "string" && k in LEVELS;
 
-// Who suggests notes: each keeps its own record, and earns automatic keeps at TRUST_AT.
+// Who suggests notes: each keeps two records, its new notes and its updates to a note (folds), and earns
+// each on its own at TRUST_AT. They aren't one record because they aren't one question: a source's new
+// notes can be mostly turned down while its updates are mostly approved, and together neither is earned.
 export type KeepFrom = "suggestion" | "crew" | "review" | "retro" | "debrief" | "pr-study" | "remember";
 export const FROM_SAYS: Record<KeepFrom, string> = {
   suggestion: "suggestions after a run", crew: "lessons after delegated work", review: "the learning review",
@@ -108,6 +110,9 @@ export function trust(decisions: Decision[], match: (d: Decision) => boolean): {
   return { rate, n: last.length, earned: last.length >= TRUST_OVER && rate >= TRUST_AT };
 }
 
+// A source's record on one of the two things it suggests: its new notes, or its updates to a note.
+export const keepTrust = (decisions: Decision[], from: string, kind: "note-keep" | "note-fold") => trust(decisions, (d) => d.from === from && d.kind === kind);
+
 // The breaker's keys: a kind, or a source.
 export const kindKey = (k: AutoKind) => `kind:${k}`;
 export const fromKey = (f: string) => `from:${f}`;
@@ -118,7 +123,7 @@ export function trips(decisions: Decision[], key: string, now = Date.now(), rais
   return decisions.filter((d) => !d.ok && d.by !== "you" && new Date(d.time).getTime() >= since && (kindKey(d.kind) === key || (!!d.from && fromKey(d.from) === key))).length >= BREAKER_AT;
 }
 
-// The breakers a change answers to: its source's, and its kind's (a kept note goes by its source alone, as its trust does).
+// The breakers a change answers to: its source's, and its kind's (a kept note or an update to one goes by its source alone: two undone from one source put both of its records back to asking).
 export const breakerKeys = (kind: AutoKind, from?: string): string[] =>
   (kind === "note-keep" || kind === "note-fold") && from ? [fromKey(from)] : [kindKey(kind), ...(from ? [fromKey(from)] : [])];
 export const strongEnough = (s?: Strength) => !!s && s.pieces >= STRONG_PIECES && s.days >= STRONG_DAYS && s.strong;
@@ -149,13 +154,15 @@ export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Deci
   if ((mark.kind === "rule-add" || mark.kind === "rule-trade") && mark.evidence?.external) return { level: 3, why: "all of its evidence came from PR studies or ticket debriefs, not from your own work here" };
   const keep = mark.kind === "note-keep" || mark.kind === "note-fold";
   let level: Level = row.level;
-  let why = keep ? `notes from here ask until you've kept ${Math.round(TRUST_AT * TRUST_OVER)} of the last ${TRUST_OVER}`
+  let why = mark.kind === "note-fold" ? `updates from here ask until you've approved ${Math.round(TRUST_AT * TRUST_OVER)} of the last ${TRUST_OVER}`
+    : keep ? `notes from here ask until you've kept ${Math.round(TRUST_AT * TRUST_OVER)} of the last ${TRUST_OVER}`
     : mark.kind === "rule-add" ? "the evidence isn't strong enough to add it on its own"
     : `changes like this ask until you've approved ${Math.round(TRUST_AT * TRUST_OVER)} of the last ${TRUST_OVER}`;
   if (mark.kind === "rule-add" && strongEnough(mark.evidence) && mark.lossless === true && mark.underCap !== false) { level = 2; why = "strong evidence"; }
-  // Earned: a source you approve 80% of the time keeps its notes on its own (kept notes go by their
-  // source alone); any other kind you approve that often moves down one level.
-  if (keep) { if (mark.from && trust(ctx.decisions, (d) => d.from === mark.from).earned) { level = 1; why = "its source earned it"; } }
+  // Earned: a source whose new notes you keep 80% of the time keeps them on its own, and one whose
+  // updates you approve that often makes those on its own (each by its own record: keepTrust); any other
+  // kind you approve that often moves down one level.
+  if (keep) { if (mark.from && keepTrust(ctx.decisions, mark.from, mark.kind as "note-keep" | "note-fold").earned) { level = 1; why = "its source earned it"; } }
   else if (level > 1 && trust(ctx.decisions, (d) => d.kind === mark.kind).earned) { level = (level - 1) as Level; why = "you approve most changes like it"; }
   if (breakerKeys(mark.kind, mark.from).some((key) => ctx.tripped.has(key))) { level = Math.min(3, level + 1) as Level; why = "you undid or turned down two like it this week"; }
   if (level < 3 && (ctx.setting === "off" || (ctx.setting === "notes" && row.area === "rules"))) return { level: 3, why: ctx.setting === "off" ? "changes on their own are off in Settings → Memory" : "Settings → Memory lets only notes change on their own" };
