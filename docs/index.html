@@ -625,9 +625,9 @@ footer .outpost-sub { font-size: 10px; }
 .film-note { margin: 14px 0 0; color: var(--muted); font-size: 15px; max-width: 72ch; }
 .film-note code { font-family: var(--mono); font-size: .92em; white-space: nowrap; }
 /* The few colours the films use that the page has no other need of. */
-:root { --bad: #a94630; --bad-soft: #f5dfd8; --night-good: #93c47d; --shade: rgba(60, 40, 20, .13); --logo-stroke: 4; --on-light: 1; --on-dark: 0; --sky: #1d2b4c; --deep: #e0d2ba; --zenith: #eadcc4; --line: #c2b196; --hot: #fff3d9; --c-pilot: #9b4ea3; --c-night: #6f6a78; --dusk: #1b2135; --dusk-a: .64; --star-night: #f4ecdc; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bad: #e88468; --bad-soft: #33201a; --night-good: #93c47d; --shade: rgba(0, 0, 0, .5); --logo-stroke: 3; --on-light: 0; --on-dark: 1; --sky: #111c38; --deep: #070605; --zenith: #14233f; --line: #574c40; --hot: #fff1cf; --c-pilot: #d79be0; --c-night: #a59fb3; --dusk: #04060d; --dusk-a: .7; --star-night: #f4ecdc; } }
-:root[data-theme="dark"] { --bad: #e88468; --bad-soft: #33201a; --night-good: #93c47d; --shade: rgba(0, 0, 0, .5); --logo-stroke: 3; --on-light: 0; --on-dark: 1; --sky: #111c38; --deep: #070605; --zenith: #14233f; --line: #574c40; --hot: #fff1cf; --c-pilot: #d79be0; --c-night: #a59fb3; --dusk: #04060d; --dusk-a: .7; --star-night: #f4ecdc; }
+:root { --bad: #a94630; --bad-soft: #f5dfd8; --night-good: #93c47d; --shade: rgba(60, 40, 20, .13); --logo-stroke: 4; --on-light: 1; --on-dark: 0; --sky: #1d2b4c; --deep: #e0d2ba; --zenith: #eadcc4; --line: #c2b196; --hot: #fff3d9; --c-pilot: #9b4ea3; --c-surveyor: #6b7312; --c-night: #6f6a78; --dusk: #1b2135; --dusk-a: .64; --star-night: #f4ecdc; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bad: #e88468; --bad-soft: #33201a; --night-good: #93c47d; --shade: rgba(0, 0, 0, .5); --logo-stroke: 3; --on-light: 0; --on-dark: 1; --sky: #111c38; --deep: #070605; --zenith: #14233f; --line: #574c40; --hot: #fff1cf; --c-pilot: #d79be0; --c-surveyor: #c5c869; --c-night: #a59fb3; --dusk: #04060d; --dusk-a: .7; --star-night: #f4ecdc; } }
+:root[data-theme="dark"] { --bad: #e88468; --bad-soft: #33201a; --night-good: #93c47d; --shade: rgba(0, 0, 0, .5); --logo-stroke: 3; --on-light: 0; --on-dark: 1; --sky: #111c38; --deep: #070605; --zenith: #14233f; --line: #574c40; --hot: #fff1cf; --c-pilot: #d79be0; --c-surveyor: #c5c869; --c-night: #a59fb3; --dusk: #04060d; --dusk-a: .7; --star-night: #f4ecdc; }
 /* films:end */
 @media (max-width: 960px) {
   .hero, .pitch { grid-template-columns: minmax(0, 1fr); gap: 36px; }
@@ -1899,7 +1899,7 @@ footer .outpost-sub { font-size: 10px; }
 </style></template>
 <template id="film-sky-stage">
   <div class="stage" id="frame">
-    <canvas id="stage" width="1280" height="720" role="img" aria-label="An animated film of Outpost in one continuous shot. A gold dot waits. You claim your ground: a spark walks a dashed trail up a contour map to the fire at its centre, and your outpost is up on localhost. The camera lifts, the contour lines flatten into orbits, and the fire becomes the Commander with the Navigator, the Engineer, the Comms Officer and the Security Chief in orbit round it. Then you kick off a mission with one ask, fix the flaky sign-in test, and it flies in to the Commander. The ask becomes a plan and waits for your OK. The Navigator, the Comms Officer and the Engineer set out at once. For the hardest mission the Commander sends the Test Pilot, who flies out past every orbit, charts a place no one had mapped and comes home. The Security Chief reviews what changed, and nothing leaves the outpost without your click. The camera climbs again and the outpost becomes one star among the memories the crew keeps, grouped by crew member, with a new one added, and synapses spark between the lines that belong together. A router sizes up three tasks and sends each to the smallest model that can carry it. Last, the stars spiral in and settle into the mark: thick bands of ground on the left, thin orbits of sky on the right, and the same gold dot. Your outpost. Your crew. Your call."></canvas>
+    <canvas id="stage" width="1280" height="720" role="img" aria-label="An animated film of Outpost in one continuous shot. A gold dot waits. You claim your ground: a spark walks a dashed trail up a contour map to the fire at its centre, and your outpost is up on localhost. The camera lifts, the contour lines flatten into orbits, and the fire becomes the Commander with the Navigator, the Engineer, the Comms Officer, the Security Chief and the Chief Engineer in orbit round it. Then you kick off a mission with one ask, fix the flaky sign-in test, and it flies in to the Commander. The ask becomes a plan and waits for your OK. The Navigator, the Comms Officer and the Engineer set out at once; the Chief Engineer, who sizes up code as it stands, is not needed on this one. For the hardest mission the Commander sends the Test Pilot, who flies out past every orbit, charts a place no one had mapped and comes home. The Security Chief reviews what changed, and nothing leaves the outpost without your click. The camera climbs again and the outpost becomes one star among the memories the crew keeps, grouped by crew member, with a new one added, and synapses spark between the lines that belong together. A router sizes up three tasks and sends each to the smallest model that can carry it. Last, the stars spiral in and settle into the mark: thick bands of ground on the left, thin orbits of sky on the right, and the same gold dot. Your outpost. Your crew. Your call."></canvas>
   </div>
   <div class="controls">
     <button type="button" id="play">Pause</button>
@@ -1920,7 +1920,7 @@ h1 { margin: 0; font: 400 clamp(28px, 4vw, 40px)/1.1 var(--display); }
 .f-text { fill: var(--text); } .f-muted { fill: var(--muted); } .f-faint { fill: var(--faint); } .f-accent { fill: var(--accent); }
 .f-tone { fill: var(--tone); } .f-ink { fill: var(--accent-ink); } .f-good { fill: var(--good); }
 .c-scout { --tone: var(--c-scout); } .c-scribe { --tone: var(--c-scribe); } .c-art { --tone: var(--c-art); } .c-warden { --tone: var(--c-warden); }
-.c-night { --tone: var(--c-night); } .c-qm { --tone: var(--accent); } .c-wiz { --tone: var(--c-wiz); }
+.c-night { --tone: var(--c-night); } .c-qm { --tone: var(--accent); } .c-wiz { --tone: var(--c-wiz); } .c-surveyor { --tone: var(--c-surveyor); }
 .bgfill { fill: var(--bg); } .dusk { fill: var(--dusk); }
 .star { fill: var(--faint); } .star.n { fill: var(--star-night); }
 .halo { paint-order: stroke; stroke: var(--bg); stroke-linejoin: round; }
@@ -1944,7 +1944,7 @@ h1 { margin: 0; font: 400 clamp(28px, 4vw, 40px)/1.1 var(--display); }
 </style></template>
 <template id="film-whole-stage">
   <div class="stage" id="frame">
-    <svg id="stage" viewBox="0 0 1280 720" role="img" aria-label="An animated film about Outpost. It opens on the star chart: three outposts, Work, Home and a new one, planets going round a sun, each with its own crew, memory and keys. One is picked. The Quartermaster is a sun on topographic ground, and the crew are planets on contour-line orbits. A request becomes four quests; each crew member does its part, and the Test Pilot takes the hardest; the steps join into a trail, and you approve the push from your phone; what was learned becomes stars; and the night shift drafts while the outpost sleeps."></svg>
+    <svg id="stage" viewBox="0 0 1280 720" role="img" aria-label="An animated film about Outpost. It opens on the star chart: three outposts, Work, Home and a new one, planets going round a sun, each with its own crew, memory and keys. One is picked. The Quartermaster is a sun on topographic ground, and the crew are planets on contour-line orbits: Scout, Scribe, Artificer, Warden and Surveyor. A request becomes four quests; Scout, Scribe, Artificer and Warden each do their part, and the Test Pilot takes the hardest; the steps join into a trail, and you approve the push from your phone; what was learned becomes stars; and the night shift drafts while the outpost sleeps."></svg>
   </div>
   <div class="controls">
     <button type="button" id="play">Pause</button>
@@ -2205,7 +2205,16 @@ h1 { margin: 0; font: 400 clamp(28px, 4vw, 40px)/1.1 var(--display); }
 (function () {
   if (!Element.prototype.attachShadow || !('content' in document.createElement('template'))) return;
   // The pack's names and words (window.TOUR_PACK, made by the tour's pack picker): each film reads them as TP.
-  var TP = window.TOUR_PACK;
+  // The picker lists six crew members. The seventh, the Surveyor, is named here by pack, and everything else is the page's.
+  var PAGE = window.TOUR_PACK, TP = Object.create(PAGE), SEVENTH = {"guild":"Surveyor","starship":"Chief Engineer","newsroom":"Ombudsman","studio":"Script Doctor","lab":"Professor","pirate":"Carpenter","winter":"Mrs Claus","halloween":"Butler","newyear":"Sommelier","spring":"Pruner","autumn":"Old Oak","arcade":"Final Boss"};
+  var seventh = function () {
+    if (SEVENTH[PAGE.id]) return SEVENTH[PAGE.id];
+    try { var j = JSON.parse(document.getElementById('outpost-pack').textContent); if (j.id === PAGE.id && j.crew.surveyor.name) return String(j.crew.surveyor.name); } catch (e) {}
+    return SEVENTH.guild;
+  };
+  TP.name = function (r) { return r === 'surveyor' ? seventh() : PAGE.name(r); };
+  TP.an = function (r) { var n = TP.name(r); return r === 'surveyor' ? (/^[aeiou]/i.test(n) ? 'an ' : 'a ') + n : PAGE.an(r); };
+  TP.tr = function (text) { return PAGE.tr(String(text).split('Chief Engineer').join('\u0003').split('Surveyor').join('\u0003')).split('\u0003').join(seventh()); };
   // The code that draws each film, given the shadow root its stage is in. It answers with show(yes or no).
   var DRAW = {
 sky: function (root) {
@@ -2244,7 +2253,7 @@ function track(keys, t, ease = smoother) {
 const NAMES = {
   bg: '--bg', deep: '--deep', sky: '--zenith', surface: '--surface', border: '--border', line: '--line', ink: '--logo-ink', text: '--text', muted: '--muted', faint: '--faint',
   accent: '--accent', 'accent-ink': '--accent-ink', dot: '--logo-dot', hot: '--hot', good: '--good',
-  qm: '--c-qm', scout: '--c-scout', scribe: '--c-scribe', art: '--c-art', warden: '--c-warden', pilot: '--c-pilot',
+  qm: '--c-qm', scout: '--c-scout', scribe: '--c-scribe', art: '--c-art', warden: '--c-warden', pilot: '--c-pilot', surveyor: '--c-surveyor',
 };
 const C = {}; let DARK = false, SHADE = 'rgba(0,0,0,.2)';
 for (const n in NAMES) C[n] = [128, 128, 128];
@@ -2305,15 +2314,15 @@ const GLOW = [[0, .5], [T.arrive, .5], [T.lift + 1.4, .85], [T.pull, .85], [T.sk
 const ALT = [[0, 0], [T.lift, 0], [T.orbit, 1], [T.pull, 1], [T.sky, 2], [T.mark + .2, 2], [T.mark + 4.8, 3], [T.dive + .2, 3], [T.dive + 3.6, 0], [DUR, 0]];
 const V = { fx: 640, fy: 352, S: 1, k: 1, lift: 0, gs: 1, phi: 0, P: [] };   // this frame's camera, worked out once in render()
 
-// ---- the ground: contour lines round the camp, four of which become the crew's orbits ----
+// ---- the ground: contour lines round the camp, five of which become the crew's orbits ----
 const NP = 200;
 const NK = [[1, .085, 1.3, .22], [2, .11, 4.1, -.17], [3, .075, .6, .31], [5, .034, 2.2, -.4], [8, .017, 5, .52], [13, .008, 3.3, .6]];
 const noiseAt = (i, th) => { let n = 0; for (const q of NK) n += q[1] * Math.sin(q[0] * th + q[2] + i * q[3]); return n; };
 const noiseRow = i => Float32Array.from({ length: NP }, (_, j) => noiseAt(i, j / NP * TAU));
 const RC = [30, 62, 98, 138, 182, 228, 278, 332, 390, 452, 518, 590, 668];
 const NOISE = RC.map((_, i) => noiseRow(i));
-const ORB = { 4: 0, 6: 1, 8: 2, 10: 3 };      // the contours that lift off as orbits
-const RO = [112, 178, 250, 326];              // and the radii they settle at
+const ORB = { 4: 0, 6: 1, 8: 2, 10: 3, 12: 4 };   // the contours that lift off as orbits
+const RO = [112, 178, 250, 326, 394];             // and the radii they settle at
 // A closed loop round (cx, cy): radius r, roughened by `amp`, turned by `phi`, squashed by `k`. `upto` draws part of it.
 function loop(row, cx, cy, r, amp, phi, k, upto = 1) {
   ctx.beginPath();
@@ -2339,19 +2348,20 @@ const CREW = [
   { key: 'art', name: `${TP.name('art')}`, role: 'code, run and tested', r: 12.5, th0: 170, w: .08 },
   { key: 'scribe', name: `${TP.name('scribe')}`, role: 'docs and write-ups', r: 11, th0: 290, w: .06 },
   { key: 'warden', name: `${TP.name('warden')}`, role: 'reviews what changed', r: 10.5, th0: 115, w: .045 },
+  { key: 'surveyor', name: `${TP.name('surveyor')}`, role: 'sizes up code as it stands', r: 11.5, th0: 195, w: .035 },
 ];
-// the route: out to three of the crew at once, in to the Security Chief, back to the fire
+// the route: out to three of the crew at once, in to the Security Chief, back to the fire. The Chief Engineer isn't on it: not every job needs everyone.
 const LEGS = [
   { a: 'S', b: 0, t0: T.out, tone: 'qm', sag: .2 }, { a: 'S', b: 1, t0: T.out + .3, tone: 'qm', sag: .2 }, { a: 'S', b: 2, t0: T.out + .6, tone: 'qm', sag: .2 },
   { a: 0, b: 3, t0: T.review, tone: 'scout', sag: .3 }, { a: 1, b: 3, t0: T.review + .3, tone: 'art', sag: .3 }, { a: 2, b: 3, t0: T.review + .6, tone: 'scribe', sag: .3 },
   { a: 3, b: 'S', t0: T.back, tone: 'warden', sag: .22 },
 ];
 const ARR = j => LEGS[j].t0 + LEG;
-const WORK = [[ARR(0), T.review], [ARR(1), T.review + .3], [ARR(2), T.review + .6], [T.review + LEG, T.back]];
-const FLARES = [[ARR(0), T.review], [ARR(1), T.review + .3], [ARR(2), T.review + .6], [T.review + LEG, T.review + LEG + .3, T.review + LEG + .6, T.back]];
-const ROLES = [[ARR(0) - .2, T.pilot + 1.2], [ARR(1) - .2, T.pilot + 1.5], [ARR(2) - .2, T.pilot + 1.8], [T.review + LEG - .2, T.back + 1.4]];
+const WORK = [[ARR(0), T.review], [ARR(1), T.review + .3], [ARR(2), T.review + .6], [T.review + LEG, T.back], null];
+const FLARES = [[ARR(0), T.review], [ARR(1), T.review + .3], [ARR(2), T.review + .6], [T.review + LEG, T.review + LEG + .3, T.review + LEG + .6, T.back], []];
+const ROLES = [[ARR(0) - .2, T.pilot + 1.2], [ARR(1) - .2, T.pilot + 1.5], [ARR(2) - .2, T.pilot + 1.8], [T.review + LEG - .2, T.back + 1.4], [ARR(2) + .1, T.pilot + 2.1]];
 // The Test Pilot's mission, measured from the gold dot: out past every orbit to a place no one has charted, one and a half times round it, and home.
-const PL = { out: [[0, 0], [-100, 120], [270, 198], [350, 198]], back: [[350, 102], [230, 102], [110, 30], [0, 0]], x: 350, y: 150, r: 30, orbit: 48, t0: T.pilot + 1.1, t1: T.pilot + 2.6 };
+const PL = { out: [[0, 0], [-100, 120], [310, 228], [390, 228]], back: [[390, 132], [270, 132], [110, 30], [0, 0]], x: 390, y: 180, r: 30, orbit: 48, t0: T.pilot + 1.1, t1: T.pilot + 2.6 };
 PL.w = 3 * (PL.out[3][0] - PL.out[2][0]) / (PL.t1 - PL.t0) / PL.orbit;     // it rounds the place at the speed it came in
 PL.lap = TAU / PL.w; PL.leave = PL.t1 + 1.5 * PL.lap; PL.home = PL.leave + 1.1;
 const SUNFL = [T.arrive, T.land, T.ok1, PL.home, T.back + LEG, T.ok2, T.mark + 5.1];
@@ -2378,6 +2388,7 @@ const CL = [
   { key: 'art', name: `${TP.name('art')}`, x: 250, y: -150, n: 25, sp: 80, lines: 36 },
   { key: 'warden', name: `${TP.name('warden')}`, x: 300, y: 172, n: 16, sp: 62, lines: 17 },
   { key: 'pilot', name: `${TP.name('pilot')}`, x: -300, y: 96, n: 14, sp: 44, lines: 9 },
+  { key: 'surveyor', name: `${TP.name('surveyor')}`, x: 400, y: -4, n: 14, sp: 38, lines: 12 },
 ];
 const STARS = [];
 CL.forEach((c, ci) => {
@@ -2405,6 +2416,7 @@ const synapse = (a, b, t0, bend) => SYN.push({ a, b, t0, cx: (a.x + b.x) / 2 - (
 CL.forEach((c, ci) => [7, 10, 12].forEach((k, n) => synapse(c.all[k], nearest(c.big, c.all[k].x, c.all[k].y), T.sky + .3 + ci * .2 + n * .3, n % 2 ? .28 : -.28)));
 synapse(NEWSTAR, nearest(CL[4].big, NEWSTAR.x, NEWSTAR.y), NEWSTAR.born + .5, .2);      // the new line finds the ones it belongs with
 synapse(NEWSTAR, nearest(CL[0].big, NEWSTAR.x, NEWSTAR.y), NEWSTAR.born + .9, -.2);
+[[0, 6], [3, 6]].forEach(([i, j], n) => synapse(nearest(CL[i].big, CL[j].x, CL[j].y), nearest(CL[j].big, CL[i].x, CL[i].y), T.sky + 2.58 + n * .26, n % 2 ? -.17 : .17));   // the Chief Engineer's, to the Commander's and the Engineer's
 
 // ---- the mark, from the logo kit: thick bands on the left, thin arcs on the right, the dot ----
 const BANDS = [[66.5, 90], [42.5, 61.5], [20.5, 37.5]], ARCS = [88.25, 64, 40], MARK_DOT = 15.5 * MS;
@@ -2600,7 +2612,7 @@ function planets(t, front) {
       ctx.globalAlpha = .42 * p.lp * p.a; ctx.fillStyle = col('bg'); disc(p.x + dx / d * p.r * .8, p.y + dy / d * p.r * .8, p.r * 1.05); ctx.restore();
     }
     // a ring that fills while it works
-    const wk = WORK[j], wa = win(t, wk[0], wk[1] + .5, .3, .4) * p.a;
+    const wk = WORK[j], wa = wk ? win(t, wk[0], wk[1] + .5, .3, .4) * p.a : 0;
     if (wa > 0) {
       const q0 = p.r + 7; ctx.lineWidth = 2; ctx.strokeStyle = col(c.key);
       ctx.globalAlpha = .28 * wa; ctx.beginPath(); ctx.arc(p.x, p.y, q0, 0, TAU); ctx.stroke();
@@ -2972,12 +2984,12 @@ function mark(t) {
     setFont('d', 40); const w1 = ctx.measureText(s1).width, w2 = ctx.measureText(s2).width, x = 640 - (w1 + w2) / 2;
     ctx.globalAlpha = ta; label(s1, x, y, { fill: col('text') }); label(s2, x + w1, y, { fill: col('accent') });
   }
-  const names = [[`${TP.name('qm').toUpperCase()}`, 'qm'], [`${TP.name('scout').toUpperCase()}`, 'scout'], [`${TP.name('scribe').toUpperCase()}`, 'scribe'], [`${TP.name('art').toUpperCase()}`, 'art'], [`${TP.name('warden').toUpperCase()}`, 'warden'], [`${TP.name('pilot').toUpperCase()}`, 'pilot']];
+  const names = [[`${TP.name('qm').toUpperCase()}`, 'qm'], [`${TP.name('scout').toUpperCase()}`, 'scout'], [`${TP.name('scribe').toUpperCase()}`, 'scribe'], [`${TP.name('art').toUpperCase()}`, 'art'], [`${TP.name('warden').toUpperCase()}`, 'warden'], [`${TP.name('pilot').toUpperCase()}`, 'pilot'], [`${TP.name('surveyor').toUpperCase()}`, 'surveyor']];
   setFont('m', 11.5, 500);
-  const gap = 30, total = names.reduce((a, n) => a + textW(n[0], 1.7), 0) + gap * (names.length - 1);
+  const gap = 30, total = names.reduce((a, n) => a + textW(n[0], 1.7), 0) + gap * (names.length - 1), step = .7 / (names.length - 1);   // the seven come in over the time the six did, so the last is in when it always was
   let x = 640 - total / 2;
   names.forEach((n, i) => {
-    const a = smooth(prog(t, T.mark + 7.1 + i * .14, T.mark + 7.8 + i * .14)) * card, w = textW(n[0], 1.7);
+    const a = smooth(prog(t, T.mark + 7.1 + i * step, T.mark + 7.8 + i * step)) * card, w = textW(n[0], 1.7);
     if (a > 0) { ctx.globalAlpha = a; label(n[0], x, 532, { sp: 1.7, fill: col(n[1]) }); if (i) { ctx.fillStyle = col('line'); disc(x - gap / 2, 528, 1.6); } }
     x += w + gap;
   });
@@ -3174,6 +3186,7 @@ const GLYPH = {
   scribe: '<path d="M20 4 C12 4.5 7 9 6 17 C13.5 16.5 19 12 20 4 Z"/><path d="M3.8 20.2 L13 11"/>',
   wiz: '<path d="M20.5 3.5 L3.5 10.5 L10.5 13.5 L13.5 20.5 Z"/><path d="M10.5 13.5 L20.5 3.5"/>',
   warden: '<path d="M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z"/><path d="M8.8 11.9 L11.2 14.3 L15.4 9.9"/>',
+  surveyor: '<path d="M2.8 2.4 V21.4 H21.8 Z"/><path d="M7 12 V17.2 H12.2 Z"/>',
 };
 
 // ---- the crew and their contour orbits ----
@@ -3184,6 +3197,9 @@ const CREW = [
   { id: 'warden', name: `${TP.name('warden')}`, cls: 'c-warden', R: 300, start: 160, period: 330, ph: 5.0, r0: 95 },
   // The Test Pilot: on call for the hardest part. It arrives mid-film from beyond the outer orbit.
   { id: 'wiz', name: `${TP.name('pilot')}`, cls: 'c-wiz', R: 350, start: -12.6, period: 420, ph: 5.667, r0: 110 },
+  // The Surveyor: sizes up code as it stands. It comes up with the first four, furthest out, and has no step in this job:
+  // not every job needs everyone. Its name sits on the far side of it from the sun, clear of the stars that settle there later.
+  { id: 'surveyor', name: `${TP.name('surveyor')}`, cls: 'c-surveyor', R: 414, start: 173, period: 720, ph: 6.52, r0: 122, up: 4, idle: true, side: -1 },
 ];
 const WZ = 4;
 const ORDER = [0, 1, 2, WZ, 3];                  // the order the steps happen in: Scout, Scribe, Artificer, Test Pilot, Warden
@@ -3340,7 +3356,7 @@ const PL = CREW.map((c, i) => {
   el('path', { class: 'tone-s', d: dOf(blob(0, 0, 12, .07, c.ph + 1), true, f2), 'stroke-width': .6, opacity: .55 }, body);
   el('circle', { class: 'tone-f', r: 8 }, body);
   const gl = el('g', { class: 'glyph', transform: 'scale(.42) translate(-12 -12)' }, body); gl.innerHTML = GLYPH[c.id];
-  const label = el('text', { class: 'b f-tone halo', 'font-size': 13, 'font-weight': 600, 'stroke-width': 4, x: 20, y: 4.5 }, g); label.textContent = c.name;
+  const label = el('text', { class: 'b f-tone halo', 'font-size': 13, 'font-weight': 600, 'stroke-width': 4, x: c.side === -1 ? -20 : 20, y: 4.5, 'text-anchor': c.side === -1 ? 'end' : 'start' }, g); label.textContent = c.name;
   return { g, pulse, body, label };
 });
 
@@ -3663,7 +3679,7 @@ function intro(tt) {
 
 // ---- timeline ----
 const CAPS = [
-  [6.0, 13.3, `Meet the ${TP.w('crew')}.`, `${TP.name('scout')}, ${TP.name('scribe')}, ${TP.name('art')} and ${TP.name('warden')}, with the ${TP.name('pilot')} on call.`],
+  [6.0, 13.3, `Meet the ${TP.w('crew')}.`, `${TP.name('scout')}, ${TP.name('scribe')}, ${TP.name('art')}, ${TP.name('warden')} and ${TP.name('surveyor')}, with the ${TP.name('pilot')} on call.`],
   [13.9, 19.9, `You ask. The ${TP.name('qm')} makes a plan.`, `From the sun at the centre, one request becomes four ${TP.w('quests')}.`],
   [20.7, 25.3, `${TP.name('scout')} reads the ground.`, 'It maps the code before anyone touches it.'],
   [25.7, 30.3, `${TP.name('scribe')} writes it down.`, 'The spec, line by line, along the contours.'],
@@ -3767,7 +3783,7 @@ function renderMain(t) {
   const pos = CREW.map((c, i) => ppos(i, t));
   const labelA = clamp((1.8 - z) / .5);
   CREW.forEach((c, i) => {
-    const appear = i === WZ ? ease.back(prog(t, 38.1, 38.9)) : ease.back(prog(t, 5.6 + i * .6, 6.4 + i * .6)), gone = prog(t, 71.6 + i * .2, 72.4 + i * .2);
+    const up = c.up ?? i, appear = i === WZ ? ease.back(prog(t, 38.1, 38.9)) : ease.back(prog(t, 5.6 + up * .6, 6.4 + up * .6)), gone = prog(t, 71.6 + i * .2, 72.4 + i * .2);
     const pa = Math.max(0, appear) * (1 - ease.inOut(gone));
     const P = PL[i];
     O(P.g, Math.min(1, pa * 1.5) * lerp(1, .75, 1 - dim));
@@ -3779,7 +3795,9 @@ function renderMain(t) {
     for (let k = 0; k <= 18; k++) { const aa = a - k * .028 / Math.max(1, z * .9); const r = shapeR(c.R, c.ph, aa); pts.push([SUN.x + r * Math.cos(aa), SUN.y + r * Math.sin(aa)]); }
     ptrails[i].setAttribute('d', dOf(pts, false)); O(ptrails[i], clamp(pa) * .7);
     // pulse: on arrival, and while working
-    const V = VIG[i], arr = V.a + .2, work = win(t, V.a, V.b, .4, .6);
+    const V = VIG[i];
+    if (!V) { O(P.pulse, 0); return; }
+    const arr = V.a + .2, work = win(t, V.a, V.b, .4, .6);
     const fl = prog(t, arr, arr + .9), rr = ((t - V.a) * .9) % 1;
     if (fl > 0 && fl < 1) { put(P.pulse, { r: f2(10 + fl * 22) }); O(P.pulse, (1 - fl) * .9); }
     else if (work > 0) { put(P.pulse, { r: f2(10 + rr * 12) }); O(P.pulse, (1 - rr) * .5 * work); }
@@ -3793,6 +3811,7 @@ function renderMain(t) {
     put(reqTag, { x: f1(sx + 18), y: f1(sy - 12) }); O(reqTag, win(t, 13.8, 16.6, .4, .5));
   } else O(reqTag, 0);
   CREW.forEach((c, i) => {
+    if (c.idle) { O(outC[i].g, 0); O(homeC[i].g, 0); return; }   // no quest goes out to it, and no report comes home
     const a = i === 3 ? 43.5 : 19.5 + i * 5, o = ORDER.indexOf(i);
     if (i === WZ) comet(outC[i], 36.6, 38.3, { x: 1380, y: 860 }, pos[i], -.18, t, .03, 15);   // the Test Pilot arrives from outside
     else comet(outC[i], a, a + 1.5, sp, pos[i], .22, t);
@@ -3813,6 +3832,7 @@ function renderMain(t) {
     const u = ease.inOut(prog(t, 50.7, 53.5));
     put(trailEl, { d: partial(pts, cum, u), 'stroke-dashoffset': f1(-t * 22) }); O(trailEl, tA * .9);
     WAY.forEach((w, i) => {
+      if (CREW[i].idle) { O(w.g, 0); return; }
       const o = ORDER.indexOf(i), at = cum[16 * (o + 1)] / cum[cum.length - 1], pop = clamp((u - at) / .06 + .001);
       O(w.g, pop * tA); w.g.setAttribute('transform', `translate(${f2(pos[i].x)} ${f2(pos[i].y)}) scale(${f2(ease.back(clamp(pop)))})`);
       const done = prog(t, 53.7 + o * .25, 53.95 + o * .25);

@@ -15,6 +15,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PACKS } from "../src/shared/packs.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TOUR = join(ROOT, "docs", "index.html");
@@ -74,10 +75,10 @@ const TOUR_TOKENS = ["bg", "surface", "surface-2", "border", "border-strong", "t
 // The few the films use that the tour has no other need of, light and dark.
 const EXTRA: Record<"light" | "dark", Record<string, string>> = {
   light: { bad: "#a94630", "bad-soft": "#f5dfd8", "night-good": "#93c47d", shade: "rgba(60, 40, 20, .13)", "logo-stroke": "4", "on-light": "1", "on-dark": "0", sky: "#1d2b4c",
-    deep: "#e0d2ba", zenith: "#eadcc4", line: "#c2b196", hot: "#fff3d9", "c-pilot": "#9b4ea3",
+    deep: "#e0d2ba", zenith: "#eadcc4", line: "#c2b196", hot: "#fff3d9", "c-pilot": "#9b4ea3", "c-surveyor": "#6b7312",
     "c-night": "#6f6a78", dusk: "#1b2135", "dusk-a": ".64", "star-night": "#f4ecdc" },
   dark: { bad: "#e88468", "bad-soft": "#33201a", "night-good": "#93c47d", shade: "rgba(0, 0, 0, .5)", "logo-stroke": "3", "on-light": "0", "on-dark": "1", sky: "#111c38",
-    deep: "#070605", zenith: "#14233f", line: "#574c40", hot: "#fff1cf", "c-pilot": "#d79be0",
+    deep: "#070605", zenith: "#14233f", line: "#574c40", hot: "#fff1cf", "c-pilot": "#d79be0", "c-surveyor": "#c5c869",
     "c-night": "#a59fb3", dusk: "#04060d", "dusk-a": ".7", "star-night": "#f4ecdc" },
 };
 // Set by the films' own classes, not by the page.
@@ -92,7 +93,12 @@ const OWN = ["tone", "sw"];
 const NAME_ROLES: [string, string[]][] = [
   ["qm", ["Quartermaster", "Commander"]], ["scout", ["Scout", "Navigator"]], ["scribe", ["Scribe", "Comms Officer"]],
   ["art", ["Artificer", "Engineer"]], ["warden", ["Warden", "Security Chief"]], ["pilot", ["Test Pilot"]],
+  ["surveyor", ["Surveyor", "Chief Engineer"]],
 ];
+// The seventh crew member, the Surveyor, is in two of the films and not yet in the tour's pack picker, which
+// lists six. So the films' code is given that one name here, for each built-in pack (and a pack the camp put
+// in the page brings its own), and asks the page's pack for everything else.
+const SEVENTH = Object.fromEntries(PACKS.map((p) => [p.id, p.crew.surveyor.name]));
 const roleOf = new Map<string, string>();
 for (const [role, names] of NAME_ROLES) for (const n of names) { roleOf.set(n, role); roleOf.set(n.toUpperCase(), role); }
 const NAME_ALT = [...roleOf.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
@@ -312,7 +318,16 @@ ${parts.map((f) => `${f.own ? `<template id="film-${f.key}-css"><style>\n${f.own
 (function () {
   if (!Element.prototype.attachShadow || !('content' in document.createElement('template'))) return;
   // The pack's names and words (window.TOUR_PACK, made by the tour's pack picker): each film reads them as TP.
-  var TP = window.TOUR_PACK;
+  // The picker lists six crew members. The seventh, the Surveyor, is named here by pack, and everything else is the page's.
+  var PAGE = window.TOUR_PACK, TP = Object.create(PAGE), SEVENTH = ${JSON.stringify(SEVENTH)};
+  var seventh = function () {
+    if (SEVENTH[PAGE.id]) return SEVENTH[PAGE.id];
+    try { var j = JSON.parse(document.getElementById('outpost-pack').textContent); if (j.id === PAGE.id && j.crew.surveyor.name) return String(j.crew.surveyor.name); } catch (e) {}
+    return SEVENTH.guild;
+  };
+  TP.name = function (r) { return r === 'surveyor' ? seventh() : PAGE.name(r); };
+  TP.an = function (r) { var n = TP.name(r); return r === 'surveyor' ? (/^[aeiou]/i.test(n) ? 'an ' : 'a ') + n : PAGE.an(r); };
+  TP.tr = function (text) { return PAGE.tr(String(text).split('Chief Engineer').join('\\u0003').split('Surveyor').join('\\u0003')).split('\\u0003').join(seventh()); };
   // The code that draws each film, given the shadow root its stage is in. It answers with show(yes or no).
   var DRAW = {
 ${parts.map((f) => `${f.key}: function (root) {\n${f.js}}`).join(",\n")}

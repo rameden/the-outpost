@@ -17,7 +17,7 @@
   --page: #f0e8da; --bg: #f5efe4; --deep: #e0d2ba; --zenith: #eadcc4; --surface: #fffcf6; --border: #e2d7c5; --border-strong: #cdbfa8; --line: #c2b196;
   --logo-ink: #14233f; --text: #2a231c; --muted: #5d5247; --faint: #72675b;
   --accent: #9e5c0c; --accent-ink: #fffaf2; --logo-dot: #b97a12; --hot: #fff3d9; --good: #397034;
-  --c-qm: #9e5c0c; --c-scout: #3f7d3a; --c-scribe: #6a55c9; --c-art: #b4572a; --c-warden: #3d5f9e; --c-pilot: #9b4ea3;
+  --c-qm: #9e5c0c; --c-scout: #3f7d3a; --c-scribe: #6a55c9; --c-art: #b4572a; --c-warden: #3d5f9e; --c-pilot: #9b4ea3; --c-surveyor: #6b7312;
   --shade: rgba(60, 40, 20, .16); --on-dark: 0;
   --display: "Young Serif", "Iowan Old Style", Palatino, Georgia, serif;
   --body: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -28,7 +28,7 @@
     --page: #0d0b0a; --bg: #13110f; --deep: #070605; --zenith: #14233f; --surface: #1b1815; --border: #312b25; --border-strong: #453d34; --line: #574c40;
     --logo-ink: #f3ede0; --text: #efe7da; --muted: #ab9f93; --faint: #90867b;
     --accent: #f0a640; --accent-ink: #1b1308; --logo-dot: #d9982b; --hot: #fff1cf; --good: #93c47d;
-    --c-qm: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-pilot: #d79be0;
+    --c-qm: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-pilot: #d79be0; --c-surveyor: #c5c869;
     --shade: rgba(0, 0, 0, .5); --on-dark: 1;
     color-scheme: dark;
   }
@@ -37,7 +37,7 @@
   --page: #0d0b0a; --bg: #13110f; --deep: #070605; --zenith: #14233f; --surface: #1b1815; --border: #312b25; --border-strong: #453d34; --line: #574c40;
   --logo-ink: #f3ede0; --text: #efe7da; --muted: #ab9f93; --faint: #90867b;
   --accent: #f0a640; --accent-ink: #1b1308; --logo-dot: #d9982b; --hot: #fff1cf; --good: #93c47d;
-  --c-qm: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-pilot: #d79be0;
+  --c-qm: #f0a640; --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-pilot: #d79be0; --c-surveyor: #c5c869;
   --shade: rgba(0, 0, 0, .5); --on-dark: 1;
   color-scheme: dark;
 }
@@ -59,7 +59,7 @@ body { background: var(--page); color: var(--text); font-family: var(--body); fo
 <body>
 <main class="wrap">
   <div class="stage" id="frame">
-    <canvas id="stage" width="1280" height="720" role="img" aria-label="An animated film of Outpost in one continuous shot. A gold dot waits. You claim your ground: a spark walks a dashed trail up a contour map to the fire at its centre, and your outpost is up on localhost. The camera lifts, the contour lines flatten into orbits, and the fire becomes the Commander with the Navigator, the Engineer, the Comms Officer and the Security Chief in orbit round it. Then you kick off a mission with one ask, fix the flaky sign-in test, and it flies in to the Commander. The ask becomes a plan and waits for your OK. The Navigator, the Comms Officer and the Engineer set out at once. For the hardest mission the Commander sends the Test Pilot, who flies out past every orbit, charts a place no one had mapped and comes home. The Security Chief reviews what changed, and nothing leaves the outpost without your click. The camera climbs again and the outpost becomes one star among the memories the crew keeps, grouped by crew member, with a new one added, and synapses spark between the lines that belong together. A router sizes up three tasks and sends each to the smallest model that can carry it. Last, the stars spiral in and settle into the mark: thick bands of ground on the left, thin orbits of sky on the right, and the same gold dot. Your outpost. Your crew. Your call."></canvas>
+    <canvas id="stage" width="1280" height="720" role="img" aria-label="An animated film of Outpost in one continuous shot. A gold dot waits. You claim your ground: a spark walks a dashed trail up a contour map to the fire at its centre, and your outpost is up on localhost. The camera lifts, the contour lines flatten into orbits, and the fire becomes the Commander with the Navigator, the Engineer, the Comms Officer, the Security Chief and the Chief Engineer in orbit round it. Then you kick off a mission with one ask, fix the flaky sign-in test, and it flies in to the Commander. The ask becomes a plan and waits for your OK. The Navigator, the Comms Officer and the Engineer set out at once; the Chief Engineer, who sizes up code as it stands, is not needed on this one. For the hardest mission the Commander sends the Test Pilot, who flies out past every orbit, charts a place no one had mapped and comes home. The Security Chief reviews what changed, and nothing leaves the outpost without your click. The camera climbs again and the outpost becomes one star among the memories the crew keeps, grouped by crew member, with a new one added, and synapses spark between the lines that belong together. A router sizes up three tasks and sends each to the smallest model that can carry it. Last, the stars spiral in and settle into the mark: thick bands of ground on the left, thin orbits of sky on the right, and the same gold dot. Your outpost. Your crew. Your call."></canvas>
   </div>
   <div class="controls">
     <button type="button" id="play">Pause</button>
@@ -105,7 +105,7 @@ function track(keys, t, ease = smoother) {
 const NAMES = {
   bg: '--bg', deep: '--deep', sky: '--zenith', surface: '--surface', border: '--border', line: '--line', ink: '--logo-ink', text: '--text', muted: '--muted', faint: '--faint',
   accent: '--accent', 'accent-ink': '--accent-ink', dot: '--logo-dot', hot: '--hot', good: '--good',
-  qm: '--c-qm', scout: '--c-scout', scribe: '--c-scribe', art: '--c-art', warden: '--c-warden', pilot: '--c-pilot',
+  qm: '--c-qm', scout: '--c-scout', scribe: '--c-scribe', art: '--c-art', warden: '--c-warden', pilot: '--c-pilot', surveyor: '--c-surveyor',
 };
 const C = {}; let DARK = false, SHADE = 'rgba(0,0,0,.2)';
 for (const n in NAMES) C[n] = [128, 128, 128];
@@ -166,15 +166,15 @@ const GLOW = [[0, .5], [T.arrive, .5], [T.lift + 1.4, .85], [T.pull, .85], [T.sk
 const ALT = [[0, 0], [T.lift, 0], [T.orbit, 1], [T.pull, 1], [T.sky, 2], [T.mark + .2, 2], [T.mark + 4.8, 3], [T.dive + .2, 3], [T.dive + 3.6, 0], [DUR, 0]];
 const V = { fx: 640, fy: 352, S: 1, k: 1, lift: 0, gs: 1, phi: 0, P: [] };   // this frame's camera, worked out once in render()
 
-// ---- the ground: contour lines round the camp, four of which become the crew's orbits ----
+// ---- the ground: contour lines round the camp, five of which become the crew's orbits ----
 const NP = 200;
 const NK = [[1, .085, 1.3, .22], [2, .11, 4.1, -.17], [3, .075, .6, .31], [5, .034, 2.2, -.4], [8, .017, 5, .52], [13, .008, 3.3, .6]];
 const noiseAt = (i, th) => { let n = 0; for (const q of NK) n += q[1] * Math.sin(q[0] * th + q[2] + i * q[3]); return n; };
 const noiseRow = i => Float32Array.from({ length: NP }, (_, j) => noiseAt(i, j / NP * TAU));
 const RC = [30, 62, 98, 138, 182, 228, 278, 332, 390, 452, 518, 590, 668];
 const NOISE = RC.map((_, i) => noiseRow(i));
-const ORB = { 4: 0, 6: 1, 8: 2, 10: 3 };      // the contours that lift off as orbits
-const RO = [112, 178, 250, 326];              // and the radii they settle at
+const ORB = { 4: 0, 6: 1, 8: 2, 10: 3, 12: 4 };   // the contours that lift off as orbits
+const RO = [112, 178, 250, 326, 394];             // and the radii they settle at
 // A closed loop round (cx, cy): radius r, roughened by `amp`, turned by `phi`, squashed by `k`. `upto` draws part of it.
 function loop(row, cx, cy, r, amp, phi, k, upto = 1) {
   ctx.beginPath();
@@ -200,19 +200,20 @@ const CREW = [
   { key: 'art', name: 'Engineer', role: 'code, run and tested', r: 12.5, th0: 170, w: .08 },
   { key: 'scribe', name: 'Comms Officer', role: 'docs and write-ups', r: 11, th0: 290, w: .06 },
   { key: 'warden', name: 'Security Chief', role: 'reviews what changed', r: 10.5, th0: 115, w: .045 },
+  { key: 'surveyor', name: 'Chief Engineer', role: 'sizes up code as it stands', r: 11.5, th0: 195, w: .035 },
 ];
-// the route: out to three of the crew at once, in to the Security Chief, back to the fire
+// the route: out to three of the crew at once, in to the Security Chief, back to the fire. The Chief Engineer isn't on it: not every job needs everyone.
 const LEGS = [
   { a: 'S', b: 0, t0: T.out, tone: 'qm', sag: .2 }, { a: 'S', b: 1, t0: T.out + .3, tone: 'qm', sag: .2 }, { a: 'S', b: 2, t0: T.out + .6, tone: 'qm', sag: .2 },
   { a: 0, b: 3, t0: T.review, tone: 'scout', sag: .3 }, { a: 1, b: 3, t0: T.review + .3, tone: 'art', sag: .3 }, { a: 2, b: 3, t0: T.review + .6, tone: 'scribe', sag: .3 },
   { a: 3, b: 'S', t0: T.back, tone: 'warden', sag: .22 },
 ];
 const ARR = j => LEGS[j].t0 + LEG;
-const WORK = [[ARR(0), T.review], [ARR(1), T.review + .3], [ARR(2), T.review + .6], [T.review + LEG, T.back]];
-const FLARES = [[ARR(0), T.review], [ARR(1), T.review + .3], [ARR(2), T.review + .6], [T.review + LEG, T.review + LEG + .3, T.review + LEG + .6, T.back]];
-const ROLES = [[ARR(0) - .2, T.pilot + 1.2], [ARR(1) - .2, T.pilot + 1.5], [ARR(2) - .2, T.pilot + 1.8], [T.review + LEG - .2, T.back + 1.4]];
+const WORK = [[ARR(0), T.review], [ARR(1), T.review + .3], [ARR(2), T.review + .6], [T.review + LEG, T.back], null];
+const FLARES = [[ARR(0), T.review], [ARR(1), T.review + .3], [ARR(2), T.review + .6], [T.review + LEG, T.review + LEG + .3, T.review + LEG + .6, T.back], []];
+const ROLES = [[ARR(0) - .2, T.pilot + 1.2], [ARR(1) - .2, T.pilot + 1.5], [ARR(2) - .2, T.pilot + 1.8], [T.review + LEG - .2, T.back + 1.4], [ARR(2) + .1, T.pilot + 2.1]];
 // The Test Pilot's mission, measured from the gold dot: out past every orbit to a place no one has charted, one and a half times round it, and home.
-const PL = { out: [[0, 0], [-100, 120], [270, 198], [350, 198]], back: [[350, 102], [230, 102], [110, 30], [0, 0]], x: 350, y: 150, r: 30, orbit: 48, t0: T.pilot + 1.1, t1: T.pilot + 2.6 };
+const PL = { out: [[0, 0], [-100, 120], [310, 228], [390, 228]], back: [[390, 132], [270, 132], [110, 30], [0, 0]], x: 390, y: 180, r: 30, orbit: 48, t0: T.pilot + 1.1, t1: T.pilot + 2.6 };
 PL.w = 3 * (PL.out[3][0] - PL.out[2][0]) / (PL.t1 - PL.t0) / PL.orbit;     // it rounds the place at the speed it came in
 PL.lap = TAU / PL.w; PL.leave = PL.t1 + 1.5 * PL.lap; PL.home = PL.leave + 1.1;
 const SUNFL = [T.arrive, T.land, T.ok1, PL.home, T.back + LEG, T.ok2, T.mark + 5.1];
@@ -239,6 +240,7 @@ const CL = [
   { key: 'art', name: 'Engineer', x: 250, y: -150, n: 25, sp: 80, lines: 36 },
   { key: 'warden', name: 'Security Chief', x: 300, y: 172, n: 16, sp: 62, lines: 17 },
   { key: 'pilot', name: 'Test Pilot', x: -300, y: 96, n: 14, sp: 44, lines: 9 },
+  { key: 'surveyor', name: 'Chief Engineer', x: 400, y: -4, n: 14, sp: 38, lines: 12 },
 ];
 const STARS = [];
 CL.forEach((c, ci) => {
@@ -266,6 +268,7 @@ const synapse = (a, b, t0, bend) => SYN.push({ a, b, t0, cx: (a.x + b.x) / 2 - (
 CL.forEach((c, ci) => [7, 10, 12].forEach((k, n) => synapse(c.all[k], nearest(c.big, c.all[k].x, c.all[k].y), T.sky + .3 + ci * .2 + n * .3, n % 2 ? .28 : -.28)));
 synapse(NEWSTAR, nearest(CL[4].big, NEWSTAR.x, NEWSTAR.y), NEWSTAR.born + .5, .2);      // the new line finds the ones it belongs with
 synapse(NEWSTAR, nearest(CL[0].big, NEWSTAR.x, NEWSTAR.y), NEWSTAR.born + .9, -.2);
+[[0, 6], [3, 6]].forEach(([i, j], n) => synapse(nearest(CL[i].big, CL[j].x, CL[j].y), nearest(CL[j].big, CL[i].x, CL[i].y), T.sky + 2.58 + n * .26, n % 2 ? -.17 : .17));   // the Chief Engineer's, to the Commander's and the Engineer's
 
 // ---- the mark, from the logo kit: thick bands on the left, thin arcs on the right, the dot ----
 const BANDS = [[66.5, 90], [42.5, 61.5], [20.5, 37.5]], ARCS = [88.25, 64, 40], MARK_DOT = 15.5 * MS;
@@ -461,7 +464,7 @@ function planets(t, front) {
       ctx.globalAlpha = .42 * p.lp * p.a; ctx.fillStyle = col('bg'); disc(p.x + dx / d * p.r * .8, p.y + dy / d * p.r * .8, p.r * 1.05); ctx.restore();
     }
     // a ring that fills while it works
-    const wk = WORK[j], wa = win(t, wk[0], wk[1] + .5, .3, .4) * p.a;
+    const wk = WORK[j], wa = wk ? win(t, wk[0], wk[1] + .5, .3, .4) * p.a : 0;
     if (wa > 0) {
       const q0 = p.r + 7; ctx.lineWidth = 2; ctx.strokeStyle = col(c.key);
       ctx.globalAlpha = .28 * wa; ctx.beginPath(); ctx.arc(p.x, p.y, q0, 0, TAU); ctx.stroke();
@@ -833,12 +836,12 @@ function mark(t) {
     setFont('d', 40); const w1 = ctx.measureText(s1).width, w2 = ctx.measureText(s2).width, x = 640 - (w1 + w2) / 2;
     ctx.globalAlpha = ta; label(s1, x, y, { fill: col('text') }); label(s2, x + w1, y, { fill: col('accent') });
   }
-  const names = [['COMMANDER', 'qm'], ['NAVIGATOR', 'scout'], ['COMMS OFFICER', 'scribe'], ['ENGINEER', 'art'], ['SECURITY CHIEF', 'warden'], ['TEST PILOT', 'pilot']];
+  const names = [['COMMANDER', 'qm'], ['NAVIGATOR', 'scout'], ['COMMS OFFICER', 'scribe'], ['ENGINEER', 'art'], ['SECURITY CHIEF', 'warden'], ['TEST PILOT', 'pilot'], ['CHIEF ENGINEER', 'surveyor']];
   setFont('m', 11.5, 500);
-  const gap = 30, total = names.reduce((a, n) => a + textW(n[0], 1.7), 0) + gap * (names.length - 1);
+  const gap = 30, total = names.reduce((a, n) => a + textW(n[0], 1.7), 0) + gap * (names.length - 1), step = .7 / (names.length - 1);   // the seven come in over the time the six did, so the last is in when it always was
   let x = 640 - total / 2;
   names.forEach((n, i) => {
-    const a = smooth(prog(t, T.mark + 7.1 + i * .14, T.mark + 7.8 + i * .14)) * card, w = textW(n[0], 1.7);
+    const a = smooth(prog(t, T.mark + 7.1 + i * step, T.mark + 7.8 + i * step)) * card, w = textW(n[0], 1.7);
     if (a > 0) { ctx.globalAlpha = a; label(n[0], x, 532, { sp: 1.7, fill: col(n[1]) }); if (i) { ctx.fillStyle = col('line'); disc(x - gap / 2, 528, 1.6); } }
     x += w + gap;
   });

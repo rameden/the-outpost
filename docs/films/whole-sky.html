@@ -15,7 +15,8 @@
                        own clock, 9 seconds behind the film's (PRE).
    0:09  The mark      The Outpost lockup sits on topographic ground. The name fades, the mark slides to centre,
                        and its nested arcs open out into contour-line orbits. The amber dot is the sun.
-   0:05  The crew      Four topographic planets come up on their orbits: Scout, Scribe, Artificer, Warden.
+   0:05  The crew      Five topographic planets come up on their orbits: Scout, Scribe, Artificer, Warden and,
+                       furthest out, the Surveyor, who sizes up code as it stands and has no step in this job.
    0:13  A request     A falling star carries a request into the sun. A ping runs out across the ground,
                        lighting each contour line as it passes, and the plan appears, one quest per crew member,
                        with the Test Pilot on call for the hard part.
@@ -24,7 +25,7 @@
                          Scribe writes the spec along contour lines (text set on curved arcs, a quill at the tip)
                          Artificer builds terraces (contour layers dropped and struck into a hill)
    0:35  The Test Pilot    Pull back. The hard part goes to the Test Pilot, on the strongest model by default. It flies in
-                       from beyond the outer orbit, takes a fifth orbit, and its plane takes a knot of crossed
+                       from beyond the outer orbit, takes an orbit of its own, and its plane takes a knot of crossed
                        contour lines apart into clean rings.
    0:44  Warden        A shield drawn round the planet, three ticks, "ready for review".
    0:49  The trail     Pull back. The five steps join into a dashed trail with waypoints and the reports come
@@ -41,7 +42,7 @@
   --page: #f0e8da; --bg: #f5efe4; --surface: #fffcf6; --surface-2: #f0e8da; --border: #e2d7c5; --border-strong: #cdbfa8;
   --text: #2a231c; --muted: #5d5247; --faint: #8a7e70;
   --accent: #9e5c0c; --accent-ink: #fffaf2; --good: #397034;
-  --c-scout: #3f7d3a; --c-scribe: #6a55c9; --c-art: #b4572a; --c-warden: #3d5f9e; --c-night: #6f6a78; --c-wiz: #9b4ea3;
+  --c-scout: #3f7d3a; --c-scribe: #6a55c9; --c-art: #b4572a; --c-warden: #3d5f9e; --c-night: #6f6a78; --c-wiz: #9b4ea3; --c-surveyor: #6b7312;
   --logo-ink: #14233F; --logo-dot: #B97A12;
   --dusk: #1b2135; --dusk-a: .64; --star-night: #f4ecdc;
   --shade: rgba(60, 40, 20, .13);
@@ -54,7 +55,7 @@
     --page: #0d0b0a; --bg: #13110f; --surface: #1b1815; --surface-2: #24201b; --border: #312b25; --border-strong: #453d34;
     --text: #efe7da; --muted: #ab9f93; --faint: #7d7368;
     --accent: #f0a640; --accent-ink: #1b1308; --good: #93c47d;
-    --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-night: #a59fb3; --c-wiz: #d79be0;
+    --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-night: #a59fb3; --c-wiz: #d79be0; --c-surveyor: #c5c869;
     --logo-ink: #F3EDE0; --logo-dot: #D9982B;
     --dusk: #04060d; --dusk-a: .7; --star-night: #f4ecdc;
     --shade: rgba(0, 0, 0, .5);
@@ -65,7 +66,7 @@
   --page: #0d0b0a; --bg: #13110f; --surface: #1b1815; --surface-2: #24201b; --border: #312b25; --border-strong: #453d34;
   --text: #efe7da; --muted: #ab9f93; --faint: #7d7368;
   --accent: #f0a640; --accent-ink: #1b1308; --good: #93c47d;
-  --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-night: #a59fb3; --c-wiz: #d79be0;
+  --c-scout: #93c47d; --c-scribe: #ada2f2; --c-art: #e8935f; --c-warden: #8fb0ea; --c-night: #a59fb3; --c-wiz: #d79be0; --c-surveyor: #c5c869;
   --logo-ink: #F3EDE0; --logo-dot: #D9982B;
   --dusk: #04060d; --dusk-a: .7; --star-night: #f4ecdc;
   --shade: rgba(0, 0, 0, .5);
@@ -100,7 +101,7 @@ h1 { margin: 0; font: 400 clamp(28px, 4vw, 40px)/1.1 var(--display); }
 .f-text { fill: var(--text); } .f-muted { fill: var(--muted); } .f-faint { fill: var(--faint); } .f-accent { fill: var(--accent); }
 .f-tone { fill: var(--tone); } .f-ink { fill: var(--accent-ink); } .f-good { fill: var(--good); }
 .c-scout { --tone: var(--c-scout); } .c-scribe { --tone: var(--c-scribe); } .c-art { --tone: var(--c-art); } .c-warden { --tone: var(--c-warden); }
-.c-night { --tone: var(--c-night); } .c-qm { --tone: var(--accent); } .c-wiz { --tone: var(--c-wiz); }
+.c-night { --tone: var(--c-night); } .c-qm { --tone: var(--accent); } .c-wiz { --tone: var(--c-wiz); } .c-surveyor { --tone: var(--c-surveyor); }
 .bgfill { fill: var(--bg); } .dusk { fill: var(--dusk); }
 .star { fill: var(--faint); } .star.n { fill: var(--star-night); }
 .halo { paint-order: stroke; stroke: var(--bg); stroke-linejoin: round; }
@@ -133,7 +134,7 @@ h1 { margin: 0; font: 400 clamp(28px, 4vw, 40px)/1.1 var(--display); }
     <p class="lede">Pick an outpost on the star chart, then follow one request all the way round it: from the mark to the crew, through the work, into memory and out the other side of the night.</p>
   </header>
   <div class="stage" id="frame">
-    <svg id="stage" viewBox="0 0 1280 720" role="img" aria-label="An animated film about Outpost. It opens on the star chart: three outposts, Work, Home and a new one, planets going round a sun, each with its own crew, memory and keys. One is picked. The Quartermaster is a sun on topographic ground, and the crew are planets on contour-line orbits. A request becomes four quests; each crew member does its part, and the Test Pilot takes the hardest; the steps join into a trail, and you approve the push from your phone; what was learned becomes stars; and the night shift drafts while the outpost sleeps."></svg>
+    <svg id="stage" viewBox="0 0 1280 720" role="img" aria-label="An animated film about Outpost. It opens on the star chart: three outposts, Work, Home and a new one, planets going round a sun, each with its own crew, memory and keys. One is picked. The Quartermaster is a sun on topographic ground, and the crew are planets on contour-line orbits: Scout, Scribe, Artificer, Warden and Surveyor. A request becomes four quests; Scout, Scribe, Artificer and Warden each do their part, and the Test Pilot takes the hardest; the steps join into a trail, and you approve the push from your phone; what was learned becomes stars; and the night shift drafts while the outpost sleeps."></svg>
   </div>
   <div class="controls">
     <button type="button" id="play">Pause</button>
@@ -177,6 +178,7 @@ const GLYPH = {
   scribe: '<path d="M20 4 C12 4.5 7 9 6 17 C13.5 16.5 19 12 20 4 Z"/><path d="M3.8 20.2 L13 11"/>',
   wiz: '<path d="M20.5 3.5 L3.5 10.5 L10.5 13.5 L13.5 20.5 Z"/><path d="M10.5 13.5 L20.5 3.5"/>',
   warden: '<path d="M12 3 L19.5 6 V11.5 C19.5 16.2 16.4 19.4 12 21 C7.6 19.4 4.5 16.2 4.5 11.5 V6 Z"/><path d="M8.8 11.9 L11.2 14.3 L15.4 9.9"/>',
+  surveyor: '<path d="M2.8 2.4 V21.4 H21.8 Z"/><path d="M7 12 V17.2 H12.2 Z"/>',
 };
 
 // ---- the crew and their contour orbits ----
@@ -187,6 +189,9 @@ const CREW = [
   { id: 'warden', name: 'Warden', cls: 'c-warden', R: 300, start: 160, period: 330, ph: 5.0, r0: 95 },
   // The Test Pilot: on call for the hardest part. It arrives mid-film from beyond the outer orbit.
   { id: 'wiz', name: 'Test Pilot', cls: 'c-wiz', R: 350, start: -12.6, period: 420, ph: 5.667, r0: 110 },
+  // The Surveyor: sizes up code as it stands. It comes up with the first four, furthest out, and has no step in this job:
+  // not every job needs everyone. Its name sits on the far side of it from the sun, clear of the stars that settle there later.
+  { id: 'surveyor', name: 'Surveyor', cls: 'c-surveyor', R: 414, start: 173, period: 720, ph: 6.52, r0: 122, up: 4, idle: true, side: -1 },
 ];
 const WZ = 4;
 const ORDER = [0, 1, 2, WZ, 3];                  // the order the steps happen in: Scout, Scribe, Artificer, Test Pilot, Warden
@@ -343,7 +348,7 @@ const PL = CREW.map((c, i) => {
   el('path', { class: 'tone-s', d: dOf(blob(0, 0, 12, .07, c.ph + 1), true, f2), 'stroke-width': .6, opacity: .55 }, body);
   el('circle', { class: 'tone-f', r: 8 }, body);
   const gl = el('g', { class: 'glyph', transform: 'scale(.42) translate(-12 -12)' }, body); gl.innerHTML = GLYPH[c.id];
-  const label = el('text', { class: 'b f-tone halo', 'font-size': 13, 'font-weight': 600, 'stroke-width': 4, x: 20, y: 4.5 }, g); label.textContent = c.name;
+  const label = el('text', { class: 'b f-tone halo', 'font-size': 13, 'font-weight': 600, 'stroke-width': 4, x: c.side === -1 ? -20 : 20, y: 4.5, 'text-anchor': c.side === -1 ? 'end' : 'start' }, g); label.textContent = c.name;
   return { g, pulse, body, label };
 });
 
@@ -666,7 +671,7 @@ function intro(tt) {
 
 // ---- timeline ----
 const CAPS = [
-  [6.0, 13.3, 'Meet the crew.', 'Scout, Scribe, Artificer and Warden, with the Test Pilot on call.'],
+  [6.0, 13.3, 'Meet the crew.', 'Scout, Scribe, Artificer, Warden and Surveyor, with the Test Pilot on call.'],
   [13.9, 19.9, 'You ask. The Quartermaster makes a plan.', 'From the sun at the centre, one request becomes four quests.'],
   [20.7, 25.3, 'Scout reads the ground.', 'It maps the code before anyone touches it.'],
   [25.7, 30.3, 'Scribe writes it down.', 'The spec, line by line, along the contours.'],
@@ -770,7 +775,7 @@ function renderMain(t) {
   const pos = CREW.map((c, i) => ppos(i, t));
   const labelA = clamp((1.8 - z) / .5);
   CREW.forEach((c, i) => {
-    const appear = i === WZ ? ease.back(prog(t, 38.1, 38.9)) : ease.back(prog(t, 5.6 + i * .6, 6.4 + i * .6)), gone = prog(t, 71.6 + i * .2, 72.4 + i * .2);
+    const up = c.up ?? i, appear = i === WZ ? ease.back(prog(t, 38.1, 38.9)) : ease.back(prog(t, 5.6 + up * .6, 6.4 + up * .6)), gone = prog(t, 71.6 + i * .2, 72.4 + i * .2);
     const pa = Math.max(0, appear) * (1 - ease.inOut(gone));
     const P = PL[i];
     O(P.g, Math.min(1, pa * 1.5) * lerp(1, .75, 1 - dim));
@@ -782,7 +787,9 @@ function renderMain(t) {
     for (let k = 0; k <= 18; k++) { const aa = a - k * .028 / Math.max(1, z * .9); const r = shapeR(c.R, c.ph, aa); pts.push([SUN.x + r * Math.cos(aa), SUN.y + r * Math.sin(aa)]); }
     ptrails[i].setAttribute('d', dOf(pts, false)); O(ptrails[i], clamp(pa) * .7);
     // pulse: on arrival, and while working
-    const V = VIG[i], arr = V.a + .2, work = win(t, V.a, V.b, .4, .6);
+    const V = VIG[i];
+    if (!V) { O(P.pulse, 0); return; }
+    const arr = V.a + .2, work = win(t, V.a, V.b, .4, .6);
     const fl = prog(t, arr, arr + .9), rr = ((t - V.a) * .9) % 1;
     if (fl > 0 && fl < 1) { put(P.pulse, { r: f2(10 + fl * 22) }); O(P.pulse, (1 - fl) * .9); }
     else if (work > 0) { put(P.pulse, { r: f2(10 + rr * 12) }); O(P.pulse, (1 - rr) * .5 * work); }
@@ -796,6 +803,7 @@ function renderMain(t) {
     put(reqTag, { x: f1(sx + 18), y: f1(sy - 12) }); O(reqTag, win(t, 13.8, 16.6, .4, .5));
   } else O(reqTag, 0);
   CREW.forEach((c, i) => {
+    if (c.idle) { O(outC[i].g, 0); O(homeC[i].g, 0); return; }   // no quest goes out to it, and no report comes home
     const a = i === 3 ? 43.5 : 19.5 + i * 5, o = ORDER.indexOf(i);
     if (i === WZ) comet(outC[i], 36.6, 38.3, { x: 1380, y: 860 }, pos[i], -.18, t, .03, 15);   // the Test Pilot arrives from outside
     else comet(outC[i], a, a + 1.5, sp, pos[i], .22, t);
@@ -816,6 +824,7 @@ function renderMain(t) {
     const u = ease.inOut(prog(t, 50.7, 53.5));
     put(trailEl, { d: partial(pts, cum, u), 'stroke-dashoffset': f1(-t * 22) }); O(trailEl, tA * .9);
     WAY.forEach((w, i) => {
+      if (CREW[i].idle) { O(w.g, 0); return; }
       const o = ORDER.indexOf(i), at = cum[16 * (o + 1)] / cum[cum.length - 1], pop = clamp((u - at) / .06 + .001);
       O(w.g, pop * tA); w.g.setAttribute('transform', `translate(${f2(pos[i].x)} ${f2(pos[i].y)}) scale(${f2(ease.back(clamp(pop)))})`);
       const done = prog(t, 53.7 + o * .25, 53.95 + o * .25);
