@@ -2,9 +2,10 @@
    with hairlines, the catalog's 4px and 8px corners, line marks, and a selection shown as a straight
    2px edge. Three things are not in this file, because scripts/site-build.ts writes them in from the
    app's own (scripts/site-build/facts.ts): the colours (every var(--…) used here, for light, dark and
-   the five palettes, from ui/src/styles/tokens.css and palettes.css), the fonts (FACES there: use
-   only those cuts, which are sans 400 and 600, display 700 and mono 400) and each crew member's
-   colour ([data-who]). A token used here that the app doesn't have fails the build. */
+   the five palettes, from ui/src/styles/tokens.css and palettes.css), the fonts (FACES there, linked
+   as files beside the page: use only those cuts, which are sans 400 and 600, display 700 and mono
+   400) and each crew member's colour ([data-who]). A token used here that the app doesn't have
+   fails the build. */
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 76px; -webkit-text-size-adjust: 100%; }
@@ -89,6 +90,7 @@ footer.foot a { color: var(--muted); }
 .sec h1 { font-size: clamp(40px, 6vw, 68px); margin: 14px 0 18px; }
 .sec h2 { font-size: clamp(28px, 3.4vw, 38px); margin: 10px 0 12px; max-width: 30ch; }
 .sec .tag { display: inline-block; margin-top: 18px; }
+.sec .shot { margin-top: 32px; }
 .crew-row { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 28px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .crew-row div { padding: 20px 10px 18px; text-align: center; border-left: 1px solid var(--border); }
 .crew-row div:first-child { border-left: 0; }

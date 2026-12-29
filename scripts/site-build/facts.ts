@@ -1,8 +1,8 @@
 // The facts the Tour and the Promo page show, read from the code as the pages are built, so neither
 // page types one out: who the crew are and what each theme pack calls them (src/shared/packs.ts), how
 // each is drawn (ui/src/config/marks.tsx), the colours for light, dark and the five palettes
-// (ui/src/styles/tokens.css, palettes.css), the fonts (ui/src/styles/fonts), the /commands
-// (src/shared/commands.ts) and the mark (docs/brand).
+// (ui/src/styles/tokens.css, palettes.css), the fonts (ui/src/styles/fonts), the screenshots
+// (docs/shots), the /commands (src/shared/commands.ts) and the mark (docs/brand).
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -10,15 +10,16 @@ import { build } from "esbuild";
 import { BUILT_IN } from "../../src/config/builtin.ts";
 import { COMMAND_REGISTRY } from "../../src/shared/commands.ts";
 import { PACKS, PACK_CREW, PACK_PALETTES, type PackCrewId, type PackWords } from "../../src/shared/packs.ts";
+import { SITE_FONTS, SITE_SHOT } from "../../src/services/outposts/site-files.service.ts";
 
 export const ROOT = join(import.meta.dirname, "..", "..");
 const read = (...at: string[]) => readFileSync(join(ROOT, ...at), "utf8");
 const dataUri = (file: string, type: string) => `data:${type};base64,${readFileSync(join(ROOT, file)).toString("base64")}`;
 
-// The cuts of the Outpost faces a page carries, written into it as data (a page fetches nothing).
-// Four of the app's eleven: 47,860 bytes of woff2, 63,816 once written in as base64, in each page
-// that has them. site.css uses only these; a weight it asks for beyond them is drawn from the nearest
-// one here. All eleven would be 174,572 bytes a page.
+// The cuts of the Outpost faces a page is set in: four of the app's eleven, 47,860 bytes of woff2.
+// A page links them as files beside it and carries none (an outpost serves them at /fonts/, by the
+// list in src/services/outposts/site-files.service.ts, which has to name each cut here). site.css
+// uses only these; a weight it asks for beyond them is drawn from the nearest one here.
 export const FACES: readonly { family: string; weight: number }[] = [
   { family: "Outpost Sans", weight: 400 },
   { family: "Outpost Sans", weight: 600 },
@@ -32,6 +33,8 @@ export type PackFacts = {
   words: PackWords;
   marks: Record<PackCrewId, string>;   // each mark as the inside of an <svg viewBox="0 0 24 24">
 };
+// A screenshot as a page needs it: the file's name in docs/shots, how big it is and how much it weighs.
+export type Shot = { file: string; bytes: number; width: number; height: number };
 export type Facts = {
   crew: readonly PackCrewId[];         // the seven, in the app's order
   packs: PackFacts[];                  // the packs the app comes with, the Guild first
@@ -40,10 +43,10 @@ export type Facts = {
   brand: string;                       // the mark, as an <svg> that takes the page's colours
   icon: string;                        // the favicon, as a data: address
   // A stylesheet with the parts that come from the app written in: the colours it uses, the crew's
-  // colours and, where the page may carry them, the fonts.
-  css: (sheet: string, withFonts: boolean) => string;
-  fontBytes: number;
-  shot: (name: string, side: "light" | "dark") => string | null;   // a screenshot in docs/shots, as a data: address
+  // colours and the fonts, as links to their files in the folder at `fontsAt` ("fonts/", "../fonts/").
+  css: (sheet: string, fontsAt: string) => string;
+  fonts: string[];                     // those files' names, in FACES' order
+  shot: (name: string, side: "light" | "dark") => Shot | null;      // a screenshot in docs/shots, if it's there
   heading: (doc: string, anchor: string) => boolean;                // whether docs/<doc> has that heading
 };
 
@@ -116,21 +119,39 @@ function colours(sheet: string, crew: readonly string[], palettes: readonly stri
 }
 
 // ---------- The fonts ----------
-// Each face in FACES, found in the app's own @font-face list and written in as data.
-function fonts(): { css: string; bytes: number } {
+// Each face in FACES, found in the app's own @font-face list: its file's name.
+function fonts(): { family: string; weight: number; file: string }[] {
   const listed = [...read("ui/src/styles/fonts.css").matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => ({
     family: /font-family:\s*"([^"]+)"/.exec(m[1])?.[1], style: /font-style:\s*(\w+)/.exec(m[1])?.[1], weight: Number(/font-weight:\s*(\d+)/.exec(m[1])?.[1]),
     file: /url\("\.\/fonts\/([\w-]+\.woff2)"\)/.exec(m[1])?.[1],
   }));
-  let bytes = 0;
-  const css = FACES.map((face) => {
+  return FACES.map((face) => {
     const at = listed.find((l) => l.family === face.family && l.weight === face.weight && l.style === "normal");
     if (!at?.file) throw new Error(`ui/src/styles/fonts.css has no ${face.family} at ${face.weight}: change FACES in scripts/site-build/facts.ts to a cut the app has.`);
-    const uri = dataUri(join("ui/src/styles/fonts", at.file), "font/woff2");
-    bytes += uri.length;
-    return `@font-face { font-family: "${face.family}"; font-style: normal; font-weight: ${face.weight}; font-display: swap; src: url("${uri}") format("woff2"); }`;
-  }).join("\n");
-  return { css, bytes };
+    if (!SITE_FONTS.includes(at.file)) throw new Error(`${at.file} (${face.family} at ${face.weight}) isn't a font an outpost serves beside the Tour: add it to SITE_FONTS in src/services/outposts/site-files.service.ts.`);
+    return { ...face, file: at.file };
+  });
+}
+
+// ---------- The screenshots ----------
+// How big a .webp is, read from the file's own first bytes (the repo has no image library): the
+// three ways a WebP says it.
+export function webpSize(b: Buffer): { width: number; height: number } | null {
+  if (b.length < 30 || b.toString("latin1", 0, 4) !== "RIFF" || b.toString("latin1", 8, 12) !== "WEBP") return null;
+  const kind = b.toString("latin1", 12, 16);
+  if (kind === "VP8X") return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 };
+  if (kind === "VP8 ") return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+  if (kind === "VP8L") { const n = b.readUInt32LE(21); return { width: (n & 0x3fff) + 1, height: ((n >>> 14) & 0x3fff) + 1 }; }
+  return null;
+}
+
+// A screenshot by name and side, when docs/shots has it under a name an outpost would serve
+// (SITE_SHOT) and it reads as a WebP.
+function shot(name: string, side: "light" | "dark"): Shot | null {
+  const file = `${name}-${side}.webp`, at = join(ROOT, "docs/shots", file);
+  if (!SITE_SHOT.test(file) || !existsSync(at)) return null;
+  const body = readFileSync(at), size = webpSize(body);
+  return size ? { file, bytes: body.length, ...size } : null;
 }
 
 // A heading's address as GitHub makes it: "## The crew" → the-crew.
@@ -156,15 +177,16 @@ export async function facts(): Promise<Facts> {
   if (!mark.includes("#14233F") || !mark.includes("#B97A12")) throw new Error("docs/brand/outpost-mark-small-on-light.svg has new colours: say which is the ink and which the dot in scripts/site-build/facts.ts.");
   const brand = mark.replace(/<svg[^>]*>/, '<svg viewBox="0 0 200 200" aria-hidden="true">').replaceAll("#14233F", "currentColor").replaceAll("#B97A12", "var(--accent)").trim();
 
-  const font = fonts();
+  const faces = fonts();
+  const fontCss = (at: string) => faces.map((face) => `@font-face { font-family: "${face.family}"; font-style: normal; font-weight: ${face.weight}; font-display: swap; src: url("${at}${face.file}") format("woff2"); }`).join("\n");
   const headings = new Map<string, Set<string>>();
   return {
     crew, packs, palettes, brand,
     commands: new Set(COMMAND_REGISTRY.flatMap((c) => [c.name, ...("aliases" in c ? c.aliases : [])])),
     icon: dataUri("docs/brand/favicon.svg", "image/svg+xml"),
-    css: (sheet, withFonts) => `${withFonts ? `${font.css}\n` : ""}${colours(sheet, crew, palettes.map((p) => p.id))}\n${sheet}`,
-    fontBytes: font.bytes,
-    shot: (name, side) => (existsSync(join(ROOT, "docs/shots", `${name}-${side}.webp`)) ? dataUri(join("docs/shots", `${name}-${side}.webp`), "image/webp") : null),
+    css: (sheet, fontsAt) => `${fontCss(fontsAt)}\n${colours(sheet, crew, palettes.map((p) => p.id))}\n${sheet}`,
+    fonts: faces.map((face) => face.file),
+    shot,
     heading: (doc, anchor) => {
       if (!/^[\w-]+\.md$/.test(doc) || !existsSync(join(ROOT, "docs", doc))) return false;
       if (!headings.has(doc)) headings.set(doc, new Set([...read("docs", doc).matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => anchorOf(m[1]))));

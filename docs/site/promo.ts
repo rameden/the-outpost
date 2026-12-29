@@ -1,6 +1,7 @@
 // The Promo page: five sections. The crew's row and the install steps are drawn from the same facts
 // as the Tour's (crew.ts, install.ts, and the code). The other sections are their headings only:
-// phase 2 of the rebuild writes them.
+// phase 2 of the rebuild writes them. The four beats already have their picture, the first look at
+// the product itself.
 import type { Promo } from "./shape.ts";
 
 export const PROMO: Promo = {
@@ -17,6 +18,7 @@ export const PROMO: Promo = {
       eyebrow: "How it goes",
       title: "One ask. Four beats.",
       lede: "Ask, approve, the {crew} works, you decide.",
+      picture: { shot: "plan", alt: "A plan waiting for your OK: three numbered steps, each with who will do it, over the buttons Approve and start, Approve, start later and Request changes." },
       stub: true,
     },
     {

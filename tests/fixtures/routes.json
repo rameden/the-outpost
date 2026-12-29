@@ -239,6 +239,7 @@
   {"method":"GET","path":"/api/repo/status","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/report-inbox","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false,"byLink":true},
   {"method":"GET","path":"/api/repos","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"POST","path":"/api/repos/catch-up","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/retro","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"POST","path":"/api/retry-step","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/api/routing","match":"exact","public":false,"keyInAddress":false,"thisMachineOnly":false},
@@ -339,6 +340,7 @@
   {"method":"GET","path":"/browser","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/c","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/events","match":"exact","public":false,"keyInAddress":true,"thisMachineOnly":false},
+  {"method":"GET","path":"/fonts/","match":"prefix","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/home","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/memory","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/new","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
@@ -349,6 +351,7 @@
   {"method":"GET","path":"/projects","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/rate","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/settings","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
+  {"method":"GET","path":"/shots/","match":"prefix","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/splash","match":"exact","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/standup","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false},
   {"method":"GET","path":"/tickets","match":"segment","public":true,"keyInAddress":false,"thisMachineOnly":false}

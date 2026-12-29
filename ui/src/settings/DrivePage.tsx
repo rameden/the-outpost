@@ -1,6 +1,6 @@
 // Automatic work (Settings → Automatic work): the switches for what the outpost does without being asked.
 // The morning brief and its time, the weekly retro, the ticket debrief, the night shift, the nightly
-// restart, and the watch on your pull requests, with the trigger that turns their feedback into work. Each says what
+// restart, the nightly catch-up of the linked folders, and the watch on your pull requests, with the trigger that turns their feedback into work. Each says what
 // it is in a line, with how it works behind a disclosure. Nothing here starts work that doesn't then
 // wait for your OK. Activity keeps a summary of what's on, with a link here (AutomaticSummary).
 // (Stats, the other page about the camp's own initiative, is StatsPage.tsx.)
@@ -112,6 +112,19 @@ export function AutomaticPage({ S, refresh, onOpenSection }: { S: CampState; ref
         ].filter(Boolean).join(" ")}</p></div>}
       </SettingRow>
 
+      <SettingRow label="Linked folders" help="Each night, brings the linked folders that are git repositories up to what their remotes have: the branch each is on, and main. Only ever a fast-forward.">
+        <Toggle kind="switch" label={d.catchUp ? "On, at" : "Off"} checked={d.catchUp === true} disabled={busy === "drive"} onChange={(ev) => doing("drive", () => api("/api/drive", { catchUp: ev.target.checked }))} />
+        {d.catchUp && <TimeInput label="When the linked folders are caught up" value={d.catchUpAt ?? "03:30"} disabled={busy === "drive"} onChange={(v) => doing("drive", () => api("/api/drive", { catchUpAt: v }))} />}
+        <Button small disabled={busy === "catch-up"} onClick={() => doing("catch-up", () => sendOnce("/api/repos/catch-up", {}))}>{busy === "catch-up" ? "Catching up…" : "Catch up now"}</Button>
+        <More>Off unless you turn it on. The time is this machine's own. Each folder is fetched, then the branch it's on is moved forward to the branch it follows, which changes the folder's files as a pull does, and main is moved forward too when the folder is on another branch. Nothing is merged, stashed, reset or pushed, and none of the repository's hooks run, so nothing is installed after it. A folder is left as it is, and says why here, when it has edits that aren't committed, commits its remote doesn't have, or a run working in it. A run in a worktree of its own holds nothing up. One folder alone can be caught up from its branch picker, under the message box.</More>
+        {home.catchUp && <div className="unasked-more">
+          <p className="pc-hint">Last caught up {when(home.catchUp.at)}{home.catchUp.by === "night" ? ", by the clock" : ""}: {home.catchUp.line}</p>
+          {home.catchUp.folders.length > 0 && <Disclosure summary="What each folder said">
+            {home.catchUp.folders.map((f) => <p key={f.link} className="pc-hint"><b>links/{f.link}</b>: {f.said.join(" ")}</p>)}
+          </Disclosure>}
+        </div>}
+      </SettingRow>
+
       <SettingRow label="Your pull requests" help={<>The {w("camp")} follows the pull requests you opened in linked repositories. {home.pulls.error ? `They couldn't be read: ${home.pulls.error}` : home.pulls.fetched ? `Last read ${when(home.pulls.fetched)}: ${home.pulls.count} open.` : "They haven't been read yet."}</>}>
         <Toggle kind="switch" label={S.settings.prWatch ? "Watching" : "Not watching"} checked={S.settings.prWatch} disabled={busy === "watch"} onChange={(ev) => doing("watch", () => api("/api/pr-watch", { on: ev.target.checked }))} />
         <More>It follows them wherever their branches live, reading them again every ten minutes. One that needs you (review comments, a failed check, ready to merge) is listed in the Inbox.</More>
@@ -151,6 +164,7 @@ export function AutomaticSummary({ S, onOpen }: { S: CampState; onOpen: () => vo
     ["Ticket debrief", d.debrief ? "On" : "Off", d.debrief],
     ["Night shift", d.night ? `On, from ${d.nightFrom ?? "01:00"} to ${d.nightTo ?? "05:00"}` : "Off", d.night === true],
     ["Nightly restart", d.restart ? `On, at ${d.restartAt ?? "04:00"}` : "Off", d.restart === true],
+    ["Linked folders caught up", d.catchUp ? `On, at ${d.catchUpAt ?? "03:30"}` : "Off", d.catchUp === true],
     ["Your pull requests", S.settings.prWatch ? "Watching" : "Not watching", S.settings.prWatch],
   ];
   const triggers = (S.triggers ?? []).filter((t) => t.kind === "github-pr" && t.enabled).length;

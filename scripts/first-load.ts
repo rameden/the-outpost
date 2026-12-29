@@ -32,7 +32,7 @@ export const BUDGET: Record<string, Sizes> = {
 // again), or one asked for later that isn't here. Add a new view as you add its lazyView; take a name out
 // only when the first screen has come to show it.
 export const LATER: readonly string[] = [
-  ...["ActivityPage", "AgentDrawer", "CrewDialog", "Decor", "DraftTicketsDialog", "FileViewer", "FilesView", "JiraPage", "LayoutEditor",
+  ...["ActivityPage", "AgentDrawer", "BranchPicker", "CrewDialog", "Decor", "DraftTicketsDialog", "FileViewer", "FilesView", "JiraPage", "LayoutEditor",
     "MemoryHome", "ModelPicker", "NoteEditor", "OutpostTicketDialog", "ProjectDialog", "ProjectPage", "ProjectsOverview", "RatePage",
     "ShortcutSheet", "SlackPicker", "Terminal", "TicketWizard", "TicketsPage"].map((name) => `src/components/${name}.tsx`),
   "src/browser/BrowserPanel.tsx", "src/browser/BrowserWindow.tsx",

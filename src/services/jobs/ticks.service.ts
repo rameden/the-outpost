@@ -10,6 +10,7 @@ import { claimSlot, isDue, loadJobs } from "./jobs.service.js";
 import { cutOffHere, dueJobs, jobModel, runJob, claimScheduler, handBackLeftSlot, holderText, returnSlot, sayWaiting, schedulerOwner, toInbox } from "./scheduler.service.js";
 import { IDLE_FOR, lastAsked, nightDue, nightFailure, nightHeld, runNight, watchNight } from "./nightshift.service.js";
 import { restartTick, type RestartHeld } from "./nightrestart.service.js";
+import { catchingUp, catchUpTick } from "./nightcatchup.service.js";
 import { terminalAtWork } from "../outposts/term.service.js";
 import { packagesInDoubt } from "../outposts/update.service.js";
 import { CODE_ROOT } from "../../config/paths.js";
@@ -338,6 +339,11 @@ export function nightFailed(e: unknown) {
 export function startNightlyRestart(restart: () => void) {
   setInterval(() => { void restartTick({ going: goingNow, terminal: terminalAtWork, restart }).catch((e) => failed("nightly restart", e)); }, 60_000).unref();
 }
+// The nightly catch-up of the linked folders (nightcatchup.service.ts): looked at every minute, off
+// unless switched on.
+export function startNightlyCatchUp() {
+  setInterval(() => { void catchUpTick().catch((e) => failed("nightly catch-up", e)); }, 60_000).unref();
+}
 // What a restart now would cut off, or come in the way of. A job that's due and about to be handed
 // out counts as work waiting, and so does a night shift that's due.
 export function goingNow(now = new Date()): RestartHeld | null { // (exported for its test)
@@ -345,7 +351,7 @@ export function goingNow(now = new Date()): RestartHeld | null { // (exported fo
   if (runningWork().size || besideWork().size) return "runs";
   if (queuedWork().length || (!pausedUntil() && schedulerOwner()?.pid === process.pid && loadJobs().some((j) => isDue(j)))) return "queued";
   if (listProcs((p) => p.state === "running").length) return "commands";
-  if (briefing || retroing || debriefing || nighting || nightDue(now)) return "upkeep";
+  if (briefing || retroing || debriefing || nighting || nightDue(now) || catchingUp()) return "upkeep";
   if (packagesInDoubt(CODE_ROOT)) return "update"; // the star chart starts nothing on it until it's finished
   if (now.getTime() - lastAsked() < IDLE_FOR) return "asked";
   return null;

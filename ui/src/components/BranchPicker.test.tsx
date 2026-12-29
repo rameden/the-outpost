@@ -46,6 +46,24 @@ test("a no leaves the branch as it is, and says nothing went wrong", async () =>
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+test("catching up with the remote asks for that folder alone, and says what moved or why nothing did", async () => {
+  answer = () => new Response(JSON.stringify({ ok: true, folders: [{ link: "web", ok: true, said: ["Moved main forward 2 commits, to origin/main: links/web has the new files."] }] }), { status: 200, headers: { "content-type": "application/json" } });
+  const heard = vi.fn();
+  window.addEventListener("camp:repo-changed", heard);
+  render(<BranchPicker r={repo} onBranch={vi.fn()} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Catch up with its remote" }));
+  expect((await screen.findByRole("status")).textContent).toMatch(/Moved main forward 2 commits/);
+  expect(posts).toEqual([{ path: "/api/repos/catch-up", body: { link: "web" } }]);
+  expect(heard).toHaveBeenCalledTimes(1);
+  window.removeEventListener("camp:repo-changed", heard);
+
+  // A remote that couldn't be reached is an error, in the folder's own words.
+  answer = () => new Response(JSON.stringify({ ok: true, folders: [{ link: "web", ok: false, said: ["Couldn't fetch from origin: no route to host."] }] }), { status: 200, headers: { "content-type": "application/json" } });
+  fireEvent.click(screen.getByRole("button", { name: "Catch up with its remote" }));
+  await screen.findByText(/Couldn't fetch from origin/);
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
 test("any other refusal is shown, with no question", async () => {
   show(() => new ApiError("links/web is being changed right now.", 423, {}));
   await screen.findByText(/being changed right now/);
