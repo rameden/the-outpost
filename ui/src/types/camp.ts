@@ -87,8 +87,11 @@ export type Transcript = { messages?: { role: string; content: string | Transcri
 export type Attached = { kind: string; name: string; path?: string; url?: string; count?: number; image?: boolean };
 // resource: one of a connector's, read only when the message is sent (Composer.tsx).
 // slack: a Slack thread (ts: the message it hangs from) or one message, read then too. name: its
-// channel's; replies: how many the thread had when it was attached.
-export type SlackRef = { channel: string; ts: string; permalink?: string; name?: string; replies?: number };
+// channel's; replies: how many the thread had when it was attached. since: only its replies after
+// that ts go (a linked thread's new ones, brought in). link: it isn't read at all: the thread is
+// tied to the conversation when the message is sent; text: the message it hangs from, for its title.
+export type SlackRef = { channel: string; ts: string; permalink?: string; name?: string; replies?: number; since?: string; link?: true; text?: string };
+export type { SlackLinked } from "../../../src/services/projects/conversations.service.ts";
 export type PendingAttachment = Attached & { key: number; status: "uploading" | "ready" | "error"; resource?: { server: string; uri: string }; slack?: SlackRef };
 export type { SlackChannel, SlackHit, SlackMessage, SlackStatus } from "../../../src/services/integrations/slackmcp.service.ts";
 

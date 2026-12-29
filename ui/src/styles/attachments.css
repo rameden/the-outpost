@@ -61,3 +61,10 @@ li.slack-more { border-top: 1px solid var(--border); padding: 6px 8px; }
 .menu-tip { font-size: 13px; color: var(--faint); padding: 6px 10px 6px; }
 kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); padding: 0 5px; background: var(--surface-2); color: var(--muted); }
 .exp-atts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+/* A conversation's linked Slack threads, in its heading (SlackLinks.tsx): a chip's words give way before the title does. */
+.slack-chip { display: inline-flex; min-width: 0; flex: 0 1 auto; }
+.slack-chip > .pc-topchip { min-width: 0; max-width: 300px; height: 26px; }
+.slack-chip > .pc-topchip > span { overflow: hidden; text-overflow: ellipsis; }
+.slack-chip-menu { max-width: 360px; }
+.slack-chip-menu .pc-menu__label { white-space: normal; overflow-wrap: anywhere; }
+.slack-reading > .slack-rows { max-height: min(60vh, 520px); }

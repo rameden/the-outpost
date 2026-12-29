@@ -157,6 +157,54 @@ test("a thread picked in the + menu waits as a chip; one that can't be read when
   expect(chip()).toBe("#harbourthread · 4 replies"); // still there, to send once it can be read
 });
 
+const pickHarbour = async (openMenu: () => void) => {
+  openMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Slack thread/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /#harbour/ }));
+  return (await screen.findAllByRole("button", { name: "Link" }))[0];
+};
+
+test("Link in a conversation not started yet waits as a chip, and the first message carries it to be linked, read by nobody", async () => {
+  const { write, submit, openMenu, chip } = setup();
+  await known();
+  fireEvent.click(await pickHarbour(openMenu));
+  expect(chip()).toBe("#harbourlinked when sent");
+  expect(to("/api/slack/link")).toHaveLength(0);
+  expect(screen.queryByRole("dialog", { name: "Attach a Slack thread" })).toBeNull();
+  write("Keep an eye on this one");
+  submit();
+  await waitFor(() => expect(to("/api/send")).toHaveLength(1));
+  expect(to("/api/slack/attach")).toHaveLength(0);
+  expect(to("/api/send")[0].body).toMatchObject({ text: "Keep an eye on this one", attachments: [], slack: [{ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", link: true, text: MESSAGES[0].text }] });
+  await waitFor(() => expect(chip()).toBeUndefined());
+});
+
+test("Link in a conversation that exists links at once, with no chip and nothing to send", async () => {
+  const ref = createRef<ComposerHandle>();
+  render(<Composer ref={ref} S={S} store={createFeedStore()} refresh={() => {}} patch={() => {}} context={{ placeholder: "Reply…", replyTo: "run7" }} draftKey="c:t7" />);
+  await known();
+  fireEvent.click(await pickHarbour(() => fireEvent.click(screen.getByRole("button", { name: /Attach files, images, or links/ }))));
+  await waitFor(() => expect(to("/api/slack/link")).toHaveLength(1));
+  expect(to("/api/slack/link")[0].body).toMatchObject({ replyTo: "run7", channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", text: MESSAGES[0].text });
+  expect(document.querySelector(".pc-chip")).toBeNull();
+});
+
+test("a linked thread's new replies, brought in: a chip that says so, and only what came since is asked for when the message goes", async () => {
+  const ref = createRef<ComposerHandle>();
+  const view = render(<Composer ref={ref} S={S} store={createFeedStore()} refresh={() => {}} patch={() => {}} context={{ placeholder: "Reply…", replyTo: "run7" }} draftKey="c:t7" />);
+  await known();
+  act(() => ref.current!.attachSlack({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", since: "1773509646.833009" }));
+  expect(view.container.querySelector(".pc-chip")?.textContent).toBe("#harbournew replies");
+  act(() => ref.current!.attachSlack({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", since: "1773509646.833009" }));
+  expect(view.container.querySelectorAll(".pc-chip")).toHaveLength(1); // once
+  act(() => ref.current!.setText("What changed?"));
+  fireEvent.submit(view.container.querySelector("form.composer-form")!);
+  await waitFor(() => expect(to("/api/send")).toHaveLength(1));
+  expect(to("/api/slack/attach")[0].body).toMatchObject({ channel: "C01HARB0UR", ts: "1773504415.791319", since: "1773509646.833009" });
+  expect(to("/api/send")[0].body).toMatchObject({ replyTo: "run7", attachments: [{ kind: "file", path: "camp/uploads/b1/slack-harbour-1773504415.791319.md" }] });
+  expect(to("/api/send")[0].body.slack).toBeUndefined();
+});
+
 test("a run that's working takes no Slack thread said into it, as with any attachment", async () => {
   const { paste, write, chip, container } = setup({ live: "run9" });
   await known();
