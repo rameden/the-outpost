@@ -86,7 +86,11 @@ export type Transcript = { messages?: { role: string; content: string | Transcri
 // Something attached to a message: waiting in the composer, or shown on an expedition.
 export type Attached = { kind: string; name: string; path?: string; url?: string; count?: number; image?: boolean };
 // resource: one of a connector's, read only when the message is sent (Composer.tsx).
-export type PendingAttachment = Attached & { key: number; status: "uploading" | "ready" | "error"; resource?: { server: string; uri: string } };
+// slack: a Slack thread (ts: the message it hangs from) or one message, read then too. name: its
+// channel's; replies: how many the thread had when it was attached.
+export type SlackRef = { channel: string; ts: string; permalink?: string; name?: string; replies?: number };
+export type PendingAttachment = Attached & { key: number; status: "uploading" | "ready" | "error"; resource?: { server: string; uri: string }; slack?: SlackRef };
+export type { SlackChannel, SlackHit, SlackMessage, SlackStatus } from "../../../src/services/integrations/slackmcp.service.ts";
 
 import type { chroniclePage } from "../../../src/services/reports/reports.service.ts";
 export type ChroniclePage = NonNullable<ReturnType<typeof chroniclePage>>;

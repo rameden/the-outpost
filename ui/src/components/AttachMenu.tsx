@@ -1,23 +1,29 @@
-// The + menu in the composer: attach files, a folder, images, a link, a Jira ticket, a Linear issue, one of
-// your notes or a connector's resource (read when the message is sent); then, below them, pick who to talk to and where to work. A row with a chevron opens a panel that flies
+// The + menu in the composer: attach files, a folder, images, a link, a Jira ticket, a Linear issue, a Slack
+// thread, one of your notes or a connector's resource (the last two read when the message is sent); then, below them, pick who to talk to and where to work. A row with a chevron opens a panel that flies
 // out beside the menu (the crew, where to work, a link, a ticket, notes): `view` is "main" with
 // nothing out, or the name of the panel that is.
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { CampState, ContextResource, Note, RepoInfo, TicketRef } from "../types/camp.ts";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import type { CampState, ContextResource, Note, RepoInfo, SlackRef, TicketRef } from "../types/camp.ts";
+import type { SlackState } from "../services/slackmcp.service.ts";
 import { loadNotes, titleOf, useNotes } from "../stores/notes.store.ts";
 import { JiraPicker } from "./JiraPicker.tsx";
+import { ZoneBoundary } from "./ErrorBoundary.tsx";
+import { Bone, Skeleton } from "./Skeleton.tsx";
+import { lazyView } from "../services/build.service.ts";
 import { WorkOptions } from "./WorkOptions.tsx";
 import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Avatar, Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type IconName } from "../parts/parts.tsx";
 import { partCrew, ringOf } from "./CrewPicture.tsx";
 import { w, a as an } from "../utils/words.ts";
 import { cClass, cx, handleOf, takesQuests } from "../utils/format.ts";
-export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "notes" | "resources";
+// The Slack panel is fetched when it's first opened: the first screen doesn't show it.
+const SlackPicker = lazyView(() => import("./SlackPicker.tsx").then((m) => ({ default: m.SlackPicker })));
+export type MenuView = "main" | "crew" | "work" | "url" | "jira" | "linear" | "slack" | "notes" | "resources";
 type Fly = Exclude<MenuView, "main">;
 
 // anchor: what it opens over: the + button, or (alone) the folders label pressed.
-export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote, resources = [], onResource }: {
+export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workLocked, workOptional, workWithout, workPlain = [], workOptIn, workWorking, onWorkAll, onWork, onBranch, onJira, onLinear, onConnectJira, onClose, onTalkTo, onPick, onPaste, onUrl, onNote, resources = [], onResource, slack, onSlack }: {
   S: CampState | null;
   view: MenuView;
   setView: (v: MenuView) => void;
@@ -45,6 +51,8 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
   onNote?: (note: Note) => void;                  // one of your notes, picked to attach as a file
   resources?: ContextResource[];                  // the connectors' resources of whoever the message goes to
   onResource?: (r: ContextResource) => void;      // one picked: read when the message is sent
+  slack?: SlackState | null;                      // whether Slack can be read (its MCP server): no row without a server
+  onSlack?: (ref: SlackRef) => void;              // a Slack thread or message picked: read when the message is sent
 }) {
   // The folders left out right now: chosen for the next request, or (a follow-up) by the conversation.
   const leftOutNow = [...repos.map((r) => r.link), ...workPlain].filter((l) => (workLocked ? outOnReply(work, workWithout, l) : work[l] === "none"));
@@ -151,6 +159,8 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
           {/* A tracker has a row only while it's linked: one that isn't is linked from Connectors, not from here. */}
           {onJira && S?.jira?.connected && <MenuItem icon="check" {...flyRow("jira")} meta={more()}>Jira ticket</MenuItem>}
           {onLinear && S?.linear?.connected && <MenuItem icon="check" {...flyRow("linear")} meta={more()}>Linear issue</MenuItem>}
+          {/* Slack has a row while the outpost has its MCP server, signed in to or not: the panel says which. */}
+          {onSlack && slack && slack.state !== "none" && <MenuItem icon="at" {...flyRow("slack")} meta={more()}>Slack thread</MenuItem>}
           {onNote && <MenuItem icon="note" {...flyRow("notes")} meta={more()}>Note</MenuItem>}
           {onResource && resources.length > 0 && <MenuItem icon="plug" {...flyRow("resources")} meta={more()}>From a connector</MenuItem>}
           {/* Who answers and where they work: one group, below what's attached. */}
@@ -198,6 +208,15 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
             <div className="fly-head">Attach a Linear issue <small>read when attached</small></div>
             <JiraPicker tracker="linear" connected={!!S?.linear?.connected} onPick={(i) => { onLinear(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
         </>, "fly-wide")}
+
+        {view === "slack" && onSlack && fly("Attach a Slack thread", <>
+            <div className="fly-head">Attach a Slack thread <small>read when the message is sent</small></div>
+            <ZoneBoundary name="The Slack panel">
+              <Suspense fallback={<Skeleton label="Opening…" className="menu-skeleton"><Bone w="85%" /><Bone w="70%" /></Skeleton>}>
+                <SlackPicker state={slack ?? null} onPick={(ref) => { onSlack(ref); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+              </Suspense>
+            </ZoneBoundary>
+        </>, "fly-wide fly-slack")}
 
         {view === "notes" && onNote && fly("Attach a note", <>
             <div className="fly-head">Attach a note <small>as a file, as it stands now</small></div>
