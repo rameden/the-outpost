@@ -96,6 +96,15 @@ test("a thread: the message it hangs from, then its replies oldest first, and ho
   assert.equal(S.parseThread(body(F.CHANNEL_DETAILED).body), null, "a channel's answer is no thread");
 });
 
+test("a message nobody replied to, read as a thread: the one row, no replies, and Slack's line saying so is none of it", () => {
+  const got = S.parseThread(body(F.THREAD_NONE).body)!;
+  assert.deepEqual([got.rows.length, got.replies, got.rows[0].ts, got.rows[0].also], [1, 0, F.LONE_TS, undefined]);
+  assert.deepEqual(got.rows[0].reactions, [{ name: "lighthouse", count: 1 }, { name: "ferry", count: 4 }]);
+  assert.equal(body(F.THREAD_NONE).next, undefined);
+  const long = S.parseThread(body(F.longThread()).body)!;
+  assert.deepEqual([long.rows.length, long.replies], [61, 140]);
+});
+
 test("a search: each result with its channel, its link and the thread it's in, the messages round it left out", () => {
   assert.deepEqual(S.parseSearch(body(F.SEARCH_DETAILED).body), { rows: [
     {

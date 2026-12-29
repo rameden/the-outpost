@@ -5,13 +5,20 @@
 // or wants signing in to. A wait Slack asked for is a 429 with a Retry-After; anything it refused
 // is a 502 in its words.
 //
+//
+// POST /api/slack/attach is a thread referenced in a message, read as the message is sent
+// (slackattach.service.ts) and saved with that message's uploads, as a connector's resource is.
+//
 // POST /api/slack is not one of these: that's the gateway's settings (connectors.routes.ts).
 
 import type http from "node:http";
 import { channelMessages, findChannels, myChannels, search, slackStatus, thread, type NotNow } from "../services/integrations/slackmcp.service.js";
+import { heldFrom, threadText } from "../services/integrations/slackattach.service.js";
+import { saveUpload } from "../services/run/attachments.service.js";
 import { isSlackChannel, isSlackTs } from "../shared/slacklinks.js";
+import { optionalText, sent, text } from "../utils/body.js";
 import { fixableOr, refuse, send } from "../utils/http.js";
-import { get, type Route } from "./router.js";
+import { get, post, type Route } from "./router.js";
 
 // Ends the call to Slack when whoever asked has gone (a picker that was closed).
 function untilGone(res: http.ServerResponse): AbortSignal {
@@ -34,8 +41,12 @@ const channelOf = (url: URL, name: string, needed = true) => {
 const fails = { fails: fixableOr(502) };
 
 export const slackmcpRoutes: Route[] = [
-  // { state: "none" | "signin" | "error" | "connected", server?, say? }. It asks Slack nothing.
-  get("/api/slack/status", async ({ res }) => send(res, 200, await slackStatus()), fails),
+  // { state: "none" | "signin" | "error" | "connected", server?, say?, held? }. It asks Slack nothing.
+  // held (with ?project=): why nothing of Slack's goes into a message filed under that project.
+  get("/api/slack/status", async ({ res, url }) => {
+    const held = heldFrom(word(url, "project"));
+    return send(res, 200, { ...(await slackStatus()), ...(held ? { held } : {}) });
+  }, fails),
 
   // The channels you're in (?prefix= for those whose name starts with it), or with ?q=, channels
   // found by name or what they're about, yours or not. ?cursor= for the next page.
@@ -53,6 +64,19 @@ export const slackmcpRoutes: Route[] = [
     const channel = channelOf(url, "channel")!, ts = word(url, "ts");
     if (!isSlackTs(ts)) throw refuse(400, `"ts" isn't a Slack message's ts`);
     return answer(res, await thread(channel, ts, { cursor: word(url, "cursor"), signal: untilGone(res) }));
+  }, fails),
+
+  // A thread referenced in a message, read as the message is sent ({ channel, ts, permalink?,
+  // project?, batch? }): its text, fenced, as a file with that message's uploads. cut: it didn't
+  // all fit; left: how many replies were left out. A project that doesn't use Slack's server is a
+  // 403 saying so; no server, or one that wants signing in to, a 400.
+  post("/api/slack/attach", { channel: text, ts: text, permalink: optionalText, project: optionalText, batch: sent }, async ({ res, body }) => {
+    const project = body.project || undefined, held = heldFrom(project);
+    if (held) throw refuse(403, held);
+    const got = await threadText({ channel: body.channel, ts: body.ts, permalink: body.permalink, project }, { signal: untilGone(res) });
+    if ("not" in got) return answer(res, got);
+    const saved = saveUpload({ name: `slack-${got.name}-${body.ts}.md`, data: Buffer.from(got.text).toString("base64"), batch: typeof body.batch === "string" ? body.batch : undefined });
+    return send(res, 200, { ...saved, replies: got.replies, left: got.left, cut: got.cut });
   }, fails),
 
   // Messages by their words (?q=, Slack's own modifiers allowed: from:, before:…), in one channel

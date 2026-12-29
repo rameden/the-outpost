@@ -290,6 +290,15 @@ export function readsSlack(cfg: { url?: unknown; command?: unknown; args?: unkno
 }
 // The entry in camp/mcp.json that is Slack's server, by its name there: the first, if you wrote two.
 export const slackServer = (): string | undefined => Object.entries(loadConfig()).find(([, cfg]) => readsSlack(cfg))?.[0];
+// Slack's server as a project with this web setting uses it (allowedIn, for its entry): its name,
+// where what it says comes from (as connectorData names it) and who of the crew is given it.
+// Undefined when there's no such entry, or the project doesn't use it: then nothing of Slack's
+// goes into a message there, from the crew's tools or from the page (slackattach.service.ts).
+export function slackGiven(web: WebSetting, trusted: Trusted = []): { server: string; from: string; agents: string[] } | undefined {
+  const server = slackServer(), cfg = server ? loadConfig()[server] : undefined;
+  if (!server || !cfg || !allowedIn(cfg, web, trusted.includes(server))) return undefined;
+  return { server, from: hostOf(cfg) ?? server, agents: Array.isArray(cfg.agents) ? cfg.agents.filter((a): a is string => typeof a === "string") : [] };
+}
 // The servers a crew member is given (camp/mcp.json's "agents") that are used in a project with
 // this web setting and these servers switched on, by a run that may read GitHub or one that may
 // not (gitHubShut: a trigger's, with nobody watching, which isn't given Slack's either). Every

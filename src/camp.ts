@@ -356,7 +356,7 @@ async function send(text: string, replyTo?: string) {
 
   // @path/to/file anywhere in the message attaches that file (images and PDFs are shown to the agent).
   if (direct && findCrew(direct[1])) {
-    const { content, attached } = buildRequest(direct[2]);
+    const { content, attached } = buildRequest(direct[2], [], undefined, { agent: findCrew(direct[1])?.id, project: inProject });
     if (attached.length) console.log(`📎 Attached: ${attached.map((a) => a.path ?? a.url).join(", ")}`);
     const id = (lastId = randomUUID());
     const workspaces = await chosenWorkspaces(direct[2], id, replyTo);
@@ -371,7 +371,7 @@ async function send(text: string, replyTo?: string) {
   }
 
   // Each agent carries its own memory and session history; the wiki and skills are shared.
-  const { content, attached } = buildRequest(text);
+  const { content, attached } = buildRequest(text, [], undefined, { project: inProject });
   if (attached.length) console.log(`📎 Attached: ${attached.map((a) => a.path ?? a.url).join(", ")}`);
   const id = (lastId = randomUUID());
   const workspaces = await chosenWorkspaces(text, id, replyTo);
