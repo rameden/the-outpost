@@ -24,6 +24,8 @@ const swap = await startHttpMcp({ bare: true });
 const legacy = await startHttpMcp({ bare: true });
 const flip = await startHttpMcp({ bare: true });
 const huge = await startHttpMcp({ bare: true });
+// One with no ping, which is what a status check asks a connected server.
+const pingless = await startHttpMcp({ bare: true, noPing: true });
 // (Each as it is when first connected, which an earlier test's status check does.)
 (flip.tools as any[]).find((t) => t.name === "delete_thing").annotations = { destructiveHint: true };
 {
@@ -70,6 +72,7 @@ writeFileSync("camp/mcp.json", JSON.stringify({
     legacy: { url: legacy.url, agents: ["oldtimer"] },
     flip: { url: flip.url, agents: ["flipper"], allowWrite: true },
     huge: { url: huge.url, agents: ["hoarder"] },
+    pingless: { url: pingless.url, agents: ["quiet"] },
   },
 }));
 const { mcpToolsFor, connectorStatus, connectorsFor, closeConnectors, reconnect, acceptTools, toolChanges, knownReadOnly, journalAs, readsGitHub } = await import("./mcp.service.ts");
@@ -86,7 +89,7 @@ assert.ok(setSecret("mcp.things", `Bearer ${KEPT}`).ok);
 const lookedUp = resolver.lookup;
 resolver.lookup = async (host: string) => (host === "mcp.outside.test" ? ["10.1.2.3"] : lookedUp(host));
 const { rl } = await import("../../tools/tools.tool.ts");
-after(async () => { await closeConnectors(); rl.close(); resolver.lookup = lookedUp; await things.close(); await older.close(); await swap.close(); await legacy.close(); await flip.close(); await huge.close(); });
+after(async () => { await closeConnectors(); rl.close(); resolver.lookup = lookedUp; await things.close(); await older.close(); await swap.close(); await legacy.close(); await flip.close(); await huge.close(); await pingless.close(); });
 
 const names = async (agent: string) => (await mcpToolsFor(agent)).map((t: any) => t.def.name);
 
@@ -285,6 +288,19 @@ test("a remote server's tool descriptions are stripped and cut short", async () 
   assert.ok(!d.includes("\u200b"));
   assert.ok(d.length < 660 && d.endsWith("…"), String(d.length));
   assert.match(d, /^\[things, read-only\] List the things\./);
+});
+
+test("a server with no ping stays connected: saying so is an answer", async () => {
+  assert.equal((await statusOf("pingless")).state, "connected");
+  // Asked again, which pings the one that's connected: still there, at one request each time
+  // (the ping), where connecting again would take several.
+  const posts = pingless.seen.posts.length;
+  for (let i = 0; i < 3; i++) {
+    const s = await statusOf("pingless");
+    assert.deepEqual([s.state, s.error], ["connected", undefined]);
+  }
+  assert.equal(pingless.seen.posts.length - posts, 3);
+  assert.equal(fenced(await tool(await mcpToolsFor("quiet"), "pingless__list_things").run!({})).inside, "alpha\nbeta");
 });
 
 test("a server that only speaks SSE is reached that way, unless the entry says http", async () => {

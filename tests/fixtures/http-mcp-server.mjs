@@ -21,6 +21,7 @@
 //   { refuseFrom: n } the nth on gets a 401. seen.pages is every list and marker asked for.
 // It also has resources (a text one, a long one, a binary one) and a prompt with a required
 // argument, unless started with { bare: true }: then it has tools alone, and says so.
+// noPing: true: it has no ping, and answers one with "Method not found" (as Slack's server does).
 import { createServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
@@ -41,7 +42,7 @@ const PROMPTS = [
   { name: "summarize", description: "Summarize a​ thing", arguments: [{ name: "topic", description: "What to summarize", required: true }, { name: "style", description: "How" }] },
 ];
 
-export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null, bare = false } = {}) {
+export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null, bare = false, noPing = false } = {}) {
   // What the server was asked: every Authorization it was sent, the Host of each request, the
   // paths POSTed to, what was deleted, the resources read and the prompts asked for.
   // (workspace: the X-Workspace header of each request that had one.)
@@ -65,6 +66,7 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
   ];
   const mcp = (authorization) => {
     const server = new McpServer({ name: "things", version: "0.0.1" }, { capabilities: bare ? { tools: {} } : { tools: {}, resources: {}, prompts: {} } });
+    if (noPing) server.server.removeRequestHandler("ping");
     server.server.setRequestHandler(ListToolsRequestSchema, async (req) => page("tools", tools, req.params?.cursor));
     if (!bare) {
       server.server.setRequestHandler(ListResourcesRequestSchema, async (req) => page("resources", RESOURCES, req.params?.cursor));
