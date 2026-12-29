@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { ConfirmHost } from "./Confirm.tsx";
 import { SlackConnection } from "./Slack.tsx";
+import { setOutpostName } from "../config/outpost.ts";
+import { slackManifest } from "../../../src/shared/slackmanifest.ts";
 
 const calls: { url: string; body?: any }[] = [];
 let answer: (url: string, body?: any) => { status?: number; json: unknown } = () => ({ json: {} });
@@ -100,4 +102,20 @@ test("turning off and unlinking", async () => {
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Unlink" }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
   expect(calls.at(-1)).toEqual({ url: "/api/slack", body: { disconnect: true } });
+});
+
+test("setting up: one link makes the Slack app, named after this outpost, and the manifest can be copied to paste instead", async () => {
+  setOutpostName("Meltwater");
+  const writeText = vi.fn(async (_text: string) => {});
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  render(<SlackConnection S={state()} refresh={() => {}} />);
+  fireEvent.click(screen.getByText("Setting up the Slack app"));
+  const link = new URL((screen.getByRole("link", { name: "Create the Slack app" }) as HTMLAnchorElement).href);
+  expect(link.origin + link.pathname).toBe("https://api.slack.com/apps");
+  expect(JSON.parse(link.searchParams.get("manifest_json")!)).toEqual(slackManifest("Meltwater"));
+  expect(screen.getAllByRole("listitem")).toHaveLength(4);
+
+  fireEvent.click(button("Copy the manifest"));
+  expect(await screen.findByText("Copied.")).toBeTruthy();
+  expect(JSON.parse(writeText.mock.calls[0][0])).toEqual(slackManifest("Meltwater"));
 });

@@ -8,6 +8,8 @@ import type { CampState } from "../types/camp.ts";
 import { Banner, Button, Disclosure, Field, Input, Plate, PlateBody, Select, SettingsNote, SettingsSub, Stamp } from "../parts/parts.tsx";
 import { ask } from "./Confirm.tsx";
 import { w as word } from "../utils/words.ts";
+import { outpostName } from "../config/outpost.ts";
+import { slackAppLink, slackManifestText } from "../../../src/shared/slackmanifest.ts";
 
 type Slack = NonNullable<CampState["slack"]>;
 
@@ -31,6 +33,7 @@ export function SlackConnection({ S, refresh }: { S: CampState; refresh: () => v
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [kept, setKept] = useState(false);
+  const [copied, setCopied] = useState("");
   const savedUsers = s.users.join(", ");
   useEffect(() => { setUsers(savedUsers); setChannel(s.channel); setProject(s.project); }, [savedUsers, s.channel, s.project]);
 
@@ -51,6 +54,12 @@ export function SlackConnection({ S, refresh }: { S: CampState; refresh: () => v
       refresh();
     } catch (e) { setError(errorText(e)); }
     setBusy(false);
+  }
+  // The app is named after this outpost, so two outposts' apps can be told apart in Slack.
+  const outpost = outpostName();
+  async function copyManifest() {
+    try { await navigator.clipboard.writeText(slackManifestText(outpost)); setCopied("Copied."); }
+    catch { setCopied("The clipboard was refused, so nothing was copied. Bring this window to the front and try again."); }
   }
   const submit = (ev: FormEvent) => { ev.preventDefault(); void save(); };
   async function unlink() {
@@ -102,14 +111,13 @@ export function SlackConnection({ S, refresh }: { S: CampState; refresh: () => v
             {error && <Banner tone="bad" title={error} />}
             <Disclosure summary="Setting up the Slack app">
               <ol className="slack-steps">
-                <li>At <a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer">api.slack.com/apps</a>, choose Create New App → From scratch, and pick your workspace.</li>
-                <li>Settings → Socket Mode: turn it on. Slack asks for an app-level token: give it the connections:write scope. That's the xapp- token above. (Socket Mode means the {word("camp")} connects out to Slack, so nothing has to reach this machine from outside.)</li>
-                <li>OAuth &amp; Permissions → Bot Token Scopes: add chat:write, im:history, app_mentions:read, and, for a channel, channels:history (or groups:history for a private one).</li>
-                <li>Event Subscriptions: turn them on, and under Subscribe to bot events add message.im, app_mention, and, for a channel, message.channels (or message.groups).</li>
-                <li>App Home: turn on the Messages tab, and tick "Allow users to send Slash commands and messages from the messages tab".</li>
+                <li><a href={slackAppLink(outpost)} target="_blank" rel="noopener noreferrer">Create the Slack app</a>: Slack opens with the app filled in (Socket Mode, what it may read and post, the Messages tab). Pick your workspace and choose Create.
+                  If the link opens an empty form, choose Create New App → From a manifest and paste it: <Button small onClick={copyManifest}>Copy the manifest</Button> {copied && <span className="meta" role="status">{copied}</span>}</li>
+                <li>Basic Information → App-Level Tokens → Generate Token and Scopes: give it the connections:write scope. That's the xapp- token above. (Socket Mode means the {word("camp")} connects out to Slack, so nothing has to reach this machine from outside.)</li>
                 <li>Install App → Install to Workspace. Copy the Bot User OAuth Token: that's the xoxb- token above.</li>
                 <li>For a channel, invite the app there (/invite @your-app). Then list who may talk to it, and turn it on.</li>
               </ol>
+              <div>Each {word("camp")} needs a Slack app of its own: Slack hands a message to only one of an app's connections.</div>
               <div>In Slack, start a command with ! instead of / (Slack keeps / for its own): !help lists them.</div>
             </Disclosure>
           </PlateBody>
