@@ -95,7 +95,7 @@ test("edits that aren't committed, or commits of its own: left as it is, with wh
   const before = head(repo);
   writeFileSync(join(repo, "app.txt"), "half-done\n");
   const dirty = await one();
-  assert.deepEqual({ ok: dirty.ok, moved: dirty.moved, files: dirty.files }, { ok: true, moved: 0, files: false });
+  assert.deepEqual({ ok: dirty.ok, moved: dirty.moved, files: dirty.files, left: dirty.left }, { ok: true, moved: 0, files: false, left: true });
   assert.match(dirty.said.join("\n"), /main is 1 commit behind origin\/main, but links\/\S+ has edits that aren't committed/);
   assert.equal(app(), "half-done\n");
   assert.equal(head(repo), before);

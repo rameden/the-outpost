@@ -65,7 +65,7 @@ export function Settings({ S, section, setSection, refresh, onAttachLink, onClos
             : section === "automatic" ? <AutomaticPage S={S} refresh={refresh} onOpenSection={(s) => onOpenActivity?.(s === "jobs" ? "jobs" : "inbox")} />
             : section === "memory" ? <MemoryPage S={S} refresh={refresh} />
             : section === "skills" ? <><SkillProposals S={S} onOpenInbox={onOpenActivity && (() => onOpenActivity("inbox"))} /><LearningSettings S={S} refresh={refresh} /><SkillImport S={S} refresh={refresh} /><InstalledSkills S={S} refresh={refresh} /><ArchivedSkills S={S} refresh={refresh} /></>
-            : section === "folders" ? <FoldersPage S={S} refresh={refresh} onAttachLink={(l) => { onAttachLink(l); onClose(); }} />
+            : section === "folders" ? <FoldersPage S={S} refresh={refresh} onAttachLink={(l) => { onAttachLink(l); onClose(); }} onOpenAutomatic={() => setSection("automatic")} />
             : <Connectors S={S} refresh={refresh} />}
           {/* What a button here couldn't do: the page's own line by the message box is behind this. */}
           <StatusLine />

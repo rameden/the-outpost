@@ -40,6 +40,7 @@ import { loadLinks } from "../projects/links.service.js";
 import { campHooks, repoHooksOf } from "../run/hooks.service.js";
 import { claudeHooksOf } from "../run/claudehooks.service.js";
 import { serversFound } from "../code/lsp.service.js";
+import { lastCaughtUp } from "../jobs/nightcatchup.service.js";
 import { prStates, needsYou } from "../projects/pulls.service.js";
 import { connectorStatus, mcpToolsFor } from "../integrations/mcp.service.js";
 import { phoneConfig, phoneStatus } from "../integrations/phone.service.js";
@@ -376,7 +377,7 @@ async function fullState(full: boolean, historySeen: string | undefined, here: b
     inboxCount: part(() => inboxUnread(), 0), // for the badge in Settings' own menu: what you haven't marked as read
     unrated: part(() => unratedRuns(), { count: 0 }),    // runs from the last two weeks you haven't given a thumb, and the newest of them (feedback.service.ts)
     inbox: none(() => part(() => inboxEntries(), [])),
-    links: loadLinks().map((l) => ({ ...l, repoHooks: repoHooksOf(l), claudeHooks: claudeHooksOf(l), lspFound: serversFound(l) })), // (with what its repository's .outpost/hooks.json and .claude/settings.json say, for the trust prompt, and the language servers it has)
+    links: ((caughtUp) => loadLinks().map((l) => ({ ...l, repoHooks: repoHooksOf(l), claudeHooks: claudeHooksOf(l), lspFound: serversFound(l), caughtUp: caughtUp(l) })))(lastCaughtUp()), // (with what its repository's .outpost/hooks.json and .claude/settings.json say, for the trust prompt, the language servers it has, and its last catch-up with its remote)
     history: sameHistory ? (undefined as unknown as ReturnType<typeof history>) : past(), // your conversations, filed under projects (the sidebar)
     historyVersion: historyNow, // (read after `history`, which may change it)
     jira: jiraStatus(),   // whether your Jira account is linked, and as whom (never the token)

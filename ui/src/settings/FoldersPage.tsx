@@ -1,14 +1,25 @@
 // Settings → Folders: the folders on your disk linked to this outpost, and linking another one
-// without going through a project. Each one's own commands (LinkCommands) are edited here too.
+// without going through a project. The linked ones are tiles, as the plans and keys are on Models: a
+// tile says how the folder stands with its remote, and pressing it opens the folder's panel under the
+// tiles, one at a time. The panel is where it's caught up with its remote (a fetch and a fast-forward:
+// linkcatchup.service.ts), attached, unlinked, and where its own commands and hooks are edited.
+//
+// How it stands is what its last catch-up came to (the link's caughtUp, in the page's state), not a
+// look at the remote: how far behind it is now isn't known until it's fetched. So a result more than
+// a day and a half old is shown by its date, not as "Up to date". Every folder each night, or all of
+// them now, is Settings → Automatic work.
 
 import { useState } from "react";
 import { api, errorText } from "../services/api.service.ts";
+import { sayRepoChanged } from "../services/bus.service.ts";
 import { Icon } from "../components/bits.tsx";
-import { Banner, Button, Input, Plate, PlateBody, SettingsNote, SettingsSub, Stamp, Toggle } from "../parts/parts.tsx";
-import type { CampState, Link, PickResult } from "../types/camp.ts";
+import { Banner, Button, Input, LinkButton, ProviderCard, ProviderTiles, type ProviderTileItem, SettingsActions, SettingsNote, SettingsSub, Toggle } from "../parts/parts.tsx";
+import type { CampState, Link, PickResult, RepoInfo } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
 import { complain } from "../components/StatusLine.tsx";
 import { LinkCommands, LinkHooks } from "../panels/Connectors.tsx";
+import { useRepos } from "../hooks/useRepos.ts";
+import { plural, shortDate, when } from "../utils/format.ts";
 import { w } from "../utils/words.ts";
 
 // Linking a folder: the system's folder dialog (on the camp's own machine) or a typed path, and
@@ -66,36 +77,90 @@ function LinkFolder({ S, refresh }: { S: CampState; refresh: () => void }) {
   );
 }
 
-export function FoldersPage({ S, refresh, onAttachLink }: { S: CampState; refresh: () => void; onAttachLink: (link: Link) => void }) {
+// What a folder's tile says. repo: its repository, undefined for a folder that isn't one; unread: git
+// hasn't answered about it yet; catching: it's being caught up now.
+const FRESH = 36 * 3_600_000; // a nightly catch-up's result still stands the next day
+type Standing = Pick<ProviderTileItem, "status" | "ok" | "tone">;
+export function standing(l: Link, repo: RepoInfo | undefined, o: { unread?: boolean; catching?: boolean; now?: number } = {}): Standing {
+  if (o.catching) return { status: "Catching up…", tone: "live" };
+  if (!repo) return { status: o.unread ? "Reading…" : "Not a repository" };
+  const c = l.caughtUp;
+  if (!c) return { status: "Not caught up yet" };
+  if (!c.ok) return { status: "Couldn't catch up", tone: "bad" };
+  if (c.left) return { status: "Left as it is", tone: "live" };
+  if ((o.now ?? Date.now()) - Date.parse(c.at) > FRESH) return { status: `Caught up ${shortDate(c.at)}` };
+  return { status: c.moved ? `Moved ${c.moved} ${plural(c.moved, "commit")}` : "Up to date", ok: true };
+}
+
+// One folder's panel. catching, onCatchUp: kept by the page, so the tile says it too and it's still
+// said after another tile was opened meanwhile.
+function Folder({ l, repo, unread, catching, onCatchUp, onAttach, onUnlink, refresh }: {
+  l: Link; repo?: RepoInfo; unread: boolean; catching: boolean; onCatchUp: () => void; onAttach: () => void; onUnlink: () => void; refresh: () => void;
+}) {
+  const c = l.caughtUp;
+  return (
+    <ProviderCard name={<><Icon name="folder" /> links/{l.name}</>} status={l.access === "write" ? "Can edit" : "Read-only"}
+      note={<span style={{ overflowWrap: "anywhere" }}>{l.path} · {l.files ?? "?"} files</span>}>
+      {repo ? <>
+        <p className="pc-setnote"><Icon name="branch" /> {repo.branch ? <>On <b>{repo.branch}</b></> : "On no branch (a commit checked out by itself)"}</p>
+        {!c ? <SettingsNote>Not caught up with its remote from here yet.</SettingsNote>
+          : c.ok ? <SettingsNote>Last caught up {when(c.at)}{c.by === "night" ? ", by the clock" : ""}: {c.said.join(" ")}</SettingsNote>
+          : <Banner tone="bad" live={false} title={`Couldn't catch up ${when(c.at)}${c.by === "night" ? ", by the clock" : ""}.`}>{c.said.join(" ")}</Banner>}
+      </> : <SettingsNote>{unread ? "Git hasn't said yet whether this is a repository." : "Not a git repository of its own, so there's nothing to catch up."}</SettingsNote>}
+      <SettingsActions>
+        {repo && <Button small variant="primary" disabled={catching} title={`Fetch what links/${l.name}'s remote has, then fast-forward the branch it's on and main. Never merges.`} onClick={onCatchUp}>{catching ? "Catching up…" : "Catch up"}</Button>}
+        <Button small onClick={onAttach}>Attach</Button>
+        <Button small variant="danger" onClick={onUnlink}>Unlink</Button>
+      </SettingsActions>
+      <LinkCommands link={l} kind="verify" refresh={refresh} />
+      <LinkCommands link={l} kind="setup" refresh={refresh} />
+      <LinkHooks link={l} refresh={refresh} />
+    </ProviderCard>
+  );
+}
+
+export function FoldersPage({ S, refresh, onAttachLink, onOpenAutomatic }: { S: CampState; refresh: () => void; onAttachLink: (link: Link) => void; onOpenAutomatic?: () => void }) {
+  const links = S.links ?? [];
+  const { repos, unread } = useRepos(links);
+  const [open, setOpen] = useState("");
+  const [catching, setCatching] = useState<string[]>([]);
+  const [error, setError] = useState("");
+
   async function unlink(l: Link) {
     if (!await ask({ title: `Unlink ${l.path}?`, body: "The folder itself isn't touched.", action: "Unlink", danger: true })) return;
     try { await api("/api/links/remove", { name: l.name }); refresh(); } catch (e) { complain(errorText(e)); }
   }
-  const links = S.links ?? [];
+  // What it came to is the folder's caughtUp, which the page's state brings back; only a catch-up that
+  // couldn't be asked for at all is said here.
+  async function catchUp(l: Link) {
+    setCatching((now) => [...now, l.name]); setError("");
+    try {
+      await api("/api/repos/catch-up", { link: l.name });
+      sayRepoChanged(""); // branches and commits may have moved: the repositories are read again
+      refresh();
+    } catch (e) { setError(`links/${l.name}: ${errorText(e)}`); }
+    setCatching((now) => now.filter((n) => n !== l.name));
+  }
+
+  const tiles = links.map((l): ProviderTileItem => {
+    const repo = repos.find((r) => r.link === l.name), busy = catching.includes(l.name);
+    return {
+      id: l.name, name: l.name, ...standing(l, repo, { unread: unread(l.name), catching: busy }),
+      panel: <Folder l={l} repo={repo} unread={unread(l.name)} catching={busy} onCatchUp={() => void catchUp(l)} onAttach={() => onAttachLink(l)} onUnlink={() => void unlink(l)} refresh={refresh} />,
+    };
+  });
   return (
     <>
       <LinkFolder S={S} refresh={refresh} />
-      <div className="wiki-group">
-        <SettingsSub>Linked folders</SettingsSub>
-        <SettingsNote>Folders on your disk the {w("crew")} can read as links/&lt;name&gt;/, without uploading.</SettingsNote>
-        {!links.length && <div className="meta">None yet.</div>}
-        <ul className="list">
-          {links.map((l) => (
-            <li key={l.name}>
-              <Plate title={<><Icon name="folder" /> links/{l.name}</>} stamp={<Stamp tone={l.access === "write" ? "run" : "idle"}>{l.access === "write" ? "Can edit" : "Read-only"}</Stamp>}
-                foot={<>
-                  <Button small onClick={() => onAttachLink(l)}>Attach</Button>
-                  <Button small variant="danger" onClick={() => unlink(l)}>Unlink</Button>
-                </>}>
-                <PlateBody><div className="meta" style={{ overflowWrap: "anywhere" }}>{l.path} · {l.files ?? "?"} files</div></PlateBody>
-                <LinkCommands link={l} kind="verify" refresh={refresh} />
-                <LinkCommands link={l} kind="setup" refresh={refresh} />
-                <LinkHooks link={l} refresh={refresh} />
-              </Plate>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {links.length
+        ? <ProviderTiles label="Linked folders" tiles={tiles} open={open} onOpen={setOpen}
+            note={<>Folders on your disk the {w("crew")} can read as links/&lt;name&gt;/, without uploading. Open one to catch it up with its remote, attach it or set its commands. Catching every folder up each night is in {onOpenAutomatic ? <LinkButton inherit icon={false} onClick={onOpenAutomatic}>Automatic work</LinkButton> : "Automatic work"}.</>} />
+        : <div className="wiki-group">
+            <SettingsSub>Linked folders</SettingsSub>
+            <SettingsNote>Folders on your disk the {w("crew")} can read as links/&lt;name&gt;/, without uploading.</SettingsNote>
+            <div className="meta">None yet.</div>
+          </div>}
+      {error && <Banner tone="bad" title={error} />}
     </>
   );
 }
