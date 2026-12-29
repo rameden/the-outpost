@@ -124,6 +124,16 @@ test("memory edits and the outputs list", async () => {
   assert.deepEqual(listOutputs("scout").map((f) => f.path), ["camp/agents/scout/outputs/notes/findings.md"]);
 });
 
+test("the outputs list leaves out a symlink that points at nothing, and one to a folder", () => {
+  const dir = "camp/agents/scout/outputs/hidden/at-storybook";
+  mkdirSync(dir, { recursive: true });
+  try {
+    symlinkSync("../../../node_modules/gone", join(dir, "nextjs-vite"));
+    symlinkSync(resolve("camp/agents/scout/outputs/notes"), "camp/agents/scout/outputs/hidden/notes");
+  } catch { return; }
+  assert.deepEqual(listOutputs("scout").map((f) => f.path), ["camp/agents/scout/outputs/notes/findings.md"]);
+});
+
 test("wiki: notes need sources; only facts-writers can write facts", async () => {
   assert.match(String(await wikiWrite(["notes"]).run!({ section: "facts", page: "x", summary: "s", content: "c" })), /can't write/);
   assert.match(String(await wikiWrite(["notes"]).run!({ section: "notes", page: "x", summary: "s", content: "c" })), /need sources/);
