@@ -112,3 +112,17 @@ test("no linked repositories, no branch row", () => {
   show();
   expect(screen.queryByRole("menuitem", { name: /Branch/ })).toBeNull();
 });
+
+test("a tracker has a row only while it's linked", () => {
+  const noop = () => {};
+  const menu = (state: CampState) => <AttachMenu anchor={document.body} S={state} view="main" setView={noop} repos={[]} work={{}} workLocked={false} onWork={noop} onClose={noop} onTalkTo={noop} onPick={noop} onPaste={noop}
+    onUrl={noop} onJira={noop} onLinear={noop} />;
+  const { rerender } = render(menu(S));
+  expect(screen.queryByRole("menuitem", { name: "Jira ticket" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Linear issue" })).toBeNull();
+  rerender(menu({ ...S, linear: { connected: true } } as unknown as CampState));
+  expect(screen.queryByRole("menuitem", { name: "Jira ticket" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Linear issue" })).toBeTruthy();
+  rerender(menu({ ...S, jira: { connected: true }, linear: { connected: true } } as unknown as CampState));
+  expect(screen.getByRole("menuitem", { name: "Jira ticket" })).toBeTruthy();
+});
