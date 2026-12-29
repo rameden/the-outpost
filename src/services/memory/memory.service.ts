@@ -442,19 +442,23 @@ export function writeMemory(id: CrewId, text: string) {
 
 export type OutputFile = { path: string; size: number; modified: string };
 
-// The files an agent has made in its outputs folder, newest first.
+// The files an agent has made in its outputs folder, newest first. An entry that can't be read is
+// left out, not a reason for the whole list to fail: a symlink whose target has gone (a package
+// link moved here out of a node_modules), a file removed while the folder is being walked. So is a
+// symlink to a folder, which is no file to open.
 export function listOutputs(id: CrewId): OutputFile[] {
   const root = workspace(id).outputs;
   if (!existsSync(root)) return [];
   const out: OutputFile[] = [];
   const walk = (dir: string) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
       const abs = join(dir, e.name);
-      if (e.isDirectory()) walk(abs);
-      else {
-        const st = statSync(abs);
-        out.push({ path: abs.split(sep).join("/"), size: st.size, modified: st.mtime.toISOString() });
-      }
+      if (e.isDirectory()) { walk(abs); continue; }
+      let st;
+      try { st = statSync(abs); } catch { continue; }
+      if (st.isFile()) out.push({ path: abs.split(sep).join("/"), size: st.size, modified: st.mtime.toISOString() });
     }
   };
   walk(root);
