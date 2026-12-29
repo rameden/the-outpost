@@ -98,6 +98,24 @@ test("which servers sign in with OAuth: the ones that say so, or name a client",
   assert.ok(!usesOAuth({}));
 });
 
+test("scopes a server lists with commas, as Slack's token answer does, are read as a list", async () => {
+  const { authStatus } = await import("./mcpauth.service.ts");
+  const { rmSync } = await import("node:fs");
+  const commas = { url: "https://commas.example/mcp", auth: "oauth" as const }, spaced = { url: "https://spaced.example/mcp", auth: "oauth" as const };
+  const before = existsSync(MCP_AUTH_PATH) ? readFileSync(MCP_AUTH_PATH, "utf8") : null;
+  writeFileSync(MCP_AUTH_PATH, JSON.stringify({ servers: {
+    commas: { url: commas.url, signedIn: true, scope: "channels:history,search:read.public,,users:read" },
+    // (A comma is allowed in a scope's name: with spaces between them, it stays in one.)
+    spaced: { url: spaced.url, signedIn: true, scope: "read,all  write" },
+  } }));
+  try {
+    assert.equal(authStatus("commas", commas).scope, "channels:history search:read.public users:read");
+    assert.equal(authStatus("spaced", spaced).scope, "read,all write");
+  } finally {
+    if (before === null) rmSync(MCP_AUTH_PATH); else writeFileSync(MCP_AUTH_PATH, before);
+  }
+});
+
 test("a run before anyone has signed in: the server waits for a sign-in, its tools are left out, and nothing is asked of anyone", async () => {
   assert.deepEqual(await names("scout"), []);
   const st = await statusOf("tracker");

@@ -175,9 +175,11 @@ function givenClient(cfg: AuthConfig): { client_id: string; client_secret?: stri
   return { client_id: id.trim(), ...(secret ? { client_secret: secret } : {}) };
 }
 const scopeOf = (cfg: AuthConfig): string | undefined => (typeof cfg.oauth?.scope === "string" && cfg.oauth.scope.trim() ? cfg.oauth.scope.trim() : undefined);
-// Scopes, each once, in the order first met ("read", "read write" → "read write").
+// Scopes, each once, in the order first met ("read", "read write" → "read write"). A list with
+// commas and no spaces is read as one too: Slack's token answer names its scopes that way.
+const listed = (list: string | undefined): string[] => { const l = (list ?? "").trim(); return l.split(/\s/.test(l) ? /\s+/ : /,+/); };
 function scopes(...lists: (string | undefined)[]): string | undefined {
-  const all = [...new Set(lists.flatMap((l) => (l ?? "").split(/\s+/)).filter(Boolean))];
+  const all = [...new Set(lists.flatMap(listed).filter(Boolean))];
   return all.length ? all.join(" ") : undefined;
 }
 
@@ -255,7 +257,7 @@ class SignIn implements OAuthClientProvider {
       ...(this.mode === "finish" ? { wanted: undefined } : {}),
       issuer, signedIn: true, signedInAt: this.mode === "finish" || !was?.signedInAt ? Date.now() : was.signedInAt,
       // (A token answer that names no scopes granted what was asked for.)
-      scope: tokens.scope ?? (this.mode === "finish" ? this.requested : was?.scope),
+      scope: scopes(tokens.scope) ?? (this.mode === "finish" ? this.requested : was?.scope),
       expiresAt: typeof tokens.expires_in === "number" ? Date.now() + tokens.expires_in * 1000 : undefined,
     });
   }
@@ -419,7 +421,7 @@ export function authStatus(name: string, cfg: AuthConfig): { auth: "oauth" | "no
   const at = remoteAddress(cfg.url);
   const k = "url" in at ? kept(name, at.url.href) : undefined;
   return {
-    auth: "oauth", signedIn: !!k?.signedIn, ...(k?.signedIn && k.expiresAt ? { expiresAt: k.expiresAt } : {}), ...(k?.signedIn && k.scope ? { scope: k.scope } : {}),
+    auth: "oauth", signedIn: !!k?.signedIn, ...(k?.signedIn && k.expiresAt ? { expiresAt: k.expiresAt } : {}), ...(k?.signedIn && k.scope ? { scope: scopes(k.scope) ?? k.scope } : {}),
     ...(typeof k?.wanted === "string" ? { wantsScope: scopes(scopeOf(cfg), k.wanted) ?? "" } : {}),
   };
 }
