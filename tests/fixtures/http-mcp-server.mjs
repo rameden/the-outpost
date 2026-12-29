@@ -22,6 +22,9 @@
 // It also has resources (a text one, a long one, a binary one) and a prompt with a required
 // argument, unless started with { bare: true }: then it has tools alone, and says so.
 // noPing: true: it has no ping, and answers one with "Method not found" (as Slack's server does).
+// server.answers is a tool's answer by its name, for a test to give ({ name: (args) => result }, the
+//   tool itself added to server.tools); seen.calls is every call made to one of those.
+// server.busy = seconds: every tool call is answered 429 with that for a Retry-After, until it's null.
 import { createServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
@@ -46,8 +49,9 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
   // What the server was asked: every Authorization it was sent, the Host of each request, the
   // paths POSTed to, what was deleted, the resources read and the prompts asked for.
   // (workspace: the X-Workspace header of each request that had one.)
-  const seen = { authorization: [], hosts: [], posts: [], deleted: [], workspace: [], read: [], prompts: [], pages: [] };
-  const held = { paging: null };
+  const seen = { authorization: [], hosts: [], posts: [], deleted: [], workspace: [], read: [], prompts: [], pages: [], calls: [] };
+  const held = { paging: null, busy: null };
+  const answers = {};
   const page = (what, list, cursor) => {
     seen.pages.push(`${what} ${cursor ?? "first"}`);
     const p = held.paging;
@@ -88,6 +92,7 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
     }
     server.server.setRequestHandler(CallToolRequestSchema, async (req) => {
       const { name, arguments: args } = req.params;
+      if (answers[name]) { seen.calls.push({ name, args: args ?? {} }); return answers[name](args ?? {}); }
       if (name === "list_things") return text("alpha\nbeta");
       if (name === "read_page") return text(HOSTILE);
       if (name === "get_whoami") return text(`You sent ${authorization ?? "nothing"}`);
@@ -146,6 +151,7 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
       for await (const c of req) chunks.push(c);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
       if (held.paging?.refuseFrom !== undefined && body?.method === "tools/list" && Number(body.params?.cursor ?? 0) / held.paging.size >= held.paging.refuseFrom) { res.writeHead(401).end("Unauthorized"); return; }
+      if (held.busy !== null && body?.method === "tools/call") { res.writeHead(429, { "content-type": "text/plain", "retry-after": String(held.busy) }).end("Too Many Requests"); return; }
       const need = oauth?.needs && body?.method === "tools/call" ? oauth.needs[body.params?.name] : undefined;
       if (need) {
         const token = /^Bearer (.+)$/.exec(authorization ?? "")?.[1];
@@ -168,8 +174,9 @@ export async function startHttpMcp({ sseOnly = false, tokens = [], oauth = null,
   await new Promise((ok, no) => { http.once("error", no); http.listen(0, "127.0.0.1", ok); });
   const origin = `http://127.0.0.1:${http.address().port}`;
   return {
-    origin, url: `${origin}/mcp`, seen, tools,
+    origin, url: `${origin}/mcp`, seen, tools, answers,
     get paging() { return held.paging; }, set paging(p) { held.paging = p; },
+    get busy() { return held.busy; }, set busy(s) { held.busy = s; },
     close: () => new Promise((ok) => { http.closeAllConnections?.(); http.close(() => ok()); }),
   };
 }
