@@ -53,7 +53,10 @@
 //    reads the web from here like any other.) When careful, a remote one only when its entry says
 //    "confidentialOk": true, and local ones as ever. A server left out is left out quietly (serversFor).
 //  - A run a trigger started with nobody watching isn't given one that's known to read GitHub
-//    (readsGitHub), where anyone can write (webaccess.service.ts).
+//    (readsGitHub), where anyone can write (webaccess.service.ts), nor Slack's (readsSlack), where
+//    anyone in the workspace can. Its card says so.
+//  - The page's own reads (readFrom: Slack's channels and threads, slackmcp.service.ts) are held to
+//    the same tools as the crew's: a read-only one, let through by the entry, not held for review.
 //  - A server you sign in to that answers 403 insufficient_scope wants more than you granted: its
 //    status becomes "signin" until you sign in again, which then asks for both (mcpauth.service.ts).
 
@@ -84,6 +87,8 @@ import { SignInNeeded, authFor, authStatus, needsSignIn, usesOAuth, wantsMoreSco
 import { accept, review, toolHash, type ToolChange, type ToolView } from "./mcppins.service.js";
 import { pages } from "./mcppages.service.js";
 import { sha256 } from "../../utils/hash.js";
+import { fixable } from "../../utils/errors.js";
+import { retryAfterMs } from "../../utils/retryafter.js";
 
 export const MCP_PATH = campFile("mcp.json");
 const READ_NAME = /^(get|list|search|read|find|describe|lookup|view|show|count)[_-]?/i;
@@ -138,6 +143,7 @@ export type ConnectorStatus = {
   wantsScope?: string; // the scopes the next sign-in asks for, when the server said it needs more than were granted
   confidentialOk?: boolean; // a remote server: used in a confidential project whose web setting is careful
   noWeb?: boolean; // a local server: used in a project whose web access is off
+  notForTriggers?: "GitHub" | "Slack"; // left out of a run a trigger started with nobody watching: whose it's known to be
   changes?: HeldTool[]; // tools held back until you accept them: new, or changed since you did
   cut?: CutList[]; // lists that weren't read to their end, so some of what it has isn't here
   refused?: { name: string; why: string }[]; // tools left out because what they'd put in a prompt is too long
@@ -160,7 +166,8 @@ const checking = new WeakMap<Promise<Connection>, Promise<void>>(); // a ping un
 // A tool call under way. resume: the last event id its stream gave, which it can be picked up from.
 // down: that stream ended without the answer, and is being picked up. gone: ends the call as one
 // whose connection was lost.
-type Call = { resume?: string; down: boolean; gone: () => void };
+// wait: the server answered it 429, with this for a Retry-After ("" when it didn't say).
+type Call = { resume?: string; down: boolean; gone: () => void; wait?: string };
 const calls = new WeakMap<Promise<Connection>, Set<Call>>(); // the ones on each connection
 const making = new AsyncLocalStorage<Call>(); // the call a request is sent for
 const leaving = new Set<Promise<Connection>>(); // let go, and closed once the calls still on them end
@@ -262,11 +269,27 @@ export function readsGitHub(name: string, cfg: { url?: unknown; command?: unknow
   const said = [name, cfg.command, ...(Array.isArray(cfg.args) ? cfg.args : []), ...(cfg.env && typeof cfg.env === "object" ? Object.entries(cfg.env).flat() : []), cfg.url];
   return said.map((s) => String(s ?? "")).some((s) => /github/i.test(s.includes("://") ? s : s.replace(/(?<=^|\/)github(?=\/)/gi, "")));
 }
+// Whether a server is Slack's own hosted one, by where it's reached (mcp.slack.com), or a bridge to
+// it started on this machine with that address (npx mcp-remote https://mcp.slack.com/mcp). It reads
+// what anyone in the workspace wrote, as you. Another server that reads Slack can't be told from
+// the rest. (SLACK_MCP_TEST_HOST names a stand-in on this machine, for tests.)
+export function readsSlack(cfg: { url?: unknown; command?: unknown; args?: unknown }): boolean {
+  const slacks = (address: unknown) => {
+    try {
+      const at = new URL(String(address));
+      return at.hostname.toLowerCase().replace(/\.$/, "") === "mcp.slack.com" || (!!process.env.SLACK_MCP_TEST_HOST && at.host === process.env.SLACK_MCP_TEST_HOST);
+    } catch { return false; }
+  };
+  return typeof cfg.url === "string" ? slacks(cfg.url) : Array.isArray(cfg.args) && cfg.args.some(slacks);
+}
+// The entry in camp/mcp.json that is Slack's server, by its name there: the first, if you wrote two.
+export const slackServer = (): string | undefined => Object.entries(loadConfig()).find(([, cfg]) => readsSlack(cfg))?.[0];
 // The servers a crew member is given (camp/mcp.json's "agents") that are used in a project with
-// this web setting, by a run that may read GitHub or one that may not. Every list of a crew
-// member's servers comes from here.
+// this web setting, by a run that may read GitHub or one that may not (gitHubShut: a trigger's,
+// with nobody watching, which isn't given Slack's either). Every list of a crew member's servers
+// comes from here.
 function serversFor(agentId: string, web: WebSetting, gitHubShut = false): [string, ServerConfig][] {
-  return Object.entries(loadConfig()).filter(([name, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId) && allowedIn(cfg, web) && !(gitHubShut && readsGitHub(name, cfg)));
+  return Object.entries(loadConfig()).filter(([name, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId) && allowedIn(cfg, web) && !(gitHubShut && (readsGitHub(name, cfg) || readsSlack(cfg))));
 }
 
 // See the rules at the top: your "readTools", then the server's own annotations, then the name.
@@ -388,6 +411,7 @@ function watched(fetch: FetchLike, under: Set<Call>): FetchLike {
     const call = init?.method === "POST" ? making.getStore() : from ? [...under].find((c) => c.resume === from) : undefined;
     const res = await fetch(url, init);
     if (!call) return res;
+    if (res.status === 429) call.wait = res.headers.get("retry-after") ?? "";
     if (from && res.status === 405) call.gone(); // it has no way to pick one up, which the SDK takes quietly
     if (!res.ok || !res.body || !/^\s*text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return res;
     call.down = false;
@@ -599,6 +623,7 @@ async function callTool(server: string, cfg: ServerConfig, tool: string, args: R
     }));
   } catch (e) {
     if (signal?.aborted) throw stopped();
+    if (call.wait !== undefined) throw new ComeBackLater(server, retryAfterMs(call.wait));
     if (tooLong || (!gone && wentQuiet(e))) {
       await untilStopped(healthCheck(server, p, true), signal);
       throw new Error(`${server} ${tooLong && heard ? `was still working on ${tool} after ${minutes(total)}` : `said nothing for ${minutes(silence)} while working on ${tool}`}, so the call timed out.${maybe}`);
@@ -620,6 +645,56 @@ async function callTool(server: string, cfg: ServerConfig, tool: string, args: R
     under.delete(call);
     if (!under.size && leaving.has(p)) shut(p);
   }
+}
+
+// A server that answered a call 429: it's taking no more for now. waitMs: how long it said to
+// wait, when it said.
+export class ComeBackLater extends Error {
+  constructor(server: string, readonly waitMs?: number) {
+    super(`${server} is taking no more calls for now${waitMs === undefined ? "" : `: it said to come back in ${Math.ceil(waitMs / 1000)} seconds`}.`);
+  }
+}
+
+// One read from a server for the outpost's own code, not a crew member's run: the page reading
+// Slack (slackmcp.service.ts). Whose server it is doesn't come into it ("agents" says who of the
+// crew is given it). Only a tool the crew could be handed without asking: one the entry lets
+// through ("tools"), read-only (isReadOnly), and not held for review (mcppins.service.ts). The
+// call is callTool's, so its time limits, a second try on a fresh start, the sign-in that ran out
+// and the caller's Stop (signal) all hold. What comes back is what the server said, as it said it:
+// its text, and `data` when it sent structured content. No fence: that goes on where the text is
+// handed to a model (connectorData), not where the page draws it. An answer the server marks as
+// an error is thrown, in its words.
+export type ReadAnswer = { text: string; data?: Record<string, unknown> };
+export async function readFrom(server: string, tool: string, args: Record<string, unknown> = {}, o: { signal?: AbortSignal } = {}): Promise<ReadAnswer> {
+  const cfg = loadConfig()[server];
+  if (!cfg) throw fixable(`There's no server named ${server} in camp/mcp.json.`);
+  const p = getConnection(server, cfg);
+  if (!(await inTime(server, p, false, o.signal))) throw o.signal?.aborted ? new Error(`Stopped before ${server} answered.`) : new NeverAnswered(`${server} hasn't answered yet. It's still being tried.`);
+  const conn = await p;
+  const t = conn.tools.find((x) => x.name === tool);
+  if (!t || (cfg.tools && !cfg.tools.includes(tool))) throw fixable(`${server} has no tool named ${tool}${t ? " among the ones its entry in camp/mcp.json lets through" : ""}.`);
+  if (conn.held.has(tool)) throw fixable(`${tool} is new, or has changed since you accepted ${server}'s tools: accept it on its card in Settings → Connectors first.`);
+  if (!isReadOnly(t, cfg)) throw fixable(`${tool} makes changes, and only a read is made from here.`);
+  let result: any;
+  try { result = await callTool(server, cfg, tool, args, true, o.signal); }
+  catch (e) {
+    if (!(e instanceof ComeBackLater) && status.get(server)?.state === "signin") throw new SignInNeeded(signInWhy(server, cfg));
+    throw e;
+  }
+  const text = (Array.isArray(result?.content) ? result.content : []).filter((b: any) => b?.type === "text").map((b: any) => String(b.text ?? "")).join("\n");
+  if (result?.isError) throw new Error(`${server} answered ${tool} with an error: ${stripInvisible(text).slice(0, 500) || "it didn't say what"}`);
+  const data = result?.structuredContent;
+  return { text, ...(data && typeof data === "object" && !Array.isArray(data) ? { data: data as Record<string, unknown> } : {}) };
+}
+
+// One server's status, connecting it if it hasn't been tried: connectorStatus for the one.
+// Undefined when there's no server by that name.
+export async function statusOf(name: string): Promise<ConnectorStatus | undefined> {
+  const cfg = loadConfig()[name];
+  if (!cfg) return undefined;
+  const p = connections.get(name);
+  if (!(p && live.has(p)) && !(await inTime(name, getConnection(name, cfg)))) return notYet(name, cfg);
+  return status.get(name) ?? describe(name, cfg, "idle", []);
 }
 
 // The tools camp/mcp.json lets through.
@@ -689,6 +764,7 @@ function describe(name: string, cfg: ServerConfig, state: ConnectorStatus["state
     name, agents: Array.isArray(cfg.agents) ? cfg.agents : [], allowWrite: !!cfg.allowWrite, description: cfg.description,
     kind: remote ? "remote" : "local", host: hostOf(cfg), state, error, ...(remote ? authStatus(name, cfg) : {}),
     ...(remote ? { confidentialOk: cfg.confidentialOk === true } : { noWeb: cfg.noWeb === true }),
+    ...(readsSlack(cfg) ? { notForTriggers: "Slack" as const } : readsGitHub(name, cfg) ? { notForTriggers: "GitHub" as const } : {}),
     ...(changes.length ? { changes: changes.map((c) => held(c, tools, cfg)) } : {}),
     ...(refused.length ? { refused } : {}),
     tools: offered(cfg, tools, new Set(changes.map((x) => x.name))).map((t) => ({ name: t.name, write: !isReadOnly(t, cfg) })),

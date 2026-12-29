@@ -121,6 +121,9 @@ export const underGitHub = (host: string) => GITHUB_HOSTS.some((h) => host === h
 // Runs nobody watches that were given their task by you: a job on its schedule, a command line.
 // Theirs isn't a brief with anyone's words left out of it. Anything else unattended is a trigger's,
 // or can't be told from one.
+// Such a run reads none of GitHub's pages, and isn't given an MCP server known to be GitHub's, or
+// Slack's own, where anyone in the workspace can write (serversFor in mcp.service.ts): each such
+// server's card says so.
 export const gitHubShut = (): boolean => maybeUnattended() && !/^(job|command):/.test(currentStarter() ?? "");
 export const GITHUB_LINE = "This run was started by a trigger with nobody watching, so it doesn't read GitHub's pages: anyone can write on them. Use the pull_request tool, which leaves out what people outside the repository wrote, or say what you needed";
 export const blockedDomains = (): string[] => (gitHubShut() ? GITHUB_HOSTS : []);

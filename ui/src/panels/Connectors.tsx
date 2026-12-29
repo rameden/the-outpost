@@ -295,6 +295,7 @@ export function Connectors({ S, refresh }: Panel) {
                     {remote && <div className="meta">{c.confidentialOk
                       ? <>Used in confidential projects set to careful (<code>"confidentialOk": true</code>), not in ones with the web off.</>
                       : <>Not used in confidential projects: what the {w("crew")} sends it leaves this machine. Add <code>"confidentialOk": true</code> to its entry to allow it in ones set to careful.</>}</div>}
+                    {c.notForTriggers && <div className="meta">Not given to a run a trigger started with nobody watching: {c.notForTriggers === "Slack" ? "anyone in the workspace can write in Slack" : "anyone can write on GitHub"}.</div>}
                     {!remote && <div className="meta">{c.noWeb
                       ? <>Used in projects with the web off too: its entry says it doesn't use the web (<code>"noWeb": true</code>).</>
                       : <>Not used in projects with the web off: it runs outside the sandbox, so nothing here stops it reading the web. Add <code>"noWeb": true</code> to its entry if it doesn't use it.</>}</div>}

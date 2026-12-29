@@ -97,6 +97,17 @@ test("a remote server says plainly whether it's used in confidential projects; a
   expect(plates()[2].textContent).toContain("Used in projects with the web off too");
 });
 
+test("a server known to be Slack's or GitHub's says a trigger's run with nobody watching isn't given it", () => {
+  const known = withChanges();
+  known.connectors![0].notForTriggers = "GitHub";
+  known.connectors![1].notForTriggers = "Slack";
+  show("connectors", known);
+  const cards = plates();
+  expect(cards[0].textContent).toContain("Not given to a run a trigger started with nobody watching: anyone can write on GitHub.");
+  expect(cards[1].textContent).toContain("Not given to a run a trigger started with nobody watching: anyone in the workspace can write in Slack.");
+  expect(cards[2].textContent).not.toContain("a trigger started");
+});
+
 test("tools that changed are flagged and held back, and Review changes opens the look before accepting", async () => {
   show("connectors", withChanges());
   const cards = plates();
