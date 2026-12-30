@@ -9,7 +9,9 @@
 // - no answer (the connection dropped, it took too long, the answer was cut off): the work may
 //   have been done, so the key is kept and a press soon after is the same attempt, not a new one;
 // - the camp said no (a 4xx, or a fault of its own that it answered with): it keeps nothing of
-//   that, and the next press is a new attempt.
+//   that, and the next press is a new attempt;
+// - the camp said that what it asked gave no answer in time (a 504 in its own words): it can't
+//   tell either, so that's held on to like no answer at all.
 // "Soon after" is a few minutes from when the failure was shown: that long, the same thing pressed
 // again is a retry. Later it may as well be meant afresh (Push after new commits, Run now a second
 // time), and the camp may have forgotten the key besides (it keeps one a quarter of an hour, in
@@ -70,8 +72,11 @@ const repeats = new WeakSet<object>();
 export const fromRepeat = (answer: unknown): boolean => typeof answer === "object" && answer !== null && repeats.has(answer);
 // The camp answered, and the answer was no: a refusal, or a fault it reported itself (it keeps
 // neither, so the key would do nothing). A 5xx that isn't its own words came from something in between.
+// A 504 is the camp saying that somebody it asked (Slack, say) gave it no answer in time: not a no.
 const saidNo = (e: unknown): boolean => refused(e)
-  || (e instanceof ApiError && e.status >= 500 && typeof (e.data as { error?: unknown } | undefined)?.error === "string");
+  || (e instanceof ApiError && e.status >= 500 && e.status !== 504 && typeof (e.data as { error?: unknown } | undefined)?.error === "string");
+// Whether a send that failed may have been done all the same, for whoever words the failure.
+export const maybeDone = (e: unknown): boolean => e instanceof MaybeSent || !saidNo(e);
 // For those sends, in one word at the call.
 export const CAMP_SAYS: SendOpts = { late: "send" };
 

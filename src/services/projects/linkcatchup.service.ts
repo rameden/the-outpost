@@ -14,7 +14,7 @@
 // left as it is, with a line saying why, when it has commits its remote doesn't as well as being
 // behind, when the folder has edits to tracked files that aren't committed, when a run is working in
 // the folder itself (one in a worktree of its own doesn't count: its files aren't these), or when
-// the default branch is checked out in a worktree. Nothing is pushed, and no hook of the
+// the default branch is checked out in a worktree (one whose folder isn't there now included). Nothing is pushed, and no hook of the
 // repository's runs (utils/gitsafe.ts): a pull nobody watches starts no program the folder names.
 //
 // The fetch goes as a push does (repos.service.ts): as this outpost's GitHub account when it chose
@@ -34,7 +34,7 @@ import { githubLogin } from "../outposts/settings.service.js";
 import { beingChanged, runsIn, whileSwitching } from "../run/atwork.service.js";
 import { a as aWord, w as word } from "../crew/words.service.js";
 import { loadLinks, type Link } from "./links.service.js";
-import { askGit, fail, git, worktreesOf } from "./repos.service.js";
+import { askGit, fail, git, missingWorktrees, worktreesOf } from "./repos.service.js";
 
 // One linked folder, after a catch-up.
 //   ok      false when its remote couldn't be reached or git gave no answer: nothing is known to be current
@@ -105,11 +105,15 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
   const leave = (line: string) => { out.left = true; say(line); }; // behind, and not moved
 
   // One branch, moved forward to `to` (a remote's). where: the folder it's checked out in, "" for none.
-  const forward = async (name: string, to: string, where: string): Promise<void> => {
+  // away: the worktree git has it checked out in whose folder isn't there now.
+  const forward = async (name: string, to: string, where: string, away = ""): Promise<void> => {
     const [ahead = 0, behind = 0] = (await git(dir, ["rev-list", "--left-right", "--count", `refs/heads/${name}...refs/remotes/${to}`])).split(/\s+/).map(Number);
     if (!behind) return say(`${name} is up to date with ${to}${ahead ? `, with ${commits(ahead)} of its own that aren't pushed` : ""}.`);
     const is = `${name} is ${commits(behind)} behind ${to}`;
     if (ahead) return leave(`${is} and has ${commits(ahead)} that ${to} doesn't, so it can't just move forward. It was left as it is.`);
+    // Moved from here, the files and index of that worktree would stay at the old commit under the
+    // new one: on a disk that comes back, its next commit would take the new work out again.
+    if (!where && away) return leave(`${is}, and git has it checked out in the worktree ${away}, whose folder isn't there right now (a disk that isn't mounted, or a folder removed by hand), so it was left as it is. If that folder is gone for good, run git worktree prune in ${shown}, then catch it up again.`);
     if (!where) {
       // Counted just now with nothing of its own, so this is a fast-forward, and git makes it only if
       // the branch is still where it was counted.
@@ -156,8 +160,8 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
     }
     const main = from.includes("origin") ? await defaultBranch(dir) : "";
     if (main && main !== out.branch && await askGit(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${main}`])) {
-      const trees = await worktreesOf(dir);
-      await forward(main, `origin/${main}`, trees.find((t) => t.branch === main)?.path ?? "");
+      const at = (await worktreesOf(dir)).find((t) => t.branch === main)?.path ?? "";
+      await forward(main, `origin/${main}`, at, at ? "" : (await missingWorktrees(dir)).find((t) => t.branch === main)?.path);
     }
   } catch (e) {
     out.ok = false;
