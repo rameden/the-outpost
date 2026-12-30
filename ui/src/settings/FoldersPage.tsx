@@ -146,7 +146,8 @@ export function FoldersPage({ S, refresh, onAttachLink, onOpenAutomatic }: { S: 
     const repo = repos.find((r) => r.link === l.name), busy = catching.includes(l.name);
     return {
       id: l.name, name: l.name, ...standing(l, repo, { unread: unread(l.name), catching: busy }),
-      panel: <Folder l={l} repo={repo} unread={unread(l.name)} catching={busy} onCatchUp={() => void catchUp(l)} onAttach={() => onAttachLink(l)} onUnlink={() => void unlink(l)} refresh={refresh} />,
+      // (Keyed by the folder: the panel of the next tile opened is a new one, so what was typed in the last and not saved stays behind.)
+      panel: <Folder key={l.name} l={l} repo={repo} unread={unread(l.name)} catching={busy} onCatchUp={() => void catchUp(l)} onAttach={() => onAttachLink(l)} onUnlink={() => void unlink(l)} refresh={refresh} />,
     };
   });
   return (
