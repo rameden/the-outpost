@@ -70,6 +70,8 @@ export const MENU_BROWSER = "outpost:menu-browser";
 export const SIDE_CHANGED = "camp:side-changed";
 // A walkthrough started building or ended (in this tab or another): every card on show reads where its own stands again (walkthrough/walks.ts).
 export const WALK_CHANGED = "camp:walk-changed";
+// A pull request's checks being watched moved on or came out, or a run started or ended: the rows under the runs are read again (feed/checks.ts).
+export const CHECKS_CHANGED = "camp:checks-changed";
 
 // Something happened in the camp that a decoration's visitor may drop by about (a Moment,
 // visitors/visit.ts), as its detail. Said by camp.service.ts as

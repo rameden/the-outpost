@@ -1018,6 +1018,7 @@ function shellFor(self: string, was: string, hasSandbox: () => boolean): Tool & 
         "In a command, name your outputs folder \"$OUTPUTS\" (e.g. npm test > \"$OUTPUTS/test.log\") and the outpost's folder \"$OUTPOST\": " +
         "both are absolute, so they mean the same folder wherever the command runs, while camp/… would mean a folder inside the project. " +
         "Don't sleep to wait for something running in the background; check on it with a quick command, and say what you're waiting for. " +
+        "Never wait here for CI (gh pr checks --watch): watch_checks does that. " +
         (process.platform === "linux" ? "In the sandbox /tmp is each command's own and empty when it starts; write to $TMPDIR what a later command needs. " : "") +
         "To start a dev server or a watcher, use background: true rather than & or nohup: it returns at once with an id, and process_output, " +
         "process_wait, process_input and process_stop work with it from there.",

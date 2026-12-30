@@ -29,6 +29,7 @@ export const PRIVATE_CAMP_FILES = new Set([
   // them, and the briefs waiting their turn (queuefile.store.ts): read from here, a run nobody is
   // watching would be handed the outsiders' words that were kept out of its brief.
   "pulls.json", "team-pulls.json", "queue.json",
+  "checkwatch.json", // the pull requests whose checks are being watched (checkwatch.service.ts), from every conversation
   "pr-study.json", // reviewers' words on each project's merged pull requests, kept between studies (prstudy.service.ts)
   // The search index (searchindex.service.ts) holds the text of the records above, every agent's
   // sessions and memory: reading it would get round the rest of this list. With its WAL beside it.

@@ -18,7 +18,7 @@ export const FEED_PATH = campFile("feed.jsonl");
 const MAX_FILE_BYTES = 40_000_000;
 
 // Events worth keeping: not word-by-word streaming, and not "refresh this panel" pings.
-export const keepInFeed = (e: CampEvent) => e.type !== "text_delta" && e.type !== "changed";
+export const keepInFeed = (e: CampEvent) => e.type !== "text_delta" && e.type !== "changed" && e.type !== "checks";
 
 export function saveToFeed(e: CampEvent) {
   try {

@@ -24,6 +24,7 @@ import { gitFor } from "../tools/git.tool.js";
 import { trackerTools } from "../services/integrations/trackers.service.js";
 import { figmaTools } from "../services/integrations/figma.service.js";
 import { calendarTool } from "../services/integrations/gcal.service.js";
+import { watchChecksFor } from "../tools/checks.tool.js";
 import { pullRequestFor, postReviewFor, describePrFor } from "../tools/prtool.tool.js";
 import { jiraWriteFor } from "../tools/jirawrite.tool.js";
 import { studyPullRequestsTool } from "../services/projects/prstudy.service.js";
@@ -260,7 +261,7 @@ export const ROSTER: Record<string, AgentSpec> = {
       "change; make focused changes with edit_file (write_file only for new files); and prove your " +
       "work with a check that fits the size of the change." + NOTES_RULE + CHECK_TO_SIZE,
     {
-      tools: [readFileFor("artificer"), viewFileFor("artificer"), ...search("artificer"), writeFileFor("artificer"), editFileFor("artificer"), bash, ...procToolsFor("artificer"), ...browserFor("artificer"), ...figmaTools(), wikiWrite(["notes"]), rememberTool("artificer"), recallTool("artificer")],
+      tools: [readFileFor("artificer"), viewFileFor("artificer"), ...search("artificer"), writeFileFor("artificer"), editFileFor("artificer"), bash, ...procToolsFor("artificer"), watchChecksFor("artificer"), ...browserFor("artificer"), ...figmaTools(), wikiWrite(["notes"]), rememberTool("artificer"), recallTool("artificer")],
       skillDirs: ["skills/shared", "skills/artificer"],
       maxTurns: 60, // read, edit, test, repeat: code work takes many turns
       effort: "high",
@@ -277,7 +278,7 @@ export const ROSTER: Record<string, AgentSpec> = {
     codeMap: "changed", // ranked from the files the branch changes as well as the task
   }),
   wizard: adventurer("wizard", PILOT_PERSONA, {
-    tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Wizard"), ...procToolsFor("wizard"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
+    tools: [webSearch, webFetch, readFileFor("wizard"), viewFileFor("wizard"), ...search("wizard"), writeFileFor("wizard"), editFileFor("wizard"), bashFor("wizard", "Wizard"), ...procToolsFor("wizard"), watchChecksFor("wizard"), ...browserFor("wizard"), ...bugReportFor("wizard"), wikiWrite(["notes"]), rememberTool("wizard"), recallTool("wizard")],
     skillDirs: ["skills/shared", "skills/wizard"],
     model: "claude-opus-5-6", // the hardest work: the strongest model by default (Auto, or the card, can change it; Opus 5.5 where 5.6 isn't offered: models.provider.ts)
     maxTurns: 80,
@@ -342,7 +343,7 @@ function addedMember(m: Identity): AgentSpec {
       ...(a.web ? [webSearch, webFetch] : []),
       readFileFor(m.id), viewFileFor(m.id), ...search(m.id),
       ...(a.write === "project" ? [writeFileFor(m.id), editFileFor(m.id)] : a.write === "outputs" ? [writeFileFor(m.id, { outputsOnly: true })] : []),
-      ...(a.shell ? [bashFor(m.id, m.name), ...procToolsFor(m.id)] : []),
+      ...(a.shell ? [bashFor(m.id, m.name), ...procToolsFor(m.id), watchChecksFor(m.id)] : []),
       ...(a.wiki ? [wikiWrite(["notes"])] : []),
       ...(a.images ? [generateImageFor(m.id)] : []),
       ...(a.browser ? browserFor(m.id) : []),

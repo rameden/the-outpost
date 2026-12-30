@@ -350,6 +350,10 @@ function onCampEvent(e: CampEvent, { started, notified, pressed, triggers, out }
       untold.delete(key);
       try { toldOnPhone(e.name); } catch (err) { failed("phone", err); }
     } });
+  } else if (e.type === "checks") {
+    // A pull request's checks a conversation was watching: you asked to be told, however they came out.
+    const well = e.outcome === "passed" || e.outcome === "merged";
+    out.send({ title: `${OUTPOST.name}: ${e.outcome === "passed" ? "checks passed" : e.outcome === "failed" ? "checks failed" : "checks"}`, message: hushedRun(e.thread) ? KEPT_IN() : e.text, extra: well ? { tags: ["tent"] } : { priority: 4, tags: ["warning"] } });
   } else if (e.type === "expedition_start" && e.source !== "job") started.set(e.id, { at: Date.now(), ...(e.by ? { by: e.by } : {}), thread: e.thread ?? e.id });
   else if (e.type === "expedition_end") {
     const s = started.get(e.id);

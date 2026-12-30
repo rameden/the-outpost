@@ -1,6 +1,6 @@
 // The page's connection to the camp: the panels' state (/api/state) and the live event stream.
 
-import { CREW_BROWSING, PROCS_CHANGED, RUN_DONE, RUN_ENDED, sayMoment, type RunEnded, SIDE_CHANGED, WALK_CHANGED } from "./bus.service.ts";
+import { CREW_BROWSING, PROCS_CHANGED, RUN_DONE, RUN_ENDED, sayMoment, type RunEnded, SIDE_CHANGED, WALK_CHANGED, CHECKS_CHANGED } from "./bus.service.ts";
 import { askNotifyTitle } from "../feed/asks.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { spaced } from "../utils/format.ts";
@@ -45,6 +45,10 @@ export function handleEvent(store: FeedStore, e: CampEvent, opts: { replaying: b
   if (e.type === "changed" && e.what === "side") window.dispatchEvent(new Event(SIDE_CHANGED));
   // A walkthrough started building or ended: the cards that show one read where it stands again.
   if (e.type === "changed" && e.what === "walkthrough") window.dispatchEvent(new Event(WALK_CHANGED));
+  // The checks a conversation is watching moved on. (A run starting or ending does it too: the button under
+  // failed ones goes once the conversation has moved on.)
+  if (!opts.replaying && ((e.type === "changed" && e.what === "checks") || e.type === "expedition_start" || e.type === "expedition_end")) window.dispatchEvent(new Event(CHECKS_CHANGED));
+  if (e.type === "checks" && !opts.replaying) notify(`${outpostName()}: ${e.outcome === "passed" ? "checks passed" : e.outcome === "failed" ? "checks failed" : "checks"}`, e.text, e.outcome === "passed" || e.outcome === "merged" ? "done" : "fail");
   // Outpost tickets changed (filed by the crew, or moved along as their work started or merged).
   if (e.type === "changed" && e.what === "tickets") void loadTickets();
 }
