@@ -229,7 +229,7 @@ test("plan limits: a window that reset isn't shown as still full, and the plan's
   assert.equal(five().utilization, undefined);
 
   // The plan's own figures: every window, 0 to 100 as Claude Code gives them, with a weekly limit for one model.
-  const { usageWindows } = await import("../../src/providers/claude-code.provider.ts");
+  const { usageWindows, usageReadAt } = await import("../../src/providers/claude-code.provider.ts");
   const windows = usageWindows({
     five_hour: { utilization: 94, resets_at: "2026-11-12T01:10:00.073671+00:00" },
     seven_day: { utilization: 24, resets_at: "2026-11-12T02:00:00+00:00" },
@@ -243,6 +243,9 @@ test("plan limits: a window that reset isn't shown as still full, and the plan's
     { type: "model:Fable", utilization: 0.41, resetsAt: Date.parse("2026-11-12T02:00:00+00:00") }]);
   assert.deepEqual(usageWindows(null), []);
   assert.equal(usageWindows({ five_hour: { utilization: 1, resets_at: null } })[0].utilization, 0.01, "1 means one percent here, not full");
+  const asOf = (as_of?: string) => usageReadAt({ seven_day_breakdown: { as_of } }, Date.parse("2026-12-30T18:10:00Z"));
+  assert.equal(asOf("2026-12-30T18:07:48.5+00:00"), Date.parse("2026-12-30T18:07:48.5Z"), "a cached answer keeps the time it was read");
+  for (const s of [undefined, "soon", "2026-12-30T19:00:00Z"]) assert.equal(asOf(s), Date.parse("2026-12-30T18:10:00Z"));
 
   assert.equal(limits.usageMeasuredAt(), 0);
   const soon = Date.now() + 3_600_000;

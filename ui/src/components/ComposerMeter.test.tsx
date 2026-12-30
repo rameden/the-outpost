@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
-import { ComposerMeter, meterFigures, meterLevel, resetAt, tightest, type MeterConversation } from "./ComposerMeter.tsx";
+import { ComposerMeter, meterFigures, meterLevel, resetAt, ringLimit, tightest, type MeterConversation } from "./ComposerMeter.tsx";
 import { showMeter } from "../stores/prefs.store.ts";
 import { hear } from "../services/bus.service.ts";
 
@@ -98,12 +98,30 @@ test("the limit is the outer ring, the context the inner, and the middle says th
   expect(arc("context")?.querySelector(".pc-meter__track")).not.toBeNull();
 });
 
-test("the tightest plan limit is the one shown; a used-up one counts as full", () => {
+test("the tightest limit is the one nearest to used up; a used-up one counts as full", () => {
   const limits = [limit("five_hour", "5-hour limit", 0.3, at(15, 40)), limit("seven_day", "weekly limit", 0.86, at(9, 0, 14)), limit("seven_day_opus", "weekly Opus limit", undefined)];
   expect(tightest(limits as never)?.type).toBe("seven_day");
   expect(meterFigures(plan(limits), undefined, NOW)[0].short).toBe("Weekly limit 86%, resets 12/14 9:00 AM");
   expect(tightest([...limits, limit("five_hour", "5-hour limit", 0.2, undefined, "rejected")] as never)?.status).toBe("rejected");
   expect(resetAt(at(15, 40), NOW)).toBe("3:40 PM");
+});
+
+test("the ring is the weekly limit, however full one model's own or the 5-hour one is; the rest are in the hover", () => {
+  const limits = [limit("five_hour", "5-hour limit", 0.7), limit("seven_day", "weekly limit", 0.6), limit("model:Fable", "weekly Fable limit", 1, undefined, "rejected")];
+  showMeter.set(true);
+  render(<ComposerMeter S={plan(limits)} conversation={chat(90_000, 1_000_000)} />);
+  expect(used("limit")).toBe("60 100");
+  expect(arc("limit")?.getAttribute("data-level")).toBe("ok");
+  expect(middle()?.textContent).toBe("60");
+  expect(label()).toMatch(/Weekly limit 60%$/);
+  expect(meterFigures(plan(limits)).at(-1)!.lines).toEqual(["5-hour limit: 70% used.", "Weekly limit: 60% used.", "Weekly Fable limit: used up."]);
+  // The weekly figure isn't known yet: the 5-hour one, and still not Fable's.
+  expect(ringLimit([limits[0], limits[2]] as never)?.type).toBe("five_hour");
+  cleanup();
+  // Only Fable's is known: named in words, with no ring to be taken for the plan's.
+  render(<ComposerMeter S={plan([limits[2]])} />);
+  expect(document.querySelector(".pc-meter__ring")).toBeNull();
+  expect(document.querySelector(".pc-meter__fig")?.textContent).toBe("Weekly Fable limit 100%");
 });
 
 test("on an API key it's the latest run's spend against the budget, the project's own when it has one", () => {

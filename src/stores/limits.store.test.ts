@@ -76,6 +76,7 @@ test("a weekly limit on one model holds that model's work and nothing else", (t)
     ["seven_day_opus", ["claude-opus-5-5", "claude-opus-5-6[1m]", "opus", "opusplan", "default", ""], [SONNET, "claude-haiku-5-5", "auto", undefined]],
     ["seven_day_sonnet", [SONNET, "Sonnet", "opusplan", "default", ""], [OPUS, "claude-fable-5-2", "auto", undefined]],
     ["model:Fable", ["claude-fable-5-2", "fable", "default"], [OPUS, SONNET, "opusplan"]],
+    ["seven_day_overage_included", ["claude-fable-5-2", "fable", "default"], [OPUS, "claude-opus-5-6", SONNET, "auto", undefined]],
     ["model:Opus 5.5", [OPUS, "opus", "opusplan"], ["claude-opus-5-6", SONNET, "sonnet"]],
   ] as const) {
     rmSync(L.LIMITS_PATH, { force: true });
@@ -93,12 +94,27 @@ test("a weekly limit on one model holds that model's work and nothing else", (t)
 
 test("a limit on the whole plan, or of a kind nobody here knows, holds everything", (t) => {
   onThePlan(t);
-  for (const type of ["five_hour", "seven_day", "seven_day_overage_included", "something_new"]) {
+  for (const type of ["five_hour", "seven_day", "something_new"]) {
     rmSync(L.LIMITS_PATH, { force: true });
     L.resetLimitsForTests();
     refuse(type, NOW + HOUR);
     for (const m of [undefined, OPUS, SONNET]) assert.equal(L.pausedUntil(NOW, m), NOW + HOUR, `${type}, ${m}`);
   }
+});
+
+test("Fable's limit, met in a run, is the one the plan's figures name: said as that, and lifted by them", (t) => {
+  onThePlan(t);
+  const until = NOW + 5 * DAY, FABLE = "claude-fable-5-2";
+  L.noteUsage([{ type: "model:Fable", utilization: 0.97, resetsAt: until }]);
+  refuse("seven_day_overage_included", until);
+  assert.deepEqual(L.planLimits().map((l) => [l.type, l.status]), [["model:Fable", "rejected"]], "one window, not two");
+  assert.match(L.pauseMessage(until, FABLE), /^Your Claude plan's weekly Fable limit is used up\./);
+  L.noteUsage([{ type: "model:Fable", utilization: 1, resetsAt: until }]);
+  assert.equal(L.pausedUntil(NOW, FABLE), until, "still full");
+  L.noteUsage([{ type: "model:Fable", utilization: 0.97, resetsAt: until }], NOW - HOUR);
+  assert.equal(L.pausedUntil(NOW, FABLE), until, "figures from before the refusal don't lift it");
+  L.noteUsage([{ type: "model:Fable", utilization: 0.02, resetsAt: until + 7 * DAY }]);
+  assert.equal(L.pausedUntil(NOW, FABLE), null);
 });
 
 test("with both, a model waits for the later of the two, and is told of the ones that hold it", (t) => {

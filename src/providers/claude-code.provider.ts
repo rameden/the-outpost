@@ -110,6 +110,15 @@ function cliEnv(): Record<string, string> {
   const out = passedOn(process.env);
   return { ...out, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
 }
+// The same for reading your plan's usage, which Claude Code counts as nonessential traffic: with that
+// off it never asks for the figures, and answers with what the last `claude` you used yourself left
+// in its cache, or nothing. So here only what else that turns off is (unless you turned it off yourself).
+export function usageEnv(own: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: _, ...env } = cliEnv();
+  const yours = own.CLAUDECODE ? undefined : own.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;
+  return { ...env, DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1", DISABLE_FEEDBACK_COMMAND: "1",
+    ...(yours ? { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: yours } : {}) };
+}
 
 // ---------- Login check (cached for 5 minutes) ----------
 export type LoginStatus = { ok: boolean; problem?: string; plan?: string; version?: string };
@@ -780,6 +789,13 @@ export function usageWindows(rate: any): UsageWindow[] {
   return out;
 }
 
+// When the figures in an answer were read: Claude Code may answer from its cache, and an old figure
+// mustn't pass for one read now. An answer that doesn't say counts as now.
+export function usageReadAt(rate: any, now = Date.now()): number {
+  const at = Date.parse(rate?.seven_day_breakdown?.as_of ?? "");
+  return Number.isFinite(at) ? Math.min(at, now) : now;
+}
+
 // Reads your plan's usage from Claude Code and notes it. Like the model list, it opens a session
 // and closes it without sending a message, so it uses none of your plan. At most once a minute;
 // never throws (the meter just keeps what it had). Returns whether it got figures.
@@ -800,7 +816,7 @@ export function refreshPlanUsage(force = false): Promise<boolean> {
       async function* idle(): AsyncGenerator<SDKUserMessage> { await held; }
       const q = query({
         prompt: idle(),
-        options: { abortController: abort, cwd: process.cwd(), ...claudeStart().sdk, tools: [], ...gate([], (_, input) => ({ input })), settingSources: [], strictMcpConfig: true, persistSession: false, env: cliEnv() },
+        options: { abortController: abort, cwd: process.cwd(), ...claudeStart().sdk, tools: [], ...gate([], (_, input) => ({ input })), settingSources: [], strictMcpConfig: true, persistSession: false, env: usageEnv() },
       });
       const drain = (async () => { try { for await (const _ of q) { /* nothing is sent, so nothing arrives */ } } catch { /* closed */ } })();
       try {
@@ -813,8 +829,9 @@ export function refreshPlanUsage(force = false): Promise<boolean> {
         ]);
         const windows = u?.rate_limits_available ? usageWindows(u.rate_limits) : [];
         // Credit first: noteUsage decides from it whether a used-up window means "on credit".
-        noteCredit(u?.rate_limits?.extra_usage);
-        noteUsage(windows);
+        const readAt = usageReadAt(u?.rate_limits);
+        noteCredit(u?.rate_limits?.extra_usage, readAt);
+        noteUsage(windows, readAt);
         return windows.length > 0 || !!u?.rate_limits?.extra_usage;
       } finally {
         release();
