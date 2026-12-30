@@ -95,7 +95,7 @@ test("posted with no address known: no Open in Slack; replies before yours that 
   await waitFor(() => expect(button("Post").disabled).toBe(false));
   fireEvent.click(button("Post"));
   const note = await screen.findByRole("status");
-  expect(note.textContent).toMatch(/Posted to #harbour, as you\.2 replies written before yours haven't been brought in to the crew yet/);
+  expect(note.textContent).toMatch(/Posted to #harbour, as you\.2 replies written before yours haven't been brought into this conversation yet/);
   expect(within(note).queryByRole("button", { name: "Open in Slack" })).toBeNull();
 });
 

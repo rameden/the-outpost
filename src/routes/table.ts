@@ -24,6 +24,7 @@ import { reportsRoutes } from "./reports.routes.js";
 import { jobsRoutes } from "./jobs.routes.js";
 import { runRoutes } from "./run.routes.js";
 import { sideRoutes } from "./side.routes.js";
+import { walkthroughRoutes } from "./walkthrough.routes.js";
 import { listenRoutes } from "./listen.routes.js";
 import { listenLiveRoutes } from "./listenlive.routes.js";
 import { velocityRoutes } from "./velocity.routes.js";
@@ -53,6 +54,7 @@ export const ROUTES: Route[] = [
   ...jobsRoutes,
   ...runRoutes,
   ...sideRoutes,
+  ...walkthroughRoutes,
   ...listenRoutes,
   ...listenLiveRoutes,
   ...velocityRoutes,

@@ -5038,6 +5038,8 @@ export interface ProviderCardProps {
   /** The pill at the right of the name: Connected · 12 models, Not connected. */
   status?: React.ReactNode;
   ok?: boolean;
+  /** App patch (parts-sync.ts). The pill's tone when ok's good or plain doesn't say it, as on its tile. */
+  tone?: PillProps["tone"];
   /** What happens to the work sent there, in one muted line. */
   note?: React.ReactNode;
   /** The approval box, the key form or the Disconnect button. */
@@ -5045,10 +5047,10 @@ export interface ProviderCardProps {
 }
 
 /** One plan's or key's account inside a tile's panel: name, status pill, a muted note, then its controls. */
-export function ProviderCard({ name, status, ok, note, children }: ProviderCardProps) {
+export function ProviderCard({ name, status, ok, tone, note, children }: ProviderCardProps) {
   return (
     <section className="pc-provcard">
-      <div className="pc-provcard__head"><h4>{name}</h4>{status && <Pill tone={ok ? "done" : "plain"}>{status}</Pill>}</div>
+      <div className="pc-provcard__head"><h4>{name}</h4>{status && <Pill tone={tone ?? (ok ? "done" : "plain")}>{status}</Pill>}</div>
       {note && <p className="pc-setnote">{note}</p>}
       {children}
     </section>

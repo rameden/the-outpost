@@ -51,7 +51,9 @@ export const PRIVATE_CAMP_FILES = new Set([
 // journal of every side-effecting tool call (oplog.service.ts); foreground/ the commands being
 // waited on (foreground.service.ts); procs/ what every background command printed (procs.service.ts),
 // across runs: a crew member reads its own run's logs there (ownProcLog in tools.tool.ts), and no one else's.
-export const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser", "incoming", "ops", "procs", "foreground", "sandbox-looks"]);
+// walkthroughs/ holds each kept walkthrough with the edits of the change it explains (walkthroughs.store.ts):
+// a linked folder's code, which a crew member at work in another project has no business reading.
+export const PRIVATE_CAMP_DIRS = new Set(["checkpoints", "briefs", "runs", "traces", "blobs", "archive", "evals", "reviews", "bugreports", "browser", "incoming", "ops", "procs", "foreground", "sandbox-looks", "walkthroughs"]);
 // A private file's other forms are as private as it is: the copy set aside when it couldn't be
 // read (settings.json.damaged-<time>), the temp file a write goes through (….tmp-<pid>-<x>), and
 // the search index's journal and the copy it's rebuilt in (index.db.rebuild.<pid>.<time>-wal).

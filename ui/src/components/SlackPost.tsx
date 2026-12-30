@@ -93,7 +93,7 @@ export function SlackPost({ conversation, thread, from = "", threads: had = [], 
       if (kind === "post") {
         const got = await postToSlack(reply);
         onPosted();
-        const unread = got.unread ? `${got.unread === 1 ? "One reply" : `${got.unread} replies`} written before yours ${got.unread === 1 ? "hasn't" : "haven't"} been brought in to the crew yet, so the chip still counts ${got.unread === 1 ? "it" : "them"} and yours.` : undefined;
+        const unread = got.unread ? `${got.unread === 1 ? "One reply" : `${got.unread} replies`} written before yours ${got.unread === 1 ? "hasn't" : "haven't"} been brought into this conversation yet, so the chip still counts ${got.unread === 1 ? "it" : "them"} and yours.` : undefined;
         const link = got.permalink ?? got.threads.find((l) => keyOf(l) === picked)?.permalink ?? to.permalink;
         if (live.current) setTold({ tone: "good", title: `Posted to ${where(to)}, as you.`, more: unread, link });
       } else {
