@@ -17,7 +17,7 @@ export const crew: Chapter = {
         "You see the whole draft, and change it, before anyone joins",
         "Theme packs rename the {#crew}, never the ones you add",
       ],
-      more: { text: "The {crew}, in full", to: "how-it-works.md#the-crew" },
+      more: { text: "One of your own, in full", to: "how-it-works.md#a-crew-member-of-your-own" },
     },
     {
       title: "Badges",
@@ -28,7 +28,7 @@ export const crew: Chapter = {
         "Counted from the outpost's own {log} and your ratings",
         "Every theme pack has its own names for them",
       ],
-      more: { text: "Badges, in full", to: "how-it-works.md#the-crew" },
+      more: { text: "Badges, in full", to: "how-it-works.md#crew-badges" },
     },
   ],
 };

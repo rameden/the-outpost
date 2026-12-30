@@ -20,7 +20,7 @@ export const code: Chapter = {
         "{Quests} that would write to one repository at once each get a git worktree",
         "Finished work lands in your folder as uncommitted edits, with Diff and Undo",
       ],
-      more: { text: "Code, in full", to: "how-it-works.md#under-the-hood" },
+      more: { text: "Code, in full", to: "how-it-works.md#code-and-projects" },
     },
     {
       title: "Ticket to pull request",
@@ -31,7 +31,7 @@ export const code: Chapter = {
         "Commit, Push and Open a pull request are buttons you press",
         "{The @scribe} drafts the commit message and the pull request's description",
       ],
-      more: { text: "Tickets, in full", to: "how-it-works.md#the-page" },
+      more: { text: "Tickets, in full", to: "how-it-works.md#tickets" },
     },
     {
       title: "Bug reports",
@@ -50,7 +50,7 @@ export const code: Chapter = {
       what: "`/parallel` sends one brief to several of the {crew} at once, or to one of them on several models. Each works alone and can only read.",
       why: "For a decision worth more than one view, before anything changes.",
       bullets: ["{The @quartermaster} then compares what came back, in one reply"],
-      more: { text: "Every command", to: "commands.md" },
+      more: { text: "Second opinions, in full", to: "how-it-works.md#second-opinions" },
     },
   ],
   close: { text: "On film: one ticket, from the ask to a reviewed pull request.", more: { text: "Watch One ticket", to: "films#one-ticket" } },
