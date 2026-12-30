@@ -251,6 +251,8 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
     try { await sendOnce("/api/send", { resume: exp.expId }, CAMP_SAYS); } catch (e) { setResuming(false); complain(errorText(e)); }
   }
 
+  // The next step the reply offered: under the reply, and on its walkthrough's full-screen page.
+  const step = ok && end?.next && <NextStepButton key={end.next.id} next={end.next} passedOn={exp.source === "direct"} />;
   return (
     <article className="exp" data-id={exp.expId}>
       <Ask exp={exp} />
@@ -268,7 +270,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
             {rated && feedback.thumbs}
             {rated && evalForm.button}
             {!ok && <Pill tone="bad">{spaced(end.status)}</Pill>}
-            {ok && end.next && <NextStepButton key={end.next.id} next={end.next} passedOn={exp.source === "direct"} />}
+            {step}
             {/* Beside a Push or Open a PR the camp offered: the branch explained first, for whoever wants it. */}
             {ok && end.next?.walk && exp.thread && <WalkButton thread={exp.thread} after={exp.expId} at={end.next.walk} />}
             {/* Once: a run a later one has taken up has nothing left to resume (its own Resume is the later one's). */}
@@ -301,7 +303,7 @@ function ExpeditionCard({ exp, onReply }: { exp: ExpNode; onReply: OnReply }) {
         {end && rated && feedback.below}
         {end && rated && evalForm.below}
       </div>
-      {exp.thread && <WalkCards thread={exp.thread} after={exp.expId} />}
+      {exp.thread && <WalkCards thread={exp.thread} after={exp.expId} step={step && { at: end?.next?.walk, button: step }} />}
       {exp.thread && <SideNotes thread={exp.thread} after={exp.expId} />}
       {!end && exp.thread && exp.source !== "job" && <AskOnSide thread={exp.thread} />}
       {!end && <RunFoot expId={exp.expId} job={exp.source === "job"} stop={stop !== "gone" && (

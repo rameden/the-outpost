@@ -7,9 +7,9 @@
 import { smallMap, starTitle, type Placed, type Sky } from "./layout.ts";
 
 const FOLD_AT: readonly (readonly [number, number])[] = [[-5, 3], [5, 3], [0, -5]];
-const SAYS: Record<string, string> = { new: "New", changed: "Changed", removed: "Removed", fold: "Folded: tests, or types and imports", caller: "Uses it, unchanged", hub: "Shared, unchanged" };
+export const SAYS: Record<string, string> = { new: "New", changed: "Changed", removed: "Removed", fold: "Folded: tests, or types and imports", caller: "Uses it, unchanged", hub: "Shared, unchanged" };
 
-function Mark({ s, x, y, r }: { s: Pick<Placed, "mark" | "fold">; x: number; y: number; r: number }) {
+export function Mark({ s, x, y, r }: { s: Pick<Placed, "mark" | "fold">; x: number; y: number; r: number }) {
   if (s.fold) return <>{FOLD_AT.map(([ox, oy]) => <circle key={`${ox},${oy}`} className={`walk-star walk-star--${s.mark}`} cx={x + ox * (r / 9)} cy={y + oy * (r / 9)} r={3.6 * (r / 9)} />)}</>;
   if (s.mark === "hub") return <><circle className="walk-hub" cx={x} cy={y} r={r} /><circle className="walk-hub-dot" cx={x} cy={y} r={Math.min(2, r / 3)} /></>;
   if (s.mark === "caller" || s.mark === "more") return <circle className="walk-caller" cx={x} cy={y} r={r} />;

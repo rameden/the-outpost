@@ -43,7 +43,7 @@ export const LATER: readonly string[] = [
   "src/constellation/Constellation.tsx", "src/egg/Barnstorm.tsx", "src/feed/PrDialog.tsx", "src/orbit/Orbit.tsx",
   "src/panels/Jobs.tsx", "src/panels/PullRequests.tsx", "src/panels/Usage.tsx",
   "src/settings/DrivePage.tsx", "src/settings/PilotWindow.tsx", "src/settings/Settings.tsx", "src/settings/StatsPage.tsx",
-  "src/standup/Standup.tsx", "src/styles/standup-view.css", "src/trail/Trail.tsx", "src/walkthrough/Card.tsx", "src/walkthrough/walks.ts", "src/whiteout/Whiteout.tsx",
+  "src/standup/Standup.tsx", "src/styles/standup-view.css", "src/trail/Trail.tsx", "src/walkthrough/Card.tsx", "src/walkthrough/Walkthrough.tsx", "src/walkthrough/walks.ts", "src/whiteout/Whiteout.tsx",
   "src/scenes/arcade/Stack.tsx", ...["autumn", "halloween", "newyear", "spring", "winter"].map((id) => `src/scenes/${id}/pack.ts`),
   "src/utils/highlighter.ts",
 ];
