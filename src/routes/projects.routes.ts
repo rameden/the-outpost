@@ -13,7 +13,7 @@ import { addLink, cleanCommands, findLink, removeLink, setLinkCommands, setLinkH
 import { cleanHooks, REPO_HOOKS_PATH, repoHooksOf } from "../services/run/hooks.service.js";
 import { CLAUDE_SETTINGS_PATH, claudeHooksOf } from "../services/run/claudehooks.service.js";
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
-import { history, webSetting, conversationEvents, conversationPart, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, GENERAL } from "../services/projects/conversations.service.js";
+import { history, webSetting, conversationEvents, conversationPart, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, connectorHosts, GENERAL } from "../services/projects/conversations.service.js";
 import { indexBuilding, indexTrouble } from "../services/memory/searchindex.service.js";
 import { approvalLevel, budgetUsd, loosensApproval, loosensBudget } from "../services/outposts/settings.service.js";
 import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
@@ -33,6 +33,7 @@ import { get, post, type Route } from "./router.js";
 import { warmLinked } from "../services/code/repomap.service.js";
 import { lspOn, lspTryAgain } from "../services/code/lsp.service.js";
 import { remoteServers } from "../services/integrations/mcp.service.js";
+import { trustedIn } from "../services/run/webaccess.service.js";
 
 
 // A project archived: its rules go to the rule archive with it, at once (ruleopt.service.ts).
@@ -62,17 +63,17 @@ function remoteSaveCheck(body: Record<string, any>, id: string) {
   if (WEB_RANK[webSetting(after?.web) ?? "none"] < WEB_RANK[webSetting(before?.web) ?? "none"]) throw refuse(403, onlyHere("A project's web access is loosened", "From here you can make it stricter."));
   // Nor is a remote connector switched on in a project that was already confidential: what the
   // crew sends one leaves this machine. (One that had the web on had every connector.)
-  const had = before?.connectors ?? [];
-  if (webSetting(before?.web) && after?.connectors?.some((n) => !had.includes(n))) throw refuse(403, onlyHere("A connector is switched on in a confidential project", "From here you can switch one off."));
+  const had = trustedIn(before ? id : undefined);
+  if (webSetting(before?.web) && Object.entries(after?.connectors ?? {}).some(([n, host]) => had[n] !== host)) throw refuse(403, onlyHere("A connector is switched on in a confidential project", "From here you can switch one off."));
 }
 // A project's settings as they were sent, with only the connectors that are remote servers in
-// camp/mcp.json now: a name left over from one that's gone would switch on whatever is given that
-// name next.
+// camp/mcp.json now, reached where the page said they were when they were switched on: a name left
+// over from one that's gone, or that's reached somewhere else since, switches nothing on.
 function knownConnectors(settings: unknown): unknown {
   const s = settings as { connectors?: unknown } | null;
-  if (!s || typeof s !== "object" || !Array.isArray(s.connectors)) return settings;
-  const names = new Set(remoteServers().map((r) => r.name));
-  return { ...s, connectors: s.connectors.filter((n) => names.has(n)) };
+  if (!s || typeof s !== "object" || s.connectors === undefined) return settings;
+  const hosts = new Map(remoteServers().map((r) => [r.name, r.host]));
+  return { ...s, connectors: Object.fromEntries(connectorHosts(s.connectors).filter(([n, host]) => hosts.get(n) === host)) };
 }
 const WEB_RANK: Record<string, number> = { none: 0, careful: 1, off: 2 };
 

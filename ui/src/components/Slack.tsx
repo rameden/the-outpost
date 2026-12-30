@@ -14,9 +14,10 @@ type Slack = NonNullable<CampState["slack"]>;
 
 const OFF: Slack = { on: false, appToken: false, botToken: false, users: [], channel: "", project: "", state: "off", error: null, team: null, bot: null };
 
-// What Slack's tile says, and the pill on its card.
+// What Slack's tile says, and the pill on its card. Off with something wrong where its tokens are kept (one
+// that couldn't be removed, say) is one to look at, as an account that isn't linked is (linked.ts).
 export function slackStanding(s: Slack = OFF): Standing {
-  if (!s.on) return { status: "Off" };
+  if (!s.on) return s.problem ? { status: "Needs a look", tone: "live" } : { status: "Off" };
   if (s.state === "connected") return { status: "Connected", ok: true };
   if (s.state === "error") return { status: "Not connected", tone: "bad" };
   return { status: "Connecting…", tone: "live" };

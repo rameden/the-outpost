@@ -31,6 +31,16 @@ test("tool names sort into what they did, MCP ones included", () => {
   expect(sortOf("mcp__jira__get_issue")).toBe("other");
 });
 
+test("a handoff is no edit: a tool is an edit by a whole word of its name, not by letters inside a longer one", () => {
+  // "dispatch" holds "patch": every handoff from the lead used to be counted, and logged, as an edit.
+  expect(sortOf("dispatch")).toBe("other");
+  expect(sortOf("dispatch_helper")).toBe("other");
+  expect(sortOf("mcp__camp__dispatch")).toBe("other");
+  expect(summarize([tool("1", "dispatch", "Quartermaster"), tool("2", "dispatch_helper", "Quartermaster")]).text).toBe("2 other steps");
+  // The camp's own edit tools, Claude Code's, and ones an MCP server or another CLI might name.
+  for (const name of ["write_file", "edit_file", "wiki_write", "jira_write", "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "create_file", "mcp__camp__edit_file", "mcp__atlassian__editJiraIssue"]) expect([name, sortOf(name)]).toEqual([name, "edit"]);
+});
+
 test("the folded line counts the work, what you allowed and turned down, and who did it", () => {
   const s = summarize([tool("1", "read_file"), tool("2", "read_file", "Warden"), tool("3", "bash"), ask("4", "✓ Command allowed"), ask("5", "✕ Declined")]);
   expect(s.text).toBe("Read 2 files, ran 1 command");

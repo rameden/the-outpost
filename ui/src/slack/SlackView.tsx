@@ -34,6 +34,7 @@ import { lazyView } from "../services/build.service.ts";
 import { linkSlack } from "../services/slacklinks.service.ts";
 import { slackChannel, slackChannels, slackSearch, slackState, type ChannelPage, type SlackState } from "../services/slackmcp.service.ts";
 import type { View } from "../feed/conversation.ts";
+import { serverTile } from "../settings/sections.ts";
 import type { CampState, SlackChannel, SlackHit, SlackLinked, SlackMessage, SlackRef } from "../types/camp.ts";
 import { ListEnds, Row, SlackThread, about, namesIn, replyCount, slackRef, useLeft, useSlackList, type Listed, type Named } from "./rows.tsx";
 
@@ -70,7 +71,6 @@ function Head({ title, list, before, children }: { title: ReactNode; list?: List
   );
 }
 
-const onConnect = () => say({ do: "command", name: "connectors" }); // Settings → Connectors
 
 export function SlackView({ S, from, onAttach }: Props) {
   // Where what's picked here goes: the conversation you came from, when there is one.
@@ -87,6 +87,7 @@ export function SlackView({ S, from, onAttach }: Props) {
   }, [project]);
   const connected = state?.state === "connected";
   const held = connected ? state.held : undefined;
+  const onConnect = () => say({ do: "command", name: "connectors", arg: state?.server && serverTile(state.server) }); // Settings → Connectors, on its server's tile
 
   const [picked, setPicked] = useState<Named | null>(null);                         // the channel in the middle
   const [thread, setThread] = useState<{ channel: Named; ts: string } | null>(null); // the thread beside it

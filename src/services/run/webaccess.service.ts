@@ -15,7 +15,7 @@
 // and an unattended run that nothing says who started counts as a trigger's.
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { deletedConfidential, getProject, history } from "../projects/conversations.service.js";
+import { connectorHosts, deletedConfidential, getProject, history } from "../projects/conversations.service.js";
 import { providerApproved } from "../outposts/settings.service.js";
 import { currentProjectId, currentStarter, inRun, maybeUnattended } from "./context.service.js";
 import { crewRefusalAt, crewRoute, isLoopback, isLocalPage, type CrewRoute } from "../browser/address.service.js";
@@ -32,15 +32,13 @@ export function webAccessOf(project: string | undefined): WebAccess {
 // The run's that asks.
 export const webAccess = (): WebAccess => (inRun() ? webAccessOf(currentProjectId()) : "off");
 // The remote connectors a careful project uses all the same: the ones switched on in its own
-// settings, by their names in camp/mcp.json. What that reaches is decided with the rest of the
-// rule for connectors (mcp.service.ts allowedIn): in an Off project nothing, whatever is listed.
-// (The file can be edited by hand: a list that isn't one names nothing.)
-export function trustedIn(project: string | undefined): string[] {
-  const list: unknown = project ? getProject(project)?.settings?.connectors : undefined;
-  return Array.isArray(list) ? list.filter((n): n is string => typeof n === "string") : [];
-}
+// settings, by their names in camp/mcp.json, each with the host it was switched on for. What that
+// reaches is decided with the rest of the rule for connectors (mcp.service.ts allowedIn): in an Off
+// project nothing, whatever is switched on.
+export const trustedIn = (project: string | undefined): Record<string, string> =>
+  Object.fromEntries(connectorHosts(project ? getProject(project)?.settings?.connectors : undefined));
 // The run's that asks.
-export const trustedHere = (): string[] => (inRun() ? trustedIn(currentProjectId()) : []);
+export const trustedHere = (): Record<string, string> => (inRun() ? trustedIn(currentProjectId()) : {});
 export const webOff = () => webAccess() === "off";
 // Careful or Off: the project is confidential, and nothing of it goes to a service you haven't
 // approved for that (a model provider, a chat app, the phone).

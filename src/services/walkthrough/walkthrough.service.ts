@@ -91,11 +91,13 @@ async function placeAt(at: At): Promise<Place> {
 }
 
 // ---------- The facts, kept for a moment ----------
-// The size is asked for and then the build: the same facts, worked out once.
+// The size is asked for and then the build: the same facts, worked out once. A build that's stopped
+// stops the reading of them too, unless a size, or another build, is waiting on the same ones.
 const FACTS_KEPT = 4;
 type Read = { facts: Facts; commits: Commit[] };
-const reads = new Map<string, Promise<Read>>();
-type FactsReader = (folder: string, base: string, head: string, o: { link: Link }) => Promise<Facts>;
+type Reading = { read: Promise<Read>; stop: AbortController; builds: number; sized: boolean };
+const reads = new Map<string, Reading>();
+type FactsReader = (folder: string, base: string, head: string, o: { link: Link; signal?: AbortSignal }) => Promise<Facts>;
 let readFacts: FactsReader = changeFacts;
 export const setFactsReaderForTests = (fn: FactsReader | null) => { readFacts = fn ?? changeFacts; reads.clear(); };
 
@@ -104,16 +106,31 @@ async function commitsOf(p: Place): Promise<Commit[]> {
   const said = await git(p.folder, ["log", "--reverse", `--max-count=${MAX_COMMITS}`, "--no-merges", "--format=%s%x00%b%x01", `${p.base}..${p.head}`]);
   return said.split("\u0001").map((c) => c.replace(/^\n/, "")).filter((c) => c.trim()).map((c) => { const [subject = "", body = ""] = c.split("\0"); return { subject: subject.trim(), body: body.trim() }; });
 }
-function factsOf(p: Place): Promise<Read> {
+// signal: a build's own, which Stop aborts. The build then waits on the facts no longer, whoever else
+// does, and a read that's ended is let go of at once, so the next ask reads them anew.
+function factsOf(p: Place, signal?: AbortSignal): Promise<Read> {
   const key = `${canon(p.folder)}\0${p.base}\0${p.head}`;
   let got = reads.get(key);
   if (!got) {
-    got = Promise.all([readFacts(p.folder, p.base, p.head, { link: p.link }), commitsOf(p)]).then(([facts, commits]) => ({ facts, commits }));
-    reads.set(key, got);
-    got.catch(() => reads.delete(key));
+    const stop = new AbortController();
+    const read = Promise.all([readFacts(p.folder, p.base, p.head, { link: p.link, signal: stop.signal }), commitsOf(p)]).then(([facts, commits]) => ({ facts, commits }));
+    const made = (got = { read, stop, builds: 0, sized: false });
+    reads.set(key, made);
+    read.catch(() => { if (reads.get(key) === made) reads.delete(key); });
     for (const k of [...reads.keys()].slice(0, Math.max(0, reads.size - FACTS_KEPT))) reads.delete(k);
   }
-  return got;
+  if (!signal) { got.sized = true; return got.read; }
+  const mine = got;
+  mine.builds++;
+  return new Promise<Read>((ok, no) => {
+    const stopped = () => {
+      if (--mine.builds === 0 && !mine.sized) { mine.stop.abort(); if (reads.get(key) === mine) reads.delete(key); }
+      no(signal.reason);
+    };
+    signal.addEventListener("abort", stopped, { once: true });
+    // (Once the facts are read a stop is the model's turn's to heed, and they stay kept.)
+    void mine.read.then(ok, no).then(() => signal.removeEventListener("abort", stopped));
+  });
 }
 
 // ---------- Where one stands ----------
@@ -178,7 +195,7 @@ export async function buildWalkthrough(at: At, o: { again?: boolean; thread?: st
   startBeside(async (signal) => {
     const started = new Date();
     try {
-      const { facts, commits } = await factsOf(p);
+      const { facts, commits } = await factsOf(p, signal);
       if (signal.aborted) throw new Error("stopped"); // (stopped while the facts were read: no model is asked)
       // (Whose it is, as things stand when the model is about to be asked: a project made confidential
       // since the build was asked for is gone by.)

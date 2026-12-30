@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { camp, posts, show, stubPosts } from "../settings/settings.fixtures.tsx";
+import { serverTile } from "../settings/sections.ts";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -40,6 +41,24 @@ test("one card is open at a time, across the accounts and the servers", () => {
   expect(screen.getAllByRole("region")).toHaveLength(1);
   expect(screen.queryByLabelText("Jira address")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close github" }));
+  expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("a way in that means one connector arrives with its card open: an account's, or a server's by its name", () => {
+  show("connectors", withServers(), "jira");
+  expect(within(screen.getByRole("region", { name: "Jira" })).getByLabelText("Jira address")).toBeTruthy();
+  expect(screen.getAllByRole("region")).toHaveLength(1);
+  // It's only where the page starts: another tile opens over it, and it closes, as ever.
+  expect(within(card("github")).getByText("Remote")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close github" }));
+  expect(screen.queryByRole("region")).toBeNull();
+  cleanup();
+  show("connectors", withServers(), serverTile("github"));
+  expect(screen.getByRole("region", { name: "github" }).textContent).toContain("At mcp.example.com");
+  expect(tile("github").getAttribute("aria-expanded")).toBe("true");
+  cleanup();
+  // One that isn't here (a server since taken out of camp/mcp.json) opens nothing.
+  show("connectors", withServers(), serverTile("gone"));
   expect(screen.queryByRole("region")).toBeNull();
 });
 
@@ -131,7 +150,7 @@ test("a remote server says plainly whether it's used in confidential projects; a
   cleanup();
   // The card names the confidential projects that switched it on in their own settings.
   const switched = withChanges();
-  switched.history = { projects: [{ id: "p1", name: "Secret work", settings: { web: "careful", connectors: ["github"] } }, { id: "p2", name: "Shut", settings: { web: "off" } }], conversations: [] };
+  switched.history = { projects: [{ id: "p1", name: "Secret work", settings: { web: "careful", connectors: { github: "mcp.example.com" } } }, { id: "p3", name: "Older work", settings: { web: "careful", connectors: { github: "old.example.com" } } }, { id: "p2", name: "Shut", settings: { web: "off" } }], conversations: [] };
   show("connectors", switched);
   expect(card("github").textContent).toContain("Switched on in Secret work.");
   expect(card("wiki").textContent).not.toContain("Switched on in");
@@ -178,6 +197,30 @@ test("a list that was cut short says how much was read, and why", () => {
   show("connectors", S);
   expect(card("docs").textContent).toContain("Not all its tools are here: 2,000 were read, and it was left there because it has more than 2,000.");
   expect(card("github").textContent).not.toContain("Not all its");
+});
+
+test("a closed tile says a server has tools left out or a list cut short, and held-back tools or a sign-in before either", () => {
+  const S = withChanges();
+  (S.connectors[1] as any).refused = [{ name: "list_huge", why: "Its input schema is 48,000 characters long, and a remote tool's may be 16,000 at most." }];
+  (S.connectors[2] as any).cut = [{ what: "resources", read: 500, why: "it has more than 500" }];
+  (S.connectors[0] as any).refused = [{ name: "big", why: "Too long." }];
+  (S.connectors[3] as any).cut = [{ what: "tools", read: 2000, why: "it has more than 2,000" }];
+  show("connectors", S);
+  expect(tile("docs").textContent).toBe("docsTools left out");
+  expect(tile("notes").textContent).toBe("notesNot all read");
+  expect(tile("github").textContent).toBe("githubTools changed");
+  expect(tile("wiki").textContent).toBe("wikiSign in needed");
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(within(card("docs")).getByText("Tools left out", { selector: ".pc-pill" })).toBeTruthy(); // its card's pill agrees
+});
+
+test("Slack's tile says a problem with where its tokens are kept while it's off, as an unlinked account's does", () => {
+  const S = withServers();
+  S.jira = { connected: false, problem: "Jira is unlinked, but its API token couldn't be removed from the macOS keychain: the keychain is locked." } as CampState["jira"];
+  S.slack = { on: false, appToken: false, botToken: false, users: [], channel: "", project: "", state: "off", error: null, team: null, bot: null, problem: "Slack's tokens couldn't be removed from the macOS keychain: the keychain is locked." } as CampState["slack"];
+  show("connectors", S);
+  expect(tile("Jira", "Accounts").textContent).toBe("JiraNeeds a look");
+  expect(tile("Slack", "Accounts").textContent).toBe("SlackNeeds a look");
 });
 
 test("a server that wants more access says which scopes signing in again asks for", () => {

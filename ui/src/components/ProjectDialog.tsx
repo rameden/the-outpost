@@ -41,9 +41,10 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
   const [pinDraft, setPinDraft] = useState("");                     // typed into the box and not pinned yet
   const [workIn, setWorkIn] = useState(st.workIn ?? "");
   const [web, setWeb] = useState(st.web ?? "");
-  // The remote connectors this project uses while it's confidential (the rest are left out of it),
+  // The remote connectors this project uses while it's confidential (the rest are left out of it), each
+  // with the host it was switched on for: one that's reached somewhere else now is off until it's switched on again.
   // and the ones there are to switch on: asked for when their row is first shown.
-  const [connectors, setConnectors] = useState<string[]>(st.connectors ?? []);
+  const [connectors, setConnectors] = useState<Record<string, string>>(st.connectors ?? {});
   const [remote, setRemote] = useState<RemoteServer[] | null>(null);
   const [approval, setApproval] = useState(st.approval ?? "");
   const [review, setReview] = useState(st.review ?? "");
@@ -102,7 +103,7 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
     try {
       const settings: ProjectSettings = {
         ...(workIn ? { workIn: "worktree" as const } : {}), ...(web ? { web: web as ProjectSettings["web"] } : {}),
-        ...(web === "careful" && connectors.length ? { connectors } : {}),
+        ...(web === "careful" && Object.keys(connectors).length ? { connectors } : {}),
         ...(approval ? { approval: approval as ProjectSettings["approval"] } : {}), ...(review ? { review: review as ProjectSettings["review"] } : {}), ...(codeMap ? { codeMap: "off" as const } : {}), ...(budget.trim() ? { budgetUsd: Number(budget) } : {}),
         ...(Object.keys(agents).length ? { agents } : {}),
       };
@@ -197,13 +198,16 @@ export function ProjectDialog({ S, project, onClose, onSaved }: {
             {connectorsShown && !!remote?.length && (
               <SettingRow label="Connectors" wide help={`A remote connector is left out of a confidential project: what the ${w("crew")} sends it leaves this machine. Switch one on to use it in this project.${away ? ` One is switched on only on the ${w("camp")}'s own machine; from here you can switch one off.` : ""}`}>
                 <CheckList label="Connectors used in this project" onChange={() => {}} items={remote.map((r) => {
-                  const on = r.confidentialOk || connectors.includes(r.name);
+                  const isOn = (at: Record<string, string> | undefined) => !!r.host && at?.[r.name] === r.host, on = r.confidentialOk || isOn(connectors);
                   return {
                     id: r.name, label: r.name, checked: on,
                     detail: <>{r.host}{r.confidentialOk && <> · on in every confidential project (<code>"confidentialOk"</code> in camp/mcp.json)</>}</>,
                     control: <Toggle kind="switch" label={on ? "On" : "Off"} aria-label={`Use ${r.name} in this project`} checked={on}
-                      disabled={r.confidentialOk || (away && !st.connectors?.includes(r.name))}
-                      onChange={(ev) => setConnectors((list) => (ev.target.checked ? [...list.filter((n) => n !== r.name), r.name] : list.filter((n) => n !== r.name)))} />,
+                      disabled={r.confidentialOk || !r.host || (away && !isOn(st.connectors))}
+                      onChange={(ev) => {
+                        const { [r.name]: _, ...rest } = connectors;
+                        setConnectors(ev.target.checked && r.host ? { ...rest, [r.name]: r.host } : rest);
+                      }} />,
                   };
                 })} />
               </SettingRow>

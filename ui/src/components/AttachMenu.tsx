@@ -11,6 +11,7 @@ import { JiraPicker } from "./JiraPicker.tsx";
 import { ZoneBoundary } from "./ErrorBoundary.tsx";
 import { Bone, Skeleton } from "./Skeleton.tsx";
 import { lazyView } from "../services/build.service.ts";
+import { serverTile } from "../settings/sections.ts";
 import { WorkOptions } from "./WorkOptions.tsx";
 import { outOnReply, workingOn, type WorkChoice } from "../utils/workIn.ts";
 import { Avatar, Button, Combobox, Icon, Input, Kbd, Menu, MenuItem, MenuLabel, MenuSeparator, Popover, type Anchor, type IconName } from "../parts/parts.tsx";
@@ -42,7 +43,7 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
   onBranch?: (link: string, name: string, create: boolean) => Promise<void>;
   onJira?: (issue: TicketRef) => void;          // a Jira ticket picked to attach
   onLinear?: (issue: TicketRef) => void;        // a Linear issue picked to attach
-  onConnectJira?: () => void;                 // open Settings to link Jira (or Linear: the same page)
+  onConnectJira?: (tile?: string) => void;    // open Settings to link Jira (or Linear, or Slack's server: the same page), on that one's tile
   onClose: () => void;
   onTalkTo: (handle: string | null) => void;      // send straight to this crew member, by what you'd type after @ under the pack that's on; null is the Quartermaster, as usual
   onPick: (what: "files" | "folder" | "zip" | "images") => void;
@@ -202,19 +203,19 @@ export function AttachMenu({ S, view, setView, alone, anchor, repos, work, workL
 
         {view === "jira" && onJira && fly("Attach a Jira ticket", <>
             <div className="fly-head">Attach a Jira ticket <small>read when attached</small></div>
-            <JiraPicker connected={!!S?.jira?.connected} onPick={(i) => { onJira(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+            <JiraPicker connected={!!S?.jira?.connected} onPick={(i) => { onJira(i); onClose(); }} onConnect={() => { onConnectJira?.("jira"); onClose(); }} />
         </>, "fly-wide")}
 
         {view === "linear" && onLinear && fly("Attach a Linear issue", <>
             <div className="fly-head">Attach a Linear issue <small>read when attached</small></div>
-            <JiraPicker tracker="linear" connected={!!S?.linear?.connected} onPick={(i) => { onLinear(i); onClose(); }} onConnect={() => { onConnectJira?.(); onClose(); }} />
+            <JiraPicker tracker="linear" connected={!!S?.linear?.connected} onPick={(i) => { onLinear(i); onClose(); }} onConnect={() => { onConnectJira?.("linear"); onClose(); }} />
         </>, "fly-wide")}
 
         {view === "slack" && onSlack && fly("Attach a Slack thread", <>
             <div className="fly-head">Attach a Slack thread <small>read when the message is sent</small></div>
             <ZoneBoundary name="The Slack panel">
               <Suspense fallback={<Skeleton label="Opening…" className="menu-skeleton"><Bone w="85%" /><Bone w="70%" /></Skeleton>}>
-                <SlackPicker state={slack ?? null} onPick={(ref) => { onSlack(ref); onClose(); }} onLink={onSlackLink && ((ref) => { onSlackLink(ref); onClose(); })} onConnect={() => { onConnectJira?.(); onClose(); }} />
+                <SlackPicker state={slack ?? null} onPick={(ref) => { onSlack(ref); onClose(); }} onLink={onSlackLink && ((ref) => { onSlackLink(ref); onClose(); })} onConnect={() => { onConnectJira?.(slack?.server && serverTile(slack.server)); onClose(); }} />
               </Suspense>
             </ZoneBoundary>
         </>, "fly-wide fly-slack")}

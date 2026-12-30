@@ -60,7 +60,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 ## Your first ten minutes
 
 1. **Launch your first outpost.** `npm start` opens the star chart in your browser, and the desktop app opens on it. Pick the one outpost there and press **Launch**: its page opens on **Today**.
-2. **Ask for something that splits into parts.** In the message box, try: *"Scout how other agent harnesses handle memory, then have the Scribe write it up as a short doc."*
+2. **Ask for something that splits into parts.** In the message box, try: *"@quartermaster Scout how other agent harnesses handle memory, then have the Scribe write it up as a short doc."*
 3. **Read the plan.** The Quartermaster answers with numbered steps and who does each. Nothing starts until you choose **Approve and start**, **Approve, start later** or **Request changes**.
 4. **Watch it run.** Each crew member's work shows in the conversation as it happens. A shell command, or anything that would leave your machine, stops and asks you first.
 5. **Read the report.** The Quartermaster sums up what was done and where the files are. [`examples/agent-harness-memory.md`](examples/agent-harness-memory.md) is what that request produced on one run.
@@ -87,7 +87,7 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 
 | | |
 |---|---|
-| [How Outpost works](docs/how-it-works.md) | The crew and what each one does, what the page shows, the browser and its bug reports, and the parts underneath: runtimes, model selection, long runs, side questions, background processes, plans and worktrees, memory and rules, the code map, language servers and hooks, projects, scheduled jobs, connectors and MCP servers, what it does unasked |
+| [How Outpost works](docs/how-it-works.md) | The crew and what each one does, what the page shows, the browser and its bug reports, Slack threads, the Walkthrough, and the parts underneath: runtimes, model selection, long runs, side questions, background processes, plans and worktrees, memory and rules, the code map, language servers and hooks, projects, scheduled jobs, connectors and MCP servers, what it does unasked |
 | [Commands](docs/commands.md) | The one list of /commands for the terminal, the page and Slack, the ⌘K palette, and headless runs for scripts and CI |
 | [Safety](docs/safety.md) | What the crew can and can't touch, what asks first, and approvals from your phone |
 | [Configuration](docs/configuration.md) | Subscription or API key, other providers, Linux, the files in `camp/`, and every environment variable ([`.env.example`](.env.example)) |

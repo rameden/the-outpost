@@ -131,7 +131,7 @@ export function App({ store }: { store: FeedStore }) {
   const composer = useRef<ComposerHandle>(null);
   // Where the page is: Settings, the conversation or page in the middle, and the full-screen views (useNavigation.ts).
   const nav = useNavigation(composer);
-  const { settings, setSettings, openSettings, setSection, closeSettings, view, setView, orbit, setOrbit, toggleOrbit, closeOrbit, trail, setTrail, trailPick, toggleTrail, closeTrail, mapFull, setMapFull, mapOpen, toggleMap, standup, toggleStandup, closeStandup } = nav;
+  const { settings, settingsAt, setSettings, openSettings, setSection, closeSettings, view, setView, orbit, setOrbit, toggleOrbit, closeOrbit, trail, setTrail, trailPick, toggleTrail, closeTrail, mapFull, setMapFull, mapOpen, toggleMap, standup, toggleStandup, closeStandup } = nav;
   // The camp's records (memories, the wiki, the quest log…) come along while something that shows them is open.
   const [palette, setPalette] = useState<{ start: string } | null>(null); // the command palette (below)
   const [keysOpen, setKeysOpen] = useState(false); // the shortcut sheet (?)
@@ -546,7 +546,7 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       <Presence>{standup && (
         <OverlayBoundary name="Standup" onClose={closeStandup}>
-          <Standup S={S} onClose={closeStandup} onOpenConnectors={() => { closeStandup(); openSettings("connectors"); }} onRefreshCamp={refresh} />
+          <Standup S={S} onClose={closeStandup} onOpenConnectors={() => { closeStandup(); openSettings("connectors", "jira"); }} onRefreshCamp={refresh} />
         </OverlayBoundary>
       )}</Presence>
       {/* What opens over the page. One that can't be drawn leaves a small dialog to close, not a blank page. */}
@@ -558,7 +558,7 @@ export function App({ store }: { store: FeedStore }) {
       )}</Presence>
       <Presence>{settings && (
         <OverlayBoundary name="Settings" onClose={closeSettings}>
-          <Settings S={S} section={settings} setSection={setSection} refresh={refresh} onAttachLink={onAttachLink} onClose={closeSettings} onOpenActivity={openActivity}
+          <Settings S={S} section={settings} at={settingsAt} setSection={setSection} refresh={refresh} onAttachLink={onAttachLink} onClose={closeSettings} onOpenActivity={openActivity}
             onAddCrew={addCrew} onEditCrew={editCrew} />
         </OverlayBoundary>
       )}</Presence>

@@ -10,6 +10,7 @@ import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { forgetModelLists } from "../hooks/useModelList.ts";
 import { resetConnectorContext } from "../stores/connectorContext.store.ts";
 import { resetSlackState } from "../stores/slackmcp.store.ts";
+import { hear } from "../services/bus.service.ts";
 import { CHANNELS, HARBOUR, MESSAGES, PERMALINK, RAW, REPLY_LINK, THREAD } from "./SlackPicker.fixtures.ts";
 
 const asked: { url: string; body?: any }[] = [];
@@ -124,6 +125,19 @@ test("not signed in, and a project that takes nothing of Slack's: the link stays
   await waitFor(() => expect(held.box().textContent).toBe(PERMALINK));
   expect(held.container.querySelector('[role="alert"]')!.textContent).toMatch(/confidential and doesn't use slack/);
   expect(to("/api/slack/thread")).toHaveLength(0);
+});
+
+test("a Slack server that wants signing in to: the + menu's panel leads to that server's tile on Connectors", async () => {
+  status = { state: "signin", server: "slack", say: "Slack needs signing in to: press Sign in on its card in Settings → Connectors." };
+  const { openMenu } = setup();
+  await known();
+  openMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Slack thread/ }));
+  const said: unknown[] = [];
+  const off = hear((ask) => said.push(ask));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Connectors" }));
+  off();
+  expect(said).toContainEqual({ do: "command", name: "connectors", arg: "mcp:slack" });
 });
 
 test("with no Slack server the menu has no Slack row, and a Slack link is pasted like any other", async () => {

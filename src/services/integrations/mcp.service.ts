@@ -52,7 +52,7 @@
 //    with this machine's whole network: a fetch server, a browser or a bridge to a remote server
 //    reads the web from here like any other.) When careful, a remote one only when its entry says
 //    "confidentialOk": true (every careful project uses it) or the project's own settings switch it
-//    on (that project only: its "connectors", by name), and local ones as ever. A server left out
+//    on (that project only: its "connectors", by name and the host it's reached at), and local ones as ever. A server left out
 //    is left out quietly (serversFor).
 //  - A run a trigger started with nobody watching isn't given one that's known to read GitHub
 //    (readsGitHub), where anyone can write (webaccess.service.ts), nor Slack's (readsSlack), where
@@ -265,8 +265,14 @@ export function allowedIn(cfg: Pick<ServerConfig, "confidentialOk" | "noWeb"> & 
   if (setting === undefined) return true;
   return setting === "off" ? local && cfg.noWeb === true : local || cfg.confidentialOk === true || here;
 }
-// The remote servers a project's own settings switch on, by name (webaccess.service.ts trustedIn).
-export type Trusted = readonly string[];
+// The remote servers a project's own settings switch on: each one's name, and the host it was reached
+// at when you switched it on (webaccess.service.ts trustedIn). It counts while the entry with that
+// name is still reached there; one that's reached somewhere else is switched on again, by you.
+export type Trusted = Readonly<Record<string, string>>;
+const switchedOn = (trusted: Trusted, name: string, cfg: ServerConfig): boolean => {
+  const host = hostOf(cfg);
+  return !!host && Object.hasOwn(trusted, name) && trusted[name] === host;
+};
 // Whether a server is known to read GitHub: it's reached there, or its name, its command or what
 // it's started with says GitHub. (A folder named GitHub on the way to its script says nothing.)
 // Another that can fetch any page can't be told from one that can't: docs/safety.md says so.
@@ -298,17 +304,17 @@ export const slackServer = (): string | undefined => Object.entries(loadConfig()
 // where what it says comes from (as connectorData names it) and who of the crew is given it.
 // Undefined when there's no such entry, or the project doesn't use it: then nothing of Slack's
 // goes into a message there, from the crew's tools or from the page (slackattach.service.ts).
-export function slackGiven(web: WebSetting, trusted: Trusted = []): { server: string; from: string; agents: string[] } | undefined {
+export function slackGiven(web: WebSetting, trusted: Trusted = {}): { server: string; from: string; agents: string[] } | undefined {
   const server = slackServer(), cfg = server ? loadConfig()[server] : undefined;
-  if (!server || !cfg || !allowedIn(cfg, web, trusted.includes(server))) return undefined;
+  if (!server || !cfg || !allowedIn(cfg, web, switchedOn(trusted, server, cfg))) return undefined;
   return { server, from: hostOf(cfg) ?? server, agents: Array.isArray(cfg.agents) ? cfg.agents.filter((a): a is string => typeof a === "string") : [] };
 }
 // The servers a crew member is given (camp/mcp.json's "agents") that are used in a project with
 // this web setting and these servers switched on, by a run that may read GitHub or one that may
 // not (gitHubShut: a trigger's, with nobody watching, which isn't given Slack's either). Every
 // list of a crew member's servers comes from here.
-function serversFor(agentId: string, web: WebSetting, gitHubShut = false, trusted: Trusted = []): [string, ServerConfig][] {
-  return Object.entries(loadConfig()).filter(([name, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId) && allowedIn(cfg, web, trusted.includes(name)) && !(gitHubShut && (readsGitHub(name, cfg) || readsSlack(cfg))));
+function serversFor(agentId: string, web: WebSetting, gitHubShut = false, trusted: Trusted = {}): [string, ServerConfig][] {
+  return Object.entries(loadConfig()).filter(([name, cfg]) => Array.isArray(cfg.agents) && cfg.agents.includes(agentId) && allowedIn(cfg, web, switchedOn(trusted, name, cfg)) && !(gitHubShut && (readsGitHub(name, cfg) || readsSlack(cfg))));
 }
 // The remote servers somebody is given, for a project's settings, where each has its switch:
 // where it's reached, and whether its entry already lets every careful project use it. Read from
@@ -321,7 +327,7 @@ export const remoteServers = (): RemoteServer[] =>
 // See the rules at the top: your "readTools", then the server's own annotations, then the name.
 // The connectors (camp/mcp.json) a crew member is given, by server name. Read from the config
 // alone, so asking connects to nothing.
-export const connectorsFor = (agentId: string, web?: WebSetting, gitHubShut = false, trusted: Trusted = []): string[] => serversFor(agentId, web, gitHubShut, trusted).map(([server]) => server);
+export const connectorsFor = (agentId: string, web?: WebSetting, gitHubShut = false, trusted: Trusted = {}): string[] => serversFor(agentId, web, gitHubShut, trusted).map(([server]) => server);
 
 // What was wrong with a connector when it was last tried, for the Quartermaster's list of who has
 // what: undefined when it's connected, or nothing is known. Asking connects to nothing.
@@ -335,7 +341,7 @@ export function connectorTrouble(name: string): string | undefined {
 // comes from (as connectorData names it), whether it's reached over the network, and its client,
 // connected only when asked for.
 export type GivenServer = { server: string; from: string; remote: boolean; client: () => Promise<Client> };
-export const serversGiven = (agentId: string, web?: WebSetting, trusted: Trusted = []): GivenServer[] =>
+export const serversGiven = (agentId: string, web?: WebSetting, trusted: Trusted = {}): GivenServer[] =>
   serversFor(agentId, web, false, trusted)
     .map(([server, cfg]) => ({ server, from: hostOf(cfg) ?? server, remote: isRemote(cfg), client: async () => {
       const p = getConnection(server, cfg);
@@ -986,7 +992,7 @@ export async function mcpToolsFor(agentId: string, web?: WebSetting, o: { signal
         },
         run: async (input, ctx) => {
           // (The project's web access, or its switch for this server, may have changed since the run began.)
-          if (inRun() && !allowedIn(cfg, webAccess(), trustedHere().includes(server))) return refuse(ctx, `Not run: this project's settings were changed since this run began, and ${server} isn't used in it as it's set now.`);
+          if (inRun() && !allowedIn(cfg, webAccess(), switchedOn(trustedHere(), server, cfg))) return refuse(ctx, `Not run: this project's settings were changed since this run began, and ${server} isn't used in it as it's set now.`);
           if (write) {
             if (campMode.unattended) return refuse(ctx, `Not run: ${t.name} makes changes, and nobody is here to approve it.`);
             // (A message a crew member would post to Slack is shown as where it goes and what it says.)

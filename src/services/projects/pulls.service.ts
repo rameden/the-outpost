@@ -20,6 +20,7 @@ import { findLink, loadLinks } from "./links.service.js";
 import { OUTPOST } from "../../config/outpost.js";
 import { askGit, checked, fail, tryGit } from "./repos.service.js";
 import { isGitCut } from "../../utils/gitrun.js";
+import { numstat } from "../../utils/numstat.js";
 import { prWatchOn } from "../outposts/settings.service.js";
 import type { askSmall } from "../../providers/small.provider.js";
 import { allTurns, shortened, type Turn } from "../../stores/threads.store.js";
@@ -86,18 +87,8 @@ export async function draftCommit(w: Where, opts: { expedition?: string } = {}):
   return { message: clip(commitStart(subject, key).replace(/\s+/g, " ").trim(), 72) };
 }
 
-// What `git diff --numstat -z` says of each file. A renamed one has no name on its line: the old and
-// the new one follow it.
-export function numstat(out: string) {
-  const fields = out.split("\0"), stats: { path: string; added: number; removed: number; binary: boolean }[] = [];
-  for (let i = 0; i < fields.length; i++) {
-    const m = fields[i].match(/^(\d+|-)\t(\d+|-)\t(.*)$/s);
-    if (!m) continue;
-    const path = m[3] || `${fields[++i]} => ${fields[++i]}`;
-    stats.push({ path, added: Number(m[1]) || 0, removed: Number(m[2]) || 0, binary: m[1] === "-" });
-  }
-  return stats;
-}
+// The files a draft lists, from `git diff --numstat -z`: a renamed one by both its names.
+export const draftCounts = (out: string) => numstat(out).map(({ was, path, ...lines }) => ({ path: was === undefined ? path : `${was} => ${path}`, ...lines }));
 
 // Where the branch left the remote's default branch, as this checkout last fetched it: what a pull
 // request of it holds is everything since. Never the commit the run started from when this can be
@@ -129,7 +120,7 @@ export async function draftPullRequest(w: Where, opts: { expedition?: string; ba
 
   const base = (await forkPoint(dir)) || opts.base || hit?.workspaces?.[w.link]?.base || "";
   const range = base ? `${base}..HEAD` : "HEAD~1..HEAD";
-  const stats = numstat(await askGit(dir, ["diff", "--numstat", "-z", range]));
+  const stats = draftCounts(await askGit(dir, ["diff", "--numstat", "-z", range]));
   const commits = (await askGit(dir, ["log", "--format=%s", "--reverse", range])).split("\n").filter(Boolean);
 
   const titled = hit ? history().conversations.find((c) => c.id === hit.thread)?.title : undefined;

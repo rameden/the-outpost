@@ -41,7 +41,9 @@ export const GENERAL = "general";
 export type ProjectSettings = {
   workIn?: "worktree";                 // start each new conversation in its own worktree and branch of the project's repos
   web?: "careful" | "off";             // careful: keep the project's names and code out of searches. off: no web tools at all
-  connectors?: string[];               // careful only: the remote MCP servers (camp/mcp.json, by name) used here all the same (mcp.service.ts allowedIn)
+  // careful only: the remote MCP servers used here all the same, each by its name in camp/mcp.json with
+  // the host it was reached at when you switched it on (mcp.service.ts allowedIn, switchedOn)
+  connectors?: Record<string, string>;
   budgetUsd?: number;                  // per-expedition budget, instead of the camp's
   approval?: "ask" | "safe" | "sandbox" | "god"; // how shell commands are approved here (see settings.service.ts)
   review?: "on" | "off";               // have changes reviewed before the Quartermaster reports, here, whatever the camp's setting
@@ -64,7 +66,7 @@ export type Category = { id: string; name: string };
 export type ProjectDetails = { name?: unknown; description?: unknown; links?: unknown; link?: unknown; pins?: unknown; pinned?: unknown; settings?: unknown };
 const MAX_DESCRIPTION = 4000;
 const MAX_PINS = 12;
-const MAX_CONNECTORS = 50, MAX_CONNECTOR_NAME = 100;
+const MAX_CONNECTORS = 50, MAX_CONNECTOR_NAME = 100, MAX_CONNECTOR_HOST = 260;
 type Meta = { title?: string; project?: string; category?: string; removed?: boolean; titled?: boolean; movedTo?: string; via?: string; done?: string | false; doneBy?: DoneBy; slack?: SlackLinked[]; walks?: Walked[] }; // walks: the walkthroughs asked for in it, each a folder's branch and the run its card sits under; titled: you (or the camp) named it; movedTo: the outpost it was moved to (handover.service.ts); via: the chat app it came from; done: when it was marked done (false: you took the mark off, so its ticket closing doesn't put it back); doneBy: who marked it; slack: its linked Slack threads (an empty list: looked for once, or all unlinked)
 type Saved = { projects: Project[]; seenLinks: string[]; meta: Record<string, Meta>; defaultProject?: string }; // defaultProject: where a chat from Today starts, unless you pick another
 // (heldFor: the confidential projects you've deleted, by id. What was learned in one stays in the notes kept
@@ -140,6 +142,11 @@ function load(): Saved {
   }).map((p) => {
     const web = webSetting(p.settings?.web);
     return web === p.settings?.web ? p : { ...p, settings: { ...p.settings, web } };
+  }).map((p) => {
+    // (The connectors a project switches on were a list of names until 12/30/2026: see cleanSettings.)
+    if (!Array.isArray(p.settings?.connectors)) return p;
+    const { connectors: _, ...settings } = p.settings!;
+    return { ...p, settings };
   });
   if (!projects.some((p) => p.id === GENERAL)) projects.unshift({ id: GENERAL, name: "General" });
   const saved: Saved = { projects, seenLinks: Array.isArray(s.seenLinks) ? s.seenLinks : [], meta: s.meta && typeof s.meta === "object" ? s.meta : {},
@@ -402,6 +409,12 @@ function cleanLinks(links: unknown, link?: unknown): string[] {
 const cleanPins = (pins: unknown) =>
   [...new Set((Array.isArray(pins) ? pins : String(pins ?? "").split("\n")).map((p) => String(p).trim()).filter(Boolean))].slice(0, MAX_PINS);
 
+// The remote connectors a project's settings switch on, as [name, host]: only what has that shape. (The
+// file can be edited by hand.)
+export const connectorHosts = (raw: unknown): [string, string][] =>
+  !raw || typeof raw !== "object" || Array.isArray(raw) ? [] : Object.entries(raw).filter((e): e is [string, string] =>
+    !!e[0] && e[0].length <= MAX_CONNECTOR_NAME && typeof e[1] === "string" && !!e[1] && e[1].length <= MAX_CONNECTOR_HOST);
+
 export function cleanSettings(raw: unknown): ProjectSettings | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, any>;
@@ -410,8 +423,12 @@ export function cleanSettings(raw: unknown): ProjectSettings | undefined {
   const web = webSetting(r.web);
   if (web) out.web = web;
   // Kept only while the project is careful: with the web on it has every connector, with it off none.
-  const connectors = web === "careful" && Array.isArray(r.connectors) ? [...new Set(r.connectors.filter((n: unknown): n is string => typeof n === "string" && !!n && n.length <= MAX_CONNECTOR_NAME))].slice(0, MAX_CONNECTORS) : [];
-  if (connectors.length) out.connectors = connectors as string[];
+  // (A list of names alone, as this was kept until 12/30/2026, doesn't say where each was reached, so it
+  // switches none on.)
+  if (web === "careful") {
+    const connectors = connectorHosts(r.connectors).slice(0, MAX_CONNECTORS);
+    if (connectors.length) out.connectors = Object.fromEntries(connectors);
+  }
   const budget = Number(r.budgetUsd);
   if (r.budgetUsd !== "" && r.budgetUsd != null && Number.isFinite(budget) && budget > 0) out.budgetUsd = Math.round(budget * 100) / 100;
   if (r.approval === "ask" || r.approval === "safe" || r.approval === "sandbox" || r.approval === "god") out.approval = r.approval;

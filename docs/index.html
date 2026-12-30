@@ -349,7 +349,7 @@
 <div class="promises">
 <article class="promise">
 <h3>Your secrets stay put</h3>
-<p>The <span data-w="crew">crew</span>'s file tools never read a file named like a secret, such as <code>.env</code> or a private key. Model keys are kept out of every command's environment unless you let one through.</p>
+<p>The <span data-w="crew">crew</span>'s file tools never read a file named like a secret, such as <code>.env</code> or a private key. Model keys and sign-ins stay out of every command's environment, except your chosen GitHub account and any you let through.</p>
 <ul><li>A credential is taken out of every memory write</li><li>Your browser tabs are named to the <span data-w="crew">crew</span> by site only</li></ul>
 <a class="more" href="https://github.com/rameden/the-outpost/blob/main/docs/safety.md">Files, credentials and the sandbox</a>
 </article>
@@ -408,7 +408,7 @@
 </div>
 </div>
 <div class="get">
-<ul class="needs"><li>Node 22 or 24, with npm</li><li>Claude Pro or Max through Claude Code, or an API key</li><li>macOS, with an app for your Dock. Linux as an always-on host</li></ul>
+<ul class="needs"><li>Node 22.22.2+ or 24.15+, with npm</li><li>Claude Pro or Max through Claude Code, or an API key</li><li>macOS, with an app for your Dock. Linux as an always-on host</li></ul>
 <div class="term"><ol>
 <li><code>git clone https://github.com/rameden/the-outpost.git &amp;&amp; cd the-outpost</code></li>
 <li><code>npm install -g @anthropic-ai/claude-code</code><span>Once, if <code>claude</code> isn't installed. Skip it on an API key.</span></li>

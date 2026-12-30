@@ -127,7 +127,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     bad: (arg) => void rate("down", arg),
     layout: () => setLayoutEditor({}),
     settings: (arg) => { const s = arg.trim().toLowerCase(); openSettings(isSettingsSection(s) ? s : undefined); },
-    connectors: () => openSettings("connectors"),
+    connectors: (arg) => openSettings("connectors", arg.trim()), // (with a tile's id, from a way in that means one: that tile is open)
     folders: () => openSettings("folders"),
     tickets: () => { setSettings(null); setView({ kind: "tickets" }); },
     slack: () => { setSettings(null); setView({ kind: "slack" }); },

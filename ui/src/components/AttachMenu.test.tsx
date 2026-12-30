@@ -113,6 +113,18 @@ test("no linked repositories, no branch row", () => {
   expect(screen.queryByRole("menuitem", { name: /Branch/ })).toBeNull();
 });
 
+test("a tracker's panel, while it isn't linked, leads to its own tile on Connectors", () => {
+  const noop = () => {}, onConnectJira = vi.fn();
+  const menu = (view: MenuView) => <AttachMenu anchor={document.body} S={S} view={view} setView={noop} repos={[]} work={{}} workLocked={false} onWork={noop} onClose={noop} onTalkTo={noop} onPick={noop} onPaste={noop}
+    onUrl={noop} onJira={noop} onLinear={noop} onConnectJira={onConnectJira} />;
+  const { rerender } = render(menu("jira"));
+  fireEvent.click(screen.getByRole("button", { name: "Link Jira in Settings" }));
+  expect(onConnectJira).toHaveBeenLastCalledWith("jira");
+  rerender(menu("linear"));
+  fireEvent.click(screen.getByRole("button", { name: "Link Linear in Settings" }));
+  expect(onConnectJira).toHaveBeenLastCalledWith("linear");
+});
+
 test("a tracker has a row only while it's linked", () => {
   const noop = () => {};
   const menu = (state: CampState) => <AttachMenu anchor={document.body} S={state} view="main" setView={noop} repos={[]} work={{}} workLocked={false} onWork={noop} onClose={noop} onTalkTo={noop} onPick={noop} onPaste={noop}

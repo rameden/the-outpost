@@ -751,7 +751,14 @@ test("the Promo page opens on its film: framed from beside it, said in words for
   // The line, the sentence and the two ways on are the page's own words, there without the script.
   assert.equal(act.querySelector("h1")!.textContent, "Your outpost. Your crew. Your call.");
   assert.deepEqual([...act.querySelectorAll<HTMLAnchorElement>(".acts a")].map((a) => [a.textContent, a.getAttribute("href")]), [["Get Outpost, free", "#get"], ["Take the Tour", PAGES.tour]]);
-  // The way past the film lands on the next section, and the foot has the film's own page.
+  // The act is as tall as the scroll that plays the film only once the film's captions are in the
+  // page, which film.ts writes when the film says it's ready: a film that never loads leaves one
+  // screen to scroll past, as the page without its script does, and so does less motion asked for.
+  const sheet = /<style>([^]*?)<\/style>/.exec(site.promo.html)![1];
+  assert.match(sheet, /html\.js \.film:has\(\.cap\)\{height:1000vh\}/);
+  assert.match(sheet, /@media ?\(prefers-reduced-motion: ?reduce\)\{html\.js \.film:has\(\.cap\)\{height:auto\}/);
+  assert.doesNotMatch(sheet, /\.film\{[^}]*height:1000vh/, "and never for the section alone");
+  assert.equal(act.querySelectorAll(".cap").length, 0, "the built page has no captions in it");
   const skip = act.querySelector<HTMLAnchorElement>("a.skip")!;
   assert.equal(skip.textContent, "Skip the film");
   assert.equal(doc.querySelector(skip.getAttribute("href")!), act.nextElementSibling);
@@ -792,6 +799,8 @@ test("the Promo page is whole: four beats, three reasons, a head a shared link u
   assert.match(doc.querySelector("#beats h2")!.textContent!, /Four beats/, "and the heading counts them");
   assert.deepEqual(text("#why h3"), ["It keeps going while you're away.", "It remembers.", "It's still your call."]);
   assert.equal(doc.querySelectorAll("#why .ticks li").length, 4);
+  // The first ask it suggests is addressed to the Quartermaster: outside a project a message with no @ is a plain chat with a model, with no plan and no crew (send.service.ts).
+  assert.match(site.promo.html, /<p class="caption">First ask: @quartermaster research /);
   assert.equal(site.promo.measure.parts.every((p) => !p.stub), true);
   assert.doesNotMatch(site.promo.html, /class="[^"]*\b(?:stub|todo)\b/);
   // The head: what a search result and a link's preview show, with the card that's kept in docs/.
@@ -813,6 +822,12 @@ test("the install steps are written once and both pages show them", () => {
     assert.deepEqual(steps, CONTENT.install.steps.map((s) => s.run));
   }
   assert.match(textOf(site.promo.html), /Five commands to your first outpost\./, "and the heading counts them");
+  // The Node they ask for is the one package.json asks for: the lowest release it takes on 22 and on 24, named whole.
+  const engines: string = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).engines.node;
+  const lowest = [...engines.matchAll(/\^(\d+\.\d+)\.(\d+)/g)].map((m) => (m[2] === "0" ? m[1] : `${m[1]}.${m[2]}`));
+  assert.deepEqual(lowest, ["22.22.2", "24.15"]);
+  assert.equal(CONTENT.install.needs[0], `Node ${lowest.map((v) => `${v}+`).join(" or ")}, with npm`);
+  for (const page of [site.tour.html, site.promo.html]) assert.ok(page.includes(`<li>${CONTENT.install.needs[0]}</li>`));
 });
 
 test("the README says what the pages say: the same install steps, the same crew, and links that land", () => {
@@ -861,6 +876,10 @@ test("the Tour is whole: nine chapters written, the constellation closing chapte
     assert.match(p.querySelector("a.more")!.getAttribute("href")!, /\/docs\/safety\.md(#[a-z0-9-]+)?$/);
   }
   assert.equal(CONTENT.tour.chapters[7].promises!.length, BUDGET.tour.promises);
+  // What the first promise says of a command's environment is what docs/safety.md says: an approved command works as the GitHub account the outpost chose, so neither page says that no command is given a sign-in or a variable named like a secret.
+  assert.match(readFileSync(join(ROOT, "docs/safety.md"), "utf8"), /The GitHub account the outpost chose is the one thing given besides, to a command outside the sandbox/);
+  assert.match(promises[0].querySelector("p")!.textContent!, /Model keys and sign-ins stay out of every command's environment, except your chosen GitHub account and any you let through\.$/);
+  assert.doesNotMatch(textOf(site.promo.html), /no command gets/);
   const more = async (change: (c: Content) => void) => { const c = structuredClone(CONTENT); change(c); return (await build(c)).tour.problems.join("\n"); };
   const long = Array.from({ length: BUDGET.tour.promiseWords + 1 }, () => "word").join(" ");
   assert.match(await more((c) => { c.tour.chapters[7].promises![0].text = long; }), /The promise "Your secrets stay put" \(your-call\) is \d+ words, over its budget of 70\./);

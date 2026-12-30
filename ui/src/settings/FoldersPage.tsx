@@ -6,7 +6,9 @@
 //
 // How it stands is what its last catch-up came to (the link's caughtUp, in the page's state), not a
 // look at the remote: how far behind it is now isn't known until it's fetched. So a result more than
-// a day and a half old is shown by its date, not as "Up to date". Every folder each night, or all of
+// a day and a half old is shown by its date, not as "Up to date". Nor is it "Up to date" when the branch
+// it was on then was compared with nothing (no remote, no branch, a branch that follows none, or the folder is Outpost's own checkout), or when
+// the folder is on another branch now: the tile says that instead. Every folder each night, or all of
 // them now, is Settings → Automatic work.
 
 import { useState } from "react";
@@ -16,6 +18,7 @@ import { Icon } from "../components/bits.tsx";
 import { Banner, Button, Input, LinkButton, ProviderCard, ProviderTiles, type ProviderTileItem, SettingsActions, SettingsNote, SettingsSub, Toggle } from "../parts/parts.tsx";
 import type { CampState, Link, PickResult, RepoInfo } from "../types/camp.ts";
 import { ask } from "../components/Confirm.tsx";
+import type { Standing } from "../components/linked.ts";
 import { complain } from "../components/StatusLine.tsx";
 import { LinkCommands, LinkHooks } from "../panels/Connectors.tsx";
 import { useRepos } from "../hooks/useRepos.ts";
@@ -78,24 +81,32 @@ function LinkFolder({ S, refresh }: { S: CampState; refresh: () => void }) {
 }
 
 // What a folder's tile says. repo: its repository, undefined for a folder that isn't one; unread: git
-// hasn't answered about it yet; catching: it's being caught up now.
+// hasn't answered about it yet; why: git was asked and gave no answer about this one, and this is its
+// reason; catching: it's being caught up now. Hooks of the repository's own that changed since you trusted
+// them are off until you look, so the tile says that ahead of anything but a failure.
 const FRESH = 36 * 3_600_000; // a nightly catch-up's result still stands the next day
-type Standing = Pick<ProviderTileItem, "status" | "ok" | "tone">;
-export function standing(l: Link, repo: RepoInfo | undefined, o: { unread?: boolean; catching?: boolean; now?: number } = {}): Standing {
+const UNCOMPARED = { remote: "No remote", detached: "On no branch", upstream: "Follows no branch", own: "Updated by Outpost" } as const;
+// The branch a catch-up found the folder on, "" for none, isn't the one it's on now.
+const switched = (c: NonNullable<Link["caughtUp"]>, repo: RepoInfo) => c.branch !== (repo.branch === "(detached)" ? "" : repo.branch);
+export function standing(l: Link, repo: RepoInfo | undefined, o: { unread?: boolean; why?: string; catching?: boolean; now?: number } = {}): Standing {
   if (o.catching) return { status: "Catching up…", tone: "live" };
-  if (!repo) return { status: o.unread ? "Reading…" : "Not a repository" };
+  if (!repo && o.unread && o.why) return { status: "Couldn't read", tone: "bad" };
   const c = l.caughtUp;
+  if (repo && c && !c.ok) return { status: "Couldn't catch up", tone: "bad" };
+  if (l.repoHooks?.state === "changed" || l.claudeHooks?.state === "changed") return { status: "Hooks changed", tone: "live" };
+  if (!repo) return { status: o.unread ? "Reading…" : "Not a repository" };
   if (!c) return { status: "Not caught up yet" };
-  if (!c.ok) return { status: "Couldn't catch up", tone: "bad" };
   if (c.left) return { status: "Left as it is", tone: "live" };
+  if (switched(c, repo)) return { status: "Branch switched" };
+  if (c.uncompared && !c.moved) return { status: UNCOMPARED[c.uncompared] };
   if ((o.now ?? Date.now()) - Date.parse(c.at) > FRESH) return { status: `Caught up ${shortDate(c.at)}` };
   return { status: c.moved ? `Moved ${c.moved} ${plural(c.moved, "commit")}` : "Up to date", ok: true };
 }
 
 // One folder's panel. catching, onCatchUp: kept by the page, so the tile says it too and it's still
 // said after another tile was opened meanwhile.
-function Folder({ l, repo, unread, catching, onCatchUp, onAttach, onUnlink, refresh }: {
-  l: Link; repo?: RepoInfo; unread: boolean; catching: boolean; onCatchUp: () => void; onAttach: () => void; onUnlink: () => void; refresh: () => void;
+function Folder({ l, repo, unread, why, catching, onCatchUp, onAttach, onUnlink, refresh }: {
+  l: Link; repo?: RepoInfo; unread: boolean; why?: string; catching: boolean; onCatchUp: () => void; onAttach: () => void; onUnlink: () => void; refresh: () => void;
 }) {
   const c = l.caughtUp;
   return (
@@ -104,9 +115,10 @@ function Folder({ l, repo, unread, catching, onCatchUp, onAttach, onUnlink, refr
       {repo ? <>
         <p className="pc-setnote"><Icon name="branch" /> {repo.branch ? <>On <b>{repo.branch}</b></> : "On no branch (a commit checked out by itself)"}</p>
         {!c ? <SettingsNote>Not caught up with its remote from here yet.</SettingsNote>
-          : c.ok ? <SettingsNote>Last caught up {when(c.at)}{c.by === "night" ? ", by the clock" : ""}: {c.said.join(" ")}</SettingsNote>
+          : c.ok ? <SettingsNote>Last caught up {when(c.at)}{c.by === "night" ? ", by the clock" : ""}{switched(c, repo) ? `, when it was on ${c.branch || "no branch"}` : ""}: {c.said.join(" ")}</SettingsNote>
           : <Banner tone="bad" live={false} title={`Couldn't catch up ${when(c.at)}${c.by === "night" ? ", by the clock" : ""}.`}>{c.said.join(" ")}</Banner>}
-      </> : <SettingsNote>{unread ? "Git hasn't said yet whether this is a repository." : "Not a git repository of its own, so there's nothing to catch up."}</SettingsNote>}
+      </> : unread && why ? <Banner tone="bad" live={false} title="Git gave no answer about this folder, so whether it's a repository isn't known. It's asked again by itself.">{why}</Banner>
+        : <SettingsNote>{unread ? "Git hasn't said yet whether this is a repository." : "Not a git repository of its own, so there's nothing to catch up."}</SettingsNote>}
       <SettingsActions>
         {repo && <Button small variant="primary" disabled={catching} title={`Fetch what links/${l.name}'s remote has, then fast-forward the branch it's on and main. Never merges.`} onClick={onCatchUp}>{catching ? "Catching up…" : "Catch up"}</Button>}
         <Button small onClick={onAttach}>Attach</Button>
@@ -121,7 +133,7 @@ function Folder({ l, repo, unread, catching, onCatchUp, onAttach, onUnlink, refr
 
 export function FoldersPage({ S, refresh, onAttachLink, onOpenAutomatic }: { S: CampState; refresh: () => void; onAttachLink: (link: Link) => void; onOpenAutomatic?: () => void }) {
   const links = S.links ?? [];
-  const { repos, unread } = useRepos(links);
+  const { repos, unread, why } = useRepos(links);
   const [open, setOpen] = useState("");
   const [catching, setCatching] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -145,9 +157,9 @@ export function FoldersPage({ S, refresh, onAttachLink, onOpenAutomatic }: { S: 
   const tiles = links.map((l): ProviderTileItem => {
     const repo = repos.find((r) => r.link === l.name), busy = catching.includes(l.name);
     return {
-      id: l.name, name: l.name, ...standing(l, repo, { unread: unread(l.name), catching: busy }),
+      id: l.name, name: l.name, ...standing(l, repo, { unread: unread(l.name), why: why(l.name), catching: busy }),
       // (Keyed by the folder: the panel of the next tile opened is a new one, so what was typed in the last and not saved stays behind.)
-      panel: <Folder key={l.name} l={l} repo={repo} unread={unread(l.name)} catching={busy} onCatchUp={() => void catchUp(l)} onAttach={() => onAttachLink(l)} onUnlink={() => void unlink(l)} refresh={refresh} />,
+      panel: <Folder key={l.name} l={l} repo={repo} unread={unread(l.name)} why={why(l.name)} catching={busy} onCatchUp={() => void catchUp(l)} onAttach={() => onAttachLink(l)} onUnlink={() => void unlink(l)} refresh={refresh} />,
     };
   });
   return (

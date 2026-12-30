@@ -21,6 +21,7 @@ import { complain } from "../components/StatusLine.tsx";
 import { ToolChangesDialog } from "./ToolChanges.tsx";
 
 import { w, a as an } from "../utils/words.ts";
+import { serverTile } from "../settings/sections.ts";
 import type { Panel } from "./types.ts";
 
 // Commands the camp runs by itself in a linked folder: checks after a quest changes files there,
@@ -225,16 +226,23 @@ export function RepoHooksTrust({ link, repo, from, refresh, open }: { link: Link
 }
 
 // What an MCP server's tile says. One that's connected and has tools held back is one to look at, so it says that.
+// So is one with tools left out (what they'd put in a prompt is too long), or whose lists weren't read to their
+// end: the crew works without something it has, which its card says in full.
 type Server = CampState["connectors"][number];
 export function serverStanding(c: Server): Standing {
   if (c.state === "error") return { status: "Error", tone: "bad" };
   if (c.state === "signin") return { status: "Sign in needed", tone: "live" };
   if (c.changes?.length) return { status: "Tools changed", tone: "live" };
+  if (c.state === "connected" && c.refused?.length) return { status: "Tools left out", tone: "live" };
+  if (c.state === "connected" && c.cut?.length) return { status: "Not all read", tone: "live" };
   return c.state === "connected" ? { status: "Connected", ok: true } : { status: "Not started" };
 }
 
-export function Connectors({ S, refresh }: Panel) {
-  const [open, setOpen] = useState("");
+// at: the tile a way in means (Jira's from Standup, Slack's server from the Slack view), which is open on
+// arrival, and opens if another is asked for while the page is up. One that isn't here opens nothing.
+export function Connectors({ S, refresh, at = "" }: Panel & { at?: string }) {
+  const [open, setOpen] = useState(at);
+  useEffect(() => { if (at) setOpen(at); }, [at]);
   const [reconnecting, setReconnecting] = useState<string | null>(null);
   // Start an MCP server again, with its entry in camp/mcp.json as it is now. What it says (connected,
   // or the error) comes back in the next refresh.
@@ -261,8 +269,8 @@ export function Connectors({ S, refresh }: Panel) {
   // A server's changed tools, looked at (and on this machine, accepted) in a dialog of their own.
   const [reviewing, setReviewing] = useState<string | null>(null);
   const here = S.here !== false;
-  // The confidential projects that switch a remote server on in their own settings, by name.
-  const usedIn = (server: string) => (S.history?.projects ?? []).filter((p) => p.settings?.web === "careful" && p.settings.connectors?.includes(server)).map((p) => p.name);
+  // The confidential projects that switch a remote server on in their own settings, by name: as it's reached now.
+  const usedIn = (c: { name: string; host?: string }) => (S.history?.projects ?? []).filter((p) => p.settings?.web === "careful" && !!c.host && p.settings.connectors?.[c.name] === c.host).map((p) => p.name);
   async function signOut(name: string) {
     setSigning(name);
     try { await api("/api/mcp/signout", { name }); refresh(); } catch (e) { complain(errorText(e)); }
@@ -283,7 +291,7 @@ export function Connectors({ S, refresh }: Panel) {
     const wantsSignIn = c.state === "signin";
     const agents = c.agents.map((a) => S.characters.find((x) => x.id === a)).filter((x) => !!x).map((x) => x.name).join(", ") || "nobody yet";
     return {
-      id: `mcp:${c.name}`, name: c.name, ...serverStanding(c),
+      id: serverTile(c.name), name: c.name, ...serverStanding(c),
       panel: (
         <ProviderCard name={c.name} {...serverStanding(c)} note={c.description}>
           <div className="conn-body">
@@ -292,7 +300,7 @@ export function Connectors({ S, refresh }: Panel) {
             <div className="meta">For: {agents} · {c.allowWrite ? "can make changes (asks first)" : "read-only"}</div>
             {remote && <div className="meta">{c.confidentialOk
               ? <>Used in every confidential project whose web access is “On, confidential” (<code>"confidentialOk": true</code> in its entry), not in ones with the web off.</>
-              : <>Left out of confidential projects: what the {w("crew")} sends it leaves this machine. {usedIn(c.name).length ? <>Switched on in {usedIn(c.name).join(", ")}. </> : ""}A project whose web access is “On, confidential” has a switch for it in its settings, under Defaults for this project.</>}</div>}
+              : <>Left out of confidential projects: what the {w("crew")} sends it leaves this machine. {usedIn(c).length ? <>Switched on in {usedIn(c).join(", ")}. </> : ""}A project whose web access is “On, confidential” has a switch for it in its settings, under Defaults for this project.</>}</div>}
             {c.notForTriggers && <div className="meta">Not given to a run a trigger started with nobody watching: {c.notForTriggers === "Slack" ? "anyone in the workspace can write in Slack" : "anyone can write on GitHub"}.</div>}
             {!remote && <div className="meta">{c.noWeb
               ? <>Used in projects with the web off too: its entry says it doesn't use the web (<code>"noWeb": true</code>).</>

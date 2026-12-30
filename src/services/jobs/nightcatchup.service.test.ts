@@ -2,7 +2,7 @@
 // kept of the last one. The clock and the catch-up itself are handed in; the time is this machine's own.
 import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
@@ -105,6 +105,13 @@ test("each folder's own last catch-up is kept, whichever kind it was in, for the
   assert.equal(last(app)!.at, all.at, "and the other's is as it was");
 
   assert.equal(last({ name: "app", path: "/code/elsewhere" }), undefined, "a folder linked again somewhere else hasn't the old one's");
+  // Why its branch was compared with nothing is kept with it; a record kept before that was, or one that says something else there, has none.
+  await C.catchUpNow("you", "api", async () => [folder({ link: "api", uncompared: "remote", said: ["It has no remote, so there's nothing to catch it up from."] })], at(21, 9, 30));
+  assert.equal(C.lastCaughtUp()(api)!.uncompared, "remote");
+  assert.ok(!("uncompared" in C.lastCaughtUp()(app)!), "one that was compared says nothing of it");
+  const kept = JSON.parse(readFileSync("camp/night/catch-up-folders.json", "utf8"));
+  writeFileSync("camp/night/catch-up-folders.json", JSON.stringify({ ...kept, api: { ...kept.api, uncompared: "something else" } }));
+  assert.ok(!("uncompared" in C.lastCaughtUp()(api)!));
   linked(api); // app is unlinked: the next catch-up drops it
   await C.catchUpNow("you", "api", async () => [folder({ link: "api" })], at(21, 10));
   assert.equal(C.lastCaughtUp()(app), undefined);
