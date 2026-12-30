@@ -1,8 +1,8 @@
-// The page itself, its files and the tour, which need no key, and signing in.
+// The page itself, its files, the Tour and the Films page, which need no key, and signing in.
 
 import { randomBytes } from "node:crypto";
 import { w as word, withPack } from "../services/crew/words.service.js";
-import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, SPLASH_CSP, partsPage, PARTS_CSP, ASSET_CACHE, APP_PATHS } from "../services/outposts/ui-files.service.js";
+import { uiPage, uiAsset, uiCsp, uiNotBuilt, splashPage, filmsPage, SPLASH_CSP, partsPage, PARTS_CSP, ASSET_CACHE, APP_PATHS } from "../services/outposts/ui-files.service.js";
 import { siteFile, SITE_FILE_CACHE } from "../services/outposts/site-files.service.js";
 import { withOutpost } from "../config/outpost.js";
 import { newSignInCode, takeSignInCode } from "../services/outposts/signin.service.js";
@@ -61,7 +61,7 @@ export const pageRoutes: Route[] = [
     return send(res, 200, { token: TOKEN });
   }, { public: true }),
 
-  // The tour (docs/index.html): a static page with nothing of the camp in it, so no token.
+  // The Tour (docs/index.html): a static page with nothing of the camp in it, so no token.
   get("/splash", ({ res }) => {
     const page = splashPage(); // with this outpost's name in its title and logo, as the app page has
     if (!page) return send(res, 404, "The tour page (docs/index.html) is missing.", "text/plain; charset=utf-8");
@@ -69,7 +69,16 @@ export const pageRoutes: Route[] = [
     return send(res, 200, withPack(withOutpost(page)), "text/html; charset=utf-8"); // and the pack on, its names and words
   }, { public: true }),
 
-  // The Tour's own files, by name: the fonts it's set in, the screenshots in docs/shots and the
+  // The Films page (docs/films.html): every film, each played in a frame from /films/<name>.html
+  // below. As static as the Tour and under the same policy; it wears no outpost's name or pack.
+  get("/films", ({ res }) => {
+    const page = filmsPage();
+    if (!page) return send(res, 404, "The Films page (docs/films.html) is missing.", "text/plain; charset=utf-8");
+    res.setHeader("content-security-policy", SPLASH_CSP);
+    return send(res, 200, page, "text/html; charset=utf-8");
+  }, { public: true }),
+
+  // The Tour's and the Films page's own files, by name: the fonts it's set in, the screenshots in docs/shots and the
   // films in docs/films. The repo's, so no token.
   ...["/fonts/", "/shots/", "/films/"].map((at) => get(at, siteFiles, { match: "prefix", public: true })),
 

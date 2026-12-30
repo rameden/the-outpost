@@ -18,7 +18,7 @@ It runs on your Claude subscription (through Claude Code) or an Anthropic API ke
   </picture>
 </p>
 
-**For the full tour**, see [outpostmae.app/about](https://outpostmae.app/about), or choose **About** from the ··· (More) menu in the page's header. It's [`docs/index.html`](docs/index.html). The landing page at [outpostmae.app](https://outpostmae.app) is [`docs/landing.html`](docs/landing.html), **Promo** in the same menu.
+**For the full tour**, see [outpostmae.app/about](https://outpostmae.app/about), or choose **About** from the ··· (More) menu in the page's header. It's [`docs/index.html`](docs/index.html). The landing page at [outpostmae.app](https://outpostmae.app) is [`docs/landing.html`](docs/landing.html), **Promo** in the same menu, and the eight short films are at [outpostmae.app/films](https://outpostmae.app/films) ([`docs/films.html`](docs/films.html)). All three are built from `docs/site/` by `npm run site:build`.
 
 ## Words you'll meet
 
@@ -96,4 +96,4 @@ npm run outpost -- new Work   # a second outpost, apart from the first
 | [Development](docs/development.md) | Working on Outpost itself: where the code lives, the tests, the evals, the extension |
 | [GitHub Action](docs/github-action.md) | An example workflow for headless runs |
 
-[The landing page runbook](docs/landing-page.md) is the author's own operations note for the public landing page. Outpost is under the [ISC licence](LICENSE).
+[The landing page runbook](docs/landing-page.md) is the author's own operations note for the public site. Outpost is under the [ISC licence](LICENSE).

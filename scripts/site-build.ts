@@ -14,16 +14,18 @@
 // docs/films (FILMS_AT), which an outpost serves at /films/ and the public site keeps there: the
 // Promo page opens on one, and the Tour and the Films page frame one when its Play is pressed.
 //
-//   npm run site:build              write docs/next/tour.html, docs/next/promo.html and docs/next/films.html
+//   npm run site:build              write docs/index.html (the Tour), docs/landing.html (the Promo page) and docs/films.html
 //   npm run site:build -- --check   say whether those three are in step with their source, and change nothing
 //
 // It writes nothing when the words are wrong (a crew member, a pack or a /command the code doesn't
-// have, a link that goes nowhere, a picture that isn't in docs/shots) or a page is over its budget;
-// tests/integration/site-build.test.ts holds the committed pages to the same.
+// have, a link that goes nowhere, a picture that isn't in docs/shots or is still to be taken, a
+// chapter still in outline) or a page is over its budget; tests/integration/site-build.test.ts
+// holds the committed pages to the same.
 //
-// docs/next/ is where they are built while the pages are being rewritten: the live Tour (docs/index.html)
-// and Promo page (docs/landing.html) are still the hand-edited ones. When the new pages take those
-// paths, OUT and PAGES below are what changes.
+// These are the live pages: an outpost serves the Tour at /splash and the Films page at /films
+// (src/routes/page.routes.ts), and scripts/site.sh puts all three up on the public site, at /about,
+// / and /films. A page links another by its file's name here (index.html, films.html), which works
+// from docs/ as it stands; the outpost and site.sh each point those links at their own addresses.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,17 +38,18 @@ import { TOUR } from "../docs/site/tour.ts";
 import { facts, ROOT, type Facts } from "./site-build/facts.ts";
 import { filmsPage, promoPage, textOf, tourPage, type Assets, type Built, type Content, type Measure } from "./site-build/frame.ts";
 
-export const OUT = "docs/next";
-export const PAGES = { tour: "tour.html", promo: "promo.html", films: "films.html" } as const;
+export const OUT = "docs";
+export const PAGES = { tour: "index.html", promo: "landing.html", films: "films.html" } as const;
 export type PageId = keyof typeof PAGES;
 
-// Where a page's fonts and screenshots are, as the page writes it: the folders fonts/ and shots/
-// beside the pages in docs/, so "../fonts/" from docs/next/ and "fonts/" once the pages are built
-// into docs/ itself. Either way it lands in the same place in each of the three places a page is read:
-//   served by an outpost   the Tour is /splash, so both are /fonts/… and /shots/…, which the outpost
-//                          answers (src/services/outposts/site-files.service.ts);
-//   on the public site     the pages are / and /about, so /fonts/… and /shots/… again, where
-//                          scripts/site.sh puts them;
+// Where a page's fonts, screenshots and films are, as the page writes it: the folders fonts/, shots/
+// and films/ beside the pages in docs/ (worked out from OUT, so a page built into a folder under
+// docs/ would write "../fonts/"). That lands in the same place in each of the three places a page is read:
+//   served by an outpost   the Tour is /splash and the Films page /films, so they are /fonts/…,
+//                          /shots/… and /films/…, which the outpost answers
+//                          (src/services/outposts/site-files.service.ts);
+//   on the public site     the pages are /, /about and /films, so /fonts/…, /shots/… and /films/…
+//                          again, where scripts/site.sh puts them;
 //   opened from disk       docs/shots/ is there, so the pictures show. There is no docs/fonts/ (the
 //                          fonts are the app's, in ui/src/styles/fonts, and a second copy of them
 //                          isn't kept), so a page opened from disk is set in the reader's own fonts.
