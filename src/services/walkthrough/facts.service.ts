@@ -28,6 +28,7 @@ import { langOf as serverLangOf, lspNav, type Lang as ServerLang, type Nav } fro
 import { langOf as grammarOf } from "../code/treesitter.service.js";
 import type { Link } from "../projects/links.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
+import { secretUnread } from "../../utils/secretnames.js";
 import { followsImports, readNames, readUnits, type Loose, type Names, type Ref, type Unit, type Units } from "./source.service.js";
 
 const run = promisify(execFile);
@@ -253,10 +254,11 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     if (!b) builds.set(id, (b = { piece: { id, file: c.path, name, kind, state, test: kind === "test" || isTestFile(c.path), line, endLine, added: 0, removed: 0, edits: [] }, lines: new Set(), unit }));
     return b;
   };
-  const whole = (c: Changed, kind: PieceKind, hunks: Hunk[]): void => {
+  const whole = (c: Changed, kind: PieceKind, hunks: Hunk[]): Build => {
     const b = make(c.path, c, posix.basename(c.path), kind, stateOf(c), 1, 1, null);
     for (const h of hunks) addEdit(b, h.added.length ? h.first : h.at, h.removed.length ? h.firstWas : 0, h.added, h.removed);
     if (!hunks.length) { b.piece.added = c.added; b.piece.removed = c.removed; }
+    return b;
   };
   const addEdit = (b: Build, line: number, was: number, added: string[], removed: string[]): void => {
     b.piece.edits.push({ id: "", line, was, added, removed });
@@ -265,9 +267,13 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     added.forEach((_, i) => b.lines.add(line + i));
   };
 
+  // A file with a secret's name, now or before the change (.env, a key: the names the crew's own git
+  // diff leaves out): none of its lines are read, so none are kept or handed to a model.
+  const secret = (c: Changed) => secretUnread(c.path) || secretUnread(c.old);
   // (Every file is asked of git at once: the reading below then waits on none of them.)
-  await Promise.all(changed.flatMap((c) => [c.status === "D" ? null : blob(headSha, c.path), c.status === "A" ? null : blob(baseSha, c.old)]));
+  await Promise.all(changed.filter((c) => !secret(c)).flatMap((c) => [c.status === "D" ? null : blob(headSha, c.path), c.status === "A" ? null : blob(baseSha, c.old)]));
   for (const c of changed) {
+    if (secret(c)) { whole(c, "file", []).piece.held = "secret"; continue; }
     const headText = c.status === "D" ? null : await blob(headSha, c.path);
     if (generatedPath(c.path) || marked.has(c.path) || (headText !== null && generatedText(headText))) { whole(c, "generated", []); continue; }
     if (c.binary) { whole(c, "file", []); continue; }
