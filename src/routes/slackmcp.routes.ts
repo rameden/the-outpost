@@ -3,8 +3,8 @@
 // Every one answers 200 with { rows, next? }, with { raw, next? } when what Slack said couldn't be
 // read into rows (the page shows it as it came), or with { not, say } when Slack isn't connected
 // or wants signing in to. A wait Slack asked for is a 429 with a Retry-After; anything it refused
-// is a 502 in its words.
-//
+// is a 502 in its words. A message's row has its address in Slack (permalink) once the workspace's
+// is known (slackPermalink), and a list of channels says when Slack was asked for it (at).
 //
 // POST /api/slack/attach is a thread referenced in a message, read as the message is sent
 // (slackattach.service.ts) and saved with that message's uploads, as a connector's resource is.
@@ -20,7 +20,7 @@
 // POST /api/slack is not one of these: that's the gateway's settings (connectors.routes.ts).
 
 import type http from "node:http";
-import { channelMessages, findChannels, myChannels, search, slackStatus, thread, type NotNow } from "../services/integrations/slackmcp.service.js";
+import { channelMessages, findChannels, myChannels, search, slackPermalink, slackStatus, thread, type NotNow, type Read, type SlackMessage } from "../services/integrations/slackmcp.service.js";
 import { heldFrom, threadText } from "../services/integrations/slackattach.service.js";
 import { attached, fresh, link, linkedIn, unlink } from "../services/integrations/slackthreads.service.js";
 import { postReply, posting, saveDraft } from "../services/integrations/slackpost.service.js";
@@ -55,11 +55,17 @@ const tsOf = (ts: string | undefined) => {
   return ts;
 };
 const fails = { fails: fixableOr(502) };
+// Each message with its address in Slack, when the workspace's is known. under: the thread they're in.
+function addressed<R extends { channel: { id: string }; rows: SlackMessage[] }>(got: Read<R>, under?: string): object {
+  if (!("rows" in got)) return got;
+  return { ...got, rows: got.rows.map((m) => { const permalink = slackPermalink(got.channel.id, m.ts, under); return permalink ? { ...m, permalink } : m; }) };
+}
 
 export const slackmcpRoutes: Route[] = [
-  // { state: "none" | "signin" | "error" | "connected", server?, say?, held?, post, draft }. It asks
-  // Slack nothing. held (with ?project=): why nothing of Slack's goes into a message filed under
-  // that project. post, draft: { ok: true }, or { ok: false, why, lacks? } when a reply can't be
+  // { state: "none" | "signin" | "error" | "connected", server?, say?, noChannels?, held?, post, draft }.
+  // It asks Slack nothing. noChannels: connected, but the sign-in isn't offered the list of your
+  // channels, and what to change. held (with ?project=): why nothing of Slack's goes into a message
+  // filed under that project. post, draft: { ok: true }, or { ok: false, why, lacks? } when a reply can't be
   // posted (or saved as a draft) from here as things stand: the entry has no allowWrite, Slack's
   // server doesn't offer the tool to your sign-in, the tool waits to be accepted on its card, or
   // (with ?conversation=) the conversation's project posts nothing to Slack.
@@ -69,20 +75,21 @@ export const slackmcpRoutes: Route[] = [
   }, fails),
 
   // The channels you're in (?prefix= for those whose name starts with it), or with ?q=, channels
-  // found by name or what they're about, yours or not. ?cursor= for the next page.
+  // found by name or what they're about, yours or not. ?cursor= for the next page. Yours are
+  // answered from memory for five minutes (at: when Slack was asked); ?now=1 asks Slack again.
   get("/api/slack/channels", async ({ res, url }) => {
     const q = word(url, "q"), o = { cursor: word(url, "cursor"), signal: untilGone(res) };
-    return answer(res, q ? await findChannels(q, o) : await myChannels({ ...o, prefix: word(url, "prefix") }));
+    return answer(res, q ? await findChannels(q, o) : await myChannels({ ...o, prefix: word(url, "prefix"), now: word(url, "now") === "1" }));
   }, fails),
 
   // A channel's messages (?id=), newest first; ?cursor= for older ones.
   get("/api/slack/channel", async ({ res, url }) =>
-    answer(res, await channelMessages(channelOf(url, "id")!, { cursor: word(url, "cursor"), signal: untilGone(res) })), fails),
+    answer(res, addressed(await channelMessages(channelOf(url, "id")!, { cursor: word(url, "cursor"), signal: untilGone(res) }))), fails),
 
   // A thread (?channel=&ts=, the ts of the message it hangs from): that message, then its replies.
   get("/api/slack/thread", async ({ res, url }) => {
     const channel = channelOf(url, "channel")!, ts = tsOf(word(url, "ts"));
-    return answer(res, await thread(channel, ts, { cursor: word(url, "cursor"), signal: untilGone(res) }));
+    return answer(res, addressed(await thread(channel, ts, { cursor: word(url, "cursor"), signal: untilGone(res) }), ts));
   }, fails),
 
   // A thread referenced in a message, read as the message is sent ({ channel, ts, permalink?,

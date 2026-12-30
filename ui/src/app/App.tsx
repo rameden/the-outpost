@@ -90,6 +90,7 @@ const Trail = lazyView(() => import("../trail/Trail.tsx").then((m) => ({ default
 const Standup = lazyView(() => import("../standup/Standup.tsx").then((m) => ({ default: m.Standup })));
 const Settings = lazyView(() => import("../settings/Settings.tsx").then((m) => ({ default: m.Settings })));
 const TicketsPage = lazyView(() => import("../components/TicketsPage.tsx").then((m) => ({ default: m.TicketsPage })));
+const SlackView = lazyView(() => import("../slack/SlackView.tsx").then((m) => ({ default: m.SlackView })));
 const TicketWizard = lazyView(() => import("../components/TicketWizard.tsx").then((m) => ({ default: m.TicketWizard })));
 const Barnstorm = lazyView(() => import("../egg/Barnstorm.tsx").then((m) => ({ default: m.Barnstorm })));
 const Whiteout = lazyView(() => import("../whiteout/Whiteout.tsx").then((m) => ({ default: m.Whiteout })));
@@ -204,7 +205,7 @@ export function App({ store }: { store: FeedStore }) {
   const homeId = homePick === undefined ? S?.history.defaultProject : homePick ?? undefined;
   const project = S?.history.projects.find((p) => p.id === (view.kind === "new" ? view.project : view.kind === "home" ? homeId : view.kind === "project" ? view.id : conversation?.project));
   // A project's page, or the list of them (also where a deleted project's page lands).
-  const page = view.kind === "memory" ? "memory" : view.kind === "activity" ? "activity" : view.kind === "tickets" ? "tickets" : view.kind === "rate" ? "rate"
+  const page = view.kind === "memory" ? "memory" : view.kind === "activity" ? "activity" : view.kind === "tickets" || view.kind === "slack" || view.kind === "rate" ? view.kind
     : view.kind === "project" && project ? "project" : view.kind === "project" || view.kind === "projects" ? "projects" : null;
   // The ticket kickoff stepper: open, and on which ticket if one was already picked.
   const [wizard, setWizard] = useState<{ ticket?: TicketStart } | null>(null);
@@ -370,6 +371,8 @@ export function App({ store }: { store: FeedStore }) {
     composer.current?.attachJira(issue, tracker, draftKeyOf(to)); // with the message you're taken to
     setView(to);
   };
+  // The same from the Slack view (slack/SlackView.tsx): a thread, into the message of the conversation you came from or of a new one.
+  const attachSlack = (ref: SlackRef, to: View) => { composer.current?.attachSlack(ref, draftKeyOf(to)); setView(to); };
 
   // The games over the page: Barnstorm, a plane to fly over it (from its row in the ··· menu or the
   // Konami code), and Whiteout, skiing down it under a haze (from its row). Either can be paused
@@ -448,6 +451,8 @@ export function App({ store }: { store: FeedStore }) {
                     <Suspense fallback={<PageWait title={project.name} />}><ProjectPage key={project.id} S={S} store={store} project={project} setView={setView} refresh={refresh} patch={patch} onEdit={(p) => setDialog({ project: p })} onDelete={deleteProject} /></Suspense>
                   ) : page === "tickets" && S ? (
                     <Suspense fallback={<LazyWait />}><TicketsPage S={S} onAttach={attachTicket} refresh={refresh} openTicket={paletteTicket} onOpened={() => setPaletteTicket(null)} onStart={(t) => setWizard({ ticket: t })} onKickoff={() => setWizard({})} /></Suspense>
+                  ) : page === "slack" && S ? (
+                    <Suspense fallback={<LazyWait />}><SlackView S={S} from={talking.current} onAttach={attachSlack} /></Suspense>
                   ) : page === "rate" && S ? (
                     <Suspense fallback={<PageWait title="To rate" />}><RatePage S={S} onOpenConversation={openConversation} /></Suspense>
                   ) : page === "memory" && S && view.kind === "memory" ? (

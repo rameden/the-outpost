@@ -63,6 +63,7 @@ export const COMMAND_REGISTRY = [
   { name: "constellation", brief: "Memory as a star map", description: "See everything the {crew} remembers as a map of stars, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "standup", brief: "Run the daily standup", description: "Run the team's daily standup from Jira, one person at a time, full screen", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "tickets", brief: "Open Tickets", description: "Open Tickets: the Outpost's own, Jira's and Linear's, and which of theirs show", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
+  { name: "slack", brief: "Open Slack", description: "Read Slack: your channels, their messages and threads", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "ticket", brief: "Start a ticket", description: "Start a ticket: pick it, check it, say where and who", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "settings", args: "[section]", brief: "Open Settings", description: "Open Settings (on a section, if you name one: /settings models)", category: "Getting about", surfaces: ["ui"], busy: "dispatch" },
   { name: "connectors", brief: "Settings → Connectors", description: "Open Settings → Connectors", category: "Getting about", surfaces: ["ui"], busy: "dispatch", hidden: true },

@@ -9,7 +9,6 @@ import { Feed } from "../feed/Feed.tsx";
 import { WorkStrip, type Place } from "../feed/NextStep.tsx";
 import { SlackPost } from "../feed/context/SlackPost.tsx";
 import type { FeedStore } from "../feed/store.ts";
-import { ThreadStatus } from "../feed/ThreadStatus.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { lazyView } from "../services/build.service.ts";
 import { showTicket } from "../stores/tickets.store.ts";
@@ -19,6 +18,8 @@ import { TRACKERS, type TicketAt } from "../utils/tracker.ts";
 import { w, a as an } from "../utils/words.ts";
 
 // A conversation's linked Slack threads, as chips: fetched when one that has any is opened.
+// A conversation's Status tab: fetched when it's first opened (it asks the outpost for its figures then anyway).
+const ThreadStatus = lazyView(() => import("../feed/ThreadStatus.tsx").then((m) => ({ default: m.ThreadStatus })));
 const SlackLinks = lazyView(() => import("../components/SlackLinks.tsx").then((m) => ({ default: m.SlackLinks })));
 // The dialog that posts a reply to one of them, as you: fetched when it's first opened.
 const SlackPostDialog = lazyView(() => import("../components/SlackPost.tsx").then((m) => ({ default: m.SlackPost })));
@@ -114,7 +115,7 @@ export function ConversationPane({ S, store, view, setView, patch, project, conv
           title={conversation.title} ticket={theirs?.key} lastRun={conversation.expeditions.at(-1)}
           refresh={stepLooks} onChanged={stepChanged} onShowRepos={onShowRepos} />
       )}
-      {showStatus && conversation ? <ThreadStatus thread={conversation.id} version={`${conversation.expeditions.length}:${conversation.status}`} /> :
+      {showStatus && conversation ? <Suspense fallback={null}><ThreadStatus thread={conversation.id} version={`${conversation.expeditions.length}:${conversation.status}`} /></Suspense> :
       <SlackPost.Provider value={hasSlack ? postAnswer : null}>
       <Feed key={S?.pack /* its cards are memoised: a new pack draws them again in its words */} store={store} onReply={onReply} onExample={onExample} view={view} past={past.items} reading={past} waiting={waiting} plain={plainPage} stopInBox={view.kind === "conversation" ? liveRun : undefined}
         project={project && project.id !== "general" ? project.id : undefined} merged={mergedPaths} />

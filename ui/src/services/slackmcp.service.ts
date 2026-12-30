@@ -30,7 +30,8 @@ async function read<R>(path: string): Promise<SlackGot<R>> {
 }
 
 export const slackState = (project?: string) => api<SlackState>(`/api/slack/status${q({ project })}`);
-export const slackChannels = (o: { prefix?: string; cursor?: string } = {}) => read<{ rows: SlackChannel[] }>(`/api/slack/channels${q(o)}`);
+// at: when Slack was asked for them, which the outpost answers from memory for five minutes. now: ask Slack again.
+export const slackChannels = (o: { prefix?: string; cursor?: string; now?: boolean } = {}) => read<{ rows: SlackChannel[]; at?: number }>(`/api/slack/channels${q({ prefix: o.prefix, cursor: o.cursor, now: o.now ? "1" : undefined })}`);
 export const slackChannel = (id: string, cursor?: string) => read<ChannelPage>(`/api/slack/channel${q({ id, cursor })}`);
 export const slackThread = (channel: string, ts: string, cursor?: string) => read<ThreadPage>(`/api/slack/thread${q({ channel, ts, cursor })}`);
 export const slackSearch = (words: string, o: { channel?: string; cursor?: string } = {}) => read<{ rows: SlackHit[] }>(`/api/slack/search${q({ q: words, ...o })}`);

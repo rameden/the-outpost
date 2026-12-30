@@ -1,0 +1,71 @@
+/* ---------- The Slack view (slack/SlackView.tsx imports this, so it comes with the view, not in the page's first stylesheet) ----------
+   Your channels on the left, the picked channel's messages (or a search's results) in the middle, a
+   thread beside them. Each column scrolls by itself under its own heading; the page doesn't. The
+   rows are the + menu's Slack panel's own (.slack-row…, attachments.css): only what differs is here.
+   The view folds by its own width, not the window's, since the panes beside it take room too. */
+.slk { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding-bottom: var(--dock-h, 0px); container-type: inline-size; }
+.slk.feed { padding-top: 20px; }
+.slk-off { justify-content: center; }
+.slk-off > * { max-width: 560px; }
+
+/* The top: the page's name, the conversation what's picked here goes to, the message search. */
+.slk-top { flex: none; }
+.slk-for { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.slk-search { flex: 0 1 320px; min-width: 140px; }
+.slk-search .pc-input { width: 100%; }
+.slk > .pc-banner { flex: none; margin: 10px clamp(16px, 3vw, 32px) 0; }
+
+.slk-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
+.slk[data-thread] .slk-cols { grid-template-columns: 260px minmax(0, 1fr) minmax(0, 1fr); }
+.slk-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: var(--stroke-hair) solid var(--border); }
+.slk-col:last-child { border-right: 0; }
+.slk-channels { background: var(--surface); }
+.slk-scroll, .slk-thread > .slack-rows { flex: 1; min-height: 0; overflow-y: auto; }
+.slk .slack-rows { max-height: none; }
+.slk-scroll > .slack-rows { overflow: visible; }
+
+/* A column's heading: what it is, when it was read, Refresh. */
+.slk-head { flex: none; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 8px 4px 14px; border-bottom: var(--stroke-hair) solid var(--border); min-width: 0; }
+.slk-head h3 { flex: 1; min-width: 0; margin: 0; font: 600 14px/1.3 var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slk-head h3 small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.slk-read { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.slk-back { display: none; margin-left: -8px; }
+
+/* The channels. */
+.slk-find { flex: none; padding: 10px 10px 6px; }
+.slk-find .pc-input { width: 100%; }
+.slk-channels .pc-nav { padding: 2px 6px 8px; }
+.slk-channel { display: grid; min-width: 0; }
+.slk-channel > b { font-weight: inherit; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slk-channel > small { font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slk-channel > small:empty { display: none; }
+.slk-note { padding: 10px; display: grid; gap: 6px; }
+.slk-note .pc-banner__body { overflow-wrap: anywhere; }
+
+/* Messages. The one whose thread is open: a straight 2px line all round, no tint. */
+.slk .slack-row { padding: 10px 14px; }
+.slk .slack-row:first-child { border-top: 0; }
+.slk .slack-row-chosen { outline: var(--stroke-mark) solid var(--accent); outline-offset: calc(-1 * var(--stroke-mark)); }
+.slk .slack-row-acts { justify-content: flex-start; flex-wrap: wrap; }
+.slk .slack-more, .slk .menu-tip, .slk .slack-raw { margin-inline: 6px; }
+.slk .pc-banner { margin: 10px; }
+.slk-none { flex: 1; display: grid; place-content: center; padding: 24px; }
+
+/* A thread's actions, under its heading. */
+.slk-acts { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; border-bottom: var(--stroke-hair) solid var(--border); background: var(--surface); }
+
+/* Narrower: the thread takes the messages' place. */
+@container (max-width: 980px) {
+  .slk[data-thread] .slk-cols { grid-template-columns: 240px minmax(0, 1fr); }
+  .slk[data-thread] .slk-messages { display: none; }
+  .slk-cols { grid-template-columns: 240px minmax(0, 1fr); }
+}
+/* Narrow: one column at a time, the deepest one that's open, with the way back in its heading. */
+@container (max-width: 620px) {
+  .slk-cols, .slk[data-thread] .slk-cols { grid-template-columns: minmax(0, 1fr); }
+  .slk-col { display: none; border-right: 0; }
+  .slk[data-at="channels"] .slk-channels, .slk[data-at="messages"] .slk-messages, .slk[data-at="thread"] .slk-thread { display: flex; }
+  .slk-back { display: inline-grid; }
+  .slk-for { display: none; }
+  .slk-search { flex: 1; }
+}

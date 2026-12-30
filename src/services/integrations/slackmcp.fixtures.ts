@@ -17,7 +17,8 @@
 // by the same parsers, they come back as they came, never as half a row.
 //
 // Not captured, so not here: a direct message or group DM in the channel list, a message with a
-// file, a bot's message, an empty channel, and what a call over Slack's rate limit is answered with.
+// file, a bot's message, an empty channel (the stand-in's is a guess), and what a call over Slack's
+// rate limit is answered with.
 // Two things here weren't seen either and are a guess, each marked where it is: a private channel
 // in the channel list, and a search result that isn't in a thread.
 
@@ -427,12 +428,83 @@ export const PROFILE_CONCISE: SlackSaid = {
   result: lines("ada.finch ()", "Quay", "Harbour Master", "ada.finch@quay.example", "Status: :anchor: On the water", ""),
 };
 
+// ---------- More of the stand-in's workspace ----------
+// Enough to walk the Slack view through (ui/src/slack/): a second page of channels, the harbour's
+// older messages, two more channels with a few messages each, and one with none. All of it is
+// made up in the layouts above, and none of it was captured: what a list's last page says of
+// itself, and what an empty channel is answered with, are guesses.
+export type StandInMessage = { ts: string; from: string; time: string; said: string[]; last?: string[] }; // last: Slack's own lines after it
+const messageSaid = (m: StandInMessage) => [`=== Message from ${m.from} at ${m.time} === `, `Message TS: ${m.ts}`, ...[...m.said, ...(m.last ?? [])].map((l) => (l ? `> ${l}` : ">")), ""];
+const NO_OLDER = "There are no more messages available.\n";
+export const channelSaid = (name: string, id: string, messages: StandInMessage[], more = NO_OLDER): SlackSaid =>
+  ({ reader_note: READER_NOTE, messages: lines(`Channel: #${name} (${id})`, "", ...messages.flatMap(messageSaid)).trimEnd(), pagination_info: more });
+// One of them read as a thread, in THREAD_NONE's layout: nobody has replied to any of these.
+const loneSaid = (name: string, id: string, m: StandInMessage): SlackSaid => ({
+  reader_note: READER_NOTE,
+  messages: lines(`Channel: #${name} (${id})`, "", "=== THREAD PARENT MESSAGE ===", `From: ${m.from}`, `Time: ${m.time}`, `Message TS: ${m.ts}`, ...[...m.said, ...(m.last ?? [])].map((l) => (l ? `> ${l}` : ">")), "", "No thread messsages", ""),
+  pagination_info: "There are no more messages in this thread.\n",
+});
+const ADA = "Ada Finch <ada.finch@quay.example> (U01ADAF1NCH)", MILO = "Milo Trent <milo.trent@quay.example> (U02M1L0TRNT)", INES = "Ines Vale <ines.vale@quay.example> (U03INESVALE)", OREN = "Oren Oaks <oren.oaks@quay.example> (U04OREN0AKS)";
+
+export const MY_CHANNELS_CURSOR = "aWQ6MTIzNDU2Nzg5MDEy", OLDER_CURSOR = "bmV4dF90czoxNzAwMDAwMDAwMTExMTEx";
+export const MY_CHANNELS_MORE: SlackSaid = {
+  result: lines(
+    "## My Channels (showing 3)",
+    "",
+    "### #ferry-office",
+    "- **ID:** C06FERRY0FF",
+    "- **Type:** Public Channel",
+    "- **Topic:** Tickets, timetables and lost property.",
+    "- **Purpose:** The ferry office's desk.",
+    "- **Archived:** No",
+    "",
+    "### #quiet-cove",
+    "- **ID:** C0AQU1ETC0V",
+    "- **Type:** Private Channel",
+    "- **Topic:** ",
+    "- **Purpose:** Nothing has been said here yet.",
+    "- **Archived:** No",
+    "",
+    "### #slipway",
+    "- **ID:** C0BSL1PWAY0",
+    "- **Type:** Public Channel",
+    "- **Topic:** Boats in and out of the water.",
+    "- **Purpose:** ",
+    "- **Archived:** No",
+    "",
+  ),
+};
+// The harbour's page before CHANNEL_DETAILED's three, asked for with that answer's cursor.
+export const HARBOUR_OLDER: StandInMessage[] = [
+  { ts: "1771000210.118200", from: OREN, time: "2026-02-13 11:30:10 EST", said: ["The notice board by the slip needs a new pane. I can fit it on Thursday."], last: ["Reactions: hammer (2)"] },
+  { ts: "1770650000.402100", from: ADA, time: "2026-02-09 10:13:20 EST", said: ["Winter timetable starts Monday:", "", "\u2022 first boat 07:10", "\u2022 last boat 18:40"] },
+  { ts: "1770300480.009900", from: MILO, time: "2026-02-05 09:08:00 EST", said: ["Fog horn test at noon. It is loud, it is on purpose."] },
+];
+export const LAMP_ROOM: StandInMessage[] = [
+  { ts: "1773420000.551200", from: INES, time: "2026-03-13 12:40:00 EST", said: ["Bulb order is in. Two spares are on the shelf by the stairs."], last: ["Reactions: bulb (3)"] },
+  { ts: "1773180000.220400", from: MILO, time: "2026-03-10 18:00:00 EST", said: ["Who has the brass polish?"] },
+];
+export const FERRY_OFFICE: StandInMessage[] = [
+  { ts: "1773460800.700100", from: ADA, time: "2026-03-14 00:00:00 EST", said: ["A blue umbrella was handed in on the 16:20. It is behind the desk."] },
+  { ts: "1773374400.300700", from: OREN, time: "2026-03-13 00:00:00 EST", said: ["Card reader on the second window is back. <https://example.com/notes/card-reader|What was wrong with it>"] },
+  { ts: "1773288000.150300", from: INES, time: "2026-03-12 00:00:00 EST", said: ["Reminder: season tickets go on sale on the first."] },
+];
+const WALKED: Record<string, { name: string; messages: StandInMessage[] }> = {
+  C02LAMPR00M: { name: "lamp-room", messages: LAMP_ROOM },
+  C06FERRY0FF: { name: "ferry-office", messages: FERRY_OFFICE },
+  C0AQU1ETC0V: { name: "quiet-cove", messages: [] },
+  C0BSL1PWAY0: { name: "slipway", messages: [] },
+};
+
 // ---------- A stand-in for Slack's server ----------
 // For the tests that ask one (tests/fixtures/http-mcp-server.mjs, named by SLACK_MCP_TEST_HOST):
 // Slack's read tools, each answering with the shape above for what it was asked, and the two that
 // write. A channel named C09CHANGED0 answers in a layout no parser knows, C09N0TTHERE with Slack's
 // error, and a search for "nothing" finds none. A thread at LONE_TS is a message with no replies,
-// and one at LONG_TS a long one.
+// and one at LONG_TS a long one. The channel list has a second page (asked for with the first's
+// cursor) and so do the harbour's messages; the lamp room and the ferry office have a few messages
+// of their own, nobody has written in the quiet cove or the slipway, and a message in any of those
+// read as a thread is one with no replies.
 export const UNKNOWN_LAYOUT = "Channel: #harbour (C09CHANGED0)\n\nMessages are laid out some new way now.\nAda Finch said: hello";
 // What the two write tools answer has never been seen: these are guesses, from what the tools'
 // own descriptions say they give back (a message's link; a channel's link for a draft) and the
@@ -456,13 +528,20 @@ export function slackStandIn(server: StandIn, how: StandInSays = { says: "link" 
   const added: StandInReply[] = [];
   const drafts = new Set<string>();
   const text = (answer: SlackSaid | Record<string, unknown> | string, isError = false) => ({ content: [{ type: "text", text: typeof answer === "string" ? answer : said(answer as SlackSaid) }], ...(isError ? { isError } : {}) });
+  const walked = (channel: string, ts: string): SlackSaid | undefined => {
+    const at = channel === "C01HARB0UR" ? { name: "harbour", messages: HARBOUR_OLDER } : WALKED[channel], m = at?.messages.find((x) => x.ts === ts);
+    return m && loneSaid(at.name, channel, m);
+  };
   const reads: Record<string, (args: any) => unknown> = {
-    slack_list_user_channels: (a) => text(a.name_prefix === "zz-nothing" ? MY_CHANNELS_NONE : MY_CHANNELS),
+    slack_list_user_channels: (a) => text(a.name_prefix === "zz-nothing" ? MY_CHANNELS_NONE : a.cursor === MY_CHANNELS_CURSOR ? MY_CHANNELS_MORE : MY_CHANNELS),
     slack_read_channel: (a) => (a.channel_id === "C09N0TTHERE" ? text("channel_not_found", true)
       : a.channel_id === "C09CHANGED0" ? text({ messages: UNKNOWN_LAYOUT, pagination_info: MORE_MESSAGES })
+      : WALKED[a.channel_id] && a.response_format !== "concise" ? text(channelSaid(WALKED[a.channel_id].name, a.channel_id, WALKED[a.channel_id].messages))
+      : a.channel_id === "C01HARB0UR" && a.cursor === OLDER_CURSOR && a.response_format !== "concise" ? text(channelSaid("harbour", "C01HARB0UR", HARBOUR_OLDER))
       : text(a.response_format === "concise" ? CHANNEL_CONCISE : CHANNEL_DETAILED)),
     slack_read_thread: (a) => (a.channel_id === "C09CHANGED0" ? text({ messages: UNKNOWN_LAYOUT })
       : a.channel_id === "C08B0TS0NLY" ? text("channel_not_found", true)
+      : walked(a.channel_id, a.message_ts) ? text(walked(a.channel_id, a.message_ts)!)
       : a.oldest && a.message_ts === THREAD_TS ? text(a.oldest === "1773509646.833009" && !added.length ? THREAD_SINCE : threadSince(a.oldest, added))
       : a.message_ts === LONE_TS ? text(THREAD_NONE) : a.message_ts === LONG_TS ? text(longThread())
       : text(a.response_format === "concise" ? THREAD_CONCISE : THREAD_DETAILED)),

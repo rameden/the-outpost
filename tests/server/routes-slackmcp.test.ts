@@ -58,7 +58,7 @@ test("status, then your channels and channels found by name, as rows", async () 
   assert.equal(mine.status, 200, mine.text);
   assert.deepEqual(mine.json.rows.map((c: any) => [c.id, c.name, c.kind, c.archived]), [["C01HARB0UR", "harbour", "public", false], ["C02LAMPR00M", "lamp-room", "private", false], ["C03OLDP1ER", "old-pier", "public", true]]);
   assert.equal(mine.json.next, "aWQ6MTIzNDU2Nzg5MDEy");
-  assert.deepEqual((await s.get("/api/slack/channels?prefix=zz-nothing")).json, { rows: [] });
+  assert.deepEqual((await s.get("/api/slack/channels?prefix=zz-nothing")).json.rows, []);
   const found = await s.get("/api/slack/channels?q=harbour");
   assert.deepEqual(found.json.rows.map((c: any) => c.id), ["C01HARB0UR", "C06L1GHTS"]);
   assert.deepEqual(calls(), ["slack_list_user_channels", "slack_list_user_channels", "slack_search_channels"]);
@@ -84,6 +84,28 @@ test("a channel's messages and a thread, with the cursor passed on; an id or a t
   assert.equal(calls().length, before + 2);
 });
 
+test("for the Slack view: your channels say when Slack was asked and are asked again on Refresh, lists page to their end, and an empty channel is no rows", async () => {
+  const before = calls().length;
+  const first = (await s.get("/api/slack/channels")).json; // (asked in the test above: from memory)
+  assert.ok(typeof first.at === "number" && Date.now() - first.at < 60_000, JSON.stringify(first.at));
+  assert.equal(calls().length, before, "within five minutes the list is answered from memory");
+  const again = (await s.get("/api/slack/channels?now=1")).json;
+  assert.deepEqual([calls().length, again.at >= first.at, again.rows.length], [before + 1, true, 3], "a Refresh asks Slack again");
+  const more = (await s.get(`/api/slack/channels?cursor=${first.next}`)).json;
+  assert.deepEqual([more.rows.map((c: any) => [c.name, c.kind]), more.next], [[["ferry-office", "public"], ["quiet-cove", "private"], ["slipway", "public"]], undefined]);
+  // The harbour's older page, by the cursor its newest page gave; then there's no more.
+  const newest = (await s.get("/api/slack/channel?id=C01HARB0UR")).json;
+  const older = (await s.get(`/api/slack/channel?id=C01HARB0UR&cursor=${newest.next}`)).json;
+  assert.deepEqual([older.channel.name, older.rows.map((m: any) => m.user.name), older.next], ["harbour", ["Oren Oaks", "Ada Finch", "Milo Trent"], undefined]);
+  assert.ok(older.rows[0].ts < newest.rows.at(-1).ts, "older than everything on the page before");
+  assert.deepEqual((await s.get("/api/slack/channel?id=C0AQU1ETC0V")).json, { channel: { id: "C0AQU1ETC0V", name: "quiet-cove" }, rows: [] });
+  const ferry = (await s.get("/api/slack/channel?id=C06FERRY0FF")).json;
+  assert.deepEqual([ferry.channel.name, ferry.rows.length, ferry.rows[0].replies], ["ferry-office", 3, undefined]);
+  // One of its messages read as a thread: the message, and no replies.
+  const lone = (await s.get(`/api/slack/thread?channel=C06FERRY0FF&ts=${ferry.rows[0].ts}`)).json;
+  assert.deepEqual([lone.rows.length, lone.replies, lone.rows[0].text], [1, 0, ferry.rows[0].text]);
+});
+
 test("a search, in one channel when asked; one for nothing asks nothing", async () => {
   const hits = await s.get(`/api/slack/search?q=${encodeURIComponent('lamp from:@oren')}&channel=C01HARB0UR`);
   assert.equal(hits.status, 200, hits.text);
@@ -93,6 +115,34 @@ test("a search, in one channel when asked; one for nothing asks nothing", async 
   assert.deepEqual((await s.get("/api/slack/search")).json, { rows: [] });
   assert.equal(calls().length, before);
   assert.deepEqual((await s.get("/api/slack/search?q=nothing")).json, { rows: [] });
+});
+
+test("once the workspace's address is known (a search's answer had it), a channel's and a thread's rows each carry theirs", async () => {
+  const page = (await s.get("/api/slack/channel?id=C01HARB0UR")).json;
+  assert.equal(page.rows[0].permalink, `https://quay.slack.com/archives/C01HARB0UR/p${THREAD_TS.replace(".", "")}`);
+  const thread = (await s.get(`/api/slack/thread?channel=C01HARB0UR&ts=${THREAD_TS}`)).json;
+  assert.equal(thread.rows[0].permalink, page.rows[0].permalink, "the message the thread hangs from");
+  assert.equal(thread.rows[1].permalink, `https://quay.slack.com/archives/C01HARB0UR/p${thread.rows[1].ts.replace(".", "")}?thread_ts=${THREAD_TS}&cid=C01HARB0UR`, "a reply's names its thread");
+});
+
+test("a sign-in that isn't offered the list of your channels: the status says which access it lacks and where to add it, and the rest still reads", async () => {
+  const fewer = await startHttpMcp({ bare: true });
+  slackStandIn(fewer);
+  fewer.tools.splice(fewer.tools.findIndex((t: any) => t.name === "slack_list_user_channels"), 1);
+  const dir = enterSandbox("routes-slackmcp-fewer");
+  writeFileSync(join(dir, "camp/mcp.json"), JSON.stringify({ servers: { slack: { url: fewer.url, agents: [] } } }));
+  const f = await startRouteServer(dir, { SLACK_MCP_TEST_HOST: new URL(fewer.url).host });
+  try {
+    const status = (await f.get("/api/slack/status")).json;
+    assert.equal(status.state, "connected");
+    assert.match(status.noChannels, /doesn't offer this sign-in the list of your channels \(slack_list_user_channels\)\. It needs channels:read, groups:read, im:read and mpim:read: .*User Token Scopes.*camp\/mcp\.json.*sign in again on its card in Settings → Connectors\./);
+    const list = await f.get("/api/slack/channels");
+    assert.equal(list.status, 400, list.text); // (something to fix, not Slack's refusal)
+    assert.match(list.json.error, /has no tool named slack_list_user_channels/);
+    assert.equal((await f.get("/api/slack/channel?id=C01HARB0UR")).json.rows.length, 3);
+    assert.equal((await f.get("/api/slack/search?q=lamp")).json.rows.length, 2);
+  } finally { fewer.close(); }
+  assert.equal((await s.get("/api/slack/status")).json.noChannels, undefined, "a sign-in that has it says nothing of it");
 });
 
 test("an answer laid out some other way is sent as it came; what Slack refuses is a 502 in its words", async () => {
