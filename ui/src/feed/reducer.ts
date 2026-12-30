@@ -84,13 +84,14 @@ export type ExpNode = {
   kind: "exp"; id: string; expId: string; task: string; source: "user" | "direct" | "job"; job?: string; followUp: boolean;
   thread?: string; // the conversation it belongs to (jobs have none)
   attachments: Attached[]; time: string; nodes: FeedNode[];
-  end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean; provisional?: boolean; next?: NextStepOffer; choices?: ChoicesOffer; then?: ChoicesThen } | null; // null: still running. repo: it had a linked git repository with a remote to work in; provisional: closed synthetically by closeRuns and may be superseded by an authoritative end; next: the next step it offered, sent with a button, until the conversation moves on
+  end: { status: string; seconds: number; changed: number; workspaces: Workspaces; repo?: boolean; provisional?: boolean; next?: NextStepOffer; toWalk?: WalkOffer[]; choices?: ChoicesOffer; then?: ChoicesThen } | null; // null: still running. repo: it had a linked git repository with a remote to work in; provisional: closed synthetically by closeRuns and may be superseded by an authoritative end; next: the next step it offered, sent with a button, until the conversation moves on; toWalk: the branches it left to walk through, until then too
   carriedOnBy?: string; // the later run that took it up where it ended: there's nothing left of it to resume
   feedback?: { rating: "up" | "down"; note?: string; kept?: string }; // what you said about it once it finished
   adhd?: boolean; // written with ADHD-style replies on: its answer is badged ADHD'ed
   procs?: ProcChip[]; // background processes started at the top of the run, not by a quest
 };
 export type NextStepOffer = NonNullable<EventOf<"expedition_end">["next"]>;
+export type WalkOffer = NonNullable<EventOf<"expedition_end">["toWalk"]>[number];
 export type FeedNode = MsgNode | ToolNode | FileNode | PlanNode | NoticeNode | RouteNode | SysNode | SteerNode | AskNode | QuestNode | ExpNode;
 
 // A running expedition: where its card is, its quests by id, and who is working in it.
@@ -258,9 +259,10 @@ function startExpedition(s: FeedState, e: EventOf<"expedition_start">) {
     attachments: e.attachments ?? [], time: e.time, nodes: [], end: null, ...(e.adhd ? { adhd: true } : {}),
   };
   // The conversation moves on: a next step an earlier run offered can't be sent from its button any
-  // more, and choices it offered can't be picked (the card stays, saying what became of them).
-  if (e.thread) s.items = s.items.map((n) => (n.kind === "exp" && n.thread === e.thread && (n.end?.next || (n.end?.choices && !n.end.then))
-    ? { ...n, end: { ...n.end, next: undefined, ...(n.end.choices && !n.end.then ? { then: choicesThen(e.task) } : {}) } } : n));
+  // more, nor its branches walked through from there, and choices it offered can't be picked (the
+  // card stays, saying what became of them).
+  if (e.thread) s.items = s.items.map((n) => (n.kind === "exp" && n.thread === e.thread && (n.end?.next || n.end?.toWalk || (n.end?.choices && !n.end.then))
+    ? { ...n, end: { ...n.end, next: undefined, toWalk: undefined, ...(n.end.choices && !n.end.then ? { then: choicesThen(e.task) } : {}) } } : n));
   s.items = [...s.items, node];
   // A plain chat has nobody from the crew in it: the Quartermaster isn't planning anything.
   const crewless = e.source === "direct" || !!e.chat;
@@ -303,7 +305,7 @@ function endExpedition(s: FeedState, e: EventOf<"expedition_end">, provisional =
   s.items = replaceNode(s.items, exp.node, (n) => n.kind !== "exp" ? n : {
     ...n,
     nodes: failed ? [...n.nodes, notice(`n${e.seq}`, keptEnd(e.text))] : n.nodes,
-    end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}), ...(provisional ? { provisional: true } : {}), ...(e.next ? { next: e.next } : {}), ...(e.choices ? { choices: e.choices } : {}) },
+    end: { status: e.status, seconds, changed: e.changed ?? 0, workspaces: e.workspaces ?? [], ...(typeof e.repo === "boolean" ? { repo: e.repo } : {}), ...(provisional ? { provisional: true } : {}), ...(e.next ? { next: e.next } : {}), ...(e.toWalk?.length ? { toWalk: e.toWalk } : {}), ...(e.choices ? { choices: e.choices } : {}) },
   });
   // A step that never started because one before it isn't finished is not the Quartermaster's own, done with the run.
   if (exp.plan) s.items = replaceNode(s.items, exp.plan, (n) => (n.kind === "plan" ? planEnded(n, e) : n));

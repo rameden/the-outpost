@@ -8,6 +8,9 @@
 // It is offered only where it's certain. Two moves are a choice, so neither is offered; a folder
 // with changes nobody committed, another run at work in it, or no answer from git has none; and
 // commits that can't be told for this conversation's own aren't put behind a button. nextMove() decides, from facts alone; branchesLeft() and placesLeft() read them.
+//
+// Which branches can be walked through (toWalk) is a list and not a choice, so it's told whoever
+// offered the next step, for each folder the conversation left commits in.
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { ROSTER } from "../../config/roster.js";
@@ -23,7 +26,7 @@ import type { Workspace } from "./context.service.js";
 import type { NextStep } from "./nextstep.service.js";
 
 export type LeftAt = NonNullable<Turn["leftAt"]>[number];
-// A branch this conversation left work on, clean and with nobody else at work there.
+// A branch this conversation left work on, with nobody else at work there.
 export type Place = {
   link: string; root: string; // the linked folder, and where it is
   path: string; branch: string; tip: string;
@@ -33,17 +36,21 @@ export type Place = {
   gone: boolean;      // it had one, and it's been deleted there
   ahead: number; behind: number;
   commits: number;    // on the branch, beyond the repository's default branch
+  dirty: boolean;     // it has changes nobody committed
+  fresh: boolean;     // its last commit was made during this run
   pull?: BranchPull | null; // null: there is none. Not there: that couldn't be told
 };
+export type WalkAt = NonNullable<NextStep["walk"]>;
 // walk: the move sends the branch somewhere it will be read (a push, a pull request), so a
 // walkthrough of it is offered beside the button first (services/walkthrough/): never in its way.
 type Move = { label: string; brief: string; size?: NextStep["size"]; tidy?: true; walk?: NextStep["walk"] };
 
-// Both moves that carry one are offered only for commits made in this conversation (ours), which is
-// the walkthrough's own rule: a branch this outpost made.
-const walkOf = (p: Place): NonNullable<NextStep["walk"]> => ({ link: p.link, path: p.path, branch: p.branch });
+// Given only for commits made in this conversation (ours), by the two moves that carry one and by
+// toWalk, which is the walkthrough's own rule: a branch this outpost made.
+const walkOf = (p: Place): WalkAt => ({ link: p.link, path: p.path, branch: p.branch });
 
 function moveAt(p: Place): Move | undefined {
+  if (p.dirty) return undefined; // (whether those go too is the user's to say)
   const at = canon(p.path) === canon(p.root) ? `links/${p.link}/` : `${p.path} (a worktree of links/${p.link}/)`;
   const on = `The branch ${p.branch} in ${at}, at ${p.tip.slice(0, 10)}`;
   if (p.pull && !p.pull.mine) return undefined; // (someone else's pull request: what goes on it isn't obvious)
@@ -91,6 +98,16 @@ export function nextMove(places: readonly Place[]): NextStep | undefined {
   if (!move || more || !ROSTER.artificer) return undefined;
   return { id: randomUUID(), who: "artificer", brief: move.brief, label: move.label, ...(move.size ? { size: move.size } : {}), ...(move.walk ? { walk: move.walk } : {}) };
 }
+
+// The branches worth a walkthrough at the end of this run: each with commits of this conversation's
+// that are still to be pushed or opened as a pull request, or that this run made, sent already or not
+// (a step can commit, push and open the pull request in one go). Not on every later run: a branch
+// that's up for review with nothing new on it was offered when its commits were made. Changes nobody
+// committed don't stand in the way: a walkthrough is of the commits.
+export const toWalk = (places: readonly Place[]): WalkAt[] => places.filter((p) => {
+  const over = p.gone || p.pull?.state === "MERGED" || p.pull?.state === "CLOSED" || p.pull?.mine === false;
+  return p.ours && !over && (!!moveAt({ ...p, dirty: false })?.walk || (p.fresh && p.commits > 0));
+}).map(walkOf);
 
 // Whether a reply leaves the user with a question: its last line asks one.
 export const endsAsking = (reply: string): boolean => /\?["'”’)\]*_`]*(\s|$)/.test(reply.trim().split("\n").at(-1) ?? "");
@@ -157,7 +174,8 @@ async function placeAt(c: { link: string; root: string; path: string; made: bool
   const defaults = await defaultBranches(dir);
   if (!branch || defaults.has(branch)) return null;
   const remote = await askGit(dir, ["remote", "get-url", "origin"]);
-  if (!remote || await git(dir, ["status", "--porcelain"])) return null;
+  if (!remote) return null;
+  const dirty = !!(await git(dir, ["status", "--porcelain"]));
   const tip = await git(dir, ["rev-parse", "HEAD"]);
   const refs = new Set((await git(dir, ["for-each-ref", "refs/remotes", "--format=%(refname:short)"])).split("\n"));
   // Its own branch on the remote: the one it goes to, unless that's the default branch (a worktree cut
@@ -169,10 +187,11 @@ async function placeAt(c: { link: string; root: string; path: string; made: bool
   const [behind, ahead] = ref ? (await git(dir, ["rev-list", "--left-right", "--count", `${ref}...HEAD`])).split(/\s+/).map(Number) : [0, await count(dir, ["HEAD", "--not", "--remotes"])];
   const from = [...defaults].reverse().map((d) => `origin/${d}`).find((d) => refs.has(d)); // (origin/HEAD's own is last in the set)
   const commits = from ? await count(dir, [`${from}..HEAD`]) : 0;
-  const ours = c.known || (c.base ? await count(dir, [`${c.base}..HEAD`]) >= Math.max(ahead, 1) : Number(await git(dir, ["log", "-1", "--format=%ct"])) * 1000 >= o.since.getTime() - 1000);
+  const fresh = Number(await git(dir, ["log", "-1", "--format=%ct"])) * 1000 >= o.since.getTime() - 1000;
+  const ours = c.known || (c.base ? await count(dir, [`${c.base}..HEAD`]) >= Math.max(ahead, 1) : fresh);
   // (Asked of one that was never pushed too, as far as git here knows: it may have been, and merged
   // and deleted there since.)
   const repo = repoOf(remote);
   const pull = repo ? await orElse((o.ask ?? pullOfBranch)(repo, branch), ASK_MS, undefined) : undefined;
-  return { link: c.link, root: c.root, path: dir, branch, tip, made: c.made, ours, pushed: !!ref, gone, ahead, behind, commits, ...(pull === undefined ? {} : { pull }) };
+  return { link: c.link, root: c.root, path: dir, branch, tip, made: c.made, ours, pushed: !!ref, gone, ahead, behind, commits, dirty, fresh, ...(pull === undefined ? {} : { pull }) };
 }

@@ -28,10 +28,12 @@ export type CampEventBody =
   // changed: files its file tools changed. workspaces: the worktrees it worked in, and where each stands.
   // repo: it had a linked git repository with a remote to work in (so there can be a pull request for what it did).
   // next: the next step it offered, which the page shows as a button under the reply (nextstep.service.ts).
+  // toWalk: the branches with commits of this conversation's that can be walked through, whoever offered the next step (nextmove.service.ts).
   // heldSteps: the plan's steps that never started because a step before them came back and isn't finished.
   // stepsLeft: how many of the plan's steps aren't finished, those included (a run that ended "done" with some isn't all done).
   | { type: "expedition_end"; id: string; status: string; text: string; changed?: number; repo?: boolean; heldSteps?: number[]; stepsLeft?: number;
       next?: { id: string; label: string; who: string; walk?: { link: string; path: string; branch: string } }; // walk: the branch it would push or open a pull request for, which can be walked through first
+      toWalk?: { link: string; path: string; branch: string }[];
       choices?: ChoicesOffer; // choices offered for the user to pick from with a button (choices.service.ts), shown as rows under the reply
       workspaces?: { link: string; path: string; branch: string; base?: string; created?: boolean; changed: number; commits: number }[] }
   | { type: "steer"; id: string; text: string } // you said something to a running expedition

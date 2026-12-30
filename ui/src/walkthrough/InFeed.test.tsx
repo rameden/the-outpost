@@ -7,7 +7,7 @@ import { StatusLine } from "../components/StatusLine.tsx";
 import { WALK_CHANGED } from "../services/bus.service.ts";
 import { forgetSends } from "../services/sendonce.service.ts";
 import { Button, TextArea } from "../parts/parts.tsx";
-import { WalkButton, WalkCards } from "./InFeed.tsx";
+import { WalkButtons, WalkCards } from "./InFeed.tsx";
 import { LARGE, SMALL, status } from "./walkthrough.fixtures.ts";
 import { forgetWalkedForTests, knownWalks, walkThrough } from "./walked.ts";
 import { forgetWalksForTests as forgetStands } from "./walks.ts";
@@ -31,7 +31,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); forgetWalksForTests(); forgetSends(); });
 
 const posts = () => calls.filter((c) => c.body).map((c) => c.body);
-const Run = ({ id }: { id: string }) => <section aria-label={id}><WalkButton thread="c1" after={id} at={AT} /><WalkCards thread="c1" after={id} /></section>;
+const Run = ({ id }: { id: string }) => <section aria-label={id}><WalkButtons thread="c1" after={id} of={[{ ...AT, branch: "by-step" }]} /><WalkCards thread="c1" after={id} /></section>;
 
 test("Walk through asks for the branch's walkthrough once, and its card appears under that run", async () => {
   render(<><Run id="run1" /><Run id="run2" /></>);
@@ -45,6 +45,16 @@ test("Walk through asks for the branch's walkthrough once, and its card appears 
   // The button under that run has done its work; the one under the other run is still there.
   expect(screen.getAllByRole("button", { name: "Walk through" })).toHaveLength(1);
   expect(screen.getByLabelText("run1").querySelector("button")!.textContent).toBe("Walk through");
+});
+
+test("with several branches each has its own button that names its folder, and one asked for leaves the others", async () => {
+  const of = [{ ...AT, branch: "by-step" }, { link: "api", path: "/r/api-1", branch: "limits" }, { link: "api", path: "/r/api-2", branch: "docs" }];
+  render(<WalkButtons thread="c1" after="run2" of={of} />);
+  const words = () => screen.getAllByRole("button").map((b) => b.textContent);
+  expect(words()).toEqual(["Walk through web", "Walk through api (limits)", "Walk through api (docs)"]);
+  fireEvent.click(screen.getByRole("button", { name: "Walk through web" }));
+  await vi.waitFor(() => expect(words()).toEqual(["Walk through api (limits)", "Walk through api (docs)"]));
+  expect(posts()).toEqual([{ thread: "c1", after: "run2", ...AT }]);
 });
 
 test("after a reload the card is there again, from the conversation's record, and reads where the walkthrough stands", async () => {

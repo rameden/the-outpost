@@ -70,7 +70,7 @@ import { checksFailed, questWithChecks } from "./questchecks.service.js";
 import { PERSONA } from "./qmpersona.service.js";
 import { backInSlot, leaveSlot } from "./questslots.service.js";
 import { makeOfferNextStep, redirectStep, type NextStep } from "./nextstep.service.js";
-import { branchesLeft, endsAsking, nextMove, placesLeft, type LeftAt } from "./nextmove.service.js";
+import { branchesLeft, endsAsking, nextMove, placesLeft, toWalk, type LeftAt, type WalkAt } from "./nextmove.service.js";
 import { makeOfferChoices } from "./choices.service.js";
 import { PANEL_READER, panelBriefOf, panelMembers, runPanel, type Panel } from "./panel.service.js";
 import { zeroUsage } from "../../utils/usage.js";
@@ -1283,14 +1283,17 @@ export async function runExpedition(
     closeRun(turn.thread, id, leftBy(result.status, opts.signal));
     // A next step offered stands only on a run that finished, and one that's on record to be sent from.
     let next = kept && result.status === "done" ? exp.next : undefined;
+    let walks: WalkAt[] | undefined;
     const choices = result.status === "done" ? exp.choices : undefined; // (shown on a finished run only, as a next step is)
     if (kept) recordTurn({ ...turn, ...linkedHere(exp, opts.links), reply: result.text, status: result.status, ...(exp.parked ? { parked: exp.parked } : {}), ...(next ? { next } : {}), ...(choices ? { choices } : {}), ...(exp.checks?.size ? { checks: Object.fromEntries(exp.checks) } : {}),
       ...(unfinishedSteps(exp.board).length ? { unfinished: unfinishedSteps(exp.board) } : {}) });
     await endOfRun(id);
-    // With none offered, the one obvious move its work leaves, if there is one. The turn is on record
-    // by now, so an outpost that closes while git and GitHub are asked has only the button to lose.
+    // With none offered, the one obvious move its work leaves, if there is one, and either way the
+    // branches it left commits on, to walk through. The turn is on record by now, so an outpost that
+    // closes while git and GitHub are asked has only the buttons to lose.
     if (kept && result.status === "done") {
-      const found = await leavesNext(exp, { id, thread: turn.thread, said, started, workspaces, scope: where.scope, signal: opts.signal, quiet: !!panel || !!opts.headless, sent: opts.nextStep });
+      const { toWalk: there, ...found } = await leavesNext(exp, { id, thread: turn.thread, said, started, workspaces, scope: where.scope, signal: opts.signal, quiet: !!panel || !!opts.headless, sent: opts.nextStep });
+      walks = there;
       const now = turnOf(id);
       if (now && (found.next || found.leftAt)) {
         const { time: _, ...rest } = now;
@@ -1301,7 +1304,7 @@ export async function runExpedition(
     // The steps that never started because one before them isn't finished: the page's list has no quest to go by for those.
     const heldSteps = exp.board && result.status !== "stopped" ? leftOpen(exp.board).held.map((h) => h.step.n) : [];
     const stepsLeft = result.status === "done" ? unfinishedSteps(exp.board).length : 0;
-    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, ...(next ? { next: { id: next.id, label: next.label, who: next.who, ...(next.walk ? { walk: next.walk } : {}) } } : {}), ...(choices ? { choices } : {}), ...(heldSteps.length ? { heldSteps } : {}), ...(stepsLeft ? { stepsLeft } : {}), workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
+    emit({ type: "expedition_end", id, status: result.status, text: result.text, changed: changedFiles(id).length, ...(next ? { next: { id: next.id, label: next.label, who: next.who, ...(next.walk ? { walk: next.walk } : {}) } } : {}), ...(walks?.length ? { toWalk: walks } : {}), ...(choices ? { choices } : {}), ...(heldSteps.length ? { heldSteps } : {}), ...(stepsLeft ? { stepsLeft } : {}), workspaces: await standing(workspaces), ...(await hadRepo(where.scope, exp.linked)) });
     return result;
   } catch (err: any) {
     logFailure(opts.job ? "job" : "expedition", CREW.quartermaster.name, shown, started, err, opts.job, where.project, id);
@@ -1315,28 +1318,35 @@ export async function runExpedition(
   }
 }
 
-// What a finished run's work leaves to do next, read from git and GitHub (nextmove.service.ts), and the
-// branches it made commits on outside its worktrees, for its turn to keep. A step is offered only
+// What a finished run's work leaves to do next, read from git and GitHub (nextmove.service.ts), the
+// branches it made commits on outside its worktrees, for its turn to keep, and those there are to walk
+// through, whatever else is waiting (nobody is there to walk through a quiet run's). A step is offered only
 // when nothing else is waiting on the user: no step or choices offered already, no question at the
 // end of the reply, no plan held or steps unfinished, no check failing. A step that was just sent
 // with its button isn't offered straight back: if it's still there to do, the report says why.
-// It never fails a run, and holds its end up for a few seconds at most.
+// It never fails a run, and holds its end up for a few seconds at most: what's known by then is what it says.
 const LEAVES_MS = 8_000;
 async function leavesNext(exp: Expedition, o: { id: string; thread: string; said: string; started: Date; workspaces?: Record<string, Workspace>;
-  scope?: string[]; signal?: AbortSignal; quiet: boolean; sent?: NextStep }): Promise<{ next?: NextStep; leftAt?: LeftAt[] }> {
-  const look = async (): Promise<{ next?: NextStep; leftAt?: LeftAt[] }> => {
+  scope?: string[]; signal?: AbortSignal; quiet: boolean; sent?: NextStep }): Promise<{ next?: NextStep; leftAt?: LeftAt[]; toWalk?: WalkAt[] }> {
+  const found: { next?: NextStep; leftAt?: LeftAt[]; toWalk?: WalkAt[] } = {};
+  const look = async () => {
     const links = loadLinks().filter((l) => !o.scope || o.scope.includes(l.name) || exp.linked?.includes(l.name));
     const at = { workspaces: o.workspaces, links, since: o.started, said: o.said, thread: o.thread, turns: allTurns() };
     const left = await branchesLeft(at);
-    const kept = left.length ? { leftAt: left } : {};
-    const waiting = o.quiet || exp.next || exp.choices || exp.parked || endsAsking(o.said) || unfinishedSteps(exp.board).length ||
+    if (left.length) found.leftAt = left;
+    if (o.quiet) return;
+    const waiting = exp.next || exp.choices || exp.parked || endsAsking(o.said) || unfinishedSteps(exp.board).length ||
       [...(exp.checks?.values() ?? [])].some((ran) => ran.some((c) => c.mark === "✗"));
-    const next = waiting ? undefined : nextMove(await placesLeft(at, left));
-    return { ...kept, ...(next && next.label !== o.sent?.label && !o.signal?.aborted ? { next } : {}) };
+    const places = await placesLeft(at, left);
+    if (o.signal?.aborted) return;
+    found.toWalk = toWalk(places);
+    const next = waiting ? undefined : nextMove(places);
+    if (next && next.label !== o.sent?.label) found.next = next;
   };
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<{}>((done) => { timer = setTimeout(() => done({}), LEAVES_MS); });
-  return Promise.race([look().catch(() => ({})), late]).finally(() => clearTimeout(timer));
+  const late = new Promise<void>((done) => { timer = setTimeout(done, LEAVES_MS); });
+  await Promise.race([look().catch(() => {}), late]).finally(() => clearTimeout(timer));
+  return { ...found };
 }
 
 // Runs whose Quartermaster is still at work, by id: what the page's retry on a step finds (retryStep).
