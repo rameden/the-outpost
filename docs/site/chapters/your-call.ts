@@ -13,7 +13,7 @@ export const yourCall: Chapter = {
   promises: [
     {
       title: "Your secrets stay put",
-      text: "The {crew}'s file tools never read a file named like a secret, such as `.env` or a private key. Model keys and sign-ins are kept out of every command's environment.",
+      text: "The {crew}'s file tools never read a file named like a secret, such as `.env` or a private key. Model keys and sign-ins are kept out of every command's environment, apart from the GitHub account you chose.",
       lines: [
         "A credential is taken out of every memory write",
         "Your browser tabs are named to the {crew} by site only",

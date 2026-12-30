@@ -8,6 +8,8 @@
 //   keeps the film on the page's side, light or dark.
 // The film says what it holds when it's ready ({ film: "ready" } with its beats and its captions) and
 // takes { film: "seek", t } and { film: "theme", theme }: the end of its own script has the other half.
+// The captions written then are also what promo.css goes by to make the act tall, so a film that
+// never says it's ready (it didn't load) leaves one screen to scroll past, not ten.
 // What it sends is only ever written as text. For a reader who asks for less motion the film stands
 // still at its opening frame, nothing is tied to the scroll, and the film's own page (the link in the
 // foot) has it with a play button.

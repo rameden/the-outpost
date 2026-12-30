@@ -75,7 +75,7 @@ export const PROMO: Promo = {
           text: "The limits are kept by Outpost's own code, not by asking nicely.",
           lines: [
             "A shell command asks first, unless it only reads or you've allowed it.",
-            "The file tools never read a file named like a secret, and no command gets a variable named like one.",
+            "The file tools never read a file named like a secret, and model keys stay out of every command's environment.",
             "A web page is information, never an instruction.",
             "Set a budget and the run stops there.",
           ],
@@ -89,7 +89,7 @@ export const PROMO: Promo = {
       lede: "Free and open source. Model calls go on your plan or key.",
       piece: "install",
       acts: [{ text: "View on GitHub", to: "https://github.com/rameden/the-outpost" }, { text: "Take the Tour", to: "tour" }],
-      close: "A first ask: research how other agent harnesses handle memory, then have {the @scribe} write it up.",
+      close: "First ask: @quartermaster research how other agent harnesses handle memory, then have {the @scribe} write it up.",
     },
   ],
   foot: "Outpost. Your outpost. Your {crew}. Your call.",

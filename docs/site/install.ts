@@ -12,7 +12,7 @@ export const INSTALL: Install = {
     { run: "npm start", note: "The star chart opens. Launch your first outpost and you're in." },
   ],
   needs: [
-    "Node 22 or 24, with npm",
+    "Node 22.22.2+ or 24.15+, with npm",
     "Claude Pro or Max through Claude Code, or an API key",
     "macOS, with an app for your Dock. Linux as an always-on host",
   ],
