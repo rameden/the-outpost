@@ -16,7 +16,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Banner, Button, Dialog, Facts, Field, Select, TextArea, Toast, Toaster } from "../parts/parts.tsx";
-import { errorText } from "../services/api.service.ts";
+import { errorText, statusOf } from "../services/api.service.ts";
+import { maybeDone } from "../services/sendonce.service.ts";
 import { draftToSlack, postToSlack, slackLinked, slackPosting } from "../services/slacklinks.service.ts";
 import type { SlackCanWrite, SlackLinked, SlackPosting } from "../types/camp.ts";
 import { CopyButton } from "./CopyButton.tsx";
@@ -57,7 +58,8 @@ export function SlackPost({ conversation, thread, from = "", threads: had = [], 
   const [text, setText] = useState(() => forSlack(from));
   const [can, setCan] = useState<SlackPosting | null>(null);
   const [busy, setBusy] = useState<"post" | "draft" | null>(null);
-  const [failed, setFailed] = useState<{ what: "post" | "draft"; why: string } | null>(null);
+  // maybe: it got no answer (or the outpost says Slack gave it none), so it may have gone through all the same.
+  const [failed, setFailed] = useState<{ what: "post" | "draft"; why: string; maybe: boolean } | null>(null);
   const [told, setTold] = useState<Told | null>(null);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -101,7 +103,8 @@ export function SlackPost({ conversation, thread, from = "", threads: had = [], 
         if (live.current) setTold({ tone: "info", title: `Saved as a draft in ${where(to)}. Nothing was posted.`, more: "It's in Drafts & sent in Slack, for you to send or throw away.", link: got.link });
       }
     } catch (e) {
-      if (live.current) setFailed({ what: kind, why: errorText(e) });
+      // (A 409 here is the outpost's record of this same attempt, sent once with no answer on file.)
+      if (live.current) setFailed({ what: kind, why: errorText(e), maybe: maybeDone(e) || statusOf(e) === 409 });
     }
     if (live.current) setBusy(null);
   }
@@ -154,7 +157,7 @@ export function SlackPost({ conversation, thread, from = "", threads: had = [], 
           <Field label="Reply" hint={hint} error={long}>
             <TextArea rows={9} value={text} disabled={!!busy} data-autofocus placeholder="What to say in the thread" onChange={(e) => setText(e.target.value)} />
           </Field>
-          {failed && <Banner tone="bad" title={failed.what === "post" ? "It wasn't posted." : "The draft wasn't saved."}>{failed.why}</Banner>}
+          {failed && <Banner tone="bad" title={failed.maybe ? (failed.what === "post" ? "It may have been posted." : "The draft may have been saved.") : failed.what === "post" ? "It wasn't posted." : "The draft wasn't saved."}>{failed.why}</Banner>}
         </div>
       </Dialog>
     </Layer>,
