@@ -20,7 +20,7 @@ export const away: Chapter = {
         "A job with nothing new stays quiet",
         "The brief is read from the outpost's own records",
       ],
-      more: { text: "Scheduled jobs, in full", to: "how-it-works.md#under-the-hood" },
+      more: { text: "Scheduled jobs, in full", to: "how-it-works.md#scheduled-jobs" },
     },
     {
       title: "Pull requests, followed",
@@ -43,7 +43,7 @@ export const away: Chapter = {
         "Archiving can be undone for a week; a shorter draft waits for your yes",
         "At most eight model calls a night",
       ],
-      more: { text: "The night shift, in full", to: "how-it-works.md#under-the-hood" },
+      more: { text: "The night shift, in full", to: "how-it-works.md#the-night-shift-and-other-nightly-work" },
     },
     {
       title: "Your phone and Slack",

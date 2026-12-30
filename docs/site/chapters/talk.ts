@@ -21,7 +21,7 @@ export const talk: Chapter = {
         "Your voice goes to the speech service you choose, or to a model on this machine and nowhere else",
         "The outpost keeps no recording",
       ],
-      more: { text: "Dictation, in full", to: "how-it-works.md#the-page" },
+      more: { text: "Dictation, in full", to: "how-it-works.md#dictation" },
     },
     {
       title: "Velocity",
@@ -32,7 +32,7 @@ export const talk: Chapter = {
         "Off until you switch it on, in Settings",
         "A send or an answer is read back for your yes first",
       ],
-      more: { text: "Velocity, in full", to: "how-it-works.md#the-page" },
+      more: { text: "Velocity, in full", to: "how-it-works.md#velocity" },
     },
     {
       title: "Read aloud",
@@ -43,7 +43,7 @@ export const talk: Chapter = {
         "One player in the top bar pauses, skips and changes speed",
         "The text goes to ElevenLabs to be read, under your own key",
       ],
-      more: { text: "Read aloud, in full", to: "how-it-works.md#the-page" },
+      more: { text: "Read aloud, in full", to: "how-it-works.md#read-aloud" },
     },
   ],
 };

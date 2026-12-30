@@ -6,7 +6,7 @@ Most of this is set from the page, under **Settings**. This is what sits underne
 
 ## Subscription or API key
 
-On your subscription the crew runs through Claude Code: usage counts against your plan's limits, and costs shown in the outpost are estimates at API prices. Your own Claude Code settings, hooks, `CLAUDE.md` and MCP servers aren't loaded for the crew.
+On your subscription the crew runs through Claude Code: usage counts against your plan's limits, and costs shown in the outpost are estimates at API prices. Your own Claude Code settings, hooks, skills, `CLAUDE.md` and MCP servers aren't loaded for the crew, and a run isn't saved among your Claude Code sessions. If one conversation with Claude Code is doing the job, you don't need Outpost: it earns its place when the work splits into parts.
 
 **On the API instead:** connect Anthropic in Settings → Models, then select the API runtime in Settings → General (or `/runtime api` in the terminal). Keys are verified before saving, kept in the owner-only `camp/providers.json`, and never returned to the page. A saved key takes precedence over `ANTHROPIC_API_KEY` in `.env`; disconnecting it falls back to the environment key. An existing environment key can be imported directly in Settings → Models without displaying it. API billing and limits are separate from your Claude subscription.
 
@@ -84,10 +84,12 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `CAMP_HOST` · `CAMP_NAMES` | With `CAMP_LAN`: listen on one address instead of all of them; extra names the outpost answers to. |
 | `CAMP_PROXY_NAMES` | The names a proxy in front of the outpost, on the same machine, serves it under. |
 | `CLAUDE_CODE_EXECUTABLE` | The `claude` to run when it isn't on your PATH. `claude` unless set. |
+| `COPILOT_CLI_EXECUTABLE` | The same for GitHub Copilot's CLI, `copilot`, when it's switched on as a runner. |
 | `CAMP_GH` | The `gh` to run when it isn't on your PATH. |
 | `ELEVENLABS_API_KEY` | A key for read-aloud voices, and for dictation through ElevenLabs, without saving one in Settings → Voice. |
 | `ELEVENLABS_BASE_URL` | Where the ElevenLabs API is. `https://api.elevenlabs.io` unless set; the tests point it at a stand-in. |
 | `GEMINI_SPEECH_BASE_URL` · `GEMINI_LIVE_URL` | Where dictation reaches Gemini, for a take and for words as you speak. Google's own unless set; the tests point them at a stand-in. |
+| `CAMP_CMD_TIMEOUT` | How long, in seconds, a crew command may run before it's stopped. 120 unless set. |
 | `CAMP_CMD_MEMORY` | The memory, in GB, one crew command may hold with everything it started before it's stopped (`off` for no limit). 60% of the machine's, and at least 2 GB, unless set. |
 | `CAMP_GIT_LIMIT` | The shortest time, in seconds, any git command the outpost runs is given before it's ended. Unless set, 30 seconds for a quick question, a minute for a status or diff, 3 minutes for one that writes, 5 for a fetch, push or commit. Set it for a very large repository or slow hooks. |
 | `JIRA_BASE_URL` · `JIRA_EMAIL` · `JIRA_API_TOKEN` | Jira's address and credentials from the environment. All three together are used ahead of what Settings saved. |
@@ -99,7 +101,7 @@ Every `CAMP_` variable also answers to an `OUTPOST_` name: `OUTPOST_PORT` is `CA
 | `OUTPOST_TRACE` | `=off` stops saving what each run was sent to `camp/traces/`. |
 | `OUTPOST_CHROME` | The path to Chrome, Chromium or Edge for [the in-app browser](how-it-works.md#the-browser), where the outpost can't find one by itself. |
 | `CAMP_SEMANTIC` | `=off` finds memory by its words alone, without the embedding model. |
-| `OUTPOST_MODELS_DIR` | Where the embedding model is kept. `~/Outposts/.models` unless set. |
+| `OUTPOST_MODELS_DIR` | Where the models that run on this machine are kept: the embedding model and dictation's. `~/Outposts/.models` unless set. |
 | `CAMP_SEARCH_INDEX` | `=off` searches the files directly, without `camp/index.db`. |
 | `CAMP_CODEMAP` | `=off` leaves the code map out of the crew's prompts everywhere. |
 | `CAMP_CODE_MEANING` | `=on` also searches code by meaning for the code map. Experimental, and off unless set here or in a project's settings. |

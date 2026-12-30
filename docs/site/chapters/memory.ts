@@ -19,7 +19,7 @@ export const memory: Chapter = {
         "Recall finds old notes by word and by meaning, on this machine",
         "When a memory fills up, a shorter draft waits for your yes",
       ],
-      more: { text: "Memory, in full", to: "how-it-works.md#under-the-hood" },
+      more: { text: "Memory, in full", to: "how-it-works.md#memory-and-skills" },
     },
     {
       title: "Rules",
@@ -31,7 +31,7 @@ export const memory: Chapter = {
         "Each place has a cap, so the list stays short",
         "The page counts where each rule held and where it broke",
       ],
-      more: { text: "Rules, in full", to: "how-it-works.md#under-the-hood" },
+      more: { text: "Rules, in full", to: "how-it-works.md#rules" },
     },
     {
       title: "Skills",
@@ -42,7 +42,7 @@ export const memory: Chapter = {
         "The outpost drafts one when the same kind of work keeps coming back; it goes live when you approve it",
         "Call any skill by name from the message box",
       ],
-      more: { text: "Skills, in full", to: "how-it-works.md#under-the-hood" },
+      more: { text: "Skills, in full", to: "how-it-works.md#memory-and-skills" },
     },
   ],
   film: {

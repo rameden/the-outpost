@@ -878,7 +878,7 @@ test("the Tour is whole: nine chapters written, the constellation closing chapte
   assert.equal(CONTENT.tour.chapters[7].promises!.length, BUDGET.tour.promises);
   // What the first promise says of a command's environment is what docs/safety.md says: an approved command works as the GitHub account the outpost chose, so neither page says that no command is given a sign-in or a variable named like a secret.
   assert.match(readFileSync(join(ROOT, "docs/safety.md"), "utf8"), /The GitHub account the outpost chose is the one thing given besides, to a command outside the sandbox/);
-  assert.match(promises[0].querySelector("p")!.textContent!, /Model keys and sign-ins are kept out of every command's environment, apart from the GitHub account you chose\.$/);
+  assert.match(promises[0].querySelector("p")!.textContent!, /Model keys and sign-ins stay out of every command's environment, except your chosen GitHub account and any you let through\.$/);
   assert.doesNotMatch(textOf(site.promo.html), /no command gets/);
   const more = async (change: (c: Content) => void) => { const c = structuredClone(CONTENT); change(c); return (await build(c)).tour.problems.join("\n"); };
   const long = Array.from({ length: BUDGET.tour.promiseWords + 1 }, () => "word").join(" ");

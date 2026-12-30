@@ -36,9 +36,11 @@ In `npm run cli`, type a request for the Quartermaster, or:
 
 ⌘K (Ctrl+K) opens the command palette: pages, conversations, settings and commands in one search. With text selected in the message box, ⌘K makes it a link instead; ⌘P (Ctrl+P) is always the palette, and `?` shows the keyboard shortcuts. A message starting with `/` is a command for the page, and the / menu lists them as you type:
 
-- Getting about: `/today`, `/find [name]`, `/settings [section]` (`/settings models` opens that section), `/tickets`, `/ticket`, `/slack` (read Slack as you: [Slack threads](how-it-works.md#slack-threads)), `/orbit [demo]`, `/trail`, `/constellation`.
+- Getting about: `/today`, `/find [name]`, `/settings [section]` (`/settings models` opens that section), `/tickets`, `/ticket`, `/orbit [demo]`, `/trail`, `/constellation`, `/standup` ([the daily standup](how-it-works.md#standup)), `/slack` (read Slack as you: [Slack threads](how-it-works.md#slack-threads)).
 - The panes: `/files`, `/terminal`, `/history` (the workspace), `/notes`, `/note [text]`, `/browser` (opens or closes [the in-app browser](how-it-works.md#the-browser), or brings its window forward; View → Browser in the desktop app does the same), `/focus` (close them all but the browser; again brings them back), `/layout`.
-- The work: `/new`, `/next` (the next decision waiting on you), `/goal [rounds] <goal> | clear | resume`, `/pause [why]` · `/resume`, `/good [note]` · `/bad [note]`, `/memory [name]`, `/week [last]`, `/btw <question>` (ask about this conversation on the side, without touching the work), `/walkthrough [folder]` (explain the branch this conversation's work is on before it's pushed: [The Walkthrough](how-it-works.md#the-walkthrough)).
+- The work: `/new`, `/next` (the next decision waiting on you), `/goal [rounds] <goal> | clear | resume`, `/pause [why]` · `/resume`, `/good [note]` · `/bad [note]`, `/memory [name]`, `/week [last]`, `/btw <question>` (ask about this conversation on the side, without touching the work), `/parallel @name[:model] @name… <what to review>` ([second opinions](how-it-works.md#second-opinions)), `/walkthrough [folder]` (explain the branch this conversation's work is on before it's pushed: [The Walkthrough](how-it-works.md#the-walkthrough)), `/prstudy [weekly | off]`.
+- How it's set: `/adhd [on | off]`, `/velocity [on | off]` ([voice mode](how-it-works.md#velocity)).
+- A connector's prompts, as `/<server>:<prompt>`.
 - Skills: every skill is a command by its folder's name (`/pr-review the retry PR`), or `/<owner>:<name>` when that clashes, in the page, the palette and the terminal.
 - `/shortcuts` and `/help` (the palette, on every command).
 

@@ -13,7 +13,7 @@ export const yourCall: Chapter = {
   promises: [
     {
       title: "Your secrets stay put",
-      text: "The {crew}'s file tools never read a file named like a secret, such as `.env` or a private key. Model keys and sign-ins are kept out of every command's environment, apart from the GitHub account you chose.",
+      text: "The {crew}'s file tools never read a file named like a secret, such as `.env` or a private key. Model keys and sign-ins stay out of every command's environment, except your chosen GitHub account and any you let through.",
       lines: [
         "A credential is taken out of every memory write",
         "Your browser tabs are named to the {crew} by site only",
@@ -22,11 +22,11 @@ export const yourCall: Chapter = {
     },
     {
       title: "It asks first",
-      text: "At the level an outpost starts on, a shell command asks unless it only reads or is on your allow-list. A plan and a new job ask at every level.",
+      text: "As an outpost starts, a shell command asks unless it only reads or is on your allow-list. At every level new jobs ask, and when you're there, plans past one step.",
       lines: [
-        "A review comment is posted only once you approve its text",
+        "A review comment waits for you to approve its text",
         "Never run and Always ask rules hold at every level",
-        "The level is loosened only from the outpost's own machine",
+        "Only the outpost's own machine can loosen the level",
       ],
       more: { text: "What asks, and what never runs", to: "safety.md" },
     },

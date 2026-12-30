@@ -220,6 +220,12 @@ export function setBudgetUsd(value: number | null) {
     save(s);
   });
 }
+// Would one budget let a run spend more than another? None is no limit, and so is one that rounds
+// to nothing. Asked of a request from another machine: from there a budget only goes down.
+export const loosensBudget = (to: number | null | undefined, from: number | null | undefined = budgetUsd()) => {
+  const cap = (usd: number | null | undefined) => Math.round((usd ?? 0) * 100) / 100 || Infinity;
+  return cap(to) > cap(from);
+};
 
 // How many expeditions (and direct chats, and jobs) mission control runs at the same time.
 // More at once uses up a subscription's limits (or API spend) faster.

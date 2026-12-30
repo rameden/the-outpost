@@ -10,7 +10,7 @@ import type { Promo } from "./shape.ts";
 export const PROMO: Promo = {
   head: {
     title: "Outpost: your {crew} of Claude agents",
-    description: "Outpost is a {crew} of Claude agents on your own machine. A planner turns your ask into a plan and waits for your OK, specialists work it several at a time, a reviewer checks what changed, and nothing leaves without your click.",
+    description: "Outpost is a {crew} of Claude agents on your own machine. Anything past one step becomes a plan that waits for your OK, specialists work it several at a time, a reviewer checks what changed, and what leaves is your call.",
     card: {
       title: "Outpost: your outpost, your {crew}, your call",
       description: "A {crew} of Claude agents that plans, works side by side, checks its own work, and waits for your click. Open source, on your own machine.",
@@ -21,7 +21,7 @@ export const PROMO: Promo = {
       id: "top",
       eyebrow: "A {crew} of Claude agents, on your machine",
       title: "Your outpost. Your {crew}. Your call.",
-      lede: "Ask once. A planner turns it into a plan and waits for your OK. Specialists work it several at a time, a reviewer checks what changed, and nothing leaves without your click.",
+      lede: "Ask once. Anything past one step becomes a plan that waits for your OK. Specialists work it several at a time, a reviewer checks what changed, and what leaves is your call.",
       film: {
         file: "ground-to-sky.html",
         title: "Ground to Sky, a film of Outpost",

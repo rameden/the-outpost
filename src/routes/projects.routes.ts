@@ -15,7 +15,7 @@ import { CLAUDE_SETTINGS_PATH, claudeHooksOf } from "../services/run/claudehooks
 import { listening, moveChoices, moveOut } from "../services/outposts/handover.service.js";
 import { history, webSetting, conversationEvents, conversationPart, addProject, updateProject, renameProject, removeProject, setDefaultProject, orderProjects, renameConversation, moveConversation, removeConversation, markDone, addCategory, renameCategory, removeCategory, fileInCategory, fileConversation, projectOf, getProject, searchConversations, forkConversation, cleanSettings, connectorHosts, GENERAL } from "../services/projects/conversations.service.js";
 import { indexBuilding, indexTrouble } from "../services/memory/searchindex.service.js";
-import { approvalLevel, loosensApproval } from "../services/outposts/settings.service.js";
+import { approvalLevel, budgetUsd, loosensApproval, loosensBudget } from "../services/outposts/settings.service.js";
 import { footprintOf, clearFootprint } from "../services/projects/cleanup.service.js";
 import { projectPage, setProjectNotes, setProjectBrief, surveyRequest } from "../services/projects/projects.service.js";
 import { chroniclePage, chronicleRequest, saveChronicle, weekFacts, weekOf } from "../services/reports/reports.service.js";
@@ -44,9 +44,9 @@ function removeWithRules(id: string): boolean {
   return true;
 }
 // A project saved from another machine (here.service.ts): its folders are linked for reading
-// only, and its approval level only goes down, the same rule as /api/approvals. The level a
-// project's runs work at is its own if it set one, else the camp's (approvalNow), so that's what
-// the new one is measured against; settings sent without a level fall back to the camp's.
+// only, and its approval level and its budget only go down, the same rule as /api/approvals and
+// /api/budget. What a project's runs work at is its own if it set one, else the camp's (approvalNow,
+// placeOf), so that's what the new one is measured against; settings sent without fall back to the camp's.
 function remoteSaveCheck(body: Record<string, any>, id: string) {
   if (Array.isArray(body.folders) && body.folders.some((f: any) => f?.access === "write")) {
     throw refuse(403, onlyHere("A folder is linked for writing", "From here you can link it for reading."));
@@ -57,6 +57,7 @@ function remoteSaveCheck(body: Record<string, any>, id: string) {
   const was = before?.approval;
   const to = after?.approval ?? approvalLevel();
   if (loosensApproval(to, was ?? approvalLevel())) throw refuse(403, onlyHere("A project's approval level is raised", "From here you can lower it."));
+  if (loosensBudget(after?.budgetUsd ?? budgetUsd(), before?.budgetUsd ?? budgetUsd())) throw refuse(403, onlyHere("A project's budget is raised or removed", "From here you can lower it."));
   // Web access only gets stricter too: "off" keeps the most out, then "careful", then none. Settings
   // sent without it (or null) drop it, so they count as loosening it.
   if (WEB_RANK[webSetting(after?.web) ?? "none"] < WEB_RANK[webSetting(before?.web) ?? "none"]) throw refuse(403, onlyHere("A project's web access is loosened", "From here you can make it stricter."));

@@ -40,7 +40,7 @@ export const run: Chapter = {
   stops: [],
   close: {
     text: "With Claude Code by itself, you steer one agent turn by turn. Outpost puts a planner in front of it and a reviewer behind it.",
-    more: { text: "How a run works, in full", to: "how-it-works.md#under-the-hood" },
+    more: { text: "How a run works, in full", to: "how-it-works.md#how-a-run-works" },
   },
   film: {
     ...WHOLE_SKY,
