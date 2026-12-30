@@ -56,6 +56,17 @@ const show = (over: Partial<Parameters<typeof Home>[0]> = {}) => {
   return props;
 };
 
+// The shelf along the bottom: press a tab and what's under it opens over the page.
+const openTab = async (name: "This week" | "The brief" | "Everything else") => {
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${name}`) }));
+  return screen.getByRole("region", { name });
+};
+// A column on the shelf, by its heading, and the count in the square beside it.
+const column = (title: string) => screen.getByRole("heading", { level: 3, name: title }).closest("section")!;
+const countOf = (col: HTMLElement) => col.querySelector(".shelf-col-head .pc-count")?.textContent;
+const startWith = () => screen.getByRole("list", { name: "Start with" });
+const loaded = () => screen.findByRole("list", { name: "Start with" });
+
 test("it greets you by the clock, and says where things stand the way you'd say it", () => {
   expect(greeting(new Date(2026, 10, 13, 8), "Ryley")).toBe("Good morning, Ryley.");
   expect(greeting(new Date(2026, 10, 13, 14))).toBe("Good afternoon.");
@@ -76,23 +87,53 @@ test("it greets you by the clock, and says where things stand the way you'd say 
   expect(kickoff({ ...quiet, needs: [] }, 0, live(2))).toBe("Two things are waiting on you in the Inbox."); // and not "a good day to start something"
 });
 
-test("the page opens with the greeting and where you left off; what the brief found waiting is a short preview that opens the Inbox", async () => {
+test("the page opens with the greeting and what to start with: back to your last conversation, the first thing waiting, the next ticket", async () => {
   const asked = camp({ "/api/home": page(), "/api/pulls/address": { ok: true, id: "run-20", thread: "c1" }, "/api/send": { ok: true, id: "run-21", thread: "c2" } });
   const props = show({ onOpenInbox: vi.fn() });
   expect(await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening), Ryley\.$/ })).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toMatch(/^The brief found two things waiting on you, starting with #7 MP-544: Open button/);
+  await loaded();
+  // The line under the greeting is only what waits; the rest of the kickoff is on the shelf with the brief.
+  expect(screen.getByRole("status").textContent).toBe("The brief found two things waiting on you.");
   expect(asked[0]).toBe("GET /api/home");
 
-  const left = screen.getByText("Where you left off").closest("section")!;
-  expect(left.textContent).toContain("Fix the flaky date test");
-  fireEvent.click(within(left).getByRole("button", { name: "Pick it back up" }));
+  const rows = within(startWith()).getAllByRole("button");
+  expect(rows.map((b) => b.querySelector(".start-row-title")!.textContent)).toEqual(["Pick “Fix the flaky date test” back up", "#7 MP-544: Open button", "Start MP-1 Next up"]);
+  fireEvent.click(rows[0]);
   expect(props.setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "c2" });
+  fireEvent.click(rows[1]);
+  expect(props.onOpenInbox).toHaveBeenCalledTimes(1);
+  fireEvent.click(rows[2]); // the wizard, where you say go
+  expect(props.onStartTicket).toHaveBeenCalledWith({ key: "MP-1", summary: "Next up" });
+  expect(asked.filter((a) => a.startsWith("POST"))).toEqual([]);
   // The one you left off at isn't repeated under Recent work.
-  expect(within(screen.getByText("Recent work").closest("section")!).getAllByRole("listitem").map((r) => r.textContent)).toEqual([expect.stringContaining("Open button")]);
+  await openTab("Everything else");
+  expect(within(column("Recent work")).getAllByRole("listitem").map((r) => r.textContent)).toEqual([expect.stringContaining("Open button")]);
+});
 
-  // Nothing is counted (the brief's lines are a snapshot), so the label has no number; each line leads to the Inbox.
+test("one tab of the shelf is open at a time; pressing it again, its Close button or Escape puts it away", async () => {
+  camp({ "/api/home": page() });
+  show();
+  await loaded();
+  expect(screen.queryByRole("region", { name: "The brief" })).toBeNull();
+  await openTab("The brief");
+  const tab = screen.getByRole("button", { name: /^The brief/ });
+  expect(tab.getAttribute("aria-expanded")).toBe("true");
+  await openTab("Everything else");
+  expect(screen.queryByRole("region", { name: "The brief" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close Everything else" }));
+  expect(screen.queryByRole("region", { name: "Everything else" })).toBeNull();
+  fireEvent.keyDown(await openTab("The brief"), { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "The brief" })).toBeNull();
+  expect(document.activeElement).toBe(tab);
+});
+
+test("what the brief found waiting is on the shelf, and every line opens the Inbox", async () => {
+  const asked = camp({ "/api/home": page() });
+  const props = show({ onOpenInbox: vi.fn() });
+  await openTab("The brief");
+  // With nothing in the Inbox, the count is of the brief's own lines, as in the other columns; each line leads to the Inbox.
   const needs = screen.getByRole("region", { name: "Waiting on you" });
-  expect(within(needs).getByText("Waiting on you")).toBeTruthy();
+  expect(countOf(needs)).toBe("2");
   expect(within(needs).getAllByRole("listitem").map((r) => r.textContent)).toEqual([
     "#7 MP-544: Open buttonchanges requested, 1 open comment thread · from the brief", "Fix the flaky date testEnded as stopped · from the brief"]);
   expect(within(needs).getByText("Each has its next step in the Inbox.")).toBeTruthy();
@@ -103,24 +144,31 @@ test("the page opens with the greeting and where you left off; what the brief fo
   fireEvent.click(within(needs).getByRole("button", { name: "Open the inbox" }));
   expect(props.onOpenInbox).toHaveBeenCalledTimes(2);
   expect(asked.filter((a) => a.startsWith("POST"))).toEqual([]);
-  expect(within(screen.getByText("In motion · 1").closest("section")!).queryByRole("button", { name: /Address|Resume|Start/ })).toBeNull();
+  expect(countOf(column("With reviewers"))).toBe("1");
+  expect(within(column("With reviewers")).queryByRole("button", { name: /Address|Resume|Start/ })).toBeNull();
 });
 
-test("what's waiting right now leads: the inbox's count in the first sentence, its first few lines, and the way in", async () => {
+test("what's waiting right now leads: the inbox's count in the first sentence, its lines on the shelf, and the way in", async () => {
   camp({ "/api/home": page() });
   const need = (kind: Need["kind"], conversation: string, title: string, says: string): Need => ({ key: `${kind}:${conversation}`, kind, conversation, title, says });
   const needs = [need("decision", "c9", "Ship the nav", "Waiting on your decision"), need("pr", "c1", "Open button", "Pull request #7: changes requested"),
     need("failed", "c8", "Bump the deps", "Ended as failed"), need("finished", "c7", "Fix the footer", "Finished since you last looked")];
   const withMemory = { ...S, memoryProposals: [{ id: "m1" }, { id: "m2" }], skills: [{ name: "s" }] } as unknown as CampState;
   const props = show({ S: withMemory, needs, asks: 2, inbox: { waiting: 7, fresh: 1, total: 8 }, onOpenInbox: vi.fn() });
-  await screen.findByRole("heading", { name: /^Good/ });
-  expect(screen.getByRole("status").textContent).toMatch(/^Seven things are waiting on you in the Inbox\. One pull request is with reviewers\./);
+  await loaded();
+  expect(screen.getByRole("status").textContent).toBe("Seven things are waiting on you in the Inbox.");
+  expect(within(startWith()).getAllByRole("button")[1].textContent).toBe("Ship the navWaiting on you · 7");
+  const panel = await openTab("The brief");
+  expect(within(panel).getByText(/^Seven things are waiting on you in the Inbox\. One pull request is with reviewers\./)).toBeTruthy();
   const box = screen.getByRole("region", { name: "Waiting on you" });
-  expect(within(box).getByText("Waiting on you · 7")).toBeTruthy();
+  expect(countOf(box)).toBe("7");
+  // A long column opens on its first three.
+  expect(within(box).getAllByRole("listitem").length).toBe(3);
+  fireEvent.click(within(box).getByRole("button", { name: /^\d+ more$/ }));
   // Decisions first, then pull requests and runs; the brief's own line for the same pull request isn't repeated.
   expect(within(box).getAllByRole("listitem").map((r) => r.textContent)).toEqual([
-    "Ship the navWaiting on your decision", "1 more decisionWaiting on you", "Open buttonPull request #7: changes requested", "Fix the flaky date testEnded as stopped · from the brief"]);
-  expect(within(box).getByText("7 waiting on you · 1 new · 3 more in the Inbox")).toBeTruthy();
+    "Ship the navWaiting on your decision", "1 more decisionWaiting on you", "Open buttonPull request #7: changes requested", "Bump the depsEnded as failed", "2 suggestions about memoryNothing is kept until you approve it", "1 skill proposalNothing goes live until you approve it", "Fix the flaky date testEnded as stopped · from the brief"]);
+  expect(within(box).getByText("7 waiting on you · 1 new")).toBeTruthy();
   fireEvent.click(within(box).getByRole("button", { name: "Open button" }));
   fireEvent.click(within(box).getByRole("button", { name: "Open the inbox" }));
   expect(props.onOpenInbox).toHaveBeenCalledTimes(2);
@@ -130,11 +178,11 @@ test("what's waiting right now leads: the inbox's count in the first sentence, i
 test("only news in the inbox: no lines to preview, just the count and the way in", async () => {
   camp({ "/api/home": page({ brief: { ...brief, needs: [] } }) });
   const props = show({ inbox: { waiting: 0, fresh: 2, total: 2 }, onOpenInbox: vi.fn() });
-  await screen.findByRole("heading", { name: /^Good/ });
+  await loaded();
+  await openTab("The brief");
   // News isn't something waiting on you, so the section says what it is.
   const box = screen.getByRole("region", { name: "New in the inbox" });
   expect(screen.queryByRole("region", { name: "Waiting on you" })).toBeNull();
-  expect(within(box).getByText("New in the inbox")).toBeTruthy();
   expect(within(box).queryAllByRole("listitem")).toEqual([]);
   expect(within(box).getByText("2 new")).toBeTruthy();
   fireEvent.click(within(box).getByRole("button", { name: "Open the inbox" }));
@@ -143,7 +191,8 @@ test("only news in the inbox: no lines to preview, just the count and the way in
   // And with nothing at all, the section isn't there.
   camp({ "/api/home": page({ brief: { ...brief, needs: [] } }) });
   show();
-  await screen.findByRole("heading", { name: /^Good/ });
+  await loaded();
+  await openTab("The brief");
   expect(screen.queryByRole("region", { name: /Waiting on you|New in the inbox/ })).toBeNull();
 });
 
@@ -173,28 +222,33 @@ test("plans you approved to start later wait on Home, and Start carries on their
 test("your tickets, what's upcoming and your notes are part of it; the numbers and the switches live in Settings, not here", async () => {
   camp({ "/api/home": page() });
   const props = show();
-  const tickets = (await screen.findByText("Your tickets · 1")).closest("section")!;
-  // A TicketCard: the key on top, the summary as its title, a line with Jira's status after a dot, then where it stands here.
+  await openTab("The brief");
+  const tickets = column("In progress");
+  expect(countOf(tickets)).toBe("1");
+  // A TicketCard: the key on top, the summary as its title, Jira's status after a dot, then where it stands here.
   expect(within(tickets).getByText("MP-544").className).toContain("pc-no");
-  expect(within(tickets).getByText(/^In Progress/).closest(".pc-ticket__state")).toBeTruthy();
+  expect(within(tickets).getByText("In Progress").closest(".pc-ticket__state")).toBeTruthy();
   expect(tickets.querySelector(".pc-ticket__state .pc-dot")!.className).toBe("pc-dot pc-dot--busy");
-  expect(within(tickets).getByText("pull request #7 changes requested")).toBeTruthy();
+  expect(within(tickets).getByText(/pull request #7 changes requested$/)).toBeTruthy();
   fireEvent.click(within(tickets).getByRole("button", { name: "MP-544 Open button" }));
   expect(props.setView).toHaveBeenLastCalledWith({ kind: "conversation", id: "c1" });
   expect(within(tickets).getByRole("link", { name: "Open MP-544 Open button in a new tab" }).getAttribute("title")).toBe("Open MP-544 Open button in a new tab");
 
-  const upcoming = screen.getByText("Upcoming · 2").closest("section")!;
-  // Cards too: a ticket nothing has picked up, with Jira's status on top, and a scheduled job with when it runs.
-  expect(within(upcoming).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["MP-1Next upTo Do · HighStart…", "wiki-digestScheduledRuns by itself, weekdays 08:00"]);
+  expect(screen.getByText(/5 requests, 1 of them started by Tosche Station · \$2\.50 at API prices/)).toBeTruthy();
+
+  await openTab("Everything else");
+  const upcoming = column("Upcoming");
+  expect(countOf(upcoming)).toBe("2");
+  // Cards too: a ticket nothing has picked up, with Jira's status beside its key, and a scheduled job with when it runs.
+  expect(within(upcoming).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["MP-1Next upTo DoHighStart…", "wiki-digestScheduledRuns by itself, weekdays 08:00"]);
   expect(within(upcoming).getByText("MP-1").className).toContain("pc-no");
-  expect(within(upcoming).getByText("To Do · High").closest(".pc-ticket__state")).toBeTruthy();
+  expect(within(upcoming).getByText("To Do").closest(".pc-ticket__state")).toBeTruthy();
   expect(upcoming.querySelector(".pc-ticket__state .pc-dot")!.className).toBe("pc-dot"); // not started
   fireEvent.click(within(upcoming).getByRole("button", { name: /^Start: / }));
   expect(props.onStartTicket).toHaveBeenCalledWith({ key: "MP-1", summary: "Next up" });
 
-  fireEvent.click(within(screen.getByText("Your notes · 1").closest("section")!).getByRole("button", { name: /Share rules/ }));
+  fireEvent.click(within(column("Your notes")).getByRole("button", { name: /Share rules/ }));
   expect(props.onOpenNote).toHaveBeenCalledWith("note01");
-  expect(screen.getByText(/5 requests, 1 of them started by Tosche Station · \$2\.50 at API prices/)).toBeTruthy();
 
   expect(screen.getByText("Watch your pull requests in links/web")).toBeTruthy(); // what the camp could take over is still offered here
   expect(screen.queryByText("Requests you typed")).toBeNull();                    // the stats live in Settings now
@@ -216,10 +270,12 @@ test("tickets someone else has are their own section and sentence, and an old on
     expect(kickoff({ ...brief, tickets: [], others: [others[0]] })).toContain("One ticket of yours is waiting on others.");
     camp({ "/api/home": page({ brief: { ...brief, tickets: [old], others } }) });
     show();
-    const mine = (await screen.findByText("Your tickets · 1")).closest("section")!;
+    await openTab("The brief");
+    const mine = column("In progress");
     expect(within(mine).getByText(/quiet for 6 months/)).toBeTruthy();
-    const theirs = screen.getByText("Waiting on others · 2").closest("section")!;
-    expect(within(theirs).getAllByRole("listitem").map((r) => [r.querySelector(".pc-no")!.textContent, r.querySelector(".pc-ticket__state")!.textContent, r.querySelector(".pc-ticket__foot")!.textContent])).toEqual([["MP-77", "Code Review · High", "with someone else"], ["MP-78", "Deployment Ready · quiet for 5 months", "with someone else"]]);
+    const theirs = column("Waiting on others");
+    expect(countOf(theirs)).toBe("2");
+    expect(within(theirs).getAllByRole("listitem").map((r) => [r.querySelector(".pc-no")!.textContent, r.querySelector(".pc-ticket__state")!.textContent, r.querySelector(".pc-ticket__foot")!.textContent])).toEqual([["MP-77", "Code Review", "High · with someone else"], ["MP-78", "Deployment Ready", "quiet for 5 months · with someone else"]]);
     expect(within(theirs).queryByRole("button", { name: /^Start: / })).toBeNull(); // nothing to start: it's with someone else
   } finally { vi.useRealTimers(); }
 });
@@ -230,15 +286,17 @@ test("today's events on your picked calendars are part of the brief; on today's 
     { id: "b:1", title: "Ana's birthday", start: "2026-11-13", end: "2026-11-14", allDay: true, location: null, url: null, answer: null }] };
   camp({ "/api/home": page({ brief: { ...brief, calendar } }) });
   show();
-  const today = (await screen.findByText("Today on your calendar · 2")).closest("section")!;
+  await openTab("This week");
+  const today = screen.getByRole("region", { name: "Today on your calendar" });
+  expect(countOf(today)).toBe("2");
   expect(within(today).getByText("Standup")).toBeTruthy();
   expect(within(today).getByText(/^All day$/)).toBeTruthy();
   expect(within(today).getByRole("link", { name: "Open Standup in Google Calendar" }).getAttribute("href")).toBe("https://calendar.google.com/event?eid=a");
   cleanup();
   camp({ "/api/home": page({ brief: { ...brief, calendar } }), "/api/gcal": { calendars: [], picked: false, from: "", to: "", timeZone: null, events: [], more: false } });
   show({ S: { ...S, gcal: { connected: true, email: null, timeZone: null, write: false, broken: null } } as unknown as CampState });
-  await screen.findByText("Your tickets · 1");
-  expect(screen.queryByText(/on your calendar ·/)).toBeNull();
+  await openTab("This week");
+  expect(screen.queryByText(/on your calendar$/)).toBeNull();
 });
 
 test("an answer kept from before that isn't a whole one (cut off on the way) doesn't break the page: it asks again and shows what comes back", async () => {
@@ -254,27 +312,37 @@ test("with no brief yet it says so and offers to write one; an earlier day's can
   show();
   expect(await screen.findByText(/There's no brief yet\./)).toBeTruthy();
   expect(screen.getByRole("heading", { name: /^Good (morning|afternoon|evening)\.$/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Write today's brief" }));
+  fireEvent.click(within(startWith()).getByRole("button", { name: /^Write today's brief/ }));
   await waitFor(() => expect(asked).toContain("POST /api/brief {}"));
   cleanup();
 
   camp({ "/api/home": page(), "/api/brief": { ...brief, day: "2026-11-12" } });
   show();
+  await loaded();
+  await openTab("The brief");
   fireEvent.change(await screen.findByRole("combobox", { name: "Which day's brief" }), { target: { value: "2026-11-12" } });
   expect(await screen.findByText("The brief for 11/12/2026.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Address it/ })).toBeNull(); // yesterday's next steps aren't today's
-  expect(screen.queryByText("Where you left off")).toBeNull();
   // It reads as it was written: its own count and lines, and no way into today's Inbox from it.
-  expect(screen.getByRole("status").textContent).toMatch(/^Two things are waiting on you, starting with #7 MP-544: Open button/);
-  const then = screen.getByText("Waiting on you · 2").closest("section")!;
+  expect(screen.getByRole("region", { name: "The brief" }).querySelector(".shelf-kickoff")!.textContent).toMatch(/^Two things are waiting on you, starting with #7 MP-544: Open button/);
+  const then = column("Waiting on you");
+  expect(countOf(then)).toBe("2");
   expect(then.textContent).toContain("Fix the flaky date test");
   expect(within(then).queryByRole("button", { name: "Open the inbox" })).toBeNull();
+  // That day's other sections are with it, and leaving the brief comes back to today's.
+  expect(column("Upcoming")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Start: / })).toBeNull();
+  await openTab("Everything else");
+  await openTab("The brief");
+  expect((screen.getByRole("combobox", { name: "Which day's brief" }) as HTMLSelectElement).value).toBe("");
 });
 
 test("on a weekend Home shows Friday's brief as Friday's, and a day's date in the picker reads month / day / year", async () => {
   camp({ "/api/home": page({ today: "2026-11-14" }) }); // a Saturday; the latest brief is from Friday the 13th
   show();
-  expect(await screen.findByText("This is Friday's brief.")).toBeTruthy();
+  await loaded();
+  await openTab("The brief");
+  expect(screen.getByText("This is Friday's brief.")).toBeTruthy();
   const picker = screen.getByRole("combobox", { name: "Which day's brief" });
   expect([...(picker as HTMLSelectElement).options].map((o) => [o.value, o.textContent])).toEqual([["", "Latest brief"], ["2026-11-12", "11/12/2026"]]);
 });
@@ -350,7 +418,9 @@ test("AI news, when the brief has it, is its own section: each item with what it
   const news = [{ kind: "feature" as const, title: "Prompt caching for tools", url: "https://example.com/caching", says: "Tool definitions can be cached.", why: "Cuts the crew's cost." }];
   camp({ "/api/home": page({ brief: { ...brief, news } }) });
   show();
-  const section = (await screen.findByText("AI news for Outpost · 1")).closest("section")!;
+  await loaded();
+  await openTab("Everything else");
+  const section = column("AI news for Outpost");
   expect(within(section).getByText("Prompt caching for tools")).toBeTruthy();
   expect(within(section).getByText("Tool definitions can be cached. Cuts the crew's cost.")).toBeTruthy();
   expect(within(section).getByRole("link", { name: "Open Prompt caching for tools in a new tab" }).getAttribute("href")).toBe("https://example.com/caching");
@@ -359,7 +429,9 @@ test("AI news, when the brief has it, is its own section: each item with what it
 test("a brief without news has no AI news section", async () => {
   camp({ "/api/home": page() });
   show();
-  await screen.findByText("Your tickets · 1");
+  await loaded();
+  await openTab("Everything else");
+  expect(column("Upcoming")).toBeTruthy();
   expect(screen.queryByText(/^AI news for/)).toBeNull();
 });
 
@@ -378,7 +450,7 @@ test("a blank outpost offers requests to try: pressing one puts it in the messag
   fireEvent.click(tries[1]);
   expect(onExample).toHaveBeenCalledTimes(1);
   expect(onExample).toHaveBeenCalledWith(tries[1].textContent);
-  expect(within(box).getByText(/puts it in the message box below: change it as you like, then send\./)).toBeTruthy();
+  expect(within(box).getByText(/puts it in the message box above: change it as you like, then send\./)).toBeTruthy();
 });
 
 test("the requests to try are for a newcomer's page: no brief yet, or nothing ever asked, and nothing waiting", async () => {
@@ -463,22 +535,26 @@ test("a missing API key is said plainly on Today, with the way to add one or to 
   }
 });
 
-test("Today carries the notice above everything else, and not on an earlier day's brief", async () => {
+test("Today carries the notice, and keeps it while an earlier day's brief is open", async () => {
   camp({ "/api/home": page(), "/api/brief": { ...brief, day: "2026-11-12" } });
   const noKey = { ...S, runtime: "api", login: null, anthropic: { connected: false }, providers: [] } as unknown as CampState;
   const props = show({ S: noKey, onOpenSettings: vi.fn() });
   const box = within(await screen.findByRole("region", { name: "What the crew runs on" })).getByRole("alert");
   fireEvent.click(within(box).getByRole("button", { name: "Add an API key" }));
   expect(props.onOpenSettings).toHaveBeenCalledWith("models");
+  await loaded();
+  await openTab("The brief");
   fireEvent.change(screen.getByRole("combobox", { name: "Which day's brief" }), { target: { value: "2026-11-12" } });
   await screen.findByText("The brief for 11/12/2026.");
-  expect(screen.queryByRole("region", { name: "What the crew runs on" })).toBeNull();
+  expect(screen.getByRole("region", { name: "What the crew runs on" })).toBeTruthy(); // the page behind it is still today's
 });
 
 test("an earlier day's brief that couldn't be read is said, and the page goes back to the latest", async () => {
   camp({ "/api/home": page() }); // nothing answers /api/brief
   show();
-  const picker = await screen.findByRole("combobox", { name: "Which day's brief" }) as HTMLSelectElement;
+  await loaded();
+  await openTab("The brief");
+  const picker = screen.getByRole("combobox", { name: "Which day's brief" }) as HTMLSelectElement;
   fireEvent.change(picker, { target: { value: "2026-11-12" } });
   expect(await screen.findByText(/^The brief for 11\/12\/2026 couldn't be read, so this is the latest one\. /)).toBeTruthy();
   expect(picker.value).toBe("");

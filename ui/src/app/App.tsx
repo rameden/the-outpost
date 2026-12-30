@@ -36,7 +36,7 @@ import { runningCount } from "../feed/reducer.ts";
 import { cx, setCrewColors } from "../utils/format.ts";
 import { wearPack } from "../stores/themes.store.ts";
 import { setWords, w } from "../utils/words.ts";
-import { Home } from "../components/Home.tsx";
+import { Home, WeekCalendar } from "../components/Home.tsx";
 import { api, errorText } from "../services/api.service.ts";
 import { noteVelocity } from "../services/velocity.service.ts";
 import type { History as HistoryData, Project, SendResult } from "../types/camp.ts";
@@ -115,7 +115,7 @@ const DraftTicketsDialog = lazyView(() => import("../components/DraftTicketsDial
 const ShortcutSheet = lazyView(() => import("../components/ShortcutSheet.tsx").then((m) => ({ default: m.ShortcutSheet })));
 const ModelPicker = lazyView(() => import("../components/ModelPicker.tsx").then((m) => ({ default: m.ModelPicker })));
 warmLater([AgentDrawer, ActivityPage, MemoryHome, ProjectPage, ProjectsOverview, RatePage, ModelPicker, ShortcutSheet,
-  CrewDialog, ProjectDialog, OutpostTicketDialog, DraftTicketsDialog, TrackerTicket, LayoutEditor, FileViewer, FilesView, NoteEditor]);
+  CrewDialog, ProjectDialog, OutpostTicketDialog, DraftTicketsDialog, TrackerTicket, LayoutEditor, FileViewer, FilesView, NoteEditor, WeekCalendar]);
 const WARM_MS = 2000;
 // A page on its way: its heading where the page's own goes, and grey lines under it, so nothing moves when it comes.
 function PageWait({ title }: { title: string }) {
@@ -232,6 +232,10 @@ export function App({ store }: { store: FeedStore }) {
   const panels = usePanels(hasFiles);
   const { toggleTerminal, showTerminal, toggleFiles, showFiles, notesOpen, showNotes, toggleNotes, toggleHistory, leaveBrowserForHistory, browserOpen, browserOut, toggleBrowser, popOutBrowser, layout, setLayout, layoutEditor, setLayoutEditor, closeLayoutEditor, drawnAs, frameLeast, hasNotes, focused, toggleFocus } = panels;
   const running = useFeed(store, runningCount);
+  // Today draws what sits under the message box into a place of its own there (Home.tsx).
+  const atHome = view.kind === "home" && !!S;
+  const [below, setBelow] = useState<HTMLElement | null>(null);
+  const onAsk = useCallback((handle: string) => composer.current?.insert(`@${handle} `), []);
   const onMention = useCallback((path: string) => composer.current?.mention(path), []);
 
   // Keep something in a note: the note open in the panel, or (fresh, or with none open) a new
@@ -424,7 +428,7 @@ export function App({ store }: { store: FeedStore }) {
         </ZoneBoundary>
         {/* The layout, and beside it the browser's stage while the browser is open (browser/BrowserStage.tsx). */}
         <div className={browserOpen ? "stage-row staged" : "stage-row"}>
-        <LayoutFrame layout={layout} onChange={setLayout} className="zones" stateOf={(z) => drawnAs(z.part)} animate>
+        <LayoutFrame layout={layout} onChange={setLayout} className="zones" stateOf={(z) => z.part === "roster" && atHome ? "hidden" : drawnAs(z.part)} animate>
           {(zone, state, within) => {
             const side = railSide(zone, within); // a closed zone's rail, on its own edge
             switch (zone.part) {
@@ -444,7 +448,7 @@ export function App({ store }: { store: FeedStore }) {
                 </ZoneBoundary>
               );
               case "chat": return (
-                <main className={sideHere ? "mission side-open" : "mission"}>
+                <main className={cx("mission", sideHere && "side-open", atHome && "at-home")}>
                   {/* Going somewhere else gives it another go: the trouble may be one conversation's. */}
                   <ZoneBoundary name={page ? "This page" : "This conversation"} resetKey={draftKey}>
                   {page === "project" && S && project ? (
@@ -467,7 +471,8 @@ export function App({ store }: { store: FeedStore }) {
                     <><div className="conv-head"><h2>Today</h2></div><div className="feed pc-dock-feed" /></>
                   ) : view.kind === "home" && S ? (
                     <Home S={S} setView={setView} onStartTicket={(t) => setWizard({ ticket: t })} onOpenNote={showNote} onOpenMemory={() => setView({ kind: "memory" })}
-                      refresh={refresh} needs={needs} inbox={inbox} asks={asks.length} onOpenInbox={openInbox} onOpenSettings={openSettings} onExample={onExample} />
+                      refresh={refresh} needs={needs} inbox={inbox} asks={asks.length} onOpenInbox={openInbox} onOpenSettings={openSettings} onExample={onExample}
+                      store={store} below={below} onAsk={onAsk} onOpenAgent={setAgentId} onAddCrew={addCrew} />
                   ) : missing ? (
                     <><div className="conv-head"><h2>No such conversation</h2></div>
                       <div className="feed pc-dock-feed"><div className="empty-feed"><div>There's no conversation at this address. It may have been removed from your history.</div>
@@ -495,6 +500,7 @@ export function App({ store }: { store: FeedStore }) {
                     {/* A conversation's review findings you haven't dealt with yet, kept in sight over the message box. */}
                     {view.kind === "conversation" && !page && !missing && <ZoneBoundary name="Findings"><FindingsDock store={store} view={view} past={past} held={pastRead.held} inRepo={pastRead.inRepo} /></ZoneBoundary>}
                   </Dock>
+                  {atHome && <div className="home-below" ref={setBelow} />}
                   {/* Questions asked on the side of this conversation, beside it (feed/Side.tsx). */}
                   {sideHere && <ZoneBoundary name="Side"><SidePanel open={sideHere} live={convRunning ? liveRun : undefined} /></ZoneBoundary>}
                 </main>

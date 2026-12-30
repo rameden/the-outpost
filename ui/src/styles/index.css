@@ -8,8 +8,8 @@
    what only a view loaded on opening draws: Orbit (orbit-view.css), the trail map (trail-view.css), the
    browser panel (browser-panel.css), the standup (standup-view.css), Settings (settings-view.css,
    chatgpt-plan.css), memory's lines and cards (memory-view.css), the memory map (memory-map-view.css),
-   the files view (files-view-dialog.css), the layout editor (layout-editor.css), To rate (rate.css) and
-   Whiteout (whiteout.css). The star chart's own (hub.css) comes with its page (hub/main.tsx). Theirs come
+   the files view (files-view-dialog.css), the layout editor (layout-editor.css), To rate (rate.css),
+   Today's week (week-calendar.css) and Whiteout (whiteout.css). The star chart's own (hub.css) comes with its page (hub/main.tsx). Theirs come
    after all of these too, so a rule in them must not tie with a rule here on the same element. A new
    view's rules go in a file it brings, not here: what's here is fetched before the page draws, and has a
    budget (scripts/first-load.ts). */

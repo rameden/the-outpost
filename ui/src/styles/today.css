@@ -1,44 +1,115 @@
 /* ---------- Today: the page the camp opens on (components/Home.tsx) ----------
-   A greeting and a few sentences on where things stand, then the brief as plain rows (a title,
-   where it stands, its one next step). The week in numbers and the switches for what the camp
-   does unasked are pages of Settings (settings/StatsPage.tsx, settings/DrivePage.tsx), styled here too. The numbers
-   follow the chart rules the rest of the page keeps: figures wear text ink, one hue carries
-   magnitude, a bar is thin, square at the baseline and rounded at the end that says how much. */
-.proj-page.home { gap: 28px; }
-.home section { display: grid; gap: 10px; }
-/* The sky behind it (HomeSky.tsx): the memory map's sheets of stars, a soft glow up where the greeting is, and
-   the crew's constellation beside it. The stars fade out down the page, so the rows below read on calm ground. */
-.home-sky { position: absolute; inset: 0; z-index: -1; overflow: clip; pointer-events: none;
+   One screen: the crew's constellation, the greeting, the message box, a few rows to start with, and a shelf along
+   the bottom that opens over the page with the week, the brief and the rest. Taller than its pane, the pane scrolls
+   and the shelf stays put. The week in numbers and the switches for what the camp does unasked are pages of Settings
+   (settings/StatsPage.tsx, settings/DrivePage.tsx), styled here too. The numbers follow the chart rules the rest of
+   the page keeps: figures wear text ink, one hue carries magnitude, a bar is thin, square at the baseline and rounded
+   at the end that says how much. */
+.mission.at-home { container-type: size; overflow: hidden auto; }
+.at-home > .home { flex: none; min-height: 0; overflow: visible; padding: 0; gap: var(--space-3); }
+.at-home > .pc-dock { position: static; flex: none; width: 100%; max-width: calc(760px + 2 * var(--space-8)); margin: var(--space-6) auto 0; }
+.at-home > .pc-dock > .pc-dock__box { background: none; }
+.home-below { display: contents; }
+/* The sky behind it (HomeSky.tsx): the memory map's sheets of stars and a soft glow. It stays in view as the pane
+   scrolls, and fades out down the page, so the rows read on calm ground. */
+.home-sky { position: sticky; top: 0; flex: none; height: 100cqh; margin-bottom: -100cqh; z-index: -1; overflow: clip; pointer-events: none;
   background: radial-gradient(70% 55% at 78% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
     radial-gradient(60% 50% at 8% 10%, color-mix(in srgb, var(--c-warden) 7%, transparent), transparent 70%);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, rgba(0, 0, 0, .35) 80%, rgba(0, 0, 0, .2) 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 45%, rgba(0, 0, 0, .35) 80%, rgba(0, 0, 0, .2) 100%); }
-.home-sky > div:not(.home-figure) { transition: transform 120ms linear; filter: invert(1) hue-rotate(180deg) saturate(.6); opacity: .45; } /* a light page: the stars in ink. (Orbit's sheets, reached as "the divs that aren't the figure": the class names are Orbit's own, and the ":not" gives this the weight to set the first sheet's opacity over Orbit's own rule for it) */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .home-sky > div:not(.home-figure) { filter: none; opacity: .9; } }
-:root[data-theme="dark"] .home-sky > div:not(.home-figure) { filter: none; opacity: .9; }
-.home-figure { position: absolute; top: 18px; right: max(24px, calc(50% - 560px)); width: min(420px, 42vw); height: auto; overflow: visible; }
-.home-figure line { stroke-width: .8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.home-figure-faint line { stroke: var(--faint); opacity: .35; }
-.home-figure-faint circle { fill: var(--muted); opacity: .6; animation: home-twinkle 6s ease-in-out infinite; }
-.home-figure-crew line { stroke: var(--accent); opacity: .32; stroke-dasharray: 3 4; }
-.home-figure-star { fill: var(--c); animation: home-twinkle 5s ease-in-out infinite; }
-.home-figure-glow { fill: var(--c); opacity: .14; }
-@keyframes home-twinkle { 0%, 100% { opacity: .95; } 50% { opacity: .45; } }
-@media (prefers-reduced-motion: reduce) { .home-figure * { animation: none; } .home-sky > div:not(.home-figure) { transition: none; } }
-@media (max-width: 1360px) { .home-figure { opacity: .6; } } /* (narrower, it can reach behind the greeting: quieter there) */
-@media (max-width: 1100px) { .home-figure { opacity: .35; } }
-@media (max-width: 760px) { .home-figure { width: 70vw; } }
-/* Its cards are glass over the sky: the page's surface, a touch see-through, with the stars blurred behind. Only the
-   fill changes: each keeps its part's edge and corner. */
-.home :is(.home-lines, .pc-night, .pc-plate, .pc-held, .home-week-frame) {
-  background: color-mix(in srgb, var(--surface) 84%, transparent); -webkit-backdrop-filter: blur(10px) saturate(1.15); backdrop-filter: blur(10px) saturate(1.15); }
+.home-sky > div { transition: transform 120ms linear; filter: invert(1) hue-rotate(180deg) saturate(.6); opacity: .45; } /* a light page: the stars in ink. (Orbit's sheets, reached as "the divs that aren't the figure": the class names are Orbit's own, and the ":not" gives this the weight to set the first sheet's opacity over Orbit's own rule for it) */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .home-sky > div { filter: none; opacity: .9; } }
+:root[data-theme="dark"] .home-sky > div { filter: none; opacity: .9; }
+@media (prefers-reduced-motion: reduce) { .home-sky > div { transition: none; } }
+/* The crew over the greeting (HomeCrew.tsx): each at a spot of their own, joined by dashed lines. */
+.crew-sky { position: relative; width: 100%; max-width: 1080px; margin: 0 auto; padding: var(--space-4) var(--space-6) 0; }
+.crew-sky-stars { position: relative; height: 300px; margin: 0; padding: 0; list-style: none; }
+.crew-sky-joins { position: absolute; top: var(--space-4); left: var(--space-6); width: calc(100% - 2 * var(--space-6)); height: 300px; pointer-events: none; }
+.crew-sky-joins line { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 6; opacity: .45; vector-effect: non-scaling-stroke; }
+.crew-star { position: absolute; left: var(--x); top: var(--y); width: 124px; margin: -22px 0 0 -62px; display: grid; justify-items: center; gap: 4px; }
+.crew-star[data-lead] { margin-top: -28px; }
+.crew-star-ring { border-radius: 50%; background: var(--bg); }
+.crew-star-name { max-width: 100%; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; color: var(--text); font: 600 13px/1.4 var(--sans); white-space: nowrap; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg); }
+.crew-star-line { max-width: 100%; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 1.4; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg); }
+.crew-sky-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-4); margin: var(--space-4) 0 0; padding: 0; list-style: none; }
+.crew-sky-row .crew-star { position: static; margin: 0; }
+.crew-sky-add { position: absolute; top: var(--space-4); right: var(--space-6); }
 .brand-home { height: auto; padding: 0; color: inherit; } /* the logo, a way home from another page (Header.tsx) */
 .brand-machine { font-weight: 700; font-size: 13px; color: var(--accent); white-space: nowrap; } /* the machine it runs on, beside the name, when the page is open on another */
-.home-hero { position: relative; display: grid; gap: 10px; padding: clamp(20px, 5vh, 56px) 0 12px; }
-.home-hero h2 { margin: 0; font: 600 clamp(32px, 3.6vw, 44px)/1.1 var(--display); letter-spacing: -.015em; color: var(--text); text-wrap: balance; }
-.home-kickoff { margin: 0; font-size: 16.5px; line-height: 1.6; color: var(--muted); text-wrap: pretty; } /* the full width, over the constellation (which sits behind it) */
-.home-hero-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-.home-hero-foot .meta { margin: 0 auto 0 0; }
+.home-hero { width: 100%; max-width: 760px; margin: var(--space-6) auto 0; text-align: center; }
+.home-hero h2 { margin: 0; font: 600 clamp(30px, 3.4vw, 40px)/1.15 var(--display); letter-spacing: -.015em; color: var(--text); text-wrap: balance; }
+.home-lead { margin-top: var(--space-2); font-size: 15px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+.home-lead > :is(.home-date, .home-kickoff) { display: inline; margin: 0; font: inherit; letter-spacing: 0; text-transform: none; color: inherit; }
+/* Under the message box: the rows to start with, then plans, offers and the night's report. */
+.home-lower { display: grid; gap: var(--space-6); flex: none; width: 100%; max-width: calc(760px + 2 * var(--space-4)); margin: var(--space-3) auto 0; padding: 0 var(--space-4) var(--space-6); }
+.home-lower > section { display: grid; gap: 10px; }
+.start-rows { margin: 0; padding: 0; list-style: none; }
+.pc-btn.start-row { display: flex; justify-content: flex-start; gap: var(--space-3); width: 100%; height: auto; padding: 12px var(--space-2); border: 0; border-bottom: var(--stroke-hair) solid var(--border); border-radius: var(--radius-0); color: var(--text); font-weight: 400; text-align: left; }
+.pc-btn.start-row:hover { background: var(--surface-2); }
+.start-row .icon { flex: none; color: var(--muted); }
+.start-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; }
+.start-row-says { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--muted); }
+/* The shelf (HomeShelf.tsx): a tab each along the bottom, the open one marked by a line over it, and its panel above them. */
+.home-shelf { position: sticky; bottom: 0; z-index: 5; flex: none; margin-top: auto; background: var(--bg); border-top: var(--stroke-hair) solid var(--border); }
+.shelf-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.pc-btn.shelf-tab { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; align-items: center; gap: 0 var(--space-3); min-width: 0; height: auto; padding: 12px var(--space-4); border: 0; border-top: var(--stroke-mark) solid transparent; border-radius: var(--radius-0); color: var(--text); font-weight: 400; text-align: left; }
+.pc-btn.shelf-tab:hover { background: var(--surface-2); }
+.pc-btn.shelf-tab[aria-expanded="true"] { border-top-color: var(--accent); }
+.shelf-tab .icon { grid-area: 1 / 1 / 3; color: var(--muted); }
+.shelf-tab .icon:last-child { grid-column: 3; }
+.shelf-name { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.shelf-line { grid-area: 2 / 2; min-width: 0; line-height: 1.4; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--muted); }
+.shelf-panel { position: absolute; bottom: 100%; left: 0; right: 0; max-height: min(560px, 100cqh - 64px); overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-6); background: var(--bg); border-top: var(--stroke-hair) solid var(--border); box-shadow: var(--shadow-lg); }
+.shelf-inner { display: grid; gap: var(--space-4); max-width: 1180px; margin: 0 auto; }
+.shelf-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+/* A body with a heading of its own (the week, which can be another week) has only the close button over it. */
+.shelf-head.own { position: absolute; z-index: 1; right: var(--space-6); }
+.shelf-head h2 { margin: 0 auto 0 0; font: 700 20px/1.3 var(--display); }
+.shelf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.shelf-kickoff { margin: 0; max-width: 90ch; font-size: 14px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+.shelf-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.shelf-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--space-6) var(--space-4); align-items: start; }
+.shelf-col { min-width: 0; }
+.shelf-col-head { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 8px; border-bottom: var(--stroke-hair) solid var(--border); }
+.shelf-col-head h3 { min-width: 0; margin: 0; font: 600 14px/28px var(--sans); }
+.shelf-col-head .pc-count { display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 4px; border-radius: var(--radius-0); background: var(--surface-2); color: var(--muted); font: 600 12px/1 var(--sans); }
+.shelf-items { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.shelf-more { margin-top: 4px; color: var(--accent-deep); font-weight: 600; }
+.shelf-col > .meta { margin-top: 8px; }
+/* A short card: its key and where it stands on one line, the title, and a line for the rest. */
+.home-tk.pc-plate { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; gap: 1px 8px; padding: 8px 10px; }
+.home-tk > :is(.pc-ticket__title, .pc-ticket__foot, .pc-plate__head, .pc-plate__foot) { grid-column: 1 / -1; }
+.home-tk > .pc-ticket__top { grid-area: 1 / 1; min-height: 0; padding: 0; gap: 4px; }
+.home-tk .pc-ticket__no { flex: 0 1 auto; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.home-tk > .pc-ticket__state { grid-area: 1 / 2; margin: 0; }
+.home-tk > .pc-ticket__title { margin: 0; }
+.home-tk :is(.pc-ticket__title, .pc-plate__title) { font: 700 14px/1.35 var(--display); }
+.home-tk > .pc-plate__head { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 0; border: 0; }
+.home-tk .pc-plate__title { flex: 1 1 100%; }
+.home-tk > .pc-plate__head > span:empty { display: none; }
+.home-tk > :is(.pc-ticket__foot, .pc-plate__foot) { display: flex; align-items: center; gap: 8px; margin: 2px 0 0; padding: 0; border: 0; background: none; }
+.home-tk .pc-meta { flex: 1; min-width: 0; font: 12px/1.5 var(--font-sans); color: var(--muted); }
+.home-tk .pc-meta::first-letter { text-transform: uppercase; } /* the brief's words are cut from the middle of a sentence */
+/* Its lines are plain, ruled off from each other. */
+.shelf-col .home-line { gap: 8px; padding: 8px 0; border-radius: var(--radius-0); }
+.shelf-col .shelf-items:has(> .home-line) { gap: 0; }
+.shelf-col .home-line-text .meta { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 860px) { /* (the page scrolls itself here, not the pane) */
+  .mission.at-home { container-type: normal; overflow: visible; }
+  .home-sky { position: absolute; inset: 0; height: auto; margin: 0; }
+  .crew-sky { padding-inline: var(--space-3); }
+  .crew-sky-joins { left: var(--space-3); width: calc(100% - 2 * var(--space-3)); }
+  .crew-sky-add { right: var(--space-3); }
+  .crew-star:not([data-lead]) { width: 88px; margin-left: -44px; }
+  .home-hero { padding-inline: var(--space-4); }
+  .pc-btn.start-row { flex-wrap: wrap; row-gap: 0; }
+  .start-row-title { flex-basis: calc(100% - 40px); white-space: normal; }
+  .start-row-says { max-width: none; margin-left: 28px; }
+  .home-shelf { position: relative; }
+  .shelf-bar { grid-template-columns: minmax(0, 1fr); }
+  .shelf-head.own { right: var(--space-4); }
+  .shelf-panel { max-height: min(560px, 60dvh); padding-inline: var(--space-4); }
+}
 .stats-page, .unasked-page { display: grid; gap: 12px; }
 .unasked-more { flex: 0 0 100%; min-width: 0; }
 .unasked-more p { margin: var(--space-1) 0 0; max-width: 68ch; }
@@ -52,99 +123,17 @@
 .home-line-text { display: grid; gap: 1px; flex: 1; min-width: 0; }
 .home-line-text .meta { margin: 0; }
 .home-line-whole .home-line-title { overflow: visible; white-space: normal; overflow-wrap: anywhere; } /* a change waiting for your no: all of it has to be there to be seen */
-/* Your week (WeekCalendar.tsx), as the catalog's WeekCalendar card draws it: one frame with square corners, a top bar
-   with the week's name and the pager, then seven columns split by hairlines. Today is tinted, its date underlined.
-   On a phone, one day under another. */
-.home-week-frame { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: var(--stroke-hair) solid var(--border); border-width: var(--stroke-hair) 0; border-radius: var(--radius-0); }
-.home-week-top { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); background: var(--border); }
-.home-week-top > .pc-pager { margin-left: auto; }
-.home-week-name { margin: 0; margin-right: auto; font: 700 16px/1.3 var(--display); }
-.home-week-error, .home-week-more { padding: var(--space-2) var(--space-4); }
-.home-week-frame > .meta { padding: 0 var(--space-4); }
-.home-week-cals-menu { width: min(300px, calc(100vw - 32px)); max-height: 60dvh; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.home-week-cal { padding: 6px 8px; border-radius: var(--radius-sm); font-size: 13px; color: var(--text); }
-.home-week-cal:hover { background: var(--surface-2); }
-.home-week-cal > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-week-cals-foot { padding: 6px 8px 2px; border-top: var(--stroke-hair) solid var(--border); margin-top: 4px; font-size: 12px; }
-.home-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
-.home-week-day { position: relative; display: grid; align-content: start; gap: 6px; min-width: 0; min-height: 120px; padding: 10px; border-left: var(--stroke-hair) solid var(--border); cursor: pointer; transition: background-color .15s; }
-.home-week-day:first-child { border-left: 0; }
-.home-week-day:hover { background: var(--surface-2); }
-.home-week-day.today { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
-/* Days gone by sit back: their words in the faint colour. */
-.home-week-day.past :is(.home-week-date b, .home-week-event > :is(a, span), .home-week-time) { color: var(--faint); font-weight: 500; }
-.home-week-day.past .home-week-event.all-day > :is(a, span) { background: var(--surface-2); }
-.home-week-date { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; text-align: left; }
-/* The date's button covers the whole card, so a click anywhere on the day opens it; event links sit above it. */
-.home-week-date::after { content: ""; position: absolute; inset: 0; }
-.home-week-date:focus-visible { outline: none; }
-.home-week-day:has(.home-week-date:focus-visible) { outline: var(--stroke-mark) solid var(--accent); outline-offset: calc(-1 * var(--stroke-mark)); }
-.home-week-events, .home-week-free { position: relative; pointer-events: none; }
-.home-week-event > a { pointer-events: auto; }
-.home-week-date b { font: 700 18px/1 var(--display); color: var(--text); letter-spacing: 0; font-variant-numeric: tabular-nums; }
-.home-week-day.today .home-week-date { color: var(--accent-deep); }
-.home-week-day.today .home-week-date b { color: var(--accent-deep); text-decoration: underline var(--stroke-mark); text-underline-offset: 4px; }
-.home-week-free { margin: 0; font-size: 12px; }
-.home-week-events { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.home-week-event > :is(a, span) { display: flex; gap: 6px; min-width: 0; font-size: 12.5px; line-height: 1.35; color: var(--text); text-decoration: none; }
-.home-week-event > a:hover .home-week-title { text-decoration: underline; }
-.home-week-event.all-day > :is(a, span) { padding: 2px 6px; border-radius: var(--radius-xs); background: var(--accent-soft); }
-.home-week-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
-.home-week-event { min-width: 0; }
-.home-week-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-week-event.answer-declined .home-week-title { text-decoration: line-through; color: var(--faint); }
-.home-week-event:is(.answer-needsAction, .answer-tentative) .home-week-title { font-style: italic; color: var(--muted); }
-/* A day, large: opened by clicking its card in the week. */
-.home-day-today { color: var(--accent); }
-.home-day-free { margin: 8px 0 4px; font-size: 14px; }
-.home-day-events { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.home-day-event { display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 10px 0; border-top: var(--stroke-hair) solid var(--border); }
-.home-day-event:first-child { border-top: 0; }
-.home-day-time { font-size: 13px; line-height: 1.45; color: var(--muted); font-variant-numeric: tabular-nums; }
-.home-day-event.all-day .home-day-time { justify-self: start; padding: 1px 8px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--text); }
-.home-day-body { display: grid; gap: 2px; min-width: 0; }
-.home-day-title { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
-.home-day-event.answer-declined .home-day-title { text-decoration: line-through; color: var(--faint); }
-.home-day-event:is(.answer-needsAction, .answer-tentative) .home-day-title { font-style: italic; color: var(--muted); }
-.home-day-out { flex: none; display: inline-flex; color: var(--muted); padding: 4px; border-radius: var(--radius-xs); }
-.home-day-out:hover { color: var(--text); background: var(--surface-2); }
-@media (max-width: 760px) {
-  .home-day-event { grid-template-columns: minmax(0, 1fr) auto; }
-  .home-day-time { grid-column: 1 / -1; }
-  .home-week { grid-template-columns: 1fr; }
-  .home-week-day { min-height: 0; grid-template-columns: 64px minmax(0, 1fr); align-items: baseline; border-left: 0; }
-  .home-week-day + .home-week-day { border-top: var(--stroke-hair) solid var(--border); }
-  .home-week-top { flex-wrap: wrap; }
-}
 /* Plans held for later: the catalog's Held rows, each with its text folded under it to read before you start it. */
 .home-held-cards { display: grid; gap: var(--space-2); }
 .home-held-title { color: var(--text); font-weight: 600; text-align: left; }
 .home-held-plan { margin-top: 6px; padding: 10px 12px; border: var(--stroke-hair) solid var(--border); border-radius: var(--radius-sm); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--text); }
-/* Your tickets, what's upcoming and your recent work: Plates in a grid (.plate-grid, .plate-opens: styles/jobs.css). */
-.home-cards .pc-plate__foot .pc-meta { flex: 1; min-width: 0; }
-/* Any other card's head is too narrow for title, key and stamp side by side: the title takes its own row, the key and the stamp share the one under it (its next step is in the foot). */
-.home-cards .pc-plate { align-content: space-between; } /* a card shorter than its row keeps its head at the top and its foot at the bottom (.home section makes it a grid) */
-.home-cards .pc-plate__head { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); row-gap: 6px; }
-.home-cards .pc-plate__title { flex: 1 1 100%; }
-.home-cards .pc-plate__head > .pc-no { white-space: nowrap; }
-.home-cards .pc-plate__head > span:empty { display: none; }
-.home-cards .pc-plate__end { margin-left: auto; }
-/* A ticket is the catalog's TicketCard: a flex column of its own, which .home section (a grid with a gap) would undo. */
-.home .pc-ticket { display: flex; gap: 0; }
-.home-cards .pc-ticket__foot > .pc-meta::first-letter { text-transform: uppercase; } /* the brief's words are cut from the middle of a sentence ("nothing here has picked it up") */
-.home-notes .note-card-text { -webkit-line-clamp: 3; }
 .home-line-title { color: var(--text); font-size: 14px; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.home-line-title:hover { text-decoration: underline; text-underline-offset: 3px; }
 .home-line-out { flex: none; display: inline-flex; color: var(--muted); padding: 4px; border-radius: var(--radius-xs); }
 .home-line-out:hover { color: var(--text); background: var(--surface-2); }
 .home-line .pc-btn, .home-line .pc-pill { flex: none; }
 .unasked-page .night-last { color: var(--text); }
-.home-since { display: flex; flex-wrap: wrap; gap: 6px; }
-.home-since-item { display: inline-flex; max-width: 100%; text-decoration: none; cursor: pointer; }
-.home-since-item .pc-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.home-since-item:hover .pc-pill { color: var(--text); }
 /* Stats (settings/StatsPage.tsx): two BarLists side by side, each under its label, as the Charts card lays them out. */
 .stats-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px 40px; }
 .stats-bars > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .home .meta.bad, .stats-page .meta.bad { color: var(--bad); }
-

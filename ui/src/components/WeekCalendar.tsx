@@ -1,7 +1,8 @@
 // Your week on Home: when Google Calendar is linked (Settings → Connectors), seven days, Monday to
-// Sunday, at the top of the page, from the calendars ticked in its Calendars menu (until you tick
+// Sunday, on the shelf, from the calendars ticked in its Calendars menu (until you tick
 // any, the ones ticked in Google Calendar). It only reads: an event with a Google Calendar link
 // opens there, ‹ › step a week either way, and clicking a day opens it large, every event in full.
+// It and its styles load when Today's This week tab is opened; what Today reads before that is in utils/week.ts.
 //
 // What an event says was written by whoever made it, so it's shown as plain text and nothing else.
 
@@ -12,18 +13,14 @@ import { api, errorText } from "../services/api.service.ts";
 import { invalidate, setCached, useCached } from "../services/cache.service.ts";
 import { cx, date, shortDate, timeOfDay, weekday } from "../utils/format.ts";
 import type { CalendarWeek, WeekCalendars, WeekEvent } from "../types/camp.ts";
+import { weekStart, weekUrl } from "../utils/week.ts";
 import { Icon } from "./bits.tsx";
 import { Banner, Button, LinkButton, Pager, Popover, Toggle } from "../parts/parts.tsx";
 import { Dialog } from "./Dialog.tsx";
 import { Bone, Skeleton } from "./Skeleton.tsx";
+import "../styles/week-calendar.css";
 
 const DAY = 86_400_000;
-// Midnight on the Monday of the week `d` is in, by the clock here.
-export function weekStart(d: Date): Date {
-  const m = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
-  return m;
-}
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const time = (iso: string) => timeOfDay(iso);
@@ -89,7 +86,7 @@ export function WeekCalendar({ now = new Date() }: { now?: Date }) {
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(start, i)), [start]);
 
   // Each week is kept once read, so Home shows it at once and asks Google again behind it.
-  const { data, at, error } = useCached<CalendarWeek>(`/api/gcal/week?from=${encodeURIComponent(start.toISOString())}`);
+  const { data, at, error } = useCached<CalendarWeek>(weekUrl(start));
   const week = data ?? null;
 
   const byDay = useMemo(() => {
