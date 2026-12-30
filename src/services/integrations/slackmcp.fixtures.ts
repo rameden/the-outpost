@@ -206,6 +206,67 @@ export function longThread(shown = 60, of = 140, chars = 1000): SlackSaid {
     pagination_info: "There are more messages in this thread. To view the next page, use cursor: `bmV4dF90czoxNzAwMDAwMDAwMzMzMzMz`\n",
   };
 }
+// The same thread asked for with `oldest` (seen 12/29/2026, with the ts of its second-newest
+// reply): the message it hangs from still comes first, whole, then only the replies after
+// `oldest`, counted against the thread's total ("1 of 4"). `oldest` itself is left out: asked for
+// with the newest reply's ts, the answer ends as THREAD_NONE does (seen in `concise`; taken to be
+// the same in `detailed`). With more after `oldest` than the limit, the earliest of them come
+// first and the cursor goes on to the later ones, the other way round from a read without it.
+export const THREAD_TS = "1773504415.791319";
+export const THREAD_SINCE: SlackSaid = {
+  reader_note: READER_NOTE,
+  messages: lines(
+    "Channel: #harbour (C01HARB0UR)",
+    "",
+    "=== THREAD PARENT MESSAGE ===",
+    "From: Ada Finch <ada.finch@quay.example> (U01ADAF1NCH)",
+    "Time: 2026-03-14 11:06:55 EST",
+    "Message TS: 1773504415.791319",
+    "> Do we still print the tide tables for the ferry office? Asking before I order paper.",
+    "> Thread: 4 replies (latest: 2026-03-14 14:21:02 EST)",
+    "",
+    "=== THREAD REPLIES (1 of 4 replies) ===",
+    "",
+    "--- Reply 1 of 1 ---",
+    "From: Oren Oaks <oren.oaks@quay.example> (U04OREN0AKS)",
+    "Time: 2026-03-14 14:21:02 EST",
+    "Message TS: 1773516062.237219",
+    "> It comes up a lot. Nothing formal yet: one page on the notice board would do.",
+    "",
+  ),
+  pagination_info: "There are no more messages in this thread.\n",
+};
+// That thread's replies, for the stand-in to answer `oldest` from: the one before the three
+// THREAD_DETAILED shows (made up: it's on that answer's next page), those three, and any a test
+// adds after them (said: what was typed, a line each).
+export type StandInReply = { ts: string; from: string; time: string; said: string[] };
+const HARBOUR_REPLIES: StandInReply[] = [
+  { ts: "1773506000.120009", from: "Ines Vale <ines.vale@quay.example> (U03INESVALE)", time: "2026-03-14 11:33:20 EST", said: ["The ferry office would know. I can ask on Monday."] },
+  { ts: "1773509116.845699", from: "Milo Trent <milo.trent@quay.example> (U02M1L0TRNT)", time: "2026-03-14 12:25:16 EST", said: ["The office stopped asking for them last spring, as far as I know.", "<@U03INESVALE|Ines Vale> do you know if the skippers still want a copy?"] },
+  { ts: "1773509646.833009", from: "Ines Vale <ines.vale@quay.example> (U03INESVALE)", time: "2026-03-14 12:34:06 EST", said: ["They do not, but it has come up with <@U04OREN0AKS|Oren Oaks> a few times", "Reactions: raised_hands (2)"] },
+  { ts: "1773516062.237219", from: "Oren Oaks <oren.oaks@quay.example> (U04OREN0AKS)", time: "2026-03-14 14:21:02 EST", said: ["It comes up a lot. Nothing formal yet: one page on the notice board would do."] },
+];
+// Made up in THREAD_SINCE's layout: the replies after `oldest`, `added` ones included.
+export function threadSince(oldest: string, added: StandInReply[] = []): SlackSaid {
+  const all = [...HARBOUR_REPLIES, ...added], after = all.filter((r) => Number(r.ts) > Number(oldest)), of = all.length;
+  return {
+    reader_note: READER_NOTE,
+    messages: lines(
+      "Channel: #harbour (C01HARB0UR)",
+      "",
+      "=== THREAD PARENT MESSAGE ===",
+      "From: Ada Finch <ada.finch@quay.example> (U01ADAF1NCH)",
+      "Time: 2026-03-14 11:06:55 EST",
+      `Message TS: ${THREAD_TS}`,
+      "> Do we still print the tide tables for the ferry office? Asking before I order paper.",
+      `> Thread: ${of} replies (latest: ${all.at(-1)!.time})`,
+      "",
+      ...(after.length ? [`=== THREAD REPLIES (${after.length} of ${of} replies) ===`, ""] : ["No thread messsages", ""]),
+      ...after.flatMap((r, i) => [`--- Reply ${i + 1} of ${after.length} ---`, `From: ${r.from}`, `Time: ${r.time}`, `Message TS: ${r.ts}`, ...r.said.map((l) => `> ${l}`), ""]),
+    ),
+    pagination_info: "There are no more messages in this thread.\n",
+  };
+}
 export const THREAD_CONCISE: SlackSaid = {
   messages: lines(
     "Channel: #harbour (C01HARB0UR)",
@@ -373,8 +434,12 @@ export const PROFILE_CONCISE: SlackSaid = {
 // error, and a search for "nothing" finds none. A thread at LONE_TS is a message with no replies,
 // and one at LONG_TS a long one.
 export const UNKNOWN_LAYOUT = "Channel: #harbour (C09CHANGED0)\n\nMessages are laid out some new way now.\nAda Finch said: hello";
+// Answers as the stand-in gives them. What it hands back is the harbour thread's later replies:
+// push one (a StandInReply) and a read of that thread with `oldest` has it, as if somebody had
+// just written it. The thread at C08B0TS0NLY is one only the outpost's Slack app can see.
 type StandIn = { tools: unknown[]; answers: Record<string, (args: any) => unknown> };
-export function slackStandIn(server: StandIn) {
+export function slackStandIn(server: StandIn): StandInReply[] {
+  const added: StandInReply[] = [];
   const text = (answer: SlackSaid | string, isError = false) => ({ content: [{ type: "text", text: typeof answer === "string" ? answer : said(answer) }], ...(isError ? { isError } : {}) });
   const reads: Record<string, (args: any) => unknown> = {
     slack_list_user_channels: (a) => text(a.name_prefix === "zz-nothing" ? MY_CHANNELS_NONE : MY_CHANNELS),
@@ -382,6 +447,8 @@ export function slackStandIn(server: StandIn) {
       : a.channel_id === "C09CHANGED0" ? text({ messages: UNKNOWN_LAYOUT, pagination_info: MORE_MESSAGES })
       : text(a.response_format === "concise" ? CHANNEL_CONCISE : CHANNEL_DETAILED)),
     slack_read_thread: (a) => (a.channel_id === "C09CHANGED0" ? text({ messages: UNKNOWN_LAYOUT })
+      : a.channel_id === "C08B0TS0NLY" ? text("channel_not_found", true)
+      : a.oldest && a.message_ts === THREAD_TS ? text(a.oldest === "1773509646.833009" && !added.length ? THREAD_SINCE : threadSince(a.oldest, added))
       : a.message_ts === LONE_TS ? text(THREAD_NONE) : a.message_ts === LONG_TS ? text(longThread())
       : text(a.response_format === "concise" ? THREAD_CONCISE : THREAD_DETAILED)),
     slack_search_public: (a) => text((a.keywords ?? []).includes("nothing") ? SEARCH_NONE : a.response_format === "concise" ? SEARCH_CONCISE : SEARCH_DETAILED),
@@ -394,4 +461,5 @@ export function slackStandIn(server: StandIn) {
   }
   server.tools.push({ name: "slack_send_message", description: "Post a message", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } });
   server.answers.slack_send_message = () => text("posted");
+  return added;
 }

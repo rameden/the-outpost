@@ -13,6 +13,8 @@ vi.mock("../feed/Feed.tsx", () => ({ Feed: (p: { waiting?: string; plain?: boole
   <div data-testid="feed" data-waiting={p.waiting} data-plain={String(!!p.plain)} data-project={p.project} data-stop={p.stopInBox} />) }));
 vi.mock("../feed/ThreadStatus.tsx", () => ({ ThreadStatus: (p: { thread: string; version: string }) => <div data-testid="status">{p.thread} {p.version}</div> }));
 vi.mock("../feed/NextStep.tsx", () => ({ WorkStrip: () => <div data-testid="strip" /> }));
+vi.mock("../components/SlackLinks.tsx", () => ({ SlackLinks: (p: { conversation: { id: string; slack?: unknown[] }; onBring: (ref: object) => void }) => (
+  <button data-testid="slack-links" onClick={() => p.onBring({ channel: "C01HARB0UR", ts: "1773504415.791319" })}>{p.conversation.id} {p.conversation.slack?.length ?? 0}</button>) }));
 
 let calls: { path: string; body: any }[];
 beforeEach(() => {
@@ -26,7 +28,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function show(o: Partial<ConversationPaneProps> = {}) {
   const store = createFeedStore();
-  const fns = { setView: vi.fn(), patch: vi.fn(), onStatus: vi.fn(), onOpenTicket: vi.fn() };
+  const fns = { setView: vi.fn(), patch: vi.fn(), onStatus: vi.fn(), onOpenTicket: vi.fn(), onSlackBring: vi.fn() };
   const props: ConversationPaneProps = {
     S: camp(), store, view: { kind: "conversation", id: "c1" }, project: undefined, conversation: conv(), past: { items: [], state: "loaded", retry: () => {} }, liveRun: undefined,
     showStatus: false, worktrees: [], mergedPaths: new Set(), running: false, stepLooks: 0, stepChanged: vi.fn(), onShowRepos: vi.fn(),
@@ -146,4 +148,20 @@ test("the live run is handed to the thread only inside a conversation", () => {
   cleanup();
   show({ view: { kind: "all" }, conversation: undefined, liveRun: "e9" });
   expect(screen.getByTestId("feed").dataset.stop).toBeUndefined();
+});
+
+test("a conversation with linked Slack threads, or one that began in Slack, has their chips in its heading; any other fetches nothing for them", async () => {
+  const link = { channel: "C01HARB0UR", ts: "1773504415.791319", linked: "2026-03-14T12:00:00.000Z" };
+  const { onSlackBring } = show({ conversation: conv({ slack: [link] }) });
+  const chips = await screen.findByTestId("slack-links");
+  expect(chips.textContent).toBe("c1 1");
+  fireEvent.click(chips);
+  expect(onSlackBring).toHaveBeenCalledWith({ channel: "C01HARB0UR", ts: "1773504415.791319" });
+  cleanup();
+  show({ conversation: conv({ via: "slack" }) });
+  expect((await screen.findByTestId("slack-links")).textContent).toBe("c1 0");
+  cleanup();
+  show();
+  await waitFor(() => expect(screen.getByRole("heading").textContent).toBe("First chat"));
+  expect(screen.queryByTestId("slack-links")).toBeNull();
 });

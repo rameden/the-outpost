@@ -65,6 +65,12 @@ export function slackParts(text: string, names?: SlackNames): SlackPart[] {
 export const slackPlain = (text: string, names?: SlackNames): string =>
   slackParts(text, names).map((p) => (p.kind === "link" && p.text !== p.url && p.text !== p.url.replace(/^mailto:/i, "") ? `${p.text} (${p.url})` : p.text)).join("");
 
+// A message's first line as a title: plain words, a link by its label alone, cut short.
+export function slackTitle(text: string, names?: SlackNames, most = 80): string {
+  const line = slackParts(text, names).map((p) => p.text).join("").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
+  return line.length > most ? `${line.slice(0, most - 1).trimEnd()}…` : line;
+}
+
 // When a message was sent, from its ts (seconds, a dot, six digits). Null when it isn't one.
 export function slackDate(ts: string): Date | null {
   const m = /^(\d{10})\.\d{6}$/.exec(String(ts ?? ""));

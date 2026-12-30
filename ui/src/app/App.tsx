@@ -54,7 +54,7 @@ import { DefaultProjectHint } from "../components/DefaultProjectHint.tsx";
 import type { Address } from "../utils/address.ts";
 import { useAddress } from "../hooks/useAddress.ts";
 import type { FeedStore } from "../feed/store.ts";
-import type { Character, Link, Note, Uploaded } from "../types/camp.ts";
+import type { Character, Link, Note, SlackRef, Uploaded } from "../types/camp.ts";
 import { ask, ConfirmHost } from "../components/Confirm.tsx";
 import { ConversationPane } from "./ConversationPane.tsx";
 import { Decorations } from "./Decorations.tsx";
@@ -386,6 +386,7 @@ export function App({ store }: { store: FeedStore }) {
   const onInsertNote = useCallback((text: string) => composer.current?.insert(text), []);
   const onAttachNote = useCallback((note: Note) => composer.current?.attachFiles([noteFile(note)]), []);
   const onAttachShot = useCallback((shot: Uploaded) => composer.current?.attachUploaded(shot), []);
+  const onSlackBring = useCallback((ref: SlackRef) => composer.current?.attachSlack(ref), []);
   // The camera of the browser in its own window (browser/popout.ts): its pictures come here, to the
   // message box, when there is one on the page.
   useBrowserShots(useCallback((shot) => { const box = composer.current; box?.attachUploaded(shot); return !!box; }, []));
@@ -469,7 +470,7 @@ export function App({ store }: { store: FeedStore }) {
                   ) : (
                     <ConversationPane S={S} store={store} view={view} setView={setView} patch={patch} project={project} conversation={conversation} past={pastRead} liveRun={liveRun}
                       showStatus={showStatus} onStatus={setStatusFor} worktrees={worktrees} mergedPaths={mergedPaths} running={convRunning}
-                      stepLooks={stepLooks} stepChanged={stepChanged} onShowRepos={showFiles} onReply={onReply} onExample={onExample} onOpenTicket={setTicketOpen} />
+                      stepLooks={stepLooks} stepChanged={stepChanged} onShowRepos={showFiles} onReply={onReply} onExample={onExample} onOpenTicket={setTicketOpen} onSlackBring={onSlackBring} />
                   )}
                   </ZoneBoundary>
                   {/* The foot of the pane floats over the thread, which scrolls underneath it (the catalog's Dock): what

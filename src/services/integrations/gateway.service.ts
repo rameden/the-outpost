@@ -76,14 +76,22 @@ export type Outcome = { by: string } | { left: true } | { status: string; text: 
 export type Awaited = { provider: string; place: Place; sender: string; direct: boolean; conversation: string; at: number; tries?: number; told?: true };
 
 // Which conversation each thread is, and which runs' answers are still to be posted, kept between starts.
+// (threadsOf: the other way round, the threads that are this conversation, the newest set last.)
 export type ThreadStore = {
   get(key: string): string | undefined;
   set(key: string, conversation: string): void;
+  threadsOf(conversation: string): string[];
   runs: AwaitedRuns;
 };
 export function memoryStore(): ThreadStore & { all: Map<string, string> } {
   const all = new Map<string, string>();
-  return { all, get: (k) => all.get(k), set: (k, v) => void all.set(k, v), runs: new AwaitedRuns(null) };
+  return { all, get: (k) => all.get(k), set: (k, v) => void all.set(k, v), threadsOf: (c) => [...all].flatMap(([k, v]) => (v === c ? [k] : [])), runs: new AwaitedRuns(null) };
+}
+// A thread's key ("slack:C…:1712345678.901234") as the app and the place it names; null for
+// anything else. (A channel's id and a ts hold no colon.)
+export function placeOf(key: string): { provider: string; place: Place } | null {
+  const m = /^([a-z]+):([^:]+):([^:]+)$/.exec(key);
+  return m ? { provider: m[1], place: { channel: m[2], thread: m[3] } } : null;
 }
 
 // The runs still to be answered. They're held here and written to the file (none: held only), so
@@ -156,6 +164,7 @@ export function fileStore(path = GATEWAY_PATH, runsPath = GATEWAY_RUNS_PATH): Th
   return {
     runs: new AwaitedRuns(runsPath),
     get: (k) => { const v = load()[k]; return typeof v === "string" ? v : undefined; },
+    threadsOf: (c) => Object.entries(load()).flatMap(([k, v]) => (v === c ? [k] : [])),
     set: (k, v) => {
       const a = load();
       delete a[k]; a[k] = v; // newest last, so the oldest go first when it's full

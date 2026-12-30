@@ -66,6 +66,34 @@ test("your channels, a channel's messages with Slack's markup read, and a thread
   expect(screen.getByRole("list", { name: "Messages in #harbour" })).toBeTruthy();
 });
 
+test("Link ties a thread to the conversation without attaching it: from a message's row, a search result, or inside the thread", async () => {
+  const onPick = vi.fn(), onLink = vi.fn();
+  render(<SlackPicker state={ON} onPick={onPick} onLink={onLink} onConnect={() => {}} />);
+  await settle();
+  fireEvent.click(screen.getByRole("menuitem", { name: /#harbour/ }));
+  await settle();
+  const rows = within(screen.getByRole("list", { name: "Messages in #harbour" })).getAllByRole("listitem");
+  // From a row: the thread, and the words of the message it hangs from (they title the link).
+  fireEvent.click(within(rows[0]).getByRole("button", { name: "Link" }));
+  expect(onLink).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", replies: 4, link: true, text: MESSAGES[0].text });
+  expect(within(rows[0]).getByRole("button", { name: "Link" }).title).toMatch(/^Link to this conversation/);
+  // From inside the thread.
+  fireEvent.click(within(rows[0]).getByRole("button", { name: "4 replies" }));
+  await settle();
+  fireEvent.click(button("Link to this conversation"));
+  expect(onLink).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", link: true, text: THREAD[0].text });
+  // A search result that is a reply: its thread, with its address and no title (the reply's words aren't the thread's).
+  fireEvent.click(button("Back"));
+  await settle();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tide" } });
+  fireEvent.submit(screen.getByRole("searchbox").closest("form")!);
+  await settle();
+  const hits = within(screen.getByRole("list", { name: "Messages found" })).getAllByRole("listitem");
+  fireEvent.click(within(hits[0]).getByRole("button", { name: "Link" }));
+  expect(onLink).toHaveBeenLastCalledWith({ channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", permalink: HITS[0].permalink, link: true });
+  expect(onPick).not.toHaveBeenCalled();
+});
+
 test("the next page is asked for only when you ask: older messages under the list, a thread's older replies under its first message", async () => {
   answer = (url) => (url === "/api/slack/channel?id=C01HARB0UR" ? { json: { channel: HARBOUR, rows: [MESSAGES[0]], next: "page2" } }
     : url === "/api/slack/channel?id=C01HARB0UR&cursor=page2" ? { json: { channel: HARBOUR, rows: [MESSAGES[1]] } }
@@ -191,6 +219,13 @@ test("not signed in, not connected, or a project that takes nothing of Slack's: 
   show(null); // not known yet
   await settle(300);
   expect(calls).toEqual([]);
+});
+
+test("a chip for a thread that's only linked, or brought in for its new replies, says so", () => {
+  const { container, rerender } = render(<AttachmentChip a={{ kind: "slack", name: "#harbour", slack: { channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", replies: 4, link: true } }} status="ready" />);
+  expect(container.textContent).toBe("#harbourlinked when sent");
+  rerender(<AttachmentChip a={{ kind: "slack", name: "#harbour", slack: { channel: "C01HARB0UR", ts: "1773504415.791319", name: "harbour", since: "1773509646.833009" } }} status="ready" />);
+  expect(container.textContent).toBe("#harbournew replies");
 });
 
 test("the chip names the channel and says whether it's a thread, and how many replies", () => {

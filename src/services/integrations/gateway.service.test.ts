@@ -117,6 +117,20 @@ test("the thread map is kept in the camp, so a thread stays its conversation aft
   assert.match(readFileSync("camp/gateway.json", "utf8"), /run-1/);
 });
 
+test("the other way round: the threads that are a conversation, the last set last, and a key read back into its place", async () => {
+  const { placeOf } = await import("./gateway.service.ts");
+  for (const store of [memoryStore(), fileStore()]) {
+    store.set("slack:C1:100.1", "run-7");
+    store.set("slack:D1:200.2", "run-8");
+    store.set("slack:C2:300.3", "run-7");
+    assert.deepEqual(store.threadsOf("run-7"), ["slack:C1:100.1", "slack:C2:300.3"]);
+    assert.deepEqual(store.threadsOf("run-9"), []);
+  }
+  assert.deepEqual(fileStore().threadsOf("run-8"), ["slack:D1:200.2"], "from the file, after a restart");
+  assert.deepEqual(placeOf("slack:C1:100.1"), { provider: "slack", place: { channel: "C1", thread: "100.1" } });
+  assert.equal(placeOf("not a key"), null);
+});
+
 // ---------- The answer ----------
 test("the answer is posted back in the thread it came from; a run that didn't finish says so", async () => {
   const h = fakeHost();

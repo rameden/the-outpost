@@ -38,4 +38,4 @@ export const slackSearch = (words: string, o: { channel?: string; cursor?: strin
 // A thread referenced in a message, read as the message goes: a file with that message's uploads.
 // This one throws what the outpost refused it with, as a connector's resource does.
 export const attachSlackThread = (ref: SlackRef, project: string | undefined, batch: string | undefined) =>
-  api<Uploaded & { batch: string; cut: boolean; left: number; replies: number }>("/api/slack/attach", { channel: ref.channel, ts: ref.ts, permalink: ref.permalink, project, batch }, { timeoutMs: SLACK_MS });
+  api<Uploaded & { batch: string; cut: boolean; left: number; replies: number }>("/api/slack/attach", { channel: ref.channel, ts: ref.ts, permalink: ref.permalink, project, batch, since: ref.since }, { timeoutMs: SLACK_MS });
