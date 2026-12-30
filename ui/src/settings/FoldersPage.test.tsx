@@ -7,13 +7,18 @@ import type { Link, RepoInfo } from "../types/camp.ts";
 import { FoldersPage, standing } from "./FoldersPage.tsx";
 import { camp, posts, show, stubPosts } from "./settings.fixtures.tsx";
 
-// The linked folders git has a repository for: none, unless a test says.
+// The linked folders git has a repository for: none, unless a test says. silent: the ones git gave no
+// answer about, and why, which the camp answers 503 for, with the rest.
 let repos: RepoInfo[] = [];
+let silent: { link: string; why: string }[] = [];
 beforeEach(() => {
   repos = [];
+  silent = [];
   stubPosts();
   const others = fetch;
-  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => path === "/api/repos" ? new Response(JSON.stringify({ repos })) : others(path, init)));
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => path !== "/api/repos" ? others(path, init)
+    : silent.length ? new Response(JSON.stringify({ error: `Git gave no answer about links/${silent[0].link}: ${silent[0].why}`, repos, unread: silent }), { status: 503 })
+    : new Response(JSON.stringify({ repos }))));
 });
 // A folder's tile, and what it says under the name.
 const tile = (name: string) => screen.getByText(name, { selector: ".pc-provtile__name" }).closest("button")!;
@@ -188,6 +193,7 @@ test("a tile says how the folder stands: by its last catch-up, and by its date o
   const now = Date.parse("2026-12-29T09:00:00"), l = (c?: Link["caughtUp"]) => ({ name: "site", path: "/Users/me/site", access: "write", added: "", caughtUp: c }) as Link;
   expect(standing(l(), undefined, { now })).toEqual({ status: "Not a repository" });
   expect(standing(l(), undefined, { now, unread: true })).toEqual({ status: "Reading…" });
+  expect(standing(l(), undefined, { now, unread: true, why: "git took longer than 20 seconds." })).toEqual({ status: "Couldn't read", tone: "bad" });
   expect(standing(l(), repo(), { now })).toEqual({ status: "Not caught up yet" });
   expect(standing(l(caughtUp()), repo(), { now })).toEqual({ status: "Up to date", ok: true });
   expect(standing(l(caughtUp({ moved: 1 })), repo(), { now })).toEqual({ status: "Moved 1 commit", ok: true });
@@ -215,6 +221,20 @@ test("a repository is caught up from its own panel, by itself; a folder that isn
   expect(screen.getByText(/Not a git repository of its own/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Catch up" })).toBeNull();
   expect(screen.getByRole("button", { name: "Attach" })).toBeTruthy();
+});
+
+test("a folder git gives no answer about says so, with why, and the other folders' tiles say how they stand", async () => {
+  repos = [repo("site", "pricing-page")];
+  silent = [{ link: "stuck", why: "git worktree list took longer than 20 seconds." }];
+  const S = withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 12, caughtUp: caughtUp({ at: new Date().toISOString(), branch: "pricing-page" }) }, { name: "notes", path: "/Users/me/notes", access: "read", files: 3 }, { name: "stuck", path: "/Volumes/away/stuck", access: "write", files: 1 }] } as Partial<CampState>);
+  render(<FoldersPage S={S} refresh={() => {}} onAttachLink={() => {}} />);
+  await waitFor(() => expect(says("stuck")).toBe("Couldn't read"));
+  expect(says("site")).toBe("Up to date");
+  expect(says("notes")).toBe("Not a repository");
+  fireEvent.click(tile("stuck"));
+  expect(screen.getByText(/Git gave no answer about this folder/)).toBeTruthy();
+  expect(screen.getByText("git worktree list took longer than 20 seconds.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Catch up" })).toBeNull();
 });
 
 test("what's typed for one folder and not saved doesn't follow to the next folder opened", () => {
