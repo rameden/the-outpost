@@ -29,7 +29,7 @@ function flag(key: string, fallback = true) {
 export const showCost = flag("camp-show-cost");
 
 // The meter at the message box's edge (components/ComposerMeter.tsx): how full the conversation's
-// context is, and your plan's tightest limit. Off until you turn it on.
+// context is, and your plan's weekly limit. Off until you turn it on.
 export const showMeter = flag("camp-show-meter", false);
 
 // A number from min to max, `fallback` until you choose another.
