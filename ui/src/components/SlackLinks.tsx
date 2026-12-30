@@ -87,7 +87,7 @@ export function SlackLinks({ conversation, onBring, onConnect = () => {} }: Prop
         {(held || n?.trouble) && <MenuLabel>{held ?? n!.trouble}</MenuLabel>}
         {!held && <MenuItem icon="eye" onClick={done(() => setReading(l))}>Open the thread</MenuItem>}
         {l.permalink && <MenuItem icon="globe" onClick={done(() => window.open(l.permalink, "_blank", "noopener,noreferrer"))}>Open in Slack</MenuItem>}
-        {!held && <MenuItem icon="plus" title={l.readTo ? "Only what has been said since the thread last went to the crew, attached to your next message" : "The whole thread, attached to your next message: nothing of it has gone to the crew yet"}
+        {!held && <MenuItem icon="plus" title={l.readTo ? "Only what has been said since the thread was last sent, attached to your next message" : "The whole thread, attached to your next message: nothing of it has been sent yet"}
           onClick={done(() => bring(l))}>{l.readTo ? "Bring in new replies" : "Bring in the thread"}</MenuItem>}
         {!held && l.readTo && <MenuItem icon="refresh" disabled={n?.asking} title="Ask Slack now what has been said since" onClick={done(() => void ask(l, true))}>{n?.asking ? "Asking Slack…" : "Check for new replies"}</MenuItem>}
         <MenuSeparator />
