@@ -1,7 +1,7 @@
 // sendOnce: one key for one attempt, kept until it's answered, so a second press is the same
 // attempt and not a second piece of work.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CAMP_SAYS, FORGOTTEN_MS, MaybeSent, RETRY_FOR_MS, SAME_TWICE, SURE_FOR_MS, fromRepeat, sendOnce } from "./sendonce.service.ts";
+import { CAMP_SAYS, FORGOTTEN_MS, MaybeSent, RETRY_FOR_MS, SAME_TWICE, SURE_FOR_MS, fromRepeat, maybeDone, sendOnce } from "./sendonce.service.ts";
 
 type Call = { path: string; body: unknown; key: string | undefined; answer: (r: Response) => void; fail: (e: Error) => void };
 let calls: Call[] = [];
@@ -72,6 +72,16 @@ test("a fault the camp answered with itself: it keeps nothing of that, so the ne
   void sendOnce("/api/ideas", { project: "p1" });
   expect(calls).toHaveLength(2);
   expect(calls[1].key).not.toBe(calls[0].key);
+});
+
+test("the camp says what it asked gave no answer in time (a 504): held on to like no answer, so the next press is the same attempt", async () => {
+  const first = sendOnce("/api/slack/post", { text: "hello" });
+  calls[0].answer(json({ error: "Slack didn't answer in time, so this reply may have been posted all the same." }, 504));
+  const failed = await first.then(() => null, (e: unknown) => e);
+  expect(String(failed)).toContain("may have been posted");
+  expect(maybeDone(failed)).toBe(true);
+  void sendOnce("/api/slack/post", { text: "hello" });
+  expect(calls[1].key).toBe(calls[0].key);
 });
 
 test("refused: nothing was done, so the next press is a new attempt", async () => {

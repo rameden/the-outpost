@@ -169,6 +169,22 @@ test("one attempt posts once: the same key again is answered from the record, wi
   added.length = 0; forgetWorkspace();
 });
 
+test("no answer in time: the reply may have been posted, which is what's said, and the same attempt again is not sent a second time", async () => {
+  const k = linked("k", OREN);
+  const answers = slack.answers as Record<string, (args: any) => unknown>, real = answers.slack_send_message;
+  answers.slack_send_message = () => { throw new Error("upstream request timed out"); };
+  const sent = calls("slack_send_message").length;
+  let first: [number, string];
+  try { first = await refused(() => P.postReply(k, HARBOUR, "Once, I hope.", { key: "attempt-post-2" })); }
+  finally { answers.slack_send_message = real; }
+  assert.deepEqual(first, [504, "Slack didn't answer in time, so this reply may have been posted all the same: look at the thread in #harbour before posting it again."]);
+  const again = await refused(() => P.postReply(k, HARBOUR, "Once, I hope.", { key: "attempt-post-2" }));
+  assert.equal(again[0], 409);
+  assert.match(again[1], /may have been posted: look at the thread in #harbour/);
+  assert.equal(calls("slack_send_message").length, sent + 1, "sent to Slack the once");
+  assert.equal(linksOf(k)[0].readTo, OREN, "nothing moved");
+});
+
 test("when Slack says to wait, the post isn't made, and isn't tried again until the wait is over", async () => {
   const k = linked("k", OREN);
   slack.busy = 45;
