@@ -217,6 +217,16 @@ test("a repository is caught up from its own panel, by itself; a folder that isn
   expect(screen.getByRole("button", { name: "Attach" })).toBeTruthy();
 });
 
+test("what's typed for one folder and not saved doesn't follow to the next folder opened", () => {
+  const S = withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 12 }, { name: "notes", path: "/Users/me/notes", access: "write", files: 3 }] } as Partial<CampState>);
+  render(<FoldersPage S={S} refresh={() => {}} onAttachLink={() => {}} />);
+  openSite();
+  fireEvent.change(screen.getByLabelText("Setup for new worktrees for site"), { target: { value: "npm ci" } });
+  fireEvent.click(tile("notes"));
+  expect((screen.getByLabelText("Setup for new worktrees for notes") as HTMLTextAreaElement).value).toBe("");
+  expect((screen.getByRole("button", { name: "Save setup", hidden: true }) as HTMLButtonElement).disabled).toBe(true);
+});
+
 test("the panel says what the folder's last catch-up came to, and one that failed as a problem", async () => {
   repos = [repo()];
   const site = (c: Link["caughtUp"]) => withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 12, caughtUp: c }] } as Partial<CampState>);
