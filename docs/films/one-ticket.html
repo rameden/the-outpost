@@ -5,12 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Outpost One Ticket</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<!-- Phase 5 (the swap): this link, and the Google names that come first in the font stacks, go once the public site has /fonts/. -->
 <style>
 /* Layout: one 16:9 stage that plays a single Jira ticket as a loop. The mark opens into a solar
    system: its rings become orbits, its dot is the sun (the Commander) and the crew are the planets.
    A camera goes close on each body in turn, with that body on the left and its work in a panel on the
    right, and pulls back to the whole system between steps. A plain transport bar sits under the stage.
    Colours, type, the logo and the dashed route are Outpost's own. */
+/* The Outpost faces, from beside the film (an outpost serves them at /fonts/). Each comes second in its stack below, so where
+   Google's fonts load the film is set in those as before, and where they are refused (a film framed in an outpost) in these.
+   Outpost Display is one bold cut, and is used as it is whatever weight is asked for. */
+@font-face { font-family: "Outpost Display"; font-weight: 100 900; font-style: normal; font-display: swap; src: url("../fonts/outpost-display-bold.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/outpost-sans-regular.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url("../fonts/outpost-sans-semibold.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/outpost-mono-regular.woff2") format("woff2"); }
 :root {
   --page: #f0e8da; --bg: #f5efe4; --surface: #fffcf6; --surface-2: #f0e8da; --border: #e2d7c5; --border-strong: #cdbfa8;
   --text: #2a231c; --muted: #5d5247; --faint: #72675b;
@@ -20,9 +28,9 @@
   --ink: #2a231c; --night: #201a14; --night-text: #efe7da; --night-muted: #a3968a; --night-line: #3a322a; --night-good: #93c47d;
   --shade: rgba(60, 40, 20, .13);
   --logo-ink: #14233F; --logo-dot: #B97A12; --logo-stroke: 4; --on-light: 1; --on-dark: 0;
-  --display: "Young Serif", "Iowan Old Style", Palatino, Georgia, serif;
-  --body: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --display: "Young Serif", "Outpost Display", "Iowan Old Style", Palatino, Georgia, serif;
+  --body: "Figtree", "Outpost Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", "Outpost Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -980,8 +988,34 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 layoutRoute(); layoutName(); layoutCaps(); setPlaying(playing); render(0); sync();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { layoutRoute(); layoutName(); layoutCaps(); TYPERS.forEach(o => { o.last = -1; }); render(t); });
+// Laid out again once the faces are in, and again when one arrives later: in a sandboxed frame the
+// Outpost faces (above) come in after the first measure.
+if (document.fonts && document.fonts.ready) {
+  const again = () => { layoutRoute(); layoutName(); layoutCaps(); TYPERS.forEach(o => { o.last = -1; }); render(t); };
+  document.fonts.ready.then(again);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
+}
 requestAnimationFrame(frame);
+// ---- embedded ----
+// With ?embed in its address (the Tour frames it with ?embed=reel, once Play is pressed there) the film fills its window: the stage over its
+// transport bar, with no note of its own. Nothing in the film itself changes. It tells the page that frames it { film: 'ready' } with its length,
+// and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+// (Only as a page of its own: copied into the old Tour it is in a shadow root, and the address there is the Tour's, not the film's.)
+if (playB.getRootNode() === document && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
+}
 })();
 </script>
 </body>

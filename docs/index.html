@@ -2224,7 +2224,10 @@ const cv = root.getElementById('stage'), ctx = cv.getContext('2d');
 const W = 1280, H = 720, PI = Math.PI, TAU = PI * 2, DUR = 76.2;
 // With ?embed in its address (the landing page, docs/landing.html, frames it so) the film fills its window, has no controls,
 // captions or title of its own, and plays only to the time the page sends it: see the end of this script.
-const EMBED = /[?&]embed(?:[&=]|$)/.test(location.search);
+// With ?embed=reel (the Tour frames it so, once Play is pressed there) it is the film as it is on a page of its own, captions and all,
+// filling its window over its transport bar, and plays by itself. (Only as a page of its own: copied into the old Tour it is in a shadow root.)
+const REEL = cv.getRootNode() === document && /[?&]embed=reel(?:&|$)/.test(location.search);
+const EMBED = !REEL && /[?&]embed(?:[&=]|$)/.test(location.search);
 
 // ---- small maths ----
 const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
@@ -2268,10 +2271,11 @@ const col = (n, a = 1) => { const c = C[n]; return 'rgba(' + c[0] + ',' + c[1] +
 const mix = (n1, n2, u, a = 1) => { const p = C[n1], q = C[n2]; return 'rgba(' + Math.round(lerp(p[0], q[0], u)) + ',' + Math.round(lerp(p[1], q[1], u)) + ',' + Math.round(lerp(p[2], q[2], u)) + ',' + al(a) + ')'; };
 
 // ---- drawing helpers ----
+// (Phase 5 (the swap): the Google names here, and the first list of faces asked for at the end of this script, go with the link.)
 const FACE = {
-  d: '"Young Serif", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
-  b: 'Figtree, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-  m: '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace',
+  d: '"Young Serif", "Outpost Display", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
+  b: 'Figtree, "Outpost Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
+  m: '"JetBrains Mono", "Outpost Mono", ui-monospace, "SF Mono", Menlo, monospace',
 };
 const setFont = (face, size, weight = 400) => { ctx.font = weight + ' ' + size + 'px ' + FACE[face]; };
 const WIDTHS = new Map();
@@ -3114,7 +3118,7 @@ const two = n => String(n).padStart(2, '0'), mmss = s => Math.floor(s / 60) + ':
 function sync() { scrub.value = t.toFixed(2); clock.textContent = mmss(t) + ' / ' + mmss(DUR); }
 function setPlaying(p) { playing = p; playB.textContent = p ? 'Pause' : 'Play'; }
 function fit() {
-  const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2), cw = EMBED ? Math.min(r.width, r.height * W / H) : r.width, w = Math.max(320, Math.round(cw * dpr)), h = Math.round(w * H / W);
+  const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2), cw = EMBED || REEL ? Math.min(r.width, r.height * W / H) : r.width, w = Math.max(320, Math.round(cw * dpr)), h = Math.round(w * H / W);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
 }
 function redraw() { readTheme(); fit(); render(t); }
@@ -3131,7 +3135,13 @@ if (window.ResizeObserver) { const ro = new ResizeObserver(redraw); ro.observe(c
 { const mq = matchMedia('(prefers-color-scheme: dark)'), onScheme = redraw; mq.addEventListener('change', onScheme); cleanups.push(() => mq.removeEventListener('change', onScheme)); }
 new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] });
 setPlaying(playing); redraw(); sync();
-if (document.fonts && document.fonts.load) Promise.all(['400 36px "Young Serif"', '500 16px Figtree', '600 13px Figtree', '400 11px "JetBrains Mono"', '500 11px "JetBrains Mono"'].map(f => document.fonts.load(f))).then(() => { WIDTHS.clear(); render(t); }, () => {});
+// The faces it is painted in are asked for, and what was measured before they came is measured again. Google's first; where one of them
+// isn't to be had (framed in an outpost, which refuses them), the Outpost faces from beside the film, which the stacks in FACE fall to.
+if (document.fonts && document.fonts.load) {
+  const ask = faces => Promise.all(faces.map(f => document.fonts.load(f))), again = () => { WIDTHS.clear(); render(t); };
+  const own = () => ask(['400 36px "Outpost Display"', '400 16px "Outpost Sans"', '600 13px "Outpost Sans"', '400 11px "Outpost Mono"']).then(again, () => {});
+  ask(['400 36px "Young Serif"', '500 16px Figtree', '600 13px Figtree', '400 11px "JetBrains Mono"', '500 11px "JetBrains Mono"']).then(got => { again(); if (got.some(g => !g.length)) own(); }, own);
+}
 (dead || (raf = requestAnimationFrame(frame)));
 // ---- embedded ----
 // The page that frames it sends { film: 'seek', t } to set the time, and { film: 'theme', theme } to follow its light or dark mode.
@@ -3146,6 +3156,23 @@ if (EMBED) {
     if (e.source !== parent || !m || typeof m !== 'object') return;
     if (m.film === 'hello') hello();
     else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  redraw(); hello();
+}
+// With ?embed=reel: the stage over the transport bar, with no note. It says { film: 'ready' } with its length, and takes
+// { film: 'theme', theme }, { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+if (REEL) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .stage canvas { object-fit: contain; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
     else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
   });
   redraw(); hello();
@@ -3926,16 +3953,23 @@ function frame(now) {
   (dead || (raf = requestAnimationFrame(frame)));
 }
 setPlaying(playing); render(0); sync();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => render(t));
+// Laid out again once the faces are in, and again when one arrives later: in a sandboxed frame the
+// Outpost faces (above) come in after the first measure.
+if (document.fonts && document.fonts.ready) {
+  const again = () => { render(t); };
+  document.fonts.ready.then(again);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
+}
 (dead || (raf = requestAnimationFrame(frame)));
 // ---- embedded ----
 // With ?embed in its address (the Tour frames it so, once Play is pressed there) the film fills its window: the stage over its
 // transport bar, with no heading, chapter list or note of its own. Nothing in the film itself changes. It tells the page that
-// frames it { film: 'ready' }, and takes { film: 'theme', theme } to follow that page's light or dark and { film: 'seek', t } to stand at a time.
+// frames it { film: 'ready' }, and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time
+// and { film: 'play' } to start playing.
 // (Only as a page of its own, which is where it has its chapter list: copied into the old Tour, the address is the Tour's, not the film's.)
 if (chipsOl && /[?&]embed(?:[&=]|$)/.test(location.search)) {
   const st = document.createElement('style');
-  st.textContent = 'html, body { height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { padding: 8px 12px; border-top: 1px solid var(--border); }';
+  st.textContent = 'html, body { height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
   document.head.appendChild(st);
   const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
   addEventListener('message', e => {
@@ -3943,6 +3977,7 @@ if (chipsOl && /[?&]embed(?:[&=]|$)/.test(location.search)) {
     if (e.source !== parent || !m || typeof m !== 'object') return;
     if (m.film === 'hello') hello();
     else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
     else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
   });
   hello();
@@ -4746,8 +4781,34 @@ function frame(now) {
   (dead || (raf = requestAnimationFrame(frame)));
 }
 layoutRoute(); layoutName(); layoutCaps(); setPlaying(playing); render(0); sync();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { layoutRoute(); layoutName(); layoutCaps(); TYPERS.forEach(o => { o.last = -1; }); render(t); });
+// Laid out again once the faces are in, and again when one arrives later: in a sandboxed frame the
+// Outpost faces (above) come in after the first measure.
+if (document.fonts && document.fonts.ready) {
+  const again = () => { layoutRoute(); layoutName(); layoutCaps(); TYPERS.forEach(o => { o.last = -1; }); render(t); };
+  document.fonts.ready.then(again);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
+}
 (dead || (raf = requestAnimationFrame(frame)));
+// ---- embedded ----
+// With ?embed in its address (the Tour frames it with ?embed=reel, once Play is pressed there) the film fills its window: the stage over its
+// transport bar, with no note of its own. Nothing in the film itself changes. It tells the page that frames it { film: 'ready' } with its length,
+// and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+// (Only as a page of its own: copied into the old Tour it is in a shadow root, and the address there is the Tour's, not the film's.)
+if (playB.getRootNode() === document && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
+}
 // the page says when this film can be seen: it only runs then; stop() ends it for good
 return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimationFrame(raf); cleanups.forEach(c => c()); } };
 },
@@ -5603,8 +5664,34 @@ function frame(now) {
   (dead || (raf = requestAnimationFrame(frame)));
 }
 layoutRoute(); layoutName(); layoutCaps(); setPlaying(playing); render(0); sync();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { layoutRoute(); layoutName(); layoutCaps(); TYPERS.forEach(o => { o.last = -1; }); render(t); });
+// Laid out again once the faces are in, and again when one arrives later: in a sandboxed frame the
+// Outpost faces (above) come in after the first measure.
+if (document.fonts && document.fonts.ready) {
+  const again = () => { layoutRoute(); layoutName(); layoutCaps(); TYPERS.forEach(o => { o.last = -1; }); render(t); };
+  document.fonts.ready.then(again);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
+}
 (dead || (raf = requestAnimationFrame(frame)));
+// ---- embedded ----
+// With ?embed in its address (the Tour frames it with ?embed=reel, once Play is pressed there) the film fills its window: the stage over its
+// transport bar, with no note of its own. Nothing in the film itself changes. It tells the page that frames it { film: 'ready' } with its length,
+// and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+// (Only as a page of its own: copied into the old Tour it is in a shadow root, and the address there is the Tour's, not the film's.)
+if (playB.getRootNode() === document && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
+}
 // the page says when this film can be seen: it only runs then; stop() ends it for good
 return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimationFrame(raf); cleanups.forEach(c => c()); } };
 },
@@ -6042,8 +6129,34 @@ function frame(now) {
   (dead || (raf = requestAnimationFrame(frame)));
 }
 layoutRoute(); layout(); setPlaying(playing); render(0); sync();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { layoutRoute(); layout(); TYPERS.forEach(o => { o.last = -1; }); render(t); });
+// Laid out again once the faces are in, and again when one arrives later: in a sandboxed frame the
+// Outpost faces (above) come in after the first measure.
+if (document.fonts && document.fonts.ready) {
+  const again = () => { layoutRoute(); layout(); TYPERS.forEach(o => { o.last = -1; }); render(t); };
+  document.fonts.ready.then(again);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
+}
 (dead || (raf = requestAnimationFrame(frame)));
+// ---- embedded ----
+// With ?embed in its address (the Tour frames it with ?embed=reel, once Play is pressed there) the film fills its window: the stage over its
+// transport bar, with no note of its own. Nothing in the film itself changes. It tells the page that frames it { film: 'ready' } with its length,
+// and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+// (Only as a page of its own: copied into the old Tour it is in a shadow root, and the address there is the Tour's, not the film's.)
+if (playB.getRootNode() === document && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
+}
 // the page says when this film can be seen: it only runs then; stop() ends it for good
 return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimationFrame(raf); cleanups.forEach(c => c()); } };
 },
@@ -6053,7 +6166,10 @@ let dead = false, raf = 0; const cleanups = [];
 const cv = root.getElementById('stage'), ctx = cv.getContext('2d');
 const W = 1280, H = 720, PI = Math.PI, TAU = PI * 2, FX = 640, FY = 360;
 // With ?embed in its address the loop fills its window and has no controls or note: for a frame on another page.
-const EMBED = /[?&]embed(?:[&=]|$)/.test(location.search);
+// With ?embed=reel (the Tour frames it so, once Play is pressed there) it fills its window over its transport bar, drawn as it is on a
+// page of its own, with no note. (Only as a page of its own: copied into the old Tour it is in a shadow root.)
+const REEL = cv.getRootNode() === document && /[?&]embed=reel(?:&|$)/.test(location.search);
+const EMBED = !REEL && /[?&]embed(?:[&=]|$)/.test(location.search);
 // With ?clear as well, it draws only the stars and the mark, on nothing: whatever is behind the frame shows through.
 const CLEAR = /[?&]clear(?:[&=]|$)/.test(location.search);
 // ?theme=light or ?theme=dark holds it to one, whatever the system says.
@@ -6226,7 +6342,7 @@ const two = n => String(n).padStart(2, '0'), mmss = s => Math.floor(s / 60) + ':
 function sync() { scrub.value = t.toFixed(2); clock.textContent = mmss(t) + ' / ' + mmss(LOOP); }
 function setPlaying(p) { playing = p; playB.textContent = p ? 'Pause' : 'Play'; }
 function fit() {
-  const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2), cw = EMBED ? Math.min(r.width, r.height * W / H) : r.width, w = Math.max(320, Math.round(cw * dpr)), h = Math.round(w * H / W);
+  const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2), cw = EMBED || REEL ? Math.min(r.width, r.height * W / H) : r.width, w = Math.max(320, Math.round(cw * dpr)), h = Math.round(w * H / W);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
 }
 function redraw() { readTheme(); fit(); render(t); }
@@ -6252,6 +6368,23 @@ if (EMBED) {
     if (e.source !== parent || !m || typeof m !== 'object' || m.film !== 'theme') return;
     if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme;
   });
+}
+// With ?embed=reel: the stage over the transport bar. It says { film: 'ready' } with its length, and takes { film: 'theme', theme },
+// { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+if (REEL) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .stage canvas { object-fit: contain; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: LOOP }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, LOOP - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
 }
 setPlaying(playing); redraw(); sync();
 (dead || (raf = requestAnimationFrame(frame)));
@@ -6679,8 +6812,34 @@ function frame(now) {
   (dead || (raf = requestAnimationFrame(frame)));
 }
 layoutRoute(); layout(); setPlaying(playing); render(0); sync();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { layoutRoute(); layout(); TYPERS.forEach(o => { o.last = -1; }); render(t); });
+// Laid out again once the faces are in, and again when one arrives later: in a sandboxed frame the
+// Outpost faces (above) come in after the first measure.
+if (document.fonts && document.fonts.ready) {
+  const again = () => { layoutRoute(); layout(); TYPERS.forEach(o => { o.last = -1; }); render(t); };
+  document.fonts.ready.then(again);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
+}
 (dead || (raf = requestAnimationFrame(frame)));
+// ---- embedded ----
+// With ?embed in its address (the Tour frames it with ?embed=reel, once Play is pressed there) the film fills its window: the stage over its
+// transport bar, with no note of its own. Nothing in the film itself changes. It tells the page that frames it { film: 'ready' } with its length,
+// and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+// (Only as a page of its own: copied into the old Tour it is in a shadow root, and the address there is the Tour's, not the film's.)
+if (playB.getRootNode() === document && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
+}
 // the page says when this film can be seen: it only runs then; stop() ends it for good
 return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimationFrame(raf); cleanups.forEach(c => c()); } };
 },
@@ -7089,8 +7248,34 @@ function frame(now) {
   (dead || (raf = requestAnimationFrame(frame)));
 }
 layoutRoute(); layout(); setPlaying(playing); render(0); sync();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { layoutRoute(); layout(); TYPERS.forEach(o => { o.last = -1; }); render(t); });
+// Laid out again once the faces are in, and again when one arrives later: in a sandboxed frame the
+// Outpost faces (above) come in after the first measure.
+if (document.fonts && document.fonts.ready) {
+  const again = () => { layoutRoute(); layout(); TYPERS.forEach(o => { o.last = -1; }); render(t); };
+  document.fonts.ready.then(again);
+  if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
+}
 (dead || (raf = requestAnimationFrame(frame)));
+// ---- embedded ----
+// With ?embed in its address (the Tour frames it with ?embed=reel, once Play is pressed there) the film fills its window: the stage over its
+// transport bar, with no note of its own. Nothing in the film itself changes. It tells the page that frames it { film: 'ready' } with its length,
+// and takes { film: 'theme', theme } to follow that page's light or dark, { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+// (Only as a page of its own: copied into the old Tour it is in a shadow root, and the address there is the Tour's, not the film's.)
+if (playB.getRootNode() === document && /[?&]embed(?:[&=]|$)/.test(location.search)) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: DUR }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, DUR - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
+}
 // the page says when this film can be seen: it only runs then; stop() ends it for good
 return { show: v => { shown = !!v; }, stop: () => { dead = true; cancelAnimationFrame(raf); cleanups.forEach(c => c()); } };
 }

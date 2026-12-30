@@ -49,7 +49,7 @@ export const UI_NOT_BUILT = uiNotBuilt();
 // written into the page as data, as the old Tour's are; a font may not. Google's font hosts are
 // there for the old Tour and go when it does. And it may put a page of the same outpost in a frame
 // (frame-src 'self'): the rebuilt Tour plays a film that way, docs/films/<name>.html at /films/,
-// which is served under a policy of its own that loads nothing (SITE_FILM_CSP, site-files.service.ts).
+// which is served under a policy of its own that loads nothing but those fonts (SITE_FILM_CSP, site-files.service.ts).
 // Any other page of the outpost refuses to be framed (frame-ancestors 'none' on the app's page, this
 // one and the Parts Catalog), and a page anywhere else isn't 'self'. Nothing else: no script or
 // style from anywhere, no fetch (with no connect-src, default-src 'none' holds), no forms. So the
