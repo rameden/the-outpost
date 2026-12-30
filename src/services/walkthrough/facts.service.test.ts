@@ -294,6 +294,29 @@ test("a folder's index file has its callers found where they import the folder b
   assert.deepEqual(f.callersCut, []);
 });
 
+test("a file's name is only ever its name to git, never a pattern: square brackets, a star, a leading colon, and one moved from such a name to another", async () => {
+  const was = (...more: string[]) => lines("The first line, as it was.", "The second, as it was.", "The third, as it was.", "And the fourth.", ...more);
+  const names = ["app/[id]/page.md", "app/i/page.md", "app/d/page.md", "notes/star*.md", "notes/starry.md", ":colon.md"];
+  const dir = repo(
+    { ...Object.fromEntries(names.map((n) => [n, was()])), "lib/[old].md": was() },
+    { ...Object.fromEntries(names.map((n) => [n, was(`${n}'s own`)])), "lib/[old].md": null, "lib/[new].md": was("the moved one's own") },
+  );
+  const f = await changeFacts(dir, "HEAD^", "HEAD");
+  assert.deepEqual(f.moved, [{ from: "lib/[old].md", to: "lib/[new].md" }]);
+  // Each file's piece has its own added line and no other file's.
+  assert.deepEqual(Object.fromEntries(f.pieces.map((p) => [p.id, p.edits.map((e) => [e.line, e.added])])),
+    { ...Object.fromEntries(names.map((n) => [n, [[5, [`${n}'s own`]]]])), "lib/[new].md": [[5, ["the moved one's own"]]] });
+  assert.deepEqual([f.files, f.added, f.removed], [7, 7, 0]);
+});
+
+test("a caller in a file whose name git would read as something else is found like any other", async () => {
+  const caller = (name: string) => lines('import { save } from "./store.js";', "", `export function ${name}(name: string) {`, "  return save(name);", "}");
+  const save = (body: string) => lines("export function save(name: string) {", `  return ${body};`, "}");
+  const dir = repo({ "store.ts": save("name"), "app.ts": caller("run"), ":odd.ts": caller("odd"), "pages/[id].ts": lines('import { save } from "../store.js";', "", "export function page(name: string) {", "  return save(name);", "}") }, { "store.ts": save("name.trim()") });
+  const f = await changeFacts(dir, "HEAD^", "HEAD");
+  assert.deepEqual(callersOf(f), [":odd.ts#odd > store.ts#save", "app.ts#run > store.ts#save", "pages/[id].ts#page > store.ts#save"]);
+});
+
 test("a commit git doesn't know is said, and an option is never taken for one", async () => {
   const dir = repo({ "a.ts": "export const a = 1;\n" }, { "a.ts": "export const a = 2;\n" });
   await assert.rejects(changeFacts(dir, "nowhere", "HEAD"), /git doesn't know the commit "nowhere"/);

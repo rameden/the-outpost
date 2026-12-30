@@ -83,6 +83,10 @@ export function hunksOf(patch: string): Hunk[] {
   return out;
 }
 
+// A file's own name, for git to take as it's written. Where git expects a pattern, app/[id]/page.tsx is one
+// (it's app/i/page.tsx and app/d/page.tsx too), and so is a name with a star or one that begins with a colon.
+const literal = (path: string) => `:(literal)${path}`;
+
 // ---------- Repeats ----------
 
 // A line worth matching: long enough, more than punctuation and one word, and not an import (those repeat by nature).
@@ -287,7 +291,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     if (generatedPath(c.path) || marked.has(c.path) || (headText !== null && generatedText(headText))) { whole(c, "generated", []); continue; }
     if (c.binary) { whole(c, "file", []); continue; }
     const paths = c.old !== c.path ? [c.old, c.path] : [c.path];
-    const hunks = hunksOf(await git([...DIFF, "-U0", baseSha, headSha, "--", ...paths]));
+    const hunks = hunksOf(await git([...DIFF, "-U0", baseSha, headSha, "--", ...paths.map(literal)]));
     const code = !!grammarOf(c.path) && c.status !== "D";
     const now = code ? await unitsAt(headSha, c.path) : null;
     if (!now) { whole(c, "file", hunks); continue; }
@@ -533,7 +537,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
       const names = await namesAt(file);
       const own = new Set([...targets.values()].filter((b) => b.piece.file === file).map((b) => b.unit!.own));
       if (!importers.length || !names || (names.defaultName && own.has(names.defaultName)) || [...names.renamed.values()].some((n) => own.has(n))) return importers;
-      return grep(["-w", "-F", ...[...own].flatMap((n) => ["-e", n])], importers);
+      return grep(["-w", "-F", ...[...own].flatMap((n) => ["-e", n])], importers.map(literal));
     };
     for (const file of [...withTargets].filter(followsImports)) {
       unlessStopped();
