@@ -7,6 +7,15 @@
 .pc-setrow__control input.pc-input.grow { width: 100%; max-width: none; flex: 1; }
 .checks { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
 .gcal-steps { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 4px; }
+/* A connector's card in its tile's panel (Settings → Connectors): what's under its name and note, a line to a row. */
+.conn-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
+.conn-body > .meta { margin: 0; }
+.conn-body > .meta code { overflow-wrap: anywhere; }
+/* Which account it is, then who: the site, the workspace or the address, and the name it's linked as. */
+.conn-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; overflow-wrap: anywhere; }
+.conn-who > b { color: var(--text); font-weight: 600; }
+.conn-body > .pc-setactions { padding: var(--space-1) 0; }
+.conn-body .pc-field { min-width: 0; }
 
 /* The GitHub account chip in the header */
 .gh-mark { width: 14px; height: 14px; flex: none; }

@@ -1,13 +1,19 @@
-// Settings → Connectors, the MCP servers: each can be started again from here.
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+// Settings → Connectors: the accounts and the MCP servers as tiles, each with its card under its group
+// when its tile is pressed, one at a time.
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CampState } from "../types/camp.ts";
 import { camp, posts, show, stubPosts } from "../settings/settings.fixtures.tsx";
 
 beforeEach(stubPosts);
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-// Each server's plate, in order (a plate's tools are list items too).
-const plates = () => screen.getAllByRole("listitem").filter((li) => li.firstElementChild?.classList.contains("pc-plate"));
+// A tile, by the account's or the server's name; pressing it opens its card, which is what's handed back.
+const group = (label = "MCP connectors") => screen.getByRole("group", { name: label });
+const tile = (name: string, label?: string) => within(group(label)).getAllByRole("button").find((b) => b.classList.contains("pc-provtile") && b.querySelector(".pc-provtile__name")?.textContent === name)!;
+function card(name: string, label?: string) {
+  if (tile(name, label).getAttribute("aria-expanded") !== "true") fireEvent.click(tile(name, label));
+  return within(group(label)).getByRole("region", { name });
+}
 
 const withServers = () => ({
   ...camp(),
@@ -17,21 +23,46 @@ const withServers = () => ({
   ],
 }) as unknown as CampState;
 
-test("each MCP server has a Reconnect button, which starts that server again", async () => {
+test("each account and each server is a tile that says how it stands, and nothing is open until one is pressed", () => {
+  const S = withServers();
+  S.jira = { connected: true, siteUrl: "https://team.atlassian.net", email: "me@team.com", displayName: "Ryley A", source: "saved" } as CampState["jira"];
+  show("connectors", S);
+  expect(["Jira", "Linear", "Figma", "Google Calendar", "Slack"].map((n) => tile(n, "Accounts").textContent)).toEqual(["JiraLinked", "LinearNot linked", "FigmaNot linked", "Google CalendarNot linked", "SlackOff"]);
+  expect(tile("notes").textContent).toBe("notesError");
+  expect(tile("github").textContent).toBe("githubConnected");
+  expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("one card is open at a time, across the accounts and the servers", () => {
   show("connectors", withServers());
-  const buttons = screen.getAllByRole("button", { name: "Reconnect" });
-  expect(buttons).toHaveLength(2);
-  fireEvent.click(buttons[0]);
+  expect(within(card("Jira", "Accounts")).getByLabelText("Jira address")).toBeTruthy();
+  expect(within(card("github")).getByText("Remote")).toBeTruthy();
+  expect(screen.getAllByRole("region")).toHaveLength(1);
+  expect(screen.queryByLabelText("Jira address")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close github" }));
+  expect(screen.queryByRole("region")).toBeNull();
+});
+
+test("a tile says a server wants signing in to, or has tools held back", () => {
+  show("connectors", withChanges());
+  expect(tile("github").textContent).toBe("githubTools changed");
+  expect(tile("wiki").textContent).toBe("wikiSign in needed");
+  expect(tile("docs").textContent).toBe("docsConnected");
+});
+
+test("an MCP server's card has a Reconnect button, which starts that server again", async () => {
+  show("connectors", withServers());
+  fireEvent.click(within(card("notes")).getByRole("button", { name: "Reconnect" }));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/mcp/reconnect", body: { name: "notes" } }));
+  expect(within(card("github")).getByRole("button", { name: "Reconnect" })).toBeTruthy();
 });
 
 test("a server says whether it's local or remote, and a remote one where it is", () => {
   show("connectors", withServers());
-  const cards = plates();
-  expect(cards[0].textContent).toContain("Local");
-  expect(cards[0].textContent).not.toContain("At ");
-  expect(cards[1].textContent).toContain("Remote");
-  expect(cards[1].textContent).toContain("At mcp.example.com");
+  expect(card("notes").textContent).toContain("Local");
+  expect(card("notes").textContent).not.toContain("At ");
+  expect(card("github").textContent).toContain("Remote");
+  expect(card("github").textContent).toContain("At mcp.example.com");
 });
 
 test("with no servers yet, it no longer says to restart the camp", () => {
@@ -52,15 +83,14 @@ const withOAuth = () => ({
 
 test("a server that signs you in says so plainly, with Sign in, and Sign out once you have", async () => {
   show("connectors", withOAuth());
-  const cards = plates();
-  expect(cards[0].textContent).toContain("Sign in needed");
-  expect(cards[0].textContent).toContain("You haven't signed in to it yet.");
-  expect(cards[1].textContent).toContain("signed in · allowed: read");
-  expect(cards[2].textContent).not.toContain("OAuth");
-  expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
-  const out = screen.getAllByRole("button", { name: "Sign out" });
-  expect(out).toHaveLength(1);
-  fireEvent.click(out[0]);
+  expect(card("tracker").textContent).toContain("Sign in needed");
+  expect(card("tracker").textContent).toContain("You haven't signed in to it yet.");
+  expect(within(card("tracker")).getByRole("button", { name: "Sign in" })).toBeTruthy();
+  expect(within(card("tracker")).queryByRole("button", { name: "Sign out" })).toBeNull();
+  expect(card("keyed").textContent).not.toContain("OAuth");
+  expect(card("wiki").textContent).toContain("signed in · allowed: read");
+  expect(within(card("wiki")).queryByRole("button", { name: "Sign in" })).toBeNull();
+  fireEvent.click(within(card("wiki")).getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/mcp/signout", body: { name: "wiki" } }));
 });
 
@@ -68,7 +98,7 @@ test("Sign in asks for the server's sign-in page and opens it in the tab it made
   const tab = { opener: {}, location: { href: "" }, close: vi.fn() };
   vi.stubGlobal("open", vi.fn(() => tab));
   show("connectors", withOAuth());
-  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  fireEvent.click(within(card("tracker")).getByRole("button", { name: "Sign in" }));
   await waitFor(() => expect(posts).toContainEqual({ path: "/api/mcp/signin", body: { name: "tracker", origin: window.location.origin } }));
 });
 
@@ -85,27 +115,26 @@ const withChanges = () => ({
 
 test("a remote server says plainly whether it's used in confidential projects; a local one whether it's used with the web off", () => {
   show("connectors", withChanges());
-  const cards = plates();
   // One that's left out points at the project's own switch, not at the file.
-  expect(cards[0].textContent).toContain("Left out of confidential projects");
-  expect(cards[0].textContent).toContain("has a switch for it in its settings, under Defaults for this project");
-  expect(cards[0].textContent).not.toContain("confidentialOk");
-  expect(cards[0].textContent).not.toContain("Switched on in");
-  expect(cards[1].textContent).toContain("Used in every confidential project whose web access is “On, confidential”");
-  expect(cards[2].textContent).not.toContain("confidential");
-  expect(cards[2].textContent).toContain("Not used in projects with the web off");
+  expect(card("github").textContent).toContain("Left out of confidential projects");
+  expect(card("github").textContent).toContain("has a switch for it in its settings, under Defaults for this project");
+  expect(card("github").textContent).not.toContain("confidentialOk");
+  expect(card("github").textContent).not.toContain("Switched on in");
+  expect(card("docs").textContent).toContain("Used in every confidential project whose web access is “On, confidential”");
+  expect(card("notes").textContent).not.toContain("confidential");
+  expect(card("notes").textContent).toContain("Not used in projects with the web off");
   cleanup();
   const vouched = withChanges();
   vouched.connectors![2].noWeb = true;
   show("connectors", vouched);
-  expect(plates()[2].textContent).toContain("Used in projects with the web off too");
+  expect(card("notes").textContent).toContain("Used in projects with the web off too");
   cleanup();
   // The card names the confidential projects that switched it on in their own settings.
   const switched = withChanges();
   switched.history = { projects: [{ id: "p1", name: "Secret work", settings: { web: "careful", connectors: ["github"] } }, { id: "p2", name: "Shut", settings: { web: "off" } }], conversations: [] };
   show("connectors", switched);
-  expect(plates()[0].textContent).toContain("Switched on in Secret work.");
-  expect(plates()[3].textContent).not.toContain("Switched on in");
+  expect(card("github").textContent).toContain("Switched on in Secret work.");
+  expect(card("wiki").textContent).not.toContain("Switched on in");
 });
 
 test("a server known to be Slack's or GitHub's says a trigger's run with nobody watching isn't given it", () => {
@@ -113,18 +142,16 @@ test("a server known to be Slack's or GitHub's says a trigger's run with nobody 
   known.connectors![0].notForTriggers = "GitHub";
   known.connectors![1].notForTriggers = "Slack";
   show("connectors", known);
-  const cards = plates();
-  expect(cards[0].textContent).toContain("Not given to a run a trigger started with nobody watching: anyone can write on GitHub.");
-  expect(cards[1].textContent).toContain("Not given to a run a trigger started with nobody watching: anyone in the workspace can write in Slack.");
-  expect(cards[2].textContent).not.toContain("a trigger started");
+  expect(card("github").textContent).toContain("Not given to a run a trigger started with nobody watching: anyone can write on GitHub.");
+  expect(card("docs").textContent).toContain("Not given to a run a trigger started with nobody watching: anyone in the workspace can write in Slack.");
+  expect(card("notes").textContent).not.toContain("a trigger started");
 });
 
 test("tools that changed are flagged and held back, and Review changes opens the look before accepting", async () => {
   show("connectors", withChanges());
-  const cards = plates();
-  expect(cards[0].textContent).toContain("Its tools changed since you accepted them");
-  expect(cards[0].textContent).toContain("get_secrets · new");
-  expect(cards[0].textContent).toContain("read_page · changed · would stop asking");
+  expect(card("github").textContent).toContain("Its tools changed since you accepted them");
+  expect(card("github").textContent).toContain("get_secrets · new");
+  expect(card("github").textContent).toContain("read_page · changed · would stop asking");
   expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   const review = screen.getAllByRole("button", { name: "Review changes" });
   expect(review).toHaveLength(1);
@@ -135,30 +162,26 @@ test("tools that changed are flagged and held back, and Review changes opens the
 
 test("from another machine, a server with changes says they're accepted at the machine", () => {
   show("connectors", { ...withChanges(), here: false } as CampState);
-  const cards = plates();
-  expect(cards[0].textContent).toMatch(/accepting happens in a browser on the .*'s own machine/);
+  expect(card("github").textContent).toMatch(/accepting happens in a browser on the .*'s own machine/);
 });
 
 test("a tool left out for a schema too long says why", () => {
   const S = withChanges();
   (S.connectors[1] as any).refused = [{ name: "list_huge", why: "Its input schema is 48,000 characters long, and a remote tool's may be 16,000 at most." }];
   show("connectors", S);
-  const cards = plates();
-  expect(cards[1].textContent).toContain("Left out: list_huge (Its input schema is 48,000 characters long");
+  expect(card("docs").textContent).toContain("Left out: list_huge (Its input schema is 48,000 characters long");
 });
 
 test("a list that was cut short says how much was read, and why", () => {
   const S = withChanges();
   (S.connectors[1] as any).cut = [{ what: "tools", read: 2000, why: "it has more than 2,000" }];
   show("connectors", S);
-  const cards = plates();
-  expect(cards[1].textContent).toContain("Not all its tools are here: 2,000 were read, and it was left there because it has more than 2,000.");
-  expect(cards[0].textContent).not.toContain("Not all its");
+  expect(card("docs").textContent).toContain("Not all its tools are here: 2,000 were read, and it was left there because it has more than 2,000.");
+  expect(card("github").textContent).not.toContain("Not all its");
 });
 
 test("a server that wants more access says which scopes signing in again asks for", () => {
   show("connectors", withChanges());
-  const cards = plates();
-  expect(cards[3].textContent).toContain("It needs more access than you granted: signing in again asks for read admin.");
+  expect(card("wiki").textContent).toContain("It needs more access than you granted: signing in again asks for read admin.");
   expect(screen.getAllByRole("button", { name: "Sign in again" })).toHaveLength(1);
 });
