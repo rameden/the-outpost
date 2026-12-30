@@ -1454,6 +1454,10 @@ if (!css.includes(".pc-ask__cmd")) css = swap(css, ".pc-ask__plain {", `.pc-ask_
 .pc-ask__cmd[data-clipped] > .pc-ask__body { -webkit-mask: linear-gradient(#000 calc(100% - 48px), transparent); mask: linear-gradient(#000 calc(100% - 48px), transparent); }
 .pc-ask__cmd > .pc-more__btn { color: var(--accent-deep); }
 .pc-ask__plain {`, "AskCard's plain words rule");
+// Provider tiles: a tile in a row with a taller one (a name that runs to a second line) keeps its name at the
+// top and its pill at the bottom, at the pill's own height. The grid's rows shared the extra height out, which
+// stretched the pill.
+css = swap(css, ".pc-provtile { display: grid; justify-items: start; gap: 6px; min-height: 58px; padding: 9px 12px;", ".pc-provtile { display: grid; justify-items: start; align-content: space-between; gap: 6px; min-height: 58px; padding: 9px 12px;", "a provider tile's rule");
 // WarnNote: its 2px edge runs straight down a square side, not round the box's corners.
 css = swap(css, ".pc-warnnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px 12px; border: var(--stroke-hair) solid var(--accent); border-left-width: var(--stroke-mark); border-radius: var(--radius-sm);",
   ".pc-warnnote { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 9px 12px; border: var(--stroke-hair) solid var(--accent); border-left-width: var(--stroke-mark); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;", "WarnNote's edge");
