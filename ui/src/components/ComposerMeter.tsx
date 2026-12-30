@@ -1,5 +1,5 @@
 // The meter at the message box's edge, a ring in a ring: how full this conversation's next turn will be, and how
-// much of your plan's tightest limit is used (on an API key: the latest run's spend against the
+// much of your plan's weekly limit is used (on an API key: the latest run's spend against the
 // budget). Off until you turn it on in Settings → Appearance. It asks the server for nothing of
 // its own: the context comes with the conversation, the limits with the camp's state.
 import type { CampState, Conversation } from "../types/camp.ts";
@@ -32,6 +32,11 @@ export function tightest(limits: Limit[]): Limit | null {
   for (const l of limits) if (used(l) != null && (!top || used(l)! > used(top)!)) top = l;
   return top;
 }
+// The limit the ring is for: your plan's weekly one. Until that's known, the nearest to used up of those
+// that hold everything; never one model's own ("weekly Fable limit"), which would read as the whole plan's.
+const oneModels = (l: Limit) => /^(model:|seven_day_)/.test(l.type);
+export const ringLimit = (limits: Limit[]): Limit | null =>
+  limits.find((l) => l.type === "seven_day" && used(l) != null) ?? tightest(limits.filter((l) => !oneModels(l)));
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 export type MeterConversation = Pick<Conversation, "context" | "expeditions" | "project">;
@@ -53,9 +58,10 @@ export function meterFigures(S: CampState, conversation?: MeterConversation, now
   }
   if (S.runtime === "claude-code") {
     const known = (S.limits ?? []).filter((l) => used(l) != null);
-    const top = tightest(known);
+    // One model's limits alone are said in words, with no ring.
+    const ring = ringLimit(known), top = ring ?? tightest(known);
     if (top) out.push({
-      key: "limit", fraction: used(top),
+      key: "limit", fraction: ring && used(ring),
       short: `${capital(top.label)} ${pct(used(top)!)}${top.resetsAt ? `, resets ${resetAt(top.resetsAt, now)}` : ""}`,
       lines: known.map((l) => `${capital(l.label)}: ${l.status === "rejected" ? "used up" : `${pct(used(l)!)} used`}${l.resetsAt ? `, resets ${resetAt(l.resetsAt, now)}` : ""}.`),
     });
