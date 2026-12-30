@@ -64,6 +64,7 @@
 .walk-node.is-named, .walk-sky.is-pointing .walk-node.is-named { opacity: 1; }
 .walk-node.is-named .walk-hit { stroke: var(--accent-deep); stroke-width: 2; fill: color-mix(in srgb, var(--accent) 16%, transparent); }
 .walk-sky .walk-node.is-named .walk-name { fill: var(--text); font-weight: 700; }
+.walk-node.is-named:focus-visible .walk-hit { stroke: var(--text); } /* (the keyboard's ring is still the keyboard's) */
 /* Pointing at a star (or tabbing to one): only its lines, and what they reach. */
 .walk-sky.is-pointing .walk-edge { opacity: .05; }
 .walk-sky.is-pointing .walk-edge.is-on { stroke: var(--accent); stroke-width: 1.5; opacity: 1; }

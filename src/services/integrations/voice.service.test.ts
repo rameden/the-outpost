@@ -3,7 +3,8 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 import { listenLocally } from "../../../tests/helpers/stand-in.ts";
 
@@ -15,6 +16,7 @@ const seen: { path: string; key: string; body: any }[] = [];
 let speakStatus: { status: number; detail: object } | null = null;
 let timedStatus: { status: number; detail: object } | null = null;   // what asking for timings is answered, when it isn't the speech
 let alignment: { characters: string[] } | null | undefined;           // null: no timings in the answer; characters: other than the text's own
+let noSound = false;                                                 // asking for timings is answered with no sound in it
 const eleven = http.createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
@@ -34,7 +36,7 @@ const eleven = http.createServer((req, res) => {
       if (timedStatus) return json(timedStatus.status, { detail: timedStatus.detail });
       if (speakStatus) return json(speakStatus.status, { detail: speakStatus.detail });
       const text: string = JSON.parse(raw).text, characters = alignment?.characters ?? [...text];
-      return json(200, { audio_base64: Buffer.from(`mp3:${text}`).toString("base64"), alignment: alignment === null ? null : { characters, character_start_times_seconds: characters.map((_, i) => i * 0.05), character_end_times_seconds: characters.map((_, i) => (i + 1) * 0.05) }, normalized_alignment: null });
+      return json(200, { audio_base64: noSound ? "" : Buffer.from(`mp3:${text}`).toString("base64"), alignment: alignment === null ? null : { characters, character_start_times_seconds: characters.map((_, i) => i * 0.05), character_end_times_seconds: characters.map((_, i) => (i + 1) * 0.05) }, normalized_alignment: null });
     }
     if (req.url?.startsWith("/v1/text-to-speech/")) {
       if (speakStatus) return json(speakStatus.status, { detail: speakStatus.detail });
@@ -51,7 +53,7 @@ after(() => eleven.close());
 const { connectVoice, disconnectVoice, listVoices, setVoice, speak, voiceState, LIBRARY_VOICES, VOICE_CACHE, SPEAK_MAX } = await import("./voice.service.ts");
 const { PROVIDERS_PATH } = await import("../../providers/providers.provider.ts");
 
-beforeEach(() => { seen.length = 0; speakStatus = null; timedStatus = null; alignment = undefined; });
+beforeEach(() => { seen.length = 0; speakStatus = null; timedStatus = null; alignment = undefined; noSound = false; });
 
 test("a key is kept only once ElevenLabs accepts it, and the page never gets it", async () => {
   assert.equal(voiceState().connected, false);
@@ -171,6 +173,36 @@ test("asked for with timings, what went wrong is still said plainly and nothing 
   timedStatus = speakStatus = { status: 400, detail: { status: "voice_not_found", message: "A voice with that ID was not found." } };
   await assert.rejects(speak("No such voice, timed.", { timed: true }), /was not found/);
   assert.equal(readdirSync(VOICE_CACHE).length, before);
+});
+
+test("an answer with no sound in it is said, and the plain way isn't asked after it", async () => {
+  noSound = true;
+  await assert.rejects(speak("Timed, and silent.", { timed: true }), (e: any) => e.passing === true && /no sound/.test(e.message));
+  assert.deepEqual(seen.map((x) => x.path.includes("with-timestamps")), [true]);
+});
+
+test("the same words asked for twice at once reach ElevenLabs once", async () => {
+  const text = "Play, paused and pressed again.";
+  const [a, b, plain] = await Promise.all([speak(text, { timed: true }), speak(text, { timed: true }), speak(text)]);
+  assert.equal(seen.length, 1);
+  assert.deepEqual([a.audio.toString(), b.audio.toString(), plain.audio.toString()], Array(3).fill(`mp3:${text}`));
+  assert.deepEqual([b.starts, plain.starts], [a.starts, null]);
+  // And one that failed isn't held on to: asked again, it's asked again.
+  timedStatus = { status: 503, detail: { status: "busy", message: "The system is busy." } };
+  await assert.rejects(speak("Busy, then not.", { timed: true }), /busy/);
+  timedStatus = null;
+  assert.equal((await speak("Busy, then not.", { timed: true })).cached, false);
+});
+
+test("old speech cleared from the folder takes its timings with it", async () => {
+  const old = new Date(Date.now() - 86_400_000);
+  for (let i = 0; i < 400; i++) { const f = join(VOICE_CACHE, `old-${i}.mp3`); writeFileSync(f, "mp3"); utimesSync(f, old, old); }
+  writeFileSync(join(VOICE_CACHE, "old-0.json"), JSON.stringify({ starts: [0, 0.1, 0.2] }));
+  await speak("One more than the folder keeps.", { timed: true });
+  const left = readdirSync(VOICE_CACHE);
+  assert.equal(left.filter((f) => f.endsWith(".mp3")).length, 400);
+  assert.equal(left.some((f) => f.startsWith("old-0.")), false);
+  assert.equal(left.some((f) => f.endsWith(".json") && !f.startsWith("old-")), true); // newer speech keeps its own
 });
 
 test("a key that may speak but not list voices is accepted, and offers the library voices", async () => {

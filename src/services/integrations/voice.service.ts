@@ -211,10 +211,16 @@ async function timedSpeech(text: string, p: Prefs): Promise<{ audio: Buffer; sta
     if (why.status === 401 || why.passing || e.code === "quota_exceeded") throw why;
     return null;
   }
+  // (An answer with no sound in it was still a read ElevenLabs counted: the plain way isn't asked after it.)
   const j: any = await res.json().catch(() => null);
   const audio = typeof j?.audio_base64 === "string" ? Buffer.from(j.audio_base64, "base64") : Buffer.alloc(0);
-  return audio.length ? { audio, starts: startsOf(text, j.alignment) } : null;
+  if (!audio.length) throw new ProviderError("ElevenLabs sent back no sound.", { passing: true });
+  return { audio, starts: startsOf(text, j.alignment) };
 }
+
+// Speech on its way from ElevenLabs, by where it will be kept: the same words asked for again
+// before they've landed (Play paused and pressed again) wait for the one request.
+const going = new Map<string, Promise<{ audio: Buffer; starts: Starts }>>();
 
 // One part of a read, as MP3. cached: it was already here, so ElevenLabs wasn't asked (or charged).
 // timed: its timings are wanted too (starts). Speech that's kept without them is answered without
@@ -231,7 +237,15 @@ export async function speak(given: unknown, o: { timed?: boolean } = {}): Promis
     const kept = o.timed ? (readJsonOr(timesPath(at), null) as { starts?: unknown } | null)?.starts : null;
     return { audio: readFileSync(at), cached: true, starts: Array.isArray(kept) && kept.length === text.length ? kept as number[] : null };
   }
-  let said = o.timed ? await timedSpeech(text, p) : null;
+  const already = going.get(at);
+  if (already) { const said = await already; return { audio: said.audio, cached: false, starts: o.timed ? said.starts : null }; }
+  const asking = fresh(text, p, at, !!o.timed).finally(() => going.delete(at));
+  going.set(at, asking);
+  return { ...(await asking), cached: false };
+}
+
+async function fresh(text: string, p: Prefs, at: string, timed: boolean): Promise<{ audio: Buffer; starts: Starts }> {
+  let said = timed ? await timedSpeech(text, p) : null;
   if (!said) {
     const res = await call(`/v1/text-to-speech/${encodeURIComponent(p.voice)}?output_format=mp3_44100_128`, {
       method: "POST", timeout: SPEAK_TIMEOUT_MS,
@@ -248,5 +262,5 @@ export async function speak(given: unknown, o: { timed?: boolean } = {}): Promis
     if (said.starts) writeJsonAtomic(timesPath(at), { starts: said.starts }); else rmSync(timesPath(at), { force: true });
     prune();
   } catch { /* it's read this once all the same */ }
-  return { audio: said.audio, cached: false, starts: said.starts };
+  return said;
 }

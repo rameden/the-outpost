@@ -2,7 +2,7 @@
 // each way it's hushed, and that it never waits on a voice that isn't coming. Stand-ins play the
 // camp's speech route, the browser's player and the browser's own voice: nothing here makes a sound.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { player, readAloud, reading } from "../services/readaloud.service.ts";
+import { chunkText, player, readAloud, reading } from "../services/readaloud.service.ts";
 import { narration } from "./narrate.ts";
 import type { Star } from "./layout.ts";
 import { STOP_MS } from "./play.ts";
@@ -101,6 +101,44 @@ describe("saying a stop", () => {
     asked[0].on.cut();
     expect(done).toHaveBeenCalledExactlyOnceWith("cut");
     expect(lit.at(-1)).toEqual([]);
+  });
+
+  it("goes by what the voice last said of where it is: a part with no timings lights by sentence, the next by word again", () => {
+    const asked: Asked[] = [];
+    const { say, lit, told } = set([{ via: "outpost", speak: voice(asked) }]);
+    say(0, vi.fn());
+    const n = lines(0)!;
+    asked[0].on.at(4, true);
+    asked[0].on.at(n.sentences[1].from, false);
+    expect(lit.at(-1)).toEqual(["0:badgesShown()", "0:fullState()"]);
+    expect(told.at(-1)).toEqual({ via: "outpost", bySentence: true });
+    asked[0].on.at(n.text.indexOf("badges shown"), true);
+    expect(lit.at(-1)).toEqual(["0:badgesShown()"]);
+    expect(told.at(-1)).toEqual({ via: "outpost" });
+  });
+
+  it("the microphone opening in the breath after the voice pauses Play there", () => {
+    const asked: Asked[] = [], done = vi.fn();
+    const { say } = set([{ via: "outpost", speak: voice(asked) }]);
+    say(0, done);
+    asked[0].on.end();
+    player.stop(); // (what dictation and Velocity do as the microphone opens)
+    expect(done).toHaveBeenCalledExactlyOnceWith("cut");
+    vi.advanceTimersByTime(BREATH_MS);
+    expect(done).toHaveBeenCalledTimes(1);
+    // Once the breath is over, or the stop was hushed in it, there's nothing of it left to stop.
+    const next = vi.fn();
+    say(1, next);
+    asked[1].on.end();
+    vi.advanceTimersByTime(BREATH_MS);
+    player.stop();
+    expect(next).toHaveBeenCalledExactlyOnceWith(undefined);
+    const third = vi.fn(), hush = say(1, third);
+    asked[2].on.end();
+    hush();
+    player.stop();
+    vi.advanceTimersByTime(BREATH_MS);
+    expect(third).not.toHaveBeenCalled();
   });
 
   it("when Outpost's voice fails, the browser's takes over from the sentence it had reached, and stays for the stops after", () => {
@@ -227,6 +265,71 @@ describe("Outpost's voice", () => {
     expect(heard).toEqual([[0, false]]);
     audio.duration = 2; audio.currentTime = 1.5; await vi.advanceTimersByTimeAsync(50);
     expect(heard.at(-1)).toEqual([15, false]);
+  });
+
+  it("a long script is read in parts: each part's characters are counted from where the part starts, and a part on its way isn't a stall", async () => {
+    const long = Array.from({ length: 30 }, (_x, i) => `Sentence number ${i} is said here.`).join(" ");
+    const parts = chunkText(long);
+    expect(parts.length).toBeGreaterThan(1);
+    const second = long.indexOf(parts[1]);
+    let land!: (r: Response) => void;
+    // The first part comes with its timings; the second comes late, and without them.
+    answer = (body) => (body.text === parts[0] ? timed(Array.from(parts[0], (_c, i) => i * 0.01))(body) : new Promise<Response>((r) => { land = () => r(timed(null)(body) as Response); }));
+    const { heard, on } = hearing();
+    outpostVoice(long, [0], on);
+    await vi.advanceTimersByTimeAsync(0);
+    const audio = FakeAudio.all[0];
+    audio.currentTime = 0.2; await vi.advanceTimersByTimeAsync(50);
+    expect(heard.at(-1)).toEqual([20, true]);
+    audio.onended!();
+    const before = heard.length;
+    await vi.advanceTimersByTimeAsync(STALL_MS + 1000);
+    expect(reading().state).toBe("loading");
+    expect([heard.length, on.fail.mock.calls.length]).toEqual([before, 0]); // nothing said of the part that has ended
+    audio.currentTime = 0; audio.duration = 10;
+    land(new Response());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard.at(-1)).toEqual([second, false]);
+    audio.currentTime = 5; await vi.advanceTimersByTimeAsync(50);
+    expect(heard.at(-1)).toEqual([second + Math.floor(parts[1].length / 2), false]);
+    audio.onended!();
+    expect(on.end).toHaveBeenCalledTimes(1);
+  });
+
+  it("a later part that never comes is given up on", async () => {
+    const long = Array.from({ length: 30 }, (_x, i) => `Sentence number ${i} is said here.`).join(" ");
+    const first = chunkText(long)[0];
+    answer = (body) => (body.text === first ? timed(null)(body) : new Promise<Response>(() => {}));
+    const { on } = hearing();
+    outpostVoice(long, [0], on);
+    await vi.advanceTimersByTimeAsync(0);
+    FakeAudio.all[0].onended!();
+    await vi.advanceTimersByTimeAsync(START_MS + 100);
+    expect(on.fail).toHaveBeenCalledExactlyOnceWith("the sound didn't start.");
+  });
+
+  it("paused from the top bar's player it waits; paused by anything else, or after the machine slept, it isn't taken for a stall", async () => {
+    answer = timed(null);
+    const held = hearing();
+    outpostVoice(TEXT, [0, 9], held.on);
+    await vi.advanceTimersByTimeAsync(0);
+    const audio = FakeAudio.all[0];
+    audio.duration = 2; audio.currentTime = 0.5;
+    await vi.advanceTimersByTimeAsync(50);
+    player.pause();
+    await vi.advanceTimersByTimeAsync(STALL_MS * 3);
+    expect([held.on.fail.mock.calls.length, held.on.cut.mock.calls.length]).toEqual([0, 0]);
+    player.resume();
+    await vi.advanceTimersByTimeAsync(STALL_MS - 1000);
+    expect(held.on.fail).not.toHaveBeenCalled();
+    // The machine sleeps with the sound where it was: on waking, the count starts again.
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(held.on.fail).not.toHaveBeenCalled();
+    // A media key pauses the sound itself: that's a wish for quiet, so Play pauses.
+    audio.paused = true;
+    await vi.advanceTimersByTimeAsync(50);
+    expect([held.on.cut.mock.calls.length, held.on.fail.mock.calls.length, reading().state]).toEqual([1, 0, "idle"]);
   });
 
   it("says what the camp said went wrong, and leaves nothing in the top bar's player", async () => {

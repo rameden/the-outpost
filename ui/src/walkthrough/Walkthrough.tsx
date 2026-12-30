@@ -137,7 +137,7 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, voices, onC
     const el = ev.target instanceof Element ? ev.target : null; // (a star is an SVG element: it's a button too)
     // Only somewhere you type keeps a key to itself. (A tick box isn't one: the arrows mean nothing to it.)
     if (el?.closest('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
-    if (ev.key === "Escape") { ev.preventDefault(); setReading(false); if (picked) setPick(null); else onClose(); }
+    if (ev.key === "Escape") { ev.preventDefault(); setPlaying(false); setReading(false); if (picked) setPick(null); else onClose(); }
     else if (!w) return;
     else if (ev.key === "ArrowRight") { ev.preventDefault(); move(stop + 1); }
     else if (ev.key === "ArrowLeft") { ev.preventDefault(); move(stop - 1); }
@@ -237,7 +237,7 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, voices, onC
             ))}
           </ol>
         </div>
-        {(narrate || reading || !!telling?.why) && <p className="walk-quiet walk-voice" role="status">{tellingLine(telling, keyed)}</p>}
+        {(narrate || reading || !!telling?.why) && <p className="walk-quiet walk-voice" role="status">{tellingLine(telling, keyed, playing || reading)}</p>}
         <div className="walk-legend-row">
           <span className="walk-quiet">A star's size is the lines changed. A line joins what uses to what's used. A small number beside a star is the other stop it's also in.</span>
           <span className="walk-quiet">A model's reading of the diff. The names are checked against the change; the sentences aren't.</span>

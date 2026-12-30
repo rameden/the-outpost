@@ -20,7 +20,7 @@
 // over from the sentence it had reached.
 
 import { TOKEN, storeGet, storeSet } from "../services/api.service.ts";
-import { chunkText, keptSpeed, readAloud, takeFloor } from "../services/readaloud.service.ts";
+import { chunkText, keptSpeed, readAloud, reading, takeFloor } from "../services/readaloud.service.ts";
 import { litAt, type Narration } from "./narrate.ts";
 import { byTheClock, type Saying } from "./play.ts";
 
@@ -75,14 +75,21 @@ export const outpostVoice: Speaker = (text, _cuts, on) => {
   for (const p of parts) { const i = text.indexOf(p, seek); offsets.push(i < 0 ? seek : i); seek = (i < 0 ? seek : i) + p.length; }
   const starts = new Map<string, number[] | null>();
   let done = false, playing: { part: number; audio: HTMLAudioElement } | null = null;
-  let moved = Date.now(), was = -1, cursor = 0, last = -1;
+  let moved = Date.now(), ticked = moved, was = -1, cursor = 0, last = -1;
   const finish = () => { done = true; clearInterval(timer); };
   const fail = (why: string) => { if (done) return; finish(); stop(); on.fail(why); };
   const say = (char: number, exact: boolean) => { if (char !== last) { last = char; on.at(char, exact); } };
   const tick = () => {
     if (done) return;
     const now = Date.now();
-    if (!playing) { if (now - moved > START_MS) fail("the sound didn't start."); return; }
+    if (now - ticked > 2_000) moved = now; // (the machine slept, or the page was held: that isn't the voice stalling)
+    ticked = now;
+    // A part that's being fetched, the first or a later one, has as long as the first to arrive.
+    if (!playing || reading().state === "loading") { if (now - moved > START_MS) fail("the sound didn't start."); return; }
+    // Paused from the top bar's player: it waits there, and Resume carries on.
+    if (reading().state === "paused") { moved = now; return; }
+    // Paused by something that isn't this page (a media key, headphones taken off): that's a wish for quiet.
+    if (playing.audio.paused && !playing.audio.ended) { finish(); stop(); return on.cut(); }
     const t = playing.audio.currentTime || 0;
     if (t !== was) { was = t; moved = now; } else if (now - moved > STALL_MS) return fail("the sound stopped part-way.");
     const part = parts[playing.part], from = offsets[playing.part], s = starts.get(part);
@@ -121,6 +128,7 @@ export function browserVoice(
   synth: Synth | undefined = (globalThis as { speechSynthesis?: Synth }).speechSynthesis,
   Utterance: typeof SpeechSynthesisUtterance | undefined = (globalThis as { SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance }).SpeechSynthesisUtterance,
 ): Speaker {
+  let words = false; // this browser's voice has said where a word starts: its sentences' starts are exact too
   return (text, cuts, on) => {
     let done = false, timer: ReturnType<typeof setTimeout> | undefined, release = () => {}, unlisten = () => {};
     let saying: SpeechSynthesisUtterance | null = null; // (kept, or a browser may drop it before it has ended)
@@ -142,8 +150,8 @@ export function browserVoice(
         const u = saying = new Utterance(piece);
         u.voice = voice; u.lang = voice.lang; u.rate = rate;
         const mine = () => !done && saying === u;
-        u.onstart = () => { if (!mine()) return; on.at(from, false); watch(Math.max(STALL_MS, (piece.length * 250) / rate), "This browser's voice stopped part-way."); };
-        u.onboundary = (ev) => { if (mine() && (!ev.name || ev.name === "word")) on.at(from + ev.charIndex, true); };
+        u.onstart = () => { if (!mine()) return; on.at(from, words); watch(Math.max(STALL_MS, (piece.length * 250) / rate), "This browser's voice stopped part-way."); };
+        u.onboundary = (ev) => { if (mine() && (!ev.name || ev.name === "word")) { words = true; on.at(from + ev.charIndex, true); } };
         u.onend = () => { if (mine()) next(); };
         u.onerror = (ev) => { if (mine()) fail(`This browser's voice wouldn't speak${ev.error ? ` (${ev.error})` : ""}.`); };
         watch(BROWSER_START_MS, "This browser's voice didn't start.");
@@ -178,7 +186,6 @@ export const voicesFor = (keyed: boolean): Voices => [...(keyed ? [{ via: "outpo
  *  of the last ones. voices: who to try, best first. tell: who is reading, whenever that changes. */
 export function narrator(o: { lines: (stop: number) => Narration | null; light: (stars: string[]) => void; voices: Voices; tell: (t: Telling) => void }): Saying {
   const broken = new Map<string, string>(); // a voice that failed, and why: it isn't tried again
-  const exact = new Set<string>();          // a voice that has said where a word is
   let told = "";
   const tell = (t: Telling) => { const key = JSON.stringify(t); if (key !== told) { told = key; o.tell(t); } };
   const why = () => [...broken.values()].join(" ") || undefined;
@@ -197,22 +204,26 @@ export function narrator(o: { lines: (stop: number) => Narration | null; light: 
       if (!n?.text) return clock("This stop has no script to read.");
       if (!v) return clock(why());
       const first = n.sentences.find((s) => s.from >= from)?.to ?? n.text.length;
-      let mine = true, reached = from;
-      const telling = () => tell({ via: v.via, why: why(), ...(reached >= first && !exact.has(v.via) ? { bySentence: true } : {}) });
+      let mine = true, reached = from, byWord = false; // byWord: what it last said of where it is was exact
+      const telling = () => tell({ via: v.via, why: why(), ...(reached >= first && !byWord ? { bySentence: true } : {}) });
       telling();
       const stopIt = v.speak(n.text.slice(from), n.sentences.filter((s) => s.from >= from).map((s) => s.from - from), {
         at(char, x) {
           if (over || !mine) return;
           reached = from + char;
-          if (x) exact.add(v.via);
+          byWord = x;
           telling();
-          light(litAt(n, reached, exact.has(v.via)));
+          light(litAt(n, reached, byWord));
         },
         end() {
           if (over || !mine) return;
-          mine = false; hush = null; reached = n.text.length;
+          mine = false; reached = n.text.length;
           telling(); light([]);
-          breath = setTimeout(() => close(), BREATH_MS);
+          // The breath before Play walks on. What stops a read still stops this: the microphone
+          // opening now pauses Play here, where the next stop would have been read into it.
+          const release = takeFloor(() => { clearTimeout(breath); close("cut"); });
+          hush = release;
+          breath = setTimeout(() => { release(); close(); }, BREATH_MS);
         },
         cut() { if (over || !mine) return; mine = false; close("cut"); },
         fail(reason) {
@@ -234,11 +245,15 @@ export function narrator(o: { lines: (stop: number) => Narration | null; light: 
   };
 }
 
-/** The page's line about who is reading. */
-export function tellingLine(t: Telling | null, keyed: boolean): string {
-  if (!t) return keyed ? "Outpost's voice reads each stop: its script goes to ElevenLabs to be spoken, once, and is kept." : "This browser's own voice reads each stop, on this machine. For Outpost's voice, connect ElevenLabs in Settings under Voice.";
+/** The page's line about who reads. going: a stop is being read now. */
+export function tellingLine(t: Telling | null, keyed: boolean, going = true): string {
+  const first = keyed ? "Outpost's voice reads each stop: its script goes to ElevenLabs to be spoken, once, and is kept." : "This browser's own voice reads each stop, on this machine. For Outpost's voice, connect ElevenLabs in Settings under Voice.";
+  if (!t) return first;
   const how = t.bySentence ? " It doesn't say when each word is spoken, so a sentence's stars light together." : "";
-  if (t.via === "outpost") return `Outpost's voice is reading: the stop's script goes to ElevenLabs to be spoken.${how}`;
-  if (t.via === "browser") return `${t.why ? `${t.why} This browser's own voice is reading instead` : "This browser's own voice is reading"}, on this machine.${how}`;
-  return `${t.why ?? "Nothing here can read aloud."} Play is moving by the clock.`;
+  if (t.via === "outpost") return going ? `Outpost's voice is reading: the stop's script goes to ElevenLabs to be spoken.${how}` : `${first}${how}`;
+  if (t.via === "browser") {
+    if (t.why) return `${t.why} This browser's own voice ${going ? "is reading" : "reads"} instead, on this machine.${how}`;
+    return going ? `This browser's own voice is reading, on this machine.${how}` : `${first}${how}`;
+  }
+  return `${t.why ?? "Nothing here can read aloud."} Play ${going ? "is moving" : "moves"} by the clock.`;
 }

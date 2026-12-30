@@ -73,9 +73,34 @@ describe("which words are names", () => {
   });
 
   it("leaves alone what only looks like a name", () => {
-    const n = narration("It reads index.html in 1.7 seconds, e.g. as JSON.", 0, stars);
-    expect(n.text).toBe("It reads index.html in 1.7 seconds, e.g. as JSON.");
-    expect(n.sentences.length).toBe(2); // ("e.g." ends one for the voice; "1.7" and "index.html" don't)
+    const n = narration("It reads index.html in 1.7 seconds, e.g. as JSON, on GitHub.", 0, stars);
+    expect(n.text).toBe("It reads index.html in 1.7 seconds, e.g. as JSON, on GitHub.");
+    expect(n.sentences.length).toBe(1); // (neither "1.7", "index.html" nor "e.g." ends a sentence)
+    expect(narration("It costs $5 a day, i.e. nothing. It's the page's own.", 0, stars).text).toBe("It costs $5 a day, i.e. nothing. It's the page's own.");
+  });
+
+  it("a short star isn't lit by a piece of another word", () => {
+    const short = [star("g"), star("s"), star("t"), star("md"), star("html")];
+    for (const script of ["It reads it, e.g. as text.", "It isn't the page's own.", "It reads index.html and CLAUDE.md there."]) expect(lights(narration(script, 0, short)), script).toEqual([]);
+  });
+
+  it("lights a file's star by its whole name, said as it's written", () => {
+    const files = [star("CLAUDE.md", 0, { file: "CLAUDE.md" }), star("index.html", 0, { file: "docs/index.html" })];
+    const n = narration("It adds a line to CLAUDE.md and to index.html. The md and html are prose.", 0, files);
+    expect(n.text).toBe("It adds a line to CLAUDE.md and to index.html. The md and html are prose.");
+    expect(lights(n)).toEqual(["CLAUDE.md", "index.html"]);
+  });
+
+  it("lights a plain word set apart in quotes, and a call written with what it's handed", () => {
+    expect(lights(narration("Then \u201clines\u201d is read, and 'count' after it.", 0, stars))).toEqual(["lines", "count"]);
+    const n = narration("Then `shelf(badges, 3)` lays them out.", 0, stars);
+    expect(n.text).toBe("Then shelf lays them out.");
+    expect(lights(n)).toEqual(["shelf"]);
+  });
+
+  it("a kind word after a plain word points at it only where it can't be anything else", () => {
+    expect(lights(narration("The lines called out above stay, and the count types the same.", 0, stars))).toEqual([]);
+    expect(lights(narration("So the count function adds them.", 0, stars))).toEqual(["count"]);
   });
 
   it("has nothing to say for no script", () => {

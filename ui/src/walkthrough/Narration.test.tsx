@@ -165,6 +165,11 @@ describe("what hushes it at once", () => {
     await reading();
     key("Escape");
     expect(onClose).toHaveBeenCalledTimes(1);
+    // (The page is its owner's to take away: until it has, nothing is being read and Play isn't going.)
+    hushed();
+    expect(playing()).toBe(false);
+    tick(STOP_MS + BREATH_MS);
+    expect([at(), asked.length]).toEqual([0, 1]);
   });
   test("the page closing, or the conversation it's in being left", async () => {
     const view = await reading();
