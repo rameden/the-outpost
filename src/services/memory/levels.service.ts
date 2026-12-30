@@ -90,7 +90,8 @@ export const STRONG_PIECES = 5, STRONG_DAYS = 3;
 
 // One decision on a change: yours (approve or turn down), or an undo or a veto of an automatic one.
 // bulk: one of several answered with one click ("Approve all", "Keep all", "Dismiss all"). It isn't a look at this
-// change on its own, so it doesn't count toward trust; it still counts for the breaker.
+// change on its own, so it doesn't count toward trust's rate; it still counts for the breaker, and what was
+// dismissed that way holds a record back from being earned while there's more of it than was kept (trust).
 export type Decision = { time: string; kind: AutoKind; from?: string; ok: boolean; by: "you" | "undo" | "veto"; bulk?: true };
 // What a rule's evidence comes to. external: every piece of it came from outside the camp's own
 // work with you (a PR study's reviewers, a ticket's debrief), so it's never added without asking.
@@ -105,10 +106,25 @@ export type Mark = { kind: AutoKind; lossless?: boolean; from?: string; against?
 // A record's approval rate over its last TRUST_OVER decisions: earned when there are that many and the rate is TRUST_AT or more.
 // A bulk answer isn't one of them: twenty clicks of "Approve all" earn nothing, and a queue cleared with
 // "Dismiss all" isn't twenty turn-downs against the sources in it.
+// It's a different thing when most of what a record brought was cleared away: twenty kept one by one
+// beside a hundred and sixty dismissed at a click isn't a record that's kept without asking. So it isn't
+// earned while more of it was dismissed in bulk, since the first of the decisions the rate is over,
+// than was approved among them. What was swept away before those is behind it.
+function lately(decisions: Decision[], match: (d: Decision) => boolean): { last: Decision[]; kept: number; swept: number } {
+  const mine = decisions.filter(match);
+  const last = mine.filter((d) => !d.bulk).slice(-TRUST_OVER);
+  const swept = mine.slice(last.length ? mine.indexOf(last[0]) : 0).filter((d) => d.bulk && !d.ok).length;
+  return { last, kept: last.filter((d) => d.ok).length, swept };
+}
 export function trust(decisions: Decision[], match: (d: Decision) => boolean): { rate: number; n: number; earned: boolean } {
-  const last = decisions.filter((d) => !d.bulk && match(d)).slice(-TRUST_OVER);
-  const rate = last.length ? last.filter((d) => d.ok).length / last.length : 0;
-  return { rate, n: last.length, earned: last.length >= TRUST_OVER && rate >= TRUST_AT };
+  const { last, kept, swept } = lately(decisions, match);
+  const rate = last.length ? kept / last.length : 0;
+  return { rate, n: last.length, earned: last.length >= TRUST_OVER && rate >= TRUST_AT && swept <= kept };
+}
+// Whether that alone keeps a record from being earned, for a card to say so.
+export function sweptMost(decisions: Decision[], match: (d: Decision) => boolean): boolean {
+  const { last, kept, swept } = lately(decisions, match);
+  return last.length >= TRUST_OVER && kept / last.length >= TRUST_AT && swept > kept;
 }
 
 // A source's record on one of the two things it suggests: its new notes, or its updates to a note.
@@ -163,8 +179,12 @@ export function levelOf(mark: Mark, ctx: { setting: AutoSetting; decisions: Deci
   // Earned: a source whose new notes you keep 80% of the time keeps them on its own, and one whose
   // updates you approve that often makes those on its own (each by its own record: keepTrust); any other
   // kind you approve that often moves down one level.
-  if (keep) { if (mark.from && keepTrust(ctx.decisions, mark.from, mark.kind as "note-keep" | "note-fold").earned) { level = 1; why = "its source earned it"; } }
+  if (keep) {
+    if (mark.from && keepTrust(ctx.decisions, mark.from, mark.kind as "note-keep" | "note-fold").earned) { level = 1; why = "its source earned it"; }
+    else if (mark.from && sweptMost(ctx.decisions, (d) => d.from === mark.from && d.kind === mark.kind)) why = "more from here was dismissed at one click than you kept one by one";
+  }
   else if (level > 1 && trust(ctx.decisions, (d) => d.kind === mark.kind).earned) { level = (level - 1) as Level; why = "you approve most changes like it"; }
+  else if (level > 1 && level === row.level && sweptMost(ctx.decisions, (d) => d.kind === mark.kind)) why = "more changes like it were dismissed at one click than you approved one by one";
   if (breakerKeys(mark.kind, mark.from).some((key) => ctx.tripped.has(key))) { level = Math.min(3, level + 1) as Level; why = "you undid or turned down two like it this week"; }
   if (level < 3 && (ctx.setting === "off" || (ctx.setting === "notes" && row.area === "rules"))) return { level: 3, why: ctx.setting === "off" ? "changes on their own are off in Settings → Memory" : "Settings → Memory lets only notes change on their own" };
   if (level < 3 && ctx.recent >= AUTO_MAX) return { level: 3, why: ctx.soon ? `the last day's automatic changes and the ones waiting out their 24 hours come to ${ctx.recent}, and ${AUTO_MAX} is the most in a day` : `there have been ${AUTO_MAX} automatic changes in the last day` };
