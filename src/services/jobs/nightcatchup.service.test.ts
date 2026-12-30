@@ -2,7 +2,8 @@
 // kept of the last one. The clock and the catch-up itself are handed in; the time is this machine's own.
 import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
 
 enterSandbox("nightcatchup");
@@ -83,6 +84,30 @@ test("the last catch-up of every folder is kept for the row; one folder's alone 
   const only = await C.catchUpNow("you", "app", async (name) => [folder({ link: name! })]);
   assert.deepEqual(only.folders.map((f) => f.link), ["app"]);
   assert.equal(C.catchUpPage().catchUp!.at, done.at, "the row still says the last one of them all");
+});
+
+test("each folder's own last catch-up is kept, whichever kind it was in, for the folder as it's linked now", async () => {
+  const { LINKS_PATH } = await import("../projects/links.service.ts");
+  const link = (name: string, path: string) => ({ name, path, access: "write", added: "2026-12-01T00:00:00.000Z" });
+  const linked = (...links: object[]) => { mkdirSync(dirname(LINKS_PATH), { recursive: true }); writeFileSync(LINKS_PATH, JSON.stringify(links)); };
+  rmSync("camp/night/catch-up-folders.json", { force: true });
+  const app = link("app", "/code/app"), api = link("api", "/code/api");
+  linked(app, api);
+  assert.equal(C.lastCaughtUp()(app), undefined, "none yet");
+
+  const all = await C.catchUpNow("night", undefined, async () => [folder({ moved: 2 }), folder({ link: "api", left: true, said: ["main is 3 commits behind origin/main, but links/api has edits that aren't committed, so its files were left as they are."] })], at(21, 3, 30));
+  assert.deepEqual(C.lastCaughtUp()(app), { at: all.at, by: "night", ok: true, branch: "main", moved: 2, left: false, said: ["main is up to date with origin/main."] });
+  assert.equal(C.lastCaughtUp()(api)!.left, true);
+
+  const one = await C.catchUpNow("you", "api", async () => [folder({ link: "api", moved: 3 })], at(21, 9));
+  const last = C.lastCaughtUp();
+  assert.deepEqual([last(api)!.at, last(api)!.by, last(api)!.moved, last(api)!.left], [one.at, "you", 3, false], "one folder's own catch-up is its last");
+  assert.equal(last(app)!.at, all.at, "and the other's is as it was");
+
+  assert.equal(last({ name: "app", path: "/code/elsewhere" }), undefined, "a folder linked again somewhere else hasn't the old one's");
+  linked(api); // app is unlinked: the next catch-up drops it
+  await C.catchUpNow("you", "api", async () => [folder({ link: "api" })], at(21, 10));
+  assert.equal(C.lastCaughtUp()(app), undefined);
 });
 
 test("asked for twice at once, every folder is caught up once; a restart is held meanwhile", async () => {
