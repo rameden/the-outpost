@@ -224,6 +224,7 @@ test("a tile says Up to date only of a branch that was compared with its remote,
   expect(standing(l(caughtUp({ uncompared: "remote", said: ["It has no remote, so there's nothing to catch it up from."] })), repo(), { now })).toEqual({ status: "No remote" });
   expect(standing(l(caughtUp({ uncompared: "remote", at: "2026-12-08T03:30:00" })), repo(), { now })).toEqual({ status: "No remote" });
   expect(standing(l(caughtUp({ uncompared: "upstream", branch: "pricing-page" })), repo("site", "pricing-page"), { now })).toEqual({ status: "Follows no branch" });
+  expect(standing(l(caughtUp({ uncompared: "own" })), repo(), { now })).toEqual({ status: "Updated by Outpost" });
   expect(standing(l(caughtUp({ uncompared: "detached", branch: "" })), repo("site", "(detached)"), { now })).toEqual({ status: "On no branch" });
   // Main moved forward meanwhile is still said.
   expect(standing(l(caughtUp({ uncompared: "upstream", branch: "pricing-page", moved: 2 })), repo("site", "pricing-page"), { now })).toEqual({ status: "Moved 2 commits", ok: true });

@@ -7,7 +7,7 @@
 // How it stands is what its last catch-up came to (the link's caughtUp, in the page's state), not a
 // look at the remote: how far behind it is now isn't known until it's fetched. So a result more than
 // a day and a half old is shown by its date, not as "Up to date". Nor is it "Up to date" when the branch
-// it was on then was compared with nothing (no remote, no branch, a branch that follows none), or when
+// it was on then was compared with nothing (no remote, no branch, a branch that follows none, or the folder is Outpost's own checkout), or when
 // the folder is on another branch now: the tile says that instead. Every folder each night, or all of
 // them now, is Settings → Automatic work.
 
@@ -84,7 +84,7 @@ function LinkFolder({ S, refresh }: { S: CampState; refresh: () => void }) {
 // reason; catching: it's being caught up now. Hooks of the repository's own that changed since you trusted
 // them are off until you look, so the tile says that ahead of anything but a failure.
 const FRESH = 36 * 3_600_000; // a nightly catch-up's result still stands the next day
-const UNCOMPARED = { remote: "No remote", detached: "On no branch", upstream: "Follows no branch" } as const;
+const UNCOMPARED = { remote: "No remote", detached: "On no branch", upstream: "Follows no branch", own: "Updated by Outpost" } as const;
 // The branch a catch-up found the folder on, "" for none, isn't the one it's on now.
 const switched = (c: NonNullable<Link["caughtUp"]>, repo: RepoInfo) => c.branch !== (repo.branch === "(detached)" ? "" : repo.branch);
 type Standing = Pick<ProviderTileItem, "status" | "ok" | "tone">;

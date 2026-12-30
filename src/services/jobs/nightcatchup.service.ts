@@ -100,7 +100,7 @@ function keep(r: CaughtUpLinks) {
 // ---------- What each folder's panel says ----------
 // path: where the link pointed when it was caught up.
 type KeptFolder = LinkLastCaughtUp & { path: string };
-const isUncompared = (u: unknown): u is NonNullable<LinkLastCaughtUp["uncompared"]> => u === "remote" || u === "detached" || u === "upstream"; // (a record kept before this was has none)
+const isUncompared = (u: unknown): u is NonNullable<LinkLastCaughtUp["uncompared"]> => u === "remote" || u === "detached" || u === "upstream" || u === "own"; // (a record kept before this was has none)
 const isKept = (f: any): f is KeptFolder => isFolder({ ...f, link: "" }) && typeof f.path === "string" && typeof f.at === "string" && Number.isFinite(Date.parse(f.at));
 const eachKept = (): Record<string, unknown> => {
   const r = readJsonOr(EACH, null);

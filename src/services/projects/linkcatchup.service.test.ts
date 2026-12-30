@@ -3,7 +3,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enterSandbox } from "../../../tests/helpers/sandbox.ts";
@@ -183,6 +183,32 @@ test("nothing to compare with says which: on no branch, or with no remote at all
   assert.deepEqual({ ok: r.ok, moved: r.moved, uncompared: r.uncompared }, { ok: true, moved: 0, uncompared: "remote" });
   assert.match(r.said.join("\n"), /It has no remote, so there's nothing to catch it up from\./);
   removeLink(none.name);
+});
+
+test("Outpost's own checkout, linked as a folder: nothing is fetched or moved, and its own update is named instead", async () => {
+  pushed();
+  const was = head(repo), heard = head(repo, "refs/remotes/origin/main");
+  // The linked clone stands in for the folder the code runs from (the real one is this test's own checkout).
+  const [r] = await catchUpLinks(link.name, repo);
+  assert.deepEqual({ ok: r.ok, branch: r.branch, moved: r.moved, files: r.files, left: r.left, uncompared: r.uncompared }, { ok: true, branch: "main", moved: 0, files: false, left: undefined, uncompared: "own" });
+  assert.equal(r.said.length, 1);
+  assert.match(r.said[0], new RegExp(`^links/${link.name} is the folder Outpost itself runs from, so nothing was fetched and it was left as it is`));
+  assert.match(r.said[0], /Outpost's own update does all three: the star chart's Updates panel, or npm run catch-up in that folder\.$/);
+  assert.equal(head(repo), was);
+  assert.equal(head(repo, "refs/remotes/origin/main"), heard, "not even fetched");
+  assert.equal(app(), `v${n - 1}\n`);
+  assert.match(catchUpLine([r]), /Nothing to move in 1 linked folder\./);
+
+  // The same folder under another name for it (a symlink) is still the one.
+  const alias = join(temp("alias"), "outpost");
+  symlinkSync(repo, alias);
+  assert.match((await catchUpLinks(link.name, alias))[0].said[0], /is the folder Outpost itself runs from/);
+  assert.equal(head(repo), was);
+
+  // Any other folder is caught up as ever: this one was a commit behind all along.
+  const moved = await one();
+  assert.deepEqual({ moved: moved.moved, files: moved.files }, { moved: 1, files: true });
+  assert.equal(head(repo), head(away));
 });
 
 test("a remote that can't be reached: said, and nothing is taken to be up to date", async () => {

@@ -17,6 +17,10 @@
 // the default branch is checked out in a worktree (one whose folder isn't there now included). Nothing is pushed, and no hook of the
 // repository's runs (utils/gitsafe.ts): a pull nobody watches starts no program the folder names.
 //
+// Outpost's own checkout (the folder this code runs from), linked as a folder, is never fetched or
+// moved here: its files are the code that's running, and moving them forward takes the package
+// install and the restart that its own update makes (outposts/update.service.ts, catchup.service.ts).
+//
 // The fetch goes as a push does (repos.service.ts): as this outpost's GitHub account when it chose
 // one, and as your own git has it otherwise, or when that account is signed out, since nothing is
 // sent anywhere. A fetch GitHub refuses says which account it went as, since "Repository not found" is
@@ -25,6 +29,7 @@
 // When it runs, and what's kept of the last time, is jobs/nightcatchup.service.ts.
 
 import { existsSync } from "node:fs";
+import { CODE_ROOT } from "../../config/paths.js";
 import { samePath } from "../../utils/platform.js";
 import { plural } from "../../utils/text.js";
 import { gitSafeFor } from "../../utils/gitsafe.js";
@@ -46,8 +51,8 @@ import { askGit, fail, git, missingWorktrees, worktreesOf } from "./repos.servic
 //   said    what happened and what was left, a line each
 //   uncompared  why the branch the folder is on was compared with nothing, so "up to date" can't be said of
 //           it: "remote" for a folder with no remote, "detached" for one on no branch, "upstream" for a
-//           branch that follows none on a remote; absent when it was compared (main is still moved forward where it can be, whichever)
-export type Uncompared = "remote" | "detached" | "upstream";
+//           branch that follows none on a remote, "own" for Outpost's own checkout, which isn't fetched; absent when it was compared (main is still moved forward where it can be, whichever)
+export type Uncompared = "remote" | "detached" | "upstream" | "own";
 export type LinkCaughtUp = { link: string; ok: boolean; branch: string; moved: number; files: boolean; left?: boolean; said: string[]; uncompared?: Uncompared };
 
 const commits = (n: number) => plural(n, "commit");
@@ -100,8 +105,8 @@ async function upstreamOf(dir: string, branch: string): Promise<string> {
   return askGit(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", `${branch}@{upstream}`]);
 }
 
-// null when the folder isn't there, or isn't a repository of its own.
-async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
+// null when the folder isn't there, or isn't a repository of its own. own: Outpost's own checkout.
+async function catchUpLink(link: Link, own: string): Promise<LinkCaughtUp | null> {
   const dir = link.path, shown = `links/${link.name}`;
   if (!existsSync(dir)) return null;
   const out: LinkCaughtUp = { link: link.name, ok: true, branch: "", moved: 0, files: false, said: [] };
@@ -144,6 +149,13 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
   try {
     const top = await askGit(dir, ["rev-parse", "--show-toplevel"]);
     if (!top || !samePath(top, dir)) return null;
+    // Before anything is fetched: moved forward from here, the running code would change under itself with no packages installed and no restart.
+    if (samePath(dir, own)) {
+      out.branch = await askGit(dir, ["symbolic-ref", "-q", "--short", "HEAD"]);
+      out.uncompared = "own";
+      say(`${shown} is the folder Outpost itself runs from, so nothing was fetched and it was left as it is: new files here would be new code under a running Outpost, with no packages installed and no restart. Outpost's own update does all three: the star chart's Updates panel, or npm run catch-up in that folder.`);
+      return out;
+    }
     out.branch = await askGit(dir, ["symbolic-ref", "-q", "--short", "HEAD"]);
     const remotes = (await askGit(dir, ["remote"])).split("\n").filter(Boolean);
     const follows = out.branch ? await askGit(dir, ["config", "--get", `branch.${out.branch}.remote`]) : "";
@@ -177,13 +189,13 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
 
 // Every linked folder that is a repository, one after another (a link named twice over one checkout
 // would otherwise meet itself). only: that link alone, which throws when it isn't one or isn't a
-// repository.
-export async function catchUpLinks(only?: string): Promise<LinkCaughtUp[]> {
+// repository. own: Outpost's own checkout, which is left to its own update (a test names another folder).
+export async function catchUpLinks(only?: string, own = CODE_ROOT): Promise<LinkCaughtUp[]> {
   const links = loadLinks().filter((l) => !only || l.name === only);
   if (only && !links.length) throw new Error(`No linked folder named "${only}".`);
   const out: LinkCaughtUp[] = [];
   for (const link of links) {
-    const r = await catchUpLink(link);
+    const r = await catchUpLink(link, own);
     if (r) out.push(r);
     else if (only) throw new Error(`links/${only} isn't a git repository of its own.`);
   }
