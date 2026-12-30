@@ -7,14 +7,18 @@
 // star you picked. The trail along the bottom is the stops in order. Left and right move between
 // stops, P (or Space) plays and pauses, and Escape steps back from a star, then closes the page.
 // Play walks the stops in order and stops at the last; what says a stop is finished is play.ts.
+// With Narration on, each stop's script is read aloud as Play reaches it, a star lights as its name
+// is said and Play waits for the voice (voice.ts); R reads the stop you're at by itself. Whatever
+// takes you off the stop being read hushes it at once: another stop, a star, Pause, Escape, closing.
 //
 // Like the card, it says plainly what's true of what it shows: that the stops weren't checked, that
 // the branch has moved on (with Build it again), that uncommitted edits aren't in it, and always
 // that the words are a model's reading of the diff.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Dialog } from "../components/Dialog.tsx";
+import { VoiceOn } from "../context/VoiceOn.tsx";
 import { inFront } from "../hooks/useModal.ts";
 import { Button, EmptyState, IconButton, Pill, Spinner, Toggle } from "../parts/parts.tsx";
 import { errorText } from "../services/api.service.ts";
@@ -22,8 +26,10 @@ import { plural } from "../utils/format.ts";
 import { Says } from "./Card.tsx";
 import { skyOf } from "./layout.ts";
 import { SkyMap } from "./Map.tsx";
+import { narration } from "./narrate.ts";
 import { Panel } from "./Panel.tsx";
 import { byTheClock, type Saying } from "./play.ts";
+import { keepNarration, narrationKept, narrator, tellingLine, voicesFor, type Telling, type Voices } from "./voice.ts";
 import type { WalkAt } from "./walked.ts";
 import { buildAgain, useWalk } from "./walks.ts";
 import "../styles/walkthrough-page.css";
@@ -33,9 +39,10 @@ const sha = (commit: string) => commit.slice(0, 7);
 // at: the folder whose branch it walks through. branch: its name, until the camp has answered.
 // step: the Push (or Open a PR) the camp offered at the end of the run this walkthrough's card is
 // under, as the conversation draws it: the same button, here too. saying: what says a stop is
-// finished while playing (play.ts).
-export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: {
-  at: WalkAt; branch: string; step?: ReactNode; saying?: Saying; onClose: () => void;
+// finished while playing with narration off (play.ts). voices: who reads with it on, best first,
+// when it isn't the outpost's voice and then the browser's (voice.ts).
+export function Walkthrough({ at, branch, step, saying = byTheClock, voices, onClose }: {
+  at: WalkAt; branch: string; step?: ReactNode; saying?: Saying; voices?: Voices; onClose: () => void;
 }) {
   const seen = useWalk(at);
   const s = seen?.status, w = s?.walkthrough;
@@ -46,6 +53,10 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
   const [arrived, setArrived] = useState(0);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const keyed = useContext(VoiceOn); // the outpost holds the key its own voice reads with
+  const [narrate, setNarrate] = useState(narrationKept);
+  const [reading, setReading] = useState(false); // the stop you're at is being read by itself, without Play
+  const [telling, setTelling] = useState<Telling | null>(null);
 
   const last = Math.max(0, (w?.stops.length ?? 1) - 1);
   const stop = Math.min(stopAt, last); // (a walkthrough built again may have fewer stops)
@@ -56,16 +67,16 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
   // What a walkthrough built again, or a fold, took away isn't kept to come back later; and a
   // walkthrough that changes under Play ends it, where it would walk on through other stops.
   useEffect(() => { if (pick && !picked) setPick(null); if (stopAt > last) setStop(last); }, [pick, picked, stopAt, last]);
-  useEffect(() => setPlaying(false), [w?.id]);
+  useEffect(() => { setPlaying(false); setReading(false); }, [w?.id]);
 
   const go = useCallback((to: number) => {
     if (to < 0 || to > last) return;
     setStop(to); setPick(null); setArrived((n) => n + 1);
   }, [last]);
   // Any move of your own ends Play: it's you walking now.
-  const move = useCallback((to: number) => { setPlaying(false); go(to); }, [go]);
+  const move = useCallback((to: number) => { setPlaying(false); setReading(false); go(to); }, [go]);
   const pickStar = useCallback((id: string | null) => {
-    setPlaying(false);
+    setPlaying(false); setReading(false);
     setPick(id);
     const star = id ? sky?.stars.find((x) => x.id === id) : undefined;
     if (star && star.stop !== stop) { setStop(star.stop); setArrived((n) => n + 1); }
@@ -73,17 +84,40 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
   // Play from where you are; from the last stop, from the first again.
   const play = useCallback(() => {
     if (playing) return setPlaying(false);
+    setReading(false);
     setPick(null);
     if (stop >= last) setStop(0);
     setArrived((n) => n + 1);
     setPlaying(true);
   }, [playing, stop, last]);
 
+  // Narration. The map hands over what lights the stars being named (naming); the narrator reads a
+  // stop's script as it is now, and says who is reading. It's made again when Narration is switched,
+  // so a voice that failed before is tried again.
+  const naming = useRef<((stars: readonly string[]) => void) | null>(null);
+  const shown = useRef({ w, sky });
+  shown.current = { w, sky };
+  const voiced = useMemo(() => narrator({
+    lines: (i) => { const { w, sky } = shown.current; return w?.stops[i] && sky ? narration(w.stops[i].script, i, sky.stars, w.facts.pieces) : null; },
+    light: (stars) => naming.current?.(stars),
+    voices: voices ?? voicesFor(keyed),
+    tell: setTelling,
+  }), [voices, keyed, narrate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const switchNarration = (on: boolean) => { keepNarration(on); setNarrate(on); setTelling(null); setReading(false); };
+  // Read the stop you're at, by itself; pressed again, stop reading.
+  const readStop = useCallback(() => { setPlaying(false); setReading((was) => !was); }, []);
+
   // Playing: the stop is said, and when it has been the walk moves on, or ends at the last stop.
+  // With narration it's said aloud and Play waits for the voice; cut short by something else that
+  // took the voice (the microphone opening), Play pauses there.
   useEffect(() => {
     if (!playing) return;
-    return saying(stop, () => { if (stop >= last) setPlaying(false); else go(stop + 1); });
-  }, [playing, stop, last, saying, go]);
+    return (narrate ? voiced : saying)(stop, (cut) => { if (cut || stop >= last) setPlaying(false); else go(stop + 1); });
+  }, [playing, stop, last, saying, go, narrate, voiced]);
+  useEffect(() => {
+    if (!reading) return;
+    return voiced(stop, () => setReading(false));
+  }, [reading, stop, voiced]);
 
   // The stop you're at is in sight on the trail, however many there are.
   const trail = useRef<HTMLOListElement>(null);
@@ -103,12 +137,13 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
     const el = ev.target instanceof Element ? ev.target : null; // (a star is an SVG element: it's a button too)
     // Only somewhere you type keeps a key to itself. (A tick box isn't one: the arrows mean nothing to it.)
     if (el?.closest('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
-    if (ev.key === "Escape") { ev.preventDefault(); if (picked) setPick(null); else onClose(); }
+    if (ev.key === "Escape") { ev.preventDefault(); setPlaying(false); setReading(false); if (picked) setPick(null); else onClose(); }
     else if (!w) return;
     else if (ev.key === "ArrowRight") { ev.preventDefault(); move(stop + 1); }
     else if (ev.key === "ArrowLeft") { ev.preventDefault(); move(stop - 1); }
     else if (ev.repeat) return; // (a key held down plays once)
     else if (ev.key === "p" || ev.key === "P") play();
+    else if (ev.key === "r" || ev.key === "R") readStop();
     else if (ev.key === " " && !el?.closest("button, a, input, summary, [role='button']")) { ev.preventDefault(); play(); } // (on a button, Space presses it)
   };
   // A new stop or star is read from its top. And a button that went, or went dead, as it was pressed
@@ -184,7 +219,7 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
         </div>
       )}
       <div className="walk-main">
-        <SkyMap sky={sky} titles={titles} stop={stop} pick={picked} arrived={arrived} onStop={move} onPick={pickStar} />
+        <SkyMap sky={sky} titles={titles} stop={stop} pick={picked} arrived={arrived} naming={naming} onStop={move} onPick={pickStar} />
         <aside className="walk-panel" ref={side} aria-label={picked ? "The piece you picked" : `Stop ${stop + 1} of ${w.stops.length}`}>
           <Panel w={w} sky={sky} stop={stop} pick={picked} onStop={move} onPick={pickStar} />
         </aside>
@@ -192,6 +227,8 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
       <footer className="walk-bottom">
         <div className="walk-trail">
           <Button small data-autofocus icon={playing ? "pause" : "play"} aria-pressed={playing} title={playing ? "Pause (P)" : "Walk the stops in order (P)"} onClick={play}>{playing ? "Pause" : "Play"}</Button>
+          <Toggle label="Narration" checked={narrate} title="With this on, Play reads each stop aloud and waits for the voice" onChange={(ev) => switchNarration(ev.target.checked)} />
+          <IconButton icon={reading ? "stop" : "speaker"} on={reading} label={reading ? "Stop reading" : "Read this stop aloud"} title={reading ? "Stop reading (R)" : "Read this stop aloud (R)"} onClick={readStop} />
           <ol className="walk-ticks" ref={trail} aria-label="The stops, in order">
             {w.stops.map((x, i) => (
               <li key={i} data-walked={i <= stop || undefined}>
@@ -200,6 +237,7 @@ export function Walkthrough({ at, branch, step, saying = byTheClock, onClose }: 
             ))}
           </ol>
         </div>
+        {(narrate || reading || !!telling?.why) && <p className="walk-quiet walk-voice" role="status">{tellingLine(telling, keyed, playing || reading)}</p>}
         <div className="walk-legend-row">
           <span className="walk-quiet">A star's size is the lines changed. A line joins what uses to what's used. A small number beside a star is the other stop it's also in.</span>
           <span className="walk-quiet">A model's reading of the diff. The names are checked against the change; the sentences aren't.</span>
