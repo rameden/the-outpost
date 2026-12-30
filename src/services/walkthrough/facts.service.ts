@@ -124,12 +124,14 @@ export function repeatsOf(pieces: Piece[]): Repeat[] {
     for (const a of found) { join(first, `${a.file}:${a.line}`); join(first, `${a.file}:${a.line + 1}`); }
   }
   const joined = new Map<string, At[]>();
-  for (const k of up.keys()) { const r = root(k), at = lines.get(k); if (at) joined.set(r, [...(joined.get(r) ?? []), at]); }
+  // (Each list is added to where it is, here and below: copied out for every line, a file of thousands of pasted lines took seconds.)
+  const add = (to: Map<string, At[]>, key: string, more: At[]) => { const had = to.get(key); if (had) for (const at of more) had.push(at); else to.set(key, [...more]); };
+  for (const k of up.keys()) { const r = root(k), at = lines.get(k); if (at) add(joined, r, [at]); }
   // (Two runs in the very same edits are one thing pasted, with a line that differs in the middle.)
   const groups = new Map<string, At[]>();
   for (const group of joined.values()) {
     const key = [...new Set(group.map((a) => a.edit.id))].sort().join("\n");
-    groups.set(key, [...(groups.get(key) ?? []), ...group]);
+    add(groups, key, group);
   }
 
   const order = new Map(pieces.map((p, i) => [p.id, i]));
@@ -143,12 +145,16 @@ export function repeatsOf(pieces: Piece[]): Repeat[] {
       if (last && last[0].edit === at.edit) last.push(at); else places.push([at]);
     }
     if (new Set(places.map((p) => p[0].file)).size < 2) continue;
-    const inAll = places[0].map((a) => a.text).filter((t) => places.every((p) => p.some((a) => a.text === t)));
-    const most = (t: string) => places.filter((p) => p.some((a) => a.text === t)).length;
-    const top = Math.max(...places[0].map((a) => most(a.text)));
+    // How many of the places have each line, counted once for them all.
+    const has = new Map<string, number>();
+    for (const p of places) for (const t of new Set(p.map((a) => a.text))) has.set(t, (has.get(t) ?? 0) + 1);
+    const most = (t: string) => has.get(t) ?? 0;
+    const first = places[0].map((a) => a.text);
+    const inAll = first.filter((t) => most(t) === places.length);
+    const top = first.reduce((n, t) => Math.max(n, most(t)), 0);
     out.push({
       id: "",
-      lines: inAll.length ? inAll : places[0].map((a) => a.text).filter((t) => most(t) === top),
+      lines: inAll.length ? inAll : first.filter((t) => most(t) === top),
       test: places.every((p) => p[0].piece.test),
       places: places.map((p) => ({ file: p[0].file, piece: p[0].piece.id, edit: p[0].edit.id, line: p[0].line, count: p[p.length - 1].line - p[0].line + 1 })),
     });

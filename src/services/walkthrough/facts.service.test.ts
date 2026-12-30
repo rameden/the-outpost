@@ -120,6 +120,25 @@ test("repeats: two lines in a row added the same in several files are one repeat
   assert.deepEqual(one.lines, [body("")[0], body("")[1], body("")[3], body("")[4]]);
 });
 
+test("repeats: tens of thousands of lines pasted into a few files are one repeat, found in about the time it takes to read them", () => {
+  const pasted = Array.from({ length: 40_000 }, (_, i) => `  const value${i} = compute(${i});`);
+  const big = (file: string, added: string[]): Piece =>
+    ({ id: `${file}#big`, file, name: "big", kind: "function", state: "new", test: false, line: 1, endLine: added.length, added: added.length, removed: 0, edits: [{ id: `${file}#big@1`, line: 1, was: 0, added, removed: [] }] });
+  const began = Date.now();
+  const found = repeatsOf([big("a.ts", pasted), big("b.ts", ["  const first = own(1);", ...pasted, "  const last = own(2);"]), big("c.ts", pasted)]);
+  const took = Date.now() - began;
+  assert.equal(found.length, 1);
+  assert.equal(found[0].lines.length, 40_000);
+  assert.deepEqual([found[0].lines[0], found[0].lines[39_999]], ["const value0 = compute(0);", "const value39999 = compute(39999);"]);
+  assert.deepEqual(found[0].places, [
+    { file: "a.ts", piece: "a.ts#big", edit: "a.ts#big@1", line: 1, count: 40_000 },
+    { file: "b.ts", piece: "b.ts#big", edit: "b.ts#big@1", line: 2, count: 40_000 },
+    { file: "c.ts", piece: "c.ts#big", edit: "c.ts#big@1", line: 1, count: 40_000 },
+  ]);
+  // (A loose bound, there to catch only the old way: every list copied out again for each line, which took over a minute here, where this takes under a second.)
+  assert.ok(took < 10_000, `it took ${took} ms`);
+});
+
 // ---------- A small change, every kind of piece in it ----------
 
 const SHOP_BASE: Files = {
