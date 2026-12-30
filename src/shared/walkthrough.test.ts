@@ -1,7 +1,7 @@
 // The walkthrough's two rules: which pieces fold on the map, and which change is a card.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CARD_LIMITS, foldOf, sizeOf, walkSize, type Piece, type PieceKind } from "./walkthrough.ts";
+import { CARD_LIMITS, editsOf, foldOf, hasName, knownNames, namesMarked, piecesOf, says, sizeOf, walkSize, type Facts, type Piece, type PieceKind } from "./walkthrough.ts";
 
 const piece = (kind: PieceKind, more: Partial<Piece> = {}): Piece =>
   ({ id: `a.ts#${kind}`, file: "a.ts", name: kind, kind, state: "changed", test: false, line: 1, endLine: 1, added: 1, removed: 0, edits: [], ...more });
@@ -47,4 +47,49 @@ test("the size of a change leaves its generated files out", () => {
   assert.equal(walkSize({ ...sizeOf(facts), stops: 1 }), "card");
   // (Counted from the change's own totals, so a line that's in two pieces isn't counted twice.)
   assert.deepEqual(sizeOf({ files: 1, added: 1, removed: 0, pieces: [piece("constant"), piece("constant", { id: "a.ts#b" })] }), { files: 1, lines: 1 });
+});
+
+// ---------- The stops' helpers ----------
+
+const edit = (id: string, line = 1) => ({ id, line, was: 0, added: ["x"], removed: [] });
+const facts = (pieces: Piece[], more: Partial<Facts> = {}): Facts =>
+  ({ base: "b", head: "h", files: new Set(pieces.map((p) => p.file)).size, added: 0, removed: 0, moved: [], pieces, uses: [], callers: [], hubs: [], repeats: [], unfollowed: [], callersCut: [], ...more });
+
+test("a stop shows every piece one of its edits is in, so a function with edits in two stops is in both", () => {
+  const scene = piece("function", { id: "a.ts#Scene", name: "Scene", edits: [edit("a.ts#Scene@1"), edit("a.ts#Scene@2", 9)] });
+  const arm = piece("function", { id: "a.ts#arm", name: "arm", edits: [edit("a.ts#arm@1", 20)] });
+  const f = facts([scene, arm]);
+  assert.deepEqual([...editsOf(f).keys()], ["a.ts#Scene@1", "a.ts#Scene@2", "a.ts#arm@1"]);
+  assert.equal(editsOf(f).get("a.ts#Scene@2")!.piece, scene);
+  assert.deepEqual(piecesOf({ edits: ["a.ts#arm@1", "a.ts#Scene@1"] }, f).map((p) => p.name), ["Scene", "arm"]);
+  assert.deepEqual(piecesOf({ edits: ["a.ts#Scene@2"] }, f).map((p) => p.name), ["Scene"]);
+  assert.deepEqual(piecesOf({ edits: ["nowhere@1"] }, f), []);
+});
+
+test("the names the words may use: definitions, hubs and callers, a member by both its names, never a test or a file's loose lines", () => {
+  const f = facts([
+    piece("function", { name: "saidAt" }), piece("method", { name: "Store.read" }), piece("constant", { name: "FADE" }), piece("type", { name: "Show" }),
+    piece("test", { name: "a crumb lasts until it lands" }), piece("imports", { name: "imports" }), piece("file", { name: "party.css" }),
+  ], {
+    hubs: [{ id: "hub:d.ts#depthAt", name: "depthAt", file: "d.ts", line: 1, kind: "function", users: [], by: "imports" }],
+    callers: [{ name: "startCamp", file: "s.ts", line: 1, kind: "function", test: false, uses: [], by: "imports" }, { name: "it holds", file: "s.test.ts", line: 1, kind: "test", test: true, uses: [], by: "imports" }],
+  });
+  assert.deepEqual([...knownNames(f)].sort(), ["FADE", "Show", "Store.read", "depthAt", "read", "saidAt", "startCamp"]);
+  assert.equal(hasName(piece("test", { name: "saidAt" })), false);
+  assert.equal(hasName(piece("constant", { name: "CRUMB_MS" })), true);
+});
+
+test("the names a text marks as code: name() and one name between backticks, and nothing written as a plain word", () => {
+  assert.deepEqual(namesMarked("saidAt() shows the last line begun, and Store.read() reads it. `FADE` has to match spk-fade. Call `planOf()`."), ["saidAt", "Store.read", "planOf", "FADE"]);
+  assert.deepEqual(namesMarked("The tower waits 5300 ms (not 6800). FADE and CatapultScene are plain words here; `a + b` and `party.css file` aren't names."), []);
+  assert.deepEqual(namesMarked("It calls queue(3), not queue(0)."), [], "a call with something in it isn't the way a name is written");
+});
+
+test("a text says a name when it stands as a word of its own", () => {
+  assert.equal(says("saidAt shows the last line begun.", "saidAt"), true);
+  assert.equal(says("Then Store.read is asked.", "Store.read"), true, "a member by its own name");
+  assert.equal(says("Then read is asked.", "Store.read"), true);
+  assert.equal(says("unsaidAtAll", "saidAt"), false);
+  assert.equal(says("The price is in $total now.", "$total"), true);
+  assert.equal(says("Nothing is named.", "saidAt"), false);
 });
