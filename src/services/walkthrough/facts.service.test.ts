@@ -391,8 +391,7 @@ test("a change of many files asks git a few things at a time, never all of them 
   writeFileSync(join(bin, "git"), `#!/bin/sh\nmkdir "${going}/$$"\nls "${going}" | wc -l >> "${seen}"\n"${real}" "$@"\ncode=$?\nrmdir "${going}/$$"\nexit $code\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  let f: Facts;
-  try { f = await changeFacts(dir, "HEAD^", "HEAD"); } finally { process.env.PATH = path; }
+  const f = await changeFacts(dir, "HEAD^", "HEAD").finally(() => { process.env.PATH = path; });
   const counts = readFileSync(seen, "utf8").split("\n").filter((l) => l.trim()).map(Number);
   assert.ok(counts.length > 180, `git was asked ${counts.length} times`);   // (each note as it was and as it is, and its diff)
   const most = counts.reduce((a, b) => Math.max(a, b), 0);
