@@ -162,6 +162,8 @@ export type FactsOptions = {
   navFor?: (lang: ServerLang) => Promise<Nav | null>;
   /** The most the servers are asked for, in all; what's left over is found by imports. */
   serverMs?: number;
+  /** Stop: once it's aborted the facts are given up (thrown, as the signal's own reason), and any git still running is ended. */
+  signal?: AbortSignal;
 };
 
 const LOOSE_NAME: Record<Loose, string> = { imports: "imports", comment: "comments", code: "loose code" };
@@ -189,13 +191,18 @@ function declared(units: Units, u: Unit, beside: Unit[]): string {
   return own.join("\n").replace(/[\s,;]+$/, "");
 }
 
-/** The facts of the change from `base` to `head` in the repository at `folder`. Throws when git doesn't know either. */
+/** The facts of the change from `base` to `head` in the repository at `folder`. Throws when git doesn't know either, and when it's stopped (o.signal). */
 export async function changeFacts(folder: string, base: string, head: string, o: FactsOptions = {}): Promise<Facts> {
+  // Stopped: nothing more is worked out. Asked between files and before each of the slow parts, since a git
+  // that was ended reads below as a file that isn't there or a question with no answer, not as a stop.
+  const unlessStopped = () => o.signal?.throwIfAborted();
+  unlessStopped();
   const env = gitSafeEnv(await gitFilterOverrides(folder));
-  const git = async (args: string[]): Promise<string> => (await run("git", args, { cwd: folder, env, maxBuffer: 512 * 1024 * 1024, timeout: 120_000 })).stdout;
+  const git = async (args: string[]): Promise<string> => (await run("git", args, { cwd: folder, env, maxBuffer: 512 * 1024 * 1024, timeout: 120_000, signal: o.signal })).stdout;
   const shaOf = async (rev: string): Promise<string> => {
     const ok = !!rev && !rev.startsWith("-") && !/[\s\0]/.test(rev);
     const sha = ok ? (await git(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`]).catch(() => "")).trim() : "";
+    unlessStopped();
     if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`git doesn't know the commit ${JSON.stringify(rev)} in ${folder}`);
     return sha;
   };
@@ -274,6 +281,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   // (Every file is asked of git at once: the reading below then waits on none of them.)
   await Promise.all(changed.filter((c) => !secret(c)).flatMap((c) => [c.status === "D" ? null : blob(headSha, c.path), c.status === "A" ? null : blob(baseSha, c.old)]));
   for (const c of changed) {
+    unlessStopped();
     if (secret(c)) { whole(c, "file", []).piece.held = "secret"; continue; }
     const headText = c.status === "D" ? null : await blob(headSha, c.path);
     if (generatedPath(c.path) || marked.has(c.path) || (headText !== null && generatedText(headText))) { whole(c, "generated", []); continue; }
@@ -391,6 +399,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   }
 
   // ---- What uses what ----
+  unlessStopped();
   const tree = new Set((await git(["ls-tree", "-r", "--name-only", "-z", headSha])).split("\0").filter(Boolean));
   const targets = new Map<string, Build>();
   for (const b of builds.values()) if (b.unit && DEFINES.has(b.piece.kind) && b.piece.state !== "removed") targets.set(b.piece.id, b);
@@ -492,6 +501,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
 
   // The changed files first: uses among the pieces, hubs, and callers in the same file.
   for (const [file, info] of perFile) {
+    unlessStopped();
     const names = await namesAt(file), units = info.units!;
     if (!names) continue;
     for (const ref of names.refs) {
@@ -526,6 +536,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
       return grep(["-w", "-F", ...[...own].flatMap((n) => ["-e", n])], importers);
     };
     for (const file of [...withTargets].filter(followsImports)) {
+      unlessStopped();
       const stem = posix.basename(file).replace(/\.[^.]+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const importers = (await grep(["-E", "-e", `/${stem}(\\.[cm]?[jt]sx?)?["']`], CODE)).filter((f) => f !== file);
       const hits = await mentioning(file, importers);
@@ -536,6 +547,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
       if (some.length < hits.length) cut.push(file);
       await Promise.all(some.map((f) => blob(headSha, f)));
       for (const f of some) {
+        unlessStopped();
         if (read.has(f)) continue;
         read.add(f);
         left--;
@@ -564,6 +576,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   }
 
   // ---- And the language server, where the folder has one and its files are the head's ----
+  unlessStopped();
   const answered = new Set<string>();
   const navFor = o.navFor ?? (o.link ? async (lang: ServerLang) => { const got = await lspNav(o.link!, lang); return "nav" in got ? got.nav : null; } : null);
   const atHead = async () => (await git(["rev-parse", "HEAD"]).catch(() => "")).trim() === headSha && !(await git(["status", "--porcelain", "--untracked-files=no"]).catch(() => "?")).trim();
@@ -584,6 +597,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     // (The server's paths are real ones under its root; the head's are from the repository's top.)
     const inRepo = (nav: Nav, path: string): string | null => { const r = posix.relative(nav.root, path); return r && !r.startsWith("..") && !posix.isAbsolute(r) && tree.has(r) ? r : null; };
     for (const to of targets.values()) {
+      unlessStopped();
       if (Date.now() > until) break;
       const nav = await navOf(to.piece.file);
       if (!nav?.can.references) continue;
@@ -601,6 +615,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     // Hubs the imports couldn't place: where the server says each such name is defined.
     let asked = 0;
     for (const ask of asks.values()) {
+      unlessStopped();
       if (Date.now() > until || asked >= MAX_ASKS) break;
       if (followsImports(ask.file) && ask.users.size < 2) continue;
       const nav = await navOf(ask.file);
@@ -618,6 +633,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   }
 
   // A piece the server answered for has the server's uses and callers; the rest have the imports'.
+  unlessStopped();
   const uses: Use[] = [];
   for (const [f, by] of [[byServer, "server"], [byImports, "imports"]] as const) {
     for (const u of f.uses.values()) if (answered.has(u.to) === (by === "server")) uses.push({ from: u.from, to: u.to, lines: [...u.lines].sort((a, b) => a - b), by });

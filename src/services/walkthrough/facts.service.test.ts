@@ -304,6 +304,26 @@ test("a file with a secret's name is counted and none of its lines are read: cha
   assert.equal(f.files, 6);
 });
 
+// A change of many small files that aren't code: `count` notes, each with one line changed.
+const notes = (count: number, mark: string): Files => Object.fromEntries(Array.from({ length: count }, (_, i) => [`notes/n${i}.md`, lines(`# Note ${i}`, `${mark} ${i}`)]));
+
+test("stopped, the facts are given up: asked for with a stop already made, stopped as they begin, and stopped part of the way through", async () => {
+  const dir = repo(notes(120, "as it was"), notes(120, "as it is"));
+  await assert.rejects(changeFacts(dir, "HEAD^", "HEAD", { signal: AbortSignal.abort() }), { name: "AbortError" });
+  const early = new AbortController();
+  const begun = changeFacts(dir, "HEAD^", "HEAD", { signal: early.signal });
+  early.abort();
+  await assert.rejects(begun, { name: "AbortError" });
+  // Part of the way through: a change of this many files asks git hundreds of things, so it's nowhere near done in a few milliseconds.
+  const late = new AbortController();
+  const under = changeFacts(dir, "HEAD^", "HEAD", { signal: late.signal });
+  setTimeout(() => late.abort(), 20);
+  await assert.rejects(under, { name: "AbortError" });
+  // And nothing of a stop is left behind: asked again with no stop, the facts are whole.
+  const f = await changeFacts(dir, "HEAD^", "HEAD", { signal: new AbortController().signal });
+  assert.deepEqual([f.files, f.added, f.removed, f.pieces.length], [120, 120, 120, 120]);
+});
+
 // ---------- With a language server ----------
 
 const SERVED_BASE: Files = {

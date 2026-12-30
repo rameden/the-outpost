@@ -220,6 +220,25 @@ test("a build can be stopped, and nothing is built while everything is paused", 
   read();
   assert.equal((await settled(at)).state, "failed");
   assert.equal(asks, 0);
+  // The reading of the facts is told of the stop too, and the build is over without waiting for it: here the first reading never ends.
+  let readings = 0, handed: AbortSignal | undefined;
+  setFactsReaderForTests((folder, base, head, o) => { handed = o.signal; return readings++ ? changeFacts(folder, base, head, o) : new Promise<never>(() => {}); });
+  assert.equal((await buildWalkthrough(at)).state, "building");
+  assert.equal(handed?.aborted, false);
+  assert.equal(await stopWalkthrough(at), true);
+  const unread = await settled(at);
+  assert.deepEqual({ state: unread.state, error: unread.error }, { state: "failed", error: "It was stopped before it was built." });
+  assert.equal(handed?.aborted, true);
+  assert.equal(besideWork().size, 0);
+  assert.equal(asks, 0);
+  // A reading that was stopped isn't kept: the next build reads the facts anew, and gets as far as asking the model.
+  asked = false;
+  setStopsRunnerForTests(({ signal }) => new Promise((_, no) => { asked = true; signal.addEventListener("abort", () => no(new Error("aborted"))); }));
+  assert.equal((await buildWalkthrough(at)).state, "building");
+  for (let i = 0; i < 400 && !asked; i++) await new Promise((ok) => setTimeout(ok, 10));
+  assert.deepEqual([asked, readings, handed?.aborted], [true, 2, false]);
+  assert.equal(await stopWalkthrough(at), true);
+  assert.equal((await settled(at)).state, "failed");
   setFactsReaderForTests(null);
 });
 
