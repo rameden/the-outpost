@@ -1,12 +1,15 @@
-/* What only the Tour has: the chapter rail, a chapter and its stops, the run stepped through, a film
-   played where it stands, the crew's cards with the pack picker, and a chapter still in outline.
-   The build adds it after site.css (scripts/site-build.ts). */
+/* What only the Tour has: the chapter rail, a chapter and its stops, the run stepped through, the
+   crew's cards with the pack picker, the four promises, the questions, and a chapter still in
+   outline. The build adds it after site.css, and reel.css (a film played where it stands) after it
+   (scripts/site-build.ts). */
 
 .tour { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; align-items: start; }
 .rail { position: sticky; top: 84px; padding-top: 56px; }
 .rail ol { list-style: none; margin: 0; padding: 0; counter-reset: c; }
 .rail li a { counter-increment: c; display: grid; grid-template-columns: 22px 1fr; padding: 6px 0 6px 12px; border-left: 2px solid var(--border); color: var(--muted); text-decoration: none; font-size: 14.5px; line-height: 1.35; }
 .rail li a::before { content: counter(c); font: 400 12px var(--mono); color: var(--faint); padding-top: 2px; }
+.rail li.q a { counter-increment: none; }
+.rail li.q a::before { content: "?"; }
 .rail li a:hover { color: var(--text); }
 .rail li a.on { border-left-color: var(--accent); color: var(--text); font-weight: 600; }
 .rail .meta { display: block; margin-top: 18px; line-height: 1.6; }
@@ -14,10 +17,10 @@
 .tour-head { padding: 56px 0 8px; }
 .tour-head h1 { font-size: clamp(36px, 5vw, 54px); margin: 12px 0 14px; }
 
-.chapter { padding-top: 72px; }
-.chapter > header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; border-bottom: 1px solid var(--border-strong); padding-bottom: 12px; margin-bottom: 8px; }
-.chapter > header .num { font: 400 14px var(--mono); color: var(--accent-deep); }
-.chapter > header h2 { font-size: 30px; }
+.chapter, .faq { padding-top: 72px; }
+:is(.chapter, .faq) > header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; border-bottom: 1px solid var(--border-strong); padding-bottom: 12px; margin-bottom: 8px; }
+:is(.chapter, .faq) > header .num { font: 400 14px var(--mono); color: var(--accent-deep); }
+:is(.chapter, .faq) > header h2 { font-size: 30px; }
 .chapter > header .tag { margin-left: auto; }
 .chapter > .lede { font-size: 17.5px; margin: 16px 0 24px; }
 
@@ -58,24 +61,6 @@
 .run.live .steps figure, .run.live .steps .todo-shot { grid-row: 4; grid-column: 1 / -1; }
 .run.live li:not([aria-current]) > figure, .run.live li:not([aria-current]) > .todo-shot { display: none; }
 
-/* A film, played where it stands: its still under Play, then (reel.ts) the film in a frame over it,
-   as tall as its 16:9 stage and the transport bar under that. */
-.reel { margin: 28px 0 0; container-type: inline-size; }
-.reel .screen { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
-.reel .still { position: absolute; inset: 0; }
-.reel img { width: 100%; height: 100%; object-fit: cover; }
-.reel img.for-dark, [data-theme="dark"] .reel img.for-light { display: none; }
-[data-theme="dark"] .reel img.for-dark { display: block; }
-.reel .play { position: absolute; left: 16px; bottom: 16px; }
-.reel .play span { font: 400 13px var(--mono); opacity: .85; }
-.reel iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
-.reel.loading .play { opacity: .6; pointer-events: none; }
-.reel.playing .screen { aspect-ratio: auto; height: calc(56.25cqw + 50px); }
-.reel.playing .still, .reel.playing .play { display: none; }
-.reel.playing iframe { visibility: visible; }
-.reel figcaption { margin-top: 10px; font-size: 14.5px; color: var(--muted); }
-.reel figcaption b { font-family: var(--display); color: var(--text); }
-
 /* The crew: a pack to wear, and the seven */
 .packs { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
 .packs button { margin: -1px 0 0 -1px; padding: 9px 6px 7px; background: none; border: 0; border-top: 1px solid var(--border); border-left: 1px solid var(--border); border-bottom: 2px solid transparent; border-radius: 0; font: 600 14px var(--sans); color: var(--muted); }
@@ -92,6 +77,24 @@
 .crew p.wont { font-size: 14px; color: var(--faint); }
 .crew p.wont b { font: 400 11.5px var(--mono); letter-spacing: .05em; text-transform: uppercase; margin-right: 6px; }
 
+/* The four promises: no picture, four cells with hairlines between them */
+.promises { display: grid; grid-template-columns: repeat(2, 1fr); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; counter-reset: p; }
+.promise { counter-increment: p; padding: 22px 24px 20px; border-top: 1px solid var(--border); border-left: 1px solid var(--border); margin: -1px 0 0 -1px; }
+.promise h3 { font-size: 21px; margin-bottom: 8px; }
+.promise h3::before { content: counter(p); display: block; font: 400 13px var(--mono); color: var(--accent-deep); margin-bottom: 6px; letter-spacing: 0; }
+.promise p { color: var(--muted); font-size: 15.5px; }
+.promise ul { margin: 12px 0 0; padding: 0 0 0 18px; color: var(--muted); font-size: 15px; }
+.promise ul li { margin: 4px 0; }
+.promise .more { display: inline-block; margin-top: 12px; font-size: 14.5px; font-weight: 600; }
+
+/* The questions, after the last chapter */
+.faq dl { margin: 0; }
+.faq dl > div { display: grid; grid-template-columns: 5fr 7fr; gap: 8px 36px; padding: 20px 0; border-top: 1px solid var(--border); }
+.faq dl > div:first-child { border-top: 0; }
+.faq dt { font: 700 19px/1.3 var(--display); }
+.faq dd { margin: 0; color: var(--muted); }
+.faq dd .more { font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+
 /* A chapter still in outline */
 .outline { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .outline li { display: grid; grid-template-columns: 220px 1fr; gap: 16px; padding: 13px 18px; border-top: 1px solid var(--border); font-size: 15px; align-items: baseline; }
@@ -106,7 +109,9 @@
   .rail { position: static; order: 2; padding-top: 28px; }
   .tour > main { display: contents; }
   .tour-head { order: 1; }
-  .tour > main > .chapter { order: 3; }
+  .tour > main > :is(.chapter, .faq) { order: 3; }
+  .tour > main > .faq { order: 4; }
+  .promises, .faq dl > div { grid-template-columns: minmax(0, 1fr); }
   .rail ol { columns: 2; column-gap: 24px; }
   .rail li { break-inside: avoid; }
   .rail li a.on { border-left-color: var(--border); color: var(--muted); font-weight: 400; }
@@ -119,15 +124,15 @@
 /* A phone */
 @media (max-width: 560px) {
   .rail ol { columns: 1; }
-  .chapter { padding-top: 56px; }
-  .chapter > header h2 { font-size: 26px; }
+  .chapter, .faq { padding-top: 56px; }
+  :is(.chapter, .faq) > header h2 { font-size: 26px; }
+  .promise { padding: 18px 16px 16px; }
   .packs { grid-template-columns: repeat(3, 1fr); }
   .crew article { padding: 16px; }
   /* The run's headings: each a number, and the open one with its words */
   .run.live { grid-template-columns: repeat(5, auto) minmax(0, 1fr); }
   .run.live h3 button { padding-right: 14px; }
   .run.live li:not([aria-current]) h3 .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .reel .play { left: 10px; bottom: 10px; }
 }
 
 /* Without the script there is no pack to pick: the crew stands under the Guild's names. */

@@ -27,6 +27,7 @@
 
 import { isSlackChannel, isSlackDirect, isSlackTs, parseSlackLink, SLACK_DRAFT_TOOL, SLACK_POST_TOOL } from "../../shared/slacklinks.js";
 import { turnsOf } from "../../stores/threads.store.js";
+import { mayHaveActed } from "../../tools/outcome.js";
 import { fixable } from "../../utils/errors.js";
 import { refuse } from "../../utils/http.js";
 import { linkSlack, projectOf, slackLinks, type SlackLinked } from "../projects/conversations.service.js";
@@ -137,7 +138,11 @@ async function send(tool: string, linked: SlackLinked, text: string, o: { key?: 
   let got: Awaited<ReturnType<typeof change>>;
   try { got = await change(tool, { channel_id: linked.channel, message: text, thread_ts: linked.ts }, o); }
   catch (e) {
-    if (e instanceof MayHaveGone) throw refuse(409, drafting ? "This draft was sent to Slack once already and the outpost stopped before Slack answered, so it may be there: look in Slack's Drafts & sent before saving it again." : `This reply was sent to Slack once already and the outpost stopped before Slack answered, so it may have been posted: look at the thread in ${place(linked)} before posting it again.`);
+    if (e instanceof MayHaveGone) throw refuse(409, drafting ? "This draft was sent to Slack once already and no answer from Slack is on record, so it may be there: look in Slack's Drafts & sent before saving it again." : `This reply was sent to Slack once already and no answer from Slack is on record, so it may have been posted: look at the thread in ${place(linked)} before posting it again.`);
+    // No answer in time, or the connection went under it: Slack may have taken it all the same. A 504,
+    // which the page holds on to as it does no answer at all, so the same attempt pressed again is the
+    // 409 above and not a second post.
+    if (!(e instanceof AnsweredNo) && mayHaveActed(e)) throw refuse(504, drafting ? "Slack didn't answer in time, so the draft may have been saved all the same: look in Slack's Drafts & sent before saving it again." : `Slack didn't answer in time, so this reply may have been posted all the same: look at the thread in ${place(linked)} before posting it again.`);
     if (!(e instanceof AnsweredNo)) throw e;
     if (drafting && /attached_draft_exists|draft already exists/i.test(e.said)) throw fixable(`Slack keeps one draft for each channel, and ${place(linked)} already has one. Send or delete that draft in Slack (Drafts & sent), then save this one again. Slack said: ${e.said}`);
     throw fixable(`Slack didn't ${drafting ? "save the draft" : "post it"}. It said: ${e.said}`);

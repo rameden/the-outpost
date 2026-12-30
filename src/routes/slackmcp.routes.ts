@@ -128,7 +128,7 @@ export const slackmcpRoutes: Route[] = [
   // wrote before yours that the crew hasn't been read (the chip still counts them). Refused: a
   // project that posts nothing to Slack (403), a direct message, no text (400), a thread that
   // isn't linked (404), one that may have gone through already (409), and whatever Slack refused,
-  // in its words (400). A wait Slack asked for is a 429. Not ended when the page goes: a post
+  // in its words (400). One Slack gave no answer to in time may have gone through too (504). A wait Slack asked for is a 429. Not ended when the page goes: a post
   // under way is finished and put on record either way.
   post("/api/slack/post", { conversation: text, channel: text, ts: text, text }, async ({ req, res, body }) =>
     answer(res, await postReply(body.conversation, { channel: body.channel, ts: body.ts }, body.text, { key: keyOf(req.headers["x-idempotency-key"]) })), fails),

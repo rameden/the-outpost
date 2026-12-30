@@ -47,13 +47,21 @@ export const SITE_FILMS: readonly string[] = [
 ];
 
 // The policy a film is served under. A film is one file that draws itself: its own inline style
-// and script run, and it loads nothing, from the outpost or from anywhere else (no font, no
-// picture, no request its script could make; the fonts a film links from another host are
-// refused, and it is set in the faces it falls back to). It has no forms and frames nothing. And
-// only a page of the outpost that serves it may put it in a frame: the Tour (/splash), whose own
-// policy lets it frame the outpost's address and nothing else (SPLASH_CSP, ui-files.service.ts).
+// and script run, and it loads one kind of thing, a font from the outpost that serves it (the
+// Outpost faces beside it at /fonts/, SITE_FONTS, which each film names second in its stacks).
+// Nothing else from the outpost and nothing at all from anywhere else: no picture, no request
+// its script could make, and the fonts a film links from another host are refused, which is
+// why it is set in the Outpost faces here. It has no forms and frames nothing. And only a page
+// of the outpost that serves it may put it in a frame: the Tour (/splash), whose own policy
+// lets it frame the outpost's address and nothing else (SPLASH_CSP, ui-files.service.ts).
 export const SITE_FILM_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+// Who may read a font from another origin: anyone. A film in the Tour's frame is sandboxed, so it
+// has no origin of its own, and a browser hands such a page a font only when the answer says any
+// origin may have it. The fonts are the repo's own files, the same for everyone and behind no key,
+// so saying so gives nothing away. (A picture and a film are never read that way, and say nothing.)
+export const SITE_FONT_ORIGIN = "*";
 
 // These keep their names when what's in them changes (a screenshot taken again is still
 // plan-light.webp), so unlike the page's built files (ASSET_CACHE) they aren't kept for good: a
@@ -62,14 +70,14 @@ export const SITE_FILE_CACHE = "public, max-age=86400";
 
 type Folders = { fonts: string; shots: string; films: string };
 const KINDS = {
-  fonts: { type: "font/woff2", named: (name: string) => SITE_FONTS.includes(name) },
+  fonts: { type: "font/woff2", named: (name: string) => SITE_FONTS.includes(name), origin: SITE_FONT_ORIGIN },
   shots: { type: "image/webp", named: (name: string) => SITE_SHOT.test(name) },
   films: { type: "text/html; charset=utf-8", named: (name: string) => SITE_FILMS.includes(name), policy: SITE_FILM_CSP },
 } as const;
 
 // One of those files, by request path ("/shots/plan-light.webp"), or null for anything else. A
-// film comes with the policy it has to be served under.
-export function siteFile(pathname: string, folders: Folders = { fonts: SITE_FONTS_DIR, shots: SITE_SHOTS_DIR, films: SITE_FILMS_DIR }): { type: string; body: Buffer; policy?: string } | null {
+// film comes with the policy it has to be served under, a font with who may read it from elsewhere.
+export function siteFile(pathname: string, folders: Folders = { fonts: SITE_FONTS_DIR, shots: SITE_SHOTS_DIR, films: SITE_FILMS_DIR }): { type: string; body: Buffer; policy?: string; origin?: string } | null {
   const asked = /^\/(fonts|shots|films)\/([^/\\]+)$/.exec(pathname);
   if (!asked) return null;
   const folder = asked[1] as keyof typeof KINDS, name = asked[2], kind = KINDS[folder];
@@ -77,6 +85,6 @@ export function siteFile(pathname: string, folders: Folders = { fonts: SITE_FONT
   const file = join(folders[folder], name);
   try {
     if (!lstatSync(file).isFile()) return null; // a real file, not a link to one somewhere else
-    return { type: kind.type, body: readFileSync(file), ...("policy" in kind ? { policy: kind.policy } : {}) };
+    return { type: kind.type, body: readFileSync(file), ...("policy" in kind ? { policy: kind.policy } : {}), ...("origin" in kind ? { origin: kind.origin } : {}) };
   } catch { return null; }
 }

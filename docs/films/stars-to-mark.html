@@ -6,21 +6,28 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Outpost Stars to Mark</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<!-- Phase 5 (the swap): this link, and the Google names that come first in the font stacks, go once the public site has /fonts/. -->
 <style>
 /* Layout: one 16:9 stage that plays the last beat of Ground to Sky (films/ground-to-sky.html) as a loop with no seam.
    The sky winds up round the gold dot and settles into the mark; the mark holds, then
    bursts, and its stars are thrown back out to where they started, so the last frame is the first.
-   A plain transport bar sits under the stage. With ?embed the stage fills its window and has no controls;
+   A plain transport bar sits under the stage. With ?embed the stage fills its window and has no controls
+   (with ?embed=reel it fills it over that bar);
    ?clear leaves the background out, and ?theme=light or dark holds it to one.
    Colours and the mark are Outpost's own. */
+/* The Outpost faces, from beside the film (an outpost serves them at /fonts/). Each comes second in its stack below, so where
+   Google's fonts load the film is set in those as before, and where they are refused (a film framed in an outpost) in these. */
+@font-face { font-family: "Outpost Sans"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/outpost-sans-regular.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Sans"; font-weight: 600; font-style: normal; font-display: swap; src: url("../fonts/outpost-sans-semibold.woff2") format("woff2"); }
+@font-face { font-family: "Outpost Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("../fonts/outpost-mono-regular.woff2") format("woff2"); }
 :root {
   --page: #f0e8da; --bg: #f5efe4; --deep: #e0d2ba; --zenith: #eadcc4; --surface: #fffcf6; --border: #e2d7c5; --border-strong: #cdbfa8; --line: #c2b196;
   --logo-ink: #14233f; --text: #2a231c; --muted: #5d5247; --faint: #72675b;
   --accent: #9e5c0c; --accent-ink: #fffaf2; --logo-dot: #b97a12; --hot: #fff3d9; --good: #397034;
   --c-qm: #9e5c0c; --c-scout: #3f7d3a; --c-scribe: #6a55c9; --c-art: #b4572a; --c-warden: #3d5f9e; --c-pilot: #9b4ea3;
   --shade: rgba(60, 40, 20, .16); --on-dark: 0;
-  --body: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --body: "Figtree", "Outpost Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", "Outpost Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -74,7 +81,10 @@ body { background: var(--page); color: var(--text); font-family: var(--body); fo
 const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
 const W = 1280, H = 720, PI = Math.PI, TAU = PI * 2, FX = 640, FY = 360;
 // With ?embed in its address the loop fills its window and has no controls or note: for a frame on another page.
-const EMBED = /[?&]embed(?:[&=]|$)/.test(location.search);
+// With ?embed=reel (the Tour frames it so, once Play is pressed there) it fills its window over its transport bar, drawn as it is on a
+// page of its own, with no note. (Only as a page of its own: copied into the old Tour it is in a shadow root.)
+const REEL = cv.getRootNode() === document && /[?&]embed=reel(?:&|$)/.test(location.search);
+const EMBED = !REEL && /[?&]embed(?:[&=]|$)/.test(location.search);
 // With ?clear as well, it draws only the stars and the mark, on nothing: whatever is behind the frame shows through.
 const CLEAR = /[?&]clear(?:[&=]|$)/.test(location.search);
 // ?theme=light or ?theme=dark holds it to one, whatever the system says.
@@ -247,7 +257,7 @@ const two = n => String(n).padStart(2, '0'), mmss = s => Math.floor(s / 60) + ':
 function sync() { scrub.value = t.toFixed(2); clock.textContent = mmss(t) + ' / ' + mmss(LOOP); }
 function setPlaying(p) { playing = p; playB.textContent = p ? 'Pause' : 'Play'; }
 function fit() {
-  const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2), cw = EMBED ? Math.min(r.width, r.height * W / H) : r.width, w = Math.max(320, Math.round(cw * dpr)), h = Math.round(w * H / W);
+  const r = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2), cw = EMBED || REEL ? Math.min(r.width, r.height * W / H) : r.width, w = Math.max(320, Math.round(cw * dpr)), h = Math.round(w * H / W);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
 }
 function redraw() { readTheme(); fit(); render(t); }
@@ -273,6 +283,23 @@ if (EMBED) {
     if (e.source !== parent || !m || typeof m !== 'object' || m.film !== 'theme') return;
     if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme;
   });
+}
+// With ?embed=reel: the stage over the transport bar. It says { film: 'ready' } with its length, and takes { film: 'theme', theme },
+// { film: 'seek', t } to stand at a time and { film: 'play' } to start playing.
+if (REEL) {
+  const st = document.createElement('style');
+  st.textContent = 'html, body { margin: 0; height: 100%; background: var(--bg); } .wrap { max-width: none; height: 100%; padding: 0; gap: 0; grid-template-rows: minmax(0, 1fr) auto; } .head, .chapters, .note { display: none; } .stage { aspect-ratio: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none; } .stage canvas { object-fit: contain; } .controls { height: 49px; padding: 0 12px; border-top: 1px solid var(--border); }';
+  document.head.appendChild(st);
+  const hello = () => parent.postMessage({ film: 'ready', dur: LOOP }, '*');
+  addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== parent || !m || typeof m !== 'object') return;
+    if (m.film === 'hello') hello();
+    else if (m.film === 'seek' && Number.isFinite(m.t)) { t = clamp(m.t, 0, LOOP - .001); render(t); sync(); }
+    else if (m.film === 'play') setPlaying(true);
+    else if (m.film === 'theme') { if (m.theme === 'light' || m.theme === 'dark') document.documentElement.dataset.theme = m.theme; else delete document.documentElement.dataset.theme; }
+  });
+  hello();
 }
 setPlaying(playing); redraw(); sync();
 requestAnimationFrame(frame);

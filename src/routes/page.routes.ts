@@ -26,13 +26,15 @@ const page: Handler = ({ res }) => {
 };
 
 // What the Tour loads from beside it: its fonts, its screenshots and the films it frames, and
-// nothing else (site-files.service.ts). A film is a page, so it goes out under a policy of its own.
+// nothing else (site-files.service.ts). A film is a page, so it goes out under a policy of its own;
+// a font says any origin may read it, which is what lets a film in the Tour's sandboxed frame use it.
 const siteFiles: Handler = ({ res, url }) => {
   const file = siteFile(url.pathname);
   if (!file) return send(res, 404, { error: "Not found" });
   res.writeHead(200, {
     "content-type": file.type, "cache-control": SITE_FILE_CACHE, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
     ...(file.policy ? { "content-security-policy": file.policy } : {}),
+    ...(file.origin ? { "access-control-allow-origin": file.origin } : {}),
   });
   return res.end(file.body);
 };

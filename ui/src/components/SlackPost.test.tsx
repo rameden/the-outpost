@@ -115,6 +115,24 @@ test("a failure stays in the dialog in Slack's words, with the text kept and the
   expect(to("/api/slack/post")[1].key).not.toBe(to("/api/slack/post")[0].key);
 });
 
+test("no answer from Slack in time: the dialog says it may have been posted, and Post again is the same attempt, not a new one", async () => {
+  const MAYBE = "Slack didn't answer in time, so this reply may have been posted all the same: look at the thread in #harbour before posting it again.";
+  const ONCE = "This reply was sent to Slack once already and no answer from Slack is on record, so it may have been posted: look at the thread in #harbour before posting it again.";
+  answer = () => ({ status: 504, json: { error: MAYBE } });
+  show({ from: "Hello, once." });
+  await waitFor(() => expect(button("Post").disabled).toBe(false));
+  fireEvent.click(button("Post"));
+  expect((await screen.findByRole("alert")).textContent).toBe(`✕It may have been posted. ${MAYBE}`);
+  expect(box().value).toBe("Hello, once.");
+  // Pressed again: the same key, which the outpost has on record as sent, and it says so without posting.
+  answer = () => ({ status: 409, json: { error: ONCE } });
+  await waitFor(() => expect(button("Post").disabled).toBe(false));
+  fireEvent.click(button("Post"));
+  await waitFor(() => expect(to("/api/slack/post")).toHaveLength(2));
+  expect(to("/api/slack/post")[1].key).toBe(to("/api/slack/post")[0].key);
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(`✕It may have been posted. ${ONCE}`));
+});
+
 test("Save as a draft in Slack posts nothing and says where the draft is; a second draft in the channel is said in plain words", async () => {
   answer = (url) => (url === "/api/slack/draft" ? { json: { drafted: true, link: "https://app.slack.com/client/T01QUAY0000/C01HARB0UR" } } : { json: {} });
   const { onPosted } = show({ from: "For later." });

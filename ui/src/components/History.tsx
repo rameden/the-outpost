@@ -34,6 +34,7 @@ import { MoveOutpost } from "./MoveOutpost.tsx";
 import { w } from "../utils/words.ts";
 import { doneLast, doneSays } from "../utils/projects.ts";
 import { hook } from "../velocity/controls.ts";
+import { useSlackThere } from "../stores/slackmcp.store.ts";
 const GENERAL = "general";
 const CHAT_DRAG = "application/x-outpost-conversation"; // a conversation being dragged, kept apart from a project's "text/plain"
 const SHOWN = 5; // conversations listed under a project before "View all"
@@ -110,6 +111,7 @@ export const History = memo(function History({ S, store, view, setView, patch, o
 }) {
   const activity = useFeed(store, activityOf);
   const running = useFeed(store, runningCount);
+  const slackThere = useSlackThere(); // an outpost with a Slack entry has Slack among its places; the message box is who asks
   const [query, setQuery] = useState("");
   // On a narrow window the history is a drawer behind a Menu bar (styles/responsive.css): shut until asked,
   // and shut again when you go somewhere or press Esc.
@@ -541,6 +543,12 @@ export const History = memo(function History({ S, store, view, setView, patch, o
           {onStartTicket && (
             <NavItem icon="flag" title="Pick up a ticket: choose it, check its details, say where and who, and start" onClick={onStartTicket}>Start a ticket</NavItem>
           )}
+          <NavItem icon="activity" current={here(view.kind === "activity")}
+            title={inbox.total ? `${inboxLabel(inbox)}: open the Inbox` : `What the ${w("camp")} has spent and been doing: usage, stats, automatic work, scheduled jobs and the inbox`}
+            {...(inbox.total > 0 ? { count: inbox.total, needs: inbox.waiting > 0, countTitle: `${inbox.total} in the inbox` } : {})}
+            onClick={() => setView(inbox.total ? { kind: "activity", tab: "inbox" } : { kind: "activity" })}>
+            Activity
+          </NavItem>
           <NavItem icon="folder" current={here(view.kind === "projects")} onClick={() => setView({ kind: "projects" })}
             after={<Button variant="quiet" small icon="plus" aria-label="Create project" title="Create project" onClick={onNewProject} />}>
             Projects
@@ -549,12 +557,9 @@ export const History = memo(function History({ S, store, view, setView, patch, o
             title={S?.jira?.connected || S?.linear?.connected ? `Your own tickets, and ${[S.jira?.connected && "Jira", S.linear?.connected && "Linear"].filter(Boolean).join(" and ")}'s` : "Your own tickets: work to do, being done, and done"}>
             Tickets
           </NavItem>
-          <NavItem icon="activity" current={here(view.kind === "activity")}
-            title={inbox.total ? `${inboxLabel(inbox)}: open the Inbox` : `What the ${w("camp")} has spent and been doing: usage, stats, automatic work, scheduled jobs and the inbox`}
-            {...(inbox.total > 0 ? { count: inbox.total, needs: inbox.waiting > 0, countTitle: `${inbox.total} in the inbox` } : {})}
-            onClick={() => setView(inbox.total ? { kind: "activity", tab: "inbox" } : { kind: "activity" })}>
-            Activity
-          </NavItem>
+          {slackThere && (
+            <NavItem icon="at" current={here(view.kind === "slack")} title="Slack, to read: your channels, their messages and threads" onClick={() => setView({ kind: "slack" })}>Slack</NavItem>
+          )}
           <NavItem {...hook("memory")} icon="layers" current={here(view.kind === "memory")} title={`What the ${w("crew")} remembers, and the ${w("camp")}'s wiki`} onClick={() => setView({ kind: "memory" })}>
             Memory
           </NavItem>

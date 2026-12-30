@@ -62,6 +62,18 @@ export async function worktreesOf(repo: string): Promise<Worktree[]> {
   }
   return list;
 }
+// The worktrees git still lists whose folder isn't there (prunable), which worktreesOf leaves out:
+// removed by hand without `git worktree prune`, or on a disk that isn't mounted right now. Git has
+// each one's branch down as checked out there still, and on a disk that comes back it is.
+export async function missingWorktrees(repo: string): Promise<{ path: string; branch: string }[]> {
+  const out = await git(repo, ["worktree", "list", "--porcelain"]);
+  const list: { path: string; branch: string }[] = [];
+  for (const block of out.split("\n\n")) {
+    const path = block.match(/^worktree (.+)$/m)?.[1], branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1];
+    if (path && branch && /^prunable/m.test(block)) list.push({ path: resolve(path), branch });
+  }
+  return list;
+}
 
 // Every linked folder that is a git repository, with its worktrees (the linked checkout first).
 // One git gives no answer about is left out, and unread is told: whoever picks where work goes by

@@ -9,7 +9,7 @@
 // smoke run's (tests/smoke/model.ts) it keeps nothing between calls: each reply is decided from the
 // request alone (who is asking, and what the transcript already holds).
 
-import { startFakeApi, whoAsks, type Reply } from "../../tests/helpers/fake-api.ts";
+import { startFakeApi, systemText, whoAsks, type Reply } from "../../tests/helpers/fake-api.ts";
 
 // The outpost's name, and who the Today page greets: the first word of git's user.name, which the
 // script sets for the throwaway's server alone (scripts/site-shots.ts).
@@ -106,6 +106,85 @@ export const NOTES = [
 // And the one job that runs by itself.
 export const JOB = { name: "dependency-check", schedule: "weekdays 07:30", task: "List the dependencies with a new release since last time, and say which look safe to take." };
 
+// ---------- The rest of the Tour: what the outpost has kept, the code it works on, and what it
+// does with nobody watching. All of it made up, like the afternoon above. ----------
+
+// What the Scout has kept (POST /api/agent/memory: a line is a dash, a date and the note).
+export const MEMORY = {
+  id: "scout",
+  text: [
+    "- 2026-12-02 Harbor's own docs are in docs/ of its repository. Start there before the web.",
+    "- 2026-12-09 Robin wants the source beside each claim, not in a list at the end.",
+    "- 2026-12-16 To compare agent harnesses, read the module that writes memory, not only the README.",
+    "- 2026-12-28 Three patterns cover the four harnesses surveyed: notes files, vector recall and rolling summaries.",
+  ].join("\n") + "\n",
+};
+// The wiki everyone shares: two facts from Robin, two notes from the crew.
+export const WIKI = [
+  { section: "facts", title: "Harbor", summary: "The shop's order system", text: "Harbor takes the shop's orders and sends the weekly export to the warehouse. The code is in the harbor repository, and its docs are in docs/." },
+  { section: "facts", title: "Release days", summary: "Tuesdays, never Fridays", text: "Harbor releases on a Tuesday morning. Nothing goes out on a Friday." },
+  { section: "notes", title: "How agent harnesses handle memory", summary: "Three patterns across four harnesses", text: "Notes files, vector recall and rolling summaries. Two of the four pair notes files with one of the others." },
+] as const;
+// Rules in force, and one more that waits for Robin (POST /api/rules/propose, then /settle).
+export const RULES = [
+  { place: "camp", text: "Give a source for every claim about another tool.", why: "Robin asked twice where a claim came from." },
+  { place: "agent:scout", text: "Read a project's own docs before anything written about it.", why: "A blog post was out of date, and the docs weren't." },
+];
+export const RULE_WAITING = { place: "agent:scout", text: "Say so when a source is more than a year old.", why: "A finding leaned on a post from two years back." };
+
+// The outpost's own tickets (POST /api/tickets).
+export const TICKETS = [
+  { title: "Export orders as CSV", description: "The warehouse wants the week's orders as one file it can open in a spreadsheet.", criteria: ["One row for each order line", "Dates as year-month-day", "The import tests still pass"], status: "doing", labels: ["export"] },
+  { title: "Import tests fail on last month's file", description: "Two rows have a comma inside the customer's name.", criteria: ["Both rows import", "A test covers a quoted comma"], status: "todo", labels: ["bug"] },
+  { title: "Dark theme for the orders table", description: "The table keeps its light colours when the rest of the page goes dark.", criteria: ["Rows, header and totals follow the theme"], status: "todo", labels: ["design"] },
+  { title: "Release notes for 2.4", description: "From this month's merged pull requests.", criteria: ["New, changed and fixed, in that order"], status: "todo", labels: ["docs"] },
+  { title: "Slow the sign-in form after five wrong tries", description: "Five wrong passwords in a minute, then a wait.", criteria: ["The sixth try waits thirty seconds"], status: "done", labels: ["security"] },
+];
+
+// A repository to link: Harbor, a few files and one commit (scripts/site-shots.ts makes it in the
+// demo's own folder).
+export const REPO = {
+  name: "harbor",
+  checks: ["npm test"],
+  files: {
+    "README.md": "# Harbor\n\nThe shop's order system. `npm test` runs the import tests.\n",
+    "package.json": JSON.stringify({ name: "harbor", version: "2.3.0", private: true, type: "module", scripts: { test: "node --test" } }, null, 2) + "\n",
+    "src/orders.ts": "export type Order = { id: string; placed: string; lines: { item: string; count: number }[] };\n\nexport const total = (o: Order): number => o.lines.reduce((n, l) => n + l.count, 0);\n",
+    "src/export.ts": "import { total, type Order } from \"./orders.ts\";\n\n// The week's orders, one row for each.\nexport function toCsv(orders: Order[]): string {\n  return [\"id,placed,items\", ...orders.map((o) => `${o.id},${o.placed},${total(o)}`)].join(\"\\n\");\n}\n",
+    "docs/export.md": "# The weekly export\n\nSent to the warehouse each Monday as one CSV file.\n",
+  } as Record<string, string>,
+};
+
+// One brief to three of the crew at once (the page's /parallel), each alone and reading only, and
+// then the Quartermaster's comparison.
+export const PANEL = {
+  brief: "Should Harbor's weekly export stay CSV, or move to JSON? Say which you'd keep and why, in a few lines.",
+  seats: ["scout", "wizard", "warden"],
+};
+const SEATS: Record<string, string> = {
+  Scout: "**Keep CSV.** `docs/export.md` says the warehouse opens the file in a spreadsheet each Monday, and nothing in the repository reads the export back. JSON would help a program that doesn't exist yet.",
+  Wizard: "**Move to JSON.** An order has lines, and `toCsv` in `src/export.ts` flattens them to a count. The day the warehouse wants the items themselves, a flat row needs a second file or a format of its own.",
+  Warden: "**Keep CSV for now.** The export has no test of its own, so changing its format today changes something nothing checks. Write the test first, then decide.",
+};
+const COMPARED = `**Keep CSV, and write the export's test before changing anything.** Two of the three land there.
+
+| | Would keep | Why |
+| --- | --- | --- |
+| Scout | CSV | The warehouse opens it in a spreadsheet, and nothing reads it back |
+| Wizard | JSON | An order's lines don't fit a flat row |
+| Warden | CSV | The export has no test, so a new format would go unchecked |
+
+**Where they disagree:** the Wizard would move now, for the day the warehouse wants each line. The other two would wait until something asks for it.`;
+
+// What the scheduled job reports when it's run (the Quartermaster answers it himself).
+const JOB_REPORT = "Three dependencies have a new release since Friday. `tidewater` 3.2.1 and `quayside` 1.8.4 only fix bugs, and look safe to take. `mooring` 5.0 changes how dates are read: read its notes before taking it.";
+
+// Other outposts on the demo's star chart (its page's New outpost), so the chart has more than one planet.
+export const NEIGHBOURS = [
+  { name: "Harbor", description: "The shop's code, its tickets and its releases." },
+  { name: "Home", description: "Bills, the garden and the school calendar." },
+];
+
 // How long each of the three takes to answer, in milliseconds: a stand-in answers at once, and a
 // picture where every step took "0s" reads as broken.
 const TOOK = { Scout: 9_000, Scribe: 6_000, Warden: 4_000 };
@@ -124,6 +203,8 @@ function callsIn(body: any): Call[] {
 const said = (body: any): string => body.messages.filter((m: any) => m.role === "user").flatMap(blocksOf).map((b: any) => (b.type === "text" ? String(b.text) : "")).join("\n");
 
 function quartermaster(body: any): Reply {
+  if (systemText(body).includes("In this turn you compare reports.")) return { text: COMPARED, delayMs: 1_500 };
+  if (said(body).includes(JOB.task)) return { text: JOB_REPORT };
   const calls = callsIn(body), second = said(body).includes(SECOND);
   const plan = calls.find((c) => c.name === "submit_plan");
   if (!plan) return second ? { text: SECOND_SPLIT, tools: [{ name: "submit_plan", input: { plan: SECOND_PLAN } }] } : { text: SPLIT, tools: [{ name: "submit_plan", input: { plan: PLAN } }] };
@@ -153,6 +234,8 @@ export async function startStandIn(o: { log?: (line: string) => void } = {}) {
     const who = whoAsks(body);
     o.log?.(`model ← ${who} (${body.messages.length} messages)${body.stream ? "" : ", whole"}`);
     if (who === "Quartermaster") return quartermaster(body);
+    // A seat on the panel: the same brief, answered alone.
+    if (said(body).includes(PANEL.brief) && SEATS[who]) return { text: SEATS[who], delayMs: who === "Scout" ? 5_000 : who === "Wizard" ? 7_000 : 4_000 };
     if (who === "Scout") return { text: FINDINGS, delayMs: TOOK.Scout };
     if (who === "Scribe") return scribe(body, held);
     if (who === "Warden") return { text: REPORTS.Warden, delayMs: TOOK.Warden };
