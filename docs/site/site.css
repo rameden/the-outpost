@@ -55,7 +55,6 @@ code, kbd { font: 400 .88em var(--mono); background: var(--surface-2); border: 1
 .meta { font: 400 13px var(--mono); color: var(--faint); }
 .caption { font-size: 14px; color: var(--faint); margin-top: 14px; }
 .caption a { font-weight: 600; }
-/* A part of the page that is only its outline so far */
 
 /* A picture: a screenshot in a window frame, light or dark with the page */
 .shot { margin: 0; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); overflow: hidden; }
