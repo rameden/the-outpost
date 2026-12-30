@@ -29,6 +29,7 @@ import { langOf as serverLangOf, lspNav, type Lang as ServerLang, type Nav } fro
 import { langOf as grammarOf } from "../code/treesitter.service.js";
 import type { Link } from "../projects/links.service.js";
 import { gitFilterOverrides, gitSafeEnv } from "../run/sandbox.service.js";
+import { numstat } from "../../utils/numstat.js";
 import { secretUnread } from "../../utils/secretnames.js";
 import { followsImports, readNames, readUnits, type Loose, type Names, type Ref, type Unit, type Units } from "./source.service.js";
 
@@ -258,7 +259,7 @@ export async function changeFacts(folder: string, base: string, head: string, o:
   // ---- What changed, file by file ----
   const DIFF = ["diff", "-M", "--no-ext-diff", "--no-textconv", "--no-color"];
   const status = (await git([...DIFF, "--name-status", "-z", baseSha, headSha])).split("\0");
-  const counts = (await git([...DIFF, "--numstat", "-z", baseSha, headSha])).split("\0");
+  const counts = numstat(await git([...DIFF, "--numstat", "-z", baseSha, headSha]));
   const changed: Changed[] = [];
   for (let i = 0; i < status.length - 1; ) {
     const s = status[i++], moved = s[0] === "R" || s[0] === "C";
@@ -266,11 +267,9 @@ export async function changeFacts(folder: string, base: string, head: string, o:
     changed.push({ path, old: s[0] === "R" ? old : path, status: s[0], added: 0, removed: 0, binary: false });
   }
   const byPath = new Map(changed.map((c) => [c.path, c]));
-  for (let i = 0; i < counts.length - 1; ) {
-    const [a, r, name] = counts[i++].split("\t");
-    const path = name || (i++, counts[i++]);   // (a moved file: its two names follow, each on its own)
+  for (const { path, added, removed, binary } of counts) {
     const c = byPath.get(path);
-    if (c) { c.binary = a === "-"; c.added = Number(a) || 0; c.removed = Number(r) || 0; }
+    if (c) { c.binary = binary; c.added = added; c.removed = removed; }
   }
   // (.gitattributes can say a file is generated, as GitHub reads it.)
   const marked = new Set<string>();

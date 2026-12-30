@@ -4,6 +4,7 @@
 
 import type { ProviderTileItem } from "../parts/parts.tsx";
 
+// What any tile in Settings says of how its thing stands: an account, a server, a folder, a skill.
 export type Standing = Pick<ProviderTileItem, "status" | "ok" | "tone">;
 
 // broken: the service no longer takes the sign-in. problem: the link is there and its key can't be had.
