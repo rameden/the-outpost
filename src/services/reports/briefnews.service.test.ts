@@ -23,10 +23,52 @@ test("parseNews keeps well-formed items with real links, drops repeats and what'
     {"title":"Seen","url":"https://example.com/old"},
     {"title":"Repeat","url":"https://example.com/caching#again"}
   ]`;
-  const items = N.parseNews(text, ["https://example.com/old/"]);
+  const items = N.parseNews(text, ["https://example.com/old/"])!;
   assert.deepEqual(items.map((i) => i.title), ["Prompt caching for tools", "A trend"]);
   assert.equal(items[1].kind, "news"); // an unknown kind reads as news
-  assert.deepEqual(N.parseNews("no json here"), []);
+});
+
+const item = (n: number) => ({ kind: "news", title: `Item ${n}`, url: `https://example.com/${n}`, says: "Says [this].", why: "Why \"so\" ]." });
+const titles = (text: string, seen?: string[]) => N.parseNews(text, seen)?.map((i) => i.title) ?? null;
+
+test("parseNews reads the list whatever is written around it, sources after it included", () => {
+  const list = JSON.stringify([item(1), item(2)], null, 2), both = ["Item 1", "Item 2"];
+  const sources = "Sources:\n- [Item 1](https://example.com/1)\n- [Release notes [beta]](https://example.com/notes)";
+  assert.deepEqual(titles(`\`\`\`json\n${list}\n\`\`\`\n\n${sources}`), both);
+  assert.deepEqual(titles(`${list}\n\nSources:\n- https://example.com/1`), both);
+  assert.deepEqual(titles(`${sources}\n\n${list}`), both, "and before it");
+  assert.deepEqual(titles(`From [1] and [], here it is: ${list}`), both, "a citation or an empty pair isn't the list");
+  assert.deepEqual(titles(`[]\n\n${sources}`), []);
+});
+
+test("parseNews tells a reply it can't read from one with no news in it", () => {
+  assert.deepEqual(titles("[]"), []);
+  assert.deepEqual(titles(JSON.stringify([item(1)]), ["https://example.com/1"]), [], "all of it reported before");
+  for (const bad of ["no json here", "", '[{"title":"Cut off","url":"https://exa', "See [1].", '[{"headline":"No link or title"}]']) assert.equal(titles(bad), null, bad);
+});
+
+test("a model that answers without searching is asked once more, and its guess is never used", async () => {
+  const ask = (...replies: { text: string; searched: boolean }[]) => {
+    const asked: string[] = [];
+    return { asked, news: N.gatherNews({ since: "2026-11-18T00:00:00Z", seen: [], ask: async (p) => { asked.push(p); return replies[asked.length - 1]; } }) };
+  };
+  const list = JSON.stringify([item(1)]);
+  const second = ask({ text: "[]", searched: false }, { text: list, searched: true });
+  assert.deepEqual((await second.news).map((i) => i.title), ["Item 1"]);
+  assert.equal(second.asked.length, 2);
+  assert.match(second.asked[1], /Search the web before you answer/);
+
+  const never = ask({ text: list, searched: false }, { text: list, searched: false });
+  await assert.rejects(never.news, /answered twice without searching/);
+  assert.equal(never.asked.length, 2);
+
+  const none = ask({ text: "[]", searched: true });
+  assert.deepEqual(await none.news, [], "it looked, and nothing was worth it");
+  assert.equal(none.asked.length, 1);
+
+  const unread = ask({ text: "Nothing I can put in a list.", searched: true });
+  await assert.rejects(unread.news, /reply couldn't be read/);
+  assert.equal(unread.asked.length, 1);
 });
 
 test("the prompt names what's already been reported", () => {
@@ -75,6 +117,18 @@ test("turned on, the brief lists the news, keeps it for the day, and doesn't rep
   assert.ok(seenLast.includes("https://example.com/evals"));
 });
 
+test("a brief written again looks again when the first found nothing", async () => {
+  setDrive({ briefNews: true });
+  const found = { kind: "news", title: "Late news", url: "https://example.com/late", says: "s", why: "w" };
+  let asked = 0;
+  const news = async () => (asked++ ? [found] : []);
+  const first = await B.writeBrief({ now: new Date(2026, 10, 23, 8, 0), read: read(news) });
+  assert.deepEqual([first.news, first.notes], [[], []], "no news isn't a failure, so there's no note");
+  const again = await B.writeBrief({ now: new Date(2026, 10, 23, 9, 0), read: read(news) });
+  assert.deepEqual(again.news, [found]);
+  assert.equal(asked, 2);
+});
+
 test("a failed search is a note on the brief, not a failed brief", async () => {
   const b = await B.writeBrief({ now: new Date(2026, 10, 19, 8, 0), read: read(async () => { throw new Error("search is down"); }) });
   assert.equal(b.news, undefined);
@@ -112,14 +166,14 @@ test("the search is asked with thinking off, and once more with room for it by a
   const { startFakeApi } = await import("../../../tests/helpers/fake-api.ts");
   const { THINKING_ROOM } = await import("../../providers/small.provider.ts");
   const was = { url: process.env.ANTHROPIC_BASE_URL, key: process.env.ANTHROPIC_API_KEY, runtime: process.env.CAMP_RUNTIME };
-  let takesIt = true;
-  const api = await startFakeApi((b) => (b.thinking && !takesIt ? { status: 400, message: "thinking.type: disabled isn't supported on this model" } : { whole: true, text: "[]" }));
+  let takesIt = true, searches = false;
+  const api = await startFakeApi((b) => (b.thinking && !takesIt ? { status: 400, message: "thinking.type: disabled isn't supported on this model" } : { whole: true, text: "[]", ...(searches ? { blocks: [{ type: "server_tool_use", id: "srvtoolu_1", name: "web_search", input: { query: "AI news" } }] } : {}) }));
   Object.assign(process.env, { ANTHROPIC_BASE_URL: api.url, ANTHROPIC_API_KEY: "test-key", CAMP_RUNTIME: "api" });
   try {
-    assert.equal(await N.askWithWeb("Anything new?"), "[]");
+    assert.deepEqual(await N.askWithWeb("Anything new?"), { text: "[]", searched: false });
     assert.deepEqual(api.seen.map((s) => [s.body.max_tokens, s.body.thinking]), [[3000, { type: "disabled" }]]);
-    takesIt = false; api.seen.length = 0;
-    assert.equal(await N.askWithWeb("Anything new?"), "[]");
+    takesIt = false; api.seen.length = 0; searches = true;
+    assert.deepEqual(await N.askWithWeb("Anything new?"), { text: "[]", searched: true });
     assert.deepEqual(api.seen.map((s) => [s.body.max_tokens, s.body.thinking]), [[3000, { type: "disabled" }], [3000 + THINKING_ROOM, undefined]]);
   } finally {
     for (const [k, v] of [["ANTHROPIC_BASE_URL", was.url], ["ANTHROPIC_API_KEY", was.key], ["CAMP_RUNTIME", was.runtime]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
