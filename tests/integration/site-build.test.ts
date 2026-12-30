@@ -132,8 +132,8 @@ test("every page is inside its budgets, and says nothing the code doesn't", () =
   assert.equal(BUDGET.tour.words, 2_750);
   assert.equal(BUDGET.promo.words, 550);
   assert.equal(BUDGET.films.words, 400);
-  // What's measured is what a reader reads: a button, a drawing and a note about a picture aren't words.
-  assert.equal(wordsIn('<p>Two words</p><button>Not these</button><svg><path d="M0 0"/></svg><div class="todo-shot"><span>nor these</span></div><span class="tag">in outline</span>'), 2);
+  // What's measured is what a reader reads: a button and a drawing aren't words.
+  assert.equal(wordsIn('<p>Two words</p><button>Not these</button><svg><path d="M0 0"/></svg>'), 2);
   assert.equal(textOf("<p>a &amp; b</p>"), "a & b");
 });
 
@@ -151,7 +151,7 @@ test("a budget fails the build when it's passed: words a stop, stops a chapter, 
   assert.match(over("tour", measure, bytes, { ...BUDGET.tour, words: measure.words - 1 }).join(), /The Tour is [\d,]+ words, over its budget of/);
   assert.match(over("tour", measure, bytes, { ...BUDGET.tour, bytes: bytes - 1 }).join(), /The Tour is [\d,]+ bytes, over its budget of/);
   assert.match(over("promo", site.promo.measure, site.promo.bytes, { ...BUDGET.promo, words: 10 }).join(), /The Promo page is \d+ words, over its budget of 10\./);
-  assert.match(over("tour", { ...measure, parts: [...measure.parts, { id: "extra", words: 1, stub: false, stops: Array.from({ length: 25 }, () => ({ title: "s", words: 1, bullets: 0 })) }] }, bytes).join("\n"), /The Tour has \d+ stops, over its budget of 24\./);
+  assert.match(over("tour", { ...measure, parts: [...measure.parts, { id: "extra", words: 1, stops: Array.from({ length: 25 }, () => ({ title: "s", words: 1, bullets: 0 })) }] }, bytes).join("\n"), /The Tour has \d+ stops, over its budget of 24\./);
 });
 
 test("a page's bytes are the page alone; a picture has a limit of its own, and a page so many of them", async () => {
@@ -167,9 +167,7 @@ test("a page's bytes are the page alone; a picture has a limit of its own, and a
   assert.deepEqual(site.promo.measure.pictures.map((p) => [p.shot, p.files.map((x) => x.name)]), [["plan", ["plan-light.webp", "plan-dark.webp"]], ["today", ["today-light.webp", "today-dark.webp"]]]);
   // The Tour's, in the order a reader comes to them: the run's five steps and the film's still in
   // chapter 1, then a picture at every stop (chapter 8 has promises and no picture), with the
-  // constellation's still closing chapter 5. Both sides of each. None is still to be taken.
-  assert.deepEqual(site.tour.measure.todo, []);
-  assert.doesNotMatch(site.tour.html + site.promo.html + site.films.html, /class="todo-shot"|class="tag"/, "and no chapter is an outline");
+  // constellation's still closing chapter 5. Both sides of each.
   assert.deepEqual(site.tour.measure.pictures.map((p) => p.shot), TOUR_SHOTS);
   for (const p of site.tour.measure.pictures) assert.deepEqual(p.files.map((x) => x.name), [`${p.shot}-light.webp`, `${p.shot}-dark.webp`]);
   for (const file of [...site.promo.measure.pictures, ...site.tour.measure.pictures].flatMap((p) => p.files)) {
@@ -339,7 +337,6 @@ test("a page's fonts and pictures are where it says, in each of the three places
   ];
   assert.equal(OUT, "docs");
   assert.deepEqual(PAGES, { tour: "index.html", promo: "landing.html", films: "films.html" }, "the live pages' own files");
-  assert.equal(existsSync(join(ROOT, "docs/next")), false, "and the folder they were built into while they were being written is gone");
   assert.deepEqual([FONTS_AT, SHOTS_AT, FILMS_AT], ["fonts/", "shots/", "films/"], "the folders beside the pages in docs/");
   const links = { tour: linked(pictured), promo: linked(site.promo.html) };
   assert.deepEqual(links.tour, [...TOUR_FILES.map((file) => `shots/${file}`), ...f.fonts.map((file) => `fonts/${file}`)]);
@@ -368,18 +365,6 @@ test("a page's fonts and pictures are where it says, in each of the three places
   const pages = (html: string) => [...new Set([...html.matchAll(/href="([a-z]+\.html)(?:#[a-z-]+)?"/g)].map((m) => m[1]))];
   assert.deepEqual({ tour: pages(site.tour.html), promo: pages(site.promo.html), films: pages(site.films.html) }, { tour: [PAGES.films], promo: [PAGES.tour], films: [PAGES.tour] });
   for (const file of Object.values(PAGES)) assert.ok(existsSync(join(ROOT, OUT, file)), `${OUT}/${file} is there`);
-});
-
-test("a live page takes no stand-in: a picture still to take or a chapter in outline stops the build", async () => {
-  // While the pages were being written a stop could say what its picture would show and a chapter
-  // could stand as an outline. Both are refused now, in words that say what to do.
-  const todo = await build(withChapter((ch) => { ch.stops[0].picture = { todo: "the crew dialog, open" }; }));
-  assert.match(todo.tour.problems.join("\n"), /Chapter 2 \(crew\), the stop "[^"]+": its picture is still to take \("the crew dialog, open"\)\. Take it with `npm run site:shots`/);
-  const outline = await build(withChapter((ch) => { ch.outline = [{ title: "Later", line: "What it will cover." }]; }));
-  assert.match(outline.tour.problems.join("\n"), /Chapter 2 \(crew\) is still in outline\. Write its stops and take `outline` out/);
-  // The pages as they stand have neither, and nothing else wrong with them: they'd be written.
-  for (const id of ["tour", "promo", "films"] as const) assert.deepEqual(site[id].problems, [], id);
-  assert.deepEqual([site.tour.measure.todo, site.tour.measure.parts.filter((p) => p.stub)], [[], []]);
 });
 
 test("every screenshot kept is one a page, the README or a doc shows", () => {
@@ -460,7 +445,7 @@ test("served by an outpost, the Tour reads the name and the theme pack the serve
   assert.deepEqual(plain.texts("#crew .crew h3"), PACK_CREW.map((id) => PACKS[0].crew[id].name));
 
   // A pack of your own has names and words and no drawings: its crew keeps the Guild's marks, and none of the picker's is on.
-  const mine = site.tour.html.replace("</head>", `<script type="application/json" id="outpost-pack">${JSON.stringify({ id: "mine", crew: { scout: { name: "Pathfinder", emoji: "x" } }, words: { quest: "errand", quests: "errands" } })}</script>\n</head>`);
+  const mine = site.tour.html.replace("</head>", `<script type="application/json" id="outpost-pack">${JSON.stringify({ id: "mine", crew: { scout: { name: "Pathfinder" } }, words: { quest: "errand", quests: "errands" } })}</script>\n</head>`);
   const own = opened(mine);
   assert.deepEqual(own.errors, []);
   assert.deepEqual(own.texts("#crew .crew h3").slice(0, 2), ["Quartermaster", "Pathfinder"]);
@@ -801,8 +786,6 @@ test("the Promo page is whole: four beats, three reasons, a head a shared link u
   assert.equal(doc.querySelectorAll("#why .ticks li").length, 4);
   // The first ask it suggests is addressed to the Quartermaster: outside a project a message with no @ is a plain chat with a model, with no plan and no crew (send.service.ts).
   assert.match(site.promo.html, /<p class="caption">First ask: @quartermaster research /);
-  assert.equal(site.promo.measure.parts.every((p) => !p.stub), true);
-  assert.doesNotMatch(site.promo.html, /class="[^"]*\b(?:stub|todo)\b/);
   // The head: what a search result and a link's preview show, with the card that's kept in docs/.
   const meta = (sel: string) => doc.head.querySelector(sel)?.getAttribute("content");
   assert.equal(doc.title, "Outpost: your crew of Claude agents");
@@ -850,8 +833,8 @@ test("the Tour is whole: nine chapters written, the constellation closing chapte
   const { doc, errors, texts } = opened(site.tour.html);
   assert.deepEqual(errors, []);
   assert.deepEqual(CONTENT.tour.chapters.map((ch) => ch.id), ["run", "crew", "mission-control", "talk", "memory", "code", "away", "your-call", "outposts"]);
-  assert.deepEqual(site.tour.measure.parts.map((p) => [p.id, p.stub, p.stops.length, p.promises?.length ?? 0]),
-    [["run", false, 0, 0], ["crew", false, 2, 0], ["mission-control", false, 3, 0], ["talk", false, 3, 0], ["memory", false, 3, 0], ["code", false, 4, 0], ["away", false, 4, 0], ["your-call", false, 0, 4], ["outposts", false, 3, 0]]);
+  assert.deepEqual(site.tour.measure.parts.map((p) => [p.id, p.stops.length, p.promises?.length ?? 0]),
+    [["run", 0, 0], ["crew", 2, 0], ["mission-control", 3, 0], ["talk", 3, 0], ["memory", 3, 0], ["code", 4, 0], ["away", 4, 0], ["your-call", 0, 4], ["outposts", 3, 0]]);
   assert.ok(site.tour.measure.parts.reduce((n, p) => n + p.stops.length, 0) <= 23, "the promises stand where four stops would");
 
   // Chapter 5 ends on its film: the constellation, a still and Play like chapter 1's.
@@ -870,7 +853,7 @@ test("the Tour is whole: nine chapters written, the constellation closing chapte
   // short lines and one link into docs/safety.md, and no picture.
   const promises = [...doc.querySelectorAll("#your-call .promises > .promise")];
   assert.deepEqual(promises.map((p) => p.querySelector("h3")!.textContent), ["Your secrets stay put", "It asks first", "The web is information", "Budgets hold"]);
-  assert.equal(doc.querySelectorAll("#your-call .stop, #your-call img, #your-call .todo-shot").length, 0);
+  assert.equal(doc.querySelectorAll("#your-call .stop, #your-call img").length, 0);
   for (const p of promises) {
     assert.ok(p.querySelectorAll("li").length <= BUDGET.tour.promiseLines);
     assert.match(p.querySelector("a.more")!.getAttribute("href")!, /\/docs\/safety\.md(#[a-z0-9-]+)?$/);

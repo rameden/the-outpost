@@ -18,9 +18,8 @@
 //   npm run site:build -- --check   say whether those three are in step with their source, and change nothing
 //
 // It writes nothing when the words are wrong (a crew member, a pack or a /command the code doesn't
-// have, a link that goes nowhere, a picture that isn't in docs/shots or is still to be taken, a
-// chapter still in outline) or a page is over its budget; tests/integration/site-build.test.ts
-// holds the committed pages to the same.
+// have, a link that goes nowhere, a picture that isn't in docs/shots) or a page is over its
+// budget; tests/integration/site-build.test.ts holds the committed pages to the same.
 //
 // These are the live pages: an outpost serves the Tour at /splash and the Films page at /films
 // (src/routes/page.routes.ts), and scripts/site.sh puts all three up on the public site, at /about,
@@ -72,9 +71,8 @@ const ONLY: Record<PageId, { css: string[]; js: string[] }> = {
 // with a line each. These numbers are what keeps them that: the build writes nothing over them and
 // the test fails.
 //   words        what a reader reads in the page's <main>: not the top bar, the rail or the foot, not
-//                a drawing, a "screenshot to take" note or an "in outline" tag. A picture's caption
-//                is read, so it counts; its alt text and a film's description are said in place of
-//                the picture, and don't.
+//                a drawing. A picture's caption is read, so it counts; its alt text and a film's
+//                description are said in place of the picture, and don't.
 //                The Tour's was 2,500, set when five of its chapters were outlines. Raised to 2,750
 //                on 12/30/2026, when chapters 5 to 9 and the FAQ were written (2,694). Trimmed
 //                first: every new stop was cut toward 60 words (the 22 stops average 66), no
@@ -245,9 +243,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`${`${OUT}/${PAGES[id]}`.padEnd(22)} ${String(measure.words).padStart(5)} of ${b.words.toLocaleString("en-US")} words   ${bytes.toLocaleString("en-US").padStart(9)} of ${b.bytes.toLocaleString("en-US")} bytes`);
     const files = [...new Map(measure.pictures.flatMap((p) => p.files).map((x) => [x.name, x.bytes]))];
     console.log(`  ${`${measure.pictures.length} of ${b.pictures} pictures`.padEnd(24)}${files.length ? `   ${files.map(([name, size]) => `${name} ${size.toLocaleString("en-US")}`).join(", ")} bytes (each may be ${b.pictureBytes.toLocaleString("en-US")})` : ""}`);
-    for (const p of measure.parts) console.log(`  ${p.id.padEnd(18)} ${String(p.words).padStart(5)} words${p.stops.length ? `   ${id === "promo" ? "reasons" : "stops"}: ${p.stops.map((s) => s.words).join(", ")}` : ""}${p.promises?.length ? `   promises: ${p.promises.map((s) => s.words).join(", ")}` : ""}${p.stub ? "   (in outline)" : ""}`);
+    for (const p of measure.parts) console.log(`  ${p.id.padEnd(18)} ${String(p.words).padStart(5)} words${p.stops.length ? `   ${id === "promo" ? "reasons" : "stops"}: ${p.stops.map((s) => s.words).join(", ")}` : ""}${p.promises?.length ? `   promises: ${p.promises.map((s) => s.words).join(", ")}` : ""}`);
     if (measure.faq?.length) console.log(`  ${"faq".padEnd(18)} ${String(measure.faq.reduce((n, q) => n + q.words, 0)).padStart(5)} words   answers: ${measure.faq.map((q) => q.words).join(", ")}`);
-    for (const t of measure.todo ?? []) console.log(`  still to take: ${t}`);
   }
   if (problems.length) {
     console.error(`\nNothing written:\n${problems.map((p) => `  ${p}`).join("\n")}`);

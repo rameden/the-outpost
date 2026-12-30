@@ -56,16 +56,14 @@ code, kbd { font: 400 .88em var(--mono); background: var(--surface-2); border: 1
 .caption { font-size: 14px; color: var(--faint); margin-top: 14px; }
 .caption a { font-weight: 600; }
 /* A part of the page that is only its outline so far */
-.tag { font: 400 12px var(--mono); color: var(--info); border: 1px dashed var(--info); border-radius: 4px; padding: 2px 8px; white-space: nowrap; }
 
-/* A picture: a screenshot in a window frame, light or dark with the page, or one still to take */
+/* A picture: a screenshot in a window frame, light or dark with the page */
 .shot { margin: 0; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); overflow: hidden; }
 .shot .chrome { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .shot .chrome i { width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); }
 .shot img.for-dark, [data-theme="dark"] .shot img.for-light { display: none; }
 [data-theme="dark"] .shot img.for-dark { display: block; }
 .shot figcaption { padding: 9px 14px; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--faint); }
-.todo-shot { display: grid; place-items: center; align-content: center; gap: 4px; min-height: 220px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--faint); font: 400 13px var(--mono); text-align: center; padding: 20px; }
 
 /* A crew member's mark: a line drawing in their colour, in a ring */
 .mark { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 2px solid currentColor; flex: none; }
@@ -106,7 +104,6 @@ footer.foot a { color: var(--muted); }
   .brand .outpost { display: none; }
   .bar .btn.primary { display: none; }
   .lede { font-size: 17px; }
-  .todo-shot { min-height: 150px; }
   footer.foot { margin-top: 64px; }
 }
 

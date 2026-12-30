@@ -15,7 +15,7 @@ for (const run of document.querySelectorAll<HTMLElement>("[data-run]")) {
   if (steps.length < 2 || !back || !next) continue;
   let at = 0;
   const picks = steps.map((li, i) => {
-    const heading = li.querySelector("h3")!, shown = li.querySelector<HTMLElement>("figure, .todo-shot");
+    const heading = li.querySelector("h3")!, shown = li.querySelector<HTMLElement>("figure");
     const pick = document.createElement("button");
     pick.type = "button";
     const n = document.createElement("span"), words = document.createElement("span");

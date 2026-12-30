@@ -31,15 +31,11 @@ export type Link = { text: string; to: string };
 
 // A picture: a screenshot kept in docs/shots as <shot>-light.webp and <shot>-dark.webp, shown
 // light or dark with the page (only: the one side there is, shown on both), with what it shows in
-// words for a reader who can't see it. Or one still to take (todo: what it should show), which is
-// a note for while a stop is drafted and stops the build: the pages are live, so nothing is written
-// until the picture is taken (npm run site:shots) and named. The page links the files and carries none of them: the build reads each one's
-// size, holds it to the limit for one picture (scripts/site-build.ts) and fails on a name that
-// isn't in docs/shots.
+// words for a reader who can't see it. The page links the files and carries none of them: the build
+// reads each one's size, holds it to the limit for one picture (scripts/site-build.ts) and fails on
+// a name that isn't in docs/shots, so a new stop's picture is taken first (npm run site:shots).
 // A screenshot may have a line under it, inside its frame (caption): where it was taken, say.
-export type Picture =
-  | { shot: string; alt: string; only?: "light" | "dark"; caption?: string }
-  | { todo: string };
+export type Picture = { shot: string; alt: string; only?: "light" | "dark"; caption?: string };
 
 // A stop: one thing in an outpost. A picture, what it is in a sentence, why you'd use it in a
 // sentence, at most three bullets, and one link into the reference.
@@ -89,9 +85,7 @@ export type Faq = { q: string; a: string; more?: Link };
 // install steps (install.ts).
 export type Piece = "crew" | "install";
 
-// A chapter of the Tour: its heading, then whichever of these it has, in this order. An outline
-// (what a chapter will cover, in place of its stops) is for while one is drafted: it stops the
-// build, as a picture still to take does, until the stops are written and it is taken out.
+// A chapter of the Tour: its heading, then whichever of these it has, in this order.
 export type Chapter = {
   id: string;                  // its address on the page: #crew
   title: string;
@@ -100,7 +94,6 @@ export type Chapter = {
   piece?: Piece;
   stops: Stop[];
   promises?: Pledge[];         // chapter 8: what the outpost keeps to, in place of stops
-  outline?: { title: string; line: string }[];
   close?: { text: string; more?: Link };   // a line under the chapter
   film?: Reel;                 // a film that closes it
 };

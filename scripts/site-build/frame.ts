@@ -23,10 +23,9 @@ export type Content = { tour: Tour; promo: Promo; films: Films; crew: CrewLines;
 // shows a screenshot, with the file or two it loads there (light and dark).
 export type Measure = {
   words: number;
-  parts: { id: string; words: number; stub: boolean; stops: { title: string; words: number; bullets: number }[]; steps?: { title: string; words: number }[]; promises?: { title: string; words: number; lines: number }[] }[];
+  parts: { id: string; words: number; stops: { title: string; words: number; bullets: number }[]; steps?: { title: string; words: number }[]; promises?: { title: string; words: number; lines: number }[] }[];
   pictures: { shot: string; files: { name: string; bytes: number }[] }[];
   faq?: { q: string; words: number }[];   // the Tour's questions, each with its answer's words
-  todo?: string[];                         // pictures still to take: what each should show
 };
 // What a page links beside it: the folders its screenshots and its film are in, as the page would
 // write them ("shots/", "films/").
@@ -36,8 +35,8 @@ export type Built = { html: string; measure: Measure; problems: string[] };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// What a reader reads in a piece of the page: no drawings, no buttons, no "still to take" notes, no "in outline" tags.
-export const textOf = (html: string) => html.replace(/<(svg|script|style|button)\b[^]*?<\/\1>/g, " ").replace(/<(div|span) class="(?:todo-shot|tag)">[^]*?<\/\1>/g, " ")
+// What a reader reads in a piece of the page: no drawings, no buttons.
+export const textOf = (html: string) => html.replace(/<(svg|script|style|button)\b[^]*?<\/\1>/g, " ")
   .replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 export const wordsIn = (html: string) => (textOf(html).match(/\S*[\p{L}\p{N}]\S*/gu) ?? []).length;
 
@@ -60,7 +59,6 @@ export class Scribe {
   tourAt = "";                 // where a link to "tour" goes: set by the page that may make one
   filmsAt = "";                // where a link to "films" goes (the Films page), and the films it has a place for
   filmIds: readonly string[] = [];
-  readonly todo: string[] = []; // pictures still to take
 
   constructor(private readonly facts: Facts, private readonly counts: Record<string, number>, private readonly dressed: boolean) {
     const g = this.guild = facts.packs[0], w = g.words;
@@ -151,9 +149,6 @@ function shown(f: Facts, s: Scribe, p: { shot: string; alt: string; only?: "ligh
   return p.only ? img(shots[0]) : shots.map((x) => img(x, `for-${x.side}`)).join("");
 }
 function picture(f: Facts, s: Scribe, p: Picture, where: string, shotsAt: string): string {
-  // A picture still to take is a note to the writer while a stop is drafted. The pages are live, so
-  // it stops the build: nothing is written until the picture is taken (npm run site:shots) and named.
-  if ("todo" in p) { s.todo.push(`${where}: ${p.todo}`); s.problems.push(`${where}: its picture is still to take ("${p.todo}"). Take it with \`npm run site:shots\` and name it (picture: { shot: "…", alt: "…" }).`); return `<div class="todo-shot"><span>Screenshot to take:</span><span>${esc(p.todo)}</span></div>`; }
   const imgs = shown(f, s, p, where, shotsAt);
   return imgs && `<figure class="shot"><div class="chrome"><i></i><i></i><i></i></div>${imgs}${p.caption ? `<figcaption>${s.say(p.caption, where)}</figcaption>` : ""}</figure>`;
 }
@@ -330,27 +325,24 @@ export function tourPage(f: Facts, c: Content, assets: Assets): Built {
   const chapters = t.chapters.map((ch: Chapter, i) => {
     const at = `Chapter ${i + 1} (${ch.id})`;
     if (!/^[a-z][a-z0-9-]*$/.test(ch.id)) s.problems.push(`${at}: its id is its address on the page, so small letters, figures and hyphens only.`);
-    // An outline stands in for a chapter while it is drafted, and the pages are live: it stops the build.
-    if (ch.outline) s.problems.push(`${at} is still in outline. Write its stops and take \`outline\` out before the page is built.`);
     const stops = ch.stops.map((st, n) => stop(f, s, st, n % 2 === 1, at, assets.shotsAt));
     const steps = ch.steps?.length ? stepper(f, s, ch.steps, at, assets.shotsAt) : null;
     const promises = (ch.promises ?? []).map((p) => promise(s, p, at));
     const html = `<section class="chapter" id="${esc(ch.id)}">
-<header><span class="num">${i + 1}</span><h2>${s.say(ch.title, at)}</h2>${ch.outline ? '<span class="tag">in outline</span>' : ""}</header>
+<header><span class="num">${i + 1}</span><h2>${s.say(ch.title, at)}</h2></header>
 <p class="lede">${s.say(ch.lede, at)}</p>
 ${[
   steps?.html ?? "",
   ch.piece === "crew" ? crewCards(f, s, c, at) : "",
   ...stops,
   promises.length ? `<div class="promises">\n${promises.join("\n")}\n</div>` : "",
-  ch.outline ? `<ul class="outline">\n${ch.outline.map((o) => `<li><b>${s.say(o.title, at)}</b><span>${s.say(o.line, at)}</span></li>`).join("\n")}\n</ul>` : "",
   ch.piece === "install" ? install(s, c.install) : "",
   ch.close ? `<p class="caption">${s.say(ch.close.text, at)}${ch.close.more ? ` ${s.link(ch.close.more, at)}` : ""}</p>` : "",
   ch.film ? reel(f, s, ch.film, at, assets) : "",
 ].filter(Boolean).join("\n")}
 </section>`;
     parts.push({
-      id: ch.id, words: wordsIn(html), stub: !!ch.outline,
+      id: ch.id, words: wordsIn(html),
       stops: ch.stops.map((st, n) => ({ title: st.title, words: wordsIn(stops[n]), bullets: st.bullets?.length ?? 0 })),
       ...(steps ? { steps: ch.steps!.map((st, n) => ({ title: st.title, words: wordsIn(steps.each[n]) })) } : {}),
       ...(promises.length ? { promises: ch.promises!.map((p, n) => ({ title: p.title, words: wordsIn(promises[n]), lines: p.lines?.length ?? 0 })) } : {}),
@@ -395,7 +387,7 @@ ${main}
     data: { crew: f.crew, packs: f.packs.map((p) => ({ id: p.id, name: p.name, about: p.about, words: p.words, marks: p.marks, crew: Object.fromEntries(f.crew.map((id) => [id, { name: p.crew[id].name, ...(p.crew[id].bare ? { bare: true } : {}) }])) })) },
   });
   landed(s, html);
-  return { html, measure: { words: wordsIn(main), parts, pictures: s.pictures, faq: t.faq.entries.map((q, n) => ({ q: q.q, words: wordsIn(answers[n]) })), todo: s.todo }, problems: s.problems };
+  return { html, measure: { words: wordsIn(main), parts, pictures: s.pictures, faq: t.faq.entries.map((q, n) => ({ q: q.q, words: wordsIn(answers[n]) })) }, problems: s.problems };
 }
 
 // ---------- The Films page ----------
@@ -417,7 +409,7 @@ export function filmsPage(f: Facts, c: Content, assets: Assets): Built {
 <h2>${s.say(g.title, where)}</h2>
 ${g.lede ? `<p class="lede">${s.say(g.lede, where)}</p>\n` : ""}${g.reels.map((r) => reel(f, s, r, where, assets, filmId(r.file))).join("\n")}
 </section>`;
-    parts.push({ id: g.id, words: wordsIn(html), stub: false, stops: [] });
+    parts.push({ id: g.id, words: wordsIn(html), stops: [] });
     return html;
   });
   const main = `<main>
@@ -518,7 +510,7 @@ ${[
 ].filter(Boolean).join("\n")}
 </div></section>`;
     }
-    parts.push({ id: sec.id, words: wordsIn(html), stub: false, stops });
+    parts.push({ id: sec.id, words: wordsIn(html), stops });
     return html;
   });
   const main = `<main>\n${sections.join("\n\n")}\n</main>`;

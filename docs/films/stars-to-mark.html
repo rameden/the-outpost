@@ -80,8 +80,8 @@ const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
 const W = 1280, H = 720, PI = Math.PI, TAU = PI * 2, FX = 640, FY = 360;
 // With ?embed in its address the loop fills its window and has no controls or note: for a frame on another page.
 // With ?embed=reel (the Tour frames it so, once Play is pressed there) it fills its window over its transport bar, drawn as it is on a
-// page of its own, with no note. (Only as a page of its own: copied into the old Tour it is in a shadow root.)
-const REEL = cv.getRootNode() === document && /[?&]embed=reel(?:&|$)/.test(location.search);
+// page of its own, with no note.
+const REEL = /[?&]embed=reel(?:&|$)/.test(location.search);
 const EMBED = !REEL && /[?&]embed(?:[&=]|$)/.test(location.search);
 // With ?clear as well, it draws only the stars and the mark, on nothing: whatever is behind the frame shows through.
 const CLEAR = /[?&]clear(?:[&=]|$)/.test(location.search);
