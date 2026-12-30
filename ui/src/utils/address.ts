@@ -1,7 +1,7 @@
 // Every page and every conversation has its own address, so it can be bookmarked, linked and
 // reloaded, and Back and Forward step through where you've been:
 //
-//   /home  /all  /new  /p/<project>/new  /c/<conversation>  /p/<project>  /projects  /tickets  /rate
+//   /home  /all  /new  /p/<project>/new  /c/<conversation>  /p/<project>  /projects  /tickets  /slack  /rate
 //   /activity[/inbox|usage|stats|automatic|jobs]  /memory[/map|/wiki|/member/<id>][?page=<wiki page>]
 //   /settings/<section>  (Settings over whatever page is under it)
 //   /browser  (the browser alone, in a window of its own: browser/BrowserWindow.tsx)
@@ -38,7 +38,7 @@ export function addressOf(view: View, settings?: SettingsSection | null): string
     case "conversation": return `/c/${part(view.id)}`;
     case "project": return `/p/${part(view.id)}`;
     case "projects": return "/projects";
-    case "tickets": return "/tickets";
+    case "tickets": case "slack": return `/${view.kind}`;
     case "rate": return "/rate";
     case "activity": return view.tab ? `/activity/${ACTIVITY_SLUG[view.tab]}` : "/activity";
     case "memory": {
@@ -59,7 +59,7 @@ export function placeAt(pathname: string, search = ""): Address | null {
     case "all": return { view: { kind: "all" } };
     case "new": return { view: { kind: "new" } };
     case "projects": return { view: { kind: "projects" } };
-    case "tickets": return { view: { kind: "tickets" } };
+    case "tickets": case "slack": return { view: { kind: first } };
     case "rate": return second ? null : { view: { kind: "rate" } };
     case "c": return id && !third ? { view: { kind: "conversation", id } } : null;
     case "p": return !id ? null : !third ? { view: { kind: "project", id } } : third === "new" ? { view: { kind: "new", project: id } } : null;

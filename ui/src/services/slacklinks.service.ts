@@ -1,12 +1,12 @@
 // A conversation's linked Slack threads, through the outpost (src/routes/slackmcp.routes.ts): the
-// list, unlinking one, asking Slack what has been said in one since it was last read to the crew,
-// and a reply posted to one as you, or saved as a draft in Slack. Only the heading's chips
-// (components/SlackLinks.tsx) and the Post to Slack dialog (components/SlackPost.tsx) ask, so this
-// is fetched with them.
+// list, linking and unlinking one, asking Slack what has been said in one since it was last read
+// to the crew, and a reply posted to one as you, or saved as a draft in Slack. Only the heading's
+// chips (components/SlackLinks.tsx), the Post to Slack dialog (components/SlackPost.tsx) and the
+// Slack view (slack/SlackView.tsx) ask, so this is fetched with them.
 
 import { ApiError, api, errorText } from "./api.service.ts";
 import { sendOnce } from "./sendonce.service.ts";
-import type { SlackDrafted, SlackLinked, SlackPosted, SlackPosting } from "../types/camp.ts";
+import type { SlackDrafted, SlackLinked, SlackPosted, SlackPosting, SlackRef } from "../types/camp.ts";
 
 // held: why nothing of Slack's is looked at or brought in under the conversation's project.
 export type Linked = { threads: SlackLinked[]; held?: string };
@@ -18,6 +18,9 @@ const SLACK_MS = 70_000; // (Slack ends a call that takes over a minute, and the
 const at = (conversation: string, l: Pick<SlackLinked, "channel" | "ts">) => `conversation=${encodeURIComponent(conversation)}&channel=${l.channel}&ts=${l.ts}`;
 
 export const slackLinked = (conversation: string) => api<Linked>(`/api/slack/linked?conversation=${encodeURIComponent(conversation)}`);
+// A thread tied to a conversation without being read to anyone. It asks Slack nothing; text: the message it hangs from, for its title.
+export const linkSlack = (conversation: string, ref: Pick<SlackRef, "channel" | "ts" | "permalink" | "name" | "text">) =>
+  api<Linked>("/api/slack/link", { conversation, channel: ref.channel, ts: ref.ts, permalink: ref.permalink, name: ref.name, text: ref.text });
 export const unlinkSlack = (conversation: string, l: Pick<SlackLinked, "channel" | "ts">) => api<Linked>("/api/slack/unlink", { conversation, channel: l.channel, ts: l.ts });
 
 // Never throws: what can't be asked is the answer's trouble. now: you asked, so Slack is asked

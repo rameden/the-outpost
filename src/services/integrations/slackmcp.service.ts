@@ -42,7 +42,8 @@ export type SlackChannel = { id: string; name: string; kind: "public" | "private
 export type SlackPerson = { id: string; name: string; username?: string; title?: string };
 // replies: how many a thread under it has. also: lines Slack added about it that aren't its text
 // (none seen yet: a file's line would land here).
-export type SlackMessage = { ts: string; user: { id: string; name: string }; text: string; replies?: number; reactions?: { name: string; count: number }[]; also?: string[] };
+// permalink: its address in Slack, which the routes add once the workspace's is known.
+export type SlackMessage = { ts: string; user: { id: string; name: string }; text: string; replies?: number; reactions?: { name: string; count: number }[]; also?: string[]; permalink?: string };
 // A search result: threadTs when it's in a thread (its own ts, when the thread hangs from it).
 export type SlackHit = SlackMessage & { channel: { id: string; name: string }; permalink?: string; threadTs?: string };
 type Named = { id: string; name: string };
@@ -168,10 +169,12 @@ function messagesIn(body: string, starts: (line: string) => Open | null | undefi
   return rows.every((r): r is SlackMessage => !!r) ? { channel: { id: head[2], name: hashless(head[1]) }, rows } : null;
 }
 
+// (An empty channel's answer hasn't been seen. The guess: its "Channel:" line with nothing under
+// it, or one line of Slack's own saying there are none, as a thread with no replies ends.)
 export const parseChannel = (body: string) => messagesIn(body, (line) => {
   const m = MESSAGE_LINE.exec(line);
   return m && { user: { name: m[1].trim(), id: m[2] }, quoted: [], also: [] };
-});
+}, (line) => /^No (?:more )?mess+ages\b/i.test(line));
 
 // replies: how many the thread has in all, which may be more than this page of them.
 export function parseThread(body: string): { channel: Named; rows: SlackMessage[]; replies: number } | null {
@@ -345,10 +348,11 @@ export async function change(tool: string, args: Record<string, unknown>, o: Opt
 }
 // The same, answered from memory when it was asked in the last five minutes. Only rows are kept.
 // (Not once the server is gone from the file, another has its place, or it wants signing in to.)
-async function keeping<R extends object>(what: string, read: () => Promise<Read<R>>): Promise<Read<R>> {
+// now: you asked (a Refresh), so Slack is asked whatever is in memory.
+async function keeping<R extends object>(what: string, read: () => Promise<Read<R>>, now = false): Promise<Read<R>> {
   const server = slackServer(), key = `${server}\n${what}`;
   const had = kept.get(key);
-  if (had && fresh(had.at) && server && !connectorTrouble(server)) return had.value as Read<R>;
+  if (!now && had && fresh(had.at) && server && !connectorTrouble(server)) return had.value as Read<R>;
   const value = await read();
   if ("rows" in value) {
     kept.delete(key); kept.set(key, { at: Date.now(), value });
@@ -367,11 +371,14 @@ export function termsOf(words: string): { keywords: string[]; filters: string[] 
 
 // ---------- The reads ----------
 const CHANNEL_TYPES = "public_channel,private_channel"; // (direct messages are for a setting, later)
+const LIST_TOOL = "slack_list_user_channels";
 
 // The channels you're in, public and private, archived ones left out. prefix: only those whose
 // name starts with it.
-export const myChannels = (o: { prefix?: string; cursor?: string } & Opts = {}) =>
-  keeping(`mine\n${o.prefix ?? ""}\n${o.cursor ?? ""}`, () => ask("slack_list_user_channels", { types: CHANNEL_TYPES, exclude_archived: true, limit: 100, name_prefix: o.prefix, cursor: o.cursor }, o, parseMyChannels));
+// at: when Slack was asked (ms), which may be up to five minutes ago; now: ask it again regardless.
+const stamped = (rows: { rows: SlackChannel[] } | null) => rows && { ...rows, at: Date.now() };
+export const myChannels = (o: { prefix?: string; cursor?: string; now?: boolean } & Opts = {}): Promise<Read<{ rows: SlackChannel[]; at?: number }>> =>
+  keeping(`mine\n${o.prefix ?? ""}\n${o.cursor ?? ""}`, () => ask(LIST_TOOL, { types: CHANNEL_TYPES, exclude_archived: true, limit: 100, name_prefix: o.prefix, cursor: o.cursor }, o, (body) => stamped(parseMyChannels(body))), o.now);
 
 // Channels by name or what they're about, the ones you aren't in too.
 export const findChannels = (words: string, o: { cursor?: string } & Opts = {}): Promise<Read<{ rows: SlackChannel[] }>> => {
@@ -430,11 +437,20 @@ export async function people(ids: string[], o: Opts = {}): Promise<{ rows: Slack
 }
 
 // Whether Slack can be read from here, for the page to say before it offers anything of Slack's.
-export type SlackStatus = { state: "none" | "signin" | "error" | "connected"; server?: string; say?: string };
+// noChannels: connected, but your channels can't be listed, and what to change. Slack's server
+// offers a tool only to a sign-in that has every access the tool needs, and a tool that's new is
+// held until it's accepted on the server's card. The rest (a channel, a thread, a search) still reads.
+export type SlackStatus = { state: "none" | "signin" | "error" | "connected"; server?: string; say?: string; noChannels?: string };
+export const LIST_SCOPES = "channels:read, groups:read, im:read and mpim:read";
 export async function slackStatus(): Promise<SlackStatus> {
   const server = slackServer();
   if (!server) return { state: "none", say: NOT_CONNECTED.say };
   const s = await statusOf(server);
-  if (s?.state === "connected") return { state: "connected", server };
+  if (s?.state === "connected") {
+    const noChannels = s.changes?.some((c) => c.name === LIST_TOOL) ? `The list of your channels (${LIST_TOOL}) is waiting to be accepted: accept it on Slack's card in Settings → Connectors.`
+      : s.tools.some((t) => t.name === LIST_TOOL) ? undefined
+      : `Slack doesn't offer this sign-in the list of your channels (${LIST_TOOL}). It needs ${LIST_SCOPES}: add the ones missing to the Slack app's User Token Scopes and to "oauth": { "scope" } on Slack's entry in camp/mcp.json, then sign in again on its card in Settings → Connectors.`;
+    return { state: "connected", server, ...(noChannels ? { noChannels } : {}) };
+  }
   return s?.state === "signin" ? { state: "signin", server, say: SIGN_IN.say } : { state: "error", server, ...(s?.error ? { say: s.error } : {}) };
 }

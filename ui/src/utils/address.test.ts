@@ -6,7 +6,7 @@ import type { View } from "../feed/conversation.ts";
 test("a page's address leads back to the page", () => {
   const views: View[] = [
     { kind: "home" }, { kind: "all" }, { kind: "new" }, { kind: "new", project: "site" }, { kind: "conversation", id: "t 1/2" },
-    { kind: "project", id: "site" }, { kind: "projects" }, { kind: "tickets" }, { kind: "rate" },
+    { kind: "project", id: "site" }, { kind: "projects" }, { kind: "tickets" }, { kind: "slack" }, { kind: "rate" },
     { kind: "activity" }, { kind: "activity", tab: "jobs" }, { kind: "memory" }, { kind: "memory", tab: "member", member: "scout" },
   ];
   for (const view of views) {

@@ -410,6 +410,42 @@ test("a conversation's walkthrough is of a branch its own work made, and its car
   assert.ok(events.length > 0 && events.every((what) => what === "history"), "the page hears that the conversation's record changed");
 });
 
+test("whose it is: the project of a conversation whose work is in the folder counts, a confidential one before any other", async () => {
+  const { addProject, fileConversation } = await import("../projects/conversations.service.ts");
+  const r2 = repo(), main = { link: r2.link, path: r2.dir };
+  const tree = join(realpathSync.native(mkdtempSync(join(tmpdir(), "walkthrough-whose-"))), "tree");
+  dirs.push(join(tree, ".."));
+  r2.git("worktree", "add", "-q", "-b", "quiet", tree, "main");
+  writeFileSync(join(tree, "greet.ts"), louder("."));
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "Stop"], { cwd: tree });
+  const side = { link: r2.link, path: tree };
+  const turn = (thread: string, expedition: string, more: object = {}) => recordTurn({ thread, expedition, agent: "quartermaster", direct: false, task: "Do it", reply: "Done.", status: "done", ...more });
+  const asked: (string | undefined)[] = [];
+  setStopsRunnerForTests(async (o) => { asked.push(o.project); return answering()(o); });
+  const build = async (at: typeof main, o: { again?: boolean; thread?: string } = {}) => { await builtWalkthrough(at, { again: true, ...o }); return asked.at(-1); };
+  const own = history().projects.find((p) => p.links?.includes(r2.link))!.id;
+
+  // A project that doesn't link the folder, and is confidential. A conversation of it worked in the
+  // worktree: the worktree's code is that project's, and the checkout it was cut from is as it was.
+  const sealed = addProject({ name: "Sealed", settings: { web: "careful" } });
+  fileConversation("sealed-work", sealed.id);
+  turn("sealed-work", "sealed-work-1", { workspaces: { [r2.link]: { link: r2.link, path: tree, branch: "quiet", created: true } } });
+  assert.equal(await build(main), own, "nobody of a confidential project worked in the linked checkout");
+  assert.equal(await build(side), sealed.id);
+  assert.equal(await build(side, { thread: "sealed-work" }), sealed.id);
+
+  // Asked for from a conversation of that project, about a folder it never worked in: it's that project's ask.
+  fileConversation("sealed-talk", sealed.id);
+  turn("sealed-talk", "sealed-talk-1");
+  assert.equal(await build(main, { thread: "sealed-talk" }), sealed.id);
+  assert.equal(await build(main), own);
+
+  // A branch a run of it left in the checkout itself (Turn.leftAt) makes the checkout's code its own too.
+  fileConversation("sealed-left", sealed.id);
+  turn("sealed-left", "sealed-left-1", { leftAt: [{ link: r2.link, path: r2.dir, branch: "feature", tip: r2.git("rev-parse", "HEAD") }] });
+  assert.equal(await build(main), sealed.id);
+});
+
 test("the terminal's words: the stops in order, what's true of them first, and that a model wrote them last", async () => {
   const r2 = repo(), here = { link: r2.link, path: r2.dir };
   setStopsRunnerForTests(answering((told) => oneStop(handlesIn(told), { words: "greet() now calls shout()." })));

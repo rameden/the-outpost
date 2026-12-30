@@ -170,7 +170,7 @@ const CLI: Handlers<"cli"> = {
       const at = await placeOfConversation(thread, arg.trim().replace(/^links\//, "").replace(/\/$/, "") || undefined);
       const now = await walkStatus(at);
       if (now.state !== "done" && now.state !== "unchecked" || now.behind) console.log(`🧭 Reading ${now.branch} and writing its stops…`);
-      console.log(`\n🧭 ${walkText(await builtWalkthrough(at))}`);
+      console.log(`\n🧭 ${walkText(await builtWalkthrough(at, { thread }))}`);
     } catch (e: any) { console.log(e.message); }
   },
   // /adhd [on | off]: ADHD-style replies (config/replystyle.ts); on its own it switches them over.

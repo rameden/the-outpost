@@ -162,6 +162,13 @@ test("settings opens the section named, or the last one when it isn't one", () =
   expect(nav.openSettings).toHaveBeenLastCalledWith(undefined);
 });
 
+test("slack opens the Slack view, over whatever Settings had open", () => {
+  const { command, nav } = setup();
+  command("slack");
+  expect(nav.setView).toHaveBeenLastCalledWith({ kind: "slack" });
+  expect(nav.setSettings).toHaveBeenCalledWith(null);
+});
+
 test("memory opens a member's tab when one is named; tickets and wiki leave Settings", () => {
   const { command, nav } = setup();
   command("memory", " scout ");

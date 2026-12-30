@@ -130,6 +130,7 @@ export function useCommands({ store, composer, refresh, nav, panels, conversatio
     connectors: () => openSettings("connectors"),
     folders: () => openSettings("folders"),
     tickets: () => { setSettings(null); setView({ kind: "tickets" }); },
+    slack: () => { setSettings(null); setView({ kind: "slack" }); },
     memory: (arg) => { setSettings(null); setView(arg.trim() ? { kind: "memory", tab: "member", member: arg.trim() } : { kind: "memory" }); },
     wiki: () => { setSettings(null); setView({ kind: "memory", tab: "wiki" }); },
     constellation: () => openMap(),

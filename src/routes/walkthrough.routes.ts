@@ -32,7 +32,7 @@ export const walkthroughRoutes: Route[] = [
     if (!(body.link && body.path) && !body.thread) throw refuse(400, "Name a folder (link and path) or a conversation (thread).");
     const where = body.link && body.path ? { link: body.link, path: body.path } : await placeOfConversation(body.thread!, body.link);
     if (body.action === "stop") return send(res, 200, { ok: await stopWalkthrough(where) });
-    const status = await buildWalkthrough(where, { again: body.again });
+    const status = await buildWalkthrough(where, { again: body.again, thread: body.thread || undefined });
     const walk = body.thread ? keepWalk(body.thread, where, status.branch, body.after) : undefined;
     return send(res, 200, { ok: true, ...status, ...(walk ? { walk } : {}) });
   }, { fails: 503 }),

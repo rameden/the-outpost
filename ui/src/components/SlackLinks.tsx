@@ -1,6 +1,6 @@
 // The Slack threads linked to a conversation, in its heading: a chip for each ("#channel · its
 // first line"), or one chip with a list when there are more than three. A chip's menu opens the
-// thread (read afresh, in the Slack panel's own view), opens it in Slack when its address is
+// thread (read afresh, as the Slack view draws one: slack/rows.tsx), opens it in Slack when its address is
 // known, brings its new replies into your next message, posts a reply to it as you (the dialog is
 // SlackPost.tsx, opened by whoever draws these), asks Slack for new replies now, and unlinks it.
 //
@@ -21,7 +21,7 @@ import { slackLinked, slackNews, unlinkSlack, type SlackNews } from "../services
 import type { Conversation, SlackLinked, SlackRef } from "../types/camp.ts";
 import { Layer } from "./Dialog.tsx";
 import { complain } from "./StatusLine.tsx";
-import { SlackThread } from "./SlackPicker.tsx";
+import { SlackThread } from "../slack/rows.tsx";
 
 export const FOLD_OVER = 3, CHECK_MOST = 5;
 const keyOf = (l: SlackLinked) => `${l.channel} ${l.ts} ${l.readTo ?? ""}`;

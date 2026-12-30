@@ -82,6 +82,17 @@ test("a channel's messages: what somebody typed can't pass for another message, 
   assert.equal(S.parseChannel(F.UNKNOWN_LAYOUT), null);
 });
 
+test("a channel nobody has written in (a guess at Slack's answer): its name and no rows, whether it says so in a line or not", () => {
+  assert.deepEqual(S.parseChannel(body(F.channelSaid("quiet-cove", "C0AQU1ETC0V", [])).body), { channel: { id: "C0AQU1ETC0V", name: "quiet-cove" }, rows: [] });
+  assert.deepEqual(S.parseChannel("Channel: #quiet-cove (C0AQU1ETC0V)\n\nNo messages found\n"), { channel: { id: "C0AQU1ETC0V", name: "quiet-cove" }, rows: [] });
+  assert.equal(S.parseChannel("Channel: #quiet-cove (C0AQU1ETC0V)\n\nSomething else entirely\n"), null);
+  // The stand-in's made-up pages are in the captured layout: read the same way.
+  const older = S.parseChannel(body(F.channelSaid("harbour", "C01HARB0UR", F.HARBOUR_OLDER)).body)!;
+  assert.deepEqual(older.rows.map((m) => [m.user.name, m.reactions?.[0]?.name]), [["Oren Oaks", "hammer"], ["Ada Finch", undefined], ["Milo Trent", undefined]]);
+  assert.equal(older.rows[1].text, "Winter timetable starts Monday:\n\n\u2022 first boat 07:10\n\u2022 last boat 18:40");
+  assert.deepEqual(S.parseMyChannels(body(F.MY_CHANNELS_MORE).body)!.rows.map((c) => c.name), ["ferry-office", "quiet-cove", "slipway"]);
+});
+
 test("a thread: the message it hangs from, then its replies oldest first, and how many it has in all", () => {
   const got = S.parseThread(body(F.THREAD_DETAILED).body)!;
   assert.deepEqual(got.channel, { id: "C01HARB0UR", name: "harbour" });

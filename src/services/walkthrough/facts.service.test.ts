@@ -287,6 +287,23 @@ test("a commit git doesn't know is said, and an option is never taken for one", 
   assert.deepEqual([f.files, f.pieces, f.uses, f.hubs, f.repeats], [0, [], [], [], []]);
 });
 
+test("a file with a secret's name is counted and none of its lines are read: changed, new, deleted, or moved to another name", async () => {
+  const dir = repo({
+    ".env": lines("TOKEN=old-value-1", "PORT=1"), "config/prod.env": lines("KEY=moved-value-2", "A=1", "B=2", "C=3"), "id_rsa": lines("gone-value-3"),
+    ".env.example": lines("TOKEN="), "notes.md": lines("one"),
+  }, {
+    ".env": lines("TOKEN=new-value-4", "PORT=1"), "config/prod.env": null, "config/settings.txt": lines("KEY=moved-value-2", "A=1", "B=2", "C=3", "D=later-value-5"), "id_rsa": null,
+    ".aws/credentials": lines("[default]", "aws_secret_access_key = fresh-value-6"), ".env.example": lines("TOKEN=", "PORT="), "notes.md": lines("one", "two"),
+  });
+  const f = await changeFacts(dir, "HEAD^", "HEAD");
+  assert.doesNotMatch(JSON.stringify(f), /-value-\d/);
+  const held = Object.fromEntries(f.pieces.filter((p) => p.held).map((p) => [p.id, `${p.state} ${p.kind} +${p.added} -${p.removed} ${p.edits.length}`]));
+  assert.deepEqual(held, { ".env": "changed file +1 -1 0", ".aws/credentials": "new file +2 -0 0", "config/settings.txt": "changed file +1 -0 0", "id_rsa": "removed file +0 -1 0" });
+  // What an env file is copied from, and everything else, is read as before.
+  assert.deepEqual([piece(f, ".env.example").edits.map((e) => e.added), piece(f, "notes.md").edits.map((e) => e.added)], [[["PORT="]], [["two"]]]);
+  assert.equal(f.files, 6);
+});
+
 // ---------- With a language server ----------
 
 const SERVED_BASE: Files = {

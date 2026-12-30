@@ -14,7 +14,7 @@ import { cardsOf, heldFrom, joinNewest, joinOlder, olderOf, pageOf, PAST_RUNS, s
 // blank page for a new conversation (optionally filed under a project), one conversation, one
 // project's page, or all your projects.
 export type View = { kind: "home" } | { kind: "all" } | { kind: "new"; project?: string } | { kind: "conversation"; id: string }
-  | { kind: "project"; id: string } | { kind: "projects" } | { kind: "tickets" } | { kind: "rate" } // rate: every run still to rate, one under another (RatePage.tsx)
+  | { kind: "project"; id: string } | { kind: "projects" } | { kind: "tickets" } | { kind: "slack" } | { kind: "rate" } // rate: every run still to rate, one under another (RatePage.tsx)
   | { kind: "memory"; tab?: MemoryTab; member?: string; page?: string } // Memory: one place's memory (a crew member's, yours, a project's), the map, or the wiki; a wiki page being read
   | { kind: "activity"; tab?: ActivityTab }; // Activity: usage, stats, scheduled jobs, inbox
 // A page's key, for what the message box keeps for it (the draft, what's attached).
@@ -46,7 +46,7 @@ export function parseView(saved: string | null): View {
     if (v?.kind === "new") return { kind: "new" };
     if (v?.kind === "home") return { kind: "home" };
     if (v?.kind === "projects") return { kind: "projects" };
-    if (v?.kind === "rate") return { kind: "rate" };
+    if (v?.kind === "rate" || v?.kind === "slack") return { kind: v.kind };
     // "releases": the Release notes page, which is the star chart's drawer now (hub/ReleaseNotes.tsx); it lands on Today.
     if (v?.kind === "tickets" || (v?.kind as string) === "jira") return { kind: "tickets" }; // "jira": the page before it held the Outpost's own tickets too
     if ((v?.kind as string) === "wiki" || v?.kind === "memory") { // "wiki": the page before Memory held the wiki alone
