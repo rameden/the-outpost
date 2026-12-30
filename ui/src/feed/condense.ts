@@ -31,10 +31,13 @@ export function condense(nodes: FeedNode[]): Shown[] {
 
 // What a tool call was, by its name: the camp's own tools, Claude Code's, and MCP ones (mcp__x__y).
 type Sort = "read" | "search" | "list" | "edit" | "command" | "web" | "other";
+// An edit is named by a whole word of the tool's name (write_file, wiki_write, apply_patch, editJiraIssue, MultiEdit), never by letters inside a longer word: "dispatch" holds "patch", and a handoff to a crew member is no edit.
+const wordsOf = (tool: string) => tool.replace(/^mcp__[^_]+__/i, "").replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z]+/g, "_");
+const EDIT = /(^|_)(write|edit|patch|create_file|multiedit|notebookedit)(_|$)/;
 export function sortOf(tool: string): Sort {
   const t = tool.toLowerCase().replace(/^mcp__[^_]+__/, "");
   if (/^(bash|shell|run|exec|terminal)/.test(t)) return "command";
-  if (/(write|edit|patch|create_file|multiedit|notebookedit)/.test(t)) return "edit";
+  if (EDIT.test(wordsOf(tool))) return "edit";
   if (/^(web_search|web_fetch|webfetch|websearch|fetch|browse|navigate)/.test(t)) return "web";
   if (/(grep|search|find|recall)/.test(t)) return "search";
   if (/(list_dir|ls|glob|tree)/.test(t)) return "list";
