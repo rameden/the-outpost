@@ -5,7 +5,11 @@
 
 .lg-meta { font: 12px/1.5 var(--mono); color: var(--faint); }
 /* Where a row's quest works (Nodes.tsx): the catalog's Tag, beside the row's own tags. Its branch reads as code, without code's box. */
-.pc-qrow__what > .pc-tag { margin-left: 8px; vertical-align: baseline; }
+.pc-qrow__what > .pc-tag { vertical-align: baseline; }
+/* A row's chips wrap with its words. The gap is after each, so one that starts a line starts where the words do,
+   and a little above and below, since a chip is as tall as a line and two lines of them would touch. */
+.lg-what:not(:last-child) { margin-right: 8px; }
+.pc-qrow__what > :is(.pc-tag, .pc-qrow__tag) { margin: 3px 8px 3px 0; }
 .pc-qrow__what > .pc-tag code { font: 600 11px/1 var(--mono); color: inherit; background: none; padding: 0; border: 0; }
 
 /* What stays under a row whether it's open or not (the page a stretch is on), and what a closed

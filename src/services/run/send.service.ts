@@ -33,6 +33,7 @@ import { oneTicket } from "../integrations/trackers.service.js";
 import { writeBackTo } from "../integrations/writeback.service.js";
 import { campHooksFor } from "./hooks.service.js";
 import { markStepSent, stepSent, stepToSend, type NextStep } from "./nextstep.service.js";
+import { turnsWithChecks } from "../projects/checkrows.service.js";
 import { pickPanel, readSeats, type Panel } from "./panel.service.js";
 import { fields, isTrue, optionalText, sent, strings, text as textOf, type Body } from "../../utils/body.js";
 import type { WorkspaceChoice } from "../projects/repos.service.js";
@@ -144,7 +145,7 @@ async function send(body: Sent, auto?: number, panelBrief?: string): Promise<Ans
   let handed: NextStep | undefined;
   if (body.next !== undefined) {
     const id = body.next;
-    const check = stepToSend(allTurns(), id, (s) => stepSent(s) || queuedWork().some((q) => q.request?.step?.id === s || q.request?.handed === s));
+    const check = stepToSend(turnsWithChecks(id), id, (s) => stepSent(s) || queuedWork().some((q) => q.request?.step?.id === s || q.request?.handed === s));
     if (!check.ok) return answer(check.status, { error: check.error });
     const from = turnOf(check.expedition);
     if (from && threadGoing(from.thread)) return answer(409, { error: "Something else is going in this conversation, so this wasn't sent. Reply instead, or send it once that's done." });

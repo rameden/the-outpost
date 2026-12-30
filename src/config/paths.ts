@@ -72,7 +72,7 @@ export const CAMP_FILES = [
   // jobs and triggers
   "jobs.json", "jobs.lock", "job-scripts.json", "job-problems.json", "job-waits.json", "triggers.json", "scheduler.lock", "watch-slot.json", "inbox.md", "inbox.lock", "inbox-seen.json", "watch.log", "watch.log.1",
   // projects and pull requests
-  "links.json", "pulls.json", "prwatch.json", "team-pulls.json", "pr-study.json",
+  "links.json", "pulls.json", "prwatch.json", "checkwatch.json", "team-pulls.json", "pr-study.json",
   // connectors
   "mcp.json", "mcp-auth.json", "mcp-pins.json", "page-writes.jsonl", "gateway.json", "gateway-runs.json", "jira.json", "jira-moments.json", "linear.json", "slack.json", "gcal.json", "figma.json", "voice.json", "listen.json",
   // Velocity: whether it's on, and how it's set (velocity.store.ts)

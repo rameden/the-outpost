@@ -1,0 +1,6 @@
+/* A pull request's checks being watched, and how they came out, under the run (feed/Checks.tsx). */
+.check-rows { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); font-size: 13px; }
+.check-line { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.check-line small { display: block; color: var(--faint); font-size: 12px; }
+.check-row[data-state="failed"] .check-line > span { color: var(--bad); }
