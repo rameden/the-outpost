@@ -43,8 +43,9 @@ export type Link = { name: string; path: string; access: LinkAccess; added: stri
 // whether those may run where there's no sandbox; without it the default holds (lspDecide).
 // lspFound: the servers found, and whether they're on here by default (state only).
 // caughtUp: the folder's last catch-up with its remote (jobs/nightcatchup.service.ts), absent when it has
-// had none as it's linked now (state only).
-export type LinkLastCaughtUp = { at: string; by: "night" | "you"; ok: boolean; branch: string; moved: number; left: boolean; said: string[] };
+// had none as it's linked now (state only). uncompared: why the branch it was on was compared with nothing
+// (linkcatchup.service.ts), absent when it was compared, and in a record kept before this was.
+export type LinkLastCaughtUp = { at: string; by: "night" | "you"; ok: boolean; branch: string; moved: number; left: boolean; said: string[]; uncompared?: "remote" | "detached" | "upstream" };
 export type LinkLsp = { on: boolean; withoutSandbox?: boolean };
 export type LspFound = { onByDefault: boolean; typescript: string | null; python: string | null; go: string | null; rust: string | null; sandbox: boolean };
 

@@ -6,7 +6,9 @@
 //
 // How it stands is what its last catch-up came to (the link's caughtUp, in the page's state), not a
 // look at the remote: how far behind it is now isn't known until it's fetched. So a result more than
-// a day and a half old is shown by its date, not as "Up to date". Every folder each night, or all of
+// a day and a half old is shown by its date, not as "Up to date". Nor is it "Up to date" when the branch
+// it was on then was compared with nothing (no remote, no branch, a branch that follows none), or when
+// the folder is on another branch now: the tile says that instead. Every folder each night, or all of
 // them now, is Settings → Automatic work.
 
 import { useState } from "react";
@@ -81,6 +83,9 @@ function LinkFolder({ S, refresh }: { S: CampState; refresh: () => void }) {
 // hasn't answered about it yet; why: git was asked and gave no answer about this one, and this is its
 // reason; catching: it's being caught up now.
 const FRESH = 36 * 3_600_000; // a nightly catch-up's result still stands the next day
+const UNCOMPARED = { remote: "No remote", detached: "On no branch", upstream: "Follows no branch" } as const;
+// The branch a catch-up found the folder on, "" for none, isn't the one it's on now.
+const switched = (c: NonNullable<Link["caughtUp"]>, repo: RepoInfo) => c.branch !== (repo.branch === "(detached)" ? "" : repo.branch);
 type Standing = Pick<ProviderTileItem, "status" | "ok" | "tone">;
 export function standing(l: Link, repo: RepoInfo | undefined, o: { unread?: boolean; why?: string; catching?: boolean; now?: number } = {}): Standing {
   if (o.catching) return { status: "Catching up…", tone: "live" };
@@ -90,6 +95,8 @@ export function standing(l: Link, repo: RepoInfo | undefined, o: { unread?: bool
   if (!c) return { status: "Not caught up yet" };
   if (!c.ok) return { status: "Couldn't catch up", tone: "bad" };
   if (c.left) return { status: "Left as it is", tone: "live" };
+  if (switched(c, repo)) return { status: "Branch switched" };
+  if (c.uncompared && !c.moved) return { status: UNCOMPARED[c.uncompared] };
   if ((o.now ?? Date.now()) - Date.parse(c.at) > FRESH) return { status: `Caught up ${shortDate(c.at)}` };
   return { status: c.moved ? `Moved ${c.moved} ${plural(c.moved, "commit")}` : "Up to date", ok: true };
 }
@@ -106,7 +113,7 @@ function Folder({ l, repo, unread, why, catching, onCatchUp, onAttach, onUnlink,
       {repo ? <>
         <p className="pc-setnote"><Icon name="branch" /> {repo.branch ? <>On <b>{repo.branch}</b></> : "On no branch (a commit checked out by itself)"}</p>
         {!c ? <SettingsNote>Not caught up with its remote from here yet.</SettingsNote>
-          : c.ok ? <SettingsNote>Last caught up {when(c.at)}{c.by === "night" ? ", by the clock" : ""}: {c.said.join(" ")}</SettingsNote>
+          : c.ok ? <SettingsNote>Last caught up {when(c.at)}{c.by === "night" ? ", by the clock" : ""}{switched(c, repo) ? `, when it was on ${c.branch || "no branch"}` : ""}: {c.said.join(" ")}</SettingsNote>
           : <Banner tone="bad" live={false} title={`Couldn't catch up ${when(c.at)}${c.by === "night" ? ", by the clock" : ""}.`}>{c.said.join(" ")}</Banner>}
       </> : unread && why ? <Banner tone="bad" live={false} title="Git gave no answer about this folder, so whether it's a repository isn't known. It's asked again by itself.">{why}</Banner>
         : <SettingsNote>{unread ? "Git hasn't said yet whether this is a repository." : "Not a git repository of its own, so there's nothing to catch up."}</SettingsNote>}

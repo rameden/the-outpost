@@ -204,6 +204,34 @@ test("a tile says how the folder stands: by its last catch-up, and by its date o
   expect(standing(l(caughtUp()), repo(), { now, catching: true })).toEqual({ status: "Catching up…", tone: "live" });
 });
 
+test("a tile says Up to date only of a branch that was compared with its remote, and that the folder is still on", () => {
+  const now = Date.parse("2026-12-29T09:00:00"), l = (c?: Link["caughtUp"]) => ({ name: "site", path: "/Users/me/site", access: "write", added: "", caughtUp: c }) as Link;
+  // Nothing to compare with: it says which, in a plain pill, however old the catch-up is.
+  expect(standing(l(caughtUp({ uncompared: "remote", said: ["It has no remote, so there's nothing to catch it up from."] })), repo(), { now })).toEqual({ status: "No remote" });
+  expect(standing(l(caughtUp({ uncompared: "remote", at: "2026-12-08T03:30:00" })), repo(), { now })).toEqual({ status: "No remote" });
+  expect(standing(l(caughtUp({ uncompared: "upstream", branch: "pricing-page" })), repo("site", "pricing-page"), { now })).toEqual({ status: "Follows no branch" });
+  expect(standing(l(caughtUp({ uncompared: "detached", branch: "" })), repo("site", "(detached)"), { now })).toEqual({ status: "On no branch" });
+  // Main moved forward meanwhile is still said.
+  expect(standing(l(caughtUp({ uncompared: "upstream", branch: "pricing-page", moved: 2 })), repo("site", "pricing-page"), { now })).toEqual({ status: "Moved 2 commits", ok: true });
+  // On another branch since: what the catch-up came to was about the one it was on.
+  expect(standing(l(caughtUp()), repo("site", "pricing-page"), { now })).toEqual({ status: "Branch switched" });
+  expect(standing(l(caughtUp({ moved: 3 })), repo("site", "pricing-page"), { now })).toEqual({ status: "Branch switched" });
+  expect(standing(l(caughtUp({ branch: "" })), repo("site", "main"), { now })).toEqual({ status: "Branch switched" });
+  expect(standing(l(caughtUp({ ok: false })), repo("site", "pricing-page"), { now })).toEqual({ status: "Couldn't catch up", tone: "bad" });
+  expect(standing(l(caughtUp({ left: true })), repo("site", "pricing-page"), { now })).toEqual({ status: "Left as it is", tone: "live" });
+  // A record kept before the catch-up said what it compared reads as it did.
+  expect(standing(l(caughtUp()), repo(), { now })).toEqual({ status: "Up to date", ok: true });
+});
+
+test("the panel of a folder that has switched branches says which one its last catch-up was on", async () => {
+  repos = [repo("site", "pricing-page")];
+  const S = withLinks({ links: [{ name: "site", path: "/Users/me/site", access: "write", files: 12, caughtUp: caughtUp() }] } as Partial<CampState>);
+  render(<FoldersPage S={S} refresh={() => {}} onAttachLink={() => {}} />);
+  await waitFor(() => expect(says("site")).toBe("Branch switched"));
+  openSite();
+  expect(screen.getByText(/Last caught up 12\/29\/2026.*, by the clock, when it was on main: main is up to date with origin\/main\./)).toBeTruthy();
+});
+
 test("a repository is caught up from its own panel, by itself; a folder that isn't one has no such button", async () => {
   repos = [repo("site", "pricing-page")];
   const refresh = vi.fn();

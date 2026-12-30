@@ -30,7 +30,7 @@ pushed();
 git(repo, "clone", "-q", origin, ".");
 mine(repo);
 
-const { addLink } = await import("./links.service.ts");
+const { addLink, removeLink } = await import("./links.service.ts");
 const { catchUpLinks, catchUpLine, fetchFailed } = await import("./linkcatchup.service.ts");
 const repos = await import("./repos.service.ts");
 const { withExpedition } = await import("../run/context.service.ts");
@@ -54,6 +54,7 @@ test("on its branch and behind: the folder's files move forward, and a second lo
   const again = await one();
   assert.deepEqual({ ok: again.ok, moved: again.moved, files: again.files }, { ok: true, moved: 0, files: false });
   assert.match(again.said.join("\n"), /main is up to date with origin\/main\./);
+  assert.equal(again.uncompared, undefined, "it was compared with the branch it follows");
 });
 
 test("every linked folder is looked at, and one that's no repository is passed over", async () => {
@@ -75,6 +76,7 @@ test("on a branch of its own: main's ref moves and the folder's files don't; a p
   const r = await one();
   assert.deepEqual({ ok: r.ok, branch: r.branch, moved: r.moved, files: r.files }, { ok: true, branch: "feature", moved: 1, files: false });
   assert.match(r.said.join("\n"), /feature follows no branch on a remote/);
+  assert.equal(r.uncompared, "upstream", "the branch it's on was compared with nothing");
   assert.match(r.said.join("\n"), /Moved main forward 1 commit, to origin\/main\./);
   assert.equal(head(repo), was, "the folder is where it was");
   assert.equal(head(repo, "main"), head(away, "main"));
@@ -85,7 +87,7 @@ test("on a branch of its own: main's ref moves and the folder's files don't; a p
   git(away, "switch", "-q", "feature");
   pushed("feature", "mine.txt");
   const pulled = await one();
-  assert.deepEqual({ moved: pulled.moved, files: pulled.files }, { moved: 1, files: true });
+  assert.deepEqual({ moved: pulled.moved, files: pulled.files, uncompared: pulled.uncompared }, { moved: 1, files: true, uncompared: undefined });
   assert.equal(head(repo), head(away, "feature"));
   git(repo, "switch", "-q", "main");
 });
@@ -155,6 +157,32 @@ test("main checked out in a worktree whose folder isn't there (a disk that's awa
   assert.equal(head(repo, "main"), head(away, "main"));
   git(repo, "switch", "-q", "main");
   git(repo, "branch", "-q", "-D", "side");
+});
+
+test("nothing to compare with says which: on no branch, or with no remote at all", async () => {
+  git(repo, "switch", "-q", "--detach");
+  const loose = await one();
+  assert.deepEqual({ ok: loose.ok, branch: loose.branch, uncompared: loose.uncompared }, { ok: true, branch: "", uncompared: "detached" });
+  assert.match(loose.said.join("\n"), /It's on no branch/);
+  git(repo, "switch", "-q", "main");
+
+  git(repo, "remote", "rename", "origin", "elsewhere");
+  git(repo, "branch", "--unset-upstream");
+  const unfollowed = await one();
+  assert.deepEqual({ ok: unfollowed.ok, moved: unfollowed.moved, uncompared: unfollowed.uncompared }, { ok: true, moved: 0, uncompared: "upstream" });
+  assert.match(unfollowed.said.join("\n"), /It has no remote called origin, and main follows no branch on another/);
+  git(repo, "remote", "rename", "elsewhere", "origin");
+  git(repo, "branch", "-q", "--set-upstream-to=origin/main");
+
+  const alone = temp("alone");
+  git(alone, "init", "-q", "-b", "main");
+  mine(alone);
+  git(alone, "commit", "-q", "--allow-empty", "-m", "start");
+  const none = addLink(alone, "write");
+  const r = (await catchUpLinks(none.name))[0];
+  assert.deepEqual({ ok: r.ok, moved: r.moved, uncompared: r.uncompared }, { ok: true, moved: 0, uncompared: "remote" });
+  assert.match(r.said.join("\n"), /It has no remote, so there's nothing to catch it up from\./);
+  removeLink(none.name);
 });
 
 test("a remote that can't be reached: said, and nothing is taken to be up to date", async () => {

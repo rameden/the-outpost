@@ -44,7 +44,11 @@ import { askGit, fail, git, missingWorktrees, worktreesOf } from "./repos.servic
 //   left    a branch that is behind its remote was left where it was (edits not committed, commits of
 //           its own, a run working there, checked out in a worktree): absent when none was
 //   said    what happened and what was left, a line each
-export type LinkCaughtUp = { link: string; ok: boolean; branch: string; moved: number; files: boolean; left?: boolean; said: string[] };
+//   uncompared  why the branch the folder is on was compared with nothing, so "up to date" can't be said of
+//           it: "remote" for a folder with no remote, "detached" for one on no branch, "upstream" for a
+//           branch that follows none on a remote; absent when it was compared (main is still moved forward where it can be, whichever)
+export type Uncompared = "remote" | "detached" | "upstream";
+export type LinkCaughtUp = { link: string; ok: boolean; branch: string; moved: number; files: boolean; left?: boolean; said: string[]; uncompared?: Uncompared };
 
 const commits = (n: number) => plural(n, "commit");
 
@@ -145,6 +149,7 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
     const follows = out.branch ? await askGit(dir, ["config", "--get", `branch.${out.branch}.remote`]) : "";
     const from = [...new Set([...(remotes.includes("origin") ? ["origin"] : []), ...(follows && follows !== "." && remotes.includes(follows) ? [follows] : [])])];
     if (!from.length) {
+      out.uncompared = remotes.length ? "upstream" : "remote";
       say(remotes.length ? `It has no remote called origin, and ${out.branch || "what it's on"} follows no branch on another, so there's nothing to catch it up from.` : "It has no remote, so there's nothing to catch it up from.");
       return out;
     }
@@ -152,11 +157,11 @@ async function catchUpLink(link: Link): Promise<LinkCaughtUp | null> {
       try { await fetchFrom(dir, remote); }
       catch (e) { out.ok = false; say(fetchFailed(remote, fail(e).message, (e as { as?: string | null }).as)); return out; }
     }
-    if (!out.branch) say("It's on no branch (a commit checked out by itself), so its files were left as they are.");
+    if (!out.branch) { out.uncompared = "detached"; say("It's on no branch (a commit checked out by itself), so its files were left as they are."); }
     else {
       const upstream = await upstreamOf(dir, out.branch);
       if (upstream) await forward(out.branch, upstream, dir);
-      else say(`${out.branch} follows no branch on a remote (it was never pushed, or its branch there is gone), so there's nothing to pull into it.`);
+      else { out.uncompared = "upstream"; say(`${out.branch} follows no branch on a remote (it was never pushed, or its branch there is gone), so there's nothing to pull into it.`); }
     }
     const main = from.includes("origin") ? await defaultBranch(dir) : "";
     if (main && main !== out.branch && await askGit(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${main}`])) {
