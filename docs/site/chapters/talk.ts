@@ -20,7 +20,6 @@ export const talk: Chapter = {
       bullets: [
         "Your voice goes to the speech service you choose, or to a model on this machine and nowhere else",
         "The outpost keeps no recording",
-        "[[Esc]] while it listens throws the take away",
       ],
       more: { text: "Dictation, in full", to: "how-it-works.md#the-page" },
     },
@@ -32,7 +31,6 @@ export const talk: Chapter = {
       bullets: [
         "Off until you switch it on, in Settings",
         "A send or an answer is read back for your yes first",
-        "It hears you through the same speech service as dictation",
       ],
       more: { text: "Velocity, in full", to: "how-it-works.md#the-page" },
     },
@@ -44,7 +42,6 @@ export const talk: Chapter = {
       bullets: [
         "One player in the top bar pauses, skips and changes speed",
         "The text goes to ElevenLabs to be read, under your own key",
-        "Each piece is kept, so hearing it again costs nothing",
       ],
       more: { text: "Read aloud, in full", to: "how-it-works.md#the-page" },
     },

@@ -31,7 +31,7 @@ const FILMS: { key: string; file: string; note: string; tab?: string; length?: s
   },
   {
     key: "whole", section: "films", file: "whole-sky.html", tab: "The whole sky", length: "1:26",
-    note: "All of Outpost in one loop. It opens on the star chart, where each outpost keeps its own <span data-word='crew'>crew</span>, memory and keys. Then a request comes in and goes round the <span data-word='crew'>crew</span> as comets, the <span data-crew='5'>Test Pilot</span> flies in for the hardest part, the work becomes a trail you approve from your phone, what was learned settles as stars, and the night shift drafts while the outpost is idle.",
+    note: "All of Outpost in one loop. It opens on the star chart, where each outpost keeps its own <span data-word='crew'>crew</span>, memory and keys. Then a request comes in and goes round the <span data-word='crew'>crew</span> as comets, the <span data-crew='5'>Test Pilot</span> comes in for the hardest part, the work becomes a trail you approve from your phone, what was learned settles as stars, and the night shift drafts while the outpost is idle.",
   },
   {
     key: "ticket", section: "films", file: "one-ticket.html", tab: "One ticket", length: "0:54",
@@ -92,7 +92,7 @@ const OWN = ["tone", "sw"];
 // in (Scout, SCOUT), so ids like 'scout' and 'c-scout' stay as they are.
 const NAME_ROLES: [string, string[]][] = [
   ["qm", ["Quartermaster", "Commander"]], ["scout", ["Scout", "Navigator"]], ["scribe", ["Scribe", "Comms Officer"]],
-  ["art", ["Artificer", "Engineer"]], ["warden", ["Warden", "Security Chief"]], ["pilot", ["Test Pilot"]],
+  ["art", ["Artificer", "Engineer"]], ["warden", ["Warden", "Security Chief"]], ["pilot", ["Test Pilot", "Wizard"]],
   ["surveyor", ["Surveyor", "Chief Engineer"]],
 ];
 // The seventh crew member, the Surveyor, is in two of the films and not yet in the tour's pack picker, which

@@ -12,11 +12,10 @@ export const missionControl: Chapter = {
       title: "The conversation and its plan",
       picture: { shot: "conversation", alt: "A finished conversation in a demo outpost. Its plan is drawn as a trail of three waypoints, each one done, with the same three steps listed under it. The sidebar lists the conversation." },
       what: "Conversations are filed under projects, and each keeps its plan: who took each step and how it stands, filled in as the {crew} works.",
-      why: "You ask, watch and answer in one place, so a run is never somewhere else.",
+      why: "You ask, watch and answer in one place.",
       bullets: [
         "While a run works, queue your next message or steer the run with it",
         "Stop a run, and resume it later",
-        "Edit an earlier message and it's sent in a copy; the original stays",
       ],
       more: { text: "The page, in full", to: "how-it-works.md#the-page" },
     },
@@ -25,10 +24,7 @@ export const missionControl: Chapter = {
       picture: { shot: "workbench", alt: "The doc from the run open in the file viewer over a demo outpost, a comparison table in it. Behind the viewer a terminal is open along the bottom of the window." },
       what: "The work sits beside the talk: a file the {crew} wrote opens in a viewer, a terminal runs along the bottom, and a real browser opens when a page needs checking.",
       why: "Look at what was made, and try it, without leaving the conversation.",
-      bullets: [
-        "While the {crew} is on a page, the step shows a small live picture, and you can take over",
-        "Record a bug once in the browser and it's kept as a report, step by step",
-      ],
+      bullets: ["While the {crew} is on a page, the step shows a small live picture, and you can take over"],
       more: { text: "The browser, in full", to: "how-it-works.md#the-browser" },
     },
     {

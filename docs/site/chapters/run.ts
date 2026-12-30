@@ -4,6 +4,7 @@
 // (scripts/site-shots.ts); each line is held to what the run loop does
 // (src/services/run/quartermaster.service.ts, nextstep.service.ts).
 import type { Chapter } from "../shape.ts";
+import { WHOLE_SKY } from "../films.ts";
 
 export const run: Chapter = {
   id: "run",
@@ -42,11 +43,7 @@ export const run: Chapter = {
     more: { text: "How a run works, in full", to: "how-it-works.md#under-the-hood" },
   },
   film: {
-    file: "whole-sky.html",
-    title: "The whole sky",
-    length: "1:26",
-    still: { shot: "whole-sky" },
-    said: "An animated film of Outpost, a minute and a half long. It opens on the star chart: three outposts as planets round a sun, each with its own {crew}, memory and keys. One is picked. Its planner is a sun on topographic ground, and the {crew} are planets on contour-line orbits round it. A request falls into the sun as a star and becomes a plan. Each piece of work leaves as a comet for its planet, and a pilot flies in for the hardest part. The steps join into a trail, and you approve the push from your phone. What was learned rises and settles as stars, and the night shift drafts while the outpost sleeps.",
-    line: "The same loop on film, once round an outpost: from the star chart, through the {crew}'s work, into memory and out the other side of the night. In it, whoever takes the hardest part goes by an older name.",
+    ...WHOLE_SKY,
+    line: "The same loop on film, once round an outpost.",
   },
 };

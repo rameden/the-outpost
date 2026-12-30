@@ -1,0 +1,16 @@
+/* What only the Films page has: its opening, and the films in groups, one under another, each as
+   wide as the page lets a 16:9 stage be read. A film itself (its still, Play and frame) is
+   reel.css, which the build adds after this (scripts/site-build.ts). */
+
+.films-head { padding: 56px 0 8px; }
+.films-head h1 { font-size: clamp(36px, 5vw, 54px); margin: 12px 0 14px; }
+.films { padding-top: 56px; max-width: 960px; }
+.films > h2 { font-size: 30px; border-bottom: 1px solid var(--border-strong); padding-bottom: 12px; }
+.films > .lede { font-size: 17.5px; margin: 16px 0 0; }
+.films .reel { margin-top: 32px; scroll-margin-top: 84px; }
+.films .reel figcaption { font-size: 15.5px; max-width: 70ch; }
+
+@media (max-width: 560px) {
+  .films { padding-top: 44px; }
+  .films > h2 { font-size: 26px; }
+}
